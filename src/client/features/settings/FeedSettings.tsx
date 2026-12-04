@@ -18,7 +18,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Check, Copy, Link2, RefreshCw, Trash2 } from 'lucide-react'
 import { LIMITS } from '@shared/constants'
-import { api, ApiError, type TodoFeedInfo } from '../../lib/api'
+import { ApiError, type TodoFeedInfo } from '../../lib/api'
+import { feedService } from './feed-service'
 import { copyText } from '../../lib/clipboard'
 import { fullTime } from '../../lib/time'
 import { COPY_RESET_MS } from '../../lib/motion'
@@ -60,7 +61,7 @@ export function FeedSettings() {
   async function load(): Promise<void> {
     setLoading(true)
     try {
-      const answer = await api.todos.feed.list()
+      const answer = await feedService.list()
       setFeeds(answer.feeds)
       setLoadError(null)
     } catch (cause) {
@@ -83,7 +84,7 @@ export function FeedSettings() {
     setCreating(true)
     try {
       const days = Number(expiryDays)
-      const answer = await api.todos.feed.create({
+      const answer = await feedService.create({
         password: password === '' ? null : password,
         expiresIn: days > 0 ? days * DAY_MS : null,
       })
@@ -125,7 +126,7 @@ export function FeedSettings() {
         tone: 'danger',
       })
       if (!ok) return
-      await api.todos.feed.remove(feed.slug)
+      await feedService.remove(feed.slug)
       setFeeds((current) => current?.filter((entry) => entry.slug !== feed.slug) ?? null)
       toast({ title: t('settings.todo_feed_revoked'), tone: 'success' })
     } catch (cause) {

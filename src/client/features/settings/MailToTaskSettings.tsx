@@ -14,7 +14,8 @@
  */
 import { useEffect, useId, useRef, useState } from 'react'
 import { Check, Copy, Mail, RefreshCw, Trash2 } from 'lucide-react'
-import { api, ApiError } from '../../lib/api'
+import { ApiError } from '../../lib/api'
+import { mailTokenService } from './mail-token-service'
 import { copyText } from '../../lib/clipboard'
 import { fullTime } from '../../lib/time'
 import { COPY_RESET_MS } from '../../lib/motion'
@@ -46,7 +47,7 @@ export function MailToTaskSettings() {
   async function load(): Promise<void> {
     setBusy('load')
     try {
-      const answer = await api.todos.mailToken.get()
+      const answer = await mailTokenService.get()
       setState({ address: answer.address, createdAt: answer.createdAt })
       setLoadError(null)
     } catch (cause) {
@@ -68,7 +69,7 @@ export function MailToTaskSettings() {
   async function create(): Promise<void> {
     setBusy('create')
     try {
-      const answer = await api.todos.mailToken.create()
+      const answer = await mailTokenService.create()
       setState({ address: answer.address, createdAt: answer.createdAt })
       setLoadError(null)
       toast({ title: t('settings.todo_mail_issued'), tone: 'success' })
@@ -107,7 +108,7 @@ export function MailToTaskSettings() {
         tone: 'danger',
       })
       if (!ok) return
-      await api.todos.mailToken.remove()
+      await mailTokenService.remove()
       setState({ address: null, createdAt: null })
       toast({ title: t('settings.todo_mail_revoked'), tone: 'success' })
     } catch (cause) {

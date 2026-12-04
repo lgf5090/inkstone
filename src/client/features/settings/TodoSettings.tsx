@@ -37,7 +37,8 @@ import {
 import { REMIND_OFFSETS, type RemindOffset } from '@shared/todos/model'
 import type { SavedTodoFilter, TodoFocusSettings, TodoFocusStrategy, TodoTemplate, TodoWorkdaySettings } from '@shared/types'
 import { t, translateApiError } from '../../lib/i18n'
-import { api, ApiError } from '../../lib/api'
+import { ApiError } from '../../lib/api'
+import { todoSettingsService } from './todo-settings-service'
 import { randomLocalId } from '../../lib/random-id'
 import { Button, IconButton } from '../../components/primitives'
 import { commitOnEnter, Input, Select, SettingRow, Switch } from '../../components/form'
@@ -83,7 +84,7 @@ export function TodoSettings() {
 
   useEffect(() => {
     let wanted = true
-    void api.assistant.settings()
+    void todoSettingsService.loadSettings()
       .then((answer) => { if (wanted) { setSettings(answer.settings); setError(null) } })
       .catch((cause: unknown) => { if (wanted) setError(describeError(cause)) })
     return () => { wanted = false }
@@ -100,7 +101,7 @@ export function TodoSettings() {
   const loadDigest = async (): Promise<void> => {
     setDigestState('loading')
     try {
-      const { automations } = await api.assistant.automations()
+      const { automations } = await todoSettingsService.listAutomations()
       const found = automations.find((entry) => entry.kind === 'task_digest') ?? null
       setDigest(found)
       const stored = found?.schedule.time
@@ -130,7 +131,7 @@ export function TodoSettings() {
   async function save(timezone: string) {
     setSaving(true)
     try {
-      const answer = await api.assistant.saveSettings({ timezone })
+      const answer = await todoSettingsService.saveSettings({ timezone })
       setSettings(answer.settings)
       setError(null)
     } catch (cause) {
@@ -179,7 +180,7 @@ export function TodoSettings() {
     setDigestBusy(true)
     try {
       if (!digest) {
-        const answer = await api.assistant.createAutomation({
+        const answer = await todoSettingsService.createAutomation({
           name: t('settings.todo_digest'),
           kind: 'task_digest',
           message: '',
@@ -188,7 +189,7 @@ export function TodoSettings() {
         })
         setDigest(answer.automation)
       } else {
-        const answer = await api.assistant.updateAutomation(digest.id, { enabled: next })
+        const answer = await todoSettingsService.updateAutomation(digest.id, { enabled: next })
         setDigest(answer.automation)
       }
       setDigestError(null)
@@ -205,7 +206,7 @@ export function TodoSettings() {
     if (!TIME_OF_DAY.test(next) || !digest) return
     setDigestBusy(true)
     try {
-      const answer = await api.assistant.updateAutomation(digest.id, { schedule: { type: 'daily', time: next } })
+      const answer = await todoSettingsService.updateAutomation(digest.id, { schedule: { type: 'daily', time: next } })
       setDigest(answer.automation)
       setDigestError(null)
     } catch (cause) {
@@ -725,7 +726,7 @@ function TodoImportRow() {
     setAnswer(null)
     setProgress(null)
     try {
-      const result = await api.todos.importCsv(file, conflict, (processed, total) => setProgress({ processed, total }))
+      const result = await todoSettingsService.importCsv(file, conflict, (processed, total) => setProgress({ processed, total }))
       setAnswer(t('settings.todo_import_result', { created: result.created, updated: result.updated, skipped: result.skipped }))
       setFile(null)
     } catch (cause) {
@@ -797,7 +798,7 @@ function TodoJsonImportRow() {
   const [operationKey, setOperationKey] = useState('')
   const [conflict, setConflict] = useState<'skip' | 'duplicate'>('skip')
   const [busy, setBusy] = useState(false)
-  const [answer, setAnswer] = useState<Awaited<ReturnType<typeof api.todos.importJson>> | null>(null)
+  const [answer, setAnswer] = useState<Awaited<ReturnType<typeof todoSettingsService.importJson>> | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
 
   const run = async (): Promise<void> => {
@@ -809,7 +810,7 @@ function TodoJsonImportRow() {
     setProblem(null)
     setAnswer(null)
     try {
-      const result = await api.todos.importJson(file, conflict, operationKey)
+      const result = await todoSettingsService.importJson(file, conflict, operationKey)
       setAnswer(result)
       setFile(null)
       setOperationKey('')

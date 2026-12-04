@@ -14926,6 +14926,9 @@ const allowed = new Map([
     "// `pending_expires_at` has passed for it by the time the confirm route would read it, which answers",
     "// `two_factor_setup_expired`. Nothing the reader can still do depends on this delete.",
   ]],
+  ["src/client/features/settings/account-service.ts", [
+    "/**\n * What the settings pages change about signing in.\n *\n * A page asks this module rather than the transport: the two-factor tab needs five route names, the\n * account tab one, and both are about the same credentials. Keeping them here means a page never\n * imports `lib/api` and the route shape lives beside the only feature that uses it.\n */",
+  ]],
   ["src/client/features/settings/appearance-accent.test.tsx", [
     "/**\n * The appearance panel's own door to a colour the reader picked.\n *\n * `tests/custom-accent-dom.test.ts` follows the value through the store and onto the root element; this is the\n * other half of the path — the eight swatches, the well that only appears once the custom accent is the chosen\n * one, and the setting the wheel writes back. A control the reader can see but not drive is the failure this\n * round already caught twice, so every arm here clicks or types rather than reading a prop.\n */",
     "// The cascade reports a hex background as its rgb triple — both jsdom and a browser — so this reads what",
@@ -14936,6 +14939,21 @@ const allowed = new Map([
     "// 3:1 is the WCAG floor for a graphic that carries state; text on it would need 4.5.",
     "// An unset colour paints no background at all, so the mark sits on the page: it has to take a token that",
     "// the theme can make dark or light, the way every other empty affordance in the app does.",
+  ]],
+  ["src/client/features/settings/backup-service.ts", [
+    "/**\n * The backup routes the settings page drives: targets, their live test, and a run.\n *\n * Names stay the route's own (`patch`, `test`, `run`) because the page's rows are a direct view of\n * those fields — wrapping each in a second verb would only make the reader translate twice.\n */",
+  ]],
+  ["src/client/features/settings/data-service.ts", [
+    "/**\n * Export, import, clipping and the housekeeping the data page offers.\n *\n * These four routes come from three groups on the server (transfer, files, notes) but one decision\n * for the reader: \"take my library out, put it back, clean up what is left\". The page's own verbs are\n * what this module names, so a rename on one route cannot leak a transport word into the UI.\n */",
+  ]],
+  ["src/client/features/settings/feed-service.ts", [
+    "/**\n * The task-digest feed's own routes: list, mint, revoke.\n *\n * A feed is a calendar URL the reader subscribes to elsewhere, so these three calls belong to the page\n * that shows that address; the to-do app never asks for them.\n */",
+  ]],
+  ["src/client/features/settings/mail-token-service.ts", [
+    "/**\n * The address a reader forwards mail to when a message should become a task.\n *\n * One token per account: the page reads it, mints it when missing, and revokes it. Keeping the three\n * calls together is what makes \"the address shown\" and \"the address revoked\" the same thing.\n */",
+  ]],
+  ["src/client/features/settings/mcp-service.ts", [
+    "/**\n * The switches, grants, keys and search index the MCP page edits.\n *\n * Keys are minted once and never read back, so this module is the page's only handle on them: the\n * token in a create answer is shown and then gone.\n */",
   ]],
   ["src/client/features/settings/mcp-tools.test.ts", [
     "/**\n * The tool switches on the MCP settings screen.\n *\n * A switch here is not a local preference: it decides what the MCP server registers, so what is pinned is\n * that the press sends the whole switched-off list — the route refuses a name it does not recognise, which\n * it can only do against a complete list — and that a switch already off is drawn off when the screen opens.\n */",
@@ -14991,6 +15009,12 @@ const allowed = new Map([
     "// Chinese label reach it while `sa` still cannot reach a latin label that merely starts with them.",
     "// every rule the linter can switch on is a row of its own, so a reader who knows a rule's name",
     "// finds the page without opening the section first",
+  ]],
+  ["src/client/features/settings/shared-notes-service.ts", [
+    "/**\n * The published links the shared-notes settings list can revoke.\n *\n * Only the revoke is asked for here: the list itself is read by the share hub, and the settings page\n * is where a reader goes to take one down.\n */",
+  ]],
+  ["src/client/features/settings/todo-settings-service.ts", [
+    "/**\n * The to-do settings page's data: the reminder schedule and the two import routes.\n *\n * The digest is an assistant automation whose kind only this page creates, so the five automation\n * calls are named for the one thing the page does with them rather than for the generic route.\n */",
   ]],
   ["src/client/features/share/CollectionPage.tsx", [
     "/**\n * A published collection, as its readers see it.\n *\n * The directory is derived from the owner's live links on every request, so this page never holds a\n * roster of its own: what it shows is exactly what the server was willing to answer a moment ago, and\n * a link the owner paused since the last page is simply not here.\n *\n * It reads through the same unauthenticated endpoint a stranger uses, and it is reached from the same\n * address the hub hands out, so the owner's preview cannot show a page the public does not have.\n */",

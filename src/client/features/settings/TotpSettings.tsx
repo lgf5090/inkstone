@@ -15,7 +15,8 @@ import { LIMITS } from '@shared/constants'
 import type { TotpSetupInfo } from '@shared/types'
 import { Button, Badge } from '../../components/primitives'
 import { Input, SettingRow } from '../../components/form'
-import { api, ApiError } from '../../lib/api'
+import { ApiError } from '../../lib/api'
+import { accountService } from './account-service'
 import { downloadTextFile } from '../../lib/export-note'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
@@ -90,7 +91,7 @@ export function TotpSettings() {
       setError(t('settings.enter_your_current_password'))
       return
     }
-    const next = await api.auth.totp.startSetup(password)
+    const next = await accountService.totp.startSetup(password)
     if (!mountedRef.current) return
     setSetup(next)
     setPassword('')
@@ -103,7 +104,7 @@ export function TotpSettings() {
       setError(t('settings.totp_enter_six_digit_code'))
       return
     }
-    const result = await api.auth.totp.confirmSetup(setup.setupToken, code)
+    const result = await accountService.totp.confirmSetup(setup.setupToken, code)
     if (!mountedRef.current) return
     setStatus((current) => ({
       available: current?.available ?? true,
@@ -129,7 +130,7 @@ export function TotpSettings() {
     // server's pending row cannot be confirmed by anyone: it is bound to this session and this token, and
     // `pending_expires_at` has passed for it by the time the confirm route would read it, which answers
     // `two_factor_setup_expired`. Nothing the reader can still do depends on this delete.
-    if (pending) await api.auth.totp.cancelSetup(pending.setupToken).catch(() => {})
+    if (pending) await accountService.totp.cancelSetup(pending.setupToken).catch(() => {})
   })
 
   const regenerate = () => void run(async () => {
@@ -141,7 +142,7 @@ export function TotpSettings() {
       setError(t('settings.totp_enter_six_digit_code'))
       return
     }
-    const result = await api.auth.totp.regenerateRecoveryCodes(password, code)
+    const result = await accountService.totp.regenerateRecoveryCodes(password, code)
     if (!mountedRef.current) return
     setStatus((current) => current && ({
       ...current,
@@ -163,7 +164,7 @@ export function TotpSettings() {
       setError(t('settings.totp_enter_code_or_recovery'))
       return
     }
-    await api.auth.totp.disable(password, code)
+    await accountService.totp.disable(password, code)
     if (!mountedRef.current) return
     setStatus((current) => ({
       available: current?.available ?? true,
