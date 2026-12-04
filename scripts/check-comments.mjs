@@ -42304,6 +42304,8 @@ const allowed = new Map([
   ]],
   ["src/worker/development/xget/lib/response/finalize-response.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/response/finalize-response.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
+    "// A streaming response can still be rewritten, but only by buffering up to the limit first: past it",
+    "// the collected chunks are replayed and the rest of the stream passes through untouched.",
   ]],
   ["src/worker/development/xget/lib/routing/platform-index.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/routing/platform-index.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",

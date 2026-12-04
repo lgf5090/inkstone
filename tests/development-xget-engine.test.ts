@@ -437,6 +437,50 @@ describe('the Xget response rewriting', () => {
     expect(text).toContain('https://registry.npmjs.org/left-pad')
     expect(text).not.toContain(`${PROXY_BASE}/npm/left-pad`)
   })
+
+  it('rewrites a chunked response that declares no content length', async () => {
+    const body = JSON.stringify({ tarball: 'https://registry.npmjs.org/left-pad/-/left-pad-1.0.0.tgz' })
+    stubFetch(async () => {
+      const encoded = new TextEncoder().encode(body)
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoded.slice(0, 10))
+            controller.enqueue(encoded.slice(10))
+            controller.close()
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    })
+
+    const response = await call('/npm/left-pad')
+    const text = await response.text()
+    expect(text).toContain(`${PROXY_BASE}/npm/left-pad/-/left-pad-1.0.0.tgz`)
+    expect(response.headers.get('content-length')).toBe(String(new TextEncoder().encode(text).byteLength))
+  })
+
+  it('passes a chunked response past the rewrite limit through byte for byte', async () => {
+    const body = `${'x'.repeat(9 * 1024 * 1024)}https://registry.npmjs.org/left-pad/-/left-pad-1.0.0.tgz`
+    stubFetch(async () => {
+      const encoded = new TextEncoder().encode(body)
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoded.slice(0, 1024))
+            controller.enqueue(encoded.slice(1024))
+            controller.close()
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    })
+
+    const response = await call('/npm/left-pad')
+    const text = await response.text()
+    expect(text).toBe(body)
+    expect(response.headers.get('content-length')).toBeNull()
+  })
 })
 
 describe('the Xget header hygiene', () => {

@@ -49,6 +49,51 @@ function isWithinRewriteLimit(response: Response): boolean {
   return Number.isFinite(contentLength) && contentLength >= 0 && contentLength <= XGET_MAX_REWRITE_BYTES
 }
 
+// A streaming response can still be rewritten, but only by buffering up to the limit first: past it
+// the collected chunks are replayed and the rest of the stream passes through untouched.
+async function readBoundedBody(
+  response: Response,
+): Promise<{ text: string | null; body: ReadableStream<Uint8Array> | null }> {
+  if (!response.body) return { text: '', body: null }
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    chunks.push(value)
+    size += value.byteLength
+    if (size > XGET_MAX_REWRITE_BYTES) {
+      return {
+        text: null,
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            for (const chunk of chunks) controller.enqueue(chunk)
+          },
+          async pull(controller) {
+            const next = await reader.read()
+            if (next.done) {
+              controller.close()
+              return
+            }
+            controller.enqueue(next.value)
+          },
+          cancel(reason) {
+            return reader.cancel(reason)
+          },
+        }),
+      }
+    }
+  }
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return { text: new TextDecoder().decode(bytes), body: null }
+}
+
 async function finalizeErrorResponse({
   requestContext,
   response,
@@ -126,18 +171,32 @@ async function finalizeSuccessfulResponse({
   let hasOriginBoundRewrite = false
 
   const contentType = response.headers.get('Content-Type') || ''
-  if (
-    isWithinRewriteLimit(response) &&
-    shouldRewriteTextResponse(platform, effectivePath, contentType)
-  ) {
-    const originalText =
-      platform === 'flathub' && isFlatpakReferenceFilePath(effectivePath)
-        ? new TextDecoder().decode(await response.arrayBuffer())
-        : await response.text()
-    const rewrittenText = rewriteTextResponse(platform, effectivePath, originalText, proxyBaseUrl)
-    responseBody = rewrittenText
-    rewrittenContentLength = new TextEncoder().encode(rewrittenText).byteLength
-    hasOriginBoundRewrite = platform === 'pypi'
+  if (response.body && shouldRewriteTextResponse(platform, effectivePath, contentType)) {
+    let originalText: string | null = null
+    if (isWithinRewriteLimit(response)) {
+      originalText =
+        platform === 'flathub' && isFlatpakReferenceFilePath(effectivePath)
+          ? new TextDecoder().decode(await response.arrayBuffer())
+          : await response.text()
+    } else if (response.headers.get('Content-Length') === null) {
+      const bounded = await readBoundedBody(response)
+      if (bounded.text !== null) {
+        originalText = bounded.text
+      } else {
+        response = new Response(bounded.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        })
+        responseBody = response.body
+      }
+    }
+    if (originalText !== null) {
+      const rewrittenText = rewriteTextResponse(platform, effectivePath, originalText, proxyBaseUrl)
+      responseBody = rewrittenText
+      rewrittenContentLength = new TextEncoder().encode(rewrittenText).byteLength
+      hasOriginBoundRewrite = platform === 'pypi'
+    }
   }
 
   const headers = stripUpstreamResponseHeaders(new Headers(response.headers))
