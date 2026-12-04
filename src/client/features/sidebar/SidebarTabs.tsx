@@ -73,11 +73,11 @@ export function SidebarTabStrip() {
         event.preventDefault();
     };
 
-    return (<div ref={ref} role="tablist" aria-label={t('sidebar.tabs_aria')} onKeyDown={onKeyDown} className="flex shrink-0 items-center gap-0.5 border-t border-[var(--border-subtle)] px-1.5 py-1">
+    return (<div ref={ref} role="tablist" aria-label={t('sidebar.tabs_aria')} onKeyDown={onKeyDown} className="no-scrollbar flex shrink-0 items-center gap-0.5 overflow-x-auto border-t border-[var(--border-subtle)] px-1.5 py-1">
       {TAB_SPECS.map((spec) => {
         const label = t(spec.labelKey);
         const selected = spec.id === active;
-        return (<button key={spec.id} type="button" role="tab" id={tabId(spec.id)} data-tab={spec.id} aria-selected={selected} aria-controls={SIDEBAR_PANEL_ID} tabIndex={selected ? 0 : -1} title={label} onClick={() => select(spec.id)} className={cn('flex size-6 shrink-0 items-center justify-center rounded-[var(--r-sm)] transition-colors', selected
+        return (<button key={spec.id} type="button" role="tab" id={tabId(spec.id)} data-tab={spec.id} aria-selected={selected} aria-controls={SIDEBAR_PANEL_ID} tabIndex={selected ? 0 : -1} title={label} onClick={() => select(spec.id)} className={cn('flex size-6 shrink-0 items-center justify-center rounded-[var(--r-sm)] transition-colors pointer-coarse:size-11', selected
             ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
             : 'text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]')}>
             <span className="sr-only">{label}</span>
