@@ -45,6 +45,7 @@
     "hooks:check": "node scripts/check-hooks.mjs",
     "a11y:check": "node scripts/check-a11y.mjs",
     "check:chat-cycles": "node scripts/check-chat-cycles.mjs",
+    "check:xget-drift": "node scripts/check-xget-upstream-drift.mjs",
     "lint:eslint": "eslint .",
     "lint:stylelint": "stylelint \"src/**/*.css\"",
     "lint": "npm run lint:eslint && npm run lint:stylelint",
