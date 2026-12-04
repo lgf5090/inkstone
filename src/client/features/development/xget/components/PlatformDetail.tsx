@@ -159,10 +159,10 @@ export function PlatformDetail({
 
       <Divider />
       <footer className="sticky bottom-0 flex items-center gap-2 bg-[var(--bg-surface)] px-4 py-3">
-        <Button variant="secondary" size="sm" icon={<Copy size={13} />} onClick={() => void copy(renderCmd(guide.format), 'format')} className="flex-1 text-[length:var(--text-12)]">
+        <Button variant="primary" size="sm" icon={<Copy size={13} />} onClick={() => void copy(renderCmd(guide.format), 'format')} className="flex-1 text-[length:var(--text-12)]">
           {t('development.xget.platforms.copy_format')}
         </Button>
-        <Button variant="primary" size="sm" onClick={() => onOpenChange(false)} className="flex-1 text-[length:var(--text-12)]">
+        <Button variant="secondary" size="sm" onClick={() => onOpenChange(false)} className="flex-1 text-[length:var(--text-12)]">
           {t('development.xget.platforms.close')}
         </Button>
       </footer>

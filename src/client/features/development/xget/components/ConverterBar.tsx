@@ -238,7 +238,7 @@ export function ConverterBar({
                 icon={<SquareTerminal size={13} />}
                 title={command.command}
                 onClick={() => void copy(command.command, command.name)}
-                className="border border-dashed border-[var(--border-subtle)] text-[length:var(--text-12)] text-[var(--text-tertiary)]"
+                className="border border-[var(--border-subtle)] bg-[var(--bg-raised)] text-[length:var(--text-12)] text-[var(--text-tertiary)]"
               >
                 {copiedKey === command.name ? <Check size={13} className="text-[var(--success)]" /> : command.name}
               </Button>

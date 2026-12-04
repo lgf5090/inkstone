@@ -1,7 +1,7 @@
 export const ZH_CN_DEVELOPMENT_XGET_CORE = {
   "development.xget.converter.placeholder": "粘贴原始 URL，如 https://github.com/microsoft/vscode/archive/refs/heads/main.zip",
   "development.xget.converter.convert": "转换",
-  "development.xget.converter.paste_example": "粘贴示例",
+  "development.xget.converter.paste_example": "填入示例",
   "development.xget.converter.not_detected": "未识别该 URL 对应的平台或资源路径",
   "development.xget.converter.open": "打开",
   "development.xget.converter.download": "下载",

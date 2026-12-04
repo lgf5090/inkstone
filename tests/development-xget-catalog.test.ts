@@ -50,7 +50,9 @@ describe('the Xget platform catalogue', () => {
     expect(PLATFORM_ICONS['cr-docker']?.slug).toBe('docker')
     expect(PLATFORM_ICONS['ip-anthropic']?.slug).toBe('anthropic')
     expect(PLATFORM_ICONS['ip-openai']).toBeUndefined()
-    expect(PLATFORM_ICONS['pypi-files']).toBeUndefined()
+    expect(PLATFORM_ICONS['pypi-files']?.slug).toBe('pypi')
+    expect(PLATFORM_ICONS['homebrew-bottles']?.slug).toBe('homebrew')
+    expect(PLATFORM_ICONS['cr-gitpod']?.slug).toBe('gitpod')
   })
 })
 

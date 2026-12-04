@@ -1,7 +1,7 @@
 export const EN_US_DEVELOPMENT_XGET_CORE = {
   "development.xget.converter.placeholder": "Paste an original URL, e.g. https://github.com/microsoft/vscode/archive/refs/heads/main.zip",
   "development.xget.converter.convert": "Convert",
-  "development.xget.converter.paste_example": "Paste example",
+  "development.xget.converter.paste_example": "Use example",
   "development.xget.converter.not_detected": "No supported platform or resource path found in this URL",
   "development.xget.converter.open": "Open",
   "development.xget.converter.download": "Download",

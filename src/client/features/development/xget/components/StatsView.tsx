@@ -8,7 +8,7 @@ import { t, getLocale } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { useThemeDark } from '../../../../lib/hooks'
 import { chartIdentityPalette } from '../../../../lib/markdown/chart/accent'
-import { Badge, Button } from '../../../../components/primitives'
+import { Button } from '../../../../components/primitives'
 import { Segmented } from '../../../../components/form'
 import { Empty, LoadingBlock } from '../../../../components/feedback'
 import { ChartCanvas, type ChartColors } from '../../../../components/chart-canvas'
@@ -213,7 +213,9 @@ export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => voi
         <div className="mr-auto flex min-w-0 items-center gap-2">
           <BarChart3 size={16} className="text-[var(--accent)]" />
           <h2 className="text-[length:var(--text-15)] font-semibold text-[var(--text-primary)]">{t('development.xget.stats.title')}</h2>
-          <Badge>{t('development.xget.stats.subtitle')}</Badge>
+          <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+            {t('development.xget.stats.subtitle')}
+          </span>
         </div>
         <Segmented
           value={range === 'all' ? 'all' : String(range) as RangeKey}
