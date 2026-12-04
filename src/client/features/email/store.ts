@@ -11,7 +11,7 @@ import type {
   EmailSummary,
   EmailTag,
 } from '@shared/email/model'
-import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_PAGE_SIZE, EMAIL_REMOTE_IMAGE_SENDERS_MAX, normalizeEmailInbox, normalizeEmailRemoteImages } from '@shared/email/model'
+import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_MAX_PAGE_SIZE, EMAIL_PAGE_SIZE, EMAIL_REMOTE_IMAGE_SENDERS_MAX, normalizeEmailInbox, normalizeEmailRemoteImages } from '@shared/email/model'
 import { emailSearchParams, parseEmailSearchQuery } from '@shared/email/search'
 import type { EmailSavedSearch } from '@shared/email/searches'
 import type { EmailContact, EmailGroupWithMembers } from '@shared/email/contacts'
@@ -204,6 +204,13 @@ interface EmailState {
   selectAll: (ids: readonly string[], selected: boolean) => void
   clearSelection: () => void
   batchEmails: (accountId: string, action: EmailBatchAction, folderId?: string, ids?: readonly string[]) => Promise<boolean>
+  tagEmails: (accountId: string, ids: readonly string[], tagId: string) => Promise<boolean>
+  setEmailsImportant: (accountId: string, ids: readonly string[], important: boolean) => Promise<boolean>
+  collectMatchingIds: (
+    accountId: string,
+    target: { folderId?: string | null; query?: string },
+    limit: number,
+  ) => Promise<{ ids: string[]; capped: boolean }>
   markThreadRead: (accountId: string, message: EmailMessage) => Promise<boolean>
   setRead: (accountId: string, messageId: string, read: boolean) => Promise<boolean>
   toggleStar: (accountId: string, messageId: string) => Promise<boolean>
@@ -943,6 +950,58 @@ export const useEmailStore = create<EmailState>((set, get) => ({
       set({ actionError: emailErrorText(reason) })
       return false
     }
+  },
+
+  tagEmails: async (accountId, ids, tagId) => {
+    const targets = [...new Set(ids)]
+    if (targets.length === 0) return false
+    set({ actionError: null })
+    try {
+      for (const id of targets) await api.email.attachTag(accountId, id, { tagId })
+      await get().loadTags(accountId, { silent: true })
+      await get().refresh()
+      set({ selectedIds: new Set<string>(), selectionAnchorId: null })
+      return true
+    } catch (reason) {
+      set({ actionError: emailErrorText(reason) })
+      return false
+    }
+  },
+
+  setEmailsImportant: async (accountId, ids, important) => {
+    const targets = [...new Set(ids)]
+    if (targets.length === 0) return false
+    set({ actionError: null })
+    try {
+      for (const id of targets) await api.email.updateEmail(accountId, id, { important })
+      await get().refresh()
+      set({ selectedIds: new Set<string>(), selectionAnchorId: null })
+      return true
+    } catch (reason) {
+      set({ actionError: emailErrorText(reason) })
+      return false
+    }
+  },
+
+  collectMatchingIds: async (accountId, target, limit) => {
+    const collected: string[] = []
+    for (let current = 1; collected.length < limit; current += 1) {
+      const result = target.query !== undefined
+        ? await api.email.search(accountId, {
+            ...emailSearchParams(parseEmailSearchQuery(target.query)),
+            page: current,
+            limit: EMAIL_MAX_PAGE_SIZE,
+          })
+        : await api.email.listEmails(accountId, {
+            folder: target.folderId ?? 'inbox',
+            page: current,
+            limit: EMAIL_MAX_PAGE_SIZE,
+            threaded: 'false',
+          })
+      collected.push(...result.emails.map((entry) => entry.id))
+      if (result.emails.length < EMAIL_MAX_PAGE_SIZE || collected.length >= result.totalCount) break
+    }
+    return { ids: [...new Set(collected)].slice(0, limit), capped: collected.length > limit }
   },
 
   markThreadRead: async (accountId, message) => {

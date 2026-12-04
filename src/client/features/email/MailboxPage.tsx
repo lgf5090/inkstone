@@ -1,75 +1,40 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import {
-  AlignJustify,
-  Bookmark,
-  Bot,
-  CircleHelp,
-  Clock,
-  List,
-  PanelLeft,
-  PanelLeftClose,
-  Paperclip,
-  RefreshCw,
-  Search,
-  Settings,
-  X,
-} from 'lucide-react'
-import type { EmailAccount, EmailBatchAction, EmailSummary, EmailTag } from '@shared/email/model'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { EmailAccount, EmailSummary, EmailTag } from '@shared/email/model'
 import { normalizeEmailInbox } from '@shared/email/model'
-import { EMAIL_MAX_PAGE_SIZE } from '@shared/email/model'
-import type { EmailContact, EmailGroupWithMembers } from '@shared/email/contacts'
+import type { EmailContact } from '@shared/email/contacts'
 import { MAX_EMAIL_CONTEXT_SNIPPET, type EmailAssistantContext } from '@shared/email/assistant-context'
-import { emailSearchParams, parseEmailSearchQuery } from '@shared/email/search'
-import { Avatar, Button, IconButton } from '../../components/primitives'
-import { Input } from '../../components/form'
-import { Drawer, Menu, Modal, Tooltip, confirm, prompt, type MenuItem } from '../../components/overlay'
-import { api } from '../../lib/api'
+import { parseEmailSearchQuery } from '@shared/email/search'
+import { confirm, prompt } from '../../components/overlay'
 import { t } from '../../lib/i18n'
 import { navigateToAddress, navigateToPath, usePathname } from '../../lib/app-history'
 import { useBreakpoint } from '../../lib/hooks'
-import { DEFAULT_LAYOUT, PANEL_WIDTHS, toastWithUndo, useUi } from '../../store/ui'
-import { Resizer } from '../shell/Resizer'
+import { useUi } from '../../store/ui'
 import { useAssistant } from '../chat/assistant-store'
-import { AssistantDock } from '../chat/AssistantDock'
 import { useAssistantToolRefresh } from '../chat/tool-refresh'
-import type { EmailAddress, EmailComposeMode } from './email-address'
-import { emailFolderPath, emailSearchPath, emailSettingsPath } from './email-address'
-import { attachEmailTagToMessage, emailTagSearchQuery, reportEmailFailure } from './email-org'
-import { emailErrorText } from './errors'
+import type { EmailAddress } from './email-address'
+import { emailFolderPath } from './email-address'
+import { attachEmailTagToMessage, reportEmailFailure } from './email-org'
 import { useEmailShortcuts } from './email-shortcuts'
 import { messageSubject } from './format'
 import { useEmailStore } from './store'
-import { FolderSidebar, FolderSidebarRail } from './FolderSidebar'
-import { ScheduledSendPanel } from './ScheduledSendPanel'
-import { AccountManagerDialog } from './AccountManagerDialog'
-import { AccountSettingsPage } from './AccountSettingsPage'
-import { ContactsPage } from './ContactsPage'
-import { RulesPage } from './RulesPage'
-import { StatsPage } from './StatsPage'
-import { TemplatesPage } from './TemplatesPage'
-import { ContactEditor } from './ContactEditor'
-import { GroupEditor } from './GroupEditor'
+import { useEmailMoveActions } from './useEmailMoveActions'
+import { useEmailNavigation } from './useEmailNavigation'
+import { MailboxOverlays, type ContactEditorState, type GroupEditorState } from './MailboxOverlays'
+import { MailboxLayout } from './MailboxLayout'
+import { MailboxContactBanner } from './MailboxContactBanner'
+import { FolderSidebar } from './FolderSidebar'
 import { EmailAccountSwitcher } from './EmailAccountSwitcher'
 import { EmailContactsTab, EmailFavoritesTab, EmailGroupsTab } from './EmailContactSidebar'
 import { EmailAccountCard } from './AccountCard'
 import { MessageBatchBar } from './MessageBatchBar'
 import { MessageList } from './MessageList'
+import { MailboxListToolbar } from './MailboxListToolbar'
+import { MailboxPaneTools } from './MailboxPaneTools'
 import { MessagePane } from './MessagePane'
-import { TrashPanel } from './TrashPanel'
 
 type MailboxAddress = Extract<EmailAddress, { kind: 'mailbox' | 'search' }>
 
 export type EmailWorkspacePanel = 'accounts' | 'settings' | 'rules' | 'templates' | 'stats' | 'contacts'
-
-interface ContactEditorState {
-  open: boolean
-  value: EmailContact | null
-}
-
-interface GroupEditorState {
-  open: boolean
-  value: EmailGroupWithMembers | null
-}
 
 const EMAIL_WRITE_TOOLS = new Set([
   'email_draft_reply',
@@ -93,24 +58,8 @@ const EMAIL_WRITE_TOOLS = new Set([
   'email_delete',
 ])
 
-const NAV_RAIL_WIDTH = 48
-
-/** The reading-and-managing pages open in one panel shape: same width, same capped height. */
-const SETTINGS_PANEL_WIDTH = 1120
-const SETTINGS_PANEL_CLASS = 'h-[min(88dvh,900px)]'
-
-/** How long the archive/trash/move toast keeps the inverse action available. */
-const UNDO_TOAST_MS = 6000
-
 /** The ceiling a cross-page selection may reach, so one "select all" cannot fan out unbounded. */
 const CROSS_PAGE_SELECT_MAX = 500
-
-function searchMessageAddress(accountId: string, query: string, messageId: string, contactId?: string | null): { path: string; search: string } {
-  return {
-    path: `/email/accounts/${encodeURIComponent(accountId)}/search`,
-    search: `q=${encodeURIComponent(query)}&message=${encodeURIComponent(messageId)}${contactId ? `&contact=${encodeURIComponent(contactId)}` : ''}`,
-  }
-}
 
 export function MailboxPage({ address, account, panel = null }: { address: MailboxAddress; account: EmailAccount; panel?: EmailWorkspacePanel | null }) {
   const breakpoint = useBreakpoint()
@@ -165,7 +114,9 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   const selectRange = useEmailStore((state) => state.selectRange)
   const selectAll = useEmailStore((state) => state.selectAll)
   const clearSelection = useEmailStore((state) => state.clearSelection)
-  const batchEmails = useEmailStore((state) => state.batchEmails)
+  const tagEmails = useEmailStore((state) => state.tagEmails)
+  const setEmailsImportant = useEmailStore((state) => state.setEmailsImportant)
+  const collectMatchingIds = useEmailStore((state) => state.collectMatchingIds)
   const setRead = useEmailStore((state) => state.setRead)
   const toggleStar = useEmailStore((state) => state.toggleStar)
   const deleteMessage = useEmailStore((state) => state.deleteMessage)
@@ -188,8 +139,6 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
         ? 'snoozed' as const
         : null
   const messageId = address.messageId
-  const [searchDraft, setSearchDraft] = useState(query)
-  const [searchHelpOpen, setSearchHelpOpen] = useState(false)
   const [folderDrawer, setFolderDrawer] = useState(false)
   const [trashOpen, setTrashOpen] = useState(false)
   const [scheduledOpen, setScheduledOpen] = useState(false)
@@ -218,7 +167,6 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   const loadContacts = useEmailStore((state) => state.loadContacts)
   const lastAssistantEmail = useRef<string | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
-  const searchHelpRef = useRef<HTMLSpanElement>(null)
   const settingsCloseGuard = useRef<(() => Promise<boolean>) | null>(null)
 
   const emailContext = useMemo<EmailAssistantContext>(() => ({
@@ -238,10 +186,6 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   useEffect(() => {
     if (desktop) setFolderDrawer(false)
   }, [desktop])
-
-  useEffect(() => {
-    setSearchDraft(query)
-  }, [query])
 
   useEffect(() => {
     void loadFolders(account.id)
@@ -297,106 +241,17 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
 
   useAssistantToolRefresh(EMAIL_WRITE_TOOLS, refresh)
 
-  const goList = (): void => {
-    if (searchMode) {
-      navigateToAddress(
-        `/email/accounts/${encodeURIComponent(account.id)}/search`,
-        `q=${encodeURIComponent(query)}`,
-      )
-      return
-    }
-    navigateToPath(emailFolderPath(account.id, folderId ?? 'inbox'))
-  }
-
   const activeContactId = address.kind === 'search' ? address.contactId ?? null : null
   const activeContact = activeContactId ? contacts.find((contact) => contact.id === activeContactId) ?? null : null
-
-  const openSummary = (summary: EmailSummary): void => {
-    if (searchMode) {
-      const target = searchMessageAddress(account.id, query, summary.id, activeContactId)
-      navigateToAddress(target.path, target.search)
-      return
-    }
-    navigateToAddress(
-      emailFolderPath(account.id, folderId ?? summary.folderId ?? 'inbox'),
-      `message=${encodeURIComponent(summary.id)}`,
-    )
-  }
-
-  const submitSearch = (event: FormEvent<HTMLFormElement>): void => {
-    event.preventDefault()
-    const trimmed = searchDraft.trim()
-    if (!trimmed) return
-    navigateToAddress(
-      `/email/accounts/${encodeURIComponent(account.id)}/search`,
-      `q=${encodeURIComponent(trimmed)}`,
-    )
-  }
-
-  const clearSearch = (): void => {
-    setSearchDraft('')
-    if (searchMode) {
-      navigateToPath(emailFolderPath(account.id, 'inbox'))
-    }
-  }
-
-  /** Drops an operator into the search field and puts the caret where the value goes. */
-  const insertSearchOperator = (snippet: string, caret = snippet.length): void => {
-    const separator = searchDraft && !searchDraft.endsWith(' ') ? ' ' : ''
-    const next = `${searchDraft}${separator}${snippet}`
-    setSearchDraft(next)
-    const position = next.length - snippet.length + caret
-    requestAnimationFrame(() => {
-      const input = searchInputRef.current
-      if (!input) return
-      input.focus()
-      input.setSelectionRange(position, position)
-    })
-  }
-
-  const searchHelpItems: MenuItem[] = [
-    { id: 'from', label: t('email.search.op_from'), combo: 'from:', onSelect: () => insertSearchOperator('from:') },
-    { id: 'to', label: t('email.search.op_to'), combo: 'to:', onSelect: () => insertSearchOperator('to:') },
-    { id: 'cc', label: t('email.search.op_cc'), combo: 'cc:', onSelect: () => insertSearchOperator('cc:') },
-    { id: 'subject', label: t('email.search.op_subject'), combo: 'subject:', onSelect: () => insertSearchOperator('subject:') },
-    { id: 'phrase', label: t('email.search.op_phrase'), combo: '""', onSelect: () => insertSearchOperator('""', 1) },
-    { id: 'exclude', label: t('email.search.op_exclude'), combo: '-', onSelect: () => insertSearchOperator('-') },
-    {
-      id: 'unread',
-      label: t('email.search.op_unread'),
-      combo: 'is:unread',
-      separatorBefore: true,
-      onSelect: () => insertSearchOperator('is:unread'),
-    },
-    {
-      id: 'attachment',
-      label: t('email.search.op_attachment'),
-      combo: 'has:attachment',
-      onSelect: () => insertSearchOperator('has:attachment'),
-    },
-  ]
-
-  const compose = (mode: EmailComposeMode): void => {
-    const base = emailFolderPath(account.id, selectedMessage?.folderId ?? folderId ?? 'inbox')
-    const params = new URLSearchParams({ compose: mode })
-    if (messageId) params.set('message', messageId)
-    navigateToAddress(base, params.toString())
-  }
-
-  const editDraft = (draftId: string): void => {
-    navigateToAddress(emailFolderPath(account.id, 'draft'), `compose=new&draft=${encodeURIComponent(draftId)}`)
-  }
-
-  const cancelCompose = (): void => {
-    if (messageId) {
-      navigateToAddress(
-        emailFolderPath(account.id, selectedMessage?.folderId ?? folderId ?? 'inbox'),
-        `message=${encodeURIComponent(messageId)}`,
-      )
-    } else {
-      goList()
-    }
-  }
+  const { goList, openSummary, compose, editDraft, cancelCompose, openSearch: navigateSearch, selectTag: navigateTag } = useEmailNavigation({
+    account,
+    folderId,
+    query,
+    searchMode,
+    messageId: messageId ?? null,
+    selectedMessage,
+    activeContactId,
+  })
 
   const removeSummary = async (summary: EmailSummary): Promise<void> => {
     const permanent = (folderId ?? summary.folderId) === 'trash'
@@ -463,13 +318,12 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
 
   const openSearch = (searchQuery: string): void => {
     setFolderDrawer(false)
-    const target = emailSearchPath(account.id, searchQuery)
-    const cut = target.indexOf('?')
-    navigateToAddress(cut < 0 ? target : target.slice(0, cut), cut < 0 ? '' : target.slice(cut + 1))
+    navigateSearch(searchQuery)
   }
 
   const selectTag = (name: string): void => {
-    openSearch(emailTagSearchQuery(name))
+    setFolderDrawer(false)
+    navigateTag(name)
   }
 
   const saveCurrentSearch = async (): Promise<void> => {
@@ -494,72 +348,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     }
   }
 
-  /** Where each message sits right now, so an undo can put it back rather than guess a folder. */
-  const foldersById = (ids: readonly string[]): Map<string, string[]> => {
-    const sources = new Map<string, string[]>()
-    for (const id of ids) {
-      const row = messages.find((entry) => entry.id === id)
-        ?? thread.find((entry) => entry.id === id)
-        ?? (selectedMessage?.id === id ? selectedMessage : null)
-      const source = row?.folderId ?? folderId ?? 'inbox'
-      const group = sources.get(source) ?? []
-      group.push(id)
-      sources.set(source, group)
-    }
-    return sources
-  }
-
-  const undoMove = async (
-    action: 'archive' | 'trash' | 'move',
-    sources: Map<string, string[]>,
-  ): Promise<void> => {
-    let failed = false
-    if (action === 'trash') {
-      // The server recorded the folder each message left, so restore is its decision, not ours.
-      failed = !(await batchEmails(account.id, 'restore', undefined, [...sources.values()].flat()))
-    } else {
-      for (const [sourceFolder, group] of sources) {
-        const restored = await batchEmails(account.id, 'move', sourceFolder, group)
-        if (!restored) failed = true
-      }
-    }
-    useUi.getState().toast({
-      title: t(failed ? 'email.undo.failed' : 'email.undo.restored'),
-      tone: failed ? 'danger' : 'success',
-    })
-  }
-
-  /**
-   * Moves messages and offers to take the move back. Undo is another batch call with the inverse
-   * action, so "restored" means exactly what the server says it means.
-   */
-  const moveWithUndo = async (
-    action: 'archive' | 'trash' | 'move',
-    ids: readonly string[],
-    targetFolderId?: string,
-  ): Promise<boolean> => {
-    const unique = [...new Set(ids)]
-    if (unique.length === 0) return false
-    const sources = foldersById(unique)
-    const moved = await batchEmails(account.id, action, action === 'move' ? targetFolderId : undefined, unique)
-    if (!moved) return false
-    const count = unique.length
-    const key = action === 'archive'
-      ? count === 1 ? 'email.undo.archived_one' : 'email.undo.archived_other'
-      : action === 'trash'
-        ? count === 1 ? 'email.undo.trashed_one' : 'email.undo.trashed_other'
-        : count === 1 ? 'email.undo.moved_one' : 'email.undo.moved_other'
-    toastWithUndo(t(key, { count }), () => { void undoMove(action, sources) }, { duration: UNDO_TOAST_MS })
-    return true
-  }
-
-  const moveTo = (summary: EmailSummary, folderIdTo: string): void => {
-    void moveWithUndo('move', [summary.id], folderIdTo)
-  }
-
-  const archive = (summary: EmailSummary): void => {
-    void moveWithUndo('archive', [summary.id])
-  }
+  const { moveTo, archive, moveWithUndo, runBatch } = useEmailMoveActions(account.id, folderId)
 
   const selectMessage = (summary: EmailSummary, modifiers: { shiftKey: boolean }): void => {
     if (modifiers.shiftKey) selectRange(summary.id)
@@ -570,12 +359,6 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     selectAll(messages.map((message) => message.id), selected)
   }
 
-  const runBatch = (action: EmailBatchAction, folderIdTo?: string): Promise<boolean> => {
-    if (action === 'archive' || action === 'trash' || action === 'move') {
-      return moveWithUndo(action, [...selectedIds], folderIdTo)
-    }
-    return batchEmails(account.id, action, folderIdTo)
-  }
 
   const tagMessage = async (summary: EmailSummary, tag: EmailTag): Promise<void> => {
     try {
@@ -588,16 +371,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   const batchTag = async (tagId: string): Promise<boolean> => {
     const ids = [...selectedIds]
     if (ids.length === 0) return false
-    try {
-      for (const id of ids) await api.email.attachTag(account.id, id, { tagId })
-      await loadTags(account.id, { silent: true })
-      await refresh()
-      clearSelection()
-      return true
-    } catch (error) {
-      reportEmailFailure(error)
-      return false
-    }
+    return tagEmails(account.id, ids, tagId)
   }
 
   const batchSnooze = async (until: string): Promise<boolean> => {
@@ -616,47 +390,23 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   const batchImportant = async (important: boolean): Promise<boolean> => {
     const ids = [...selectedIds]
     if (ids.length === 0) return false
-    try {
-      for (const id of ids) await api.email.updateEmail(account.id, id, { important })
-      await refresh()
-      clearSelection()
-      return true
-    } catch (error) {
-      reportEmailFailure(error)
-      return false
-    }
+    return setEmailsImportant(account.id, ids, important)
   }
 
-  /**
-   * Adds every message the current view matches to the selection. The list only holds one page, so
-   * this reads pages until the count is reached, bounded by a ceiling the batch route can serve.
-   */
   const selectAllMatching = async (): Promise<void> => {
-    const collected: string[] = []
+    let result: { ids: string[]; capped: boolean }
     try {
-      for (let current = 1; collected.length < CROSS_PAGE_SELECT_MAX; current += 1) {
-        const result = searchMode
-          ? await api.email.search(account.id, {
-              ...emailSearchParams(parseEmailSearchQuery(query)),
-              page: current,
-              limit: EMAIL_MAX_PAGE_SIZE,
-            })
-          : await api.email.listEmails(account.id, {
-              folder: folderId ?? 'inbox',
-              page: current,
-              limit: EMAIL_MAX_PAGE_SIZE,
-              threaded: 'false',
-            })
-        collected.push(...result.emails.map((entry) => entry.id))
-        if (result.emails.length < EMAIL_MAX_PAGE_SIZE || collected.length >= result.totalCount) break
-      }
+      result = await collectMatchingIds(
+        account.id,
+        searchMode ? { query } : { folderId },
+        CROSS_PAGE_SELECT_MAX,
+      )
     } catch (error) {
       reportEmailFailure(error)
       return
     }
-    const ids = [...new Set(collected)].slice(0, CROSS_PAGE_SELECT_MAX)
-    selectAll(ids, true)
-    if (collected.length > CROSS_PAGE_SELECT_MAX) {
+    selectAll(result.ids, true)
+    if (result.capped) {
       useUi.getState().toast({
         title: t('email.list.select_all_capped', { count: CROSS_PAGE_SELECT_MAX }),
         tone: 'danger',
@@ -691,15 +441,11 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   const dropMessagesOnTag = async (tag: EmailTag, emailIds: string[]): Promise<void> => {
     const ids = [...new Set(emailIds)]
     if (ids.length === 0) return
-    const results = await Promise.allSettled(ids.map((id) => api.email.attachTag(account.id, id, { tagId: tag.id })))
-    await loadTags(account.id, { silent: true })
-    await refresh()
-    clearSelection()
-    const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
-    if (failure) {
+    const tagged = await tagEmails(account.id, ids, tag.id)
+    if (!tagged) {
       useUi.getState().toast({
         title: t('email.toast.failed'),
-        description: emailErrorText(failure.reason),
+        description: useEmailStore.getState().actionError ?? undefined,
         tone: 'danger',
       })
     }
@@ -772,148 +518,14 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   })
 
   const paneTools = (
-    <>
-      {desktop && (
-        <Tooltip label={t(emailListCollapsed ? 'email.list.show' : 'email.list.hide')} side="bottom">
-          <IconButton
-            label={t(emailListCollapsed ? 'email.list.show' : 'email.list.hide')}
-            size="sm"
-            className="size-11 md:size-7"
-            onClick={toggleEmailList}
-          >
-            {emailListCollapsed ? <PanelLeft size={15} /> : <PanelLeftClose size={15} />}
-          </IconButton>
-        </Tooltip>
-      )}
-      <Tooltip label={t('attachments.manage')} side="bottom">
-        <IconButton label={t('attachments.manage')} size="sm" className="size-11 md:size-7" onClick={() => useUi.getState().setAttachmentHub('email')}>
-          <Paperclip size={15} />
-        </IconButton>
-      </Tooltip>
-      <Tooltip label={t('email.header.ai')} side="bottom">
-        <IconButton
-          label={t('email.header.ai')}
-          size="sm"
-          className="size-11 md:size-7"
-          active={assistantDockOpen}
-          onClick={() => useUi.getState().setAssistantDock(!assistantDockOpen)}
-        >
-          <Bot size={15} />
-        </IconButton>
-      </Tooltip>
-      <Tooltip label={t('email.compose.schedule_send')} side="bottom">
-        <IconButton label={t('email.compose.schedule_send')} size="sm" className="size-11 md:size-7" onClick={() => setScheduledOpen(true)}>
-          <Clock size={15} />
-        </IconButton>
-      </Tooltip>
-      <Tooltip label={t('email.header.settings')} side="bottom">
-        <IconButton label={t('email.header.settings')} size="sm" className="size-11 md:size-7" onClick={() => navigateToPath(emailSettingsPath(account.id))}>
-          <Settings size={15} />
-        </IconButton>
-      </Tooltip>
-    </>
-  )
-
-  const searchField = (
-    <form role="search" onSubmit={submitSearch} className="flex min-w-0 flex-1 items-center">
-      <div className="min-w-0 flex-1">
-        <Input
-          ref={searchInputRef}
-          value={searchDraft}
-          onChange={(event) => setSearchDraft(event.target.value)}
-          placeholder={t('email.search.placeholder')}
-          aria-label={t('email.search.placeholder')}
-          leading={<Search size={12} />}
-          trailing={searchDraft
-            ? (
-                <IconButton label={t('email.search.clear')} size="xs" onClick={clearSearch}>
-                  <X size={12} />
-                </IconButton>
-              )
-            : (
-                <span ref={searchHelpRef} className="inline-flex">
-                  <IconButton
-                    label={t('email.search.help')}
-                    size="xs"
-                    onClick={() => setSearchHelpOpen((open) => !open)}
-                  >
-                    <CircleHelp size={12} />
-                  </IconButton>
-                </span>
-              )}
-          className="h-9 w-full"
-        />
-      </div>
-      {query.trim() && (
-        <span className="ml-1.5 hidden shrink-0 text-[length:var(--text-10-5)] text-[var(--text-tertiary)] sm:inline">
-          {t('email.search.scope_all')}
-        </span>
-      )}
-    </form>
-  )
-
-  const searchHelpMenu = (
-    <Menu
-      anchor={searchHelpRef}
-      open={searchHelpOpen}
-      onClose={() => setSearchHelpOpen(false)}
-      items={searchHelpItems}
-      width={244}
-      label={t('email.search.help')}
-      headerHeight={52}
-      header={(
-        <p className="m-0 px-2.5 py-2 text-[length:var(--text-11)] leading-snug text-[var(--text-tertiary)]">
-          {t('email.search.help_hint')}
-        </p>
-      )}
+    <MailboxPaneTools
+      accountId={account.id}
+      desktop={desktop}
+      listCollapsed={emailListCollapsed}
+      assistantDockOpen={assistantDockOpen}
+      onToggleList={toggleEmailList}
+      onOpenScheduled={() => setScheduledOpen(true)}
     />
-  )
-
-  const listToolbar = (
-    <div className="flex h-11 shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2">
-      {!desktop && (
-        <Tooltip label={t('email.header.folders')} side="bottom">
-          <IconButton label={t('email.header.folders')} size="sm" className="size-9" onClick={() => setFolderDrawer(true)}>
-            <PanelLeft size={16} />
-          </IconButton>
-        </Tooltip>
-      )}
-      {searchField}
-      {searchHelpMenu}
-      <Tooltip label={t('email.saved_search.save_action')} side="bottom">
-        <IconButton
-          label={t('email.saved_search.save_action')}
-          size="sm"
-          className="size-9"
-          disabled={!searchMode}
-          onClick={() => { void saveCurrentSearch() }}
-        >
-          <Bookmark size={15} />
-        </IconButton>
-      </Tooltip>
-      <Tooltip label={t('email.header.refresh')} side="bottom">
-        <IconButton label={t('email.header.refresh')} size="sm" className="size-9" onClick={refreshNow} disabled={listRefreshing}>
-          <RefreshCw size={15} className={listRefreshing ? 'animate-[ink-spin_0.7s_linear_infinite]' : undefined} />
-        </IconButton>
-      </Tooltip>
-      <Tooltip label={t(emailListDensity === 'compact' ? 'email.list.density_cozy' : 'email.list.density_compact')} side="bottom">
-        <IconButton
-          label={t(emailListDensity === 'compact' ? 'email.list.density_cozy' : 'email.list.density_compact')}
-          size="sm"
-          className="size-9"
-          onClick={() => setLayout({ emailListDensity: emailListDensity === 'compact' ? 'cozy' : 'compact' })}
-        >
-          {emailListDensity === 'compact' ? <AlignJustify size={15} /> : <List size={15} />}
-        </IconButton>
-      </Tooltip>
-      {desktop && (
-        <Tooltip label={t('email.list.hide')} side="bottom">
-          <IconButton label={t('email.list.hide')} size="sm" className="size-9" onClick={toggleEmailList}>
-            <PanelLeftClose size={15} />
-          </IconButton>
-        </Tooltip>
-      )}
-    </div>
   )
 
   const folderSidebar = (compactCard = false) => (
@@ -1010,23 +622,28 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     />
   )
 
-  const activeContactBanner = activeContact && (
-    <div className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
-      <Avatar src={activeContact.avatar || undefined} name={activeContact.name || activeContact.email} size={26} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">
-          {activeContact.name || activeContact.email}
-        </span>
-        <span className="block truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{activeContact.email}</span>
-      </span>
-      <span className="shrink-0 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('email.contacts.related_mail')}</span>
-      <Tooltip label={t('common.clear')} side="top">
-        <IconButton label={t('common.clear')} size="xs" onClick={goList}>
-          <X size={12} />
-        </IconButton>
-      </Tooltip>
-    </div>
+  const listToolbar = (
+    <MailboxListToolbar
+      desktop={desktop}
+      density={emailListDensity}
+      refreshing={listRefreshing}
+      searchMode={searchMode}
+      query={query}
+      searchInputRef={searchInputRef}
+      onSubmit={(value) => navigateToAddress(
+        `/email/accounts/${encodeURIComponent(account.id)}/search`,
+        `q=${encodeURIComponent(value)}`,
+      )}
+      onClear={() => { if (searchMode) navigateToPath(emailFolderPath(account.id, 'inbox')) }}
+      onOpenFolders={() => setFolderDrawer(true)}
+      onToggleList={toggleEmailList}
+      onToggleDensity={() => setLayout({ emailListDensity: emailListDensity === 'compact' ? 'cozy' : 'compact' })}
+      onRefresh={refreshNow}
+      onSaveSearch={() => { void saveCurrentSearch() }}
+    />
   )
+
+  const activeContactBanner = activeContact && <MailboxContactBanner contact={activeContact} onClear={goList} />
 
   const listPane = (
     <div className="relative flex h-full min-h-0 flex-col">
@@ -1117,175 +734,59 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     />
   )
 
-  const alerts = (
-    <>
-      {actionError && (
-        <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-11)] text-[var(--danger)]">
-          <span className="min-w-0 flex-1">{actionError}</span>
-          <IconButton label={t('common.close')} size="xs" onClick={clearActionError}>
-            <X size={12} />
-          </IconButton>
-        </div>
-      )}
-      {foldersError && (
-        <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-raised)] px-3 py-1.5 text-[length:var(--text-11)] text-[var(--warning)]">
-          <span className="min-w-0 flex-1">{foldersError}</span>
-          <Button size="sm" variant="ghost" onClick={() => { void loadFolders(account.id) }}>{t('common.retry')}</Button>
-        </div>
-      )}
-    </>
-  )
-
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[var(--bg-base)]">
-      {alerts}
-      <div className="flex min-h-0 flex-1">
-        {desktop ? (
-          <>
-            <div
-              style={{ width: navCollapsed ? NAV_RAIL_WIDTH : navWidth }}
-              className="shrink-0 overflow-hidden border-r border-[var(--border-subtle)] transition-[width] duration-[var(--dur-slow)] ease-[var(--ease-out)]"
-            >
-              {navCollapsed
-                ? (
-                    <FolderSidebarRail
-                      folders={folders}
-                      activeFolderId={folderId}
-                      onSelect={selectFolder}
-                      onExpand={toggleNav}
-                      accountSwitcher={(
-                        <EmailAccountSwitcher
-                          accounts={accounts}
-                          activeAccountId={account.id}
-                          onManageAccounts={openAccounts}
-                          compact
-                        />
-                      )}
-                      footer={<EmailAccountCard accounts={accounts} activeAccountId={account.id} compact onManageAccounts={() => openAccounts()} />}
-                    />
-                  )
-                : folderSidebar()}
-            </div>
-            {!navCollapsed && (
-              <Resizer
-                label={t('shell.resize_navigation_panel')}
-                value={navWidth}
-                min={PANEL_WIDTHS.emailNav.min}
-                max={PANEL_WIDTHS.emailNav.max}
-                onChange={(emailNavWidth) => setLayout({ emailNavWidth })}
-                onReset={() => setLayout({ emailNavWidth: DEFAULT_LAYOUT.emailNavWidth })}
-              />
-            )}
-            {!emailListCollapsed && (
-              <>
-                <div style={{ width: emailListWidth }} className="flex shrink-0 flex-col border-r border-[var(--border-subtle)]">
-                  {listPane}
-                </div>
-                <Resizer
-                  label={t('shell.resize_email_list')}
-                  value={emailListWidth}
-                  min={PANEL_WIDTHS.emailList.min}
-                  max={PANEL_WIDTHS.emailList.max}
-                  onChange={(width) => setLayout({ emailListWidth: width })}
-                  onReset={() => setLayout({ emailListWidth: DEFAULT_LAYOUT.emailListWidth })}
-                />
-              </>
-            )}
-            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">{pane}</div>
-          </>
-        ) : (
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            {messageId || (address.kind === 'mailbox' && address.compose) ? pane : listPane}
-          </div>
-        )}
-        {assistantDockOpen && <AssistantDock surface="email" email={emailContext} />}
-      </div>
-      {!desktop && (
-        <Drawer
-          open={folderDrawer}
-          onClose={() => setFolderDrawer(false)}
-          side="left"
-          width={280}
-          title={t('email.sidebar.tabs_aria')}
-          leftOffset={railWidth}
-        >
-          {folderSidebar()}
-        </Drawer>
+    <MailboxLayout
+      actionError={actionError}
+      foldersError={foldersError}
+      onClearActionError={clearActionError}
+      onRetryFolders={() => { void loadFolders(account.id) }}
+      desktop={desktop}
+      navCollapsed={navCollapsed}
+      navWidth={navWidth}
+      onNavWidthChange={(emailNavWidth) => setLayout({ emailNavWidth })}
+      listCollapsed={emailListCollapsed}
+      listWidth={emailListWidth}
+      onListWidthChange={(emailListWidth) => setLayout({ emailListWidth })}
+      accounts={accounts}
+      account={account}
+      folders={folders}
+      folderId={folderId}
+      onSelectFolder={selectFolder}
+      onExpandNav={toggleNav}
+      onManageAccounts={() => openAccounts()}
+      sidebar={folderSidebar}
+      listPane={listPane}
+      pane={pane}
+      showPane={Boolean(messageId) || (address.kind === 'mailbox' && address.compose !== null)}
+      assistantDockOpen={assistantDockOpen}
+      assistantContext={emailContext}
+      overlays={(
+        <MailboxOverlays
+          accountId={account.id}
+          panel={panel}
+          goList={goList}
+          settingsCloseGuard={settingsCloseGuard}
+          desktop={desktop}
+          railWidth={railWidth}
+          folderDrawerOpen={folderDrawer}
+          onCloseFolderDrawer={() => setFolderDrawer(false)}
+          sidebar={folderSidebar()}
+          scheduledOpen={scheduledOpen}
+          onCloseScheduled={() => setScheduledOpen(false)}
+          trashOpen={trashOpen}
+          onCloseTrash={() => setTrashOpen(false)}
+          accountsOpen={accountsOpen}
+          onCloseAccounts={closeAccountManager}
+          accountsCreating={accountsCreating}
+          contactsOpen={contactsOpen}
+          onCloseContacts={closeContactsDrawer}
+          contactEditor={contactEditor}
+          onChangeContactEditor={setContactEditor}
+          groupEditor={groupEditor}
+          onChangeGroupEditor={setGroupEditor}
+          onContactsChanged={() => { void loadContacts({ silent: true }) }}
+        />
       )}
-      <ScheduledSendPanel open={scheduledOpen} accountId={account.id} onClose={() => setScheduledOpen(false)} />
-      <TrashPanel open={trashOpen} accountId={account.id} onClose={() => setTrashOpen(false)} />
-      <AccountManagerDialog
-        open={accountsOpen}
-        onClose={closeAccountManager}
-        activeAccountId={account.id}
-        onOpenSettings={(id) => navigateToPath(emailSettingsPath(id))}
-        startCreating={accountsCreating}
-      />
-      <Modal
-        open={panel === 'settings'}
-        onClose={() => {
-          void (async () => {
-            if (!settingsCloseGuard.current || await settingsCloseGuard.current()) goList()
-          })()
-        }}
-        ariaLabel={t('email.settings.title')}
-        width={SETTINGS_PANEL_WIDTH}
-        className={SETTINGS_PANEL_CLASS}
-        bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0"
-      >
-        <div className="h-full min-h-0"><AccountSettingsPage accountId={account.id} onBack={goList} closeGuardRef={settingsCloseGuard} /></div>
-      </Modal>
-      <Modal
-        open={panel === 'rules'}
-        onClose={goList}
-        ariaLabel={t('email.rules.title')}
-        width={SETTINGS_PANEL_WIDTH}
-        className={SETTINGS_PANEL_CLASS}
-        bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0"
-      >
-        <div className="h-full min-h-0"><RulesPage accountId={account.id} onBack={goList} /></div>
-      </Modal>
-      <Modal
-        open={panel === 'templates'}
-        onClose={goList}
-        ariaLabel={t('email.templates.title')}
-        width={SETTINGS_PANEL_WIDTH}
-        className={SETTINGS_PANEL_CLASS}
-        bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0"
-      >
-        <div className="h-full min-h-0"><TemplatesPage accountId={account.id} onBack={goList} /></div>
-      </Modal>
-      <Modal
-        open={panel === 'stats'}
-        onClose={goList}
-        ariaLabel={t('email.stats.title')}
-        width={SETTINGS_PANEL_WIDTH}
-        className={SETTINGS_PANEL_CLASS}
-        bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0"
-      >
-        <div className="h-full min-h-0"><StatsPage accountId={account.id} onBack={goList} /></div>
-      </Modal>
-      <Drawer
-        open={contactsOpen || panel === 'contacts'}
-        onClose={closeContactsDrawer}
-        side="right"
-        width={460}
-        ariaLabel={t('email.contacts.title')}
-      >
-        <ContactsPage onBack={closeContactsDrawer} onChanged={() => { void loadContacts({ silent: true }) }} />
-      </Drawer>
-      <ContactEditor
-        open={contactEditor.open}
-        contact={contactEditor.value}
-        onClose={() => setContactEditor({ open: false, value: null })}
-        onSaved={() => { void loadContacts({ silent: true }) }}
-      />
-      <GroupEditor
-        open={groupEditor.open}
-        group={groupEditor.value}
-        onClose={() => setGroupEditor({ open: false, value: null })}
-        onSaved={() => { void loadContacts({ silent: true }) }}
-      />
-    </div>
+    />
   )
 }
