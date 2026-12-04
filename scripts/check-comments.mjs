@@ -44658,6 +44658,7 @@ const allowed = new Map([
     "/** Read a response body, refusing to buffer more than `cap` bytes. */",
     "/** The remote hosts mail content may reach: neither the LAN nor a bare name may be dialled. */",
     "/** A remote https URL the worker may fetch for mail content, or null. */",
+    "/** A name that is safe inside a ZIP entry and unique among its siblings. */",
   ]],
   ["src/worker/routes/excalidraw-library.ts", [
     "/**\n * Only `libraries.excalidraw.com` may be fetched, and only for a `.excalidrawlib` path. The catalog and\n * the download endpoints both run with this app's credentials from Cloudflare's edge, so an unchecked URL\n * would turn them into a general-purpose proxy for whatever host a note or a hash fragment names.\n */",

@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono'
 import { LIMITS } from '@shared/constants'
+import { makeZip } from 'client-zip'
 import PostalMime from 'postal-mime'
 import {
   EMAIL_ATTACHMENT_TOTAL_MAX_BYTES,
@@ -1719,4 +1720,52 @@ emailRoutes.get('/files/:attachmentId', async (c) => {
   })
   if (range) headers.set('Content-Range', `bytes ${range.start}-${range.end}/${row.size}`)
   return new Response(object.body as BodyInit, { status: range ? 206 : 200, headers })
+})
+
+/** A name that is safe inside a ZIP entry and unique among its siblings. */
+function archiveEntryName(name: string, used: Set<string>): string {
+  const base = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 120) || 'attachment'
+  let candidate = base
+  let index = 2
+  while (used.has(candidate.toLowerCase())) {
+    const dot = base.lastIndexOf('.')
+    const stem = dot > 0 ? base.slice(0, dot) : base
+    const extension = dot > 0 ? base.slice(dot) : ''
+    candidate = `${stem} (${index})${extension}`
+    index += 1
+  }
+  used.add(candidate.toLowerCase())
+  return candidate
+}
+
+emailRoutes.get('/accounts/:id/emails/:messageId/attachments.zip', async (c) => {
+  const row = await requireAccount(c, c.req.param('id') ?? '')
+  const id = messageIdParam(c.req.param('messageId') ?? '')
+  if (!c.env.FILES) throw new ApiError(503, 'storage_unavailable', 'Email attachments require R2 storage')
+  const message = await emailMailbox(c.env, row.id).getEmail(id)
+  if (!message) throw messageNotFound()
+  const attachments = await messageAttachments(c.env, c.get('userId'), message)
+  const used = new Set<string>()
+  const files: { name: string, size: number, input: ReadableStream<Uint8Array> }[] = []
+  for (const attachment of attachments) {
+    if (attachment.contentId) continue
+    const file = await getEmailAttachmentFileRow(c.env.DB, c.get('userId'), attachment.id)
+    if (!file || file.storage !== 'r2') continue
+    const object = await c.env.FILES.get(file.object_key)
+    if (!object) continue
+    files.push({
+      name: archiveEntryName(file.filename, used),
+      size: file.size,
+      input: object.body as ReadableStream<Uint8Array>,
+    })
+  }
+  if (files.length === 0) throw attachmentNotFound()
+  const zipName = `${archiveEntryName(message.subject || 'attachments', new Set()).replace(/\.zip$/i, '')}.zip`
+  return new Response(makeZip(files), {
+    headers: {
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeContentDispositionFilename(zipName)}`,
+      'Cache-Control': 'private, no-store',
+    },
+  })
 })

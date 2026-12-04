@@ -14,12 +14,13 @@ import { senderLabel, messageFullDate, messageSnippet, emailAddresses } from './
 
 const EmailMarkdownBody = lazy(() => import('./EmailMarkdownBody').then((module) => ({ default: module.EmailMarkdownBody })))
 
-export function ThreadMessage({ message, expanded, onToggle, busy = false, markdown = false, remoteImages, onTrustRemoteImages, onSendDraft, onEditDraft, onDiscardDraft, onUnsubscribe }: {
+export function ThreadMessage({ message, expanded, onToggle, busy = false, markdown = false, accountId, remoteImages, onTrustRemoteImages, onSendDraft, onEditDraft, onDiscardDraft, onUnsubscribe }: {
   message: EmailMessage
   expanded: boolean
   onToggle: () => void
   busy?: boolean
   markdown?: boolean
+  accountId?: string
   remoteImages?: EmailRemoteImageSettings
   onTrustRemoteImages?: (address: string) => void
   onSendDraft?: (message: EmailMessage) => void
@@ -174,7 +175,13 @@ export function ThreadMessage({ message, expanded, onToggle, busy = false, markd
                 />
               )}
         </div>
-        <AttachmentList attachments={message.attachments} label={t('email.detail.attachments', { subject: message.subject })} />
+        <AttachmentList
+          attachments={message.attachments}
+          label={t('email.detail.attachments', { subject: message.subject })}
+          accountId={accountId}
+          messageId={message.id}
+          archiveName={message.subject || 'attachments'}
+        />
         {message.folderId === 'draft' && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button

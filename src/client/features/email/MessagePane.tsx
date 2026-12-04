@@ -671,6 +671,7 @@ export function MessagePane({
             expanded={expanded.has(message.id)}
             busy={busy}
             markdown={markdownOn}
+            accountId={account.id}
             remoteImages={normalizeEmailRemoteImages(account.settings)}
             onTrustRemoteImages={(address) => { void useEmailStore.getState().trustRemoteImages(account.id, address) }}
             onToggle={() => toggle(message.id)}

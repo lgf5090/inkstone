@@ -1938,6 +1938,13 @@ export const api = {
       )
       await saveResponseDownload(response, filename)
     },
+    downloadAttachmentsZip: async (id: string, messageId: string, fallbackName = 'attachments.zip') => {
+      const { response, filename } = await fetchDownload(
+        `/api/email/accounts/${encodeURIComponent(id)}/emails/${encodeURIComponent(messageId)}/attachments.zip`,
+        fallbackName,
+      )
+      await saveResponseDownload(response, filename)
+    },
   },
 
   todos: {

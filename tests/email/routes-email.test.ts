@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
+import { unzipSync } from 'fflate'
 import { Hono } from 'hono'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EMAIL_ATTACHMENT_TOTAL_MAX_BYTES, EMAIL_BODY_MAX_BYTES, EMAIL_FOLLOW_UP_MAX_MS, EMAIL_LEGACY_SIGNATURE_ID, EMAIL_SIGNATURES_MAX, EMAIL_SIGNATURE_NAME_MAX_CHARS, EMAIL_SIGNATURE_TEXT_MAX_CHARS, EMAIL_SNOOZE_MAX_MS, EMAIL_SUBJECT_MAX_CHARS, EMAIL_THREAD_MAX_MESSAGES, EMAIL_TRASH_RETENTION_MAX_DAYS, EMAIL_TRASH_RETENTION_MIN_DAYS, EMAIL_UNDO_SECONDS_MAX, EMAIL_VACATION_BODY_MAX_CHARS, EMAIL_VACATION_SUBJECT_MAX_CHARS } from '../../src/shared/email/model'
@@ -2564,6 +2565,30 @@ describe('email follow-up route', () => {
     const missing = await call('POST', `/accounts/${accountId}/emails/${newId()}/follow-up`, { at })
     expect(missing.status).toBe(404)
     expect((await errorOf(missing)).code).toBe('email_message_not_found')
+  })
+})
+
+describe('email attachment archive', () => {
+  it('packs every stored attachment into one ZIP named after the subject', async () => {
+    const messageId = newId()
+    seedMessage(messageId, { subject: 'Quarterly report: Q4' })
+    await seedAttachment({ emailId: messageId, filename: 'report.pdf' })
+    await seedAttachment({ emailId: messageId, filename: 'notes.txt', mime: 'text/plain' })
+
+    const response = await call('GET', `/accounts/${accountId}/emails/${messageId}/attachments.zip`)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('application/zip')
+    expect(response.headers.get('content-disposition')).toContain(`${encodeURIComponent('Quarterly report_ Q4.zip')}`)
+    const files = unzipSync(new Uint8Array(await response.arrayBuffer()))
+    expect(Object.keys(files).sort()).toEqual(['notes.txt', 'report.pdf'])
+    expect(new TextDecoder().decode(files['notes.txt'])).toBe('hello attachment bytes')
+  })
+
+  it('answers 404 when the message has no stored files', async () => {
+    const messageId = newId()
+    seedMessage(messageId)
+    expect((await call('GET', `/accounts/${accountId}/emails/${messageId}/attachments.zip`)).status).toBe(404)
+    expect((await call('GET', `/accounts/${accountId}/emails/${newId()}/attachments.zip`)).status).toBe(404)
   })
 })
 
