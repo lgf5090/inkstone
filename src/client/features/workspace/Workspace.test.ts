@@ -253,7 +253,7 @@ describe('workspace status bar folder path', () => {
 
     await act(() => root.render(createElement(Workspace)))
 
-    const stops = [...container.querySelectorAll('footer button')]
+    const stops = [...container.querySelectorAll<HTMLButtonElement>('footer button')]
       .filter((button) => ['Projects', 'Q4'].includes(button.textContent ?? ''))
     expect(stops.map((button) => button.textContent)).toEqual(['Projects', 'Q4'])
 
