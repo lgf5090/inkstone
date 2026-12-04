@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeNotesShellLayout } from './notes-shell-layout'
+import { computeNotesShellLayout, notesShellWidthHint } from './notes-shell-layout'
 
 const base = {
   width: 1440,
@@ -70,5 +70,67 @@ describe('notes shell responsive layout', () => {
       showWorkspaceSplit: false,
       workspaceWidth: 644,
     })
+  })
+})
+
+describe('notes shell width hints', () => {
+  it('says nothing while every requested column is on screen', () => {
+    expect(notesShellWidthHint({
+      dockRequested: true,
+      dockShown: true,
+      listRequested: true,
+      listShown: true,
+      splitActive: false,
+    })).toBeNull()
+  })
+
+  it('offers to close the split before giving up the dock', () => {
+    expect(notesShellWidthHint({
+      dockRequested: true,
+      dockShown: false,
+      listRequested: true,
+      listShown: true,
+      splitActive: true,
+    })).toEqual({ blocked: 'dock', action: 'close-split' })
+  })
+
+  it('offers the note list when the dock is all that stands in its way', () => {
+    expect(notesShellWidthHint({
+      dockRequested: true,
+      dockShown: false,
+      listRequested: true,
+      listShown: true,
+      splitActive: false,
+    })).toEqual({ blocked: 'dock', action: 'hide-list' })
+  })
+
+  it('falls back to the default dock width when nothing else can move', () => {
+    expect(notesShellWidthHint({
+      dockRequested: true,
+      dockShown: false,
+      listRequested: false,
+      listShown: false,
+      splitActive: false,
+    })).toEqual({ blocked: 'dock', action: 'reset-dock' })
+  })
+
+  it('offers to hide the dock when it is what pushed the list out', () => {
+    expect(notesShellWidthHint({
+      dockRequested: true,
+      dockShown: true,
+      listRequested: true,
+      listShown: false,
+      splitActive: false,
+    })).toEqual({ blocked: 'list', action: 'hide-dock' })
+  })
+
+  it('names the list as the loss when a split hides it', () => {
+    expect(notesShellWidthHint({
+      dockRequested: false,
+      dockShown: false,
+      listRequested: true,
+      listShown: false,
+      splitActive: true,
+    })).toEqual({ blocked: 'list', action: 'close-split' })
   })
 })

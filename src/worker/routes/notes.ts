@@ -665,6 +665,12 @@ notesRoutes.get('/:id/versions/:versionId', async (c) => {
   })
 })
 
+notesRoutes.delete('/:id/versions/:versionId', async (c) => {
+  const deleted = await store(c).deleteVersion(c.req.param('id'), c.req.param('versionId'))
+  if (!deleted) throw ApiError.notFound('Version not found')
+  return c.json({ ok: true })
+})
+
 notesRoutes.post('/:id/versions/:versionId/restore', async (c) => {
   const userId = c.get('userId')
   const id = c.req.param('id')

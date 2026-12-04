@@ -101,6 +101,22 @@ describe('notes routes', () => {
     expect(response.status).toBe(400)
   })
 
+  it('deletes one version without touching the note, and says so twice', async () => {
+    const created = await (await call('POST', '/', { title: 'Snapshots', content: 'first' })).json() as { id: string }
+    await call('PATCH', `/${created.id}`, { rev: 1, content: 'second' })
+    const listed = await (await call('GET', `/${created.id}/versions`)).json() as { versions: { id: string }[] }
+    expect(listed.versions.length).toBeGreaterThan(0)
+
+    const removed = await call('DELETE', `/${created.id}/versions/${listed.versions[0]!.id}`)
+
+    expect(removed.status).toBe(200)
+    const after = await (await call('GET', `/${created.id}/versions`)).json() as { versions: { id: string }[] }
+    expect(after.versions.some((version) => version.id === listed.versions[0]!.id)).toBe(false)
+    const note = await (await call('GET', `/${created.id}`)).json() as { content: string }
+    expect(note.content).toBe('second')
+    expect((await call('DELETE', `/${created.id}/versions/${listed.versions[0]!.id}`)).status).toBe(404)
+  })
+
   it('empties the trash only after the retention window has passed', async () => {
     const stale = await (await call('POST', '/', { title: 'Stale', content: 'old' })).json() as { id: string }
     const fresh = await (await call('POST', '/', { title: 'Fresh', content: 'new' })).json() as { id: string }

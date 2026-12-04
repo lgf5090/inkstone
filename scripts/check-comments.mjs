@@ -15611,6 +15611,8 @@ const allowed = new Map([
     "// and a reader who closed the outline before visiting another notebook does not want it",
     "// reopened by coming back.",
     "/* The assistant's column belongs to the notebook's frame rather than to one pane, so it keeps\n            its thread while the reader moves between notes — and it is not drawn on a phone, where the\n            assistant has a tab of its own and a third column would be a slice of the page. */",
+    "// Narrow widths used to swallow the assistant dock or the note list without a word, so the",
+    "// toggle looked broken. Say which column gave way, and offer the cheapest way to get it back.",
   ]],
   ["src/client/features/shell/AppTabHost.tsx", [
     "/**\n * The frame the app tabs live in: the rail on the left, one container on the right.\n *\n * The sync engine belongs here rather than to the notebook, because it keeps the account rather\n * than a screen. Mounted one level above the tab switch it stays up while the reader moves between\n * containers, so a vault does not go quiet every time someone looks at another app.\n */",
@@ -15662,6 +15664,9 @@ const allowed = new Map([
     "/** The tab an address belongs to. Anything unrecognised answers with the notebook. */",
     "/** Containers that own their own sub-addresses, so a deep link stays on the tab that made it. */",
     "/**\n * The app tabs, as data: one entry per button on the left rail, and the one place that knows\n * which URL path belongs to which container.\n *\n * The notebook and the assistant have implementations; the rest answer to a real path and show their\n * placeholder, so adding an app means writing its component and naming it in the host's container\n * list — the rail, the router and the deploy config already carry it.\n *\n * A new `path` has to be added to `run_worker_first` in both wrangler configs as well, or the\n * document served at that address comes from the asset layer's SPA fallback and never picks up the\n * worker's Content-Security-Policy. tests/app-tab-routes.test.ts is what says so out loud.\n */",
+  ]],
+  ["src/client/features/shell/notes-shell-layout.ts", [
+    "/**\n * Which column narrow widths swallowed, and the cheapest way to win it back.\n *\n * The layout drops the assistant dock before the note list, so a suppressed request means the shell\n * never had the room in the first place; silence there reads as a broken toggle.\n */",
   ]],
   ["src/client/features/sidebar/ExplorerNote.tsx", [
     "// Every explorer row subscribes to several store slices; without memoising the row, a note",
@@ -21485,6 +21490,9 @@ const allowed = new Map([
   ["src/client/features/workspace/VersionsPanel.tsx", [
     "// The middle is only materialized when the LCS actually needs it; the unchanged head and",
     "// tail used to cost one object per line of the whole file (60k) before being truncated.",
+    "// Without a chosen baseline the selected snapshot is compared with the text in the editor, which",
+    "// is the default question. Picking a second snapshot answers the other one: how did these two",
+    "// revisions of the note differ, without the current draft standing in between.",
   ]],
   ["src/client/features/workspace/Workspace.test.ts", [
     "/**\n * The props the workspace hands the editor, from the stand-in that takes the real one's place.\n *\n * The editor itself is a CodeMirror surface the workspace tests have no business mounting; what is worth\n * pinning from here is the one decision the workspace makes about it, so the stand-in keeps the props it\n * was given. `live` and `value` stay read through the DOM, as the cases above already do.\n */",
@@ -43655,6 +43663,7 @@ const allowed = new Map([
     "// not the reader editing their memory or reopening a thread, and it should not reorder either list.",
     "// The run row is the account's history of what a schedule did, so it stays while the pointer to the",
     "// note that no longer exists goes.",
+    "/** Drop one revision the author no longer wants kept; the live note is untouched. */",
   ]],
   ["src/worker/project/archive.ts", [
     "// Not a ZIP: the reference's v1 export is a single JSON object with a blocks array.",
