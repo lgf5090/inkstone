@@ -12,6 +12,36 @@ import {
 import { addSecurityHeaders, createErrorResponse } from '../utils/security'
 import type { RequestTraits } from '../utils/validation'
 
+const ERROR_BODY_LIMIT_BYTES = 64 * 1024
+
+async function readTextWithinLimit(response: Response, limit = ERROR_BODY_LIMIT_BYTES): Promise<string> {
+  if (!response.body) return ''
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let text = ''
+  let size = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > limit) {
+        await reader.cancel()
+        break
+      }
+      text += decoder.decode(value, { stream: true })
+    }
+    text += decoder.decode()
+  } catch (error) {
+    console.warn(
+      '[xget] Failed to read an upstream error body:',
+      error instanceof Error ? error.name : 'unknown error',
+    )
+    await reader.cancel().catch(() => undefined)
+  }
+  return text
+}
+
 function isWithinRewriteLimit(response: Response): boolean {
   const rawContentLength = response.headers.get('Content-Length')
   if (rawContentLength === null) return false
@@ -34,10 +64,10 @@ async function finalizeErrorResponse({
     if (!response.headers.has('WWW-Authenticate')) {
       const isCustomError =
         response.headers.get('content-type') === 'application/json' &&
-        (await response.clone().text()).includes('UNAUTHORIZED')
+        (await readTextWithinLimit(response.clone())).includes('UNAUTHORIZED')
 
       if (!isCustomError) {
-        const errorText = await response.text().catch(() => '')
+        const errorText = await readTextWithinLimit(response)
         return createErrorResponse(
           `Authentication required for this container registry resource. This may be a private repository. Original error: ${errorText}`,
           401,
@@ -52,7 +82,7 @@ async function finalizeErrorResponse({
     return response
   }
 
-  const errorText = await response.text().catch(() => 'Unknown error')
+  const errorText = (await readTextWithinLimit(response)) || 'Unknown error'
   return createErrorResponse(
     `Upstream server error (${response.status}): ${errorText}`,
     response.status,

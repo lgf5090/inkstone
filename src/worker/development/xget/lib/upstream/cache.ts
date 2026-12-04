@@ -47,6 +47,10 @@ export async function tryReadCachedResponse({
     return null
   }
 
+  // Cache API stores whole responses, not byte ranges. Answering a Range request from a cached
+  // 200 would send the full file to a client that asked for a slice, so let the upstream serve it.
+  if (request.headers.get('Range')) return null
+
   try {
     const cacheKey = new Request(cacheTargetUrl, { method: 'GET', headers: request.headers })
     const cachedResponse = await cache.match(cacheKey)
@@ -55,20 +59,6 @@ export async function tryReadCachedResponse({
       return cachedResponse
     }
 
-    const rangeHeader = request.headers.get('Range')
-    if (!rangeHeader) return null
-
-    const fullContentKey = new Request(cacheTargetUrl, {
-      method: 'GET',
-      headers: new Headers(
-        [...request.headers.entries()].filter(([key]) => key.toLowerCase() !== 'range'),
-      ),
-    })
-    const fullCachedResponse = await cache.match(fullContentKey)
-    if (fullCachedResponse) {
-      monitor.mark('cache_hit_full_content')
-      return fullCachedResponse
-    }
   } catch (error) {
     console.warn(
       '[xget] Cache API read failed:',

@@ -366,6 +366,9 @@ async function executeFetch({
         contentLength = rangeResponse.headers.get('Content-Length')
       }
 
+      // The probe only needed the header; dropping the stream keeps a large body off the wire.
+      await rangeResponse.body?.cancel().catch(() => undefined)
+
       if (contentLength) {
         const headHeaders = new Headers(response.headers)
         headHeaders.set('Content-Length', contentLength)
