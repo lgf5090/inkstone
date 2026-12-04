@@ -2,7 +2,7 @@ import type { EditorView } from '@codemirror/view'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import { beforeAll } from 'vitest'
 import { describe, expect, it } from 'vitest'
-import { completeCodeFenceOnEnter, completeColonFenceOnEnter, insertDiagramCode, insertMathBlock, insertRenderedTemplate, setHeading, toggleComment } from './commands'
+import { completeCodeFenceOnEnter, completeColonFenceOnEnter, insertDiagramCode, insertMathBlock, insertRenderedTemplate, setHeading, smartEnter, toggleComment } from './commands'
 import { parseKanbanBody } from '../lib/markdown/kanban/body'
 import { convertChartBody, detectChartMode } from '../lib/markdown/chart'
 import { CHART_TEMPLATES, KANBAN_TEMPLATES } from './diagram-templates'
@@ -20,8 +20,16 @@ function runFenceCompletion(doc: string, cursor = doc.length) {
   return { handled, state: next }
 }
 
-describe('completeCodeFenceOnEnter', () => {
-  it('adds a closing fence and places the cursor inside a new code block', () => {
+describe('smartEnter', () => {
+  it('continues a list whose task carries a status other than a checkbox', () => {
+    const doc = '- [/] doing'
+    let state = EditorState.create({ doc, selection: EditorSelection.cursor(doc.length) })
+    smartEnter({ state, dispatch: (transaction) => { state = transaction.state } })
+    expect(state.doc.toString()).toBe('- [/] doing\n- [ ] ')
+  })
+})
+
+describe('completeCodeFenceOnEnter', () => {  it('adds a closing fence and places the cursor inside a new code block', () => {
     const result = runFenceCompletion('```ts')
 
     expect(result.handled).toBe(true)

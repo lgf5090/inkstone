@@ -333,6 +333,12 @@ export function MarkdownBody({
   }
 
   const onContentKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const interactive = (event.target as HTMLElement).closest<HTMLElement>('[data-wikilink], [data-block-ref], [data-tag]')
+    if (interactive && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault()
+      interactive.click()
+      return
+    }
     const tab = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-tab-button]')
     if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
     event.preventDefault()

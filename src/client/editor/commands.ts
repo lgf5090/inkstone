@@ -807,7 +807,7 @@ function insertPrefixedBlock(text: string, cursorOffset: number): StateCommand {
         return true;
     };
 }
-const LIST_RE = /^(\s*)([-*+]|\d+[.)])(\s+)(\[[ xX]\]\s+)?(.*)$/;
+const LIST_RE = /^(\s*)([-*+]|\d+[.)])(\s+)(\[[^\]]\]\s+)?(.*)$/;
 const FENCE_RE = /^[ \t]{0,3}(`{3,}|~{3,})(.*)$/;
 
 export const completeCodeFenceOnEnter: StateCommand = ({ state, dispatch }) => {
@@ -983,7 +983,7 @@ export const toggleTaskDone: Command = (view) => {
     return true;
 };
 function taskMarker(line: string): RegExpExecArray | null {
-    return /^((?:[ \t]*>[ \t]?)*[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[)([ xX])(\])/.exec(line);
+    return /^((?:[ \t]*>[ \t]?)*[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[)([^\]])(\])/.exec(line);
 }
 
 function selectedLineBounds(state: EditorState, range: SelectionRange): {
