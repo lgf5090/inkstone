@@ -11,6 +11,7 @@ import {
 } from '@shared/email/folders'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
+import { isImeComposing } from '../../lib/ime'
 import { Button, IconButton, SectionLabel } from '../../components/primitives'
 import { FilterInput } from '../../components/FilterInput'
 import { Tooltip, confirm, prompt } from '../../components/overlay'
@@ -358,6 +359,7 @@ export function FolderSidebar({
                   autoFocus
                   className="mt-0"
                   onKeyDown={(event) => {
+                    if (isImeComposing(event)) return
                     if (event.key === 'Escape' && !folderQuery.trim()) setFolderFilterOpen(false)
                   }}
                 />

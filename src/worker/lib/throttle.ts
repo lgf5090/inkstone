@@ -206,6 +206,72 @@ export async function clearLoginFailures(
     .run()
 }
 
+export async function releaseAttemptKey(db: D1Database, key: string): Promise<void> {
+  await db.prepare('DELETE FROM login_attempts WHERE key = ?1').bind(key).run()
+}
+
+// A single named lease: it lands only when no live lock holds the same key, so two callers preparing
+// the same expensive operation cannot both proceed.
+export async function acquireAttemptLease(
+  db: D1Database,
+  options: { key: string; ttlMs: number },
+): Promise<boolean> {
+  const now = Date.now()
+  const acquired = await db
+    .prepare(
+      `INSERT INTO login_attempts (key, fails, last_fail_at, locked_until)
+       VALUES (?1, 1, ?2, ?3)
+       ON CONFLICT(key) DO UPDATE SET
+         fails = 1,
+         last_fail_at = ?2,
+         locked_until = ?3
+       WHERE login_attempts.locked_until IS NULL OR login_attempts.locked_until <= ?2
+       RETURNING key`,
+    )
+    .bind(options.key, now, now + options.ttlMs)
+    .first<{ key: string }>()
+  return acquired?.key === options.key
+}
+
+// Concurrent work that must not exceed a fixed count reuses the budget table as a lease table: stale
+// leases in the prefix range are reclaimed, and the insert only lands while the live count is below
+// the limit. Keeping the two statements together is what makes the count-then-insert atomic.
+export async function acquireAttemptSlot(
+  db: D1Database,
+  options: { key: string; prefix: string; limit: number; ttlMs: number },
+): Promise<boolean> {
+  const now = Date.now()
+  const highKey = `${options.prefix}\uffff`
+  const staleBefore = now - options.ttlMs
+  const results = await db.batch([
+    db
+      .prepare(
+        `DELETE FROM login_attempts
+          WHERE key >= ?1 AND key < ?2 AND last_fail_at < ?3`,
+      )
+      .bind(options.prefix, highKey, staleBefore),
+    db
+      .prepare(
+        `INSERT INTO login_attempts (key, fails, last_fail_at, locked_until)
+         SELECT ?1, 1, ?2, ?3
+          WHERE (SELECT COUNT(*) FROM login_attempts
+                  WHERE key >= ?4 AND key < ?5 AND last_fail_at >= ?6) < ?7
+         RETURNING key`,
+      )
+      .bind(
+        options.key,
+        now,
+        now + options.ttlMs,
+        options.prefix,
+        highKey,
+        staleBefore,
+        options.limit,
+      ),
+  ])
+  const acquired = (results[1]?.results?.[0] as { key?: string } | undefined)?.key
+  return acquired === options.key
+}
+
 /**
  * Count budget rows whose key falls in `[lowKey, highKey)` and were touched at or after `since`.
  *

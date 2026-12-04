@@ -7,6 +7,7 @@ export interface XgetPlatform {
   category: XgetCategory
   hosts: readonly string[]
   example: string
+  rootResource?: boolean
 }
 
 export const XGET_PLATFORMS: readonly XgetPlatform[] = [
@@ -225,6 +226,7 @@ export const XGET_PLATFORMS: readonly XgetPlatform[] = [
     category: 'package',
     hosts: ['crates.io'],
     example: '/serde/1.0.0/download',
+    rootResource: true,
   },
   {
     key: 'packagist',
@@ -263,7 +265,7 @@ export const XGET_PLATFORMS: readonly XgetPlatform[] = [
     name: 'Fedora',
     upstreamBase: 'https://mirrors.kernel.org/fedora',
     category: 'linux',
-    hosts: ['mirrors.kernel.org'],
+    hosts: ['mirrors.kernel.org', 'dl.fedoraproject.org'],
     example: '/releases/43/Everything/x86_64/os/Packages/n/nginx-1.28.0-3.fc43.x86_64.rpm',
   },
   {
@@ -576,7 +578,7 @@ export const XGET_PLATFORMS: readonly XgetPlatform[] = [
     upstreamBase: 'https://mcr.microsoft.com',
     category: 'registry',
     hosts: ['mcr.microsoft.com'],
-    example: '/v2/microsoft/dotnet/manifests/latest',
+    example: '/v2/dotnet/runtime/manifests/8.0',
   },
   {
     key: 'cr-ecr',

@@ -371,7 +371,10 @@ describe('DDL preview dismissal', () => {
     await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
     await act(async () => dialog.parentElement!.firstElementChild!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
-    await click(t('common.close'))
+    const close = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (element) => element.getAttribute('aria-label') === t('common.close'),
+    )
+    expect(close).toBeUndefined()
 
     expect(onClose).not.toHaveBeenCalled()
     expect(document.querySelector('[role="dialog"]')).not.toBeNull()

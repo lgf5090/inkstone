@@ -2,6 +2,7 @@
 import { xgetPathPrefix, xgetRegistryPlatformForAuthPath } from '@shared/development/xget/catalog'
 import type { XgetConfig } from '../config'
 import { SORTED_PLATFORMS } from '../routing/platform-index'
+import { assertSafeOutboundUrl, fetchWithSafeRedirects } from '../upstream/outbound'
 import { createErrorResponse } from '../utils/security'
 
 export interface WwwAuthenticate {
@@ -14,15 +15,11 @@ function logError(scope: string, error: unknown): void {
 }
 
 function parseSecureUrl(value: string, label: string): URL {
-  let parsed: URL
   try {
-    parsed = new URL(value)
-  } catch {
-    throw new Error(`${label} is not a valid URL`)
+    return assertSafeOutboundUrl(value, label)
+  } catch (error) {
+    throw new Error(error instanceof Error ? error.message : `${label} is not a valid URL`)
   }
-  if (parsed.protocol !== 'https:') throw new Error(`${label} must use https`)
-  if (parsed.username || parsed.password) throw new Error(`${label} must not include credentials`)
-  return parsed
 }
 
 async function fetchWithTimeout(
@@ -30,7 +27,7 @@ async function fetchWithTimeout(
   init: RequestInit,
   timeoutSeconds: number,
 ): Promise<Response> {
-  return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutSeconds * 1000) })
+  return fetchWithSafeRedirects(url, { ...init, signal: AbortSignal.timeout(timeoutSeconds * 1000) })
 }
 
 export function parseAuthenticate(authenticateStr: string): WwwAuthenticate {
@@ -210,7 +207,7 @@ export async function handleDockerAuth(
   try {
     v2Response = await fetchWithTimeout(
       v2Url,
-      { method: 'GET', redirect: 'follow' },
+      { method: 'GET' },
       config.TIMEOUT_SECONDS,
     )
   } catch (error) {

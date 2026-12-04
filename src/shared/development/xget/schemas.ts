@@ -21,6 +21,10 @@ export const XgetTokenSchema = z.object({
   token: z.string().max(256),
 })
 
+export const XgetTokenTestSchema = z.object({
+  token: z.string().max(256).optional(),
+})
+
 export const XgetTestPathSchema = z.object({
   path: z.string().min(1).max(8192),
 })

@@ -12,6 +12,44 @@ export function getDefaultCache(): Cache | null {
   return storage?.default ?? null
 }
 
+// The same predicate answers two questions: whether to read the cache, and whether the response
+// about to be built may be labelled MISS instead of BYPASS.
+export function isCacheReadEligible({
+  cache,
+  cachePolicy,
+  canUseCache,
+  hasSensitiveHeaders,
+  request,
+  requestContext,
+}: {
+  cache: Cache | null
+  cachePolicy?: { allowCacheApi: boolean }
+  canUseCache: boolean
+  hasSensitiveHeaders: boolean
+  request: Request
+  requestContext: RequestTraits
+}): boolean {
+  const { isAI, isDocker, isGit, isGitLFS, isHF } = requestContext
+
+  if (
+    !cache ||
+    (cachePolicy && !cachePolicy.allowCacheApi) ||
+    !canUseCache ||
+    isGit ||
+    isGitLFS ||
+    isDocker ||
+    isAI ||
+    isHF ||
+    hasSensitiveHeaders
+  ) {
+    return false
+  }
+
+  // Cache API stores whole responses, not byte ranges. Answering a Range request from a cached
+  // 200 would send the full file to a client that asked for a slice, so let the upstream serve it.
+  return request.headers.get('Range') === null
+}
+
 export async function tryReadCachedResponse({
   cache,
   cacheTargetUrl,
@@ -31,18 +69,16 @@ export async function tryReadCachedResponse({
   request: Request
   requestContext: RequestTraits
 }): Promise<Response | null> {
-  const { isAI, isDocker, isGit, isGitLFS, isHF } = requestContext
-
   if (
     !cache ||
-    (cachePolicy && !cachePolicy.allowCacheApi) ||
-    !canUseCache ||
-    isGit ||
-    isGitLFS ||
-    isDocker ||
-    isAI ||
-    isHF ||
-    hasSensitiveHeaders
+    !isCacheReadEligible({
+      cache,
+      cachePolicy,
+      canUseCache,
+      hasSensitiveHeaders,
+      request,
+      requestContext,
+    })
   ) {
     return null
   }
@@ -55,20 +91,6 @@ export async function tryReadCachedResponse({
       return cachedResponse
     }
 
-    const rangeHeader = request.headers.get('Range')
-    if (!rangeHeader) return null
-
-    const fullContentKey = new Request(cacheTargetUrl, {
-      method: 'GET',
-      headers: new Headers(
-        [...request.headers.entries()].filter(([key]) => key.toLowerCase() !== 'range'),
-      ),
-    })
-    const fullCachedResponse = await cache.match(fullContentKey)
-    if (fullCachedResponse) {
-      monitor.mark('cache_hit_full_content')
-      return fullCachedResponse
-    }
   } catch (error) {
     console.warn(
       '[xget] Cache API read failed:',

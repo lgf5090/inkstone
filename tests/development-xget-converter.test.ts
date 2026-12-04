@@ -4,6 +4,7 @@ import { XGET_PLATFORMS } from '../src/shared/development/xget/catalog'
 import {
   buildProxyUrl,
   detectPlatform,
+  detectProxyUrl,
   proxyPathFromUpstreamUrl,
   upstreamUrlForPlatformPath,
 } from '../src/client/features/development/xget/utils/commands'
@@ -12,6 +13,42 @@ import { resolveProxyTarget } from '../src/worker/development/xget/lib/app/handl
 const BASE = 'https://proxy.example/api/development/xget'
 
 describe('the Xget URL converter', () => {
+  it('reverses an accelerated link back to the upstream it maps to', () => {
+    expect(
+      detectProxyUrl('https://inkstone.test/api/development/xget/gh/microsoft/vscode?tab=readme'),
+    ).toMatchObject({
+      platform: { key: 'gh' },
+      upstreamUrl: 'https://github.com/microsoft/vscode?tab=readme',
+      proxyPath: '/microsoft/vscode',
+    })
+    expect(
+      detectProxyUrl('https://xget.example/crates/serde/1.0.0/download')?.upstreamUrl,
+    ).toBe('https://crates.io/api/v1/crates/serde/1.0.0/download')
+    expect(detectProxyUrl('https://xget.example/crates')?.upstreamUrl).toBe(
+      'https://crates.io/api/v1/crates',
+    )
+  })
+
+  it('refuses to read a platform prefix out of an ordinary site path', () => {
+    expect(detectProxyUrl('https://example.com/gh/microsoft/vscode')).toBeNull()
+    expect(detectProxyUrl('https://github.com/microsoft/vscode')).toBeNull()
+    expect(detectProxyUrl('not a url')).toBeNull()
+    expect(detectProxyUrl('https://xget.example/gh')).toBeNull()
+  })
+
+  it('converts the crates root into its registry API entry point', () => {
+    const detected = detectPlatform('https://crates.io')
+    expect(detected?.platform.key).toBe('crates')
+    const proxyPath = proxyPathFromUpstreamUrl(detected!.platform, detected!.url.pathname)
+    const converted = buildProxyUrl(BASE, 'crates', proxyPath)
+    expect(converted).toBe(`${BASE}/crates/`)
+    expect(resolveProxyTarget('/crates/', {})).toMatchObject({
+      ok: true,
+      platform: 'crates',
+      targetUrl: 'https://crates.io/api/v1/crates',
+    })
+  })
+
   it('round-trips every platform example through detect, convert and resolve', () => {
     expect(XGET_PLATFORMS).toHaveLength(84)
     for (const platform of XGET_PLATFORMS) {

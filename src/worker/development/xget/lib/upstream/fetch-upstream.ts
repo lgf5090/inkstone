@@ -20,7 +20,7 @@ import { stripOutboundRequestHeaders } from '../utils/headers'
 import type { PerformanceMonitor } from '../utils/performance'
 import { createErrorResponse } from '../utils/security'
 import type { RequestTraits } from '../utils/validation'
-import type { CachePolicy } from './cache-policy'
+import { fetchWithSafeRedirects } from './outbound'
 
 const MEDIA_FILE_PATTERN =
   /\.(mp4|avi|mkv|mov|wmv|flv|webm|mp3|wav|flac|aac|ogg|jpg|jpeg|png|gif|bmp|svg|pdf|zip|rar|7z|tar|gz|bz2|xz)$/i
@@ -275,8 +275,6 @@ export async function prepareRequestBody(
 
 function createFetchOptions({
   authorization,
-  cachePolicy,
-  config,
   platform,
   request,
   requestContext,
@@ -284,8 +282,6 @@ function createFetchOptions({
   targetUrl,
 }: {
   authorization: string | null
-  cachePolicy?: Pick<CachePolicy, 'allowFetchCache' | 'edgeTtl'>
-  config: XgetConfig
   platform: string
   request: Request
   requestContext: RequestTraits & { url: URL }
@@ -296,7 +292,7 @@ function createFetchOptions({
   const fetchOptions: RequestInit = {
     method: request.method,
     headers: new Headers(),
-    redirect: 'follow',
+    redirect: 'manual',
   }
   const requestHeaders = fetchOptions.headers as Headers
 
@@ -309,17 +305,6 @@ function createFetchOptions({
     if (isHF) configureHuggingFaceHeaders(requestHeaders, request)
 
     return { fetchOptions, requestHeaders }
-  }
-
-  if (!cachePolicy || cachePolicy.allowFetchCache) {
-    Object.assign(fetchOptions, {
-      cf: {
-        http3: true,
-        cacheTtl: cachePolicy ? cachePolicy.edgeTtl : config.CACHE_DURATION,
-        cacheEverything: true,
-        preconnect: true,
-      },
-    })
   }
 
   requestHeaders.set('Accept-Encoding', 'gzip, deflate, br')
@@ -345,64 +330,28 @@ function createFetchOptions({
   return { fetchOptions, requestHeaders }
 }
 
-async function followDockerRedirectIfNeeded(
-  response: Response,
-  targetUrl: string,
-  finalFetchOptions: RequestInit,
-): Promise<Response> {
-  if (![301, 302, 303, 307, 308].includes(response.status)) return response
-
-  const location = response.headers.get('Location')
-  if (!location) return response
-
-  let locationUrl: URL
-  try {
-    locationUrl = new URL(location, targetUrl)
-  } catch {
-    console.warn('[xget] Docker redirect target is invalid')
-    return response
-  }
-  if (locationUrl.protocol !== 'https:' && locationUrl.protocol !== 'http:') {
-    console.warn('[xget] Docker redirect target uses an unsupported protocol')
-    return response
-  }
-
-  const redirectHeaders = new Headers(finalFetchOptions.headers as Headers)
-  redirectHeaders.delete('Authorization')
-
-  return await fetch(locationUrl, {
-    ...finalFetchOptions,
-    headers: redirectHeaders,
-    redirect: 'follow',
-  })
-}
-
 async function executeFetch({
   fetchOptions,
   request,
-  requestContext,
   requestHeaders,
   targetUrl,
 }: {
   fetchOptions: RequestInit
   request: Request
-  requestContext: { isDocker: boolean }
   requestHeaders: Headers
   targetUrl: string
 }): Promise<Response> {
-  const finalFetchOptions: RequestInit = { ...fetchOptions, signal: fetchOptions.signal }
-  if (requestContext.isDocker) finalFetchOptions.redirect = 'manual'
-
-  let response: Response
+  const finalFetchOptions: RequestInit = { ...fetchOptions, signal: fetchOptions.signal, redirect: 'manual' }
+  const upstreamUrl = new URL(targetUrl)
 
   if (request.method === 'HEAD') {
-    response = await fetch(targetUrl, finalFetchOptions)
+    const response = await fetchWithSafeRedirects(upstreamUrl, finalFetchOptions)
 
     if (response.ok && !response.headers.get('Content-Length')) {
       const rangeHeaders = new Headers(requestHeaders)
       rangeHeaders.set('Range', 'bytes=0-0')
 
-      const rangeResponse = await fetch(targetUrl, {
+      const rangeResponse = await fetchWithSafeRedirects(upstreamUrl, {
         ...finalFetchOptions,
         method: 'GET',
         headers: rangeHeaders,
@@ -417,25 +366,24 @@ async function executeFetch({
         contentLength = rangeResponse.headers.get('Content-Length')
       }
 
+      // The probe only needed the header; dropping the stream keeps a large body off the wire.
+      await rangeResponse.body?.cancel().catch(() => undefined)
+
       if (contentLength) {
         const headHeaders = new Headers(response.headers)
         headHeaders.set('Content-Length', contentLength)
-        response = new Response(null, {
+        return new Response(null, {
           status: response.status,
           statusText: response.statusText,
           headers: headHeaders,
         })
       }
     }
-  } else {
-    response = await fetch(targetUrl, finalFetchOptions)
+
+    return response
   }
 
-  if (requestContext.isDocker) {
-    response = await followDockerRedirectIfNeeded(response, targetUrl, finalFetchOptions)
-  }
-
-  return response
+  return await fetchWithSafeRedirects(upstreamUrl, finalFetchOptions)
 }
 
 async function retryDockerWithAnonymousToken({
@@ -479,11 +427,7 @@ async function retryDockerWithAnonymousToken({
             redirect: 'manual',
           }
 
-          const retryResponse = await followDockerRedirectIfNeeded(
-            await fetch(targetUrl, retryOptions),
-            targetUrl,
-            retryOptions,
-          )
+          const retryResponse = await fetchWithSafeRedirects(new URL(targetUrl), retryOptions)
 
           if (retryResponse.ok) return retryResponse
         }
@@ -501,7 +445,6 @@ async function retryDockerWithAnonymousToken({
 
 export async function fetchUpstreamResponse({
   authorization,
-  cachePolicy,
   canUseCache,
   config,
   effectivePath,
@@ -513,7 +456,6 @@ export async function fetchUpstreamResponse({
   targetUrl,
 }: {
   authorization: string | null
-  cachePolicy?: Pick<CachePolicy, 'allowFetchCache' | 'edgeTtl'>
   canUseCache: boolean
   config: XgetConfig
   effectivePath: string
@@ -538,12 +480,11 @@ export async function fetchUpstreamResponse({
   const streamingBody = preparedBody.buffered
     ? undefined
     : (preparedBody.body as ReadableStream<Uint8Array>)
-  const canRetryBody = preparedBody.buffered
+  const canRetryRequest =
+    preparedBody.buffered && (request.method === 'GET' || request.method === 'HEAD')
 
   const { fetchOptions, requestHeaders } = createFetchOptions({
     authorization,
-    cachePolicy,
-    config,
     platform,
     request,
     requestContext,
@@ -589,7 +530,6 @@ export async function fetchUpstreamResponse({
       response = await executeFetch({
         fetchOptions: attemptOptions,
         request,
-        requestContext,
         requestHeaders,
         targetUrl,
       })
@@ -599,7 +539,11 @@ export async function fetchUpstreamResponse({
         break
       }
 
-      if (requestContext.isDocker && response.status === 401) {
+      if (
+        requestContext.isDocker &&
+        (request.method === 'GET' || request.method === 'HEAD') &&
+        response.status === 401
+      ) {
         monitor.mark('docker_auth_challenge')
         response = await retryDockerWithAnonymousToken({
           effectivePath,
@@ -621,7 +565,7 @@ export async function fetchUpstreamResponse({
         break
       }
 
-      if (!canRetryBody) {
+      if (!canRetryRequest) {
         monitor.mark('streaming_body_no_retry')
         break
       }
@@ -649,7 +593,7 @@ export async function fetchUpstreamResponse({
         error instanceof Error ? error.name : 'unknown error',
       )
 
-      if (!canRetryBody || attempts >= config.MAX_RETRIES) {
+      if (!canRetryRequest || attempts >= config.MAX_RETRIES) {
         response = createErrorResponse('Upstream request failed', 502)
         responseGeneratedLocally = true
         break

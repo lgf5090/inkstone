@@ -56,6 +56,11 @@ async function openPanel() {
     await act(() => root.render(createElement(Fragment, null,
         createElement(ConfirmHost),
         createElement(ManageFoldersPanel, { onClose: close }))));
+    // The dialog places its opening focus on the next animation frame; clicking before that frame runs
+    // would hand the caret back to the dialog's initial target and blur the field we just opened.
+    await act(async () => {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
     return panelDialog();
 }
 

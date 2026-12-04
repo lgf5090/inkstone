@@ -17,11 +17,16 @@ export function PlatformBadge({
   return (
     <span
       data-slot="platform-badge"
-      className={`inline-flex shrink-0 items-center rounded-[var(--r-sm)] border font-mono font-medium ${
+      className={`inline-flex shrink-0 items-center gap-1 rounded-[var(--r-sm)] border font-mono font-medium text-[var(--text-primary)] ${
         size === 'sm' ? 'px-1.5 py-0.5 text-[length:var(--text-11)]' : 'px-2 py-1 text-[length:var(--text-12)]'
       }`}
-      style={{ color, borderColor: categoryTint(color, 28), backgroundColor: categoryTint(color, 10) }}
+      style={{ borderColor: categoryTint(color, 28), backgroundColor: categoryTint(color, 10) }}
     >
+      <span
+        aria-hidden="true"
+        className="size-1.5 shrink-0 rounded-full"
+        style={{ backgroundColor: color }}
+      />
       {xgetPathPrefix(platformKey)}
     </span>
   )

@@ -180,12 +180,31 @@ describe('the Xget request validation', () => {
     expect(overlong.status).toBe(414)
   })
 
-  it('lets protocol requests use any known method', async () => {
+  it('allows only read methods on Git discovery endpoints', async () => {
+    const fetchMock = stubFetch(async () => new Response('ok', { status: 200 }))
+    expect((await call('/gh/owner/repo/info/refs?service=git-upload-pack')).status).toBe(200)
+    expect((await call('/gh/owner/repo/info/refs?service=git-upload-pack', { method: 'POST' })).status).toBe(405)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('allows POST on Git pack and LFS batch endpoints', async () => {
     stubFetch(async () => new Response('ok', { status: 200 }))
-    const response = await call('/gh/owner/repo/info/refs?service=git-upload-pack', {
-      method: 'POST',
-    })
-    expect(response.status).toBe(200)
+    expect((await call('/gh/owner/repo/git-upload-pack', { method: 'POST', body: 'payload' })).status).toBe(200)
+    expect((await call('/gh/owner/repo/info/lfs/objects/batch', { method: 'POST', body: '{}' })).status).toBe(200)
+  })
+
+  it('does not let Git or Docker hints widen ordinary platform methods', async () => {
+    const fetchMock = stubFetch(async () => new Response('ok', { status: 200 }))
+    const headerCases: Record<string, string>[] = [
+      { 'User-Agent': 'git/2.42.0' },
+      { 'User-Agent': 'docker/27.0.0' },
+      { 'Content-Type': 'application/x-git-receive-pack-request' },
+    ]
+    for (const headers of headerCases) {
+      const response = await call('/npm/react?service=git-receive-pack', { method: 'POST', headers })
+      expect(response.status).toBe(405)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('applies the shared configuration bounds', () => {
@@ -276,6 +295,30 @@ describe('the Xget CORS preflight', () => {
   it('rejects methods outside the allowed list', async () => {
     const response = await preflight('https://app.example', 'POST')
     expect(response.status).toBe(405)
+  })
+
+  it('answers preflight headers from the allow list instead of echoing the request', async () => {
+    const mixed = await call('/npm/react', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://app.example',
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'X-Xget-Token, X-Not-Allowed, Content-Type',
+      },
+    })
+    expect(mixed.status).toBe(204)
+    expect(mixed.headers.get('access-control-allow-headers')).toBe('X-Xget-Token, Content-Type')
+
+    const blocked = await call('/npm/react', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://app.example',
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'X-Not-Allowed',
+      },
+    })
+    expect(blocked.status).toBe(204)
+    expect(blocked.headers.get('access-control-allow-headers')).toBeNull()
   })
 })
 
@@ -393,6 +436,50 @@ describe('the Xget response rewriting', () => {
     const text = await response.text()
     expect(text).toContain('https://registry.npmjs.org/left-pad')
     expect(text).not.toContain(`${PROXY_BASE}/npm/left-pad`)
+  })
+
+  it('rewrites a chunked response that declares no content length', async () => {
+    const body = JSON.stringify({ tarball: 'https://registry.npmjs.org/left-pad/-/left-pad-1.0.0.tgz' })
+    stubFetch(async () => {
+      const encoded = new TextEncoder().encode(body)
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoded.slice(0, 10))
+            controller.enqueue(encoded.slice(10))
+            controller.close()
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    })
+
+    const response = await call('/npm/left-pad')
+    const text = await response.text()
+    expect(text).toContain(`${PROXY_BASE}/npm/left-pad/-/left-pad-1.0.0.tgz`)
+    expect(response.headers.get('content-length')).toBe(String(new TextEncoder().encode(text).byteLength))
+  })
+
+  it('passes a chunked response past the rewrite limit through byte for byte', async () => {
+    const body = `${'x'.repeat(9 * 1024 * 1024)}https://registry.npmjs.org/left-pad/-/left-pad-1.0.0.tgz`
+    stubFetch(async () => {
+      const encoded = new TextEncoder().encode(body)
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoded.slice(0, 1024))
+            controller.enqueue(encoded.slice(1024))
+            controller.close()
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    })
+
+    const response = await call('/npm/left-pad')
+    const text = await response.text()
+    expect(text).toBe(body)
+    expect(response.headers.get('content-length')).toBeNull()
   })
 })
 
@@ -592,9 +679,7 @@ describe('the Xget performance metrics', () => {
 
   it('keeps the metrics header off protocol responses', async () => {
     stubFetch(async () => new Response('ok', { status: 200 }))
-    const response = await call('/npm/react', {
-      headers: { 'User-Agent': 'git/2.42.0' },
-    })
+    const response = await call('/gh/owner/repo/info/refs?service=git-upload-pack')
     expect(response.status).toBe(200)
     expect(response.headers.get('x-performance-metrics')).toBeNull()
   })
@@ -616,6 +701,22 @@ describe('the Docker authentication proxy', () => {
 
     const response = await call('/cr/docker/v2/auth?scope=repository:library/nginx:pull')
     expect(response.status).toBe(502)
+  })
+
+  it('rejects a private registry token realm without contacting it', async () => {
+    const fetchMock = stubFetch(async () =>
+      new Response('{}', {
+        status: 401,
+        headers: {
+          'WWW-Authenticate': 'Bearer realm="https://127.0.0.1/token",service="registry.example"',
+        },
+      }),
+    )
+
+    const response = await call('/cr/docker/v2/auth?scope=repository:library/nginx:pull')
+
+    expect(response.status).toBe(502)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('returns 502 when the registry auth probe times out', async () => {
@@ -697,32 +798,27 @@ describe('the site cookie and the shared cache', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('serves a range from the full response it just cached', async () => {
-    let putCalled = false
+  it('does not answer a range request from the full cached response', async () => {
     const cache = {
-      match: vi.fn(async (request: Request) => {
-        if (!putCalled) return undefined
-        if (request.headers.get('Range')) {
-          return new Response('abc', {
-            status: 206,
-            headers: { 'Content-Range': 'bytes 0-2/6', 'Content-Length': '3' },
-          })
-        }
-        return undefined
-      }),
-      put: vi.fn(async () => {
-        putCalled = true
-      }),
+      match: vi.fn(async () =>
+        new Response('abcdef', { status: 200, headers: { 'Content-Length': '6' } }),
+      ),
+      put: vi.fn(async () => undefined),
     }
     vi.stubGlobal('caches', { default: cache })
-    stubFetch(async () =>
-      new Response('abcdef', { status: 200, headers: { 'Content-Length': '6' } }),
+    const fetchMock = stubFetch(async () =>
+      new Response('abc', {
+        status: 206,
+        headers: { 'Content-Range': 'bytes 0-2/6', 'Content-Length': '3' },
+      }),
     )
 
     const response = await call('/npm/react', { headers: { Range: 'bytes=0-2' } })
     expect(response.status).toBe(206)
     expect(await response.text()).toBe('abc')
-    expect(cache.put).toHaveBeenCalledTimes(1)
+    expect(cache.match).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(cache.put).not.toHaveBeenCalled()
   })
 
   it('registers the cache write with waitUntil when the caller supplies one', async () => {
@@ -892,5 +988,50 @@ describe('the upstream content negotiation', () => {
     expect(lengths).toEqual([size])
     expect(received).toBe(size)
     expect((sent as unknown as Headers).get('content-length')).toBeNull()
+  })
+})
+
+describe('the Xget cache status header', () => {
+  function stubCache(seed: Map<string, Response>): void {
+    vi.stubGlobal('caches', {
+      default: {
+        match: async (request: Request) => seed.get(request.url)?.clone(),
+        put: async (request: Request, response: Response) => {
+          seed.set(request.url, response.clone())
+        },
+      },
+    })
+  }
+
+  it('labels a cacheable response that had to reach the upstream as a miss', async () => {
+    stubCache(new Map())
+    stubFetch(async () => new Response('fresh', { status: 200 }))
+    const response = await call('/npm/left-pad/-/left-pad-1.0.0.tgz')
+    expect(response.headers.get('x-cache-status')).toBe('MISS')
+  })
+
+  it('labels a response served from the cache as a hit and skips the upstream', async () => {
+    stubCache(
+      new Map([
+        [
+          'https://registry.npmjs.org/left-pad/-/left-pad-1.0.0.tgz',
+          new Response('cached', { status: 200 }),
+        ],
+      ]),
+    )
+    const fetchMock = stubFetch(async () => new Response('fresh', { status: 200 }))
+    const response = await call('/npm/left-pad/-/left-pad-1.0.0.tgz')
+    expect(response.headers.get('x-cache-status')).toBe('HIT')
+    expect(await response.text()).toBe('cached')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('labels range, sensitive and non-read requests as bypass', async () => {
+    stubCache(new Map())
+    stubFetch(async () => new Response('fresh', { status: 200 }))
+    const path = '/npm/left-pad/-/left-pad-1.0.0.tgz'
+    expect((await call(path, { headers: { Range: 'bytes=0-1' } })).headers.get('x-cache-status')).toBe('BYPASS')
+    expect((await call(path, { headers: { Authorization: 'Bearer secret' } })).headers.get('x-cache-status')).toBe('BYPASS')
+    expect((await call(path, { method: 'POST' })).headers.get('x-cache-status')).toBe('BYPASS')
   })
 })

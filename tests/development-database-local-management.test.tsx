@@ -257,14 +257,20 @@ describe('StudioApp local file management', () => {
     expect(document.body.textContent).toContain('two.sqlite')
   })
 
-  it('asks the browser before unload while local changes are dirty', async () => {
+  it('leaves a dirty local database without raising the browser leave-page dialog', async () => {
     await mountStudio()
     await newLocal()
     act(() => latestLocalSource().onDirtyChange?.(true))
     await settle()
-    const event = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(event)
-    expect(event.defaultPrevented).toBe(true)
+    const beforeUnload = new Event('beforeunload', { cancelable: true })
+    const pageHide = new Event('pagehide', { cancelable: true })
+    window.dispatchEvent(beforeUnload)
+    window.dispatchEvent(pageHide)
+    // Native leave-page prompts are banned across the app; the unload listener flushes the pending
+    // draft instead of blocking the navigation or asking the in-app discard dialog.
+    expect(beforeUnload.defaultPrevented).toBe(false)
+    expect(pageHide.defaultPrevented).toBe(false)
+    expect(mocks.confirm).not.toHaveBeenCalled()
   })
 
   it('downloads explicitly when File System Access is unavailable without clearing dirty', async () => {

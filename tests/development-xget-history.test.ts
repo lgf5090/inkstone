@@ -59,6 +59,40 @@ describe('the Xget conversion history', () => {
     expect(loaded[0]?.key).toBe('gh')
   })
 
+  it('redacts credential-bearing query parameters before persisting', () => {
+    const saved = prependXgetHistory(USER_A, [], item(1, {
+      url: 'https://github.com/a/b.zip?access_token=secret-value&keep=1',
+      result:
+        'https://inkstone.test/api/development/xget/gh/a/b.zip?X-Amz-Signature=signature&X-Amz-Credential=credential&keep=1',
+    }))
+    expect(saved[0]?.url).not.toContain('access_token')
+    expect(saved[0]?.url).toContain('keep=1')
+    expect(saved[0]?.result).not.toContain('X-Amz-Signature')
+    expect(saved[0]?.result).not.toContain('X-Amz-Credential')
+    expect(saved[0]?.result).toContain('keep=1')
+    expect(saved[0]?.redacted).toBe(true)
+    expect(localStorage.getItem('inkstone.development.xget.history.user-a')).not.toContain(
+      'secret-value',
+    )
+  })
+
+  it('sanitizes legacy entries and URL userinfo when loading', () => {
+    localStorage.setItem(
+      'inkstone.development.xget.history.user-a',
+      JSON.stringify([
+        item(1, {
+          url: 'https://user:pass@github.com/a/b.zip?api_key=legacy-key',
+          result: 'https://inkstone.test/api/development/xget/gh/a/b.zip?token=legacy-token',
+        }),
+      ]),
+    )
+    const loaded = loadXgetHistory(USER_A)
+    expect(loaded).toHaveLength(1)
+    expect(loaded[0]?.url).toBe('https://github.com/a/b.zip')
+    expect(loaded[0]?.result).toBe('https://inkstone.test/api/development/xget/gh/a/b.zip')
+    expect(loaded[0]?.redacted).toBe(true)
+  })
+
   it('clears only the current account', () => {
     saveXgetHistory(USER_A, [item(1)])
     saveXgetHistory(USER_B, [item(2)])

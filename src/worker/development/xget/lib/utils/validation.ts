@@ -32,32 +32,12 @@ export function isProtocolRequest(traits: RequestTraits): boolean {
 }
 
 function isDockerRequest(request: Request, url: URL): boolean {
+  void request
   const { pathname } = url
 
   if (pathname === '/v2' || pathname === '/v2/' || pathname.startsWith('/v2/')) return true
-
-  const registryPlatform = xgetRegistryPlatformForPath(pathname)
-  if (!registryPlatform) return false
-
-  if (xgetRegistryPlatformForV2Path(pathname)) return true
-
-  const userAgent = request.headers.get('User-Agent') || ''
-  if (userAgent.toLowerCase().includes('docker/')) return true
-
-  const accept = request.headers.get('Accept') || ''
-  if (
-    accept.includes('application/vnd.docker.distribution.manifest') ||
-    accept.includes('application/vnd.oci.image.manifest') ||
-    accept.includes('application/vnd.docker.image.rootfs.diff.tar.gzip')
-  ) {
-    return true
-  }
-
-  const contentType = request.headers.get('Content-Type') || ''
-  return (
-    contentType.includes('application/vnd.docker.distribution.manifest') ||
-    contentType.includes('application/vnd.oci.image.manifest')
-  )
+  if (!xgetRegistryPlatformForPath(pathname)) return false
+  return Boolean(xgetRegistryPlatformForV2Path(pathname))
 }
 
 function decodePathnameForValidation(pathname: string): { ok: true; value: string } | { ok: false } {
@@ -95,10 +75,34 @@ export interface ValidationResult {
 }
 
 const PROTOCOL_METHODS: string[] = [...XGET_KNOWN_METHODS]
+const READ_METHODS = ['GET', 'HEAD']
+const READ_WRITE_METHODS = ['GET', 'HEAD', 'POST']
+
+function protocolAllowedMethods(url: URL, traits: RequestTraits): string[] | null {
+  if (traits.isDocker) {
+    if (url.pathname === '/v2' || url.pathname === '/v2/' || url.pathname.endsWith('/v2/auth')) {
+      return READ_METHODS
+    }
+    return PROTOCOL_METHODS
+  }
+  if (traits.isGitLFS) {
+    return url.pathname.includes('/objects/batch') || url.pathname.includes('/info/lfs')
+      ? READ_WRITE_METHODS
+      : READ_METHODS
+  }
+  if (traits.isGit) {
+    if (url.pathname.endsWith('/git-upload-pack') || url.pathname.endsWith('/git-receive-pack')) {
+      return ['POST']
+    }
+    return READ_METHODS
+  }
+  if (traits.isAI || traits.isHF) return READ_WRITE_METHODS
+  return null
+}
 
 export function getAllowedMethods(request: Request, url: URL, config: XgetConfig): string[] {
   const traits = getRequestTraits(request, url)
-  return isProtocolRequest(traits) ? PROTOCOL_METHODS : config.SECURITY.ALLOWED_METHODS
+  return protocolAllowedMethods(url, traits) ?? config.SECURITY.ALLOWED_METHODS
 }
 
 export function validateRequest(
@@ -107,9 +111,7 @@ export function validateRequest(
   config: XgetConfig,
   traits: RequestTraits = getRequestTraits(request, url),
 ): ValidationResult {
-  const allowedMethods = isProtocolRequest(traits)
-    ? PROTOCOL_METHODS
-    : config.SECURITY.ALLOWED_METHODS
+  const allowedMethods = protocolAllowedMethods(url, traits) ?? config.SECURITY.ALLOWED_METHODS
 
   if (!allowedMethods.includes(request.method)) {
     return { valid: false, error: 'Method not allowed', status: 405 }

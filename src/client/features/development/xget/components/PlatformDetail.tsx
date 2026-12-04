@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, Copy, Info, SquareTerminal, X } from 'lucide-react'
 import type { XgetPlatform } from '@shared/development/xget/catalog'
 import { t } from '../../../../lib/i18n'
@@ -15,14 +15,22 @@ export function PlatformDetail({
   open,
   platform,
   proxyBase,
+  hasProxyToken = false,
   onOpenChange,
 }: {
   open: boolean
   platform: XgetPlatform | null
   proxyBase: string
+  hasProxyToken?: boolean
   onOpenChange: (open: boolean) => void
 }) {
   const [copiedKey, setCopiedKey] = useState('')
+  const timerRef = useRef<number | null>(null)
+
+  useEffect(() => () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+  }, [])
+
   if (!platform) return null
 
   const guide = getPlatformGuide(platform.key, platform.name)
@@ -38,7 +46,8 @@ export function PlatformDetail({
     }
     setCopiedKey(key)
     useUiStore.getState().toast(t('development.xget.common.copied'), 'success')
-    window.setTimeout(() => setCopiedKey(''), 1500)
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    timerRef.current = window.setTimeout(() => setCopiedKey(''), 1500)
   }
 
   return (
@@ -68,6 +77,11 @@ export function PlatformDetail({
         </div>
         <p className="mt-1.5 text-[length:var(--text-12)] text-[var(--text-secondary)]">{t(guide.summaryKey, { name: platform.name })}</p>
         <p className="mt-0.5 font-mono text-[length:var(--text-11)] text-[var(--text-tertiary)]">{platform.hosts[0]}</p>
+        {hasProxyToken && (
+          <p className="mt-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-2 py-1 text-[length:var(--text-11)] text-[var(--warning)]">
+            {t('development.xget.platforms.token_warning')}
+          </p>
+        )}
       </header>
 
       <div className="border-b border-[var(--border-subtle)] px-4 py-3">
@@ -90,7 +104,7 @@ export function PlatformDetail({
             {originalExample}
           </div>
           <div className="flex items-center gap-1.5">
-            <div className="min-w-0 flex-1 truncate rounded-[var(--r-md)] border border-[var(--accent)] bg-[var(--accent-softer)] px-2.5 py-1.5 font-mono text-[length:var(--text-11)] text-[var(--accent)]" title={acceleratedExample}>
+            <div className="min-w-0 flex-1 truncate rounded-[var(--r-md)] border border-[var(--accent)] bg-[var(--accent-softer)] px-2.5 py-1.5 font-mono text-[length:var(--text-11)] text-[var(--accent-on-soft)]" title={acceleratedExample}>
               {acceleratedExample}
             </div>
             <Button variant="ghost" size="sm" aria-label={t('development.xget.platforms.copy_url')} onClick={() => void copy(acceleratedExample, 'example')} className="px-1.5">
@@ -145,10 +159,10 @@ export function PlatformDetail({
 
       <Divider />
       <footer className="sticky bottom-0 flex items-center gap-2 bg-[var(--bg-surface)] px-4 py-3">
-        <Button variant="secondary" size="sm" icon={<Copy size={13} />} onClick={() => void copy(renderCmd(guide.format), 'format')} className="flex-1 text-[length:var(--text-12)]">
+        <Button variant="primary" size="sm" icon={<Copy size={13} />} onClick={() => void copy(renderCmd(guide.format), 'format')} className="flex-1 text-[length:var(--text-12)]">
           {t('development.xget.platforms.copy_format')}
         </Button>
-        <Button variant="primary" size="sm" onClick={() => onOpenChange(false)} className="flex-1 text-[length:var(--text-12)]">
+        <Button variant="secondary" size="sm" onClick={() => onOpenChange(false)} className="flex-1 text-[length:var(--text-12)]">
           {t('development.xget.platforms.close')}
         </Button>
       </footer>

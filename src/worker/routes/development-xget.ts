@@ -11,30 +11,49 @@ import {
   XgetSettingsPatchSchema,
   XgetTestPathSchema,
   XgetTokenSchema,
+  XgetTokenTestSchema,
 } from '@shared/development/xget/schemas'
+import { XGET_CATEGORIES } from '@shared/development/xget/types'
 import type {
+  XgetCategory,
   XgetConfigOverrides,
   XgetSettingsConfig,
   XgetStatsSummary,
+  XgetTokenTestResult,
 } from '@shared/development/xget/types'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { JSON_BODY_LIMITS, readJson, requestClientIp } from '../lib/request'
 import { checkRateLimit } from '../lib/rate-limit'
+import { meterXgetAcrossIsolates } from '../durable/xget-limiter'
 import { hashToken } from '../lib/session-store'
 import { requireAuth } from '../middleware/auth'
 import { handleXgetRequest, resolveProxyTarget } from '../development/xget/lib/app/handle-request'
 import { createConfig, type XgetConfig } from '../development/xget/lib/config'
-import { pruneXgetAudit, recordXgetAudit } from '../development/xget/audit'
+import {
+  pruneXgetAudit,
+  pruneXgetAuditIfDue,
+  readXgetAudit,
+  recordXgetAudit,
+  shouldRecordXgetAudit,
+} from '../development/xget/audit'
 import {
   readXgetOverrides,
   readXgetSettingsRow,
   writeXgetOverrides,
   writeXgetTokenHash,
 } from '../development/xget/settings'
-import { readStatsSummary, recordProxyStat } from '../development/xget/stats'
+import {
+  clearXgetStats,
+  readStatsRows,
+  readStatsSummary,
+  recordCacheStat,
+  recordProxyStat,
+  XGET_STATS_EXPORT_PAGE_SIZE,
+} from '../development/xget/stats'
 import { isXgetProxyPath } from '../development/xget/paths'
 import { normalizeMethods, normalizeOrigins } from '../development/xget/settings-validation'
+import { addCorsHeaders, addSecurityHeaders } from '../development/xget/lib/utils/security'
 
 function requireOwner(c: Context<AppBindings>): void {
   if (c.get('user')?.role !== 'owner') {
@@ -121,24 +140,8 @@ function sameHash(left: string, right: string): boolean {
   return difference === 0
 }
 
-interface ProxyToken {
-  value: string
-  source: 'header' | 'query'
-}
-
-function proxyTokenFrom(c: { req: { header(name: string): string | undefined; query(name: string): string | undefined } }): ProxyToken | null {
-  const header = c.req.header('x-xget-token') ?? ''
-  if (header) return { value: header, source: 'header' }
-  const query = c.req.query('access_token') ?? ''
-  return query ? { value: query, source: 'query' } : null
-}
-
-function withoutAccessToken(search: string): string {
-  const params = new URLSearchParams(search)
-  if (!params.has('access_token')) return search
-  params.delete('access_token')
-  const next = params.toString()
-  return next ? `?${next}` : ''
+function proxyTokenFrom(c: Context<AppBindings>): string {
+  return c.req.header('x-xget-token') ?? ''
 }
 
 function isCorsPreflight(c: Context<AppBindings>): boolean {
@@ -149,13 +152,35 @@ function isCorsPreflight(c: Context<AppBindings>): boolean {
   )
 }
 
+function proxyErrorResponse(
+  c: Context<AppBindings>,
+  config: XgetConfig,
+  status: 401 | 429,
+  code: 'UNAUTHORIZED' | 'xget_rate_limited',
+  message: string,
+  headers: HeadersInit = {},
+): Response {
+  const responseHeaders = addCorsHeaders(new Headers(headers), c.req.raw, config)
+  addSecurityHeaders(responseHeaders)
+  responseHeaders.set('Cache-Control', 'private, no-store')
+  responseHeaders.set('Content-Type', 'application/json; charset=utf-8')
+  return new Response(JSON.stringify({ error: { code, message } }), {
+    status,
+    headers: responseHeaders,
+  })
+}
+
 function executionWaitUntil(
   c: Context<AppBindings>,
 ): ((task: Promise<unknown>) => void) | undefined {
   try {
     const executionCtx = c.executionCtx
     return (task) => executionCtx.waitUntil(task)
-  } catch {
+  } catch (error) {
+    console.warn(
+      '[xget] Execution context is unavailable; background writes will be awaited:',
+      error instanceof Error ? error.name : 'unknown error',
+    )
     return undefined
   }
 }
@@ -197,6 +222,26 @@ settingsRoutes.get('/', async (c) => {
       config: configView(config),
     },
   })
+})
+
+settingsRoutes.get('/audit', async (c) => {
+  requireOwner(c)
+  const limitRaw = c.req.query('limit')
+  const offsetRaw = c.req.query('offset')
+  const limit = limitRaw === undefined ? 20 : Number(limitRaw)
+  const offset = offsetRaw === undefined ? 0 : Number(offsetRaw)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    throw new ApiError(400, 'bad_request', 'limit must be an integer between 1 and 100')
+  }
+  if (!Number.isInteger(offset) || offset < 0 || offset > 10_000) {
+    throw new ApiError(400, 'bad_request', 'offset must be an integer between 0 and 10000')
+  }
+  const action = c.req.query('action')?.trim() || null
+  if (action && !/^[a-z][a-z._-]{0,39}$/.test(action)) {
+    throw new ApiError(400, 'bad_request', 'action must be a lowercase audit action name')
+  }
+  const page = await readXgetAudit(c.env.DB, { action, limit, offset })
+  return c.json({ ok: true, data: page })
 })
 
 settingsRoutes.put('/', async (c) => {
@@ -262,26 +307,143 @@ settingsRoutes.post('/test', async (c) => {
   return c.json({ ok: true, data: { platform: result.platform, target_url: result.targetUrl } })
 })
 
+// The probe runs through the same engine an external client hits, so a green result covers DNS,
+// TLS, the upstream redirect chain and the response pipeline — not just a stored-hash comparison.
+const TOKEN_PROBE_PATH = '/npm/-/ping'
+
+settingsRoutes.post('/token/test', async (c) => {
+  requireOwner(c)
+  const body = await parseBody(c, XgetTokenTestSchema, JSON_BODY_LIMITS.settings, 'xget_invalid_settings')
+  const { overrides, tokenHash } = await readXgetSettingsRow(c.env.DB)
+  if (!tokenHash) {
+    return c.json({
+      ok: true,
+      data: {
+        token_configured: false,
+        token_matched: false,
+        probe: null,
+      } satisfies XgetTokenTestResult,
+    })
+  }
+
+  const provided = body.token?.trim() ?? ''
+  const tokenMatched = provided !== '' && sameHash(await hashToken(provided), tokenHash)
+  const origin = new URL(c.req.url).origin
+  const started = Date.now()
+  const response = await handleXgetRequest(
+    new Request(new URL(TOKEN_PROBE_PATH, origin).toString(), { method: 'HEAD' }),
+    overrides,
+    `${origin}${XGET_PROXY_PREFIX}`,
+  )
+  await response.body?.cancel()
+  return c.json({
+    ok: true,
+    data: {
+      token_configured: true,
+      token_matched: tokenMatched,
+      probe: {
+        ok: response.ok,
+        status: response.status,
+        latency_ms: Date.now() - started,
+      },
+    } satisfies XgetTokenTestResult,
+  })
+})
+
 const statsRoutes = new Hono<AppBindings>()
 statsRoutes.use('*', requireAuth)
 
-statsRoutes.get('/summary', async (c) => {
+function parseStatsDays(c: Context<AppBindings>): number | null {
   const raw = c.req.query('days')
-  let days: number | null = null
-  if (raw !== undefined && raw !== '' && raw !== 'all') {
-    const parsed = Number(raw)
-    if (!Number.isInteger(parsed) || parsed < 1 || parsed > XGET_STATS_MAX_DAYS) {
-      throw new ApiError(
-        400,
-        'xget_invalid_days',
-        `days must be an integer between 1 and ${XGET_STATS_MAX_DAYS}, or all`,
-        { max: XGET_STATS_MAX_DAYS },
-      )
-    }
-    days = parsed
+  if (raw === undefined || raw === '' || raw === 'all') return null
+  const parsed = Number(raw)
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > XGET_STATS_MAX_DAYS) {
+    throw new ApiError(
+      400,
+      'xget_invalid_days',
+      `days must be an integer between 1 and ${XGET_STATS_MAX_DAYS}, or all`,
+      { max: XGET_STATS_MAX_DAYS },
+    )
   }
-  const summary: XgetStatsSummary = await readStatsSummary(c.env.DB, days)
+  return parsed
+}
+
+function parseStatsCategory(c: Context<AppBindings>): XgetCategory | null {
+  const raw = c.req.query('category')
+  if (raw === undefined || raw === '' || raw === 'all') return null
+  const category = XGET_CATEGORIES.find((entry) => entry === raw)
+  if (!category) {
+    throw new ApiError(
+      400,
+      'bad_request',
+      `category must be one of ${XGET_CATEGORIES.join(', ')}`,
+    )
+  }
+  return category
+}
+
+statsRoutes.get('/summary', async (c) => {
+  const summary: XgetStatsSummary = await readStatsSummary(
+    c.env.DB,
+    parseStatsDays(c),
+    parseStatsCategory(c),
+  )
   return c.json({ ok: true, data: summary })
+})
+
+statsRoutes.get('/export', async (c) => {
+  const days = parseStatsDays(c)
+  const category = parseStatsCategory(c)
+  // The first page is read before the response starts, so a rejected query still answers with a
+  // status line instead of a half-written file. Every later page is fetched inside the stream, which
+  // keeps one export in bounded memory however long the history has grown.
+  let page = await readStatsRows(c.env.DB, days, category, {
+    limit: XGET_STATS_EXPORT_PAGE_SIZE,
+    offset: 0,
+  })
+  const encoder = new TextEncoder()
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      try {
+        controller.enqueue(encoder.encode('day,platform,ok,count\n'))
+        let offset = 0
+        for (;;) {
+          if (page.length === 0) break
+          const lines = page.map((row) => `${row.day},${row.platform},${row.ok},${row.count}`)
+          controller.enqueue(encoder.encode(`${lines.join('\n')}\n`))
+          offset += page.length
+          if (page.length < XGET_STATS_EXPORT_PAGE_SIZE) break
+          page = await readStatsRows(c.env.DB, days, category, {
+            limit: XGET_STATS_EXPORT_PAGE_SIZE,
+            offset,
+          })
+        }
+        controller.close()
+      } catch (error) {
+        controller.error(error)
+      }
+    },
+  })
+  const headers = addSecurityHeaders(
+    new Headers({
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="xget-stats-${days ?? 'all'}.csv"`,
+      'Cache-Control': 'private, no-store',
+    }),
+  )
+  return new Response(body, { status: 200, headers })
+})
+
+statsRoutes.delete('/', async (c) => {
+  requireOwner(c)
+  const now = Date.now()
+  await clearXgetStats(c.env.DB)
+  await recordXgetAudit(c.env.DB, {
+    at: now,
+    actor: `user:${c.get('userId')}`,
+    action: 'stats.clear',
+  })
+  return c.json({ ok: true, data: { cleared: true } })
 })
 
 developmentXgetRoutes.route('/settings', settingsRoutes)
@@ -302,11 +464,24 @@ developmentXgetRoutes.use('*', async (c, next) => {
   const auditActor = c.get('userId') ? `user:${c.get('userId')}` : 'anonymous'
 
   if (!isCorsPreflight(c) && config.RATE_LIMIT_PER_MINUTE > 0) {
-    const limit = checkRateLimit(
+    const localLimit = checkRateLimit(
       `xget:${actorKey}`,
       config.RATE_LIMIT_PER_MINUTE,
       60_000,
     )
+    const sharedLimit = await meterXgetAcrossIsolates(
+      c.env,
+      actorKey,
+      config.RATE_LIMIT_PER_MINUTE,
+      60_000,
+    )
+    const limit = sharedLimit
+      ? {
+          ok: sharedLimit.allowed,
+          retryAfterSec: sharedLimit.retryAfter,
+          firstBlock: sharedLimit.firstBlock === true,
+        }
+      : localLimit
     if (!limit.ok) {
       if (limit.firstBlock) {
         const audit = recordXgetAudit(c.env.DB, {
@@ -321,52 +496,50 @@ developmentXgetRoutes.use('*', async (c, next) => {
           await audit
         }
       }
-      return c.json(
-        {
-          success: false,
-          error: { code: 'xget_rate_limited', message: 'too many requests to the Xget proxy' },
-        },
+      return proxyErrorResponse(
+        c,
+        config,
         429,
+        'xget_rate_limited',
+        'too many requests to the Xget proxy',
         { 'Retry-After': String(limit.retryAfterSec) },
       )
     }
   }
 
-  let provided: ProxyToken | null = null
+  let provided = ''
   if (
     (storedHash !== '' || !config.ALLOW_ANONYMOUS) &&
     !c.get('userId') &&
     !isCorsPreflight(c)
   ) {
     provided = proxyTokenFrom(c)
-    const providedHash = provided ? await hashToken(provided.value) : ''
+    const providedHash = provided ? await hashToken(provided) : ''
     if (!storedHash || !providedHash || !sameHash(providedHash, storedHash)) {
-      const audit = recordXgetAudit(c.env.DB, {
-        at: Date.now(),
-        actor: auditActor,
-        action: 'proxy.denied',
-        detail: storedHash ? 'invalid-token' : 'anonymous-disabled',
-      })
-      if (waitUntil) {
-        waitUntil(audit)
-      } else {
-        await audit
+      if (shouldRecordXgetAudit(c.env.DB, 'proxy.denied', auditActor)) {
+        const audit = recordXgetAudit(c.env.DB, {
+          at: Date.now(),
+          actor: auditActor,
+          action: 'proxy.denied',
+          detail: storedHash ? 'invalid-token' : 'anonymous-disabled',
+        })
+        if (waitUntil) {
+          waitUntil(audit)
+        } else {
+          await audit
+        }
       }
-      return c.json(
-        {
-          success: false,
-          error: {
-            code: 'UNAUTHORIZED',
-            message: storedHash ? 'invalid proxy token' : 'anonymous access is disabled',
-          },
-        },
+      return proxyErrorResponse(
+        c,
+        config,
         401,
+        'UNAUTHORIZED',
+        storedHash ? 'invalid proxy token' : 'anonymous access is disabled',
       )
     }
   }
 
-  const search = provided?.source === 'query' ? withoutAccessToken(url.search) : url.search
-  const engineUrl = new URL(`${pathname}${search}`, url.origin)
+  const engineUrl = new URL(`${pathname}${url.search}`, url.origin)
   const overrides = settings.overrides
   const request = new Request(engineUrl.toString(), c.req.raw)
   const response = await handleXgetRequest(
@@ -376,10 +549,20 @@ developmentXgetRoutes.use('*', async (c, next) => {
     waitUntil,
   )
   const statWrite = recordProxyStat(c.env.DB, platformFromPath(pathname), response.status)
+  const cacheHeader = response.headers.get('X-Cache-Status')
+  const cacheStatWrite =
+    cacheHeader === 'HIT' || cacheHeader === 'MISS' || cacheHeader === 'BYPASS'
+      ? recordCacheStat(c.env.DB, cacheHeader)
+      : null
+  const prune = pruneXgetAuditIfDue(c.env.DB)
   if (waitUntil) {
     waitUntil(statWrite)
+    if (cacheStatWrite) waitUntil(cacheStatWrite)
+    waitUntil(prune)
   } else {
     await statWrite
+    if (cacheStatWrite) await cacheStatWrite
+    await prune
   }
   return response
 })

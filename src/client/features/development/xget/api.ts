@@ -1,9 +1,11 @@
 import type {
+  XgetAuditPage,
   XgetResolveResult,
   XgetSettings,
   XgetSettingsConfig,
   XgetStatsRange,
   XgetStatsSummary,
+  XgetTokenTestResult,
 } from '@shared/development/xget/types'
 import type { MessageKey } from '@shared/locales/en-US'
 import { ApiError, request, type RequestOptions } from '../../../lib/api'
@@ -34,6 +36,8 @@ const XGET_ERROR_KEYS: Partial<Record<string, MessageKey>> = {
   xget_invalid_settings: 'development.xget.error.invalid_settings',
   xget_invalid_days: 'development.xget.error.invalid_days',
   xget_demo_readonly: 'development.xget.error.demo_readonly',
+  xget_rate_limited: 'development.xget.error.rate_limited',
+  UNAUTHORIZED: 'development.xget.error.unauthorized',
 }
 
 interface XgetErrorDetails {
@@ -77,6 +81,22 @@ export const xgetApi = {
       method: 'POST',
       body: { path },
     }),
-  getStats: (days: XgetStatsRange) =>
-    requestData<XgetStatsSummary>(`/stats/summary?days=${encodeURIComponent(String(days))}`),
+  testToken: (token: string) =>
+    requestData<XgetTokenTestResult>('/settings/token/test', {
+      method: 'POST',
+      body: { token },
+    }),
+  getStats: (days: XgetStatsRange, category: string = 'all') =>
+    requestData<XgetStatsSummary>(
+      `/stats/summary?days=${encodeURIComponent(String(days))}&category=${encodeURIComponent(category)}`,
+    ),
+  clearStats: () =>
+    requestData<{ cleared: boolean }>('/stats', { method: 'DELETE' }),
+  getAudit: (options: { limit?: number; offset?: number; action?: string } = {}) => {
+    const params = new URLSearchParams()
+    params.set('limit', String(options.limit ?? 20))
+    params.set('offset', String(options.offset ?? 0))
+    if (options.action) params.set('action', options.action)
+    return requestData<XgetAuditPage>(`/settings/audit?${params.toString()}`)
+  },
 }

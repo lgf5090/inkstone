@@ -50,7 +50,9 @@ describe('the Xget platform catalogue', () => {
     expect(PLATFORM_ICONS['cr-docker']?.slug).toBe('docker')
     expect(PLATFORM_ICONS['ip-anthropic']?.slug).toBe('anthropic')
     expect(PLATFORM_ICONS['ip-openai']).toBeUndefined()
-    expect(PLATFORM_ICONS['pypi-files']).toBeUndefined()
+    expect(PLATFORM_ICONS['pypi-files']?.slug).toBe('pypi')
+    expect(PLATFORM_ICONS['homebrew-bottles']?.slug).toBe('homebrew')
+    expect(PLATFORM_ICONS['cr-gitpod']?.slug).toBe('gitpod')
   })
 })
 
@@ -115,8 +117,15 @@ describe('the Xget platform guides', () => {
     expect(commands('ctan')).toContain('tlmgr option repository')
     expect(commands('gitea')).toContain('git clone')
     expect(commands('codeberg')).toContain('git clone')
+    expect(commands('gh')).toContain('git lfs pull')
+    expect(commands('gh')).toContain('git push')
     expect(commands('ip-anthropic')).toContain('/v1/messages')
     expect(commands('ip-gemini')).toContain('generateContent')
+    expect(commands('ip-vertexai')).toContain('GOOGLE_ACCESS_TOKEN')
+    expect(commands('ip-cohere')).toContain('/v1/chat')
+    expect(commands('ip-jina')).toContain('/v1/embeddings')
+    expect(commands('ip-falai')).toContain('Key $FAL_KEY')
+    expect(commands('ip-replicate')).toContain('/v1/predictions')
   })
 
   it('gives every platform a non-empty guide in both languages', () => {
@@ -146,14 +155,15 @@ describe('the Xget platform guides', () => {
     }
   })
 
-  it('renders a registry mirror instead of a path-prefixed docker pull', () => {
+  it('renders an HTTP manifest example and states the Docker limitation', () => {
     const guide = getPlatformGuide('cr-docker', 'Docker Hub')
     const rendered = guide.sections
       .flatMap((section) => section.commands.map((command) => renderGuideCommand(command.cmd, 'https://proxy.example/api/xget')))
       .join('\n')
-    expect(rendered).toContain('registry-mirrors')
-    expect(rendered).toContain('https://proxy.example/api/xget/cr/docker')
-    expect(rendered).not.toContain('docker pull https://proxy.example')
+    expect(rendered).toContain('/cr/docker/v2/<repo>/manifests/<tag>')
+    expect(rendered).toContain('Accept: application/vnd.oci.image.manifest.v1+json')
+    expect(rendered).not.toContain('registry-mirrors')
+    expect(rendered).toContain('docker pull cannot reach it')
   })
 
   it('renders trusted hosts as a host name, not a proxy path', () => {
@@ -180,6 +190,7 @@ describe('the Xget URL detection', () => {
       ['https://formulae.brew.sh/api/formula/git.json', 'homebrew-api'],
       ['https://ghcr.io/v2/homebrew/core/git/manifests/2.39.0', 'homebrew-bottles'],
       ['https://formulae.brew.sh/formula/git', 'homebrew-api'],
+      ['https://dl.fedoraproject.org/pub/fedora/linux/releases/43/Everything/x86_64/os/Packages/n/nginx-1.28.0-3.fc43.x86_64.rpm', 'fedora'],
       ['https://registry-1.docker.io/v2/library/nginx/manifests/latest', 'cr-docker'],
       ['https://api.openai.com/v1/chat/completions', 'ip-openai'],
       ['http://github.com/facebook/react', 'gh'],
@@ -193,6 +204,11 @@ describe('the Xget URL detection', () => {
     expect(detectPlatform('https://github.com')).toBeNull()
     expect(detectPlatform('https://github.com/')).toBeNull()
     expect(detectPlatform('https://huggingface.co')).toBeNull()
+  })
+
+  it('accepts a bare root only where the platform maps its root to a resource', () => {
+    expect(detectPlatform('https://crates.io')?.platform.key).toBe('crates')
+    expect(detectPlatform('https://crates.io/')?.platform.key).toBe('crates')
   })
 
   it('accepts only supported absolute http URLs', () => {
@@ -260,6 +276,23 @@ describe('the Xget download commands', () => {
       'crates',
     )
     expect(crates.map((entry) => entry.name)).toEqual(['wget', 'curl', 'aria2'])
+  })
+
+  it('adds token placeholders when the proxy token is enabled', () => {
+    const commands = buildCommands('https://proxy.example/api/xget/gh/a/b', 'gh', { token: true })
+    expect(commands.find((entry) => entry.name === 'git clone')?.command).toContain(
+      'http.extraHeader="X-Xget-Token: <token>"',
+    )
+    expect(commands.find((entry) => entry.name === 'wget')?.command).toContain(
+      '--header="X-Xget-Token: <token>"',
+    )
+    expect(commands.find((entry) => entry.name === 'curl')?.command).toContain(
+      '-H "X-Xget-Token: <token>"',
+    )
+    const ecosystem = buildEcosystemCommands('https://proxy.example/api/xget', { token: true })
+    expect(ecosystem.find((entry) => entry.name === 'git')?.command).toContain(
+      'http.extraHeader',
+    )
   })
 
   it('builds the six ecosystem commands against the trimmed base', () => {

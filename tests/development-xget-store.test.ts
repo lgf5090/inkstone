@@ -1,14 +1,22 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DEVELOPMENT_XGET_SCHEMA_STATEMENTS } from '../src/worker/development/xget/schema'
 import {
+  DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS,
+  DEVELOPMENT_XGET_SCHEMA_STATEMENTS,
+} from '../src/worker/development/xget/schema'
+import {
+  invalidateXgetSettingsCache,
   readXgetOverrides,
   readXgetSettingsRow,
   writeXgetOverrides,
   writeXgetTokenHash,
 } from '../src/worker/development/xget/settings'
-import { readStatsSummary, recordProxyStat } from '../src/worker/development/xget/stats'
+import {
+  readStatsSummary,
+  recordCacheStat,
+  recordProxyStat,
+} from '../src/worker/development/xget/stats'
 import { makeD1 } from './doubles/d1-sqlite'
 
 const DAY_MS = 86_400_000
@@ -16,6 +24,7 @@ const DAY_MS = 86_400_000
 function makeStore(): D1Database {
   const sqlite = new DatabaseSync(':memory:')
   for (const statement of DEVELOPMENT_XGET_SCHEMA_STATEMENTS) sqlite.exec(statement)
+  for (const statement of DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS) sqlite.exec(statement)
   return makeD1(sqlite)
 }
 
@@ -131,6 +140,7 @@ describe('the xget settings store', () => {
       .prepare('UPDATE development_xget_settings SET config_json = ?1 WHERE id = 1')
       .bind('"text"')
       .run()
+    invalidateXgetSettingsCache(db)
     expect(await readXgetSettingsRow(db)).toEqual({ overrides: {}, tokenHash: hash })
     expect(warn).toHaveBeenCalledTimes(2)
   })
@@ -162,10 +172,41 @@ describe('the xget stats store', () => {
       platforms: [],
       trend: [],
       trendByCategory: [],
+      cache: { hits: 0, misses: 0, bypasses: 0, hitRate: 0 },
     })
     const week = await readStatsSummary(db, 7)
     expect(week.trend).toEqual([])
     expect(week.trendByCategory).toEqual([])
+  })
+
+  it('reports the cache hit rate for the requested window', async () => {
+    freezeClock()
+    const db = makeStore()
+    const tenDaysAgo = utcDay(Date.now() - 10 * DAY_MS)
+    await recordCacheStat(db, 'HIT')
+    await recordCacheStat(db, 'HIT')
+    await recordCacheStat(db, 'HIT')
+    await recordCacheStat(db, 'MISS')
+    await recordCacheStat(db, 'BYPASS')
+    await db
+      .prepare(
+        'INSERT INTO development_xget_cache_stats (day, status, count) VALUES (?1, ?2, ?3)',
+      )
+      .bind(tenDaysAgo, 'HIT', 9)
+      .run()
+
+    expect((await readStatsSummary(db, 7)).cache).toEqual({
+      hits: 3,
+      misses: 1,
+      bypasses: 1,
+      hitRate: 75,
+    })
+    expect((await readStatsSummary(db, null)).cache).toEqual({
+      hits: 12,
+      misses: 1,
+      bypasses: 1,
+      hitRate: 92.3,
+    })
   })
 
   it('aggregates totals, platform shares, the daily trend and categories', async () => {
@@ -302,5 +343,56 @@ describe('the xget stats store', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await expect(recordProxyStat(db, 'gh', 200)).resolves.toBeUndefined()
     expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a year of history without losing a day or a platform', async () => {
+    freezeClock()
+    const db = makeStore()
+    const today = utcDay()
+    for (let index = 0; index < 365; index += 1) {
+      const day = utcDay(Date.now() - index * DAY_MS)
+      await insertStat(db, day, 'gh', 1, 2)
+      await insertStat(db, day, 'npm', 0, 1)
+    }
+
+    const summary = await readStatsSummary(db, null)
+    expect(summary.total).toBe(1095)
+    expect(summary.ok).toBe(730)
+    expect(summary.today).toBe(3)
+    expect(summary.trend).toHaveLength(365)
+    expect(summary.trend[0]?.day).toBe(utcDay(Date.now() - 364 * DAY_MS))
+    expect(summary.trend.at(-1)?.day).toBe(today)
+    expect(summary.platforms).toEqual([
+      { platform: 'gh', count: 730, ok: 730, pct: 66.7 },
+      { platform: 'npm', count: 365, ok: 0, pct: 33.3 },
+    ])
+    expect(summary.trendByCategory.at(-1)).toEqual({
+      day: today,
+      code: 2,
+      package: 1,
+      linux: 0,
+      misc: 0,
+      ai: 0,
+      registry: 0,
+    })
+  })
+
+  it('sums the whole history in SQL instead of ferrying every row through the isolate', async () => {
+    const store = makeStore()
+    const statements: string[] = []
+    const tracked = {
+      prepare(sql: string) {
+        statements.push(sql)
+        return store.prepare(sql)
+      },
+      batch(batch: Parameters<D1Database['batch']>[0]) {
+        return store.batch(batch)
+      },
+    } as unknown as D1Database
+
+    await readStatsSummary(tracked, null)
+    const statsReads = statements.filter((sql) => sql.includes('FROM development_xget_stats'))
+    expect(statsReads).toHaveLength(3)
+    for (const sql of statsReads) expect(sql).toContain('GROUP BY')
   })
 })

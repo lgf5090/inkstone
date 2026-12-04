@@ -845,7 +845,6 @@ const PLAIN_Z_INDEX_BASELINE = new Map<string, { values: Record<string, number>;
   ['src/client/features/clouddrive/album/AlbumPage.tsx', { values: { '10': 2 }, reason: LOCAL_STICKY_REASON }],
   ['src/client/features/clouddrive/album/MediaViewer.tsx', { values: { '10': 1 }, reason: LOCAL_OVERLAY_REASON }],
   ['src/client/features/development/api-tester/components/RawViewer.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
-  ['src/client/features/development/database/DataTable.tsx', { values: { '20': 1 }, reason: 'Mobile query side panel layered inside the database workspace, not over the app shell.' }],
   ['src/client/features/development/database/ErdView.tsx', { values: { '10': 1 }, reason: LOCAL_OVERLAY_REASON }],
   ['src/client/features/development/database/MassDropPanel.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
   ['src/client/features/development/database/QueryTab.tsx', { values: { '20': 2 }, reason: 'Query side panels layered inside the database workspace on narrow screens.' }],
@@ -1167,6 +1166,13 @@ const INPUT_ELEMENTS = new Set(['input', 'Input'])
 /** Sites that keep a native date field, each with the reason it was not converged. */
 const NATIVE_DATE_BASELINE = new Map<string, { sites: number; reason: string }>([
   [
+    'src/client/features/development/database/ConnectionDialog.tsx',
+    {
+      sites: 1,
+      reason:
+        'The Turso point-in-time recovery field takes a full timestamp from the keyboard; the shared DatePicker opens a calendar popover and has no way to type one in a single pass.',
+    },
+  ],  [
     'src/client/features/project/CardDialog.tsx',
     {
       sites: 1,

@@ -5,7 +5,9 @@ import type { XgetSettings, XgetStatsSummary } from '../src/shared/development/x
 import { initI18n, t } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import { ConverterBar } from '../src/client/features/development/xget/components/ConverterBar'
+import { PlatformBadge } from '../src/client/features/development/xget/components/PlatformBadge'
 import { SettingsPanel } from '../src/client/features/development/xget/components/SettingsPanel'
+import { HelpView } from '../src/client/features/development/xget/components/HelpView'
 import { StatsView } from '../src/client/features/development/xget/components/StatsView'
 import type { XgetHistoryItem } from '../src/client/features/development/xget/lib/history'
 import { xgetTooltipOptions } from '../src/client/features/development/xget/lib/chart-options'
@@ -15,7 +17,15 @@ const apiMocks = vi.hoisted(() => ({
   saveSettings: vi.fn(),
   setToken: vi.fn(),
   testTarget: vi.fn(),
+  testToken: vi.fn(),
   getStats: vi.fn(),
+  clearStats: vi.fn(),
+  getAudit: vi.fn(),
+}))
+
+vi.mock('../src/client/components/overlay', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/client/components/overlay')>()),
+  confirm: vi.fn(async () => true),
 }))
 
 vi.mock('../src/client/features/development/xget/api', () => ({
@@ -60,6 +70,7 @@ const SUMMARY: XgetStatsSummary = {
     { day: '2026-10-01', code: 5, package: 0, linux: 0, misc: 0, ai: 0, registry: 0 },
     { day: '2026-10-02', code: 7, package: 0, linux: 0, misc: 0, ai: 0, registry: 0 },
   ],
+  cache: { hits: 8, misses: 2, bypasses: 2, hitRate: 80 },
 }
 
 let rendered: RenderedElement | null = null
@@ -116,6 +127,10 @@ beforeEach(async () => {
   await initI18n()
   vi.clearAllMocks()
   apiMocks.getStats.mockResolvedValue(SUMMARY)
+  apiMocks.getAudit.mockResolvedValue({
+    entries: [{ id: 1, at: Date.now(), actor: 'user:owner', action: 'token.set', detail: '' }],
+    total: 1,
+  })
   apiMocks.saveSettings.mockResolvedValue({ config: SETTINGS.config })
   apiMocks.setToken.mockResolvedValue({ has_proxy_token: true })
 })
@@ -139,6 +154,25 @@ describe('the Xget converter', () => {
       `button[aria-label="${t('development.xget.common.copy')}"]`,
     )
     expect(copy?.className).toContain('h-9')
+    const download = rendered.container.querySelector<HTMLAnchorElement>('a[download]')
+    expect(download?.getAttribute('href')).toContain(
+      '/gh/microsoft/vscode/archive/refs/heads/main.zip',
+    )
+  })
+
+  it('reverses an accelerated link back to its upstream address', () => {
+    rendered = renderElement(
+      <Harness
+        initial="https://inkstone.test/api/development/xget/gh/microsoft/vscode"
+        proxyBase={SETTINGS.proxy_base_url}
+        history={[]}
+      />,
+    )
+    act(() => button(rendered!.container, t('development.xget.converter.convert')).click())
+    expect(rendered.container.textContent).toContain(
+      t('development.xget.converter.reverse_title'),
+    )
+    expect(rendered.container.textContent).toContain('https://github.com/microsoft/vscode')
   })
 
   it('announces the connectivity test result', async () => {
@@ -152,6 +186,20 @@ describe('the Xget converter', () => {
     expect(rendered.container.querySelector('[role="status"]')?.textContent).toContain(
       'https://github.com/a/b',
     )
+  })
+
+  it('clears a shown test result when the input changes', async () => {
+    apiMocks.testTarget.mockResolvedValue({ platform: 'gh', target_url: 'https://github.com/a/b' })
+    const history: XgetHistoryItem[] = []
+    rendered = renderElement(<Harness initial="" proxyBase={SETTINGS.proxy_base_url} history={history} />)
+    act(() => button(rendered!.container, t('development.xget.converter.paste_example')).click())
+    await act(async () => {
+      button(rendered!.container, t('development.xget.converter.test')).click()
+    })
+    expect(rendered.container.querySelector('[role="status"]')).not.toBeNull()
+
+    setInput(rendered.container.querySelector<HTMLInputElement>('input')!, 'https://github.com/other/repo')
+    expect(rendered.container.querySelector('[role="status"]')).toBeNull()
   })
 
   it('ignores a test result after the input changes', async () => {
@@ -212,6 +260,34 @@ describe('the Xget converter', () => {
   })
 })
 
+describe('the Xget platform badge', () => {
+  it('keeps the category colour as a non-text marker and text on the theme token', () => {
+    rendered = renderElement(<PlatformBadge platformKey="npm" category="package" size="sm" />)
+    const badge = rendered.container.querySelector<HTMLElement>('[data-slot="platform-badge"]')!
+    expect(badge.className).toContain('text-[var(--text-primary)]')
+    expect(badge.style.color).toBe('')
+    expect(badge.querySelector('[aria-hidden="true"]')).not.toBeNull()
+  })
+})
+
+describe('the Xget help view', () => {
+  it('shows the proxy base, platform count and token state', () => {
+    rendered = renderElement(
+      <HelpView
+        proxyBase={SETTINGS.proxy_base_url}
+        hasProxyToken
+        platformCount={84}
+        onShowSettings={vi.fn()}
+        onShowStats={vi.fn()}
+      />,
+    )
+    expect(rendered.container.textContent).toContain(SETTINGS.proxy_base_url)
+    expect(rendered.container.textContent).toContain('84')
+    expect(rendered.container.textContent).toContain('X-Xget-Token')
+    expect(rendered.container.textContent).toContain(t('development.xget.help.limits_title'))
+  })
+})
+
 describe('the Xget settings panel', () => {
   it('saves the edited timeout and token', async () => {
     rendered = renderElement(
@@ -225,11 +301,84 @@ describe('the Xget settings panel', () => {
     expect(apiMocks.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ timeout_seconds: 5 }))
 
     const token = rendered.container.querySelector<HTMLInputElement>('input[type="password"]')!
-    setInput(token, 'token-12345678')
+    setInput(token, 'xget-token-0123456789abcdef012345')
     const saves = [...rendered.container.querySelectorAll('button')].filter((entry) => entry.textContent?.includes(t('development.xget.settings.save')))
     act(() => saves.at(-1)!.click())
     await act(async () => {})
-    expect(apiMocks.setToken).toHaveBeenCalledWith('token-12345678')
+    expect(apiMocks.setToken).toHaveBeenCalledWith('xget-token-0123456789abcdef012345')
+  })
+
+  it('tests the proxy connection and reports the probe result', async () => {
+    apiMocks.testToken.mockResolvedValueOnce({
+      token_configured: true,
+      token_matched: true,
+      probe: { ok: true, status: 200, latency_ms: 42 },
+    })
+    rendered = renderElement(
+      <SettingsPanel settings={SETTINGS} loading={false} error={null} onReload={vi.fn(async () => undefined)} />,
+    )
+    act(() => button(rendered!.container, t('development.xget.settings.token_test')).click())
+    await act(async () => {})
+    expect(apiMocks.testToken).toHaveBeenCalledWith('')
+    expect(rendered.container.textContent).toContain('HTTP 200')
+    expect(rendered.container.textContent).toContain('42')
+  })
+
+  it('warns when the typed token does not match the saved one', async () => {
+    apiMocks.testToken.mockResolvedValueOnce({
+      token_configured: true,
+      token_matched: false,
+      probe: { ok: true, status: 200, latency_ms: 12 },
+    })
+    rendered = renderElement(
+      <SettingsPanel settings={SETTINGS} loading={false} error={null} onReload={vi.fn(async () => undefined)} />,
+    )
+    const token = rendered.container.querySelector<HTMLInputElement>('input[type="password"]')!
+    setInput(token, 'typed-token-0123456789abcdef')
+    act(() => button(rendered!.container, t('development.xget.settings.token_test')).click())
+    await act(async () => {})
+    expect(rendered.container.textContent).toContain(
+      t('development.xget.settings.token_test_mismatch'),
+    )
+  })
+
+  it('reports unsaved edits to its host', () => {
+    const onDirtyChange = vi.fn()
+    rendered = renderElement(
+      <SettingsPanel
+        settings={SETTINGS}
+        loading={false}
+        error={null}
+        onReload={vi.fn(async () => undefined)}
+        onDirtyChange={onDirtyChange}
+      />,
+    )
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+    const timeout = rendered.container.querySelector<HTMLInputElement>('input[type="number"]')!
+    setInput(timeout, '5')
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  })
+
+  it('loads the owner audit log on demand', async () => {
+    rendered = renderElement(
+      <SettingsPanel settings={SETTINGS} loading={false} error={null} onReload={vi.fn(async () => undefined)} />,
+    )
+    act(() => button(rendered!.container, t('development.xget.settings.audit_load')).click())
+    await act(async () => {})
+    expect(rendered.container.textContent).toContain(
+      t('development.xget.settings.audit.token_set'),
+    )
+  })
+
+  it('generates a token that meets the length and charset policy', () => {
+    rendered = renderElement(
+      <SettingsPanel settings={SETTINGS} loading={false} error={null} onReload={vi.fn(async () => undefined)} />,
+    )
+    const generate = button(rendered.container, t('development.xget.settings.token_generate'))
+    act(() => generate.click())
+    const token = rendered.container.querySelector<HTMLInputElement>('input[type="password"]')!
+    expect(token.value.length).toBeGreaterThanOrEqual(24)
+    expect(token.value).toMatch(/^[A-Za-z0-9._-]+$/)
   })
 
   it('does not save an empty or out-of-range number', async () => {
@@ -286,11 +435,54 @@ describe('the Xget stats view', () => {
     await act(async () => {})
     expect(rendered.container.textContent).toContain('12')
     expect(rendered.container.textContent).toContain('91.7%')
+    expect(rendered.container.textContent).toContain('80%')
     expect(rendered.container.textContent).toContain('GitHub')
+    const tables = rendered.container.querySelectorAll('table')
+    expect(tables.length).toBeGreaterThanOrEqual(2)
+    expect(tables[0]?.textContent).toContain('2026-10-01')
 
     act(() => button(rendered!.container, t('development.xget.stats.range30')).click())
     await act(async () => {})
-    expect(apiMocks.getStats).toHaveBeenLastCalledWith(30)
+    expect(apiMocks.getStats).toHaveBeenLastCalledWith(30, 'all')
+  })
+
+  it('asks for the chosen category and links the export to the same window', async () => {
+    rendered = renderElement(<StatsView />)
+    await act(async () => {})
+    act(() => button(rendered!.container, t('development.xget.category.package')).click())
+    await act(async () => {})
+    expect(apiMocks.getStats).toHaveBeenLastCalledWith(7, 'package')
+    const link = [...rendered.container.querySelectorAll('a')].find((entry) =>
+      entry.hasAttribute('download'),
+    )
+    expect(link?.getAttribute('href')).toBe(
+      '/api/development/xget/stats/export?days=7&category=package',
+    )
+  })
+
+  it('clears the stats after an owner confirmation', async () => {
+    apiMocks.clearStats.mockResolvedValue({ cleared: true })
+    rendered = renderElement(<StatsView canManage />)
+    await act(async () => {})
+    await act(async () => {
+      button(rendered!.container, t('development.xget.stats.clear')).click()
+    })
+    expect(apiMocks.clearStats).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows an unclassified series when the category sum is below the total', async () => {
+    apiMocks.getStats.mockResolvedValueOnce({
+      ...SUMMARY,
+      trend: [{ day: '2026-10-01', count: 6, ok: 5 }],
+      trendByCategory: [
+        { day: '2026-10-01', code: 5, package: 0, linux: 0, misc: 0, ai: 0, registry: 0 },
+      ],
+    })
+    rendered = renderElement(<StatsView />)
+    await act(async () => {})
+    expect(rendered.container.textContent).toContain(
+      t('development.xget.stats.unknown_category'),
+    )
   })
 
   it('shows one empty state with a browse-platform CTA', async () => {

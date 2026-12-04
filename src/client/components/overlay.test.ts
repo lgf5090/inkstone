@@ -141,6 +141,21 @@ describe('the dialog frame', () => {
     })))
   }
 
+  it('makes the page behind the dialog inert and restores it on close', () => {
+    mountDialog()
+    expect(trigger.hasAttribute('inert')).toBe(true)
+    expect(trigger.getAttribute('aria-hidden')).toBe('true')
+
+    act(() => root.render(createElement(Modal, {
+      open: false,
+      onClose: () => undefined,
+      title: 'Edit model',
+      children: createElement('div', null, 'body'),
+    })))
+    expect(trigger.hasAttribute('inert')).toBe(false)
+    expect(trigger.hasAttribute('aria-hidden')).toBe(false)
+  })
+
   it('scrolls the body under a footer that is not part of it', () => {
     mountDialog()
     const panel = dialog()

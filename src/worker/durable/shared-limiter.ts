@@ -26,6 +26,8 @@ function boundedInteger(value: unknown, fallback: number, minimum: number, maxim
 export interface SharedMeterResult {
   allowed: boolean
   retryAfter: number
+  /** True on the request that crossed the limit, so callers can audit a block once. */
+  firstBlock?: boolean
 }
 
 export async function meterAcrossIsolates(
@@ -51,9 +53,16 @@ export async function meterAcrossIsolates(
     })
     if (response.status === 204) return { allowed: true, retryAfter: 0 }
     if (response.status === 429) {
-      const body = await response.json().catch(() => null) as { retryAfter?: unknown } | null
+      const body = await response.json().catch(() => null) as {
+        retryAfter?: unknown
+        firstBlock?: unknown
+      } | null
       const retryAfter = Number(body?.retryAfter)
-      return { allowed: false, retryAfter: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 1 }
+      return {
+        allowed: false,
+        retryAfter: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 1,
+        firstBlock: body?.firstBlock === true,
+      }
     }
     console.warn('[inkstone] Shared limiter answered', response.status, '; using the isolate budget')
     return null
@@ -92,11 +101,13 @@ export class DurableObjectLimiter implements DurableObject {
       const current = stored && stored.resetAt > now
         ? stored
         : { count: 0, resetAt: now + windowMs }
+      const previousCount = current.count
       current.count += 1
       await tx.put(storageKey, current)
       return {
         allowed: current.count <= limit,
         retryAfter: Math.max(1, Math.ceil((current.resetAt - now) / 1_000)),
+        firstBlock: previousCount === limit,
       }
     })
 

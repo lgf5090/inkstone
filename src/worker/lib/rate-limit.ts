@@ -56,9 +56,13 @@ export function checkRateLimit(
   windowMs: number,
   now = Date.now(),
 ): RateLimitResult {
-  if (fixedBuckets.size > MAX_FIXED_BUCKETS) {
+  if (fixedBuckets.size >= MAX_FIXED_BUCKETS) {
     for (const [bucketKey, bucket] of fixedBuckets) {
       if (now - bucket.start >= windowMs) fixedBuckets.delete(bucketKey)
+    }
+    if (fixedBuckets.size >= MAX_FIXED_BUCKETS) {
+      const oldest = fixedBuckets.keys().next().value
+      if (oldest !== undefined) fixedBuckets.delete(oldest)
     }
   }
   const current = fixedBuckets.get(key)

@@ -249,8 +249,8 @@ describe('closing an edited draft', () => {
     await flush()
 
     expect(cancelButton().disabled).toBe(true)
-    const close = panel().querySelector<HTMLButtonElement>(`button[aria-label="${t('common.close')}"]`)!
-    act(() => { close.click() })
+    expect(panel().querySelector<HTMLButtonElement>(`button[aria-label="${t('common.close')}"]`)).toBeNull()
+    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
     await flush()
     expect(useTodos.getState().editorOpen).toBe(true)
 

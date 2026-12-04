@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Copy, Check, FlaskConical, Globe, KeyRound, RotateCcw, Save, Server, Settings2, ShieldCheck, SquareTerminal } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Copy, Check, FlaskConical, Globe, KeyRound, RefreshCw, RotateCcw, Save, ScrollText, Server, Settings2, ShieldCheck, SquareTerminal, Zap } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
-import type { XgetSettings } from '@shared/development/xget/types'
+import type { XgetAuditEntry, XgetSettings } from '@shared/development/xget/types'
 import { XGET_CONFIG_DEFAULTS, XGET_CONFIG_LIMITS, XGET_KNOWN_METHODS } from '@shared/development/xget/constants'
 import { t } from '../../../../lib/i18n'
+import { fullTime } from '../../../../lib/time'
 import { cn } from '../../../../lib/cn'
 import { copyText } from '../../../../lib/clipboard'
 import { Badge, Button } from '../../../../components/primitives'
@@ -13,6 +14,14 @@ import { LoadingBlock } from '../../../../components/feedback'
 import { useUiStore } from '../../../../lib/ui-store'
 import { xgetApi, describeXgetError } from '../api'
 import { buildEcosystemCommands } from '../utils/commands'
+
+const AUDIT_ACTION_KEYS: Record<string, MessageKey> = {
+  'settings.update': 'development.xget.settings.audit.settings_update',
+  'token.set': 'development.xget.settings.audit.token_set',
+  'token.clear': 'development.xget.settings.audit.token_clear',
+  'proxy.denied': 'development.xget.settings.audit.proxy_denied',
+  'proxy.rate_limited': 'development.xget.settings.audit.proxy_rate_limited',
+}
 
 const ECOSYSTEM_LABEL_KEYS: MessageKey[] = [
   'development.xget.settings.ecosystem.pip',
@@ -125,29 +134,54 @@ export function SettingsPanel({
   loading,
   error,
   onReload,
+  onDirtyChange,
 }: {
   settings: XgetSettings | null
   loading: boolean
   error: string | null
   onReload: () => Promise<void>
+  onDirtyChange?: (dirty: boolean) => void
 }) {
   const [form, setForm] = useState<EngineForm | null>(settings ? formFrom(settings) : null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
   const [tokenInput, setTokenInput] = useState('')
   const [tokenSaving, setTokenSaving] = useState(false)
+  const [tokenTesting, setTokenTesting] = useState(false)
+  const [tokenTestResult, setTokenTestResult] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null)
   const [testPath, setTestPath] = useState('/gh/microsoft/vscode')
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null)
   const [copiedKey, setCopiedKey] = useState('')
+  const [auditEntries, setAuditEntries] = useState<XgetAuditEntry[] | null>(null)
+  const [auditLoading, setAuditLoading] = useState(false)
+  const [auditError, setAuditError] = useState<string | null>(null)
+  const testRequestRef = useRef(0)
+  const copyTimerRef = useRef<number | null>(null)
+
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
+  }, [])
 
   useEffect(() => {
     setForm(settings ? formFrom(settings) : null)
     setErrors({})
   }, [settings])
 
+  const dirty = useMemo(() => {
+    if (!settings || !form) return false
+    return JSON.stringify(form) !== JSON.stringify(formFrom(settings)) || tokenInput.length > 0
+  }, [form, settings, tokenInput])
+
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+
   const ecosystem = useMemo(
-    () => (settings ? buildEcosystemCommands(settings.proxy_base_url) : []),
+    () =>
+      settings
+        ? buildEcosystemCommands(settings.proxy_base_url, { token: settings.has_proxy_token })
+        : [],
     [settings],
   )
 
@@ -159,7 +193,8 @@ export function SettingsPanel({
     }
     setCopiedKey(key)
     useUiStore.getState().toast(t('development.xget.common.copied'), 'success')
-    window.setTimeout(() => setCopiedKey(''), 1500)
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
+    copyTimerRef.current = window.setTimeout(() => setCopiedKey(''), 1500)
   }
 
   function clearError(key: string): void {
@@ -255,11 +290,23 @@ export function SettingsPanel({
     await saveConfig(defaults)
   }
 
+  function generateToken(): void {
+    // 24 random bytes become 32 base64url characters, above the 24-character minimum and
+    // within the token charset the server accepts.
+    const bytes = crypto.getRandomValues(new Uint8Array(24))
+    const token = btoa(String.fromCharCode(...bytes))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')
+    setTokenInput(token)
+  }
+
   async function saveToken(): Promise<void> {
     setTokenSaving(true)
     try {
       const result = await xgetApi.setToken(tokenInput.trim())
       setTokenInput('')
+      setTokenTestResult(null)
       useUiStore.getState().toast(
         result.has_proxy_token ? t('development.xget.settings.token_set') : t('development.xget.settings.token_cleared'),
         'success',
@@ -272,17 +319,63 @@ export function SettingsPanel({
     }
   }
 
+  async function testToken(): Promise<void> {
+    setTokenTesting(true)
+    setTokenTestResult(null)
+    try {
+      const result = await xgetApi.testToken(tokenInput.trim())
+      if (!result.token_configured) {
+        setTokenTestResult({ tone: 'warn', text: t('development.xget.settings.token_test_no_token') })
+      } else if (tokenInput.trim() !== '' && !result.token_matched) {
+        setTokenTestResult({ tone: 'warn', text: t('development.xget.settings.token_test_mismatch') })
+      } else if (result.probe?.ok) {
+        setTokenTestResult({
+          tone: 'ok',
+          text: t('development.xget.settings.token_test_ok', {
+            status: result.probe.status,
+            ms: result.probe.latency_ms,
+          }),
+        })
+      } else {
+        setTokenTestResult({
+          tone: 'error',
+          text: t('development.xget.settings.token_test_failed', { status: result.probe?.status ?? 0 }),
+        })
+      }
+    } catch (cause) {
+      setTokenTestResult({ tone: 'error', text: describeXgetError(cause) })
+    } finally {
+      setTokenTesting(false)
+    }
+  }
+
+  async function loadAudit(): Promise<void> {
+    setAuditLoading(true)
+    setAuditError(null)
+    try {
+      const page = await xgetApi.getAudit({ limit: 20 })
+      setAuditEntries(page.entries)
+    } catch (cause) {
+      setAuditError(describeXgetError(cause))
+    } finally {
+      setAuditLoading(false)
+    }
+  }
+
   async function runTest(): Promise<void> {
+    const requestId = ++testRequestRef.current
     setTesting(true)
     setTestResult(null)
     try {
       const result = await xgetApi.testTarget(testPath.trim())
+      if (requestId !== testRequestRef.current) return
       const message = t('development.xget.settings.test_ok', { platform: result.platform, url: result.target_url })
       setTestResult({ ok: true, text: message })
     } catch (cause) {
+      if (requestId !== testRequestRef.current) return
       setTestResult({ ok: false, text: t('development.xget.settings.test_fail', { msg: describeXgetError(cause) }) })
     } finally {
-      setTesting(false)
+      if (requestId === testRequestRef.current) setTesting(false)
     }
   }
 
@@ -422,6 +515,15 @@ export function SettingsPanel({
               className="font-mono"
             />
           </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<RefreshCw size={14} />}
+            disabled={!canManage || tokenSaving}
+            onClick={generateToken}
+          >
+            {t('development.xget.settings.token_generate')}
+          </Button>
           <Button variant="secondary" size="sm" icon={<Save size={14} />} loading={tokenSaving} disabled={!canManage || tokenSaving} onClick={() => void saveToken()}>
             {t('development.xget.settings.save')}
           </Button>
@@ -432,14 +534,93 @@ export function SettingsPanel({
         </code>
         <p className="mt-2 text-[length:var(--text-11)] leading-relaxed text-[var(--text-tertiary)]">{t('development.xget.settings.token_carrier_hint')}</p>
         <p className="mt-1 text-[length:var(--text-11)] leading-relaxed text-[var(--text-tertiary)]">{t('development.xget.settings.token_git_hint')}</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Zap size={14} />}
+            loading={tokenTesting}
+            disabled={!canManage || tokenTesting}
+            onClick={() => void testToken()}
+          >
+            {t('development.xget.settings.token_test')}
+          </Button>
+          {tokenTestResult && (
+            <span
+              role={tokenTestResult.tone === 'error' ? 'alert' : 'status'}
+              className={cn(
+                'text-[length:var(--text-11)]',
+                tokenTestResult.tone === 'ok'
+                  ? 'text-[var(--success)]'
+                  : tokenTestResult.tone === 'warn'
+                    ? 'text-[var(--warning)]'
+                    : 'text-[var(--danger)]',
+              )}
+            >
+              {tokenTestResult.text}
+            </span>
+          )}
+        </div>
       </Panel>
+
+      {canManage && (
+        <Panel
+          icon={<ScrollText size={16} />}
+          title={t('development.xget.settings.audit')}
+          description={t('development.xget.settings.audit_desc')}
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={auditLoading}
+              onClick={() => void loadAudit()}
+            >
+              {auditLoading
+                ? t('development.xget.settings.audit_loading')
+                : t('development.xget.settings.audit_load')}
+            </Button>
+          }
+        >
+          {auditError && (
+            <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">
+              {t('development.xget.settings.audit_failed')}: {auditError}
+            </p>
+          )}
+          {auditEntries && auditEntries.length === 0 && !auditError && (
+            <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+              {t('development.xget.settings.audit_empty')}
+            </p>
+          )}
+          {auditEntries && auditEntries.length > 0 && (
+            <ul className="divide-y divide-[var(--border-subtle)]">
+              {auditEntries.map((entry) => (
+                <li key={entry.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-1.5 text-[length:var(--text-11)]">
+                  <span className="shrink-0 tabular text-[var(--text-tertiary)]">{fullTime(entry.at)}</span>
+                  <span className="shrink-0 font-medium text-[var(--text-primary)]">
+                    {t(AUDIT_ACTION_KEYS[entry.action] ?? 'development.xget.settings.audit.unknown')}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-[var(--text-secondary)]" title={`${entry.actor}${entry.detail ? ` · ${entry.detail}` : ''}`}>
+                    {entry.actor}
+                    {entry.detail ? ` · ${entry.detail}` : ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel icon={<FlaskConical size={16} />} title={t('development.xget.settings.test')} description={t('development.xget.settings.test_desc')}>
           <div className="flex gap-2">
             <Input
               value={testPath}
-              onChange={(event) => setTestPath(event.target.value)}
+              onChange={(event) => {
+                testRequestRef.current += 1
+                setTesting(false)
+                setTestResult(null)
+                setTestPath(event.target.value)
+              }}
               onKeyUp={(event) => {
                 if (event.key === 'Enter') void runTest()
               }}
@@ -467,6 +648,11 @@ export function SettingsPanel({
         </Panel>
 
         <Panel icon={<SquareTerminal size={16} />} title={t('development.xget.settings.ecosystem')} description={t('development.xget.settings.ecosystem_desc')}>
+          {settings.has_proxy_token && (
+            <p className="mb-2 text-[length:var(--text-11)] text-[var(--warning)]">
+              {t('development.xget.settings.ecosystem_token_warning')}
+            </p>
+          )}
           <div className="space-y-2">
             {ecosystem.map((command, index) => (
               <div key={command.command} className="flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-3 py-2">

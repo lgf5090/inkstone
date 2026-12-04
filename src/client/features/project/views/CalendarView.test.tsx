@@ -30,8 +30,17 @@ function card(id: string, from?: Date, to?: Date): ProjectCard {
 }
 
 let view: RenderedElement
-beforeEach(async () => { await initI18n() })
-afterEach(() => { view?.unmount() })
+beforeEach(async () => {
+  // The fixtures describe November 2026, and the view opens on the current month, so the clock is
+  // pinned instead of drifting out of the fixtures' month every few weeks.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 10, 15, 12, 0, 0))
+  await initI18n()
+})
+afterEach(() => {
+  view?.unmount()
+  vi.useRealTimers()
+})
 
 async function mount(cards: ProjectCard[], extra: Record<string, unknown> = {}): Promise<void> {
   await act(async () => {

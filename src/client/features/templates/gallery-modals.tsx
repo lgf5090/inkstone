@@ -39,8 +39,6 @@ export function TemplateEditorModal({ template, initial, categories, onClose }: 
     : initial ?? EMPTY_DRAFT)
   const [isError, setIsError] = useState(false)
   const [bodyError, setBodyError] = useState(false)
-  const nameRef = useRef<HTMLInputElement>(null)
-  useEffect(() => { nameRef.current?.focus() }, [])
   const save = () => {
     const missingName = !draft.name.trim()
     const missingBody = !draft.content.trim()
@@ -59,7 +57,7 @@ export function TemplateEditorModal({ template, initial, categories, onClose }: 
     <div className='space-y-4'>
       <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
         <Field label={t('templates.template_name')} required hint={isError ? <span className='text-[var(--danger)]'>{t('templates.name_required')}</span> : undefined}>
-          <Input ref={nameRef} invalid={isError} maxLength={TEMPLATE_IMPORT_LIMITS.maxNameLength} value={draft.name} onChange={(event) => {
+          <Input data-autofocus invalid={isError} maxLength={TEMPLATE_IMPORT_LIMITS.maxNameLength} value={draft.name} onChange={(event) => {
             setDraft({ ...draft, name: event.target.value })
             setIsError(false)
           }} placeholder={t('templates.template_name')}/>

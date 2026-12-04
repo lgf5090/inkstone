@@ -4,14 +4,16 @@ import { xgetPathPrefix } from '@shared/development/xget/catalog'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { copyText } from '../../../../lib/clipboard'
-import { Button } from '../../../../components/primitives'
+import { Button, buttonClass } from '../../../../components/primitives'
 import { Input } from '../../../../components/form'
 import { useUiStore } from '../../../../lib/ui-store'
 import { xgetApi, describeXgetError } from '../api'
 import {
   buildCommands,
   detectPlatform,
+  detectProxyUrl,
   proxyPathFromUpstreamUrl,
+  type DetectedProxyUrl,
   type DetectedUrl,
 } from '../utils/commands'
 import { PlatformBadge } from './PlatformBadge'
@@ -22,19 +24,27 @@ const EXAMPLE_URL = 'https://github.com/microsoft/vscode/archive/refs/heads/main
 
 interface ConverterBarProps {
   proxyBase: string
+  hasProxyToken?: boolean
   input: string
   onInputChange: (value: string) => void
   convertSignal: number
   onHistory: (item: XgetHistoryItem) => void
 }
 
-export function ConverterBar({ proxyBase, input, onInputChange, convertSignal, onHistory }: ConverterBarProps) {
+export function ConverterBar({
+  proxyBase,
+  hasProxyToken = false,
+  input,
+  onInputChange,
+  convertSignal,
+  onHistory,
+}: ConverterBarProps) {
   const [detected, setDetected] = useState<DetectedUrl | null>(null)
+  const [reversed, setReversed] = useState<DetectedProxyUrl | null>(null)
   const [converted, setConverted] = useState('')
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null)
-  const [copied, setCopied] = useState(false)
-  const [copiedCommand, setCopiedCommand] = useState('')
+  const [copiedKey, setCopiedKey] = useState('')
   const inputRef = useRef(input)
   inputRef.current = input
   const debounceRef = useRef<number | null>(null)
@@ -45,11 +55,13 @@ export function ConverterBar({ proxyBase, input, onInputChange, convertSignal, o
     testRequestRef.current += 1
     setTesting(false)
     const nextDetected = detectPlatform(value)
+    const nextReversed = nextDetected ? null : detectProxyUrl(value)
     const nextConverted =
       nextDetected && proxyBase
         ? `${proxyBase.replace(/\/+$/, '')}/${xgetPathPrefix(nextDetected.platform.key)}${proxyPathFromUpstreamUrl(nextDetected.platform, nextDetected.url.pathname)}${nextDetected.url.search}`
         : ''
     setDetected(nextDetected)
+    setReversed(nextReversed)
     setConverted(nextConverted)
     setTestResult(null)
     if (nextDetected && nextConverted) {
@@ -67,9 +79,11 @@ export function ConverterBar({ proxyBase, input, onInputChange, convertSignal, o
     if (debounceRef.current !== null) window.clearTimeout(debounceRef.current)
     testRequestRef.current += 1
     setTesting(false)
+    setTestResult(null)
     const value = input.trim()
     if (!value) {
       setDetected(null)
+      setReversed(null)
       setConverted('')
       setTestResult(null)
       return
@@ -77,6 +91,7 @@ export function ConverterBar({ proxyBase, input, onInputChange, convertSignal, o
     debounceRef.current = window.setTimeout(() => {
       const nextDetected = detectPlatform(value)
       setDetected(nextDetected)
+      setReversed(nextDetected ? null : detectProxyUrl(value))
       setConverted(
         nextDetected && proxyBase
           ? `${proxyBase.replace(/\/+$/, '')}/${xgetPathPrefix(nextDetected.platform.key)}${proxyPathFromUpstreamUrl(nextDetected.platform, nextDetected.url.pathname)}${nextDetected.url.search}`
@@ -105,15 +120,9 @@ export function ConverterBar({ proxyBase, input, onInputChange, convertSignal, o
       return
     }
     useUiStore.getState().toast(t('development.xget.common.copied'), 'success')
-    if (key === 'result') {
-      setCopied(true)
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
-      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500)
-    } else {
-      setCopiedCommand(key)
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
-      copyTimerRef.current = window.setTimeout(() => setCopiedCommand(''), 1500)
-    }
+    setCopiedKey(key)
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
+    copyTimerRef.current = window.setTimeout(() => setCopiedKey(''), 1500)
   }
 
   function useExample(): void {
@@ -128,7 +137,7 @@ export function ConverterBar({ proxyBase, input, onInputChange, convertSignal, o
     setTestResult(null)
     try {
       const result = await xgetApi.testTarget(
-        `/${xgetPathPrefix(detected.platform.key)}${proxyPathFromUpstreamUrl(detected.platform, detected.url.pathname)}`,
+        `/${xgetPathPrefix(detected.platform.key)}${proxyPathFromUpstreamUrl(detected.platform, detected.url.pathname)}${detected.url.search}`,
       )
       if (requestId !== testRequestRef.current) return
       const okText = t('development.xget.converter.test_ok', { url: result.target_url })
@@ -147,7 +156,9 @@ export function ConverterBar({ proxyBase, input, onInputChange, convertSignal, o
     if (converted) window.open(converted, '_blank', 'noopener,noreferrer')
   }
 
-  const commands = detected && converted ? buildCommands(converted, detected.platform.key) : []
+  const commands = detected && converted
+    ? buildCommands(converted, detected.platform.key, { token: hasProxyToken })
+    : []
 
   return (
     <div className="shrink-0 border-b border-[var(--border-subtle)] px-3 py-2.5">
@@ -182,6 +193,34 @@ export function ConverterBar({ proxyBase, input, onInputChange, convertSignal, o
             {detected.platform.hosts[0]}
           </span>
         </div>
+      ) : reversed ? (
+        <div className="mt-2 space-y-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--text-13)]">
+            <PlatformIcon platformKey={reversed.platform.key} category={reversed.platform.category} size="sm" />
+            <span className="font-medium text-[var(--text-primary)]">{reversed.platform.name}</span>
+            <PlatformBadge platformKey={reversed.platform.key} category={reversed.platform.category} size="sm" />
+            <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+              {t('development.xget.converter.reverse_title')}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-3 py-2">
+            <code className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-12)] text-[var(--text-primary)]" title={reversed.upstreamUrl}>
+              {reversed.upstreamUrl}
+            </code>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={t('development.xget.common.copy')}
+              onClick={() => void copy(reversed.upstreamUrl, 'reverse')}
+              className="shrink-0"
+            >
+              {copiedKey === 'reverse' ? <Check size={14} className="text-[var(--success)]" /> : <Copy size={14} />}
+            </Button>
+          </div>
+          <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            {t('development.xget.converter.reverse_hint')}
+          </p>
+        </div>
       ) : input.trim() ? (
         <p className="mt-1.5 text-[length:var(--text-12)] text-[var(--danger)]">
           {t('development.xget.converter.not_detected')}
@@ -191,7 +230,7 @@ export function ConverterBar({ proxyBase, input, onInputChange, convertSignal, o
       {converted ? (
         <div className="mt-2 space-y-2">
           <div className="flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--accent)] bg-[var(--accent-softer)] px-3 py-2">
-            <code className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-12)] text-[var(--accent)]" title={converted}>
+            <code className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-12)] text-[var(--accent-on-soft)]" title={converted}>
               {converted}
             </code>
             <Button
@@ -201,16 +240,21 @@ export function ConverterBar({ proxyBase, input, onInputChange, convertSignal, o
               onClick={() => void copy(converted, 'result')}
               className="shrink-0"
             >
-              {copied ? <Check size={14} className="text-[var(--success)]" /> : <Copy size={14} />}
+              {copiedKey === 'result' ? <Check size={14} className="text-[var(--success)]" /> : <Copy size={14} />}
             </Button>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <Button variant="secondary" size="sm" icon={<ExternalLink size={13} />} onClick={openResult} className="text-[length:var(--text-12)]">
               {t('development.xget.converter.open')}
             </Button>
-            <Button variant="secondary" size="sm" icon={<Download size={13} />} onClick={openResult} className="text-[length:var(--text-12)]">
-              {t('development.xget.converter.download')}
-            </Button>
+            <a
+              href={converted}
+              download
+              className={buttonClass({ variant: 'secondary', size: 'sm', className: 'text-[length:var(--text-12)]' })}
+            >
+              <Download size={13} />
+              <span>{t('development.xget.converter.download')}</span>
+            </a>
             <Button
               variant="secondary"
               size="sm"
@@ -229,9 +273,9 @@ export function ConverterBar({ proxyBase, input, onInputChange, convertSignal, o
                 icon={<SquareTerminal size={13} />}
                 title={command.command}
                 onClick={() => void copy(command.command, command.name)}
-                className="border border-dashed border-[var(--border-subtle)] text-[length:var(--text-12)] text-[var(--text-tertiary)]"
+                className="border border-[var(--border-subtle)] bg-[var(--bg-raised)] text-[length:var(--text-12)] text-[var(--text-tertiary)]"
               >
-                {copiedCommand === command.name ? <Check size={13} className="text-[var(--success)]" /> : command.name}
+                {copiedKey === command.name ? <Check size={13} className="text-[var(--success)]" /> : command.name}
               </Button>
             ))}
           </div>

@@ -257,13 +257,25 @@ export function StudioApp() {
 
   useEffect(() => {
     if (!localDirty) return
-    // beforeunload is the browser's mandatory unload boundary; in-app exits use the Studio confirm dialog.
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
+    // The page can disappear without an in-app exit, so the pending draft is flushed here. Raising the
+    // browser's leave-page dialog is not an option: native prompts are banned across the app.
+    const flushStudioDraftOnUnload = () => {
+      const pending = draftPending.current
+      if (!pending) return
+      draftPending.current = null
+      if (draftTimer.current) clearTimeout(draftTimer.current)
+      draftTimer.current = null
+      saveStudioLayout({
+        activeConnectionId: pending.connectionId,
+        draft: pending.text.slice(0, DRAFT_MAX_CHARS),
+      })
     }
-    window.addEventListener('beforeunload', onBeforeUnload)
-    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+    window.addEventListener('beforeunload', flushStudioDraftOnUnload)
+    window.addEventListener('pagehide', flushStudioDraftOnUnload)
+    return () => {
+      window.removeEventListener('beforeunload', flushStudioDraftOnUnload)
+      window.removeEventListener('pagehide', flushStudioDraftOnUnload)
+    }
   }, [localDirty])
 
   const refreshRecentLocal = useCallback(async () => {

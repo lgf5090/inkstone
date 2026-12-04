@@ -709,6 +709,8 @@ const allowed = new Map([
     "/** The active dialog panel that nested menus should portal into instead of escaping to `body`. */",
     "// A menu inside this panel is part of its tab order. Only a deliberately external menu",
     "// keeps its own traversal outside the dialog's focus trap.",
+    "// Fullscreen surfaces own their own inert pass (WebSSH's terminal pane does), so the shared",
+    "// dialog only hides the page behind a regular modal.",
   ]],
   ["src/client/components/password-strength.tsx", [
     "/** Shared visual feedback for any flow that asks the reader to choose a password. */",
@@ -7350,7 +7352,8 @@ const allowed = new Map([
     "// a client-only copy would let the form and the repair path disagree about a domain's zone.",
   ]],
   ["src/client/features/development/database/StudioApp.tsx", [
-    "// beforeunload is the browser's mandatory unload boundary; in-app exits use the Studio confirm dialog.",
+    "// The page can disappear without an in-app exit, so the pending draft is flushed here. Raising the",
+    "// browser's leave-page dialog is not an option: native prompts are banned across the app.",
   ]],
   ["src/client/features/development/database/drivers.ts", [
     "// sql.js runs synchronously inside the Worker, so the message cannot preempt the active call;",
@@ -7411,6 +7414,34 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/icons/lib/preview.ts", [
     "/**\n * Stroke libraries paint through the wrapper, fill libraries through their own paths, and brand sets\n * keep their own colours. The body is already sanitized on the way in, so the only rewrite here is\n * the colour a reader is previewing.\n */",
+  ]],
+  ["src/client/features/development/xget/XgetApp.tsx", [
+    "// The address is the source of truth, so a refresh, a shared link and the back button all land",
+    "// on the same category, view and open platform.",
+  ]],
+  ["src/client/features/development/xget/components/SettingsPanel.tsx", [
+    "// 24 random bytes become 32 base64url characters, above the 24-character minimum and",
+    "// within the token charset the server accepts.",
+  ]],
+  ["src/client/features/development/xget/components/StatsView.tsx", [
+    "// The chart must never describe one range while the control says another.",
+  ]],
+  ["src/client/features/development/xget/lib/history.ts", [
+    "/** True when a credential-bearing query parameter or URL userinfo was removed before storage. */",
+    "/**\n * Signed download URLs routinely carry their credential in the query string. The history is a\n * convenience, not a vault, so the value that reaches localStorage must not contain one.\n */",
+  ]],
+  ["src/client/features/development/xget/routes.ts", [
+    "/**\n * Read the module address. `/development/xget/stats` and `/settings` are views, every other\n * segment is a category; `q` and `platform` live in the query so a refresh keeps the screen.\n */",
+  ]],
+  ["src/client/features/development/xget/utils/commands.ts", [
+    "/** The instance requires X-Xget-Token; commands carry a placeholder the user replaces. */",
+    "// A bare host is only a resource when the platform says its root maps to one; every other",
+    "// platform needs a path, so the earlier rejection moved into this check.",
+    "// Reverse detection reads the platform prefix out of the path, but only where an instance can sit:",
+    "// behind a path segment literally named xget, or on a host that names itself after the instance.",
+  ]],
+  ["src/client/features/development/xget/utils/platform-guides.ts", [
+    "/**\n * Providers whose endpoint or auth header is not the OpenAI-compatible default. They still use the\n * same `/ip/<provider>` prefix, but a Bearer + chat/completions template would be wrong for them.\n */",
   ]],
   ["src/client/features/email/ComposePanel.tsx", [
     "/**\n   * Leaving through the close button keeps the draft: the reader typed it, so the default action must\n   * not destroy it. Discarding is the explicit, confirmed action on the footer.\n   */",
@@ -7727,6 +7758,10 @@ const allowed = new Map([
   ]],
   ["src/client/features/folders/FolderPicker.tsx", [
     "/** Only when this chooser opens from inside a dialog, whose scrim would otherwise eat every press. */",
+  ]],
+  ["src/client/features/folders/manage-folders-panel.test.ts", [
+    "// The dialog places its opening focus on the next animation frame; clicking before that frame runs",
+    "// would hand the caret back to the dialog's initial target and blur the field we just opened.",
   ]],
   ["src/client/features/graph/GraphPanel.tsx", [
     "// The header's box takes the app-wide filter contract for its keys — a key that arrives while an",
@@ -13252,6 +13287,10 @@ const allowed = new Map([
     "/**\n * Whether this account is watching one block, and the toggle that changes it.\n *\n * The reminder sweep and the comment notifications both read the subscription rows, so a board with\n * no watchers is a board whose notifications nobody receives. The list is read once per mount and\n * the toggle writes through it, rather than each caller keeping its own copy of the same roster.\n */",
     "// The board page and the card dialog ask the same question within seconds of each other; the roster",
     "// is one read until a toggle makes it stale.",
+  ]],
+  ["src/client/features/project/views/CalendarView.test.tsx", [
+    "// The fixtures describe November 2026, and the view opens on the current month, so the clock is",
+    "// pinned instead of drifting out of the fixtures' month every few weeks.",
   ]],
   ["src/client/features/project/views/CalendarView.tsx", [
     "/**\n * The calendar: a continuous month grid, spanning cards drawn as one bar across the week, and a day\n * panel that says what the selected day means to each card on it.\n *\n * The grid is a real grid — shared hairlines, no gaps — because a month made of separated tiles reads\n * as a list of boxes rather than as time. Ribbons are placed per week with CSS grid columns, so a\n * five-day task is one bar with one label instead of five fragments.\n */",
@@ -33356,6 +33395,10 @@ const allowed = new Map([
     "/** Rows actually present in D1 for this account and collection. */",
     "/** Names skipped because their body matched another name in the set (aliases). */",
   ]],
+  ["src/shared/development/xget/constants.ts", [
+    "// A token is a shared secret checked against a fast hash on every proxy request. Twenty-four",
+    "// base64url characters carry 144 bits, so the stored SHA-256 cannot be brute-forced offline.",
+  ]],
   ["src/shared/development/xget/path-transforms.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/routing/platform-transformers.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
   ]],
@@ -41991,6 +42034,8 @@ const allowed = new Map([
     "// SQLite cannot change a primary key in place. The migration batch is atomic, so the staging table",
     "// cannot be left behind by a failed attempt; running the completed sequence again copies the current",
     "// rows through the same rebuild rather than treating the already-migrated table as empty.",
+    "// The Xget proxy's cache outcomes, kept as three counters a day so the statistics screen can",
+    "// report a hit rate without widening the applied day/platform table.",
   ]],
   ["src/worker/db/writes.ts", [
     "/** Keeps tags, backlinks, full-text indexes, and change records consistent with note writes. */",
@@ -42239,6 +42284,10 @@ const allowed = new Map([
     "// predicates the grid uses (favorites/pinned state, the 30-day recent window, a null collection).",
     "// Counting them with five separate queries made every bootstrap scan the whole library five times.",
   ]],
+  ["src/worker/development/xget/audit.ts", [
+    "/** Run the retention delete at most once an hour per database instead of only on settings writes. */",
+    "/**\n * A denied request is attacker-controlled, so one audit row per attempt turns a token probe into a\n * D1 write flood. One row per actor and action per minute keeps the trail without the amplification.\n */",
+  ]],
   ["src/worker/development/xget/lib/app/handle-request.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/app/handle-request.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
     "// The site's session cookie is stripped before the upstream request; it must not",
@@ -42264,6 +42313,8 @@ const allowed = new Map([
   ]],
   ["src/worker/development/xget/lib/response/finalize-response.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/response/finalize-response.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
+    "// A streaming response can still be rewritten, but only by buffering up to the limit first: past it",
+    "// the collected chunks are replayed and the rest of the stream passes through untouched.",
   ]],
   ["src/worker/development/xget/lib/routing/platform-index.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/routing/platform-index.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
@@ -42279,9 +42330,14 @@ const allowed = new Map([
   ]],
   ["src/worker/development/xget/lib/upstream/cache.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/upstream/cache.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
+    "// Cache API stores whole responses, not byte ranges. Answering a Range request from a cached",
+    "// 200 would send the full file to a client that asked for a slice, so let the upstream serve it.",
+    "// The same predicate answers two questions: whether to read the cache, and whether the response",
+    "// about to be built may be labelled MISS instead of BYPASS.",
   ]],
   ["src/worker/development/xget/lib/upstream/fetch-upstream.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/upstream/fetch-upstream.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
+    "// The probe only needed the header; dropping the stream keeps a large body off the wire.",
   ]],
   ["src/worker/development/xget/lib/utils/headers.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/utils/security.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
@@ -42294,9 +42350,29 @@ const allowed = new Map([
   ]],
   ["src/worker/development/xget/lib/utils/security.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/utils/security.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
+    "// Browsers echo whatever a client asks for, so the allow list is explicit: the proxy's own token,",
+    "// upstream credentials, range reads and the conditional headers a download may carry.",
   ]],
   ["src/worker/development/xget/lib/utils/validation.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/utils/validation.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
+  ]],
+  ["src/worker/development/xget/schema.ts", [
+    "// Cache outcomes are kept apart from the platform counters: their cardinality is three rows a day,",
+    "// and folding them into development_xget_stats would need a fourth key column on an applied table.",
+  ]],
+  ["src/worker/development/xget/settings.ts", [
+    "/**\n * The proxy reads settings on every request, but they change only when the owner saves them. Five\n * seconds keeps a burst of downloads on one isolate from paying a D1 read each time, and every\n * writer below invalidates the entry so the owner's save is visible immediately.\n */",
+    "/** Drop the cached row after any write, including a direct one outside this module. */",
+  ]],
+  ["src/worker/development/xget/stats.ts", [
+    "/** A stats export is assembled from pages of this size, so a long history is never held whole. */",
+    "// Category membership is static catalog data, never a request value, so the platform keys are quoted",
+    "// into the statement instead of spending a large share of D1's bound-parameter budget on them. The",
+    "// quote guard keeps the interpolation honest if a key ever grows one, and an empty category would",
+    "// match nothing rather than produce invalid SQL.",
+    "// Four grouped reads in one batch: SQLite sums every figure, the batch shares one snapshot, and a",
+    "// decade of daily rows never crosses the wire. Reading the rows and adding them up in this isolate",
+    "// is what made `all` a full scan whose cost grew with every day the proxy had ever run.",
   ]],
   ["src/worker/durable/credential-vault.ts", [
     "/**\n * A channel bundle is not a fixed key list: which fields exist is what the channel definition says, and\n * the nine of them share no vocabulary at all (`botToken`/`chatId`, `serverUrl`/`appToken`, `sendKey`…).\n * So the policy is structural — bounded field names, string or boolean values — rather than a whitelist\n * that would have to be edited in step with every channel form. The switch fields are booleans because\n * the settings screen reads them back as booleans; forcing them to `\"true\"` would make the form lie.\n */",
@@ -42305,6 +42381,9 @@ const allowed = new Map([
     "/**\n * The API Tester's state is one encrypted archive, so the vault accepts a larger request for that\n * scope alone. Every other scope still bounds its own fields to a few kilobytes below, and D1's row\n * limit is what keeps this number from growing further.\n */",
     "/**\n * `ai:` carries the chat assistant's provider key. The scope is the account id, so a ciphertext stored\n * for one reader cannot be replayed against another's derived key even by someone who can write rows.\n *\n * `mcp:` carries one server's outbound OAuth material, scoped to that server's id rather than the account\n * so a token minted for one third party cannot be read back out of another's row.\n *\n * `channel:` carries one notification channel's whole configuration, scoped to that channel's row id.\n *\n * `memo-webhook:` carries one memo webhook's signing secret, scoped to that webhook's row id.\n *\n * `youtube:` carries the instance's YouTube Data API key. The instance id is a fixed sentinel because one\n * deployment has exactly one key, and the worker secret is the fallback when no key is stored here.\n */",
     "/**\n   * One provider refresh per user/connection, shared by every isolate calling this object. The result is\n   * returned to each caller; the worker that received it seals and persists the rotated token in D1.\n   */",
+  ]],
+  ["src/worker/durable/shared-limiter.ts", [
+    "/** True on the request that crossed the limit, so callers can audit a block once. */",
   ]],
   ["src/worker/email/auto-draft.ts", [
     "// The thread is untrusted mail. Even with the injection scan in front of it, the prompt keeps",
@@ -42403,6 +42482,7 @@ const allowed = new Map([
     "/** The cross-isolate GitHub request counter; optional, falls back to the isolate-local budget. */",
     "/**\n   * Development-only escape hatch for the WebSSH outbound gate. `1` or `true` lets a local\n   * `wrangler dev` connect to a private or loopback address. Request-facing gates reject an armed\n   * switch on a non-local origin, and port 25 and Cloudflare's own ranges stay blocked either way.\n   */",
     "/** Last.fm desktop-application credentials; both are server secrets and required together. */",
+    "/** The cross-isolate Xget proxy counter; optional, falls back to the bounded isolate-local budget. */",
   ]],
   ["src/worker/folders/store.ts", [
     "/**\n * Every read and write the folder HTTP routes make against D1.\n *\n * The shape follows `notes/store.ts` and `assistant/store.ts`: a store built per request from the\n * account it serves, methods that take already-validated input and hand back rows or the record the\n * route needs to answer with, and nothing in between that knows about HTTP. Two rules hold throughout:\n *  - every statement carries `user_id`, so one account's tree can never be read, moved or deleted\n *    through another's ids. The single exception is the id-collision probe, which answers a\n *    client-supplied id and is only meaningful across accounts;\n *  - a mutation's statements stay in one D1 batch. Folder writes are guarded on `updated_at`, and the\n *    recursive `ancestors`/`descendants` clauses inside them read the same rows they are about to\n *    change, so splitting a batch into sequential runs would let a concurrent move slip between the\n *    depth check and the update and produce a cycle the guard was written to refuse.\n *\n * The hierarchy rules themselves — parent validation, depth, subtree height, the name a new folder\n * gets, where a reordered folder lands — stay with the route, because they are decisions about the\n * request, and the errors they raise belong to the response.\n */",
@@ -42726,6 +42806,11 @@ const allowed = new Map([
     "/**\n * Count budget rows whose key falls in `[lowKey, highKey)` and were touched at or after `since`.\n *\n * `login_attempts` belongs to this module, so the only read of it that is not a lock check lives here\n * too rather than in the route that happens to want the number. The caller picks the range and the\n * window: a reader that keys a metric off the budget writes the prefix, and this just counts rows in\n * it. The range is spelled as `>= / <` (not `LIKE`) so a key that contains a SQL wildcard character\n * still only matches literally. The result column is named for the one caller that reads it.\n */",
     "/** How many attempts this call spends; defaults to one. */",
     "/** Spend independent account and caller-address budgets through the shared 429 mapping. */",
+    "// A single named lease: it lands only when no live lock holds the same key, so two callers preparing",
+    "// the same expensive operation cannot both proceed.",
+    "// Concurrent work that must not exceed a fixed count reuses the budget table as a lease table: stale",
+    "// leases in the prefix range are reclaimed, and the insert only lands while the live count is below",
+    "// the limit. Keeping the two statements together is what makes the count-then-insert atomic.",
   ]],
   ["src/worker/lib/update-check.ts", [
     "/** Isolate-level TTL cache: the published version changes daily at most. */",
@@ -44669,6 +44754,13 @@ const allowed = new Map([
   ["src/worker/routes/development-icons.ts", [
     "/** A brake on a client that spams the conversion endpoint; it is per isolate, like the other budgets. */",
     "/**\n * The browser fallback's upload door.\n *\n * The client rasterizes with Canvas, then posts the produced files here. The bytes are re-checked\n * (PNG signature, ICO directory) and stored under content-addressed keys, so a job only reaches\n * `done` when a real artifact exists — never merely because a status column changed.\n */",
+  ]],
+  ["src/worker/routes/development-xget.ts", [
+    "// The probe runs through the same engine an external client hits, so a green result covers DNS,",
+    "// TLS, the upstream redirect chain and the response pipeline — not just a stored-hash comparison.",
+    "// The first page is read before the response starts, so a rejected query still answers with a",
+    "// status line instead of a half-written file. Every later page is fetched inside the stream, which",
+    "// keeps one export in bounded memory however long the history has grown.",
   ]],
   ["src/worker/routes/email.ts", [
     "/** Read a response body, refusing to buffer more than `cap` bytes. */",
@@ -50306,6 +50398,10 @@ const allowed = new Map([
   ["tests/development-apitester-ws.test.ts", [
     "// 524,289 characters but 1,048,578 bytes: a character-count check would forward this.",
   ]],
+  ["tests/development-database-local-management.test.tsx", [
+    "// Native leave-page prompts are banned across the app; the unload listener flushes the pending",
+    "// draft instead of blocking the navigation or asking the in-app discard dialog.",
+  ]],
   ["tests/development-icons-counts.test.ts", [
     "/**\n * A D1-shaped facade over Node's built-in SQLite.\n *\n * The counting bug this guards against was a data-shape bug — the rail, the facet chips and the grid\n * each asked the database a different question — so the test runs the real SQL over a real database\n * rather than mocking the store.\n */",
     "// Remix carries both outline and `-fill` names; simple-icons is a brand set.",
@@ -53885,7 +53981,7 @@ const allowed = new Map([
   ["tests/webssh-schema.test.ts", [
     "// Mainline migrations stay on their published numbers; chat reliability appends 542–551 after them.",
     "// The project tables append 385–396 after this lane's own block; later migrations add assistant,",
-    "// email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, reader sync/storage, imgbed production hardening, ScriptsHub remediation, Memos remediation and Blog remediation through 572.",
+    "// email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, reader sync/storage, imgbed production hardening, ScriptsHub remediation, Memos remediation, Blog remediation and the Xget cache counters through 573.",
   ]],
   ["tests/webssh-session-routes.test.ts", [
     "// W2 REST surface against a real SQLite database: create, ticket, status, owner isolation and the",

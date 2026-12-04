@@ -8,6 +8,7 @@ import {
   resolveResponseCachePolicy,
 } from '../src/worker/development/xget/lib/upstream/cache-policy'
 import type { RequestTraits } from '../src/worker/development/xget/lib/utils/validation'
+import { fetchWithSafeRedirects } from '../src/worker/development/xget/lib/upstream/outbound'
 
 const PROXY_BASE = 'https://proxy.example/api/development/xget'
 
@@ -79,7 +80,6 @@ describe('the Xget cache policy matrix', () => {
 
     expect(policy).toMatchObject({
       allowCacheApi: true,
-      allowFetchCache: true,
       browserTtl: 3600,
       edgeTtl: 86400,
       mode: 'edge',
@@ -125,7 +125,6 @@ describe('the Xget cache policy matrix', () => {
 
     expect(policy).toMatchObject({
       allowCacheApi: false,
-      allowFetchCache: false,
       mode: 'private',
       cacheControl: 'private, no-store',
     })
@@ -229,26 +228,36 @@ describe('the Xget upstream retries', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  it('reuses the buffered request body across retries', async () => {
+  it('does not retry a buffered non-idempotent request body', async () => {
     const sentBodies: string[] = []
-    let calls = 0
     const fetchMock = stubFetch(async (_input, init) => {
-      calls += 1
       const body = init?.body
       sentBodies.push(body instanceof Uint8Array ? new TextDecoder().decode(body) : '')
-      if (calls === 1) return new Response('retry', { status: 500 })
-      return new Response('ok', { status: 200 })
+      return new Response('failed', { status: 500 })
     })
 
     const response = await call(
       '/gh/owner/repo/git-receive-pack',
       { method: 'POST', body: 'payload' },
-      { MAX_RETRIES: 2, RETRY_DELAY_MS: 0 },
+      { MAX_RETRIES: 3, RETRY_DELAY_MS: 0 },
     )
 
-    expect(response.status).toBe(200)
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(sentBodies).toEqual(['payload', 'payload'])
+    expect(response.status).toBe(500)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(sentBodies).toEqual(['payload'])
+  })
+
+  it('does not retry an AI POST after a server error', async () => {
+    const fetchMock = stubFetch(async () => new Response('failed', { status: 500 }))
+
+    const response = await call(
+      '/ip/openai/v1/chat/completions',
+      { method: 'POST', body: JSON.stringify({ model: 'test' }) },
+      { MAX_RETRIES: 3, RETRY_DELAY_MS: 0 },
+    )
+
+    expect(response.status).toBe(500)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('does not retry a streamed body', async () => {
@@ -364,11 +373,10 @@ describe('the Xget Docker protocol', () => {
     expect(calls[2].url).toBe('https://registry-1.docker.io/v2/library/nginx/manifests/latest')
   })
 
-  it('drops Authorization when following a Docker redirect', async () => {
-    const calls: { url: string; authorization: string | null }[] = []
+  it('drops credentials when following a Docker redirect', async () => {
+    const calls: { url: string; headers: Headers }[] = []
     stubFetch(async (input, init) => {
-      const headers = new Headers(init?.headers as Headers)
-      calls.push({ url: readUrl(input), authorization: headers.get('authorization') })
+      calls.push({ url: readUrl(input), headers: new Headers(init?.headers) })
       if (calls.length === 1) {
         return new Response(null, {
           status: 302,
@@ -379,14 +387,15 @@ describe('the Xget Docker protocol', () => {
     })
 
     const response = await call('/cr/docker/v2/library/nginx/blobs/sha256:abc', {
-      headers: { Authorization: 'Bearer private-token' },
+      headers: { Authorization: 'Bearer private-token', 'X-Api-Key': 'private-key' },
     })
 
     expect(response.status).toBe(200)
     expect(calls).toHaveLength(2)
-    expect(calls[0].authorization).toBe('Bearer private-token')
-    expect(calls[1].url).toBe('https://cdn.registry.example/blob')
-    expect(calls[1].authorization).toBeNull()
+    expect(calls[0]?.headers.get('authorization')).toBe('Bearer private-token')
+    expect(calls[1]?.url).toBe('https://cdn.registry.example/blob')
+    expect(calls[1]?.headers.get('authorization')).toBeNull()
+    expect(calls[1]?.headers.get('x-api-key')).toBeNull()
   })
 
   it('returns a local 401 challenge when the anonymous token is unavailable', async () => {
@@ -405,6 +414,120 @@ describe('the Xget Docker protocol', () => {
     expect(response.headers.get('www-authenticate')).toContain(
       `${PROXY_BASE}/cr/docker/v2/auth`,
     )
+  })
+})
+
+describe('the Xget safe redirects', () => {
+  it('strips credentials on cross-origin redirects and keeps ordinary headers', async () => {
+    const calls: { url: string; headers: Headers }[] = []
+    stubFetch(async (input, init) => {
+      calls.push({ url: readUrl(input), headers: new Headers(init?.headers) })
+      if (calls.length === 1) {
+        return new Response(null, { status: 302, headers: { Location: 'https://cdn.example.com/blob' } })
+      }
+      return new Response('blob', { status: 200 })
+    })
+
+    const response = await call('/gh/owner/repo/info/refs?service=git-upload-pack', {
+      headers: {
+        Authorization: 'Bearer secret',
+        'X-Api-Key': 'secret-key',
+        'X-Custom': 'keep',
+      },
+    })
+
+    expect(response.status).toBe(200)
+    expect(calls).toHaveLength(2)
+    expect(calls[1]?.url).toBe('https://cdn.example.com/blob')
+    expect(calls[1]?.headers.get('authorization')).toBeNull()
+    expect(calls[1]?.headers.get('x-api-key')).toBeNull()
+    expect(calls[1]?.headers.get('x-custom')).toBe('keep')
+  })
+
+  it('keeps credentials on same-origin redirects', async () => {
+    const calls: { url: string; authorization: string | null }[] = []
+    stubFetch(async (input, init) => {
+      calls.push({ url: readUrl(input), authorization: new Headers(init?.headers).get('authorization') })
+      if (calls.length === 1) {
+        return new Response(null, { status: 302, headers: { Location: '/owner/repo/info/refs' } })
+      }
+      return new Response('refs', { status: 200 })
+    })
+
+    const response = await call('/gh/owner/repo/info/refs?service=git-upload-pack', {
+      headers: { Authorization: 'Bearer secret' },
+    })
+
+    expect(response.status).toBe(200)
+    expect(calls[1]?.authorization).toBe('Bearer secret')
+  })
+
+  it('rejects insecure and private redirect targets', async () => {
+    for (const location of ['http://example.com/file', 'https://127.0.0.1/internal']) {
+      const fetchMock = stubFetch(async () =>
+        new Response(null, { status: 302, headers: { Location: location } }),
+      )
+      const response = await call('/npm/react', {}, { MAX_RETRIES: 1 })
+      expect(response.status).toBe(502)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('stops redirect loops', async () => {
+    const fetchMock = stubFetch(async () =>
+      new Response(null, { status: 302, headers: { Location: '/loop' } }),
+    )
+
+    const response = await call('/npm/react', {}, { MAX_RETRIES: 1 })
+
+    expect(response.status).toBe(502)
+    expect(fetchMock).toHaveBeenCalledTimes(6)
+  })
+
+  it('rejects a 307 that would need to replay a streamed body', async () => {
+    const fetchMock = stubFetch(async () =>
+      new Response(null, { status: 307, headers: { Location: 'https://cdn.example.com/upload' } }),
+    )
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('payload'))
+        controller.close()
+      },
+    })
+
+    await expect(
+      fetchWithSafeRedirects(new URL('https://api.example.com/upload'), {
+        method: 'POST',
+        body,
+        headers: { 'Content-Type': 'application/octet-stream' },
+      }),
+    ).rejects.toThrow('cannot replay')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('turns a 303 POST into a bodyless GET', async () => {
+    const calls: { method: string; body: BodyInit | null | undefined; contentType: string | null }[] = []
+    stubFetch(async (_input, init) => {
+      calls.push({
+        method: init?.method ?? 'GET',
+        body: init?.body,
+        contentType: new Headers(init?.headers).get('content-type'),
+      })
+      if (calls.length === 1) {
+        return new Response(null, { status: 303, headers: { Location: 'https://api.example.com/result' } })
+      }
+      return new Response('ok', { status: 200 })
+    })
+
+    const response = await call('/ip/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'test' }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(calls[1]).toMatchObject({ method: 'GET', body: null, contentType: null })
   })
 })
 
@@ -458,6 +581,33 @@ describe('the Xget edge cache', () => {
     expect(response.headers.get('cache-control')).toBe('private, no-store')
     expect(cache.match).not.toHaveBeenCalled()
     expect(cache.put).not.toHaveBeenCalled()
+  })
+
+  it('does not force edge caching before the response policy is known', async () => {
+    let edgeOptions: unknown
+    stubFetch(async (_input, init) => {
+      edgeOptions = (init as RequestInit & { cf?: unknown } | undefined)?.cf
+      return new Response('fresh', { status: 200 })
+    })
+
+    const response = await call('/npm/react')
+
+    expect(response.status).toBe(200)
+    expect(edgeOptions).toBeUndefined()
+  })
+
+  it('keeps protocol responses private and non-cacheable', async () => {
+    stubFetch(async () =>
+      new Response('refs', {
+        status: 200,
+        headers: { 'Cache-Control': 'public, max-age=60' },
+      }),
+    )
+
+    const response = await call('/gh/owner/repo/info/refs?service=git-upload-pack')
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('private, no-store')
   })
 
   it('keeps upstream Set-Cookie responses out of the shared cache and response', async () => {
