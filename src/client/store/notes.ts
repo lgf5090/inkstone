@@ -3104,7 +3104,12 @@ async function replayOutboxNow(get: () => NotesState, set: SetNotesState): Promi
                     // A 413 is a refusal, not a save: the old branch completed the queue row and the
                     // editor then believed the body had landed. Keep the write queued with its failure,
                     // so it is not silently dropped, and tell the reader once what the limit is.
-                    await localDb.markOutboxFailure(item.id, item.writeId, err.message, { permanent: true }).catch(() => { });
+                    await localDb.markOutboxFailure(item.id, item.writeId, err.message, { permanent: true }).catch((error: unknown) => {
+                        // The note is already out of the queue for this wave; losing the marker would
+                        // only make the row look retryable again after a reload, so the wave continues
+                        // and the failure is reported rather than thrown out of the replay.
+                        console.warn('[notes] could not record an oversized body on the outbox row', error);
+                    });
                     warnOversizedContent(item.entityId, err.message);
                     continue;
                 }
@@ -3117,7 +3122,11 @@ async function replayOutboxNow(get: () => NotesState, set: SetNotesState): Promi
                     item.writeId,
                     err instanceof Error ? err.message : String(err),
                     outboxFailureOptions(err),
-                ).catch(() => {});
+                ).catch((error: unknown) => {
+                    // The row is still queued with its failure unrecorded; saying so is the only way a
+                    // later "nothing was sent" report can be traced back to this store.
+                    console.warn('[notes] could not record an outbox failure; the row stays queued', error);
+                });
             }
             }
         } finally {
