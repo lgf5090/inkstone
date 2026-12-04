@@ -211,6 +211,19 @@ describe('Xget settings API', () => {
     expect((await readJson<{ error: { code: string } }>(bad)).error.code).toBe('xget_path_prefix')
   })
 
+  it('lets the owner read audit entries and rejects members', async () => {
+    await call('PUT', '/settings/token', { body: { token: 'xget-token-0123456789abcdef012345' } })
+    const owner = await call('GET', '/settings/audit?limit=10')
+    expect(owner.status).toBe(200)
+    const page = await readJson<{ data: { entries: { action: string }[]; total: number } }>(owner)
+    expect(page.data.total).toBeGreaterThanOrEqual(1)
+    expect(page.data.entries[0]?.action).toBe('token.set')
+
+    expect((await call('GET', '/settings/audit', { user: MEMBER })).status).toBe(403)
+    expect((await call('GET', '/settings/audit?limit=0')).status).toBe(400)
+    expect((await call('GET', '/settings/audit?action=Bad Action')).status).toBe(400)
+  })
+
   it('requires a session for management endpoints', async () => {
     expect((await call('GET', '/settings', { user: null })).status).toBe(401)
     expect((await call('GET', '/stats/summary', { user: null })).status).toBe(401)

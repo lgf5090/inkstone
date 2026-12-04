@@ -1,4 +1,5 @@
 import type {
+  XgetAuditPage,
   XgetResolveResult,
   XgetSettings,
   XgetSettingsConfig,
@@ -81,4 +82,11 @@ export const xgetApi = {
     }),
   getStats: (days: XgetStatsRange) =>
     requestData<XgetStatsSummary>(`/stats/summary?days=${encodeURIComponent(String(days))}`),
+  getAudit: (options: { limit?: number; offset?: number; action?: string } = {}) => {
+    const params = new URLSearchParams()
+    params.set('limit', String(options.limit ?? 20))
+    params.set('offset', String(options.offset ?? 0))
+    if (options.action) params.set('action', options.action)
+    return requestData<XgetAuditPage>(`/settings/audit?${params.toString()}`)
+  },
 }

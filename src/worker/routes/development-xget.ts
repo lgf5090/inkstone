@@ -29,6 +29,7 @@ import { createConfig, type XgetConfig } from '../development/xget/lib/config'
 import {
   pruneXgetAudit,
   pruneXgetAuditIfDue,
+  readXgetAudit,
   recordXgetAudit,
   shouldRecordXgetAudit,
 } from '../development/xget/audit'
@@ -210,6 +211,26 @@ settingsRoutes.get('/', async (c) => {
       config: configView(config),
     },
   })
+})
+
+settingsRoutes.get('/audit', async (c) => {
+  requireOwner(c)
+  const limitRaw = c.req.query('limit')
+  const offsetRaw = c.req.query('offset')
+  const limit = limitRaw === undefined ? 20 : Number(limitRaw)
+  const offset = offsetRaw === undefined ? 0 : Number(offsetRaw)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    throw new ApiError(400, 'bad_request', 'limit must be an integer between 1 and 100')
+  }
+  if (!Number.isInteger(offset) || offset < 0 || offset > 10_000) {
+    throw new ApiError(400, 'bad_request', 'offset must be an integer between 0 and 10000')
+  }
+  const action = c.req.query('action')?.trim() || null
+  if (action && !/^[a-z][a-z._-]{0,39}$/.test(action)) {
+    throw new ApiError(400, 'bad_request', 'action must be a lowercase audit action name')
+  }
+  const page = await readXgetAudit(c.env.DB, { action, limit, offset })
+  return c.json({ ok: true, data: page })
 })
 
 settingsRoutes.put('/', async (c) => {

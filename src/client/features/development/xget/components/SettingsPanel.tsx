@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Copy, Check, FlaskConical, Globe, KeyRound, RefreshCw, RotateCcw, Save, Server, Settings2, ShieldCheck, SquareTerminal } from 'lucide-react'
+import { Copy, Check, FlaskConical, Globe, KeyRound, RefreshCw, RotateCcw, Save, ScrollText, Server, Settings2, ShieldCheck, SquareTerminal } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
-import type { XgetSettings } from '@shared/development/xget/types'
+import type { XgetAuditEntry, XgetSettings } from '@shared/development/xget/types'
 import { XGET_CONFIG_DEFAULTS, XGET_CONFIG_LIMITS, XGET_KNOWN_METHODS } from '@shared/development/xget/constants'
 import { t } from '../../../../lib/i18n'
+import { fullTime } from '../../../../lib/time'
 import { cn } from '../../../../lib/cn'
 import { copyText } from '../../../../lib/clipboard'
 import { Badge, Button } from '../../../../components/primitives'
@@ -13,6 +14,14 @@ import { LoadingBlock } from '../../../../components/feedback'
 import { useUiStore } from '../../../../lib/ui-store'
 import { xgetApi, describeXgetError } from '../api'
 import { buildEcosystemCommands } from '../utils/commands'
+
+const AUDIT_ACTION_KEYS: Record<string, MessageKey> = {
+  'settings.update': 'development.xget.settings.audit.settings_update',
+  'token.set': 'development.xget.settings.audit.token_set',
+  'token.clear': 'development.xget.settings.audit.token_clear',
+  'proxy.denied': 'development.xget.settings.audit.proxy_denied',
+  'proxy.rate_limited': 'development.xget.settings.audit.proxy_rate_limited',
+}
 
 const ECOSYSTEM_LABEL_KEYS: MessageKey[] = [
   'development.xget.settings.ecosystem.pip',
@@ -140,6 +149,9 @@ export function SettingsPanel({
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null)
   const [copiedKey, setCopiedKey] = useState('')
+  const [auditEntries, setAuditEntries] = useState<XgetAuditEntry[] | null>(null)
+  const [auditLoading, setAuditLoading] = useState(false)
+  const [auditError, setAuditError] = useState<string | null>(null)
   const testRequestRef = useRef(0)
 
   useEffect(() => {
@@ -284,6 +296,19 @@ export function SettingsPanel({
       useUiStore.getState().toast(`${t('development.xget.settings.token_save_failed')}: ${describeXgetError(cause)}`, 'error')
     } finally {
       setTokenSaving(false)
+    }
+  }
+
+  async function loadAudit(): Promise<void> {
+    setAuditLoading(true)
+    setAuditError(null)
+    try {
+      const page = await xgetApi.getAudit({ limit: 20 })
+      setAuditEntries(page.entries)
+    } catch (cause) {
+      setAuditError(describeXgetError(cause))
+    } finally {
+      setAuditLoading(false)
     }
   }
 
@@ -460,6 +485,53 @@ export function SettingsPanel({
         <p className="mt-2 text-[length:var(--text-11)] leading-relaxed text-[var(--text-tertiary)]">{t('development.xget.settings.token_carrier_hint')}</p>
         <p className="mt-1 text-[length:var(--text-11)] leading-relaxed text-[var(--text-tertiary)]">{t('development.xget.settings.token_git_hint')}</p>
       </Panel>
+
+      {canManage && (
+        <Panel
+          icon={<ScrollText size={16} />}
+          title={t('development.xget.settings.audit')}
+          description={t('development.xget.settings.audit_desc')}
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={auditLoading}
+              onClick={() => void loadAudit()}
+            >
+              {auditLoading
+                ? t('development.xget.settings.audit_loading')
+                : t('development.xget.settings.audit_load')}
+            </Button>
+          }
+        >
+          {auditError && (
+            <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">
+              {t('development.xget.settings.audit_failed')}: {auditError}
+            </p>
+          )}
+          {auditEntries && auditEntries.length === 0 && !auditError && (
+            <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+              {t('development.xget.settings.audit_empty')}
+            </p>
+          )}
+          {auditEntries && auditEntries.length > 0 && (
+            <ul className="divide-y divide-[var(--border-subtle)]">
+              {auditEntries.map((entry) => (
+                <li key={entry.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-1.5 text-[length:var(--text-11)]">
+                  <span className="shrink-0 tabular text-[var(--text-tertiary)]">{fullTime(entry.at)}</span>
+                  <span className="shrink-0 font-medium text-[var(--text-primary)]">
+                    {t(AUDIT_ACTION_KEYS[entry.action] ?? 'development.xget.settings.audit.unknown')}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-[var(--text-secondary)]" title={`${entry.actor}${entry.detail ? ` · ${entry.detail}` : ''}`}>
+                    {entry.actor}
+                    {entry.detail ? ` · ${entry.detail}` : ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel icon={<FlaskConical size={16} />} title={t('development.xget.settings.test')} description={t('development.xget.settings.test_desc')}>

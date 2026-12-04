@@ -17,6 +17,7 @@ const apiMocks = vi.hoisted(() => ({
   setToken: vi.fn(),
   testTarget: vi.fn(),
   getStats: vi.fn(),
+  getAudit: vi.fn(),
 }))
 
 vi.mock('../src/client/features/development/xget/api', () => ({
@@ -117,6 +118,10 @@ beforeEach(async () => {
   await initI18n()
   vi.clearAllMocks()
   apiMocks.getStats.mockResolvedValue(SUMMARY)
+  apiMocks.getAudit.mockResolvedValue({
+    entries: [{ id: 1, at: Date.now(), actor: 'user:owner', action: 'token.set', detail: '' }],
+    total: 1,
+  })
   apiMocks.saveSettings.mockResolvedValue({ config: SETTINGS.config })
   apiMocks.setToken.mockResolvedValue({ has_proxy_token: true })
 })
@@ -259,6 +264,17 @@ describe('the Xget settings panel', () => {
     act(() => saves.at(-1)!.click())
     await act(async () => {})
     expect(apiMocks.setToken).toHaveBeenCalledWith('xget-token-0123456789abcdef012345')
+  })
+
+  it('loads the owner audit log on demand', async () => {
+    rendered = renderElement(
+      <SettingsPanel settings={SETTINGS} loading={false} error={null} onReload={vi.fn(async () => undefined)} />,
+    )
+    act(() => button(rendered!.container, t('development.xget.settings.audit_load')).click())
+    await act(async () => {})
+    expect(rendered.container.textContent).toContain(
+      t('development.xget.settings.audit.token_set'),
+    )
   })
 
   it('generates a token that meets the length and charset policy', () => {

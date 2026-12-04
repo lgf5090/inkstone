@@ -77,3 +77,16 @@ export interface XgetStatsSummary {
 }
 
 export type XgetStatsRange = 7 | 30 | 'all'
+
+export interface XgetAuditEntry {
+  id: number
+  at: number
+  actor: string
+  action: string
+  detail: string
+}
+
+export interface XgetAuditPage {
+  entries: XgetAuditEntry[]
+  total: number
+}
