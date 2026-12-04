@@ -709,6 +709,8 @@ const allowed = new Map([
     "/** The active dialog panel that nested menus should portal into instead of escaping to `body`. */",
     "// A menu inside this panel is part of its tab order. Only a deliberately external menu",
     "// keeps its own traversal outside the dialog's focus trap.",
+    "// Fullscreen surfaces own their own inert pass (WebSSH's terminal pane does), so the shared",
+    "// dialog only hides the page behind a regular modal.",
   ]],
   ["src/client/components/password-strength.tsx", [
     "/** Shared visual feedback for any flow that asks the reader to choose a password. */",
@@ -7411,6 +7413,30 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/icons/lib/preview.ts", [
     "/**\n * Stroke libraries paint through the wrapper, fill libraries through their own paths, and brand sets\n * keep their own colours. The body is already sanitized on the way in, so the only rewrite here is\n * the colour a reader is previewing.\n */",
+  ]],
+  ["src/client/features/development/xget/XgetApp.tsx", [
+    "// The address is the source of truth, so a refresh, a shared link and the back button all land",
+    "// on the same category, view and open platform.",
+  ]],
+  ["src/client/features/development/xget/components/SettingsPanel.tsx", [
+    "// 24 random bytes become 32 base64url characters, above the 24-character minimum and",
+    "// within the token charset the server accepts.",
+  ]],
+  ["src/client/features/development/xget/components/StatsView.tsx", [
+    "// The chart must never describe one range while the control says another.",
+  ]],
+  ["src/client/features/development/xget/lib/history.ts", [
+    "/** True when a credential-bearing query parameter or URL userinfo was removed before storage. */",
+    "/**\n * Signed download URLs routinely carry their credential in the query string. The history is a\n * convenience, not a vault, so the value that reaches localStorage must not contain one.\n */",
+  ]],
+  ["src/client/features/development/xget/routes.ts", [
+    "/**\n * Read the module address. `/development/xget/stats` and `/settings` are views, every other\n * segment is a category; `q` and `platform` live in the query so a refresh keeps the screen.\n */",
+  ]],
+  ["src/client/features/development/xget/utils/commands.ts", [
+    "/** The instance requires X-Xget-Token; commands carry a placeholder the user replaces. */",
+  ]],
+  ["src/client/features/development/xget/utils/platform-guides.ts", [
+    "/**\n * Providers whose endpoint or auth header is not the OpenAI-compatible default. They still use the\n * same `/ip/<provider>` prefix, but a Bearer + chat/completions template would be wrong for them.\n */",
   ]],
   ["src/client/features/email/ComposePanel.tsx", [
     "/**\n   * Leaving through the close button keeps the draft: the reader typed it, so the default action must\n   * not destroy it. Discarding is the explicit, confirmed action on the footer.\n   */",
@@ -33356,6 +33382,10 @@ const allowed = new Map([
     "/** Rows actually present in D1 for this account and collection. */",
     "/** Names skipped because their body matched another name in the set (aliases). */",
   ]],
+  ["src/shared/development/xget/constants.ts", [
+    "// A token is a shared secret checked against a fast hash on every proxy request. Twenty-four",
+    "// base64url characters carry 144 bits, so the stored SHA-256 cannot be brute-forced offline.",
+  ]],
   ["src/shared/development/xget/path-transforms.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/routing/platform-transformers.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
   ]],
@@ -42239,6 +42269,10 @@ const allowed = new Map([
     "// predicates the grid uses (favorites/pinned state, the 30-day recent window, a null collection).",
     "// Counting them with five separate queries made every bootstrap scan the whole library five times.",
   ]],
+  ["src/worker/development/xget/audit.ts", [
+    "/** Run the retention delete at most once an hour per database instead of only on settings writes. */",
+    "/**\n * A denied request is attacker-controlled, so one audit row per attempt turns a token probe into a\n * D1 write flood. One row per actor and action per minute keeps the trail without the amplification.\n */",
+  ]],
   ["src/worker/development/xget/lib/app/handle-request.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/app/handle-request.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
     "// The site's session cookie is stripped before the upstream request; it must not",
@@ -42279,9 +42313,12 @@ const allowed = new Map([
   ]],
   ["src/worker/development/xget/lib/upstream/cache.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/upstream/cache.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
+    "// Cache API stores whole responses, not byte ranges. Answering a Range request from a cached",
+    "// 200 would send the full file to a client that asked for a slice, so let the upstream serve it.",
   ]],
   ["src/worker/development/xget/lib/upstream/fetch-upstream.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/upstream/fetch-upstream.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
+    "// The probe only needed the header; dropping the stream keeps a large body off the wire.",
   ]],
   ["src/worker/development/xget/lib/utils/headers.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/utils/security.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
@@ -42298,6 +42335,14 @@ const allowed = new Map([
   ["src/worker/development/xget/lib/utils/validation.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/utils/validation.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
   ]],
+  ["src/worker/development/xget/settings.ts", [
+    "/**\n * The proxy reads settings on every request, but they change only when the owner saves them. Five\n * seconds keeps a burst of downloads on one isolate from paying a D1 read each time, and every\n * writer below invalidates the entry so the owner's save is visible immediately.\n */",
+    "/** Drop the cached row after any write, including a direct one outside this module. */",
+  ]],
+  ["src/worker/development/xget/stats.ts", [
+    "// One grouped read answers every figure below. The previous five-query shape paid a D1 round",
+    "// trip per aggregate and could observe the table at five different instants.",
+  ]],
   ["src/worker/durable/credential-vault.ts", [
     "/**\n * A channel bundle is not a fixed key list: which fields exist is what the channel definition says, and\n * the nine of them share no vocabulary at all (`botToken`/`chatId`, `serverUrl`/`appToken`, `sendKey`…).\n * So the policy is structural — bounded field names, string or boolean values — rather than a whitelist\n * that would have to be edited in step with every channel form. The switch fields are booleans because\n * the settings screen reads them back as booleans; forcing them to `\"true\"` would make the form lie.\n */",
     "/**\n * How long one field of a record may be, by scope.\n *\n * A password, a TOTP secret and an API key are all short things, and the 4 kB bound is what stops a row\n * from being used to smuggle an archive into the vault. An OAuth token set is not: an access token, a\n * refresh token, a client secret and an in-flight verifier are each somebody else's opaque string, and the\n * large identity providers write JWTs of several kilobytes routinely. The bound stays per scope so the\n * extra room is exactly as wide as the one kind of credential that needs it.\n */",
@@ -42305,6 +42350,9 @@ const allowed = new Map([
     "/**\n * The API Tester's state is one encrypted archive, so the vault accepts a larger request for that\n * scope alone. Every other scope still bounds its own fields to a few kilobytes below, and D1's row\n * limit is what keeps this number from growing further.\n */",
     "/**\n * `ai:` carries the chat assistant's provider key. The scope is the account id, so a ciphertext stored\n * for one reader cannot be replayed against another's derived key even by someone who can write rows.\n *\n * `mcp:` carries one server's outbound OAuth material, scoped to that server's id rather than the account\n * so a token minted for one third party cannot be read back out of another's row.\n *\n * `channel:` carries one notification channel's whole configuration, scoped to that channel's row id.\n *\n * `memo-webhook:` carries one memo webhook's signing secret, scoped to that webhook's row id.\n *\n * `youtube:` carries the instance's YouTube Data API key. The instance id is a fixed sentinel because one\n * deployment has exactly one key, and the worker secret is the fallback when no key is stored here.\n */",
     "/**\n   * One provider refresh per user/connection, shared by every isolate calling this object. The result is\n   * returned to each caller; the worker that received it seals and persists the rotated token in D1.\n   */",
+  ]],
+  ["src/worker/durable/shared-limiter.ts", [
+    "/** True on the request that crossed the limit, so callers can audit a block once. */",
   ]],
   ["src/worker/email/auto-draft.ts", [
     "// The thread is untrusted mail. Even with the injection scan in front of it, the prompt keeps",
@@ -42403,6 +42451,7 @@ const allowed = new Map([
     "/** The cross-isolate GitHub request counter; optional, falls back to the isolate-local budget. */",
     "/**\n   * Development-only escape hatch for the WebSSH outbound gate. `1` or `true` lets a local\n   * `wrangler dev` connect to a private or loopback address. Request-facing gates reject an armed\n   * switch on a non-local origin, and port 25 and Cloudflare's own ranges stay blocked either way.\n   */",
     "/** Last.fm desktop-application credentials; both are server secrets and required together. */",
+    "/** The cross-isolate Xget proxy counter; optional, falls back to the bounded isolate-local budget. */",
   ]],
   ["src/worker/folders/store.ts", [
     "/**\n * Every read and write the folder HTTP routes make against D1.\n *\n * The shape follows `notes/store.ts` and `assistant/store.ts`: a store built per request from the\n * account it serves, methods that take already-validated input and hand back rows or the record the\n * route needs to answer with, and nothing in between that knows about HTTP. Two rules hold throughout:\n *  - every statement carries `user_id`, so one account's tree can never be read, moved or deleted\n *    through another's ids. The single exception is the id-collision probe, which answers a\n *    client-supplied id and is only meaningful across accounts;\n *  - a mutation's statements stay in one D1 batch. Folder writes are guarded on `updated_at`, and the\n *    recursive `ancestors`/`descendants` clauses inside them read the same rows they are about to\n *    change, so splitting a batch into sequential runs would let a concurrent move slip between the\n *    depth check and the update and produce a cycle the guard was written to refuse.\n *\n * The hierarchy rules themselves — parent validation, depth, subtree height, the name a new folder\n * gets, where a reordered folder lands — stay with the route, because they are decisions about the\n * request, and the errors they raise belong to the response.\n */",
