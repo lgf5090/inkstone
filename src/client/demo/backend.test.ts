@@ -63,6 +63,26 @@ describe('demo sync facets stay consistent with what they carry', () => {
   })
 })
 
+describe('demo version history', () => {
+  it('removes one snapshot without touching the note, and says so twice', async () => {
+    const listed = await (await call('GET', '/api/notes')).json() as ListNotesResponse
+    const note = listed.notes[0]!
+    const edited = `${note.content}\n\nedited`
+    await call('PATCH', `/api/notes/${note.id}`, { rev: note.rev, content: edited })
+    const versions = await (await call('GET', `/api/notes/${note.id}/versions`)).json() as { versions: { id: string }[] }
+    expect(versions.versions.length).toBeGreaterThan(0)
+
+    const removed = await call('DELETE', `/api/notes/${note.id}/versions/${versions.versions[0]!.id}`)
+
+    expect(removed.status).toBe(200)
+    const after = await (await call('GET', `/api/notes/${note.id}/versions`)).json() as { versions: { id: string }[] }
+    expect(after.versions.some((version) => version.id === versions.versions[0]!.id)).toBe(false)
+    const current = await (await call('GET', `/api/notes/${note.id}`)).json() as Note
+    expect(current.content).toBe(edited)
+    expect((await call('DELETE', `/api/notes/${note.id}/versions/${versions.versions[0]!.id}`)).status).toBe(404)
+  })
+})
+
 describe('demo pinned view', () => {
   it('drops a note from the list as soon as it is unpinned', async () => {
     const list = async (view: string) => {

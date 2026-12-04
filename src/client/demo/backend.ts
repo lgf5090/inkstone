@@ -278,6 +278,15 @@ export function createDemoBackend(): DemoBackend {
     const version = findVersion(state, c.req.param('id'), c.req.param('versionId'))
     return version ? c.json(version) : apiError(404, 'not_found', 'Version not found')
   })
+  app.delete('/api/notes/:id/versions/:versionId', (c) => {
+    const id = c.req.param('id')
+    const versionId = c.req.param('versionId')
+    const versions = state.versions.get(id) ?? []
+    const remaining = versions.filter((version) => version.id !== versionId)
+    if (remaining.length === versions.length) return apiError(404, 'not_found', 'Version not found')
+    state.versions.set(id, remaining)
+    return c.json({ ok: true })
+  })
   app.post('/api/notes/:id/versions/:versionId/restore', (c) => {
     const id = c.req.param('id')
     const current = state.notes.get(id)
