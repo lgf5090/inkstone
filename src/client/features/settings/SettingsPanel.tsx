@@ -71,6 +71,20 @@ function HitTitle({ hit }: {
         : <span key={index}>{part.text}</span>)}
     </>;
 }
+/**
+ * Whether the last settings change has reached the server.
+ *
+ * Writes are debounced and retried, and a retry is silent when the change was the reader's own — so
+ * without this line a switch that has not been saved yet is indistinguishable from one that has.
+ */
+function SettingsSaveState() {
+    const state = useSession((s) => s.settingsSaveState);
+    if (state === 'idle')
+        return null;
+    return <span role="status" aria-live="polite" className={cn('shrink-0 text-[length:var(--text-10-5)]', state === 'error' ? 'text-[var(--danger)]' : 'text-[var(--text-quaternary)]')}>
+      {state === 'saving' ? t("settings.saving") : state === 'saved' ? t("settings.saved") : t("settings.save_failed")}
+    </span>;
+}
 export function SettingsPanel({ onClose }: {
     onClose: () => void;
 }) {
@@ -226,7 +240,10 @@ export function SettingsPanel({ onClose }: {
       }} className="anim-pop relative flex h-full w-full max-w-[880px] flex-col overflow-hidden bg-[var(--bg-overlay)] pt-[env(safe-area-inset-top)] shadow-[var(--shadow-modal)] outline-none md:max-h-[min(720px,calc(var(--app-viewport-height,100dvh)-4rem))] md:flex-row md:rounded-[var(--r-2xl)] md:border md:border-[var(--border-default)] md:pt-0">
         { }
         <nav className="flex w-full shrink-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-2 md:w-[172px] md:border-r md:border-b-0">
-          <div id={titleId} className="px-2 py-1.5 text-[length:var(--text-13-5)] font-semibold tracking-[-0.012em] md:py-2.5">{t("common.settings")}</div>
+          <div className="flex items-center justify-between gap-2 px-2">
+            <div id={titleId} className="py-1.5 text-[length:var(--text-13-5)] font-semibold tracking-[-0.012em] md:py-2.5">{t("common.settings")}</div>
+            <SettingsSaveState/>
+          </div>
           <div className="mb-2 md:mb-2.5">
             <Input {...field} type="text" value={query} spellCheck={false} autoComplete="off" placeholder={t("settings.search_placeholder")} aria-label={t("settings.search_placeholder")} onChange={(event) => setQuery(event.target.value)} leading={<Search size={13} aria-hidden="true" className="pointer-events-none"/>} trailing={searching
               ? <IconButton label={t("settings.search_clear")} size="sm" onClick={clear}>

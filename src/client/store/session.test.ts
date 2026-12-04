@@ -85,6 +85,31 @@ describe('settings patch queue', () => {
     }
   })
 
+  it('reports a write as saving until the server has it, and a refusal as failed', async () => {
+    const original = useSession.getState().settings
+    const save = vi.spyOn(api.settings, 'save').mockImplementation(async (body) => mergeSettingsPatch(original, body))
+    try {
+      useSession.getState().updateSettings({ appearance: { proseSize: 20 } })
+      expect(useSession.getState().settingsSaveState).toBe('saving')
+      await flush()
+      expect(useSession.getState().settingsSaveState).toBe('saved')
+
+      save.mockRejectedValueOnce(new Error('offline'))
+      useSession.getState().updateSettings({ appearance: { proseSize: 21 } }, { silent: true })
+      await flush()
+      expect(useSession.getState().settingsSaveState).toBe('error')
+
+      // The failure keeps the patch and schedules a retry by design; a later write supersedes that
+      // timer, so the queue is emptied here rather than left to fire inside the next case.
+      useSession.getState().updateSettings({ appearance: { proseSize: 22 } }, { silent: true })
+      await flush()
+      expect(useSession.getState().settingsSaveState).toBe('saved')
+    } finally {
+      useSession.setState({ settings: original, settingsSaveState: 'idle' })
+      save.mockRestore()
+    }
+  })
+
   it('keeps personal view patches for different views inside one debounce window', async () => {
     const original = useSession.getState().settings
     const bodies: Partial<UserSettings>[] = []

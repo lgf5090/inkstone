@@ -14790,6 +14790,7 @@ const allowed = new Map([
     "// heaviest pages hold editors and canvases: an unbounded list would keep every one of them alive for",
     "// the rest of the session. Four is the number of pages a reader moves between without noticing a",
     "// remount; the fifth-oldest is dropped and rebuilt from saved settings when it comes back.",
+    "/**\n * Whether the last settings change has reached the server.\n *\n * Writes are debounced and retried, and a retry is silent when the change was the reader's own — so\n * without this line a switch that has not been saved yet is indistinguishable from one that has.\n */",
   ]],
   ["src/client/features/settings/SharedNotes.tsx", [
     "// One matcher for both fields: a row that answers the title by its initials and the address by",
@@ -31905,6 +31906,8 @@ const allowed = new Map([
   ]],
   ["src/client/store/session.test.ts", [
     "/**\n   * The density the reader picked has to arrive on the document, not only in the store.\n   *\n   * `--chat-line` and the dense rows are answered by a `[data-density]` selector, so a density that lives\n   * only in `useUi` is a setting with no effect on anything the reader is reading — and a reload is exactly\n   * the moment that shows whether the attribute is written from the stored settings or only from the\n   * screen the reader changed it on.\n   */",
+    "// The failure keeps the patch and schedules a retry by design; a later write supersedes that",
+    "// timer, so the queue is emptied here rather than left to fire inside the next case.",
   ]],
   ["src/client/store/session.ts", [
     "// Push unsaved offline edits before clearing local data, otherwise",
@@ -31934,6 +31937,9 @@ const allowed = new Map([
     "// Feature-owned localStorage snapshots (the music queue and preferences) belong to the account",
     "// that just left; the reload would otherwise reveal them to the next login on this browser.",
     "// Logout must still complete; the reload below would otherwise leave the reader signed in.",
+    "/** Where the last settings write is: the panel shows it so a silent debounce is still visible. */",
+    "// A patch that arrived while this request was in flight is still unsaved, so the panel keeps",
+    "// saying \"saving\" until the follow-up write settles.",
   ]],
   ["src/client/store/ui.ts", [
     "// The subscriber fires on every notification, including the ones that change nothing",
