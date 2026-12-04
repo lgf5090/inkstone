@@ -1,5 +1,6 @@
 export const EN_US_TOOLS = {
   "tools.sidebar.title": "Toolbox",
+  "tools.back_to_notes": "Back to notes",
   "tools.sidebar.collapse": "Collapse sidebar",
   "tools.sidebar.expand": "Expand sidebar",
   "tools.sidebar.resize": "Resize toolbox sidebar",

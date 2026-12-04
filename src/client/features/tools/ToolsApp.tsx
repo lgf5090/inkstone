@@ -1,8 +1,8 @@
 import { Suspense, lazy, useEffect } from 'react'
-import { PanelLeft, Wrench } from 'lucide-react'
+import { ChevronLeft, PanelLeft, Wrench } from 'lucide-react'
 import { LoadingBlock } from '../../components/feedback'
 import { t } from '../../lib/i18n'
-import { usePathname } from '../../lib/app-history'
+import { navigateToPath, usePathname } from '../../lib/app-history'
 import { useBreakpoint } from '../../lib/hooks'
 import { Drawer } from '../../components/overlay'
 import { IconButton } from '../../components/primitives'
@@ -51,6 +51,11 @@ export function ToolsApp() {
     >
       {isSmallScreen && (
         <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3">
+          {isMobile && (
+            <IconButton label={t('tools.back_to_notes')} size="sm" onClick={() => navigateToPath('/')}>
+              <ChevronLeft size={16} />
+            </IconButton>
+          )}
           <Tooltip label={t('tools.sidebar.title')}>
             <IconButton
               label={t('tools.sidebar.title')}

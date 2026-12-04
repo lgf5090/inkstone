@@ -1,5 +1,6 @@
 export const ZH_CN_TOOLS = {
   "tools.sidebar.title": "工具箱",
+  "tools.back_to_notes": "返回笔记",
   "tools.sidebar.collapse": "折叠侧边栏",
   "tools.sidebar.expand": "展开侧边栏",
   "tools.sidebar.resize": "调整工具箱侧栏宽度",
