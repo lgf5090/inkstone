@@ -153,7 +153,7 @@ export function WindowedNoteRows({ notes, resetKey, renderNote }: {
     if (document.activeElement && document.activeElement !== document.body) return
     const index = Math.max(virtual.start, Math.min(memory.index, virtual.end - 1))
     virtual.containerRef.current?.querySelector<HTMLElement>(`[data-sidebar-note-index="${index}"] [data-tree-row]`)?.focus({ preventScroll: true })
-  })
+  }, [notes, virtual.containerRef, virtual.end, virtual.start])
   const total = notes.length * rowHeight
   return (<div ref={virtual.containerRef} data-sidebar-window role="presentation" onKeyDownCapture={onKeyDownCapture} onFocus={(event) => {
     const row = (event.target as HTMLElement).closest<HTMLElement>('[data-sidebar-note-index]')
