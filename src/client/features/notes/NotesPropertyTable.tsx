@@ -16,6 +16,7 @@ import { useNotes } from '../../store/notes'
 import { useUi } from '../../store/ui'
 
 const DATE_VALUE = /^\d{4}-\d{2}-\d{2}(?:[T ][0-9:.+-]+)?$/
+const PROPERTY_TABLE_PAGE_CAP = 20
 
 function displayValue(value: unknown): string {
   if (Array.isArray(value)) return value.map((item) => String(item ?? '')).join(', ')
@@ -116,6 +117,25 @@ export function NotesPropertyTable({ onClose }: { onClose: () => void }) {
 
   useEffect(() => { void load() }, [load])
 
+  const loadAll = useCallback(async () => {
+    let next = cursor
+    let merged = rows
+    let pages = 0
+    try {
+      while (next && pages < PROPERTY_TABLE_PAGE_CAP) {
+        const page = await api.notes.propertyTable({ cursor: next, q: debouncedQuery })
+        merged = [...merged, ...page.rows]
+        next = page.nextCursor
+        pages++
+      }
+      setRows(merged)
+      setCursor(next)
+    }
+    catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }, [cursor, rows, debouncedQuery])
+
   const columns = useMemo(() => {
     const counts = new Map<string, number>()
     for (const row of rows) {
@@ -156,9 +176,15 @@ export function NotesPropertyTable({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const toggleSort = (key: string) => setSort((current) => current?.key === key
-    ? { key, direction: current.direction === 'asc' ? 'desc' : 'asc' }
-    : { key, direction: 'asc' })
+  const toggleSort = (key: string) => {
+    setSort((current) => current?.key === key
+      ? { key, direction: current.direction === 'asc' ? 'desc' : 'asc' }
+      : { key, direction: 'asc' })
+    // A sort over the first page would put the visible rows in order and call it sorted; the rest of
+    // the table has to be in hand before the order means anything.
+    if (cursor)
+      void loadAll()
+  }
 
   return (
     <Modal

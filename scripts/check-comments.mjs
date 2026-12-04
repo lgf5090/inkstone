@@ -9534,6 +9534,10 @@ const allowed = new Map([
     "// is by recency and this list is ordered by name.",
     "/** A surface that cannot render a note type leaves it out of the list entirely. */",
   ]],
+  ["src/client/features/notes/NotesPropertyTable.tsx", [
+    "// A sort over the first page would put the visible rows in order and call it sorted; the rest of",
+    "// the table has to be in hand before the order means anything.",
+  ]],
   ["src/client/features/notes/note-lock-actions.tsx", [
     "/**\n * The menu-facing half of note locking: ask for the password, run the operation, and turn every\n * outcome into a message the reader can act on.\n *\n * The crypto itself lives in `store/note-locks.ts`; this module only owns the dialogs, so a menu\n * item is one call and the store never depends on a UI component.\n */",
     "/** Request the project password dialog; no native prompt or password fallback exists. */",
