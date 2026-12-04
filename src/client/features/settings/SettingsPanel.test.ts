@@ -95,6 +95,16 @@ describe('settings panel responsiveness', () => {
     expect(onClose).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps the section list scrollable so the last section stays reachable', async () => {
+    await act(() => root.render(createElement(SettingsPanel, { onClose: vi.fn() })))
+    const dialog = document.querySelector('[role="dialog"]')!
+    const list = dialog.querySelector<HTMLElement>('[data-settings-sections]')!
+    expect(list.className).toContain('md:min-h-0')
+    expect(list.className).toContain('md:overflow-y-auto')
+    expect([...list.querySelectorAll('button')].map((node) => node.textContent)).toContain(t('settings.about'))
+    expect(dialog.className).toContain('--app-viewport-height')
+  })
+
   it('retains visited content, drafts and scroll position and remembers the last section after reopening', async () => {
     const onClose = vi.fn()
     await act(() => root.render(createElement(SettingsPanel, { onClose })))

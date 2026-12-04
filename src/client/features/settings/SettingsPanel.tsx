@@ -210,7 +210,7 @@ export function SettingsPanel({ onClose }: {
             event.preventDefault();
             focusSearch();
         }
-      }} className="anim-pop relative flex h-full w-full max-w-[880px] flex-col overflow-hidden bg-[var(--bg-overlay)] pt-[env(safe-area-inset-top)] shadow-[var(--shadow-modal)] outline-none md:max-h-[720px] md:flex-row md:rounded-[var(--r-2xl)] md:border md:border-[var(--border-default)] md:pt-0">
+      }} className="anim-pop relative flex h-full w-full max-w-[880px] flex-col overflow-hidden bg-[var(--bg-overlay)] pt-[env(safe-area-inset-top)] shadow-[var(--shadow-modal)] outline-none md:max-h-[min(720px,calc(var(--app-viewport-height,100dvh)-4rem))] md:flex-row md:rounded-[var(--r-2xl)] md:border md:border-[var(--border-default)] md:pt-0">
         { }
         <nav className="flex w-full shrink-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-2 md:w-[172px] md:border-r md:border-b-0">
           <div id={titleId} className="px-2 py-1.5 text-[length:var(--text-13-5)] font-semibold tracking-[-0.012em] md:py-2.5">{t("common.settings")}</div>
@@ -221,7 +221,7 @@ export function SettingsPanel({ onClose }: {
                 </IconButton>
               : null}/>
           </div>
-          <div className="flex gap-1 overflow-x-auto pb-1 md:block md:space-y-px md:overflow-visible md:pb-0">
+          <div data-settings-sections="" className="flex gap-1 overflow-x-auto pb-1 md:block md:min-h-0 md:space-y-px md:overflow-y-auto md:overscroll-contain md:pb-0 md:pr-1 md:[scrollbar-gutter:stable]">
             {(searching ? SECTIONS.filter((item) => counts.has(item.id)) : SECTIONS).map((item) => (<button key={item.id} type="button" aria-current={section === item.id && !searching ? 'page' : undefined} onPointerEnter={() => warmSettingsSection(item.id)} onFocus={() => warmSettingsSection(item.id)} onClick={() => {
               setQuery('');
               selectSection(item.id);
@@ -242,11 +242,10 @@ export function SettingsPanel({ onClose }: {
             </button>
           </div>
 
-          <div className="flex-1"/>
           <button type="button" onClick={() => {
             onClose();
             openPanel('shortcuts');
-        }} className="hidden h-[30px] w-full items-center gap-2.5 rounded-[var(--r-md)] px-2 text-left text-[length:var(--text-12-5)] text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] md:flex">
+        }} className="mt-auto hidden h-[30px] w-full shrink-0 items-center gap-2.5 rounded-[var(--r-md)] px-2 text-left text-[length:var(--text-12-5)] text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] md:flex">
             <Keyboard size={14}/>{t("settings.keyboard_shortcuts")}</button>
         </nav>
 
@@ -294,7 +293,7 @@ export function SettingsPanel({ onClose }: {
                 </>}
           </div>}
 
-          {visited.map((page) => (<div key={page} data-settings-page={page} hidden={page !== section || searching} inert={page !== section || searching} aria-hidden={page !== section || searching} className={cn('min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-[calc(16px+env(safe-area-inset-bottom))] md:px-5 md:py-4', (page !== section || searching) && 'hidden')}>
+          {visited.map((page) => (<div key={page} data-settings-page={page} hidden={page !== section || searching} inert={page !== section || searching} aria-hidden={page !== section || searching} className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-3 pb-[calc(16px+env(safe-area-inset-bottom))] md:px-5 md:py-4 md:[scrollbar-gutter:stable]', (page !== section || searching) && 'hidden')}>
             {page === 'appearance' ? <AppearancePage accents={ACCENTS}/> : <SettingsPage section={page}/>}
           </div>))}
         </div>
