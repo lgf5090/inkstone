@@ -7,6 +7,7 @@ import { installTestGlobals, renderElement, type RenderedElement } from '../src/
 import { ConverterBar } from '../src/client/features/development/xget/components/ConverterBar'
 import { PlatformBadge } from '../src/client/features/development/xget/components/PlatformBadge'
 import { SettingsPanel } from '../src/client/features/development/xget/components/SettingsPanel'
+import { HelpView } from '../src/client/features/development/xget/components/HelpView'
 import { StatsView } from '../src/client/features/development/xget/components/StatsView'
 import type { XgetHistoryItem } from '../src/client/features/development/xget/lib/history'
 import { xgetTooltipOptions } from '../src/client/features/development/xget/lib/chart-options'
@@ -266,6 +267,24 @@ describe('the Xget platform badge', () => {
     expect(badge.className).toContain('text-[var(--text-primary)]')
     expect(badge.style.color).toBe('')
     expect(badge.querySelector('[aria-hidden="true"]')).not.toBeNull()
+  })
+})
+
+describe('the Xget help view', () => {
+  it('shows the proxy base, platform count and token state', () => {
+    rendered = renderElement(
+      <HelpView
+        proxyBase={SETTINGS.proxy_base_url}
+        hasProxyToken
+        platformCount={84}
+        onShowSettings={vi.fn()}
+        onShowStats={vi.fn()}
+      />,
+    )
+    expect(rendered.container.textContent).toContain(SETTINGS.proxy_base_url)
+    expect(rendered.container.textContent).toContain('84')
+    expect(rendered.container.textContent).toContain('X-Xget-Token')
+    expect(rendered.container.textContent).toContain(t('development.xget.help.limits_title'))
   })
 })
 

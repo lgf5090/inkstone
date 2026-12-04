@@ -20,6 +20,7 @@ describe('the Xget address', () => {
       platform: 'gh',
     })
     expect(parseXgetRoute('/development/xget/settings', '')).toMatchObject({ view: 'settings' })
+    expect(parseXgetRoute('/development/xget/help', '')).toMatchObject({ view: 'help' })
     expect(parseXgetRoute('/development/xget/other', '?q=react')).toMatchObject({
       view: 'platforms',
       category: 'code',
@@ -38,6 +39,10 @@ describe('the Xget address', () => {
       })
     expect(xgetAddress({ view: 'stats', category: 'code' })).toEqual({
       pathname: '/development/xget/stats',
+      search: '',
+    })
+    expect(xgetAddress({ view: 'help', category: 'code' })).toEqual({
+      pathname: '/development/xget/help',
       search: '',
     })
   })

@@ -13,20 +13,21 @@ import { confirm } from '../../../components/overlay'
 import { xgetApi, describeXgetError } from './api'
 import { CATEGORY_ICONS, CATEGORY_LABEL_KEYS } from './lib/category'
 import { loadXgetCategory, saveXgetCategory } from './lib/prefs'
-import { parseXgetRoute, XGET_BASE_PATH, xgetAddress } from './routes'
+import { parseXgetRoute, XGET_BASE_PATH, xgetAddress, type XgetView } from './routes'
 import {
   clearXgetHistory,
   loadXgetHistory,
   prependXgetHistory,
   type XgetHistoryItem,
 } from './lib/history'
-import { CategoryBar, CategoryRail, type XgetView } from './components/CategoryRail'
+import { CategoryBar, CategoryRail } from './components/CategoryRail'
 import { ConverterBar } from './components/ConverterBar'
 import { HistoryCard } from './components/HistoryCard'
 import { PlatformCard } from './components/PlatformCard'
 import { PlatformDetail } from './components/PlatformDetail'
 import { SettingsPanel } from './components/SettingsPanel'
 import { StatsView } from './components/StatsView'
+import { HelpView } from './components/HelpView'
 
 const FALLBACK_BASE = `${typeof location === 'undefined' ? '' : location.origin}/api/development/xget`
 
@@ -157,6 +158,11 @@ export function XgetApp() {
     navigateToAddress(address.pathname, address.search)
   }
 
+  function showHelp(): void {
+    const address = xgetAddress({ ...route, view: 'help' })
+    navigateToAddress(address.pathname, address.search)
+  }
+
   function updateSearch(value: string): void {
     setSearch(value)
     const address = xgetAddress(route, { search: value, platform: route.platform })
@@ -203,6 +209,7 @@ export function XgetApp() {
           onSelectCategory={selectCategory}
           onShowStats={showStats}
           onShowSettings={showSettings}
+          onShowHelp={showHelp}
         />
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -213,6 +220,7 @@ export function XgetApp() {
             onSelectCategory={selectCategory}
             onShowStats={showStats}
             onShowSettings={showSettings}
+            onShowHelp={showHelp}
           />
 
           {settingsError && (
@@ -314,6 +322,16 @@ export function XgetApp() {
                 error={settingsError}
                 onReload={loadSettings}
                 onDirtyChange={setSettingsDirty}
+              />
+            )}
+
+            {view === 'help' && (
+              <HelpView
+                proxyBase={proxyBase}
+                hasProxyToken={settings?.has_proxy_token ?? false}
+                platformCount={XGET_PLATFORMS.length}
+                onShowSettings={showSettings}
+                onShowStats={showStats}
               />
             )}
           </div>

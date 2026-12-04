@@ -1,6 +1,6 @@
 import { XGET_CATEGORIES, type XgetCategory } from '@shared/development/xget/types'
 
-export type XgetView = 'platforms' | 'stats' | 'settings'
+export type XgetView = 'platforms' | 'stats' | 'settings' | 'help'
 
 export interface XgetRoute {
   view: XgetView
@@ -32,7 +32,13 @@ export function parseXgetRoute(
   const segments = rest.split('/').filter(Boolean)
   const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search)
   const view: XgetView =
-    segments[0] === 'stats' ? 'stats' : segments[0] === 'settings' ? 'settings' : 'platforms'
+    segments[0] === 'stats'
+      ? 'stats'
+      : segments[0] === 'settings'
+        ? 'settings'
+        : segments[0] === 'help'
+          ? 'help'
+          : 'platforms'
   const category = categoryOf(segments[0]) ?? fallbackCategory
   const platform = params.get('platform')?.trim() || null
   return {
@@ -52,7 +58,9 @@ export function xgetAddress(
       ? `${XGET_BASE_PATH}/stats`
       : route.view === 'settings'
         ? `${XGET_BASE_PATH}/settings`
-        : `${XGET_BASE_PATH}/${route.category}`
+        : route.view === 'help'
+          ? `${XGET_BASE_PATH}/help`
+          : `${XGET_BASE_PATH}/${route.category}`
   const params = new URLSearchParams()
   if (options.search) params.set('q', options.search)
   if (options.platform) params.set('platform', options.platform)

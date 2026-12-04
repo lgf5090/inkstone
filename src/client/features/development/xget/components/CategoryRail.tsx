@@ -1,14 +1,13 @@
 import type { ReactNode } from 'react'
-import { BarChart3, Settings2, Zap } from 'lucide-react'
+import { BarChart3, BookOpen, Settings2, Zap } from 'lucide-react'
 import type { XgetCategory } from '@shared/development/xget/types'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { useThemeDark } from '../../../../lib/hooks'
 import { Badge, IconButton } from '../../../../components/primitives'
 import { Tooltip } from '../../../../components/overlay'
+import type { XgetView } from '../routes'
 import { categoryColor, CATEGORY_ICONS, CATEGORY_LABEL_KEYS, CATEGORY_ORDER } from '../lib/category'
-
-export type XgetView = 'stats' | 'platforms' | 'settings'
 
 interface RailProps {
   view: XgetView
@@ -18,6 +17,7 @@ interface RailProps {
   onSelectCategory: (category: XgetCategory) => void
   onShowStats: () => void
   onShowSettings: () => void
+  onShowHelp: () => void
 }
 
 function NavButton({
@@ -55,6 +55,7 @@ export function CategoryRail({
   onSelectCategory,
   onShowStats,
   onShowSettings,
+  onShowHelp,
 }: RailProps) {
   const dark = useThemeDark()
   return (
@@ -101,7 +102,11 @@ export function CategoryRail({
         })}
       </nav>
 
-      <div className="border-t border-[var(--border-subtle)] p-2">
+      <div className="space-y-0.5 border-t border-[var(--border-subtle)] p-2">
+        <NavButton active={view === 'help'} onClick={onShowHelp}>
+          <BookOpen size={15} className="shrink-0" />
+          <span className="text-left">{t('development.xget.nav.help')}</span>
+        </NavButton>
         <NavButton active={view === 'settings'} onClick={onShowSettings}>
           <Settings2 size={15} className="shrink-0" />
           <span className="text-left">{t('development.xget.nav.settings')}</span>
@@ -118,6 +123,7 @@ export function CategoryBar({
   onSelectCategory,
   onShowStats,
   onShowSettings,
+  onShowHelp,
 }: Omit<RailProps, 'total'>) {
   const dark = useThemeDark()
   return (
@@ -133,6 +139,16 @@ export function CategoryBar({
               onClick={onShowStats}
             >
               <BarChart3 size={16} />
+            </IconButton>
+          </Tooltip>
+          <Tooltip label={t('development.xget.nav.help')}>
+            <IconButton
+              label={t('development.xget.nav.help')}
+              size="md"
+              active={view === 'help'}
+              onClick={onShowHelp}
+            >
+              <BookOpen size={16} />
             </IconButton>
           </Tooltip>
           <Tooltip label={t('development.xget.nav.settings')}>
