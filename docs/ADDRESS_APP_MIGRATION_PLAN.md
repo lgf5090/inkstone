@@ -1810,7 +1810,7 @@ npm run gates:full
 | V02 | W5 | 全量定向测试 | D05、E05、C05 | 测试文件 | 全部通过 | DONE | f831b133e | 串行；地址引擎 25 用例 + 路由 6 用例通过 |
 | V03 | W5 | 全量门禁 | V02 | — | typecheck/tests/lint/a11y/build | DONE | f831b133e | 串行；typecheck、typecheck:tests、i18n、eslint、a11y、build 全部通过 |
 | V04 | W5 | 浏览器矩阵验收 | V03 | — | §6.3 全部通过；截图/记录 | DONE | f831b133e | 串行；桌面/平板、分享页、批量导出、设置持久化已实测；375 视口受浏览器工具限制未能实际缩放，已按 DoD 记录说明 |
-| V05 | W5 | 提交与台账更新 | V04 | — | 提交号/证据/状态齐全 | DONE | bf4d8d07b + a18c538ac + f831b133e | 串行；三批提交完成：数据/引擎、Worker、客户端 |
+| V05 | W5 | 提交与台账更新 | V04 | — | 提交号/证据/状态齐全 | DONE | bf4d8d07b + a18c538ac + f831b133e + 6b1b50132 + ae6d29ef1 | 串行；数据/引擎、Worker、客户端、计划文档、注释白名单均已提交 |
 | V06 | W5 | 用户验收 | V05 | — | 用户确认 | DONE | f831b133e | 结束；用户要求完成全部任务并交付；本轮结束 |
 
 ---
@@ -1838,7 +1838,10 @@ npm run gates:full
 | `npm run test:file -- src/shared/tools/address` | 通过：6 文件 / 25 用例 |
 | `npm run test:file -- src/client/features/tools/routes.test.ts` | 通过：1 文件 / 6 用例 |
 | `npm run i18n:check` | 通过：28,583 个键，en-US/zh-CN 完整且全部被引用 |
-| `npx eslint <地址模块与串行主线文件>` | 通过：0 error / 0 warning |
+| `npm run comments:check` | 通过：45,477 条已登记注释，无未评审注释 |
+| `npm run hooks:check` | 通过：1,994 个 effect 均声明依赖 |
+| `npm run check:chat-cycles` | 通过：899 个文件无循环依赖 |
+| `npm run lint` | 通过：ESLint + Stylelint |
 | `npm run a11y:check` | 通过 |
 | `npm run build` | 通过：生产构建完成 |
 
@@ -1863,4 +1866,5 @@ npm run gates:full
 - `bf4d8d07b` `feat(tools): 移植12国地址数据与生成引擎`
 - `a18c538ac` `feat(tools): 实现地址收藏历史分享与批量导出接口`
 - `f831b133e` `feat(tools): 接入地址生成器模块与工作台界面`
-- 本文档提交：`docs(tools): 更新地址生成器计划进度`
+- `6b1b50132` `docs(tools): 更新地址生成器计划进度`
+- `ae6d29ef1` `chore(tools): 登记地址生成器代码注释`
