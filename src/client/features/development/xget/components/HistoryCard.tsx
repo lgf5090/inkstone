@@ -57,6 +57,11 @@ export function HistoryCard({
                 <span className="mt-0.5 flex items-center gap-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                   <span className="font-mono">{item.key}</span>
                   <span title={fullTime(item.time)}>{shortTime(item.time)}</span>
+                  {item.redacted && (
+                    <span className="truncate text-[var(--warning)]">
+                      {t('development.xget.converter.history_redacted')}
+                    </span>
+                  )}
                 </span>
               </span>
             </button>

@@ -14,6 +14,7 @@ export const ZH_CN_DEVELOPMENT_XGET_CORE = {
   "development.xget.converter.clear_confirm": "确认清空转换历史？",
   "development.xget.converter.history_save_failed": "转换历史保存失败",
   "development.xget.converter.history_clear_failed": "转换历史清空失败",
+  "development.xget.converter.history_redacted": "已隐藏敏感参数",
   "development.xget.converter.copy_failed": "复制失败",
   "development.xget.converter.default_base": "当前使用默认加速基址",
   "development.xget.converter.input_label": "原始 URL",

@@ -6,9 +6,70 @@ export interface XgetHistoryItem {
   result: string
   key: string
   time: number
+  /** True when a credential-bearing query parameter or URL userinfo was removed before storage. */
+  redacted?: boolean
 }
 
 const KEY_PREFIX = 'inkstone.development.xget.history'
+
+/**
+ * Signed download URLs routinely carry their credential in the query string. The history is a
+ * convenience, not a vault, so the value that reaches localStorage must not contain one.
+ */
+const SENSITIVE_QUERY_KEYS = new Set([
+  'access_token',
+  'accesstoken',
+  'api_key',
+  'apikey',
+  'auth',
+  'authorization',
+  'client_secret',
+  'code',
+  'credential',
+  'key',
+  'password',
+  'secret',
+  'sig',
+  'signature',
+  'token',
+  'x-amz-credential',
+  'x-amz-security-token',
+  'x-amz-signature',
+])
+
+function redactSensitive(value: string): { value: string; redacted: boolean } {
+  let parsed: URL
+  try {
+    parsed = new URL(value)
+  } catch {
+    return { value, redacted: false }
+  }
+
+  let redacted = false
+  if (parsed.username || parsed.password) {
+    parsed.username = ''
+    parsed.password = ''
+    redacted = true
+  }
+  for (const key of [...parsed.searchParams.keys()]) {
+    if (!SENSITIVE_QUERY_KEYS.has(key.toLowerCase())) continue
+    parsed.searchParams.delete(key)
+    redacted = true
+  }
+  return { value: parsed.toString(), redacted }
+}
+
+function redactItem(item: XgetHistoryItem): XgetHistoryItem {
+  const url = redactSensitive(item.url)
+  const result = redactSensitive(item.result)
+  if (!url.redacted && !result.redacted) return item
+  return {
+    ...item,
+    url: url.value,
+    result: result.value,
+    redacted: true,
+  }
+}
 
 function storageKey(userId: string): string {
   return `${KEY_PREFIX}.${userId}`
@@ -28,7 +89,8 @@ function validItem(value: unknown): value is XgetHistoryItem {
     item.key in XGET_PLATFORM_BY_KEY &&
     typeof item.time === 'number' &&
     Number.isFinite(item.time) &&
-    item.time > 0
+    item.time > 0 &&
+    (item.redacted === undefined || typeof item.redacted === 'boolean')
   )
 }
 
@@ -39,7 +101,7 @@ export function loadXgetHistory(userId: string | null | undefined): XgetHistoryI
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
-    return parsed.filter(validItem).slice(0, XGET_HISTORY_LIMIT)
+    return parsed.filter(validItem).map(redactItem).slice(0, XGET_HISTORY_LIMIT)
   } catch (error) {
     console.warn('[inkstone] Xget history could not be read:', error)
     return []
@@ -51,7 +113,7 @@ export function saveXgetHistory(
   items: XgetHistoryItem[],
   onError?: () => void,
 ): XgetHistoryItem[] {
-  const next = items.filter(validItem).slice(0, XGET_HISTORY_LIMIT)
+  const next = items.filter(validItem).map(redactItem).slice(0, XGET_HISTORY_LIMIT)
   if (!userId || typeof localStorage === 'undefined') return next
   try {
     localStorage.setItem(storageKey(userId), JSON.stringify(next))
@@ -68,7 +130,8 @@ export function prependXgetHistory(
   item: XgetHistoryItem,
   onError?: () => void,
 ): XgetHistoryItem[] {
-  const next = [item, ...items.filter((existing) => existing.url !== item.url)].slice(
+  const entry = redactItem(item)
+  const next = [entry, ...items.map(redactItem).filter((existing) => existing.url !== entry.url)].slice(
     0,
     XGET_HISTORY_LIMIT,
   )

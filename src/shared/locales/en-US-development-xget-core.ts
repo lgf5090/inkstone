@@ -14,6 +14,7 @@ export const EN_US_DEVELOPMENT_XGET_CORE = {
   "development.xget.converter.clear_confirm": "Clear the conversion history?",
   "development.xget.converter.history_save_failed": "Could not save the conversion history",
   "development.xget.converter.history_clear_failed": "Could not clear the conversion history",
+  "development.xget.converter.history_redacted": "sensitive parameters hidden",
   "development.xget.converter.copy_failed": "Could not copy to the clipboard",
   "development.xget.converter.default_base": "Using the default acceleration base URL",
   "development.xget.converter.input_label": "Original URL",
