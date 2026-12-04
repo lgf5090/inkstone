@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 
 import type { PromptOptimizerNavView } from '@shared/tools/prompt-optimizer/types'
+import type { AddressNavView } from '@shared/tools/address/types'
 
 export const TOOLS_NAV_WIDTH = {
   min: 200,
@@ -8,9 +9,9 @@ export const TOOLS_NAV_WIDTH = {
   default: 260,
 } as const
 
-export type ToolsSubmodule = 'password' | 'qrcode' | 'id_photo' | 'color' | 'shortlinks' | 'calculator' | 'compare' | 'network_panel' | 'prompt_optimizer'
+export type ToolsSubmodule = 'password' | 'qrcode' | 'id_photo' | 'color' | 'shortlinks' | 'calculator' | 'compare' | 'network_panel' | 'prompt_optimizer' | 'address'
 
-const TOOLS_SUBMODULES: readonly ToolsSubmodule[] = ['password', 'qrcode', 'id_photo', 'color', 'shortlinks', 'calculator', 'compare', 'network_panel', 'prompt_optimizer']
+const TOOLS_SUBMODULES: readonly ToolsSubmodule[] = ['password', 'qrcode', 'id_photo', 'color', 'shortlinks', 'calculator', 'compare', 'network_panel', 'prompt_optimizer', 'address']
 
 /**
  * The module a Tools address names, or null when the address does not name one.
@@ -30,6 +31,8 @@ export function toolsSubmoduleFromPath(pathname: string): ToolsSubmodule | null 
 export function toolsPathForSubmodule(submodule: ToolsSubmodule): string {
   return `/tools/${submodule}`
 }
+
+export type { AddressNavView } from '@shared/tools/address/types'
 
 export type ShortlinksNavView = 'dashboard' | 'links' | 'bundles' | 'settings'
 
@@ -108,6 +111,18 @@ export type CompareNavView = 'text' | 'files' | 'folders' | 'images' | 'projects
 
 export type NetworkPanelNavView = 'speed' | 'info' | 'history' | 'settings'
 
+const ADDRESS_NAV_VIEWS: readonly AddressNavView[] = ['generator', 'favorites', 'history', 'batch', 'settings']
+
+/** The address generator view a query names, so `/tools/address?view=favorites` opens it. */
+export function addressViewFromSearch(search: string): AddressNavView | null {
+  const candidate = new URLSearchParams(search).get('view') as AddressNavView | null
+  return candidate && ADDRESS_NAV_VIEWS.includes(candidate) ? candidate : null
+}
+
+export function addressPathForView(view: AddressNavView): string {
+  return `/tools/address?view=${view}`
+}
+
 export type { PromptOptimizerNavView } from '@shared/tools/prompt-optimizer/types'
 
 const STORAGE_KEY = 'inkstone.tools.layout'
@@ -129,6 +144,8 @@ interface PersistedLayout {
   activeNetworkPanelView?: NetworkPanelNavView
   promptOptimizerModuleExpanded?: boolean
   activePromptOptimizerView?: PromptOptimizerNavView
+  addressModuleExpanded?: boolean
+  activeAddressView?: AddressNavView
   activeSubmodule?: ToolsSubmodule
 }
 
@@ -177,6 +194,8 @@ export interface ToolsState {
   activeNetworkPanelView: NetworkPanelNavView
   promptOptimizerModuleExpanded: boolean
   activePromptOptimizerView: PromptOptimizerNavView
+  addressModuleExpanded: boolean
+  activeAddressView: AddressNavView
 
   setToolsNavWidth: (width: number) => void
   toggleToolsNav: () => void
@@ -211,6 +230,9 @@ export interface ToolsState {
   setPromptOptimizerModuleExpanded: (expanded: boolean | ((prev: boolean) => boolean)) => void
   togglePromptOptimizerModuleExpanded: () => void
   setActivePromptOptimizerView: (view: PromptOptimizerNavView) => void
+  setAddressModuleExpanded: (expanded: boolean | ((prev: boolean) => boolean)) => void
+  toggleAddressModuleExpanded: () => void
+  setActiveAddressView: (view: AddressNavView) => void
 }
 
 const initialPersisted = loadPersistedLayout()
@@ -247,6 +269,8 @@ export const useToolsStore = create<ToolsState>((set, get) => ({
   activeNetworkPanelView: initialPersisted.activeNetworkPanelView ?? 'speed',
   promptOptimizerModuleExpanded: initialPersisted.promptOptimizerModuleExpanded ?? true,
   activePromptOptimizerView: initialPersisted.activePromptOptimizerView ?? 'basic_system',
+  addressModuleExpanded: initialPersisted.addressModuleExpanded ?? true,
+  activeAddressView: initialPersisted.activeAddressView ?? 'generator',
 
   setToolsNavWidth: (width: number) => {
     const clamped = Math.min(
@@ -601,6 +625,41 @@ export const useToolsStore = create<ToolsState>((set, get) => ({
       toolsNavCollapsed: get().toolsNavCollapsed,
       promptOptimizerModuleExpanded: get().promptOptimizerModuleExpanded,
       activePromptOptimizerView: view,
+      activeSubmodule: get().activeSubmodule,
+    })
+  },
+
+  setAddressModuleExpanded: (expanded) => {
+    const next = typeof expanded === 'function' ? expanded(get().addressModuleExpanded) : expanded
+    set({ addressModuleExpanded: next })
+    persistLayout({
+      toolsNavWidth: get().toolsNavWidth,
+      toolsNavCollapsed: get().toolsNavCollapsed,
+      addressModuleExpanded: next,
+      activeAddressView: get().activeAddressView,
+      activeSubmodule: get().activeSubmodule,
+    })
+  },
+
+  toggleAddressModuleExpanded: () => {
+    const next = !get().addressModuleExpanded
+    set({ addressModuleExpanded: next })
+    persistLayout({
+      toolsNavWidth: get().toolsNavWidth,
+      toolsNavCollapsed: get().toolsNavCollapsed,
+      addressModuleExpanded: next,
+      activeAddressView: get().activeAddressView,
+      activeSubmodule: get().activeSubmodule,
+    })
+  },
+
+  setActiveAddressView: (view) => {
+    set({ activeAddressView: view })
+    persistLayout({
+      toolsNavWidth: get().toolsNavWidth,
+      toolsNavCollapsed: get().toolsNavCollapsed,
+      addressModuleExpanded: get().addressModuleExpanded,
+      activeAddressView: view,
       activeSubmodule: get().activeSubmodule,
     })
   },

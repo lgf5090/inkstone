@@ -1,0 +1,114 @@
+import { Copy, Pin, Share2, Trash2 } from 'lucide-react'
+import type { AddressRecord } from '@shared/tools/address/types'
+import { countryFlag } from '@shared/country'
+import { Badge, IconButton } from '../../../../components/primitives'
+import { Tooltip } from '../../../../components/overlay'
+import { Checkbox } from '../../../../components/form'
+import { getLocale, t } from '../../../../lib/i18n'
+import { cn } from '../../../../lib/cn'
+import { formatDateTime } from '../lib'
+
+export function RecordCard({
+  record,
+  selected,
+  onSelect,
+  onOpen,
+  onPin,
+  onCopy,
+  onShare,
+  onDelete,
+}: {
+  record: AddressRecord
+  selected: boolean
+  onSelect: (checked: boolean) => void
+  onOpen: () => void
+  onPin: () => void
+  onCopy: () => void
+  onShare: () => void
+  onDelete: () => void
+}) {
+  return (
+    <article
+      className={cn(
+        'flex flex-col rounded-[var(--r-lg)] border bg-[var(--bg-sunken)]/40 transition-colors',
+        selected ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)] hover:border-[var(--border-strong)]',
+      )}
+    >
+      <header className="flex items-start gap-2 p-3">
+        <Checkbox
+          checked={selected}
+          onChange={onSelect}
+          ariaLabel={record.label}
+          className="mt-0.5 shrink-0"
+        />
+        <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span aria-hidden="true" className="shrink-0 text-[length:var(--text-14)]">
+              {countryFlag(record.country)}
+            </span>
+            <span className="truncate text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
+              {record.label}
+            </span>
+            {record.isPinned && (
+              <Badge tone="accent" className="shrink-0">
+                {t('tools.address.favorites.pinned')}
+              </Badge>
+            )}
+          </div>
+          <p className="mt-0.5 truncate text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+            {record.data.city}, {record.data.regionName} {record.data.zip}
+          </p>
+        </button>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <Tooltip label={record.isPinned ? t('tools.address.favorites.unpin') : t('tools.address.favorites.pin')}>
+            <IconButton
+              size="sm"
+              label={record.isPinned ? t('tools.address.favorites.unpin') : t('tools.address.favorites.pin')}
+              active={record.isPinned}
+              onClick={onPin}
+            >
+              <Pin size={13} />
+            </IconButton>
+          </Tooltip>
+          <Tooltip label={t('tools.address.generator.copy_all')}>
+            <IconButton size="sm" label={t('tools.address.generator.copy_all')} onClick={onCopy}>
+              <Copy size={13} />
+            </IconButton>
+          </Tooltip>
+          <Tooltip label={t('tools.address.generator.share')}>
+            <IconButton size="sm" label={t('tools.address.generator.share')} onClick={onShare}>
+              <Share2 size={13} />
+            </IconButton>
+          </Tooltip>
+          <Tooltip label={t('tools.address.favorites.delete')}>
+            <IconButton size="sm" label={t('tools.address.favorites.delete')} variant="danger" onClick={onDelete}>
+              <Trash2 size={13} />
+            </IconButton>
+          </Tooltip>
+        </div>
+      </header>
+
+      <button type="button" onClick={onOpen} className="min-w-0 px-3 pb-3 text-left">
+        <dl className="space-y-0.5 text-[length:var(--text-12)]">
+          <div className="flex gap-2">
+            <dt className="w-14 shrink-0 text-[var(--text-quaternary)]">{t('tools.address.fields.phone')}</dt>
+            <dd className="truncate text-[var(--text-secondary)]">{record.data.phone}</dd>
+          </div>
+          <div className="flex gap-2">
+            <dt className="w-14 shrink-0 text-[var(--text-quaternary)]">{t('tools.address.fields.email')}</dt>
+            <dd className="truncate text-[var(--text-secondary)]">{record.data.email}</dd>
+          </div>
+          <div className="flex gap-2">
+            <dt className="w-14 shrink-0 text-[var(--text-quaternary)]">{t('tools.address.fields.street')}</dt>
+            <dd className="truncate text-[var(--text-secondary)]">{record.data.street}</dd>
+          </div>
+        </dl>
+      </button>
+
+      <footer className="mt-auto flex items-center justify-between border-t border-[var(--border-subtle)] px-3 py-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
+        <span>{formatDateTime(record.createdAt, getLocale())}</span>
+        {record.note && <span className="ml-2 truncate">{record.note}</span>}
+      </footer>
+    </article>
+  )
+}

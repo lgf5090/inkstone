@@ -20,6 +20,7 @@ const CalculatorApp = lazy(() => import('./calculator/CalculatorApp').then((m) =
 const CompareApp = lazy(() => import('./compare/CompareApp').then((m) => ({ default: m.CompareApp })))
 const NetworkPanelApp = lazy(() => import('./network-panel/NetworkPanelApp').then((m) => ({ default: m.NetworkPanelApp })))
 const PromptOptimizerApp = lazy(() => import('./prompt-optimizer/PromptOptimizerApp').then((m) => ({ default: m.PromptOptimizerApp })))
+const AddressApp = lazy(() => import('./address/AddressApp').then((m) => ({ default: m.AddressApp })))
 
 export function ToolsApp() {
   const breakpoint = useBreakpoint()
@@ -80,7 +81,9 @@ export function ToolsApp() {
                             ? t('tools.network_panel.module_name')
                             : activeSubmodule === 'prompt_optimizer'
                               ? t('tools.prompt_optimizer.module_name')
-                              : t('tools.shortlinks.module_name')}
+                              : activeSubmodule === 'address'
+                                ? t('tools.address.module_name')
+                                : t('tools.shortlinks.module_name')}
             </span>
           </div>
         </header>
@@ -123,6 +126,7 @@ export function ToolsApp() {
             {activeSubmodule === 'compare' && <CompareApp />}
             {activeSubmodule === 'network_panel' && <NetworkPanelApp />}
             {activeSubmodule === 'prompt_optimizer' && <PromptOptimizerApp />}
+            {activeSubmodule === 'address' && <AddressApp />}
           </Suspense>
         </main>
       </div>
