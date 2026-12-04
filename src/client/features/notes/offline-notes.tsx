@@ -10,10 +10,9 @@ import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
 
 export function toggleOfflineNoteId(current: readonly string[], id: string, pinned: boolean): string[] {
-  const next = new Set(current)
-  if (pinned) next.add(id)
-  else next.delete(id)
-  return [...next].slice(0, OFFLINE_NOTES_MAX)
+  const remaining = current.filter((entry) => entry !== id)
+  if (!pinned) return remaining
+  return [id, ...remaining].slice(0, OFFLINE_NOTES_MAX)
 }
 
 async function persistOfflineIds(ids: string[]): Promise<void> {
@@ -28,8 +27,13 @@ export async function pinNoteForOffline(id: string): Promise<void> {
     const full = await api.notes.get(id)
     await localDb.setContent(id, { content: full.content, rev: full.rev, updatedAt: full.updatedAt })
     const current = useSession.getState().settings.notes.offlineNoteIds ?? []
+    const replacing = !current.includes(id) && current.length >= OFFLINE_NOTES_MAX
     await persistOfflineIds(toggleOfflineNoteId(current, id, true))
-    useUi.getState().toast({ title: t('notes.offline_pinned'), tone: 'success' })
+    useUi.getState().toast({
+      title: t('notes.offline_pinned'),
+      ...(replacing ? { description: t('notes.offline_pinned_replaced') } : {}),
+      tone: 'success',
+    })
   }
   catch (error) {
     useUi.getState().toast({

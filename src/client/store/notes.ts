@@ -9,6 +9,7 @@ import type { AppLocale, Folder, Note, NoteSummary, SortKey, SortOrder, SyncResp
 import { api, ApiError, CLIENT_ID } from '../lib/api';
 import { isDeleted } from '../lib/note-visibility';
 import { randomLocalId } from '../lib/random-id';
+import { requestSyncIssues } from '../lib/sync-issues';
 import { localDb, publishBroadcast, type BroadcastPayload, type OutboxItem, type CachedNoteContent } from '../lib/db';
 import { folderDescendantIds, isUnfiled, noteFolderOwner } from '../lib/folders';
 import { clearInboxFolderIfDeleted, getInboxFolderId } from '../lib/folder-prefs';
@@ -2484,6 +2485,7 @@ function revalidateNote(id: string, rev: number, set: SetNotesState, get: () => 
 }
 async function settleSavedPatch(id: string, submitted: Pick<DirtyNoteWrite, 'content' | 'writeId'>, saved: Note, set: SetNotesState, get: () => NotesState): Promise<void> {
     oversizedContentWarned.delete(id);
+    notifiedLockedConflicts.delete(id);
     const latest = dirty.get(id);
     if (latest && latest.writeId !== submitted.writeId) {
         advanceDirtyRevision(id, latest.rev, saved.rev, get);
@@ -3013,6 +3015,7 @@ async function replayOutboxNow(get: () => NotesState, set: SetNotesState): Promi
                                 title: t('notes.locked_elsewhere_pending_title'),
                                 description: t('notes.locked_elsewhere_pending_description'),
                                 tone: 'warning',
+                                action: { label: t('shell.review_sync_issues'), run: requestSyncIssues },
                             });
                         }
                         continue;

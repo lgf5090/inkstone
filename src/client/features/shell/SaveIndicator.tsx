@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, CloudOff } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { Tooltip } from '../../components/overlay';
 import { useRelativeTime } from '../../lib/hooks';
+import { registerSyncIssuesOpener } from '../../lib/sync-issues';
 import { useNotes } from '../../store/notes';
 import { t } from "../../lib/i18n";
 import { SyncIssuesDialog } from './SyncIssuesDialog';
@@ -15,6 +16,10 @@ export function SaveIndicator() {
     const pending = useNotes((s) => s.pendingCount);
     const failed = useNotes((s) => s.failedOutbox);
     const [issuesOpen, setIssuesOpen] = useState(false);
+    useEffect(() => {
+        registerSyncIssuesOpener(() => setIssuesOpen(true));
+        return () => registerSyncIssuesOpener(null);
+    }, []);
     const offline = !online || status === 'offline';
     const saving = status === 'saving';
     const dirty = status === 'dirty';

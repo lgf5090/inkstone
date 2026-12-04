@@ -28602,6 +28602,9 @@ const allowed = new Map([
     "// The linter rewrites the note under the cursor, so its key has to reach the editor as well. The",
     "// reference plugin defaults to the same chord, and nothing here had claimed it.",
   ]],
+  ["src/client/lib/sync-issues.ts", [
+    "/**\n * The one door onto the queue of writes that never reached the server.\n *\n * The dialog belongs to the save indicator, which is the only place that knows whether it is mounted,\n * but the failures that need explaining are discovered by the store. A module-level opener keeps the\n * store from importing a component and keeps the dialog from becoming global state.\n */",
+  ]],
   ["src/client/lib/sync.ts", [
     "/**\n   * Applies live setting changes (realtime toggle, poll interval) without\n   * tearing down the engine, its WebSocket, or its leadership claim.\n   */",
     "// The engine is created exactly once; later setting changes are pushed",
