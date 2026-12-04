@@ -43,4 +43,27 @@ describe('preview toolbar attribute safety', () => {
       expect(root.querySelector('img')).toBeNull()
     }
   })
+
+  it('strips a data attribute that names a UI contract instead of content', () => {
+    const rendered = renderMarkdown(
+      '<div data-preview-content data-preview-scroller data-owns-escape data-chat-anchor data-table-bubble data-drop-hint>text</div>',
+    ).html
+    const root = rootWith(rendered)
+    const div = root.querySelector('div')!
+    for (const name of ['data-preview-content', 'data-preview-scroller', 'data-owns-escape', 'data-chat-anchor', 'data-table-bubble', 'data-drop-hint'])
+      expect(div.hasAttribute(name), name).toBe(false)
+  })
+
+  it('keeps a well-formed numeric index and drops one a note made up', () => {
+    const kept = rootWith(renderMarkdown('<div data-kanban-index="3"></div>').html).querySelector('div')!
+    expect(kept.getAttribute('data-kanban-index')).toBe('3')
+
+    const dropped = rootWith(renderMarkdown('<div data-kanban-index="3;position:fixed"></div>').html).querySelector('div')!
+    expect(dropped.hasAttribute('data-kanban-index')).toBe(false)
+  })
+
+  it('drops an over-long data value rather than carrying it into the DOM', () => {
+    const rendered = renderMarkdown(`<div data-chart-style="${'x'.repeat(600)}"></div>`).html
+    expect(rootWith(rendered).querySelector('div')!.hasAttribute('data-chart-style')).toBe(false)
+  })
 })

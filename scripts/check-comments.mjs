@@ -11922,6 +11922,9 @@ const allowed = new Map([
     "// A live answer is repainted on every batch, so enhancing a document that is about to be replaced",
     "// throws away the highlight, the line numbers and every decoration on the next frame. The settled",
     "// text is the one worth decorating — the same gate the diagram pass below already uses.",
+    "// A rewritten document is not the one the renderer sanitized, so it goes back through the same",
+    "// gate. Comparing by value keeps the common case at one pass, and a rewrite that only reorders",
+    "// markup pays for the check it needs.",
   ]],
   ["src/client/features/preview/NoteProperties.tsx", [
     "// Read the live buffer rather than taking the rendered text as a prop: a debounced or",
@@ -12608,6 +12611,8 @@ const allowed = new Map([
     "// old nodes is discarded; nothing re-asks it unless the settled text's repaint does.",
     "// The other half: text that is still moving waits for the settle, so a stream is not a redraw per",
     "// token. This render's debounced value has not arrived yet.",
+    "// `transformHtml` is a string in, string out, so it can append anything. The renderer's gate ran",
+    "// before it, which is why the rewrite has to come back through one.",
   ]],
   ["src/client/features/preview/markdown-body-streaming.test.ts", [
     "/**\n * The enhancement pass belongs to text that has stopped moving.\n *\n * A streamed answer repaints its markup on every batch. Code highlighting, line numbers, copy controls\n * and every other decoration the pass draws into that markup were rebuilt once per batch and thrown away\n * on the next one — and the cache of highlighted code could never hit, because a growing code block is a\n * new key every time. This pins the one behaviour that fixes it: nothing is enhanced while the text is\n * still arriving, and exactly one pass runs once it settles.\n */",
@@ -24772,6 +24777,7 @@ const allowed = new Map([
     "/**\n * The body a block was rendered from, or `''` when the markup was never registered. An unregistered\n * root reads as an empty fence, which the board answers with its error state — the loud one, rather\n * than a board that silently shows another block's cards.\n */",
     "/**\n   * A content handle the renderer stamps once the parse is complete. Two renders carrying the same\n   * boards share it even though the arrays are new objects, which is what lets a host compare two\n   * widget specs without walking every body on every pass.\n   */",
     "/**\n * A short handle for the bodies one render produced.\n *\n * The arrays are rebuilt on every parse, so identity of the set says nothing about whether its\n * content changed. This walks the bodies once, while the parse is already paying for them, and the\n * result compares in constant time afterwards; the counts ride along so an empty set and a reordered\n * one can never collide on the hash alone.\n */",
+    "/** The body families a set carries, left out of `Object.keys` because the handle is not one. */",
   ]],
   ["src/client/lib/markdown/fence-edit.test.ts", [
     "// markdown-it de-indents a fence's content by the fence's own run of spaces before handing it to the",
@@ -27945,6 +27951,8 @@ const allowed = new Map([
     "// `md.renderInline` runs the core chain too (a callout title, a tab label). That pass has no",
     "// block tokens, and with a footnote anywhere in the environment `footnote_tail` gives it some —",
     "// so without this guard it would reset the headings the document pass had just collected.",
+    "/**\n * Attributes that name a UI contract rather than content. A note may write its own HTML, so these\n * used to let a paragraph claim to be the preview scroller or to own the Escape key; nothing the\n * renderer emits carries them, so dropping them costs no feature and closes the spoof.\n */",
+    "/**\n * A document that has been rewritten after rendering — a share page stamping access, a thread\n * redacting handles — is no longer the string this module sanitized. Whatever produced it is free to\n * have appended markup, so the rewrite has to come back through the same gate before it is inserted.\n */",
   ]],
   ["src/client/lib/markdown/table-editor.ts", [
     "/**\n * The pipe table as an editable object: where the block the cursor sits in begins, which row and\n * column that cursor is on, and the row/column/alignment edits a menu asks for.\n *\n * Geometry stays on the table the caller passed in. Every edit below returns a table whose\n * `startLine`/`endLine` still describe the block *in the note*, because the caller replaces exactly\n * those lines with `formatMarkdownTable`'s output — an edit that moved its own bounds would make the\n * next edit in the same menu cut a different block out of the note.\n */",

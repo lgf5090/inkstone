@@ -39,7 +39,7 @@ import {
   toggleCodeBlockCollapse,
 } from '../../lib/markdown/enhance'
 import { registerFenceBodies } from '../../lib/markdown/fence-bodies'
-import { parseWikiTarget, renderMarkdown } from '../../lib/markdown/renderer'
+import { parseWikiTarget, renderMarkdown, sanitizeRenderedHtml } from '../../lib/markdown/renderer'
 import { findNoteByTitle } from '../../store/notes'
 import { useUi } from '../../store/ui'
 import { moveMarkdownTabFocus, selectMarkdownTab } from './markdown-tabs'
@@ -150,7 +150,11 @@ export function MarkdownBody({
 
   const rendered = useMemo(() => {
     const result = renderMarkdown(source)
-    const transformed = transformHtml ? transformHtml(result.html) : result.html
+    const rewritten = transformHtml ? transformHtml(result.html) : result.html
+    // A rewritten document is not the one the renderer sanitized, so it goes back through the same
+    // gate. Comparing by value keeps the common case at one pass, and a rewrite that only reorders
+    // markup pays for the check it needs.
+    const transformed = rewritten === result.html ? rewritten : sanitizeRenderedHtml(rewritten)
     return {
       html: remoteImages === 'click' ? holdRemoteImages(transformed, t('assistant.chat.remote_image')) : transformed,
       fences: result.fences,

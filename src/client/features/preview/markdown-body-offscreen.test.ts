@@ -239,6 +239,18 @@ describe('the hold on a body nobody is looking at', () => {
     expect(passes.mermaid, 'a body redrew its diagram before the text settled').toBe(2)
   })
 
+  it('sanitizes markup a transform appends after the render', () => {
+    // `transformHtml` is a string in, string out, so it can append anything. The renderer's gate ran
+    // before it, which is why the rewrite has to come back through one.
+    const container = mount(createElement(MarkdownBody, {
+      source: SOURCE,
+      transformHtml: (html: string) => `${html}<script>window.__audit = 1</script><img src=x onerror="window.__audit = 2">`,
+    }))
+    const body = container.querySelector<HTMLElement>('.ink-prose')!
+    expect(body.querySelector('script')).toBeNull()
+    expect(body.querySelector('img')?.getAttribute('onerror')).toBeNull()
+  })
+
   it('draws at once on a host that cannot answer where its content is', () => {
     // The degradation the flag has to keep: no IntersectionObserver means "draw now", never "draw
     // nothing". A browser without the API, or a surface rendered outside one, gets the old behaviour.

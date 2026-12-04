@@ -1099,14 +1099,26 @@ const DATA_ATTRIBUTE_PREFIXES = [
   'data-panel-', 'data-pp-', 'data-property-', 'data-tabs-', 'data-timeline-', 'data-tree-',
 ] as const
 const DATA_ATTRIBUTE_NAMES = new Set([
-  'data-accent', 'data-active', 'data-align', 'data-attr', 'data-background', 'data-blog-publish-row',
-  'data-chat-anchor', 'data-col', 'data-cols', 'data-completed', 'data-cover-position', 'data-crossref', 'data-datetime',
-  'data-day', 'data-dragging', 'data-drop-hint', 'data-font', 'data-heading-level', 'data-hl', 'data-hover-card',
-  'data-item-id', 'data-jm', 'data-jm-path', 'data-js-run', 'data-js-switch', 'data-kind', 'data-mdlink', 'data-media',
-  'data-mermaid-retry', 'data-note-properties', 'data-owns-escape', 'data-path', 'data-preview-content',
-  'data-preview-scroller', 'data-render-group', 'data-slug', 'data-status', 'data-table-bubble', 'data-theme',
+  'data-accent', 'data-align', 'data-attr', 'data-background',
+  'data-col', 'data-cols', 'data-completed', 'data-cover-position', 'data-crossref', 'data-datetime',
+  'data-day', 'data-font', 'data-heading-level', 'data-hl',
+  'data-item-id', 'data-jm', 'data-kind', 'data-mdlink', 'data-media',
+  'data-note-properties', 'data-path',
+  'data-render-group', 'data-slug', 'data-status', 'data-theme',
   'data-view-type',
 ])
+/**
+ * Attributes that name a UI contract rather than content. A note may write its own HTML, so these
+ * used to let a paragraph claim to be the preview scroller or to own the Escape key; nothing the
+ * renderer emits carries them, so dropping them costs no feature and closes the spoof.
+ */
+const HOST_ONLY_DATA_ATTRIBUTES = new Set([
+  'data-active', 'data-blog-publish-row', 'data-chat-anchor', 'data-dragging', 'data-drop-hint',
+  'data-hover-card', 'data-owns-escape', 'data-preview-content', 'data-preview-scroller',
+  'data-table-bubble',
+])
+const DATA_ATTRIBUTE_VALUE_MAX = 512
+const NUMERIC_DATA_ATTRIBUTE = /(?:^data-(?:col|cols|heading-level|item-id)$)|(?:-(?:index|line|start|at|level|checked)$)/
 function allowedDataAttribute(name: string): boolean {
   return DATA_ATTRIBUTE_NAMES.has(name) || DATA_ATTRIBUTE_PREFIXES.some((prefix) => name.startsWith(prefix))
 }
@@ -1217,13 +1229,35 @@ colorStylePurify.addHook('uponSanitizeAttribute', (node, data) => {
         if (!/^\d+$/.test(data.attrValue)) data.keepAttr = false;
         return;
     }
-    if (data.attrName.startsWith('data-') && allowedDataAttribute(data.attrName)) data.forceKeepAttr = true;
+    if (data.attrName.startsWith('data-') && allowedDataAttribute(data.attrName)) {
+        if (HOST_ONLY_DATA_ATTRIBUTES.has(data.attrName)) {
+            data.keepAttr = false;
+            return;
+        }
+        if (data.attrValue.length > DATA_ATTRIBUTE_VALUE_MAX || /[\u0000-\u001f]/.test(data.attrValue)) {
+            data.keepAttr = false;
+            return;
+        }
+        if (NUMERIC_DATA_ATTRIBUTE.test(data.attrName) && !/^\d+$/.test(data.attrValue)) {
+            data.keepAttr = false;
+            return;
+        }
+        data.forceKeepAttr = true;
+    }
     if (data.attrName === 'style' && COLOR_STYLE_TAGS.has(node.nodeName) && COLOR_ONLY_STYLE.test(data.attrValue))
         data.forceKeepAttr = true;
 });
 
 function sanitizeDocument(html: string): string {
     return colorStylePurify.sanitize(html, PURIFY_CONFIG);
+}
+/**
+ * A document that has been rewritten after rendering — a share page stamping access, a thread
+ * redacting handles — is no longer the string this module sanitized. Whatever produced it is free to
+ * have appended markup, so the rewrite has to come back through the same gate before it is inserted.
+ */
+export function sanitizeRenderedHtml(html: string): string {
+    return sanitizeDocument(html);
 }
 export interface MarkdownBlock {
     startLine: number;
