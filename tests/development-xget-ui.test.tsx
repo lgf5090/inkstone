@@ -139,6 +139,10 @@ describe('the Xget converter', () => {
       `button[aria-label="${t('development.xget.common.copy')}"]`,
     )
     expect(copy?.className).toContain('h-9')
+    const download = rendered.container.querySelector<HTMLAnchorElement>('a[download]')
+    expect(download?.getAttribute('href')).toContain(
+      '/gh/microsoft/vscode/archive/refs/heads/main.zip',
+    )
   })
 
   it('announces the connectivity test result', async () => {

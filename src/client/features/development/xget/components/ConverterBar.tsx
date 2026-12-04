@@ -4,7 +4,7 @@ import { xgetPathPrefix } from '@shared/development/xget/catalog'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { copyText } from '../../../../lib/clipboard'
-import { Button } from '../../../../components/primitives'
+import { Button, buttonClass } from '../../../../components/primitives'
 import { Input } from '../../../../components/form'
 import { useUiStore } from '../../../../lib/ui-store'
 import { xgetApi, describeXgetError } from '../api'
@@ -208,9 +208,14 @@ export function ConverterBar({ proxyBase, input, onInputChange, convertSignal, o
             <Button variant="secondary" size="sm" icon={<ExternalLink size={13} />} onClick={openResult} className="text-[length:var(--text-12)]">
               {t('development.xget.converter.open')}
             </Button>
-            <Button variant="secondary" size="sm" icon={<Download size={13} />} onClick={openResult} className="text-[length:var(--text-12)]">
-              {t('development.xget.converter.download')}
-            </Button>
+            <a
+              href={converted}
+              download
+              className={buttonClass({ variant: 'secondary', size: 'sm', className: 'text-[length:var(--text-12)]' })}
+            >
+              <Download size={13} />
+              <span>{t('development.xget.converter.download')}</span>
+            </a>
             <Button
               variant="secondary"
               size="sm"
