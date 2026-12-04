@@ -7,6 +7,7 @@ export interface XgetPlatform {
   category: XgetCategory
   hosts: readonly string[]
   example: string
+  rootResource?: boolean
 }
 
 export const XGET_PLATFORMS: readonly XgetPlatform[] = [
@@ -225,6 +226,7 @@ export const XGET_PLATFORMS: readonly XgetPlatform[] = [
     category: 'package',
     hosts: ['crates.io'],
     example: '/serde/1.0.0/download',
+    rootResource: true,
   },
   {
     key: 'packagist',

@@ -206,6 +206,11 @@ describe('the Xget URL detection', () => {
     expect(detectPlatform('https://huggingface.co')).toBeNull()
   })
 
+  it('accepts a bare root only where the platform maps its root to a resource', () => {
+    expect(detectPlatform('https://crates.io')?.platform.key).toBe('crates')
+    expect(detectPlatform('https://crates.io/')?.platform.key).toBe('crates')
+  })
+
   it('accepts only supported absolute http URLs', () => {
     expect(detectPlatform('ftp://github.com/facebook/react')).toBeNull()
     expect(detectPlatform('file:///etc/passwd')).toBeNull()

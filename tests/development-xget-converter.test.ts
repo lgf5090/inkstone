@@ -12,6 +12,19 @@ import { resolveProxyTarget } from '../src/worker/development/xget/lib/app/handl
 const BASE = 'https://proxy.example/api/development/xget'
 
 describe('the Xget URL converter', () => {
+  it('converts the crates root into its registry API entry point', () => {
+    const detected = detectPlatform('https://crates.io')
+    expect(detected?.platform.key).toBe('crates')
+    const proxyPath = proxyPathFromUpstreamUrl(detected!.platform, detected!.url.pathname)
+    const converted = buildProxyUrl(BASE, 'crates', proxyPath)
+    expect(converted).toBe(`${BASE}/crates/`)
+    expect(resolveProxyTarget('/crates/', {})).toMatchObject({
+      ok: true,
+      platform: 'crates',
+      targetUrl: 'https://crates.io/api/v1/crates',
+    })
+  })
+
   it('round-trips every platform example through detect, convert and resolve', () => {
     expect(XGET_PLATFORMS).toHaveLength(84)
     for (const platform of XGET_PLATFORMS) {

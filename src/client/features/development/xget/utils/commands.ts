@@ -65,7 +65,6 @@ export function detectPlatform(input: string): DetectedUrl | null {
     return null
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
-  if (url.pathname === '/' || url.pathname === '') return null
 
   const matched = pathMatch(url)
   if (matched) return { platform: matched, url, original: input }
@@ -73,7 +72,11 @@ export function detectPlatform(input: string): DetectedUrl | null {
   const platform = XGET_PLATFORMS.find((candidate) =>
     candidate.hosts.some((host) => !host.includes('/') && host === url.hostname),
   )
-  return platform ? { platform, url, original: input } : null
+  if (!platform) return null
+  // A bare host is only a resource when the platform says its root maps to one; every other
+  // platform needs a path, so the earlier rejection moved into this check.
+  if ((url.pathname === '/' || url.pathname === '') && platform.rootResource !== true) return null
+  return { platform, url, original: input }
 }
 
 export function buildProxyUrl(proxyBase: string, key: string, pathname: string, search = ''): string {

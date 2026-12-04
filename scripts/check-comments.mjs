@@ -7434,6 +7434,8 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/xget/utils/commands.ts", [
     "/** The instance requires X-Xget-Token; commands carry a placeholder the user replaces. */",
+    "// A bare host is only a resource when the platform says its root maps to one; every other",
+    "// platform needs a path, so the earlier rejection moved into this check.",
   ]],
   ["src/client/features/development/xget/utils/platform-guides.ts", [
     "/**\n * Providers whose endpoint or auth header is not the OpenAI-compatible default. They still use the\n * same `/ip/<provider>` prefix, but a Bearer + chat/completions template would be wrong for them.\n */",
