@@ -562,7 +562,10 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
         toast({ title: t("folders.inbox_set_toast", { value0: node.name }), tone: 'success' });
     };
     const headerMenuItems: MenuItem[] = [
-        { id: 'new-folder', label: t("common.new_folder"), icon: <FolderPlus size={13}/>, onSelect: () => void create(null) },
+        { id: 'new-drawing', label: t("common.new_drawing"), icon: <Brush size={13}/>, onSelect: () => void useNotes.getState().createExcalidrawNote() },
+        { id: 'new-ink', label: t("common.new_ink"), icon: <PenLine size={13}/>, onSelect: () => void useNotes.getState().createInkNote() },
+        { id: 'new-mindmap', label: t("common.new_mindmap"), icon: <Network size={13}/>, onSelect: () => void useNotes.getState().createMindmapNote() },
+        { id: 'new-folder', label: t("common.new_folder"), icon: <FolderPlus size={13}/>, separatorBefore: true, onSelect: () => void create(null) },
         { id: 'manage', label: t("folders.manage_folders"), icon: <Settings2 size={13}/>, onSelect: () => openPanel('folders') },
         ...(IS_DEMO_MODE ? [] : [{ id: 'lock-vault', label: t("notelock.vault_lock_title"), icon: <Lock size={13}/>, separatorBefore: true, onSelect: () => void lockVaultFromMenu() }]),
         { id: 'expand-all', label: allExpanded ? t("folders.collapse_all") : t("folders.expand_all"), icon: allExpanded ? <ChevronsDownUp size={13}/> : <ChevronsUpDown size={13}/>, disabled: parentFolderIds.length === 0, onSelect: toggleAllExpanded },
@@ -628,20 +631,6 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
         <TemplateQuickActions iconSize={13}/>
         <Tooltip label={t("common.new_note")} combo={APP_SHORTCUTS.newNote}>
           <IconButton label={t("common.new_note")} size="sm" onClick={() => void createContextualNote()}><FilePlus2 size={13}/></IconButton>
-        </Tooltip>
-        <Tooltip label={t("common.new_drawing")}>
-          <IconButton label={t("common.new_drawing")} size="sm" onClick={() => void useNotes.getState().createExcalidrawNote()}><Brush size={13}/></IconButton>
-        </Tooltip>
-        <Tooltip label={t("common.new_ink")}>
-          <IconButton label={t("common.new_ink")} size="sm" onClick={() => void useNotes.getState().createInkNote()}><PenLine size={13}/></IconButton>
-        </Tooltip>
-        <Tooltip label={t("common.new_mindmap")}>
-          <IconButton label={t("common.new_mindmap")} size="sm" onClick={() => void useNotes.getState().createMindmapNote()}><Network size={13}/></IconButton>
-        </Tooltip>
-        <Tooltip label={t("common.new_folder")}>
-          <IconButton label={t("common.new_folder")} size="sm" disabled={creating} onClick={() => void create(null)}>
-            <FolderPlus size={13}/>
-          </IconButton>
         </Tooltip>
         <Tooltip label={t("common.more_actions")}>
           <IconButton label={t("common.more_actions")} size="sm" onClick={() => setHeaderMenuOpen(true)} className="opacity-100 transition-opacity md:opacity-0 md:group-hover/head:opacity-100 md:focus-visible:opacity-100">

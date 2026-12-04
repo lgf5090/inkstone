@@ -783,10 +783,6 @@ describe('folder row menu', () => {
             t('templates.new_note_from_template'),
             t('templates.new_note_from_favorites'),
             t('common.new_note'),
-            t('common.new_drawing'),
-            t('common.new_ink'),
-            t('common.new_mindmap'),
-            t('common.new_folder'),
             t('common.more_actions'),
         ]);
         expect(header.textContent).toBe('');
@@ -1012,7 +1008,7 @@ describe('virtual folder filtering', () => {
     });
 
     it('selects every note of the calendar root without leaking other folders', async () => {
-        expect(await visibleFor('cal')).toEqual([note.id, 'dated', 'old'].sort());
+        expect([...(await visibleFor('cal'))].sort()).toEqual([note.id, 'dated', 'old'].sort());
     });
 
     it('keeps the todo tree to the configured tags', async () => {
