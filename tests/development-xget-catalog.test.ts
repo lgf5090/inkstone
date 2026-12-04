@@ -181,6 +181,7 @@ describe('the Xget URL detection', () => {
       ['https://formulae.brew.sh/api/formula/git.json', 'homebrew-api'],
       ['https://ghcr.io/v2/homebrew/core/git/manifests/2.39.0', 'homebrew-bottles'],
       ['https://formulae.brew.sh/formula/git', 'homebrew-api'],
+      ['https://dl.fedoraproject.org/pub/fedora/linux/releases/43/Everything/x86_64/os/Packages/n/nginx-1.28.0-3.fc43.x86_64.rpm', 'fedora'],
       ['https://registry-1.docker.io/v2/library/nginx/manifests/latest', 'cr-docker'],
       ['https://api.openai.com/v1/chat/completions', 'ip-openai'],
       ['http://github.com/facebook/react', 'gh'],

@@ -263,7 +263,7 @@ export const XGET_PLATFORMS: readonly XgetPlatform[] = [
     name: 'Fedora',
     upstreamBase: 'https://mirrors.kernel.org/fedora',
     category: 'linux',
-    hosts: ['mirrors.kernel.org'],
+    hosts: ['mirrors.kernel.org', 'dl.fedoraproject.org'],
     example: '/releases/43/Everything/x86_64/os/Packages/n/nginx-1.28.0-3.fc43.x86_64.rpm',
   },
   {
