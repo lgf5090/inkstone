@@ -4036,6 +4036,7 @@ const ZH_CORE_MESSAGES = {
     "folders.manage_description": "查看、重命名、自定义外观、设为收件箱以及删除所有文件夹。",
     "folders.manage_folders": "管理文件夹",
     "folders.moved_value0_to_value1": "已将 {value0} 篇笔记移动到「{value1}」",
+    "folders.moved_to_root": "已将「{value0}」移动到根目录",
     "folders.no_folders": "暂无文件夹",
     "folders.notes_count": "{value0} 篇笔记",
     "folders.set_as_inbox": "设为默认收件箱",

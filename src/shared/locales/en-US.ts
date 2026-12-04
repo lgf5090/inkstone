@@ -4042,6 +4042,7 @@ const CORE_MESSAGES = {
     "folders.manage_description": "Review, rename, restyle, set as inbox, and delete every folder.",
     "folders.manage_folders": "Manage folders",
     "folders.moved_value0_to_value1": "Moved {value0} notes to “{value1}”",
+    "folders.moved_to_root": "Moved “{value0}” to the top level",
     "folders.no_folders": "No folders yet",
     "folders.notes_count": "{value0} notes",
     "folders.sort_by_name": "Sort by name",

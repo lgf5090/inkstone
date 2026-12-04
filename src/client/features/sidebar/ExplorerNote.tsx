@@ -96,7 +96,7 @@ function ExplorerNoteRow({ note, depth, canOpenToSide, trailing, highlight, setS
     const isDrawing = note.title.endsWith('.excalidraw');
     const isInk = isInkNoteTitle(note.title);
     const isMindmap = isMindmapDocumentTitle(note.title);
-    return <div {...treeItemProps({ level: depth + 1, selected: active, setSize, posInSet })} data-tree-note-id={note.id} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 30px' }}>
+    return <div {...treeItemProps({ level: depth + 1, selected: active, setSize, posInSet })} data-tree-note-id={note.id} data-drop-blocked="" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 30px' }}>
         <div ref={anchor} draggable onDragStart={(event) => {
             const selected = useUi.getState().selectedIds;
             writeNoteDrag(event, selected.length > 1 && selected.includes(note.id) ? selected : [note.id]);

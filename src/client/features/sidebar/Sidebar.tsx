@@ -604,7 +604,15 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
                 return;
             event.preventDefault();
             setRootDropping(false);
-            void move(folderId, null, null);
+            const dropped = folders.find((folder) => folder.id === folderId);
+            if (!dropped || !move(folderId, null, null))
+                return;
+            const previousParent = dropped.parentId ?? null;
+            toast({
+                title: t("folders.moved_to_root", { value0: dropped.name }),
+                tone: 'success',
+                action: { label: t("common.undo"), run: () => void move(folderId, previousParent, null) },
+            });
         }}>
       {/* Everything that decides or frames what the tree shows is one pinned block: the toolbar, the
           filter box, the view entries and the calendar and inbox folders. They stay put while the
@@ -680,8 +688,10 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
           <CollectionCell icon={<Pin size={14}/>} label={t("navigation.pinned")} active={view === 'pinned'} count={counts.pinned} onSelect={() => openView('pinned')}/>
         </div>
         {!mobile && (<ViewItem icon={<FileText size={14}/>} label={t("navigation.all_notes")} view="all" count={counts.all} active={view === 'all'} onSelect={openView}/>)}
-        <CalendarTree />
-        <InboxTree />
+        <div className="max-h-[var(--sidebar-trees-max)] overflow-y-auto overscroll-contain">
+          <CalendarTree />
+          <InboxTree />
+        </div>
       </>)}
       </div>
       {tree.length === 0 && !filtering ? <FolderTreePlaceholder creating={creating} onCreate={() => void create(null)}/> : null}
