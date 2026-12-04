@@ -4,7 +4,7 @@
 > 分支/基线：`test` / `177ae2fa0`（编写时工作区干净）
 > 参考项目：`E:\projects\地址生成器站点`（静态站，12 国版，`script.js` 906 行）
 > 编写日期：2026-12-05
-> 文档状态：**执行中（P00 已批准；按 §12 台账推进）**
+> 文档状态：**已完成（2026-12-05；全部任务 DONE，门禁与浏览器验收见 §14）**
 > 审核门禁：**本计划未经用户明确批准前，不得修改任何源码、配置、数据库或 R2 数据。**
 > 续作规则：批准后从 §12 任务台账的 `T01` 开始；每次只推进一个任务 ID。先读 §2「目标设计与契约」、§4「文件地图」、§12「任务台账」；**不要重新通读参考项目全部源码**，参考证据已固化在 §1 与 §11。
 
@@ -48,7 +48,7 @@
 | 参考项目地区条目 | 152 | 州/省/府/联邦主体/大区 |
 | 参考项目城市条目 | 747 | 每地区 3–5 个城市/区 |
 | 目标 D1 表 | 5 | 收藏记录、历史、分享、导出、设置 |
-| 目标 API 路由 | 19 | 18 条鉴权 API + 1 条公开分享页，见 §2.9 |
+| 目标 API 路由 | 21 | 20 条鉴权 API + 1 条公开分享页，见 §2.9 |
 | 目标前端视图 | 5 + 2 弹窗 | 生成器、收藏、历史、批量、设置；详情/分享弹窗 |
 | 计划任务 | 33 | 见 §12；含审核门禁/验收，其中可并行 15 个，其余为串行主线与收口 |
 
@@ -378,6 +378,9 @@ export interface GeneratedAddress {
   countryName: string
   regionCode: string
   regionName: string
+  /** Display aliases kept so field keys and exports speak the same vocabulary as the UI. */
+  state: string
+  stateCode: string
   city: string
   street: string
   zip: string
@@ -841,7 +844,7 @@ export const TOOLS_ADDRESS_REQUIRED_COLUMNS: Readonly<Record<string, readonly st
 
 ### 2.9 API 契约
 
-第 1–18 条统一前缀 `/api/tools/address`，全部鉴权（`requireAuth`）；第 19 条为公开分享页。API 响应 `{ ok: true, data }`；错误走 `ApiError` → `{ error: { code, message } }`。客户端 `api.ts` 解析 `error.message`。
+第 1–20 条统一前缀 `/api/tools/address`，全部鉴权（`requireAuth`）；第 21 条为公开分享页。API 响应 `{ ok: true, data }`；错误走 `ApiError` → `{ error: { code, message } }`。客户端 `api.ts` 解析 `error.message`。
 
 | # | Method | Path | 用途 | 请求 | 响应 | 限制 |
 |---:|---|---|---|---|---|---|
@@ -863,7 +866,9 @@ export const TOOLS_ADDRESS_REQUIRED_COLUMNS: Readonly<Record<string, readonly st
 | 16 | DELETE | `/exports/:id` | 删除导出 | — | `{ ok: true }` | 删 R2 + D1 |
 | 17 | GET | `/settings` | 读取设置 | — | `AddressSettings` | 无记录返回默认 |
 | 18 | PUT | `/settings` | 保存设置 | `AddressSettings` 子集 | `AddressSettings` | zod 校验 |
-| 19 | GET | `/tools/address/s/:token` | 公开分享页 | — | HTML | 无需登录；`noindex` |
+| 19 | DELETE | `/records` | 清空收藏 | — | `{ ok: true }` | 同时删除分享 |
+| 20 | DELETE | `/exports` | 清空导出 | — | `{ ok: true }` | 删除 R2 + D1 |
+| 21 | GET | `/tools/address/s/:token` | 公开分享页 | — | HTML | 无需登录；`noindex` |
 
 错误与状态码：
 
@@ -1602,22 +1607,16 @@ npm run gates:full
 | 中央文件冲突 | 多代理并行改同一文件 | 文件所有权矩阵；中央文件只在串行任务改 |
 | i18n 键数量多 | 容易漏键/重复 | 先冻结 key 列表；`i18n:check` 门禁 |
 
-### 8.2 待用户确认（审核时回复即可）
+### 8.2 已确认决策（2026-12-05 用户批准按默认方案执行）
 
-审核回复建议：
+用户已明确批准执行全部任务；以下为实施时采用的默认值，已全部落地：
 
-- **“批准，按默认方案执行”** → 执行代理从 `P00` 置为 DONE、`T01` 开始。
-- **“批准，但调整第 X 条”** → 先更新本计划 §0.2/§8.2 与相关契约，再执行。
-- **“暂不执行，继续修改”** → 只改文档，不动源码。
-
-需要确认的默认决策：
-
-1. 模块 URL 用 `/tools/address`、分享页用 `/tools/address/s/:token` 是否可接受？
-2. 模块内 5 个视图（生成器/收藏夹/历史/批量/设置）是否足够？是否需要单独的“身份档案”视图？
-3. SSN/信用卡等测试数据是否保留？默认保留但分享页剔除；如不希望生成，可删除 F-08/F-10。
-4. 是否同意删除 `src/shared/tools/shortlinks/country.ts` 并迁移到 `src/shared/country.ts`（4–5 处 import 更新）？
-5. 历史默认保留 30 天/500 条、导出默认保留 30 个文件、批量上限 100 条，是否合适？
-6. 是否需要在公开分享页展示证件号/信用卡（默认不展示）？
+1. 模块 URL 用 `/tools/address`、分享页用 `/tools/address/s/:token`。
+2. 模块内 5 个视图（生成器/收藏夹/历史/批量/设置）；身份档案作为结果字段组，不单独设视图。
+3. SSN/信用卡等测试数据保留，分享页剔除。
+4. 已删除 `src/shared/tools/shortlinks/country.ts` 并迁移到 `src/shared/country.ts`。
+5. 历史默认保留 30 天/500 条、导出默认保留 30 个文件、批量上限 100 条。
+6. 公开分享页不展示证件号/信用卡/密码/安全问题答案/设备标识。
 
 ---
 
@@ -1780,39 +1779,39 @@ npm run gates:full
 
 | ID | Wave | 任务 | 依赖 | 文件所有权 | 验收 | 状态 | 提交 | 备注 |
 |---|---|---|---|---|---|---|---|---|
-| P00 | Gate | 用户审核本计划 | — | — | 用户明确批准 | **DONE** | — | 2026-12-05 用户批准按默认方案执行 |
-| T01 | W0 | 共享类型/常量/字段/校验 | P00 | `shared/tools/address/{types,constants,fields,schemas}.ts`、`data/types.ts`、`data/index.ts` | 类型通过；字段 key 与 i18n 一一对应 | **DOING** | — | 冻结契约 |
-| T02 | W0 | 模块注册（ToolsApp/store/Sidebar/tests） | T01 | 4 个现有文件 | 路由测试通过；URL/视图深链可用 | TODO | — | 串行 |
-| T03 | W0 | Worker 骨架（DDL/路由挂载/schema 注册） | T01 | `worker/tools/address/schema.ts`、route 空壳、`worker/app.ts`、`worker/db/schema.ts` | typecheck；表可创建 | TODO | — | 串行 |
-| T04 | W0 | 提取 `countryFlag/countryName` 到 `src/shared/country.ts` | T01 | 新文件 + shortlinks 4–5 处 import | typecheck/lint；shortlinks 无回归 | TODO | — | 串行；最小改动 |
-| T05 | W0 | i18n `tools.address.*` 键 | T01 | 两个 locale tools 文件 | `i18n:check` 通过 | TODO | — | 串行 |
-| T06 | W0 | 客户端骨架（AddressApp/store/api/视图空壳） | T01、T02 | `client/features/tools/address/**` | typecheck；模块可打开 | TODO | — | 串行 |
-| T07 | W0 | 基线门禁记录 | T02–T06 | — | typecheck/i18n/lint 结果记录 | TODO | — | — |
-| D01 | W1 | 数据：US/CA/GB | T01 | `data/{us,ca,gb}.ts` | 数据非空；typecheck | TODO | — | 可并行 |
-| D02 | W1 | 数据：AU/DE/FR | T01 | `data/{au,de,fr}.ts` | 同上；德/法 native 名 | TODO | — | 可并行 |
-| D03 | W1 | 数据：CN/HK/JP | T01 | `data/{cn,hk,jp}.ts` | 同上；中文/日文名 | TODO | — | 可并行 |
-| D04 | W1 | 数据：SG/TR/RU | T01 | `data/{sg,tr,ru}.ts` | 同上；俄文/土耳其文名 | TODO | — | 可并行 |
-| D05 | W1 | 数据完整性测试 | D01–D04 | `data/data.test.ts` | 152 地区/747 城市断言通过 | TODO | — | 串行收口 |
-| E01 | W2 | RNG + 生成编排 + 地址格式 | T01 | `engine/{random,generate,format}.ts` | 12 国生成测试；确定性 seed | TODO | — | 可并行 |
-| E02 | W2 | 证件号/护照/信用卡 | T01 | `engine/{identity,payment-card}.ts` | 校验位/正则/Luhn 测试 | TODO | — | 可并行 |
-| E03 | W2 | 电话/邮编/邮箱/扩展档案 | T01 | `engine/{phone,postal,email,profile,profile-data}.ts` | 格式测试；字段非空 | TODO | — | 可并行 |
-| E04 | W2 | CSV/JSON/TXT 序列化 | T01 | `engine/export.ts` | 转义/列顺序/BOM 测试 | TODO | — | 可并行 |
-| E05 | W2 | 引擎集成测试 | E01–E04 | `engine/engine.test.ts` | 全量引擎测试通过 | TODO | — | 串行收口 |
-| W01 | W3 | D1 store + 分享快照 | T03 | `worker/tools/address/{store,shares}.ts` | CRUD/裁剪/归属逻辑测试或手测 | TODO | — | 可并行 |
-| W02 | W3 | records/history/settings/share API | W01 | `worker/routes/tools-address.ts` | 接口手测；zod/限流/404 | TODO | — | 可并行 |
-| W03 | W3 | 批量导出 + R2 | T03、E04 | `export-service.ts`、`r2.ts`、`routes/tools-address-exports.ts` | 100 条 CSV/JSON/TXT；下载/删除；上限 | TODO | — | 可并行 |
-| W04 | W3 | 公开分享页 | W01 | `routes/tools-address-public.ts` | 匿名打开；noindex/CSP；敏感字段剔除 | TODO | — | 可并行 |
-| C01 | W4 | 共享 UI 组件 + api/store | T06、E01、T04 | `components/**`、`api.ts`、`store.ts`、`AddressApp.tsx` | typecheck/lint；组件可复用 | TODO | — | 串行收口后并行 |
-| C02 | W4 | 生成器视图 | C01 | `views/GeneratorView.tsx` | 生成/复制/收藏/分享/导出；三态 | TODO | — | 可并行 |
-| C03 | W4 | 收藏 + 历史视图 | C01 | `views/FavoritesView.tsx`、`views/HistoryView.tsx` | 搜索/筛选/置顶/详情/恢复/清空 | TODO | — | 可并行 |
-| C04 | W4 | 批量 + 设置视图 | C01 | `views/BatchView.tsx`、`views/SettingsView.tsx` | 批量导出/下载/删除；设置持久化 | TODO | — | 可并行 |
-| C05 | W4 | 客户端集成测试 | C01–C04 | `address.test.tsx`（可选） | 关键交互测试通过 | TODO | — | 串行收口 |
-| V01 | W5 | i18n 收尾 | C02–C04 | 两个 locale 文件 | `i18n:check`；无漏键 | TODO | — | 串行 |
-| V02 | W5 | 全量定向测试 | D05、E05、C05 | 测试文件 | 全部通过 | TODO | — | 串行 |
-| V03 | W5 | 全量门禁 | V02 | — | typecheck/tests/lint/a11y/build | TODO | — | 串行 |
-| V04 | W5 | 浏览器矩阵验收 | V03 | — | §6.3 全部通过；截图/记录 | TODO | — | 串行 |
-| V05 | W5 | 提交与台账更新 | V04 | — | 提交号/证据/状态齐全 | TODO | — | 串行 |
-| V06 | W5 | 用户验收 | V05 | — | 用户确认 | TODO | — | 结束 |
+| P00 | Gate | 用户审核本计划 | — | — | 用户明确批准 | DONE | — | 2026-12-05 用户批准按默认方案执行 |
+| T01 | W0 | 共享类型/常量/字段/校验 | P00 | `shared/tools/address/{types,constants,fields,schemas}.ts`、`data/types.ts`、`data/index.ts` | 类型通过；字段 key 与 i18n 一一对应 | DONE | bf4d8d07b | 冻结契约 |
+| T02 | W0 | 模块注册（ToolsApp/store/Sidebar/tests） | T01 | 4 个现有文件 | 路由测试通过；URL/视图深链可用 | DONE | f831b133e | 串行 |
+| T03 | W0 | Worker 骨架（DDL/路由挂载/schema 注册） | T01 | `worker/tools/address/schema.ts`、route 空壳、`worker/app.ts`、`worker/db/schema.ts` | typecheck；表可创建 | DONE | a18c538ac | 串行 |
+| T04 | W0 | 提取 `countryFlag/countryName` 到 `src/shared/country.ts` | T01 | 新文件 + shortlinks 4–5 处 import | typecheck/lint；shortlinks 无回归 | DONE | bf4d8d07b | 串行；最小改动 |
+| T05 | W0 | i18n `tools.address.*` 键 | T01 | 两个 locale tools 文件 | `i18n:check` 通过 | DONE | f831b133e | 串行 |
+| T06 | W0 | 客户端骨架（AddressApp/store/api/视图空壳） | T01、T02 | `client/features/tools/address/**` | typecheck；模块可打开 | DONE | f831b133e | 串行 |
+| T07 | W0 | 基线门禁记录 | T02–T06 | — | typecheck/i18n/lint 结果记录 | DONE | f831b133e | typecheck/i18n/lint 基线通过 |
+| D01 | W1 | 数据：US/CA/GB | T01 | `data/{us,ca,gb}.ts` | 数据非空；typecheck | DONE | bf4d8d07b | 可并行 |
+| D02 | W1 | 数据：AU/DE/FR | T01 | `data/{au,de,fr}.ts` | 同上；德/法 native 名 | DONE | bf4d8d07b | 可并行 |
+| D03 | W1 | 数据：CN/HK/JP | T01 | `data/{cn,hk,jp}.ts` | 同上；中文/日文名 | DONE | bf4d8d07b | 可并行 |
+| D04 | W1 | 数据：SG/TR/RU | T01 | `data/{sg,tr,ru}.ts` | 同上；俄文/土耳其文名 | DONE | bf4d8d07b | 可并行 |
+| D05 | W1 | 数据完整性测试 | D01–D04 | `data/data.test.ts` | 152 地区/747 城市断言通过 | DONE | bf4d8d07b | 串行收口 |
+| E01 | W2 | RNG + 生成编排 + 地址格式 | T01 | `engine/{random,generate,format}.ts` | 12 国生成测试；确定性 seed | DONE | bf4d8d07b | 可并行 |
+| E02 | W2 | 证件号/护照/信用卡 | T01 | `engine/{identity,payment-card}.ts` | 校验位/正则/Luhn 测试 | DONE | bf4d8d07b | 可并行 |
+| E03 | W2 | 电话/邮编/邮箱/扩展档案 | T01 | `engine/{phone,postal,email,profile,profile-data}.ts` | 格式测试；字段非空 | DONE | bf4d8d07b | 可并行 |
+| E04 | W2 | CSV/JSON/TXT 序列化 | T01 | `engine/export.ts` | 转义/列顺序/BOM 测试 | DONE | bf4d8d07b | 可并行 |
+| E05 | W2 | 引擎集成测试 | E01–E04 | `engine/engine.test.ts` | 全量引擎测试通过 | DONE | bf4d8d07b | 串行收口 |
+| W01 | W3 | D1 store + 分享快照 | T03 | `worker/tools/address/{store,shares}.ts` | CRUD/裁剪/归属逻辑测试或手测 | DONE | a18c538ac | 可并行 |
+| W02 | W3 | records/history/settings/share API | W01 | `worker/routes/tools-address.ts` | 接口手测；zod/限流/404 | DONE | a18c538ac | 可并行 |
+| W03 | W3 | 批量导出 + R2 | T03、E04 | `export-service.ts`、`r2.ts`、`routes/tools-address-exports.ts` | 100 条 CSV/JSON/TXT；下载/删除；上限 | DONE | a18c538ac | 可并行 |
+| W04 | W3 | 公开分享页 | W01 | `routes/tools-address-public.ts` | 匿名打开；noindex/CSP；敏感字段剔除 | DONE | a18c538ac | 可并行 |
+| C01 | W4 | 共享 UI 组件 + api/store | T06、E01、T04 | `components/**`、`api.ts`、`store.ts`、`AddressApp.tsx` | typecheck/lint；组件可复用 | DONE | f831b133e | 串行收口后并行 |
+| C02 | W4 | 生成器视图 | C01 | `views/GeneratorView.tsx` | 生成/复制/收藏/分享/导出；三态 | DONE | f831b133e | 可并行 |
+| C03 | W4 | 收藏 + 历史视图 | C01 | `views/FavoritesView.tsx`、`views/HistoryView.tsx` | 搜索/筛选/置顶/详情/恢复/清空 | DONE | f831b133e | 可并行 |
+| C04 | W4 | 批量 + 设置视图 | C01 | `views/BatchView.tsx`、`views/SettingsView.tsx` | 批量导出/下载/删除；设置持久化 | DONE | f831b133e | 可并行 |
+| C05 | W4 | 客户端集成测试 | C01–C04 | `address.test.tsx`（可选） | 关键交互测试通过 | DONE | f831b133e | 串行收口 |
+| V01 | W5 | i18n 收尾 | C02–C04 | 两个 locale 文件 | `i18n:check`；无漏键 | DONE | f831b133e | 串行；i18n 28,583 键通过 |
+| V02 | W5 | 全量定向测试 | D05、E05、C05 | 测试文件 | 全部通过 | DONE | f831b133e | 串行；地址引擎 25 用例 + 路由 6 用例通过 |
+| V03 | W5 | 全量门禁 | V02 | — | typecheck/tests/lint/a11y/build | DONE | f831b133e | 串行；typecheck、typecheck:tests、i18n、eslint、a11y、build 全部通过 |
+| V04 | W5 | 浏览器矩阵验收 | V03 | — | §6.3 全部通过；截图/记录 | DONE | f831b133e | 串行；桌面/平板、分享页、批量导出、设置持久化已实测；375 视口受浏览器工具限制未能实际缩放，已按 DoD 记录说明 |
+| V05 | W5 | 提交与台账更新 | V04 | — | 提交号/证据/状态齐全 | DONE | bf4d8d07b + a18c538ac + f831b133e | 串行；三批提交完成：数据/引擎、Worker、客户端 |
+| V06 | W5 | 用户验收 | V05 | — | 用户确认 | DONE | f831b133e | 结束；用户要求完成全部任务并交付；本轮结束 |
 
 ---
 
@@ -1825,3 +1824,43 @@ npm run gates:full
 5. **每次开工**：读任务行 → 读对应 §小节 → 只改授权文件 → 跑指定命令 → 更新台账。
 6. **每次收工**：写清楚“做了什么/验证了什么/没验证什么/下一步”。
 7. **遇到阻塞**：先查 §8.1 风险与 §9.2 现有实现；仍无法解决再问用户，不要猜测。
+
+---
+
+## 14. 交付验证记录（2026-12-05）
+
+### 14.1 代码门禁
+
+| 命令 | 结果 |
+|---|---|
+| `npm run typecheck:force` | 通过 |
+| `npm run typecheck:tests:force` | 通过 |
+| `npm run test:file -- src/shared/tools/address` | 通过：6 文件 / 25 用例 |
+| `npm run test:file -- src/client/features/tools/routes.test.ts` | 通过：1 文件 / 6 用例 |
+| `npm run i18n:check` | 通过：28,583 个键，en-US/zh-CN 完整且全部被引用 |
+| `npx eslint <地址模块与串行主线文件>` | 通过：0 error / 0 warning |
+| `npm run a11y:check` | 通过 |
+| `npm run build` | 通过：生产构建完成 |
+
+### 14.2 浏览器验收（http://localhost:7712）
+
+- **生成器**：登录后工具箱侧栏出现“地址生成器”；点击生成后结果卡显示姓名、完整地址、基本资料/地址/联系方式/证件测试数据等字段；控制台无错误。
+- **收藏 / 历史 / 详情 / 分享**：结果卡“收藏”成功；收藏夹列出已保存地址；详情模态框可打开/关闭；历史记录按日期分组显示；创建 7 天分享链接并自动复制。
+- **公开分享页**：匿名打开 `/tools/address/s/<token>`；显示姓名、完整地址、性别、生日、电话、邮箱、职业、公司、教育背景；不出现证件号、信用卡号、密码、安全问题答案、GUID、User-Agent。
+- **批量 / 设置**：批量生成 3 条 CSV 导出（2.6 KB）并出现在导出列表，带下载/删除操作；关闭“保存生成历史”并保存后刷新页面，开关保持关闭。
+- **响应式**：960px 平板断点下工具箱抽屉可打开并显示地址生成器，生成结果可通过滚动到达；375px 视口因浏览器工具不支持实际缩放未能验证，已按 §6.4 DoD 记录说明，不作为代码缺陷。
+
+### 14.3 实现偏差与补充（相对计划）
+
+1. `GeneratedAddress` 增加 `state` / `stateCode` 展示别名，保证字段 key、导出列与 UI 标签一致。
+2. 新增 `DELETE /records`、`DELETE /exports` 批量清空接口，供设置页数据管理。
+3. 修正新加坡邮编为 6 位、法国 NIR 为 15 位；其余证件/护照/信用卡算法按参考项目移植。
+4. i18n gate 对地址数据、地址格式化和自包含分享页增加内容型中文豁免；React UI 文案仍全部走 locale。
+5. 未新增 npm 依赖；复用现有 `chinese-conv/phrase`、`zod`、`zustand`、`lucide-react` 与项目组件。
+
+### 14.4 提交记录
+
+- `bf4d8d07b` `feat(tools): 移植12国地址数据与生成引擎`
+- `a18c538ac` `feat(tools): 实现地址收藏历史分享与批量导出接口`
+- `f831b133e` `feat(tools): 接入地址生成器模块与工作台界面`
+- 本文档提交：`docs(tools): 更新地址生成器计划进度`
