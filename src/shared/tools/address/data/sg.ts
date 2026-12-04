@@ -1,4 +1,4 @@
-/** Ported from E:\projects\地址生成器站点\script.js countryData.sg. */
+/** Ported from the reference project's countryData.sg. */
 import type { CountryData } from './types'
 
 export const SG_COUNTRY = {

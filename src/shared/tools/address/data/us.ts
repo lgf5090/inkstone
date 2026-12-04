@@ -1,4 +1,4 @@
-/** Ported from E:\projects\地址生成器站点\script.js countryData.us. */
+/** Ported from the reference project's countryData.us. */
 import type { CountryData } from './types'
 
 export const US_COUNTRY = {

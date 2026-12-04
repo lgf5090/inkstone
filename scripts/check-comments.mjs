@@ -122,6 +122,11 @@ const allowed = new Map([
     "// under their own directory so this exemption cannot widen to application code.",
     "// Structured compare guidance, role names and subject labels are model input for each template",
     "// edition, matching the reference project's prompt copy rather than the interface.",
+    "// Address data is localized place content, not interface copy: city and region names are the",
+    "// values a generated test profile must print in the reader's chosen language.",
+    "// Address place-name data and its self-contained public share page are content surfaces, not",
+    "// React interface copy: the data files hold localized city/region names, and the share page",
+    "// ships its own bilingual HTML shell for anonymous readers.",
   ]],
   ["scripts/e2e.mjs", [
     "// The route counts the body while it streams, under a ceiling of 25 MiB plus a 512 KiB form",
@@ -19629,6 +19634,9 @@ const allowed = new Map([
     "/* Eighth submodule: Network Panel (tools/network_panel) */",
     "/* Ninth submodule: Prompt Optimizer (tools/prompt_optimizer) */",
   ]],
+  ["src/client/features/tools/address/api.ts", [
+    "// Keep the status line; the response was not JSON.",
+  ]],
   ["src/client/features/tools/calculator/api.ts", [
     "// The status is still a usable message when the body is not JSON.",
   ]],
@@ -21285,6 +21293,7 @@ const allowed = new Map([
     "/**\n * The module a Tools address names, or null when the address does not name one.\n *\n * A bookmark or a new tab has to open the module in its path rather than whichever module this\n * browser last remembered; the store keeps the preference for `/tools` itself, but a deeper address\n * is the reader's explicit answer.\n */",
     "/** The address a sidebar entry links with, so history and the back button agree with the screen. */",
     "/** The calculator view a query names, so a pasted `/tools/calculator?view=textcalc` opens that view. */",
+    "/** The address generator view a query names, so `/tools/address?view=favorites` opens it. */",
   ]],
   ["src/client/features/webssh/AppearanceSettingsDialog.tsx", [
     "/**\n * Appearance is one dialog because every field writes the same localStorage record: a site label,\n * the paper behind the terminal, how far the surface is inset, and a colour overlay for the palette the\n * reader already chose. The colour file carries only that overlay, so importing it cannot replace a\n * background image or a site name.\n */",
@@ -33430,6 +33439,9 @@ const allowed = new Map([
     "/**\n * The task templates one account may keep, and how much of a task one may carry.\n *\n * A template is a shape, not an archive: twenty is more than a menu can offer without becoming a second\n * task list. The title and note ceilings are the task's own (`TITLE_MAX` / `DESCRIPTION_MAX` on the\n * route), repeated here because the settings blob is written by a different door and has to hold the\n * same line. Tags and steps keep the task's own counts for the same reason.\n */",
     "/** The kept task shapes, rebuilt from the stored blob. */",
   ]],
+  ["src/shared/country.ts", [
+    "/**\n * Country flag and localized name helpers shared by feature modules.\n */",
+  ]],
   ["src/shared/crypto/index.ts", [
     "/** The shared sealed-text surface: every consumer imports from here, never from a private path. */",
   ]],
@@ -35496,6 +35508,67 @@ const allowed = new Map([
     "/** The SQL half of `isTaskDone`, for a statement that names the bare `status` column. */",
     "/** The same rule for a statement that gives the table an alias. */",
   ]],
+  ["src/shared/tools/address/constants.ts", [
+    "/** Values a public share must never expose, even when the owner selected every field. */",
+  ]],
+  ["src/shared/tools/address/data/au.ts", [
+    "/** Ported from the reference project's countryData.au. */",
+  ]],
+  ["src/shared/tools/address/data/ca.ts", [
+    "/** Ported from the reference project's countryData.ca. */",
+  ]],
+  ["src/shared/tools/address/data/cn.ts", [
+    "/** Ported from the reference project's countryData.cn. */",
+  ]],
+  ["src/shared/tools/address/data/de.ts", [
+    "/** Ported from the reference project's countryData.de. */",
+  ]],
+  ["src/shared/tools/address/data/fr.ts", [
+    "/** Ported from the reference project's countryData.fr. */",
+  ]],
+  ["src/shared/tools/address/data/gb.ts", [
+    "/** Ported from the reference project's countryData.gb. */",
+  ]],
+  ["src/shared/tools/address/data/hk.ts", [
+    "/** Ported from the reference project's countryData.hk. */",
+  ]],
+  ["src/shared/tools/address/data/jp.ts", [
+    "/** Ported from the reference project's countryData.jp. */",
+  ]],
+  ["src/shared/tools/address/data/ru.ts", [
+    "/** Ported from the reference project's countryData.ru. */",
+  ]],
+  ["src/shared/tools/address/data/sg.ts", [
+    "/** Ported from the reference project's countryData.sg. */",
+  ]],
+  ["src/shared/tools/address/data/tr.ts", [
+    "/** Ported from the reference project's countryData.tr. */",
+  ]],
+  ["src/shared/tools/address/data/types.ts", [
+    "/** The country's local name; falls back to `en` when absent. */",
+    "/** Postal prefix aligned with the city entry in the reference project. */",
+    "/** ISO 3166-1 alpha-2 code used by flag and country-name helpers. */",
+  ]],
+  ["src/shared/tools/address/data/us.ts", [
+    "/** Ported from the reference project's countryData.us. */",
+  ]],
+  ["src/shared/tools/address/engine/payment-card.ts", [
+    "/** The Luhn check digit that makes `body` a valid test card number. */",
+  ]],
+  ["src/shared/tools/address/engine/profile-data.ts", [
+    "/** Word banks for the extended test profile. None of these values are real. */",
+  ]],
+  ["src/shared/tools/address/engine/random.ts", [
+    "/** Deterministic pseudo-random generator so a seed reproduces the same test profile. */",
+  ]],
+  ["src/shared/tools/address/fields.ts", [
+    "/** An empty selection means \"everything the generator defaults to\". */",
+  ]],
+  ["src/shared/tools/address/types.ts", [
+    "/** Shared contracts for the address generator tool. */",
+    "/** Every field is generated; the field selection only controls display and export. */",
+    "/** A public share never carries identity, payment, password or device identifiers. */",
+  ]],
   ["src/shared/tools/calculator/contract.ts", [
     "/**\n * Numeric command ids are the reference calculator's own `Command.h` values. Keeping them means a\n * golden fixture recorded from the C++ engine can be replayed by the TypeScript engine unchanged.\n */",
   ]],
@@ -35956,9 +36029,6 @@ const allowed = new Map([
   ]],
   ["src/shared/tools/qrcode/types.ts", [
     "/** Quiet zone in modules (ISO/IEC 18004 recommends 4). */",
-  ]],
-  ["src/shared/tools/shortlinks/country.ts", [
-    "/**\n * Country flag emoji and localized name helper.\n */",
   ]],
   ["src/shared/tools/shortlinks/import-parse.ts", [
     "/**\n * Parses the import formats the Short Links tool itself can export: header-based CSV, the\n * `[slug] -> url (label)` TXT shape, and bare URL lines from other tools.\n */",
@@ -46961,6 +47031,10 @@ const allowed = new Map([
     "/**\n * The SQL for one grouping.\n *\n * Three joins, three answers: a task's list, its tags (many rows per task, which is why the tag case\n * groups on the tag's id rather than the task's), and the task itself. Each keeps the other two out, so\n * a row counted under one tag is not also counted under another in the same reading.\n */",
     "/**\n * The hours the ledger holds for one window, and how many closed spans they came from.\n *\n * Exported because two screens ask for exactly this number and must not be able to disagree about it:\n * the statistics' worklog section, and the end-of-day pass, which reads it against the length the\n * account planned for a day. `loadWorklog` takes its own totals from here, so there is one statement\n * for \"what time was spent\" rather than one per caller.\n *\n * The two rules that make the number mean anything live in this one statement: only closed spans count\n * (a timer nobody has stopped is not yet a fact), and a row the trash took away is out.\n */",
     "/**\n * The worklog for one range, read from the ledger the account already holds.\n *\n * `from` and `to` are account-zone days the caller validated; `limit` caps how many groups come back,\n * because an account with three hundred tags has a breakdown nobody reads on one screen and the rest is\n * named in the answer rather than dropped silently.\n */",
+  ]],
+  ["src/worker/tools/address/export-service.ts", [
+    "// Best effort: an orphaned old object is preferable to failing the export the reader just asked for.",
+    "// Best effort: keep deleting the rest of the reader's files even when one object is gone.",
   ]],
   ["src/worker/tools/color/ai.ts", [
     "/**\n * AI Color Palette and Poetic Interpretation Engine.\n * Reuses Chat App's `AssistantStore` and `runOneShot` for zero extra dependencies.\n */",
