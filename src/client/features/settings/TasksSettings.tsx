@@ -14,7 +14,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import type { TaskStatusSetting } from '@shared/types'
 import { TASK_HIDEABLE_FIELDS } from '@shared/constants'
 import { Button, IconButton } from '../../components/primitives'
-import { Checkbox, Field, Input, Select, SettingRow, Slider, Switch } from '../../components/form'
+import { Checkbox, Field, Input, Select, SETTINGS_SECTION_TITLE, SettingRow, Slider, Switch } from '../../components/form'
 import { t } from '../../lib/i18n'
 import { useSession } from '../../store/session'
 import { validateStatusConfigurations } from '../../lib/tasks/line'
@@ -52,7 +52,7 @@ export function TasksSettings() {
   return (
     <div className="space-y-6">
       <section className="space-y-3">
-        <h3 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
+        <h3 className={SETTINGS_SECTION_TITLE}>
           {t('settings.tasks_heading_filter')}
         </h3>
         <SettingRow
@@ -70,7 +70,7 @@ export function TasksSettings() {
       <section className="space-y-3">
         <h3
           data-setting-title={t('settings.tasks_statuses')}
-          className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]"
+          className={SETTINGS_SECTION_TITLE}
         >
           {t('settings.tasks_statuses')}
         </h3>
@@ -158,7 +158,7 @@ export function TasksSettings() {
       </section>
 
       <section className="space-y-3">
-        <h3 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
+        <h3 className={SETTINGS_SECTION_TITLE}>
           {t('settings.tasks_heading_dates')}
         </h3>
         <SettingRow title={t('settings.tasks_set_cancelled_date')} description={t('settings.tasks_set_cancelled_date_desc')}>
@@ -176,7 +176,7 @@ export function TasksSettings() {
       </section>
 
       <section className="space-y-3">
-        <h3 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
+        <h3 className={SETTINGS_SECTION_TITLE}>
           {t('settings.tasks_heading_lists')}
         </h3>
         <SettingRow
@@ -202,7 +202,7 @@ export function TasksSettings() {
       </section>
 
       <section className="space-y-3">
-        <h3 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
+        <h3 className={SETTINGS_SECTION_TITLE}>
           {t('settings.tasks_heading_suggest')}
         </h3>
         <SettingRow title={t('settings.tasks_suggest_min_match')} description={t('settings.tasks_suggest_min_match_desc')}>

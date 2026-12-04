@@ -24,7 +24,7 @@ import {
 } from '@shared/constants'
 import type { TemplaterFileCreationMode, TemplaterIntellisenseRender } from '@shared/types'
 import { Button, IconButton } from '../../components/primitives'
-import { Checkbox, Input, Select, SettingRow, Switch } from '../../components/form'
+import { Checkbox, Input, Select, SETTINGS_SECTION_TITLE, SettingRow, Switch } from '../../components/form'
 import { confirm } from '../../components/overlay'
 import { t } from '../../lib/i18n'
 import type { MessageKey } from '@shared/locales/en-US'
@@ -184,7 +184,7 @@ export function TemplaterSettings() {
 function Group({ titleKey, children }: { titleKey: MessageKey; children: ReactNode }) {
   return (
     <section className="space-y-1">
-      <h3 data-setting-title={t(titleKey)} className="pb-1 text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
+      <h3 data-setting-title={t(titleKey)} className={`pb-1 ${SETTINGS_SECTION_TITLE}`}>
         {t(titleKey)}
       </h3>
       {children}

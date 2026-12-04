@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { QUICKADD_LIMITS, type QuickAddOnePageMode, type QuickAddPeriod, type QuickAddStartupScope } from '@shared/quickadd'
 import { Button, IconButton } from '../../components/primitives'
-import { Field, Input, Select, SettingRow, Switch, Textarea } from '../../components/form'
+import { Field, Input, Select, SETTINGS_SECTION_TITLE, SettingRow, Switch, Textarea } from '../../components/form'
 import { confirm } from '../../components/overlay'
 import { t, useLocale } from '../../lib/i18n'
 import type { MessageKey } from '@shared/locales/en-US'
@@ -147,7 +147,7 @@ export function QuickAddSettings() {
 
       <section className="space-y-2">
         <div className="flex items-center justify-between">
-          <h3 data-setting-title={t('settings.quickadd_global_vars')} className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('settings.quickadd_global_vars')}</h3>
+          <h3 data-setting-title={t('settings.quickadd_global_vars')} className={SETTINGS_SECTION_TITLE}>{t('settings.quickadd_global_vars')}</h3>
         </div>
         <p className="text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('settings.quickadd_global_vars_desc')}</p>
         {globalVars.length === 0 && <p className="text-[length:var(--text-12)] text-[var(--text-quaternary)]">{t('settings.quickadd_no_vars')}</p>}
@@ -194,7 +194,7 @@ export function QuickAddSettings() {
       </section>
 
       <section className="space-y-2">
-        <h3 data-setting-title={t('settings.quickadd_periodic')} className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('settings.quickadd_periodic')}</h3>
+        <h3 data-setting-title={t('settings.quickadd_periodic')} className={SETTINGS_SECTION_TITLE}>{t('settings.quickadd_periodic')}</h3>
         <p className="text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('settings.quickadd_periodic_desc')}</p>
         {PERIODS.map((period) => (
           <div key={period} role="group" aria-label={t(PERIOD_KEYS[period])} className="grid gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2.5 md:grid-cols-3">
@@ -225,12 +225,12 @@ export function QuickAddSettings() {
       </section>
 
       <section className="space-y-2">
-        <h3 data-setting-title={t('settings.quickadd_choices')} className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('settings.quickadd_choices')}</h3>
+        <h3 data-setting-title={t('settings.quickadd_choices')} className={SETTINGS_SECTION_TITLE}>{t('settings.quickadd_choices')}</h3>
         <QuickAddChoiceList/>
       </section>
 
       <section className="space-y-2">
-        <h3 data-setting-title={t('settings.quickadd_transport')} className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('settings.quickadd_transport')}</h3>
+        <h3 data-setting-title={t('settings.quickadd_transport')} className={SETTINGS_SECTION_TITLE}>{t('settings.quickadd_transport')}</h3>
         <p className="text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('settings.quickadd_transport_desc')}</p>
         <Textarea
           aria-label={t('settings.quickadd_transport')}
