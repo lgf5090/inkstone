@@ -16,7 +16,7 @@ import { SettingsLoading as LoadingBlock } from './SettingsLoading'
 import { Input, SettingRow, Switch } from '../../components/form'
 import { Tooltip, confirm } from '../../components/overlay'
 import { Badge, Button, IconButton } from '../../components/primitives'
-import { api } from '../../lib/api'
+import { mcpService } from './mcp-service'
 import { isImeComposing, isEnterKey } from '../../lib/ime'
 import { t } from '../../lib/i18n'
 import { IS_DEMO_MODE } from '../../lib/runtime'
@@ -98,12 +98,12 @@ export function McpSettings() {
 
   const savePreference = async (
     action: Exclude<BusyAction, null>,
-    body: Parameters<typeof api.mcp.save>[0],
+    body: Parameters<typeof mcpService.save>[0],
     successTitle = t('settings.mcp_updated'),
   ): Promise<boolean> => {
     if (!begin(action)) return false
     try {
-      const result = await api.mcp.save(body)
+      const result = await mcpService.save(body)
       if (mountedRef.current) {
         setInfo((current) => current && ({
           ...current,
@@ -134,7 +134,7 @@ export function McpSettings() {
     })
     if (!approved || !begin('revoke')) return
     try {
-      await api.mcp.revokeGrant(grant.id)
+      await mcpService.revokeGrant(grant.id)
       if (mountedRef.current) {
         setInfo((current) => current && ({
           ...current,
@@ -158,7 +158,7 @@ export function McpSettings() {
     })
     if (!approved || !begin('revoke')) return
     try {
-      const result = await api.mcp.revokeAllGrants()
+      const result = await mcpService.revokeAllGrants()
       if (mountedRef.current) setInfo((current) => current && ({ ...current, grants: [] }))
       toast({ title: t('settings.mcp_revoked_count', { count: result.revoked }), tone: 'success' })
     } catch (error) {
@@ -179,7 +179,7 @@ export function McpSettings() {
     try {
       // Null means the reader never touched the scope switches, which is the answer "everything this
       // account allows" — the same thing every key minted before the switches existed carries.
-      const result = await api.mcp.createKey(name, keyScopes ?? undefined)
+      const result = await mcpService.createKey(name, keyScopes ?? undefined)
       if (mountedRef.current) {
         setInfo((current) => current && ({
           ...current,
@@ -206,7 +206,7 @@ export function McpSettings() {
     })
     if (!approved || !begin('keyRevoke')) return
     try {
-      await api.mcp.revokeKey(id)
+      await mcpService.revokeKey(id)
       if (mountedRef.current) {
         setInfo((current) => current && ({
           ...current,
@@ -224,7 +224,7 @@ export function McpSettings() {
   const toggleAiSearch = async (enabled: boolean) => {
     if (!begin('aiSearch')) return
     try {
-      const status = await api.mcp.aiSearch.save(enabled)
+      const status = await mcpService.aiSearch.save(enabled)
       if (mountedRef.current) {
         setInfo((current) => current && ({
           ...current,
@@ -247,7 +247,7 @@ export function McpSettings() {
     })
     if (!approved || !begin('aiReindex')) return
     try {
-      const result = await api.mcp.aiSearch.reindex()
+      const result = await mcpService.aiSearch.reindex()
       if (mountedRef.current) {
         setInfo((current) => current && ({
           ...current,
@@ -271,7 +271,7 @@ export function McpSettings() {
     })
     if (!approved || !begin('aiClear')) return
     try {
-      const result = await api.mcp.aiSearch.clear()
+      const result = await mcpService.aiSearch.clear()
       if (mountedRef.current) {
         setInfo((current) => current && ({
           ...current,

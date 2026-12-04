@@ -291,6 +291,21 @@ it('backs off a retryable 5xx failure instead of retrying on every flush', async
   expect(mocks.patch).toHaveBeenCalledTimes(2)
 })
 
+it('retries a backed-off write on its own timer', async () => {
+  mocks.queue.push({
+    id: `patch:${note.id}`, clientId: 'client', writeId: 'write-500-timer', entity: 'note', entityId: note.id,
+    payload: { content: 'body', contentDirty: true, rev: 1 }, attempts: 0, createdAt: 1,
+  })
+  mocks.patch.mockRejectedValueOnce(new ApiError(500, 'internal', 'temporary'))
+  await useNotes.getState().replayPending()
+  expect(mocks.patch).toHaveBeenCalledTimes(1)
+
+  mocks.patch.mockResolvedValue({ ...note, rev: 2, content: 'body' })
+  await vi.advanceTimersByTimeAsync(1_200)
+
+  expect(mocks.patch).toHaveBeenCalledTimes(2)
+})
+
 it('discards a failed write and reloads the server body', async () => {
   useNotes.getState().editContent(note.id, 'failed local draft')
   await flushLocalDbWrites()
@@ -611,4 +626,15 @@ it('warns as soon as a typed body passes the save ceiling', () => {
   useNotes.getState().editContent(id, 'x'.repeat(LIMITS.contentMaxBytes + 1))
   const warning = useUi.getState().toasts.find((entry) => entry.tone === 'danger')
   expect(warning?.title).toBe(t('notes.content_too_large'))
+})
+it('warns once when a rename lands on a title another note already has', () => {
+  useNotes.setState((state) => ({
+    notes: { ...state.notes, [PRISTINE]: { ...note, id: PRISTINE, title: 'Draft', content: 'body', excerpt: 'body' } },
+    contents: { ...state.contents, [PRISTINE]: 'body' },
+  }))
+  useUi.setState({ toasts: [] })
+  useNotes.getState().editTitle(PRISTINE, 'Example')
+  useNotes.getState().editTitle(PRISTINE, 'Example')
+  const warnings = useUi.getState().toasts.filter((entry) => entry.title === t('notes.duplicate_title'))
+  expect(warnings).toHaveLength(1)
 })

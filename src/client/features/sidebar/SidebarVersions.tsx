@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { NoteVersionMeta } from '@shared/types';
 import { formatBytes, fullTime, relativeTime } from '../../lib/time';
-import { api } from '../../lib/api';
+import { noteData } from '../notes/note-data';
 import { t } from '../../lib/i18n';
 import { Button, IconButton } from '../../components/primitives';
 import { confirm, Tooltip } from '../../components/overlay';
@@ -31,7 +31,7 @@ export function SidebarVersions() {
         const controller = new AbortController();
         let cancelled = false;
         const timer = window.setTimeout(() => {
-            api.notes.versions(activeId, controller.signal)
+            noteData.versions(activeId, controller.signal)
                 .then((res) => {
                     if (!cancelled)
                         setVersions(res.versions);
@@ -53,7 +53,7 @@ export function SidebarVersions() {
             return;
         setBusyId(version.id);
         try {
-            const full = await api.notes.version(activeId, version.id);
+            const full = await noteData.version(activeId, version.id);
             const ok = await confirm({
                 title: t('sidebar.version_restore_title'),
                 description: t('sidebar.version_restore_body', { value0: fullTime(version.createdAt) }),

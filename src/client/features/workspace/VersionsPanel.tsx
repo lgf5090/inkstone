@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { History, RotateCcw } from 'lucide-react';
+import { ChevronDown, GitCompare, History, RotateCcw, Trash2 } from 'lucide-react';
 import type { NoteVersionMeta } from '@shared/types';
-import { api } from '../../lib/api';
+import { noteData } from '../notes/note-data';
 import { cn } from '../../lib/cn';
 import { formatBytes, fullTime } from '../../lib/time';
 import { useRelativeTime } from '../../lib/hooks';
-import { Button } from '../../components/primitives';
-import { Modal, confirm } from '../../components/overlay';
+import { Button, IconButton } from '../../components/primitives';
+import { Menu, Modal, Tooltip, confirm, type MenuItem } from '../../components/overlay';
 import { Empty, LoadingBlock } from '../../components/feedback';
 import { useUi } from '../../store/ui';
 import { useActiveNote, useNotes } from '../../store/notes';
@@ -25,6 +25,13 @@ export function VersionsPanel({ onClose }: {
     const [previewError, setPreviewError] = useState<string | null>(null);
     const [previewReload, setPreviewReload] = useState(0);
     const [busy, setBusy] = useState(false);
+    const [baselineId, setBaselineId] = useState<string | null>(null);
+    const [baselineContent, setBaselineContent] = useState<string | null>(null);
+    const [baselineError, setBaselineError] = useState<string | null>(null);
+    const [baselineReload, setBaselineReload] = useState(0);
+    const [compareOpen, setCompareOpen] = useState(false);
+    const [deleting, setDeleting] = useState(false);
+    const compareButtonRef = useRef<HTMLButtonElement>(null);
     const busyRef = useRef(false);
     const noteIdRef = useRef(note?.id);
     const restoreEpoch = useRef(0);
@@ -39,11 +46,14 @@ export function VersionsPanel({ onClose }: {
         setSelected(null);
         setPreview(null);
         setPreviewError(null);
+        setBaselineId(null);
+        setBaselineContent(null);
+        setBaselineError(null);
         if (!note)
             return;
         const controller = new AbortController();
         let cancelled = false;
-        api.notes
+        noteData
             .versions(note.id, controller.signal)
             .then((res) => {
             if (cancelled)
@@ -71,7 +81,7 @@ export function VersionsPanel({ onClose }: {
             return;
         const controller = new AbortController();
         let cancelled = false;
-        api.notes
+        noteData
             .version(note.id, selectedId, controller.signal)
             .then((v) => {
             if (!cancelled)
@@ -86,7 +96,51 @@ export function VersionsPanel({ onClose }: {
             controller.abort();
         };
     }, [note?.id, selectedId, previewReload]);
-    const diff = useMemo(() => preview === null ? null : computeLineDiff(preview, content), [preview, content]);
+    useEffect(() => {
+        setBaselineContent(null);
+        setBaselineError(null);
+        if (!note || !baselineId)
+            return;
+        const controller = new AbortController();
+        let cancelled = false;
+        noteData
+            .version(note.id, baselineId, controller.signal)
+            .then((v) => {
+            if (!cancelled)
+                setBaselineContent(v.content);
+        })
+            .catch((error) => {
+            if (!cancelled)
+                setBaselineError(error instanceof Error ? error.message : String(error));
+        });
+        return () => {
+            cancelled = true;
+            controller.abort();
+        };
+    }, [note?.id, baselineId, baselineReload]);
+    // Without a chosen baseline the selected snapshot is compared with the text in the editor, which
+    // is the default question. Picking a second snapshot answers the other one: how did these two
+    // revisions of the note differ, without the current draft standing in between.
+    const compareAgainst = baselineId ? baselineContent : content;
+    const diff = useMemo(() => preview === null || compareAgainst === null ? null : computeLineDiff(preview, compareAgainst), [preview, compareAgainst]);
+    const baselineLabel = baselineId ? versions?.find((version) => version.id === baselineId) ?? null : null;
+    const compareItems: MenuItem[] = [
+        {
+            id: 'current',
+            label: t("workspace.current_content"),
+            checked: baselineId === null,
+            onSelect: () => setBaselineId(null),
+        },
+        ...(versions ?? [])
+            .filter((version) => version.id !== selectedId)
+            .map((version, index) => ({
+            id: version.id,
+            label: fullTime(version.createdAt),
+            checked: baselineId === version.id,
+            separatorBefore: index === 0,
+            onSelect: () => setBaselineId(version.id),
+        })),
+    ];
     const restore = async () => {
         if (!note || !selectedId || preview === null || previewError || busyRef.current)
             return;
@@ -119,6 +173,40 @@ export function VersionsPanel({ onClose }: {
             }
         }
     };
+    const removeVersion = async () => {
+        if (!note || !selectedId || deleting)
+            return;
+        const noteId = note.id;
+        const versionId = selectedId;
+        const ok = await confirm({
+            title: t("workspace.delete_version"),
+            description: t("workspace.delete_version_warning"),
+            confirmLabel: t("common.delete"),
+            tone: 'danger',
+        });
+        if (!ok || noteIdRef.current !== noteId)
+            return;
+        setDeleting(true);
+        try {
+            await noteData.deleteVersion(noteId, versionId);
+            const remaining = (versions ?? []).filter((version) => version.id !== versionId);
+            setVersions(remaining);
+            setSelected(remaining[0] ? { noteId, versionId: remaining[0].id } : null);
+            if (baselineId === versionId)
+                setBaselineId(null);
+            toast({ title: t("workspace.version_deleted"), tone: 'success' });
+        }
+        catch (error) {
+            toast({
+                title: t("workspace.delete_version_failed"),
+                description: error instanceof Error ? error.message : String(error),
+                tone: 'danger',
+            });
+        }
+        finally {
+            setDeleting(false);
+        }
+    };
     return (<Modal open onClose={onClose} title={t("common.version_history")} description={note ? t("workspace.autosave_for_value0", { value0: note.title }) : undefined} width={880} footer={<>
           <Button variant="ghost" onClick={onClose}>{t("common.close")}</Button>
           <Button variant="primary" icon={<RotateCcw size={13}/>} disabled={!selectedId || preview === null || Boolean(previewError) || busy} loading={busy} onClick={() => void restore()}>{t("workspace.restore_this_version_da5169")}</Button>
@@ -141,11 +229,25 @@ export function VersionsPanel({ onClose }: {
           </ul>
 
           <div className="min-w-0 flex-1 overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)]">
-            {previewError ? (<Empty art="notes" compact title={t("workspace.could_not_load_version")} description={previewError} action={<Button size="sm" variant="secondary" onClick={() => setPreviewReload((value) => value + 1)}>{t("common.retry")}</Button>}/>) : preview === null || !diff ? (<LoadingBlock />) : (<><div className="sticky top-0 flex items-center gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-1.5 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
-              <span>{t("workspace.differences_from_current_content")}</span>
-              <span className="text-[var(--success)]">+{diff.added}</span>
-              <span className="text-[var(--danger)]">-{diff.removed}</span>
-              {diff.simplified && <span>{t("workspace.large_content_using_a_faster_comparison")}</span>}
+            {previewError || baselineError ? (<Empty art="notes" compact title={t("workspace.could_not_load_version")} description={previewError ?? baselineError ?? ''} action={<Button size="sm" variant="secondary" onClick={() => {
+                    setPreviewReload((value) => value + 1);
+                    setBaselineReload((value) => value + 1);
+                }}>{t("common.retry")}</Button>}/>) : preview === null || !diff ? (<LoadingBlock />) : (<><div className="sticky top-0 flex items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-1.5 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+              <span className="shrink-0">{baselineId ? t("workspace.differences_from_the_compared_version") : t("workspace.differences_from_current_content")}</span>
+              <button ref={compareButtonRef} type="button" aria-haspopup="menu" aria-expanded={compareOpen} onClick={() => setCompareOpen((value) => !value)} className="inline-flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]">
+                <GitCompare size={11} className="shrink-0"/>
+                <span className="max-w-44 truncate">{baselineLabel ? <VersionAge timestamp={baselineLabel.createdAt}/> : t("workspace.current_content")}</span>
+                <ChevronDown size={11} className="shrink-0"/>
+              </button>
+              <span className="flex-1"/>
+              <span className="shrink-0 text-[var(--success)]">+{diff.added}</span>
+              <span className="shrink-0 text-[var(--danger)]">-{diff.removed}</span>
+              {diff.simplified && <span className="shrink-0">{t("workspace.large_content_using_a_faster_comparison")}</span>}
+              <Tooltip label={t("workspace.delete_version")} side="top">
+                <IconButton label={t("workspace.delete_version")} size="xs" className="text-[var(--danger)]" disabled={deleting} onClick={() => void removeVersion()}>
+                  <Trash2 size={11}/>
+                </IconButton>
+              </Tooltip>
             </div>
             <pre className="p-3 font-mono text-[length:var(--text-11-5)] leading-[1.65] whitespace-pre-wrap">
               {diff.lines.map((line, i) => (<div key={i} className={cn('px-1', line.kind === 'add' && 'bg-[color-mix(in_oklab,var(--success)_14%,transparent)]', line.kind === 'remove' && 'bg-[color-mix(in_oklab,var(--danger)_14%,transparent)]', line.kind === 'same' && 'text-[var(--text-tertiary)]')}>
@@ -157,6 +259,7 @@ export function VersionsPanel({ onClose }: {
             </pre></>)}
           </div>
         </div>)}
+      <Menu anchor={compareButtonRef} open={compareOpen} onClose={() => setCompareOpen(false)} items={compareItems} align="end" width={240}/>
     </Modal>);
 }
 function VersionAge({ timestamp }: {

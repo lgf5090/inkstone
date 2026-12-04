@@ -101,13 +101,14 @@ function VerticalResizeHandle({
         className,
       )}
     >
+      <span aria-hidden="true" className="absolute inset-y-0 -left-1.5 -right-1.5"/>
       <span
         className={cn(
           'pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2',
-          'transition-[background-color,width] duration-[var(--dur-base)] ease-[var(--ease-out)]',
+          'transition-[background-color,width,box-shadow] duration-[var(--dur-base)] ease-[var(--ease-out)]',
           dragging
             ? 'w-[2px] bg-[var(--accent)]'
-            : 'bg-[var(--border-subtle)] group-hover:w-[2px] group-hover:bg-[var(--accent)] group-focus-visible:w-[2px] group-focus-visible:bg-[var(--accent)]',
+            : 'bg-[var(--border-subtle)] group-hover:w-[2px] group-hover:bg-[var(--accent)] group-focus-visible:w-[2px] group-focus-visible:bg-[var(--accent)] group-focus-visible:shadow-[0_0_0_3px_var(--accent-soft)]',
         )}
       />
     </div>

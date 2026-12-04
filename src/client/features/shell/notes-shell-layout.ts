@@ -17,6 +17,36 @@ export interface NotesShellLayout {
   workspaceWidth: number
 }
 
+export interface NotesShellWidthHint {
+  blocked: 'dock' | 'list'
+  action: 'close-split' | 'hide-list' | 'reset-dock' | 'hide-dock'
+}
+
+/**
+ * Which column narrow widths swallowed, and the cheapest way to win it back.
+ *
+ * The layout drops the assistant dock before the note list, so a suppressed request means the shell
+ * never had the room in the first place; silence there reads as a broken toggle.
+ */
+export function notesShellWidthHint(input: {
+  dockRequested: boolean
+  dockShown: boolean
+  listRequested: boolean
+  listShown: boolean
+  splitActive: boolean
+}): NotesShellWidthHint | null {
+  if (input.dockRequested && !input.dockShown) {
+    if (input.splitActive) return { blocked: 'dock', action: 'close-split' }
+    if (input.listRequested) return { blocked: 'dock', action: 'hide-list' }
+    return { blocked: 'dock', action: 'reset-dock' }
+  }
+  if (input.listRequested && !input.listShown) {
+    if (input.splitActive) return { blocked: 'list', action: 'close-split' }
+    return { blocked: 'list', action: 'hide-dock' }
+  }
+  return null
+}
+
 export function computeNotesShellLayout(input: NotesShellLayoutInput): NotesShellLayout {
   const navWidth = input.navVisible ? input.navWidth : 0
   const splitActive = input.isDesktop && input.splitRequested

@@ -232,3 +232,34 @@ describe('encrypted note editing surface', () => {
     expect(container.querySelector('[data-test-preview]')?.textContent).toContain('Edited decrypted body')
   })
 })
+
+/**
+ * The folder a note lives in, from the status bar.
+ *
+ * One truncated label used to be all a deep tree got, which hides the middle of the path and offers no
+ * way back to a parent. Each ancestor is now its own stop, so the test pins both the order and the fact
+ * that pressing one navigates to that folder rather than the note's own.
+ */
+describe('workspace status bar folder path', () => {
+  it('lists every ancestor as its own stop and opens the one that is clicked', async () => {
+    const parent = { id: 'f-parent', parentId: null, name: 'Projects', icon: null, color: null, position: 0, createdAt: 1, updatedAt: 1 }
+    const child = { id: 'f-child', parentId: parent.id, name: 'Q4', icon: null, color: null, position: 1, createdAt: 1, updatedAt: 1 }
+    useNotes.setState({
+      notes: { [note.id]: { ...note, folderId: child.id } },
+      contents: { [note.id]: '# Source\n\n**Markdown**' },
+      folders: [parent, child],
+      tags: [],
+    })
+
+    await act(() => root.render(createElement(Workspace)))
+
+    const stops = [...container.querySelectorAll<HTMLButtonElement>('footer button')]
+      .filter((button) => ['Projects', 'Q4'].includes(button.textContent ?? ''))
+    expect(stops.map((button) => button.textContent)).toEqual(['Projects', 'Q4'])
+
+    await act(() => stops[0]!.click())
+
+    expect(useUi.getState().view).toBe('folder')
+    expect(useUi.getState().folderId).toBe(parent.id)
+  })
+})

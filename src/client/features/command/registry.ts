@@ -8,7 +8,7 @@
  */
 import type { ComponentType } from 'react'
 import {
-  Archive, Clipboard, Columns2, Download, Eye, EyeOff, FolderPlus, Globe, ImagePlus, IndentDecrease, IndentIncrease, Keyboard, LayoutTemplate, Link2, ListTree, Mail, MoveDown, MoveUp, Palette, Pencil, PenLine, Pin, Plus, Presentation, ScanSearch, Settings, Share2, Shuffle, Smile, Square, SquarePen, Sparkles, Star, Sun, Moon, Table2, Tags, Telescope, Trash2, WandSparkles, Waypoints, Webhook, ChevronsDownUp, ChevronsUpDown, Search, Zap, Activity, Compass, ListChecks, Rss, BookMarked, Brain, FolderKanban, MessageSquare, CornerDownLeft, FilePlus2, Replace, ArrowRightToLine, KeyRound, Lock, Pipette, ContactRound,
+  Archive, CalendarDays, Clipboard, Columns2, Download, Eye, EyeOff, FolderPlus, Globe, ImagePlus, IndentDecrease, IndentIncrease, Keyboard, LayoutTemplate, Link2, ListTree, Mail, MoveDown, MoveUp, Palette, Pencil, PenLine, Pin, Plus, Presentation, ScanSearch, Settings, Share2, Shuffle, Smile, Square, SquarePen, Sparkles, Star, Sun, Moon, Table2, Tags, Telescope, Trash2, WandSparkles, Waypoints, Webhook, ChevronsDownUp, ChevronsUpDown, Search, Zap, Activity, Compass, ListChecks, Rss, BookMarked, Brain, FolderKanban, MessageSquare, CornerDownLeft, FilePlus2, Replace, ArrowRightToLine, KeyRound, Lock, Pipette, ContactRound,
 } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
 import { api } from '../../lib/api'
@@ -24,6 +24,7 @@ import {
 import { openLinkAtCursor } from '../links/use-link-editor'
 import { pasteAsLinkFromClipboard } from '../../editor/paste-link'
 import { requestPropertyDecoration } from '../../lib/property-commands'
+import { openTodayDiary } from '../sidebar/diary-note'
 import { buildOutlineTree, stringifyOutline } from '../preview/outline-tree'
 import { outlineHeadingsFor } from '../preview/outline-registry'
 import { openEmojiPicker } from '../../store/emoji-picker'
@@ -157,6 +158,14 @@ export function appCommands(random: () => number = Math.random): AppCommand[] {
             navigateToPath('/todo')
             useTodos.getState().setView('plan')
         },
+    },
+    {
+        id: 'cmd-today-note',
+        kind: 'command',
+        label: t("sidebar.open_today_diary"),
+        icon: CalendarDays,
+        group: t("command.commands"),
+        run: () => void openTodayDiary(),
     },
     {
         id: 'cmd-new-folder',

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, CloudOff, RefreshCw } from 'lucide-react';
 import { useRelativeTime } from '../../lib/hooks';
 import { Button } from '../../components/primitives';
-import { SettingRow, Slider, Switch } from '../../components/form';
+import { SETTING_CONTROL_WIDTH, SettingRow, Slider, Switch } from '../../components/form';
 import { useSession } from '../../store/session';
 import { useNotes } from '../../store/notes';
 import { useUi } from '../../store/ui';
@@ -100,7 +100,7 @@ export function SyncSettings() {
         </SettingRow>)}
 
         <SettingRow title={t("settings.polling_interval")}>
-          <Slider label={t("settings.polling_interval")} className="w-[200px]" value={Math.round(sync.pollIntervalMs / 1000)} min={5} max={120} step={5} onChange={(seconds) => void update({ sync: { pollIntervalMs: seconds * 1000 } })} suffix={t("settings.sec")}/>
+          <Slider label={t("settings.polling_interval")} className={SETTING_CONTROL_WIDTH.lg} value={Math.round(sync.pollIntervalMs / 1000)} min={5} max={120} step={5} onChange={(seconds) => void update({ sync: { pollIntervalMs: seconds * 1000 } })} suffix={t("settings.sec")}/>
         </SettingRow>
       </section>
     </div>);

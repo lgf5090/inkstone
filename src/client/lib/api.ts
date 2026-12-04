@@ -1349,6 +1349,8 @@ export const api = {
       request<{ versions: NoteVersionMeta[] }>(`/api/notes/${id}/versions`, { signal }),
     version: (id: string, versionId: string, signal?: AbortSignal) =>
       request<NoteVersion>(`/api/notes/${id}/versions/${versionId}`, { signal }),
+    deleteVersion: (id: string, versionId: string) =>
+      request<{ ok: true }>(`/api/notes/${id}/versions/${versionId}`, { method: 'DELETE' }),
     restoreVersion: (id: string, versionId: string) =>
       request<Note>(`/api/notes/${id}/versions/${versionId}/restore`, { method: 'POST' }),
     backlinks: (id: string, signal?: AbortSignal) =>

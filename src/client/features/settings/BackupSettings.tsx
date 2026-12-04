@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, CloudUpload, ExternalLink, HardDrive, Loader2, MoreHorizontal, Plus, Server, Trash2, Zap, } from 'lucide-react';
 import type { BackupRun, BackupSchedule, BackupTarget, BackupTargetInput, BackupTargetType, TestConnectionResult, } from '@shared/types';
 import { cn } from '../../lib/cn';
-import { api, ApiError } from '../../lib/api';
+import { ApiError } from '../../lib/api';
+import { backupService } from './backup-service';
 import { formatBytes, formatDuration } from '../../lib/time';
 import { useRelativeTime } from '../../lib/hooks';
 import { Badge, Button, IconButton } from '../../components/primitives';
@@ -65,7 +66,7 @@ export function BackupSettings() {
         runningRef.current = true;
         setRunning(true);
         try {
-            const run = await api.backup.run();
+            const run = await backupService.run();
             await reload();
             const ok = run.results.filter((r) => r.ok).length;
             const cleanupWarning = run.results.find((result) => result.warning)?.warning;
@@ -264,7 +265,7 @@ function TargetCard({ target, onEdit, onChanged, onPatch, onRemove, onRestore, }
             setUpdating(true);
             onPatch(target.id, { enabled });
             try {
-                await api.backup.patch(target.id, { enabled, expectedUpdatedAt: target.updatedAt });
+                await backupService.patch(target.id, { enabled, expectedUpdatedAt: target.updatedAt });
                 await onChanged();
             }
             catch (error) {
@@ -283,7 +284,7 @@ function TargetCard({ target, onEdit, onChanged, onPatch, onRemove, onRestore, }
             setTesting(true);
             setResult(null);
             try {
-                setResult(await api.backup.test(target.id));
+                setResult(await backupService.test(target.id));
             }
             catch (err) {
                 setResult({ ok: false, message: err instanceof ApiError ? err.message : String(err) });
@@ -316,7 +317,7 @@ function TargetCard({ target, onEdit, onChanged, onPatch, onRemove, onRestore, }
                 if (!ok)
                     return;
                 onRemove(target.id);
-                await api.backup.remove(target.id);
+                await backupService.remove(target.id);
                 toast({ title: t("settings.backup_target_deleted") });
                 await onChanged();
             }
@@ -412,9 +413,9 @@ function TargetForm({ target, onClose, onSaved, }: {
         setSaving(true);
         try {
             if (target)
-                await api.backup.patch(target.id, { ...buildPayload(), expectedUpdatedAt: target.updatedAt });
+                await backupService.patch(target.id, { ...buildPayload(), expectedUpdatedAt: target.updatedAt });
             else
-                await api.backup.create(buildPayload());
+                await backupService.create(buildPayload());
             toast({ title: target ? t("settings.backup_target_updated") : t("settings.backup_target_added"), tone: 'success' });
             await onSaved();
         }
@@ -439,8 +440,8 @@ function TargetForm({ target, onClose, onSaved, }: {
         try {
             const payload = buildPayload();
             setResult(target
-                ? await api.backup.test(target.id, payload)
-                : await api.backup.testDraft(payload));
+                ? await backupService.test(target.id, payload)
+                : await backupService.testDraft(payload));
         }
         catch (err) {
             setResult({ ok: false, message: err instanceof ApiError ? err.message : String(err) });

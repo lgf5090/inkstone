@@ -578,6 +578,8 @@ const allowed = new Map([
     "/** A caller that prints the value itself hides the built-in number to avoid showing it twice. */",
     "/** The spoken value when the number is not the meaning, e.g. a density step rather than \"1\". */",
     "/** Hand every step straight to a caller that already batches changes into its own gesture. */",
+    "/**\n * The one section-title style inside the settings dialog.\n *\n * Pages had grown two: a small tracked label on most of them and a 13px sentence on a few, so the same\n * depth read as two different levels. The label wins because it is what the dialog already uses around\n * the page title; a page that wants a real sub-heading puts it inside a card, where the emphasis is the\n * card's, not the section's.\n */",
+    "/**\n * The three widths a settings control may take.\n *\n * Rows used to pick their own — `w-56`, `w-[156px]`, `w-[200px]` — so the right edge of a page was a\n * staircase and a long value was clipped in a page that had room for it. A row now says which of the\n * three it is: a short number, a select, or a path worth reading.\n */",
   ]],
   ["src/client/components/overlay-dialog-focus.test.ts", [
     "/**\n * The dialog's caret guard.\n *\n * `useDialogFocus` pulls the caret back when it falls out of a panel — a field that disappears, a\n * primary button that disables itself mid-save. The `focusout` that announces the change arrives\n * *before* the element taking the caret has it, so the restore runs while the document still reports\n * `body`: the guard read every mouse-driven move between fields as a loss and undid it. The page\n * outside a dialog kept focusing normally, which is why the defect looked like \"inputs cannot be\n * clicked\" once every settings form opened a dialog.\n */",
@@ -808,6 +810,8 @@ const allowed = new Map([
     "/** The reader typed the Quick Ask trigger at the start of an empty line. */",
     "/** Inline Tab completion, when the reader has switched it on. */",
     "/**\n         * The trigger never becomes text.\n         *\n         * Removing it after the fact raced the host's `value` prop: the editor removed the sigil, React\n         * re-applied the content it still held, and the reader saw the trigger sitting under the panel they\n         * had just opened. A capturing listener runs before CodeMirror's own input handling, so the\n         * character is refused before the document — or the host's copy of it — ever contains it.\n         */",
+    "// The store echoes back the text this editor just emitted; reading the whole document to",
+    "// discover that would copy it once more on every keystroke.",
   ]],
   ["src/client/editor/EditorColorMenu.tsx", [
     "/** What the button already stands for, so reopening the panel points at it rather than at nothing. */",
@@ -1003,6 +1007,9 @@ const allowed = new Map([
   ["src/client/editor/emoji-completion.test.ts", [
     "// jsdom has no Range.getClientRects, which CodeMirror's measurement needs once a view is attached.",
   ]],
+  ["src/client/editor/exit.ts", [
+    "/**\n * Hands the keyboard back to the toolbar that belongs to this editor.\n *\n * The editor claims Tab for indentation, so a reader who arrived by keyboard has no other way out of\n * the content. Escape is bound below the completion and search keymaps, which pass on the key when\n * they have nothing open, so this only runs when nothing else wanted it. The search for the toolbar\n * starts at the editor and climbs, because a split view puts two of them on one page and the one\n * above *this* editor is the one the reader expects.\n */",
+  ]],
   ["src/client/editor/link-hover-plugin.test.ts", [
     "// The plugin measures the caret inside `requestMeasure`, which waits for a frame, so a test that",
     "// expects a proposal has to wait for *that* rather than for a slice of time: 40ms starved at low",
@@ -1031,10 +1038,6 @@ const allowed = new Map([
     "// display stale HTML for a block whose source was touched in the meantime.",
     "/**\n * Reparsing the whole document costs tens to hundreds of ms on big notes, so the idle\n * window widens with the document instead of reparsing on every keystroke pause.\n */",
     "/** Text.toString() rebuilds the whole document, so reuse it while the doc is unchanged. */",
-    "// The fence set is re-parsed only when the document is, so identity says whether this block's",
-    "// board bodies are still the ones the host was registered with. Comparing by content instead",
-    "// would walk every board on every keystroke, which is the cost the reparse idle window exists",
-    "// to avoid; comparing not at all would keep a board showing the cards from before its edit.",
     "// A board's cards live in the render's fence set rather than in the markup, so this host has",
     "// to carry the set before anything asks the block what it holds.",
     "/** The fence bodies `blocks` were rendered from; a block's host is registered with this set. */",
@@ -1065,6 +1068,12 @@ const allowed = new Map([
     "// The note has to be part of what the enhance pass carries: the block head and the view",
     "// mount are two calls, and if they key the block's state differently the head can show a face",
     "// that the mount pass then declines to draw.",
+    "// The fence arrays are rebuilt on every parse, so the set's own identity says nothing about",
+    "// whether its boards changed; the handle the renderer stamped does. Walking every body on",
+    "// every pass is the cost the idle window exists to avoid, and skipping the compare would keep",
+    "// a board showing the cards from before its edit.",
+    "// A set that never went through the renderer — a clone carried into an embed — has no handle,",
+    "// so its bodies are the only answer.",
   ]],
   ["src/client/editor/outliner/adapter.ts", [
     "/**\n * A list written inside a fenced block, a display formula or the note's front matter is not a list the\n * outliner may rewrite: printing the tree back would overwrite the author's own text with the parser's\n * reading of it.\n */",
@@ -5367,6 +5376,11 @@ const allowed = new Map([
     "/**\n * Whether the line is a task checkbox at all, and if so its title and any due date.\n *\n * The grammar is the shared one the worker's batch reader also uses (`@shared/todos/note-parse`), so a\n * line offered from the menu and the same line swept up by the assistant produce the same task. Only\n * the day's meaning is local here: a due day written without a zone is the reader's own.\n */",
     "/** The instant a bare `YYYY-MM-DD` ends in the browser's zone, which is what the task list compares against. */",
   ]],
+  ["src/client/features/chat/note-threads.ts", [
+    "/**\n * The threads a note is connected to, asked from the note.\n *\n * The backlink panel answers two assistant questions beside the note's own links: which conversations\n * were started from this page, and which ones wrote it. Both name the note rather than anything in its\n * text, so they follow the page and not the keystrokes, and they belong to the assistant's data rather\n * than to the notes route. The panel asks here instead of importing `lib/api`, so the shape of those\n * two routes stays in the chat module that owns them.\n */",
+    "/** A thread started from this page, newest first; the limit is the panel's, not the route's default. */",
+    "/** The threads whose answer was saved into this note. */",
+  ]],
   ["src/client/features/chat/notification-open-task.test.ts", [
     "/**\n * Pressing a notice that names a task goes to that task.\n *\n * The column exists (`tests/notification-link.test.ts` pins that it ships, survives a backup and reads\n * back), and the worker has its own copy of the grammar. What could still have broken silently was the\n * row itself: a notice carrying a pointer that the drawer ignores looks exactly like a notice with no\n * pointer, so the reader presses it, the row expands, and the last step of a reminder is missing with\n * every test green. These cases press the row and ask which of the two gestures happened.\n *\n * A pointer this app cannot read — another app's prefix, a tail with a slash in it, nothing at all — is\n * deliberately the expand case rather than an error: the notice is still a message worth reading, and a\n * press that goes nowhere would be the app claiming it knows where the task lives.\n */",
     "/**\n * The row's own press target, which is the whole width of the row rather than a button beside it.\n *\n * The drawer mounts through a portal on `document.body`, so `host` never holds any of it — asking the\n * document is the only way to see what the reader was actually handed.\n */",
@@ -7069,8 +7083,8 @@ const allowed = new Map([
     "// (`cmd-templater-*`: insert, create, replace, and the cursor jump); the four that open the to-do",
     "// thirteen of the colour tool — one per view (`cmd-color-studio` … `cmd-color-settings`) plus the",
     "// app, put a note selection in it, or read today's list; the three the QR-code tool adds; the",
-    "// copy, the token scale and the picker; and the four email entries (inbox, compose, settings,",
-    "// contacts).",
+    "// copy, the token scale and the picker; the four email entries (inbox, compose, settings,",
+    "// contacts); and today's diary.",
   ]],
   ["src/client/features/command/registry.ts", [
     "/**\n * The application commands, as data.\n *\n * The palette used to build this list inside its own component, which made the commands unreachable\n * from anywhere else — a QuickAdd macro could not say \"do what the palette entry called X does\"\n * without opening the palette. Every entry here reads what it needs from the stores when it is\n * called, so the palette, a hotkey and an automation step all run the same one implementation.\n */",
@@ -9566,6 +9580,17 @@ const allowed = new Map([
     "// is by recency and this list is ordered by name.",
     "/** A surface that cannot render a note type leaves it out of the list entirely. */",
   ]],
+  ["src/client/features/notes/NotesPropertyTable.tsx", [
+    "// A sort over the first page would put the visible rows in order and call it sorted; the rest of",
+    "// the table has to be in hand before the order means anything.",
+  ]],
+  ["src/client/features/notes/note-data.ts", [
+    "/**\n * The note reads and writes the panels ask for directly.\n *\n * The store owns the library: what is loaded, what is dirty and what a save means. A panel that shows\n * one facet of the open note — its versions, its backlinks, its webhooks — is not changing any of\n * that, so it asks here rather than reaching into `lib/api` itself. One module per question keeps the\n * HTTP shape of these routes in one place and leaves a seam to stand in when a panel is tested.\n */",
+    "/** The revisions of a note, newest first, without their bodies. */",
+    "/** One revision with its body, for the diff pane. */",
+    "/** A note with its body, for the offline pin and anything else that needs the text now. */",
+    "/** The library search behind the note list's filter box. */",
+  ]],
   ["src/client/features/notes/note-lock-actions.tsx", [
     "/**\n * The menu-facing half of note locking: ask for the password, run the operation, and turn every\n * outcome into a message the reader can act on.\n *\n * The crypto itself lives in `store/note-locks.ts`; this module only owns the dialogs, so a menu\n * item is one call and the store never depends on a UI component.\n */",
     "/** Request the project password dialog; no native prompt or password fallback exists. */",
@@ -11946,6 +11971,9 @@ const allowed = new Map([
     "// A live answer is repainted on every batch, so enhancing a document that is about to be replaced",
     "// throws away the highlight, the line numbers and every decoration on the next frame. The settled",
     "// text is the one worth decorating — the same gate the diagram pass below already uses.",
+    "// A rewritten document is not the one the renderer sanitized, so it goes back through the same",
+    "// gate. Comparing by value keeps the common case at one pass, and a rewrite that only reorders",
+    "// markup pays for the check it needs.",
   ]],
   ["src/client/features/preview/NoteProperties.tsx", [
     "// Read the live buffer rather than taking the rendered text as a prop: a debounced or",
@@ -12632,6 +12660,8 @@ const allowed = new Map([
     "// old nodes is discarded; nothing re-asks it unless the settled text's repaint does.",
     "// The other half: text that is still moving waits for the settle, so a stream is not a redraw per",
     "// token. This render's debounced value has not arrived yet.",
+    "// `transformHtml` is a string in, string out, so it can append anything. The renderer's gate ran",
+    "// before it, which is why the rewrite has to come back through one.",
   ]],
   ["src/client/features/preview/markdown-body-streaming.test.ts", [
     "/**\n * The enhancement pass belongs to text that has stopped moving.\n *\n * A streamed answer repaints its markup on every batch. Code highlighting, line numbers, copy controls\n * and every other decoration the pass draws into that markup were rebuilt once per batch and thrown away\n * on the next one — and the cache of highlighted code could never hit, because a growing code block is a\n * new key every time. This pins the one behaviour that fixes it: nothing is enhanced while the text is\n * still arriving, and exactly one pass runs once it settles.\n */",
@@ -12930,6 +12960,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/preview/property-surface-parity.test.ts", [
     "/**\n * The mirror's `<details>` is the panel column plus the collapse semantics a React `useState` gives the\n * reading pane; those two classes are the only markup the reading pane does not share.\n */",
+  ]],
+  ["src/client/features/preview/remote-images.ts", [
+    "/**\n * Turns every picture hosted somewhere else into a link the reader has to choose.\n *\n * A note keeps its attachments on this server, so an `http(s)` source is a third-party address that\n * was pasted in with the text. Fetching it while the note is drawn tells that server when the note\n * was opened, from where, and how often — which is the whole point of a tracking pixel. The link\n * keeps the address visible and one click away instead.\n */",
   ]],
   ["src/client/features/preview/table-bubble/TableBubbleLayer.tsx", [
     "/** A handle's own side, and the strip's. Both are fixed so the panel can be placed before it paints. */",
@@ -14803,6 +14836,12 @@ const allowed = new Map([
     "// Remembering which panel was last open, after `setSection` has switched to it and",
     "// `warmSettingsSection` has started the load. A refused write only means the next open starts at",
     "// the fallback the read above already answers with.",
+    "/** How many visited pages stay mounted behind the active one. */",
+    "// A visited page stays mounted so returning to it keeps scroll and any half-filled field, but the",
+    "// heaviest pages hold editors and canvases: an unbounded list would keep every one of them alive for",
+    "// the rest of the session. Four is the number of pages a reader moves between without noticing a",
+    "// remount; the fifth-oldest is dropped and rebuilt from saved settings when it comes back.",
+    "/**\n * Whether the last settings change has reached the server.\n *\n * Writes are debounced and retried, and a retry is silent when the change was the reader's own — so\n * without this line a switch that has not been saved yet is indistinguishable from one that has.\n */",
   ]],
   ["src/client/features/settings/SharedNotes.tsx", [
     "// One matcher for both fields: a row that answers the title by its initials and the address by",
@@ -14926,6 +14965,9 @@ const allowed = new Map([
     "// `pending_expires_at` has passed for it by the time the confirm route would read it, which answers",
     "// `two_factor_setup_expired`. Nothing the reader can still do depends on this delete.",
   ]],
+  ["src/client/features/settings/account-service.ts", [
+    "/**\n * What the settings pages change about signing in.\n *\n * A page asks this module rather than the transport: the two-factor tab needs five route names, the\n * account tab one, and both are about the same credentials. Keeping them here means a page never\n * imports `lib/api` and the route shape lives beside the only feature that uses it.\n */",
+  ]],
   ["src/client/features/settings/appearance-accent.test.tsx", [
     "/**\n * The appearance panel's own door to a colour the reader picked.\n *\n * `tests/custom-accent-dom.test.ts` follows the value through the store and onto the root element; this is the\n * other half of the path — the eight swatches, the well that only appears once the custom accent is the chosen\n * one, and the setting the wheel writes back. A control the reader can see but not drive is the failure this\n * round already caught twice, so every arm here clicks or types rather than reading a prop.\n */",
     "// The cascade reports a hex background as its rgb triple — both jsdom and a browser — so this reads what",
@@ -14936,6 +14978,21 @@ const allowed = new Map([
     "// 3:1 is the WCAG floor for a graphic that carries state; text on it would need 4.5.",
     "// An unset colour paints no background at all, so the mark sits on the page: it has to take a token that",
     "// the theme can make dark or light, the way every other empty affordance in the app does.",
+  ]],
+  ["src/client/features/settings/backup-service.ts", [
+    "/**\n * The backup routes the settings page drives: targets, their live test, and a run.\n *\n * Names stay the route's own (`patch`, `test`, `run`) because the page's rows are a direct view of\n * those fields — wrapping each in a second verb would only make the reader translate twice.\n */",
+  ]],
+  ["src/client/features/settings/data-service.ts", [
+    "/**\n * Export, import, clipping and the housekeeping the data page offers.\n *\n * These four routes come from three groups on the server (transfer, files, notes) but one decision\n * for the reader: \"take my library out, put it back, clean up what is left\". The page's own verbs are\n * what this module names, so a rename on one route cannot leak a transport word into the UI.\n */",
+  ]],
+  ["src/client/features/settings/feed-service.ts", [
+    "/**\n * The task-digest feed's own routes: list, mint, revoke.\n *\n * A feed is a calendar URL the reader subscribes to elsewhere, so these three calls belong to the page\n * that shows that address; the to-do app never asks for them.\n */",
+  ]],
+  ["src/client/features/settings/mail-token-service.ts", [
+    "/**\n * The address a reader forwards mail to when a message should become a task.\n *\n * One token per account: the page reads it, mints it when missing, and revokes it. Keeping the three\n * calls together is what makes \"the address shown\" and \"the address revoked\" the same thing.\n */",
+  ]],
+  ["src/client/features/settings/mcp-service.ts", [
+    "/**\n * The switches, grants, keys and search index the MCP page edits.\n *\n * Keys are minted once and never read back, so this module is the page's only handle on them: the\n * token in a create answer is shown and then gone.\n */",
   ]],
   ["src/client/features/settings/mcp-tools.test.ts", [
     "/**\n * The tool switches on the MCP settings screen.\n *\n * A switch here is not a local preference: it decides what the MCP server registers, so what is pinned is\n * that the press sends the whole switched-off list — the route refuses a name it does not recognise, which\n * it can only do against a complete list — and that a switch already off is drawn off when the screen opens.\n */",
@@ -14991,6 +15048,12 @@ const allowed = new Map([
     "// Chinese label reach it while `sa` still cannot reach a latin label that merely starts with them.",
     "// every rule the linter can switch on is a row of its own, so a reader who knows a rule's name",
     "// finds the page without opening the section first",
+  ]],
+  ["src/client/features/settings/shared-notes-service.ts", [
+    "/**\n * The published links the shared-notes settings list can revoke.\n *\n * Only the revoke is asked for here: the list itself is read by the share hub, and the settings page\n * is where a reader goes to take one down.\n */",
+  ]],
+  ["src/client/features/settings/todo-settings-service.ts", [
+    "/**\n * The to-do settings page's data: the reminder schedule and the two import routes.\n *\n * The digest is an assistant automation whose kind only this page creates, so the five automation\n * calls are named for the one thing the page does with them rather than for the generic route.\n */",
   ]],
   ["src/client/features/share/CollectionPage.tsx", [
     "/**\n * A published collection, as its readers see it.\n *\n * The directory is derived from the owner's live links on every request, so this page never holds a\n * roster of its own: what it shows is exactly what the server was willing to answer a moment ago, and\n * a link the owner paused since the last page is simply not here.\n *\n * It reads through the same unauthenticated endpoint a stranger uses, and it is reached from the same\n * address the hub hands out, so the owner's preview cannot show a page the public does not have.\n */",
@@ -15638,6 +15701,8 @@ const allowed = new Map([
     "// and a reader who closed the outline before visiting another notebook does not want it",
     "// reopened by coming back.",
     "/* The assistant's column belongs to the notebook's frame rather than to one pane, so it keeps\n            its thread while the reader moves between notes — and it is not drawn on a phone, where the\n            assistant has a tab of its own and a third column would be a slice of the page. */",
+    "// Narrow widths used to swallow the assistant dock or the note list without a word, so the",
+    "// toggle looked broken. Say which column gave way, and offer the cheapest way to get it back.",
   ]],
   ["src/client/features/shell/AppTabHost.tsx", [
     "/**\n * The frame the app tabs live in: the rail on the left, one container on the right.\n *\n * The sync engine belongs here rather than to the notebook, because it keeps the account rather\n * than a screen. Mounted one level above the tab switch it stays up while the reader moves between\n * containers, so a vault does not go quiet every time someone looks at another app.\n */",
@@ -15689,6 +15754,9 @@ const allowed = new Map([
     "/** The tab an address belongs to. Anything unrecognised answers with the notebook. */",
     "/** Containers that own their own sub-addresses, so a deep link stays on the tab that made it. */",
     "/**\n * The app tabs, as data: one entry per button on the left rail, and the one place that knows\n * which URL path belongs to which container.\n *\n * The notebook and the assistant have implementations; the rest answer to a real path and show their\n * placeholder, so adding an app means writing its component and naming it in the host's container\n * list — the rail, the router and the deploy config already carry it.\n *\n * A new `path` has to be added to `run_worker_first` in both wrangler configs as well, or the\n * document served at that address comes from the asset layer's SPA fallback and never picks up the\n * worker's Content-Security-Policy. tests/app-tab-routes.test.ts is what says so out loud.\n */",
+  ]],
+  ["src/client/features/shell/notes-shell-layout.ts", [
+    "/**\n * Which column narrow widths swallowed, and the cheapest way to win it back.\n *\n * The layout drops the assistant dock before the note list, so a suppressed request means the shell\n * never had the room in the first place; silence there reads as a broken toggle.\n */",
   ]],
   ["src/client/features/sidebar/ExplorerNote.tsx", [
     "// Every explorer row subscribes to several store slices; without memoising the row, a note",
@@ -15758,6 +15826,7 @@ const allowed = new Map([
     "/** The title a day's diary is written under, in the interface's current language. */",
     "/**\n * Make the diary for one day and open it.\n *\n * The id comes back because a caller may have more to do with the note than look at it — the diary's\n * AI entries write into the one they just made. A day already has a diary in another language? Then\n * this is a new one: the caller that cares about that is the calendar, which looks the day up first.\n */",
     "/** The diary titles a day may already have been written under, current language first. */",
+    "/**\n * Today's diary, opened where it already exists.\n *\n * The calendar answers the same question by walking its own day rows, which a command has no access\n * to; looking the note up by title keeps the two from making a second diary for a day that has one.\n */",
   ]],
   ["src/client/features/sidebar/navigation.test.ts", [
     "// No layout in jsdom, but the class is the whole story here: the strip already",
@@ -21511,10 +21580,14 @@ const allowed = new Map([
   ["src/client/features/workspace/VersionsPanel.tsx", [
     "// The middle is only materialized when the LCS actually needs it; the unchanged head and",
     "// tail used to cost one object per line of the whole file (60k) before being truncated.",
+    "// Without a chosen baseline the selected snapshot is compared with the text in the editor, which",
+    "// is the default question. Picking a second snapshot answers the other one: how did these two",
+    "// revisions of the note differ, without the current draft standing in between.",
   ]],
   ["src/client/features/workspace/Workspace.test.ts", [
     "/**\n * The props the workspace hands the editor, from the stand-in that takes the real one's place.\n *\n * The editor itself is a CodeMirror surface the workspace tests have no business mounting; what is worth\n * pinning from here is the one decision the workspace makes about it, so the stand-in keeps the props it\n * was given. `live` and `value` stay read through the DOM, as the cases above already do.\n */",
     "/**\n * Which of the two highlighting switches reaches the note editor.\n *\n * The reader sets one for the desktop and one for a phone, because painting every `<% %>` tag costs work\n * on a small screen they may not want paid; `editor/templater.test.ts` proves the editor obeys the switch\n * it is handed, and `settings/TemplaterSettings.test.ts` proves the rows store both. Only the workspace\n * decides which of the two the editor is handed, and a wrong reading there is invisible on the screen it\n * was set from — the marks just never appear, or always do, on the other one.\n */",
+    "/**\n * The folder a note lives in, from the status bar.\n *\n * One truncated label used to be all a deep tree got, which hides the middle of the path and offers no\n * way back to a parent. Each ancestor is now its own stop, so the test pins both the order and the fact\n * that pressing one navigates to that folder rather than the note's own.\n */",
   ]],
   ["src/client/features/workspace/Workspace.tsx", [
     "// Not a `useCallback`: this sits below the \"no note selected\" early return above, so a hook here",
@@ -21533,6 +21606,8 @@ const allowed = new Map([
     "// conversation produced against the note it is going into — the two are the same document.",
     "// A fully locked note never reaches the editor or preview. Once unlocked, the same surfaces below",
     "// receive only the session draft/plaintext; notes.contents continues to hold ciphertext.",
+    "// The status bar used to show the whole path behind one button, which truncates somewhere in the",
+    "// middle of a deep tree and gives no way back to a parent. Each ancestor is its own stop instead.",
   ]],
   ["src/client/features/workspace/backlinks-conversations.test.ts", [
     "/**\n * The conversations started from this note.\n *\n * The panel answers two questions about a note and a chat: which threads wrote it — the half the previous\n * file covers — and which threads were *asked about* it. The second is the one a reader standing on the page\n * wants: \"what did I talk about here?\" It is one filtered list away, and until now the note said nothing\n * about it.\n *\n * Three things are load-bearing here. The read names this note, so the list cannot be the whole library.\n * A row is a door, and it goes through the chat app's own entry point rather than a second copy of the\n * navigation. And a refused read says it failed: an empty list would tell the reader this note started no\n * conversations, which is a fact the request never established.\n */",
@@ -24783,6 +24858,9 @@ const allowed = new Map([
     "/**\n * The set an element was rendered from, read back off the element chain. A surface that hands\n * markup on to another one needs this to carry the bodies along with the string it captured.\n */",
     "/**\n * Whether two renders carry the same bodies, so a host that skips work when its markup did not\n * change can still see a fence-body edit: with the bodies out of the attributes, such an edit no\n * longer changes the rendered string at all.\n */",
     "/**\n * The body a block was rendered from, or `''` when the markup was never registered. An unregistered\n * root reads as an empty fence, which the board answers with its error state — the loud one, rather\n * than a board that silently shows another block's cards.\n */",
+    "/**\n   * A content handle the renderer stamps once the parse is complete. Two renders carrying the same\n   * boards share it even though the arrays are new objects, which is what lets a host compare two\n   * widget specs without walking every body on every pass.\n   */",
+    "/**\n * A short handle for the bodies one render produced.\n *\n * The arrays are rebuilt on every parse, so identity of the set says nothing about whether its\n * content changed. This walks the bodies once, while the parse is already paying for them, and the\n * result compares in constant time afterwards; the counts ride along so an empty set and a reordered\n * one can never collide on the hash alone.\n */",
+    "/** The body families a set carries, left out of `Object.keys` because the handle is not one. */",
   ]],
   ["src/client/lib/markdown/fence-edit.test.ts", [
     "// markdown-it de-indents a fence's content by the fence's own run of spaces before handing it to the",
@@ -27956,6 +28034,11 @@ const allowed = new Map([
     "// `md.renderInline` runs the core chain too (a callout title, a tab label). That pass has no",
     "// block tokens, and with a footnote anywhere in the environment `footnote_tail` gives it some —",
     "// so without this guard it would reset the headings the document pass had just collected.",
+    "/**\n * Attributes that name a UI contract rather than content. A note may write its own HTML, so these\n * used to let a paragraph claim to be the preview scroller or to own the Escape key; nothing the\n * renderer emits carries them, so dropping them costs no feature and closes the spoof.\n */",
+    "/**\n * A document that has been rewritten after rendering — a share page stamping access, a thread\n * redacting handles — is no longer the string this module sanitized. Whatever produced it is free to\n * have appended markup, so the rewrite has to come back through the same gate before it is inserted.\n */",
+    "/**\n * The boxes the renderer materializes are the one `input` a document may carry.\n *\n * They are not authored: a task placeholder is turned into a checkbox after the first sanitize pass,\n * so a rewrite that is sanitized again has to keep them or every to-do list in a redacted share and a\n * drafted reply loses its controls. Anything else shaped like an input is dropped here, which keeps\n * the blanket ban on `input` in {@link PURIFY_CONFIG} doing its job for note-authored markup.\n */",
+    "// `input` is forbidden first and allowed only by the hook below; a tag on both lists would still",
+    "// be dropped, because the forbid list is consulted before the allow list.",
   ]],
   ["src/client/lib/markdown/table-editor.ts", [
     "/**\n * The pipe table as an editable object: where the block the cursor sits in begins, which row and\n * column that cursor is on, and the row/column/alignment edits a menu asks for.\n *\n * Geometry stays on the table the caller passed in. Every edit below returns a table whose\n * `startLine`/`endLine` still describe the block *in the note*, because the caller replaces exactly\n * those lines with `formatMarkdownTable`'s output — an edit that moved its own bounds would make the\n * next edit in the same menu cut a different block out of the note.\n */",
@@ -28637,6 +28720,9 @@ const allowed = new Map([
     "// named after; `mod+shift+a` was left alone because Obsidian users bind it to their palette.",
     "// The linter rewrites the note under the cursor, so its key has to reach the editor as well. The",
     "// reference plugin defaults to the same chord, and nothing here had claimed it.",
+  ]],
+  ["src/client/lib/sync-issues.ts", [
+    "/**\n * The one door onto the queue of writes that never reached the server.\n *\n * The dialog belongs to the save indicator, which is the only place that knows whether it is mounted,\n * but the failures that need explaining are discovered by the store. A module-level opener keeps the\n * store from importing a component and keeps the dialog from becoming global state.\n */",
   ]],
   ["src/client/lib/sync.ts", [
     "/**\n   * Applies live setting changes (realtime toggle, poll interval) without\n   * tearing down the engine, its WebSocket, or its leadership claim.\n   */",
@@ -31603,6 +31689,22 @@ const allowed = new Map([
     "/**\n * The note half of the shared outbox, after the queue stopped being notes-only.\n *\n * A queue written by an older build has `noteId` and no `entity`. Those rows are note writes — the\n * only kind that existed — and must still replay through `api.notes.patch`: a migration that reads\n * them as anything else would strand offline edits in IndexedDB forever.\n */",
     "// Deliberately the pre-`entity` shape: no `entity`, no `entityId`.",
   ]],
+  ["src/client/store/notes-outbox.ts", [
+    "/**\n * One note body waiting in the queue, as the store keeps it in memory.\n *\n * The durable copy lives in IndexedDB; this row is the version the editor is allowed to look at, so\n * it carries the write identifier the store uses to fence a late answer off a newer edit.\n */",
+    "/**\n * The queue in the order it may be replayed.\n *\n * A write that named the write it depends on has to land after it, and the row order in IndexedDB is\n * creation order rather than dependency order, so the list is walked depth-first instead of sorted\n * by time alone: a create that was retried keeps its patch behind it.\n */",
+    "/**\n * The rows a replay pass may attempt now.\n *\n * A row whose write has been superseded in memory is skipped rather than sent: the editor already\n * holds a newer body for that note, and the newest write is the one that speaks for it. Rows with a\n * future retry stamp wait for the retry timer instead of being tried on every edit.\n */",
+    "/** Clear the queue row whose result the other tab already settled, and keep that result visible. */",
+    "/**\n * Answer a queued write whose outcome another tab already knew.\n *\n * The result was remembered because this tab could not reach the queue row; retrying it here means\n * the same choice is not offered twice, and the queue row is cleared so the next pass sees it gone.\n */",
+    "// The recovered result is already in memory and the caller retries the same write; a failed",
+    "// bookkeeping cleanup must not turn that recovery into a visible failure.",
+    "/** How many notes the badge counts: queued rows plus bodies still only in memory. */",
+    "/** Whether a refusal should be retried: a client error other than a conflict or a throttle is final. */",
+    "// A byte count can never exceed a character count, so an ordinary body is refused by this cheap",
+    "// comparison alone; only a body already past the ceiling pays for the exact UTF-8 count.",
+    "/**\n * Notes whose oversized body has already been announced.\n *\n * The replay pass runs on every edit, blur and poll, and each attempt re-sends the same rejected\n * body. One toast per note (cleared by the next successful save) tells the reader the write is\n * kept locally and not lost, without turning the failure into a message every few seconds.\n */",
+    "// A refusal that leaves the text on one device is not a transient notice; keep it long enough",
+    "// to be read (and hovered, which pauses it) rather than for the usual error flash.",
+  ]],
   ["src/client/store/notes-view-utils.ts", [
     "// The window is resolved to two instants once per recompute rather than to a day key",
     "// per note: the old predicate built a Date and a `YYYY-MM-DD` string for every row.",
@@ -31697,11 +31799,6 @@ const allowed = new Map([
     "// A body is saved through the offline journal, not this metadata helper. If a patch does",
     "// carry one, the refusal below applies to it too, and the conflict branch must not resend",
     "// it over another device's revision.",
-    "/**\n * Notes whose oversized body has already been announced.\n *\n * The replay pass runs on every edit, blur and poll, and each attempt re-sends the same rejected\n * body. One toast per note (cleared by the next successful save) tells the reader the write is\n * kept locally and not lost, without turning the failure into a message every few seconds.\n */",
-    "// A byte count can never exceed a character count, so an ordinary body is refused by this cheap",
-    "// comparison alone; only a body already past the ceiling pays for the exact UTF-8 count.",
-    "// A refusal that leaves the text on one device is not a transient notice; keep it long enough",
-    "// to be read (and hovered, which pauses it) rather than for the usual error flash.",
     "// A body over the route's byte ceiling is refused before it is sent: the server would answer",
     "// 413 for the same reason, and sending a 2 MB payload on every replay only to discard it is",
     "// pure cost. The queue keeps the edit (the reader's text is still in the editor and the",
@@ -31712,8 +31809,6 @@ const allowed = new Map([
     "// Best effort: the sidebar keeps the folders it already has, and the next pull reconciles it.",
     "// The mutation is already rolled back below; the re-read is a best-effort recovery, so a",
     "// failure is logged rather than replacing the conflict the caller is already handling.",
-    "// The recovered result is already in memory and the caller retries the same write; a failed",
-    "// bookkeeping cleanup must not turn that recovery into a visible failure.",
     "/** Send a client-sealed title/body to the server; the note becomes unreadable until unlocked. */",
     "/** Send a decrypted title/body back, turning the note into an ordinary plaintext note. */",
     "// A dirty body would be re-sent after the lock and overwrite the envelope, so the caller",
@@ -31754,6 +31849,13 @@ const allowed = new Map([
     "// is the server's ciphertext, and a failed PATCH leaves both cache and outbox untouched.",
     "// A later write in this wave may have gone offline; its state must not be undone by the",
     "// successful writes ahead of it whose queue commit we just finished.",
+    "/**\n * The queue heals itself while the tab is open.\n *\n * `markOutboxFailure` already writes down when a write may be tried again, but without a timer that\n * stamp was only read by the next edit, blur or poll — a failed write could sit until the reader\n * happened to touch the note again. The earliest stamp wins, and the wait is capped so a suspended\n * laptop still retries soon after it wakes instead of sleeping through an hour-long backoff.\n */",
+    "/**\n * A second note under a name another note already carries.\n *\n * `[[name]]` resolves to one of them, and which one is a fact about the vault rather than about the\n * link, so the reader is told once per name at the moment they create the collision. The rename is\n * never blocked: two notes may legitimately share a title, and only the link is ambiguous.\n */",
+    "// The note is already out of the queue for this wave; losing the marker would",
+    "// only make the row look retryable again after a reload, so the wave continues",
+    "// and the failure is reported rather than thrown out of the replay.",
+    "// The row is still queued with its failure unrecorded; saying so is the only way a",
+    "// later \"nothing was sent\" report can be traced back to this store.",
   ]],
   ["src/client/store/pinned-windows.ts", [
     "/**\n * How long a pinned window is left flashing after a link jumps to it.\n *\n * This is not a taste value: it is the duration of `pinned-window-flash` in `prose.css`, and the flag\n * that carries the class has to outlive the animation that reads it — a shorter value clips the flash\n * off mid-fade, a longer one leaves a card that no longer looks targeted still claiming to be.\n */",
@@ -31896,6 +31998,8 @@ const allowed = new Map([
   ]],
   ["src/client/store/session.test.ts", [
     "/**\n   * The density the reader picked has to arrive on the document, not only in the store.\n   *\n   * `--chat-line` and the dense rows are answered by a `[data-density]` selector, so a density that lives\n   * only in `useUi` is a setting with no effect on anything the reader is reading — and a reload is exactly\n   * the moment that shows whether the attribute is written from the stored settings or only from the\n   * screen the reader changed it on.\n   */",
+    "// The failure keeps the patch and schedules a retry by design; a later write supersedes that",
+    "// timer, so the queue is emptied here rather than left to fire inside the next case.",
   ]],
   ["src/client/store/session.ts", [
     "// Push unsaved offline edits before clearing local data, otherwise",
@@ -31925,6 +32029,9 @@ const allowed = new Map([
     "// Feature-owned localStorage snapshots (the music queue and preferences) belong to the account",
     "// that just left; the reload would otherwise reveal them to the next login on this browser.",
     "// Logout must still complete; the reload below would otherwise leave the reader signed in.",
+    "/** Where the last settings write is: the panel shows it so a silent debounce is still visible. */",
+    "// A patch that arrived while this request was in flight is still unsaved, so the panel keeps",
+    "// saying \"saving\" until the follow-up write settles.",
   ]],
   ["src/client/store/ui.ts", [
     "// The subscriber fires on every notification, including the ones that change nothing",
@@ -43630,6 +43737,7 @@ const allowed = new Map([
     "/**\n * The dependent-table cleanup for one page of trashed note ids, in the order the cascade\n * needs: link retargeting before the notes go, share sessions before their shares.\n * Statements bind `?1` = account, `?2` = JSON id page, `?3` = timestamp.\n *\n * Every child-table write re-checks that the note is *still* trashed. The page is read before the\n * batch runs, so another device can restore one of its notes in between; without the guard that\n * batch would strip the tags, versions, shares and links of a note whose row itself survives (the\n * final delete already carries the same `deleted_at IS NOT NULL` predicate).\n *\n * A free function rather than a method because the bulk purge builds it per page and the batch test\n * builds it directly: neither wants a store that exists only to hold a connection.\n */",
     "// The same chat-side cascade `purge` runs for one note; see the comment there for why each column is",
     "// nulled and why `chat_note_writes` is deleted instead.",
+    "/**\n * Empties the trash for notes deleted long enough ago that nobody is coming back for them.\n *\n * The window is a constant rather than a setting: a month of recoverability is a product decision, not\n * a per-reader preference, and a knob nobody turns is one more thing to explain. Pages are bounded so\n * an account with a large trash cannot hold the hourly fire open.\n */",
   ]],
   ["src/worker/notes/notes-types.ts", [
     "/**\n * The last row of a page, in the order the listing sorted it.\n *\n * A keyset cursor is a row's sort position, not an offset, so a page turn cannot shift when another\n * note is edited in between; the offset form below only exists for links minted before that was true.\n */",
@@ -43719,6 +43827,7 @@ const allowed = new Map([
     "// not the reader editing their memory or reopening a thread, and it should not reorder either list.",
     "// The run row is the account's history of what a schedule did, so it stays while the pointer to the",
     "// note that no longer exists goes.",
+    "/** Drop one revision the author no longer wants kept; the live note is untouched. */",
   ]],
   ["src/worker/project/archive.ts", [
     "// Not a ZIP: the reference's v1 export is a single JSON object with a blocks array.",

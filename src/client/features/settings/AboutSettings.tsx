@@ -37,6 +37,7 @@ export function AboutSettings() {
                 title: t("common.log_out"),
                 description: t("settings.the_local_cache_will_be_cleared_and_the_cloud_data_will_not_be_affected"),
                 confirmLabel: t("common.exit"),
+                tone: 'danger',
             });
             if (ok)
                 await logout();

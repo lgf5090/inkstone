@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Eye, FileText, PanelLeft, PencilLine, UserRound } from 'lucide-react';
+import { Eye, FileText, Info, PanelLeft, PencilLine, UserRound } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { registerAll, type Hotkey } from '../../lib/hotkeys';
 import { PRESENTATION_HOTKEYS } from '../presentation';
@@ -8,7 +8,7 @@ import { useBreakpoint } from '../../lib/hooks';
 import { useDraggerPresentation } from '../../editor/dragger';
 import { preloadPinyin, textNeedsReading } from '../../lib/pinyin';
 import { Drawer } from '../../components/overlay';
-import { IconButton } from '../../components/primitives';
+import { Button, IconButton } from '../../components/primitives';
 import { InlineErrorBoundary } from '../../components/ErrorBoundary';
 import { EditorSkeleton } from '../../components/feedback';
 import { PANEL_WIDTHS, useUi } from '../../store/ui';
@@ -34,7 +34,7 @@ import { PinnedWindowsLayer } from '../preview/pinned-windows-layer';
 import { scheduleSettingsWarmup } from '../settings/sections';
 import { FileOpenHandler } from './FileOpenHandler';
 import { prefetchOfflineNotes } from '../notes/offline-notes';
-import { computeNotesShellLayout } from './notes-shell-layout';
+import { computeNotesShellLayout, notesShellWidthHint } from './notes-shell-layout';
 const Workspace = lazy(() => import('../workspace/Workspace').then((m) => ({ default: m.Workspace })));
 const importCommandPalette = () => import('../command/CommandPalette').then((m) => ({ default: m.CommandPalette }));
 const CommandPalette = lazy(importCommandPalette);
@@ -166,6 +166,9 @@ export function AppShell() {
     const workspaceSplitRatio = useUi((s) => s.workspaceSplitRatio);
     const toggleNav = useUi((s) => s.toggleNav);
     const toggleNavDrawer = useUi((s) => s.toggleNavDrawer);
+    const toggleList = useUi((s) => s.toggleList);
+    const closeSecondaryNote = useUi((s) => s.closeSecondaryNote);
+    const setAssistantDock = useUi((s) => s.setAssistantDock);
     const setLayout = useUi((s) => s.setLayout);
     const workspaceGroupsRef = useRef<HTMLElement>(null);
     const shellRowRef = useRef<HTMLDivElement>(null);
@@ -189,11 +192,12 @@ export function AppShell() {
     const showNav = !isMobile && !isTablet;
     const navAsDrawer = isTablet && navDrawerOpen;
     const navWidthUsed = showNav ? (navCollapsed ? 48 : navWidth) : 0;
+    const listRequested = !listCollapsed && !isMobile;
     const { showList, showAssistant: showAssistantDock, showWorkspaceSplit } = computeNotesShellLayout({
       width: shellWidth,
       navVisible: showNav,
       navWidth: navWidthUsed,
-      listRequested: !listCollapsed && !isMobile,
+      listRequested,
       listWidth,
       assistantRequested: assistantDockOpen && !isMobile && !isTablet,
       assistantWidth: assistantDockWidth,
@@ -201,6 +205,24 @@ export function AppShell() {
       isDesktop: breakpoint === 'desktop',
     });
     const effectiveWorkspaceSplitRatio = workspaceSplitRatio ?? 0.5;
+    // Narrow widths used to swallow the assistant dock or the note list without a word, so the
+    // toggle looked broken. Say which column gave way, and offer the cheapest way to get it back.
+    const widthHint = notesShellWidthHint({
+      dockRequested: assistantDockOpen && !isMobile && !isTablet,
+      dockShown: showAssistantDock,
+      listRequested,
+      listShown: showList,
+      splitActive: Boolean(workspaceSecondaryNoteId),
+    });
+    const widthHintAction = widthHint && {
+        'close-split': { label: t('shell.close_split_view'), run: closeSecondaryNote },
+        'hide-list': { label: t('shell.hide_note_list'), run: toggleList },
+        'reset-dock': {
+            label: t('shell.reset_assistant_width'),
+            run: () => setLayout({ assistantDockWidth: PANEL_WIDTHS.assistantDock.min }),
+        },
+        'hide-dock': { label: t('shell.hide_assistant_dock'), run: () => setAssistantDock(false) },
+    }[widthHint.action];
     if (isMobile)
         return <MobileShell />;
     return (<div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg-base)]">
@@ -208,6 +230,11 @@ export function AppShell() {
         <IconButton label={t('common.navigation')} onClick={() => toggleNavDrawer(true)}><PanelLeft size={16}/></IconButton>
         <div className="w-full max-w-sm"><SearchButton /></div>
       </div>)}
+      {widthHintAction && widthHint && (<div role="status" className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+          <Info size={12} className="shrink-0 text-[var(--text-quaternary)]" aria-hidden="true"/>
+          <span className="min-w-0 flex-1 truncate">{widthHint.blocked === 'dock' ? t('shell.assistant_dock_needs_room') : t('shell.note_list_hidden_for_width')}</span>
+          <Button size="sm" variant="ghost" className="shrink-0 text-[var(--accent)]" onClick={widthHintAction.run}>{widthHintAction.label}</Button>
+        </div>)}
       <div ref={shellRowRef} className="flex min-h-0 min-w-0 flex-1">
         {showNav && (<>
             <div style={{ width: navCollapsed ? 48 : navWidth }} className="shrink-0 overflow-hidden transition-[width] duration-[var(--dur-slow)] ease-[var(--ease-out)]">

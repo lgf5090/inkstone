@@ -3,13 +3,14 @@ import { ArrowUpRight, Brain, Link2, Link as LinkIcon, MessageSquareText, Messag
 import type { ProjectNoteCardLink } from '@shared/project/model';
 import type { AssistantConversation, AssistantMemory } from '@shared/assistant';
 import type { Backlink } from '@shared/types';
-import { api } from '../../lib/api';
+import { noteData } from '../notes/note-data';
 import { Button } from '../../components/primitives';
 import { useNotes } from '../../store/notes';
 import { t } from "../../lib/i18n";
 import { relativeTime } from '../../lib/time';
 import { openConversationInChat } from '../chat/start-chat';
 import { noteMemories, openAssistantMemories } from '../chat/note-memories';
+import { conversationsStartedFrom, conversationsThatWrote } from '../chat/note-threads';
 import { fetchNoteProjectCards } from '../project/api';
 import { navigateToAddress } from '../../lib/app-history';
 
@@ -64,13 +65,12 @@ export function BacklinksPanel({ noteId, fill = false }: {
     useEffect(() => {
         const controller = new AbortController();
         let cancelled = false;
-        api.assistant
-            .conversations({ noteId, limit: String(CONVERSATIONS_SHOWN) }, controller.signal)
-            .then((res) => {
+        conversationsStartedFrom(noteId, CONVERSATIONS_SHOWN, controller.signal)
+            .then((rows) => {
             // Newest first, whatever the list screen's pinned-shortcut order says: this section answers "what
             // have I been talking about here lately", and a pinned thread about something else would lead it.
             if (!cancelled) {
-                setAbout(res.conversations.toSorted((a, b) => b.updatedAt - a.updatedAt));
+                setAbout(rows.toSorted((a, b) => b.updatedAt - a.updatedAt));
                 setAboutError(null);
             }
         })
@@ -118,8 +118,7 @@ export function BacklinksPanel({ noteId, fill = false }: {
         // (cursor) no longer refetches, and stale links stay visible until the
         // fresh payload arrives.
         const timer = window.setTimeout(() => {
-            api.notes
-                .backlinks(noteId, controller.signal)
+            noteData.backlinks(noteId, controller.signal)
                 .then((res) => {
                 if (!cancelled) {
                     setLinks(res.backlinks);
@@ -135,11 +134,10 @@ export function BacklinksPanel({ noteId, fill = false }: {
             // separate request because the assistant is a separate module — the notes route has no
             // business reading the chat's tables. A failure here leaves the section empty rather than
             // failing the panel: the note's own backlinks are the part the reader came for.
-            api.assistant
-                .noteWrites(noteId, controller.signal)
-                .then((res) => {
+            conversationsThatWrote(noteId, controller.signal)
+                .then((rows) => {
                 if (!cancelled)
-                    setOrigins(res.conversations);
+                    setOrigins(rows);
             })
                 .catch(() => {
                 if (!cancelled)

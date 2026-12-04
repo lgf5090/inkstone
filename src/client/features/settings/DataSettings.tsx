@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { MarkdownBackupManifest } from '@shared/backup-format';
 import { AlertCircle, Download, FileJson, FileUp, FolderOpen, Link2, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
-import { api } from '../../lib/api';
+import { dataService } from './data-service';
 import { formatBytes, formatNumber } from '../../lib/time';
 import { Button } from '../../components/primitives';
 import { SettingsLoading as LoadingBlock } from './SettingsLoading';
@@ -67,7 +67,7 @@ export function DataSettings() {
     const exportData = async (format: 'zip' | 'json') => {
         await run(`export-${format}`, async () => {
             try {
-                await api.transfer.save(format);
+                await dataService.saveTransfer(format);
             }
             catch (error) {
                 toast({
@@ -86,7 +86,7 @@ export function DataSettings() {
                 }).showDirectoryPicker;
                 if (!picker) throw new Error(t('settings.sharded_backup_requires_directory_picker'));
                 const index = await saveBackupShardsToDirectory(
-                    (afterId, snapshot) => api.transfer.shard(afterId, snapshot),
+                    (afterId, snapshot) => dataService.shardTransfer(afterId, snapshot),
                     () => picker.call(window, { mode: 'readwrite' }),
                 );
                 toast({ title: t('settings.sharded_backup_success', { value0: index.shards.length }), tone: 'success' });
@@ -103,7 +103,7 @@ export function DataSettings() {
             let noteTitle = '';
             try {
                 if (!requested) throw new Error(t("settings.url_clip_required"));
-                const clipped = await api.notes.clipUrl(requested);
+                const clipped = await dataService.clipUrl(requested);
                 const content = htmlToMarkdown(clipped.html, href => {
                     try {
                         const resolved = new URL(href, clipped.url);
@@ -114,7 +114,7 @@ export function DataSettings() {
                     }
                 });
                 if (!content.trim()) throw new Error(t("settings.url_clip_empty"));
-                const note = await api.notes.create({ title: clipped.title, content });
+                const note = await dataService.createNote({ title: clipped.title, content });
                 noteTitle = note.title;
                 setClipUrlValue('');
             }
@@ -139,7 +139,7 @@ export function DataSettings() {
             }
         });
     };
-    const reportImport = async (result: Awaited<ReturnType<typeof api.transfer.import>>) => {
+    const reportImport = async (result: Awaited<ReturnType<typeof dataService.importTransfer>>) => {
         const refreshed = await pull({ force: true }).then(() => true, () => false);
         const owner = useSession.getState().user?.id ?? '';
         // An import rewrites the template library too, and that reload is reported exactly like the note
@@ -274,7 +274,7 @@ export function DataSettings() {
                 return;
             await run('restore-backup', async () => {
                 try {
-                    const send = (batch: File[], manifest: MarkdownBackupManifest, paths: string[]) => api.transfer.import(batch, 'newer', { manifest, paths });
+                    const send = (batch: File[], manifest: MarkdownBackupManifest, paths: string[]) => dataService.importTransfer(batch, 'newer', { manifest, paths });
                     const result = files.some((file) => file.name === BACKUP_SHARD_INDEX_NAME)
                         ? await restoreShardedBackupFiles(files, send)
                         : await restoreMarkdownBackupFolder(files, send);
@@ -298,7 +298,7 @@ export function DataSettings() {
             await run('import', async () => {
                 try {
                     const prepared = await prepareNoteImport(files);
-                    const result = await api.transfer.import(prepared.files);
+                    const result = await dataService.importTransfer(prepared.files);
                     result.warnings.unshift(...prepared.warnings.map((warning) => t(warning)));
                     await reportImport(result);
                 }
@@ -315,7 +315,7 @@ export function DataSettings() {
         <SettingRow title={t("settings.rebuild_search_index")} description={t("settings.try_this_when_your_search_results_don_t_look_right")}>
           <Button size="sm" variant="secondary" icon={<RefreshCw size={13}/>} loading={busy === 'reindex'} disabled={busy !== null} onClick={() => run('reindex', async () => {
             try {
-                const res = await api.reindex();
+                const res = await dataService.reindexSearch();
                 toast({ title: t("settings.mcp_ai_search_reindexed", { count: res.queued }), tone: 'success' });
             }
             catch (err) {
@@ -331,7 +331,7 @@ export function DataSettings() {
                 let cursor: string | null = null;
                 let pages = 0;
                 for (;;) {
-                    const res = await api.notes.rebuildDerived(cursor);
+                    const res = await dataService.rebuildDerived(cursor);
                     total += res.updated;
                     cursor = res.nextCursor;
                     if (!cursor || ++pages >= 400)
@@ -360,7 +360,7 @@ export function DataSettings() {
             if (!ok)
                 return;
             try {
-                const res = await api.files.prune();
+                const res = await dataService.pruneFiles();
                 void loadStats();
                 toast({
                     title: res.removed ? t("settings.cleaned_value0_attachments", { value0: res.removed }) : t("settings.there_are_no_attachments_to_clean"),

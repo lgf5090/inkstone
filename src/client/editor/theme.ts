@@ -8,6 +8,7 @@ export const baseTheme = EditorView.theme({
   '.cm-content': { paddingBlock: '4px' },
   '.cm-line': { paddingInline: '16px' },
   '&.cm-focused': { outline: 'none' },
+  '.cm-content:focus-visible': { outline: '2px solid var(--accent)', outlineOffset: '-2px' },
   '.cm-tooltip': { border: 'none', background: 'transparent' },
   '.cm-panels': { zIndex: '20' },
 })

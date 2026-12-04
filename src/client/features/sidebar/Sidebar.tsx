@@ -4,7 +4,7 @@ import { Archive, ArrowDown, ArrowUp, ArrowUpDown, BookOpen, Brush, CheckSquare,
 import type { NoteSummary, ViewKind } from '@shared/types';
 import { cn } from '../../lib/cn';
 import { numericCollator } from '../../lib/collator';
-import { Avatar, IconButton, Logo, SectionLabel } from '../../components/primitives';
+import { Avatar, Button, IconButton, Logo, SectionLabel } from '../../components/primitives';
 import { commitOnEnter } from '../../components/form';
 import { Menu, MenuSubmenuList, Tooltip, confirm, useContextMenu, type MenuItem } from '../../components/overlay';
 import { switchThemeWithTransition, useUi } from '../../store/ui';
@@ -134,6 +134,29 @@ function NoNotePanel({ label, message }: {
 }
 function PanelLoading() {
     return <p className="px-2 py-3 text-[length:var(--text-12)] text-[var(--text-quaternary)]">{t("common.loading")}</p>;
+}
+function FolderTreePlaceholder({ creating, onCreate }: {
+    creating: boolean;
+    onCreate: () => void;
+}) {
+    const hydrated = useNotes((state) => state.hydrated);
+    const loadError = useNotes((state) => state.loadError);
+    if (loadError) {
+        return (<div role="alert" className="mt-1 space-y-2 rounded-[var(--r-md)] px-2 py-2">
+          <p className="text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{t("sidebar.folders_unavailable")}</p>
+          <Button size="sm" variant="secondary" onClick={() => void useNotes.getState().bootstrap()}>{t("common.retry")}</Button>
+        </div>);
+    }
+    if (!hydrated) {
+        return (<div role="status" className="mt-1 px-2 py-1">
+          <span className="sr-only">{t("common.loading")}</span>
+          <div aria-hidden="true" className="space-y-1.5">
+            {['w-3/4', 'w-2/3', 'w-1/2', 'w-3/5'].map((width) => (<div key={width} className={cn('skeleton h-3 rounded-[var(--r-xs)]', width)}/>))}
+          </div>
+        </div>);
+    }
+    return (<button type="button" disabled={creating} onClick={onCreate} className="mt-0.5 flex h-10 w-full items-center gap-2 rounded-[var(--r-md)] px-2 text-[length:var(--text-12)] text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] disabled:pointer-events-none disabled:opacity-45 md:h-[30px]">
+        <FolderPlus size={13}/>{t("sidebar.create_first_folder")}</button>);
 }
 function SidebarRail({ onExpand }: {
     onExpand?: () => void;
@@ -539,7 +562,10 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
         toast({ title: t("folders.inbox_set_toast", { value0: node.name }), tone: 'success' });
     };
     const headerMenuItems: MenuItem[] = [
-        { id: 'new-folder', label: t("common.new_folder"), icon: <FolderPlus size={13}/>, onSelect: () => void create(null) },
+        { id: 'new-drawing', label: t("common.new_drawing"), icon: <Brush size={13}/>, onSelect: () => void useNotes.getState().createExcalidrawNote() },
+        { id: 'new-ink', label: t("common.new_ink"), icon: <PenLine size={13}/>, onSelect: () => void useNotes.getState().createInkNote() },
+        { id: 'new-mindmap', label: t("common.new_mindmap"), icon: <Network size={13}/>, onSelect: () => void useNotes.getState().createMindmapNote() },
+        { id: 'new-folder', label: t("common.new_folder"), icon: <FolderPlus size={13}/>, separatorBefore: true, onSelect: () => void create(null) },
         { id: 'manage', label: t("folders.manage_folders"), icon: <Settings2 size={13}/>, onSelect: () => openPanel('folders') },
         ...(IS_DEMO_MODE ? [] : [{ id: 'lock-vault', label: t("notelock.vault_lock_title"), icon: <Lock size={13}/>, separatorBefore: true, onSelect: () => void lockVaultFromMenu() }]),
         { id: 'expand-all', label: allExpanded ? t("folders.collapse_all") : t("folders.expand_all"), icon: allExpanded ? <ChevronsDownUp size={13}/> : <ChevronsUpDown size={13}/>, disabled: parentFolderIds.length === 0, onSelect: toggleAllExpanded },
@@ -581,7 +607,15 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
                 return;
             event.preventDefault();
             setRootDropping(false);
-            void move(folderId, null, null);
+            const dropped = folders.find((folder) => folder.id === folderId);
+            if (!dropped || !move(folderId, null, null))
+                return;
+            const previousParent = dropped.parentId ?? null;
+            toast({
+                title: t("folders.moved_to_root", { value0: dropped.name }),
+                tone: 'success',
+                action: { label: t("common.undo"), run: () => void move(folderId, previousParent, null) },
+            });
         }}>
       {/* Everything that decides or frames what the tree shows is one pinned block: the toolbar, the
           filter box, the view entries and the calendar and inbox folders. They stay put while the
@@ -597,20 +631,6 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
         <TemplateQuickActions iconSize={13}/>
         <Tooltip label={t("common.new_note")} combo={APP_SHORTCUTS.newNote}>
           <IconButton label={t("common.new_note")} size="sm" onClick={() => void createContextualNote()}><FilePlus2 size={13}/></IconButton>
-        </Tooltip>
-        <Tooltip label={t("common.new_drawing")}>
-          <IconButton label={t("common.new_drawing")} size="sm" onClick={() => void useNotes.getState().createExcalidrawNote()}><Brush size={13}/></IconButton>
-        </Tooltip>
-        <Tooltip label={t("common.new_ink")}>
-          <IconButton label={t("common.new_ink")} size="sm" onClick={() => void useNotes.getState().createInkNote()}><PenLine size={13}/></IconButton>
-        </Tooltip>
-        <Tooltip label={t("common.new_mindmap")}>
-          <IconButton label={t("common.new_mindmap")} size="sm" onClick={() => void useNotes.getState().createMindmapNote()}><Network size={13}/></IconButton>
-        </Tooltip>
-        <Tooltip label={t("common.new_folder")}>
-          <IconButton label={t("common.new_folder")} size="sm" disabled={creating} onClick={() => void create(null)}>
-            <FolderPlus size={13}/>
-          </IconButton>
         </Tooltip>
         <Tooltip label={t("common.more_actions")}>
           <IconButton label={t("common.more_actions")} size="sm" onClick={() => setHeaderMenuOpen(true)} className="opacity-100 transition-opacity md:opacity-0 md:group-hover/head:opacity-100 md:focus-visible:opacity-100">
@@ -657,12 +677,13 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
           <CollectionCell icon={<Pin size={14}/>} label={t("navigation.pinned")} active={view === 'pinned'} count={counts.pinned} onSelect={() => openView('pinned')}/>
         </div>
         {!mobile && (<ViewItem icon={<FileText size={14}/>} label={t("navigation.all_notes")} view="all" count={counts.all} active={view === 'all'} onSelect={openView}/>)}
-        <CalendarTree />
-        <InboxTree />
+        <div className="max-h-[var(--sidebar-trees-max)] overflow-y-auto overscroll-contain">
+          <CalendarTree />
+          <InboxTree />
+        </div>
       </>)}
       </div>
-      {tree.length === 0 && !filtering ? (<button type="button" disabled={creating} onClick={() => void create(null)} className="mt-0.5 flex h-10 w-full items-center gap-2 rounded-[var(--r-md)] px-2 text-[length:var(--text-12)] text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] disabled:pointer-events-none disabled:opacity-45 md:h-[30px]">
-        <FolderPlus size={13}/>{t("sidebar.create_first_folder")}</button>) : null}
+      {tree.length === 0 && !filtering ? <FolderTreePlaceholder creating={creating} onCreate={() => void create(null)}/> : null}
       {filtering && searchedFolders.nodes.length === 0 && unfiledMatches.length === 0 ? (<p data-folder-no-match className="px-2 py-2 text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t("folders.no_match")}</p>) : null}
         <div ref={treeRef} role="tree" aria-label={t("navigation.folder")} className="mt-0.5 space-y-px">
           {searchedFolders.nodes.map((node, index) => (<FolderRow key={node.id} node={node} notesByFolder={notesByFolder} mobile={mobile} canOpenToSide={canOpenToSide} siblings={searchedFolders.nodes} index={index} parentNode={null} parentSiblings={[]} onCreateChild={create} onMove={move} onChooseParent={setMovingId} rootTree={tree} onSortSiblings={sortSiblings} onExportZip={exportZip} onDropNotes={dropNotes} onToggleInbox={toggleInbox} createdFolderId={createdFolderId} renamingId={renamingId} onStartRename={setRenamingId} onFinishRename={() => setRenamingId(null)} search={folderSearch}/>))}

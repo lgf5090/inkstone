@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, Trash2, Upload } from 'lucide-react'
 import { Button } from '../../components/primitives'
-import { Input, Segmented, SettingRow, Slider, Switch } from '../../components/form'
+import { Input, Segmented, SETTING_CONTROL_WIDTH, SettingRow, Slider, Switch } from '../../components/form'
 import { confirm } from '../../components/overlay'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
@@ -50,7 +50,7 @@ export function ReaderSettings() {
           value={settings.notesFolder}
           onChange={(event) => update('notesFolder', event.target.value)}
           placeholder={t('settings.reading_notes_folder_placeholder')}
-          className="w-56"
+          className={SETTING_CONTROL_WIDTH.md}
         />
       </SettingRow>
 
@@ -90,7 +90,7 @@ export function ReaderSettings() {
       </SettingRow>
       {settings.timerEnabled ? (
         <SettingRow title={t('settings.reading_daily_goal')} description={t('settings.reading_daily_goal_desc')}>
-          <div className="w-56">
+          <div className={SETTING_CONTROL_WIDTH.md}>
             <Slider value={settings.dailyGoalMinutes} min={0} max={240} step={5} onChange={(value) => update('dailyGoalMinutes', value)} label={t('settings.reading_daily_goal')} />
           </div>
         </SettingRow>

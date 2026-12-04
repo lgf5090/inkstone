@@ -302,6 +302,7 @@ export interface PreviewSettings {
   emojiShortcodes: boolean
   codeBlockCollapse: boolean
   codeBlockCollapseLines: number
+  remoteImages: 'allow' | 'click'
   codeFormatButton: boolean
   /**
    * Which face a a json fence block opens with. The block can still be switched per fence with `view=`, and

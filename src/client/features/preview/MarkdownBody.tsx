@@ -27,6 +27,7 @@ import { cn } from '../../lib/cn'
 import { useDebounced, useThemeDark } from '../../lib/hooks'
 import { t, useLocale } from '../../lib/i18n'
 import { COPY_RESET_MS } from '../../lib/motion'
+import { holdRemoteImages as holdRemoteImagesFromHtml } from './remote-images'
 import { decodeDataValue } from '../../lib/markdown/data-attr'
 import { resolveNoteEmbeds } from '../../lib/markdown/embeds'
 import {
@@ -38,7 +39,7 @@ import {
   toggleCodeBlockCollapse,
 } from '../../lib/markdown/enhance'
 import { registerFenceBodies } from '../../lib/markdown/fence-bodies'
-import { parseWikiTarget, renderMarkdown } from '../../lib/markdown/renderer'
+import { parseWikiTarget, renderMarkdown, sanitizeRenderedHtml } from '../../lib/markdown/renderer'
 import { findNoteByTitle } from '../../store/notes'
 import { useUi } from '../../store/ui'
 import { moveMarkdownTabFocus, selectMarkdownTab } from './markdown-tabs'
@@ -114,20 +115,9 @@ export interface MarkdownBodyProps {
 }
 
 function holdRemoteImages(html: string, label: string): string {
-  const document = new DOMParser().parseFromString(html, 'text/html')
-  for (const image of [...document.querySelectorAll('img')]) {
-    const source = image.getAttribute('src') ?? ''
-    if (!/^https?:\/\//i.test(source)) continue
-    const link = document.createElement('a')
-    link.href = source
-    link.target = '_blank'
-    link.rel = 'noopener noreferrer'
-    link.setAttribute('data-remote-image', '')
-    link.textContent = label
-    image.replaceWith(link)
-  }
-  return document.body.innerHTML
+  return holdRemoteImagesFromHtml(html, label)
 }
+
 
 export function MarkdownBody({
   source,
@@ -160,7 +150,11 @@ export function MarkdownBody({
 
   const rendered = useMemo(() => {
     const result = renderMarkdown(source)
-    const transformed = transformHtml ? transformHtml(result.html) : result.html
+    const rewritten = transformHtml ? transformHtml(result.html) : result.html
+    // A rewritten document is not the one the renderer sanitized, so it goes back through the same
+    // gate. Comparing by value keeps the common case at one pass, and a rewrite that only reorders
+    // markup pays for the check it needs.
+    const transformed = rewritten === result.html ? rewritten : sanitizeRenderedHtml(rewritten)
     return {
       html: remoteImages === 'click' ? holdRemoteImages(transformed, t('assistant.chat.remote_image')) : transformed,
       fences: result.fences,
@@ -333,6 +327,12 @@ export function MarkdownBody({
   }
 
   const onContentKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const interactive = (event.target as HTMLElement).closest<HTMLElement>('[data-wikilink], [data-block-ref], [data-tag]')
+    if (interactive && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault()
+      interactive.click()
+      return
+    }
     const tab = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-tab-button]')
     if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
     event.preventDefault()

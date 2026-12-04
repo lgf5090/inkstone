@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { DEFAULT_NEW_NOTE_TEMPLATE, LIMITS, NEW_NOTE_TEMPLATE_MAX_LENGTH } from '@shared/constants'
 import { NEW_NOTE_PLACEHOLDERS } from '@shared/note-template-render'
 import { renderNewNoteTemplate } from '@shared/note-template-render'
-import { Input, Select, SettingRow, Switch, Textarea } from '../../components/form'
+import { Input, Select, SETTING_CONTROL_WIDTH, SettingRow, Switch, Textarea } from '../../components/form'
 import { Button } from '../../components/primitives'
 import { confirm } from '../../components/overlay'
 import { useSession } from '../../store/session'
@@ -110,7 +110,7 @@ export function NotesSettings() {
           aria-label={t("settings.version_retention")}
           value={notes.versionRetentionCount}
           onChange={(event) => setVersionRetention(Number(event.target.value))}
-          className="w-[156px]">
+          className={SETTING_CONTROL_WIDTH.sm}>
           {retentionOptions.map((count) => (
             <option key={count} value={count}>{t("settings.version_retention_value0", { value0: count })}</option>
           ))}

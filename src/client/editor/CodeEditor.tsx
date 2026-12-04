@@ -10,6 +10,7 @@ import type { EditorSettings } from '@shared/types';
 import { cn } from '../lib/cn';
 import { useThemeDark } from '../lib/hooks';
 import { editorTheme } from './theme';
+import { leaveEditor } from './exit';
 import { focusModePlugin, markdownDecorations, setFocusMode, typewriterPlugin } from './decorations';
 import { codeFenceSource, emojiSource, containerDirectiveSource, slashCommandSource, tagSource, wikiLinkSource, type CompletionSources } from './completion';
 import { taskFieldSource } from './task-completion';
@@ -107,6 +108,7 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
     const tagMenuRef = useRef<(request: TagMenuRequest | null) => void>(() => {});
     tagMenuRef.current = setTagMenu;
     const viewRef = useRef<EditorView | null>(null);
+    const emittedRef = useRef<string | null>(null);
 
     const cbRef = useRef({ onChange, onScroll, onCursorLine, onSelectionChange, sources, handlers, onHeadings, noteTitle, onRequestContextMenu, quickAskTrigger, onQuickAskTrigger, templaterHighlight, templaterIntellisenseRender, templaterUserScripts });
     cbRef.current = { onChange, onScroll, onCursorLine, onSelectionChange, sources, handlers, onHeadings, noteTitle, onRequestContextMenu, quickAskTrigger, onQuickAskTrigger, templaterHighlight, templaterIntellisenseRender, templaterUserScripts };
@@ -205,7 +207,7 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
             EditorView.lineWrapping,
             placeholderCompartment.current.of([
                 placeholderExt(placeholder),
-                EditorView.contentAttributes.of({ 'aria-label': placeholder }),
+                EditorView.contentAttributes.of({ 'aria-label': t("editor.content_label") }),
             ]),
             search({ top: true }),
             autocompletion({
@@ -249,6 +251,7 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
                 ...editorKeymap,
             ]),
             keymap.of([...closeBracketsKeymap, ...completionKeymap, ...searchKeymap, ...historyKeymap]),
+            keymap.of([{ key: 'Escape', run: leaveEditor }]),
             keymap.of(defaultKeymap),
             keymap.of([indentWithTab]),
             lineNumbersCompartment.current.of(
@@ -259,7 +262,9 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
             EditorView.updateListener.of((update) => {
                 const external = update.transactions.some((transaction) => transaction.annotation(externalValueUpdate));
                 if (update.docChanged && !external) {
-                    cbRef.current.onChange(update.state.doc.toString());
+                    const next = update.state.doc.toString();
+                    emittedRef.current = next;
+                    cbRef.current.onChange(next);
                     // The old range no longer describes the same words. Hiding the bar is more honest than
                     // moving it over text the reader did not select.
                     cbRef.current.onSelectionChange?.(null);
@@ -510,7 +515,7 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
         view.dispatch({
             effects: placeholderCompartment.current.reconfigure([
                 placeholderExt(placeholder),
-                EditorView.contentAttributes.of({ 'aria-label': placeholder }),
+                EditorView.contentAttributes.of({ 'aria-label': t("editor.content_label") }),
             ]),
         });
     }, [placeholder]);
@@ -518,6 +523,10 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
     useEffect(() => {
         const view = viewRef.current;
         if (!view)
+            return;
+        // The store echoes back the text this editor just emitted; reading the whole document to
+        // discover that would copy it once more on every keystroke.
+        if (value === emittedRef.current)
             return;
         const current = view.state.doc.toString();
         if (current === value)
@@ -527,6 +536,7 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
             selection: { anchor: Math.min(view.state.selection.main.anchor, value.length) },
             annotations: externalValueUpdate.of(true),
         });
+        emittedRef.current = value;
     }, [value]);
 
     useEffect(() => {

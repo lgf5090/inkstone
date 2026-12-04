@@ -1,0 +1,135 @@
+// @vitest-environment node
+import { DatabaseSync } from 'node:sqlite'
+import { Hono } from 'hono'
+import type { ExecutionContext } from 'hono'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
+import { errorResponse } from '../src/worker/lib/errors'
+import { notesRoutes } from '../src/worker/routes/notes'
+import { purgeExpiredNotesTrash } from '../src/worker/notes/notes-purge'
+import type { AppBindings } from '../src/worker/env'
+import { makeD1 } from './doubles/d1-sqlite'
+
+const USER = 'user-notes'
+const TREE = '/api/notes'
+
+let db: D1Database
+
+const ctx: ExecutionContext = {
+  waitUntil: () => {},
+  passThroughOnException: () => {},
+  props: {},
+}
+
+const app = new Hono<AppBindings>()
+app.onError((err, c) => errorResponse(c, err))
+app.use('*', async (c, next) => {
+  c.set('userId', USER)
+  c.set('database', { ftsEnabled: false } as never)
+  await next()
+})
+app.route(TREE, notesRoutes)
+
+function env(): AppBindings['Bindings'] {
+  return { DB: db } as unknown as AppBindings['Bindings']
+}
+
+async function call(method: string, path: string, body?: unknown): Promise<Response> {
+  return app.fetch(new Request(`http://localhost${TREE}${path === '/' ? '' : path}`, {
+    method,
+    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }), env(), ctx)
+}
+
+beforeEach(() => {
+  const sqlite = new DatabaseSync(':memory:')
+  for (const statement of SCHEMA_STATEMENTS) sqlite.exec(statement)
+  db = makeD1(sqlite)
+})
+
+describe('notes routes', () => {
+  it('creates a note and hands back the body it stored', async () => {
+    const response = await call('POST', '/', { title: 'Roadmap', content: '# Plan' })
+
+    expect(response.status).toBe(201)
+    const note = await response.json() as { id: string; title: string; content: string; rev: number }
+    expect(note.title).toBe('Roadmap')
+    expect(note.content).toBe('# Plan')
+    expect(note.rev).toBe(1)
+    expect(note.id).toMatch(/^[0-9a-z]{26}$/)
+  })
+
+  it('refuses a body over the content ceiling', async () => {
+    const response = await call('POST', '/', { title: 'Huge', content: 'x'.repeat(2_100_000) })
+
+    expect(response.status).toBe(413)
+    const listed = await (await call('GET', '/')).json() as { notes: unknown[] }
+    expect(listed.notes).toHaveLength(0)
+  })
+
+  it('rejects a cursor it cannot decode', async () => {
+    const response = await call('GET', '?cursor=not-a-cursor')
+
+    expect(response.status).toBe(400)
+  })
+
+  it('answers a stale revision with the copy the server kept', async () => {
+    const created = await (await call('POST', '/', { title: 'Shared', content: 'first' })).json() as { id: string }
+    const first = await call('PATCH', `/${created.id}`, { rev: 1, content: 'second' })
+    expect(first.status).toBe(200)
+
+    const stale = await call('PATCH', `/${created.id}`, { rev: 1, content: 'third' })
+
+    expect(stale.status).toBe(409)
+    const body = await stale.json() as { error?: { details?: { server?: { content?: string; rev?: number } } } }
+    expect(body.error?.details?.server?.content).toBe('second')
+    expect(body.error?.details?.server?.rev).toBe(2)
+  })
+
+  it('refuses a merge without a source', async () => {
+    const created = await (await call('POST', '/', { title: 'Target', content: 'body' })).json() as { id: string }
+
+    const response = await call('POST', `/${created.id}/merge`, { sources: [] })
+
+    expect(response.status).toBe(400)
+  })
+
+  it('refuses a webhook that is not an https address', async () => {
+    const response = await call('POST', '/webhooks', { title: 'Hook', url: 'http://example.com/hook' })
+
+    expect(response.status).toBe(400)
+  })
+
+  it('deletes one version without touching the note, and says so twice', async () => {
+    const created = await (await call('POST', '/', { title: 'Snapshots', content: 'first' })).json() as { id: string }
+    await call('PATCH', `/${created.id}`, { rev: 1, content: 'second' })
+    const listed = await (await call('GET', `/${created.id}/versions`)).json() as { versions: { id: string }[] }
+    expect(listed.versions.length).toBeGreaterThan(0)
+
+    const removed = await call('DELETE', `/${created.id}/versions/${listed.versions[0]!.id}`)
+
+    expect(removed.status).toBe(200)
+    const after = await (await call('GET', `/${created.id}/versions`)).json() as { versions: { id: string }[] }
+    expect(after.versions.some((version) => version.id === listed.versions[0]!.id)).toBe(false)
+    const note = await (await call('GET', `/${created.id}`)).json() as { content: string }
+    expect(note.content).toBe('second')
+    expect((await call('DELETE', `/${created.id}/versions/${listed.versions[0]!.id}`)).status).toBe(404)
+  })
+
+  it('empties the trash only after the retention window has passed', async () => {
+    const stale = await (await call('POST', '/', { title: 'Stale', content: 'old' })).json() as { id: string }
+    const fresh = await (await call('POST', '/', { title: 'Fresh', content: 'new' })).json() as { id: string }
+    await call('DELETE', `/${stale.id}`)
+    await call('DELETE', `/${fresh.id}`)
+    const now = Date.now()
+    await db.prepare('UPDATE notes SET deleted_at = ? WHERE id = ?').bind(now - 31 * 86_400_000, stale.id).run()
+    await db.prepare('UPDATE notes SET deleted_at = ? WHERE id = ?').bind(now - 86_400_000, fresh.id).run()
+
+    const purged = await purgeExpiredNotesTrash(db, now, false)
+
+    expect(purged).toBe(1)
+    expect((await call('GET', `/${stale.id}`)).status).toBe(404)
+    expect((await call('GET', `/${fresh.id}`)).status).toBe(200)
+  })
+})

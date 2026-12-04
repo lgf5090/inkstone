@@ -128,6 +128,7 @@
   --statusbar-h: 26px;
   --nav-w: 244px;
   --list-w: 328px;
+  --sidebar-trees-max: 40vh;
   --prose-size: 16px;
   --prose-line: 1.65;
   --prose-width: 72ch;

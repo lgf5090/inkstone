@@ -13,6 +13,8 @@ interface SessionState {
   site: SiteInfo | null
   settings: UserSettings
   authError: string | null
+  /** Where the last settings write is: the panel shows it so a silent debounce is still visible. */
+  settingsSaveState: 'idle' | 'saving' | 'saved' | 'error'
 
   load: () => Promise<void>
   passwordLogin: (username: string, password: string) => Promise<TotpLoginChallenge | null>
@@ -76,7 +78,7 @@ async function clearLocalAccountData(): Promise<void> {
   } catch (error) {
     console.warn('[inkstone] Calendar cache cleanup failed:', error instanceof Error ? error.message : error)
   }
-  useSession.setState({ status: 'anonymous', user: null, site: null, settings: DEFAULT_SETTINGS })
+  useSession.setState({ status: 'anonymous', user: null, site: null, settings: DEFAULT_SETTINGS, settingsSaveState: 'idle' })
 }
 
 let remoteSessionClear: Promise<void> | null = null
@@ -106,7 +108,7 @@ export const useSession = create<SessionState>((set, get) => ({
   site: null,
   settings: DEFAULT_SETTINGS,
   authError: null,
-
+  settingsSaveState: 'idle',
   async load() {
     const sequence = ++sessionRequestSequence
     try {
@@ -348,7 +350,7 @@ export const useSession = create<SessionState>((set, get) => ({
       // Feature-owned localStorage snapshots (the music queue and preferences) belong to the account
       // that just left; the reload would otherwise reveal them to the next login on this browser.
       window.dispatchEvent(new Event('inkstone:session-cleared'))
-      set({ status: 'anonymous', user: null, settings: DEFAULT_SETTINGS })
+      set({ status: 'anonymous', user: null, settings: DEFAULT_SETTINGS, settingsSaveState: 'idle' })
       location.reload()
     })()
     logoutPromise = task
@@ -361,7 +363,7 @@ export const useSession = create<SessionState>((set, get) => ({
 
   updateSettings(patch, options) {
     const next = mergeSettingsPatch(get().settings, patch)
-    set({ settings: next })
+    set({ settings: next, settingsSaveState: 'saving' })
     syncAppearanceToDom(next)
     cacheCurrentSession(get(), { defer: true })
     pendingSettingsPatch = mergeSettingsPatches(pendingSettingsPatch, patch)
@@ -414,7 +416,9 @@ async function flushSettingsPatch(set: SessionSetter, get: () => SessionState): 
       const settings = pendingSettingsPatch
         ? mergeSettingsPatch(saved, pendingSettingsPatch)
         : saved
-      set({ settings })
+      // A patch that arrived while this request was in flight is still unsaved, so the panel keeps
+      // saying "saving" until the follow-up write settles.
+      set({ settings, settingsSaveState: pendingSettingsPatch ? 'saving' : 'saved' })
       syncAppearanceToDom(settings)
       cacheCurrentSession(get())
     }
@@ -422,6 +426,7 @@ async function flushSettingsPatch(set: SessionSetter, get: () => SessionState): 
     if (epoch !== settingsEpoch || token !== settingsSaveToken) return
 
     pendingSettingsPatch = mergeSettingsPatches(outgoing, pendingSettingsPatch)
+    set({ settingsSaveState: 'error' })
     if (shouldNotify) {
       useUi.getState().toast({
         title: t("session.could_not_save_settings"),
@@ -512,6 +517,7 @@ function adopt(info: SessionInfo, set: (partial: Partial<SessionState>) => void)
     site: info.site,
     settings,
     authError: null,
+    settingsSaveState: 'idle',
   })
   if (info.user) syncAppearanceToDom(settings)
 }

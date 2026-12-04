@@ -644,6 +644,15 @@ export class NotesStore {
     return row ?? null
   }
 
+  /** Drop one revision the author no longer wants kept; the live note is untouched. */
+  async deleteVersion(noteId: string, versionId: string): Promise<boolean> {
+    const result = await this.db
+      .prepare(`DELETE FROM note_versions WHERE id = ?1 AND note_id = ?2 AND user_id = ?3`)
+      .bind(versionId, noteId, this.userId)
+      .run()
+    return (result.meta.changes ?? 0) > 0
+  }
+
   /**
    * Write a revision back over the live note, keeping the text it replaces as a revision first.
    *

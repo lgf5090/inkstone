@@ -70,4 +70,25 @@ describe('windowed sidebar notes', () => {
     expect(document.activeElement?.textContent).toBe(`Note ${edgeIndex + 1}`)
     expect(scroller.querySelectorAll('[data-tree-row]').length).toBeLessThan(100)
   })
+
+  it('returns the caret to a visible row when the window unmounts the focused one', async () => {
+    const notes = Array.from({ length: 100 }, (_, index) => note(index))
+    await act(async () => root.render(createElement(WindowedNoteRows, {
+      notes,
+      resetKey: 'notes',
+      renderNote: (item) => createElement('button', { key: item.id, type: 'button', 'data-tree-row': true }, item.title),
+    })))
+    const first = scroller.querySelector<HTMLButtonElement>('[data-sidebar-note-index="0"] [data-tree-row]')!
+    await act(async () => first.focus())
+    expect(document.activeElement).toBe(first)
+
+    await act(async () => {
+      scroller.scrollTop = 2000
+      scroller.dispatchEvent(new Event('scroll', { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    })
+
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.closest('[data-sidebar-note-index]')).toBeTruthy()
+  })
 })

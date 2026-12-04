@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  assignFenceIdentity,
   cloneFenceBodies,
   createFenceBodies,
   fenceBody,
@@ -98,6 +99,42 @@ describe('sameFenceBodies', () => {
     expect(sameFenceBodies(current, longer)).toBe(false)
     expect(sameFenceBodies(current, reordered)).toBe(false)
     expect(sameFenceBodies(longer, current)).toBe(false)
+  })
+})
+
+describe('assignFenceIdentity', () => {
+  it('gives two renders of the same boards one handle, and an edit a new one', () => {
+    const first = createFenceBodies()
+    takeFenceIndex(first, 'kanban', '{"title":"Roadmap"}')
+    takeFenceIndex(first, 'excalidraw', '{"elements":[]}')
+    const second = createFenceBodies()
+    takeFenceIndex(second, 'kanban', '{"title":"Roadmap"}')
+    takeFenceIndex(second, 'excalidraw', '{"elements":[]}')
+    assignFenceIdentity(first)
+    assignFenceIdentity(second)
+    expect(first).not.toBe(second)
+    expect(first.identity).toBe(second.identity)
+
+    const edited = createFenceBodies()
+    takeFenceIndex(edited, 'kanban', '{"title":"Backlog"}')
+    takeFenceIndex(edited, 'excalidraw', '{"elements":[]}')
+    assignFenceIdentity(edited)
+    expect(edited.identity).not.toBe(first.identity)
+  })
+
+  it('keeps an empty set on a handle that can never match a board, and sees reordering', () => {
+    const empty = assignFenceIdentity(createFenceBodies())
+    expect(empty.identity).toBe('')
+
+    const forward = createFenceBodies()
+    takeFenceIndex(forward, 'kanban', 'first')
+    takeFenceIndex(forward, 'kanban', 'second')
+    const backward = createFenceBodies()
+    takeFenceIndex(backward, 'kanban', 'second')
+    takeFenceIndex(backward, 'kanban', 'first')
+    assignFenceIdentity(forward)
+    assignFenceIdentity(backward)
+    expect(forward.identity).not.toBe(backward.identity)
   })
 })
 

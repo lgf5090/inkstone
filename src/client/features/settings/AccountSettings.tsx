@@ -5,7 +5,8 @@ import { LIMITS } from '@shared/constants'
 import { Avatar, Badge, Button } from '../../components/primitives'
 import { Input, SettingRow, Switch } from '../../components/form'
 import { confirm } from '../../components/overlay'
-import { api, ApiError } from '../../lib/api'
+import { ApiError } from '../../lib/api'
+import { accountService } from './account-service'
 import { t } from '../../lib/i18n'
 import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
@@ -234,7 +235,7 @@ function PasswordSection() {
     busyRef.current = true
     setBusy(true)
     try {
-      await api.auth.setPassword({ currentPassword, newPassword })
+      await accountService.setPassword({ currentPassword, newPassword })
       toast({
         title: t("settings.password_updated"),
         description: t("settings.other_devices_have_been_logged_out"),

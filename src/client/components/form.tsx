@@ -590,6 +590,29 @@ export function Field({
   )
 }
 
+/**
+ * The one section-title style inside the settings dialog.
+ *
+ * Pages had grown two: a small tracked label on most of them and a 13px sentence on a few, so the same
+ * depth read as two different levels. The label wins because it is what the dialog already uses around
+ * the page title; a page that wants a real sub-heading puts it inside a card, where the emphasis is the
+ * card's, not the section's.
+ */
+export const SETTINGS_SECTION_TITLE = 'text-[length:var(--text-11)] font-semibold tracking-[0.06em] text-[var(--text-quaternary)]'
+
+/**
+ * The three widths a settings control may take.
+ *
+ * Rows used to pick their own — `w-56`, `w-[156px]`, `w-[200px]` — so the right edge of a page was a
+ * staircase and a long value was clipped in a page that had room for it. A row now says which of the
+ * three it is: a short number, a select, or a path worth reading.
+ */
+export const SETTING_CONTROL_WIDTH = {
+  sm: 'w-[156px]',
+  md: 'w-56',
+  lg: 'w-[200px]',
+} as const
+
 export function SettingRow({
   title,
   description,

@@ -6,6 +6,7 @@ import { sweepNoteTaskReminders } from './notes/task-reminders'
 import { pruneProjectActivity, sweepProjectReminders } from './project/scheduler'
 import { drainProjectWebhookDeliveries, encryptLegacyProjectWebhookSecrets } from './project/webhooks'
 import { drainNoteWebhookDeliveries } from './notes/webhooks'
+import { purgeExpiredNotesTrash } from './notes/notes-purge'
 import { pruneProjectWriteReceipts } from './project/idempotency'
 import { runPushCatchUp } from './assistant/push-fanout'
 import { purgeExpiredChatAttachments, purgeExpiredEphemeralConversations, purgeExpiredTodoTrash } from './assistant/store'
@@ -308,6 +309,10 @@ export default {
               return null
             }),
             purgeExpiredSubscriptionData(env.DB),
+            purgeExpiredNotesTrash(env.DB, event.scheduledTime, ftsEnabled).catch((error) => {
+              console.warn('[inkstone] Notes trash retention failed:', (error as Error).message)
+              return 0
+            }),
             (async () => {
               const { providerForScheduled } = await import('./mcp/oauth')
               return providerForScheduled(env).purgeExpiredData(env, { batchSize: 100 })

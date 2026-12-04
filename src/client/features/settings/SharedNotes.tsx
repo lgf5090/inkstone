@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Copy, ExternalLink, Eye, Link2, RefreshCw, Settings2, Trash2 } from 'lucide-react'
 import type { ShareListItem } from '@shared/types'
-import { api } from '../../lib/api'
+import { sharedNotesService } from './shared-notes-service'
 import { fullTime } from '../../lib/time'
 import { COPY_RESET_MS } from '../../lib/motion'
 import { Button } from '../../components/primitives'
@@ -82,7 +82,7 @@ export function SharedNotes() {
         tone: 'danger',
       })
       if (!ok) return
-      await api.share.remove(share.noteId)
+      await sharedNotesService.revoke(share.noteId)
       setShares((current) => current?.filter((item) => item.noteId !== share.noteId) ?? null)
       toast({ title: t('share.link_revoked'), tone: 'success' })
     } catch (cause) {

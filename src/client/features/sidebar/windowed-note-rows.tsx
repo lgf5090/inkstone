@@ -116,6 +116,7 @@ export function WindowedNoteRows({ notes, resetKey, renderNote }: {
   const rowHeight = breakpoint === 'mobile' ? 45 : 31
   const virtual = useSidebarWindow(notes.length, rowHeight, resetKey)
   const pendingFocus = useRef<{ index: number; id: string } | null>(null)
+  const focusMemory = useRef<{ node: HTMLElement; index: number } | null>(null)
   const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
     const row = (event.target as HTMLElement).closest<HTMLElement>('[data-sidebar-note-index]')
@@ -145,8 +146,19 @@ export function WindowedNoteRows({ notes, resetKey, renderNote }: {
     row?.focus({ preventScroll: true })
     pendingFocus.current = null
   }, [notes, virtual.containerRef, virtual.end, virtual.start])
+  useLayoutEffect(() => {
+    const memory = focusMemory.current
+    if (!memory || memory.node.isConnected) return
+    focusMemory.current = null
+    if (document.activeElement && document.activeElement !== document.body) return
+    const index = Math.max(virtual.start, Math.min(memory.index, virtual.end - 1))
+    virtual.containerRef.current?.querySelector<HTMLElement>(`[data-sidebar-note-index="${index}"] [data-tree-row]`)?.focus({ preventScroll: true })
+  }, [notes, virtual.containerRef, virtual.end, virtual.start])
   const total = notes.length * rowHeight
-  return (<div ref={virtual.containerRef} data-sidebar-window role="presentation" onKeyDownCapture={onKeyDownCapture}>
+  return (<div ref={virtual.containerRef} data-sidebar-window role="presentation" onKeyDownCapture={onKeyDownCapture} onFocus={(event) => {
+    const row = (event.target as HTMLElement).closest<HTMLElement>('[data-sidebar-note-index]')
+    if (row) focusMemory.current = { node: row, index: Number(row.dataset.sidebarNoteIndex) }
+  }}>
     {virtual.start > 0 && <div aria-hidden="true" style={{ height: virtual.start * rowHeight }}/>}
     <div className="space-y-px">
       {notes.slice(virtual.start, virtual.end).map((note, offset) => {

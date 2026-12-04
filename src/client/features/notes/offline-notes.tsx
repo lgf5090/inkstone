@@ -2,7 +2,7 @@ import { CloudDownload, CloudOff } from 'lucide-react'
 import { OFFLINE_NOTES_MAX } from '@shared/constants'
 import type { NoteSummary } from '@shared/types'
 import type { MenuItem } from '../../components/overlay'
-import { api } from '../../lib/api'
+import { noteData } from './note-data'
 import { localDb } from '../../lib/db'
 import { t } from '../../lib/i18n'
 import { useNotes } from '../../store/notes'
@@ -10,10 +10,9 @@ import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
 
 export function toggleOfflineNoteId(current: readonly string[], id: string, pinned: boolean): string[] {
-  const next = new Set(current)
-  if (pinned) next.add(id)
-  else next.delete(id)
-  return [...next].slice(0, OFFLINE_NOTES_MAX)
+  const remaining = current.filter((entry) => entry !== id)
+  if (!pinned) return remaining
+  return [id, ...remaining].slice(0, OFFLINE_NOTES_MAX)
 }
 
 async function persistOfflineIds(ids: string[]): Promise<void> {
@@ -25,11 +24,16 @@ export async function pinNoteForOffline(id: string): Promise<void> {
   const note = useNotes.getState().notes[id]
   if (!note || note.isEncrypted || note.deletedAt) return
   try {
-    const full = await api.notes.get(id)
+    const full = await noteData.get(id)
     await localDb.setContent(id, { content: full.content, rev: full.rev, updatedAt: full.updatedAt })
     const current = useSession.getState().settings.notes.offlineNoteIds ?? []
+    const replacing = !current.includes(id) && current.length >= OFFLINE_NOTES_MAX
     await persistOfflineIds(toggleOfflineNoteId(current, id, true))
-    useUi.getState().toast({ title: t('notes.offline_pinned'), tone: 'success' })
+    useUi.getState().toast({
+      title: t('notes.offline_pinned'),
+      ...(replacing ? { description: t('notes.offline_pinned_replaced') } : {}),
+      tone: 'success',
+    })
   }
   catch (error) {
     useUi.getState().toast({
@@ -60,7 +64,7 @@ export async function prefetchOfflineNotes(ids: readonly string[]): Promise<void
   for (let offset = 0; offset < missing.length; offset += 4) {
     await Promise.all(missing.slice(offset, offset + 4).map(async (id) => {
       try {
-        const note = await api.notes.get(id)
+        const note = await noteData.get(id)
         await localDb.setContent(id, { content: note.content, rev: note.rev, updatedAt: note.updatedAt })
       }
       catch (error) {

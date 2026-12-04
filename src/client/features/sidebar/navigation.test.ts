@@ -783,10 +783,6 @@ describe('folder row menu', () => {
             t('templates.new_note_from_template'),
             t('templates.new_note_from_favorites'),
             t('common.new_note'),
-            t('common.new_drawing'),
-            t('common.new_ink'),
-            t('common.new_mindmap'),
-            t('common.new_folder'),
             t('common.more_actions'),
         ]);
         expect(header.textContent).toBe('');
@@ -1012,7 +1008,7 @@ describe('virtual folder filtering', () => {
     });
 
     it('selects every note of the calendar root without leaking other folders', async () => {
-        expect(await visibleFor('cal')).toEqual([note.id, 'dated', 'old'].sort());
+        expect([...(await visibleFor('cal'))].sort()).toEqual([note.id, 'dated', 'old'].sort());
     });
 
     it('keeps the todo tree to the configured tags', async () => {
@@ -1357,4 +1353,58 @@ describe('the day filter on a narrow list', () => {
         expect(container.textContent).not.toContain(t('common.new_note'));
     });
 
+});
+
+describe('list header create actions', () => {
+    it('keeps the extra note types behind one menu', async () => {
+        vi.stubGlobal('matchMedia', (query: string) => ({
+            matches: query.includes('768px'),
+            media: query,
+            onchange: null,
+            addListener() {},
+            removeListener() {},
+            addEventListener() {},
+            removeEventListener() {},
+            dispatchEvent: () => false,
+        }));
+        useNotes.setState({ ...originalNotes, folders: [folder], notes: { [note.id]: note }, tags: [], openNote: vi.fn(async () => undefined) });
+        useUi.setState({ ...originalUi, listCollapsed: false, view: 'all', folderId: null, activeNoteId: note.id, tags: [], selectedIds: [], searchList: false, dateFilter: null });
+        await act(() => root.render(createElement(NoteList)));
+        const labels = [...container.querySelectorAll('button')].map((element) => element.getAttribute('aria-label'));
+        expect(labels).toContain(t('notes.new_other_types'));
+        expect(labels).not.toContain(t('common.new_drawing'));
+        expect(labels).not.toContain(t('common.new_ink'));
+        expect(labels).not.toContain(t('common.new_mindmap'));
+        await click(byLabel(container, t('notes.new_other_types')));
+        const menu = document.querySelector('[role="menu"]')!;
+        for (const label of [t('common.new_drawing'), t('common.new_ink'), t('common.new_mindmap')])
+            expect(menu.textContent).toContain(label);
+    });
+});
+
+describe('folder tree states', () => {    async function renderEmpty(state: Partial<ReturnType<typeof useNotes.getState>>) {
+        useNotes.setState({ ...originalNotes, folders: [], notes: {}, tags: [], hydrated: true, loadError: null, ...state });
+        useUi.setState({ ...originalUi, listCollapsed: true, view: 'all', folderId: null, activeNoteId: null, expandedFolders: [], searchList: false });
+        await act(() => root.render(createElement(Sidebar)));
+    }
+
+    it('shows a loading placeholder instead of the create button before the library arrives', async () => {
+        await renderEmpty({ hydrated: false });
+        expect(container.querySelector('[role="status"]')?.textContent).toContain(t('common.loading'));
+        expect(container.textContent).not.toContain(t('sidebar.create_first_folder'));
+    });
+
+    it('explains a failed load and retries it', async () => {
+        const bootstrap = vi.fn(async () => undefined);
+        await renderEmpty({ hydrated: false, loadError: 'offline', bootstrap });
+        const alert = container.querySelector('[role="alert"]')!;
+        expect(alert.textContent).toContain(t('sidebar.folders_unavailable'));
+        await click(byLabel(alert, t('common.retry')));
+        expect(bootstrap).toHaveBeenCalledOnce();
+    });
+
+    it('offers the first folder only once the library has arrived empty', async () => {
+        await renderEmpty({});
+        expect(container.textContent).toContain(t('sidebar.create_first_folder'));
+    });
 });

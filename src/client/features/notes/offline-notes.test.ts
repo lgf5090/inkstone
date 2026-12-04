@@ -42,7 +42,10 @@ describe('selective offline notes', () => {
     expect(toggleOfflineNoteId([], 'a'.repeat(26), true)).toEqual(['a'.repeat(26)])
     expect(toggleOfflineNoteId(['a'.repeat(26)], 'a'.repeat(26), false)).toEqual([])
     const full = Array.from({ length: 200 }, (_, index) => String(index).padStart(26, '0'))
-    expect(toggleOfflineNoteId(full, 'z'.repeat(26), true)).toHaveLength(200)
+    const next = toggleOfflineNoteId(full, 'z'.repeat(26), true)
+    expect(next).toHaveLength(200)
+    expect(next[0]).toBe('z'.repeat(26))
+    expect(next).not.toContain(full[full.length - 1])
   })
 
   it('validates persisted offline ids through the settings merge', () => {

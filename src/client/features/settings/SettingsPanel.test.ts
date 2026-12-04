@@ -95,6 +95,29 @@ describe('settings panel responsiveness', () => {
     expect(onClose).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps one section in the tab order and walks the list with arrows', async () => {
+    await act(() => root.render(createElement(SettingsPanel, { onClose: vi.fn() })))
+    const list = document.querySelector<HTMLElement>('[data-settings-sections]')!
+    const buttons = [...list.querySelectorAll<HTMLButtonElement>('[data-settings-section]')]
+    expect(buttons.filter((button) => button.tabIndex === 0)).toHaveLength(1)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+    buttons[0]!.focus()
+    await act(() => list.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+    expect(document.activeElement).toBe(buttons[1])
+  })
+
+  it('keeps the section list scrollable so the last section stays reachable', async () => {
+    await act(() => root.render(createElement(SettingsPanel, { onClose: vi.fn() })))
+    const dialog = document.querySelector('[role="dialog"]')!
+    const list = dialog.querySelector<HTMLElement>('[data-settings-sections]')!
+    expect(list.className).toContain('md:min-h-0')
+    expect(list.className).toContain('md:overflow-y-auto')
+    expect([...list.querySelectorAll('button')].map((node) => node.textContent)).toContain(t('settings.about'))
+    expect(dialog.className).toContain('--app-viewport-height')
+  })
+
   it('retains visited content, drafts and scroll position and remembers the last section after reopening', async () => {
     const onClose = vi.fn()
     await act(() => root.render(createElement(SettingsPanel, { onClose })))
@@ -123,6 +146,19 @@ describe('settings panel responsiveness', () => {
     await act(() => root.render(createElement(SettingsPanel, { onClose })))
     expect(document.querySelector('[aria-current="page"]')?.textContent).toBe(t('settings.editor'))
     expect(document.querySelector<HTMLInputElement>('[aria-label="Draft"]')?.value).toBe('')
+  })
+  it('keeps only the last few visited pages mounted', async () => {
+    await act(() => root.render(createElement(SettingsPanel, { onClose: vi.fn() })))
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('nav button')]
+    for (const button of buttons.slice(0, 6)) {
+      await act(async () => {
+        button.click()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+    }
+    const pages = [...document.querySelectorAll('[data-settings-page]')]
+    expect(pages.length).toBeLessThanOrEqual(4)
+    expect(pages.some((page) => page.getAttribute('data-settings-page') === buttons[5]!.dataset.settingsSection)).toBe(true)
   })
 })
 
@@ -159,6 +195,14 @@ describe('settings search', () => {
     await act(() => root.render(createElement(SettingsPanel, { onClose: vi.fn() })))
     await typeQuery('nosuchsettinganywhere')
     expect(document.querySelector('[role="dialog"]')!.textContent).toContain(t('settings.search_no_results'))
+  })
+
+  it('announces the number of matches in a labelled region', async () => {
+    await act(() => root.render(createElement(SettingsPanel, { onClose: vi.fn() })))
+    await typeQuery(t('settings.theme'))
+    const region = document.querySelector('[role="region"]')!
+    expect(region.getAttribute('aria-label')).toBe(t('settings.search_results'))
+    expect(region.querySelector('[aria-live="polite"]')).not.toBeNull()
   })
 
   it('jumps to a setting in a section that has not been opened yet', async () => {

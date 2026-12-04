@@ -66,9 +66,9 @@ describe('the command registry', () => {
     // (`cmd-templater-*`: insert, create, replace, and the cursor jump); the four that open the to-do
     // app, put a note selection in it, or read today's list; the three the QR-code tool adds; the
     // thirteen of the colour tool — one per view (`cmd-color-studio` … `cmd-color-settings`) plus the
-    // copy, the token scale and the picker; and the four email entries (inbox, compose, settings,
-    // contacts).
-    expect(commands.length, 'the palette used to own this list; nothing may be dropped on the way out').toBe(102)
+    // copy, the token scale and the picker; the four email entries (inbox, compose, settings,
+    // contacts); and today's diary.
+    expect(commands.length, 'the palette used to own this list; nothing may be dropped on the way out').toBe(103)
     expect(new Set(commands.map((entry) => entry.id)).size).toBe(commands.length)
     for (const entry of commands) {
       expect(entry.kind).toBe('command')
