@@ -1117,6 +1117,7 @@ const ZH_CORE_MESSAGES = {
     "email.detail.source_hint": "接收时的原始头信息。",
     "email.detail.source_title": "原始邮件",
     "email.detail.thread_messages_other": "{count} 封邮件",
+    "email.detail.thread_truncated": "仅显示最近 {count} 封",
     "email.detail.to": "收件人",
     "email.auth.dkim": "DKIM",
     "email.auth.dmarc": "DMARC",

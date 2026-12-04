@@ -1124,6 +1124,7 @@ const CORE_MESSAGES = {
     "email.detail.source_hint": "The headers exactly as they were received.",
     "email.detail.source_title": "Original message",
     "email.detail.thread_messages_other": "{count} messages",
+    "email.detail.thread_truncated": "Showing the latest {count}",
     "email.detail.to": "To",
     "email.auth.dkim": "DKIM",
     "email.auth.dmarc": "DMARC",

@@ -19,6 +19,7 @@ export const EMAIL_SEND_RATE_LIMIT_DAY = 100
 export const EMAIL_ATTACHMENT_R2_PREFIX = 'mail'
 export const EMAIL_PAGE_SIZE = 25
 export const EMAIL_MAX_PAGE_SIZE = 100
+export const EMAIL_THREAD_MAX_MESSAGES = 50
 export const EMAIL_SQLITE_MAX_IDS_PER_QUERY = 90
 export const EMAIL_SEARCH_LIKE_MAX_BYTES = 50
 export const EMAIL_BATCH_MAX_MESSAGES = 100

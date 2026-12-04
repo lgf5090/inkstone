@@ -1819,10 +1819,10 @@ export const api = {
       request<void>(`/api/email/groups/${groupId}/members/${contactId}`, { method: 'DELETE' }),
     retrySend: (id: string, messageId: string) =>
       request<EmailSendResult>(`/api/email/accounts/${id}/emails/${messageId}/retry`, { method: 'POST' }),
-    listEmails: (id: string, params: Record<string, string | number | undefined> = {}) =>
-      request<EmailListResponse>(`/api/email/accounts/${id}/emails${toQuery(params)}`),
-    getEmail: (id: string, messageId: string) =>
-      request<EmailMessage>(`/api/email/accounts/${id}/emails/${messageId}`),
+    listEmails: (id: string, params: Record<string, string | number | undefined> = {}, signal?: AbortSignal) =>
+      request<EmailListResponse>(`/api/email/accounts/${id}/emails${toQuery(params)}`, { signal }),
+    getEmail: (id: string, messageId: string, signal?: AbortSignal) =>
+      request<EmailMessage>(`/api/email/accounts/${id}/emails/${messageId}`, { signal }),
     updateEmail: (id: string, messageId: string, body: { read?: boolean, starred?: boolean, important?: boolean, muted?: boolean, focused?: boolean }) =>
       request<EmailMessage>(`/api/email/accounts/${id}/emails/${messageId}`, { method: 'PATCH', body }),
     snoozeEmail: (id: string, messageId: string, until: string | number) =>
@@ -1849,8 +1849,8 @@ export const api = {
       request<EmailListResponse>(`/api/email/accounts/${id}/trash${toQuery(params)}`),
     emptyTrash: (id: string) =>
       request<void>(`/api/email/accounts/${id}/trash?confirm=true`, { method: 'DELETE' }),
-    getThread: (id: string, threadId: string) =>
-      request<EmailMessage[]>(`/api/email/accounts/${id}/threads/${threadId}`),
+    getThread: (id: string, threadId: string, signal?: AbortSignal) =>
+      request<EmailMessage[]>(`/api/email/accounts/${id}/threads/${threadId}`, { signal }),
     markThreadRead: (id: string, threadId: string) =>
       request<void>(`/api/email/accounts/${id}/threads/${threadId}/read`, { method: 'POST' }),
     muteThread: (id: string, threadId: string, muted: boolean) =>
@@ -1893,8 +1893,8 @@ export const api = {
       ),
     unlinkAttachment: (id: string, draftId: string, attachmentId: string) =>
       request<void>(`/api/email/accounts/${id}/drafts/${draftId}/attachments/${attachmentId}`, { method: 'DELETE' }),
-    search: (id: string, params: Record<string, string | number | undefined>) =>
-      request<EmailListResponse>(`/api/email/accounts/${id}/search${toQuery(params)}`),
+    search: (id: string, params: Record<string, string | number | undefined>, signal?: AbortSignal) =>
+      request<EmailListResponse>(`/api/email/accounts/${id}/search${toQuery(params)}`, { signal }),
     attachmentUrl: (attachmentId: string) => `/api/email/files/${attachmentId}`,
     exportAccount: async (id: string, scope?: { folder?: string; year?: number }) => {
       const params = new URLSearchParams()

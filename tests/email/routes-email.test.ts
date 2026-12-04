@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { EMAIL_ATTACHMENT_TOTAL_MAX_BYTES, EMAIL_BODY_MAX_BYTES, EMAIL_FOLLOW_UP_MAX_MS, EMAIL_LEGACY_SIGNATURE_ID, EMAIL_SIGNATURES_MAX, EMAIL_SIGNATURE_NAME_MAX_CHARS, EMAIL_SIGNATURE_TEXT_MAX_CHARS, EMAIL_SNOOZE_MAX_MS, EMAIL_SUBJECT_MAX_CHARS, EMAIL_TRASH_RETENTION_MAX_DAYS, EMAIL_TRASH_RETENTION_MIN_DAYS, EMAIL_UNDO_SECONDS_MAX, EMAIL_VACATION_BODY_MAX_CHARS, EMAIL_VACATION_SUBJECT_MAX_CHARS } from '../../src/shared/email/model'
+import { EMAIL_ATTACHMENT_TOTAL_MAX_BYTES, EMAIL_BODY_MAX_BYTES, EMAIL_FOLLOW_UP_MAX_MS, EMAIL_LEGACY_SIGNATURE_ID, EMAIL_SIGNATURES_MAX, EMAIL_SIGNATURE_NAME_MAX_CHARS, EMAIL_SIGNATURE_TEXT_MAX_CHARS, EMAIL_SNOOZE_MAX_MS, EMAIL_SUBJECT_MAX_CHARS, EMAIL_THREAD_MAX_MESSAGES, EMAIL_TRASH_RETENTION_MAX_DAYS, EMAIL_TRASH_RETENTION_MIN_DAYS, EMAIL_UNDO_SECONDS_MAX, EMAIL_VACATION_BODY_MAX_CHARS, EMAIL_VACATION_SUBJECT_MAX_CHARS } from '../../src/shared/email/model'
 import type { EmailAccount, EmailFolder, EmailListResponse, EmailMailboxStats, EmailMessage, EmailTag } from '../../src/shared/email/model'
 import type { EmailFilter } from '../../src/shared/email/rules'
 import { SCHEMA_STATEMENTS } from '../../src/worker/db/schema'
@@ -1310,6 +1310,17 @@ describe('email threads and search', () => {
 
     expect((await call('POST', `/accounts/${accountId}/threads/thread-1/read`)).status).toBe(204)
     expect(store.getThreadEmails('thread-1').every((message) => message.read === 1)).toBe(true)
+  })
+
+  it('returns only the latest messages of a long thread, oldest first', async () => {
+    const ids = Array.from({ length: EMAIL_THREAD_MAX_MESSAGES + 10 }, () => newId())
+    ids.forEach((id, index) => seedMessage(id, { threadId: 'thread-long', date: 1_000 + index }))
+
+    const response = await call('GET', `/accounts/${accountId}/threads/thread-long`)
+    expect(response.status).toBe(200)
+    const messages = await json<EmailMessage[]>(response)
+    expect(messages).toHaveLength(EMAIL_THREAD_MAX_MESSAGES)
+    expect(messages.map((message) => message.id)).toEqual(ids.slice(-EMAIL_THREAD_MAX_MESSAGES))
   })
 
   it('mutes and unmutes every message in a thread', async () => {

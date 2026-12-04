@@ -12,6 +12,7 @@ import {
   EMAIL_SNOOZE_MAX_MS,
   EMAIL_SNOOZE_WAKE_BATCH,
   EMAIL_SQLITE_MAX_IDS_PER_QUERY,
+  EMAIL_THREAD_MAX_MESSAGES,
 } from '@shared/email/model'
 import { parseEmailSearchTerms } from '@shared/email/search'
 import { utf8ByteLength } from '@shared/text-utils'
@@ -1097,11 +1098,16 @@ export class MailboxStore {
     return this.one<EmailRow>(`SELECT * FROM email_messages WHERE id = ?1 AND deleted_at IS NULL`, id)
   }
 
-  getThreadEmails(threadId: string): EmailRow[] {
+  getThreadEmails(threadId: string, limit = EMAIL_THREAD_MAX_MESSAGES): EmailRow[] {
+    const capped = Math.max(1, Math.min(Math.trunc(limit) || EMAIL_THREAD_MAX_MESSAGES, EMAIL_MAX_PAGE_SIZE * 2))
     return this.rows<EmailRow>(
-      `SELECT * FROM email_messages
-        WHERE thread_id = ?1 AND deleted_at IS NULL ORDER BY date ASC, id ASC`,
+      `SELECT * FROM (
+         SELECT * FROM email_messages
+          WHERE thread_id = ?1 AND deleted_at IS NULL
+          ORDER BY date DESC, id DESC LIMIT ?2
+       ) ORDER BY date ASC, id ASC`,
       threadId,
+      capped,
     )
   }
 

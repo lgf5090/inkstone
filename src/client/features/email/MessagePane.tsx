@@ -647,6 +647,9 @@ export function MessagePane({
             {messages.length > 1 && (
               <Badge tone="neutral">{t('email.detail.thread_messages_other', { count: messages.length })}</Badge>
             )}
+            {summary.threadCount != null && summary.threadCount > messages.length && (
+              <Badge tone="neutral">{t('email.detail.thread_truncated', { count: messages.length })}</Badge>
+            )}
           </div>
           {summary.deliveryError && (
             <div role="alert" className="mt-2 rounded-[var(--r-sm)] bg-[var(--danger-soft)] px-2.5 py-1.5 text-[length:var(--text-11)] text-[var(--danger)]">

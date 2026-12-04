@@ -345,7 +345,7 @@ describe('the mailbox store', () => {
       page: 1,
       limit: 25,
       threaded: 'true',
-    })
+    }, expect.anything())
     expect(useEmailStore.getState().messages.every((row) => row.read)).toBe(true)
   })
 
@@ -456,6 +456,41 @@ describe('the mailbox refresh', () => {
     await useEmailStore.getState().refresh()
     expect(useEmailStore.getState().tags.map((tag) => tag.name)).toEqual(['ai/demo'])
     expect(useEmailStore.getState().searches.map((search) => search.name)).toEqual(['AI Q4'])
+  })
+
+  it('keeps polling to folders and the current list', async () => {
+    const folders = vi.spyOn(api.email, 'listFolders').mockResolvedValue([])
+    const list = vi.spyOn(api.email, 'listEmails').mockResolvedValue({ emails: [], totalCount: 0 })
+    const tags = vi.spyOn(api.email, 'listTags').mockResolvedValue([])
+    const searches = vi.spyOn(api.email, 'listSearches').mockResolvedValue([])
+    const contacts = vi.spyOn(api.email, 'listContacts').mockResolvedValue([])
+    const scheduled = vi.spyOn(api.email, 'listScheduledSends').mockResolvedValue({ items: [], nextCursor: null })
+    useEmailStore.setState({ accountId: 'a1', folderId: 'inbox', listMode: 'folder', scheduledAccountId: null })
+
+    await useEmailStore.getState().pollRefresh()
+
+    expect(folders).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(tags).not.toHaveBeenCalled()
+    expect(searches).not.toHaveBeenCalled()
+    expect(contacts).not.toHaveBeenCalled()
+    expect(scheduled).not.toHaveBeenCalled()
+  })
+
+  it('drops a superseded list request instead of reporting its abort as an error', async () => {
+    const older = deferred<{ emails: EmailSummary[]; totalCount: number }>()
+    vi.spyOn(api.email, 'listEmails')
+      .mockReturnValueOnce(older.promise)
+      .mockResolvedValueOnce({ emails: [], totalCount: 0 })
+    useEmailStore.setState({ accountId: 'a1', listStatus: 'ready' })
+
+    const olderLoad = useEmailStore.getState().loadList('a1', 'inbox')
+    await useEmailStore.getState().loadList('a1', 'archive')
+    older.reject(new DOMException('aborted', 'AbortError'))
+    await olderLoad
+
+    expect(useEmailStore.getState().listStatus).toBe('ready')
+    expect(useEmailStore.getState().listError).toBeNull()
   })
 })
 

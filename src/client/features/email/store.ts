@@ -88,6 +88,9 @@ let structuralMutationSequence = 0
 const mutationVersions = new Map<string, number>()
 let pollTimer: number | null = null
 let visibilityBound = false
+let pollInFlight = false
+let listAbort: AbortController | null = null
+let messageAbort: AbortController | null = null
 
 interface EmailState {
   config: EmailConfig | null
@@ -192,6 +195,7 @@ interface EmailState {
   loadContacts: (options?: { silent?: boolean }) => Promise<void>
   loadPage: (page: number) => Promise<void>
   refresh: () => Promise<void>
+  pollRefresh: () => Promise<void>
 
   openMessage: (accountId: string, messageId: string) => Promise<void>
   clearOpenMessage: () => void
@@ -290,7 +294,7 @@ const INITIAL = {
 
 const visibilityHandler = (): void => {
   if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-    void useEmailStore.getState().refresh()
+    void useEmailStore.getState().pollRefresh()
   }
 }
 
@@ -644,6 +648,9 @@ export const useEmailStore = create<EmailState>((set, get) => ({
   loadList: async (accountId, folderId, page = 1, options) => {
     const silent = options?.silent === true
     const sequence = ++listSequence
+    listAbort?.abort()
+    const abort = new AbortController()
+    listAbort = abort
     if (get().accountId !== accountId) {
       mutationSequence += 1
       mutationVersions.clear()
@@ -674,7 +681,7 @@ export const useEmailStore = create<EmailState>((set, get) => ({
         threaded: normalizeEmailInbox(get().accounts.find((entry) => entry.id === accountId)?.settings).threadView
           ? 'true'
           : 'false',
-      })
+      }, abort.signal)
       if (sequence !== listSequence) return
       set((state) => ({
         messages: result.emails,
@@ -690,7 +697,7 @@ export const useEmailStore = create<EmailState>((set, get) => ({
           : null,
       }))
     } catch (reason) {
-      if (sequence !== listSequence) return
+      if (abort.signal.aborted || sequence !== listSequence) return
       set({
         listStatus: silent ? get().listStatus : 'error',
         listError: emailErrorText(reason),
@@ -702,6 +709,9 @@ export const useEmailStore = create<EmailState>((set, get) => ({
   searchEmails: async (accountId, query, page = 1, options) => {
     const silent = options?.silent === true
     const sequence = ++listSequence
+    listAbort?.abort()
+    const abort = new AbortController()
+    listAbort = abort
     if (get().accountId !== accountId) {
       mutationSequence += 1
       mutationVersions.clear()
@@ -727,7 +737,7 @@ export const useEmailStore = create<EmailState>((set, get) => ({
         ...emailSearchParams(parseEmailSearchQuery(trimmed)),
         page,
         limit: EMAIL_PAGE_SIZE,
-      })
+      }, abort.signal)
       if (sequence !== listSequence) return
       set((state) => ({
         messages: result.emails,
@@ -743,7 +753,7 @@ export const useEmailStore = create<EmailState>((set, get) => ({
           : null,
       }))
     } catch (reason) {
-      if (sequence !== listSequence) return
+      if (abort.signal.aborted || sequence !== listSequence) return
       set({
         listStatus: silent ? get().listStatus : 'error',
         listError: emailErrorText(reason),
@@ -790,8 +800,32 @@ export const useEmailStore = create<EmailState>((set, get) => ({
     await Promise.allSettled(tasks)
   },
 
+  pollRefresh: async () => {
+    if (pollInFlight) return
+    const state = get()
+    if (!state.accountId) return
+    pollInFlight = true
+    try {
+      const tasks: Promise<void>[] = [get().loadFolders(state.accountId, { silent: true })]
+      if (state.listMode === 'search') {
+        tasks.push(get().searchEmails(state.accountId, state.searchQuery, state.page, { silent: true }))
+      } else if (state.folderId) {
+        tasks.push(get().loadList(state.accountId, state.folderId, state.page, { silent: true }))
+      }
+      if (state.scheduledAccountId) {
+        tasks.push(get().loadScheduledSends(state.scheduledAccountId, { silent: true }))
+      }
+      await Promise.allSettled(tasks)
+    } finally {
+      pollInFlight = false
+    }
+  },
+
   openMessage: async (accountId, messageId) => {
     const sequence = ++messageSequence
+    messageAbort?.abort()
+    const abort = new AbortController()
+    messageAbort = abort
     set({
       selectedId: messageId,
       selectedMessage: null,
@@ -802,17 +836,17 @@ export const useEmailStore = create<EmailState>((set, get) => ({
       threadError: null,
     })
     try {
-      const message = await api.email.getEmail(accountId, messageId)
+      const message = await api.email.getEmail(accountId, messageId, abort.signal)
       if (sequence !== messageSequence) return
       let thread = [message]
       let threadError: string | null = null
       if (message.threadId) {
         try {
-          const rows = await api.email.getThread(accountId, message.threadId)
+          const rows = await api.email.getThread(accountId, message.threadId, abort.signal)
           if (sequence !== messageSequence) return
           if (rows.length > 0) thread = rows
         } catch (reason) {
-          if (sequence !== messageSequence) return
+          if (abort.signal.aborted || sequence !== messageSequence) return
           threadError = emailErrorText(reason)
         }
       }
@@ -833,7 +867,7 @@ export const useEmailStore = create<EmailState>((set, get) => ({
         else if (readOnOpen === 'message' && !selected.read) void get().setRead(accountId, selected.id, true)
       }
     } catch (reason) {
-      if (sequence !== messageSequence) return
+      if (abort.signal.aborted || sequence !== messageSequence) return
       const error = emailErrorText(reason)
       set({
         selectedStatus: 'error',
@@ -1436,7 +1470,7 @@ export const useEmailStore = create<EmailState>((set, get) => ({
     if (typeof window === 'undefined' || pollTimer !== null) return
     const tick = (): void => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-      void get().refresh()
+      void get().pollRefresh()
     }
     pollTimer = window.setInterval(tick, POLL_INTERVAL_MS)
     if (typeof document !== 'undefined' && !visibilityBound) {
