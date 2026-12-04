@@ -1,20 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { EditorView } from '@codemirror/view'
 import { ChevronDown, FileText, Image as ImageIcon, Paperclip, PenLine, X } from 'lucide-react'
-import type { EmailAccount, EmailMessage, EmailSendInput, EmailSignature } from '@shared/email/model'
-import { EMAIL_ATTACHMENT_MAX_BYTES, EMAIL_ATTACHMENT_TOTAL_MAX_BYTES, normalizeEmailInbox, normalizeEmailSignatures } from '@shared/email/model'
+import type { EmailAccount, EmailMessage, EmailSignature } from '@shared/email/model'
+import { normalizeEmailSignatures } from '@shared/email/model'
 import type { EmailTemplate } from '@shared/email/templates'
-import { buildEmailQuoteMarkdown, formatEmailQuotedDate, splitEmailList, stripEmailHtmlToText } from '@shared/email/format'
 import { Button, IconButton } from '../../components/primitives'
 import { Field, Input, Segmented } from '../../components/form'
 import { DatePicker } from '../../components/date-picker'
 import { confirm, Menu, Modal, type MenuItem } from '../../components/overlay'
-import { toastWithUndo, useUi } from '../../store/ui'
+import { useUi } from '../../store/ui'
 import { t } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
-import { formatBytes, fullTime } from '../../lib/time'
-import { api, ApiError } from '../../lib/api'
-import { attachmentHubApi } from '../attachment-hub/api'
+import { formatBytes } from '../../lib/time'
+import { composeService } from './compose-service'
 import { FilePreviewModal } from '../file-preview'
 import { FormatToolbar, ToolButton } from '../../editor/FormatToolbar'
 import { insertLink } from '../../editor/commands'
@@ -24,165 +22,22 @@ import { EmailComposer } from './EmailComposer'
 import { RecipientField } from './RecipientField'
 import { rewriteEmailCidSources } from './format'
 import type { EmailComposeMode } from './email-address'
-import { readEmailOfflineDraft, removeEmailOfflineDraft, saveEmailOfflineDraft } from './offline-outbox'
-
-interface ComposeAttachment {
-  id: string
-  filename: string
-  mime: string
-  size: number
-  contentId?: string | null
-  disposition?: string | null
-}
-
-/** The other device's copy of this draft, as a save refused it. */
-interface DraftConflict {
-  subject: string
-  recipient: string
-  cc: string | null
-  bcc: string | null
-  body: string
-  bodySource: string | null
-  updatedAt: number
-}
-
-interface PendingSend {
-  id: string
-  input: EmailSendInput
-  jobId: string | null
-  settled: boolean
-}
-
-type SaveState = 'idle' | 'saving' | 'saved' | 'offline' | 'error'
-type SchedulePreset = 'hour' | 'tomorrow' | 'week'
-
-const AUTO_SAVE_DELAY_MS = 1600
-const UNDO_TICK_MS = 1000
-const HOUR_MS = 60 * 60 * 1000
-const SCHEDULE_HOUR = 8
-const INLINE_IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp'
-const INLINE_IMAGE_TYPES = new Set(INLINE_IMAGE_ACCEPT.split(','))
-
-function isOfflineFailure(reason: unknown): boolean {
-  return reason instanceof ApiError && reason.isOffline || reason instanceof TypeError
-}
-
-/** A drag carrying files, as opposed to a dragged message row or a text selection. */
-function hasDroppedFiles(event: { dataTransfer: DataTransfer | null }): boolean {
-  return event.dataTransfer?.types.includes('Files') === true
-}
-
-function inlineImageAlt(filename: string): string {
-  return filename.replace(/[\r\n\\[\]]/g, ' ').trim() || t('email.compose.insert_image')
-}
-
-function scheduledTime(preset: SchedulePreset, now = new Date()): Date {
-  if (preset === 'hour') return new Date(now.getTime() + HOUR_MS)
-  const next = new Date(now)
-  next.setDate(next.getDate() + (preset === 'tomorrow' ? 1 : 7))
-  next.setHours(SCHEDULE_HOUR, 0, 0, 0)
-  return next
-}
-
-function localDateTimeValue(date: Date): string {
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-interface ComposedSignature {
-  id: string | null
-  block: string
-}
-
-const NO_SIGNATURE: ComposedSignature = { id: null, block: '' }
-
-function signatureBlock(signature: EmailSignature | null): string {
-  if (!signature || signature.enabled === false || !signature.text.trim()) return ''
-  return `\n\n--\n${signature.text.trim()}`
-}
-
-function signatureName(signature: EmailSignature): string {
-  return signature.name.trim() || t('email.signatures.untitled')
-}
-
-function initialSignature(account: EmailAccount): ComposedSignature {
-  const { signatures, defaultId } = normalizeEmailSignatures(account.settings)
-  const selected = signatures.find((signature) => signature.id === defaultId && signature.enabled !== false && signature.text.trim())
-    ?? signatures.find((signature) => signature.enabled !== false && signature.text.trim())
-    ?? null
-  return selected ? { id: selected.id, block: signatureBlock(selected) } : NO_SIGNATURE
-}
-
-function insertSignatureBlock(body: string, block: string): string {
-  const match = /\n\n(?:> On [^\n]*wrote:|---------- Forwarded message ----------)/.exec(body)
-  if (!match) {
-    if (!body.trim()) return block.trimStart()
-    return `${body}${body.endsWith('\n') ? '\n' : '\n\n'}${block.trim()}`
-  }
-  const before = body.slice(0, match.index)
-  const quote = body.slice(match.index + 2)
-  return before ? `${before}${block}\n\n${quote}` : `${block.trimStart()}\n\n${quote}`
-}
-
-function recipientAddresses(value: string): string {
-  return splitEmailList(value)
-    .map((entry) => {
-      const match = /^(.*?)<([^<>]+)>$/.exec(entry)
-      return (match?.[2] ?? entry).trim()
-    })
-    .filter(Boolean)
-    .join(', ')
-}
-
-function replyAllRecipients(original: EmailMessage, self: string): { to: string; cc: string } {
-  const selfAddress = self.toLowerCase()
-  const to: string[] = []
-  const seen = new Set<string>()
-  const push = (address: string) => {
-    const normalized = address.trim().toLowerCase()
-    if (!normalized || normalized === selfAddress || seen.has(normalized)) return
-    seen.add(normalized)
-    to.push(address.trim())
-  }
-  push(original.sender)
-  for (const address of splitEmailList(original.recipient)) push(address)
-  const cc: string[] = []
-  for (const address of splitEmailList(original.cc)) {
-    const normalized = address.trim().toLowerCase()
-    if (!normalized || normalized === selfAddress || seen.has(normalized)) continue
-    seen.add(normalized)
-    cc.push(address.trim())
-  }
-  return { to: to.join(', '), cc: cc.join(', ') }
-}
-
-function initialFields(account: EmailAccount, mode: EmailComposeMode, original: EmailMessage | null): {
-  to: string
-  cc: string
-  bcc: string
-  subject: string
-  body: string
-  showCc: boolean
-  signature: ComposedSignature
-} {
-  const selected = initialSignature(account)
-  const signature = selected.block
-  if (!original || mode === 'new') {
-    return { to: '', cc: '', bcc: '', subject: '', body: signature.trimStart(), showCc: false, signature: selected }
-  }
-  const quote = buildEmailQuoteMarkdown(original.date, original.sender, original.body)
-  if (mode === 'forward') {
-    const forwarded = `\n\n---------- Forwarded message ----------\nFrom: ${original.sender}\nDate: ${formatEmailQuotedDate(original.date)}\nSubject: ${original.subject}\n\n${stripEmailHtmlToText(original.body)}`
-    return { to: '', cc: '', bcc: '', subject: original.subject.startsWith('Fwd:') ? original.subject : `Fwd: ${original.subject}`, body: `${signature}${forwarded}`.trimStart(), showCc: false, signature: selected }
-  }
-  const subject = original.subject.startsWith('Re:') ? original.subject : `Re: ${original.subject}`
-  const body = `${signature}${quote}`.trimStart()
-  if (mode === 'reply-all') {
-    const recipients = replyAllRecipients(original, account.address)
-    return { to: recipients.to, cc: recipients.cc, bcc: '', subject, body, showCc: Boolean(recipients.cc), signature: selected }
-  }
-  return { to: original.sender, cc: '', bcc: '', subject, body, showCc: false, signature: selected }
-}
+import { readEmailOfflineDraft, removeEmailOfflineDraft } from './offline-outbox'
+import type { ComposeAttachment, ComposedSignature, SchedulePreset } from './compose-fields'
+import {
+  INLINE_IMAGE_ACCEPT,
+  INLINE_IMAGE_TYPES,
+  hasDroppedFiles,
+  initialFields,
+  insertSignatureBlock,
+  localDateTimeValue,
+  scheduledTime,
+  signatureBlock,
+  signatureName,
+} from './compose-fields'
+import { useEmailComposeSave } from './useEmailComposeSave'
+import { useEmailComposeSend } from './useEmailComposeSend'
+import { useEmailComposeAttachments } from './useEmailComposeAttachments'
 
 export function ComposePanel({
   account,
@@ -217,20 +72,8 @@ export function ComposePanel({
   const [bcc, setBcc] = useState(initial.bcc)
   const [subject, setSubject] = useState(initial.subject)
   const [body, setBody] = useState(initial.body)
-  const [baseline, setBaseline] = useState(() => ({
-    to: baseInitial.to,
-    cc: baseInitial.cc,
-    bcc: baseInitial.bcc,
-    subject: baseInitial.subject,
-    body: baseInitial.body,
-  }))
   const [showCc, setShowCc] = useState(initial.showCc)
   const [viewMode, setViewMode] = useState<'edit' | 'preview'>('edit')
-  const [saving, setSaving] = useState(false)
-  const [saveState, setSaveState] = useState<SaveState>('idle')
-  const [saveError, setSaveError] = useState<string | null>(null)
-  const [draftLoadState, setDraftLoadState] = useState<'loading' | 'ready' | 'error'>(draftId ? 'loading' : 'ready')
-  const draftReady = draftLoadState === 'ready'
   const [sending, setSending] = useState(false)
   const [scheduling, setScheduling] = useState(false)
   const [undoSeconds, setUndoSeconds] = useState<number | null>(null)
@@ -239,13 +82,6 @@ export function ComposePanel({
   const [customScheduleOpen, setCustomScheduleOpen] = useState(false)
   const [customScheduleDate, setCustomScheduleDate] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [draft, setDraft] = useState(draftId)
-  const offlineKeyRef = useRef(composeKey)
-  const [threading, setThreading] = useState<{ inReplyTo: string | null, threadId: string | null }>(() => (
-    offlineDraft?.threading ?? (draftId || !original || mode === 'forward'
-      ? { inReplyTo: null, threadId: null }
-      : { inReplyTo: original.id, threadId: original.threadId })
-  ))
   const [attachments, setAttachments] = useState<ComposeAttachment[]>([])
   const [preview, setPreview] = useState<ComposeAttachment | null>(null)
   const [dropActive, setDropActive] = useState(false)
@@ -265,459 +101,101 @@ export function ComposePanel({
   const scheduleAnchor = useRef<HTMLButtonElement>(null)
   const templateAnchor = useRef<HTMLButtonElement>(null)
   const signatureAnchor = useRef<HTMLButtonElement>(null)
-  const saveInFlight = useRef(false)
-  const saveFailed = useRef(false)
-  const autoSaveTimer = useRef<number | null>(null)
-  const undoTimer = useRef<number | null>(null)
-  const undoInterval = useRef<number | null>(null)
-  const pendingSend = useRef<PendingSend | null>(null)
   const mounted = useRef(true)
-  const initialFieldsRef = useRef({ to: initial.to, cc: initial.cc, bcc: initial.bcc, subject: initial.subject, body: initial.body })
-  const latestFields = useRef({ to, cc, bcc, subject, body })
-  latestFields.current = { to, cc, bcc, subject, body }
-  /** The draft write this save is typed on; a mismatch means another device saved after it. */
-  const draftUpdatedAt = useRef<number | null>(null)
-  /** True while the conflict dialog is up: auto-save stays still until the reader chooses. */
-  const conflictOpen = useRef(false)
-  const [draftConflict, setDraftConflict] = useState<DraftConflict | null>(null)
-  const autoSave = useRef<(silent: boolean) => Promise<string | null>>(async () => null)
   const sent = useRef(false)
   const discarded = useRef(false)
-  const baselineRef = useRef({ to: initial.to, cc: initial.cc, bcc: initial.bcc, subject: initial.subject, body: initial.body })
-  const threadingRef = useRef(threading)
-  const undoSecondsRef = useRef<number | null>(null)
-  const draftRef = useRef(draftId)
-  const dirty = to !== baseline.to || cc !== baseline.cc || bcc !== baseline.bcc || subject !== baseline.subject || body !== baseline.body
-  baselineRef.current = baseline
-  threadingRef.current = threading
-  undoSecondsRef.current = undoSeconds
-  draftRef.current = draft
-  const hasComposeContent = to.trim() !== '' || cc.trim() !== '' || bcc.trim() !== '' || subject.trim() !== '' || body.trim() !== ''
-  const canAutoSave = draftReady && dirty && hasComposeContent
+  const offlineKeyRef = useRef(composeKey)
+  const fields = { to, cc, bcc, subject, body }
   const attachmentKey = attachments.map((entry) => entry.id).join(',')
+  const toast = (title: string, tone: 'default' | 'danger' = 'default') => useUi.getState().toast({ title, tone })
+
+  const {
+    draft,
+    dirty,
+    saving,
+    saveState,
+    saveError,
+    draftLoadState,
+    draftReady,
+    draftConflict,
+    saveFailed,
+    saveDraft,
+    keepMyDraft,
+    useServerDraft,
+    clearAutoSaveTimer,
+  } = useEmailComposeSave({
+    account,
+    draftId,
+    fields,
+    initialFields: { to: initial.to, cc: initial.cc, bcc: initial.bcc, subject: initial.subject, body: initial.body },
+    baseInitialFields: baseInitial,
+    attachmentKey,
+    sending,
+    scheduling,
+    threading: offlineDraft?.threading ?? (draftId || !original || mode === 'forward'
+      ? { inReplyTo: null, threadId: null }
+      : { inReplyTo: original.id, threadId: original.threadId }),
+    setField: { to: setTo, cc: setCc, bcc: setBcc, subject: setSubject, body: setBody },
+    setShowCc,
+    setAttachments,
+    mounted,
+    sent,
+    discarded,
+    offlineKey: offlineKeyRef,
+    setError,
+    toast,
+  })
+
+  const { send, schedule, forgetPendingSend } = useEmailComposeSend({
+    account,
+    fields,
+    attachments,
+    draftReady,
+    sending,
+    scheduling,
+    setSending,
+    setScheduling,
+    setUndoSeconds,
+    saveDraft,
+    clearAutoSaveTimer,
+    setError,
+    onSent,
+    mounted,
+    sent,
+    toast,
+  })
+
+  const { addFiles, insertImage, removeAttachment } = useEmailComposeAttachments({
+    account,
+    draft,
+    attachments,
+    setAttachments,
+    saveDraft,
+    setError,
+    setBody,
+    view: viewRef,
+    toast,
+  })
+
   const previewHtml = useMemo(() => {
     if (viewMode !== 'preview') return ''
     const sources = attachments.map((entry) => ({
       contentId: entry.contentId ?? null,
-      url: api.email.attachmentUrl(entry.id),
+      url: composeService.attachmentUrl(entry.id),
     }))
     return rewriteEmailCidSources(emailMarkdownToHtml(body), sources)
   }, [attachments, body, viewMode])
 
-  useEffect(() => {
-    if (!draftId) return
-    let cancelled = false
-    setDraftLoadState('loading')
-    setError(null)
-    void api.email.getEmail(account.id, draftId).then((message) => {
-      if (cancelled) return
-      const loaded = {
-        to: message.recipient ?? '',
-        cc: message.cc ?? '',
-        bcc: message.bcc ?? '',
-        subject: message.subject,
-        body: message.bodySource ?? message.body,
-      }
-      const initialFields = initialFieldsRef.current
-      const setters = { to: setTo, cc: setCc, bcc: setBcc, subject: setSubject, body: setBody }
-      for (const key of Object.keys(loaded) as (keyof typeof loaded)[]) {
-        // The reader can type while the draft is in flight. Only untouched fields may be replaced by
-        // the late response; the server copy still becomes the baseline for the next save.
-        if (latestFields.current[key] === initialFields[key]) setters[key](loaded[key])
-      }
-      setBaseline(loaded)
-      setDraftLoadState('ready')
-      draftUpdatedAt.current = typeof message.updatedAt === 'number' ? message.updatedAt : null
-      setShowCc((current) => current || Boolean(message.cc || message.bcc))
-      setThreading({ inReplyTo: message.inReplyTo, threadId: message.threadId })
-      setAttachments(message.attachments.map((entry) => ({
-        id: entry.id,
-        filename: entry.filename,
-        mime: entry.mime,
-        size: entry.size,
-        contentId: entry.contentId,
-        disposition: entry.disposition,
-      })))
-    }).catch((reason) => {
-      if (cancelled) return
-      setDraftLoadState('error')
-      setError((reason as Error).message)
-    })
-    return () => { cancelled = true }
-  }, [account.id, draftId])
-
-  const toast = (title: string, tone: 'default' | 'danger' = 'default') => useUi.getState().toast({ title, tone })
-  const bodyHtml = () => emailMarkdownToHtml(body)
-
-  const clearAutoSaveTimer = () => {
-    if (autoSaveTimer.current === null) return
-    window.clearTimeout(autoSaveTimer.current)
-    autoSaveTimer.current = null
-  }
-
-  const clearUndoTimers = () => {
-    if (undoTimer.current !== null) {
-      window.clearTimeout(undoTimer.current)
-      undoTimer.current = null
-    }
-    if (undoInterval.current !== null) {
-      window.clearInterval(undoInterval.current)
-      undoInterval.current = null
-    }
-  }
-
-  /**
-   * The copy that survives this component: whichever way the editor goes away, the text the reader
-   * typed is written to this device before the DOM node is gone. A server save runs too, but it can
-   * lose the race against navigation, so the local copy is the guarantee.
-   */
-  const persistLocalDraft = (): boolean => {
-    if (discarded.current) return true
-    const fields = latestFields.current
-    const base = baselineRef.current
-    const changed = fields.to !== base.to || fields.cc !== base.cc || fields.bcc !== base.bcc
-      || fields.subject !== base.subject || fields.body !== base.body
-    const hasContent = [fields.to, fields.cc, fields.bcc, fields.subject, fields.body].some((value) => value.trim())
-    if (!hasContent) return true
-    if (!changed && !draftRef.current) return true
-    try {
-      saveEmailOfflineDraft(offlineKeyRef.current, fields, threadingRef.current)
-      return true
-    } catch (error) {
-      console.error('[inkstone] Email draft could not be kept on this device', error)
-      return false
-    }
-  }
-
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-      clearAutoSaveTimer()
-      clearUndoTimers()
-      // The undo toast owns its queued job after this editor goes away; clearing it here would make
-      // the action silently do nothing while the server still sends the message.
-      if (sent.current || discarded.current) return
-      persistLocalDraft()
-    }
-  }, [])
-
-  const saveDraft = async (silent = false): Promise<string | null> => {
-    if (!draftReady || saveInFlight.current || conflictOpen.current) return null
-    saveInFlight.current = true
-    const snapshot = { to, cc, bcc, subject, body }
-    setSaving(true)
-    setSaveState('saving')
-    setSaveError(null)
-    if (!silent) setError(null)
-    try {
-      const saved = await api.email.saveDraft(account.id, {
-        to: recipientAddresses(snapshot.to),
-        cc: recipientAddresses(snapshot.cc) || undefined,
-        bcc: recipientAddresses(snapshot.bcc) || undefined,
-        subject: snapshot.subject,
-        body: snapshot.body,
-        bodyHtml: emailMarkdownToHtml(snapshot.body),
-        inReplyTo: threading.inReplyTo ?? undefined,
-        threadId: threading.threadId ?? undefined,
-        draftId: draft ?? undefined,
-        ...(draft && draftUpdatedAt.current !== null ? { expectedUpdatedAt: draftUpdatedAt.current } : {}),
-      })
-      setDraft(saved.draftId)
-      saveFailed.current = false
-      removeEmailOfflineDraft(offlineKeyRef.current)
-      offlineKeyRef.current = `draft:${account.id}:${saved.draftId}`
-      removeEmailOfflineDraft(offlineKeyRef.current)
-      if (typeof saved.updatedAt === 'number') draftUpdatedAt.current = saved.updatedAt
-      setBaseline(snapshot)
-      setSaveState('saved')
-      if (!silent) toast(t('email.compose.draft_saved'))
-      return saved.draftId
-    } catch (reason) {
-      if (isOfflineFailure(reason)) {
-        try {
-          saveEmailOfflineDraft(offlineKeyRef.current, snapshot, threading)
-          saveFailed.current = false
-          setSaveState('offline')
-          setSaveError(null)
-          if (!silent) toast(t('email.compose.offline_saved'))
-        } catch (offlineError) {
-          const key = offlineError instanceof Error && offlineError.message === 'email_offline_draft_too_large'
-            ? 'email.compose.offline_too_large'
-            : 'email.compose.offline_save_failed'
-          const message = t(key)
-          saveFailed.current = true
-          setSaveState('error')
-          setSaveError(message)
-          setError(message)
-          toast(message, 'danger')
-        }
-        return null
-      }
-      if (reason instanceof ApiError && reason.isConflict) {
-        const server = (reason.details as { server?: DraftConflict } | undefined)?.server
-        if (server) {
-          conflictOpen.current = true
-          saveFailed.current = true
-          setDraftConflict(server)
-          setSaveState('error')
-          setSaveError(t('email.compose.draft_conflict_title'))
-          return null
-        }
-      }
-      const message = (reason as Error).message
-      saveFailed.current = true
-      setSaveState('error')
-      setSaveError(message)
-      if (!silent) {
-        setError(message)
-        toast(message, 'danger')
-      }
-      return null
-    } finally {
-      saveInFlight.current = false
-      setSaving(false)
-    }
-  }
-
-  /** Keep the text in front of the reader, accepting the other device's newer timestamp as the base. */
-  const keepMyDraft = async (): Promise<void> => {
-    const server = draftConflict
-    if (!server) return
-    draftUpdatedAt.current = server.updatedAt
-    conflictOpen.current = false
-    setDraftConflict(null)
-    await saveDraft()
-  }
-
-  /** Take the other device's copy into this form and drop what was typed here. */
-  const useServerDraft = (): void => {
-    const server = draftConflict
-    if (!server) return
-    const loaded = {
-      to: server.recipient ?? '',
-      cc: server.cc ?? '',
-      bcc: server.bcc ?? '',
-      subject: server.subject,
-      body: server.bodySource ?? stripEmailHtmlToText(server.body),
-    }
-    conflictOpen.current = false
-    draftUpdatedAt.current = server.updatedAt
-    setDraftConflict(null)
-    setTo(loaded.to)
-    setCc(loaded.cc)
-    setBcc(loaded.bcc)
-    setShowCc(Boolean(server.cc || server.bcc))
-    setSubject(loaded.subject)
-    setBody(loaded.body)
-    setBaseline(loaded)
-    setSaveState('saved')
-    setSaveError(null)
-  }
-
-  useEffect(() => {
-    autoSave.current = saveDraft
-  })
-
-  useEffect(() => {
-    const replay = () => {
-      if (!navigator.onLine) return
-      const fields = latestFields.current
-      if (![fields.to, fields.cc, fields.bcc, fields.subject, fields.body].some((value) => value.trim())) return
-      void autoSave.current(true)
-    }
-    window.addEventListener('online', replay)
-    return () => window.removeEventListener('online', replay)
-  }, [])
-
-  useEffect(() => {
-    clearAutoSaveTimer()
-    if (!draftReady || sending || scheduling || sent.current || !canAutoSave) return
-    const schedule = () => {
-      autoSaveTimer.current = window.setTimeout(() => {
-        autoSaveTimer.current = null
-        if (saveInFlight.current) {
-          schedule()
-          return
-        }
-        void autoSave.current(true)
-      }, AUTO_SAVE_DELAY_MS)
-    }
-    schedule()
-    return clearAutoSaveTimer
-  }, [to, cc, bcc, subject, body, attachmentKey, canAutoSave, draftReady, sending, scheduling])
-
-  const cancelPendingSend = (pending: PendingSend) => {
-    if (pending.settled) return
-    pending.settled = true
-    if (pendingSend.current === pending) pendingSend.current = null
-    clearUndoTimers()
-    if (mounted.current) {
-      setUndoSeconds(null)
-      setSending(false)
-    }
-    if (pending.jobId) {
-      // The send itself was handed to the server as a queued job; undo is its cancel, not a timer in
-      // this tab. A job the sweep already claimed answers 404, which means the mail is on its way and
-      // there is nothing left to take back. Any other failure is said out loud: the reader pressed
-      // undo believing it would work, and a silent no-op would let the mail go out unannounced.
-      const jobId = pending.jobId
-      void api.email.cancelScheduledSend(account.id, jobId)
-        .then(() => toast(t('email.compose.send_cancelled')))
-        .catch(() => toast(t('email.compose.send_cancel_failed'), 'danger'))
-    }
-  }
-
-  const deliverPendingSend = async (pending: PendingSend) => {
-    if (pending.settled) return
-    pending.settled = true
-    if (pendingSend.current === pending) pendingSend.current = null
-    clearUndoTimers()
-    if (mounted.current) setUndoSeconds(null)
-    // Once the editor is gone the server's queued job is the delivery. Starting a tab-local send here
-    // would race that job, and the undo toast must remain free to cancel it until its window ends.
-    if (!mounted.current) return
-    try {
-      // Cancel the queued job first: if the sweep already claimed it, this answers 404 and the server
-      // sends the one copy that exists. Only a successful cancel means this tab must send it now, so
-      // the two paths can never both deliver.
-      if (pending.jobId) {
-        try {
-          await api.email.cancelScheduledSend(account.id, pending.jobId)
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 404) {
-            sent.current = true
-            clearAutoSaveTimer()
-            toast(t('email.compose.sent'))
-            onSent()
-            return
-          }
-          throw error
-        }
-      }
-      await api.email.sendDraft(account.id, pending.id, pending.input)
-      sent.current = true
-      clearAutoSaveTimer()
-      toast(t('email.compose.sent'))
-      onSent()
-    } catch (reason) {
-      const message = (reason as Error).message
-      setError(message)
-      toast(message, 'danger')
-    } finally {
-      setSending(false)
-    }
-  }
-
-  const send = async () => {
-    if (!draftReady || sending || scheduling) return
-    if (!to.trim()) {
-      setError(t('email.compose.error_no_recipient'))
-      return
-    }
-    if (!body.trim()) {
-      setError(t('email.compose.error_empty'))
-      return
-    }
-    clearAutoSaveTimer()
-    setSending(true)
-    setError(null)
-    // The queued job must start from the fields shown now, even when this draft already existed and the
-    // autosave pause has not fired yet. Save first so scheduling does not read an older revision.
-    const id = await saveDraft(true)
-    if (!id) {
-      setSending(false)
-      return
-    }
-    const input: EmailSendInput = {
-      to: recipientAddresses(to),
-      cc: recipientAddresses(cc) || undefined,
-      bcc: recipientAddresses(bcc) || undefined,
-      subject,
-      body,
-      bodyHtml: bodyHtml(),
-      attachmentIds: attachments.map((entry) => entry.id),
-      operationId: crypto.randomUUID(),
-    }
-    const pending: PendingSend = { id, input, jobId: null, settled: false }
-    pendingSend.current = pending
-    const undoWindowMs = normalizeEmailInbox(account.settings).undoSeconds * 1000
-    if (undoWindowMs === 0) {
-      // The account asked for no undo window: send now instead of queueing a job nobody can cancel.
-      await deliverPendingSend(pending)
-      return
-    }
-    // The undo window is a server-side queued send, not a timer that dies with the tab: closing the
-    // page inside the window must still deliver, and undo is a cancel of that job.
-    try {
-      const job = await api.email.scheduleDraftSend(account.id, id, {
-        sendAt: new Date(Date.now() + undoWindowMs).toISOString(),
-        operationId: crypto.randomUUID(),
-      })
-      pending.jobId = job.id
-    } catch (reason) {
-      const message = (reason as Error).message || t('email.compose.schedule_failed')
-      pending.settled = true
-      pendingSend.current = null
-      if (mounted.current) {
-        setSending(false)
-        setError(message)
-      }
-      toast(message, 'danger')
-      return
-    }
-    // Capture the job itself rather than looking it up through component state: this toast outlives the
-    // editor when the reader follows a link or switches accounts during the undo window.
-    toastWithUndo(t('email.compose.sending_toast'), () => cancelPendingSend(pending), { duration: undoWindowMs })
-    if (!mounted.current) return
-    setUndoSeconds(Math.ceil(undoWindowMs / UNDO_TICK_MS))
-    undoInterval.current = window.setInterval(() => {
-      setUndoSeconds((current) => (current === null ? null : Math.max(0, current - 1)))
-    }, UNDO_TICK_MS)
-    undoTimer.current = window.setTimeout(() => { void deliverPendingSend(pending) }, undoWindowMs)
-  }
-
-  const schedule = async (preset: SchedulePreset | Date) => {
+  const runSchedule = (preset: SchedulePreset | Date): void => {
     setScheduleOpen(false)
     setCustomScheduleOpen(false)
-    if (!draftReady || sending || scheduling) return
-    if (!to.trim()) {
-      setError(t('email.compose.error_no_recipient'))
-      return
-    }
-    if (!body.trim()) {
-      setError(t('email.compose.error_empty'))
-      return
-    }
-    clearAutoSaveTimer()
-    setScheduling(true)
-    setError(null)
-    try {
-      const id = await saveDraft(true)
-      if (!id) {
-        setError(t('email.compose.schedule_save_failed'))
-        return
-      }
-      const job = await api.email.scheduleDraftSend(account.id, id, {
-        sendAt: (preset instanceof Date ? preset : scheduledTime(preset)).toISOString(),
-        operationId: crypto.randomUUID(),
-      })
-      sent.current = true
-      toast(t('email.compose.schedule_sent', { time: fullTime(Date.parse(job.sendAt)) }))
-      onSent()
-    } catch (reason) {
-      const message = (reason as Error).message || t('email.compose.schedule_failed')
-      setError(message)
-      toast(message, 'danger')
-    } finally {
-      setScheduling(false)
-    }
+    void schedule(preset)
   }
 
   const scheduleItems = [
-    { id: 'hour', label: t('email.compose.schedule_in_hour'), onSelect: () => { void schedule('hour') } },
-    { id: 'tomorrow', label: t('email.compose.schedule_tomorrow'), onSelect: () => { void schedule('tomorrow') } },
-    { id: 'week', label: t('email.compose.schedule_next_week'), onSelect: () => { void schedule('week') } },
+    { id: 'hour', label: t('email.compose.schedule_in_hour'), onSelect: () => { runSchedule('hour') } },
+    { id: 'tomorrow', label: t('email.compose.schedule_tomorrow'), onSelect: () => { runSchedule('tomorrow') } },
+    { id: 'week', label: t('email.compose.schedule_next_week'), onSelect: () => { runSchedule('week') } },
     {
       id: 'custom',
       label: t('preview.kanban_select_date'),
@@ -744,13 +222,11 @@ export function ComposePanel({
       })
       if (!confirmed) return
     }
-    clearUndoTimers()
-    pendingSend.current = null
-    setUndoSeconds(null)
+    forgetPendingSend()
     discarded.current = true
     if (draft) {
       try {
-        await api.email.deleteEmail(account.id, draft, true)
+        await composeService.deleteEmail(account.id, draft, true)
       } catch (reason) {
         discarded.current = false
         toast((reason as Error).message, 'danger')
@@ -780,109 +256,6 @@ export function ComposePanel({
       }
     }
     onClose()
-  }
-
-  const addFiles = async (files: FileList | readonly File[] | null) => {
-    if (!files?.length) return
-    setError(null)
-    let activeDraft = draft
-    let total = attachments.reduce((sum, entry) => sum + entry.size, 0)
-    for (const file of Array.from(files)) {
-      if (file.size > EMAIL_ATTACHMENT_MAX_BYTES) {
-        toast(t('email.compose.attachment_too_large'), 'danger')
-        continue
-      }
-      if (total + file.size > EMAIL_ATTACHMENT_TOTAL_MAX_BYTES) {
-        toast(t('email.compose.attachments_total_too_large'), 'danger')
-        break
-      }
-      try {
-        if (!activeDraft) {
-          activeDraft = await saveDraft()
-          if (!activeDraft) return
-        }
-        const uploaded = await attachmentHubApi.upload('email', file)
-        const linked = await api.email.linkAttachment(account.id, activeDraft, uploaded.id)
-        total += uploaded.size
-        setAttachments((current) => [...current, {
-          id: uploaded.id,
-          filename: uploaded.filename,
-          mime: uploaded.mime,
-          size: uploaded.size,
-          contentId: linked.contentId,
-          disposition: linked.disposition,
-        }])
-      } catch (reason) {
-        toast((reason as Error).message, 'danger')
-      }
-    }
-  }
-
-  const insertImage = async (file: File) => {
-    if (!INLINE_IMAGE_TYPES.has(file.type)) {
-      toast(t('email.compose.image_type_invalid'), 'danger')
-      return
-    }
-    if (file.size > EMAIL_ATTACHMENT_MAX_BYTES) {
-      toast(t('email.compose.attachment_too_large'), 'danger')
-      return
-    }
-    const total = attachments.reduce((sum, entry) => sum + entry.size, 0)
-    if (total + file.size > EMAIL_ATTACHMENT_TOTAL_MAX_BYTES) {
-      toast(t('email.compose.attachments_total_too_large'), 'danger')
-      return
-    }
-    setError(null)
-    let activeDraft = draft
-    try {
-      if (!activeDraft) {
-        activeDraft = await saveDraft()
-        if (!activeDraft) return
-      }
-      const uploaded = await attachmentHubApi.upload('email', file)
-      const linked = await api.email.linkAttachment(account.id, activeDraft, uploaded.id, { inline: true })
-      if (!linked.contentId) {
-        toast(t('email.compose.image_failed'), 'danger')
-        return
-      }
-      const markdown = `![${inlineImageAlt(uploaded.filename)}](cid:${linked.contentId})`
-      const view = viewRef.current
-      if (view) {
-        const range = view.state.selection.main
-        const before = view.state.sliceDoc(0, range.from)
-        const after = view.state.sliceDoc(range.to)
-        const prefix = before && !before.endsWith('\n') ? '\n\n' : ''
-        const suffix = after && !after.startsWith('\n') ? '\n\n' : ''
-        const insert = `${prefix}${markdown}${suffix}`
-        view.dispatch({
-          changes: { from: range.from, to: range.to, insert },
-          selection: { anchor: range.from + insert.length },
-        })
-        view.focus()
-      } else {
-        setBody((current) => `${current}${current.endsWith('\n') ? '' : '\n\n'}${markdown}`)
-      }
-      setAttachments((current) => [...current, {
-        id: uploaded.id,
-        filename: uploaded.filename,
-        mime: uploaded.mime,
-        size: uploaded.size,
-        contentId: linked.contentId,
-        disposition: linked.disposition,
-      }])
-    } catch (reason) {
-      toast((reason as Error).message, 'danger')
-    }
-  }
-
-  const removeAttachment = async (attachment: ComposeAttachment) => {
-    if (!draft) return
-    try {
-      await api.email.unlinkAttachment(account.id, draft, attachment.id)
-      setAttachments((current) => current.filter((entry) => entry.id !== attachment.id))
-    } catch (reason) {
-      toast((reason as Error).message, 'danger')
-    }
   }
 
   const run = (command: (target: EditorView) => boolean) => {
@@ -929,7 +302,7 @@ export function ComposePanel({
     setTemplatesOpen(true)
     if (templates || templatesLoading) return
     setTemplatesLoading(true)
-    void api.email.listTemplates(account.id).then((rows) => {
+    void composeService.listTemplates(account.id).then((rows) => {
       setTemplates(rows)
       setTemplatesError(null)
     }).catch((reason) => {
@@ -1298,7 +671,7 @@ export function ComposePanel({
               size="sm"
               loading={scheduling}
               disabled={!customScheduleValid || !draftReady || saving || sending}
-              onClick={() => { if (customScheduleValid && customScheduleAt) void schedule(customScheduleAt) }}
+              onClick={() => { if (customScheduleValid && customScheduleAt) runSchedule(customScheduleAt) }}
             >
               {t('email.compose.schedule_send')}
             </Button>
@@ -1319,7 +692,7 @@ export function ComposePanel({
         <FilePreviewModal
           open
           onClose={() => setPreview(null)}
-          file={{ url: api.email.attachmentUrl(preview.id), filename: preview.filename, mime: preview.mime, size: preview.size }}
+          file={{ url: composeService.attachmentUrl(preview.id), filename: preview.filename, mime: preview.mime, size: preview.size }}
         />
       )}
       <Modal

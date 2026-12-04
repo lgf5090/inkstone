@@ -30,6 +30,7 @@ const exemptFiles = new Set([
   'src/client/features/chat/MessageParts.tsx',
   'src/client/features/development/api-tester/components/RequestBuilder.tsx',
   'src/client/features/email/ComposePanel.tsx',
+  'src/client/features/email/useEmailComposeSave.ts',
   'src/client/features/inknote/tools/RecordingPanel.tsx',
   'src/client/features/mindmap/MindmapStandaloneEditor.tsx',
   'src/client/features/mindmap/use-mindmap-document.ts',
