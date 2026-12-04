@@ -4,7 +4,7 @@ import { Modal } from '../../../../components/overlay'
 import { Button } from '../../../../components/primitives'
 import { Input } from '../../../../components/form'
 import { t } from '../../../../lib/i18n'
-import { countryFlag, countryName } from '@shared/tools/shortlinks/country'
+import { countryFlag, countryName } from '@shared/country'
 import { useShortlinksStore } from '../store'
 
 export function BreakdownModal() {

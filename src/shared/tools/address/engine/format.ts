@@ -1,0 +1,95 @@
+import { tify } from 'chinese-conv/phrase'
+import type { AddressCountryCode, AddressDisplayMode } from '../types'
+import type { CountryData, LocalizedText } from '../data/types'
+
+export function resolveText(
+  text: LocalizedText,
+  mode: AddressDisplayMode,
+  locale: 'zh-CN' | 'en-US',
+  country?: AddressCountryCode,
+): string {
+  if (mode === 'ui') {
+    return locale === 'zh-CN' ? text.zhCN : text.en
+  }
+  if (country === 'hk') return tify(text.zhCN)
+  if (country === 'cn') return text.zhCN
+  return text.native || text.en
+}
+
+/** East Asian names are shown family name first; other countries keep the given name first. */
+export function formatDisplayName(person: {
+  firstName: string
+  lastName: string
+  country: AddressCountryCode
+}): string {
+  if (person.country === 'cn' || person.country === 'hk' || person.country === 'jp') {
+    return `${person.lastName}${person.firstName}`
+  }
+  return `${person.firstName} ${person.lastName}`
+}
+
+export function resolveCountryName(
+  country: CountryData,
+  mode: AddressDisplayMode,
+  locale: 'zh-CN' | 'en-US',
+): string {
+  if (mode === 'native') {
+    return country.code === 'hk' ? tify(country.names.zhCN) : country.names.native || country.names.en
+  }
+  try {
+    const names = new Intl.DisplayNames([locale], { type: 'region' })
+    return names.of(country.iso2) || country.names.en
+  } catch {
+    return locale === 'zh-CN' ? country.names.zhCN : country.names.en
+  }
+}
+
+export function formatStreet(country: AddressCountryCode, streetName: string, houseNumber: number): string {
+  switch (country) {
+    case 'cn':
+    case 'hk':
+      return `${streetName}${houseNumber}号`
+    case 'jp':
+      return `${streetName}${houseNumber}丁目`
+    case 'tr':
+      return `${streetName} No:${houseNumber}`
+    case 'ru':
+      return `${streetName}, д. ${houseNumber}`
+    default:
+      return `${houseNumber} ${streetName}`
+  }
+}
+
+export interface AddressFormatParts {
+  country: AddressCountryCode
+  street: string
+  city: string
+  regionCode: string
+  regionName: string
+  zip: string
+  countryName: string
+}
+
+export function formatFullAddress(parts: AddressFormatParts): string {
+  switch (parts.country) {
+    case 'gb':
+      return `${parts.street}\n${parts.city}\n${parts.zip}\n${parts.countryName}`
+    case 'de':
+    case 'fr':
+      return `${parts.street}\n${parts.zip} ${parts.city}\n${parts.countryName}`
+    case 'cn':
+      return `${parts.city}${parts.street}\n${parts.regionName} ${parts.zip}\n${parts.countryName}`
+    case 'hk':
+      return `香港${parts.city}${parts.street}\n${parts.countryName}`
+    case 'jp':
+      return `〒${parts.zip}\n${parts.regionName}${parts.city}${parts.street}`
+    case 'sg':
+      return `${parts.street}\nSingapore ${parts.zip}\nSingapore`
+    case 'tr':
+      return `${parts.street}\n${parts.zip} ${parts.city} / ${parts.regionName}\n${parts.countryName}`
+    case 'ru':
+      return `${parts.zip}, ${parts.city}, ${parts.street}\n${parts.regionName}\n${parts.countryName}`
+    default:
+      return `${parts.street}\n${parts.city}, ${parts.regionCode} ${parts.zip}\n${parts.countryName}`
+  }
+}

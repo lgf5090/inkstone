@@ -1,8 +1,8 @@
 import { Suspense, lazy, useEffect } from 'react'
-import { PanelLeft, Wrench } from 'lucide-react'
+import { ChevronLeft, PanelLeft, Wrench } from 'lucide-react'
 import { LoadingBlock } from '../../components/feedback'
 import { t } from '../../lib/i18n'
-import { usePathname } from '../../lib/app-history'
+import { navigateToPath, usePathname } from '../../lib/app-history'
 import { useBreakpoint } from '../../lib/hooks'
 import { Drawer } from '../../components/overlay'
 import { IconButton } from '../../components/primitives'
@@ -20,6 +20,7 @@ const CalculatorApp = lazy(() => import('./calculator/CalculatorApp').then((m) =
 const CompareApp = lazy(() => import('./compare/CompareApp').then((m) => ({ default: m.CompareApp })))
 const NetworkPanelApp = lazy(() => import('./network-panel/NetworkPanelApp').then((m) => ({ default: m.NetworkPanelApp })))
 const PromptOptimizerApp = lazy(() => import('./prompt-optimizer/PromptOptimizerApp').then((m) => ({ default: m.PromptOptimizerApp })))
+const AddressApp = lazy(() => import('./address/AddressApp').then((m) => ({ default: m.AddressApp })))
 
 export function ToolsApp() {
   const breakpoint = useBreakpoint()
@@ -50,6 +51,11 @@ export function ToolsApp() {
     >
       {isSmallScreen && (
         <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3">
+          {isMobile && (
+            <IconButton label={t('tools.back_to_notes')} size="sm" onClick={() => navigateToPath('/')}>
+              <ChevronLeft size={16} />
+            </IconButton>
+          )}
           <Tooltip label={t('tools.sidebar.title')}>
             <IconButton
               label={t('tools.sidebar.title')}
@@ -80,7 +86,9 @@ export function ToolsApp() {
                             ? t('tools.network_panel.module_name')
                             : activeSubmodule === 'prompt_optimizer'
                               ? t('tools.prompt_optimizer.module_name')
-                              : t('tools.shortlinks.module_name')}
+                              : activeSubmodule === 'address'
+                                ? t('tools.address.module_name')
+                                : t('tools.shortlinks.module_name')}
             </span>
           </div>
         </header>
@@ -123,6 +131,7 @@ export function ToolsApp() {
             {activeSubmodule === 'compare' && <CompareApp />}
             {activeSubmodule === 'network_panel' && <NetworkPanelApp />}
             {activeSubmodule === 'prompt_optimizer' && <PromptOptimizerApp />}
+            {activeSubmodule === 'address' && <AddressApp />}
           </Suspense>
         </main>
       </div>

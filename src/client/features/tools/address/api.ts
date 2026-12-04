@@ -1,0 +1,185 @@
+import type {
+  AddressCountryCode,
+  AddressExportFormat,
+  AddressExportJob,
+  AddressFieldKey,
+  AddressHistoryEntry,
+  AddressRecord,
+  AddressSettings,
+  AddressShare,
+  AddressShareCreateResult,
+  GeneratedAddress,
+} from '@shared/tools/address/types'
+
+const BASE_URL = '/api/tools/address'
+
+const CLIENT_HEADERS = {
+  'Content-Type': 'application/json',
+  'X-Inkstone-Client': '1',
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${BASE_URL}${path}`, {
+    credentials: 'same-origin',
+    ...init,
+    headers: {
+      ...CLIENT_HEADERS,
+      ...(init.headers || {}),
+    },
+  })
+  if (!res.ok) {
+    let message = `HTTP ${res.status}`
+    try {
+      const data = await res.json() as { error?: { message?: string } | string; message?: string }
+      if (typeof data.error === 'string') message = data.error
+      else if (data.error?.message) message = data.error.message
+      else if (data.message) message = data.message
+    } catch {
+      // Keep the status line; the response was not JSON.
+    }
+    throw new Error(message)
+  }
+  const json = await res.json() as { data?: T }
+  return json.data as T
+}
+
+function queryString(params: Record<string, string | number | boolean | undefined>): string {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === '' || value === false) continue
+    query.set(key, String(value))
+  }
+  const value = query.toString()
+  return value ? `?${value}` : ''
+}
+
+export interface AddressListResult<T> {
+  items: T[]
+  total: number
+}
+
+export const addressApi = {
+  listRecords(params: {
+    query?: string
+    country?: AddressCountryCode
+    pinned?: boolean
+    sort?: 'recent' | 'oldest' | 'pinned'
+    limit?: number
+    offset?: number
+  } = {}) {
+    return request<AddressListResult<AddressRecord>>(`/records${queryString(params)}`)
+  },
+
+  getRecord(id: string) {
+    return request<AddressRecord>(`/records/${encodeURIComponent(id)}`)
+  },
+
+  createRecord(payload: {
+    label?: string
+    note?: string
+    displayMode: AddressRecord['displayMode']
+    data: GeneratedAddress
+  }) {
+    return request<AddressRecord>('/records', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  updateRecord(id: string, payload: { label?: string; note?: string; isPinned?: boolean }) {
+    return request<AddressRecord>(`/records/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  deleteRecord(id: string) {
+    return request<void>(`/records/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+
+  deleteAllRecords() {
+    return request<void>('/records', { method: 'DELETE' })
+  },
+
+  createShare(recordId: string, expiresInDays: 1 | 7 | 30) {
+    return request<AddressShareCreateResult>(`/records/${encodeURIComponent(recordId)}/share`, {
+      method: 'POST',
+      body: JSON.stringify({ expiresInDays }),
+    })
+  },
+
+  listShares(recordId?: string) {
+    return request<AddressShare[]>(`/shares${queryString({ recordId })}`)
+  },
+
+  revokeShare(token: string) {
+    return request<void>(`/shares/${encodeURIComponent(token)}`, { method: 'DELETE' })
+  },
+
+  listHistory(params: {
+    query?: string
+    country?: AddressCountryCode
+    limit?: number
+    offset?: number
+  } = {}) {
+    return request<AddressListResult<AddressHistoryEntry>>(`/history${queryString(params)}`)
+  },
+
+  appendHistory(items: GeneratedAddress[]) {
+    return request<{ inserted: number }>('/history', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    })
+  },
+
+  clearHistory() {
+    return request<void>('/history', { method: 'DELETE' })
+  },
+
+  deleteHistory(id: string) {
+    return request<void>(`/history/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+
+  createExport(payload: {
+    country: AddressCountryCode
+    regionCode?: string | null
+    displayMode: AddressRecord['displayMode']
+    locale: 'zh-CN' | 'en-US'
+    count: number
+    format: AddressExportFormat
+    fieldKeys: AddressFieldKey[]
+    seed?: string
+  }) {
+    return request<AddressExportJob>('/exports', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  listExports(params: { limit?: number; offset?: number } = {}) {
+    return request<AddressListResult<AddressExportJob>>(`/exports${queryString(params)}`)
+  },
+
+  deleteExport(id: string) {
+    return request<void>(`/exports/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+
+  deleteAllExports() {
+    return request<void>('/exports', { method: 'DELETE' })
+  },
+
+  getSettings() {
+    return request<AddressSettings>('/settings')
+  },
+
+  saveSettings(settings: Omit<AddressSettings, 'updatedAt'>) {
+    return request<AddressSettings>('/settings', {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    })
+  },
+}
+
+export function addressExportDownloadUrl(id: string): string {
+  return `${BASE_URL}/exports/${encodeURIComponent(id)}/file`
+}

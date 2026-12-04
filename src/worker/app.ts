@@ -88,6 +88,9 @@ import { toolsCompareRoutes } from './routes/tools-compare'
 import { comparePublicPageRoutes, comparePublicRoutes } from './routes/tools-compare-public'
 import { toolsNetworkPanelRoutes } from './routes/tools-network-panel'
 import { toolsPromptOptimizerRoutes } from './routes/tools-prompt-optimizer'
+import { toolsAddressRoutes } from './routes/tools-address'
+import { toolsAddressExportRoutes } from './routes/tools-address-exports'
+import { toolsAddressPublicPageRoutes } from './routes/tools-address-public'
 import { developmentDatabaseRoutes } from './routes/development-database'
 import { developmentXgetRoutes } from './routes/development-xget'
 import { isXgetProxyPath } from './development/xget/paths'
@@ -366,6 +369,8 @@ export function createApp() {
   app.route('/api/tools/compare', toolsCompareRoutes)
   app.route('/api/tools/network-panel', toolsNetworkPanelRoutes)
   app.route('/api/tools/prompt-optimizer', toolsPromptOptimizerRoutes)
+  app.route('/api/tools/address', toolsAddressRoutes)
+  app.route('/api/tools/address', toolsAddressExportRoutes)
   app.route('/api/development/database', developmentDatabaseRoutes)
   app.route('/api/development/xget', developmentXgetRoutes)
   app.route('/api/development/api-tester', developmentApiTesterRoutes)
@@ -433,6 +438,7 @@ export function createApp() {
   app.route('/clouddrive/dav', clouddriveDavServerRoutes)
   app.route('/', scriptshubPublicRoutes)
   app.route('/tc', comparePublicPageRoutes)
+  app.route('/tools/address/s', toolsAddressPublicPageRoutes)
   app.route('/', toolsShortlinksRedirectRoutes)
   app.route('/', mcpAuthorizeRoutes)
 

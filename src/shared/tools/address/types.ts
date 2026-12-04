@@ -1,0 +1,223 @@
+/** Shared contracts for the address generator tool. */
+
+export type AddressCountryCode =
+  | 'us'
+  | 'ca'
+  | 'gb'
+  | 'au'
+  | 'de'
+  | 'fr'
+  | 'cn'
+  | 'hk'
+  | 'jp'
+  | 'sg'
+  | 'tr'
+  | 'ru'
+
+export type AddressDisplayMode = 'ui' | 'native'
+
+export type AddressNavView = 'generator' | 'favorites' | 'history' | 'batch' | 'settings'
+
+export type AddressFieldGroup =
+  | 'basic'
+  | 'address'
+  | 'contact'
+  | 'identity'
+  | 'payment'
+  | 'work'
+  | 'online'
+  | 'physical'
+  | 'device'
+  | 'education'
+
+export type AddressFieldKey =
+  | 'firstName'
+  | 'lastName'
+  | 'gender'
+  | 'birthday'
+  | 'title'
+  | 'hairColor'
+  | 'street'
+  | 'city'
+  | 'state'
+  | 'stateCode'
+  | 'zip'
+  | 'country'
+  | 'fullAddress'
+  | 'phone'
+  | 'email'
+  | 'fax'
+  | 'tempEmail'
+  | 'idLabel'
+  | 'idNumber'
+  | 'passportNumber'
+  | 'cardBrand'
+  | 'cardNumber'
+  | 'cardExpiry'
+  | 'cardCvv'
+  | 'occupation'
+  | 'companyName'
+  | 'companySize'
+  | 'employmentStatus'
+  | 'monthlySalary'
+  | 'username'
+  | 'password'
+  | 'personalHomepage'
+  | 'securityQuestion'
+  | 'securityAnswer'
+  | 'height'
+  | 'weight'
+  | 'bloodType'
+  | 'os'
+  | 'guid'
+  | 'userAgent'
+  | 'educationLevel'
+
+/** Every field is generated; the field selection only controls display and export. */
+export interface GeneratedAddress {
+  country: AddressCountryCode
+  countryName: string
+  regionCode: string
+  regionName: string
+  state: string
+  stateCode: string
+  city: string
+  street: string
+  zip: string
+  fullAddress: string
+
+  firstName: string
+  lastName: string
+  gender: 'male' | 'female'
+  birthday: string
+  title: string
+  hairColor: string
+
+  phone: string
+  email: string
+  fax: string
+  tempEmail: string
+
+  idLabel: string
+  idNumber: string
+  passportNumber: string
+
+  cardBrand: string
+  cardNumber: string
+  cardExpiry: string
+  cardCvv: string
+
+  occupation: string
+  companyName: string
+  companySize: string
+  employmentStatus: string
+  monthlySalary: string
+
+  username: string
+  password: string
+  personalHomepage: string
+  securityQuestion: string
+  securityAnswer: string
+
+  height: string
+  weight: string
+  bloodType: string
+
+  os: string
+  guid: string
+  userAgent: string
+
+  educationLevel: string
+
+  seed: string
+  generatedAt: number
+}
+
+export interface AddressRecord {
+  id: string
+  label: string
+  note: string
+  isPinned: boolean
+  country: AddressCountryCode
+  regionCode: string
+  displayMode: AddressDisplayMode
+  data: GeneratedAddress
+  createdAt: number
+  updatedAt: number
+}
+
+export interface AddressHistoryEntry {
+  id: string
+  country: AddressCountryCode
+  regionCode: string
+  displayMode: AddressDisplayMode
+  data: GeneratedAddress
+  createdAt: number
+}
+
+export interface AddressShare {
+  token: string
+  recordId: string
+  expiresAt: number
+  revokedAt: number
+  createdAt: number
+}
+
+/** A public share never carries identity, payment, password or device identifiers. */
+export type AddressShareSnapshot = Omit<
+  GeneratedAddress,
+  | 'idLabel'
+  | 'idNumber'
+  | 'cardNumber'
+  | 'cardCvv'
+  | 'password'
+  | 'securityAnswer'
+  | 'guid'
+  | 'userAgent'
+>
+
+export type AddressExportFormat = 'csv' | 'json' | 'txt'
+
+export interface AddressExportJob {
+  id: string
+  country: AddressCountryCode
+  regionCode: string
+  format: AddressExportFormat
+  count: number
+  fieldKeys: AddressFieldKey[]
+  fileSize: number
+  createdAt: number
+  downloadUrl: string
+}
+
+export interface AddressSettings {
+  defaultCountry: AddressCountryCode
+  defaultRegion: string
+  displayMode: AddressDisplayMode
+  fieldKeys: AddressFieldKey[]
+  autoSaveHistory: boolean
+  historyRetentionDays: number
+  shareExpiryDays: number
+  defaultExportFormat: AddressExportFormat
+  updatedAt: number
+}
+
+export interface AddressGenerationOptions {
+  country: AddressCountryCode
+  regionCode?: string | null
+  displayMode: AddressDisplayMode
+  seed?: string
+  locale: 'zh-CN' | 'en-US'
+}
+
+export interface AddressBatchOptions extends AddressGenerationOptions {
+  count: number
+  fieldKeys: AddressFieldKey[]
+  format: AddressExportFormat
+}
+
+export interface AddressShareCreateResult {
+  token: string
+  url: string
+  expiresAt: number
+}

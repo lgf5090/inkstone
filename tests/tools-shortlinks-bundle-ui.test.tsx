@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { initI18n, localeTag, t } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement } from '../src/client/lib/test-render'
-import { countryName } from '../src/shared/tools/shortlinks/country'
+import { countryName } from '../src/shared/country'
 import type { BundleStats, ShortLink, ShortLinkBundle } from '../src/shared/tools/shortlinks/types'
 import { BundlesView } from '../src/client/features/tools/shortlinks/BundlesView'
 import { CreateBundleModal } from '../src/client/features/tools/shortlinks/modals/CreateBundleModal'

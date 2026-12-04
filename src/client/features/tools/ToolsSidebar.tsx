@@ -31,6 +31,7 @@ import {
   LayoutTemplate,
   LineChart,
   Link2,
+  MapPin,
   PanelLeft,
   PanelLeftClose,
   Lock,
@@ -59,6 +60,7 @@ import {
   toolsPathForSubmodule,
   type CalculatorNavView,
   type PromptOptimizerNavView,
+  type AddressNavView,
   type ColorNavView,
   type CompareNavView,
   type IdPhotoNavView,
@@ -143,6 +145,14 @@ const PROMPT_OPTIMIZER_NAV_SLOTS: readonly { id: PromptOptimizerNavView; labelKe
   { id: 'templates', labelKey: 'tools.prompt_optimizer.nav.templates', icon: LayoutTemplate },
   { id: 'history', labelKey: 'tools.prompt_optimizer.nav.history', icon: History },
   { id: 'settings', labelKey: 'tools.prompt_optimizer.nav.settings', icon: Settings },
+]
+
+const ADDRESS_NAV_SLOTS: readonly { id: AddressNavView; labelKey: MessageKey; icon: ComponentType<{ size?: number; className?: string }> }[] = [
+  { id: 'generator', labelKey: 'tools.address.nav.generator', icon: Globe },
+  { id: 'favorites', labelKey: 'tools.address.nav.favorites', icon: Star },
+  { id: 'history', labelKey: 'tools.address.nav.history', icon: History },
+  { id: 'batch', labelKey: 'tools.address.nav.batch', icon: Layers },
+  { id: 'settings', labelKey: 'tools.address.nav.settings', icon: Settings },
 ]
 
 const NETWORK_PANEL_NAV_SLOTS: readonly { id: NetworkPanelNavView; labelKey: MessageKey; icon: ComponentType<{ size?: number; className?: string }> }[] = [
@@ -241,6 +251,10 @@ export function ToolsSidebar({
   const togglePromptOptimizerModuleExpanded = useToolsStore((s) => s.togglePromptOptimizerModuleExpanded)
   const activePromptOptimizerView = useToolsStore((s) => s.activePromptOptimizerView)
   const setActivePromptOptimizerView = useToolsStore((s) => s.setActivePromptOptimizerView)
+  const addressModuleExpanded = useToolsStore((s) => s.addressModuleExpanded)
+  const toggleAddressModuleExpanded = useToolsStore((s) => s.toggleAddressModuleExpanded)
+  const activeAddressView = useToolsStore((s) => s.activeAddressView)
+  const setActiveAddressView = useToolsStore((s) => s.setActiveAddressView)
   const networkPanelModuleExpanded = useToolsStore((s) => s.networkPanelModuleExpanded)
   const toggleNetworkPanelModuleExpanded = useToolsStore((s) => s.toggleNetworkPanelModuleExpanded)
   const activeNetworkPanelView = useToolsStore((s) => s.activeNetworkPanelView)
@@ -313,6 +327,13 @@ export function ToolsSidebar({
   const handleNetworkPanelSlotClick = (slotId: NetworkPanelNavView) => {
     openSubmodule('network_panel')
     setActiveNetworkPanelView(slotId)
+    onNavigate?.()
+  }
+
+  const handleAddressSlotClick = (slotId: AddressNavView) => {
+    setActiveSubmodule('address')
+    setActiveAddressView(slotId)
+    navigateToAddress(toolsPathForSubmodule('address'), `view=${slotId}`)
     onNavigate?.()
   }
 
@@ -457,6 +478,19 @@ export function ToolsSidebar({
               }}
             >
               <Sparkles size={16} />
+            </IconButton>
+          </Tooltip>
+          <Tooltip label={t('tools.address.module_name')} side="right">
+            <IconButton
+              label={t('tools.address.module_name')}
+              size="sm"
+              active={activeSubmodule === 'address'}
+              onClick={() => {
+                openSubmodule('address')
+                onExpand?.()
+              }}
+            >
+              <MapPin size={16} />
             </IconButton>
           </Tooltip>
         </div>
@@ -991,6 +1025,60 @@ export function ToolsSidebar({
                     type="button"
                     aria-current={isSelected ? 'page' : undefined}
                     onClick={() => handlePromptOptimizerSlotClick(slot.id)}
+                    className={cn(
+                      'flex w-full items-center gap-2 rounded-[var(--r-sm)] px-2 py-1.5 text-[length:var(--text-12)] text-[var(--text-secondary)]',
+                      'transition-[background-color,color] duration-[var(--dur-fast)] ease-[var(--ease-out)]',
+                      'hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+                      isSelected &&
+                        'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]',
+                    )}
+                  >
+                    <Icon size={14} className="shrink-0" />
+                    <span className="truncate">{t(slot.labelKey)}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <button
+            type="button"
+            aria-expanded={addressModuleExpanded}
+            onClick={toggleAddressModuleExpanded}
+            className={cn(
+              'flex w-full items-center justify-between gap-2 rounded-[var(--r-md)] px-2.5 py-1.5 text-[length:var(--text-13)] font-medium text-[var(--text-secondary)]',
+              'transition-[background-color,color] duration-[var(--dur-fast)] ease-[var(--ease-out)]',
+              'hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+              activeSubmodule === 'address' && 'text-[var(--text-primary)]',
+            )}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className={cn(
+                  'transition-transform duration-[var(--dur-fast)]',
+                  addressModuleExpanded ? 'rotate-90' : 'rotate-0',
+                )}
+              >
+                <ChevronRight size={14} className="shrink-0 text-[var(--text-tertiary)]" />
+              </span>
+              <MapPin size={16} className="shrink-0 text-[var(--accent)]" />
+              <span className="truncate">{t('tools.address.module_name')}</span>
+            </div>
+          </button>
+
+          {addressModuleExpanded && (
+            <div className="mt-1 ml-4 space-y-0.5 border-l border-[var(--border-subtle)] pl-2">
+              {ADDRESS_NAV_SLOTS.map((slot) => {
+                const Icon = slot.icon
+                const isSelected = activeSubmodule === 'address' && activeAddressView === slot.id
+                return (
+                  <button
+                    key={slot.id}
+                    type="button"
+                    aria-current={isSelected ? 'page' : undefined}
+                    onClick={() => handleAddressSlotClick(slot.id)}
                     className={cn(
                       'flex w-full items-center gap-2 rounded-[var(--r-sm)] px-2 py-1.5 text-[length:var(--text-12)] text-[var(--text-secondary)]',
                       'transition-[background-color,color] duration-[var(--dur-fast)] ease-[var(--ease-out)]',

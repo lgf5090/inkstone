@@ -5,7 +5,7 @@
  * opened Short Links. These cases pin the path-to-module reading and the path the sidebar links with.
  */
 import { describe, expect, it } from 'vitest'
-import { calculatorViewFromSearch, toolsPathForSubmodule, toolsSubmoduleFromPath } from './store'
+import { addressViewFromSearch, calculatorViewFromSearch, toolsPathForSubmodule, toolsSubmoduleFromPath } from './store'
 import { promptOptimizerViewFromSearch } from './prompt-optimizer/store'
 
 describe('tools submodule routing', () => {
@@ -14,6 +14,7 @@ describe('tools submodule routing', () => {
     expect(toolsSubmoduleFromPath('/tools/qrcode/story')).toBe('qrcode')
     expect(toolsSubmoduleFromPath('/tools/calculator?view=graph')).toBe('calculator')
     expect(toolsSubmoduleFromPath('/tools/shortlinks')).toBe('shortlinks')
+    expect(toolsSubmoduleFromPath('/tools/address?view=favorites')).toBe('address')
   })
 
   it('leaves the bare tools address to the remembered module', () => {
@@ -23,7 +24,7 @@ describe('tools submodule routing', () => {
   })
 
   it('links every module back with the address it can be read from', () => {
-    for (const submodule of ['password', 'qrcode', 'id_photo', 'color', 'shortlinks', 'calculator', 'compare', 'network_panel', 'prompt_optimizer'] as const) {
+    for (const submodule of ['password', 'qrcode', 'id_photo', 'color', 'shortlinks', 'calculator', 'compare', 'network_panel', 'prompt_optimizer', 'address'] as const) {
       expect(toolsSubmoduleFromPath(toolsPathForSubmodule(submodule))).toBe(submodule)
     }
   })
@@ -35,6 +36,15 @@ describe('prompt optimizer view routing', () => {
     expect(promptOptimizerViewFromSearch('?view=pro_multi')).toBe('pro_multi')
     expect(promptOptimizerViewFromSearch('?view=not-a-view')).toBeNull()
     expect(promptOptimizerViewFromSearch('')).toBeNull()
+  })
+})
+
+describe('address view routing', () => {
+  it('reads the view an address query names', () => {
+    expect(addressViewFromSearch('?view=favorites')).toBe('favorites')
+    expect(addressViewFromSearch('?view=batch')).toBe('batch')
+    expect(addressViewFromSearch('?view=not-a-view')).toBeNull()
+    expect(addressViewFromSearch('')).toBeNull()
   })
 })
 
