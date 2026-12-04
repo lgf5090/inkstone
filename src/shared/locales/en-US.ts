@@ -3859,6 +3859,7 @@ const CORE_MESSAGES = {
     "sidebar.calendar_zodiac_value0": "Year of {value0}",
     "sidebar.diary_tag": "diary",
     "sidebar.diary_title_value0": "Diary {value0}",
+    "sidebar.open_today_diary": "Open today's diary",
     "sidebar.diary_ai.menu": "Diary assistant",
     "sidebar.diary_ai.summarize": "Summarize today",
     "sidebar.diary_ai.plan": "Plan tomorrow",

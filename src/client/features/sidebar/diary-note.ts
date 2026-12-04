@@ -45,3 +45,21 @@ export async function createDiaryNote(key: string): Promise<string | null> {
 export function diaryTitlesFor(key: string): string[] {
   return [...new Set(localizedParams('sidebar.diary_title_value0', { value0: key }))]
 }
+
+/**
+ * Today's diary, opened where it already exists.
+ *
+ * The calendar answers the same question by walking its own day rows, which a command has no access
+ * to; looking the note up by title keeps the two from making a second diary for a day that has one.
+ */
+export async function openTodayDiary(now = new Date()): Promise<string | null> {
+  const key = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const titles = diaryTitlesFor(key)
+  const existing = Object.values(useNotes.getState().notes)
+    .find((note) => !note.deletedAt && titles.includes(note.title))
+  if (existing) {
+    await useNotes.getState().openNote(existing.id)
+    return existing.id
+  }
+  return createDiaryNote(key)
+}

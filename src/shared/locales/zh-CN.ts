@@ -3853,6 +3853,7 @@ const ZH_CORE_MESSAGES = {
     "sidebar.calendar_zodiac_value0": "属{value0}",
     "sidebar.diary_tag": "日记",
     "sidebar.diary_title_value0": "日记《{value0}》",
+    "sidebar.open_today_diary": "打开今日日记",
     "sidebar.diary_ai.menu": "日记助手",
     "sidebar.diary_ai.summarize": "总结今天",
     "sidebar.diary_ai.plan": "规划明天",

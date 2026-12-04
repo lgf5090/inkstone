@@ -15726,6 +15726,7 @@ const allowed = new Map([
     "/** The title a day's diary is written under, in the interface's current language. */",
     "/**\n * Make the diary for one day and open it.\n *\n * The id comes back because a caller may have more to do with the note than look at it — the diary's\n * AI entries write into the one they just made. A day already has a diary in another language? Then\n * this is a new one: the caller that cares about that is the calendar, which looks the day up first.\n */",
     "/** The diary titles a day may already have been written under, current language first. */",
+    "/**\n * Today's diary, opened where it already exists.\n *\n * The calendar answers the same question by walking its own day rows, which a command has no access\n * to; looking the note up by title keeps the two from making a second diary for a day that has one.\n */",
   ]],
   ["src/client/features/sidebar/navigation.test.ts", [
     "// No layout in jsdom, but the class is the whole story here: the strip already",
