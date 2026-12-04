@@ -1001,6 +1001,9 @@ const allowed = new Map([
   ["src/client/editor/emoji-completion.test.ts", [
     "// jsdom has no Range.getClientRects, which CodeMirror's measurement needs once a view is attached.",
   ]],
+  ["src/client/editor/exit.ts", [
+    "/**\n * Hands the keyboard back to the toolbar that belongs to this editor.\n *\n * The editor claims Tab for indentation, so a reader who arrived by keyboard has no other way out of\n * the content. Escape is bound below the completion and search keymaps, which pass on the key when\n * they have nothing open, so this only runs when nothing else wanted it. The search for the toolbar\n * starts at the editor and climbs, because a split view puts two of them on one page and the one\n * above *this* editor is the one the reader expects.\n */",
+  ]],
   ["src/client/editor/link-hover-plugin.test.ts", [
     "// The plugin measures the caret inside `requestMeasure`, which waits for a frame, so a test that",
     "// expects a proposal has to wait for *that* rather than for a slice of time: 40ms starved at low",

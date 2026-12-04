@@ -1445,6 +1445,7 @@ const ZH_CORE_MESSAGES = {
     "email.errors.unknown": "出现错误，请重试。",
     "editor.create_new_note": "创建新笔记",
     "editor.start_writing": "开始写点什么…",
+    "editor.content_label": "笔记正文",
     "editor.tab_1": "标签 1",
     "editor.tab_2": "标签 2",
     "editor.timeline_node": "事件",

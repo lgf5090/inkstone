@@ -10,6 +10,7 @@ import type { EditorSettings } from '@shared/types';
 import { cn } from '../lib/cn';
 import { useThemeDark } from '../lib/hooks';
 import { editorTheme } from './theme';
+import { leaveEditor } from './exit';
 import { focusModePlugin, markdownDecorations, setFocusMode, typewriterPlugin } from './decorations';
 import { codeFenceSource, emojiSource, containerDirectiveSource, slashCommandSource, tagSource, wikiLinkSource, type CompletionSources } from './completion';
 import { taskFieldSource } from './task-completion';
@@ -205,7 +206,7 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
             EditorView.lineWrapping,
             placeholderCompartment.current.of([
                 placeholderExt(placeholder),
-                EditorView.contentAttributes.of({ 'aria-label': placeholder }),
+                EditorView.contentAttributes.of({ 'aria-label': t("editor.content_label") }),
             ]),
             search({ top: true }),
             autocompletion({
@@ -249,6 +250,7 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
                 ...editorKeymap,
             ]),
             keymap.of([...closeBracketsKeymap, ...completionKeymap, ...searchKeymap, ...historyKeymap]),
+            keymap.of([{ key: 'Escape', run: leaveEditor }]),
             keymap.of(defaultKeymap),
             keymap.of([indentWithTab]),
             lineNumbersCompartment.current.of(
@@ -510,7 +512,7 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
         view.dispatch({
             effects: placeholderCompartment.current.reconfigure([
                 placeholderExt(placeholder),
-                EditorView.contentAttributes.of({ 'aria-label': placeholder }),
+                EditorView.contentAttributes.of({ 'aria-label': t("editor.content_label") }),
             ]),
         });
     }, [placeholder]);

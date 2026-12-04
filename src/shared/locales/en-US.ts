@@ -1451,6 +1451,7 @@ const CORE_MESSAGES = {
     "email.errors.unknown": "Something went wrong. Try again.",
     "editor.create_new_note": "Create new note",
     "editor.start_writing": "Start writing…",
+    "editor.content_label": "Note body",
     "editor.tab_1": "Tab 1",
     "editor.tab_2": "Tab 2",
     "editor.timeline_node": "Event",
