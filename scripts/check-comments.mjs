@@ -806,6 +806,8 @@ const allowed = new Map([
     "/** The reader typed the Quick Ask trigger at the start of an empty line. */",
     "/** Inline Tab completion, when the reader has switched it on. */",
     "/**\n         * The trigger never becomes text.\n         *\n         * Removing it after the fact raced the host's `value` prop: the editor removed the sigil, React\n         * re-applied the content it still held, and the reader saw the trigger sitting under the panel they\n         * had just opened. A capturing listener runs before CodeMirror's own input handling, so the\n         * character is refused before the document — or the host's copy of it — ever contains it.\n         */",
+    "// The store echoes back the text this editor just emitted; reading the whole document to",
+    "// discover that would copy it once more on every keystroke.",
   ]],
   ["src/client/editor/EditorColorMenu.tsx", [
     "/** What the button already stands for, so reopening the panel points at it rather than at nothing. */",

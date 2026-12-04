@@ -122,7 +122,7 @@ class CompletionRunner {
         ...(options.modelId ? { modelId: options.modelId } : {}),
         maxOutputTokens: 120,
         timeoutMs: 15_000,
-      })
+      }, { signal: controller.signal })
       if (controller.signal.aborted || sequence !== this.sequence) return
       const text = answer.text.trim()
       if (!text) return

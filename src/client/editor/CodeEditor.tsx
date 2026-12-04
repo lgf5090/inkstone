@@ -108,6 +108,7 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
     const tagMenuRef = useRef<(request: TagMenuRequest | null) => void>(() => {});
     tagMenuRef.current = setTagMenu;
     const viewRef = useRef<EditorView | null>(null);
+    const emittedRef = useRef<string | null>(null);
 
     const cbRef = useRef({ onChange, onScroll, onCursorLine, onSelectionChange, sources, handlers, onHeadings, noteTitle, onRequestContextMenu, quickAskTrigger, onQuickAskTrigger, templaterHighlight, templaterIntellisenseRender, templaterUserScripts });
     cbRef.current = { onChange, onScroll, onCursorLine, onSelectionChange, sources, handlers, onHeadings, noteTitle, onRequestContextMenu, quickAskTrigger, onQuickAskTrigger, templaterHighlight, templaterIntellisenseRender, templaterUserScripts };
@@ -261,7 +262,9 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
             EditorView.updateListener.of((update) => {
                 const external = update.transactions.some((transaction) => transaction.annotation(externalValueUpdate));
                 if (update.docChanged && !external) {
-                    cbRef.current.onChange(update.state.doc.toString());
+                    const next = update.state.doc.toString();
+                    emittedRef.current = next;
+                    cbRef.current.onChange(next);
                     // The old range no longer describes the same words. Hiding the bar is more honest than
                     // moving it over text the reader did not select.
                     cbRef.current.onSelectionChange?.(null);
@@ -521,6 +524,10 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
         const view = viewRef.current;
         if (!view)
             return;
+        // The store echoes back the text this editor just emitted; reading the whole document to
+        // discover that would copy it once more on every keystroke.
+        if (value === emittedRef.current)
+            return;
         const current = view.state.doc.toString();
         if (current === value)
             return;
@@ -529,6 +536,7 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
             selection: { anchor: Math.min(view.state.selection.main.anchor, value.length) },
             annotations: externalValueUpdate.of(true),
         });
+        emittedRef.current = value;
     }, [value]);
 
     useEffect(() => {
