@@ -95,6 +95,19 @@ describe('settings panel responsiveness', () => {
     expect(onClose).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps one section in the tab order and walks the list with arrows', async () => {
+    await act(() => root.render(createElement(SettingsPanel, { onClose: vi.fn() })))
+    const list = document.querySelector<HTMLElement>('[data-settings-sections]')!
+    const buttons = [...list.querySelectorAll<HTMLButtonElement>('[data-settings-section]')]
+    expect(buttons.filter((button) => button.tabIndex === 0)).toHaveLength(1)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+    buttons[0]!.focus()
+    await act(() => list.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+    expect(document.activeElement).toBe(buttons[1])
+  })
+
   it('keeps the section list scrollable so the last section stays reachable', async () => {
     await act(() => root.render(createElement(SettingsPanel, { onClose: vi.fn() })))
     const dialog = document.querySelector('[role="dialog"]')!
@@ -169,6 +182,14 @@ describe('settings search', () => {
     await act(() => root.render(createElement(SettingsPanel, { onClose: vi.fn() })))
     await typeQuery('nosuchsettinganywhere')
     expect(document.querySelector('[role="dialog"]')!.textContent).toContain(t('settings.search_no_results'))
+  })
+
+  it('announces the number of matches in a labelled region', async () => {
+    await act(() => root.render(createElement(SettingsPanel, { onClose: vi.fn() })))
+    await typeQuery(t('settings.theme'))
+    const region = document.querySelector('[role="region"]')!
+    expect(region.getAttribute('aria-label')).toBe(t('settings.search_results'))
+    expect(region.querySelector('[aria-live="polite"]')).not.toBeNull()
   })
 
   it('jumps to a setting in a section that has not been opened yet', async () => {

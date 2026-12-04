@@ -109,6 +109,8 @@ export function SettingsPanel({ onClose }: {
     const groups = useMemo(() => SECTIONS
       .map((item) => ({ item, rows: hits.filter((hit) => hit.entry.section === item.id) }))
       .filter((group) => group.rows.length > 0), [hits]);
+    const visibleSections = searching ? SECTIONS.filter((item) => counts.has(item.id)) : SECTIONS;
+    const focusableSection = visibleSections.some((item) => item.id === section) ? section : visibleSections[0]?.id;
     const titleId = useId();
     const focusSearch = () => {
         searchRef.current?.focus();
@@ -177,6 +179,10 @@ export function SettingsPanel({ onClose }: {
             node.dataset.settingsTarget = kind;
             window.setTimeout(() => { delete node.dataset.settingsTarget; }, TARGET_FLASH_MS);
         };
+        const openAncestors = (row: HTMLElement) => {
+            for (let details = row.closest('details'); details; details = details.parentElement?.closest('details') ?? null)
+                details.open = true;
+        };
         const attempt = () => {
             const page = panelRef.current?.querySelector<HTMLElement>(`[data-settings-page="${target.page}"]`);
             const row = page
@@ -184,6 +190,7 @@ export function SettingsPanel({ onClose }: {
                     .find((node) => node.dataset.settingTitle === target.title)
                 : null;
             if (row) {
+                openAncestors(row);
                 flash(row, 'row', true);
                 setTarget(null);
                 return;
@@ -221,8 +228,24 @@ export function SettingsPanel({ onClose }: {
                 </IconButton>
               : null}/>
           </div>
-          <div data-settings-sections="" className="flex gap-1 overflow-x-auto pb-1 md:block md:min-h-0 md:space-y-px md:overflow-y-auto md:overscroll-contain md:pb-0 md:pr-1 md:[scrollbar-gutter:stable]">
-            {(searching ? SECTIONS.filter((item) => counts.has(item.id)) : SECTIONS).map((item) => (<button key={item.id} type="button" aria-current={section === item.id && !searching ? 'page' : undefined} onPointerEnter={() => warmSettingsSection(item.id)} onFocus={() => warmSettingsSection(item.id)} onClick={() => {
+          <div data-settings-sections="" onKeyDown={(event) => {
+            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End')
+                return;
+            const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')];
+            const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+            if (index < 0)
+                return;
+            const next = event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                    ? buttons.length - 1
+                    : event.key === 'ArrowDown'
+                        ? (index + 1) % buttons.length
+                        : (index - 1 + buttons.length) % buttons.length;
+            event.preventDefault();
+            buttons[next]?.focus();
+        }} className="flex gap-1 overflow-x-auto pb-1 md:block md:min-h-0 md:space-y-px md:overflow-y-auto md:overscroll-contain md:pb-0 md:pr-1 md:[scrollbar-gutter:stable]">
+            {visibleSections.map((item) => (<button key={item.id} type="button" data-settings-section={item.id} tabIndex={item.id === focusableSection ? 0 : -1} aria-current={section === item.id && !searching ? 'page' : undefined} onPointerEnter={() => warmSettingsSection(item.id)} onFocus={() => warmSettingsSection(item.id)} onClick={() => {
               setQuery('');
               selectSection(item.id);
             }} className={cn('flex h-10 shrink-0 items-center gap-2 rounded-[var(--r-md)] px-2.5 text-left text-[length:var(--text-12-5)] md:h-[30px] md:w-full md:gap-2.5 md:px-2', 'transition-colors duration-[var(--dur-fast)]', section === item.id && !searching
@@ -262,7 +285,7 @@ export function SettingsPanel({ onClose }: {
             </Tooltip>
           </header>
 
-          {searching && <div ref={resultsRef} aria-label={t("settings.search_results")} onKeyDown={(event) => {
+          {searching && <div ref={resultsRef} role="region" aria-label={t("settings.search_results")} onKeyDown={(event) => {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 if (focusResults(event.key === 'ArrowDown' ? 1 : -1))
                     event.preventDefault();
@@ -275,7 +298,7 @@ export function SettingsPanel({ onClose }: {
             {hits.length === 0
               ? <p className="py-10 text-center text-[length:var(--text-12-5)] text-[var(--text-tertiary)]">{t("settings.search_no_results")}</p>
               : <>
-                  <p className="mb-3 text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t("settings.search_found", { count: hits.length })}</p>
+                  <p aria-live="polite" className="mb-3 text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t("settings.search_found", { count: hits.length })}</p>
                   {groups.map((group) => (<section key={group.item.id} className="mb-4 last:mb-0">
                       <h3 className="mb-1 flex items-center gap-1.5 text-[length:var(--text-11)] font-semibold tracking-[0.06em] text-[var(--text-quaternary)]">
                         <span className="shrink-0">{group.item.icon}</span>
