@@ -86,8 +86,12 @@ export const xgetApi = {
       method: 'POST',
       body: { token },
     }),
-  getStats: (days: XgetStatsRange) =>
-    requestData<XgetStatsSummary>(`/stats/summary?days=${encodeURIComponent(String(days))}`),
+  getStats: (days: XgetStatsRange, category: string = 'all') =>
+    requestData<XgetStatsSummary>(
+      `/stats/summary?days=${encodeURIComponent(String(days))}&category=${encodeURIComponent(category)}`,
+    ),
+  clearStats: () =>
+    requestData<{ cleared: boolean }>('/stats', { method: 'DELETE' }),
   getAudit: (options: { limit?: number; offset?: number; action?: string } = {}) => {
     const params = new URLSearchParams()
     params.set('limit', String(options.limit ?? 20))

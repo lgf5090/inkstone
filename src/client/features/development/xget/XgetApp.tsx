@@ -231,7 +231,12 @@ export function XgetApp() {
           />
 
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            {view === 'stats' && <StatsView onBrowsePlatforms={() => selectCategory(activeCategory)} />}
+            {view === 'stats' && (
+            <StatsView
+              onBrowsePlatforms={() => selectCategory(activeCategory)}
+              canManage={settings?.can_manage ?? false}
+            />
+          )}
 
             {view === 'platforms' && (
               <div>

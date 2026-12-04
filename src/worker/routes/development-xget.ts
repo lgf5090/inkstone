@@ -13,7 +13,9 @@ import {
   XgetTokenSchema,
   XgetTokenTestSchema,
 } from '@shared/development/xget/schemas'
+import { XGET_CATEGORIES } from '@shared/development/xget/types'
 import type {
+  XgetCategory,
   XgetConfigOverrides,
   XgetSettingsConfig,
   XgetStatsSummary,
@@ -41,7 +43,13 @@ import {
   writeXgetOverrides,
   writeXgetTokenHash,
 } from '../development/xget/settings'
-import { readStatsSummary, recordCacheStat, recordProxyStat } from '../development/xget/stats'
+import {
+  clearXgetStats,
+  readStatsRows,
+  readStatsSummary,
+  recordCacheStat,
+  recordProxyStat,
+} from '../development/xget/stats'
 import { isXgetProxyPath } from '../development/xget/paths'
 import { normalizeMethods, normalizeOrigins } from '../development/xget/settings-validation'
 import { addCorsHeaders, addSecurityHeaders } from '../development/xget/lib/utils/security'
@@ -344,23 +352,72 @@ settingsRoutes.post('/token/test', async (c) => {
 const statsRoutes = new Hono<AppBindings>()
 statsRoutes.use('*', requireAuth)
 
-statsRoutes.get('/summary', async (c) => {
+function parseStatsDays(c: Context<AppBindings>): number | null {
   const raw = c.req.query('days')
-  let days: number | null = null
-  if (raw !== undefined && raw !== '' && raw !== 'all') {
-    const parsed = Number(raw)
-    if (!Number.isInteger(parsed) || parsed < 1 || parsed > XGET_STATS_MAX_DAYS) {
-      throw new ApiError(
-        400,
-        'xget_invalid_days',
-        `days must be an integer between 1 and ${XGET_STATS_MAX_DAYS}, or all`,
-        { max: XGET_STATS_MAX_DAYS },
-      )
-    }
-    days = parsed
+  if (raw === undefined || raw === '' || raw === 'all') return null
+  const parsed = Number(raw)
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > XGET_STATS_MAX_DAYS) {
+    throw new ApiError(
+      400,
+      'xget_invalid_days',
+      `days must be an integer between 1 and ${XGET_STATS_MAX_DAYS}, or all`,
+      { max: XGET_STATS_MAX_DAYS },
+    )
   }
-  const summary: XgetStatsSummary = await readStatsSummary(c.env.DB, days)
+  return parsed
+}
+
+function parseStatsCategory(c: Context<AppBindings>): XgetCategory | null {
+  const raw = c.req.query('category')
+  if (raw === undefined || raw === '' || raw === 'all') return null
+  const category = XGET_CATEGORIES.find((entry) => entry === raw)
+  if (!category) {
+    throw new ApiError(
+      400,
+      'bad_request',
+      `category must be one of ${XGET_CATEGORIES.join(', ')}`,
+    )
+  }
+  return category
+}
+
+statsRoutes.get('/summary', async (c) => {
+  const summary: XgetStatsSummary = await readStatsSummary(
+    c.env.DB,
+    parseStatsDays(c),
+    parseStatsCategory(c),
+  )
   return c.json({ ok: true, data: summary })
+})
+
+statsRoutes.get('/export', async (c) => {
+  const days = parseStatsDays(c)
+  const category = parseStatsCategory(c)
+  const rows = await readStatsRows(c.env.DB, days, category)
+  const body = [
+    'day,platform,ok,count',
+    ...rows.map((row) => `${row.day},${row.platform},${row.ok},${row.count}`),
+  ].join('\n')
+  const headers = addSecurityHeaders(
+    new Headers({
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="xget-stats-${days ?? 'all'}.csv"`,
+      'Cache-Control': 'private, no-store',
+    }),
+  )
+  return new Response(`${body}\n`, { status: 200, headers })
+})
+
+statsRoutes.delete('/', async (c) => {
+  requireOwner(c)
+  const now = Date.now()
+  await clearXgetStats(c.env.DB)
+  await recordXgetAudit(c.env.DB, {
+    at: now,
+    actor: `user:${c.get('userId')}`,
+    action: 'stats.clear',
+  })
+  return c.json({ ok: true, data: { cleared: true } })
 })
 
 developmentXgetRoutes.route('/settings', settingsRoutes)

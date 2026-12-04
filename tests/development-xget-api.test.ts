@@ -605,4 +605,44 @@ describe('Xget stats API', () => {
     )
     expect((await call('GET', '/stats/summary?days=abc')).status).toBe(400)
   })
+
+  it('filters by category, exports CSV and clears only for the owner', async () => {
+    const today = new Date().toISOString().slice(0, 10)
+    sqlite
+      .prepare('INSERT INTO development_xget_stats (day, platform, ok, count) VALUES (?, ?, ?, ?)')
+      .run(today, 'gh', 1, 2)
+    sqlite
+      .prepare('INSERT INTO development_xget_stats (day, platform, ok, count) VALUES (?, ?, ?, ?)')
+      .run(today, 'npm', 1, 3)
+
+    const invalid = await call('GET', '/stats/summary?days=7&category=nope')
+    expect(invalid.status).toBe(400)
+
+    const filtered = await readJson<{ data: { total: number; platforms: { platform: string }[] } }>(
+      await call('GET', '/stats/summary?days=7&category=code'),
+    )
+    expect(filtered.data.total).toBe(2)
+    expect(filtered.data.platforms.map((entry) => entry.platform)).toEqual(['gh'])
+
+    const csv = await call('GET', '/stats/export?days=7&category=package')
+    expect(csv.status).toBe(200)
+    expect(csv.headers.get('content-type')).toContain('text/csv')
+    expect(csv.headers.get('content-disposition')).toContain('attachment')
+    const csvText = await csv.text()
+    expect(csvText.split('\n')[0]).toBe('day,platform,ok,count')
+    expect(csvText).toContain(`${today},npm,1,3`)
+    expect(csvText).not.toContain(`${today},gh`)
+
+    const denied = await call('DELETE', '/stats', { user: MEMBER })
+    expect(denied.status).toBe(403)
+
+    const cleared = await call('DELETE', '/stats')
+    expect(cleared.status).toBe(200)
+    expect(sqlite.prepare('SELECT COUNT(*) AS total FROM development_xget_stats').get()).toEqual({
+      total: 0,
+    })
+    expect(
+      sqlite.prepare("SELECT action FROM development_xget_audit WHERE action = 'stats.clear'").get(),
+    ).toEqual({ action: 'stats.clear' })
+  })
 })

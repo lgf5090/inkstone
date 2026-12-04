@@ -18,7 +18,13 @@ const apiMocks = vi.hoisted(() => ({
   testTarget: vi.fn(),
   testToken: vi.fn(),
   getStats: vi.fn(),
+  clearStats: vi.fn(),
   getAudit: vi.fn(),
+}))
+
+vi.mock('../src/client/components/overlay', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/client/components/overlay')>()),
+  confirm: vi.fn(async () => true),
 }))
 
 vi.mock('../src/client/features/development/xget/api', () => ({
@@ -418,7 +424,31 @@ describe('the Xget stats view', () => {
 
     act(() => button(rendered!.container, t('development.xget.stats.range30')).click())
     await act(async () => {})
-    expect(apiMocks.getStats).toHaveBeenLastCalledWith(30)
+    expect(apiMocks.getStats).toHaveBeenLastCalledWith(30, 'all')
+  })
+
+  it('asks for the chosen category and links the export to the same window', async () => {
+    rendered = renderElement(<StatsView />)
+    await act(async () => {})
+    act(() => button(rendered!.container, t('development.xget.category.package')).click())
+    await act(async () => {})
+    expect(apiMocks.getStats).toHaveBeenLastCalledWith(7, 'package')
+    const link = [...rendered.container.querySelectorAll('a')].find((entry) =>
+      entry.hasAttribute('download'),
+    )
+    expect(link?.getAttribute('href')).toBe(
+      '/api/development/xget/stats/export?days=7&category=package',
+    )
+  })
+
+  it('clears the stats after an owner confirmation', async () => {
+    apiMocks.clearStats.mockResolvedValue({ cleared: true })
+    rendered = renderElement(<StatsView canManage />)
+    await act(async () => {})
+    await act(async () => {
+      button(rendered!.container, t('development.xget.stats.clear')).click()
+    })
+    expect(apiMocks.clearStats).toHaveBeenCalledTimes(1)
   })
 
   it('shows an unclassified series when the category sum is below the total', async () => {

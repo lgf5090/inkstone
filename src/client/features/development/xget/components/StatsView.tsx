@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, BarChart3, CalendarDays, Database, Gauge, Layers, PieChart, TrendingUp } from 'lucide-react'
+import { Activity, BarChart3, CalendarDays, Database, Download, Gauge, Layers, PieChart, Trash2, TrendingUp } from 'lucide-react'
 import type { ChartConfiguration } from 'chart.js'
 import type { MessageKey } from '@shared/locales/en-US'
 import { XGET_PLATFORM_BY_KEY } from '@shared/development/xget/catalog'
-import { XGET_CATEGORIES, type XgetStatsRange, type XgetStatsSummary } from '@shared/development/xget/types'
+import { XGET_CATEGORIES, type XgetCategory, type XgetStatsRange, type XgetStatsSummary } from '@shared/development/xget/types'
 import { t, getLocale } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { useThemeDark } from '../../../../lib/hooks'
+import { useUiStore } from '../../../../lib/ui-store'
 import { chartIdentityPalette } from '../../../../lib/markdown/chart/accent'
-import { Button } from '../../../../components/primitives'
+import { Button, buttonClass } from '../../../../components/primitives'
 import { Segmented } from '../../../../components/form'
 import { Empty, LoadingBlock } from '../../../../components/feedback'
+import { confirm } from '../../../../components/overlay'
 import { ChartCanvas, type ChartColors } from '../../../../components/chart-canvas'
 import { xgetApi, describeXgetError } from '../api'
 import { CATEGORY_LABEL_KEYS, CATEGORY_ORDER } from '../lib/category'
@@ -65,22 +67,32 @@ function DataTable({
   )
 }
 
-export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => void } = {}) {
+type CategoryFilter = XgetCategory | 'all'
+
+export function StatsView({
+  onBrowsePlatforms,
+  canManage = false,
+}: {
+  onBrowsePlatforms?: () => void
+  canManage?: boolean
+} = {}) {
   const dark = useThemeDark()
   const locale = getLocale()
   const identities = useMemo(() => chartIdentityPalette(dark), [dark])
   const [range, setRange] = useState<XgetStatsRange>(7)
+  const [category, setCategory] = useState<CategoryFilter>('all')
   const [summary, setSummary] = useState<XgetStatsSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [clearing, setClearing] = useState(false)
   const requestId = useRef(0)
 
-  async function fetchStats(next: XgetStatsRange): Promise<void> {
+  async function fetchStats(next: XgetStatsRange, nextCategory: CategoryFilter): Promise<void> {
     const id = ++requestId.current
     setLoading(true)
     setError(null)
     try {
-      const stats = await xgetApi.getStats(next)
+      const stats = await xgetApi.getStats(next, nextCategory)
       if (id === requestId.current) setSummary(stats)
     } catch (cause) {
       if (id === requestId.current) setError(describeXgetError(cause))
@@ -90,15 +102,51 @@ export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => voi
   }
 
   useEffect(() => {
-    void fetchStats(7)
+    void fetchStats(7, 'all')
   }, [])
 
   function switchRange(next: XgetStatsRange): void {
     setRange(next)
     // The chart must never describe one range while the control says another.
     setSummary(null)
-    void fetchStats(next)
+    void fetchStats(next, category)
   }
+
+  function switchCategory(next: CategoryFilter): void {
+    setCategory(next)
+    setSummary(null)
+    void fetchStats(range, next)
+  }
+
+  async function clearStats(): Promise<void> {
+    const confirmed = await confirm({
+      title: t('development.xget.stats.clear_title'),
+      description: t('development.xget.stats.clear_message'),
+      tone: 'danger',
+      confirmLabel: t('development.xget.stats.clear'),
+    })
+    if (!confirmed) return
+    setClearing(true)
+    try {
+      await xgetApi.clearStats()
+      useUiStore.getState().toast(t('development.xget.stats.clear_done'), 'success')
+      setSummary(null)
+      await fetchStats(range, category)
+    } catch (cause) {
+      useUiStore.getState().toast(
+        `${t('development.xget.stats.clear_failed')}: ${describeXgetError(cause)}`,
+        'error',
+      )
+    } finally {
+      setClearing(false)
+    }
+  }
+
+  const categoryOptions: { value: CategoryFilter; label: string }[] = [
+    { value: 'all', label: t('development.xget.stats.category_all') },
+    ...XGET_CATEGORIES.map((entry) => ({ value: entry, label: t(CATEGORY_LABEL_KEYS[entry]) })),
+  ]
+  const exportHref = `/api/development/xget/stats/export?days=${encodeURIComponent(String(range))}&category=${encodeURIComponent(category)}`
 
   const kpis = [
     { label: t('development.xget.stats.total'), value: formatNumber(summary?.total ?? 0), icon: Activity },
@@ -229,10 +277,42 @@ export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => voi
         />
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented
+          value={category}
+          options={categoryOptions}
+          onChange={(next) => switchCategory(next)}
+          size="sm"
+          label={t('development.xget.stats.filter_category')}
+          className="mr-auto"
+        />
+        <a
+          href={exportHref}
+          download
+          className={buttonClass({ variant: 'secondary', size: 'sm', className: 'text-[length:var(--text-12)]' })}
+        >
+          <Download size={13} />
+          <span>{t('development.xget.stats.export')}</span>
+        </a>
+        {canManage && (
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Trash2 size={13} />}
+            loading={clearing}
+            disabled={clearing}
+            onClick={() => void clearStats()}
+            className="text-[length:var(--text-12)]"
+          >
+            {t('development.xget.stats.clear')}
+          </Button>
+        )}
+      </div>
+
       {error ? (
         <div className="flex flex-col items-center gap-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-4 py-10 text-center">
           <p role="alert" className="text-[length:var(--text-13)] text-[var(--danger)]">{error ?? t('development.xget.stats.load_failed')}</p>
-          <Button variant="secondary" size="sm" onClick={() => void fetchStats(range)}>
+          <Button variant="secondary" size="sm" onClick={() => void fetchStats(range, category)}>
             {t('development.xget.common.retry')}
           </Button>
         </div>

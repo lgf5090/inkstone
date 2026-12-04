@@ -62,14 +62,61 @@ export async function recordCacheStat(db: D1Database, status: XgetCacheStatus): 
   }
 }
 
+export interface XgetStatsRow {
+  day: string
+  platform: string
+  ok: number
+  count: number
+}
+
+function statsWindow(days: number | null): {
+  since: string | null
+  dayFilter: string
+  dayParams: string[]
+} {
+  const since = days ? utcDay(Date.now() - (days - 1) * DAY_MS) : null
+  return {
+    since,
+    dayFilter: since === null ? '' : 'WHERE day >= ?1',
+    dayParams: since === null ? [] : [since],
+  }
+}
+
+function matchesCategory(platform: string, category: XgetCategory | null): boolean {
+  return category === null || xgetCategoryOf(platform) === category
+}
+
+export async function readStatsRows(
+  db: D1Database,
+  days: number | null,
+  category: XgetCategory | null = null,
+): Promise<XgetStatsRow[]> {
+  const { dayFilter, dayParams } = statsWindow(days)
+  const rows = (
+    await db
+      .prepare(
+        `SELECT day, platform, ok, count FROM development_xget_stats ${dayFilter} ORDER BY day ASC, platform ASC`,
+      )
+      .bind(...dayParams)
+      .all<XgetStatsRow>()
+  ).results
+  return category === null
+    ? rows
+    : rows.filter((row) => matchesCategory(row.platform, category))
+}
+
+export async function clearXgetStats(db: D1Database): Promise<void> {
+  await db.prepare('DELETE FROM development_xget_stats').run()
+  await db.prepare('DELETE FROM development_xget_cache_stats').run()
+}
+
 export async function readStatsSummary(
   db: D1Database,
   days: number | null,
+  category: XgetCategory | null = null,
 ): Promise<XgetStatsSummary> {
   const today = utcDay()
-  const since = days ? utcDay(Date.now() - (days - 1) * DAY_MS) : null
-  const dayFilter = since === null ? '' : 'WHERE day >= ?1'
-  const dayParams = since === null ? [] : [since]
+  const { since, dayFilter, dayParams } = statsWindow(days)
 
   // One grouped read answers every figure below. The previous five-query shape paid a D1 round
   // trip per aggregate and could observe the table at five different instants.
@@ -109,6 +156,7 @@ export async function readStatsSummary(
   let hasCategoryData = false
 
   for (const row of rows) {
+    if (!matchesCategory(row.platform, category)) continue
     const count = Number(row.count)
     const successful = Number(row.ok) === 1
     total += count
@@ -124,11 +172,11 @@ export async function readStatsSummary(
     if (successful) day.ok += count
     dayCounts.set(row.day, day)
 
-    const category = xgetCategoryOf(row.platform)
-    if (category !== null) {
+    const rowCategory = xgetCategoryOf(row.platform)
+    if (rowCategory !== null) {
       hasCategoryData = true
       const counts = categoryByDay.get(row.day) ?? emptyCategoryCounts()
-      counts[category] += count
+      counts[rowCategory] += count
       categoryByDay.set(row.day, counts)
     }
   }
