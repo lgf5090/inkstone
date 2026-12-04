@@ -33,6 +33,7 @@ import type { InknoteToolState } from '../engine/inknote-engine-types'
 import { HIGHLIGHTER_COLORS, PEN_COLORS } from '@shared/inknote/constants'
 import { cn } from '../../../lib/cn'
 import { t, type MessageKey } from '../../../lib/i18n'
+import { isImeComposing } from '../../../lib/ime'
 import { Slider } from '../../../components/form'
 import { TooltipIconButton } from '../../../components/tooltip-icon-button'
 import { Tooltip } from '../../../components/overlay'
@@ -193,6 +194,7 @@ export function InkToolbar({ tool, onChange, onPages, onLayers, onSettings, onRe
     : t('inknote.toolbar.current', { tool: toolLabel(tool.tool), width: String(widthValue) })
   const groupTools = (group: 'draw' | 'erase' | 'select') => TOOLS.filter((entry) => entry.group === group)
   const handlePaletteKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (isImeComposing(event)) return
     if (event.key !== 'Tab') return
     const focusable = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')]
     const first = focusable[0]
@@ -209,6 +211,7 @@ export function InkToolbar({ tool, onChange, onPages, onLayers, onSettings, onRe
     }
   }
   const handleToolbarKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (isImeComposing(event)) return
     if (palette || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
     const target = event.target
     if (target instanceof HTMLElement && target.matches('input, select, textarea, [contenteditable="true"]')) return

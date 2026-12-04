@@ -7,6 +7,7 @@ import { Tooltip } from '../../components/overlay'
 import { Segmented } from '../../components/form'
 import { Empty } from '../../components/feedback'
 import { t } from '../../lib/i18n'
+import { isImeComposing } from '../../lib/ime'
 import { folderLabel, listEmptyText } from './format'
 import { MessageRow, SelectionBox } from './MessageRow'
 import { Pager } from './Pager'
@@ -151,6 +152,7 @@ export function MessageList({
   }
 
   const onListKeyDown = (event: ReactKeyboardEvent<HTMLUListElement>): void => {
+    if (isImeComposing(event)) return
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
     const buttons = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[data-email-open]') ?? [])]
     if (buttons.length === 0) return

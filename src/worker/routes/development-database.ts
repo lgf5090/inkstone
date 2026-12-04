@@ -40,7 +40,7 @@ import { newId } from '../lib/id'
 import { isValidId } from '../lib/id'
 import { ApiError, errorLogContext } from '../lib/errors'
 import { JSON_BODY_LIMITS, readJson, requestClientIp } from '../lib/request'
-import { assertAttemptBudget, consumeAttemptBudget, consumeCallerBudget, ThrottleError } from '../lib/throttle'
+import { acquireAttemptLease, acquireAttemptSlot, assertAttemptBudget, consumeAttemptBudget, consumeCallerBudget, releaseAttemptKey, ThrottleError } from '../lib/throttle'
 import { requireAuth } from '../middleware/auth'
 import { executeD1Query, listD1DatabasePage, listD1Databases } from '../development/database/d1'
 import {
@@ -179,7 +179,7 @@ function enforceWorkBudget(c: Context<AppBindings>, kind: WorkBudgetKind): Promi
 
 async function releaseDatabaseLock(c: Context<AppBindings>, key: string, operation: string): Promise<void> {
   try {
-    await c.env.DB.prepare('DELETE FROM login_attempts WHERE key = ?1').bind(key).run()
+    await releaseAttemptKey(c.env.DB, key)
   } catch (error) {
     // The lock has a short TTL, so a failed release must not replace the query/export result. The stale
     // row is reclaimed by the next acquisition once that TTL passes.
@@ -190,26 +190,15 @@ async function releaseDatabaseLock(c: Context<AppBindings>, key: string, operati
 async function acquireQuerySlot(c: Context<AppBindings>): Promise<string> {
   const userId = userIdOf(c)
   const prefix = `development-database-query-active:${userId}:`
-  const highKey = `${prefix}\uffff`
   const key = `${prefix}${newId()}`
-  const now = Date.now()
-  const staleBefore = now - QUERY_SLOT_TTL_MS
   await assertAttemptBudget(async () => {
-    const results = await c.env.DB.batch([
-      c.env.DB.prepare(
-        `DELETE FROM login_attempts
-          WHERE key >= ?1 AND key < ?2 AND last_fail_at < ?3`,
-      ).bind(prefix, highKey, staleBefore),
-      c.env.DB.prepare(
-        `INSERT INTO login_attempts (key, fails, last_fail_at, locked_until)
-         SELECT ?1, 1, ?2, ?3
-          WHERE (SELECT COUNT(*) FROM login_attempts
-                  WHERE key >= ?4 AND key < ?5 AND last_fail_at >= ?6) < ?7
-         RETURNING key`,
-      ).bind(key, now, now + QUERY_SLOT_TTL_MS, prefix, highKey, staleBefore, MAX_CONCURRENT_QUERIES),
-    ])
-    const acquired = (results[1]?.results?.[0] as { key?: string } | undefined)?.key
-    if (acquired !== key) throw new ThrottleError(1_000)
+    const acquired = await acquireAttemptSlot(c.env.DB, {
+      key,
+      prefix,
+      limit: MAX_CONCURRENT_QUERIES,
+      ttlMs: QUERY_SLOT_TTL_MS,
+    })
+    if (!acquired) throw new ThrottleError(1_000)
   }, 'Too many concurrent development database queries')
   return key
 }
@@ -228,18 +217,8 @@ async function acquireAccountLock(
   key: string,
   operation: string,
 ): Promise<() => Promise<void>> {
-  const now = Date.now()
   await assertAttemptBudget(async () => {
-    const acquired = await c.env.DB.prepare(
-      `INSERT INTO login_attempts (key, fails, last_fail_at, locked_until)
-       VALUES (?1, 1, ?2, ?3)
-       ON CONFLICT(key) DO UPDATE SET
-         fails = 1,
-         last_fail_at = ?2,
-         locked_until = ?3
-       WHERE login_attempts.locked_until IS NULL OR login_attempts.locked_until <= ?2
-       RETURNING key`,
-    ).bind(key, now, now + ACCOUNT_LOCK_TTL_MS).first<{ key: string }>()
+    const acquired = await acquireAttemptLease(c.env.DB, { key, ttlMs: ACCOUNT_LOCK_TTL_MS })
     if (!acquired) throw new ThrottleError(1_000)
   }, `Another development database ${operation} is already being prepared`)
   return () => releaseDatabaseLock(c, key, operation)

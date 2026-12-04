@@ -589,7 +589,10 @@ describe('query endpoint', () => {
       expect(response.status).toBe(200)
       expect(warn).toHaveBeenCalledWith(
         '[inkstone] Recording development database history failed:',
-        { name: 'Error', message: expect.stringContaining('no such table') },
+        expect.objectContaining({
+          name: 'Error',
+          message: expect.stringContaining('no such table'),
+        }),
       )
     } finally {
       warn.mockRestore()

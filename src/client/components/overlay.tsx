@@ -832,7 +832,7 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
         left = Math.min(Math.max(viewport.left + margin, left), viewport.right - menuWidth - margin);
         setPosition({ top, left, origin: `${flipUp ? 'bottom' : 'top'} ${align === 'end' ? 'right' : 'left'}` });
         setCursor(visibleItems.findIndex((i) => !i.disabled));
-    }, [open, visibleItems, align, menuWidth, anchorRef, point, header, headerHeight, searchable, portalTarget, viewportRevision]);
+    }, [open, visibleItems, align, menuWidth, anchorRef, point, header, headerHeight, searchable, viewportRevision]);
     useEffect(() => {
         if (!open)
             return;

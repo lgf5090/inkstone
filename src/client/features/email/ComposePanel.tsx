@@ -417,7 +417,7 @@ export function ComposePanel({
       {dropActive && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-2 z-[1] rounded-[var(--r-md)] border-2 border-dashed border-[var(--accent)] bg-[var(--accent-softer)] opacity-80"
+          className="pointer-events-none absolute inset-2 z-[var(--z-sticky)] rounded-[var(--r-md)] border-2 border-dashed border-[var(--accent)] bg-[var(--accent-softer)] opacity-80"
         />
       )}
       <header className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">

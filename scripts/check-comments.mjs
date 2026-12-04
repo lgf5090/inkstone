@@ -7352,7 +7352,8 @@ const allowed = new Map([
     "// a client-only copy would let the form and the repair path disagree about a domain's zone.",
   ]],
   ["src/client/features/development/database/StudioApp.tsx", [
-    "// beforeunload is the browser's mandatory unload boundary; in-app exits use the Studio confirm dialog.",
+    "// The page can disappear without an in-app exit, so the pending draft is flushed here. Raising the",
+    "// browser's leave-page dialog is not an option: native prompts are banned across the app.",
   ]],
   ["src/client/features/development/database/drivers.ts", [
     "// sql.js runs synchronously inside the Worker, so the message cannot preempt the active call;",
@@ -7757,6 +7758,10 @@ const allowed = new Map([
   ]],
   ["src/client/features/folders/FolderPicker.tsx", [
     "/** Only when this chooser opens from inside a dialog, whose scrim would otherwise eat every press. */",
+  ]],
+  ["src/client/features/folders/manage-folders-panel.test.ts", [
+    "// The dialog places its opening focus on the next animation frame; clicking before that frame runs",
+    "// would hand the caret back to the dialog's initial target and blur the field we just opened.",
   ]],
   ["src/client/features/graph/GraphPanel.tsx", [
     "// The header's box takes the app-wide filter contract for its keys — a key that arrives while an",
@@ -13282,6 +13287,10 @@ const allowed = new Map([
     "/**\n * Whether this account is watching one block, and the toggle that changes it.\n *\n * The reminder sweep and the comment notifications both read the subscription rows, so a board with\n * no watchers is a board whose notifications nobody receives. The list is read once per mount and\n * the toggle writes through it, rather than each caller keeping its own copy of the same roster.\n */",
     "// The board page and the card dialog ask the same question within seconds of each other; the roster",
     "// is one read until a toggle makes it stale.",
+  ]],
+  ["src/client/features/project/views/CalendarView.test.tsx", [
+    "// The fixtures describe November 2026, and the view opens on the current month, so the clock is",
+    "// pinned instead of drifting out of the fixtures' month every few weeks.",
   ]],
   ["src/client/features/project/views/CalendarView.tsx", [
     "/**\n * The calendar: a continuous month grid, spanning cards drawn as one bar across the week, and a day\n * panel that says what the selected day means to each card on it.\n *\n * The grid is a real grid — shared hairlines, no gaps — because a month made of separated tiles reads\n * as a list of boxes rather than as time. Ribbons are placed per week with CSS grid columns, so a\n * five-day task is one bar with one label instead of five fragments.\n */",
@@ -42793,6 +42802,11 @@ const allowed = new Map([
     "/**\n * Count budget rows whose key falls in `[lowKey, highKey)` and were touched at or after `since`.\n *\n * `login_attempts` belongs to this module, so the only read of it that is not a lock check lives here\n * too rather than in the route that happens to want the number. The caller picks the range and the\n * window: a reader that keys a metric off the budget writes the prefix, and this just counts rows in\n * it. The range is spelled as `>= / <` (not `LIKE`) so a key that contains a SQL wildcard character\n * still only matches literally. The result column is named for the one caller that reads it.\n */",
     "/** How many attempts this call spends; defaults to one. */",
     "/** Spend independent account and caller-address budgets through the shared 429 mapping. */",
+    "// A single named lease: it lands only when no live lock holds the same key, so two callers preparing",
+    "// the same expensive operation cannot both proceed.",
+    "// Concurrent work that must not exceed a fixed count reuses the budget table as a lease table: stale",
+    "// leases in the prefix range are reclaimed, and the insert only lands while the live count is below",
+    "// the limit. Keeping the two statements together is what makes the count-then-insert atomic.",
   ]],
   ["src/worker/lib/update-check.ts", [
     "/** Isolate-level TTL cache: the published version changes daily at most. */",
