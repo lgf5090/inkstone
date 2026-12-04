@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatFullAddress, formatStreet, resolveText } from './format'
+import { formatDisplayName, formatFullAddress, formatStreet, resolveText } from './format'
 
 describe('localized address formatting', () => {
   it('follows the interface language or the country language', () => {
@@ -7,7 +7,14 @@ describe('localized address formatting', () => {
     expect(resolveText(tokyo, 'ui', 'zh-CN')).toBe('东京')
     expect(resolveText(tokyo, 'ui', 'en-US')).toBe('Tokyo')
     expect(resolveText(tokyo, 'native', 'en-US')).toBe('東京')
+    expect(resolveText({ en: 'Inner Mongolia', zhCN: '内蒙古' }, 'native', 'en-US', 'cn')).toBe('内蒙古')
     expect(resolveText({ en: 'Central', zhCN: '中环' }, 'native', 'en-US', 'hk')).toBe('中環')
+  })
+
+  it('orders names by the country convention', () => {
+    expect(formatDisplayName({ firstName: '静', lastName: '李', country: 'cn' })).toBe('李静')
+    expect(formatDisplayName({ firstName: '樱', lastName: '田中', country: 'jp' })).toBe('田中樱')
+    expect(formatDisplayName({ firstName: 'John', lastName: 'Smith', country: 'us' })).toBe('John Smith')
   })
 
   it('orders the house number per country', () => {

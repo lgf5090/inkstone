@@ -35552,6 +35552,9 @@ const allowed = new Map([
   ["src/shared/tools/address/data/us.ts", [
     "/** Ported from the reference project's countryData.us. */",
   ]],
+  ["src/shared/tools/address/engine/format.ts", [
+    "/** East Asian names are shown family name first; other countries keep the given name first. */",
+  ]],
   ["src/shared/tools/address/engine/payment-card.ts", [
     "/** The Luhn check digit that makes `body` a valid test card number. */",
   ]],

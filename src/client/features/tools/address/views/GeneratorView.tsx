@@ -10,6 +10,7 @@ import { t } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
 import { addressApi } from '../api'
 import { randomSeed, useAddressStore } from '../store'
+import { formatDisplayName } from '@shared/tools/address/engine/format'
 import { downloadAddress } from '../lib'
 import { CountrySelect, RegionSelect } from '../components/CountrySelect'
 import { FieldGroupPicker } from '../components/FieldGroupPicker'
@@ -67,7 +68,7 @@ export function GeneratorView() {
     setSaving(true)
     try {
       const record = await addressApi.createRecord({
-        label: `${current.firstName} ${current.lastName}`.trim(),
+        label: formatDisplayName(current),
         displayMode: options.displayMode,
         data: current,
       })

@@ -12,7 +12,20 @@ export function resolveText(
     return locale === 'zh-CN' ? text.zhCN : text.en
   }
   if (country === 'hk') return tify(text.zhCN)
+  if (country === 'cn') return text.zhCN
   return text.native || text.en
+}
+
+/** East Asian names are shown family name first; other countries keep the given name first. */
+export function formatDisplayName(person: {
+  firstName: string
+  lastName: string
+  country: AddressCountryCode
+}): string {
+  if (person.country === 'cn' || person.country === 'hk' || person.country === 'jp') {
+    return `${person.lastName}${person.firstName}`
+  }
+  return `${person.firstName} ${person.lastName}`
 }
 
 export function resolveCountryName(

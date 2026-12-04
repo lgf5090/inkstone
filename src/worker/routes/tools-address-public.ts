@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono'
 import type { AddressShareSnapshot } from '@shared/tools/address/types'
+import { formatDisplayName } from '@shared/tools/address/engine/format'
 import type { AppBindings } from '../env'
 import { findPublicShare } from '../tools/address/shares'
 
@@ -127,13 +128,13 @@ function field(label: string, value: string): string {
 }
 
 function renderShare(snapshot: AddressShareSnapshot, labels: ShareLabels): string {
-  return `<header class="card"><h1>${escapeHtml(`${snapshot.firstName} ${snapshot.lastName}`)}</h1>
+  return `<header class="card"><h1>${escapeHtml(formatDisplayName(snapshot))}</h1>
     <p class="muted">${escapeHtml(snapshot.countryName)} · ${escapeHtml(snapshot.regionName)} · ${escapeHtml(snapshot.city)}</p></header>
     <section class="card"><h2>${escapeHtml(labels.address)}</h2>
       <div class="address">${escapeHtml(snapshot.fullAddress)}</div>
     </section>
     <section class="card"><h2>${escapeHtml(labels.profile)}</h2>
-      ${field(labels.name, `${snapshot.firstName} ${snapshot.lastName}`)}
+      ${field(labels.name, formatDisplayName(snapshot))}
       ${field(labels.gender, snapshot.gender)}
       ${field(labels.birthday, snapshot.birthday)}
     </section>

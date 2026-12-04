@@ -3,6 +3,7 @@ import { Copy, RotateCcw, Star, Trash2 } from 'lucide-react'
 import type { AddressCountryCode, AddressHistoryEntry } from '@shared/tools/address/types'
 import { ADDRESS_FIELD_DEFINITION_MAP } from '@shared/tools/address/fields'
 import { addressToPlainText } from '@shared/tools/address/engine/export'
+import { formatDisplayName } from '@shared/tools/address/engine/format'
 import { countryFlag } from '@shared/country'
 import { Button, IconButton } from '../../../../components/primitives'
 import { Input } from '../../../../components/form'
@@ -78,7 +79,7 @@ export function HistoryView() {
     setBusy(true)
     try {
       await addressApi.createRecord({
-        label: `${entry.data.firstName} ${entry.data.lastName}`.trim(),
+        label: formatDisplayName(entry.data),
         displayMode: entry.displayMode,
         data: entry.data,
       })
@@ -220,7 +221,7 @@ export function HistoryView() {
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
-                          {entry.data.firstName} {entry.data.lastName}
+                          {formatDisplayName(entry.data)}
                         </p>
                         <p className="truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                           {entry.data.city}, {entry.data.regionName} · {formatDateTime(entry.createdAt, locale)}

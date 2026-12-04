@@ -13,6 +13,7 @@ import {
 } from '@shared/tools/address/fields'
 import { ADDRESS_FIELD_GROUPS } from '@shared/tools/address/constants'
 import { addressToPlainText } from '@shared/tools/address/engine/export'
+import { formatDisplayName } from '@shared/tools/address/engine/format'
 import { Button } from '../../../../components/primitives'
 import { copyText } from '../../../../lib/clipboard'
 import { t } from '../../../../lib/i18n'
@@ -69,7 +70,7 @@ export function ResultCard({
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-subtle)] p-4">
         <div className="min-w-0">
           <h2 className="truncate text-[length:var(--text-15)] font-semibold text-[var(--text-primary)]">
-            {address.firstName} {address.lastName}
+            {formatDisplayName(address)}
           </h2>
           <p className="mt-0.5 truncate text-[length:var(--text-12)] text-[var(--text-tertiary)]">
             {address.countryName} · {address.regionName} · {address.city}
