@@ -117,4 +117,27 @@ describe('the email reading frame', () => {
     }))
     expect(documentOf()).toContain('src="/api/email/files/a1"')
   })
+
+  it('folds a long quoted tail behind a closed details element', () => {
+    const quote = `<p>${'quoted '.repeat(40)}</p>`
+    view = renderElement(createElement(EmailFrame, {
+      body: `<p>My reply</p><blockquote>${quote}</blockquote>`,
+      attachments: [],
+      subject: 'Quoted',
+    }))
+    const doc = documentOf()
+    expect(doc).toContain('class="email-quote"')
+    expect(doc).toContain('<summary>')
+    expect(doc).not.toContain('<details class="email-quote" open')
+    expect(doc).toContain('My reply')
+  })
+
+  it('leaves a short quote in place', () => {
+    view = renderElement(createElement(EmailFrame, {
+      body: '<p>My reply</p><blockquote><p>short</p></blockquote>',
+      attachments: [],
+      subject: 'Short quote',
+    }))
+    expect(documentOf()).not.toContain('<details class="email-quote"')
+  })
 })

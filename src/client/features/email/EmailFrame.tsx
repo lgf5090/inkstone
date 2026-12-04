@@ -14,6 +14,46 @@ const HTML_TAG = /<[a-z][\s\S]*>/i
 const REMOTE_IMAGE_SRC_RE = /<img\b[^>]*\bsrc\s*=\s*["'](?:https?:)?\/\//i
 const REMOTE_IMG_TAG_RE = /(<img\b[^>]*?\bsrc\s*=\s*)(["'])(https?:\/\/[^"']+)\2/gi
 const IMAGE_PROXY_PATH = '/api/email/images?url='
+const QUOTED_MIN_CHARS = 200
+const QUOTE_MARKER_RE = /^-{2,}\s*(?:forwarded|original) message/i
+
+/** A long quoted tail is folded behind `<details>`, which needs no script inside the sandbox. */
+export function foldEmailQuote(html: string): string {
+  if (typeof document === 'undefined' || !html) return html
+  const template = document.createElement('template')
+  template.innerHTML = html
+  const container = template.content
+  const children = [...container.children]
+  let start = -1
+  for (let index = children.length - 1; index >= 0; index -= 1) {
+    if (children[index]!.tagName === 'BLOCKQUOTE') {
+      start = index
+      break
+    }
+  }
+  if (start < 0) {
+    start = children.findIndex((node) => QUOTE_MARKER_RE.test((node.textContent ?? '').trim()))
+  }
+  if (start < 0) return html
+  const quoted = children.slice(start)
+  const quotedChars = quoted.reduce((count, node) => count + (node.textContent ?? '').length, 0)
+  if (quotedChars < QUOTED_MIN_CHARS) return html
+
+  const details = document.createElement('details')
+  details.className = 'email-quote'
+  const summary = document.createElement('summary')
+  summary.textContent = t('email.detail.quote_hidden')
+  const body = document.createElement('div')
+  body.className = 'email-quote-body'
+  for (const node of quoted) {
+    node.remove()
+    body.appendChild(node)
+  }
+  details.appendChild(summary)
+  details.appendChild(body)
+  container.appendChild(details)
+  return template.innerHTML
+}
 
 /** Send a remote image through this deployment so the sender never learns the reader's address. */
 function proxyRemoteImages(html: string): string {
@@ -109,6 +149,10 @@ function readingStyle(theme: EmailReadingTheme): string {
     '.email-reading ul,.email-reading ol{margin:0 0 0.72em;padding-left:1.5em}',
     '.email-reading li+li{margin-top:0.18em}',
     `.email-reading blockquote{margin:1em 0;padding-left:1em;border-left:3px solid ${theme.border};color:${theme.secondary}}`,
+    `.email-quote{margin:1em 0}`,
+    `.email-quote summary{cursor:pointer;color:${theme.secondary};font-size:0.9em;padding:2px 0;list-style-position:inside}`,
+    `.email-quote[open] summary{margin-bottom:0.6em}`,
+    `.email-quote-body blockquote{margin-top:0}`,
     `.email-reading a{color:${theme.accent};text-decoration:underline;text-underline-offset:2px}`,
     `.email-reading code{font-family:${theme.mono};font-size:0.9em;background:${theme.inset};padding:0.12em 0.32em;border-radius:4px}`,
     `.email-reading pre{margin:1em 0;padding:12px;background:${theme.inset};border:1px solid ${theme.border};border-radius:8px;white-space:pre-wrap;overflow-x:auto}`,
@@ -130,7 +174,8 @@ export function buildEmailDocument(
 ): string {
   const source = HTML_TAG.test(body) ? body : textToEmailHtml(body)
   const rewritten = rewriteEmailCidSources(source, attachments)
-  const content = sanitizeEmailHtml(options.loadRemoteImages ? proxyRemoteImages(rewritten) : rewritten) || `<p>${t('email.detail.empty_body')}</p>`
+  const sanitized = sanitizeEmailHtml(options.loadRemoteImages ? proxyRemoteImages(rewritten) : rewritten) || `<p>${t('email.detail.empty_body')}</p>`
+  const content = foldEmailQuote(sanitized)
   const imageSources = "'self' data: blob:"
   return [
     '<!doctype html><html><head><meta charset="utf-8">',

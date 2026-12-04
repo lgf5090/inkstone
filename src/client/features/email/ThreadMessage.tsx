@@ -1,11 +1,13 @@
 import { lazy, Suspense, useId, useMemo, useState } from 'react'
-import { Check, ChevronDown, ChevronUp, MailX, Send } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, Copy, MailX, Send } from 'lucide-react'
 import type { EmailMessage } from '@shared/email/model'
 import { normalizeEmailRemoteImages, type EmailRemoteImageSettings } from '@shared/email/model'
 import { emailAuthenticationStatus, emailSenderRisk } from '@shared/email/authentication'
 import { emailUnsubscribeAction } from '@shared/email/unsubscribe'
 import { Badge, Button } from '../../components/primitives'
 import { t } from '../../lib/i18n'
+import { copyText } from '../../lib/clipboard'
+import { useUi } from '../../store/ui'
 import { AttachmentList } from './AttachmentList'
 import { EmailAuthenticationBadge } from './EmailAuthenticationBadge'
 import { EmailFrame } from './EmailFrame'
@@ -29,7 +31,9 @@ export function ThreadMessage({ message, expanded, onToggle, busy = false, markd
   onUnsubscribe?: (message: EmailMessage, url: string) => Promise<boolean>
 }) {
   const bodyId = useId()
+  const metaId = useId()
   const [oneClickState, setOneClickState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle')
+  const [detailsOpen, setDetailsOpen] = useState(false)
   const markdownSource = useMemo(() => markdown ? emailMarkdownSource(message.body) : null, [markdown, message.body])
   const unsubscribe = useMemo(() => emailUnsubscribeAction(message.rawHeaders), [message.rawHeaders])
   const risk = useMemo(
@@ -53,6 +57,16 @@ export function ThreadMessage({ message, expanded, onToggle, busy = false, markd
     if (!onUnsubscribe || !unsubscribe?.url || oneClickState === 'busy' || oneClickState === 'done') return
     setOneClickState('busy')
     setOneClickState(await onUnsubscribe(message, unsubscribe.url) ? 'done' : 'failed')
+  }
+  const copyRecipients = async (): Promise<void> => {
+    const addresses = [...new Set(
+      [message.recipient, message.cc, message.bcc].flatMap((value) => emailAddresses(value)),
+    )]
+    const copied = addresses.length > 0 && await copyText(addresses.join(', '))
+    useUi.getState().toast({
+      title: t(copied ? 'email.detail.copied' : 'email.detail.copy_failed'),
+      tone: copied ? 'success' : 'danger',
+    })
   }
   const senderAddress = emailAddresses(message.sender)[0] ?? ''
   const trustedSender = senderAddress !== ''
@@ -130,22 +144,52 @@ export function ThreadMessage({ message, expanded, onToggle, busy = false, markd
         )}
       </h3>
       <div id={bodyId} hidden={!expanded} className="px-4 pb-4">
-        <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-          <dt className="font-medium text-[var(--text-quaternary)]">{t('email.detail.to')}</dt>
-          <dd className="m-0 break-words">{message.recipient || '—'}</dd>
-          {message.cc && (
-            <>
-              <dt className="font-medium text-[var(--text-quaternary)]">{t('email.detail.cc')}</dt>
-              <dd className="m-0 break-words">{message.cc}</dd>
-            </>
-          )}
-          {message.bcc && (
-            <>
-              <dt className="font-medium text-[var(--text-quaternary)]">{t('email.detail.bcc')}</dt>
-              <dd className="m-0 break-words">{message.bcc}</dd>
-            </>
-          )}
-        </dl>
+        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+          <span className="min-w-0 truncate">{t('email.detail.to')} {message.recipient || '—'}</span>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-6 px-1.5 text-[length:var(--text-11)]"
+            aria-expanded={detailsOpen}
+            aria-controls={metaId}
+            onClick={() => setDetailsOpen((open) => !open)}
+          >
+            {t(detailsOpen ? 'email.detail.hide_details' : 'email.detail.show_details')}
+          </Button>
+        </div>
+        <div
+          id={metaId}
+          hidden={!detailsOpen}
+          className="mt-1.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-2"
+        >
+          <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            <dt className="font-medium text-[var(--text-quaternary)]">{t('email.detail.to')}</dt>
+            <dd className="m-0 break-words">{message.recipient || '—'}</dd>
+            {message.cc && (
+              <>
+                <dt className="font-medium text-[var(--text-quaternary)]">{t('email.detail.cc')}</dt>
+                <dd className="m-0 break-words">{message.cc}</dd>
+              </>
+            )}
+            {message.bcc && (
+              <>
+                <dt className="font-medium text-[var(--text-quaternary)]">{t('email.detail.bcc')}</dt>
+                <dd className="m-0 break-words">{message.bcc}</dd>
+              </>
+            )}
+          </dl>
+          <div className="mt-2 flex justify-end">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-6 px-1.5 text-[length:var(--text-11)]"
+              icon={<Copy size={12} aria-hidden />}
+              onClick={() => { void copyRecipients() }}
+            >
+              {t('email.detail.copy_recipients')}
+            </Button>
+          </div>
+        </div>
         {message.deliveryError && (
           <div role="alert" className="mt-2 rounded-[var(--r-sm)] bg-[var(--danger-soft)] px-2.5 py-1.5 text-[length:var(--text-11)] text-[var(--danger)]">
             {message.deliveryError}

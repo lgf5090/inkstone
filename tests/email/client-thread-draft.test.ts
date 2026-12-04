@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EmailMessage } from '@shared/email/model'
 import { renderElement, type RenderedElement } from '../../src/client/lib/test-render'
 import { t } from '../../src/client/lib/i18n'
+import { copyText } from '../../src/client/lib/clipboard'
 import { ThreadMessage } from '../../src/client/features/email/ThreadMessage'
+
+vi.mock('../../src/client/lib/clipboard', () => ({ copyText: vi.fn(async () => true) }))
 
 const draft: EmailMessage = {
   id: 'd1',
@@ -78,6 +81,34 @@ describe('an inline draft in a thread', () => {
       onDiscardDraft: vi.fn(),
     }))
     expect(() => button(t('email.compose.send'))).toThrow()
+  })
+})
+
+describe('thread recipient details', () => {
+  it('keeps cc and bcc behind a details toggle and copies every address', async () => {
+    view = renderElement(createElement(ThreadMessage, {
+      message: {
+        ...draft,
+        folderId: 'inbox',
+        recipient: 'Me <me@example.com>',
+        cc: 'Copy <cc@example.com>',
+        bcc: 'Blind <bcc@example.com>',
+      },
+      expanded: true,
+      onToggle: vi.fn(),
+    }))
+    const toggle = button(t('email.detail.show_details'))
+    const panel = document.getElementById(toggle.getAttribute('aria-controls')!)!
+    expect(panel.hidden).toBe(true)
+
+    act(() => toggle.click())
+    expect(panel.hidden).toBe(false)
+
+    await act(async () => button(t('email.detail.copy_recipients')).click())
+    expect(copyText).toHaveBeenCalledWith('me@example.com, cc@example.com, bcc@example.com')
+
+    act(() => button(t('email.detail.hide_details')).click())
+    expect(panel.hidden).toBe(true)
   })
 })
 

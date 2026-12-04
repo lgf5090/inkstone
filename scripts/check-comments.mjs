@@ -7444,6 +7444,7 @@ const allowed = new Map([
   ]],
   ["src/client/features/email/EmailFrame.tsx", [
     "/** Send a remote image through this deployment so the sender never learns the reader's address. */",
+    "/** A long quoted tail is folded behind `<details>`, which needs no script inside the sandbox. */",
   ]],
   ["src/client/features/email/MailboxPage.tsx", [
     "/** Drops an operator into the search field and puts the caret where the value goes. */",
