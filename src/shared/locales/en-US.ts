@@ -1840,6 +1840,8 @@ const CORE_MESSAGES = {
     "notes.selected": "Selected ",
     "notes.sort_and_display": "Sort and display",
     "notes.new_other_types": "New drawing, ink or mindmap",
+    "notes.duplicate_title": "Another note has this title",
+    "notes.duplicate_title_desc": "Until one of them is renamed, a link with this name points at whichever note the vault picks.",
     "notes.sort_ascending": "Sort ascending",
     "notes.sort_descending": "Sort descending",
     "notes.the_browser_could_not_save_your_offline_changes": "The browser could not save your offline changes",

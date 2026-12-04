@@ -810,6 +810,7 @@ export const useNotes = create<NotesState>((set, get) => ({
         const nextTitle = title.slice(0, LIMITS.titleMaxLength);
         if (summary.title === nextTitle)
             return;
+        warnDuplicateTitle(id, nextTitle, state.notes);
         stageNoteTextWrite(id, syncTitleIntoFrontMatter(content, nextTitle) ?? content, nextTitle, set, get);
     },
     editContent(id, content) {
@@ -3621,11 +3622,31 @@ function compare(a: NoteSummary, b: NoteSummary, sort: SortKey, order: SortOrder
             result = (a.updatedAt - b.updatedAt) * dir;
             break;
     }
-    return result || a.id.localeCompare(b.id);
+    return result || a.id.localeCompare(b.id) * dir;
 }
 function compareTrash(a: NoteSummary, b: NoteSummary): number {
     return (b.deletedAt ?? b.updatedAt) - (a.deletedAt ?? a.updatedAt) || a.id.localeCompare(b.id);
 }
+/**
+ * A second note under a name another note already carries.
+ *
+ * `[[name]]` resolves to one of them, and which one is a fact about the vault rather than about the
+ * link, so the reader is told once per name at the moment they create the collision. The rename is
+ * never blocked: two notes may legitimately share a title, and only the link is ambiguous.
+ */
+function warnDuplicateTitle(id: string, title: string, notes: Record<string, NoteSummary>): void {
+    if (!title.trim() || duplicateTitleWarned.has(title))
+        return;
+    if (!Object.values(notes).some((other) => other.id !== id && !other.deletedAt && other.title === title))
+        return;
+    duplicateTitleWarned.add(title);
+    useUi.getState().toast({
+        title: t("notes.duplicate_title"),
+        description: t("notes.duplicate_title_desc"),
+        tone: 'warning',
+    });
+}
+const duplicateTitleWarned = new Set<string>();
 export function pickInitialNoteId(notes: Record<string, NoteSummary>, folders: Folder[]): string | null {
     const ui = useUi.getState();
     const ctx = viewContext(ui.view, ui.folderId, ui.tags, ui.excludedTags, folders);

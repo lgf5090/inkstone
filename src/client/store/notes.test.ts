@@ -627,3 +627,14 @@ it('warns as soon as a typed body passes the save ceiling', () => {
   const warning = useUi.getState().toasts.find((entry) => entry.tone === 'danger')
   expect(warning?.title).toBe(t('notes.content_too_large'))
 })
+it('warns once when a rename lands on a title another note already has', () => {
+  useNotes.setState((state) => ({
+    notes: { ...state.notes, [PRISTINE]: { ...note, id: PRISTINE, title: 'Draft', content: 'body', excerpt: 'body' } },
+    contents: { ...state.contents, [PRISTINE]: 'body' },
+  }))
+  useUi.setState({ toasts: [] })
+  useNotes.getState().editTitle(PRISTINE, 'Example')
+  useNotes.getState().editTitle(PRISTINE, 'Example')
+  const warnings = useUi.getState().toasts.filter((entry) => entry.title === t('notes.duplicate_title'))
+  expect(warnings).toHaveLength(1)
+})

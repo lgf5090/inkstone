@@ -31727,6 +31727,7 @@ const allowed = new Map([
     "// A later write in this wave may have gone offline; its state must not be undone by the",
     "// successful writes ahead of it whose queue commit we just finished.",
     "/**\n * The queue heals itself while the tab is open.\n *\n * `markOutboxFailure` already writes down when a write may be tried again, but without a timer that\n * stamp was only read by the next edit, blur or poll — a failed write could sit until the reader\n * happened to touch the note again. The earliest stamp wins, and the wait is capped so a suspended\n * laptop still retries soon after it wakes instead of sleeping through an hour-long backoff.\n */",
+    "/**\n * A second note under a name another note already carries.\n *\n * `[[name]]` resolves to one of them, and which one is a fact about the vault rather than about the\n * link, so the reader is told once per name at the moment they create the collision. The rename is\n * never blocked: two notes may legitimately share a title, and only the link is ambiguous.\n */",
   ]],
   ["src/client/store/pinned-windows.ts", [
     "/**\n * How long a pinned window is left flashing after a link jumps to it.\n *\n * This is not a taste value: it is the duration of `pinned-window-flash` in `prose.css`, and the flag\n * that carries the class has to outlive the animation that reads it — a shorter value clips the flash\n * off mid-fade, a longer one leaves a card that no longer looks targeted still claiming to be.\n */",

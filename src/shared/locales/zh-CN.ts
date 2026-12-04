@@ -1834,6 +1834,8 @@ const ZH_CORE_MESSAGES = {
     "notes.selected": "已选",
     "notes.sort_and_display": "排序与显示",
     "notes.new_other_types": "新建画板、手写或思维导图",
+    "notes.duplicate_title": "已有同名笔记",
+    "notes.duplicate_title_desc": "在其中一个改名之前，同名链接会指向笔记库挑中的那一篇。",
     "notes.sort_ascending": "改为升序",
     "notes.sort_descending": "改为降序",
     "notes.the_browser_could_not_save_your_offline_changes": "浏览器无法保存离线修改",
