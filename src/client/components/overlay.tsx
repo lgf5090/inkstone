@@ -372,6 +372,9 @@ export function Modal({ open, onClose, title, description, children, footer, wid
     useEscape(open, requestClose);
     useLockScroll(open);
     useDialogFocus(open, panelRef);
+    // Fullscreen surfaces own their own inert pass (WebSSH's terminal pane does), so the shared
+    // dialog only hides the page behind a regular modal.
+    useDialogInert(open && !fullscreen, panelRef);
     if (!open)
         return null;
     return createPortal(
@@ -1380,6 +1383,7 @@ export function Drawer({ open, onClose, side = 'right', width = 380, children, t
     useEscape(open, onClose);
     useLockScroll(open);
     useDialogFocus(open, panelRef);
+    useDialogInert(open, panelRef);
     if (!open)
         return null;
     return createPortal(<div className="app-viewport-fixed fixed" style={{ zIndex, left: leftOffset }}>
