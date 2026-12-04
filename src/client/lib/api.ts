@@ -1796,6 +1796,8 @@ export const api = {
       request<void>(`/api/email/accounts/${id}/blocklist/${encodeURIComponent(address)}`, { method: 'DELETE' }),
     blockSender: (id: string, messageId: string) =>
       request<EmailBlockSenderResult>(`/api/email/accounts/${id}/emails/${messageId}/block-sender`, { method: 'POST' }),
+    unsubscribe: (id: string, messageId: string, url: string) =>
+      request<{ ok: boolean }>(`/api/email/accounts/${id}/emails/${messageId}/unsubscribe`, { method: 'POST', body: { url } }),
     listContacts: (query = '') =>
       request<EmailContact[]>(`/api/email/contacts${query ? `?q=${encodeURIComponent(query)}` : ''}`),
     createContact: (input: EmailContactInput) =>

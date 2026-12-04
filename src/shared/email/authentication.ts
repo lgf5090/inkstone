@@ -16,3 +16,36 @@ export function emailAuthenticationStatus(headers: readonly { key: string, value
   }
   return status
 }
+
+const ANGLE_ADDRESS_RE = /^\s*(?:"([^"]*)"|([^"<]*))\s*<([^>]+)>\s*$/
+const ADDRESS_IN_TEXT_RE = /[^\s,;<>"@]+@[^\s,;<>"]+/g
+const TRAILING_PUNCTUATION_RE = /[.,;:!?)\]}>]+$/
+
+/**
+ * The address a `From` display name claims while the message came from another one.
+ *
+ * A name such as `"Billing <billing@paypa1.com>" <notice@paypal.com>` is the cheapest spoof there
+ * is; the reader marks it instead of hiding the message.
+ */
+export function emailSenderNameMismatch(sender: string): string | null {
+  const raw = (sender ?? '').trim()
+  const angle = ANGLE_ADDRESS_RE.exec(raw)
+  if (!angle) return null
+  const name = (angle[1] ?? angle[2] ?? '').trim()
+  const address = (angle[3] ?? '').trim().toLowerCase()
+  if (!name || !address) return null
+  for (const match of name.matchAll(ADDRESS_IN_TEXT_RE)) {
+    const claimed = match[0].replace(TRAILING_PUNCTUATION_RE, '').toLowerCase()
+    if (claimed && claimed !== address) return claimed
+  }
+  return null
+}
+
+export type EmailSenderRisk = 'display-name' | 'authentication'
+
+/** Why a message header deserves care in the reader, or null when nothing stands out. */
+export function emailSenderRisk(status: EmailAuthenticationStatus, sender: string): EmailSenderRisk | null {
+  if (emailSenderNameMismatch(sender)) return 'display-name'
+  if (status.spf === 'fail' || status.dkim === 'fail') return 'authentication'
+  return null
+}

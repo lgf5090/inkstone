@@ -2556,6 +2556,76 @@ describe('email follow-up route', () => {
   })
 })
 
+describe('email one-click unsubscribe', () => {
+  const LIST_URL = 'https://lists.example.com/u/1'
+
+  function seedUnsubscribable(id: string, url = LIST_URL, oneClick = true): void {
+    seedMessage(id, {
+      rawHeaders: JSON.stringify([
+        { key: 'List-Unsubscribe', value: `<${url}>` },
+        ...(oneClick ? [{ key: 'List-Unsubscribe-Post', value: 'List-Unsubscribe=One-Click' }] : []),
+      ]),
+    })
+  }
+
+  it('posts the one-click body to the address the message names', async () => {
+    const messageId = newId()
+    seedUnsubscribable(messageId)
+    const fetchMock = vi.fn().mockResolvedValue(new Response('ok', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const response = await call('POST', `/accounts/${accountId}/emails/${messageId}/unsubscribe`, { url: LIST_URL })
+      expect(response.status).toBe(200)
+      expect(await json<{ ok: boolean }>(response)).toEqual({ ok: true })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      const [target, init] = fetchMock.mock.calls[0]! as [URL, RequestInit]
+      expect(target.toString()).toBe(LIST_URL)
+      expect(init.method).toBe('POST')
+      expect(init.body).toBe('List-Unsubscribe=One-Click')
+      expect(init.redirect).toBe('manual')
+      expect((init.headers as Record<string, string>)['Content-Type']).toBe('application/x-www-form-urlencoded')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('refuses an address the message does not offer, a missing one-click header and private hosts', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const messageId = newId()
+      seedUnsubscribable(messageId)
+      expect((await call('POST', `/accounts/${accountId}/emails/${messageId}/unsubscribe`, { url: 'https://evil.example.net/u/1' })).status).toBe(400)
+
+      const plainId = newId()
+      seedUnsubscribable(plainId, LIST_URL, false)
+      expect((await call('POST', `/accounts/${accountId}/emails/${plainId}/unsubscribe`, { url: LIST_URL })).status).toBe(400)
+
+      const privateId = newId()
+      seedUnsubscribable(privateId, 'https://127.0.0.1/u/1')
+      expect((await call('POST', `/accounts/${accountId}/emails/${privateId}/unsubscribe`, { url: 'https://127.0.0.1/u/1' })).status).toBe(400)
+
+      expect((await call('POST', `/accounts/${accountId}/emails/${messageId}/unsubscribe`, {})).status).toBe(400)
+      expect(fetchMock).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('reports a refused unsubscribe request', async () => {
+    const messageId = newId()
+    seedUnsubscribable(messageId)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('nope', { status: 403 })))
+    try {
+      const response = await call('POST', `/accounts/${accountId}/emails/${messageId}/unsubscribe`, { url: LIST_URL })
+      expect(response.status).toBe(502)
+      expect((await errorOf(response)).code).toBe('email_unsubscribe_failed')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
 describe('email remote image proxy', () => {
   it('refuses plain http, private hosts and addresses without a host', async () => {
     for (const target of [

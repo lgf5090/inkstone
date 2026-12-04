@@ -1720,6 +1720,7 @@ export type ApiErrorCode =
   | 'email_send_failed'
   | 'email_image_failed'
   | 'email_image_type'
+  | 'email_unsubscribe_failed'
   | 'email_rate_limited'
   | 'email_quota_exceeded'
   | 'email_not_in_trash'

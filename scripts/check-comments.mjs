@@ -33343,6 +33343,10 @@ const allowed = new Map([
   ["src/shared/development/xget/path-transforms.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/routing/platform-transformers.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
   ]],
+  ["src/shared/email/authentication.ts", [
+    "/**\n * The address a `From` display name claims while the message came from another one.\n *\n * A name such as `\"Billing <billing@paypa1.com>\" <notice@paypal.com>` is the cheapest spoof there\n * is; the reader marks it instead of hiding the message.\n */",
+    "/** Why a message header deserves care in the reader, or null when nothing stands out. */",
+  ]],
   ["src/shared/email/backup.ts", [
     "/** v1 is normalized to the v2 shape; this names everything the old file could not carry. */",
   ]],
@@ -44651,11 +44655,9 @@ const allowed = new Map([
     "/**\n * The browser fallback's upload door.\n *\n * The client rasterizes with Canvas, then posts the produced files here. The bytes are re-checked\n * (PNG signature, ICO directory) and stored under content-addressed keys, so a job only reaches\n * `done` when a real artifact exists — never merely because a status column changed.\n */",
   ]],
   ["src/worker/routes/email.ts", [
-    "// The reader's other tab (or another device) wrote this draft after the copy this save was",
-    "// typed on. Answer with that copy so the surface can ask which text survives.",
-    "/** The remote hosts a mail body may not reach through the image proxy. */",
-    "/** A remote image URL the proxy is allowed to fetch, or null. */",
     "/** Read a response body, refusing to buffer more than `cap` bytes. */",
+    "/** The remote hosts mail content may reach: neither the LAN nor a bare name may be dialled. */",
+    "/** A remote https URL the worker may fetch for mail content, or null. */",
   ]],
   ["src/worker/routes/excalidraw-library.ts", [
     "/**\n * Only `libraries.excalidraw.com` may be fetched, and only for a `.excalidrawlib` path. The catalog and\n * the download endpoints both run with this app's credentials from Cloudflare's edge, so an unchecked URL\n * would turn them into a general-purpose proxy for whatever host a note or a hash fragment names.\n */",

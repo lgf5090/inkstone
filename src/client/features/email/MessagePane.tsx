@@ -463,6 +463,21 @@ export function MessagePane({
       : []),
   ]
 
+  const unsubscribeMessage = async (message: EmailMessage, url: string): Promise<boolean> => {
+    try {
+      await api.email.unsubscribe(account.id, message.id, url)
+      useUi.getState().toast({ title: t('email.detail.unsubscribed'), tone: 'success' })
+      return true
+    } catch (reason) {
+      useUi.getState().toast({
+        title: t('email.detail.unsubscribe_failed'),
+        description: emailErrorText(reason),
+        tone: 'danger',
+      })
+      return false
+    }
+  }
+
   const refreshAfterDraftChange = (draft: EmailMessage): void => {
     if (draft.id === summary.id) {
       onClosed()
@@ -659,6 +674,7 @@ export function MessagePane({
             onSendDraft={(draft) => { void sendThreadDraft(draft) }}
             onEditDraft={(draft) => onEditDraft(draft.id)}
             onDiscardDraft={(draft) => { void discardThreadDraft(draft) }}
+            onUnsubscribe={unsubscribeMessage}
           />
         ))}
       </div>

@@ -1,7 +1,8 @@
-import { lazy, Suspense, useId, useMemo } from 'react'
-import { ChevronDown, ChevronUp, MailX, Send } from 'lucide-react'
+import { lazy, Suspense, useId, useMemo, useState } from 'react'
+import { Check, ChevronDown, ChevronUp, MailX, Send } from 'lucide-react'
 import type { EmailMessage } from '@shared/email/model'
 import { normalizeEmailRemoteImages, type EmailRemoteImageSettings } from '@shared/email/model'
+import { emailAuthenticationStatus, emailSenderRisk } from '@shared/email/authentication'
 import { emailUnsubscribeAction } from '@shared/email/unsubscribe'
 import { Badge, Button } from '../../components/primitives'
 import { t } from '../../lib/i18n'
@@ -13,7 +14,7 @@ import { senderLabel, messageFullDate, messageSnippet, emailAddresses } from './
 
 const EmailMarkdownBody = lazy(() => import('./EmailMarkdownBody').then((module) => ({ default: module.EmailMarkdownBody })))
 
-export function ThreadMessage({ message, expanded, onToggle, busy = false, markdown = false, remoteImages, onTrustRemoteImages, onSendDraft, onEditDraft, onDiscardDraft }: {
+export function ThreadMessage({ message, expanded, onToggle, busy = false, markdown = false, remoteImages, onTrustRemoteImages, onSendDraft, onEditDraft, onDiscardDraft, onUnsubscribe }: {
   message: EmailMessage
   expanded: boolean
   onToggle: () => void
@@ -24,10 +25,34 @@ export function ThreadMessage({ message, expanded, onToggle, busy = false, markd
   onSendDraft?: (message: EmailMessage) => void
   onEditDraft?: (message: EmailMessage) => void
   onDiscardDraft?: (message: EmailMessage) => void
+  onUnsubscribe?: (message: EmailMessage, url: string) => Promise<boolean>
 }) {
   const bodyId = useId()
+  const [oneClickState, setOneClickState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle')
   const markdownSource = useMemo(() => markdown ? emailMarkdownSource(message.body) : null, [markdown, message.body])
   const unsubscribe = useMemo(() => emailUnsubscribeAction(message.rawHeaders), [message.rawHeaders])
+  const risk = useMemo(
+    () => emailSenderRisk(emailAuthenticationStatus(message.rawHeaders), message.sender),
+    [message.rawHeaders, message.sender],
+  )
+  const unsubscribeHref = unsubscribe ? unsubscribe.url ?? (unsubscribe.email ? `mailto:${unsubscribe.email}?subject=unsubscribe` : '') : ''
+  const unsubscribeHost = useMemo(() => {
+    if (!unsubscribeHref) return ''
+    if (unsubscribe?.url) {
+      try {
+        return new URL(unsubscribe.url).hostname
+      } catch {
+        return ''
+      }
+    }
+    return unsubscribe?.email?.split('@')[1] ?? ''
+  }, [unsubscribe, unsubscribeHref])
+  const oneClickReady = Boolean(onUnsubscribe && unsubscribe?.oneClick && unsubscribe.url)
+  const runOneClick = async (): Promise<void> => {
+    if (!onUnsubscribe || !unsubscribe?.url || oneClickState === 'busy' || oneClickState === 'done') return
+    setOneClickState('busy')
+    setOneClickState(await onUnsubscribe(message, unsubscribe.url) ? 'done' : 'failed')
+  }
   const senderAddress = emailAddresses(message.sender)[0] ?? ''
   const trustedSender = senderAddress !== ''
     && normalizeEmailRemoteImages({ remoteImages }).senders.includes(senderAddress.toLowerCase())
@@ -49,6 +74,11 @@ export function ThreadMessage({ message, expanded, onToggle, busy = false, markd
               {message.folderId === 'draft' && <Badge tone="accent">{t('email.list.draft')}</Badge>}
               {message.deliveryStatus === 'failed' && <Badge tone="danger">{t('email.list.send_failed')}</Badge>}
               <EmailAuthenticationBadge headers={message.rawHeaders} />
+              {risk && (
+                <Badge tone="warning">
+                  {t(risk === 'display-name' ? 'email.auth.careful_display_name' : 'email.auth.careful_authentication')}
+                </Badge>
+              )}
               <span className="ml-auto shrink-0 text-[length:var(--text-10-5)] tabular-nums text-[var(--text-quaternary)]">
                 {messageFullDate(message.date)}
               </span>
@@ -64,15 +94,38 @@ export function ThreadMessage({ message, expanded, onToggle, busy = false, markd
           </span>
         </button>
         {unsubscribe && (
-          <a
-            href={unsubscribe.url ?? `mailto:${unsubscribe.email}?subject=unsubscribe`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-0.5 inline-flex shrink-0 items-center gap-1 text-[length:var(--text-11)] text-[var(--accent)] underline"
-          >
-            <MailX size={12} aria-hidden />
-            {t('email.detail.unsubscribe')}
-          </a>
+          <span className="mt-0.5 flex min-w-0 shrink-0 items-center gap-1">
+            {oneClickReady && oneClickState !== 'failed'
+              ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-1.5 text-[length:var(--text-11)]"
+                    icon={oneClickState === 'done' ? <Check size={12} aria-hidden /> : <MailX size={12} aria-hidden />}
+                    loading={oneClickState === 'busy'}
+                    disabled={busy || oneClickState === 'done'}
+                    onClick={() => { void runOneClick() }}
+                  >
+                    {t(oneClickState === 'done' ? 'email.detail.unsubscribed' : 'email.detail.unsubscribe_one_click')}
+                  </Button>
+                )
+              : (
+                  <a
+                    href={unsubscribeHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[length:var(--text-11)] text-[var(--accent)] underline"
+                  >
+                    <MailX size={12} aria-hidden />
+                    {t('email.detail.unsubscribe')}
+                  </a>
+                )}
+            {unsubscribeHost && (
+              <span className="max-w-32 truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+                {unsubscribeHost}
+              </span>
+            )}
+          </span>
         )}
       </h3>
       <div id={bodyId} hidden={!expanded} className="px-4 pb-4">

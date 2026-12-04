@@ -82,16 +82,18 @@ describe('an inline draft in a thread', () => {
 })
 
 describe('thread unsubscribe actions', () => {
+  const oneClickMessage: EmailMessage = {
+    ...draft,
+    folderId: 'inbox',
+    rawHeaders: [
+      { key: 'List-Unsubscribe', value: '<mailto:unsubscribe@example.com?subject=unsubscribe>, <https://example.com/remove>' },
+      { key: 'List-Unsubscribe-Post', value: 'List-Unsubscribe=One-Click' },
+    ],
+  }
+
   it('renders a keyboard-reachable link outside the thread toggle', () => {
     view = renderElement(createElement(ThreadMessage, {
-      message: {
-        ...draft,
-        folderId: 'inbox',
-        rawHeaders: [
-          { key: 'List-Unsubscribe', value: '<mailto:unsubscribe@example.com?subject=unsubscribe>, <https://example.com/remove>' },
-          { key: 'List-Unsubscribe-Post', value: 'List-Unsubscribe=One-Click' },
-        ],
-      },
+      message: oneClickMessage,
       expanded: false,
       onToggle: vi.fn(),
     }))
@@ -99,7 +101,48 @@ describe('thread unsubscribe actions', () => {
     expect(link).not.toBeNull()
     expect(link?.closest('button')).toBeNull()
     expect(link?.getAttribute('rel')).toBe('noopener noreferrer')
+    expect(view.container.textContent).toContain('example.com')
     act(() => { link!.focus() })
     expect(document.activeElement).toBe(link)
+  })
+
+  it('runs one-click unsubscribe on the server and falls back to the link when it fails', async () => {
+    const onUnsubscribe = vi.fn().mockResolvedValue(false)
+    view = renderElement(createElement(ThreadMessage, {
+      message: oneClickMessage,
+      expanded: false,
+      onToggle: vi.fn(),
+      onUnsubscribe,
+    }))
+    expect(view.container.querySelector<HTMLAnchorElement>('a[href="https://example.com/remove"]')).toBeNull()
+
+    await act(async () => button(t('email.detail.unsubscribe_one_click')).click())
+
+    expect(onUnsubscribe).toHaveBeenCalledWith(oneClickMessage, 'https://example.com/remove')
+    const link = view.container.querySelector<HTMLAnchorElement>('a[href="https://example.com/remove"]')
+    expect(link).not.toBeNull()
+    expect(link?.textContent).toContain(t('email.detail.unsubscribe'))
+  })
+
+  it('shows the completed state after the server accepts the request', async () => {
+    view = renderElement(createElement(ThreadMessage, {
+      message: oneClickMessage,
+      expanded: false,
+      onToggle: vi.fn(),
+      onUnsubscribe: vi.fn().mockResolvedValue(true),
+    }))
+
+    await act(async () => button(t('email.detail.unsubscribe_one_click')).click())
+
+    expect(view.container.textContent).toContain(t('email.detail.unsubscribed'))
+  })
+
+  it('marks a display name that claims another address', () => {
+    view = renderElement(createElement(ThreadMessage, {
+      message: { ...draft, folderId: 'inbox', sender: '"Billing <billing@paypa1.com>" <notice@paypal.com>' },
+      expanded: false,
+      onToggle: vi.fn(),
+    }))
+    expect(view.container.textContent).toContain(t('email.auth.careful_display_name'))
   })
 })

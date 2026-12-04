@@ -36,6 +36,7 @@ import {
   type EmailFolderLike,
 } from '@shared/email/folders'
 import { isValidEmailTagPath, normalizeEmailTagPath } from '@shared/email/tags'
+import { emailUnsubscribeAction } from '@shared/email/unsubscribe'
 import {
   EMAIL_RESEND_KEY_MAX_CHARS,
   isValidDeploymentDomain,
@@ -140,9 +141,11 @@ const REMOTE_IMAGE_TYPES = new Set([
   'image/vnd.microsoft.icon',
 ])
 const PRIVATE_HOST_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa', '.localdomain']
+const UNSUBSCRIBE_TIMEOUT_MS = 10_000
+const UNSUBSCRIBE_MAX_RESPONSE_BYTES = 64 * 1024
 
-/** The remote hosts a mail body may not reach through the image proxy. */
-export function isPublicImageHost(hostname: string): boolean {
+/** The remote hosts mail content may reach: neither the LAN nor a bare name may be dialled. */
+export function isPublicRemoteHost(hostname: string): boolean {
   const host = hostname.trim().toLowerCase().replace(/\.$/, '')
   if (!host || host === 'localhost' || host.endsWith('.localhost')) return false
   if (host.includes(':') || host.startsWith('[')) return false
@@ -151,8 +154,8 @@ export function isPublicImageHost(hostname: string): boolean {
   return host.includes('.')
 }
 
-/** A remote image URL the proxy is allowed to fetch, or null. */
-export function publicImageUrl(value: string): URL | null {
+/** A remote https URL the worker may fetch for mail content, or null. */
+export function publicRemoteHttpsUrl(value: string): URL | null {
   let url: URL
   try {
     url = new URL(value)
@@ -160,7 +163,7 @@ export function publicImageUrl(value: string): URL | null {
     return null
   }
   if (url.protocol !== 'https:' || url.username || url.password) return null
-  if (!isPublicImageHost(url.hostname)) return null
+  if (!isPublicRemoteHost(url.hostname)) return null
   return url
 }
 
@@ -1259,6 +1262,41 @@ emailRoutes.post('/accounts/:id/emails/:messageId/restore', async (c) => {
   return c.body(null, 204)
 })
 
+emailRoutes.post('/accounts/:id/emails/:messageId/unsubscribe', async (c) => {
+  const row = await requireAccount(c, c.req.param('id') ?? '')
+  const id = messageIdParam(c.req.param('messageId') ?? '')
+  const body = await readJson<{ url?: unknown }>(c, JSON_BODY_LIMITS.small)
+  if (typeof body.url !== 'string') throw ApiError.badRequest('The unsubscribe address is required')
+  const message = await emailMailbox(c.env, row.id).getEmail(id)
+  if (!message) throw messageNotFound()
+  const action = emailUnsubscribeAction(parseHeaders(message.raw_headers))
+  if (!action?.oneClick || !action.url || action.url !== body.url) {
+    throw ApiError.badRequest('This message does not offer one-click unsubscribe at that address')
+  }
+  const target = publicRemoteHttpsUrl(action.url)
+  if (!target) throw ApiError.badRequest('The unsubscribe address is not allowed')
+  let response: Response
+  try {
+    response = await fetch(target, {
+      method: 'POST',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(UNSUBSCRIBE_TIMEOUT_MS),
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Accept': 'text/plain, */*',
+      },
+      body: 'List-Unsubscribe=One-Click',
+    })
+  } catch {
+    throw new ApiError(502, 'email_unsubscribe_failed', 'The unsubscribe request could not be sent')
+  }
+  await readCapped(response, UNSUBSCRIBE_MAX_RESPONSE_BYTES)
+  if (!response.ok) {
+    throw new ApiError(502, 'email_unsubscribe_failed', 'The unsubscribe request was refused')
+  }
+  return c.json({ ok: true })
+})
+
 emailRoutes.post('/accounts/:id/emails/:messageId/snooze', async (c) => {
   const row = await requireAccount(c, c.req.param('id') ?? '')
   const id = messageIdParam(c.req.param('messageId') ?? '')
@@ -1586,7 +1624,7 @@ emailRoutes.delete('/accounts/:id/drafts/:draftId/attachments/:attachmentId', as
 })
 
 emailRoutes.get('/images', async (c) => {
-  let current = publicImageUrl(c.req.query('url') ?? '')
+  let current = publicRemoteHttpsUrl(c.req.query('url') ?? '')
   if (!current) throw ApiError.badRequest('The image address is not allowed')
   for (let hop = 0; hop <= REMOTE_IMAGE_MAX_REDIRECTS; hop += 1) {
     let response: Response
@@ -1602,7 +1640,7 @@ emailRoutes.get('/images', async (c) => {
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location')
       if (!location || hop === REMOTE_IMAGE_MAX_REDIRECTS) break
-      const next = publicImageUrl(new URL(location, current).href)
+      const next = publicRemoteHttpsUrl(new URL(location, current).href)
       if (!next) break
       current = next
       continue
