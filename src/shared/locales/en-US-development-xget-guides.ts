@@ -121,7 +121,7 @@ export const EN_US_DEVELOPMENT_XGET_GUIDES = {
   "development.xget.guide.category.ai.summary": "{name} AI inference API acceleration (replace base_url)",
   "development.xget.guide.category.ai.s0.title": "Replace the API base_url",
   "development.xget.guide.category.ai.s1.title": "curl example",
-  "development.xget.guide.category.ai.s1.note": "Protocol passthrough: headers such as Authorization are forwarded unchanged; only the network path is accelerated. Use the provider's documented API path and auth header.",
+  "development.xget.guide.category.ai.s1.note": "Protocol passthrough: headers such as Authorization are forwarded unchanged; only the network path is accelerated. The example follows this provider's auth header and path; OpenAI-compatible platforms can use Bearer, while embedding/image/Vertex endpoints should not reuse chat/completions.",
   "development.xget.guide.category.generic.summary": "{name} download acceleration",
   "development.xget.guide.category.generic.s0.title": "URL rewrite rule",
   "development.xget.guide.category.generic.s1.title": "Download commands",

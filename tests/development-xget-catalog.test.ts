@@ -119,6 +119,11 @@ describe('the Xget platform guides', () => {
     expect(commands('gh')).toContain('git push')
     expect(commands('ip-anthropic')).toContain('/v1/messages')
     expect(commands('ip-gemini')).toContain('generateContent')
+    expect(commands('ip-vertexai')).toContain('GOOGLE_ACCESS_TOKEN')
+    expect(commands('ip-cohere')).toContain('/v1/chat')
+    expect(commands('ip-jina')).toContain('/v1/embeddings')
+    expect(commands('ip-falai')).toContain('Key $FAL_KEY')
+    expect(commands('ip-replicate')).toContain('/v1/predictions')
   })
 
   it('gives every platform a non-empty guide in both languages', () => {

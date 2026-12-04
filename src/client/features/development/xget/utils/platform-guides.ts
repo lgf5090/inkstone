@@ -796,6 +796,66 @@ const SPECIFIC: Record<string, PlatformGuide> = {
   },
 }
 
+/**
+ * Providers whose endpoint or auth header is not the OpenAI-compatible default. They still use the
+ * same `/ip/<provider>` prefix, but a Bearer + chat/completions template would be wrong for them.
+ */
+const AI_GUIDE_OVERRIDES: Record<
+  string,
+  { path: string; auth: string; payload: string }
+> = {
+  vertexai: {
+    path: 'v1/projects/<project>/locations/<region>/publishers/google/models/<model>:generateContent',
+    auth: 'Authorization: Bearer $GOOGLE_ACCESS_TOKEN',
+    payload: '{"contents":[{"parts":[{"text":"hello"}]}]}',
+  },
+  cohere: {
+    path: 'v1/chat',
+    auth: 'Authorization: Bearer $COHERE_API_KEY',
+    payload: '{"model":"<model>","messages":[{"role":"user","content":"hi"}]}',
+  },
+  huggingface: {
+    path: 'hf-inference/models/<model>',
+    auth: 'Authorization: Bearer $HF_TOKEN',
+    payload: '{"inputs":"hello"}',
+  },
+  replicate: {
+    path: 'v1/predictions',
+    auth: 'Authorization: Bearer $REPLICATE_API_TOKEN',
+    payload: '{"version":"<version>","input":{}}',
+  },
+  jina: {
+    path: 'v1/embeddings',
+    auth: 'Authorization: Bearer $JINA_API_KEY',
+    payload: '{"model":"<model>","input":["hello"]}',
+  },
+  voyageai: {
+    path: 'v1/embeddings',
+    auth: 'Authorization: Bearer $VOYAGE_API_KEY',
+    payload: '{"model":"<model>","input":["hello"]}',
+  },
+  falai: {
+    path: '<model>',
+    auth: 'Authorization: Key $FAL_KEY',
+    payload: '{"prompt":"hello"}',
+  },
+  openrouter: {
+    path: 'api/v1/chat/completions',
+    auth: 'Authorization: Bearer $OPENROUTER_API_KEY',
+    payload: '{"model":"<model>","messages":[{"role":"user","content":"hi"}]}',
+  },
+  perplexity: {
+    path: 'chat/completions',
+    auth: 'Authorization: Bearer $PERPLEXITY_API_KEY',
+    payload: '{"model":"<model>","messages":[{"role":"user","content":"hi"}]}',
+  },
+  githubmodels: {
+    path: 'chat/completions',
+    auth: 'Authorization: Bearer $GITHUB_TOKEN',
+    payload: '{"model":"<model>","messages":[{"role":"user","content":"hi"}]}',
+  },
+}
+
 function categoryGuide(key: string): PlatformGuide {
   if (key.startsWith('cr-')) {
     const registry = key.slice(3)
@@ -830,6 +890,11 @@ function categoryGuide(key: string): PlatformGuide {
   }
   if (key.startsWith('ip-')) {
     const endpoint = key.slice(3)
+    const override = AI_GUIDE_OVERRIDES[endpoint]
+    const path = override?.path ?? '<api-path>'
+    const auth = override?.auth ?? 'Authorization: Bearer $API_KEY'
+    const payload =
+      override?.payload ?? '{"model":"<model>","messages":[{"role":"user","content":"hi"}]}'
     return {
       summaryKey: 'development.xget.guide.category.ai.summary',
       format: `{proxy}/ip/${endpoint}/<api-path>`,
@@ -843,10 +908,10 @@ function categoryGuide(key: string): PlatformGuide {
           commands: [
             {
               cmd:
-                `curl -s "{proxy}/ip/${endpoint}/<api-path>" \\\n` +
-                `  -H "Authorization: Bearer $API_KEY" \\\n` +
+                `curl -s "{proxy}/ip/${endpoint}/${path}" \\\n` +
+                `  -H "${auth}" \\\n` +
                 `  -H "Content-Type: application/json" \\\n` +
-                `  -d '{"model":"<model>","messages":[{"role":"user","content":"hi"}]}'`,
+                `  -d '${payload}'`,
             },
           ],
           noteKey: 'development.xget.guide.category.ai.s1.note',

@@ -121,7 +121,7 @@ export const ZH_CN_DEVELOPMENT_XGET_GUIDES = {
   "development.xget.guide.category.ai.summary": "{name} AI 推理 API 加速(替换 base_url)",
   "development.xget.guide.category.ai.s0.title": "替换 API base_url",
   "development.xget.guide.category.ai.s1.title": "curl 调用示例",
-  "development.xget.guide.category.ai.s1.note": "协议透传：Authorization 等请求头原样转发，仅加速网络链路；请使用该平台文档中的 API 路径与鉴权头。",
+  "development.xget.guide.category.ai.s1.note": "协议透传：Authorization 等请求头原样转发，仅加速网络链路。示例已按该提供商的鉴权头与路径生成；OpenAI 兼容平台可直接用 Bearer，嵌入/图像/Vertex 等不要套用 chat/completions。",
   "development.xget.guide.category.generic.summary": "{name} 下载加速",
   "development.xget.guide.category.generic.s0.title": "URL 转换规则",
   "development.xget.guide.category.generic.s1.title": "下载命令",
