@@ -146,14 +146,15 @@ describe('the Xget platform guides', () => {
     }
   })
 
-  it('renders a registry mirror instead of a path-prefixed docker pull', () => {
+  it('renders an HTTP manifest example and states the Docker limitation', () => {
     const guide = getPlatformGuide('cr-docker', 'Docker Hub')
     const rendered = guide.sections
       .flatMap((section) => section.commands.map((command) => renderGuideCommand(command.cmd, 'https://proxy.example/api/xget')))
       .join('\n')
-    expect(rendered).toContain('registry-mirrors')
-    expect(rendered).toContain('https://proxy.example/api/xget/cr/docker')
-    expect(rendered).not.toContain('docker pull https://proxy.example')
+    expect(rendered).toContain('/cr/docker/v2/<repo>/manifests/<tag>')
+    expect(rendered).toContain('Accept: application/vnd.oci.image.manifest.v1+json')
+    expect(rendered).not.toContain('registry-mirrors')
+    expect(rendered).toContain('docker pull cannot reach it')
   })
 
   it('renders trusted hosts as a host name, not a proxy path', () => {

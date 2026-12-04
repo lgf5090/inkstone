@@ -576,7 +576,7 @@ export const XGET_PLATFORMS: readonly XgetPlatform[] = [
     upstreamBase: 'https://mcr.microsoft.com',
     category: 'registry',
     hosts: ['mcr.microsoft.com'],
-    example: '/v2/microsoft/dotnet/manifests/latest',
+    example: '/v2/dotnet/runtime/manifests/8.0',
   },
   {
     key: 'cr-ecr',

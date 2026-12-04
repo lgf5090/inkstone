@@ -784,19 +784,28 @@ function categoryGuide(key: string): PlatformGuide {
     const registry = key.slice(3)
     return {
       summaryKey: 'development.xget.guide.category.registry.summary',
-      format: `{proxy}/cr/${registry}/v2/<repo>/<tag>`,
+      format: `{proxy}/cr/${registry}/v2/<repo>/manifests/<tag>`,
       sections: [
         {
           titleKey: 'development.xget.guide.category.registry.s0.title',
           commands: [
-            { cmd: `# /etc/docker/daemon.json\n{ "registry-mirrors": ["{proxy}/cr/${registry}"] }` },
-            { cmd: 'sudo systemctl restart docker' },
+            {
+              cmd:
+                `curl -L "{proxy}/cr/${registry}/v2/<repo>/manifests/<tag>" \\\n` +
+                `  -H "Accept: application/vnd.oci.image.manifest.v1+json"`,
+            },
           ],
           noteKey: 'development.xget.guide.category.registry.s0.note',
         },
         {
           titleKey: 'development.xget.guide.category.registry.s1.title',
-          commands: [{ cmd: 'docker pull <image>:<tag>' }],
+          commands: [
+            {
+              cmd:
+                `# Docker clients call /v2/ at the site root.\n` +
+                `# This instance is mounted at /api/development/xget, so docker pull cannot reach it.`,
+            },
+          ],
           noteKey: 'development.xget.guide.category.registry.s1.note',
         },
       ],
