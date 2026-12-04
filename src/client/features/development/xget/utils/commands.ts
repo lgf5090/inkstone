@@ -83,6 +83,49 @@ export function buildProxyUrl(proxyBase: string, key: string, pathname: string, 
   return `${proxyBase.replace(/\/+$/, '')}/${xgetPathPrefix(key)}${pathname}${search}`
 }
 
+export interface DetectedProxyUrl {
+  platform: XgetPlatform
+  upstreamUrl: string
+  proxyPath: string
+}
+
+// Reverse detection reads the platform prefix out of the path, but only where an instance can sit:
+// behind a path segment literally named xget, or on a host that names itself after the instance.
+export function detectProxyUrl(input: string): DetectedProxyUrl | null {
+  let url: URL
+  try {
+    url = new URL(input)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+
+  const segments = url.pathname.split('/').filter(Boolean)
+  let best: { platform: XgetPlatform; index: number; length: number } | null = null
+  for (const platform of XGET_PLATFORMS) {
+    const prefix = xgetPathPrefix(platform.key).split('/')
+    for (let index = 0; index <= segments.length - prefix.length; index += 1) {
+      if (!prefix.every((segment, offset) => segments[index + offset] === segment)) continue
+      if (!best || prefix.length > best.length) best = { platform, index, length: prefix.length }
+    }
+  }
+  if (!best) return null
+
+  const atHostRoot = best.index === 0 && url.hostname.toLowerCase().includes('xget')
+  const behindXget = segments[best.index - 1]?.toLowerCase() === 'xget'
+  if (!atHostRoot && !behindXget) return null
+
+  const rest = segments.slice(best.index + best.length)
+  if (rest.length === 0 && best.platform.rootResource !== true) return null
+
+  const proxyPath = `/${rest.join('/')}`
+  return {
+    platform: best.platform,
+    upstreamUrl: `${upstreamUrlForPlatformPath(best.platform, proxyPath)}${url.search}`,
+    proxyPath,
+  }
+}
+
 export function proxyPathFromUpstreamUrl(platform: XgetPlatform, pathname: string): string {
   const basePath = new URL(platform.upstreamBase).pathname.replace(/\/+$/, '')
   let path = pathname

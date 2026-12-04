@@ -7436,6 +7436,8 @@ const allowed = new Map([
     "/** The instance requires X-Xget-Token; commands carry a placeholder the user replaces. */",
     "// A bare host is only a resource when the platform says its root maps to one; every other",
     "// platform needs a path, so the earlier rejection moved into this check.",
+    "// Reverse detection reads the platform prefix out of the path, but only where an instance can sit:",
+    "// behind a path segment literally named xget, or on a host that names itself after the instance.",
   ]],
   ["src/client/features/development/xget/utils/platform-guides.ts", [
     "/**\n * Providers whose endpoint or auth header is not the OpenAI-compatible default. They still use the\n * same `/ip/<provider>` prefix, but a Bearer + chat/completions template would be wrong for them.\n */",

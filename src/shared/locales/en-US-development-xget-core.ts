@@ -3,6 +3,8 @@ export const EN_US_DEVELOPMENT_XGET_CORE = {
   "development.xget.converter.convert": "Convert",
   "development.xget.converter.paste_example": "Use example",
   "development.xget.converter.not_detected": "No supported platform or resource path found in this URL",
+  "development.xget.converter.reverse_title": "Original address",
+  "development.xget.converter.reverse_hint": "This is an accelerated link; copy the upstream address it maps to",
   "development.xget.converter.open": "Open",
   "development.xget.converter.download": "Download",
   "development.xget.converter.test": "Test",

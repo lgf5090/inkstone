@@ -153,6 +153,21 @@ describe('the Xget converter', () => {
     )
   })
 
+  it('reverses an accelerated link back to its upstream address', () => {
+    rendered = renderElement(
+      <Harness
+        initial="https://inkstone.test/api/development/xget/gh/microsoft/vscode"
+        proxyBase={SETTINGS.proxy_base_url}
+        history={[]}
+      />,
+    )
+    act(() => button(rendered!.container, t('development.xget.converter.convert')).click())
+    expect(rendered.container.textContent).toContain(
+      t('development.xget.converter.reverse_title'),
+    )
+    expect(rendered.container.textContent).toContain('https://github.com/microsoft/vscode')
+  })
+
   it('announces the connectivity test result', async () => {
     apiMocks.testTarget.mockResolvedValue({ platform: 'gh', target_url: 'https://github.com/a/b' })
     const history: XgetHistoryItem[] = []
