@@ -443,6 +443,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
     emojiShortcodes: true,
     codeBlockCollapse: true,
     codeBlockCollapseLines: 24,
+    remoteImages: 'click',
     codeFormatButton: true,
     jsonView: 'source',
     jsonFold: 2,
@@ -1044,6 +1045,7 @@ const OUTLINE_MODES = ['sidebar', 'floating-always', 'floating-hover', 'floating
  * the two places an author can say this, and they must not drift apart.
  */
 export const JSON_VIEW_MODES = ['source', 'tree', 'map'] as const
+const REMOTE_IMAGE_MODES = ['allow', 'click'] as const
 const OUTLINE_AUTO_EXPANDS = ['off', 'ancestors'] as const
 const OUTLINE_TEXT_DIRECTIONS = ['system', 'text'] as const
 const OUTLINE_TOOLTIP_SIDES = ['left', 'right'] as const
@@ -1384,6 +1386,7 @@ export function mergeSettings(partial: unknown): UserSettings {
     base.preview.codeBlockCollapseLines,
   )
   base.preview.codeFormatButton = booleanValue(preview.codeFormatButton, base.preview.codeFormatButton)
+  base.preview.remoteImages = enumValue(preview.remoteImages, REMOTE_IMAGE_MODES, base.preview.remoteImages)
   base.preview.jsonView = enumValue(preview.jsonView, JSON_VIEW_MODES, base.preview.jsonView)
   base.preview.jsonFold = integerInRange(preview.jsonFold, 0, 8, base.preview.jsonFold)
   base.preview.jsonEditable = booleanValue(preview.jsonEditable, base.preview.jsonEditable)

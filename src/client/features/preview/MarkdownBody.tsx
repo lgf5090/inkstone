@@ -27,6 +27,7 @@ import { cn } from '../../lib/cn'
 import { useDebounced, useThemeDark } from '../../lib/hooks'
 import { t, useLocale } from '../../lib/i18n'
 import { COPY_RESET_MS } from '../../lib/motion'
+import { holdRemoteImages as holdRemoteImagesFromHtml } from './remote-images'
 import { decodeDataValue } from '../../lib/markdown/data-attr'
 import { resolveNoteEmbeds } from '../../lib/markdown/embeds'
 import {
@@ -114,20 +115,9 @@ export interface MarkdownBodyProps {
 }
 
 function holdRemoteImages(html: string, label: string): string {
-  const document = new DOMParser().parseFromString(html, 'text/html')
-  for (const image of [...document.querySelectorAll('img')]) {
-    const source = image.getAttribute('src') ?? ''
-    if (!/^https?:\/\//i.test(source)) continue
-    const link = document.createElement('a')
-    link.href = source
-    link.target = '_blank'
-    link.rel = 'noopener noreferrer'
-    link.setAttribute('data-remote-image', '')
-    link.textContent = label
-    image.replaceWith(link)
-  }
-  return document.body.innerHTML
+  return holdRemoteImagesFromHtml(html, label)
 }
+
 
 export function MarkdownBody({
   source,

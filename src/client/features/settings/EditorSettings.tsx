@@ -280,6 +280,10 @@ export function EditorSettings() {
           <Switch checked={preview.chart} onChange={(chart) => void update({ preview: { chart } })} label={t("settings.chart")}/>
         </SettingRow>
 
+        <SettingRow title={t("settings.remote_images")} description={t("settings.remote_images_description")}>
+          <Switch checked={preview.remoteImages === 'click'} onChange={(checked) => void update({ preview: { remoteImages: checked ? 'click' : 'allow' } })} label={t("settings.remote_images")}/>
+        </SettingRow>
+
         <SettingRow title={t("settings.collapse_long_code_blocks")} description={t("settings.collapse_long_code_blocks_description")}>
           <Switch checked={preview.codeBlockCollapse} onChange={(codeBlockCollapse) => void update({ preview: { codeBlockCollapse } })} label={t("settings.collapse_long_code_blocks")}/>
         </SettingRow>

@@ -3139,6 +3139,8 @@ const ZH_CORE_MESSAGES = {
     "settings.scheduled": "定时",
     "settings.scroll_sync": "滚动同步",
     "settings.collapse_long_code_blocks": "折叠较长的代码块",
+    "settings.remote_images": "外链图片先显示链接",
+    "settings.remote_images_description": "不自动请求托管在其它站点的图片，改为显示链接，避免对方得知笔记何时被打开。",
     "settings.collapse_long_code_blocks_description": "默认仅显示部分代码，需要时可展开阅读全文",
     "settings.code_block_collapse_after": "超过以下行数后折叠",
     "settings.code_format_button": "代码块上的格式化按钮",

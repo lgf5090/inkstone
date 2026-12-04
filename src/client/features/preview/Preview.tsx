@@ -20,6 +20,7 @@ import { isAttachmentTarget } from '../../lib/markdown/attachments'
 import { chatEmbedId } from '../../lib/markdown/chat-embed'
 import { hasDynamicCommand } from '../../lib/templater/detection'
 import { t, useLocale } from '../../lib/i18n'
+import { holdRemoteImages } from './remote-images'
 import {
   destroyChartInstances,
   enhancePreview,
@@ -152,7 +153,12 @@ export const Preview = memo(function Preview({
       : DEBOUNCE.render
   const debounced = useDebounced(content, renderDelay)
   const emojiVersion = useEmojiUnicodeVersion()
-  const rendered = useMemo(() => renderMarkdown(debounced, { hideFrontMatter: true, emojiShortcodes: preview.emojiShortcodes }), [debounced, locale, preview.emojiShortcodes, emojiVersion])
+  const rendered = useMemo(() => {
+    const result = renderMarkdown(debounced, { hideFrontMatter: true, emojiShortcodes: preview.emojiShortcodes })
+    return preview.remoteImages === 'click'
+      ? { ...result, html: holdRemoteImages(result.html, t('assistant.chat.remote_image')) }
+      : result
+  }, [debounced, locale, preview.emojiShortcodes, preview.remoteImages, emojiVersion])
   const embedContextTitle = rendered.hasEmbeds ? currentTitle : ''
   const committedHtmlRef = useRef('')
   const committedFencesRef = useRef<FenceBodies | null>(null)

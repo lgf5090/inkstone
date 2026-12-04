@@ -3145,6 +3145,8 @@ const CORE_MESSAGES = {
     "settings.scheduled": "Scheduled",
     "settings.scroll_sync": "Scroll sync",
     "settings.collapse_long_code_blocks": "Collapse long code blocks",
+    "settings.remote_images": "Hold off-site images",
+    "settings.remote_images_description": "Show a link instead of fetching a picture hosted elsewhere, so the other site cannot tell when the note was opened.",
     "settings.collapse_long_code_blocks_description": "Show a compact preview and let readers expand code when needed",
     "settings.code_block_collapse_after": "Collapse after",
     "settings.code_format_button": "Format button on code blocks",

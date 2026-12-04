@@ -12903,6 +12903,9 @@ const allowed = new Map([
   ["src/client/features/preview/property-surface-parity.test.ts", [
     "/**\n * The mirror's `<details>` is the panel column plus the collapse semantics a React `useState` gives the\n * reading pane; those two classes are the only markup the reading pane does not share.\n */",
   ]],
+  ["src/client/features/preview/remote-images.ts", [
+    "/**\n * Turns every picture hosted somewhere else into a link the reader has to choose.\n *\n * A note keeps its attachments on this server, so an `http(s)` source is a third-party address that\n * was pasted in with the text. Fetching it while the note is drawn tells that server when the note\n * was opened, from where, and how often — which is the whole point of a tracking pixel. The link\n * keeps the address visible and one click away instead.\n */",
+  ]],
   ["src/client/features/preview/table-bubble/TableBubbleLayer.tsx", [
     "/** A handle's own side, and the strip's. Both are fixed so the panel can be placed before it paints. */",
     "/** The table exactly as the note holds it, which is what a copy should give back. */",

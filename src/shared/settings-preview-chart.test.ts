@@ -55,3 +55,11 @@ describe('the chart renderer switch survives an older stored settings object', (
         expect(merged.preview).toMatchObject({ math: true, mermaid: true, chart: false });
     });
 });
+describe('the remote image switch survives an older stored settings object', () => {
+    it('holds off-site pictures unless the reader said otherwise', () => {
+        expect(DEFAULT_SETTINGS.preview.remoteImages).toBe('click');
+        expect(mergeSettings({}).preview.remoteImages).toBe('click');
+        expect(mergeSettings({ preview: { remoteImages: 'allow' } }).preview.remoteImages).toBe('allow');
+        expect(mergeSettings({ preview: { remoteImages: 'sometimes' } }).preview.remoteImages).toBe('click');
+    });
+});
