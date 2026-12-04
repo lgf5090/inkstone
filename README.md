@@ -23,6 +23,17 @@ It is a complete self-hosted application. The deployer retains control of the da
 
 Every new account automatically receives two standard starter notes, one in Chinese and one in English. The browser-only demo reuses the same note content; refreshing the page restores these two starter notes instead of loading a separate set of demo data.
 
+## Demo
+
+The hosted demo at [inkstone-demo.pages.dev](https://inkstone-demo.pages.dev/) runs entirely in the browser and resets on refresh. Sign in with:
+
+| Field | Value |
+| --- | --- |
+| Username | `admin` |
+| Password | `password` |
+
+`npm run dev:demo` starts the same browser-only build locally and pre-fills these credentials.
+
 ## Features
 
 | Area | Included |

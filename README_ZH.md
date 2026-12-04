@@ -23,6 +23,17 @@ Inkstone 是运行在 Cloudflare Workers 上的浏览器笔记本。笔记始终
 
 每个新账号都会自动获得中文版和英文版两篇标准起始笔记。纯前端体验版复用同一份笔记内容，刷新页面后恢复为这两篇起始笔记，不会另外维护一套示例数据。
 
+## 在线体验
+
+[inkstone-demo.pages.dev](https://inkstone-demo.pages.dev/) 是纯前端体验版，刷新页面即重置。登录信息：
+
+| 字段 | 值 |
+| --- | --- |
+| 用户名 | `admin` |
+| 密码 | `password` |
+
+本地执行 `npm run dev:demo` 会启动同样的纯前端版本，并自动填入这组凭据。
+
 
 ## 主要功能
 
