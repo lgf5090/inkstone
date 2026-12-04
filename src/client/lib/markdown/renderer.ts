@@ -1252,12 +1252,37 @@ function sanitizeDocument(html: string): string {
     return colorStylePurify.sanitize(html, PURIFY_CONFIG);
 }
 /**
+ * The boxes the renderer materializes are the one `input` a document may carry.
+ *
+ * They are not authored: a task placeholder is turned into a checkbox after the first sanitize pass,
+ * so a rewrite that is sanitized again has to keep them or every to-do list in a redacted share and a
+ * drafted reply loses its controls. Anything else shaped like an input is dropped here, which keeps
+ * the blanket ban on `input` in {@link PURIFY_CONFIG} doing its job for note-authored markup.
+ */
+const REWRITE_PURIFY_CONFIG = {
+    ...PURIFY_CONFIG,
+    ADD_TAGS: [...PURIFY_CONFIG.ADD_TAGS, 'input'],
+    // `input` is forbidden first and allowed only by the hook below; a tag on both lists would still
+    // be dropped, because the forbid list is consulted before the allow list.
+    FORBID_TAGS: PURIFY_CONFIG.FORBID_TAGS.filter((tag) => tag !== 'input'),
+};
+colorStylePurify.addHook('uponSanitizeElement', (node, data) => {
+    if (data.tagName !== 'input')
+        return;
+    const element = node as Element;
+    const taskBox = element.getAttribute('type') === 'checkbox'
+        && element.classList.contains('task-list-item-checkbox')
+        && (/^\d+$/.test(element.getAttribute('data-task-line') ?? '') || element.hasAttribute('disabled'));
+    if (!taskBox)
+        element.parentNode?.removeChild(element);
+});
+/**
  * A document that has been rewritten after rendering — a share page stamping access, a thread
  * redacting handles — is no longer the string this module sanitized. Whatever produced it is free to
  * have appended markup, so the rewrite has to come back through the same gate before it is inserted.
  */
 export function sanitizeRenderedHtml(html: string): string {
-    return sanitizeDocument(html);
+    return colorStylePurify.sanitize(html, REWRITE_PURIFY_CONFIG);
 }
 export interface MarkdownBlock {
     startLine: number;

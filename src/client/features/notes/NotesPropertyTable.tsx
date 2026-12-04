@@ -7,7 +7,7 @@ import { Checkbox, Input } from '../../components/form'
 import { DatePicker } from '../../components/date-picker'
 import { FilterInput } from '../../components/FilterInput'
 import { Modal } from '../../components/overlay'
-import { api } from '../../lib/api'
+import { noteData } from './note-data'
 import { compileQuery } from '../../lib/query-match'
 import { useDebounced } from '../../lib/hooks'
 import { isEnterKey, isImeComposing } from '../../lib/ime'
@@ -102,7 +102,7 @@ export function NotesPropertyTable({ onClose }: { onClose: () => void }) {
     else setLoading(true)
     setError(null)
     try {
-      const page = await api.notes.propertyTable({ cursor: afterId, q: debouncedQuery })
+      const page = await noteData.propertyTable({ cursor: afterId, q: debouncedQuery })
       setRows((current) => afterId ? [...current, ...page.rows] : page.rows)
       setCursor(page.nextCursor)
     }
@@ -123,7 +123,7 @@ export function NotesPropertyTable({ onClose }: { onClose: () => void }) {
     let pages = 0
     try {
       while (next && pages < PROPERTY_TABLE_PAGE_CAP) {
-        const page = await api.notes.propertyTable({ cursor: next, q: debouncedQuery })
+        const page = await noteData.propertyTable({ cursor: next, q: debouncedQuery })
         merged = [...merged, ...page.rows]
         next = page.nextCursor
         pages++

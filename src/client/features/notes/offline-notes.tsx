@@ -2,7 +2,7 @@ import { CloudDownload, CloudOff } from 'lucide-react'
 import { OFFLINE_NOTES_MAX } from '@shared/constants'
 import type { NoteSummary } from '@shared/types'
 import type { MenuItem } from '../../components/overlay'
-import { api } from '../../lib/api'
+import { noteData } from './note-data'
 import { localDb } from '../../lib/db'
 import { t } from '../../lib/i18n'
 import { useNotes } from '../../store/notes'
@@ -24,7 +24,7 @@ export async function pinNoteForOffline(id: string): Promise<void> {
   const note = useNotes.getState().notes[id]
   if (!note || note.isEncrypted || note.deletedAt) return
   try {
-    const full = await api.notes.get(id)
+    const full = await noteData.get(id)
     await localDb.setContent(id, { content: full.content, rev: full.rev, updatedAt: full.updatedAt })
     const current = useSession.getState().settings.notes.offlineNoteIds ?? []
     const replacing = !current.includes(id) && current.length >= OFFLINE_NOTES_MAX
@@ -64,7 +64,7 @@ export async function prefetchOfflineNotes(ids: readonly string[]): Promise<void
   for (let offset = 0; offset < missing.length; offset += 4) {
     await Promise.all(missing.slice(offset, offset + 4).map(async (id) => {
       try {
-        const note = await api.notes.get(id)
+        const note = await noteData.get(id)
         await localDb.setContent(id, { content: note.content, rev: note.rev, updatedAt: note.updatedAt })
       }
       catch (error) {

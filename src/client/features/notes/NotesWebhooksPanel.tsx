@@ -5,7 +5,7 @@ import type { NoteWebhook } from '@shared/types'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Checkbox, Input } from '../../components/form'
 import { Modal, confirm } from '../../components/overlay'
-import { api } from '../../lib/api'
+import { noteData } from './note-data'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
 
@@ -31,7 +31,7 @@ export function NotesWebhooksPanel({ onClose }: { onClose: () => void }) {
     setLoading(true)
     setError(null)
     try {
-      setWebhooks((await api.notes.webhooks.list()).webhooks)
+      setWebhooks((await noteData.webhooks.list()).webhooks)
     }
     catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
@@ -48,7 +48,7 @@ export function NotesWebhooksPanel({ onClose }: { onClose: () => void }) {
     setBusy(true)
     setError(null)
     try {
-      const result = await api.notes.webhooks.create({ title: title.trim(), url: url.trim(), events })
+      const result = await noteData.webhooks.create({ title: title.trim(), url: url.trim(), events })
       setSigningSecret(result.signingSecret)
       setTitle('')
       setUrl('')
@@ -64,7 +64,7 @@ export function NotesWebhooksPanel({ onClose }: { onClose: () => void }) {
 
   const toggle = async (webhook: NoteWebhook) => {
     try {
-      const result = await api.notes.webhooks.update(webhook.id, { enabled: !webhook.enabled })
+      const result = await noteData.webhooks.update(webhook.id, { enabled: !webhook.enabled })
       setWebhooks((current) => current.map((entry) => entry.id === webhook.id ? result.webhook : entry))
     }
     catch (cause) {
@@ -80,7 +80,7 @@ export function NotesWebhooksPanel({ onClose }: { onClose: () => void }) {
     })
     if (!accepted) return
     try {
-      await api.notes.webhooks.remove(webhook.id)
+      await noteData.webhooks.remove(webhook.id)
       setWebhooks((current) => current.filter((entry) => entry.id !== webhook.id))
     }
     catch (cause) {
@@ -96,7 +96,7 @@ export function NotesWebhooksPanel({ onClose }: { onClose: () => void }) {
     })
     if (!accepted) return
     try {
-      const result = await api.notes.webhooks.regenerateSecret(webhook.id)
+      const result = await noteData.webhooks.regenerateSecret(webhook.id)
       setSigningSecret(result.signingSecret)
       setWebhooks((current) => current.map((entry) => entry.id === webhook.id ? result.webhook : entry))
     }

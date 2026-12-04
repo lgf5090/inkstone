@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { renderMarkdown } from '../../lib/markdown/renderer'
+import { renderMarkdown, sanitizeRenderedHtml } from '../../lib/markdown/renderer'
 import { enhanceCodeBlockToolbarsInRoot } from './code-block-toolbar'
 import { enhancePanelToolbarsInRoot } from './panel-toolbar'
 import { enhanceTabsToolbarsInRoot } from './tabs-toolbar'
@@ -65,5 +65,18 @@ describe('preview toolbar attribute safety', () => {
   it('drops an over-long data value rather than carrying it into the DOM', () => {
     const rendered = renderMarkdown(`<div data-chart-style="${'x'.repeat(600)}"></div>`).html
     expect(rootWith(rendered).querySelector('div')!.hasAttribute('data-chart-style')).toBe(false)
+  })
+
+  it('keeps the rendered task boxes through a rewrite, and nothing else shaped like an input', () => {
+    const html = sanitizeRenderedHtml([
+      '<input type="checkbox" class="task-list-item-checkbox" data-task-line="3">',
+      '<input type="checkbox" class="task-list-item-checkbox" disabled>',
+      '<input type="password" name="pw">',
+      '<input type="checkbox" class="lookalike" data-task-line="1">',
+    ].join(''))
+    const boxes = [...rootWith(html).querySelectorAll('input')]
+    expect(boxes).toHaveLength(2)
+    expect(boxes.every((box) => box.getAttribute('type') === 'checkbox')).toBe(true)
+    expect(boxes.some((box) => box.hasAttribute('disabled'))).toBe(true)
   })
 })

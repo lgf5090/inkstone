@@ -5374,6 +5374,11 @@ const allowed = new Map([
     "/**\n * Whether the line is a task checkbox at all, and if so its title and any due date.\n *\n * The grammar is the shared one the worker's batch reader also uses (`@shared/todos/note-parse`), so a\n * line offered from the menu and the same line swept up by the assistant produce the same task. Only\n * the day's meaning is local here: a due day written without a zone is the reader's own.\n */",
     "/** The instant a bare `YYYY-MM-DD` ends in the browser's zone, which is what the task list compares against. */",
   ]],
+  ["src/client/features/chat/note-threads.ts", [
+    "/**\n * The threads a note is connected to, asked from the note.\n *\n * The backlink panel answers two assistant questions beside the note's own links: which conversations\n * were started from this page, and which ones wrote it. Both name the note rather than anything in its\n * text, so they follow the page and not the keystrokes, and they belong to the assistant's data rather\n * than to the notes route. The panel asks here instead of importing `lib/api`, so the shape of those\n * two routes stays in the chat module that owns them.\n */",
+    "/** A thread started from this page, newest first; the limit is the panel's, not the route's default. */",
+    "/** The threads whose answer was saved into this note. */",
+  ]],
   ["src/client/features/chat/notification-open-task.test.ts", [
     "/**\n * Pressing a notice that names a task goes to that task.\n *\n * The column exists (`tests/notification-link.test.ts` pins that it ships, survives a backup and reads\n * back), and the worker has its own copy of the grammar. What could still have broken silently was the\n * row itself: a notice carrying a pointer that the drawer ignores looks exactly like a notice with no\n * pointer, so the reader presses it, the row expands, and the last step of a reminder is missing with\n * every test green. These cases press the row and ask which of the two gestures happened.\n *\n * A pointer this app cannot read — another app's prefix, a tail with a slash in it, nothing at all — is\n * deliberately the expand case rather than an error: the notice is still a message worth reading, and a\n * press that goes nowhere would be the app claiming it knows where the task lives.\n */",
     "/**\n * The row's own press target, which is the whole width of the row rather than a button beside it.\n *\n * The drawer mounts through a portal on `document.body`, so `host` never holds any of it — asking the\n * document is the only way to see what the reader was actually handed.\n */",
@@ -9543,6 +9548,13 @@ const allowed = new Map([
   ["src/client/features/notes/NotesPropertyTable.tsx", [
     "// A sort over the first page would put the visible rows in order and call it sorted; the rest of",
     "// the table has to be in hand before the order means anything.",
+  ]],
+  ["src/client/features/notes/note-data.ts", [
+    "/**\n * The note reads and writes the panels ask for directly.\n *\n * The store owns the library: what is loaded, what is dirty and what a save means. A panel that shows\n * one facet of the open note — its versions, its backlinks, its webhooks — is not changing any of\n * that, so it asks here rather than reaching into `lib/api` itself. One module per question keeps the\n * HTTP shape of these routes in one place and leaves a seam to stand in when a panel is tested.\n */",
+    "/** The revisions of a note, newest first, without their bodies. */",
+    "/** One revision with its body, for the diff pane. */",
+    "/** A note with its body, for the offline pin and anything else that needs the text now. */",
+    "/** The library search behind the note list's filter box. */",
   ]],
   ["src/client/features/notes/note-lock-actions.tsx", [
     "/**\n * The menu-facing half of note locking: ask for the password, run the operation, and turn every\n * outcome into a message the reader can act on.\n *\n * The crypto itself lives in `store/note-locks.ts`; this module only owns the dialogs, so a menu\n * item is one call and the store never depends on a UI component.\n */",
@@ -27961,6 +27973,9 @@ const allowed = new Map([
     "// so without this guard it would reset the headings the document pass had just collected.",
     "/**\n * Attributes that name a UI contract rather than content. A note may write its own HTML, so these\n * used to let a paragraph claim to be the preview scroller or to own the Escape key; nothing the\n * renderer emits carries them, so dropping them costs no feature and closes the spoof.\n */",
     "/**\n * A document that has been rewritten after rendering — a share page stamping access, a thread\n * redacting handles — is no longer the string this module sanitized. Whatever produced it is free to\n * have appended markup, so the rewrite has to come back through the same gate before it is inserted.\n */",
+    "/**\n * The boxes the renderer materializes are the one `input` a document may carry.\n *\n * They are not authored: a task placeholder is turned into a checkbox after the first sanitize pass,\n * so a rewrite that is sanitized again has to keep them or every to-do list in a redacted share and a\n * drafted reply loses its controls. Anything else shaped like an input is dropped here, which keeps\n * the blanket ban on `input` in {@link PURIFY_CONFIG} doing its job for note-authored markup.\n */",
+    "// `input` is forbidden first and allowed only by the hook below; a tag on both lists would still",
+    "// be dropped, because the forbid list is consulted before the allow list.",
   ]],
   ["src/client/lib/markdown/table-editor.ts", [
     "/**\n * The pipe table as an editable object: where the block the cursor sits in begins, which row and\n * column that cursor is on, and the row/column/alignment edits a menu asks for.\n *\n * Geometry stays on the table the caller passed in. Every edit below returns a table whose\n * `startLine`/`endLine` still describe the block *in the note*, because the caller replaces exactly\n * those lines with `formatMarkdownTable`'s output — an edit that moved its own bounds would make the\n * next edit in the same menu cut a different block out of the note.\n */",

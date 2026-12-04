@@ -9,7 +9,7 @@ import { cn } from '../../lib/cn';
 import { isImeComposing } from '../../lib/ime';
 import { groupLabel, parseDateKey } from '../../lib/time';
 import { useDebounced, useNow } from '../../lib/hooks';
-import { api } from '../../lib/api';
+import { noteData } from '../notes/note-data';
 import { splitByRanges } from '../../lib/fuzzy';
 import { compileQuery, queryKeepsRows, queryMatches } from '../../lib/query-match';
 import { useBreakpoint } from '../../lib/hooks';
@@ -146,7 +146,7 @@ export function NoteList() {
             return;
         }
         const controller = new AbortController();
-        api.search(debouncedFilter, 100, controller.signal).then((response) => {
+        noteData.search(debouncedFilter, 100, controller.signal).then((response) => {
             if (!controller.signal.aborted) setRemote({ query: debouncedFilter, results: response.results });
         }).catch(() => {
             if (!controller.signal.aborted) setRemote({ query: debouncedFilter, results: [], failed: true });

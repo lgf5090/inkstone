@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, GitCompare, History, RotateCcw, Trash2 } from 'lucide-react';
 import type { NoteVersionMeta } from '@shared/types';
-import { api } from '../../lib/api';
+import { noteData } from '../notes/note-data';
 import { cn } from '../../lib/cn';
 import { formatBytes, fullTime } from '../../lib/time';
 import { useRelativeTime } from '../../lib/hooks';
@@ -53,7 +53,7 @@ export function VersionsPanel({ onClose }: {
             return;
         const controller = new AbortController();
         let cancelled = false;
-        api.notes
+        noteData
             .versions(note.id, controller.signal)
             .then((res) => {
             if (cancelled)
@@ -81,7 +81,7 @@ export function VersionsPanel({ onClose }: {
             return;
         const controller = new AbortController();
         let cancelled = false;
-        api.notes
+        noteData
             .version(note.id, selectedId, controller.signal)
             .then((v) => {
             if (!cancelled)
@@ -103,7 +103,7 @@ export function VersionsPanel({ onClose }: {
             return;
         const controller = new AbortController();
         let cancelled = false;
-        api.notes
+        noteData
             .version(note.id, baselineId, controller.signal)
             .then((v) => {
             if (!cancelled)
@@ -188,7 +188,7 @@ export function VersionsPanel({ onClose }: {
             return;
         setDeleting(true);
         try {
-            await api.notes.deleteVersion(noteId, versionId);
+            await noteData.deleteVersion(noteId, versionId);
             const remaining = (versions ?? []).filter((version) => version.id !== versionId);
             setVersions(remaining);
             setSelected(remaining[0] ? { noteId, versionId: remaining[0].id } : null);
