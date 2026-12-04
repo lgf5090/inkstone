@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, BarChart3, CalendarDays, Gauge, Layers, PieChart, TrendingUp } from 'lucide-react'
+import { Activity, BarChart3, CalendarDays, Database, Gauge, Layers, PieChart, TrendingUp } from 'lucide-react'
 import type { ChartConfiguration } from 'chart.js'
 import type { MessageKey } from '@shared/locales/en-US'
 import { XGET_PLATFORM_BY_KEY } from '@shared/development/xget/catalog'
@@ -104,6 +104,7 @@ export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => voi
     { label: t('development.xget.stats.total'), value: formatNumber(summary?.total ?? 0), icon: Activity },
     { label: t('development.xget.stats.today'), value: formatNumber(summary?.today ?? 0), icon: CalendarDays },
     { label: t('development.xget.stats.ok_rate'), value: `${summary?.okRate ?? 0}%`, icon: Gauge },
+    { label: t('development.xget.stats.cache_hit_rate'), value: `${summary?.cache.hitRate ?? 0}%`, icon: Database },
     { label: t('development.xget.stats.platforms'), value: formatNumber(summary?.platformCount ?? 0), icon: Layers },
   ]
 
@@ -253,7 +254,7 @@ export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => voi
         </section>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {kpis.map((kpi, index) => {
               const Icon = kpi.icon
               const color = identities[index % identities.length] ?? identities[0]!

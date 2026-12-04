@@ -65,6 +65,15 @@ export interface XgetStatsTrendPoint {
 
 export type XgetStatsCategoryTrend = Record<XgetCategory, number> & { day: string }
 
+export type XgetCacheStatus = 'HIT' | 'MISS' | 'BYPASS'
+
+export interface XgetStatsCache {
+  hits: number
+  misses: number
+  bypasses: number
+  hitRate: number
+}
+
 export interface XgetStatsSummary {
   total: number
   ok: number
@@ -74,6 +83,7 @@ export interface XgetStatsSummary {
   platforms: XgetStatsPlatform[]
   trend: XgetStatsTrendPoint[]
   trendByCategory: XgetStatsCategoryTrend[]
+  cache: XgetStatsCache
 }
 
 export type XgetStatsRange = 7 | 30 | 'all'

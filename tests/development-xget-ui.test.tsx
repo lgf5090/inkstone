@@ -62,6 +62,7 @@ const SUMMARY: XgetStatsSummary = {
     { day: '2026-10-01', code: 5, package: 0, linux: 0, misc: 0, ai: 0, registry: 0 },
     { day: '2026-10-02', code: 7, package: 0, linux: 0, misc: 0, ai: 0, registry: 0 },
   ],
+  cache: { hits: 8, misses: 2, bypasses: 2, hitRate: 80 },
 }
 
 let rendered: RenderedElement | null = null
@@ -359,6 +360,7 @@ describe('the Xget stats view', () => {
     await act(async () => {})
     expect(rendered.container.textContent).toContain('12')
     expect(rendered.container.textContent).toContain('91.7%')
+    expect(rendered.container.textContent).toContain('80%')
     expect(rendered.container.textContent).toContain('GitHub')
     const tables = rendered.container.querySelectorAll('table')
     expect(tables.length).toBeGreaterThanOrEqual(2)

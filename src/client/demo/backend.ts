@@ -184,6 +184,7 @@ export function createDemoBackend(): DemoBackend {
         platforms: [],
         trend: [],
         trendByCategory: [],
+        cache: { hits: 0, misses: 0, bypasses: 0, hitRate: 0 },
       },
     }),
   )

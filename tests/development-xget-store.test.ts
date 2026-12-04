@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DEVELOPMENT_XGET_SCHEMA_STATEMENTS } from '../src/worker/development/xget/schema'
+import {
+  DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS,
+  DEVELOPMENT_XGET_SCHEMA_STATEMENTS,
+} from '../src/worker/development/xget/schema'
 import {
   invalidateXgetSettingsCache,
   readXgetOverrides,
@@ -9,7 +12,11 @@ import {
   writeXgetOverrides,
   writeXgetTokenHash,
 } from '../src/worker/development/xget/settings'
-import { readStatsSummary, recordProxyStat } from '../src/worker/development/xget/stats'
+import {
+  readStatsSummary,
+  recordCacheStat,
+  recordProxyStat,
+} from '../src/worker/development/xget/stats'
 import { makeD1 } from './doubles/d1-sqlite'
 
 const DAY_MS = 86_400_000
@@ -17,6 +24,7 @@ const DAY_MS = 86_400_000
 function makeStore(): D1Database {
   const sqlite = new DatabaseSync(':memory:')
   for (const statement of DEVELOPMENT_XGET_SCHEMA_STATEMENTS) sqlite.exec(statement)
+  for (const statement of DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS) sqlite.exec(statement)
   return makeD1(sqlite)
 }
 
@@ -164,10 +172,41 @@ describe('the xget stats store', () => {
       platforms: [],
       trend: [],
       trendByCategory: [],
+      cache: { hits: 0, misses: 0, bypasses: 0, hitRate: 0 },
     })
     const week = await readStatsSummary(db, 7)
     expect(week.trend).toEqual([])
     expect(week.trendByCategory).toEqual([])
+  })
+
+  it('reports the cache hit rate for the requested window', async () => {
+    freezeClock()
+    const db = makeStore()
+    const tenDaysAgo = utcDay(Date.now() - 10 * DAY_MS)
+    await recordCacheStat(db, 'HIT')
+    await recordCacheStat(db, 'HIT')
+    await recordCacheStat(db, 'HIT')
+    await recordCacheStat(db, 'MISS')
+    await recordCacheStat(db, 'BYPASS')
+    await db
+      .prepare(
+        'INSERT INTO development_xget_cache_stats (day, status, count) VALUES (?1, ?2, ?3)',
+      )
+      .bind(tenDaysAgo, 'HIT', 9)
+      .run()
+
+    expect((await readStatsSummary(db, 7)).cache).toEqual({
+      hits: 3,
+      misses: 1,
+      bypasses: 1,
+      hitRate: 75,
+    })
+    expect((await readStatsSummary(db, null)).cache).toEqual({
+      hits: 12,
+      misses: 1,
+      bypasses: 1,
+      hitRate: 92.3,
+    })
   })
 
   it('aggregates totals, platform shares, the daily trend and categories', async () => {

@@ -39,7 +39,7 @@ import {
   writeXgetOverrides,
   writeXgetTokenHash,
 } from '../development/xget/settings'
-import { readStatsSummary, recordProxyStat } from '../development/xget/stats'
+import { readStatsSummary, recordCacheStat, recordProxyStat } from '../development/xget/stats'
 import { isXgetProxyPath } from '../development/xget/paths'
 import { normalizeMethods, normalizeOrigins } from '../development/xget/settings-validation'
 import { addCorsHeaders, addSecurityHeaders } from '../development/xget/lib/utils/security'
@@ -421,12 +421,19 @@ developmentXgetRoutes.use('*', async (c, next) => {
     waitUntil,
   )
   const statWrite = recordProxyStat(c.env.DB, platformFromPath(pathname), response.status)
+  const cacheHeader = response.headers.get('X-Cache-Status')
+  const cacheStatWrite =
+    cacheHeader === 'HIT' || cacheHeader === 'MISS' || cacheHeader === 'BYPASS'
+      ? recordCacheStat(c.env.DB, cacheHeader)
+      : null
   const prune = pruneXgetAuditIfDue(c.env.DB)
   if (waitUntil) {
     waitUntil(statWrite)
+    if (cacheStatWrite) waitUntil(cacheStatWrite)
     waitUntil(prune)
   } else {
     await statWrite
+    if (cacheStatWrite) await cacheStatWrite
     await prune
   }
   return response

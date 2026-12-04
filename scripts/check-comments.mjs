@@ -42021,6 +42021,8 @@ const allowed = new Map([
     "// SQLite cannot change a primary key in place. The migration batch is atomic, so the staging table",
     "// cannot be left behind by a failed attempt; running the completed sequence again copies the current",
     "// rows through the same rebuild rather than treating the already-migrated table as empty.",
+    "// The Xget proxy's cache outcomes, kept as three counters a day so the statistics screen can",
+    "// report a hit rate without widening the applied day/platform table.",
   ]],
   ["src/worker/db/writes.ts", [
     "/** Keeps tags, backlinks, full-text indexes, and change records consistent with note writes. */",
@@ -42315,6 +42317,8 @@ const allowed = new Map([
     "// Derived from Xget (AGPL-3.0-only) src/upstream/cache.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
     "// Cache API stores whole responses, not byte ranges. Answering a Range request from a cached",
     "// 200 would send the full file to a client that asked for a slice, so let the upstream serve it.",
+    "// The same predicate answers two questions: whether to read the cache, and whether the response",
+    "// about to be built may be labelled MISS instead of BYPASS.",
   ]],
   ["src/worker/development/xget/lib/upstream/fetch-upstream.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/upstream/fetch-upstream.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
@@ -42335,6 +42339,10 @@ const allowed = new Map([
   ["src/worker/development/xget/lib/utils/validation.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/utils/validation.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
   ]],
+  ["src/worker/development/xget/schema.ts", [
+    "// Cache outcomes are kept apart from the platform counters: their cardinality is three rows a day,",
+    "// and folding them into development_xget_stats would need a fourth key column on an applied table.",
+  ]],
   ["src/worker/development/xget/settings.ts", [
     "/**\n * The proxy reads settings on every request, but they change only when the owner saves them. Five\n * seconds keeps a burst of downloads on one isolate from paying a D1 read each time, and every\n * writer below invalidates the entry so the owner's save is visible immediately.\n */",
     "/** Drop the cached row after any write, including a direct one outside this module. */",
@@ -42342,6 +42350,8 @@ const allowed = new Map([
   ["src/worker/development/xget/stats.ts", [
     "// One grouped read answers every figure below. The previous five-query shape paid a D1 round",
     "// trip per aggregate and could observe the table at five different instants.",
+    "// The cache counters live in their own table, so the hit rate costs one more grouped read over a",
+    "// table that holds at most three rows a day.",
   ]],
   ["src/worker/durable/credential-vault.ts", [
     "/**\n * A channel bundle is not a fixed key list: which fields exist is what the channel definition says, and\n * the nine of them share no vocabulary at all (`botToken`/`chatId`, `serverUrl`/`appToken`, `sendKey`…).\n * So the policy is structural — bounded field names, string or boolean values — rather than a whitelist\n * that would have to be edited in step with every channel form. The switch fields are booleans because\n * the settings screen reads them back as booleans; forcing them to `\"true\"` would make the form lie.\n */",

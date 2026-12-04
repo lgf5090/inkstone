@@ -25,6 +25,17 @@ export const DEVELOPMENT_XGET_AUDIT_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_development_xget_audit_at ON development_xget_audit(at)`,
 ]
 
+// Cache outcomes are kept apart from the platform counters: their cardinality is three rows a day,
+// and folding them into development_xget_stats would need a fourth key column on an applied table.
+export const DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS development_xget_cache_stats (
+    day TEXT NOT NULL,
+    status TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, status)
+  )`,
+]
+
 export type XgetAuditAction =
   | 'settings.update'
   | 'token.set'
@@ -35,6 +46,7 @@ export type XgetAuditAction =
 export const DEVELOPMENT_XGET_REQUIRED_TABLES: readonly string[] = [
   'development_xget_settings',
   'development_xget_stats',
+  'development_xget_cache_stats',
   'development_xget_audit',
 ]
 
@@ -45,5 +57,6 @@ export const DEVELOPMENT_XGET_REQUIRED_INDEXES: readonly string[] = [
 export const DEVELOPMENT_XGET_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   development_xget_settings: ['id', 'config_json', 'proxy_token_hash', 'updated_at'],
   development_xget_stats: ['day', 'platform', 'ok', 'count'],
+  development_xget_cache_stats: ['day', 'status', 'count'],
   development_xget_audit: ['id', 'at', 'actor', 'action', 'detail'],
 }

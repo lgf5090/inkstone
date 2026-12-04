@@ -7,6 +7,7 @@ export const EN_US_DEVELOPMENT_XGET_SETTINGS = {
   "development.xget.stats.total": "Total requests",
   "development.xget.stats.today": "Today (UTC)",
   "development.xget.stats.ok_rate": "Success rate",
+  "development.xget.stats.cache_hit_rate": "Cache hit rate",
   "development.xget.stats.platforms": "Active platforms",
   "development.xget.stats.trend": "Daily request trend (UTC)",
   "development.xget.stats.top_platforms": "Platform ranking",

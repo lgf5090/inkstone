@@ -1,12 +1,13 @@
 // Derived from Xget (AGPL-3.0-only) src/app/handle-request.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.
 import { XGET_PLATFORMS, xgetRegistryPlatformForAuthPath } from '@shared/development/xget/catalog'
+import type { XgetCacheStatus } from '@shared/development/xget/types'
 import type { XgetConfigOverrides } from '../config'
 import { createConfig } from '../config'
 import { handleDockerAuth } from '../protocols/docker'
 import { finalizeResponse } from '../response/finalize-response'
 import { getPlatformPathPrefix } from '../routing/platform-index'
 import { normalizeEffectivePath, resolveTarget } from '../routing/resolve-target'
-import { getDefaultCache, tryReadCachedResponse } from '../upstream/cache'
+import { getDefaultCache, isCacheReadEligible, tryReadCachedResponse } from '../upstream/cache'
 import { resolveCachePolicy } from '../upstream/cache-policy'
 import { fetchUpstreamResponse } from '../upstream/fetch-upstream'
 import { stripUpstreamResponseHeaders } from '../utils/headers'
@@ -46,6 +47,7 @@ export async function handleXgetRequest(
   waitUntil?: (task: Promise<unknown>) => void,
 ): Promise<Response> {
   let response: Response | undefined
+  let cacheStatus: XgetCacheStatus = 'BYPASS'
   const monitor = new PerformanceMonitor()
   const requestContext = createRequestContext(request, overrides, proxyBaseUrl)
   const { config, isCorsPreflight, isDocker, url } = requestContext
@@ -133,6 +135,14 @@ export async function handleXgetRequest(
                 targetUrl,
               })
               const cache = getDefaultCache()
+              const cacheReadEligible = isCacheReadEligible({
+                cache,
+                cachePolicy,
+                canUseCache,
+                hasSensitiveHeaders,
+                request,
+                requestContext,
+              })
 
               response =
                 (await tryReadCachedResponse({
@@ -145,6 +155,12 @@ export async function handleXgetRequest(
                   request,
                   requestContext,
                 })) ?? undefined
+
+              if (response) {
+                cacheStatus = 'HIT'
+              } else {
+                cacheStatus = cacheReadEligible ? 'MISS' : 'BYPASS'
+              }
 
               if (!response) {
                 const {
@@ -204,6 +220,7 @@ export async function handleXgetRequest(
     addSecurityHeaders(finalizedHeaders)
     finalizedHeaders.set('Cache-Control', 'private, no-store')
   }
+  if (!preservePreflightHeaders) finalizedHeaders.set('X-Cache-Status', cacheStatus)
 
   const responseWithCors = new Response(response.body, {
     status: response.status,

@@ -922,3 +922,48 @@ describe('the upstream content negotiation', () => {
     expect((sent as unknown as Headers).get('content-length')).toBeNull()
   })
 })
+
+describe('the Xget cache status header', () => {
+  function stubCache(seed: Map<string, Response>): void {
+    vi.stubGlobal('caches', {
+      default: {
+        match: async (request: Request) => seed.get(request.url)?.clone(),
+        put: async (request: Request, response: Response) => {
+          seed.set(request.url, response.clone())
+        },
+      },
+    })
+  }
+
+  it('labels a cacheable response that had to reach the upstream as a miss', async () => {
+    stubCache(new Map())
+    stubFetch(async () => new Response('fresh', { status: 200 }))
+    const response = await call('/npm/left-pad/-/left-pad-1.0.0.tgz')
+    expect(response.headers.get('x-cache-status')).toBe('MISS')
+  })
+
+  it('labels a response served from the cache as a hit and skips the upstream', async () => {
+    stubCache(
+      new Map([
+        [
+          'https://registry.npmjs.org/left-pad/-/left-pad-1.0.0.tgz',
+          new Response('cached', { status: 200 }),
+        ],
+      ]),
+    )
+    const fetchMock = stubFetch(async () => new Response('fresh', { status: 200 }))
+    const response = await call('/npm/left-pad/-/left-pad-1.0.0.tgz')
+    expect(response.headers.get('x-cache-status')).toBe('HIT')
+    expect(await response.text()).toBe('cached')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('labels range, sensitive and non-read requests as bypass', async () => {
+    stubCache(new Map())
+    stubFetch(async () => new Response('fresh', { status: 200 }))
+    const path = '/npm/left-pad/-/left-pad-1.0.0.tgz'
+    expect((await call(path, { headers: { Range: 'bytes=0-1' } })).headers.get('x-cache-status')).toBe('BYPASS')
+    expect((await call(path, { headers: { Authorization: 'Bearer secret' } })).headers.get('x-cache-status')).toBe('BYPASS')
+    expect((await call(path, { method: 'POST' })).headers.get('x-cache-status')).toBe('BYPASS')
+  })
+})

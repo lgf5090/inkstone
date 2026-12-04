@@ -1,5 +1,6 @@
 import { xgetCategoryOf } from '@shared/development/xget/catalog'
 import type {
+  XgetCacheStatus,
   XgetCategory,
   XgetStatsCategoryTrend,
   XgetStatsSummary,
@@ -46,6 +47,21 @@ export async function recordProxyStat(
   }
 }
 
+export async function recordCacheStat(db: D1Database, status: XgetCacheStatus): Promise<void> {
+  try {
+    await db
+      .prepare(
+        `INSERT INTO development_xget_cache_stats (day, status, count)
+         VALUES (?1, ?2, 1)
+         ON CONFLICT(day, status) DO UPDATE SET count = count + 1`,
+      )
+      .bind(utcDay(), status)
+      .run()
+  } catch (error) {
+    console.warn('[inkstone] xget recordCacheStat failed', error)
+  }
+}
+
 export async function readStatsSummary(
   db: D1Database,
   days: number | null,
@@ -65,6 +81,25 @@ export async function readStatsSummary(
       .bind(...dayParams)
       .all<{ day: string; platform: string; ok: number; count: number }>()
   ).results
+
+  // The cache counters live in their own table, so the hit rate costs one more grouped read over a
+  // table that holds at most three rows a day.
+  const cacheRows = (
+    await db
+      .prepare(
+        `SELECT status, SUM(count) AS count FROM development_xget_cache_stats ${dayFilter} GROUP BY status`,
+      )
+      .bind(...dayParams)
+      .all<{ status: string; count: number }>()
+  ).results
+  const cacheCount = (status: XgetCacheStatus): number =>
+    cacheRows
+      .filter((row) => row.status === status)
+      .reduce((sum, row) => sum + Number(row.count), 0)
+  const hits = cacheCount('HIT')
+  const misses = cacheCount('MISS')
+  const bypasses = cacheCount('BYPASS')
+  const lookups = hits + misses
 
   let total = 0
   let ok = 0
@@ -135,5 +170,11 @@ export async function readStatsSummary(
     platforms,
     trend,
     trendByCategory,
+    cache: {
+      hits,
+      misses,
+      bypasses,
+      hitRate: lookups ? Math.round((hits / lookups) * 1000) / 10 : 0,
+    },
   }
 }

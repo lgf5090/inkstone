@@ -9,6 +9,7 @@ import { clearRateLimit } from '../src/worker/lib/rate-limit'
 import { requireClientHeader } from '../src/worker/middleware/auth'
 import {
   DEVELOPMENT_XGET_AUDIT_SCHEMA_STATEMENTS,
+  DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS,
   DEVELOPMENT_XGET_SCHEMA_STATEMENTS,
 } from '../src/worker/development/xget/schema'
 import { developmentXgetRoutes } from '../src/worker/routes/development-xget'
@@ -81,6 +82,7 @@ async function readJson<T>(response: Response): Promise<T> {
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:')
   for (const statement of DEVELOPMENT_XGET_SCHEMA_STATEMENTS) sqlite.exec(statement)
+  for (const statement of DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS) sqlite.exec(statement)
   for (const statement of DEVELOPMENT_XGET_AUDIT_SCHEMA_STATEMENTS) sqlite.exec(statement)
   db = makeD1(sqlite)
   env = testBindings(db)
@@ -327,6 +329,9 @@ describe('Xget proxy API', () => {
 
   it('registers the stat write with waitUntil when an execution context exists', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })))
+    vi.stubGlobal('caches', {
+      default: { match: async () => undefined, put: async () => undefined },
+    })
     const waitUntil = vi.fn()
     const executionCtx = {
       waitUntil,
@@ -338,7 +343,7 @@ describe('Xget proxy API', () => {
       executionCtx,
     })
     expect(response.status).toBe(200)
-    expect(waitUntil).toHaveBeenCalledTimes(2)
+    expect(waitUntil).toHaveBeenCalledTimes(4)
 
     await Promise.all(waitUntil.mock.calls.map(([task]) => task))
     const stat = sqlite
@@ -346,6 +351,10 @@ describe('Xget proxy API', () => {
       .get() as { platform: string; ok: number; count: number }
     expect(stat.platform).toBe('gh')
     expect(stat.count).toBe(1)
+    const cache = sqlite
+      .prepare('SELECT status, count FROM development_xget_cache_stats')
+      .get() as { status: string; count: number }
+    expect(cache).toEqual({ status: 'MISS', count: 1 })
   })
 
   it('keeps anonymous access closed by default and lets the owner opt in', async () => {
@@ -509,11 +518,12 @@ describe('Xget proxy API', () => {
 
 describe('Xget stats API', () => {
   it('returns an empty summary, then the aggregated counts', async () => {
-    const empty = await readJson<{ data: { total: number; platforms: unknown[] } }>(
-      await call('GET', '/stats/summary?days=7'),
-    )
+    const empty = await readJson<{
+      data: { total: number; platforms: unknown[]; cache: Record<string, number> }
+    }>(await call('GET', '/stats/summary?days=7'))
     expect(empty.data.total).toBe(0)
     expect(empty.data.platforms).toEqual([])
+    expect(empty.data.cache).toEqual({ hits: 0, misses: 0, bypasses: 0, hitRate: 0 })
 
     sqlite
       .prepare('INSERT INTO development_xget_stats (day, platform, ok, count) VALUES (?, ?, ?, ?)')
@@ -521,14 +531,21 @@ describe('Xget stats API', () => {
     sqlite
       .prepare('INSERT INTO development_xget_stats (day, platform, ok, count) VALUES (?, ?, ?, ?)')
       .run(new Date().toISOString().slice(0, 10), 'gh', 0, 1)
+    sqlite
+      .prepare('INSERT INTO development_xget_cache_stats (day, status, count) VALUES (?, ?, ?)')
+      .run(new Date().toISOString().slice(0, 10), 'HIT', 3)
+    sqlite
+      .prepare('INSERT INTO development_xget_cache_stats (day, status, count) VALUES (?, ?, ?)')
+      .run(new Date().toISOString().slice(0, 10), 'MISS', 1)
 
-    const summary = await readJson<{ data: { total: number; ok: number; platformCount: number; platforms: { platform: string; pct: number }[] } }>(
+    const summary = await readJson<{ data: { total: number; ok: number; platformCount: number; platforms: { platform: string; pct: number }[]; cache: Record<string, number> } }>(
       await call('GET', '/stats/summary?days=all'),
     )
     expect(summary.data.total).toBe(4)
     expect(summary.data.ok).toBe(3)
     expect(summary.data.platformCount).toBe(1)
     expect(summary.data.platforms[0]).toMatchObject({ platform: 'gh', pct: 100 })
+    expect(summary.data.cache).toEqual({ hits: 3, misses: 1, bypasses: 0, hitRate: 75 })
   })
 
   it('records legacy /v2/cr Docker requests under the registry platform', async () => {

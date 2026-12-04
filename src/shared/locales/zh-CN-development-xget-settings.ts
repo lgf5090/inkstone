@@ -7,6 +7,7 @@ export const ZH_CN_DEVELOPMENT_XGET_SETTINGS = {
   "development.xget.stats.total": "总请求",
   "development.xget.stats.today": "今日请求（UTC）",
   "development.xget.stats.ok_rate": "成功率",
+  "development.xget.stats.cache_hit_rate": "缓存命中率",
   "development.xget.stats.platforms": "活跃平台",
   "development.xget.stats.trend": "每日请求趋势（UTC）",
   "development.xget.stats.top_platforms": "平台访问排行",

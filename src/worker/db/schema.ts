@@ -201,6 +201,7 @@ import {
 } from '../development/database/schema'
 import {
   DEVELOPMENT_XGET_AUDIT_SCHEMA_STATEMENTS,
+  DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS,
   DEVELOPMENT_XGET_REQUIRED_COLUMNS,
   DEVELOPMENT_XGET_REQUIRED_INDEXES,
   DEVELOPMENT_XGET_REQUIRED_TABLES,
@@ -6210,6 +6211,12 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   {
     version: 572,
     statements: BLOG_POST_REVISION_SCHEMA_STATEMENTS,
+  },
+  {
+    // The Xget proxy's cache outcomes, kept as three counters a day so the statistics screen can
+    // report a hit rate without widening the applied day/platform table.
+    version: 573,
+    statements: DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS,
   },
 ]
 
