@@ -147,6 +147,19 @@ describe('settings panel responsiveness', () => {
     expect(document.querySelector('[aria-current="page"]')?.textContent).toBe(t('settings.editor'))
     expect(document.querySelector<HTMLInputElement>('[aria-label="Draft"]')?.value).toBe('')
   })
+  it('keeps only the last few visited pages mounted', async () => {
+    await act(() => root.render(createElement(SettingsPanel, { onClose: vi.fn() })))
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('nav button')]
+    for (const button of buttons.slice(0, 6)) {
+      await act(async () => {
+        button.click()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+    }
+    const pages = [...document.querySelectorAll('[data-settings-page]')]
+    expect(pages.length).toBeLessThanOrEqual(4)
+    expect(pages.some((page) => page.getAttribute('data-settings-page') === buttons[5]!.dataset.settingsSection)).toBe(true)
+  })
 })
 
 const searchInputValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!

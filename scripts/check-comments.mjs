@@ -14785,6 +14785,11 @@ const allowed = new Map([
     "// Remembering which panel was last open, after `setSection` has switched to it and",
     "// `warmSettingsSection` has started the load. A refused write only means the next open starts at",
     "// the fallback the read above already answers with.",
+    "/** How many visited pages stay mounted behind the active one. */",
+    "// A visited page stays mounted so returning to it keeps scroll and any half-filled field, but the",
+    "// heaviest pages hold editors and canvases: an unbounded list would keep every one of them alive for",
+    "// the rest of the session. Four is the number of pages a reader moves between without noticing a",
+    "// remount; the fifth-oldest is dropped and rebuilt from saved settings when it comes back.",
   ]],
   ["src/client/features/settings/SharedNotes.tsx", [
     "// One matcher for both fields: a row that answers the title by its initials and the address by",

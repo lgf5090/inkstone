@@ -31,6 +31,8 @@ const AppearancePage = memo(AppearanceSettings);
 const TARGET_FLASH_MS = 1600;
 /** How often the panel looks again for a row whose page is still arriving. */
 const TARGET_LOCATE_POLL_MS = 80;
+/** How many visited pages stay mounted behind the active one. */
+const VISITED_SECTION_LIMIT = 4;
 export const SECTIONS: {
     id: Section;
     label: () => string;
@@ -81,9 +83,13 @@ export function SettingsPanel({ onClose }: {
         } catch { return 'appearance'; }
     });
     const [visited, setVisited] = useState<Section[]>([section]);
+    // A visited page stays mounted so returning to it keeps scroll and any half-filled field, but the
+    // heaviest pages hold editors and canvases: an unbounded list would keep every one of them alive for
+    // the rest of the session. Four is the number of pages a reader moves between without noticing a
+    // remount; the fifth-oldest is dropped and rebuilt from saved settings when it comes back.
     const selectSection = (next: Section) => {
         warmSettingsSection(next);
-        setVisited((current) => current.includes(next) ? current : [...current, next]);
+        setVisited((current) => [...current.filter((page) => page !== next), next].slice(-VISITED_SECTION_LIMIT));
         setSection(next);
         // Remembering which panel was last open, after `setSection` has switched to it and
         // `warmSettingsSection` has started the load. A refused write only means the next open starts at
