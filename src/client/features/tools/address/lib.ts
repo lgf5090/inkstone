@@ -1,6 +1,9 @@
 import type {
+  AddressBackup,
+  AddressBackupRecord,
   AddressExportFormat,
   AddressFieldKey,
+  AddressRecord,
   GeneratedAddress,
 } from '@shared/tools/address/types'
 import { serializeAddresses } from '@shared/tools/address/engine/export'
@@ -45,6 +48,39 @@ export function downloadBytes(filename: string, bytes: Uint8Array, mime: string)
   anchor.click()
   anchor.remove()
   URL.revokeObjectURL(url)
+}
+
+export function buildAddressBackup(
+  records: readonly AddressRecord[],
+  exportedAt = Date.now(),
+): AddressBackup {
+  return {
+    version: 1,
+    exportedAt,
+    records: records.map((record): AddressBackupRecord => ({
+      label: record.label,
+      note: record.note,
+      category: record.category,
+      tags: record.tags,
+      displayMode: record.displayMode,
+      data: record.data,
+      lastUsedAt: record.lastUsedAt,
+    })),
+  }
+}
+
+export function parseAddressBackup(text: string): AddressBackupRecord[] | null {
+  try {
+    const parsed = JSON.parse(text) as unknown
+    const records = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object' && Array.isArray((parsed as { records?: unknown }).records)
+        ? (parsed as { records: unknown[] }).records
+        : null
+    return Array.isArray(records) ? (records as AddressBackupRecord[]) : null
+  } catch {
+    return null
+  }
 }
 
 export function downloadAddress(

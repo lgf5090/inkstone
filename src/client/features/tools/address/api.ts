@@ -1,4 +1,6 @@
 import type {
+  AddressBackupRecord,
+  AddressBatchUpdateResult,
   AddressCountryCode,
   AddressExportFormat,
   AddressExportJob,
@@ -66,7 +68,7 @@ export const addressApi = {
     category?: string
     tag?: string
     pinned?: boolean
-    sort?: 'recent' | 'oldest' | 'pinned'
+    sort?: 'recent' | 'oldest' | 'pinned' | 'last_used'
     limit?: number
     offset?: number
   } = {}) {
@@ -119,6 +121,31 @@ export const addressApi = {
     return request<{ deleted: number }>('/records/batch-delete', {
       method: 'POST',
       body: JSON.stringify({ ids }),
+    })
+  },
+
+  batchUpdateRecords(payload: {
+    ids: string[]
+    category?: string
+    addTags?: string[]
+    removeTags?: string[]
+  }) {
+    return request<AddressBatchUpdateResult>('/records/batch-update', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  importRecords(payload: { version?: 1; records: AddressBackupRecord[] }) {
+    return request<{ imported: number }>('/records/import', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  touchRecord(id: string) {
+    return request<AddressRecord>(`/records/${encodeURIComponent(id)}/touch`, {
+      method: 'POST',
     })
   },
 

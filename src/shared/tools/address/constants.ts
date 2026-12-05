@@ -98,6 +98,8 @@ export const ADDRESS_LIMITS = {
   maxTagLength: 24,
   maxCategoryLength: 40,
   maxBatchDelete: 100,
+  maxImportRecords: 500,
+  maxBackupBytes: 10 * 1024 * 1024,
   readBudgetPerMinute: 120,
   writeBudgetPerMinute: 60,
   exportBudgetPerMinute: 10,

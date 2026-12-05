@@ -48,6 +48,7 @@ describe('address favorites metadata', () => {
 
     expect(first.category).toBe('Clients')
     expect(first.tags).toEqual(['VIP', 'Work'])
+    expect(first.lastUsedAt).toBeGreaterThan(0)
     expect(second.category).toBe('Personal')
 
     expect((await store.listRecords({ category: 'clients' })).total).toBe(1)
@@ -93,6 +94,80 @@ describe('address favorites metadata', () => {
     expect((await store.listRecords({ category: 'priority' })).total).toBe(1)
     expect((await store.listRecords({ query: 'renewal' })).total).toBe(1)
     expect((await store.listRecords({ query: 'onboarding' })).total).toBe(0)
+  })
+
+  it('updates metadata in batches and skips tags when a record is full', async () => {
+    const first = await store.createRecord({
+      label: 'First',
+      category: 'Clients',
+      tags: ['Work'],
+      displayMode: 'ui',
+      data: makeData('batch-one'),
+    })
+    const second = await store.createRecord({
+      label: 'Second',
+      category: 'Clients',
+      tags: ['Work'],
+      displayMode: 'ui',
+      data: makeData('batch-two'),
+    })
+    const full = await store.createRecord({
+      label: 'Full',
+      tags: Array.from({ length: 12 }, (_, index) => `tag${index}`),
+      displayMode: 'ui',
+      data: makeData('batch-full'),
+    })
+
+    const result = await store.batchUpdateRecords({
+      ids: [first.id, second.id, full.id],
+      category: 'Priority',
+      addTags: ['VIP'],
+      removeTags: ['Work'],
+    })
+    expect(result.updated).toBe(3)
+    expect(result.tagsSkipped).toBe(1)
+    const updatedFirst = await store.getRecord(first.id)
+    expect(updatedFirst?.category).toBe('Priority')
+    expect(updatedFirst?.tags).toEqual(['VIP'])
+    expect((await store.listRecords({ tag: 'work' })).total).toBe(0)
+    expect((await store.listRecords({ tag: 'vip' })).total).toBe(2)
+    expect((await store.getRecord(full.id))?.tags).toHaveLength(12)
+  })
+
+  it('imports backups and preserves their last-used timestamp', async () => {
+    const template = await store.createRecord({
+      label: 'Template',
+      displayMode: 'ui',
+      data: makeData('import-template'),
+    })
+    const imported = await store.importRecords([
+      {
+        label: 'Imported',
+        note: 'From backup',
+        category: 'Restore',
+        tags: ['restore'],
+        displayMode: 'ui',
+        data: template.data,
+        lastUsedAt: 111,
+      },
+    ])
+    expect(imported).toBe(1)
+    const page = await store.listRecords({ query: 'imported' })
+    expect(page.total).toBe(1)
+    expect(page.items[0].category).toBe('Restore')
+    expect(page.items[0].tags).toEqual(['restore'])
+    expect(page.items[0].lastUsedAt).toBe(111)
+  })
+
+  it('records the last-used time when a favorite is touched', async () => {
+    const record = await store.createRecord({
+      label: 'Touch',
+      displayMode: 'ui',
+      data: makeData('touch-record'),
+    })
+    const touched = await store.touchRecord(record.id)
+    expect(touched?.lastUsedAt).toBeGreaterThanOrEqual(record.lastUsedAt)
+    expect(touched?.updatedAt).toBe(record.updatedAt)
   })
 
   it('deletes selected favorites together with their share links', async () => {

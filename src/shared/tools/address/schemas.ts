@@ -115,11 +115,41 @@ export const AddressRecordUpdateSchema = z.object({
   isPinned: z.boolean().optional(),
 })
 
+const addressRecordIdSchema = z.string().trim().regex(/^[A-Za-z0-9_-]{1,64}$/)
+const addressRecordIdsSchema = z
+  .array(addressRecordIdSchema)
+  .min(1)
+  .max(ADDRESS_LIMITS.maxBatchDelete)
+
 export const AddressRecordBatchDeleteSchema = z.object({
-  ids: z
-    .array(z.string().trim().regex(/^[A-Za-z0-9_-]{1,64}$/))
+  ids: addressRecordIdsSchema,
+})
+
+export const AddressRecordBatchUpdateSchema = z
+  .object({
+    ids: addressRecordIdsSchema,
+    category: AddressCategorySchema.optional(),
+    addTags: AddressTagsSchema.optional(),
+    removeTags: AddressTagsSchema.optional(),
+  })
+  .refine(
+    (value) =>
+      value.category !== undefined ||
+      (value.addTags?.length ?? 0) > 0 ||
+      (value.removeTags?.length ?? 0) > 0,
+    { message: 'No changes' },
+  )
+
+export const AddressRecordImportItemSchema = AddressRecordCreateSchema.extend({
+  lastUsedAt: z.number().int().nonnegative().optional(),
+})
+
+export const AddressImportSchema = z.object({
+  version: z.literal(1).optional(),
+  records: z
+    .array(AddressRecordImportItemSchema)
     .min(1)
-    .max(ADDRESS_LIMITS.maxBatchDelete),
+    .max(ADDRESS_LIMITS.maxImportRecords),
 })
 
 export const AddressListQuerySchema = z.object({
@@ -131,7 +161,7 @@ export const AddressListQuerySchema = z.object({
 
 export const AddressRecordQuerySchema = AddressListQuerySchema.extend({
   pinned: z.enum(['0', '1']).optional(),
-  sort: z.enum(['recent', 'oldest', 'pinned']).optional(),
+  sort: z.enum(['recent', 'oldest', 'pinned', 'last_used']).optional(),
   category: AddressCategorySchema.optional(),
   tag: z.string().trim().max(ADDRESS_LIMITS.maxTagLength * 2).optional(),
 })

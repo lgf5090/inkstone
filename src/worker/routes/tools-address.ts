@@ -2,8 +2,10 @@ import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import {
   AddressHistoryAppendSchema,
+  AddressImportSchema,
   AddressListQuerySchema,
   AddressRecordBatchDeleteSchema,
+  AddressRecordBatchUpdateSchema,
   AddressRecordCreateSchema,
   AddressRecordQuerySchema,
   AddressRecordUpdateSchema,
@@ -131,6 +133,30 @@ toolsAddressRoutes.post('/records/batch-delete', async (c) => {
   const body = await parseBody(c, AddressRecordBatchDeleteSchema)
   const deleted = await getStore(c).deleteRecords(body.ids)
   return c.json({ ok: true, data: { deleted } })
+})
+
+toolsAddressRoutes.post('/records/batch-update', async (c) => {
+  writeBudget(getUserId(c))
+  const body = await parseBody(c, AddressRecordBatchUpdateSchema)
+  const result = await getStore(c).batchUpdateRecords(body)
+  return c.json({ ok: true, data: result })
+})
+
+toolsAddressRoutes.post('/records/import', async (c) => {
+  writeBudget(getUserId(c))
+  const body = await parseBody(c, AddressImportSchema)
+  if (JSON.stringify(body.records).length > ADDRESS_LIMITS.maxBackupBytes) {
+    throw ApiError.tooLarge('Backup payload is too large')
+  }
+  const imported = await getStore(c).importRecords(body.records)
+  return c.json({ ok: true, data: { imported } })
+})
+
+toolsAddressRoutes.post('/records/:id/touch', async (c) => {
+  writeBudget(getUserId(c))
+  const record = await getStore(c).touchRecord(requireSafeId(c.req.param('id')))
+  if (!record) throw ApiError.notFound('Record not found')
+  return c.json({ ok: true, data: record })
 })
 
 toolsAddressRoutes.delete('/records', async (c) => {

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { ADDRESS_LIMITS } from './constants'
 import { generateAddress } from './engine/generate'
 import {
+  AddressImportSchema,
   AddressRecordBatchDeleteSchema,
+  AddressRecordBatchUpdateSchema,
   AddressRecordCreateSchema,
   AddressRecordQuerySchema,
   AddressRecordUpdateSchema,
@@ -64,6 +66,47 @@ describe('address record schemas', () => {
     expect(
       AddressRecordBatchDeleteSchema.safeParse({
         ids: Array.from({ length: ADDRESS_LIMITS.maxBatchDelete + 1 }, (_, index) => `id${index}`),
+      }).success,
+    ).toBe(false)
+  })
+
+  it('validates batch metadata changes', () => {
+    expect(
+      AddressRecordBatchUpdateSchema.safeParse({
+        ids: ['a'],
+        category: 'Clients',
+        addTags: ['VIP'],
+        removeTags: ['Old'],
+      }).success,
+    ).toBe(true)
+    expect(AddressRecordBatchUpdateSchema.safeParse({ ids: ['a'] }).success).toBe(false)
+    expect(
+      AddressRecordBatchUpdateSchema.safeParse({
+        ids: Array.from({ length: ADDRESS_LIMITS.maxBatchDelete + 1 }, (_, index) => `id${index}`),
+        category: 'Clients',
+      }).success,
+    ).toBe(false)
+  })
+
+  it('validates imported backups', () => {
+    const record = {
+      displayMode: 'ui',
+      data,
+      label: 'Imported',
+      category: 'Backup',
+      tags: ['restore'],
+      lastUsedAt: 123,
+    }
+    expect(AddressImportSchema.safeParse({ version: 1, records: [record] }).success).toBe(true)
+    expect(AddressImportSchema.safeParse({ records: [] }).success).toBe(false)
+    expect(
+      AddressImportSchema.safeParse({
+        records: Array.from({ length: ADDRESS_LIMITS.maxImportRecords + 1 }, () => record),
+      }).success,
+    ).toBe(false)
+    expect(
+      AddressImportSchema.safeParse({
+        records: [{ ...record, lastUsedAt: -1 }],
       }).success,
     ).toBe(false)
   })

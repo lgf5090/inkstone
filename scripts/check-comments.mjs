@@ -19637,6 +19637,9 @@ const allowed = new Map([
   ["src/client/features/tools/address/api.ts", [
     "// Keep the status line; the response was not JSON.",
   ]],
+  ["src/client/features/tools/address/views/FavoritesView.tsx", [
+    "// Usage tracking must never block copying.",
+  ]],
   ["src/client/features/tools/calculator/api.ts", [
     "// The status is still a usable message when the body is not JSON.",
   ]],

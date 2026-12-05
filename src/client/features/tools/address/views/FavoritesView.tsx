@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { Download, Pencil, Upload } from 'lucide-react'
 import type {
   AddressCountryCode,
   AddressRecord,
@@ -6,6 +7,7 @@ import type {
 } from '@shared/tools/address/types'
 import { ADDRESS_FIELD_DEFINITION_MAP } from '@shared/tools/address/fields'
 import { ADDRESS_LIMITS } from '@shared/tools/address/constants'
+import { normalizeAddressTags } from '@shared/tools/address/record-meta'
 import { addressToPlainText, serializeAddresses } from '@shared/tools/address/engine/export'
 import { Button, Badge } from '../../../../components/primitives'
 import { Input } from '../../../../components/form'
@@ -16,15 +18,16 @@ import { copyText } from '../../../../lib/clipboard'
 import { t } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
 import { addressApi } from '../api'
-import { downloadBytes } from '../lib'
+import { buildAddressBackup, downloadBytes, parseAddressBackup } from '../lib'
 import { CountryFilterSelect } from '../components/CountrySelect'
 import { RecordCard } from '../components/RecordCard'
 import { AddressDetailModal } from '../components/AddressDetailModal'
+import { BatchEditModal, type BatchEditInput } from '../components/BatchEditModal'
 import { ShareDialog } from '../components/ShareDialog'
 import { useAddressStore } from '../store'
 
 const PAGE_SIZE = 30
-type SortMode = 'pinned' | 'recent' | 'oldest'
+type SortMode = 'pinned' | 'recent' | 'oldest' | 'last_used'
 
 export function FavoritesView() {
   const defaultShareExpiryDays = useAddressStore((s) => s.settings.shareExpiryDays)
@@ -42,9 +45,11 @@ export function FavoritesView() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [detail, setDetail] = useState<AddressRecord | null>(null)
   const [shareRecord, setShareRecord] = useState<AddressRecord | null>(null)
+  const [batchOpen, setBatchOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const offsetRef = useRef(0)
   const requestRef = useRef(0)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   const fetchRecords = useCallback(
     async (reset: boolean) => {
@@ -98,12 +103,24 @@ export function FavoritesView() {
   const labelOf = (key: keyof typeof ADDRESS_FIELD_DEFINITION_MAP): string =>
     t(ADDRESS_FIELD_DEFINITION_MAP[key].labelKey)
 
+  const selectedRecords = records.filter((record) => selected.has(record.id))
+  const removeTagSuggestions = normalizeAddressTags(
+    selectedRecords.flatMap((record) => record.tags),
+  )
+
   const copyRecord = async (record: AddressRecord) => {
     const ok = await copyText(addressToPlainText(record.data, undefined, labelOf))
     useUi.getState().toast({
       title: ok ? t('tools.address.toast.copied') : t('tools.address.toast.copy_failed'),
       tone: ok ? 'success' : 'danger',
     })
+    if (!ok) return
+    try {
+      const updated = await addressApi.touchRecord(record.id)
+      setRecords((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
+    } catch {
+      // Usage tracking must never block copying.
+    }
   }
 
   const togglePin = async (record: AddressRecord) => {
@@ -212,6 +229,103 @@ export function FavoritesView() {
     }
   }
 
+  const applyBatchEdit = async (input: BatchEditInput) => {
+    const result = await addressApi.batchUpdateRecords({
+      ids: [...selected],
+      category: input.category,
+      addTags: input.addTags,
+      removeTags: input.removeTags,
+    })
+    useUi.getState().toast({
+      title: t('tools.address.toast.batch_updated', { count: result.updated }),
+      tone: 'success',
+    })
+    if (result.tagsSkipped > 0) {
+      useUi.getState().toast({
+        title: t('tools.address.toast.batch_tags_skipped', { count: result.tagsSkipped }),
+        tone: 'danger',
+      })
+    }
+    setSelected(new Set())
+    await fetchRecords(true)
+    void refreshFacets()
+  }
+
+  const backupAll = async () => {
+    setBusy(true)
+    try {
+      const all: AddressRecord[] = []
+      let offset = 0
+      let total = 0
+      do {
+        const page = await addressApi.listRecords({ limit: 100, offset, sort: 'recent' })
+        all.push(...page.items)
+        total = page.total
+        offset += page.items.length
+        if (page.items.length === 0) break
+      } while (all.length < total)
+      const backup = buildAddressBackup(all)
+      const bytes = new TextEncoder().encode(JSON.stringify(backup, null, 2))
+      downloadBytes(
+        `inkstone-address-favorites-${new Date().toISOString().slice(0, 10)}.json`,
+        bytes,
+        'application/json',
+      )
+      useUi.getState().toast({ title: t('tools.address.toast.backup_exported'), tone: 'success' })
+    } catch {
+      useUi.getState().toast({ title: t('tools.address.errors.backup_failed'), tone: 'danger' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const importBackup = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (file.size > ADDRESS_LIMITS.maxBackupBytes) {
+      useUi.getState().toast({ title: t('tools.address.favorites.import_too_large'), tone: 'danger' })
+      return
+    }
+    setBusy(true)
+    try {
+      const records = parseAddressBackup(await file.text())
+      if (!records || records.length === 0) {
+        useUi.getState().toast({ title: t('tools.address.favorites.import_invalid'), tone: 'danger' })
+        return
+      }
+      if (records.length > ADDRESS_LIMITS.maxImportRecords) {
+        useUi.getState().toast({
+          title: t('tools.address.favorites.import_too_many', {
+            count: ADDRESS_LIMITS.maxImportRecords,
+          }),
+          tone: 'danger',
+        })
+        return
+      }
+      const ok = await confirm({
+        title: t('tools.address.favorites.import_confirm', { count: records.length }),
+        confirmLabel: t('tools.address.favorites.import'),
+        cancelLabel: t('tools.address.record.cancel'),
+      })
+      if (!ok) return
+      const result = await addressApi.importRecords({
+        version: 1,
+        records,
+      })
+      useUi.getState().toast({
+        title: t('tools.address.toast.favorites_imported', { count: result.imported }),
+        tone: 'success',
+      })
+      await fetchRecords(true)
+      void refreshFacets()
+    } catch {
+      useUi.getState().toast({ title: t('tools.address.errors.import_failed'), tone: 'danger' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const exportSelected = () => {
     const items = records.filter((record) => selected.has(record.id))
     if (items.length === 0) {
@@ -296,6 +410,7 @@ export function FavoritesView() {
               { value: 'pinned', label: t('tools.address.favorites.sort_pinned') },
               { value: 'recent', label: t('tools.address.favorites.sort_recent') },
               { value: 'oldest', label: t('tools.address.favorites.sort_oldest') },
+              { value: 'last_used', label: t('tools.address.favorites.sort_last_used') },
             ]}
             onChange={setSort}
           />
@@ -306,11 +421,33 @@ export function FavoritesView() {
             {selected.size > 0 && <Badge tone="accent">{selected.size}</Badge>}
           </Button>
           {selected.size > 0 && (
+            <Button variant="secondary" onClick={() => setBatchOpen(true)} disabled={busy}>
+              <Pencil size={14} aria-hidden="true" />
+              {t('tools.address.favorites.batch_edit')}
+            </Button>
+          )}
+          {selected.size > 0 && (
             <Button variant="danger" onClick={() => void deleteSelected()} disabled={busy}>
               {t('tools.address.favorites.batch_delete')}
               <Badge tone="neutral">{selected.size}</Badge>
             </Button>
           )}
+          <Button
+            variant="ghost"
+            onClick={() => void backupAll()}
+            disabled={busy || total === 0}
+          >
+            <Download size={14} aria-hidden="true" />
+            {t('tools.address.favorites.backup')}
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={busy}
+          >
+            <Upload size={14} aria-hidden="true" />
+            {t('tools.address.favorites.import')}
+          </Button>
           {(country || category || tag) && (
             <Button
               variant="ghost"
@@ -325,6 +462,15 @@ export function FavoritesView() {
             </Button>
           )}
         </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={(event) => void importBackup(event)}
+        />
         {facetsError && (
           <div className="flex w-full items-center gap-2 text-[length:var(--text-12)] text-[var(--danger)]">
             <span>{t('tools.address.favorites.facets_failed')}</span>
@@ -406,6 +552,16 @@ export function FavoritesView() {
           setDetail(null)
           setShareRecord(record)
         }}
+      />
+
+      <BatchEditModal
+        open={batchOpen}
+        count={selected.size}
+        categorySuggestions={facets.categories.map((facet) => facet.name)}
+        tagSuggestions={facets.tags.map((facet) => facet.name)}
+        removeTagSuggestions={removeTagSuggestions}
+        onClose={() => setBatchOpen(false)}
+        onApply={applyBatchEdit}
       />
 
       <ShareDialog

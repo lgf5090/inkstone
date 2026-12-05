@@ -1,4 +1,4 @@
-import { Copy, CopyPlus, Pin, Share2, Trash2 } from 'lucide-react'
+import { Clock, Copy, CopyPlus, Pin, Share2, Trash2 } from 'lucide-react'
 import type { AddressRecord } from '@shared/tools/address/types'
 import { countryFlag } from '@shared/country'
 import { Badge, IconButton } from '../../../../components/primitives'
@@ -140,7 +140,16 @@ export function RecordCard({
       </button>
 
       <footer className="mt-auto flex items-center justify-between border-t border-[var(--border-subtle)] px-3 py-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
-        <span>{formatDateTime(record.createdAt, getLocale())}</span>
+        <span className="inline-flex min-w-0 items-center gap-1">
+          <Clock size={11} aria-hidden="true" />
+          <span className="truncate">
+            {record.lastUsedAt > 0
+              ? t('tools.address.favorites.last_used', {
+                  time: formatDateTime(record.lastUsedAt, getLocale()),
+                })
+              : t('tools.address.favorites.never_used')}
+          </span>
+        </span>
         {record.note && <span className="ml-2 truncate">{record.note}</span>}
       </footer>
     </article>

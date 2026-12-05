@@ -15,11 +15,13 @@ export function TagEditor({
   value,
   suggestions,
   onChange,
+  label,
   disabled,
 }: {
   value: string[]
   suggestions: readonly string[]
   onChange: (tags: string[]) => void
+  label?: string
   disabled?: boolean
 }) {
   const [draft, setDraft] = useState('')
@@ -65,7 +67,7 @@ export function TagEditor({
   return (
     <div>
       <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
-        {t('tools.address.record.tags')}
+        {label ?? t('tools.address.record.tags')}
       </span>
       {value.length > 0 && (
         <div className="mb-1.5 flex flex-wrap gap-1">
@@ -102,7 +104,7 @@ export function TagEditor({
         }}
         maxLength={ADDRESS_LIMITS.maxTagLength * 2}
         placeholder={t('tools.address.record.tags_placeholder')}
-        aria-label={t('tools.address.record.tags')}
+        aria-label={label ?? t('tools.address.record.tags')}
         disabled={disabled}
       />
       <p className="mt-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">

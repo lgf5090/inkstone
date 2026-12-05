@@ -1,4 +1,5 @@
 import type {
+  AddressBatchUpdateResult,
   AddressCountryCode,
   AddressDisplayMode,
   AddressFieldKey,
@@ -30,6 +31,7 @@ interface RecordRow {
   search_text: string
   is_pinned: number
   pinned_at: number
+  last_used_at: number
   created_at: number
   updated_at: number
 }
@@ -110,6 +112,7 @@ function toRecord(row: RecordRow): AddressRecord {
     data: JSON.parse(row.data_json) as GeneratedAddress,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    lastUsedAt: row.last_used_at ?? 0,
   }
 }
 
@@ -150,7 +153,7 @@ export class AddressStore {
     category?: string
     tag?: string
     pinned?: boolean
-    sort?: 'recent' | 'oldest' | 'pinned'
+    sort?: 'recent' | 'oldest' | 'pinned' | 'last_used'
     limit?: number
     offset?: number
   } = {}): Promise<{ items: AddressRecord[]; total: number }> {
@@ -188,7 +191,9 @@ export class AddressStore {
         ? 'created_at ASC'
         : options.sort === 'recent'
           ? 'created_at DESC'
-          : 'is_pinned DESC, pinned_at DESC, created_at DESC'
+          : options.sort === 'last_used'
+            ? 'last_used_at DESC, created_at DESC'
+            : 'is_pinned DESC, pinned_at DESC, created_at DESC'
     const countRow = await this.db
       .prepare(`SELECT COUNT(*) AS total FROM tools_address_t_records WHERE ${where}`)
       .bind(...params)
@@ -236,8 +241,8 @@ export class AddressStore {
       .prepare(
         `INSERT INTO tools_address_t_records (
            user_id, id, label, note, category, tags_json, country, region_code, display_mode,
-           data_json, search_text, is_pinned, pinned_at, created_at, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, 0, ?12, ?12)`,
+           data_json, search_text, is_pinned, pinned_at, last_used_at, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, 0, ?12, ?12, ?12)`,
       )
       .bind(
         this.userId,
@@ -303,6 +308,142 @@ export class AddressStore {
       )
       .run()
     return this.getRecord(id)
+  }
+
+  async touchRecord(id: string): Promise<AddressRecord | null> {
+    const now = Date.now()
+    await this.db
+      .prepare(
+        `UPDATE tools_address_t_records
+         SET last_used_at = ?3
+         WHERE user_id = ?1 AND id = ?2`,
+      )
+      .bind(this.userId, id, now)
+      .run()
+    return this.getRecord(id)
+  }
+
+  async batchUpdateRecords(input: {
+    ids: readonly string[]
+    category?: string
+    addTags?: readonly string[]
+    removeTags?: readonly string[]
+  }): Promise<AddressBatchUpdateResult> {
+    const ids = [...new Set(input.ids)].slice(0, ADDRESS_LIMITS.maxBatchDelete)
+    if (ids.length === 0) return { updated: 0, tagsSkipped: 0 }
+    const placeholders = ids.map((_, index) => `?${index + 2}`).join(', ')
+    const rows = await this.db
+      .prepare(
+        `SELECT * FROM tools_address_t_records
+         WHERE user_id = ?1 AND id IN (${placeholders})`,
+      )
+      .bind(this.userId, ...ids)
+      .all<RecordRow>()
+    const categoryPatch =
+      input.category !== undefined ? normalizeAddressCategory(input.category) : undefined
+    const addTags = normalizeAddressTags(input.addTags ?? [])
+    const removeKeys = new Set(
+      normalizeAddressTags(input.removeTags ?? []).map((tag) => tag.toLowerCase()),
+    )
+    const now = Date.now()
+    let tagsSkipped = 0
+    const statements: D1PreparedStatement[] = []
+    for (const row of rows.results ?? []) {
+      const record = toRecord(row)
+      let tags = record.tags.filter((tag) => !removeKeys.has(tag.toLowerCase()))
+      if (addTags.length > 0) {
+        const existing = new Set(tags.map((tag) => tag.toLowerCase()))
+        let skipped = false
+        for (const tag of addTags) {
+          const key = tag.toLowerCase()
+          if (existing.has(key)) continue
+          if (tags.length >= ADDRESS_LIMITS.maxTags) {
+            skipped = true
+            continue
+          }
+          tags.push(tag)
+          existing.add(key)
+        }
+        if (skipped) tagsSkipped += 1
+      }
+      tags = normalizeAddressTags(tags)
+      const category = categoryPatch !== undefined ? categoryPatch : record.category
+      statements.push(
+        this.db
+          .prepare(
+            `UPDATE tools_address_t_records
+             SET category = ?3, tags_json = ?4, search_text = ?5, updated_at = ?6
+             WHERE user_id = ?1 AND id = ?2`,
+          )
+          .bind(
+            this.userId,
+            record.id,
+            category,
+            JSON.stringify(tags),
+            searchTextOf(record.data, record.label, record.note, category, tags),
+            now,
+          ),
+      )
+    }
+    if (statements.length > 0) await this.db.batch(statements)
+    return { updated: statements.length, tagsSkipped }
+  }
+
+  async importRecords(
+    input: readonly {
+      label?: string
+      note?: string
+      category?: string
+      tags?: readonly string[]
+      displayMode: AddressDisplayMode
+      data: GeneratedAddress
+      lastUsedAt?: number
+    }[],
+  ): Promise<number> {
+    const records = input.slice(0, ADDRESS_LIMITS.maxImportRecords)
+    if (records.length === 0) return 0
+    const now = Date.now()
+    const statements: D1PreparedStatement[] = []
+    for (const item of records) {
+      const id = crypto.randomUUID()
+      const label = item.label?.trim() || `${item.data.firstName} ${item.data.lastName}`.trim()
+      const note = item.note?.trim() ?? ''
+      const category = normalizeAddressCategory(item.category ?? '')
+      const tags = normalizeAddressTags(item.tags ?? [])
+      const lastUsedAt =
+        item.lastUsedAt !== undefined && Number.isFinite(item.lastUsedAt)
+          ? Math.max(0, Math.floor(item.lastUsedAt))
+          : 0
+      statements.push(
+        this.db
+          .prepare(
+            `INSERT INTO tools_address_t_records (
+               user_id, id, label, note, category, tags_json, country, region_code, display_mode,
+               data_json, search_text, is_pinned, pinned_at, last_used_at, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, 0, ?12, ?13, ?13)`,
+          )
+          .bind(
+            this.userId,
+            id,
+            label,
+            note,
+            category,
+            JSON.stringify(tags),
+            item.data.country,
+            item.data.regionCode,
+            item.displayMode,
+            JSON.stringify(item.data),
+            searchTextOf(item.data, label, note, category, tags),
+            lastUsedAt,
+            now,
+          ),
+      )
+    }
+    for (let index = 0; index < statements.length; index += 50) {
+      await this.db.batch(statements.slice(index, index + 50))
+    }
+    await this.pruneRecords()
+    return statements.length
   }
 
   async deleteRecord(id: string): Promise<AddressRecord | null> {

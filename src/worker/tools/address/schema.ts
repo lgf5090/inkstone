@@ -13,6 +13,7 @@ export const TOOLS_ADDRESS_SCHEMA_STATEMENTS: readonly string[] = [
     search_text TEXT NOT NULL DEFAULT '',
     is_pinned INTEGER NOT NULL DEFAULT 0,
     pinned_at INTEGER NOT NULL DEFAULT 0,
+    last_used_at INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, id)
@@ -117,6 +118,7 @@ export const TOOLS_ADDRESS_REQUIRED_COLUMNS: Readonly<Record<string, readonly st
     'search_text',
     'is_pinned',
     'pinned_at',
+    'last_used_at',
     'created_at',
     'updated_at',
   ],

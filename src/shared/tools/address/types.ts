@@ -168,6 +168,28 @@ export interface AddressRecord {
   data: GeneratedAddress
   createdAt: number
   updatedAt: number
+  lastUsedAt: number
+}
+
+export interface AddressBackupRecord {
+  label: string
+  note: string
+  category: string
+  tags: string[]
+  displayMode: AddressDisplayMode
+  data: GeneratedAddress
+  lastUsedAt?: number
+}
+
+export interface AddressBackup {
+  version: 1
+  exportedAt: number
+  records: AddressBackupRecord[]
+}
+
+export interface AddressBatchUpdateResult {
+  updated: number
+  tagsSkipped: number
 }
 
 export interface AddressFacet {
