@@ -35582,6 +35582,11 @@ const allowed = new Map([
   ["src/shared/tools/address/fields.ts", [
     "/** An empty selection means \"everything the generator defaults to\". */",
   ]],
+  ["src/shared/tools/address/record-meta.ts", [
+    "/** Collapses the whitespace a pasted tag or category name arrives with. */",
+    "/** Quotes and backslashes would break the JSON text the tag filter matches against. */",
+    "/** Same tag in a different case is the same tag; the first spelling wins. */",
+  ]],
   ["src/shared/tools/address/types.ts", [
     "/** Shared contracts for the address generator tool. */",
     "/** Every field is generated; the field selection only controls display and export. */",

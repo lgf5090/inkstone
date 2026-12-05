@@ -1,4 +1,4 @@
-import { Copy, Pin, Share2, Trash2 } from 'lucide-react'
+import { Copy, CopyPlus, Pin, Share2, Trash2 } from 'lucide-react'
 import type { AddressRecord } from '@shared/tools/address/types'
 import { countryFlag } from '@shared/country'
 import { Badge, IconButton } from '../../../../components/primitives'
@@ -15,8 +15,10 @@ export function RecordCard({
   onOpen,
   onPin,
   onCopy,
+  onDuplicate,
   onShare,
   onDelete,
+  onTagClick,
 }: {
   record: AddressRecord
   selected: boolean
@@ -24,8 +26,10 @@ export function RecordCard({
   onOpen: () => void
   onPin: () => void
   onCopy: () => void
+  onDuplicate: () => void
   onShare: () => void
   onDelete: () => void
+  onTagClick: (tag: string) => void
 }) {
   return (
     <article
@@ -75,6 +79,15 @@ export function RecordCard({
               <Copy size={13} />
             </IconButton>
           </Tooltip>
+          <Tooltip label={t('tools.address.favorites.duplicate')}>
+            <IconButton
+              size="sm"
+              label={t('tools.address.favorites.duplicate')}
+              onClick={onDuplicate}
+            >
+              <CopyPlus size={13} />
+            </IconButton>
+          </Tooltip>
           <Tooltip label={t('tools.address.generator.share')}>
             <IconButton size="sm" label={t('tools.address.generator.share')} onClick={onShare}>
               <Share2 size={13} />
@@ -87,6 +100,27 @@ export function RecordCard({
           </Tooltip>
         </div>
       </header>
+
+      {(record.category || record.tags.length > 0) && (
+        <div className="flex flex-wrap items-center gap-1 px-3 pb-2">
+          {record.category && <Badge tone="neutral">{record.category}</Badge>}
+          {record.tags.slice(0, 4).map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() => onTagClick(tag)}
+              className="inline-flex h-5 items-center rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-1.5 text-[length:var(--text-10-5)] text-[var(--text-tertiary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] focus-visible:shadow-[var(--shadow-ring-focus)] focus-visible:outline-none"
+            >
+              #{tag}
+            </button>
+          ))}
+          {record.tags.length > 4 && (
+            <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+              +{record.tags.length - 4}
+            </span>
+          )}
+        </div>
+      )}
 
       <button type="button" onClick={onOpen} className="min-w-0 px-3 pb-3 text-left">
         <dl className="space-y-0.5 text-[length:var(--text-12)]">

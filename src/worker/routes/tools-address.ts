@@ -3,6 +3,7 @@ import { z } from 'zod'
 import {
   AddressHistoryAppendSchema,
   AddressListQuerySchema,
+  AddressRecordBatchDeleteSchema,
   AddressRecordCreateSchema,
   AddressRecordQuerySchema,
   AddressRecordUpdateSchema,
@@ -85,6 +86,12 @@ toolsAddressRoutes.get('/records', async (c) => {
   return c.json({ ok: true, data: result })
 })
 
+toolsAddressRoutes.get('/records/facets', async (c) => {
+  readBudget(getUserId(c))
+  const facets = await getStore(c).listRecordFacets()
+  return c.json({ ok: true, data: facets })
+})
+
 toolsAddressRoutes.get('/records/:id', async (c) => {
   readBudget(getUserId(c))
   const record = await getStore(c).getRecord(requireSafeId(c.req.param('id')))
@@ -103,6 +110,8 @@ toolsAddressRoutes.post('/records', async (c) => {
   const record = await getStore(c).createRecord({
     label: body.label,
     note: body.note,
+    category: body.category,
+    tags: body.tags,
     displayMode: body.displayMode,
     data: body.data as GeneratedAddress,
   })
@@ -115,6 +124,13 @@ toolsAddressRoutes.patch('/records/:id', async (c) => {
   const record = await getStore(c).updateRecord(requireSafeId(c.req.param('id')), body)
   if (!record) throw ApiError.notFound('Record not found')
   return c.json({ ok: true, data: record })
+})
+
+toolsAddressRoutes.post('/records/batch-delete', async (c) => {
+  writeBudget(getUserId(c))
+  const body = await parseBody(c, AddressRecordBatchDeleteSchema)
+  const deleted = await getStore(c).deleteRecords(body.ids)
+  return c.json({ ok: true, data: { deleted } })
 })
 
 toolsAddressRoutes.delete('/records', async (c) => {

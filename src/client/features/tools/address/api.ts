@@ -5,6 +5,7 @@ import type {
   AddressFieldKey,
   AddressHistoryEntry,
   AddressRecord,
+  AddressRecordFacets,
   AddressSettings,
   AddressShare,
   AddressShareCreateResult,
@@ -62,12 +63,18 @@ export const addressApi = {
   listRecords(params: {
     query?: string
     country?: AddressCountryCode
+    category?: string
+    tag?: string
     pinned?: boolean
     sort?: 'recent' | 'oldest' | 'pinned'
     limit?: number
     offset?: number
   } = {}) {
     return request<AddressListResult<AddressRecord>>(`/records${queryString(params)}`)
+  },
+
+  listRecordFacets() {
+    return request<AddressRecordFacets>('/records/facets')
   },
 
   getRecord(id: string) {
@@ -77,6 +84,8 @@ export const addressApi = {
   createRecord(payload: {
     label?: string
     note?: string
+    category?: string
+    tags?: string[]
     displayMode: AddressRecord['displayMode']
     data: GeneratedAddress
   }) {
@@ -86,7 +95,16 @@ export const addressApi = {
     })
   },
 
-  updateRecord(id: string, payload: { label?: string; note?: string; isPinned?: boolean }) {
+  updateRecord(
+    id: string,
+    payload: {
+      label?: string
+      note?: string
+      category?: string
+      tags?: string[]
+      isPinned?: boolean
+    },
+  ) {
     return request<AddressRecord>(`/records/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
@@ -95,6 +113,13 @@ export const addressApi = {
 
   deleteRecord(id: string) {
     return request<void>(`/records/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+
+  batchDeleteRecords(ids: string[]) {
+    return request<{ deleted: number }>('/records/batch-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    })
   },
 
   deleteAllRecords() {

@@ -4,17 +4,25 @@ import type {
   AddressFieldKey,
   AddressHistoryEntry,
   AddressRecord,
+  AddressRecordFacets,
   AddressSettings,
   GeneratedAddress,
 } from '@shared/tools/address/types'
 import { ADDRESS_LIMITS, DEFAULT_ADDRESS_SETTINGS } from '@shared/tools/address/constants'
 import { resolveFieldKeys } from '@shared/tools/address/fields'
+import {
+  normalizeAddressCategory,
+  normalizeAddressTag,
+  normalizeAddressTags,
+} from '@shared/tools/address/record-meta'
 
 interface RecordRow {
   user_id: string
   id: string
   label: string
   note: string
+  category: string
+  tags_json: string
   country: string
   region_code: string
   display_mode: string
@@ -54,9 +62,18 @@ function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`)
 }
 
-function searchTextOf(address: GeneratedAddress, label: string): string {
+function searchTextOf(
+  address: GeneratedAddress,
+  label: string,
+  note = '',
+  category = '',
+  tags: readonly string[] = [],
+): string {
   return [
     label,
+    note,
+    category,
+    ...tags,
     address.firstName,
     address.lastName,
     address.email,
@@ -70,11 +87,22 @@ function searchTextOf(address: GeneratedAddress, label: string): string {
     .toLowerCase()
 }
 
+function parseTags(value: string): string[] {
+  try {
+    const parsed = JSON.parse(value) as unknown
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 function toRecord(row: RecordRow): AddressRecord {
   return {
     id: row.id,
     label: row.label,
     note: row.note,
+    category: row.category ?? '',
+    tags: parseTags(row.tags_json ?? '[]'),
     isPinned: Boolean(row.is_pinned),
     country: row.country as AddressCountryCode,
     regionCode: row.region_code,
@@ -119,6 +147,8 @@ export class AddressStore {
   async listRecords(options: {
     query?: string
     country?: AddressCountryCode
+    category?: string
+    tag?: string
     pinned?: boolean
     sort?: 'recent' | 'oldest' | 'pinned'
     limit?: number
@@ -133,6 +163,16 @@ export class AddressStore {
     if (options.country) {
       conditions.push(`country = ?${index++}`)
       params.push(options.country)
+    }
+    const category = normalizeAddressCategory(options.category ?? '')
+    if (category) {
+      conditions.push(`category = ?${index++} COLLATE NOCASE`)
+      params.push(category)
+    }
+    const tag = normalizeAddressTag(options.tag ?? '')
+    if (tag) {
+      conditions.push(`tags_json LIKE ?${index++} ESCAPE '\\'`)
+      params.push(`%"${escapeLike(tag)}"%`)
     }
     if (options.pinned) {
       conditions.push('is_pinned = 1')
@@ -181,6 +221,8 @@ export class AddressStore {
   async createRecord(input: {
     label?: string
     note?: string
+    category?: string
+    tags?: readonly string[]
     displayMode: AddressDisplayMode
     data: GeneratedAddress
   }): Promise<AddressRecord> {
@@ -188,23 +230,27 @@ export class AddressStore {
     const now = Date.now()
     const label = input.label?.trim() || `${input.data.firstName} ${input.data.lastName}`.trim()
     const note = input.note?.trim() ?? ''
+    const category = normalizeAddressCategory(input.category ?? '')
+    const tags = normalizeAddressTags(input.tags ?? [])
     await this.db
       .prepare(
         `INSERT INTO tools_address_t_records (
-           user_id, id, label, note, country, region_code, display_mode,
+           user_id, id, label, note, category, tags_json, country, region_code, display_mode,
            data_json, search_text, is_pinned, pinned_at, created_at, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, 0, ?10, ?10)`,
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, 0, ?12, ?12)`,
       )
       .bind(
         this.userId,
         id,
         label,
         note,
+        category,
+        JSON.stringify(tags),
         input.data.country,
         input.data.regionCode,
         input.displayMode,
         JSON.stringify(input.data),
-        searchTextOf(input.data, label),
+        searchTextOf(input.data, label, note, category, tags),
         now,
       )
       .run()
@@ -215,23 +261,32 @@ export class AddressStore {
 
   async updateRecord(
     id: string,
-    patch: { label?: string; note?: string; isPinned?: boolean },
+    patch: {
+      label?: string
+      note?: string
+      category?: string
+      tags?: readonly string[]
+      isPinned?: boolean
+    },
   ): Promise<AddressRecord | null> {
     const current = await this.getRecord(id)
     if (!current) return null
     const now = Date.now()
     const label = patch.label?.trim() ?? current.label
     const note = patch.note?.trim() ?? current.note
+    const category =
+      patch.category !== undefined ? normalizeAddressCategory(patch.category) : current.category
+    const tags = patch.tags !== undefined ? normalizeAddressTags(patch.tags) : current.tags
     const isPinned = patch.isPinned ?? current.isPinned
     await this.db
       .prepare(
         `UPDATE tools_address_t_records
-         SET label = ?3, note = ?4, search_text = ?5, is_pinned = ?6,
+         SET label = ?3, note = ?4, category = ?5, tags_json = ?6, search_text = ?7, is_pinned = ?8,
              pinned_at = CASE
-               WHEN ?6 = 1 THEN CASE WHEN is_pinned = 1 THEN pinned_at ELSE ?7 END
+               WHEN ?8 = 1 THEN CASE WHEN is_pinned = 1 THEN pinned_at ELSE ?9 END
                ELSE 0
              END,
-             updated_at = ?8
+             updated_at = ?10
          WHERE user_id = ?1 AND id = ?2`,
       )
       .bind(
@@ -239,7 +294,9 @@ export class AddressStore {
         id,
         label,
         note,
-        searchTextOf(current.data, label),
+        category,
+        JSON.stringify(tags),
+        searchTextOf(current.data, label, note, category, tags),
         isPinned ? 1 : 0,
         now,
         now,
@@ -271,6 +328,58 @@ export class AddressStore {
       .prepare('DELETE FROM tools_address_t_records WHERE user_id = ?1')
       .bind(this.userId)
       .run()
+  }
+
+  async deleteRecords(ids: readonly string[]): Promise<number> {
+    const unique = [...new Set(ids)].slice(0, ADDRESS_LIMITS.maxBatchDelete)
+    if (unique.length === 0) return 0
+    const placeholders = unique.map((_, index) => `?${index + 2}`).join(', ')
+    const params = [this.userId, ...unique]
+    await this.db
+      .prepare(
+        `DELETE FROM tools_address_t_shares WHERE user_id = ?1 AND record_id IN (${placeholders})`,
+      )
+      .bind(...params)
+      .run()
+    const result = await this.db
+      .prepare(
+        `DELETE FROM tools_address_t_records WHERE user_id = ?1 AND id IN (${placeholders})`,
+      )
+      .bind(...params)
+      .run()
+    return Number(result.meta.changes ?? 0)
+  }
+
+  async listRecordFacets(): Promise<AddressRecordFacets> {
+    const rows = await this.db
+      .prepare('SELECT category, tags_json FROM tools_address_t_records WHERE user_id = ?1')
+      .bind(this.userId)
+      .all<{ category: string; tags_json: string }>()
+    const categories = new Map<string, { name: string; count: number }>()
+    const tags = new Map<string, { name: string; count: number }>()
+    for (const row of rows.results ?? []) {
+      const category = normalizeAddressCategory(row.category ?? '')
+      if (category) {
+        const key = category.toLowerCase()
+        const entry = categories.get(key)
+        if (entry) entry.count += 1
+        else categories.set(key, { name: category, count: 1 })
+      }
+      for (const tag of normalizeAddressTags(parseTags(row.tags_json ?? '[]'))) {
+        const key = tag.toLowerCase()
+        const entry = tags.get(key)
+        if (entry) entry.count += 1
+        else tags.set(key, { name: tag, count: 1 })
+      }
+    }
+    const toFacets = (map: Map<string, { name: string; count: number }>, limit: number) =>
+      [...map.values()]
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+        .slice(0, limit)
+    return {
+      categories: toFacets(categories, 50),
+      tags: toFacets(tags, 100),
+    }
   }
 
   private async pruneRecords(): Promise<void> {

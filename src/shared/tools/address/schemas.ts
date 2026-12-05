@@ -2,6 +2,12 @@ import { z } from 'zod'
 import { ADDRESS_COUNTRY_CODES, ADDRESS_LIMITS } from './constants'
 import { ADDRESS_FIELD_KEYS } from './fields'
 import { ADDRESS_HISTORY_RETENTION_DAYS, ADDRESS_SHARE_EXPIRY_DAYS } from './constants'
+import {
+  isValidAddressCategory,
+  isValidAddressTag,
+  normalizeAddressCategory,
+  normalizeAddressTags,
+} from './record-meta'
 
 export const AddressCountryCodeSchema = z.enum(ADDRESS_COUNTRY_CODES)
 export const AddressDisplayModeSchema = z.enum(['ui', 'native'])
@@ -12,6 +18,20 @@ export const AddressLocaleSchema = z.enum(['zh-CN', 'en-US'])
 
 const text = (max: number) => z.string().trim().max(max)
 const optionalText = (max: number) => z.string().trim().max(max).optional()
+
+export const AddressTagsSchema = z
+  .array(z.string().trim().max(ADDRESS_LIMITS.maxTagLength * 2))
+  .max(ADDRESS_LIMITS.maxTags * 4)
+  .transform(normalizeAddressTags)
+  .refine((tags) => tags.length <= ADDRESS_LIMITS.maxTags, { message: 'Too many tags' })
+  .refine((tags) => tags.every(isValidAddressTag), { message: 'Invalid tag' })
+
+export const AddressCategorySchema = z
+  .string()
+  .trim()
+  .max(ADDRESS_LIMITS.maxCategoryLength * 2)
+  .transform(normalizeAddressCategory)
+  .refine(isValidAddressCategory, { message: 'Invalid category' })
 
 export const GeneratedAddressSchema = z.object({
   country: AddressCountryCodeSchema,
@@ -81,6 +101,8 @@ export const GeneratedAddressSchema = z.object({
 export const AddressRecordCreateSchema = z.object({
   label: optionalText(ADDRESS_LIMITS.maxLabelLength),
   note: optionalText(ADDRESS_LIMITS.maxNoteLength),
+  category: AddressCategorySchema.optional(),
+  tags: AddressTagsSchema.optional(),
   displayMode: AddressDisplayModeSchema,
   data: GeneratedAddressSchema,
 })
@@ -88,7 +110,16 @@ export const AddressRecordCreateSchema = z.object({
 export const AddressRecordUpdateSchema = z.object({
   label: optionalText(ADDRESS_LIMITS.maxLabelLength),
   note: optionalText(ADDRESS_LIMITS.maxNoteLength),
+  category: AddressCategorySchema.optional(),
+  tags: AddressTagsSchema.optional(),
   isPinned: z.boolean().optional(),
+})
+
+export const AddressRecordBatchDeleteSchema = z.object({
+  ids: z
+    .array(z.string().trim().regex(/^[A-Za-z0-9_-]{1,64}$/))
+    .min(1)
+    .max(ADDRESS_LIMITS.maxBatchDelete),
 })
 
 export const AddressListQuerySchema = z.object({
@@ -101,6 +132,8 @@ export const AddressListQuerySchema = z.object({
 export const AddressRecordQuerySchema = AddressListQuerySchema.extend({
   pinned: z.enum(['0', '1']).optional(),
   sort: z.enum(['recent', 'oldest', 'pinned']).optional(),
+  category: AddressCategorySchema.optional(),
+  tag: z.string().trim().max(ADDRESS_LIMITS.maxTagLength * 2).optional(),
 })
 
 export const AddressHistoryAppendSchema = z.object({

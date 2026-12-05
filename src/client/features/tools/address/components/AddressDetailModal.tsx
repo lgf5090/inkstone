@@ -4,7 +4,7 @@ import {
   ADDRESS_FIELD_DEFINITIONS,
   ADDRESS_FIELD_GROUP_LABELS,
 } from '@shared/tools/address/fields'
-import { ADDRESS_FIELD_GROUPS } from '@shared/tools/address/constants'
+import { ADDRESS_FIELD_GROUPS, ADDRESS_LIMITS } from '@shared/tools/address/constants'
 import { Button } from '../../../../components/primitives'
 import { Input } from '../../../../components/form'
 import { Modal } from '../../../../components/overlay'
@@ -12,22 +12,29 @@ import { t } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
 import { addressApi } from '../api'
 import { FieldRow } from './FieldRow'
+import { TagEditor } from './TagEditor'
 
 export function AddressDetailModal({
   open,
   record,
+  tagSuggestions,
+  categorySuggestions,
   onClose,
   onUpdated,
   onShare,
 }: {
   open: boolean
   record: AddressRecord | null
+  tagSuggestions: readonly string[]
+  categorySuggestions: readonly string[]
   onClose: () => void
   onUpdated: (record: AddressRecord) => void
   onShare: (record: AddressRecord) => void
 }) {
   const [label, setLabel] = useState('')
   const [note, setNote] = useState('')
+  const [category, setCategory] = useState('')
+  const [tags, setTags] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(false)
 
@@ -35,6 +42,8 @@ export function AddressDetailModal({
     if (!record) return
     setLabel(record.label)
     setNote(record.note)
+    setCategory(record.category)
+    setTags(record.tags)
     setError(false)
   }, [record])
 
@@ -44,7 +53,12 @@ export function AddressDetailModal({
     setSaving(true)
     setError(false)
     try {
-      const updated = await addressApi.updateRecord(record.id, { label, note })
+      const updated = await addressApi.updateRecord(record.id, {
+        label,
+        note,
+        category,
+        tags,
+      })
       onUpdated(updated)
       useUi.getState().toast({ title: t('tools.address.toast.record_saved'), tone: 'success' })
       onClose()
@@ -85,6 +99,31 @@ export function AddressDetailModal({
           </div>
           <div>
             <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
+              {t('tools.address.record.category')}
+            </span>
+            <Input
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              maxLength={ADDRESS_LIMITS.maxCategoryLength}
+              placeholder={t('tools.address.record.category_placeholder')}
+            />
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {categorySuggestions
+                .filter(
+                  (name) =>
+                    name.toLowerCase() !== category.toLowerCase() &&
+                    (!category.trim() || name.toLowerCase().includes(category.trim().toLowerCase())),
+                )
+                .slice(0, 6)
+                .map((name) => (
+                  <Button key={name} size="sm" variant="subtle" onClick={() => setCategory(name)}>
+                    {name}
+                  </Button>
+                ))}
+            </div>
+          </div>
+          <div className="sm:col-span-2">
+            <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
               {t('tools.address.record.note')}
             </span>
             <Input
@@ -95,6 +134,13 @@ export function AddressDetailModal({
             />
           </div>
         </div>
+
+        <TagEditor
+          value={tags}
+          suggestions={tagSuggestions}
+          onChange={setTags}
+          disabled={saving}
+        />
 
         {error && (
           <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">

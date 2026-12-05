@@ -159,6 +159,8 @@ export interface AddressRecord {
   id: string
   label: string
   note: string
+  category: string
+  tags: string[]
   isPinned: boolean
   country: AddressCountryCode
   regionCode: string
@@ -166,6 +168,16 @@ export interface AddressRecord {
   data: GeneratedAddress
   createdAt: number
   updatedAt: number
+}
+
+export interface AddressFacet {
+  name: string
+  count: number
+}
+
+export interface AddressRecordFacets {
+  categories: AddressFacet[]
+  tags: AddressFacet[]
 }
 
 export interface AddressHistoryEntry {
