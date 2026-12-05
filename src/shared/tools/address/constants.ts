@@ -19,7 +19,51 @@ export const ADDRESS_COUNTRY_CODES = [
   'sg',
   'tr',
   'ru',
+  'tw',
+  'kr',
+  'it',
+  'es',
+  'nl',
+  'my',
+  'th',
+  'ph',
+  'ar',
+  'vn',
 ] as const satisfies readonly AddressCountryCode[]
+
+export const ADDRESS_COUNTRY_GROUPS = [
+  'americas',
+  'europe',
+  'asia-pacific',
+  'middle-east',
+] as const
+
+export type AddressCountryGroup = (typeof ADDRESS_COUNTRY_GROUPS)[number]
+
+export const ADDRESS_COUNTRY_GROUP_MAP: Readonly<Record<AddressCountryCode, AddressCountryGroup>> = {
+  us: 'americas',
+  ca: 'americas',
+  ar: 'americas',
+  gb: 'europe',
+  de: 'europe',
+  fr: 'europe',
+  it: 'europe',
+  es: 'europe',
+  nl: 'europe',
+  ru: 'europe',
+  cn: 'asia-pacific',
+  hk: 'asia-pacific',
+  tw: 'asia-pacific',
+  jp: 'asia-pacific',
+  kr: 'asia-pacific',
+  sg: 'asia-pacific',
+  my: 'asia-pacific',
+  th: 'asia-pacific',
+  ph: 'asia-pacific',
+  vn: 'asia-pacific',
+  au: 'asia-pacific',
+  tr: 'middle-east',
+}
 
 export const ADDRESS_DISPLAY_MODES = ['ui', 'native'] as const
 

@@ -26,6 +26,7 @@ export const ADDRESS_FIELD_GROUP_LABELS: Readonly<Record<AddressFieldGroup, Mess
 export const ADDRESS_FIELD_DEFINITIONS: readonly AddressFieldDefinition[] = [
   { key: 'firstName', group: 'basic', labelKey: 'tools.address.fields.first_name', defaultVisible: true, exportColumn: 'first_name' },
   { key: 'lastName', group: 'basic', labelKey: 'tools.address.fields.last_name', defaultVisible: true, exportColumn: 'last_name' },
+  { key: 'fullNameTransliterated', group: 'basic', labelKey: 'tools.address.fields.full_name_transliterated', defaultVisible: true, exportColumn: 'full_name_transliterated' },
   { key: 'gender', group: 'basic', labelKey: 'tools.address.fields.gender', defaultVisible: true, exportColumn: 'gender' },
   { key: 'birthday', group: 'basic', labelKey: 'tools.address.fields.birthday', defaultVisible: true, exportColumn: 'birthday' },
   { key: 'title', group: 'basic', labelKey: 'tools.address.fields.title', defaultVisible: true, exportColumn: 'title' },
@@ -33,11 +34,16 @@ export const ADDRESS_FIELD_DEFINITIONS: readonly AddressFieldDefinition[] = [
 
   { key: 'street', group: 'address', labelKey: 'tools.address.fields.street', defaultVisible: true, exportColumn: 'street' },
   { key: 'city', group: 'address', labelKey: 'tools.address.fields.city', defaultVisible: true, exportColumn: 'city' },
+  { key: 'district', group: 'address', labelKey: 'tools.address.fields.district', defaultVisible: true, exportColumn: 'district' },
   { key: 'state', group: 'address', labelKey: 'tools.address.fields.state', defaultVisible: true, exportColumn: 'state' },
   { key: 'stateCode', group: 'address', labelKey: 'tools.address.fields.state_code', defaultVisible: true, exportColumn: 'state_code' },
+  { key: 'stateFull', group: 'address', labelKey: 'tools.address.fields.state_full', defaultVisible: true, exportColumn: 'state_full' },
   { key: 'zip', group: 'address', labelKey: 'tools.address.fields.zip', defaultVisible: true, exportColumn: 'postal_code' },
   { key: 'country', group: 'address', labelKey: 'tools.address.fields.country', defaultVisible: true, exportColumn: 'country' },
   { key: 'fullAddress', group: 'address', labelKey: 'tools.address.fields.full_address', defaultVisible: true, exportColumn: 'full_address' },
+  { key: 'addressAlias', group: 'address', labelKey: 'tools.address.fields.address_alias', defaultVisible: true, exportColumn: 'address_alias' },
+  { key: 'translatedAddress', group: 'address', labelKey: 'tools.address.fields.translated_address', defaultVisible: true, exportColumn: 'translated_address' },
+  { key: 'translatedAddressZh', group: 'address', labelKey: 'tools.address.fields.translated_address_zh', defaultVisible: true, exportColumn: 'translated_address_zh' },
 
   { key: 'phone', group: 'contact', labelKey: 'tools.address.fields.phone', defaultVisible: true, exportColumn: 'phone' },
   { key: 'email', group: 'contact', labelKey: 'tools.address.fields.email', defaultVisible: true, exportColumn: 'email' },

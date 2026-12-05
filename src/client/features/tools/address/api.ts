@@ -143,6 +143,7 @@ export const addressApi = {
   createExport(payload: {
     country: AddressCountryCode
     regionCode?: string | null
+    districtCode?: string | null
     displayMode: AddressRecord['displayMode']
     locale: 'zh-CN' | 'en-US'
     count: number

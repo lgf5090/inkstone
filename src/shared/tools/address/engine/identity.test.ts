@@ -12,6 +12,13 @@ import {
   generateSin,
   generateSsn,
   generateTckn,
+  isValidEsDni,
+  isValidItCf,
+  isValidKrRrn,
+  isValidNlBsn,
+  isValidPhilsys,
+  isValidThaiId,
+  isValidTwId,
   type Birthday,
 } from './identity'
 import { isLuhnValid } from './payment-card'
@@ -99,6 +106,19 @@ describe('identity number formats', () => {
     }
   })
 
+  it('generates checksum-valid TW, KR, IT, ES, NL, TH and PH identifiers', () => {
+    const rng = createRng('new-checksums')
+    for (let index = 0; index < 50; index += 1) {
+      expect(isValidTwId(generateIdNumber('twid', rng, { country: 'tw', regionCode: 'TPE', birthday: BIRTHDAY }))).toBe(true)
+      expect(isValidKrRrn(generateIdNumber('kr-rrn', rng, { country: 'kr', regionCode: 'SEO', birthday: BIRTHDAY, gender: 'female' }))).toBe(true)
+      expect(isValidItCf(generateIdNumber('it-cf', rng, { country: 'it', regionCode: 'LOM', birthday: BIRTHDAY, gender: 'male' }))).toBe(true)
+      expect(isValidEsDni(generateIdNumber('es-dni', rng, { country: 'es', regionCode: 'MAD', birthday: BIRTHDAY }))).toBe(true)
+      expect(isValidNlBsn(generateIdNumber('nl-bsn', rng, { country: 'nl', regionCode: 'NH', birthday: BIRTHDAY }))).toBe(true)
+      expect(isValidThaiId(generateIdNumber('th-id', rng, { country: 'th', regionCode: 'BKK', birthday: BIRTHDAY }))).toBe(true)
+      expect(isValidPhilsys(generateIdNumber('ph-psn', rng, { country: 'ph', regionCode: 'NCR', birthday: BIRTHDAY }))).toBe(true)
+    }
+  })
+
   it('generates every rule without an empty value', () => {
     const rules: IdentityRuleId[] = [
       'ssn',
@@ -113,6 +133,16 @@ describe('identity number formats', () => {
       'nric',
       'tckn',
       'inn',
+      'twid',
+      'kr-rrn',
+      'it-cf',
+      'es-dni',
+      'nl-bsn',
+      'mykad',
+      'th-id',
+      'ph-psn',
+      'ar-dni',
+      'vn-cccd',
     ]
     const rng = createRng('all-rules')
     for (const rule of rules) {
@@ -136,6 +166,16 @@ describe('passport formats', () => {
     sg: /^E\d{7}[A-Z]$/,
     tr: /^U\d{8}$/,
     ru: /^\d{2} \d{7}$/,
+    tw: /^\d{9}$/,
+    kr: /^M\d{8}$/,
+    it: /^[A-Z]{2}\d{7}$/,
+    es: /^[A-Z]{2}\d{7}$/,
+    nl: /^[A-Z]{2}\d{7}$/,
+    my: /^A\d{8}$/,
+    th: /^[A-Z]{2}\d{7}$/,
+    ph: /^[A-Z]{2}\d{7}$/,
+    ar: /^[A-Z]{3}\d{6}$/,
+    vn: /^B\d{7}$/,
   }
 
   it('matches every country passport shape', () => {

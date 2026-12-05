@@ -1,10 +1,46 @@
 import { useMemo } from 'react'
 import type { AddressCountryCode, AddressDisplayMode } from '@shared/tools/address/types'
 import { ADDRESS_COUNTRIES } from '@shared/tools/address/data'
+import {
+  ADDRESS_COUNTRY_GROUPS,
+  ADDRESS_COUNTRY_GROUP_MAP,
+  type AddressCountryGroup,
+} from '@shared/tools/address/constants'
 import { countryFlag, countryName } from '@shared/country'
 import { resolveText } from '@shared/tools/address/engine/format'
 import { SelectMenu, type SelectMenuOption } from '../../../../components/select-menu'
 import { getLocale, t } from '../../../../lib/i18n'
+
+const GROUP_LABEL_KEYS: Readonly<Record<AddressCountryGroup, Parameters<typeof t>[0]>> = {
+  americas: 'tools.address.country_groups.americas',
+  europe: 'tools.address.country_groups.europe',
+  'asia-pacific': 'tools.address.country_groups.asia_pacific',
+  'middle-east': 'tools.address.country_groups.middle_east',
+}
+
+function groupedCountryOptions(
+  includeAll: boolean,
+): SelectMenuOption<string>[] {
+  const locale = getLocale()
+  const options: SelectMenuOption<string>[] = includeAll
+    ? [{ value: '', label: t('tools.address.favorites.all_countries') }]
+    : []
+  for (const group of ADDRESS_COUNTRY_GROUPS) {
+    const countries = ADDRESS_COUNTRIES.filter(
+      (country) => ADDRESS_COUNTRY_GROUP_MAP[country.code] === group,
+    )
+    if (countries.length === 0) continue
+    options.push({ value: '', label: t(GROUP_LABEL_KEYS[group]), disabled: true })
+    for (const country of countries) {
+      options.push({
+        value: country.code,
+        label: `${countryName(country.iso2, locale)} (${country.code.toUpperCase()})`,
+        icon: <span aria-hidden="true">{countryFlag(country.iso2)}</span>,
+      })
+    }
+  }
+  return options
+}
 
 export function CountrySelect({
   value,
@@ -22,22 +58,16 @@ export function CountrySelect({
   searchable?: boolean
 }) {
   const locale = getLocale()
-  const options = useMemo<SelectMenuOption<AddressCountryCode>[]>(
-    () =>
-      ADDRESS_COUNTRIES.map((country) => ({
-        value: country.code,
-        label: countryName(country.iso2, locale),
-        icon: <span aria-hidden="true">{countryFlag(country.iso2)}</span>,
-      })),
-    [locale],
-  )
+  const options = useMemo(() => groupedCountryOptions(false), [locale])
 
   return (
-    <SelectMenu<AddressCountryCode>
+    <SelectMenu<string>
       label={label}
       value={value}
       options={options}
-      onChange={onChange}
+      onChange={(next) => {
+        if (next) onChange(next as AddressCountryCode)
+      }}
       className={className}
       disabled={disabled}
       searchable={searchable}
@@ -104,17 +134,7 @@ export function CountryFilterSelect({
   className?: string
 }) {
   const locale = getLocale()
-  const options = useMemo<SelectMenuOption<string>[]>(
-    () => [
-      { value: '', label: t('tools.address.favorites.all_countries') },
-      ...ADDRESS_COUNTRIES.map((country) => ({
-        value: country.code,
-        label: countryName(country.iso2, locale),
-        icon: <span aria-hidden="true">{countryFlag(country.iso2)}</span>,
-      })),
-    ],
-    [locale],
-  )
+  const options = useMemo(() => groupedCountryOptions(true), [locale])
 
   return (
     <SelectMenu<string>
@@ -126,6 +146,68 @@ export function CountryFilterSelect({
       disabled={disabled}
       searchable
       width={260}
+    />
+  )
+}
+
+export function DistrictSelect({
+  country,
+  regionCode,
+  value,
+  displayMode,
+  onChange,
+  label,
+  disabled,
+  className,
+}: {
+  country: AddressCountryCode
+  regionCode: string
+  value: string
+  displayMode: AddressDisplayMode
+  onChange: (value: string) => void
+  label: string
+  disabled?: boolean
+  className?: string
+}) {
+  const locale = getLocale()
+  const options = useMemo<SelectMenuOption<string>[]>(() => {
+    const countryData = ADDRESS_COUNTRIES.find((item) => item.code === country)
+    const regions = countryData
+      ? regionCode && countryData.regions[regionCode]
+        ? [countryData.regions[regionCode]]
+        : Object.values(countryData.regions)
+      : []
+    const rows: SelectMenuOption<string>[] = [
+      { value: '', label: t('tools.address.generator.random_district') },
+    ]
+    for (const region of regions) {
+      for (const city of region.cities) {
+        for (const district of city.districts ?? []) {
+          rows.push({
+            value: district.code,
+            label: `${resolveText(city.names, displayMode, locale, country)} · ${resolveText(
+              district.names,
+              displayMode,
+              locale,
+              country,
+            )}`,
+          })
+        }
+      }
+    }
+    return rows
+  }, [country, regionCode, displayMode, locale])
+
+  return (
+    <SelectMenu<string>
+      label={label}
+      value={value}
+      options={options}
+      onChange={onChange}
+      className={className}
+      disabled={disabled}
+      searchable
+      width={320}
     />
   )
 }

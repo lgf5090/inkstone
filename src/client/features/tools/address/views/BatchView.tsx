@@ -18,7 +18,8 @@ import { getLocale, t } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
 import { addressApi, addressExportDownloadUrl } from '../api'
 import { formatBytes, formatDateTime } from '../lib'
-import { CountrySelect, RegionSelect } from '../components/CountrySelect'
+import { countryHasDistricts } from '@shared/tools/address/data'
+import { CountrySelect, DistrictSelect, RegionSelect } from '../components/CountrySelect'
 import { ExportFormatSelect } from '../components/ExportFormatSelect'
 import { FieldGroupPicker } from '../components/FieldGroupPicker'
 import { useAddressStore } from '../store'
@@ -27,6 +28,7 @@ export function BatchView() {
   const settings = useAddressStore((s) => s.settings)
   const [country, setCountry] = useState<AddressCountryCode>(settings.defaultCountry)
   const [regionCode, setRegionCode] = useState(settings.defaultRegion)
+  const [districtCode, setDistrictCode] = useState('')
   const [displayMode, setDisplayMode] = useState(settings.displayMode)
   const [count, setCount] = useState('10')
   const [format, setFormat] = useState<AddressExportFormat>(settings.defaultExportFormat)
@@ -44,6 +46,7 @@ export function BatchView() {
     setFormat(settings.defaultExportFormat)
     setCountry(settings.defaultCountry)
     setRegionCode(settings.defaultRegion)
+    setDistrictCode('')
     setDisplayMode(settings.displayMode)
   }, [settings])
 
@@ -84,6 +87,7 @@ export function BatchView() {
         generateAddress({
           country,
           regionCode: regionCode || null,
+          districtCode: districtCode || null,
           displayMode,
           seed: `${baseSeed}:preview:${index}`,
           locale: getLocale(),
@@ -107,6 +111,7 @@ export function BatchView() {
       const job = await addressApi.createExport({
         country,
         regionCode: regionCode || null,
+        districtCode: districtCode || null,
         displayMode,
         locale: getLocale(),
         count: parsedCount,
@@ -166,6 +171,7 @@ export function BatchView() {
                   onChange={(value) => {
                     setCountry(value)
                     setRegionCode('')
+                    setDistrictCode('')
                   }}
                   label={t('tools.address.generator.country')}
                 />
@@ -178,10 +184,28 @@ export function BatchView() {
                   country={country}
                   value={regionCode}
                   displayMode={displayMode}
-                  onChange={setRegionCode}
+                  onChange={(value) => {
+                    setRegionCode(value)
+                    setDistrictCode('')
+                  }}
                   label={t('tools.address.generator.region')}
                 />
               </div>
+              {countryHasDistricts(country) && (
+                <div>
+                  <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                    {t('tools.address.generator.district')}
+                  </span>
+                  <DistrictSelect
+                    country={country}
+                    regionCode={regionCode}
+                    value={districtCode}
+                    displayMode={displayMode}
+                    onChange={setDistrictCode}
+                    label={t('tools.address.generator.district')}
+                  />
+                </div>
+              )}
               <div>
                 <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
                   {t('tools.address.batch.count')}

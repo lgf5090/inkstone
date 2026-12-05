@@ -13,6 +13,16 @@ export type AddressCountryCode =
   | 'sg'
   | 'tr'
   | 'ru'
+  | 'tw'
+  | 'kr'
+  | 'it'
+  | 'es'
+  | 'nl'
+  | 'my'
+  | 'th'
+  | 'ph'
+  | 'ar'
+  | 'vn'
 
 export type AddressDisplayMode = 'ui' | 'native'
 
@@ -33,17 +43,23 @@ export type AddressFieldGroup =
 export type AddressFieldKey =
   | 'firstName'
   | 'lastName'
+  | 'fullNameTransliterated'
   | 'gender'
   | 'birthday'
   | 'title'
   | 'hairColor'
   | 'street'
   | 'city'
+  | 'district'
   | 'state'
   | 'stateCode'
+  | 'stateFull'
   | 'zip'
   | 'country'
   | 'fullAddress'
+  | 'addressAlias'
+  | 'translatedAddress'
+  | 'translatedAddressZh'
   | 'phone'
   | 'email'
   | 'fax'
@@ -81,13 +97,19 @@ export interface GeneratedAddress {
   regionName: string
   state: string
   stateCode: string
+  stateFull: string
   city: string
+  district: string
   street: string
+  addressAlias: string
   zip: string
   fullAddress: string
+  translatedAddress: string
+  translatedAddressZh: string
 
   firstName: string
   lastName: string
+  fullNameTransliterated: string
   gender: 'male' | 'female'
   birthday: string
   title: string
@@ -205,6 +227,7 @@ export interface AddressSettings {
 export interface AddressGenerationOptions {
   country: AddressCountryCode
   regionCode?: string | null
+  districtCode?: string | null
   displayMode: AddressDisplayMode
   seed?: string
   locale: 'zh-CN' | 'en-US'

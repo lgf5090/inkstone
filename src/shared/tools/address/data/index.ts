@@ -12,6 +12,16 @@ import { JP_COUNTRY } from './jp'
 import { SG_COUNTRY } from './sg'
 import { TR_COUNTRY } from './tr'
 import { RU_COUNTRY } from './ru'
+import { TW_COUNTRY } from './tw'
+import { KR_COUNTRY } from './kr'
+import { IT_COUNTRY } from './it'
+import { ES_COUNTRY } from './es'
+import { NL_COUNTRY } from './nl'
+import { MY_COUNTRY } from './my'
+import { TH_COUNTRY } from './th'
+import { PH_COUNTRY } from './ph'
+import { AR_COUNTRY } from './ar'
+import { VN_COUNTRY } from './vn'
 
 export const ADDRESS_COUNTRIES: readonly CountryData[] = [
   US_COUNTRY,
@@ -26,6 +36,16 @@ export const ADDRESS_COUNTRIES: readonly CountryData[] = [
   SG_COUNTRY,
   TR_COUNTRY,
   RU_COUNTRY,
+  TW_COUNTRY,
+  KR_COUNTRY,
+  IT_COUNTRY,
+  ES_COUNTRY,
+  NL_COUNTRY,
+  MY_COUNTRY,
+  TH_COUNTRY,
+  PH_COUNTRY,
+  AR_COUNTRY,
+  VN_COUNTRY,
 ]
 
 const COUNTRY_MAP = Object.fromEntries(
@@ -46,4 +66,35 @@ export function getRegionData(code: AddressCountryCode, regionCode: string) {
   return COUNTRY_MAP[code]?.regions[regionCode]
 }
 
-export { US_COUNTRY, CA_COUNTRY, GB_COUNTRY, AU_COUNTRY, DE_COUNTRY, FR_COUNTRY, CN_COUNTRY, HK_COUNTRY, JP_COUNTRY, SG_COUNTRY, TR_COUNTRY, RU_COUNTRY }
+export function countryHasDistricts(code: AddressCountryCode): boolean {
+  const country = COUNTRY_MAP[code]
+  if (!country) return false
+  return Object.values(country.regions).some((region) =>
+    region.cities.some((city) => (city.districts?.length ?? 0) > 0),
+  )
+}
+
+export {
+  US_COUNTRY,
+  CA_COUNTRY,
+  GB_COUNTRY,
+  AU_COUNTRY,
+  DE_COUNTRY,
+  FR_COUNTRY,
+  CN_COUNTRY,
+  HK_COUNTRY,
+  JP_COUNTRY,
+  SG_COUNTRY,
+  TR_COUNTRY,
+  RU_COUNTRY,
+  TW_COUNTRY,
+  KR_COUNTRY,
+  IT_COUNTRY,
+  ES_COUNTRY,
+  NL_COUNTRY,
+  MY_COUNTRY,
+  TH_COUNTRY,
+  PH_COUNTRY,
+  AR_COUNTRY,
+  VN_COUNTRY,
+}

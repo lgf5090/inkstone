@@ -12,7 +12,8 @@ import { addressApi } from '../api'
 import { randomSeed, useAddressStore } from '../store'
 import { formatDisplayName } from '@shared/tools/address/engine/format'
 import { downloadAddress } from '../lib'
-import { CountrySelect, RegionSelect } from '../components/CountrySelect'
+import { countryHasDistricts } from '@shared/tools/address/data'
+import { CountrySelect, DistrictSelect, RegionSelect } from '../components/CountrySelect'
 import { FieldGroupPicker } from '../components/FieldGroupPicker'
 import { ResultCard } from '../components/ResultCard'
 import { ShareDialog } from '../components/ShareDialog'
@@ -30,6 +31,7 @@ export function GeneratorView() {
   const settings = useAddressStore((s) => s.settings)
   const setCountry = useAddressStore((s) => s.setCountry)
   const setRegion = useAddressStore((s) => s.setRegion)
+  const setDistrict = useAddressStore((s) => s.setDistrict)
   const setDisplayMode = useAddressStore((s) => s.setDisplayMode)
   const setSeed = useAddressStore((s) => s.setSeed)
   const setFieldKeys = useAddressStore((s) => s.setFieldKeys)
@@ -141,6 +143,22 @@ export function GeneratorView() {
                   disabled={generating}
                 />
               </div>
+              {countryHasDistricts(options.country) && (
+                <div>
+                  <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                    {t('tools.address.generator.district')}
+                  </span>
+                  <DistrictSelect
+                    country={options.country}
+                    regionCode={options.regionCode}
+                    value={options.districtCode}
+                    displayMode={options.displayMode}
+                    onChange={setDistrict}
+                    label={t('tools.address.generator.district')}
+                    disabled={generating}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="mt-3 flex flex-wrap items-end gap-3">

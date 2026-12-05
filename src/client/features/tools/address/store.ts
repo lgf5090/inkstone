@@ -16,6 +16,7 @@ import { addressApi } from './api'
 interface AddressOptions {
   country: AddressCountryCode
   regionCode: string
+  districtCode: string
   displayMode: AddressDisplayMode
   seed: string
   fieldKeys: AddressFieldKey[]
@@ -35,6 +36,7 @@ export interface AddressUiState {
   setSettingsLoaded: (loaded: boolean) => void
   setCountry: (country: AddressCountryCode) => void
   setRegion: (region: string) => void
+  setDistrict: (districtCode: string) => void
   setDisplayMode: (mode: AddressDisplayMode) => void
   setSeed: (seed: string) => void
   setFieldKeys: (keys: AddressFieldKey[]) => void
@@ -49,6 +51,7 @@ export interface AddressUiState {
 const initialOptions: AddressOptions = {
   country: DEFAULT_ADDRESS_SETTINGS.defaultCountry,
   regionCode: DEFAULT_ADDRESS_SETTINGS.defaultRegion,
+  districtCode: '',
   displayMode: DEFAULT_ADDRESS_SETTINGS.displayMode,
   seed: '',
   fieldKeys: [...DEFAULT_ADDRESS_FIELD_KEYS],
@@ -84,6 +87,7 @@ export const useAddressStore = create<AddressUiState>((set, get) => ({
         ...get().options,
         country: settings.defaultCountry,
         regionCode: settings.defaultRegion,
+        districtCode: '',
         displayMode: settings.displayMode,
         fieldKeys,
       },
@@ -92,9 +96,13 @@ export const useAddressStore = create<AddressUiState>((set, get) => ({
 
   setSettingsLoaded: (loaded) => set({ settingsLoaded: loaded }),
 
-  setCountry: (country) => set((state) => ({ options: { ...state.options, country, regionCode: '' } })),
+  setCountry: (country) =>
+    set((state) => ({ options: { ...state.options, country, regionCode: '', districtCode: '' } })),
 
-  setRegion: (regionCode) => set((state) => ({ options: { ...state.options, regionCode } })),
+  setRegion: (regionCode) =>
+    set((state) => ({ options: { ...state.options, regionCode, districtCode: '' } })),
+
+  setDistrict: (districtCode) => set((state) => ({ options: { ...state.options, districtCode } })),
 
   setDisplayMode: (displayMode) => set((state) => ({ options: { ...state.options, displayMode } })),
 
@@ -110,6 +118,7 @@ export const useAddressStore = create<AddressUiState>((set, get) => ({
       const address = generateAddress({
         country: options.country,
         regionCode: options.regionCode || null,
+        districtCode: options.districtCode || null,
         displayMode: options.displayMode,
         seed: seed || undefined,
         locale: getLocale(),
@@ -132,6 +141,7 @@ export const useAddressStore = create<AddressUiState>((set, get) => ({
         ...state.options,
         country: address.country,
         regionCode: address.regionCode,
+        districtCode: '',
         displayMode: displayMode ?? state.options.displayMode,
       },
     }))

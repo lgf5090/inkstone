@@ -18,6 +18,8 @@ const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 interface ShareLabels {
   title: string
   address: string
+  translatedAddressEn: string
+  translatedAddressZh: string
   profile: string
   contact: string
   work: string
@@ -38,6 +40,8 @@ const LABELS: Readonly<Record<'zh' | 'en', ShareLabels>> = {
   zh: {
     title: '地址分享',
     address: '地址',
+    translatedAddressEn: '英文地址',
+    translatedAddressZh: '中文地址',
     profile: '基本资料',
     contact: '联系方式',
     work: '工作与教育',
@@ -56,6 +60,8 @@ const LABELS: Readonly<Record<'zh' | 'en', ShareLabels>> = {
   en: {
     title: 'Shared address',
     address: 'Address',
+    translatedAddressEn: 'English address',
+    translatedAddressZh: 'Chinese address',
     profile: 'Profile',
     contact: 'Contact',
     work: 'Work & education',
@@ -132,6 +138,11 @@ function renderShare(snapshot: AddressShareSnapshot, labels: ShareLabels): strin
     <p class="muted">${escapeHtml(snapshot.countryName)} · ${escapeHtml(snapshot.regionName)} · ${escapeHtml(snapshot.city)}</p></header>
     <section class="card"><h2>${escapeHtml(labels.address)}</h2>
       <div class="address">${escapeHtml(snapshot.fullAddress)}</div>
+      ${field(
+        labels.translatedAddressEn,
+        snapshot.translatedAddress === snapshot.fullAddress ? '' : snapshot.translatedAddress,
+      )}
+      ${field(labels.translatedAddressZh, snapshot.translatedAddressZh)}
     </section>
     <section class="card"><h2>${escapeHtml(labels.profile)}</h2>
       ${field(labels.name, formatDisplayName(snapshot))}

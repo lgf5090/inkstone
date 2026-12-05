@@ -1,7 +1,7 @@
 import { tify } from 'chinese-conv/phrase'
 import type { AddressGenerationOptions, GeneratedAddress } from '../types'
 import { getCountryData } from '../data'
-import type { CityData, CountryData, RegionData } from '../data/types'
+import type { CityData, CountryData, DistrictData, RegionData } from '../data/types'
 import { createRng, pad2, randomSeed, type Rng } from './random'
 import {
   formatFullAddress,
@@ -15,6 +15,8 @@ import { generatePostalCode } from './postal'
 import { generatePhoneNumber } from './phone'
 import { generateEmail, generateTempEmail } from './email'
 import { generateExtendedProfile } from './profile'
+import { transliteratePersonName } from './transliteration'
+import { buildTranslatedAddresses } from './translation'
 
 function pickRegion(rng: Rng, country: CountryData, regionCode?: string | null): RegionData {
   if (regionCode) {
@@ -26,6 +28,36 @@ function pickRegion(rng: Rng, country: CountryData, regionCode?: string | null):
 
 function pickCity(rng: Rng, region: RegionData): CityData {
   return rng.pick(region.cities)
+}
+
+interface PickedLocation {
+  region: RegionData
+  city: CityData
+  district?: DistrictData
+}
+
+function findDistrict(country: CountryData, districtCode: string): PickedLocation | null {
+  for (const region of Object.values(country.regions)) {
+    for (const city of region.cities) {
+      const district = city.districts?.find((item) => item.code === districtCode)
+      if (district) return { region, city, district }
+    }
+  }
+  return null
+}
+
+function pickLocation(
+  rng: Rng,
+  country: CountryData,
+  regionCode?: string | null,
+  districtCode?: string | null,
+): PickedLocation {
+  const matched = districtCode ? findDistrict(country, districtCode) : null
+  if (matched) return matched
+  const region = pickRegion(rng, country, regionCode)
+  const city = pickCity(rng, region)
+  const district = city.districts && city.districts.length > 0 ? rng.pick(city.districts) : undefined
+  return { region, city, district }
 }
 
 function generateBirthday(rng: Rng): Birthday {
@@ -44,15 +76,23 @@ export function generateAddress(options: AddressGenerationOptions): GeneratedAdd
   const country = getCountryData(options.country)
   const seed = options.seed?.trim() || randomSeed()
   const rng = createRng(seed)
-  const region = pickRegion(rng, country, options.regionCode)
-  const city = pickCity(rng, region)
+  const { region, city, district } = pickLocation(
+    rng,
+    country,
+    options.regionCode,
+    options.districtCode,
+  )
   const streetName = rng.pick(country.streets)
   const houseNumber = rng.int(1, 999)
   const sexuallyFemale = rng.bool()
   const gender = sexuallyFemale ? 'female' : 'male'
   const birthday = generateBirthday(rng)
   const isoBirthday = birthdayToIso(birthday)
-  const zip = generatePostalCode(country.postalRule, rng, city.postalPrefix)
+  const zip = generatePostalCode(
+    country.postalRule,
+    rng,
+    district?.postalPrefix ?? city.postalPrefix,
+  )
   const firstNameRaw = rng.pick(country.firstNames)
   const lastNameRaw = rng.pick(country.lastNames)
 
@@ -68,11 +108,26 @@ export function generateAddress(options: AddressGenerationOptions): GeneratedAdd
   const countryName = resolveCountryName(country, options.displayMode, options.locale)
   const regionName = resolveText(region.names, options.displayMode, options.locale, country.code)
   const cityName = resolveText(city.names, options.displayMode, options.locale, country.code)
+  const districtName = district
+    ? resolveText(district.names, options.displayMode, options.locale, country.code)
+    : ''
+  const stateFull = region.fullName || regionName
+  const addressAlias = city.addressAlias || ''
+  const translations = buildTranslatedAddresses({
+    country,
+    region,
+    city,
+    district,
+    streetName,
+    houseNumber,
+    zip,
+  })
 
   const fullAddress = formatFullAddress({
     country: country.code,
     street,
     city: cityName,
+    district: districtName,
     regionCode: region.code,
     regionName,
     zip,
@@ -89,13 +144,19 @@ export function generateAddress(options: AddressGenerationOptions): GeneratedAdd
     regionName,
     state: regionName,
     stateCode: region.code,
+    stateFull,
     city: cityName,
+    district: districtName,
     street,
+    addressAlias,
     zip,
     fullAddress,
+    translatedAddress: translations.translatedAddress,
+    translatedAddressZh: translations.translatedAddressZh,
 
     firstName,
     lastName,
+    fullNameTransliterated: transliteratePersonName(country.code, firstNameRaw, lastNameRaw),
     gender,
     birthday: isoBirthday,
     title: profile.title,
@@ -111,6 +172,7 @@ export function generateAddress(options: AddressGenerationOptions): GeneratedAdd
       country: country.code,
       regionCode: region.code,
       birthday,
+      gender,
     }),
     passportNumber: generatePassportNumber(country.passportRule, rng),
 

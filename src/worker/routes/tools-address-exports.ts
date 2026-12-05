@@ -67,6 +67,7 @@ toolsAddressExportRoutes.post('/exports', async (c) => {
   const job = await getStore(c).createExport(c.env.FILES, {
     country: body.country,
     regionCode: body.regionCode,
+    districtCode: body.districtCode,
     displayMode: body.displayMode,
     locale: body.locale,
     count: body.count,

@@ -22,7 +22,14 @@ export function formatDisplayName(person: {
   lastName: string
   country: AddressCountryCode
 }): string {
-  if (person.country === 'cn' || person.country === 'hk' || person.country === 'jp') {
+  if (
+    person.country === 'cn' ||
+    person.country === 'hk' ||
+    person.country === 'tw' ||
+    person.country === 'jp' ||
+    person.country === 'kr' ||
+    person.country === 'vn'
+  ) {
     return `${person.lastName}${person.firstName}`
   }
   return `${person.firstName} ${person.lastName}`
@@ -49,8 +56,21 @@ export function formatStreet(country: AddressCountryCode, streetName: string, ho
     case 'cn':
     case 'hk':
       return `${streetName}${houseNumber}号`
+    case 'tw':
+      return `${streetName}${houseNumber}號`
     case 'jp':
       return `${streetName}${houseNumber}丁目`
+    case 'kr':
+    case 'nl':
+    case 'my':
+    case 'ar':
+      return `${streetName} ${houseNumber}`
+    case 'it':
+    case 'es':
+      return `${streetName}, ${houseNumber}`
+    case 'th':
+    case 'vn':
+      return `${houseNumber} ${streetName}`
     case 'tr':
       return `${streetName} No:${houseNumber}`
     case 'ru':
@@ -64,6 +84,7 @@ export interface AddressFormatParts {
   country: AddressCountryCode
   street: string
   city: string
+  district?: string
   regionCode: string
   regionName: string
   zip: string
@@ -71,20 +92,43 @@ export interface AddressFormatParts {
 }
 
 export function formatFullAddress(parts: AddressFormatParts): string {
+  const district = parts.district || ''
   switch (parts.country) {
     case 'gb':
       return `${parts.street}\n${parts.city}\n${parts.zip}\n${parts.countryName}`
     case 'de':
     case 'fr':
       return `${parts.street}\n${parts.zip} ${parts.city}\n${parts.countryName}`
-    case 'cn':
-      return `${parts.city}${parts.street}\n${parts.regionName} ${parts.zip}\n${parts.countryName}`
+    case 'cn': {
+      const regionLine =
+        parts.city === parts.regionName ? parts.zip : `${parts.regionName} ${parts.zip}`
+      return `${parts.city}${district}${parts.street}\n${regionLine}\n${parts.countryName}`
+    }
     case 'hk':
-      return `香港${parts.city}${parts.street}\n${parts.countryName}`
+      return `香港${parts.city}${district}${parts.street}\n${parts.countryName}`
+    case 'tw':
+      return `${parts.zip}\n${parts.regionName}${parts.city}${district}${parts.street}\n${parts.countryName}`
     case 'jp':
-      return `〒${parts.zip}\n${parts.regionName}${parts.city}${parts.street}`
+      return `〒${parts.zip}\n${parts.regionName}${parts.city}${district}${parts.street}`
+    case 'kr':
+      return `${parts.zip}\n${parts.regionName} ${parts.city}${district ? ` ${district}` : ''} ${parts.street}\n${parts.countryName}`
     case 'sg':
       return `${parts.street}\nSingapore ${parts.zip}\nSingapore`
+    case 'it':
+    case 'es':
+      return `${parts.street}\n${parts.zip} ${parts.city}\n${parts.regionName}\n${parts.countryName}`
+    case 'nl':
+      return `${parts.street}\n${parts.zip} ${parts.city}\n${parts.countryName}`
+    case 'my':
+      return `${parts.street}\n${parts.zip} ${parts.city}, ${parts.regionName}\n${parts.countryName}`
+    case 'th':
+      return `${parts.street}\n${district} ${parts.city}\n${parts.regionName} ${parts.zip}\n${parts.countryName}`
+    case 'ph':
+      return `${parts.street}\n${district}, ${parts.city}\n${parts.regionName} ${parts.zip}\n${parts.countryName}`
+    case 'ar':
+      return `${parts.street}\n${parts.zip} ${parts.city}, ${parts.regionName}\n${parts.countryName}`
+    case 'vn':
+      return `${parts.street}\n${district}, ${parts.city}\n${parts.regionName} ${parts.zip}\n${parts.countryName}`
     case 'tr':
       return `${parts.street}\n${parts.zip} ${parts.city} / ${parts.regionName}\n${parts.countryName}`
     case 'ru':

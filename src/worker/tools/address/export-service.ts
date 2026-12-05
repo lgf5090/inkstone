@@ -88,6 +88,7 @@ export class AddressExportStore {
     input: {
       country: AddressCountryCode
       regionCode?: string | null
+      districtCode?: string | null
       displayMode: AddressDisplayMode
       locale: 'zh-CN' | 'en-US'
       count: number
@@ -101,6 +102,7 @@ export class AddressExportStore {
       generateAddress({
         country: input.country,
         regionCode: input.regionCode || null,
+        districtCode: input.districtCode || null,
         displayMode: input.displayMode,
         seed: `${seed}:${index}`,
         locale: input.locale,

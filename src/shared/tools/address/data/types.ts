@@ -7,15 +7,27 @@ export interface LocalizedText {
   native?: string
 }
 
+export interface DistrictData {
+  code: string
+  names: LocalizedText
+  postalPrefix?: string
+}
+
 export interface CityData {
   names: LocalizedText
   /** Postal prefix aligned with the city entry in the reference project. */
   postalPrefix?: string
+  /** County / barangay / ward level used by CN, PH, VN, TH and KR. */
+  districts?: readonly DistrictData[]
+  /** Alternate locality name, e.g. a historical or colloquial name. */
+  addressAlias?: string
 }
 
 export interface RegionData {
   code: string
   names: LocalizedText
+  /** Full administrative name when the code is an abbreviation. */
+  fullName?: string
   cities: readonly CityData[]
 }
 
@@ -32,6 +44,16 @@ export type PostalRuleId =
   | 'sg-postal6'
   | 'tr-postal5'
   | 'ru-postal6'
+  | 'tw-postal3'
+  | 'kr-postal5'
+  | 'it-postal5'
+  | 'es-postal5'
+  | 'nl-postal'
+  | 'my-postal5'
+  | 'th-postal5'
+  | 'ph-postal4'
+  | 'ar-cpa'
+  | 'vn-postal6'
 
 export type PhoneRuleId =
   | 'us'
@@ -46,6 +68,16 @@ export type PhoneRuleId =
   | 'sg'
   | 'tr'
   | 'ru'
+  | 'tw'
+  | 'kr'
+  | 'it'
+  | 'es'
+  | 'nl'
+  | 'my'
+  | 'th'
+  | 'ph'
+  | 'ar'
+  | 'vn'
 
 export type IdentityRuleId =
   | 'ssn'
@@ -60,6 +92,16 @@ export type IdentityRuleId =
   | 'nric'
   | 'tckn'
   | 'inn'
+  | 'twid'
+  | 'kr-rrn'
+  | 'it-cf'
+  | 'es-dni'
+  | 'nl-bsn'
+  | 'mykad'
+  | 'th-id'
+  | 'ph-psn'
+  | 'ar-dni'
+  | 'vn-cccd'
 
 export type PassportRuleId = PhoneRuleId
 

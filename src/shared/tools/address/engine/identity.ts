@@ -2,7 +2,7 @@ import type { AddressCountryCode } from '../types'
 import type { IdentityRuleId, PassportRuleId } from '../data/types'
 import type { Rng } from './random'
 import { pad2, randomDigits, randomLetters } from './random'
-import { luhnCheckDigit } from './payment-card'
+import { isLuhnValid, luhnCheckDigit } from './payment-card'
 
 export interface Birthday {
   year: number
@@ -14,6 +14,7 @@ export interface IdentityContext {
   country: AddressCountryCode
   regionCode: string
   birthday: Birthday
+  gender?: 'male' | 'female'
 }
 
 const PASSPORT_LETTERS = 'ABCDEFGHJKLMNPRSTUVWXYZ'
@@ -50,11 +51,57 @@ const CN_AREA: Readonly<Record<string, string>> = {
   QH: '630102',
   NX: '640104',
   XJ: '650102',
-  TW: '710000',
-  MO: '820000',
 }
 
 const CN_AREA_FALLBACK = ['110101', '310101', '440106', '320102', '330106', '510107', '420106', '370102', '350102', '610113']
+
+const TW_LETTER_CODES: Readonly<Record<string, number>> = {
+  A: 10, B: 11, C: 12, D: 13, E: 14, F: 15, G: 16, H: 17, I: 34,
+  J: 18, K: 19, L: 20, M: 21, N: 22, O: 35, P: 23, Q: 24, R: 25,
+  S: 26, T: 27, U: 28, V: 29, W: 32, X: 30, Y: 31, Z: 33,
+}
+
+const MY_STATE_CODES: Readonly<Record<string, string>> = {
+  SGR: '10',
+  KUL: '14',
+  PNG: '07',
+  JHR: '01',
+  PRK: '08',
+  SBH: '12',
+  SWK: '13',
+  MLK: '04',
+}
+
+const VN_PROVINCE_CODES: Readonly<Record<string, string>> = {
+  HNI: '001',
+  HCM: '079',
+  DNG: '048',
+  HPH: '031',
+  CTO: '092',
+  KHH: '056',
+}
+
+const ES_DNI_LETTERS = 'TRWAGMYFPDXBNJZSQVHLCKE'
+const CF_MONTHS = 'ABCDEHLMPRST'
+const CF_LETTERS = 'BCDFGHJKLMNPQRSTVWXYZ'
+const CF_ODD: Readonly<Record<string, number>> = {
+  '0': 1, '1': 0, '2': 5, '3': 7, '4': 9, '5': 13, '6': 15, '7': 17, '8': 19, '9': 21,
+  A: 1, B: 0, C: 5, D: 7, E: 9, F: 13, G: 15, H: 17, I: 19, J: 21,
+  K: 2, L: 4, M: 18, N: 20, O: 11, P: 3, Q: 6, R: 8, S: 12, T: 14,
+  U: 16, V: 10, W: 22, X: 25, Y: 24, Z: 23,
+}
+
+function cfEvenValue(char: string): number {
+  return char >= 'A' ? char.charCodeAt(0) - 65 : Number(char)
+}
+
+function cfCheckLetter(body: string): string {
+  let sum = 0
+  for (let i = 0; i < body.length; i += 1) {
+    sum += i % 2 === 0 ? CF_ODD[body[i]] : cfEvenValue(body[i])
+  }
+  return String.fromCharCode(65 + (sum % 26))
+}
 
 function digits(rng: Rng, count: number): string {
   return randomDigits(rng, count)
@@ -148,6 +195,150 @@ export function generateInn(rng: Rng): string {
   return `${withFirst}${String((sum2 % 11) % 10)}`
 }
 
+export function generateTwId(rng: Rng): string {
+  const letter = randomLetters(rng, 1)
+  const body = `${rng.int(1, 2)}${digits(rng, 7)}`
+  const numeric = TW_LETTER_CODES[letter]
+  let sum = Math.floor(numeric / 10) + (numeric % 10) * 9
+  const weights = [8, 7, 6, 5, 4, 3, 2, 1]
+  for (let i = 0; i < 8; i += 1) sum += Number(body[i]) * weights[i]
+  return `${letter}${body}${(10 - (sum % 10)) % 10}`
+}
+
+export function isValidTwId(value: string): boolean {
+  const match = /^([A-Z])(\d{9})$/.exec(value)
+  if (!match) return false
+  const numeric = TW_LETTER_CODES[match[1]]
+  if (numeric === undefined) return false
+  let sum = Math.floor(numeric / 10) + (numeric % 10) * 9
+  const weights = [8, 7, 6, 5, 4, 3, 2, 1, 1]
+  for (let i = 0; i < 9; i += 1) sum += Number(match[2][i]) * weights[i]
+  return sum % 10 === 0
+}
+
+export function generateKrRrn(rng: Rng, context: IdentityContext): string {
+  const female = context.gender === 'female'
+  const centuryDigit = context.birthday.year < 2000 ? (female ? 2 : 1) : (female ? 4 : 3)
+  const body = `${pad2(context.birthday.year % 100)}${pad2(context.birthday.month)}${pad2(
+    context.birthday.day,
+  )}${centuryDigit}${digits(rng, 5)}`
+  const weights = [2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5]
+  let sum = 0
+  for (let i = 0; i < 12; i += 1) sum += Number(body[i]) * weights[i]
+  const check = (11 - (sum % 11)) % 10
+  return `${body.slice(0, 6)}-${body.slice(6)}${check}`
+}
+
+export function isValidKrRrn(value: string): boolean {
+  const normalized = value.replace('-', '')
+  if (!/^\d{13}$/.test(normalized)) return false
+  const weights = [2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5]
+  let sum = 0
+  for (let i = 0; i < 12; i += 1) sum += Number(normalized[i]) * weights[i]
+  return (11 - (sum % 11)) % 10 === Number(normalized[12])
+}
+
+export function generateItCf(rng: Rng, context: IdentityContext): string {
+  const letter = () => CF_LETTERS[rng.int(0, CF_LETTERS.length - 1)]
+  const day = context.birthday.day + (context.gender === 'female' ? 40 : 0)
+  const placeLetter = /^[A-Z]/.test(context.regionCode)
+    ? context.regionCode[0]
+    : randomLetters(rng, 1)
+  const body = `${letter()}${letter()}${letter()}${letter()}${letter()}${letter()}${pad2(
+    context.birthday.year % 100,
+  )}${CF_MONTHS[context.birthday.month - 1]}${pad2(day)}${placeLetter}${digits(rng, 3)}`
+  return `${body}${cfCheckLetter(body)}`
+}
+
+export function isValidItCf(value: string): boolean {
+  const normalized = value.toUpperCase()
+  if (!/^[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]$/.test(normalized)) return false
+  return cfCheckLetter(normalized.slice(0, 15)) === normalized[15]
+}
+
+export function generateEsDni(rng: Rng): string {
+  const body = digits(rng, 8)
+  return `${body}${ES_DNI_LETTERS[Number(body) % 23]}`
+}
+
+export function isValidEsDni(value: string): boolean {
+  const match = /^(\d{8})([A-Z])$/.exec(value)
+  if (!match) return false
+  return ES_DNI_LETTERS[Number(match[1]) % 23] === match[2]
+}
+
+export function generateNlBsn(rng: Rng): string {
+  for (;;) {
+    const body = Array.from({ length: 8 }, () => rng.int(0, 9))
+    const sum = body.reduce((total, digit, index) => total + digit * (9 - index), 0)
+    const check = sum % 11
+    if (check === 10) continue
+    return `${body.join('')}${check}`
+  }
+}
+
+export function isValidNlBsn(value: string): boolean {
+  if (!/^\d{9}$/.test(value)) return false
+  let sum = 0
+  for (let i = 0; i < 8; i += 1) sum += Number(value[i]) * (9 - i)
+  sum -= Number(value[8])
+  return sum % 11 === 0
+}
+
+export function generateMyKad(rng: Rng, context: IdentityContext): string {
+  const state = MY_STATE_CODES[context.regionCode] ?? String(rng.int(1, 16)).padStart(2, '0')
+  return `${pad2(context.birthday.year % 100)}${pad2(context.birthday.month)}${pad2(
+    context.birthday.day,
+  )}${state}${digits(rng, 4)}`
+}
+
+export function isValidMyKad(value: string): boolean {
+  return /^\d{12}$/.test(value)
+}
+
+export function generateThaiId(rng: Rng): string {
+  const body = digits(rng, 12)
+  let sum = 0
+  for (let i = 0; i < 12; i += 1) sum += Number(body[i]) * (13 - i)
+  return `${body}${(11 - (sum % 11)) % 10}`
+}
+
+export function isValidThaiId(value: string): boolean {
+  if (!/^\d{13}$/.test(value)) return false
+  let sum = 0
+  for (let i = 0; i < 12; i += 1) sum += Number(value[i]) * (13 - i)
+  return (11 - (sum % 11)) % 10 === Number(value[12])
+}
+
+export function generatePhilsys(rng: Rng): string {
+  const body = digits(rng, 15)
+  const full = `${body}${luhnCheckDigit(body)}`
+  return `${full.slice(0, 4)}-${full.slice(4, 8)}-${full.slice(8, 12)}-${full.slice(12)}`
+}
+
+export function isValidPhilsys(value: string): boolean {
+  return isLuhnValid(value.replace(/-/g, ''))
+}
+
+export function generateArDni(rng: Rng): string {
+  return String(rng.int(10_000_000, 99_999_999))
+}
+
+export function isValidArDni(value: string): boolean {
+  return /^\d{7,8}$/.test(value)
+}
+
+export function generateVnCccd(rng: Rng, context: IdentityContext): string {
+  const province = VN_PROVINCE_CODES[context.regionCode] ?? String(rng.int(1, 96)).padStart(3, '0')
+  const female = context.gender === 'female'
+  const centuryDigit = context.birthday.year < 2000 ? (female ? 1 : 0) : (female ? 3 : 2)
+  return `${province}${centuryDigit}${pad2(context.birthday.year % 100)}${digits(rng, 6)}`
+}
+
+export function isValidVnCccd(value: string): boolean {
+  return /^\d{12}$/.test(value)
+}
+
 export function generateIdNumber(rule: IdentityRuleId, rng: Rng, context: IdentityContext): string {
   switch (rule) {
     case 'ssn':
@@ -174,6 +365,26 @@ export function generateIdNumber(rule: IdentityRuleId, rng: Rng, context: Identi
       return generateTckn(rng)
     case 'inn':
       return generateInn(rng)
+    case 'twid':
+      return generateTwId(rng)
+    case 'kr-rrn':
+      return generateKrRrn(rng, context)
+    case 'it-cf':
+      return generateItCf(rng, context)
+    case 'es-dni':
+      return generateEsDni(rng)
+    case 'nl-bsn':
+      return generateNlBsn(rng)
+    case 'mykad':
+      return generateMyKad(rng, context)
+    case 'th-id':
+      return generateThaiId(rng)
+    case 'ph-psn':
+      return generatePhilsys(rng)
+    case 'ar-dni':
+      return generateArDni(rng)
+    case 'vn-cccd':
+      return generateVnCccd(rng, context)
   }
 }
 
@@ -203,6 +414,26 @@ export function resolveIdLabel(rule: IdentityRuleId): string {
       return 'TCKN'
     case 'inn':
       return 'ИНН'
+    case 'twid':
+      return 'TWID'
+    case 'kr-rrn':
+      return 'RRN'
+    case 'it-cf':
+      return 'Codice Fiscale'
+    case 'es-dni':
+      return 'DNI'
+    case 'nl-bsn':
+      return 'BSN'
+    case 'mykad':
+      return 'MyKad'
+    case 'th-id':
+      return 'Thai ID'
+    case 'ph-psn':
+      return 'PhilSys'
+    case 'ar-dni':
+      return 'DNI'
+    case 'vn-cccd':
+      return 'CCCD'
   }
 }
 
@@ -232,5 +463,21 @@ export function generatePassportNumber(rule: PassportRuleId, rng: Rng): string {
       return `U${digits(rng, 8)}`
     case 'ru':
       return `${digits(rng, 2)} ${digits(rng, 7)}`
+    case 'tw':
+      return digits(rng, 9)
+    case 'kr':
+      return `M${digits(rng, 8)}`
+    case 'it':
+    case 'es':
+    case 'nl':
+    case 'th':
+    case 'ph':
+      return `${letter()}${letter()}${digits(rng, 7)}`
+    case 'my':
+      return `A${digits(rng, 8)}`
+    case 'ar':
+      return `${letter()}${letter()}${letter()}${digits(rng, 6)}`
+    case 'vn':
+      return `B${digits(rng, 7)}`
   }
 }

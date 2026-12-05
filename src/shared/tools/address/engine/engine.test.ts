@@ -73,6 +73,42 @@ describe('address generation', () => {
     expect(address.idNumber).toMatch(/^\d{17}[\dX]$/)
   })
 
+  it('honours an explicit district selection', () => {
+    const address = generateAddress({
+      country: 'cn',
+      districtCode: 'CN-GD-1-1',
+      displayMode: 'ui',
+      seed: 'cn-district',
+      locale: 'zh-CN',
+    })
+    expect(address.regionCode).toBe('GD')
+    expect(address.city).toBe('广州市')
+    expect(address.district).toBe('天河区')
+    expect(address.fullAddress).toContain('广州市天河区')
+  })
+
+  it('fills translation and transliteration fields', () => {
+    const expectations = [
+      ['cn', 'China', '中国'],
+      ['tw', 'Taiwan, China', '中国台湾'],
+      ['jp', 'Japan', '日本'],
+      ['kr', 'South Korea', '韩国'],
+      ['th', 'Thailand', '泰国'],
+      ['vn', 'Vietnam', '越南'],
+    ] as const
+    for (const [country, english, chinese] of expectations) {
+      const address = generateAddress({
+        country,
+        displayMode: 'ui',
+        seed: `${country}:translation`,
+        locale: 'zh-CN',
+      })
+      expect(address.translatedAddress, country).toContain(english)
+      expect(address.translatedAddressZh, country).toContain(chinese)
+      expect(address.fullNameTransliterated, country).toMatch(/[A-Za-z]/)
+    }
+  })
+
   it('resolves names in the requested display mode', () => {
     const native = generateAddress({
       country: 'jp',

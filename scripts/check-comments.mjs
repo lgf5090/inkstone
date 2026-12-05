@@ -35518,7 +35518,7 @@ const allowed = new Map([
     "/** Ported from the reference project's countryData.ca. */",
   ]],
   ["src/shared/tools/address/data/cn.ts", [
-    "/** Ported from the reference project's countryData.cn. */",
+    "/** Generated from public administrative-division names; pinyin romanization is deterministic. */",
   ]],
   ["src/shared/tools/address/data/de.ts", [
     "/** Ported from the reference project's countryData.de. */",
@@ -35548,6 +35548,9 @@ const allowed = new Map([
     "/** The country's local name; falls back to `en` when absent. */",
     "/** Postal prefix aligned with the city entry in the reference project. */",
     "/** ISO 3166-1 alpha-2 code used by flag and country-name helpers. */",
+    "/** County / barangay / ward level used by CN, PH, VN, TH and KR. */",
+    "/** Alternate locality name, e.g. a historical or colloquial name. */",
+    "/** Full administrative name when the code is an abbreviation. */",
   ]],
   ["src/shared/tools/address/data/us.ts", [
     "/** Ported from the reference project's countryData.us. */",
@@ -35563,6 +35566,18 @@ const allowed = new Map([
   ]],
   ["src/shared/tools/address/engine/random.ts", [
     "/** Deterministic pseudo-random generator so a seed reproduces the same test profile. */",
+  ]],
+  ["src/shared/tools/address/engine/translation.ts", [
+    "/** Static street translations for the finite street pools; Latin-script countries need none. */",
+    "/**\n * Builds the English and Chinese renderings of the same generated address.\n * Place names come from the country data; streets use the static pool above.\n */",
+    "/** Romanized city names for data files whose `en` label is still the local script. */",
+  ]],
+  ["src/shared/tools/address/engine/transliteration.ts", [
+    "/**\n * Static name romanization for the finite name pools shipped with the address data.\n * Keeping it static avoids sending names to any translation service and keeps seeds reproducible.\n */",
+  ]],
+  ["src/shared/tools/address/engine/validation.ts", [
+    "/** Format metadata used by tests and by callers that validate generated values. */",
+    "/** Returns human-readable problems; an empty list means the generated record is consistent. */",
   ]],
   ["src/shared/tools/address/fields.ts", [
     "/** An empty selection means \"everything the generator defaults to\". */",

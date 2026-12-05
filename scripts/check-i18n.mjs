@@ -552,7 +552,9 @@ for (const file of englishOnlyPaths.flatMap((target) => fs.existsSync(target) ? 
     // ships its own bilingual HTML shell for anonymous readers.
     if (file.startsWith(path.resolve('src/shared/tools/address/data') + path.sep))
         continue;
-    if (file === path.resolve('src/shared/tools/address/engine/format.ts'))
+    if (file === path.resolve('src/shared/tools/address/engine/format.ts') ||
+        file === path.resolve('src/shared/tools/address/engine/translation.ts') ||
+        file === path.resolve('src/shared/tools/address/engine/transliteration.ts'))
         continue;
     if (file === path.resolve('src/worker/routes/tools-address-public.ts'))
         continue;
