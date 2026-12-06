@@ -133,6 +133,49 @@ export interface RecordBatchResult {
   updated: DnsRecord[]
 }
 
+export interface WafManagedRuleset {
+  id: string
+  name: string
+  description: string
+  kind: string
+  version: string
+  lastUpdated: string
+}
+
+export interface WafRuleOverride {
+  id: string
+  action?: string
+  enabled?: boolean
+  score_threshold?: number
+}
+
+export interface WafCategoryOverride {
+  category: string
+  action?: string
+  enabled?: boolean
+}
+
+export interface WafManagedOverrides {
+  action?: string
+  enabled?: boolean
+  categories?: WafCategoryOverride[]
+  rules?: WafRuleOverride[]
+}
+
+export interface WafManagedDeployment {
+  id: string
+  rulesetId: string
+  description: string
+  enabled: boolean
+  action: string
+  overrides: WafManagedOverrides
+}
+
+export interface WafManagedResponse {
+  available: WafManagedRuleset[]
+  deployed: WafManagedDeployment[]
+}
+
 export interface DomainResult {
   name: string
   success: boolean
@@ -272,6 +315,21 @@ export const dnsApi = {
       method: 'PATCH',
       body: patch,
     }),
+  getWafManaged: (domain: string, hint?: ZoneHint) =>
+    cfRequest<WafManagedResponse>(`${domainPath(domain)}/waf-managed${zoneQuery(hint)}`),
+  deployWafManaged: (
+    domain: string,
+    input: { rulesetId: string; enabled: boolean; description?: string; overrides?: WafManagedOverrides },
+    hint?: ZoneHint,
+  ) => cfRequest<{ deployed: WafManagedDeployment[] }>(`${domainPath(domain)}/waf-managed${zoneQuery(hint)}`, {
+    method: 'PUT',
+    body: input,
+  }),
+  removeWafManaged: (domain: string, rulesetId: string, hint?: ZoneHint) =>
+    cfRequest<{ deployed: WafManagedDeployment[] }>(
+      `${domainPath(domain)}/waf-managed/${encodeURIComponent(rulesetId)}${zoneQuery(hint)}`,
+      { method: 'DELETE' },
+    ),
 
   getSettings: (domain: string) => cfRequest<ZoneSettings>(`${domainPath(domain)}/settings`),
   updateSettings: (domain: string, settings: ZoneSettings) =>

@@ -6959,6 +6959,9 @@ const allowed = new Map([
   ["src/client/features/cloudflare/screens/dns/UrlNormalizationPanel.tsx", [
     "/**\n * URL normalization is two enums, not a table of settings: the normalization type and whether it\n * applies only to incoming requests or to both directions. Saving reloads the form from Cloudflare's\n * answer, so the switch always reflects what the zone actually holds.\n */",
   ]],
+  ["src/client/features/cloudflare/screens/dns/WafManagedPanel.tsx", [
+    "/**\n * WAF managed rules: deploy a Cloudflare managed ruleset into the zone's managed phase and edit the\n * execute rule's overrides.\n *\n * The panel speaks the three override levels Cloudflare offers (whole ruleset, category, individual\n * rule) but only draws the whole-ruleset action/enabled switches and rule-level rows; a category\n * override authored elsewhere is preserved because the server merges before writing.\n */",
+  ]],
   ["src/client/features/cloudflare/screens/dns/ZoneSettingsPanel.tsx", [
     "/**\n * The Zone settings tab: SSL/TLS, security and the performance switches.\n *\n * The form starts from what Cloudflare returned and falls back to the reference module's defaults\n * only for keys the API did not list, so saving never invents a value for a setting that exists.\n */",
   ]],

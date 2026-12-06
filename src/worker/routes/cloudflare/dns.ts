@@ -629,6 +629,216 @@ function rulePayload(input: ReturnType<typeof parseRuleInput>): DnsRule {
   return rule
 }
 
+const WAF_OVERRIDE_ACTIONS = new Set(['block', 'challenge', 'js_challenge', 'managed_challenge', 'log', 'skip'])
+
+function managedAction(value: unknown, label: string): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined
+  if (typeof value !== 'string' || !WAF_OVERRIDE_ACTIONS.has(value)) {
+    throw ApiError.badRequest(`${label} must be one of ${[...WAF_OVERRIDE_ACTIONS].join(', ')}`)
+  }
+  return value
+}
+
+function managedOverrides(value: unknown): Record<string, unknown> | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'object' || Array.isArray(value)) throw ApiError.badRequest('overrides must be an object')
+  const raw = value as Record<string, unknown>
+  const overrides: Record<string, unknown> = {}
+  const action = managedAction(raw.action, 'overrides.action')
+  if (action) overrides.action = action
+  if (raw.enabled !== undefined) {
+    if (typeof raw.enabled !== 'boolean') throw ApiError.badRequest('overrides.enabled must be a boolean')
+    overrides.enabled = raw.enabled
+  }
+  if (raw.categories !== undefined) {
+    if (!Array.isArray(raw.categories) || raw.categories.length > 100) {
+      throw ApiError.badRequest('overrides.categories must be an array of at most 100 entries')
+    }
+    overrides.categories = raw.categories.map((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        throw ApiError.badRequest('Each category override must be an object')
+      }
+      const row = item as Record<string, unknown>
+      if (typeof row.category !== 'string' || !row.category.trim()) {
+        throw ApiError.badRequest('Each category override needs a category name')
+      }
+      const entry: Record<string, unknown> = { category: row.category.trim().slice(0, 128) }
+      const categoryAction = managedAction(row.action, 'category.action')
+      if (categoryAction) entry.action = categoryAction
+      if (row.enabled !== undefined) {
+        if (typeof row.enabled !== 'boolean') throw ApiError.badRequest('category.enabled must be a boolean')
+        entry.enabled = row.enabled
+      }
+      return entry
+    })
+  }
+  if (raw.rules !== undefined) {
+    if (!Array.isArray(raw.rules) || raw.rules.length > 100) {
+      throw ApiError.badRequest('overrides.rules must be an array of at most 100 entries')
+    }
+    overrides.rules = raw.rules.map((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        throw ApiError.badRequest('Each rule override must be an object')
+      }
+      const row = item as Record<string, unknown>
+      const id = typeof row.id === 'string' ? row.id.trim() : ''
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw ApiError.badRequest('Each rule override needs a rule id')
+      const entry: Record<string, unknown> = { id }
+      const ruleAction = managedAction(row.action, 'rule.action')
+      if (ruleAction) entry.action = ruleAction
+      if (row.enabled !== undefined) {
+        if (typeof row.enabled !== 'boolean') throw ApiError.badRequest('rule.enabled must be a boolean')
+        entry.enabled = row.enabled
+      }
+      if (row.score_threshold !== undefined) {
+        const score = Number(row.score_threshold)
+        if (!Number.isInteger(score) || score < 0 || score > 1000) {
+          throw ApiError.badRequest('rule.score_threshold must be an integer between 0 and 1000')
+        }
+        entry.score_threshold = score
+      }
+      return entry
+    })
+  }
+  return Object.keys(overrides).length > 0 ? overrides : undefined
+}
+
+function managedTarget(zoneId: string): RulesetTarget {
+  return { scope: `/zones/${zoneId}/rulesets`, kind: 'zone', phase: 'http_request_firewall_managed' }
+}
+
+interface ManagedRulesetView {
+  id: string
+  name: string
+  description: string
+  kind: string
+  version: string
+  lastUpdated: string
+}
+
+function toManagedRuleset(value: unknown): ManagedRulesetView | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const row = value as Record<string, unknown>
+  const id = typeof row.id === 'string' ? row.id : ''
+  if (!id) return null
+  return {
+    id,
+    name: typeof row.name === 'string' ? row.name : '',
+    description: typeof row.description === 'string' ? row.description : '',
+    kind: typeof row.kind === 'string' ? row.kind : '',
+    version: typeof row.version === 'string' ? row.version : '',
+    lastUpdated: typeof row.last_updated === 'string' ? row.last_updated : '',
+  }
+}
+
+function deployedManagedRules(rules: DnsRule[]): Array<Record<string, unknown>> {
+  return rules.flatMap((rule) => {
+    const parameters = rule.action_parameters ?? {}
+    const rulesetId = typeof parameters.id === 'string' ? parameters.id : ''
+    if (rule.action !== 'execute' || !rulesetId) return []
+    const overrides = parameters.overrides && typeof parameters.overrides === 'object' && !Array.isArray(parameters.overrides)
+      ? parameters.overrides as Record<string, unknown>
+      : {}
+    return [{
+      id: rule.id ?? '',
+      rulesetId,
+      description: rule.description ?? '',
+      enabled: rule.enabled !== false,
+      action: typeof overrides.action === 'string' ? overrides.action : '',
+      overrides,
+    }]
+  })
+}
+
+dnsRouter.get('/domains/:domain/waf-managed', async (c) => {
+  const { account, zoneId } = await findDnsZone(c.env, c.get('userId'), c.req.param('domain'), zoneHint(c))
+  const cfAccountId = account.row.cf_account_id ?? ''
+  if (!cfAccountId) throw ApiError.badRequest('That account has no Cloudflare account id yet')
+  const [availableBody, listed] = await Promise.all([
+    cfFetch<{ result?: unknown[] }>(
+      account.auth,
+      `/accounts/${encodeURIComponent(cfAccountId)}/rulesets?phase=http_request_firewall_managed`,
+    ),
+    cfFetch<{ result?: Array<{ id?: string; phase?: string }> }>(account.auth, `/zones/${zoneId}/rulesets`),
+  ])
+  const entrypoint = (listed.result ?? []).find((item) => item.phase === 'http_request_firewall_managed' && item.id)
+  let deployed: Array<Record<string, unknown>> = []
+  if (entrypoint?.id) {
+    const detail = await cfFetch<{ result?: { rules?: unknown[] } }>(
+      account.auth,
+      `/zones/${zoneId}/rulesets/${encodeURIComponent(entrypoint.id)}`,
+    )
+    const rules = (detail.result?.rules ?? []).map(toDnsRule).filter((rule): rule is DnsRule => rule !== null)
+    deployed = deployedManagedRules(rules)
+  }
+  return c.json({
+    available: (availableBody.result ?? [])
+      .map(toManagedRuleset)
+      .filter((row): row is ManagedRulesetView => row !== null && row.kind === 'managed'),
+    deployed,
+  })
+})
+
+dnsRouter.put('/domains/:domain/waf-managed', async (c) => {
+  const userId = c.get('userId')
+  const body = await readBody(c)
+  const rulesetId = typeof body.rulesetId === 'string' ? body.rulesetId.trim() : ''
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(rulesetId)) throw ApiError.badRequest('Invalid managed ruleset id')
+  const enabled = body.enabled !== false
+  const description = typeof body.description === 'string' ? body.description.trim().slice(0, 256) : ''
+  const overrides = managedOverrides(body.overrides)
+  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'), zoneHint(c))
+  await assertNotDemo(c.env, userId, account.row.id)
+  const target = managedTarget(zoneId)
+  const ruleset = await loadRuleset(account, target)
+  const payload: DnsRule = {
+    expression: 'true',
+    action: 'execute',
+    enabled,
+    action_parameters: { id: rulesetId, ...(overrides ? { overrides } : {}) },
+    ...(description ? { description } : {}),
+  }
+  const existing = ruleset.rules.find((rule) => (
+    rule.action === 'execute' && rule.action_parameters?.id === rulesetId
+  ))
+  const rules = await putRules(
+    account,
+    target,
+    ruleset.rulesetId,
+    existing
+      ? ruleset.rules.map((rule) => (rule.id === existing.id ? { ...rule, ...payload } : rule))
+      : [...ruleset.rules, payload],
+  )
+  await createAuditLog(
+    c.env,
+    userId,
+    account.row.id,
+    existing ? 'update_waf_managed' : 'deploy_waf_managed',
+    zoneName,
+    `ruleset=${rulesetId} enabled=${enabled}`,
+    'success',
+  )
+  return c.json({ deployed: deployedManagedRules(rules) })
+})
+
+dnsRouter.delete('/domains/:domain/waf-managed/:rulesetId', async (c) => {
+  const userId = c.get('userId')
+  const rulesetId = pathId(c.req.param('rulesetId'), 'managed ruleset id')
+  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'), zoneHint(c))
+  await assertNotDemo(c.env, userId, account.row.id)
+  const target = managedTarget(zoneId)
+  const ruleset = await loadRuleset(account, target)
+  const rules = ruleset.rules.filter((rule) => (
+    !(rule.action === 'execute' && rule.action_parameters?.id === rulesetId)
+  ))
+  if (rules.length === ruleset.rules.length) {
+    throw ApiError.notFound('That managed ruleset is not deployed on this zone')
+  }
+  const saved = await putRules(account, target, ruleset.rulesetId, rules)
+  await createAuditLog(c.env, userId, account.row.id, 'remove_waf_managed', zoneName, `ruleset=${rulesetId}`, 'success')
+  return c.json({ deployed: deployedManagedRules(saved) })
+})
+
 /**
  * Every ruleset the zone owns, with its phase and rule count.
  *

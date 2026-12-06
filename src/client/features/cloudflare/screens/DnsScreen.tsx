@@ -27,10 +27,11 @@ import { RecordsPanel } from './dns/RecordsPanel'
 import { RulesPanel } from './dns/RulesPanel'
 import { SslPanel } from './dns/SslPanel'
 import { UrlNormalizationPanel } from './dns/UrlNormalizationPanel'
+import { WafManagedPanel } from './dns/WafManagedPanel'
 import { statusText, statusTone } from './dns/options'
 import { ZoneSettingsPanel } from './dns/ZoneSettingsPanel'
 
-type DnsTab = 'records' | 'settings' | 'dns-settings' | 'dnssec' | 'cache' | 'rules' | 'ssl' | 'ip-access' | 'legacy'
+type DnsTab = 'records' | 'settings' | 'dns-settings' | 'dnssec' | 'cache' | 'rules' | 'waf' | 'ssl' | 'ip-access' | 'legacy'
 
 export function DnsScreen() {
   const t = useCfT()
@@ -148,6 +149,7 @@ export function DnsScreen() {
     { id: 'dnssec' as const, label: t('cloudflare.dns.dnssec_title') },
     { id: 'cache' as const, label: t('cloudflare.dns.cache_and_status') },
     { id: 'rules' as const, label: t('cloudflare.tunnels.rules_engine') },
+    { id: 'waf' as const, label: t('cloudflare.dns.waf_title') },
     { id: 'ssl' as const, label: t('cloudflare.dns.ssl_and_certificates') },
     { id: 'ip-access' as const, label: t('cloudflare.dns.ip_access_rules') },
     { id: 'legacy' as const, label: t('cloudflare.dns.legacy_rules') },
@@ -250,6 +252,14 @@ export function DnsScreen() {
                 />
               )}
               {tab === 'rules' && <RulesPanel key={zone.name} domain={zone.name} />}
+              {tab === 'waf' && (
+                <WafManagedPanel
+                  key={zone.name}
+                  domain={zone.name}
+                  hint={{ accountId: zone.cfAccountId, zoneId: zone.id }}
+                  readOnly={readOnly}
+                />
+              )}
               {tab === 'ssl' && <SslPanel key={zone.name} domain={zone.name} />}
               {tab === 'ip-access' && <IpAccessPanel key={zone.name} domain={zone.name} />}
               {tab === 'legacy' && (
