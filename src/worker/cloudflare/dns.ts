@@ -186,7 +186,10 @@ export function parseDomainList(value: unknown, label: string): string[] {
   return names
 }
 
-export const RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'CAA', 'PTR'] as const
+export const RECORD_TYPES = [
+  'A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'CAA', 'PTR',
+  'OPENPGPKEY', 'CERT', 'DNSKEY', 'DS', 'HTTPS', 'LOC', 'NAPTR', 'SMIMEA', 'SSHFP', 'SVCB', 'TLSA', 'URI',
+] as const
 export type DnsRecordType = (typeof RECORD_TYPES)[number]
 
 const PROXIABLE_TYPES: ReadonlySet<string> = new Set(['A', 'AAAA', 'CNAME'])
@@ -226,7 +229,10 @@ interface CfDnsRecord {
   port?: unknown
 }
 
-export function toDnsRecord(row: CfDnsRecord): DnsRecord {
+export function toDnsRecord(value: unknown): DnsRecord {
+  const row = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as CfDnsRecord
+    : {}
   const record: DnsRecord = {
     id: stringValue(row.id),
     type: stringValue(row.type),
@@ -314,6 +320,13 @@ export function parseRecordInput(body: Record<string, unknown>): RecordInput {
     input.priority = body.priority === undefined ? 0 : readInteger(body.priority, 'Priority', 0, 65535)
     input.weight = body.weight === undefined ? 0 : readInteger(body.weight, 'Weight', 0, 65535)
     input.port = body.port === undefined ? 0 : readInteger(body.port, 'Port', 0, 65535)
+  }
+  if (type === 'URI') {
+    input.priority = body.priority === undefined ? 10 : readInteger(body.priority, 'Priority', 0, 65535)
+    input.weight = body.weight === undefined ? 0 : readInteger(body.weight, 'Weight', 0, 65535)
+  }
+  if (type === 'NAPTR' || type === 'HTTPS' || type === 'SVCB') {
+    input.priority = body.priority === undefined ? 0 : readInteger(body.priority, 'Priority', 0, 65535)
   }
   return input
 }
@@ -522,4 +535,159 @@ export function toDnsRule(value: unknown): DnsRule | null {
     rule.action_parameters = raw.action_parameters as Record<string, unknown>
   }
   return rule
+}
+
+export interface DnssecState {
+  status: string
+  ds: string
+  algorithm: number
+  keyTag: number
+  digestType: number
+  digest: string
+  modifiedOn: string
+}
+
+export function toDnssec(value: unknown): DnssecState {
+  const row = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {}
+  return {
+    status: stringValue(row.status),
+    ds: stringValue(row.ds),
+    algorithm: typeof row.algorithm === 'number' ? row.algorithm : 0,
+    keyTag: typeof row.key_tag === 'number' ? row.key_tag : 0,
+    digestType: typeof row.digest_type === 'number' ? row.digest_type : 0,
+    digest: stringValue(row.digest),
+    modifiedOn: stringValue(row.modified_on),
+  }
+}
+
+export interface DnsSettings {
+  flattenAllCnames: boolean
+  multiProvider: boolean
+  nsTtl: number
+  zoneMode: string
+  secondaryOverrides: boolean
+  nameserversType: string
+  soa: {
+    expire: number
+    minTtl: number
+    mname: string
+    refresh: number
+    retry: number
+    rname: string
+    ttl: number
+  }
+}
+
+function numberValue(value: unknown): number {
+  return typeof value === 'number' ? value : 0
+}
+
+export function toDnsSettings(value: unknown): DnsSettings {
+  const row = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {}
+  const nameservers = row.nameservers && typeof row.nameservers === 'object' && !Array.isArray(row.nameservers)
+    ? row.nameservers as Record<string, unknown>
+    : {}
+  const soa = row.soa && typeof row.soa === 'object' && !Array.isArray(row.soa)
+    ? row.soa as Record<string, unknown>
+    : {}
+  return {
+    flattenAllCnames: row.flatten_all_cnames === true,
+    multiProvider: row.multi_provider === true,
+    nsTtl: numberValue(row.ns_ttl),
+    zoneMode: stringValue(row.zone_mode),
+    secondaryOverrides: row.secondary_overrides === true,
+    nameserversType: stringValue(nameservers.type),
+    soa: {
+      expire: numberValue(soa.expire),
+      minTtl: numberValue(soa.min_ttl),
+      mname: stringValue(soa.mname),
+      refresh: numberValue(soa.refresh),
+      retry: numberValue(soa.retry),
+      rname: stringValue(soa.rname),
+      ttl: numberValue(soa.ttl),
+    },
+  }
+}
+
+const ZONE_MODES = ['standard', 'cdn_only', 'dns_only'] as const
+
+/** The DNS settings this panel may change; nameservers and SOA stay read-only. */
+export function parseDnsSettingsPatch(body: Record<string, unknown>): Record<string, unknown> {
+  const patch: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(body)) {
+    switch (key) {
+      case 'flatten_all_cnames':
+      case 'multi_provider':
+      case 'secondary_overrides':
+        if (typeof value !== 'boolean') throw ApiError.badRequest(`${key} must be a boolean`)
+        patch[key] = value
+        break
+      case 'ns_ttl':
+        patch.ns_ttl = readInteger(value, 'ns_ttl', 30, 86400)
+        break
+      case 'zone_mode':
+        if (typeof value !== 'string' || !ZONE_MODES.includes(value as (typeof ZONE_MODES)[number])) {
+          throw ApiError.badRequest(`zone_mode must be one of ${ZONE_MODES.join(', ')}`)
+        }
+        patch.zone_mode = value
+        break
+      default:
+        throw ApiError.badRequest(`Unknown DNS setting: ${key}`)
+    }
+  }
+  if (Object.keys(patch).length === 0) throw ApiError.badRequest('No DNS settings were provided')
+  return patch
+}
+
+export interface DnsBatchPatch {
+  id: string
+  input: RecordInput
+}
+
+export interface DnsBatchInput {
+  deletes: string[]
+  posts: RecordInput[]
+  patches: DnsBatchPatch[]
+}
+
+const RECORD_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
+const RECORD_BATCH_LIMIT = 100
+
+/** One batch request: deletes by id, new records, and edits that carry their id. */
+export function parseRecordBatch(body: Record<string, unknown>): DnsBatchInput {
+  const allowed = new Set(['deletes', 'posts', 'patches'])
+  for (const key of Object.keys(body)) {
+    if (!allowed.has(key)) throw ApiError.badRequest(`Unknown batch field: ${key}`)
+  }
+  const readList = (key: string): unknown[] => {
+    const value = body[key]
+    if (value === undefined) return []
+    if (!Array.isArray(value)) throw ApiError.badRequest(`${key} must be an array`)
+    return value
+  }
+  const rawDeletes = readList('deletes')
+  const deletes = [...new Set(rawDeletes.map((raw) => {
+    if (typeof raw !== 'string' || !RECORD_ID_PATTERN.test(raw)) throw ApiError.badRequest('Invalid record id in deletes')
+    return raw
+  }))]
+  const posts = readList('posts').map((raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw ApiError.badRequest('Each post must be a record object')
+    return parseRecordInput(raw as Record<string, unknown>)
+  })
+  const patches = readList('patches').map((raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw ApiError.badRequest('Each patch must be a record object')
+    const row = raw as Record<string, unknown>
+    const id = typeof row.id === 'string' ? row.id : ''
+    if (!RECORD_ID_PATTERN.test(id)) throw ApiError.badRequest('Each patch needs a valid record id')
+    const { id: _id, ...input } = row
+    return { id, input: parseRecordInput(input) }
+  })
+  const total = deletes.length + posts.length + patches.length
+  if (total === 0) throw ApiError.badRequest('A batch needs at least one operation')
+  if (total > RECORD_BATCH_LIMIT) throw ApiError.badRequest(`A batch may contain at most ${RECORD_BATCH_LIMIT} operations`)
+  return { deletes, posts, patches }
 }

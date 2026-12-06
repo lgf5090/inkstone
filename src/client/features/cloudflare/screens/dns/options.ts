@@ -22,6 +22,18 @@ export const RECORD_TYPE_CHOICES: readonly Choice<DnsRecordType>[] = [
   { value: 'SRV', label: 'SRV' },
   { value: 'CAA', label: 'CAA' },
   { value: 'PTR', label: 'PTR' },
+  { value: 'OPENPGPKEY', label: 'OPENPGPKEY' },
+  { value: 'CERT', label: 'CERT' },
+  { value: 'DNSKEY', label: 'DNSKEY' },
+  { value: 'DS', label: 'DS' },
+  { value: 'HTTPS', label: 'HTTPS' },
+  { value: 'LOC', label: 'LOC' },
+  { value: 'NAPTR', label: 'NAPTR' },
+  { value: 'SMIMEA', label: 'SMIMEA' },
+  { value: 'SSHFP', label: 'SSHFP' },
+  { value: 'SVCB', label: 'SVCB' },
+  { value: 'TLSA', label: 'TLSA' },
+  { value: 'URI', label: 'URI' },
 ]
 
 export const PROXIABLE_TYPES: ReadonlySet<string> = new Set(['A', 'AAAA', 'CNAME'])

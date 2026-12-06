@@ -59,6 +59,8 @@ export function authHeaders(auth: CloudflareAuth): Record<string, string> {
 export interface CfRequestInit {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown
+  /** A multipart body; takes precedence over `body` and supplies its own Content-Type. */
+  formData?: FormData
   headers?: Record<string, string>
   /** Overrides the default 20s; the batch operations and CSV import ask for more. */
   timeoutMs?: number
@@ -68,11 +70,12 @@ export interface CfRequestInit {
 async function send(auth: CloudflareAuth, path: string, init: CfRequestInit = {}): Promise<Response> {
   // Built before the try: a missing credential is a configuration error, and wrapping it as "Cloudflare
   // could not be reached" would hide that from callers that classify auth failures.
-  const headers = {
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...authHeaders(auth),
     ...(init.headers ?? {}),
   }
+  if (init.formData) delete headers['Content-Type']
   const controller = new AbortController()
   let timedOut = false
   const timeout = setTimeout(() => {
@@ -87,9 +90,11 @@ async function send(auth: CloudflareAuth, path: string, init: CfRequestInit = {}
     return await fetch(`${CF_API_BASE}${path}`, {
       method: init.method ?? 'GET',
       headers,
-      ...(init.body === undefined
-        ? {}
-        : { body: typeof init.body === 'string' ? init.body : JSON.stringify(init.body) }),
+      ...(init.formData
+        ? { body: init.formData }
+        : init.body === undefined
+          ? {}
+          : { body: typeof init.body === 'string' ? init.body : JSON.stringify(init.body) }),
       signal: controller.signal,
     })
   } catch (error) {

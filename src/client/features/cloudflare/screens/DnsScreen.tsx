@@ -18,6 +18,8 @@ import { dnsApi, type DnsDomainsResponse, type DomainBatchResult, type DnsZone }
 import { useCfT } from '../i18n'
 import { AddDomainDialog, DomainResultDialog } from './dns/AddDomainDialog'
 import { CachePanel } from './dns/CachePanel'
+import { DnsSettingsPanel } from './dns/DnsSettingsPanel'
+import { DnssecPanel } from './dns/DnssecPanel'
 import { DomainList } from './dns/DomainList'
 import { IpAccessPanel } from './dns/IpAccessPanel'
 import { PageRulesPanel } from './dns/PageRulesPanel'
@@ -28,7 +30,7 @@ import { UrlNormalizationPanel } from './dns/UrlNormalizationPanel'
 import { statusText, statusTone } from './dns/options'
 import { ZoneSettingsPanel } from './dns/ZoneSettingsPanel'
 
-type DnsTab = 'records' | 'settings' | 'cache' | 'rules' | 'ssl' | 'ip-access' | 'legacy'
+type DnsTab = 'records' | 'settings' | 'dns-settings' | 'dnssec' | 'cache' | 'rules' | 'ssl' | 'ip-access' | 'legacy'
 
 export function DnsScreen() {
   const t = useCfT()
@@ -79,6 +81,7 @@ export function DnsScreen() {
   }, [domains, accountFilter, query])
 
   const zone: DnsZone | null = domains.find((domain) => domain.name === selected) ?? null
+  const readOnly = accounts.find((account) => account.id === zone?.cfAccountId)?.isDemo ?? false
 
   function toggleSelected(name: string): void {
     setSelection((current) => {
@@ -141,6 +144,8 @@ export function DnsScreen() {
   const tabItems = [
     { id: 'records' as const, label: t('cloudflare.dns.records') },
     { id: 'settings' as const, label: t('cloudflare.dns.zone_settings') },
+    { id: 'dns-settings' as const, label: t('cloudflare.dns.dns_settings_title') },
+    { id: 'dnssec' as const, label: t('cloudflare.dns.dnssec_title') },
     { id: 'cache' as const, label: t('cloudflare.dns.cache_and_status') },
     { id: 'rules' as const, label: t('cloudflare.tunnels.rules_engine') },
     { id: 'ssl' as const, label: t('cloudflare.dns.ssl_and_certificates') },
@@ -220,6 +225,22 @@ export function DnsScreen() {
                 <RecordsPanel key={zone.name} domain={zone.name} accountId={zone.cfAccountId} zoneId={zone.id} />
               )}
               {tab === 'settings' && <ZoneSettingsPanel key={zone.name} domain={zone.name} />}
+              {tab === 'dns-settings' && (
+                <DnsSettingsPanel
+                  key={zone.name}
+                  domain={zone.name}
+                  hint={{ accountId: zone.cfAccountId, zoneId: zone.id }}
+                  readOnly={readOnly}
+                />
+              )}
+              {tab === 'dnssec' && (
+                <DnssecPanel
+                  key={zone.name}
+                  domain={zone.name}
+                  hint={{ accountId: zone.cfAccountId, zoneId: zone.id }}
+                  readOnly={readOnly}
+                />
+              )}
               {tab === 'cache' && (
                 <CachePanel
                   key={zone.name}

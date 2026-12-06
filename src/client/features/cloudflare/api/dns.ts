@@ -6,7 +6,10 @@
  */
 import { cfRequest } from './client'
 
-export type DnsRecordType = 'A' | 'AAAA' | 'CNAME' | 'MX' | 'TXT' | 'NS' | 'SRV' | 'CAA' | 'PTR'
+export type DnsRecordType =
+  | 'A' | 'AAAA' | 'CNAME' | 'MX' | 'TXT' | 'NS' | 'SRV' | 'CAA' | 'PTR'
+  | 'OPENPGPKEY' | 'CERT' | 'DNSKEY' | 'DS' | 'HTTPS' | 'LOC' | 'NAPTR'
+  | 'SMIMEA' | 'SSHFP' | 'SVCB' | 'TLSA' | 'URI'
 
 export interface DnsZone {
   id: string
@@ -25,6 +28,7 @@ export interface DnsAccountOption {
   id: string
   name: string
   canCreateZone: boolean
+  isDemo: boolean
 }
 
 export interface DnsDomainsResponse {
@@ -79,6 +83,54 @@ export interface ZoneSettings {
 export interface UpdateSettingsResult {
   updated: string[]
   failed: string[]
+}
+
+export interface DnssecState {
+  status: string
+  ds: string
+  algorithm: number
+  keyTag: number
+  digestType: number
+  digest: string
+  modifiedOn: string
+}
+
+export interface DnsSettings {
+  flattenAllCnames: boolean
+  multiProvider: boolean
+  nsTtl: number
+  zoneMode: string
+  secondaryOverrides: boolean
+  nameserversType: string
+  soa: {
+    expire: number
+    minTtl: number
+    mname: string
+    refresh: number
+    retry: number
+    rname: string
+    ttl: number
+  }
+}
+
+export interface DnsSettingsPatch {
+  flatten_all_cnames?: boolean
+  multi_provider?: boolean
+  secondary_overrides?: boolean
+  ns_ttl?: number
+  zone_mode?: 'standard' | 'cdn_only' | 'dns_only'
+}
+
+export interface RecordBatchInput {
+  deletes?: string[]
+  posts?: RecordInput[]
+  patches?: Array<RecordInput & { id: string }>
+}
+
+export interface RecordBatchResult {
+  deleted: number
+  created: DnsRecord[]
+  updated: DnsRecord[]
 }
 
 export interface DomainResult {
@@ -190,6 +242,35 @@ export const dnsApi = {
     cfRequest<{ success: true }>(`${domainPath(domain)}/proxy${zoneQuery(hint)}`, {
       method: 'PATCH',
       body: { record_id: recordId, proxied },
+    }),
+  batchRecords: (domain: string, input: RecordBatchInput, hint?: ZoneHint) =>
+    cfRequest<RecordBatchResult>(`${domainPath(domain)}/records/batch${zoneQuery(hint)}`, {
+      method: 'POST',
+      body: input,
+      timeoutMs: 90_000,
+    }),
+  exportRecords: (domain: string, hint?: ZoneHint) =>
+    cfRequest<{ content: string }>(`${domainPath(domain)}/records/export${zoneQuery(hint)}`, { timeoutMs: 90_000 }),
+  importRecords: (domain: string, content: string, proxied: boolean, hint?: ZoneHint) =>
+    cfRequest<{ added: number; parsed: number }>(`${domainPath(domain)}/records/import${zoneQuery(hint)}`, {
+      method: 'POST',
+      body: { content, proxied },
+      timeoutMs: 150_000,
+    }),
+
+  getDnssec: (domain: string, hint?: ZoneHint) =>
+    cfRequest<{ dnssec: DnssecState }>(`${domainPath(domain)}/dnssec${zoneQuery(hint)}`),
+  updateDnssec: (domain: string, status: 'active' | 'disabled', hint?: ZoneHint) =>
+    cfRequest<{ dnssec: DnssecState }>(`${domainPath(domain)}/dnssec${zoneQuery(hint)}`, {
+      method: 'PATCH',
+      body: { status },
+    }),
+  getDnsSettings: (domain: string, hint?: ZoneHint) =>
+    cfRequest<{ settings: DnsSettings }>(`${domainPath(domain)}/dns-settings${zoneQuery(hint)}`),
+  updateDnsSettings: (domain: string, patch: DnsSettingsPatch, hint?: ZoneHint) =>
+    cfRequest<{ settings: DnsSettings }>(`${domainPath(domain)}/dns-settings${zoneQuery(hint)}`, {
+      method: 'PATCH',
+      body: patch,
     }),
 
   getSettings: (domain: string) => cfRequest<ZoneSettings>(`${domainPath(domain)}/settings`),

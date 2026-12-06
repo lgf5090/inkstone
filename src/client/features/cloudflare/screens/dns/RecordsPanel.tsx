@@ -3,7 +3,7 @@
  */
 import { useMemo, useState } from 'react'
 import { Empty, LoadingBlock } from '../../../../components/feedback'
-import { Switch } from '../../../../components/form'
+import { Checkbox, Switch } from '../../../../components/form'
 import { confirm } from '../../../../components/overlay'
 import { Badge, Button } from '../../../../components/primitives'
 import { CopyButton } from '../../components/CopyButton'
@@ -14,6 +14,7 @@ import { useUi } from '../../../../store/ui'
 import { cfErrorText } from '../../api/client'
 import { dnsApi, type DnsRecord } from '../../api/dns'
 import { useCfT } from '../../i18n'
+import { DnsTransferDialog } from './DnsTransferDialog'
 import { PanelError } from './PanelError'
 import { RecordDialog } from './RecordDialog'
 import { usePanelLoad } from './use-panel-load'
@@ -38,11 +39,15 @@ export function RecordsPanel({
   }, domain)
   const sort = useSort<DnsRecord>()
   const [editing, setEditing] = useState<{ record: DnsRecord | null } | null>(null)
+  const [transfer, setTransfer] = useState<'import' | 'export' | null>(null)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [deleting, setDeleting] = useState(false)
 
   const records = useMemo(() => data ?? [], [data])
   const rows = useMemo(() => sortRows(records, sort.state, (record) => (
     (record as unknown as Record<string, unknown>)[sort.state.key ?? '']
   )), [records, sort.state])
+  const allSelected = rows.length > 0 && rows.every((record) => selected.has(record.id))
 
   async function toggleProxy(record: DnsRecord, proxied: boolean): Promise<void> {
     try {
@@ -86,6 +91,46 @@ export function RecordsPanel({
     }
   }
 
+  function toggleSelected(id: string, next: boolean): void {
+    setSelected((current) => {
+      const copy = new Set(current)
+      if (next) copy.add(id)
+      else copy.delete(id)
+      return copy
+    })
+  }
+
+  function toggleAll(next: boolean): void {
+    setSelected(next ? new Set(rows.map((record) => record.id)) : new Set())
+  }
+
+  async function removeSelected(): Promise<void> {
+    if (deleting || selected.size === 0) return
+    const ok = await confirm({
+      title: t('cloudflare.dns.batch_delete_title'),
+      description: t('cloudflare.dns.batch_delete_confirm', { count: selected.size }),
+      confirmLabel: uiT('common.delete'),
+      cancelLabel: uiT('common.cancel'),
+      tone: 'danger',
+    })
+    if (!ok) return
+    setDeleting(true)
+    try {
+      const result = await dnsApi.batchRecords(domain, { deletes: [...selected] }, hint)
+      toast({ title: t('cloudflare.dns.batch_deleted', { count: result.deleted }), tone: 'success' })
+      setSelected(new Set())
+      reload()
+    } catch (reason) {
+      toast({
+        title: t('cloudflare.dns.msg.delete_failed'),
+        description: cfErrorText(reason),
+        tone: 'danger',
+      })
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   if (loading && !data) return <LoadingBlock />
   if (error && !data) return <PanelError message={error} onRetry={reload} />
 
@@ -95,9 +140,22 @@ export function RecordsPanel({
         <h3 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
           {t('cloudflare.dns.records')}
         </h3>
-        <Button size="sm" variant="primary" onClick={() => setEditing({ record: null })}>
-          {t('cloudflare.dns.add_record')}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {selected.size > 0 && (
+            <Button size="sm" variant="secondary" loading={deleting} onClick={() => void removeSelected()}>
+              {t('cloudflare.dns.delete_selected', { count: selected.size })}
+            </Button>
+          )}
+          <Button size="sm" variant="secondary" onClick={() => setTransfer('import')}>
+            {t('cloudflare.dns.import_btn')}
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => setTransfer('export')}>
+            {t('cloudflare.dns.export_btn')}
+          </Button>
+          <Button size="sm" variant="primary" onClick={() => setEditing({ record: null })}>
+            {t('cloudflare.dns.add_record')}
+          </Button>
+        </div>
       </div>
 
       {error && <PanelError message={error} onRetry={reload} />}
@@ -115,6 +173,14 @@ export function RecordsPanel({
           <Table>
             <THead>
               <Tr>
+                <Th>
+                  <Checkbox
+                    checked={allSelected}
+                    indeterminate={!allSelected && selected.size > 0}
+                    onChange={toggleAll}
+                    ariaLabel={t('cloudflare.dns.select_all')}
+                  />
+                </Th>
                 <SortableHead
                   label={t('cloudflare.dns.record_type')}
                   sortKey="type"
@@ -151,6 +217,13 @@ export function RecordsPanel({
             <TBody>
               {rows.map((record) => (
                 <Tr key={record.id}>
+                  <Td>
+                    <Checkbox
+                      checked={selected.has(record.id)}
+                      onChange={(next) => toggleSelected(record.id, next)}
+                      ariaLabel={`${t('cloudflare.dns.select_record')} ${record.name}`}
+                    />
+                  </Td>
                   <Td><Badge tone="accent">{record.type}</Badge></Td>
                   <Td className="max-w-40 truncate" title={record.name}>{record.name}</Td>
                   <Td className="max-w-60" title={record.content}>
@@ -194,6 +267,16 @@ export function RecordsPanel({
             setEditing(null)
             reload()
           }}
+        />
+      )}
+
+      {transfer && (
+        <DnsTransferDialog
+          domain={domain}
+          hint={hint}
+          mode={transfer}
+          onClose={() => setTransfer(null)}
+          onImported={reload}
         />
       )}
     </div>

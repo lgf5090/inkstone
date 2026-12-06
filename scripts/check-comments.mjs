@@ -6914,6 +6914,15 @@ const allowed = new Map([
   ["src/client/features/cloudflare/screens/dns/CachePanel.tsx", [
     "/**\n * The Cache & Status tab: the cache settings that sit beside the purge actions, and the zone switch.\n *\n * Purging and pausing are irreversible or reader-visible, so both ask for confirmation; the URL purge\n * stays a form until it has something to send rather than firing on a keystroke.\n */",
   ]],
+  ["src/client/features/cloudflare/screens/dns/DnsSettingsPanel.tsx", [
+    "/**\n * Zone-level DNS settings: CNAME flattening, multi-provider mode, NS TTL and the zone mode.\n *\n * Nameservers and the SOA record are shown read-only; changing them is a dashboard/registrar task and\n * a mistaken write would take the zone off the air.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/dns/DnsTransferDialog.tsx", [
+    "/**\n * Import and export one zone's DNS records as a BIND file.\n *\n * Export is a read: the dialog fetches the text and offers a copy control. Import posts the pasted\n * text to the server, which forwards it as the multipart file Cloudflare expects, so the browser never\n * has to know the upstream request shape.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/dns/DnssecPanel.tsx", [
+    "/**\n * DNSSEC for one zone: the signing status and the DS record a parent zone needs.\n *\n * Enabling is a single Cloudflare PATCH; the panel never edits keys or algorithms, so the only write\n * it offers is the on/off switch the API defines.\n */",
+  ]],
   ["src/client/features/cloudflare/screens/dns/DomainList.tsx", [
     "/**\n * The left column: every domain, filtered by account and name, with multi-select for batch delete.\n *\n * A domain row is a checkbox and a button side by side rather than one clickable box: the checkbox\n * selects for deletion and the button opens the domain, and a nested button would make both actions\n * unreachable by keyboard.\n */",
   ]],
@@ -41300,6 +41309,7 @@ const allowed = new Map([
     "// \"Cloudflare never answered\": the route sees both as a 502 otherwise.",
     "// Built before the try: a missing credential is a configuration error, and wrapping it as \"Cloudflare",
     "// could not be reached\" would hide that from callers that classify auth failures.",
+    "/** A multipart body; takes precedence over `body` and supplies its own Content-Type. */",
   ]],
   ["src/worker/cloudflare/chat-sessions.ts", [
     "/**\n * The AI conversation history, as rows.\n *\n * Every statement carries the reader's id; the session id alone never proves ownership, and a query\n * that finds nothing is answered as missing rather than forbidden so ids cannot be probed. The route\n * above this module parses bodies and maps refusals to HTTP; it does not know the schema.\n */",
@@ -41361,6 +41371,8 @@ const allowed = new Map([
     "// The screen's hint can be stale (zone moved, token rotated). Verify by name below instead of",
     "// turning a stale hint into a failed record save.",
     "/** Cloudflare returns the setting id (`0rtt`), while the screen speaks the key (`zero_rtt`). */",
+    "/** The DNS settings this panel may change; nameservers and SOA stay read-only. */",
+    "/** One batch request: deletes by id, new records, and edits that carry their id. */",
   ]],
   ["src/worker/cloudflare/model-pricing.ts", [
     "/**\n * Cloudflare's published neuron rates, as the reference module ships them.\n *\n * Data rather than code: the table changes when Cloudflare reprices a model, and the estimates in\n * `pricing.ts` are only as honest as this file. Kept as a TypeScript module so the worker's project\n * includes it without a JSON-in-program exception.\n */",

@@ -39,8 +39,8 @@ export function RecordDialog({
   const [ttl, setTtl] = useState(record?.ttl ?? 300)
   const [proxied, setProxied] = useState(record?.proxied ?? false)
   const [priority, setPriority] = useState(record?.priority ?? 10)
-  const weight = record?.weight ?? 0
-  const port = record?.port ?? 0
+  const [weight, setWeight] = useState(record?.weight ?? 0)
+  const [port, setPort] = useState(record?.port ?? 0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -71,6 +71,11 @@ export function RecordDialog({
       input.weight = weight
       input.port = port
     }
+    if (type === 'URI') {
+      input.priority = priority
+      input.weight = weight
+    }
+    if (type === 'NAPTR' || type === 'HTTPS' || type === 'SVCB') input.priority = priority
     setBusy(true)
     setError('')
     try {
@@ -129,7 +134,7 @@ export function RecordDialog({
             placeholder={t('cloudflare.dns.record_name_placeholder')}
           />
         </Field>
-        {type === 'MX' && (
+        {(type === 'MX' || type === 'SRV' || type === 'URI' || type === 'NAPTR' || type === 'HTTPS' || type === 'SVCB') && (
           <Field label={t('cloudflare.dns.priority')}>
             <Input
               type="number"
@@ -141,17 +146,31 @@ export function RecordDialog({
             />
           </Field>
         )}
-        {type === 'SRV' && (
-          <Field label={t('cloudflare.dns.priority')}>
-            <Input
-              type="number"
-              min={0}
-              max={65535}
-              className="w-32"
-              value={priority}
-              onChange={(event) => setPriority(Number(event.target.value) || 0)}
-            />
-          </Field>
+        {(type === 'SRV' || type === 'URI') && (
+          <div className="flex flex-wrap gap-3">
+            <Field label={t('cloudflare.dns.weight')}>
+              <Input
+                type="number"
+                min={0}
+                max={65535}
+                className="w-32"
+                value={weight}
+                onChange={(event) => setWeight(Number(event.target.value) || 0)}
+              />
+            </Field>
+            {type === 'SRV' && (
+              <Field label={t('cloudflare.dns.port')}>
+                <Input
+                  type="number"
+                  min={0}
+                  max={65535}
+                  className="w-32"
+                  value={port}
+                  onChange={(event) => setPort(Number(event.target.value) || 0)}
+                />
+              </Field>
+            )}
+          </div>
         )}
         <Field label={t('cloudflare.dns.record_content')} required>
           <Input

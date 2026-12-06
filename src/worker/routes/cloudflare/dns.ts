@@ -13,15 +13,18 @@ import { ApiError } from '../../lib/errors'
 import {
   accountHasFeature,
   assertNotDemo,
+  demoAccountIds,
   loadAccount,
   type LoadedAccount,
 } from '../../cloudflare/accounts'
 import { createAuditLog } from '../../cloudflare/audit'
-import { cfFetch, cfFetchAllDetailed } from '../../cloudflare/cf-api'
+import { cfFetch, cfFetchAllDetailed, cfFetchRaw } from '../../cloudflare/cf-api'
 import {
   findDnsZone,
   listDnsZones,
+  parseDnsSettingsPatch,
   parseDomainList,
+  parseRecordBatch,
   parseRecordInput,
   parseRuleInput,
   parseSettingsPatch,
@@ -31,6 +34,8 @@ import {
   SETTING_KEYS_BY_PATH,
   toDnsRecord,
   toDnsRule,
+  toDnssec,
+  toDnsSettings,
   type DnsRule,
 } from '../../cloudflare/dns'
 import { parseRulePhase, RULE_PHASES, type RulePhase } from '../../cloudflare/rule-phases'
@@ -86,12 +91,14 @@ async function batch<T>(
 dnsRouter.get('/domains', async (c) => {
   const userId = c.get('userId')
   const { zones, accounts } = await listDnsZones(c.env, userId)
+  const demo = await demoAccountIds(c.env, userId)
   return c.json({
     domains: zones,
     accounts: accounts.map(({ row }) => ({
       id: row.id,
       name: row.name,
       canCreateZone: Boolean(row.cf_account_id),
+      isDemo: demo.has(row.id),
     })),
   })
 })
@@ -240,6 +247,159 @@ dnsRouter.delete('/domains/:domain/records/:id', async (c) => {
   await cfFetch(account.auth, `/zones/${zoneId}/dns_records/${recordId}`, { method: 'DELETE' })
   await createAuditLog(c.env, userId, account.row.id, 'delete_dns', zoneName, `record ${recordId}`, 'success')
   return c.json({ id: recordId })
+})
+
+dnsRouter.post('/domains/:domain/records/batch', async (c) => {
+  const userId = c.get('userId')
+  const batchInput = parseRecordBatch(await readBody(c))
+  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'), zoneHint(c))
+  await assertNotDemo(c.env, userId, account.row.id)
+  const response = await cfFetch<{
+    result?: { deletes?: unknown[]; posts?: unknown[]; patches?: unknown[] }
+  }>(account.auth, `/zones/${zoneId}/dns_records/batch`, {
+    method: 'POST',
+    body: {
+      ...(batchInput.deletes.length > 0 ? { deletes: batchInput.deletes.map((id) => ({ id })) } : {}),
+      ...(batchInput.posts.length > 0 ? { posts: batchInput.posts } : {}),
+      ...(batchInput.patches.length > 0
+        ? { patches: batchInput.patches.map(({ id, input }) => ({ id, ...input })) }
+        : {}),
+    },
+    timeoutMs: 60_000,
+  })
+  await createAuditLog(
+    c.env,
+    userId,
+    account.row.id,
+    'batch_dns',
+    zoneName,
+    `deletes=${batchInput.deletes.length} posts=${batchInput.posts.length} patches=${batchInput.patches.length}`,
+    'success',
+  )
+  return c.json({
+    deleted: (response.result?.deletes ?? []).length,
+    created: (response.result?.posts ?? []).map(toDnsRecord),
+    updated: (response.result?.patches ?? []).map(toDnsRecord),
+  })
+})
+
+dnsRouter.get('/domains/:domain/records/export', async (c) => {
+  const { account, zoneId } = await findDnsZone(c.env, c.get('userId'), c.req.param('domain'), zoneHint(c))
+  const response = await cfFetchRaw(account.auth, `/zones/${zoneId}/dns_records/export`, {
+    headers: { Accept: 'text/plain' },
+    timeoutMs: 60_000,
+  })
+  const content = await response.text()
+  if (!response.ok) {
+    throw new ApiError(
+      response.status === 429 ? 429 : 502,
+      'cloudflare_upstream',
+      content.slice(0, 400) || 'Cloudflare refused the export',
+    )
+  }
+  return c.json({ content })
+})
+
+dnsRouter.post('/domains/:domain/records/import', async (c) => {
+  const userId = c.get('userId')
+  const body = await readBody(c)
+  const content = typeof body.content === 'string' ? body.content : ''
+  if (!content.trim()) throw ApiError.badRequest('A BIND file is required')
+  if (content.length > 1024 * 1024) throw ApiError.badRequest('The BIND file is too large')
+  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'), zoneHint(c))
+  await assertNotDemo(c.env, userId, account.row.id)
+  const form = new FormData()
+  form.append('file', new File([content], 'records.txt', { type: 'text/plain' }))
+  if (typeof body.proxied === 'boolean') form.append('proxied', String(body.proxied))
+  const response = await cfFetchRaw(account.auth, `/zones/${zoneId}/dns_records/import`, {
+    method: 'POST',
+    formData: form,
+    timeoutMs: 120_000,
+  })
+  const text = await response.text()
+  if (!response.ok) {
+    throw new ApiError(
+      response.status === 429 ? 429 : 502,
+      'cloudflare_upstream',
+      text.slice(0, 400) || 'Cloudflare refused the import',
+    )
+  }
+  let parsed: { result?: { recs_added?: number; total_records_parsed?: number } } = {}
+  try {
+    parsed = JSON.parse(text) as typeof parsed
+  } catch {
+    throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare answered with something that is not JSON')
+  }
+  await createAuditLog(
+    c.env,
+    userId,
+    account.row.id,
+    'import_dns',
+    zoneName,
+    `added ${parsed.result?.recs_added ?? 0}/${parsed.result?.total_records_parsed ?? 0} records`,
+    'success',
+  )
+  return c.json({
+    added: parsed.result?.recs_added ?? 0,
+    parsed: parsed.result?.total_records_parsed ?? 0,
+  })
+})
+
+dnsRouter.get('/domains/:domain/dnssec', async (c) => {
+  const { account, zoneId } = await findDnsZone(c.env, c.get('userId'), c.req.param('domain'), zoneHint(c))
+  const response = await cfFetch<{ result?: unknown }>(account.auth, `/zones/${zoneId}/dnssec`)
+  return c.json({ dnssec: toDnssec(response.result) })
+})
+
+dnsRouter.patch('/domains/:domain/dnssec', async (c) => {
+  const userId = c.get('userId')
+  const body = await readBody(c)
+  if (body.status !== 'active' && body.status !== 'disabled') {
+    throw ApiError.badRequest('status must be active or disabled')
+  }
+  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'), zoneHint(c))
+  await assertNotDemo(c.env, userId, account.row.id)
+  const response = await cfFetch<{ result?: unknown }>(account.auth, `/zones/${zoneId}/dnssec`, {
+    method: 'PATCH',
+    body: { status: body.status },
+  })
+  await createAuditLog(
+    c.env,
+    userId,
+    account.row.id,
+    'update_dnssec',
+    zoneName,
+    `status=${body.status}`,
+    'success',
+  )
+  return c.json({ dnssec: toDnssec(response.result) })
+})
+
+dnsRouter.get('/domains/:domain/dns-settings', async (c) => {
+  const { account, zoneId } = await findDnsZone(c.env, c.get('userId'), c.req.param('domain'), zoneHint(c))
+  const response = await cfFetch<{ result?: unknown }>(account.auth, `/zones/${zoneId}/dns_settings`)
+  return c.json({ settings: toDnsSettings(response.result) })
+})
+
+dnsRouter.patch('/domains/:domain/dns-settings', async (c) => {
+  const userId = c.get('userId')
+  const patch = parseDnsSettingsPatch(await readBody(c))
+  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'), zoneHint(c))
+  await assertNotDemo(c.env, userId, account.row.id)
+  const response = await cfFetch<{ result?: unknown }>(account.auth, `/zones/${zoneId}/dns_settings`, {
+    method: 'PATCH',
+    body: patch,
+  })
+  await createAuditLog(
+    c.env,
+    userId,
+    account.row.id,
+    'update_dns_settings',
+    zoneName,
+    `updated: ${Object.keys(patch).join(', ')}`,
+    'success',
+  )
+  return c.json({ settings: toDnsSettings(response.result) })
 })
 
 dnsRouter.get('/domains/:domain/settings', async (c) => {
