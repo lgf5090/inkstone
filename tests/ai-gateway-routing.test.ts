@@ -208,6 +208,31 @@ describe('rotation API', () => {
   })
 })
 
+describe('gateway auth throttle', () => {
+  it('limits repeated failed keys with the OpenAI rate-limit shape', async () => {
+    const statuses: number[] = []
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const response = await relay.request('/api/gateway/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer gw_not_a_real_key',
+          'x-forwarded-for': '203.0.113.9',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ model: 'qwen3', messages: [{ role: 'user', content: 'hi' }] }),
+      }, bed.env)
+      statuses.push(response.status)
+      if (response.status === 429) {
+        const body = await response.json() as { error: { type: string; code: string } }
+        expect(body.error).toMatchObject({ type: 'rate_limit_error', code: 'too_many_attempts' })
+        break
+      }
+    }
+    expect(statuses).toContain(429)
+    expect(statuses.filter((status) => status === 401)).toHaveLength(10)
+  })
+})
+
 describe('relay headers', () => {
   beforeEach(async () => {
     await seedAccount(bed, TEST_USER, { id: ACCOUNT, accountId: CF_ACCOUNT })

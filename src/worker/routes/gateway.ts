@@ -41,6 +41,7 @@ import {
 } from '../cloudflare/ai-gateway-quota'
 import { insertGatewayRequest, type GatewayRequestInput } from '../cloudflare/ai-gateway-log'
 import { gatewayHeadersForAccount } from '../cloudflare/ai-gateway-routing'
+import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import {
   chainMessages,
   deleteGatewayResponse,
@@ -187,15 +188,39 @@ function corsHeaders(c: Context<AppBindings>): Record<string, string> {
   }
 }
 
+function callerAddress(c: Context<AppBindings>): string {
+  return (c.req.header('cf-connecting-ip')
+    ?? c.req.header('x-forwarded-for')?.split(',')[0]
+    ?? '').trim() || 'unknown'
+}
+
+async function noteAuthFailure(c: Context<AppBindings>): Promise<void> {
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(c.env.DB, [{
+      key: `gateway-auth:ip:${callerAddress(c)}`,
+      maxAttempts: 10,
+      windowMs: 60_000,
+      lockMs: 60_000,
+    }]),
+    'Too many failed gateway authentication attempts',
+  )
+}
+
 async function authenticate(c: Context<AppBindings>): Promise<GatewayKeyAuth> {
   if (!originAllowed(c)) {
     throw new OpenAiError(403, 'This origin is not allowed to use the gateway', 'permission_error', 'origin_not_allowed')
   }
   const header = c.req.header('authorization') ?? ''
   const match = header.match(/^Bearer\s+(.+)$/i)
-  if (!match) throw new OpenAiError(401, 'Missing bearer key', 'authentication_error', 'invalid_api_key')
+  if (!match) {
+    await noteAuthFailure(c)
+    throw new OpenAiError(401, 'Missing bearer key', 'authentication_error', 'invalid_api_key')
+  }
   const key = await verifyGatewayKey(c.env, match[1].trim())
-  if (!key) throw new OpenAiError(401, 'Invalid or revoked gateway key', 'authentication_error', 'invalid_api_key')
+  if (!key) {
+    await noteAuthFailure(c)
+    throw new OpenAiError(401, 'Invalid or revoked gateway key', 'authentication_error', 'invalid_api_key')
+  }
   return key
 }
 
