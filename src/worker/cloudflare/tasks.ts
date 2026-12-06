@@ -13,7 +13,7 @@
 import type { Env } from '../env'
 import { newId } from '../lib/id'
 import { cfFetch, cfFetchRaw, upstreamApiError, type CloudflareAuth } from './cf-api'
-import { loadAccount } from './accounts'
+import { assertNotDemo, loadAccount } from './accounts'
 import { createAuditLog } from './audit'
 import { cronMatches, isValidCron } from './cron'
 import { quotaSummary, syncQuotaFromCloudflare } from './quota'
@@ -225,6 +225,7 @@ async function runKvCleanup(env: Env, task: CloudflareTask, config: TaskConfig):
   // safe selector, and it is required so a misconfigured task cannot empty the namespace.
   const prefix = requireString(config, 'key_prefix', 'A key prefix is required so a task cannot empty a namespace')
   const { row, auth } = await loadAccount(env, task.user_id, accountId)
+  await assertNotDemo(env, task.user_id, row.id)
   if (!row.cf_account_id) throw new Error('That account has no Cloudflare account id')
   const listed = await cfFetch<{ result?: Array<{ name?: string }> }>(
     auth,
@@ -244,6 +245,7 @@ async function runD1Backup(env: Env, task: CloudflareTask, config: TaskConfig): 
   const accountId = requireString(config, 'account_id', 'Pick the account to back up')
   const databaseId = requireString(config, 'database_id', 'Pick the D1 database to back up')
   const { row, auth } = await loadAccount(env, task.user_id, accountId)
+  await assertNotDemo(env, task.user_id, row.id)
   if (!row.cf_account_id) throw new Error('That account has no Cloudflare account id')
   if (!env.FILES) throw new Error('This deployment has no R2 bucket to write the backup into')
 
@@ -277,30 +279,57 @@ async function runR2Cleanup(env: Env, task: CloudflareTask, config: TaskConfig):
   const days = Number(config.max_age_days ?? 30)
   if (!Number.isFinite(days) || days < 1) throw new Error('max_age_days must be at least 1')
   const { row, auth } = await loadAccount(env, task.user_id, accountId)
+  await assertNotDemo(env, task.user_id, row.id)
   if (!row.cf_account_id) throw new Error('That account has no Cloudflare account id')
 
-  const response = await cfFetchRaw(
-    auth,
-    `/accounts/${row.cf_account_id}/r2/buckets/${encodeURIComponent(bucket)}/objects?prefix=${encodeURIComponent(prefix)}&per_page=1000`,
-  )
-  const text = await response.text()
-  if (!response.ok) throw upstreamApiError(new Error(text.slice(0, 300)))
-  const payload = JSON.parse(text) as { result?: Array<{ key?: string; uploaded?: string }> }
   const cutoff = Date.now() - days * 86_400_000
-  const stale = (payload.result ?? [])
-    .filter((entry) => entry.key && entry.uploaded && Date.parse(entry.uploaded) < cutoff)
-    .map((entry) => entry.key!)
-    .slice(0, CLEANUP_BATCH)
-  for (const key of stale) {
-    await cfFetchRaw(
+  const stale: string[] = []
+  let cursor = ''
+  let pages = 0
+  let scanTruncated = false
+  do {
+    const query = new URLSearchParams({ prefix, per_page: '1000' })
+    if (cursor) query.set('cursor', cursor)
+    const response = await cfFetchRaw(
+      auth,
+      `/accounts/${row.cf_account_id}/r2/buckets/${encodeURIComponent(bucket)}/objects?${query.toString()}`,
+    )
+    const text = await response.text()
+    if (!response.ok) throw upstreamApiError(new Error(text.slice(0, 300)))
+    const payload = JSON.parse(text) as {
+      result?: Array<{ key?: string; last_modified?: string }>
+      result_info?: { cursor?: string }
+    }
+    for (const entry of payload.result ?? []) {
+      if (!entry.key || !entry.last_modified) continue
+      if (Date.parse(entry.last_modified) < cutoff) stale.push(entry.key)
+    }
+    cursor = payload.result_info?.cursor ?? ''
+    pages += 1
+    if (pages >= 20 && cursor) {
+      scanTruncated = true
+      break
+    }
+  } while (cursor)
+
+  const batch = stale.slice(0, CLEANUP_BATCH)
+  let deleted = 0
+  let failed = 0
+  for (const key of batch) {
+    const response = await cfFetchRaw(
       auth,
       `/accounts/${row.cf_account_id}/r2/buckets/${encodeURIComponent(bucket)}/objects/${encodeURIComponent(key)}`,
       { method: 'DELETE' },
     )
+    if (response.ok) deleted += 1
+    else failed += 1
   }
-  return stale.length === 0
-    ? `No objects under ${prefix} older than ${days} days`
-    : `Deleted ${stale.length} objects under ${prefix} older than ${days} days`
+  const remaining = stale.length - deleted
+  const scan = scanTruncated ? ` (scan stopped after ${pages} pages; more objects may exist)` : ''
+  if (stale.length === 0) {
+    return `No objects under ${prefix} older than ${days} days${scan}`
+  }
+  return `Deleted ${deleted} of ${batch.length} selected objects under ${prefix} older than ${days} days; ${failed} failed, ${remaining} more stale objects remain${scan}`
 }
 
 async function d1Query<T>(auth: CloudflareAuth, cfAccountId: string, databaseId: string, sql: string): Promise<T[]> {

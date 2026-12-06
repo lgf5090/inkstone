@@ -29,7 +29,7 @@ const GRAPHQL = {
 function stubCloudflareForTasks(options: {
   kvKeys?: string[]
   tables?: string[]
-  r2Objects?: Array<{ key: string; uploaded: string }>
+  r2Objects?: Array<{ key: string; last_modified: string }>
   onDelete?: (path: string) => void
 } = {}): void {
   stubCloudflare((url, init) => {
@@ -134,8 +134,8 @@ describe('scheduled tasks', () => {
     const deleted: string[] = []
     stubCloudflareForTasks({
       r2Objects: [
-        { key: 'backup/old', uploaded: '2020-01-01T00:00:00Z' },
-        { key: 'backup/new', uploaded: new Date().toISOString() },
+        { key: 'backup/old', last_modified: '2020-01-01T00:00:00Z' },
+        { key: 'backup/new', last_modified: new Date().toISOString() },
       ],
       onDelete: (path) => deleted.push(path),
     })
@@ -147,7 +147,7 @@ describe('scheduled tasks', () => {
     })
     const result = await runTaskNow(bed.env, TEST_USER, id)
     expect(result.status).toBe('success')
-    expect(result.detail).toContain('Deleted 1 objects')
+    expect(result.detail).toContain('Deleted 1 of 1 selected objects')
     expect(deleted.length).toBe(1)
     expect(deleted[0]).toContain('backup%2Fold')
   })
