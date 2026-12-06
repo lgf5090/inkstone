@@ -23,6 +23,7 @@ import { useCfT } from '../../i18n'
 import { useSort } from '../../lib/sort'
 import { formatDateTime } from '../../lib/format'
 import { CreateNameDialog } from './CreateNameDialog'
+import { KvBulkDialog } from './KvBulkDialog'
 import { KvValueDialog } from './KvValueDialog'
 import { StorageError } from './StorageError'
 
@@ -32,6 +33,7 @@ export function KvPanel({ account }: { account: CloudflareAccount }) {
   const readOnly = account.is_demo
 
   const [namespaces, setNamespaces] = useState<KvNamespace[]>([])
+  const [bulkOpen, setBulkOpen] = useState(false)
   const [nsLoading, setNsLoading] = useState(true)
   const [nsError, setNsError] = useState<string | null>(null)
   const [selectedNs, setSelectedNs] = useState<KvNamespace | null>(null)
@@ -305,6 +307,14 @@ export function KvPanel({ account }: { account: CloudflareAccount }) {
             )}
             <Button
               size="sm"
+              variant="secondary"
+              disabled={!selectedNs || readOnly}
+              onClick={() => setBulkOpen(true)}
+            >
+              {t('cloudflare.storage.kv_bulk')}
+            </Button>
+            <Button
+              size="sm"
               variant="primary"
               icon={<Plus size={14} />}
               disabled={!selectedNs || readOnly}
@@ -420,6 +430,16 @@ export function KvPanel({ account }: { account: CloudflareAccount }) {
           readOnly={readOnly}
           onClose={() => setValueOpen(false)}
           onSaved={() => { void reloadKeys(prefix, false) }}
+        />
+      )}
+
+      {selectedNs && bulkOpen && (
+        <KvBulkDialog
+          accountId={account.id}
+          namespaceId={selectedNs.id}
+          namespaceTitle={selectedNs.title}
+          onClose={() => setBulkOpen(false)}
+          onImported={() => { void reloadKeys(prefix, false) }}
         />
       )}
     </div>

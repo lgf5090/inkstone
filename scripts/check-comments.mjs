@@ -6989,6 +6989,9 @@ const allowed = new Map([
   ["src/client/features/cloudflare/screens/storage/CreateTableDialog.tsx", [
     "/**\n * The table builder: a small list of column definitions, the SQL it would run, and one Execute button.\n *\n * The preview is the statement that is sent, not a separate description of it, so a reader can see the\n * quoting and defaults before anything reaches the database.\n */",
   ]],
+  ["src/client/features/cloudflare/screens/storage/D1ExportDialog.tsx", [
+    "/**\n * D1 export: starts a polling export and follows it until Cloudflare returns a signed download URL.\n *\n * The loop is bounded; a task that never completes shows the last status instead of holding the\n * dialog open forever. Closing the dialog stops the loop at the next tick.\n */",
+  ]],
   ["src/client/features/cloudflare/screens/storage/D1Panel.tsx", [
     "/**\n * D1: databases on the left, tables below them, and the query workbench on the right.\n *\n * The editor can draft before a database is chosen, but every command is disabled until one is. The\n * allow-write switch is only a convenience for the reader: the route checks the SQL again and refuses\n * writes without it, so the switch cannot be bypassed by editing the page.\n */",
   ]],
@@ -6997,6 +7000,12 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/screens/storage/D1SchemaDialog.tsx", [
     "/**\n * A table's columns, their constraints, and the four schema edits D1 allows without opening the SQL\n * editor. Each edit is a normal ALTER/DROP statement sent through the query route with writes allowed;\n * nothing here bypasses the route's own guard.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/storage/D1TimeTravelDialog.tsx", [
+    "/**\n * D1 time travel: read the current bookmark and restore the database to a bookmark or timestamp.\n *\n * A restore is a destructive write, so it goes through the shared confirm dialog and the server's\n * demo/write checks. The bookmark is shown with a copy control because it is the value a rollback\n * after a mistaken restore needs.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/storage/KvBulkDialog.tsx", [
+    "/**\n * KV bulk import: a JSON array of `{ key, value, expiration?, expiration_ttl?, metadata? }`.\n *\n * The JSON is validated here for shape and by the server for key/size rules; a failed batch reports\n * which keys Cloudflare rejected instead of a single opaque failure.\n */",
   ]],
   ["src/client/features/cloudflare/screens/storage/KvPanel.tsx", [
     "/**\n * KV: the namespace list on the left, the selected namespace's keys on the right.\n *\n * Keys are paged by the API's opaque cursor; the prefix filter is applied by Cloudflare rather than by\n * filtering loaded rows, because a namespace can hold far more keys than one page. The local selection\n * is only ever a set of the rows currently on screen, and it is cleared whenever that set is replaced.\n */",
@@ -7009,12 +7018,18 @@ const allowed = new Map([
   ["src/client/features/cloudflare/screens/storage/R2BucketSettingsDialog.tsx", [
     "/**\n * One bucket's public-access settings: CORS, lifecycle rules and custom domains.\n *\n * Each section is read from the bucket's own endpoints and written back as the whole policy, because\n * that is the only shape R2 accepts for CORS and lifecycle. Rules arrive from the API as complete\n * objects and go back untouched except for the fields edited here, so a transition this dialog does\n * not draw survives a save. A demo account sees the settings and cannot change them.\n */",
   ]],
+  ["src/client/features/cloudflare/screens/storage/R2NotificationsDialog.tsx", [
+    "/**\n * R2 event notifications: rules that forward object events to a Cloudflare Queue.\n *\n * Cloudflare groups rules by queue, so the dialog edits one queue at a time and lists the rules that\n * queue already has. Adding a rule is a PUT of the whole queue rule set; deleting a rule sends its id.\n */",
+  ]],
   ["src/client/features/cloudflare/screens/storage/R2Panel.tsx", [
     "/**\n * R2: buckets on the left, the selected bucket's folder on the right.\n *\n * Folders are the API's delimited prefixes, not real objects, so they are drawn as navigation and never\n * selected for deletion. A file name opens a preview only when its type can be shown inline; every file\n * still has download and delete beside it.\n */",
     "// Shift extends from the last file clicked; folders never join a selection.",
   ]],
   ["src/client/features/cloudflare/screens/storage/R2PreviewDialog.tsx", [
     "/**\n * Preview an object without leaving the browser: images as an `<img>`, text as a read-only block.\n *\n * The bytes come from the same download route a reader could use, so a preview never grants access to\n * anything the download does not. The object URL is revoked when the dialog closes or the object changes.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/storage/R2TempCredentialsDialog.tsx", [
+    "/**\n * R2 temporary S3 credentials scoped to one bucket.\n *\n * A parent R2 access key is required: temporary credentials can never exceed that key's permissions.\n * The secret is shown once, with copy controls, and is never written to the audit log.\n */",
   ]],
   ["src/client/features/cloudflare/screens/storage/R2UploadDialog.tsx", [
     "/**\n * Upload one file under the current folder. The key is the folder plus the file's own name; a reader\n * who wants a different name drops the file into a folder with that shape or renames it before upload.\n */",

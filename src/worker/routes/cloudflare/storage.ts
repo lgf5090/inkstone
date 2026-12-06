@@ -21,6 +21,7 @@ import { createAuditLog } from '../../cloudflare/audit'
 import type { CloudflareAuth } from '../../cloudflare/cf-api'
 import {
   bulkDeleteKvKeys,
+  bulkPutKvValues,
   createKvNamespace,
   deleteKvKey,
   deleteKvNamespace,
@@ -28,16 +29,20 @@ import {
   listKvKeys,
   listKvNamespaces,
   putKvValue,
+  type KvBulkEntry,
   type KvKeyListOptions,
 } from '../../cloudflare/storage-kv'
 import {
   createD1Database,
   deleteD1Database,
   deleteD1Row,
+  exportD1,
+  getD1Bookmark,
   getD1TableSchema,
   listD1Databases,
   listD1Tables,
   readD1Rows,
+  restoreD1,
   runD1Query,
   updateD1Row,
 } from '../../cloudflare/storage-d1'
@@ -47,12 +52,16 @@ import {
   attachR2CustomDomain,
   bulkDeleteR2Objects,
   createR2Bucket,
+  createR2TempCredential,
   deleteR2Bucket,
+  deleteR2EventNotification,
   deleteR2Object,
   detachR2CustomDomain,
   fetchR2Object,
   listR2Buckets,
+  listR2EventNotifications,
   listR2Objects,
+  putR2EventNotification,
   R2_UPLOAD_MAX_BYTES,
   readR2BucketSettings,
   setR2ManagedDomainEnabled,
@@ -76,8 +85,11 @@ const ACCOUNT_ID = /^[A-Za-z0-9_-]{1,64}$/
 const NAMESPACE_ID = /^[A-Za-z0-9_-]{1,64}$/
 const DATABASE_ID = /^[A-Za-z0-9-]{1,64}$/
 const KV_BULK_MAX_KEYS = 10_000
+const KV_BULK_MAX_ENTRIES = 10_000
 const R2_BULK_MAX_KEYS = 1_000
 const SQL_MAX_BYTES = 1_000_000
+const D1_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/
+const R2_EVENT_QUEUE_ID = /^[A-Za-z0-9_-]{1,64}$/
 
 function pathId(value: string, pattern: RegExp, label: string): string {
   if (!pattern.test(value)) throw ApiError.badRequest(`Invalid ${label}`)
@@ -224,6 +236,41 @@ storageRouter.post('/:accountId/kv/:nsId/bulk-delete', async (c) => {
   return c.json({ deleted })
 })
 
+storageRouter.post('/:accountId/kv/:nsId/bulk', async (c) => {
+  const { row, auth, cfAccountId } = await requireAccount(c, c.req.param('accountId'))
+  const nsId = pathId(c.req.param('nsId'), NAMESPACE_ID, 'namespace id')
+  const body = await readJson<Record<string, unknown>>(c, 30 * 1024 * 1024)
+  if (!Array.isArray(body.entries) || body.entries.length === 0) {
+    throw ApiError.badRequest('entries must be a non-empty array')
+  }
+  if (body.entries.length > KV_BULK_MAX_ENTRIES) {
+    throw ApiError.badRequest(`At most ${KV_BULK_MAX_ENTRIES} entries may be sent at once`)
+  }
+  const entries: KvBulkEntry[] = body.entries.map((raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw ApiError.badRequest('Each entry must be an object')
+    const entry = raw as Record<string, unknown>
+    if (typeof entry.key !== 'string' || !entry.key) throw ApiError.badRequest('Each entry needs a key')
+    if (typeof entry.value !== 'string') throw ApiError.badRequest('Each entry needs a string value')
+    const expiration = optionalSeconds(entry.expiration, 'expiration', 1)
+    const expirationTtl = optionalSeconds(entry.expiration_ttl, 'expiration_ttl', 60)
+    if (entry.base64 !== undefined && typeof entry.base64 !== 'boolean') {
+      throw ApiError.badRequest('base64 must be a boolean')
+    }
+    return {
+      key: entry.key,
+      value: entry.value,
+      ...(expiration !== undefined ? { expiration } : {}),
+      ...(expirationTtl !== undefined ? { expiration_ttl: expirationTtl } : {}),
+      ...(entry.metadata !== undefined ? { metadata: entry.metadata } : {}),
+      ...(entry.base64 === true ? { base64: true } : {}),
+    }
+  })
+  await assertNotDemo(c.env, c.get('userId'), row.id)
+  const result = await bulkPutKvValues(auth, cfAccountId, nsId, entries)
+  await audit(c, row.id, 'bulk_put_kv_keys', nsId, `${result.successful}/${entries.length} keys`)
+  return c.json(result)
+})
+
 // ---------------------------------------------------------------------------------------------
 // D1
 // ---------------------------------------------------------------------------------------------
@@ -327,6 +374,48 @@ storageRouter.post('/:accountId/d1/:dbId/query', async (c) => {
     )
   }
   return c.json(result)
+})
+
+storageRouter.get('/:accountId/d1/:dbId/time-travel', async (c) => {
+  const { auth, cfAccountId } = await requireAccount(c, c.req.param('accountId'))
+  const dbId = pathId(c.req.param('dbId'), DATABASE_ID, 'database id')
+  const timestamp = (c.req.query('timestamp') ?? '').trim()
+  if (timestamp && !D1_TIMESTAMP.test(timestamp)) throw ApiError.badRequest('timestamp must be an ISO 8601 UTC date')
+  return c.json(await getD1Bookmark(auth, cfAccountId, dbId, timestamp || undefined))
+})
+
+storageRouter.post('/:accountId/d1/:dbId/time-travel/restore', async (c) => {
+  const { row, auth, cfAccountId } = await requireAccount(c, c.req.param('accountId'))
+  const dbId = pathId(c.req.param('dbId'), DATABASE_ID, 'database id')
+  const body = await readJson<Record<string, unknown>>(c)
+  const bookmark = typeof body.bookmark === 'string' ? body.bookmark.trim() : ''
+  const timestamp = typeof body.timestamp === 'string' ? body.timestamp.trim() : ''
+  if (!bookmark && !timestamp) throw ApiError.badRequest('A bookmark or timestamp is required')
+  if (bookmark && timestamp) throw ApiError.badRequest('Provide either a bookmark or a timestamp, not both')
+  if (timestamp && !D1_TIMESTAMP.test(timestamp)) throw ApiError.badRequest('timestamp must be an ISO 8601 UTC date')
+  await assertNotDemo(c.env, c.get('userId'), row.id)
+  const result = await restoreD1(auth, cfAccountId, dbId, {
+    ...(bookmark ? { bookmark } : {}),
+    ...(timestamp ? { timestamp } : {}),
+  })
+  await audit(c, row.id, 'd1_time_travel_restore', dbId, bookmark ? `bookmark ${bookmark}` : `timestamp ${timestamp}`)
+  return c.json(result)
+})
+
+storageRouter.post('/:accountId/d1/:dbId/export', async (c) => {
+  const { auth, cfAccountId } = await requireAccount(c, c.req.param('accountId'))
+  const dbId = pathId(c.req.param('dbId'), DATABASE_ID, 'database id')
+  const body = await readJson<Record<string, unknown>>(c)
+  const currentBookmark = typeof body.currentBookmark === 'string' ? body.currentBookmark.trim() : ''
+  const tables = Array.isArray(body.tables)
+    ? body.tables.filter((item): item is string => typeof item === 'string' && item.trim() !== '').slice(0, 200)
+    : []
+  return c.json(await exportD1(auth, cfAccountId, dbId, {
+    ...(currentBookmark ? { currentBookmark } : {}),
+    ...(body.noData === true ? { noData: true } : {}),
+    ...(body.noSchema === true ? { noSchema: true } : {}),
+    ...(tables.length > 0 ? { tables } : {}),
+  }))
 })
 
 // ---------------------------------------------------------------------------------------------
@@ -498,4 +587,82 @@ storageRouter.post('/:accountId/r2/:bucket/bulk-delete', async (c) => {
   const deleted = await bulkDeleteR2Objects(auth, cfAccountId, bucket, keys)
   await audit(c, row.id, 'bulk_delete_r2_objects', bucket, `${deleted} objects`)
   return c.json({ deleted })
+})
+
+storageRouter.get('/:accountId/r2/:bucket/event-notifications', async (c) => {
+  const { auth, cfAccountId } = await requireR2Account(c, c.req.param('accountId'))
+  const bucket = c.req.param('bucket')
+  assertValidBucketName(bucket)
+  return c.json({ queues: await listR2EventNotifications(auth, cfAccountId, bucket) })
+})
+
+storageRouter.put('/:accountId/r2/:bucket/event-notifications/:queueId', async (c) => {
+  const { row, auth, cfAccountId } = await requireR2Account(c, c.req.param('accountId'))
+  const bucket = c.req.param('bucket')
+  const queueId = c.req.param('queueId')
+  if (!R2_EVENT_QUEUE_ID.test(queueId)) throw ApiError.badRequest('Invalid queue id')
+  const body = await readJson<Record<string, unknown>>(c)
+  if (!Array.isArray(body.rules)) throw ApiError.badRequest('rules must be an array')
+  const rules = body.rules.map((raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw ApiError.badRequest('Each rule must be an object')
+    const rule = raw as Record<string, unknown>
+    if (!Array.isArray(rule.actions) || rule.actions.length === 0) {
+      throw ApiError.badRequest('Each rule needs at least one action')
+    }
+    return {
+      actions: rule.actions.filter((action): action is string => typeof action === 'string'),
+      ...(typeof rule.prefix === 'string' && rule.prefix ? { prefix: rule.prefix } : {}),
+      ...(typeof rule.suffix === 'string' && rule.suffix ? { suffix: rule.suffix } : {}),
+      ...(typeof rule.description === 'string' && rule.description
+        ? { description: rule.description.slice(0, 256) }
+        : {}),
+    }
+  })
+  await assertNotDemo(c.env, c.get('userId'), row.id)
+  await putR2EventNotification(auth, cfAccountId, bucket, queueId, rules)
+  await audit(c, row.id, 'put_r2_event_notification', `${bucket}/${queueId}`, `${rules.length} rules`)
+  return c.json({ saved: true })
+})
+
+storageRouter.delete('/:accountId/r2/:bucket/event-notifications/:queueId', async (c) => {
+  const { row, auth, cfAccountId } = await requireR2Account(c, c.req.param('accountId'))
+  const bucket = c.req.param('bucket')
+  const queueId = c.req.param('queueId')
+  if (!R2_EVENT_QUEUE_ID.test(queueId)) throw ApiError.badRequest('Invalid queue id')
+  const body = await readJson<Record<string, unknown>>(c).catch(() => ({} as Record<string, unknown>))
+  const ruleIds = Array.isArray(body.ruleIds)
+    ? body.ruleIds.filter((id): id is string => typeof id === 'string' && id !== '')
+    : []
+  await assertNotDemo(c.env, c.get('userId'), row.id)
+  await deleteR2EventNotification(auth, cfAccountId, bucket, queueId, ruleIds)
+  await audit(c, row.id, 'delete_r2_event_notification', `${bucket}/${queueId}`, `${ruleIds.length || 'all'} rules`)
+  return c.json({ deleted: true })
+})
+
+storageRouter.post('/:accountId/r2/:bucket/temp-credentials', async (c) => {
+  const { row, auth, cfAccountId } = await requireR2Account(c, c.req.param('accountId'))
+  const bucket = c.req.param('bucket')
+  assertValidBucketName(bucket)
+  const body = await readJson<Record<string, unknown>>(c)
+  if (typeof body.parentAccessKeyId !== 'string') throw ApiError.badRequest('parentAccessKeyId is required')
+  if (typeof body.permission !== 'string') throw ApiError.badRequest('permission is required')
+  const ttlSeconds = Number(body.ttlSeconds)
+  if (!Number.isInteger(ttlSeconds)) throw ApiError.badRequest('ttlSeconds must be an integer')
+  const prefixes = Array.isArray(body.prefixes)
+    ? body.prefixes.filter((prefix): prefix is string => typeof prefix === 'string').slice(0, 100)
+    : []
+  const objects = Array.isArray(body.objects)
+    ? body.objects.filter((object): object is string => typeof object === 'string').slice(0, 100)
+    : []
+  await assertNotDemo(c.env, c.get('userId'), row.id)
+  const credential = await createR2TempCredential(auth, cfAccountId, {
+    bucket,
+    parentAccessKeyId: body.parentAccessKeyId,
+    permission: body.permission,
+    ttlSeconds,
+    ...(prefixes.length > 0 ? { prefixes } : {}),
+    ...(objects.length > 0 ? { objects } : {}),
+  })
+  await audit(c, row.id, 'create_r2_temp_credentials', bucket, `permission=${body.permission} ttl=${ttlSeconds}s`)
+  return c.json(credential, 201)
 })

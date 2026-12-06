@@ -578,6 +578,175 @@ export async function setR2ManagedDomainEnabled(
   await cfFetch(auth, managedDomainPath(cfAccountId, bucket), { method: 'PUT', body: { enabled } })
 }
 
+export const R2_EVENT_ACTIONS = [
+  'PutObject', 'CopyObject', 'DeleteObject', 'CompleteMultipartUpload', 'LifecycleDeletion',
+] as const
+
+export interface R2EventRule {
+  queueId: string
+  queueName: string
+  ruleId: string
+  actions: string[]
+  prefix: string
+  suffix: string
+  description: string
+  createdAt: string
+}
+
+export interface R2EventNotification {
+  queueId: string
+  queueName: string
+  rules: R2EventRule[]
+}
+
+function eventNotificationPath(cfAccountId: string, bucket: string, queueId?: string): string {
+  const base = `/accounts/${encodeURIComponent(cfAccountId)}/event_notifications/r2/${encodeURIComponent(bucket)}/configuration`
+  return queueId ? `${base}/queues/${encodeURIComponent(queueId)}` : base
+}
+
+export async function listR2EventNotifications(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  bucket: string,
+): Promise<R2EventNotification[]> {
+  assertValidBucketName(bucket)
+  const body = await cfFetch<{ result?: { queues?: unknown[] } }>(
+    auth,
+    eventNotificationPath(cfAccountId, bucket),
+  )
+  return (body.result?.queues ?? []).map((raw) => {
+    const queue = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {}
+    const queueId = typeof queue.queueId === 'string' ? queue.queueId : ''
+    const queueName = typeof queue.queueName === 'string' ? queue.queueName : ''
+    const rules = Array.isArray(queue.rules) ? queue.rules : []
+    return {
+      queueId,
+      queueName,
+      rules: rules.map((entry) => {
+        const rule = entry && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : {}
+        return {
+          queueId,
+          queueName,
+          ruleId: typeof rule.ruleId === 'string' ? rule.ruleId : '',
+          actions: Array.isArray(rule.actions)
+            ? rule.actions.filter((action): action is string => typeof action === 'string')
+            : [],
+          prefix: typeof rule.prefix === 'string' ? rule.prefix : '',
+          suffix: typeof rule.suffix === 'string' ? rule.suffix : '',
+          description: typeof rule.description === 'string' ? rule.description : '',
+          createdAt: typeof rule.createdAt === 'string' ? rule.createdAt : '',
+        }
+      }),
+    }
+  })
+}
+
+export interface R2EventRuleInput {
+  actions: string[]
+  prefix?: string
+  suffix?: string
+  description?: string
+}
+
+export async function putR2EventNotification(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  bucket: string,
+  queueId: string,
+  rules: readonly R2EventRuleInput[],
+): Promise<void> {
+  assertValidBucketName(bucket)
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(queueId)) throw ApiError.badRequest('Invalid queue id')
+  if (rules.length === 0) throw ApiError.badRequest('At least one event rule is required')
+  const validated = rules.map((rule) => {
+    if (rule.actions.length === 0) throw ApiError.badRequest('An event rule needs at least one action')
+    for (const action of rule.actions) {
+      if (!R2_EVENT_ACTIONS.includes(action as (typeof R2_EVENT_ACTIONS)[number])) {
+        throw ApiError.badRequest(`Unsupported R2 event action: ${action}`)
+      }
+    }
+    return {
+      actions: rule.actions,
+      ...(rule.prefix ? { prefix: rule.prefix } : {}),
+      ...(rule.suffix ? { suffix: rule.suffix } : {}),
+      ...(rule.description ? { description: rule.description.slice(0, 256) } : {}),
+    }
+  })
+  await cfFetch(auth, eventNotificationPath(cfAccountId, bucket, queueId), {
+    method: 'PUT',
+    body: { rules: validated },
+  })
+}
+
+export async function deleteR2EventNotification(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  bucket: string,
+  queueId: string,
+  ruleIds: readonly string[],
+): Promise<void> {
+  assertValidBucketName(bucket)
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(queueId)) throw ApiError.badRequest('Invalid queue id')
+  await cfFetch(auth, eventNotificationPath(cfAccountId, bucket, queueId), {
+    method: 'DELETE',
+    ...(ruleIds.length > 0 ? { body: { ruleIds } } : {}),
+  })
+}
+
+export interface R2TempCredential {
+  accessKeyId: string
+  secretAccessKey: string
+  sessionToken: string
+}
+
+const R2_PERMISSIONS = ['admin-read-write', 'admin-read-only', 'object-read-write', 'object-read-only'] as const
+
+export async function createR2TempCredential(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  input: {
+    bucket: string
+    parentAccessKeyId: string
+    permission: string
+    ttlSeconds: number
+    prefixes?: string[]
+    objects?: string[]
+  },
+): Promise<R2TempCredential> {
+  assertValidBucketName(input.bucket)
+  const parent = input.parentAccessKeyId.trim()
+  if (!parent || parent.length > 128) throw ApiError.badRequest('A parent access key id is required')
+  if (!R2_PERMISSIONS.includes(input.permission as (typeof R2_PERMISSIONS)[number])) {
+    throw ApiError.badRequest(`permission must be one of ${R2_PERMISSIONS.join(', ')}`)
+  }
+  if (!Number.isInteger(input.ttlSeconds) || input.ttlSeconds < 60 || input.ttlSeconds > 604800) {
+    throw ApiError.badRequest('ttlSeconds must be an integer between 60 and 604800')
+  }
+  const prefixes = (input.prefixes ?? []).filter((prefix) => prefix.trim() !== '')
+  const objects = (input.objects ?? []).filter((object) => object.trim() !== '')
+  const body = await cfFetch<{ result?: Record<string, unknown> }>(
+    auth,
+    `/accounts/${encodeURIComponent(cfAccountId)}/r2/temp-access-credentials`,
+    {
+      method: 'POST',
+      body: {
+        bucket: input.bucket,
+        parentAccessKeyId: parent,
+        permission: input.permission,
+        ttlSeconds: input.ttlSeconds,
+        ...(prefixes.length > 0 ? { prefixes } : {}),
+        ...(objects.length > 0 ? { objects } : {}),
+      },
+    },
+  )
+  const row = body.result ?? {}
+  return {
+    accessKeyId: typeof row.accessKeyId === 'string' ? row.accessKeyId : '',
+    secretAccessKey: typeof row.secretAccessKey === 'string' ? row.secretAccessKey : '',
+    sessionToken: typeof row.sessionToken === 'string' ? row.sessionToken : '',
+  }
+}
+
 const CUSTOM_DOMAIN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/
 
 export async function attachR2CustomDomain(

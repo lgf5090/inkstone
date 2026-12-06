@@ -147,6 +147,69 @@ export interface R2BucketSettings {
   lifecycle: R2LifecycleRule[]
 }
 
+export interface KvBulkEntry {
+  key: string
+  value: string
+  expiration?: number
+  expiration_ttl?: number
+  metadata?: unknown
+  base64?: boolean
+}
+
+export interface KvBulkPutResult {
+  successful: number
+  unsuccessful: string[]
+}
+
+export interface D1Bookmark {
+  bookmark: string
+}
+
+export interface D1RestoreResult {
+  bookmark: string
+  previousBookmark: string
+  message: string
+}
+
+export interface D1ExportState {
+  status: string
+  error: string
+  messages: string[]
+  bookmark: string
+  filename: string
+  signedUrl: string
+}
+
+export interface R2EventRule {
+  queueId: string
+  queueName: string
+  ruleId: string
+  actions: string[]
+  prefix: string
+  suffix: string
+  description: string
+  createdAt: string
+}
+
+export interface R2EventNotification {
+  queueId: string
+  queueName: string
+  rules: R2EventRule[]
+}
+
+export interface R2EventRuleInput {
+  actions: string[]
+  prefix?: string
+  suffix?: string
+  description?: string
+}
+
+export interface R2TempCredential {
+  accessKeyId: string
+  secretAccessKey: string
+  sessionToken: string
+}
+
 export const storageApi = {
   listKvNamespaces: (accountId: string) =>
     cfRequest<{ namespaces: KvNamespace[] }>(kvPath(accountId)),
@@ -189,6 +252,13 @@ export const storageApi = {
     cfRequest<DeletedResponse>(`${kvPath(accountId, namespaceId)}/bulk-delete`, {
       method: 'POST',
       body: { keys },
+    }),
+
+  bulkPutKvValues: (accountId: string, namespaceId: string, entries: KvBulkEntry[]) =>
+    cfRequest<KvBulkPutResult>(`${kvPath(accountId, namespaceId)}/bulk`, {
+      method: 'POST',
+      body: { entries },
+      timeoutMs: 150_000,
     }),
 
   listD1Databases: (accountId: string) =>
@@ -247,6 +317,27 @@ export const storageApi = {
       method: 'POST',
       body: { sql, allowWrite, confirmDestructive },
       timeoutMs: 60_000,
+    }),
+
+  getD1Bookmark: (accountId: string, databaseId: string, timestamp?: string) =>
+    cfRequest<D1Bookmark>(
+      `${d1Path(accountId, databaseId)}/time-travel${timestamp ? `?timestamp=${encodeURIComponent(timestamp)}` : ''}`,
+    ),
+  restoreD1: (accountId: string, databaseId: string, input: { bookmark?: string; timestamp?: string }) =>
+    cfRequest<D1RestoreResult>(`${d1Path(accountId, databaseId)}/time-travel/restore`, {
+      method: 'POST',
+      body: input,
+      timeoutMs: 120_000,
+    }),
+  exportD1: (
+    accountId: string,
+    databaseId: string,
+    input: { currentBookmark?: string; noData?: boolean; noSchema?: boolean; tables?: string[] } = {},
+  ) =>
+    cfRequest<D1ExportState>(`${d1Path(accountId, databaseId)}/export`, {
+      method: 'POST',
+      body: input,
+      timeoutMs: 90_000,
     }),
 
   listR2Buckets: (accountId: string) =>
@@ -340,4 +431,27 @@ export const storageApi = {
       `${r2Path(accountId, bucket)}/domains/custom/${segment(domain)}`,
       { method: 'DELETE' },
     ),
+
+  listR2EventNotifications: (accountId: string, bucket: string) =>
+    cfRequest<{ queues: R2EventNotification[] }>(`${r2Path(accountId, bucket)}/event-notifications`),
+  putR2EventNotification: (accountId: string, bucket: string, queueId: string, rules: R2EventRuleInput[]) =>
+    cfRequest<{ saved: boolean }>(
+      `${r2Path(accountId, bucket)}/event-notifications/${segment(queueId)}`,
+      { method: 'PUT', body: { rules } },
+    ),
+  deleteR2EventNotification: (accountId: string, bucket: string, queueId: string, ruleIds: string[]) =>
+    cfRequest<DeletedResponse>(
+      `${r2Path(accountId, bucket)}/event-notifications/${segment(queueId)}`,
+      { method: 'DELETE', body: { ruleIds } },
+    ),
+  createR2TempCredential: (accountId: string, bucket: string, input: {
+    parentAccessKeyId: string
+    permission: string
+    ttlSeconds: number
+    prefixes?: string[]
+    objects?: string[]
+  }) => cfRequest<R2TempCredential>(`${r2Path(accountId, bucket)}/temp-credentials`, {
+    method: 'POST',
+    body: input,
+  }),
 }

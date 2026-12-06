@@ -23,6 +23,8 @@ import { useCfT } from '../../i18n'
 import { formatBytes, formatDateTime } from '../../lib/format'
 import { CreateNameDialog } from './CreateNameDialog'
 import { R2BucketSettingsDialog } from './R2BucketSettingsDialog'
+import { R2NotificationsDialog } from './R2NotificationsDialog'
+import { R2TempCredentialsDialog } from './R2TempCredentialsDialog'
 import { R2PreviewDialog } from './R2PreviewDialog'
 import { R2UploadDialog } from './R2UploadDialog'
 import { StorageError } from './StorageError'
@@ -73,6 +75,8 @@ export function R2Panel({ account }: { account: CloudflareAccount }) {
   const [uploadOpen, setUploadOpen] = useState(false)
   const [previewObject, setPreviewObject] = useState<R2ObjectInfo | null>(null)
   const [settingsBucket, setSettingsBucket] = useState<string | null>(null)
+  const [eventsBucket, setEventsBucket] = useState<string | null>(null)
+  const [credsBucket, setCredsBucket] = useState<string | null>(null)
 
   const bucketName = selectedBucket?.name ?? null
 
@@ -356,6 +360,22 @@ export function R2Panel({ account }: { account: CloudflareAccount }) {
             )}
             <Button
               size="sm"
+              variant="secondary"
+              disabled={!selectedBucket}
+              onClick={() => setEventsBucket(selectedBucket?.name ?? null)}
+            >
+              {t('cloudflare.storage.r2_events')}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!selectedBucket || readOnly}
+              onClick={() => setCredsBucket(selectedBucket?.name ?? null)}
+            >
+              {t('cloudflare.storage.r2_temp')}
+            </Button>
+            <Button
+              size="sm"
               variant="primary"
               disabled={!selectedBucket || readOnly}
               onClick={() => setUploadOpen(true)}
@@ -529,6 +549,24 @@ export function R2Panel({ account }: { account: CloudflareAccount }) {
           bucket={settingsBucket}
           readOnly={readOnly}
           onClose={() => setSettingsBucket(null)}
+        />
+      )}
+
+      {eventsBucket && (
+        <R2NotificationsDialog
+          accountId={account.id}
+          bucket={eventsBucket}
+          readOnly={readOnly}
+          onClose={() => setEventsBucket(null)}
+        />
+      )}
+
+      {credsBucket && (
+        <R2TempCredentialsDialog
+          accountId={account.id}
+          bucket={credsBucket}
+          readOnly={readOnly}
+          onClose={() => setCredsBucket(null)}
         />
       )}
 

@@ -238,3 +238,42 @@ export async function bulkDeleteKvKeys(
   }
   return deleted
 }
+
+export interface KvBulkEntry {
+  key: string
+  value: string
+  expiration?: number
+  expiration_ttl?: number
+  metadata?: unknown
+  base64?: boolean
+}
+
+export interface KvBulkPutResult {
+  successful: number
+  unsuccessful: string[]
+}
+
+export async function bulkPutKvValues(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  namespaceId: string,
+  entries: readonly KvBulkEntry[],
+): Promise<KvBulkPutResult> {
+  if (entries.length === 0) throw ApiError.badRequest('At least one entry is required')
+  for (const entry of entries) assertKvKey(entry.key)
+  let successful = 0
+  const unsuccessful: string[] = []
+  for (let start = 0; start < entries.length; start += KV_BULK_CHUNK) {
+    const chunk = entries.slice(start, start + KV_BULK_CHUNK)
+    const body = await cfFetch<{ result?: { successful_key_count?: number; unsuccessful_keys?: unknown[] } }>(
+      auth,
+      `${namespacePath(cfAccountId, namespaceId)}/bulk`,
+      { method: 'PUT', body: chunk, timeoutMs: 120_000 },
+    )
+    successful += body.result?.successful_key_count ?? chunk.length
+    for (const key of body.result?.unsuccessful_keys ?? []) {
+      if (typeof key === 'string') unsuccessful.push(key)
+    }
+  }
+  return { successful, unsuccessful }
+}

@@ -34,8 +34,10 @@ import {
 } from './d1-history'
 import { CreateNameDialog } from './CreateNameDialog'
 import { CreateTableDialog } from './CreateTableDialog'
+import { D1ExportDialog } from './D1ExportDialog'
 import { D1RowsDialog } from './D1RowsDialog'
 import { D1SchemaDialog } from './D1SchemaDialog'
+import { D1TimeTravelDialog } from './D1TimeTravelDialog'
 import { SqlHistoryDialog } from './SqlHistoryDialog'
 import { StorageError } from './StorageError'
 
@@ -70,6 +72,8 @@ export function D1Panel({ account }: { account: CloudflareAccount }) {
   const [history, setHistory] = useState<D1HistoryEntry[]>([])
   const [historyLimit, setHistoryLimit] = useState(50)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [timeTravelOpen, setTimeTravelOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
 
   const [createDbOpen, setCreateDbOpen] = useState(false)
   const [createTableOpen, setCreateTableOpen] = useState(false)
@@ -439,6 +443,22 @@ export function D1Panel({ account }: { account: CloudflareAccount }) {
             >
               {t('cloudflare.storage.d1_history')} ({history.length})
             </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!selectedDb}
+              onClick={() => setTimeTravelOpen(true)}
+            >
+              {t('cloudflare.storage.d1_time_travel')}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!selectedDb || running}
+              onClick={() => setExportOpen(true)}
+            >
+              {t('cloudflare.storage.d1_export', { name: selectedDb?.name ?? '' })}
+            </Button>
             <Checkbox
               checked={allowWrite}
               disabled={readOnly}
@@ -578,6 +598,25 @@ export function D1Panel({ account }: { account: CloudflareAccount }) {
         onClear={clearHistory}
         onLimitChange={changeHistoryLimit}
       />
+
+      {selectedDb && timeTravelOpen && (
+        <D1TimeTravelDialog
+          accountId={account.id}
+          databaseId={selectedDb.id}
+          databaseName={selectedDb.name}
+          onClose={() => setTimeTravelOpen(false)}
+          onRestored={() => { void loadTables() }}
+        />
+      )}
+
+      {selectedDb && exportOpen && (
+        <D1ExportDialog
+          accountId={account.id}
+          databaseId={selectedDb.id}
+          databaseName={selectedDb.name}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
     </div>
   )
 }

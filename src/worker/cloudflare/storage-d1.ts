@@ -80,6 +80,98 @@ export async function listD1Databases(
   return rows.map(toDatabase).filter((row): row is D1Database => row !== null)
 }
 
+export interface D1Bookmark {
+  bookmark: string
+}
+
+export async function getD1Bookmark(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  databaseId: string,
+  timestamp?: string,
+): Promise<D1Bookmark> {
+  const suffix = timestamp ? `?timestamp=${encodeURIComponent(timestamp)}` : ''
+  const body = await cfFetch<{ result?: { bookmark?: string } }>(
+    auth,
+    `${d1Path(cfAccountId, databaseId)}/time_travel/bookmark${suffix}`,
+  )
+  return { bookmark: text(body.result?.bookmark) }
+}
+
+export interface D1RestoreResult {
+  bookmark: string
+  previousBookmark: string
+  message: string
+}
+
+export async function restoreD1(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  databaseId: string,
+  input: { bookmark?: string; timestamp?: string },
+): Promise<D1RestoreResult> {
+  const params = new URLSearchParams()
+  if (input.bookmark) params.set('bookmark', input.bookmark)
+  if (input.timestamp) params.set('timestamp', input.timestamp)
+  const body = await cfFetch<{ result?: Record<string, unknown> }>(
+    auth,
+    `${d1Path(cfAccountId, databaseId)}/time_travel/restore?${params.toString()}`,
+    { method: 'POST' },
+  )
+  const row = body.result ?? {}
+  return {
+    bookmark: text(row.bookmark),
+    previousBookmark: text(row.previous_bookmark),
+    message: text(row.message),
+  }
+}
+
+export interface D1ExportState {
+  status: string
+  error: string
+  messages: string[]
+  bookmark: string
+  filename: string
+  signedUrl: string
+}
+
+export async function exportD1(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  databaseId: string,
+  input: { currentBookmark?: string; noData?: boolean; noSchema?: boolean; tables?: string[] },
+): Promise<D1ExportState> {
+  const dumpOptions: Record<string, unknown> = {}
+  if (input.noData) dumpOptions.no_data = true
+  if (input.noSchema) dumpOptions.no_schema = true
+  if (input.tables && input.tables.length > 0) dumpOptions.tables = input.tables
+  const body = await cfFetch<{ result?: Record<string, unknown> }>(
+    auth,
+    `${d1Path(cfAccountId, databaseId)}/export`,
+    {
+      method: 'POST',
+      body: {
+        output_format: 'polling',
+        ...(input.currentBookmark ? { current_bookmark: input.currentBookmark } : {}),
+        ...(Object.keys(dumpOptions).length > 0 ? { dump_options: dumpOptions } : {}),
+      },
+      timeoutMs: 60_000,
+    },
+  )
+  const row = body.result ?? {}
+  const result = row.result && typeof row.result === 'object' && !Array.isArray(row.result)
+    ? row.result as Record<string, unknown>
+    : {}
+  return {
+    status: text(row.status),
+    error: text(row.error),
+    messages: Array.isArray(row.messages) ? row.messages.filter((item): item is string => typeof item === 'string') : [],
+    bookmark: text(row.at_bookmark),
+    filename: text(result.filename),
+    signedUrl: text(result.signed_url),
+  }
+}
+
 export async function createD1Database(
   auth: CloudflareAuth,
   cfAccountId: string,
