@@ -41381,6 +41381,7 @@ const allowed = new Map([
     "/**\n * The read shapes and the write calls for the four network surfaces added in Phase 2.\n *\n * Cloudflare returns much more than each table shows; every converter here keeps the fields the\n * screen actually draws. Missing values stay `null`/`''` instead of becoming a plausible default,\n * because \"Cloudflare did not say\" and \"Cloudflare said zero\" are different answers. Writes are\n * only the create/delete pairs the screens expose; a reader never gets a half-implemented editor.\n */",
     "/** Snippet uploads are multipart, so this one call does not go through `cfFetch`'s JSON body handling. */",
     "/** Enable adds and locks MX/SPF records; disable removes the extra MX records Cloudflare added. */",
+    "/** Re-submitting a destination is how Cloudflare re-sends the verification email. */",
   ]],
   ["src/worker/cloudflare/platform.ts", [
     "/**\n * The developer-platform read shapes and write calls: Queues, Durable Object namespaces and\n * Hyperdrive configs.\n *\n * These products live under the account, not a zone. Cloudflare answers each list with a paginated\n * envelope, so the converters drop the envelope and keep the fields the screens actually draw.\n * Hyperdrive's password is write-only: the create call sends it, and nothing here ever returns it.\n */",
@@ -45008,6 +45009,8 @@ const allowed = new Map([
     "/**\n * `/api/cloudflare/network` — the four network surfaces added in Phase 2.\n *\n * Account-level resources (pools, monitors, redirect lists) need the reader's own account row; zone\n * resources (zone load balancers, email routing, snippets) also need the zone to belong to that\n * account, which `loadZoneForAccount` proves. Every write is audited and refused for a demo account.\n */",
     "// Writes: create/delete only, so every control the screen draws has one endpoint behind it.",
     "/** A load-balancer write refused with \"Access Failed\" means the account lacks the product, not a bad payload. */",
+    "// Suppression routes are registered before the zone-addressed read: Hono answers in registration",
+    "// order, and `/email-routing/suppressions` would otherwise be read as a zone id.",
   ]],
   ["src/worker/routes/cloudflare/platform.ts", [
     "/**\n * `/api/cloudflare/platform` — Queues, Durable Object namespaces and Hyperdrive configs.\n *\n * All three are account-scoped. Reads fan out to Cloudflare and writes are audited. Durable Object\n * namespaces are created by deploying a Worker that declares the class, so this router exposes the\n * list and the namespace's objects but no namespace create/delete call that Cloudflare does not offer.\n */",

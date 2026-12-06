@@ -613,6 +613,210 @@ export async function deleteEmailDestination(
   })
 }
 
+/** Re-submitting a destination is how Cloudflare re-sends the verification email. */
+export async function resendEmailDestination(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  addressId: string,
+): Promise<EmailDestinationAddress> {
+  if (!ACCOUNT_ID.test(addressId)) throw ApiError.badRequest('Invalid address id')
+  const current = await cfFetch<{ result?: unknown }>(
+    auth,
+    networkAccountPath(cfAccountId, `email/routing/addresses/${encodeURIComponent(addressId)}`),
+  )
+  const email = textOf(asRecord(current.result).email)
+  if (!email) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare did not answer with the destination address')
+  const body = await cfFetch<{ result?: unknown }>(
+    auth,
+    networkAccountPath(cfAccountId, 'email/routing/addresses'),
+    { method: 'POST', body: { email } },
+  )
+  const destination = toEmailDestination(body.result)
+  if (!destination) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare did not answer with the destination address')
+  return destination
+}
+
+export interface EmailCatchAll {
+  name: string
+  enabled: boolean
+  matchers: EmailRoutingMatcher[]
+  actions: EmailRoutingAction[]
+}
+
+export function toEmailCatchAll(value: unknown): EmailCatchAll {
+  const row = asRecord(value)
+  return {
+    name: textOf(row.name),
+    enabled: row.enabled !== false,
+    matchers: asArray(row.matchers).map((item) => {
+      const matcher = asRecord(item)
+      return { type: textOf(matcher.type), field: textOf(matcher.field), value: textOf(matcher.value) }
+    }),
+    actions: asArray(row.actions).map((item) => {
+      const action = asRecord(item)
+      return { type: textOf(action.type), value: asArray(action.value).filter((v): v is string => typeof v === 'string') }
+    }),
+  }
+}
+
+export async function readEmailCatchAll(auth: CloudflareAuth, zoneId: string): Promise<EmailCatchAll> {
+  const body = await cfFetch<{ result?: unknown }>(
+    auth,
+    networkZonePath(zoneId, 'email/routing/rules/catch_all'),
+  )
+  return toEmailCatchAll(body.result)
+}
+
+export interface EmailCatchAllInput {
+  name: string
+  enabled: boolean
+  action: 'drop' | 'forward'
+  destination?: string
+}
+
+export async function updateEmailCatchAll(
+  auth: CloudflareAuth,
+  zoneId: string,
+  input: EmailCatchAllInput,
+): Promise<EmailCatchAll> {
+  let destination = ''
+  if (input.action === 'forward') {
+    destination = requiredText(input.destination, 'Destination address', 90)
+    if (!EMAIL.test(destination)) throw ApiError.badRequest('A destination must be an email address')
+  }
+  const body = await cfFetch<{ result?: unknown }>(
+    auth,
+    networkZonePath(zoneId, 'email/routing/rules/catch_all'),
+    {
+      method: 'PUT',
+      body: {
+        name: input.name.trim().slice(0, 256) || 'Catch-all',
+        enabled: input.enabled,
+        matchers: [{ type: 'all' }],
+        actions: input.action === 'forward'
+          ? [{ type: 'forward', value: [destination] }]
+          : [{ type: 'drop' }],
+      },
+    },
+  )
+  return toEmailCatchAll(body.result)
+}
+
+export interface UpdateEmailRuleInput {
+  name: string
+  enabled: boolean
+  recipient: string
+  action: 'drop' | 'forward'
+  destination?: string
+}
+
+export async function updateEmailRoutingRule(
+  auth: CloudflareAuth,
+  zoneId: string,
+  ruleId: string,
+  input: UpdateEmailRuleInput,
+): Promise<EmailRoutingRule> {
+  if (!ACCOUNT_ID.test(ruleId)) throw ApiError.badRequest('Invalid rule id')
+  const recipient = requiredText(input.recipient, 'Recipient address', 90)
+  if (!EMAIL.test(recipient)) throw ApiError.badRequest('A recipient must be an email address')
+  if (input.action !== 'drop' && input.action !== 'forward') throw ApiError.badRequest('Unsupported email action')
+  let destination = ''
+  if (input.action === 'forward') {
+    destination = requiredText(input.destination, 'Destination address', 90)
+    if (!EMAIL.test(destination)) throw ApiError.badRequest('A destination must be an email address')
+  }
+  const body = await cfFetch<{ result?: unknown }>(
+    auth,
+    networkZonePath(zoneId, `email/routing/rules/${encodeURIComponent(ruleId)}`),
+    {
+      method: 'PUT',
+      body: {
+        name: input.name.trim().slice(0, 256),
+        enabled: input.enabled,
+        matchers: [{ type: 'literal', field: 'to', value: recipient }],
+        actions: input.action === 'forward'
+          ? [{ type: 'forward', value: [destination] }]
+          : [{ type: 'drop' }],
+      },
+    },
+  )
+  const rule = toEmailRoutingRule(body.result)
+  if (!rule) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare updated a rule without answering with it')
+  return rule
+}
+
+export interface EmailSuppression {
+  id: string
+  email: string
+  reason: string
+  note: string
+  expiresAt: string
+  readOnly: boolean
+  scopeType: string
+  scopeValue: string
+  createdAt: string
+}
+
+export function toEmailSuppression(value: unknown): EmailSuppression | null {
+  const row = asRecord(value)
+  const id = textOf(row.id)
+  if (!id) return null
+  const scope = asRecord(row.scope)
+  return {
+    id,
+    email: textOf(row.email),
+    reason: textOf(row.reason),
+    note: textOf(row.note),
+    expiresAt: textOf(row.expires_at),
+    readOnly: row.read_only === true,
+    scopeType: textOf(scope.type),
+    scopeValue: textOf(scope.value),
+    createdAt: textOf(row.created_at),
+  }
+}
+
+export async function listEmailSuppressions(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+): Promise<EmailSuppression[]> {
+  const body = await cfFetch<{ result?: unknown[] }>(
+    auth,
+    `${networkAccountPath(cfAccountId, 'email/sending/suppressions')}?per_page=100`,
+  )
+  return asArray(body.result).map(toEmailSuppression).filter((row): row is EmailSuppression => row !== null)
+}
+
+export async function createEmailSuppression(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  email: string,
+  note: string,
+): Promise<EmailSuppression> {
+  const address = requiredText(email, 'Email address', 90)
+  if (!EMAIL.test(address)) throw ApiError.badRequest('A suppression must be an email address')
+  const body = await cfFetch<{ result?: unknown }>(
+    auth,
+    networkAccountPath(cfAccountId, 'email/sending/suppressions'),
+    { method: 'POST', body: { email: address, ...(note.trim() ? { note: note.trim().slice(0, 256) } : {}) } },
+  )
+  const suppression = toEmailSuppression(body.result)
+  if (!suppression) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare created a suppression without answering with it')
+  return suppression
+}
+
+export async function deleteEmailSuppression(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  suppressionId: string,
+): Promise<void> {
+  if (!ACCOUNT_ID.test(suppressionId)) throw ApiError.badRequest('Invalid suppression id')
+  await cfFetch(
+    auth,
+    networkAccountPath(cfAccountId, `email/sending/suppressions/${encodeURIComponent(suppressionId)}`),
+    { method: 'DELETE' },
+  )
+}
+
 export interface CreateSnippetInput {
   name: string
   content: string

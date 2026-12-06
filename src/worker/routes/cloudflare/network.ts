@@ -18,6 +18,7 @@ import {
   createBulkRedirectList,
   createEmailDestination,
   createEmailRoutingRule,
+  createEmailSuppression,
   createLoadBalancerMonitor,
   createLoadBalancerPool,
   createZoneLoadBalancer,
@@ -26,13 +27,18 @@ import {
   setEmailRoutingEnabled,
   deleteEmailDestination,
   deleteEmailRoutingRule,
+  deleteEmailSuppression,
   deleteLoadBalancerMonitor,
   deleteLoadBalancerPool,
   deleteZoneLoadBalancer,
   deleteZoneSnippet,
   deleteZoneSnippetRule,
+  listEmailSuppressions,
+  readEmailCatchAll,
+  resendEmailDestination,
   toBulkRedirectItem,
   toBulkRedirectList,
+  toEmailCatchAll,
   toEmailDestination,
   toEmailRoutingRule,
   toEmailRoutingSettings,
@@ -42,6 +48,8 @@ import {
   toSnippet,
   toSnippetRule,
   toZoneLoadBalancer,
+  updateEmailCatchAll,
+  updateEmailRoutingRule,
 } from '../../cloudflare/network'
 
 export const networkRouter = new Hono<AppBindings>()
@@ -167,11 +175,50 @@ networkRouter.get('/:accountId/bulk-redirect/lists/:listId/items', async (c) => 
 // Email routing: settings, rules and account-level destination addresses.
 // ---------------------------------------------------------------------------------------------
 
+// Suppression routes are registered before the zone-addressed read: Hono answers in registration
+// order, and `/email-routing/suppressions` would otherwise be read as a zone id.
+networkRouter.get('/:accountId/email-routing/suppressions', async (c) => {
+  const account = await loadNetworkAccount(c)
+  try {
+    const suppressions = await listEmailSuppressions(account.auth, account.row.cf_account_id ?? '')
+    return c.json({ supported: true, suppressions })
+  } catch (error) {
+    const status = upstreamStatus(error)
+    if (status === 403 || status === 404) {
+      return c.json({ supported: false, reason: errorText(error), suppressions: [] })
+    }
+    throw error
+  }
+})
+
+networkRouter.post('/:accountId/email-routing/suppressions', async (c) => {
+  const account = await loadNetworkAccount(c)
+  const body = await readJson<Record<string, unknown>>(c)
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const suppression = await createEmailSuppression(
+    account.auth,
+    account.row.cf_account_id ?? '',
+    fieldText(body, 'email'),
+    fieldText(body, 'note'),
+  )
+  await auditWrite(c, account.row.id, 'create_email_suppression', suppression.id, suppression.email)
+  return c.json(suppression, 201)
+})
+
+networkRouter.delete('/:accountId/email-routing/suppressions/:suppressionId', async (c) => {
+  const account = await loadNetworkAccount(c)
+  const suppressionId = pathId(c.req.param('suppressionId'), 'suppression id')
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  await deleteEmailSuppression(account.auth, account.row.cf_account_id ?? '', suppressionId)
+  await auditWrite(c, account.row.id, 'delete_email_suppression', suppressionId, 'suppression deleted')
+  return c.json({ deleted: true })
+})
+
 networkRouter.get('/:accountId/email-routing/:zoneId', async (c) => {
   const account = await loadNetworkAccount(c)
   const zoneId = pathId(c.req.param('zoneId'), 'zone id')
   const zone = await loadZoneForAccount(account.auth, account.row.cf_account_id ?? '', zoneId)
-  const [settingsBody, rulesBody, addressesBody] = await Promise.all([
+  const [settingsBody, rulesBody, addressesBody, catchAllBody] = await Promise.all([
     cfFetch<{ result?: unknown }>(account.auth, `/zones/${encodeURIComponent(zone.id)}/email/routing`),
     cfFetch<{ result?: unknown[] }>(account.auth, `/zones/${encodeURIComponent(zone.id)}/email/routing/rules`),
     cfFetch<{ result?: unknown[] }>(
@@ -181,11 +228,16 @@ networkRouter.get('/:accountId/email-routing/:zoneId', async (c) => {
       console.warn('[inkstone] Email routing destination addresses failed:', errorText(error))
       return { result: [] as unknown[] }
     }),
+    readEmailCatchAll(account.auth, zone.id).catch((error: unknown) => {
+      console.warn('[inkstone] Email routing catch-all failed:', errorText(error))
+      return { name: '', enabled: false, matchers: [], actions: [] }
+    }),
   ])
   return c.json({
     zoneId: zone.id,
     zoneName: zone.name,
     settings: toEmailRoutingSettings(settingsBody.result),
+    catchAll: toEmailCatchAll(catchAllBody),
     rules: (rulesBody.result ?? []).map(toEmailRoutingRule).filter((rule) => rule !== null),
     addresses: (addressesBody.result ?? []).map(toEmailDestination).filter((address) => address !== null),
   })
@@ -426,6 +478,51 @@ networkRouter.delete('/:accountId/email-routing/:zoneId/rules/:ruleId', async (c
   await deleteEmailRoutingRule(account.auth, zone.id, ruleId)
   await auditWrite(c, account.row.id, 'delete_email_rule', `${zone.name}/${ruleId}`, 'routing rule deleted')
   return c.json({ deleted: true })
+})
+
+networkRouter.put('/:accountId/email-routing/:zoneId/rules/:ruleId', async (c) => {
+  const account = await loadNetworkAccount(c)
+  const zoneId = pathId(c.req.param('zoneId'), 'zone id')
+  const ruleId = pathId(c.req.param('ruleId'), 'rule id')
+  const zone = await loadZoneForAccount(account.auth, account.row.cf_account_id ?? '', zoneId)
+  const body = await readJson<Record<string, unknown>>(c)
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const action = fieldText(body, 'action') === 'forward' ? 'forward' : 'drop'
+  const rule = await updateEmailRoutingRule(account.auth, zone.id, ruleId, {
+    name: fieldText(body, 'name'),
+    enabled: body.enabled !== false,
+    recipient: fieldText(body, 'recipient'),
+    action,
+    ...(action === 'forward' ? { destination: fieldText(body, 'destination') } : {}),
+  })
+  await auditWrite(c, account.row.id, 'update_email_rule', `${zone.name}/${rule.id}`, `${rule.name} (${action})`)
+  return c.json(rule)
+})
+
+networkRouter.put('/:accountId/email-routing/:zoneId/catch-all', async (c) => {
+  const account = await loadNetworkAccount(c)
+  const zoneId = pathId(c.req.param('zoneId'), 'zone id')
+  const zone = await loadZoneForAccount(account.auth, account.row.cf_account_id ?? '', zoneId)
+  const body = await readJson<Record<string, unknown>>(c)
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const action = fieldText(body, 'action') === 'forward' ? 'forward' : 'drop'
+  const catchAll = await updateEmailCatchAll(account.auth, zone.id, {
+    name: fieldText(body, 'name'),
+    enabled: body.enabled !== false,
+    action,
+    ...(action === 'forward' ? { destination: fieldText(body, 'destination') } : {}),
+  })
+  await auditWrite(c, account.row.id, 'update_email_catch_all', zone.name, `${action} (${catchAll.enabled ? 'enabled' : 'disabled'})`)
+  return c.json(catchAll)
+})
+
+networkRouter.post('/:accountId/email-routing/addresses/:addressId/resend', async (c) => {
+  const account = await loadNetworkAccount(c)
+  const addressId = pathId(c.req.param('addressId'), 'address id')
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const destination = await resendEmailDestination(account.auth, account.row.cf_account_id ?? '', addressId)
+  await auditWrite(c, account.row.id, 'resend_email_verification', destination.id, destination.email)
+  return c.json(destination)
 })
 
 networkRouter.post('/:accountId/email-routing/:zoneId/enable', async (c) => {

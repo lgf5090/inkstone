@@ -7,10 +7,10 @@
  * edit-in-place is intentionally absent because Cloudflare's update payloads differ per product.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { CloudflareAccount } from '@shared/cloudflare/model'
 import { Empty, LoadingBlock } from '../../../components/feedback'
-import { Checkbox, Field, Input, Textarea } from '../../../components/form'
+import { Checkbox, Field, Input, Switch, Textarea } from '../../../components/form'
 import { Modal, confirm } from '../../../components/overlay'
 import { Badge, Button, IconButton } from '../../../components/primitives'
 import { SelectMenu } from '../../../components/select-menu'
@@ -24,6 +24,8 @@ import {
   type BulkRedirectItem,
   type BulkRedirectList,
   type EmailRoutingResponse,
+  type EmailRoutingRule,
+  type EmailSuppression,
   type LoadBalancerMonitor,
   type LoadBalancerPool,
   type PoolHealth,
@@ -957,6 +959,37 @@ function EmailRoutingPanel({ accountId, zoneId, readOnly }: { accountId: string;
   const [destination, setDestination] = useState('')
   const [addressOpen, setAddressOpen] = useState(false)
   const [addressEmail, setAddressEmail] = useState('')
+  const [editingRule, setEditingRule] = useState<EmailRoutingRule | null>(null)
+  const [ruleEnabled, setRuleEnabled] = useState(true)
+  const [catchAllOpen, setCatchAllOpen] = useState(false)
+  const [catchName, setCatchName] = useState('')
+  const [catchAction, setCatchAction] = useState<'drop' | 'forward'>('drop')
+  const [catchDestination, setCatchDestination] = useState('')
+  const [catchEnabled, setCatchEnabled] = useState(false)
+  const [suppressions, setSuppressions] = useState<EmailSuppression[]>([])
+  const [suppSupported, setSuppSupported] = useState(true)
+  const [suppReason, setSuppReason] = useState('')
+  const [suppNonce, setSuppNonce] = useState(0)
+  const [suppEmail, setSuppEmail] = useState('')
+  const [suppNote, setSuppNote] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    networkApi.emailSuppressions(accountId)
+      .then((body) => {
+        if (cancelled) return
+        setSuppSupported(body.supported)
+        setSuppReason(body.reason ?? '')
+        setSuppressions(body.suppressions)
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled) {
+          setSuppSupported(false)
+          setSuppReason(cfErrorText(reason))
+        }
+      })
+    return () => { cancelled = true }
+  }, [accountId, suppNonce])
 
   async function toggleRouting(next: boolean): Promise<void> {
     const ok = await confirm({
@@ -982,20 +1015,126 @@ function EmailRoutingPanel({ accountId, zoneId, readOnly }: { accountId: string;
     }
   }
 
-  async function createRule(): Promise<void> {
+  function openCreateRule(): void {
+    setEditingRule(null)
+    setRuleName('')
+    setRecipient('')
+    setAction('drop')
+    setDestination('')
+    setRuleEnabled(true)
+    setRuleOpen(true)
+  }
+
+  function openEditRule(rule: EmailRoutingRule): void {
+    const action = rule.actions[0]
+    setEditingRule(rule)
+    setRuleName(rule.name)
+    setRecipient(rule.matchers[0]?.value ?? '')
+    setAction(action?.type === 'forward' ? 'forward' : 'drop')
+    setDestination(action?.value[0] ?? '')
+    setRuleEnabled(rule.enabled)
+    setRuleOpen(true)
+  }
+
+  async function saveRule(): Promise<void> {
     setBusy(true)
     try {
-      await networkApi.createEmailRule(accountId, zoneId, {
+      const input = {
         name: ruleName.trim(),
+        enabled: ruleEnabled,
         recipient: recipient.trim(),
         action,
         ...(action === 'forward' ? { destination: destination.trim() } : {}),
+      }
+      if (editingRule) await networkApi.updateEmailRule(accountId, zoneId, editingRule.id, input)
+      else await networkApi.createEmailRule(accountId, zoneId, input)
+      toast({
+        title: editingRule ? tcf('cloudflare.network.email.rule_updated') : tcf('cloudflare.network.created'),
+        tone: 'success',
       })
-      toast({ title: tcf('cloudflare.network.created'), tone: 'success' })
       setRuleOpen(false)
+      setEditingRule(null)
       setRecipient('')
       setDestination('')
       reload()
+    } catch (failure) {
+      toast({ title: cfErrorText(failure), tone: 'danger' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function openCatchAll(rule: EmailRoutingResponse['catchAll']): void {
+    const catchActionValue = rule.actions[0]
+    setCatchName(rule.name)
+    setCatchAction(catchActionValue?.type === 'forward' ? 'forward' : 'drop')
+    setCatchDestination(catchActionValue?.value[0] ?? '')
+    setCatchEnabled(rule.enabled)
+    setCatchAllOpen(true)
+  }
+
+  async function saveCatchAll(): Promise<void> {
+    setBusy(true)
+    try {
+      await networkApi.updateEmailCatchAll(accountId, zoneId, {
+        name: catchName,
+        enabled: catchEnabled,
+        action: catchAction,
+        ...(catchAction === 'forward' ? { destination: catchDestination.trim() } : {}),
+      })
+      toast({ title: tcf('cloudflare.network.email.catch_all_saved'), tone: 'success' })
+      setCatchAllOpen(false)
+      reload()
+    } catch (failure) {
+      toast({ title: cfErrorText(failure), tone: 'danger' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function resendAddress(addressId: string): Promise<void> {
+    setBusy(true)
+    try {
+      await networkApi.resendEmailAddress(accountId, addressId)
+      toast({ title: tcf('cloudflare.network.email.verification_resent'), tone: 'success' })
+      reload()
+    } catch (failure) {
+      toast({ title: cfErrorText(failure), tone: 'danger' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function addSuppression(): Promise<void> {
+    if (!suppEmail.trim()) return
+    setBusy(true)
+    try {
+      await networkApi.createEmailSuppression(accountId, suppEmail.trim(), suppNote.trim())
+      toast({ title: tcf('cloudflare.network.email.suppression_added'), tone: 'success' })
+      setSuppEmail('')
+      setSuppNote('')
+      setSuppNonce((value) => value + 1)
+    } catch (failure) {
+      toast({ title: cfErrorText(failure), tone: 'danger' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function removeSuppression(suppression: EmailSuppression): Promise<void> {
+    const ok = await confirm({
+      title: uiT('common.delete'),
+      description: tcf('cloudflare.network.email.suppression_delete_confirm', { email: suppression.email }),
+      confirmLabel: uiT('common.delete'),
+      cancelLabel: uiT('common.cancel'),
+      tone: 'danger',
+    })
+    if (!ok) return
+    setBusy(true)
+    try {
+      await networkApi.deleteEmailSuppression(accountId, suppression.id)
+      toast({ title: tcf('cloudflare.network.deleted'), tone: 'success' })
+      setSuppNonce((value) => value + 1)
     } catch (failure) {
       toast({ title: cfErrorText(failure), tone: 'danger' })
     } finally {
@@ -1090,6 +1229,29 @@ function EmailRoutingPanel({ accountId, zoneId, readOnly }: { accountId: string;
         </div>
       </Panel>
       <Panel
+        title={tcf('cloudflare.network.email.catch_all')}
+        actions={(
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={readOnly}
+            onClick={() => openCatchAll(routing.catchAll)}
+          >
+            {tcf('cloudflare.network.email.edit_catch_all')}
+          </Button>
+        )}
+      >
+        <div className="flex flex-wrap items-center gap-2 text-[length:var(--text-12)]">
+          <BadgeForEnabled enabled={routing.catchAll.enabled} />
+          <span className="text-[var(--text-secondary)]">
+            {routing.catchAll.actions[0]?.type || tcf('cloudflare.network.email.action_drop')}
+            {routing.catchAll.actions[0]?.value.length
+              ? ` → ${routing.catchAll.actions[0].value.join(', ')}`
+              : ''}
+          </span>
+        </div>
+      </Panel>
+      <Panel
         title={tcf('cloudflare.network.email.rules')}
         bodyClassName="p-0"
         actions={(
@@ -1098,7 +1260,7 @@ function EmailRoutingPanel({ accountId, zoneId, readOnly }: { accountId: string;
             variant="secondary"
             icon={<Plus size={13} />}
             disabled={readOnly}
-            onClick={() => setRuleOpen(true)}
+            onClick={openCreateRule}
           >
             {tcf('cloudflare.network.email.add_rule')}
           </Button>
@@ -1126,14 +1288,24 @@ function EmailRoutingPanel({ accountId, zoneId, readOnly }: { accountId: string;
                     </Td>
                     <Td><BadgeForEnabled enabled={rule.enabled} /></Td>
                     <Td>
-                      <IconButton
-                        label={uiT('common.delete')}
-                        size="xs"
-                        disabled={readOnly || busy}
-                        onClick={() => { void removeRule(rule.id, rule.name) }}
-                      >
-                        <Trash2 size={13} />
-                      </IconButton>
+                      <div className="flex items-center gap-1">
+                        <IconButton
+                          label={uiT('common.edit')}
+                          size="xs"
+                          disabled={readOnly || busy}
+                          onClick={() => openEditRule(rule)}
+                        >
+                          <Pencil size={13} />
+                        </IconButton>
+                        <IconButton
+                          label={uiT('common.delete')}
+                          size="xs"
+                          disabled={readOnly || busy}
+                          onClick={() => { void removeRule(rule.id, rule.name) }}
+                        >
+                          <Trash2 size={13} />
+                        </IconButton>
+                      </div>
                     </Td>
                   </Tr>
                 ))}
@@ -1171,14 +1343,26 @@ function EmailRoutingPanel({ accountId, zoneId, readOnly }: { accountId: string;
                     <Td className="font-mono text-[length:var(--text-11-5)]">{address.email}</Td>
                     <Td><BadgeForEnabled enabled={address.verified} /></Td>
                     <Td>
-                      <IconButton
-                        label={uiT('common.delete')}
-                        size="xs"
-                        disabled={readOnly || busy}
-                        onClick={() => { void removeAddress(address.id, address.email) }}
-                      >
-                        <Trash2 size={13} />
-                      </IconButton>
+                      <div className="flex items-center gap-1">
+                        {!address.verified ? (
+                          <IconButton
+                            label={tcf('cloudflare.network.email.resend_verification')}
+                            size="xs"
+                            disabled={readOnly || busy}
+                            onClick={() => { void resendAddress(address.id) }}
+                          >
+                            <RefreshCw size={13} />
+                          </IconButton>
+                        ) : null}
+                        <IconButton
+                          label={uiT('common.delete')}
+                          size="xs"
+                          disabled={readOnly || busy}
+                          onClick={() => { void removeAddress(address.id, address.email) }}
+                        >
+                          <Trash2 size={13} />
+                        </IconButton>
+                      </div>
                     </Td>
                   </Tr>
                 ))}
@@ -1188,10 +1372,96 @@ function EmailRoutingPanel({ accountId, zoneId, readOnly }: { accountId: string;
         )}
       </Panel>
 
+      <Panel
+        title={tcf('cloudflare.network.email.suppressions')}
+        bodyClassName="p-0"
+        actions={(
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<RefreshCw size={13} />}
+            onClick={() => setSuppNonce((value) => value + 1)}
+          >
+            {uiT('common.refresh')}
+          </Button>
+        )}
+      >
+        <div className="border-b border-[var(--border-subtle)] p-3">
+          <p className="mb-2 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+            {tcf('cloudflare.network.email.suppressions_hint')}
+          </p>
+          {suppSupported ? (
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="w-56">
+                <Field label={tcf('cloudflare.network.email')}>
+                  <Input
+                    value={suppEmail}
+                    onChange={(event) => setSuppEmail(event.target.value)}
+                    placeholder={tcf('cloudflare.network.email.address_placeholder')}
+                    disabled={readOnly}
+                  />
+                </Field>
+              </div>
+              <div className="min-w-48 flex-1">
+                <Field label={tcf('cloudflare.network.email.suppression_note')}>
+                  <Input value={suppNote} onChange={(event) => setSuppNote(event.target.value)} disabled={readOnly} maxLength={256} />
+                </Field>
+              </div>
+              <Button
+                size="sm"
+                variant="primary"
+                loading={busy}
+                disabled={readOnly || !suppEmail.trim()}
+                onClick={() => void addSuppression()}
+              >
+                {tcf('cloudflare.network.email.add_suppression')}
+              </Button>
+            </div>
+          ) : (
+            <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+              {tcf('cloudflare.network.email.suppressions_unsupported', { reason: suppReason || '—' })}
+            </p>
+          )}
+        </div>
+        {suppSupported && (suppressions.length === 0 ? (
+          <PanelEmpty>{tcf('cloudflare.network.email.no_suppressions')}</PanelEmpty>
+        ) : (
+          <TableScroll label={tcf('cloudflare.network.email.suppressions')}>
+            <Table>
+              <THead><Tr>
+                <Th>{tcf('cloudflare.network.email.address')}</Th>
+                <Th>{tcf('cloudflare.network.email.suppression_reason')}</Th>
+                <Th>{tcf('cloudflare.network.email.suppression_note')}</Th>
+                <Th>{tcf('cloudflare.network.actions')}</Th>
+              </Tr></THead>
+              <TBody>
+                {suppressions.map((suppression) => (
+                  <Tr key={suppression.id}>
+                    <Td className="font-mono text-[length:var(--text-11-5)]">{suppression.email}</Td>
+                    <Td><Badge tone="neutral">{suppression.reason || '—'}</Badge></Td>
+                    <Td className="max-w-64 truncate text-[var(--text-secondary)]">{suppression.note || '—'}</Td>
+                    <Td>
+                      <IconButton
+                        label={uiT('common.delete')}
+                        size="xs"
+                        disabled={readOnly || busy || suppression.readOnly}
+                        onClick={() => { void removeSuppression(suppression) }}
+                      >
+                        <Trash2 size={13} />
+                      </IconButton>
+                    </Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </Table>
+          </TableScroll>
+        ))}
+      </Panel>
+
       <Modal
         open={ruleOpen}
         onClose={() => setRuleOpen(false)}
-        title={tcf('cloudflare.network.email.add_rule')}
+        title={editingRule ? tcf('cloudflare.network.email.edit_rule') : tcf('cloudflare.network.email.add_rule')}
         width={560}
         footer={(
           <>
@@ -1200,9 +1470,9 @@ function EmailRoutingPanel({ accountId, zoneId, readOnly }: { accountId: string;
               variant="primary"
               loading={busy}
               disabled={!recipient.trim() || (action === 'forward' && !destination.trim())}
-              onClick={() => { void createRule() }}
+              onClick={() => { void saveRule() }}
             >
-              {tcf('cloudflare.network.email.add_rule')}
+              {editingRule ? uiT('common.save') : tcf('cloudflare.network.email.add_rule')}
             </Button>
           </>
         )}
@@ -1242,6 +1512,67 @@ function EmailRoutingPanel({ accountId, zoneId, readOnly }: { accountId: string;
               />
             </Field>
           ) : null}
+          <div className="flex items-center gap-2">
+            <Switch checked={ruleEnabled} onChange={setRuleEnabled} label={tcf('cloudflare.network.email.rule_enabled')} />
+            <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">
+              {tcf('cloudflare.network.email.rule_enabled')}
+            </span>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={catchAllOpen}
+        onClose={() => setCatchAllOpen(false)}
+        title={tcf('cloudflare.network.email.edit_catch_all')}
+        width={520}
+        footer={(
+          <>
+            <Button variant="ghost" onClick={() => setCatchAllOpen(false)}>{uiT('common.cancel')}</Button>
+            <Button
+              variant="primary"
+              loading={busy}
+              disabled={catchAction === 'forward' && !catchDestination.trim()}
+              onClick={() => { void saveCatchAll() }}
+            >
+              {uiT('common.save')}
+            </Button>
+          </>
+        )}
+      >
+        <div className="space-y-3">
+          <Field label={tcf('cloudflare.network.email.rule_name')}>
+            <Input value={catchName} onChange={(event) => setCatchName(event.target.value)} maxLength={256} />
+          </Field>
+          <div>
+            <p className="mb-1.5 text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+              {tcf('cloudflare.network.email.action')}
+            </p>
+            <SelectMenu
+              label={tcf('cloudflare.network.email.action')}
+              value={catchAction}
+              options={[
+                { value: 'drop', label: tcf('cloudflare.network.email.action_drop') },
+                { value: 'forward', label: tcf('cloudflare.network.email.action_forward') },
+              ]}
+              onChange={setCatchAction}
+            />
+          </div>
+          {catchAction === 'forward' ? (
+            <Field label={tcf('cloudflare.network.email.destination')}>
+              <Input
+                value={catchDestination}
+                className="font-mono text-[length:var(--text-11-5)]"
+                onChange={(event) => setCatchDestination(event.target.value)}
+              />
+            </Field>
+          ) : null}
+          <div className="flex items-center gap-2">
+            <Switch checked={catchEnabled} onChange={setCatchEnabled} label={tcf('cloudflare.network.email.rule_enabled')} />
+            <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">
+              {tcf('cloudflare.network.email.rule_enabled')}
+            </span>
+          </div>
         </div>
       </Modal>
 

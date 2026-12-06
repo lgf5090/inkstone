@@ -102,10 +102,36 @@ export interface EmailDestinationAddress {
   created: string
 }
 
+export interface EmailCatchAll {
+  name: string
+  enabled: boolean
+  matchers: EmailRoutingMatcher[]
+  actions: EmailRoutingAction[]
+}
+
+export interface EmailSuppression {
+  id: string
+  email: string
+  reason: string
+  note: string
+  expiresAt: string
+  readOnly: boolean
+  scopeType: string
+  scopeValue: string
+  createdAt: string
+}
+
+export interface EmailSuppressionsResponse {
+  supported: boolean
+  reason?: string
+  suppressions: EmailSuppression[]
+}
+
 export interface EmailRoutingResponse {
   zoneId: string
   zoneName: string
   settings: EmailRoutingSettings
+  catchAll: EmailCatchAll
   rules: EmailRoutingRule[]
   addresses: EmailDestinationAddress[]
 }
@@ -250,19 +276,55 @@ export const networkApi = {
     `${accountPath(accountId)}/email-routing/${encodeURIComponent(zoneId)}/rules`,
     { method: 'POST', body: input },
   ),
+  updateEmailRule: (accountId: string, zoneId: string, ruleId: string, input: {
+    name: string
+    enabled: boolean
+    recipient: string
+    action: 'drop' | 'forward'
+    destination?: string
+  }) => cfRequest<EmailRoutingRule>(
+    `${accountPath(accountId)}/email-routing/${encodeURIComponent(zoneId)}/rules/${encodeURIComponent(ruleId)}`,
+    { method: 'PUT', body: input },
+  ),
   deleteEmailRule: (accountId: string, zoneId: string, ruleId: string) =>
     cfRequest<{ deleted: true }>(
       `${accountPath(accountId)}/email-routing/${encodeURIComponent(zoneId)}/rules/${encodeURIComponent(ruleId)}`,
       { method: 'DELETE' },
     ),
+  updateEmailCatchAll: (accountId: string, zoneId: string, input: {
+    name: string
+    enabled: boolean
+    action: 'drop' | 'forward'
+    destination?: string
+  }) => cfRequest<EmailCatchAll>(
+    `${accountPath(accountId)}/email-routing/${encodeURIComponent(zoneId)}/catch-all`,
+    { method: 'PUT', body: input },
+  ),
   createEmailAddress: (accountId: string, email: string) =>
     cfRequest<EmailDestinationAddress>(`${accountPath(accountId)}/email-routing/addresses`, {
       method: 'POST',
       body: { email },
     }),
+  resendEmailAddress: (accountId: string, addressId: string) =>
+    cfRequest<EmailDestinationAddress>(
+      `${accountPath(accountId)}/email-routing/addresses/${encodeURIComponent(addressId)}/resend`,
+      { method: 'POST' },
+    ),
   deleteEmailAddress: (accountId: string, addressId: string) =>
     cfRequest<{ deleted: true }>(
       `${accountPath(accountId)}/email-routing/addresses/${encodeURIComponent(addressId)}`,
+      { method: 'DELETE' },
+    ),
+  emailSuppressions: (accountId: string) =>
+    cfRequest<EmailSuppressionsResponse>(`${accountPath(accountId)}/email-routing/suppressions`),
+  createEmailSuppression: (accountId: string, email: string, note: string) =>
+    cfRequest<EmailSuppression>(`${accountPath(accountId)}/email-routing/suppressions`, {
+      method: 'POST',
+      body: { email, note },
+    }),
+  deleteEmailSuppression: (accountId: string, suppressionId: string) =>
+    cfRequest<{ deleted: true }>(
+      `${accountPath(accountId)}/email-routing/suppressions/${encodeURIComponent(suppressionId)}`,
       { method: 'DELETE' },
     ),
 
