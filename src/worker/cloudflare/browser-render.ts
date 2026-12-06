@@ -11,8 +11,7 @@ import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { accountHasFeature, loadActiveAccounts, loadAccount, type CloudflareAccountRow } from './accounts'
 import { cfFetchRaw } from './cf-api'
-import { incrementQuota, setExhausted } from './quota'
-import { utcDay } from './usage'
+import { incrementQuota, setExhausted, getQuotaForAccount, getQuotaToday, QUOTA_LIMITS } from './quota'
 
 export const RENDER_MODES = ['screenshot', 'content', 'markdown', 'pdf', 'links'] as const
 export type RenderMode = typeof RENDER_MODES[number]
@@ -39,36 +38,59 @@ export interface RenderInput {
 }
 
 const TOKEN_INTERVAL_MS = 10_000
-const DAILY_LIMIT_RETRY_AFTER_SECONDS = 60
+const MAX_COOLDOWN_SECONDS = 300
 
-interface Bucket {
+interface RenderState {
   lastUsedAt: number
-  /** The UTC day the account ran out on; a different day means the flag no longer applies. */
-  exhaustedOn: string | null
+  cooldownUntil: number
 }
 
-const buckets = new Map<string, Bucket>()
-
-/** Forget every cool-down and exhaustion flag. Called by the module's cache-clear action. */
-export function resetRenderState(): void {
-  buckets.clear()
+/** Forget every cool-down. Called by the module's cache-clear action. */
+export async function resetRenderState(env: Env, userId: string): Promise<void> {
+  await env.DB.prepare('DELETE FROM cloudflare_render_state WHERE user_id = ?').bind(userId).run()
 }
 
-function bucketFor(accountId: string): Bucket {
-  let bucket = buckets.get(accountId)
-  if (!bucket) {
-    bucket = { lastUsedAt: 0, exhaustedOn: null }
-    buckets.set(accountId, bucket)
-  }
-  return bucket
+async function readRenderState(env: Env, userId: string, accountId: string): Promise<RenderState> {
+  const row = await env.DB.prepare(
+    'SELECT last_used_at, cooldown_until FROM cloudflare_render_state WHERE user_id = ? AND account_id = ?',
+  ).bind(userId, accountId).first<{ last_used_at: number; cooldown_until: number }>()
+  return { lastUsedAt: row?.last_used_at ?? 0, cooldownUntil: row?.cooldown_until ?? 0 }
 }
 
-function isExhausted(accountId: string): boolean {
-  return bucketFor(accountId).exhaustedOn === utcDay()
+async function readAllRenderStates(env: Env, userId: string): Promise<Map<string, RenderState>> {
+  const rows = await env.DB.prepare(
+    'SELECT account_id, last_used_at, cooldown_until FROM cloudflare_render_state WHERE user_id = ?',
+  ).bind(userId).all<{ account_id: string; last_used_at: number; cooldown_until: number }>()
+  return new Map((rows.results ?? []).map((row) => [row.account_id, {
+    lastUsedAt: row.last_used_at,
+    cooldownUntil: row.cooldown_until,
+  }]))
 }
 
-function markExhausted(accountId: string): void {
-  bucketFor(accountId).exhaustedOn = utcDay()
+async function markRenderUsed(env: Env, userId: string, accountId: string): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO cloudflare_render_state (user_id, account_id, last_used_at, cooldown_until)
+     VALUES (?, ?, ?, 0)
+     ON CONFLICT(user_id, account_id) DO UPDATE SET last_used_at = excluded.last_used_at`,
+  ).bind(userId, accountId, Date.now()).run()
+}
+
+async function markRenderCooldown(env: Env, userId: string, accountId: string, ms: number): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO cloudflare_render_state (user_id, account_id, last_used_at, cooldown_until)
+     VALUES (?, ?, 0, ?)
+     ON CONFLICT(user_id, account_id) DO UPDATE SET
+       cooldown_until = MAX(cooldown_until, excluded.cooldown_until)`,
+  ).bind(userId, accountId, Date.now() + ms).run()
+}
+
+/** The quota row is the authoritative "this account is done for today" signal, across isolates. */
+function isSpent(quota: { count: number; exhausted: boolean } | undefined): boolean {
+  return Boolean(quota?.exhausted) || (quota?.count ?? 0) >= QUOTA_LIMITS.browser_render_seconds
+}
+
+function quotaMap(rows: Awaited<ReturnType<typeof getQuotaToday>>): Map<string, { count: number; exhausted: boolean }> {
+  return new Map(rows.map((row) => [row.account_id, { count: row.count, exhausted: row.exhausted === 1 }]))
 }
 
 export interface RenderUsageEntry {
@@ -85,15 +107,25 @@ async function acquireAccount(env: Env, userId: string): Promise<Acquire> {
   const candidates = (await loadActiveAccounts(env, userId))
     .filter(({ row }) => row.cf_account_id && accountHasFeature(row, 'browser_render') && row.is_active === 1)
   const now = Date.now()
+  const [states, usage] = await Promise.all([
+    readAllRenderStates(env, userId),
+    getQuotaToday(env, userId, 'browser_render_seconds'),
+  ])
+  const quotas = quotaMap(usage)
   let shortestWait = Number.POSITIVE_INFINITY
   let anyAvailable = false
   for (const candidate of candidates) {
-    if (isExhausted(candidate.row.id)) continue
+    if (isSpent(quotas.get(candidate.row.id))) continue
     anyAvailable = true
-    const bucket = bucketFor(candidate.row.id)
-    const elapsed = now - bucket.lastUsedAt
+    const state = states.get(candidate.row.id)
+    const cooldownUntil = state?.cooldownUntil ?? 0
+    if (cooldownUntil > now) {
+      shortestWait = Math.min(shortestWait, cooldownUntil - now)
+      continue
+    }
+    const elapsed = now - (state?.lastUsedAt ?? 0)
     if (elapsed >= TOKEN_INTERVAL_MS) {
-      bucket.lastUsedAt = now
+      await markRenderUsed(env, userId, candidate.row.id)
       return { kind: 'ok', account: candidate }
     }
     shortestWait = Math.min(shortestWait, TOKEN_INTERVAL_MS - elapsed)
@@ -181,8 +213,8 @@ export async function renderPage(
   return result
 }
 
-function isDailyLimit(message: string, retryAfter: number): boolean {
-  return /browser time limit exceeded|browser limit/i.test(message) || retryAfter > DAILY_LIMIT_RETRY_AFTER_SECONDS
+function isDailyLimit(message: string): boolean {
+  return /browser time limit exceeded|browser limit/i.test(message)
 }
 
 export interface RenderOutcome {
@@ -203,6 +235,22 @@ export async function renderWithFailover(env: Env, userId: string, input: Render
     if (!accountHasFeature(loaded.row, 'browser_render')) {
       throw ApiError.badRequest('That account does not have browser rendering enabled')
     }
+    const [quota, state] = await Promise.all([
+      getQuotaForAccount(env, userId, loaded.row.id, 'browser_render_seconds'),
+      readRenderState(env, userId, loaded.row.id),
+    ])
+    if (isSpent(quota ? { count: quota.count, exhausted: quota.exhausted === 1 } : undefined)) {
+      throw new ApiError(429, 'cloudflare_quota_exceeded', 'This account has used its browser time for today')
+    }
+    const now = Date.now()
+    const waitMs = Math.max(
+      state.cooldownUntil - now,
+      TOKEN_INTERVAL_MS - (now - state.lastUsedAt),
+    )
+    if (waitMs > 0) {
+      throw new ApiError(429, 'too_many_attempts', `Browser rendering is cooling down; retry in ${Math.ceil(waitMs / 1000)}s`)
+    }
+    await markRenderUsed(env, userId, loaded.row.id)
     chosen = loaded
   } else {
     const acquired = await acquireAccount(env, userId)
@@ -220,8 +268,17 @@ export async function renderWithFailover(env: Env, userId: string, input: Render
   } catch (error) {
     if (!(error instanceof ApiError)) throw error
     const retryAfter = (error as ApiError & { retryAfter?: number }).retryAfter ?? 0
-    if (!isDailyLimit(error.message, retryAfter)) throw error
-    markExhausted(chosen.row.id)
+    if (!isDailyLimit(error.message)) {
+      // A Retry-After is a short throughput signal, not proof that the day's allowance is gone: cool
+      // this account for a bounded window and leave the exhausted flag alone.
+      const cooldownSeconds = retryAfter > 0
+        ? Math.min(retryAfter, MAX_COOLDOWN_SECONDS)
+        : ((error as ApiError & { upstreamStatus?: number }).upstreamStatus === 429 ? 60 : 0)
+      if (cooldownSeconds > 0) {
+        await markRenderCooldown(env, userId, chosen.row.id, cooldownSeconds * 1000)
+      }
+      throw error
+    }
     await setExhausted(env, userId, chosen.row.id, 'browser_render_seconds')
     if (input.accountId) throw new ApiError(429, 'cloudflare_quota_exceeded', 'This account has used its browser time for today')
 

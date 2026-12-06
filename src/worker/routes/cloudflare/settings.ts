@@ -29,8 +29,8 @@ settingsRouter.get('/', async (c) => {
   })
 })
 
-settingsRouter.post('/cache/clear', (c) => {
-  resetRenderState()
+settingsRouter.post('/cache/clear', async (c) => {
+  await resetRenderState(c.env, c.get('userId'))
   return c.json({ cleared: true })
 })
 

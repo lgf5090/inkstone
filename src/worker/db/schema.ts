@@ -6246,6 +6246,19 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       )`,
     ],
   },
+  {
+    // Browser-render cool-downs survive a redeploy and are shared by every isolate.
+    version: 576,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS cloudflare_render_state (
+        user_id TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        last_used_at INTEGER NOT NULL DEFAULT 0,
+        cooldown_until INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, account_id)
+      )`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

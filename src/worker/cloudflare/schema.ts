@@ -113,6 +113,16 @@ export const CLOUDFLARE_SCHEMA_STATEMENTS: readonly string[] = [
     PRIMARY KEY (user_id, task_id, minute_start)
   )`,
 
+  // The render throttle is a row, not process memory: a redeploy or a second isolate must see the
+  // same cool-down and the same last-run time.
+  `CREATE TABLE IF NOT EXISTS cloudflare_render_state (
+    user_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    last_used_at INTEGER NOT NULL DEFAULT 0,
+    cooldown_until INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, account_id)
+  )`,
+
   `CREATE TABLE IF NOT EXISTS cloudflare_catalog_source (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -169,6 +179,7 @@ export const CLOUDFLARE_REQUIRED_TABLES: readonly string[] = [
   'cloudflare_scheduled_task',
   'cloudflare_task_execution',
   'cloudflare_task_claim',
+  'cloudflare_render_state',
   'cloudflare_catalog_source',
   'cloudflare_chat_session',
   'cloudflare_chat_message',
@@ -201,6 +212,7 @@ export const CLOUDFLARE_REQUIRED_COLUMNS: Readonly<Record<string, readonly strin
   cloudflare_scheduled_task: ['id', 'user_id', 'name', 'type', 'cron', 'config', 'enabled', 'created_at', 'updated_at'],
   cloudflare_task_execution: ['id', 'user_id', 'task_id', 'status', 'detail', 'started_at', 'finished_at'],
   cloudflare_task_claim: ['user_id', 'task_id', 'minute_start', 'claimed_at'],
+  cloudflare_render_state: ['user_id', 'account_id', 'last_used_at', 'cooldown_until'],
   cloudflare_catalog_source: ['id', 'user_id', 'url', 'name', 'is_default', 'enabled', 'last_synced', 'last_status', 'last_error', 'etag', 'created_at'],
   cloudflare_chat_session: ['id', 'user_id', 'title', 'pinned', 'favorite', 'created_at', 'updated_at'],
   cloudflare_chat_message: ['id', 'user_id', 'session_id', 'role', 'content', 'created_at'],

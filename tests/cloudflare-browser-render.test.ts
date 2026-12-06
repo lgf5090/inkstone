@@ -1,6 +1,5 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { resetRenderState } from '../src/worker/cloudflare/browser-render'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeCloudflareBed, readJson, seedAccount, stubCloudflare, TEST_USER } from './cloudflare-fixtures'
 
 const mocks = vi.hoisted(() => ({ userId: 'u'.repeat(26) }))
@@ -13,7 +12,6 @@ vi.mock('../src/worker/middleware/auth', () => ({
   },
 }))
 
-beforeEach(() => resetRenderState())
 afterEach(() => vi.unstubAllGlobals())
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
@@ -107,6 +105,53 @@ describe('the browser-render route', () => {
       'SELECT exhausted FROM cloudflare_quota_usage WHERE user_id = ? AND account_id = ? AND resource = ?',
     ).bind(TEST_USER, id, 'browser_render_seconds').first<{ exhausted: number }>()
     expect(quota?.exhausted).toBe(1)
+  })
+
+  it('treats Retry-After as a bounded cool-down, not as today’s allowance being gone', async () => {
+    const bed = await makeCloudflareBed()
+    const { id } = await seedAccount(bed, TEST_USER)
+    stubCloudflare(() => new Response('Upstream busy', {
+      status: 429,
+      headers: { 'retry-after': '120' },
+    }))
+    const first = await bed.app.request('/api/cloudflare/browser-render', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://example.com', mode: 'screenshot' }),
+    }, bed.env)
+    expect(first.status).toBe(502)
+
+    const second = await bed.app.request('/api/cloudflare/browser-render', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://example.com', mode: 'screenshot' }),
+    }, bed.env)
+    expect(second.status).toBe(429)
+    expect((await readJson<{ error: { code: string } }>(second)).error.code).toBe('too_many_attempts')
+
+    const quota = await bed.env.DB.prepare(
+      'SELECT exhausted FROM cloudflare_quota_usage WHERE user_id = ? AND account_id = ? AND resource = ?',
+    ).bind(TEST_USER, id, 'browser_render_seconds').first<{ exhausted: number }>()
+    expect(quota?.exhausted ?? 0).toBe(0)
+  })
+
+  it('applies the stored exhaustion to an explicit account before calling upstream', async () => {
+    const bed = await makeCloudflareBed()
+    const { id } = await seedAccount(bed, TEST_USER)
+    await bed.env.DB.prepare(
+      `INSERT INTO cloudflare_quota_usage (user_id, account_id, resource, date, count, exhausted)
+       VALUES (?, ?, 'browser_render_seconds', ?, 0, 1)`,
+    ).bind(TEST_USER, id, new Date().toISOString().slice(0, 10)).run()
+    stubCloudflare(() => {
+      throw new Error('an exhausted account must not reach upstream')
+    })
+    const response = await bed.app.request('/api/cloudflare/browser-render', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://example.com', mode: 'screenshot', accountId: id }),
+    }, bed.env)
+    expect(response.status).toBe(429)
+    expect((await readJson<{ error: { code: string } }>(response)).error.code).toBe('cloudflare_quota_exceeded')
   })
 
   it('never renders on another reader’s account', async () => {
