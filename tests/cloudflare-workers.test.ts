@@ -465,6 +465,92 @@ describe('deployment uploads', () => {
     expect((await auditActions()).map((row) => row.action)).toEqual(['deploy_worker'])
   })
 
+  it('keeps existing bindings and secret types when redeploying', async () => {
+    await seedAccount(bed, TEST_USER, { id: ACCOUNT_A, name: 'Alpha', token: 'token-a', accountId: 'cf-a' })
+    let uploaded: { metadata: Record<string, unknown>; parts: Map<string, string> } | null = null
+    stubApi((call) => {
+      if (call.method === 'GET' && call.path === '/accounts/cf-a/workers/scripts/demo/settings') {
+        return cfJson({
+          compatibility_date: '2024-11-01',
+          compatibility_flags: ['nodejs_compat'],
+          bindings: [
+            { type: 'plain_text', name: 'API_URL', text: 'https://example.com' },
+            { type: 'secret_text', name: 'TOKEN' },
+            { type: 'secret_key', name: 'LEGACY_SECRET' },
+            { type: 'kv_namespace', name: 'CACHE', namespace_id: 'kv-1' },
+          ],
+        })
+      }
+      if (call.method === 'GET' && call.path === '/accounts/cf-a/workers/scripts/demo') {
+        return new Response('export default { fetch() { return new Response("ok") } }', {
+          headers: { 'Content-Type': 'application/javascript' },
+        })
+      }
+      if (call.method === 'PUT' && call.path === '/accounts/cf-a/workers/scripts/demo') {
+        return (async () => {
+          uploaded = await formMetadata(call.body)
+          return cfJson({ id: 'demo' })
+        })()
+      }
+      if (call.method === 'GET' && call.path === '/accounts/cf-a/workers/subdomain') {
+        return cfJson({ subdomain: 'alpha' })
+      }
+      return null
+    })
+
+    const form = new FormData()
+    form.append('targets', JSON.stringify([{ accountId: ACCOUNT_A, workerName: 'demo' }]))
+    form.append('isRedeploy', 'true')
+    form.append('vars', JSON.stringify([{ name: 'PLAIN2', value: 'new-value', secret: false }]))
+
+    const response = await sendForm('/batch-deploy', form)
+    expect(response.status).toBe(200)
+    expect(uploaded).not.toBeNull()
+    expect(uploaded!.metadata.bindings).toEqual(expect.arrayContaining([
+      { type: 'plain_text', name: 'API_URL', text: 'https://example.com' },
+      { type: 'plain_text', name: 'PLAIN2', text: 'new-value' },
+      { type: 'kv_namespace', name: 'CACHE', namespace_id: 'kv-1' },
+    ]))
+    expect(uploaded!.metadata.bindings).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'secret_text' }),
+      expect.objectContaining({ type: 'secret_key' }),
+    ]))
+    expect(uploaded!.metadata.keep_bindings).toEqual(['secret_text', 'secret_key'])
+    expect(uploaded!.metadata.compatibility_flags).toEqual(['nodejs_compat'])
+  })
+
+  it('refuses a redeploy when the current settings cannot be read', async () => {
+    await seedAccount(bed, TEST_USER, { id: ACCOUNT_A, name: 'Alpha', token: 'token-a', accountId: 'cf-a' })
+    let uploaded = false
+    stubApi((call) => {
+      if (call.method === 'GET' && call.path === '/accounts/cf-a/workers/scripts/demo') {
+        return new Response('export default { fetch() { return new Response("ok") } }', {
+          headers: { 'Content-Type': 'application/javascript' },
+        })
+      }
+      if (call.method === 'GET' && call.path === '/accounts/cf-a/workers/scripts/demo/settings') {
+        return Response.json({ success: false, errors: [{ message: 'settings unavailable' }] }, { status: 500 })
+      }
+      if (call.method === 'PUT' && call.path === '/accounts/cf-a/workers/scripts/demo') {
+        uploaded = true
+        return cfJson({ id: 'demo' })
+      }
+      return null
+    })
+
+    const form = new FormData()
+    form.append('targets', JSON.stringify([{ accountId: ACCOUNT_A, workerName: 'demo' }]))
+    form.append('isRedeploy', 'true')
+
+    const answer = await json<{ succeeded: number; failed: number; results: Array<{ success: boolean; error?: string }> }>(
+      await sendForm('/batch-deploy', form),
+    )
+    expect(answer).toMatchObject({ succeeded: 0, failed: 1 })
+    expect(answer.results[0]?.success).toBe(false)
+    expect(answer.results[0]?.error).toContain('settings unavailable')
+    expect(uploaded).toBe(false)
+  })
+
   it('keeps the successful targets when another account fails', async () => {
     const a = await seedAccount(bed, TEST_USER, { id: ACCOUNT_A, name: 'Alpha', token: 'token-a', accountId: 'cf-a' })
     const b = await seedAccount(bed, TEST_USER, { id: ACCOUNT_B, name: 'Beta', token: 'token-b', accountId: 'cf-b' })

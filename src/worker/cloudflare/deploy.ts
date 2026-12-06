@@ -27,6 +27,7 @@ import {
   pickEntryModule,
 } from './workers'
 import { extractPagesArchive } from './store-deploy'
+import { assertPublicHttpUrl, UrlGuardError } from '../imgbed/url-guard'
 
 const DEFAULT_COMPATIBILITY_DATE = '2024-11-01'
 const DEPLOY_TIMEOUT_MS = 120_000
@@ -239,25 +240,13 @@ export function parseDeployTargets(value: unknown): DeployTarget[] {
 export async function fetchScriptFromUrl(raw: string): Promise<Uint8Array> {
   let url: URL
   try {
-    url = new URL(raw)
-  } catch {
-    throw ApiError.badRequest('The script URL is not a valid URL')
+    url = await assertPublicHttpUrl(raw)
+  } catch (error) {
+    if (error instanceof UrlGuardError) throw ApiError.badRequest(error.message)
+    throw error
   }
   if (url.protocol !== 'https:' || url.username || url.password) {
     throw ApiError.badRequest('The script URL must be an https URL without credentials')
-  }
-  const host = url.hostname.toLowerCase()
-  if (
-    host === 'localhost'
-    || host === '[::1]'
-    || host.endsWith('.localhost')
-    || host.endsWith('.local')
-    || host.endsWith('.internal')
-    || !host.includes('.')
-    || isPrivateIpv4(host)
-    || /^\[(?:fc|fd|fe80)/.test(host)
-  ) {
-    throw ApiError.badRequest('The script URL must point at a public host')
   }
 
   const signal = AbortSignal.timeout(15_000)
@@ -273,18 +262,6 @@ export async function fetchScriptFromUrl(raw: string): Promise<Uint8Array> {
   const bytes = new Uint8Array(await response.arrayBuffer())
   if (bytes.byteLength > MAX_SCRIPT_BYTES) throw ApiError.tooLarge('The script is larger than 10 MB')
   return bytes
-}
-
-function isPrivateIpv4(host: string): boolean {
-  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
-  if (!match) return false
-  const [a, b] = [Number(match[1]), Number(match[2])]
-  return a === 10
-    || a === 127
-    || (a === 169 && b === 254)
-    || (a === 172 && b >= 16 && b <= 31)
-    || (a === 192 && b === 168)
-    || a === 0
 }
 
 async function sendMultipart(
@@ -330,17 +307,14 @@ async function readWorkerSettings(
   cfAccountId: string,
   name: string,
 ): Promise<Record<string, unknown>> {
-  try {
-    const body = await cfFetch<{ result?: Record<string, unknown> }>(
-      auth,
-      `/accounts/${encodeURIComponent(cfAccountId)}/workers/scripts/${encodeURIComponent(name)}/settings`,
-    )
-    return asRecord(body.result)
-  } catch (error) {
-    console.warn('[inkstone] Worker settings could not be read before a redeploy:', errorText(error))
-    return {}
-  }
+  const body = await cfFetch<{ result?: Record<string, unknown> }>(
+    auth,
+    `/accounts/${encodeURIComponent(cfAccountId)}/workers/scripts/${encodeURIComponent(name)}/settings`,
+  )
+  return asRecord(body.result)
 }
+
+const SECRET_BINDING_TYPES = new Set(['secret_text', 'secret_key'])
 
 function existingMetadataBindings(settings: Record<string, unknown>): MetadataBinding[] {
   const out: MetadataBinding[] = []
@@ -353,9 +327,16 @@ function existingMetadataBindings(settings: Record<string, unknown>): MetadataBi
 }
 
 function metadataFromExisting(settings: Record<string, unknown>): MetadataBinding[] {
-  return existingMetadataBindings(settings).filter((binding) => (
-    binding.type !== 'plain_text' && binding.type !== 'secret_text'
-  ))
+  return existingMetadataBindings(settings).filter((binding) => !SECRET_BINDING_TYPES.has(binding.type))
+}
+
+/** Secret values cannot be read back, so a redeploy keeps them by type instead of re-sending them. */
+function secretBindingTypes(settings: Record<string, unknown>): string[] {
+  const types = new Set<string>()
+  for (const binding of existingMetadataBindings(settings)) {
+    if (SECRET_BINDING_TYPES.has(binding.type)) types.add(binding.type)
+  }
+  return [...types]
 }
 
 async function downloadWorkerScript(
@@ -614,7 +595,7 @@ export async function deployWorkerScript(input: WorkerDeployInput): Promise<Work
     if (variable.secret) {
       if (variable.keep || !variable.value) {
         if (!input.isRedeploy) throw ApiError.badRequest(`Secret ${variableName} needs a value`)
-        // An omitted secret is preserved by Cloudflare; re-sending it without text would blank it.
+        // `keep_bindings` above preserves it; re-sending a secret without text would blank it.
         continue
       }
       byName.set(variableName, { type: 'secret_text', name: variableName, text: variable.value })
@@ -631,6 +612,10 @@ export async function deployWorkerScript(input: WorkerDeployInput): Promise<Work
     compatibility_date: compatibilityDate,
   }
   if (byName.size > 0) metadata.bindings = [...byName.values()]
+  if (input.isRedeploy) {
+    const keep = secretBindingTypes(settings)
+    if (keep.length > 0) metadata.keep_bindings = keep
+  }
   if (Array.isArray(settings.compatibility_flags)) {
     const flags = settings.compatibility_flags.filter((flag): flag is string => typeof flag === 'string' && Boolean(flag))
     if (flags.length > 0) metadata.compatibility_flags = flags
@@ -792,6 +777,7 @@ export async function deployPagesProject(input: PagesDeployInput): Promise<{ url
 
   const form = new FormData()
   const manifest: Record<string, string> = {}
+  const uploaded = new Set<string>()
   let total = 0
   for (const entry of entries.toSorted((left, right) => left.path.localeCompare(right.path))) {
     if (entry.bytes.byteLength > MAX_PAGES_FILE_BYTES) {
@@ -800,8 +786,9 @@ export async function deployPagesProject(input: PagesDeployInput): Promise<{ url
     total += entry.bytes.byteLength
     if (total > MAX_PAGES_TOTAL_BYTES) throw ApiError.tooLarge('The archive expands to more than 20 MB')
     const hash = (await sha256Hex(entry.bytes)).slice(0, 32)
-    if (manifest[hash]) continue
-    manifest[hash] = `/${entry.path}`
+    manifest[`/${entry.path.replace(/^\/+/, '')}`] = hash
+    if (uploaded.has(hash)) continue
+    uploaded.add(hash)
     form.append(hash, new Blob([entry.bytes], { type: contentTypeFor(entry.path) }), hash)
   }
   form.append('manifest', new Blob([JSON.stringify(manifest)], { type: 'application/json' }))
