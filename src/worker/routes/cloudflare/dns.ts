@@ -62,6 +62,13 @@ function pathId(value: string, label: string): string {
   return value
 }
 
+/** The account/zone the screen already has open, so resolution need not list every zone. */
+function zoneHint(c: AppContext): { accountId: string; zoneId: string } | undefined {
+  const accountId = (c.req.query('accountId') ?? '').trim()
+  const zoneId = (c.req.query('zoneId') ?? '').trim()
+  return accountId && zoneId ? { accountId, zoneId } : undefined
+}
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : 'Cloudflare refused the request'
 }
@@ -171,7 +178,7 @@ dnsRouter.delete('/domains', async (c) => {
 })
 
 dnsRouter.get('/domains/:domain/records', async (c) => {
-  const { account, zoneId } = await findDnsZone(c.env, c.get('userId'), c.req.param('domain'))
+  const { account, zoneId } = await findDnsZone(c.env, c.get('userId'), c.req.param('domain'), zoneHint(c))
   const listing = await cfFetchAllDetailed<Record<string, unknown>>(account.auth, `/zones/${zoneId}/dns_records`, 100)
   return c.json({ records: listing.items.map(toDnsRecord), truncated: listing.truncated })
 })
@@ -179,7 +186,7 @@ dnsRouter.get('/domains/:domain/records', async (c) => {
 dnsRouter.post('/domains/:domain/records', async (c) => {
   const userId = c.get('userId')
   const input = parseRecordInput(await readBody(c))
-  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'))
+  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'), zoneHint(c))
   await assertNotDemo(c.env, userId, account.row.id)
   const response = await cfFetch<{ result?: Record<string, unknown> }>(
     account.auth,
@@ -205,7 +212,7 @@ dnsRouter.put('/domains/:domain/records/:id', async (c) => {
   const userId = c.get('userId')
   const recordId = pathId(c.req.param('id'), 'record id')
   const input = parseRecordInput(await readBody(c))
-  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'))
+  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'), zoneHint(c))
   await assertNotDemo(c.env, userId, account.row.id)
   const response = await cfFetch<{ result?: Record<string, unknown> }>(
     account.auth,
@@ -230,7 +237,7 @@ dnsRouter.put('/domains/:domain/records/:id', async (c) => {
 dnsRouter.delete('/domains/:domain/records/:id', async (c) => {
   const userId = c.get('userId')
   const recordId = pathId(c.req.param('id'), 'record id')
-  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'))
+  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'), zoneHint(c))
   await assertNotDemo(c.env, userId, account.row.id)
   await cfFetch(account.auth, `/zones/${zoneId}/dns_records/${recordId}`, { method: 'DELETE' })
   await createAuditLog(c.env, userId, account.row.id, 'delete_dns', zoneName, `record ${recordId}`, 'success')
@@ -238,7 +245,7 @@ dnsRouter.delete('/domains/:domain/records/:id', async (c) => {
 })
 
 dnsRouter.get('/domains/:domain/settings', async (c) => {
-  const { account, zoneId } = await findDnsZone(c.env, c.get('userId'), c.req.param('domain'))
+  const { account, zoneId } = await findDnsZone(c.env, c.get('userId'), c.req.param('domain'), zoneHint(c))
   const response = await cfFetch<{ result?: Array<{ id?: string; value?: unknown }> }>(
     account.auth,
     `/zones/${zoneId}/settings`,
@@ -255,7 +262,7 @@ dnsRouter.get('/domains/:domain/settings', async (c) => {
 dnsRouter.patch('/domains/:domain/settings', async (c) => {
   const userId = c.get('userId')
   const entries = parseSettingsPatch(await readBody(c))
-  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'))
+  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'), zoneHint(c))
   await assertNotDemo(c.env, userId, account.row.id)
   const updated: string[] = []
   const failed: string[] = []
@@ -291,7 +298,7 @@ dnsRouter.patch('/domains/:domain/proxy', async (c) => {
   }
   if (typeof body.proxied !== 'boolean') throw ApiError.badRequest('proxied must be a boolean')
   const recordId = pathId(body.record_id, 'record id')
-  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'))
+  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'), zoneHint(c))
   await assertNotDemo(c.env, userId, account.row.id)
   await cfFetch(account.auth, `/zones/${zoneId}/dns_records/${recordId}`, {
     method: 'PATCH',
@@ -347,7 +354,7 @@ dnsRouter.post('/domains/:domain/purge-cache', async (c) => {
     detail = `purge ${tags.length} tags`
   }
 
-  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'))
+  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'), zoneHint(c))
   await assertNotDemo(c.env, userId, account.row.id)
   const response = await cfFetch<{ result?: { id?: string } }>(
     account.auth,
@@ -370,7 +377,7 @@ dnsRouter.patch('/domains/:domain/status', async (c) => {
   const userId = c.get('userId')
   const body = await readBody(c)
   if (typeof body.paused !== 'boolean') throw ApiError.badRequest('paused must be a boolean')
-  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'))
+  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'), zoneHint(c))
   await assertNotDemo(c.env, userId, account.row.id)
   await cfFetch(account.auth, `/zones/${zoneId}`, { method: 'PATCH', body: { paused: body.paused } })
   await createAuditLog(
@@ -472,7 +479,7 @@ function rulePayload(input: ReturnType<typeof parseRuleInput>): DnsRule {
  * a row without them is fetched once to count. Read-only.
  */
 dnsRouter.get('/domains/:domain/rulesets', async (c) => {
-  const { account, zoneId } = await findDnsZone(c.env, c.get('userId'), c.req.param('domain'))
+  const { account, zoneId } = await findDnsZone(c.env, c.get('userId'), c.req.param('domain'), zoneHint(c))
   const listed = await cfFetch<{
     result?: Array<{ id?: string; phase?: string; name?: string; rules?: unknown[] }>
   }>(account.auth, `/zones/${zoneId}/rulesets`)
@@ -499,7 +506,7 @@ dnsRouter.get('/domains/:domain/rulesets', async (c) => {
 
 dnsRouter.get('/domains/:domain/rules/:phase', async (c) => {
   const phase = parseRulePhase(c.req.param('phase'))
-  const { account, zoneId } = await findDnsZone(c.env, c.get('userId'), c.req.param('domain'))
+  const { account, zoneId } = await findDnsZone(c.env, c.get('userId'), c.req.param('domain'), zoneHint(c))
   const ruleset = await loadRuleset(account, rulesetTarget(account, zoneId, phase))
   return c.json({ rules: ruleset.rules })
 })
@@ -508,7 +515,7 @@ dnsRouter.post('/domains/:domain/rules/:phase', async (c) => {
   const userId = c.get('userId')
   const phase = parseRulePhase(c.req.param('phase'))
   const input = parseRuleInput(await readBody(c))
-  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'))
+  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'), zoneHint(c))
   const target = rulesetTarget(account, zoneId, phase)
   const ruleset = await loadRuleset(account, target)
   const rules = await putRules(account, target, ruleset.rulesetId, [...ruleset.rules, rulePayload(input)])
@@ -529,7 +536,7 @@ dnsRouter.put('/domains/:domain/rules/:phase/:ruleId', async (c) => {
   const phase = parseRulePhase(c.req.param('phase'))
   const ruleId = pathId(c.req.param('ruleId'), 'rule id')
   const input = parseRuleInput(await readBody(c))
-  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'))
+  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'), zoneHint(c))
   const target = rulesetTarget(account, zoneId, phase)
   const ruleset = await loadRuleset(account, target)
   if (!ruleset.rules.some((rule) => rule.id === ruleId)) {
@@ -555,7 +562,7 @@ dnsRouter.delete('/domains/:domain/rules/:phase/:ruleId', async (c) => {
   const userId = c.get('userId')
   const phase = parseRulePhase(c.req.param('phase'))
   const ruleId = pathId(c.req.param('ruleId'), 'rule id')
-  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'))
+  const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'), zoneHint(c))
   await assertNotDemo(c.env, userId, account.row.id)
   const target = rulesetTarget(account, zoneId, phase)
   const ruleset = await loadRuleset(account, target)

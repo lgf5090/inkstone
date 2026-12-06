@@ -54,6 +54,14 @@ const USAGE_LIMITS: Record<UsageKey, { limit: number; isBytes: boolean }> = {
 /** Cloudflare's DNS record count needs one call per zone; beyond this the dashboard shows no total. */
 const MAX_DNS_ZONES = 50
 
+/**
+ * The resource panel is the most expensive read in the app (six lists plus four GraphQL queries).
+ * A short in-isolate cache keeps a reader switching tabs from paying for it twice; the window is
+ * deliberately short, because the counts are a glance and not a ledger.
+ */
+const RESOURCE_CACHE_MS = 30_000
+const resourceCache = new Map<string, { at: number; body: unknown }>()
+
 async function attempt<T>(
   label: string,
   accountName: string,
@@ -122,6 +130,9 @@ async function countDnsRecords(
 }
 
 dashboardRouter.get('/resources', async (c) => {
+  const cacheKey = `${c.get('userId')}:${(c.req.query('accountId') ?? '').trim()}`
+  const cached = resourceCache.get(cacheKey)
+  if (cached && Date.now() - cached.at < RESOURCE_CACHE_MS) return c.json(cached.body)
   const { row, auth, cfAccountId } = await loadAccountForRequest(c)
   const now = new Date()
 
@@ -162,7 +173,9 @@ dashboardRouter.get('/resources', async (c) => {
     value: values[key],
     ...USAGE_LIMITS[key],
   }))
-  return c.json({ accountId: row.id, counts, usage })
+  const body = { accountId: row.id, counts, usage }
+  resourceCache.set(cacheKey, { at: Date.now(), body })
+  return c.json(body)
 })
 
 dashboardRouter.get('/zones', async (c) => {

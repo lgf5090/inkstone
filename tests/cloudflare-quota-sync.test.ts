@@ -168,4 +168,29 @@ describe('the quota sync wave', () => {
     ).bind(TEST_USER, ACCOUNT_A, utcDay()).first<{ count: number }>()
     expect(row?.count).toBe(42)
   })
+
+  it('reuses a recent sync instead of fanning out again', async () => {
+    await seedAccount(bed, TEST_USER, { id: ACCOUNT_A, name: 'Alpha', token: 'ta', accountId: 'cf-a' })
+    await bed.env.DB.prepare(
+      `INSERT INTO cloudflare_quota_usage (user_id, account_id, resource, date, count)
+       VALUES (?, ?, 'ai_neurons', ?, 10)`,
+    )
+      .bind(TEST_USER, ACCOUNT_A, utcDay())
+      .run()
+    let calls = 0
+    stubCloudflare(async () => {
+      calls += 1
+      return Response.json({
+        data: { viewer: { accounts: [{ total: [{ sum: { totalNeurons: 10 } }], byModel: [] }] } },
+      })
+    })
+
+    expect((await bed.app.request('/api/cloudflare/quota', {}, bed.env)).status).toBe(200)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    const first = calls
+    expect(first).toBeGreaterThan(0)
+    expect((await bed.app.request('/api/cloudflare/quota', {}, bed.env)).status).toBe(200)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(calls).toBe(first)
+  })
 })

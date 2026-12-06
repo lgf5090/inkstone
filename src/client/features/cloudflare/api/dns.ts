@@ -159,6 +159,20 @@ function domainPath(domain: string): string {
   return `/dns/domains/${encodeURIComponent(domain)}`
 }
 
+/** What the screen already knows about the zone it has open, so the server need not list every zone. */
+export interface ZoneHint {
+  accountId?: string | null
+  zoneId?: string | null
+}
+
+function zoneQuery(hint?: ZoneHint): string {
+  const params = new URLSearchParams()
+  if (hint?.accountId) params.set('accountId', hint.accountId)
+  if (hint?.zoneId) params.set('zoneId', hint.zoneId)
+  const text = params.toString()
+  return text ? `?${text}` : ''
+}
+
 export const dnsApi = {
   listDomains: () => cfRequest<DnsDomainsResponse>('/dns/domains'),
   createDomains: (input: CreateDomainsInput) =>
@@ -166,21 +180,21 @@ export const dnsApi = {
   deleteDomains: (domains: string[]) =>
     cfRequest<DomainBatchResult>('/dns/domains', { method: 'DELETE', body: { domains } }),
 
-  listRecords: (domain: string) =>
-    cfRequest<{ records: DnsRecord[]; truncated: boolean }>(`${domainPath(domain)}/records`),
-  createRecord: (domain: string, input: RecordInput) =>
-    cfRequest<DnsRecord>(`${domainPath(domain)}/records`, { method: 'POST', body: input }),
-  updateRecord: (domain: string, recordId: string, input: RecordInput) =>
-    cfRequest<DnsRecord>(`${domainPath(domain)}/records/${encodeURIComponent(recordId)}`, {
+  listRecords: (domain: string, hint?: ZoneHint) =>
+    cfRequest<{ records: DnsRecord[]; truncated: boolean }>(`${domainPath(domain)}/records${zoneQuery(hint)}`),
+  createRecord: (domain: string, input: RecordInput, hint?: ZoneHint) =>
+    cfRequest<DnsRecord>(`${domainPath(domain)}/records${zoneQuery(hint)}`, { method: 'POST', body: input }),
+  updateRecord: (domain: string, recordId: string, input: RecordInput, hint?: ZoneHint) =>
+    cfRequest<DnsRecord>(`${domainPath(domain)}/records/${encodeURIComponent(recordId)}${zoneQuery(hint)}`, {
       method: 'PUT',
       body: input,
     }),
-  deleteRecord: (domain: string, recordId: string) =>
-    cfRequest<{ id: string }>(`${domainPath(domain)}/records/${encodeURIComponent(recordId)}`, {
+  deleteRecord: (domain: string, recordId: string, hint?: ZoneHint) =>
+    cfRequest<{ id: string }>(`${domainPath(domain)}/records/${encodeURIComponent(recordId)}${zoneQuery(hint)}`, {
       method: 'DELETE',
     }),
-  updateProxy: (domain: string, recordId: string, proxied: boolean) =>
-    cfRequest<{ success: true }>(`${domainPath(domain)}/proxy`, {
+  updateProxy: (domain: string, recordId: string, proxied: boolean, hint?: ZoneHint) =>
+    cfRequest<{ success: true }>(`${domainPath(domain)}/proxy${zoneQuery(hint)}`, {
       method: 'PATCH',
       body: { record_id: recordId, proxied },
     }),

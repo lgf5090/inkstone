@@ -13,17 +13,19 @@ import { SelectMenu } from '../../../../components/select-menu'
 import { t as uiT } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
 import { cfErrorText } from '../../api/client'
-import { dnsApi, type DnsRecord, type DnsRecordType, type RecordInput } from '../../api/dns'
+import { dnsApi, type DnsRecord, type DnsRecordType, type RecordInput, type ZoneHint } from '../../api/dns'
 import { useCfT } from '../../i18n'
 import { isProxiable, RECORD_TYPE_CHOICES } from './options'
 
 export function RecordDialog({
   domain,
+  hint,
   record,
   onClose,
   onSaved,
 }: {
   domain: string
+  hint?: ZoneHint
   record: DnsRecord | null
   onClose: () => void
   onSaved: () => void
@@ -73,10 +75,10 @@ export function RecordDialog({
     setError('')
     try {
       if (record) {
-        await dnsApi.updateRecord(domain, record.id, input)
+        await dnsApi.updateRecord(domain, record.id, input, hint)
         toast({ title: t('cloudflare.settings.msg.source_saved'), tone: 'success' })
       } else {
-        await dnsApi.createRecord(domain, input)
+        await dnsApi.createRecord(domain, input, hint)
         toast({ title: t('cloudflare.dns.msg.record_added'), tone: 'success' })
       }
       onSaved()

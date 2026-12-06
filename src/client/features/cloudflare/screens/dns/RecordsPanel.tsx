@@ -18,12 +18,21 @@ import { PanelError } from './PanelError'
 import { RecordDialog } from './RecordDialog'
 import { usePanelLoad } from './use-panel-load'
 
-export function RecordsPanel({ domain }: { domain: string }) {
+export function RecordsPanel({
+  domain,
+  accountId,
+  zoneId,
+}: {
+  domain: string
+  accountId?: string
+  zoneId?: string
+}) {
   const t = useCfT()
   const toast = useUi((state) => state.toast)
   const [truncated, setTruncated] = useState(false)
+  const hint = { accountId, zoneId }
   const { data, loading, error, reload, setData } = usePanelLoad(async () => {
-    const listing = await dnsApi.listRecords(domain)
+    const listing = await dnsApi.listRecords(domain, hint)
     setTruncated(listing.truncated)
     return listing.records
   }, domain)
@@ -37,7 +46,7 @@ export function RecordsPanel({ domain }: { domain: string }) {
 
   async function toggleProxy(record: DnsRecord, proxied: boolean): Promise<void> {
     try {
-      await dnsApi.updateProxy(domain, record.id, proxied)
+      await dnsApi.updateProxy(domain, record.id, proxied, hint)
       setData((current) => current?.map((item) => (
         item.id === record.id ? { ...item, proxied } : item
       )) ?? current)
@@ -65,7 +74,7 @@ export function RecordsPanel({ domain }: { domain: string }) {
     })
     if (!ok) return
     try {
-      await dnsApi.deleteRecord(domain, record.id)
+      await dnsApi.deleteRecord(domain, record.id, hint)
       toast({ title: t('cloudflare.dns.msg.record_deleted'), tone: 'success' })
       reload()
     } catch (reason) {
@@ -178,6 +187,7 @@ export function RecordsPanel({ domain }: { domain: string }) {
       {editing && (
         <RecordDialog
           domain={domain}
+          hint={hint}
           record={editing.record}
           onClose={() => setEditing(null)}
           onSaved={() => {

@@ -216,7 +216,9 @@ export function DnsScreen() {
                 />
               </div>
 
-              {tab === 'records' && <RecordsPanel key={zone.name} domain={zone.name} />}
+              {tab === 'records' && (
+                <RecordsPanel key={zone.name} domain={zone.name} accountId={zone.cfAccountId} zoneId={zone.id} />
+              )}
               {tab === 'settings' && <ZoneSettingsPanel key={zone.name} domain={zone.name} />}
               {tab === 'cache' && (
                 <CachePanel

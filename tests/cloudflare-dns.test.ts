@@ -250,6 +250,29 @@ describe('DNS records', () => {
     expect(audit?.detail).toBe('A www')
   })
 
+  it('uses the account/zone hint instead of listing every zone', async () => {
+    await seedAccount(bed, TEST_USER, { id: ACCOUNT_A, name: 'Alpha', token: 'token-a', accountId: 'cf-a' })
+    stubApi({
+      zones: { 'token-a': [zone('zone-a', 'alpha.com')] },
+      handler: ({ method, path }) => {
+        if (method === 'GET' && path === '/zones/zone-a') return cfJson(zone('zone-a', 'alpha.com'))
+        if (method === 'POST' && path === '/zones/zone-a/dns_records') {
+          return cfJson({ id: 'rec-1', type: 'A', name: 'www', content: '203.0.113.10', ttl: 120, proxied: false })
+        }
+        return null
+      },
+    })
+
+    const response = await send(
+      'POST',
+      `/domains/alpha.com/records?accountId=${ACCOUNT_A}&zoneId=zone-a`,
+      { type: 'A', name: 'www', content: '203.0.113.10', ttl: 120 },
+    )
+    expect(response.status).toBe(201)
+    expect(calls.some((call) => call.method === 'GET' && call.path === '/zones')).toBe(false)
+    expect(calls.some((call) => call.method === 'GET' && call.path === '/zones/zone-a')).toBe(true)
+  })
+
   it('rejects malformed records before calling Cloudflare', async () => {
     await seedZones()
     const base = { type: 'A', name: 'www', content: '203.0.113.10', ttl: 120 }

@@ -9,7 +9,11 @@
 import type { Env } from '../env'
 import { accountHasFeature, loadActiveAccounts, setAccountPlan, type CloudflareAccountRow } from './accounts'
 import { normalizePlan, readPlan, type CloudflarePlan } from './subscriptions'
+import { readSetting, setSetting } from './settings'
 import { getAiUsageToday, getWorkersUsageToday, utcDay } from './usage'
+
+const QUOTA_SYNC_KEY = 'quota_synced_at'
+const QUOTA_SYNC_TTL_MS = 60_000
 
 /**
  * The free tier's daily allowances. A plan that is not known to be free gets no limit from this table:
@@ -116,6 +120,12 @@ export async function quotaSummary(env: Env, userId: string): Promise<AccountQuo
  * the failure is logged with the account and the rest of the sync continues.
  */
 export async function syncQuotaFromCloudflare(env: Env, userId: string): Promise<void> {
+  // Opening several dashboard panels in a row used to fan out to every account each time. The stamp
+  // lives in the database, so another isolate and a redeploy see the same freshness window.
+  const now = Date.now()
+  const last = Number(await readSetting(env, userId, QUOTA_SYNC_KEY) ?? 0)
+  if (Number.isFinite(last) && now - last < QUOTA_SYNC_TTL_MS) return
+  await setSetting(env, userId, QUOTA_SYNC_KEY, String(now))
   const accounts = (await loadActiveAccounts(env, userId)).filter(({ row }) => row.cf_account_id)
   // Accounts and products are read concurrently: each GraphQL call can take the full client timeout,
   // and a serial walk made the dashboard wait for every one of them in turn. One account failing

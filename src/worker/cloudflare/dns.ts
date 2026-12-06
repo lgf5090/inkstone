@@ -1,16 +1,15 @@
 /**
  * DNS zones and the shapes their endpoints accept.
  *
- * The reference module resolved a domain by listing every active account's zones on every call, and
- * that is kept: Cloudflare has no "zone by name" lookup, and a cached mapping would go stale exactly
- * when a reader adds or removes a zone. What is not kept is the reference's silent swallowing of
- * per-account failures — a listing keeps the other accounts, while a lookup that could not check
- * every account says so instead of reporting a 404 it cannot prove.
+ * A domain is resolved by the exact name it was asked for. A caller that already knows which account
+ * and zone the screen is showing passes them as a hint, which turns resolution into one zone read
+ * instead of listing every account's zones; the hint is verified, and a stale or wrong one falls back
+ * to the full lookup rather than acting on the wrong zone.
  */
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
-import { cfFetchAll } from './cf-api'
-import { accountHasFeature, loadActiveAccounts, type LoadedAccount } from './accounts'
+import { cfFetch, cfFetchAll } from './cf-api'
+import { accountHasFeature, loadAccount, loadActiveAccounts, type LoadedAccount } from './accounts'
 
 export interface DnsZone {
   id: string
@@ -30,6 +29,12 @@ export interface ZoneTarget {
   account: LoadedAccount
   zoneId: string
   zoneName: string
+}
+
+/** What the screen already knows: the reader's account row id and Cloudflare's zone id. */
+export interface ZoneHint {
+  accountId?: string | null
+  zoneId?: string | null
 }
 
 interface CfZone {
@@ -110,7 +115,33 @@ export async function listDnsZones(env: Env, userId: string): Promise<DnsZoneLis
  * The account and zone id a domain belongs to. Exact name match only; Cloudflare names are already
  * lower-case and a near match would act on the wrong zone.
  */
-export async function findDnsZone(env: Env, userId: string, domain: string): Promise<ZoneTarget> {
+export async function findDnsZone(
+  env: Env,
+  userId: string,
+  domain: string,
+  hint?: ZoneHint,
+): Promise<ZoneTarget> {
+  const hintedAccountId = (hint?.accountId ?? '').trim()
+  const hintedZoneId = (hint?.zoneId ?? '').trim()
+  if (hintedAccountId && hintedZoneId && ZONE_ID_PATTERN.test(hintedZoneId)) {
+    try {
+      const account = await loadAccount(env, userId, hintedAccountId)
+      if (!accountHasFeature(account.row, 'dns') || !account.row.cf_account_id) {
+        throw ApiError.notFound('That domain does not belong to any of your Cloudflare accounts')
+      }
+      const body = await cfFetch<{ result?: CfZone }>(
+        account.auth,
+        `/zones/${encodeURIComponent(hintedZoneId)}`,
+      )
+      if (stringValue(body.result?.name) === domain) {
+        return { account, zoneId: hintedZoneId, zoneName: domain }
+      }
+    } catch (error) {
+      // The screen's hint can be stale (zone moved, token rotated). Verify by name below instead of
+      // turning a stale hint into a failed record save.
+      console.warn('[inkstone] Cloudflare DNS zone hint rejected:', (error as Error)?.message)
+    }
+  }
   const accounts = await listDnsAccounts(env, userId)
   let unreachable = false
   for (const account of accounts) {
