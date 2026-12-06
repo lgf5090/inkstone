@@ -6839,11 +6839,17 @@ const allowed = new Map([
   ["src/client/features/cloudflare/screens/ai/RequestsTab.tsx", [
     "/**\n * The relay's own request log, and the AI workspace's landing view.\n *\n * Cloudflare's AI Gateway logs only exist when a request was explicitly routed through a gateway.\n * This table is the opposite: every request the self-hosted relay served, whichever account answered\n * it, recorded at the moment it finished. It is the first place to look when usage or failures need\n * an explanation.\n */",
   ]],
+  ["src/client/features/cloudflare/screens/ai/RetrievalTab.tsx", [
+    "/**\n * Retrieval helpers: embeddings for indexing and reranking for ordering search results.\n *\n * Both sections are deliberately stateless: paste text, get vectors or scores, copy them elsewhere.\n * A vector preview is truncated because a 1024-dimension vector does not belong in a table cell.\n */",
+  ]],
   ["src/client/features/cloudflare/screens/ai/StatsTab.tsx", [
     "/**\n * The AI statistics tab: five headline numbers, the usage rings, the model ranking and one card per\n * account.\n *\n * The ring pair is the point of the page. The outer ring is how today's neurons divide between the\n * accounts, the inner one is how much of the combined quota that whole is, and the small rings answer\n * the question a reader actually acts on — how close each account is to its own 10,000. The bars rank\n * models across accounts. Every shape is printed with its number beside it: an angle or a length is\n * something a reader may not be able to resolve, and a colour never carries a value on its own.\n */",
     "/** Below this share of the quota an account is comfortable, above it worth a colour. */",
     "/** The two rings: today's neurons split by account, inside the slice of the combined quota they are. */",
     "/** One account's own quota, as a ring with the rate in the middle. */",
+  ]],
+  ["src/client/features/cloudflare/screens/ai/TranscribeTab.tsx", [
+    "/**\n * Speech-to-text through Cloudflare's Whisper model.\n *\n * The browser reads the file as a data URL and sends only the base64 payload; the server owns the\n * upstream request shape and the daily-neuron accounting.\n */",
   ]],
   ["src/client/features/cloudflare/screens/ai/TranslateTab.tsx", [
     "/**\n * The translation tab: a language pair, two panels, and the copy control beside the result.\n *\n * IndicTrans2 only translates out of English, so the pair the tab offers follows the model family\n * rather than a fixed list of both sides.\n */",
@@ -44962,6 +44968,7 @@ const allowed = new Map([
     "/** One chat request's reservation: prompt characters over four, plus the largest reply it may ask for. */",
     "// Reserve before the upstream call so twenty concurrent requests cannot all pass the old",
     "// after-the-fact counter; settling releases the hold and records what was actually used.",
+    "// Embeddings, reranking and speech-to-text",
   ]],
   ["src/worker/routes/cloudflare/ai.ts", [
     "/**\n * `/api/cloudflare/ai` — the numbers behind the AI statistics tab.\n *\n * Cloudflare's GraphQL analytics are the authority for today's neurons. They are also the call most\n * likely to fail while the rest of the module works, so a failed lookup answers the locally counted\n * number with a warning instead of hiding the account: the screen exists to show what is left, and an\n * error there would hide every other account's numbers too.\n */",

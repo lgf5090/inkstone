@@ -103,6 +103,29 @@ export interface AiTranslateResponse {
   data: Array<{ translated_text: string; neurons?: number }>
 }
 
+export interface AiEmbeddingResponse {
+  object: 'list'
+  model: string
+  data: Array<{ object: 'embedding'; index: number; embedding: number[] }>
+  usage: { prompt_tokens: number; total_tokens: number }
+}
+
+export interface AiRerankResult {
+  index: number
+  relevance_score: number
+}
+
+export interface AiRerankResponse {
+  model: string
+  results: AiRerankResult[]
+}
+
+export interface AiTranscriptionResponse {
+  text: string
+  words: Array<{ word: string; start: number; end: number }>
+  model: string
+}
+
 export const aiApi = {
   models: (task: string, accountId?: string) =>
     cfRequest<{ object: 'list'; data: AiModel[] }>(
@@ -119,6 +142,12 @@ export const aiApi = {
     cfRequest<AiAudioResponse>('/v1/audio/speech', { method: 'POST', body, timeoutMs: 300_000 }),
   translate: (body: AiTranslateRequest) =>
     cfRequest<AiTranslateResponse>('/v1/translations', { method: 'POST', body, timeoutMs: 120_000 }),
+  embeddings: (body: { input: string | string[]; model?: string; accountId?: string }) =>
+    cfRequest<AiEmbeddingResponse>('/v1/embeddings', { method: 'POST', body, timeoutMs: 120_000 }),
+  rerank: (body: { query: string; documents: string[]; top_n?: number; accountId?: string }) =>
+    cfRequest<AiRerankResponse>('/v1/rerank', { method: 'POST', body, timeoutMs: 120_000 }),
+  transcribe: (body: { audio: string; language?: string; accountId?: string }) =>
+    cfRequest<AiTranscriptionResponse>('/v1/audio/transcriptions', { method: 'POST', body, timeoutMs: 300_000 }),
 }
 
 /** Parse one SSE chunk payload into the delta fields the chat screen shows. */

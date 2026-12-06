@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Loader2, Play } from 'lucide-react'
 import type { CloudflareAccount, CloudflareQuotaResponse } from '@shared/cloudflare/model'
 import { Button } from '../../../components/primitives'
-import { Field, Input, Segmented } from '../../../components/form'
+import { Checkbox, Field, Input, Segmented, Textarea } from '../../../components/form'
 import { Tabs } from '../../../components/tabs'
 import { SelectMenu } from '../../../components/select-menu'
 import { UsageRing } from '../components/UsageRing'
@@ -70,6 +70,13 @@ export function BrowserRenderScreen() {
   const [filter, setFilter] = useState('')
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
+  const [prompt, setPrompt] = useState('')
+  const [schemaText, setSchemaText] = useState('')
+  const [selectorsText, setSelectorsText] = useState('h1, h2, p')
+  const [snapshotFormats, setSnapshotFormats] = useState<string[]>(['content', 'screenshot'])
+  const [crawlLimit, setCrawlLimit] = useState('20')
+  const [crawlDepth, setCrawlDepth] = useState('2')
+  const [crawlResult, setCrawlResult] = useState<unknown>(null)
 
   async function refreshUsage(): Promise<void> {
     const [accountPage, quotaPage] = await Promise.all([browserRenderApi.accounts(), browserRenderApi.quota()])
@@ -108,12 +115,31 @@ export function BrowserRenderScreen() {
     setRunning(true)
     setError('')
     setResult(null)
+    setCrawlResult(null)
     try {
+      let schema: Record<string, unknown> | undefined
+      if (mode === 'json' && schemaText.trim()) {
+        try {
+          const parsed = JSON.parse(schemaText) as unknown
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object')
+          schema = parsed as Record<string, unknown>
+        } catch {
+          setError(t('cloudflare.browser_render.schema_invalid'))
+          setRunning(false)
+          return
+        }
+      }
+      const selectors = selectorsText.split(/[\n,]+/).map((item) => item.trim()).filter(Boolean)
       const next = await browserRenderApi.render({
         url: url.trim(),
         mode,
         browser,
         ...(accountId ? { accountId } : {}),
+        ...(mode === 'json' && prompt.trim() ? { prompt: prompt.trim() } : {}),
+        ...(mode === 'json' && schema ? { schema } : {}),
+        ...(mode === 'scrape' ? { selectors } : {}),
+        ...(mode === 'snapshot' ? { formats: snapshotFormats } : {}),
+        ...(mode === 'crawl' ? { limit: Number(crawlLimit) || 20, depth: Number(crawlDepth) || 2 } : {}),
       })
       setResult(next)
       toast({ title: t('cloudflare.browser_render.render_complete', { time: next.duration.toFixed(1) }), tone: 'success' })
@@ -124,6 +150,16 @@ export function BrowserRenderScreen() {
       toast({ title: cfErrorText(failure), tone: 'danger' })
     } finally {
       setRunning(false)
+    }
+  }
+
+  async function refreshCrawl(): Promise<void> {
+    if (!result?.jobId || !result.accountId) return
+    try {
+      const body = await browserRenderApi.crawlStatus(result.jobId, result.accountId)
+      setCrawlResult(body.result)
+    } catch (failure) {
+      setError(cfErrorText(failure))
     }
   }
 
@@ -196,6 +232,48 @@ export function BrowserRenderScreen() {
               {t('cloudflare.browser_render.start_render')}
             </Button>
           </div>
+          {mode === 'json' ? (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <Field label={t('cloudflare.browser_render.json_prompt')} hint={t('cloudflare.browser_render.json_prompt_hint')}>
+                <Textarea value={prompt} rows={4} onChange={(event) => setPrompt(event.target.value)} placeholder={t('cloudflare.browser_render.json_prompt_placeholder')} />
+              </Field>
+              <Field label={t('cloudflare.browser_render.json_schema')} hint={t('cloudflare.browser_render.json_schema_hint')}>
+                <Textarea value={schemaText} rows={4} className="font-mono text-[length:var(--text-11)]" onChange={(event) => setSchemaText(event.target.value)} placeholder={t('cloudflare.browser_render.json_schema_placeholder')} />
+              </Field>
+            </div>
+          ) : null}
+          {mode === 'scrape' ? (
+            <Field label={t('cloudflare.browser_render.scrape_selectors')} hint={t('cloudflare.browser_render.scrape_selectors_hint')}>
+              <Input value={selectorsText} onChange={(event) => setSelectorsText(event.target.value)} className="font-mono text-[length:var(--text-11)]" />
+            </Field>
+          ) : null}
+          {mode === 'snapshot' ? (
+            <div>
+              <p className="mb-1 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('cloudflare.browser_render.snapshot_formats')}</p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                {['content', 'screenshot', 'markdown', 'accessibilityTree'].map((format) => (
+                  <Checkbox
+                    key={format}
+                    checked={snapshotFormats.includes(format)}
+                    onChange={(next) => setSnapshotFormats((current) => (
+                      next ? [...current, format] : current.filter((item) => item !== format)
+                    ))}
+                    label={format}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {mode === 'crawl' ? (
+            <div className="flex flex-wrap gap-3">
+              <Field label={t('cloudflare.browser_render.crawl_limit')}>
+                <Input type="number" min={1} max={500} className="w-32" value={crawlLimit} onChange={(event) => setCrawlLimit(event.target.value)} />
+              </Field>
+              <Field label={t('cloudflare.browser_render.crawl_depth')}>
+                <Input type="number" min={0} max={10} className="w-32" value={crawlDepth} onChange={(event) => setCrawlDepth(event.target.value)} />
+              </Field>
+            </div>
+          ) : null}
           {error && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{error}</p>}
         </div>
 
@@ -284,6 +362,41 @@ export function BrowserRenderScreen() {
                 </div>
               </div>
             )}
+            {result.json !== undefined && (
+              <div>
+                <h2 className="mb-1 text-[length:var(--text-14)] font-medium text-[var(--text-primary)]">{t('cloudflare.browser_render.json_result')}</h2>
+                <pre className="max-h-96 overflow-auto rounded-[var(--r-md)] bg-[var(--bg-inset)] p-3 font-mono text-[length:var(--text-11-5)]">{JSON.stringify(result.json, null, 2)}</pre>
+              </div>
+            )}
+            {result.scrape !== undefined && (
+              <div>
+                <h2 className="mb-1 text-[length:var(--text-14)] font-medium text-[var(--text-primary)]">{t('cloudflare.browser_render.scrape_result')}</h2>
+                <pre className="max-h-96 overflow-auto rounded-[var(--r-md)] bg-[var(--bg-inset)] p-3 font-mono text-[length:var(--text-11-5)]">{JSON.stringify(result.scrape, null, 2)}</pre>
+              </div>
+            )}
+            {result.accessibilityTree !== undefined && (
+              <div>
+                <h2 className="mb-1 text-[length:var(--text-14)] font-medium text-[var(--text-primary)]">{t('cloudflare.browser_render.accessibility_tree')}</h2>
+                <pre className="max-h-96 overflow-auto rounded-[var(--r-md)] bg-[var(--bg-inset)] p-3 font-mono text-[length:var(--text-11-5)]">{JSON.stringify(result.accessibilityTree, null, 2)}</pre>
+              </div>
+            )}
+            {result.snapshot !== undefined && (
+              <div>
+                <h2 className="mb-1 text-[length:var(--text-14)] font-medium text-[var(--text-primary)]">{t('cloudflare.browser_render.snapshot_result')}</h2>
+                <pre className="max-h-96 overflow-auto rounded-[var(--r-md)] bg-[var(--bg-inset)] p-3 font-mono text-[length:var(--text-11-5)]">{JSON.stringify(result.snapshot, null, 2)}</pre>
+              </div>
+            )}
+            {result.jobId ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[length:var(--text-12)]">{t('cloudflare.browser_render.crawl_job')}: {result.jobId}</span>
+                  <Button size="sm" variant="secondary" onClick={() => void refreshCrawl()}>{t('cloudflare.browser_render.crawl_refresh')}</Button>
+                </div>
+                {crawlResult !== null ? (
+                  <pre className="max-h-96 overflow-auto rounded-[var(--r-md)] bg-[var(--bg-inset)] p-3 font-mono text-[length:var(--text-11-5)]">{JSON.stringify(crawlResult, null, 2)}</pre>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         )}
 

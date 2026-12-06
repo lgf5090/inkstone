@@ -42,9 +42,9 @@ export const CLOUDFLARE_SCREENS: readonly CloudflareScreen[] = [
   'settings',
 ]
 
-export type CloudflareAiTab = 'requests' | 'stats' | 'chat' | 'image' | 'audio' | 'translate' | 'gateway' | 'platform'
+export type CloudflareAiTab = 'requests' | 'stats' | 'chat' | 'image' | 'audio' | 'transcribe' | 'retrieval' | 'translate' | 'gateway' | 'platform'
 
-export const CLOUDFLARE_AI_TABS: readonly CloudflareAiTab[] = ['requests', 'stats', 'chat', 'image', 'audio', 'translate', 'gateway', 'platform']
+export const CLOUDFLARE_AI_TABS: readonly CloudflareAiTab[] = ['requests', 'stats', 'chat', 'image', 'audio', 'transcribe', 'retrieval', 'translate', 'gateway', 'platform']
 
 export interface CloudflareAddress {
   screen: CloudflareScreen

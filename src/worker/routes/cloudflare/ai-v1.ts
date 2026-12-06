@@ -1182,3 +1182,190 @@ aiV1Router.post('/translations', async (c) => {
 
   return c.json(result)
 })
+
+// ---------------------------------------------------------------------------------------------
+// Embeddings, reranking and speech-to-text
+// ---------------------------------------------------------------------------------------------
+
+const EMBEDDING_MODELS = new Set([
+  '@cf/baai/bge-small-en-v1.5',
+  '@cf/baai/bge-base-en-v1.5',
+  '@cf/baai/bge-large-en-v1.5',
+  '@cf/baai/bge-m3',
+])
+const RERANK_MODEL = '@cf/baai/bge-reranker-base'
+const TRANSCRIBE_MODEL = '@cf/openai/whisper-large-v3-turbo'
+
+function embeddingModel(value: unknown): string {
+  if (value === undefined || value === null || value === '') return '@cf/baai/bge-small-en-v1.5'
+  if (typeof value !== 'string' || !EMBEDDING_MODELS.has(value)) {
+    throw ApiError.badRequest(`model must be one of ${[...EMBEDDING_MODELS].join(', ')}`)
+  }
+  return value
+}
+
+function estimateTextNeurons(chars: number): number {
+  return Math.max(1, Math.ceil(chars / 1000))
+}
+
+aiV1Router.post('/embeddings', async (c) => {
+  const userId = c.get('userId')
+  const body = await readJsonBody(c)
+  const model = embeddingModel(body.model)
+  const rawInput = body.input
+  const texts = Array.isArray(rawInput)
+    ? rawInput.map((item) => readText(item, 'input', MAX_TTS_CHARS))
+    : [readText(rawInput, 'input', MAX_TTS_CHARS)]
+  if (texts.length === 0) throw ApiError.badRequest('input must contain at least one string')
+  if (texts.length > 100) throw ApiError.badRequest('input may contain at most 100 strings')
+  const totalChars = texts.reduce((sum, text) => sum + text.length, 0)
+  const neurons = estimateTextNeurons(totalChars)
+  const rid = newId().slice(0, 8)
+
+  const result = await runWithAiAccount(c.env, userId, readAccountId(body.accountId), model, neurons, async (account) => {
+    const response = await postJson(account, runPath(account, model), { text: texts }, NON_STREAM_TIMEOUT_MS)
+    if (!response.ok) {
+      return { ok: false, failure: { status: response.status, body: await response.text() } }
+    }
+    let parsed: unknown
+    try {
+      parsed = await response.json()
+    } catch {
+      throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare answered with something that is not JSON')
+    }
+    const first = asRecord(parsed) ?? {}
+    const inner = asRecord(first.result) ?? {}
+    const data = Array.isArray(inner.data) ? inner.data : Array.isArray(first.data) ? first.data : null
+    if (!data) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare returned no embeddings')
+    await incrementQuota(c.env, userId, account.row.id, 'ai_neurons', neurons)
+    await createAuditLog(
+      c.env,
+      userId,
+      account.row.id,
+      'ai_embeddings',
+      model,
+      `[${rid}] inputs=${texts.length} chars=${totalChars} neurons=${neurons}`,
+      'success',
+    )
+    return {
+      ok: true,
+      neurons,
+      value: {
+        object: 'list',
+        model,
+        data: data.map((embedding, index) => ({ object: 'embedding', index, embedding })),
+        usage: { prompt_tokens: totalChars, total_tokens: totalChars },
+      },
+    }
+  })
+
+  return c.json(result)
+})
+
+aiV1Router.post('/rerank', async (c) => {
+  const userId = c.get('userId')
+  const body = await readJsonBody(c)
+  const query = readText(body.query, 'query', MAX_TTS_CHARS)
+  if (!Array.isArray(body.documents) || body.documents.length === 0 || body.documents.length > 100) {
+    throw ApiError.badRequest('documents must be an array of 1 to 100 strings')
+  }
+  const documents = body.documents.map((item) => readText(item, 'document', MAX_TTS_CHARS))
+  const topN = body.top_n === undefined ? documents.length : Number(body.top_n)
+  if (!Number.isInteger(topN) || topN < 1 || topN > documents.length) {
+    throw ApiError.badRequest('top_n must be an integer between 1 and the number of documents')
+  }
+  const neurons = estimateTextNeurons(query.length + documents.reduce((sum, text) => sum + text.length, 0))
+  const rid = newId().slice(0, 8)
+
+  const result = await runWithAiAccount(c.env, userId, readAccountId(body.accountId), RERANK_MODEL, neurons, async (account) => {
+    const response = await postJson(
+      account,
+      runPath(account, RERANK_MODEL),
+      { query, contexts: documents.map((text) => ({ text })) },
+      NON_STREAM_TIMEOUT_MS,
+    )
+    if (!response.ok) {
+      return { ok: false, failure: { status: response.status, body: await response.text() } }
+    }
+    let parsed: unknown
+    try {
+      parsed = await response.json()
+    } catch {
+      throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare answered with something that is not JSON')
+    }
+    const first = asRecord(parsed) ?? {}
+    const inner = asRecord(first.result) ?? {}
+    const scores = Array.isArray(inner.response)
+      ? inner.response
+      : Array.isArray(first.response)
+        ? first.response
+        : null
+    if (!scores) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare returned no reranking scores')
+    const results = scores
+      .map((entry) => {
+        const row = asRecord(entry) ?? {}
+        return { index: Number(row.id), relevance_score: Number(row.score) }
+      })
+      .filter((row) => Number.isInteger(row.index) && row.index >= 0 && row.index < documents.length)
+      .sort((a, b) => b.relevance_score - a.relevance_score)
+      .slice(0, topN)
+    await incrementQuota(c.env, userId, account.row.id, 'ai_neurons', neurons)
+    await createAuditLog(
+      c.env,
+      userId,
+      account.row.id,
+      'ai_rerank',
+      RERANK_MODEL,
+      `[${rid}] documents=${documents.length} top_n=${topN} neurons=${neurons}`,
+      'success',
+    )
+    return { ok: true, neurons, value: { model: RERANK_MODEL, results } }
+  })
+
+  return c.json(result)
+})
+
+aiV1Router.post('/audio/transcriptions', async (c) => {
+  const userId = c.get('userId')
+  const body = await readJsonBody(c)
+  const audio = readText(body.audio, 'audio', 28 * 1024 * 1024)
+  const language = readOptionalText(body.language, 'language', 16)
+  const neurons = 50
+  const rid = newId().slice(0, 8)
+
+  const result = await runWithAiAccount(c.env, userId, readAccountId(body.accountId), TRANSCRIBE_MODEL, neurons, async (account) => {
+    const response = await postJson(
+      account,
+      runPath(account, TRANSCRIBE_MODEL),
+      { audio, ...(language ? { language } : {}) },
+      NON_STREAM_TIMEOUT_MS,
+    )
+    if (!response.ok) {
+      return { ok: false, failure: { status: response.status, body: await response.text() } }
+    }
+    let parsed: unknown
+    try {
+      parsed = await response.json()
+    } catch {
+      throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare answered with something that is not JSON')
+    }
+    const first = asRecord(parsed) ?? {}
+    const inner = asRecord(first.result) ?? {}
+    const text = typeof inner.text === 'string' ? inner.text : typeof first.text === 'string' ? first.text : ''
+    if (!text) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare returned no transcription')
+    const words = Array.isArray(inner.words) ? inner.words : Array.isArray(first.words) ? first.words : []
+    await incrementQuota(c.env, userId, account.row.id, 'ai_neurons', neurons)
+    await createAuditLog(
+      c.env,
+      userId,
+      account.row.id,
+      'ai_transcription',
+      TRANSCRIBE_MODEL,
+      `[${rid}] chars=${audio.length} language=${language ?? 'auto'} neurons=${neurons}`,
+      'success',
+    )
+    return { ok: true, neurons, value: { text, words, model: TRANSCRIBE_MODEL } }
+  })
+
+  return c.json(result)
+})

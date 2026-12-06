@@ -21,6 +21,8 @@ import { StatsTab } from './ai/StatsTab'
 import { ChatTab } from './ai/ChatTab'
 import { ImageTab } from './ai/ImageTab'
 import { AudioTab } from './ai/AudioTab'
+import { TranscribeTab } from './ai/TranscribeTab'
+import { RetrievalTab } from './ai/RetrievalTab'
 import { TranslateTab } from './ai/TranslateTab'
 import { GatewayTab } from './ai/GatewayTab'
 import { PlatformGatewayTab } from './ai/PlatformGatewayTab'
@@ -31,6 +33,8 @@ const TAB_LABELS: Record<CloudflareAiTab, CloudflareMessageKey> = {
   chat: 'cloudflare.ai_tabs.chat',
   image: 'cloudflare.ai_tabs.image',
   audio: 'cloudflare.ai_tabs.audio',
+  transcribe: 'cloudflare.ai_tabs.transcribe',
+  retrieval: 'cloudflare.ai_tabs.retrieval',
   translate: 'cloudflare.ai_tabs.translate',
   gateway: 'cloudflare.ai_tabs.gateway',
   platform: 'cloudflare.ai_tabs.platform',
@@ -41,6 +45,8 @@ function AiTabPanel({ tab }: { tab: CloudflareAiTab }) {
     case 'chat': return <ChatTab />
     case 'image': return <ImageTab />
     case 'audio': return <AudioTab />
+    case 'transcribe': return <TranscribeTab />
+    case 'retrieval': return <RetrievalTab />
     case 'translate': return <TranslateTab />
     case 'gateway': return <GatewayTab />
     case 'platform': return <PlatformGatewayTab />

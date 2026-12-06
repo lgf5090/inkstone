@@ -13,7 +13,7 @@ import { accountHasFeature, loadActiveAccounts, loadAccount, type CloudflareAcco
 import { cfFetchRaw } from './cf-api'
 import { incrementQuota, setExhausted, getQuotaForAccount, getQuotaToday, QUOTA_LIMITS } from './quota'
 
-export const RENDER_MODES = ['screenshot', 'content', 'markdown', 'pdf', 'links'] as const
+export const RENDER_MODES = ['screenshot', 'content', 'markdown', 'pdf', 'links', 'json', 'scrape', 'snapshot', 'accessibility-tree', 'crawl'] as const
 export type RenderMode = typeof RENDER_MODES[number]
 
 export const RENDER_BROWSERS = ['chrome', 'kitesurf'] as const
@@ -28,6 +28,11 @@ export interface RenderResult {
   html?: string
   markdown?: string
   links?: unknown
+  json?: unknown
+  scrape?: unknown
+  snapshot?: unknown
+  accessibilityTree?: unknown
+  jobId?: string
 }
 
 export interface RenderInput {
@@ -35,6 +40,12 @@ export interface RenderInput {
   mode: RenderMode
   browser: RenderBrowser
   accountId?: string
+  prompt?: string
+  schema?: Record<string, unknown>
+  selectors?: string[]
+  formats?: string[]
+  limit?: number
+  depth?: number
 }
 
 const TOKEN_INTERVAL_MS = 10_000
@@ -153,12 +164,29 @@ export async function renderPage(
   if (!cfAccountId) throw ApiError.badRequest('This account has no Cloudflare account id')
   const query = input.browser === 'kitesurf' ? '?browser=kitesurf' : ''
   const started = Date.now()
+  const body: Record<string, unknown> = { url: input.url }
+  if (input.mode === 'json') {
+    if (input.prompt) body.prompt = input.prompt
+    if (input.schema) body.response_format = { type: 'json_schema', json_schema: input.schema }
+  }
+  if (input.mode === 'scrape') {
+    body.elements = (input.selectors ?? ['body']).map((selector) => ({ selector }))
+  }
+  if (input.mode === 'snapshot') {
+    body.formats = input.formats && input.formats.length > 0 ? input.formats : ['content', 'screenshot']
+  }
+  if (input.mode === 'accessibility-tree') body.interestingOnly = true
+  if (input.mode === 'crawl') {
+    if (input.limit !== undefined) body.limit = input.limit
+    if (input.depth !== undefined) body.depth = input.depth
+    body.formats = input.formats && input.formats.length > 0 ? input.formats : ['markdown']
+  }
   const response = await cfFetchRaw(
     account.auth,
     `/accounts/${cfAccountId}/browser-rendering/${input.mode}${query}`,
     {
       method: 'POST',
-      body: { url: input.url },
+      body,
       timeoutMs: 300_000,
     },
   )
@@ -205,6 +233,31 @@ export async function renderPage(
     case 'links': {
       const json = await response.json() as { result?: unknown }
       result.links = json.result ?? json
+      break
+    }
+    case 'json': {
+      const json = await response.json() as { result?: unknown }
+      result.json = json.result ?? json
+      break
+    }
+    case 'scrape': {
+      const json = await response.json() as { result?: unknown }
+      result.scrape = json.result ?? json
+      break
+    }
+    case 'snapshot': {
+      const json = await response.json() as { result?: unknown }
+      result.snapshot = json.result ?? json
+      break
+    }
+    case 'accessibility-tree': {
+      const json = await response.json() as { result?: unknown }
+      result.accessibilityTree = json.result ?? json
+      break
+    }
+    case 'crawl': {
+      const json = await response.json() as { result?: unknown }
+      result.jobId = typeof json.result === 'string' ? json.result : ''
       break
     }
   }
