@@ -194,6 +194,71 @@ describe('scheduled tasks', () => {
     }
   })
 
+  it('lets only one of two racing isolates claim the same minute', async () => {
+    const bed = await makeCloudflareBed()
+    stubCloudflareForTasks()
+    const id = await createTask(bed.env, TEST_USER, { name: 'Race', type: 'quota_report', cron: '* * * * *' })
+    const fire = Date.UTC(2026, 9, 27, 9, 41, 0)
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(fire)
+      await Promise.all([
+        runDueCloudflareTasks(bed.env, fire),
+        runDueCloudflareTasks(bed.env, fire),
+      ])
+      expect((await listExecutions(bed.env, TEST_USER, id)).length).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not let one reader’s long task list starve another reader', async () => {
+    const bed = await makeCloudflareBed()
+    stubCloudflareForTasks()
+    const otherUser = 'o'.repeat(26)
+    for (let index = 0; index < 55; index += 1) {
+      await createTask(bed.env, TEST_USER, { name: `Mine ${index}`, type: 'quota_report', cron: '* * * * *' })
+    }
+    const theirs = await createTask(bed.env, otherUser, { name: 'Theirs', type: 'quota_report', cron: '* * * * *' })
+    const fire = Date.UTC(2026, 9, 27, 9, 41, 0)
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(fire)
+      await runDueCloudflareTasks(bed.env, fire)
+      expect((await listExecutions(bed.env, otherUser, theirs)).length).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('pages a large D1 table and reports the row-limit truncation', async () => {
+    const bed = await makeCloudflareBed()
+    const { id: accountId } = await seedAccount(bed, TEST_USER)
+    stubCloudflare((url, init) => {
+      if (!url.pathname.endsWith('/query')) return new Response('not found', { status: 404 })
+      const sql = (JSON.parse(String(init?.body ?? '{}')) as { sql?: string }).sql ?? ''
+      if (sql.includes('sqlite_master')) return cfJson([{ results: [{ name: 'big' }] }])
+      const limit = Number(/LIMIT (\d+)/.exec(sql)?.[1] ?? 0)
+      const offset = Number(/OFFSET (\d+)/.exec(sql)?.[1] ?? 0)
+      const count = Math.min(limit, Math.max(0, 6_000 - offset))
+      return cfJson([{ results: Array.from({ length: count }, (_, index) => ({ id: offset + index })) }])
+    })
+    const id = await createTask(bed.env, TEST_USER, {
+      name: 'Big D1',
+      type: 'd1_backup',
+      cron: '0 2 * * *',
+      config: { account_id: accountId, database_id: 'db-1' },
+    })
+    const result = await runTaskNow(bed.env, TEST_USER, id)
+    expect(result.status).toBe('success')
+    expect(result.detail).toContain('row limit reached for big')
+    const key = [...bed.files.objects.keys()].find((entry) => entry.endsWith('/big.jsonl'))
+    expect(key).toBeDefined()
+    const body = new TextDecoder().decode(bed.files.objects.get(key!))
+    expect(body).toContain('"id":4999')
+    expect(body).not.toContain('"id":5000')
+  })
+
   it('keeps a reader’s tasks out of another reader’s list', async () => {
     const bed = await makeCloudflareBed()
     await createTask(bed.env, TEST_USER, { name: 'Mine', type: 'quota_report', cron: '0 0 * * *' })

@@ -103,6 +103,16 @@ export const CLOUDFLARE_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_cloudflare_task_execution_task
     ON cloudflare_task_execution(user_id, task_id, started_at DESC)`,
 
+  // One row per task per wall-clock minute. The primary key is what makes two isolates racing on the
+  // same cron fire produce exactly one execution: the loser's INSERT OR IGNORE changes zero rows.
+  `CREATE TABLE IF NOT EXISTS cloudflare_task_claim (
+    user_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    minute_start INTEGER NOT NULL,
+    claimed_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, task_id, minute_start)
+  )`,
+
   `CREATE TABLE IF NOT EXISTS cloudflare_catalog_source (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -158,6 +168,7 @@ export const CLOUDFLARE_REQUIRED_TABLES: readonly string[] = [
   'cloudflare_log',
   'cloudflare_scheduled_task',
   'cloudflare_task_execution',
+  'cloudflare_task_claim',
   'cloudflare_catalog_source',
   'cloudflare_chat_session',
   'cloudflare_chat_message',
@@ -189,6 +200,7 @@ export const CLOUDFLARE_REQUIRED_COLUMNS: Readonly<Record<string, readonly strin
   cloudflare_log: ['id', 'user_id', 'account_id', 'action', 'target', 'detail', 'status', 'created_at'],
   cloudflare_scheduled_task: ['id', 'user_id', 'name', 'type', 'cron', 'config', 'enabled', 'created_at', 'updated_at'],
   cloudflare_task_execution: ['id', 'user_id', 'task_id', 'status', 'detail', 'started_at', 'finished_at'],
+  cloudflare_task_claim: ['user_id', 'task_id', 'minute_start', 'claimed_at'],
   cloudflare_catalog_source: ['id', 'user_id', 'url', 'name', 'is_default', 'enabled', 'last_synced', 'last_status', 'last_error', 'etag', 'created_at'],
   cloudflare_chat_session: ['id', 'user_id', 'title', 'pinned', 'favorite', 'created_at', 'updated_at'],
   cloudflare_chat_message: ['id', 'user_id', 'session_id', 'role', 'content', 'created_at'],

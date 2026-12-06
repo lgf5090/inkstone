@@ -55,8 +55,13 @@ export interface TaskExecution {
 
 const CLEANUP_BATCH = 100
 const KV_BATCH = 1000
-const BACKUP_ROW_LIMIT = 5_000
+/** One page of a D1 table; the backup walks pages instead of silently stopping at the first one. */
+const BACKUP_PAGE_SIZE = 1_000
+/** A per-table ceiling so one enormous table cannot exhaust the Worker's memory or the R2 write budget. */
+const BACKUP_MAX_ROWS_PER_TABLE = 5_000
 const BACKUP_TABLE_LIMIT = 20
+const CRON_MAX_TASKS = 100
+const CRON_CLAIM_RETENTION_MS = 7 * 24 * 60 * 60_000
 
 function parseConfig(task: CloudflareTask): TaskConfig {
   if (!task.config) return {}
@@ -253,23 +258,81 @@ async function runD1Backup(env: Env, task: CloudflareTask, config: TaskConfig): 
     auth, row.cf_account_id, databaseId,
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name",
   )
-  const names = tables.map((entry) => entry.name).filter((name): name is string => Boolean(name)).slice(0, BACKUP_TABLE_LIMIT)
+  const allNames = tables.map((entry) => entry.name).filter((name): name is string => Boolean(name))
+  const names = allNames.slice(0, BACKUP_TABLE_LIMIT)
   const day = utcDay()
   let exported = 0
   let rows = 0
+  const truncated: string[] = []
   for (const name of names) {
     const escaped = name.replaceAll('"', '""')
-    const data = await d1Query<Record<string, unknown>>(auth, row.cf_account_id, databaseId, `SELECT * FROM "${escaped}" LIMIT ${BACKUP_ROW_LIMIT}`)
-    const body = data.map((entry) => JSON.stringify(entry)).join('\n')
+    let offset = 0
+    let body = ''
+    let tableTruncated = false
+    for (;;) {
+      const page = await backupPage(auth, row.cf_account_id, databaseId, escaped, offset)
+      if (page.length === 0) break
+      body += `${page.map((entry) => JSON.stringify(entry)).join('\n')}\n`
+      rows += page.length
+      offset += page.length
+      if (page.length < BACKUP_PAGE_SIZE) break
+      if (offset >= BACKUP_MAX_ROWS_PER_TABLE) {
+        const more = await d1Query<Record<string, unknown>>(
+          auth,
+          row.cf_account_id,
+          databaseId,
+          `SELECT * FROM "${escaped}" LIMIT 1 OFFSET ${offset}`,
+        )
+        tableTruncated = more.length > 0
+        break
+      }
+    }
+    if (tableTruncated) truncated.push(name)
     await env.FILES.put(
       `cloudflare/d1-backups/${databaseId}/${day}/${name}.jsonl`,
       body,
       { httpMetadata: { contentType: 'application/x-ndjson' } },
     )
     exported += 1
-    rows += data.length
   }
-  return `Backed up ${exported} tables (${rows} rows) to cloudflare/d1-backups/${databaseId}/${day}/`
+  const tableNote = allNames.length > names.length
+    ? ` (table list truncated at ${BACKUP_TABLE_LIMIT})`
+    : ''
+  const rowNote = truncated.length > 0
+    ? `; row limit reached for ${truncated.join(', ')}`
+    : ''
+  return `Backed up ${exported} tables (${rows} rows) to cloudflare/d1-backups/${databaseId}/${day}/${tableNote}${rowNote}`
+}
+
+/**
+ * One page of a table, ordered by rowid when the table has one.
+ *
+ * D1 tables normally do; a WITHOUT ROWID table refuses the order, and the plain page is still the
+ * best available answer for a backup.
+ */
+async function backupPage(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  databaseId: string,
+  escapedTable: string,
+  offset: number,
+): Promise<Array<Record<string, unknown>>> {
+  try {
+    return await d1Query<Record<string, unknown>>(
+      auth,
+      cfAccountId,
+      databaseId,
+      `SELECT * FROM "${escapedTable}" ORDER BY rowid LIMIT ${BACKUP_PAGE_SIZE} OFFSET ${offset}`,
+    )
+  } catch (error) {
+    if (!/rowid/i.test((error as Error)?.message ?? '')) throw error
+    return await d1Query<Record<string, unknown>>(
+      auth,
+      cfAccountId,
+      databaseId,
+      `SELECT * FROM "${escapedTable}" LIMIT ${BACKUP_PAGE_SIZE} OFFSET ${offset}`,
+    )
+  }
 }
 
 async function runR2Cleanup(env: Env, task: CloudflareTask, config: TaskConfig): Promise<string> {
@@ -344,26 +407,58 @@ async function d1Query<T>(auth: CloudflareAuth, cfAccountId: string, databaseId:
 /**
  * The every-minute entry point: run the tasks whose expression includes this minute.
  *
- * A task already executed in this minute is skipped, so a retried cron fire (or two isolates racing)
- * cannot double-run it. One task failing never stops the next: each has its own execution row saying
- * what happened.
+ * The execution read keeps a manual run from being repeated by cron in the same minute; the claim row
+ * is what makes two isolates racing on that minute agree on one winner. Tasks are interleaved by
+ * reader rather than taken in creation order, so one reader with a long list cannot starve the rest.
  */
 export async function runDueCloudflareTasks(env: Env, scheduledTime: number): Promise<void> {
   const now = new Date(scheduledTime)
   // The claim is against the wall-clock minute the run happens in, not the fire's timestamp: the two
   // can differ when a retried event arrives late, and the run is what must not happen twice.
   const minuteStart = Math.floor(Date.now() / 60_000) * 60_000
+  await env.DB.prepare('DELETE FROM cloudflare_task_claim WHERE minute_start < ?')
+    .bind(minuteStart - CRON_CLAIM_RETENTION_MS)
+    .run()
   const due = await env.DB.prepare(
-    'SELECT * FROM cloudflare_scheduled_task WHERE enabled = 1 ORDER BY created_at ASC LIMIT 50',
+    'SELECT * FROM cloudflare_scheduled_task WHERE enabled = 1 ORDER BY created_at ASC LIMIT 1000',
   ).all<CloudflareTask>()
-  for (const task of due.results ?? []) {
-    if (!cronMatches(task.cron, now)) continue
+  const matching = (due.results ?? []).filter((task) => cronMatches(task.cron, now))
+  for (const task of interleaveByUser(matching, CRON_MAX_TASKS)) {
     const already = await env.DB.prepare(
       'SELECT id FROM cloudflare_task_execution WHERE user_id = ? AND task_id = ? AND started_at >= ? LIMIT 1',
     )
       .bind(task.user_id, task.id, minuteStart)
       .first<{ id: string }>()
     if (already) continue
+    const claimed = await env.DB.prepare(
+      `INSERT OR IGNORE INTO cloudflare_task_claim (user_id, task_id, minute_start, claimed_at)
+       VALUES (?, ?, ?, ?)`,
+    ).bind(task.user_id, task.id, minuteStart, Date.now()).run()
+    if ((claimed.meta.changes ?? 0) === 0) continue
     await executeTask(env, task)
   }
+}
+
+/** One task per reader per round, so a long list from one reader cannot fill the whole minute. */
+function interleaveByUser(tasks: CloudflareTask[], limit: number): CloudflareTask[] {
+  const queues = new Map<string, CloudflareTask[]>()
+  for (const task of tasks) {
+    const queue = queues.get(task.user_id)
+    if (queue) queue.push(task)
+    else queues.set(task.user_id, [task])
+  }
+  const ordered: CloudflareTask[] = []
+  const pending = [...queues.values()]
+  while (ordered.length < limit) {
+    let took = false
+    for (const queue of pending) {
+      const next = queue.shift()
+      if (!next) continue
+      ordered.push(next)
+      took = true
+      if (ordered.length >= limit) break
+    }
+    if (!took) break
+  }
+  return ordered
 }

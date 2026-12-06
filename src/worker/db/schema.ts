@@ -6232,6 +6232,20 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     skipIfColumnExists: { table: 'cloudflare_account', column: 'plan' },
     statements: [`ALTER TABLE cloudflare_account ADD COLUMN plan TEXT NOT NULL DEFAULT ''`],
   },
+  {
+    // The cron claim is a real row, not a read-then-write check: the primary key lets two isolates
+    // racing on the same minute agree on exactly one winner.
+    version: 575,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS cloudflare_task_claim (
+        user_id TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        minute_start INTEGER NOT NULL,
+        claimed_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, task_id, minute_start)
+      )`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
