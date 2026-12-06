@@ -14,6 +14,13 @@ import { createAuditLog } from '../../cloudflare/audit'
 import { cfFetch } from '../../cloudflare/cf-api'
 import { loadZoneForAccount } from '../../cloudflare/dashboard'
 import {
+  createHealthCheck,
+  deleteHealthCheck,
+  listHealthChecks,
+  parseHealthCheckInput,
+  updateHealthCheck,
+} from '../../cloudflare/health-checks'
+import {
   createBulkRedirectItem,
   createBulkRedirectList,
   createEmailDestination,
@@ -122,6 +129,52 @@ networkRouter.get('/:accountId/load-balancer/zones/:zoneId/load-balancers', asyn
     `/zones/${encodeURIComponent(zoneId)}/load_balancers`,
   )
   return c.json({ loadBalancers: (body.result ?? []).map(toZoneLoadBalancer).filter((lb) => lb !== null) })
+})
+
+// ---------------------------------------------------------------------------------------------
+// Health checks: zone-level origin probes. Listing and writes both prove the zone belongs to
+// this reader's account before any Cloudflare call.
+// ---------------------------------------------------------------------------------------------
+
+networkRouter.get('/:accountId/health-checks/zones/:zoneId', async (c) => {
+  const account = await loadNetworkAccount(c)
+  const zoneId = pathId(c.req.param('zoneId'), 'zone id')
+  const zone = await loadZoneForAccount(account.auth, account.row.cf_account_id ?? '', zoneId)
+  return c.json({ healthChecks: await listHealthChecks(account.auth, zone.id) })
+})
+
+networkRouter.post('/:accountId/health-checks/zones/:zoneId', async (c) => {
+  const account = await loadNetworkAccount(c)
+  const zoneId = pathId(c.req.param('zoneId'), 'zone id')
+  const zone = await loadZoneForAccount(account.auth, account.row.cf_account_id ?? '', zoneId)
+  const input = parseHealthCheckInput(await readJson<Record<string, unknown>>(c))
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const check = await createHealthCheck(account.auth, zone.id, input)
+  await auditWrite(c, account.row.id, 'create_health_check', check.id, `${zone.name}/${check.name}`)
+  return c.json(check, 201)
+})
+
+networkRouter.patch('/:accountId/health-checks/zones/:zoneId/:checkId', async (c) => {
+  const account = await loadNetworkAccount(c)
+  const zoneId = pathId(c.req.param('zoneId'), 'zone id')
+  const checkId = pathId(c.req.param('checkId'), 'health check id')
+  const zone = await loadZoneForAccount(account.auth, account.row.cf_account_id ?? '', zoneId)
+  const input = parseHealthCheckInput(await readJson<Record<string, unknown>>(c))
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const check = await updateHealthCheck(account.auth, zone.id, checkId, input)
+  await auditWrite(c, account.row.id, 'update_health_check', checkId, `${zone.name}/${check.name}`)
+  return c.json(check)
+})
+
+networkRouter.delete('/:accountId/health-checks/zones/:zoneId/:checkId', async (c) => {
+  const account = await loadNetworkAccount(c)
+  const zoneId = pathId(c.req.param('zoneId'), 'zone id')
+  const checkId = pathId(c.req.param('checkId'), 'health check id')
+  const zone = await loadZoneForAccount(account.auth, account.row.cf_account_id ?? '', zoneId)
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  await deleteHealthCheck(account.auth, zone.id, checkId)
+  await auditWrite(c, account.row.id, 'delete_health_check', checkId, zone.name)
+  return c.json({ deleted: true })
 })
 
 // ---------------------------------------------------------------------------------------------

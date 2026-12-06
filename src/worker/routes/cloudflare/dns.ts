@@ -604,10 +604,11 @@ async function putRules(
   target: RulesetTarget,
   rulesetId: string,
   rules: DnsRule[],
+  dryRun = false,
 ): Promise<DnsRule[]> {
   const response = await cfFetch<{ result?: { rules?: unknown[] } }>(
     account.auth,
-    `${target.scope}/${rulesetId}`,
+    `${target.scope}/${rulesetId}${dryRun ? '?dry_run=true' : ''}`,
     { method: 'PUT', body: { rules } },
   )
   if (!response.result) {
@@ -897,6 +898,22 @@ dnsRouter.post('/domains/:domain/rules/:phase', async (c) => {
     'success',
   )
   return c.json({ rules }, 201)
+})
+
+dnsRouter.post('/domains/:domain/rules/:phase/dry-run', async (c) => {
+  const phase = parseRulePhase(c.req.param('phase'))
+  const body = await readBody(c)
+  const input = parseRuleInput(body)
+  const ruleId = typeof body.ruleId === 'string' ? pathId(body.ruleId, 'rule id') : ''
+  const { account, zoneId } = await findDnsZone(c.env, c.get('userId'), c.req.param('domain'), zoneHint(c))
+  const target = rulesetTarget(account, zoneId, phase)
+  const ruleset = await loadRuleset(account, target)
+  const payload = rulePayload(input)
+  const rules = ruleId
+    ? ruleset.rules.map((rule) => (rule.id === ruleId ? { ...rule, ...payload } : rule))
+    : [...ruleset.rules, payload]
+  const validated = await putRules(account, target, ruleset.rulesetId, rules, true)
+  return c.json({ valid: true, rules: validated })
 })
 
 dnsRouter.put('/domains/:domain/rules/:phase/:ruleId', async (c) => {

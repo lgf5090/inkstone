@@ -29,13 +29,15 @@ import {
 import { useCfT, type CloudflareMessageKey } from '../i18n'
 import { TBody, Table, TableScroll, Td, THead, Th, Tr } from '../components/Table'
 import { Panel, PanelEmpty, PanelError } from './dashboard/Panel'
+import { TurnstilePanel } from './platform/TurnstilePanel'
 
-type PlatformTab = 'queues' | 'durable-objects' | 'hyperdrive'
+type PlatformTab = 'queues' | 'durable-objects' | 'hyperdrive' | 'turnstile'
 
 const TABS: readonly { value: PlatformTab; labelKey: CloudflareMessageKey }[] = [
   { value: 'queues', labelKey: 'cloudflare.platform.tabs.queues' },
   { value: 'durable-objects', labelKey: 'cloudflare.platform.tabs.durable_objects' },
   { value: 'hyperdrive', labelKey: 'cloudflare.platform.tabs.hyperdrive' },
+  { value: 'turnstile', labelKey: 'cloudflare.platform.tabs.turnstile' },
 ]
 
 function QueuePanel({ accountId, readOnly }: { accountId: string; readOnly: boolean }) {
@@ -919,7 +921,7 @@ export function PlatformScreen() {
 
       <div key={`${tab}:${accountId}:${refreshKey}`}>
         {tab === 'queues' ? <QueuePanel accountId={accountId} readOnly={readOnly} /> : null}
-        {tab === 'durable-objects' ? <DurableObjectsPanel accountId={accountId} readOnly={readOnly} /> : null}
+        {tab === 'turnstile' ? <TurnstilePanel accountId={accountId} readOnly={readOnly} /> : null}        {tab === 'durable-objects' ? <DurableObjectsPanel accountId={accountId} readOnly={readOnly} /> : null}
         {tab === 'hyperdrive' ? <HyperdrivePanel accountId={accountId} readOnly={readOnly} /> : null}
       </div>
     </div>

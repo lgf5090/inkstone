@@ -6620,6 +6620,9 @@ const allowed = new Map([
     "/**\n * The DNS screen's door to `/api/cloudflare/dns`.\n *\n * The screen never builds a URL beyond a domain or a rule id, and both are encoded here so a name a\n * reader typed cannot change which endpoint a call reaches.\n */",
     "/** What the screen already knows about the zone it has open, so the server need not list every zone. */",
   ]],
+  ["src/client/features/cloudflare/api/health-checks.ts", [
+    "/**\n * The network screen's door to zone health checks.\n */",
+  ]],
   ["src/client/features/cloudflare/api/network.ts", [
     "/**\n * The network screen's door to `/api/cloudflare/network`.\n *\n * Reads and the create/delete pairs the screen exposes. Every write here is a single, named action;\n * nothing is a generic proxy.\n */",
   ]],
@@ -6647,6 +6650,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/api/tunnels.ts", [
     "/** The tunnels door: account-scoped tunnel management, the wizard, and zone rulesets. */",
+  ]],
+  ["src/client/features/cloudflare/api/turnstile.ts", [
+    "/**\n * The platform screen's door to account Turnstile widgets.\n */",
   ]],
   ["src/client/features/cloudflare/api/workers.ts", [
     "/**\n * The Workers screen's door to `/api/cloudflare/workers`.\n *\n * Every account id and worker name is encoded here, so a name a reader typed cannot change which\n * endpoint a call reaches. Batch deploys are multipart because the script is a file, not JSON.\n */",
@@ -6994,6 +7000,12 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/screens/dns/use-panel-load.ts", [
     "/**\n * One fetch per panel, with the three states the panels draw.\n *\n * The caller passes a key naming what the request depends on. `loader` is deliberately not a\n * dependency: every caller writes an inline closure, and depending on its identity would refetch on\n * every render. `reload` asks for the same request again.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/network/HealthChecksPanel.tsx", [
+    "/**\n * Zone health checks: the origin probes Cloudflare runs, with create/edit/pause/delete.\n *\n * A pause is a full PATCH of the same shape the form produces with `suspended` flipped, because\n * Cloudflare's PATCH treats omitted fields as unchanged only for the fields it knows about.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/platform/TurnstilePanel.tsx", [
+    "/**\n * Account Turnstile widgets: list, create, edit, rotate a secret and delete.\n *\n * Cloudflare returns a widget secret only when it is created or rotated. The list therefore never\n * carries one, and the rotation dialog is the one place the new secret is shown — once.\n */",
   ]],
   ["src/client/features/cloudflare/screens/storage/CreateNameDialog.tsx", [
     "/**\n * The one-field dialog that names a new namespace, database or bucket.\n *\n * The parent owns the request and the success toast; this dialog owns the draft, the pending state and\n * the failure, so a rejected name stays on screen with its reason instead of closing over it.\n */",
@@ -41407,6 +41419,9 @@ const allowed = new Map([
     "/** The DNS settings this panel may change; nameservers and SOA stay read-only. */",
     "/** One batch request: deletes by id, new records, and edits that carry their id. */",
   ]],
+  ["src/worker/cloudflare/health-checks.ts", [
+    "/**\n * Zone health checks: the origin probes Cloudflare runs and their HTTP settings.\n *\n * The converter keeps the fields the table and form edit. Writes always send the whole editable shape,\n * because a PATCH that omitted `http_config` would leave a half-updated probe behind.\n */",
+  ]],
   ["src/worker/cloudflare/model-pricing.ts", [
     "/**\n * Cloudflare's published neuron rates, as the reference module ships them.\n *\n * Data rather than code: the table changes when Cloudflare reprices a model, and the estimates in\n * `pricing.ts` are only as honest as this file. Kept as a TypeScript module so the worker's project\n * includes it without a JSON-in-program exception.\n */",
   ]],
@@ -41550,6 +41565,9 @@ const allowed = new Map([
     "/* -------------------------------------------------------------------------------------------------\n * Origin wizard\n * ---------------------------------------------------------------------------------------------- */",
     "/** Keeps the existing hostname rules, replaces the wizard's host, and re-anchors the catch-all. */",
     "/* -------------------------------------------------------------------------------------------------\n * Rules engine\n * ---------------------------------------------------------------------------------------------- */",
+  ]],
+  ["src/worker/cloudflare/turnstile.ts", [
+    "/**\n * Turnstile widgets: account-level site keys and their one-time secret rotations.\n *\n * The widget secret is write-once in this module: list/detail/carry the public fields, and only\n * `rotateTurnstileSecret` returns a secret, because Cloudflare shows it once and never again.\n */",
   ]],
   ["src/worker/cloudflare/usage.ts", [
     "/**\n * Today's usage, read from Cloudflare's analytics rather than guessed from request counts.\n *\n * Both queries are the reference module's own: Workers/Pagess invocations and AI neurons, filtered to\n * one Cloudflare account and the current UTC day. The screens treat a failed query as \"no number\",\n * which is why the workers query answers zeros on failure while the AI query throws — the AI tab has\n * somewhere to show the failure, the resource cards only have a number slot.\n */",
@@ -45066,6 +45084,8 @@ const allowed = new Map([
     "/** A load-balancer write refused with \"Access Failed\" means the account lacks the product, not a bad payload. */",
     "// Suppression routes are registered before the zone-addressed read: Hono answers in registration",
     "// order, and `/email-routing/suppressions` would otherwise be read as a zone id.",
+    "// Health checks: zone-level origin probes. Listing and writes both prove the zone belongs to",
+    "// this reader's account before any Cloudflare call.",
   ]],
   ["src/worker/routes/cloudflare/oauth.ts", [
     "/**\n * `/api/cloudflare/oauth` — Cloudflare OAuth sign-in, status, refresh and revocation.\n *\n * The callback is a top-level browser navigation back from dash.cloudflare.com, so it answers with a\n * redirect to the account screen rather than JSON. All other routes are ordinary session routes; the\n * scope list is editable because the OAuth client decides which scopes are actually allowed.\n */",
@@ -45078,6 +45098,8 @@ const allowed = new Map([
     "// Hyperdrive. The origin password is write-only and is never echoed by Cloudflare or by this API.",
     "// Durable Object namespaces. Account-level creation only produces SQLite-backed namespaces; the",
     "// namespace's class still arrives through a Worker deployment.",
+    "// Turnstile widgets. The widget secret is returned only by the rotation call and is never stored",
+    "// by this app.",
   ]],
   ["src/worker/routes/cloudflare/quota.ts", [
     "/**\n * `/api/cloudflare/quota` — today's allowance.\n *\n * The numbers come from the store the previous visit refreshed; Cloudflare is asked again behind the\n * response, so opening the dashboard costs one read instead of one GraphQL call per product per\n * account. The exception is a day with nothing counted yet: that answer would be blank, so it waits.\n */",
@@ -50533,6 +50555,9 @@ const allowed = new Map([
   ]],
   ["tests/cloudflare-oauth.test.ts", [
     "/**\n * CF-21: Cloudflare OAuth 2.0 with PKCE.\n *\n * The token endpoint and account discovery are the two external calls this flow makes, so the test\n * stubs exactly those hosts and asserts the state row, the token bundle, refresh and revocation.\n */",
+  ]],
+  ["tests/cloudflare-ops-surface.test.ts", [
+    "/**\n * CF-22 operational surfaces: health checks, Turnstile widgets and ruleset dry-run validation.\n *\n * The upstream path and body are the contract here: a missing route is what this task fixed, so each\n * test asserts what Cloudflare receives rather than only what the screen receives back.\n */",
   ]],
   ["tests/cloudflare-pricing.test.ts", [
     "// Llama 3.1 8B: 25.608 in / 75.147 out per thousand tokens.",

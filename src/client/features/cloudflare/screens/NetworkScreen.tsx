@@ -36,8 +36,9 @@ import { useCfT, type CloudflareMessageKey } from '../i18n'
 import { SearchField } from '../components/SearchField'
 import { TBody, Table, TableScroll, Td, THead, Th, Tr } from '../components/Table'
 import { Panel, PanelEmpty, PanelError } from './dashboard/Panel'
+import { HealthChecksPanel } from './network/HealthChecksPanel'
 
-type NetworkTab = 'load-balancing' | 'bulk-redirects' | 'email-routing' | 'snippets'
+type NetworkTab = 'load-balancing' | 'health-checks' | 'bulk-redirects' | 'email-routing' | 'snippets'
 
 const DEFAULT_SNIPPET = `export default {
   async fetch(request) {
@@ -48,6 +49,7 @@ const DEFAULT_SNIPPET = `export default {
 
 const TABS: readonly { value: NetworkTab; labelKey: CloudflareMessageKey }[] = [
   { value: 'load-balancing', labelKey: 'cloudflare.network.tabs.load_balancing' },
+  { value: 'health-checks', labelKey: 'cloudflare.network.tabs.health_checks' },
   { value: 'bulk-redirects', labelKey: 'cloudflare.network.tabs.bulk_redirects' },
   { value: 'email-routing', labelKey: 'cloudflare.network.tabs.email_routing' },
   { value: 'snippets', labelKey: 'cloudflare.network.tabs.snippets' },
@@ -2150,6 +2152,7 @@ export function NetworkScreen() {
 
       <div key={`${tab}:${accountId}:${zoneId}:${refreshKey}`}>
         {tab === 'load-balancing' ? <LoadBalancingPanel accountId={accountId} zoneId={zoneId} readOnly={readOnly} /> : null}
+        {tab === 'health-checks' ? <HealthChecksPanel accountId={accountId} zoneId={zoneId} readOnly={readOnly} /> : null}
         {tab === 'bulk-redirects' ? <BulkRedirectsPanel accountId={accountId} readOnly={readOnly} /> : null}
         {tab === 'email-routing' ? <EmailRoutingPanel accountId={accountId} zoneId={zoneId} readOnly={readOnly} /> : null}
         {tab === 'snippets' ? <SnippetsPanel accountId={accountId} zoneId={zoneId} readOnly={readOnly} /> : null}

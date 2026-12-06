@@ -33,6 +33,14 @@ import {
   type QueueConsumerInput,
   type QueueMessageInput,
 } from '../../cloudflare/platform'
+import {
+  createTurnstileWidget,
+  deleteTurnstileWidget,
+  listTurnstileWidgets,
+  parseTurnstileInput,
+  rotateTurnstileSecret,
+  updateTurnstileWidget,
+} from '../../cloudflare/turnstile'
 
 export const platformRouter = new Hono<AppBindings>()
 
@@ -182,6 +190,59 @@ platformRouter.post('/:accountId/queues/:queueId/messages', async (c) => {
   const result = await pushQueueMessage(account.auth, account.row.cf_account_id ?? '', queueId, input)
   await auditWrite(c, account.row.id, 'push_queue_message', queueId, `${input.contentType} message`)
   return c.json(result)
+})
+
+// ---------------------------------------------------------------------------------------------
+// Turnstile widgets. The widget secret is returned only by the rotation call and is never stored
+// by this app.
+// ---------------------------------------------------------------------------------------------
+
+platformRouter.get('/:accountId/turnstile/widgets', async (c) => {
+  const account = await loadPlatformAccount(c)
+  return c.json({ widgets: await listTurnstileWidgets(account.auth, account.row.cf_account_id ?? '') })
+})
+
+platformRouter.post('/:accountId/turnstile/widgets', async (c) => {
+  const account = await loadPlatformAccount(c)
+  const input = parseTurnstileInput(await readJson<Record<string, unknown>>(c))
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const widget = await createTurnstileWidget(account.auth, account.row.cf_account_id ?? '', input)
+  await auditWrite(c, account.row.id, 'create_turnstile_widget', widget.sitekey, widget.name)
+  return c.json(widget, 201)
+})
+
+platformRouter.put('/:accountId/turnstile/widgets/:sitekey', async (c) => {
+  const account = await loadPlatformAccount(c)
+  const sitekey = pathId(c.req.param('sitekey'), 'sitekey')
+  const input = parseTurnstileInput(await readJson<Record<string, unknown>>(c))
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const widget = await updateTurnstileWidget(account.auth, account.row.cf_account_id ?? '', sitekey, input)
+  await auditWrite(c, account.row.id, 'update_turnstile_widget', sitekey, widget.name)
+  return c.json(widget)
+})
+
+platformRouter.delete('/:accountId/turnstile/widgets/:sitekey', async (c) => {
+  const account = await loadPlatformAccount(c)
+  const sitekey = pathId(c.req.param('sitekey'), 'sitekey')
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  await deleteTurnstileWidget(account.auth, account.row.cf_account_id ?? '', sitekey)
+  await auditWrite(c, account.row.id, 'delete_turnstile_widget', sitekey, 'widget deleted')
+  return c.json({ deleted: true })
+})
+
+platformRouter.post('/:accountId/turnstile/widgets/:sitekey/rotate', async (c) => {
+  const account = await loadPlatformAccount(c)
+  const sitekey = pathId(c.req.param('sitekey'), 'sitekey')
+  const body = await readJson<Record<string, unknown>>(c)
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const rotated = await rotateTurnstileSecret(
+    account.auth,
+    account.row.cf_account_id ?? '',
+    sitekey,
+    body.invalidateImmediately !== false,
+  )
+  await auditWrite(c, account.row.id, 'rotate_turnstile_secret', sitekey, 'secret rotated')
+  return c.json(rotated)
 })
 
 // ---------------------------------------------------------------------------------------------

@@ -354,6 +354,11 @@ export const dnsApi = {
       method: 'PUT',
       body: input,
     }),
+  dryRunRule: (domain: string, phase: RulePhase, input: RuleInput, ruleId?: string) =>
+    cfRequest<{ valid: true; rules: DnsRule[] }>(`${domainPath(domain)}/rules/${phase}/dry-run`, {
+      method: 'POST',
+      body: { ...input, ...(ruleId ? { ruleId } : {}) },
+    }),
   deleteRule: (domain: string, phase: RulePhase, ruleId: string) =>
     cfRequest<{ deleted: string }>(
       `${domainPath(domain)}/rules/${phase}/${encodeURIComponent(ruleId)}`,

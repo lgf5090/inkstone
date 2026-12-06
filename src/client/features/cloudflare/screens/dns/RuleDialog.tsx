@@ -96,6 +96,7 @@ export function RuleDialog({
   const [json, setJson] = useState(JSON.stringify(initialRule(rule, phase), null, 2))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [validating, setValidating] = useState(false)
 
   const patch = (next: Partial<RuleFormState>): void => setForm((current) => ({ ...current, ...next }))
 
@@ -235,6 +236,23 @@ export function RuleDialog({
       })
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function validate(): Promise<void> {
+    const input = buildInput()
+    if (!input) return
+    setValidating(true)
+    setError('')
+    try {
+      await dnsApi.dryRunRule(domain, phase, input, rule?.id)
+      toast({ title: t('cloudflare.dns.msg.rule_valid'), tone: 'success' })
+    } catch (reason) {
+      const message = cfErrorText(reason)
+      setError(message)
+      toast({ title: t('cloudflare.dns.msg.rule_invalid'), description: message, tone: 'danger' })
+    } finally {
+      setValidating(false)
     }
   }
 
@@ -471,8 +489,11 @@ export function RuleDialog({
       dismissible={!busy}
       footer={(
         <>
-          <Button variant="secondary" onClick={onClose} disabled={busy}>{uiT('common.cancel')}</Button>
-          <Button variant="primary" loading={busy} onClick={() => void submit()}>
+          <Button variant="secondary" onClick={onClose} disabled={busy || validating}>{uiT('common.cancel')}</Button>
+          <Button variant="secondary" loading={validating} disabled={busy} onClick={() => void validate()}>
+            {t('cloudflare.dns.validate_rule')}
+          </Button>
+          <Button variant="primary" loading={busy} disabled={validating} onClick={() => void submit()}>
             {editing ? uiT('common.save') : t('cloudflare.tunnels.add_rule')}
           </Button>
         </>
