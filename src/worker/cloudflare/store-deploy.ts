@@ -50,6 +50,7 @@ export interface DeployInput {
   deployType: DeployType
   bindingSelections: Record<string, string>
   secretValues: Record<string, string>
+  overwrite?: boolean
 }
 
 export interface DeployOutcome {
@@ -292,6 +293,26 @@ async function ensurePagesProject(auth: CloudflareAuth, cfAccountId: string, nam
   })
 }
 
+/** A template install must not silently replace a Worker or Pages project the reader already owns. */
+async function assertTargetAvailable(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  name: string,
+  kind: 'Worker' | 'Pages',
+): Promise<void> {
+  const path = kind === 'Worker'
+    ? `/accounts/${encodeURIComponent(cfAccountId)}/workers/scripts/${encodeURIComponent(name)}`
+    : `/accounts/${encodeURIComponent(cfAccountId)}/pages/projects/${encodeURIComponent(name)}`
+  const response = await cfFetchRaw(auth, path)
+  if (response.status === 404) return
+  if (!response.ok) {
+    throw upstreamApiError(new CloudflareApiError({ status: response.status, body: await response.text() }))
+  }
+  throw ApiError.conflict(
+    `${kind} "${name}" already exists. Choose another name or confirm overwrite before installing this template`,
+  )
+}
+
 function contentTypeFor(path: string): string {
   const extension = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
   const types: Record<string, string> = {
@@ -527,6 +548,15 @@ export async function deployTemplate(_env: Env, input: DeployInput): Promise<Dep
   const sources = requiredSources(input.template, input.deployType)
   const cfAccountId = requireCfAccountId(input.account)
   const bindings = buildWorkerBindings(input.template, input.bindingSelections, input.secretValues)
+
+  if (!input.overwrite) {
+    if (input.deployType !== 'pages') {
+      await assertTargetAvailable(input.account.auth, cfAccountId, input.name, 'Worker')
+    }
+    if (input.deployType !== 'worker') {
+      await assertTargetAvailable(input.account.auth, cfAccountId, input.name, 'Pages')
+    }
+  }
 
   let workerScript: Uint8Array | undefined
   let pagesEntries: PagesEntry[] | undefined

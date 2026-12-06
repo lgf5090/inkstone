@@ -32,6 +32,8 @@ export const ZH_CN_CLOUDFLARE_STORE = {
   "cloudflare.store_deploy.multi_account_hint": "多账户模式下，绑定资源将自动在每个账户上创建或按名称复用",
   "cloudflare.store_deploy.name": "Worker/Pages 名称",
   "cloudflare.store_deploy.name_placeholder": "输入名称",
+  "cloudflare.store_deploy.overwrite": "覆盖同名 Worker/Pages",
+  "cloudflare.store_deploy.overwrite_hint": "仅在确认要替换现有部署时开启；模板会替换其代码与绑定。",
   "cloudflare.store_deploy.pages_only": "仅 Pages",
   "cloudflare.store_deploy.preflight_result": "预检结果",
   "cloudflare.store_deploy.preflighting": "预检中...",

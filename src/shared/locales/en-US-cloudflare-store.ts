@@ -32,6 +32,8 @@ export const EN_US_CLOUDFLARE_STORE = {
   "cloudflare.store_deploy.multi_account_hint": "In multi-account mode, bound resources are automatically created or reused by name on each account",
   "cloudflare.store_deploy.name": "Worker/Pages Name",
   "cloudflare.store_deploy.name_placeholder": "Enter name",
+  "cloudflare.store_deploy.overwrite": "Overwrite existing Worker/Pages",
+  "cloudflare.store_deploy.overwrite_hint": "Only enable when you intend to replace the existing deployment; the template will replace its code and bindings.",
   "cloudflare.store_deploy.pages_only": "Pages only",
   "cloudflare.store_deploy.preflight_result": "Preflight Result",
   "cloudflare.store_deploy.preflighting": "Preflighting...",

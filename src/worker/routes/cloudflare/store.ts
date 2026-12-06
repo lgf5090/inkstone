@@ -10,7 +10,7 @@
 import { Hono, type Context } from 'hono'
 import type { AppBindings } from '../../env'
 import { ApiError } from '../../lib/errors'
-import { loadAccount, type LoadedAccount } from '../../cloudflare/accounts'
+import { assertNotDemo, loadAccount, type LoadedAccount } from '../../cloudflare/accounts'
 import { auditFailureDetail, createAuditLog, type AuditStatus } from '../../cloudflare/audit'
 import {
   addSource,
@@ -48,6 +48,7 @@ interface DeploymentRequest {
   bindingSelections: Record<string, string>
   secretValues: Record<string, string>
   deployType?: string
+  overwrite?: boolean
 }
 
 interface DeploymentResult {
@@ -119,6 +120,9 @@ function readDeployment(value: unknown): DeploymentRequest {
     secretValues: stringRecord(body, 'secretValues'),
     ...(optionalString(body, 'deployType') !== undefined
       ? { deployType: optionalString(body, 'deployType') }
+      : {}),
+    ...(optionalBoolean(body, 'overwrite') !== undefined
+      ? { overwrite: optionalBoolean(body, 'overwrite') }
       : {}),
   }
 }
@@ -335,6 +339,7 @@ async function runDeployment(
   request: DeploymentRequest,
 ): Promise<DeploymentResult> {
   const { account, template, deployType } = await loadTarget(c, userId, request)
+  await assertNotDemo(c.env, userId, account.row.id)
   const outcome = await deployTemplate(c.env, {
     account,
     template,
@@ -342,6 +347,7 @@ async function runDeployment(
     deployType,
     bindingSelections: request.bindingSelections,
     secretValues: request.secretValues,
+    ...(request.overwrite ? { overwrite: true } : {}),
   })
   return {
     accountId: account.row.id,

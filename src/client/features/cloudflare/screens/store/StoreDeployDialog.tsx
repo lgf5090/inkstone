@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink } from 'lucide-react'
 import type { CloudflareAccount } from '@shared/cloudflare/model'
 import { Badge, Button } from '../../../../components/primitives'
-import { Field, Input, Segmented } from '../../../../components/form'
+import { Field, Input, Segmented, Checkbox } from '../../../../components/form'
 import { SelectMenu } from '../../../../components/select-menu'
 import { Modal } from '../../../../components/overlay'
 import { MultiSelect } from '../../components/MultiSelect'
@@ -130,6 +130,7 @@ export function StoreDeployDialog({
   const [accountError, setAccountError] = useState('')
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [name, setName] = useState('')
+  const [overwrite, setOverwrite] = useState(false)
   const [choice, setChoice] = useState<DeployChoice>('both')
   const [selections, setSelections] = useState<Record<string, string>>({})
   const [secrets, setSecrets] = useState<Record<string, string>>({})
@@ -144,6 +145,7 @@ export function StoreDeployDialog({
     setPhase('form')
     setSelectedIds([])
     setName(defaultDeployName(item.template.id))
+    setOverwrite(false)
     setChoice('both')
     setSelections({})
     setSecrets({})
@@ -264,6 +266,7 @@ export function StoreDeployDialog({
       bindingSelections,
       secretValues,
       ...(deployType ? { deployType } : {}),
+      ...(overwrite ? { overwrite: true } : {}),
     }
   }
 
@@ -517,6 +520,17 @@ export function StoreDeployDialog({
                   autoComplete="off"
                 />
               </Field>
+              <div className="space-y-1">
+                <Checkbox
+                  checked={overwrite}
+                  onChange={setOverwrite}
+                  disabled={phase === 'checking'}
+                  label={t('cloudflare.store_deploy.overwrite')}
+                />
+                <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                  {t('cloudflare.store_deploy.overwrite_hint')}
+                </p>
+              </div>
 
               {isHybrid ? (
                 <Field label={t('cloudflare.store_deploy.deploy_method')} required>

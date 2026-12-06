@@ -28,12 +28,14 @@ interface CatalogOptions {
 const catalogs = new Map<string, CatalogOptions>()
 let multipartCalls: Array<{ path: string; form: FormData }> = []
 let jsonCalls: Array<{ path: string; method: string; body: unknown }> = []
+let workerExists = false
 
 beforeEach(() => {
   resetCatalogCache()
   catalogs.clear()
   multipartCalls = []
   jsonCalls = []
+  workerExists = false
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url)
     if (url.hostname === 'cloudflare-dns.com') {
@@ -80,6 +82,10 @@ beforeEach(() => {
     jsonCalls.push({ path, method: init?.method ?? 'GET', body })
     if (path.endsWith('/workers/subdomain')) return Response.json({ success: true, result: { subdomain: 'acme' } })
     if (path.endsWith('/pages/projects') && init?.method === 'POST') return Response.json({ success: true, result: {} })
+    if (path.includes('/workers/scripts/') && (!init?.method || init.method === 'GET')) {
+      if (workerExists) return Response.json({ success: true, result: { id: 'existing' } })
+      return Response.json({ success: false, errors: [{ message: 'not found' }] }, { status: 404 })
+    }
     if (path.includes('/pages/projects/') && (!init?.method || init.method === 'GET')) {
       return Response.json({ success: false, errors: [{ message: 'not found' }] }, { status: 404 })
     }
@@ -220,6 +226,31 @@ describe('the template store', () => {
     ]))
     const script = await (call!.form.get('worker.js') as Blob).text()
     expect(script).toContain('new Response')
+  })
+
+  it('refuses to overwrite an existing Worker unless the caller confirms', async () => {
+    const bed = await makeCloudflareBed()
+    const { id: accountId } = await seedAccount(bed, TEST_USER)
+    catalogs.set('/a.json', { templates: [workerTemplate()] })
+    await send(bed, 'POST', '/sources', { url: 'https://catalog.test/a.json', name: 'A' })
+    workerExists = true
+
+    const refused = await send(bed, 'POST', '/deploy', {
+      accountId,
+      templateId: 'hello-worker',
+      name: 'my-worker',
+    })
+    expect(refused.status).toBe(409)
+    expect(multipartCalls.some((entry) => entry.path.endsWith('/workers/scripts/my-worker'))).toBe(false)
+
+    const accepted = await send(bed, 'POST', '/deploy', {
+      accountId,
+      templateId: 'hello-worker',
+      name: 'my-worker',
+      overwrite: true,
+    })
+    expect([200, 201]).toContain(accepted.status)
+    expect(multipartCalls.some((entry) => entry.path.endsWith('/workers/scripts/my-worker'))).toBe(true)
   })
 
   it('deploys a pages template through a direct upload with a manifest', async () => {

@@ -65,6 +65,7 @@ export interface StoreDeployment {
   bindingSelections?: Record<string, string>
   secretValues?: Record<string, string>
   deployType?: CatalogTemplateType
+  overwrite?: boolean
 }
 
 export interface PreflightResult {
