@@ -718,6 +718,7 @@ const allowed = new Map([
     "// keeps its own traversal outside the dialog's focus trap.",
     "// Fullscreen surfaces own their own inert pass (WebSSH's terminal pane does), so the shared",
     "// dialog only hides the page behind a regular modal.",
+    "/** Actions that stay visible while the body scrolls: save, batch delete and the like. */",
   ]],
   ["src/client/components/password-strength.tsx", [
     "/** Shared visual feedback for any flow that asks the reader to choose a password. */",
@@ -747,6 +748,7 @@ const allowed = new Map([
     "// dicebear ships full micah style data; keep it out of the boot chunk.",
     "/* The label is its own inline row. Tailwind's preflight turns every `svg` into a block box, so an\n          icon passed as a child (rather than through `icon`) used to push the words onto a second line.\n          `truncate` is kept for the text-only label, where it is what keeps a long one from widening a row. */",
     "// The avatar is decorative; a failed chunk load leaves the initial letter in place.",
+    "// Desktop sizes match the Button scale beside them: sm 28, md 32, lg 40. Touch keeps 44.",
   ]],
   ["src/client/components/select-menu.tsx", [
     "/**\n * A select drawn with the app's own menu, not the browser's.\n *\n * A native `<select>` cannot carry a list's icon, a priority's colour dot or the accent state the rest\n * of the app uses, and its system chrome ignores every design token (radius, height, dark theme). This\n * keeps the semantics a select needs — a labelled trigger that opens a menu, arrow keys and Enter, and\n * `menuitemcheckbox` rows that read their checked state — while drawing the panel the rest of the app\n * draws.\n *\n * The trigger is 44px tall on a touch screen and 34px on a wide one, exactly like `Input`/`Select`, so\n * a form row mixing the two does not jump by a pixel between breakpoints.\n */",
@@ -6573,6 +6575,8 @@ const allowed = new Map([
     "// A modified press or a middle click belongs to the browser: let it open a new tab.",
     "// Subscribing here is what redraws the frame after the catalogue lands, including after a switch.",
     "/**\n * The Cloudflare container's frame: a second navigation rail and the screen it names.\n *\n * The app is a guest on the notebook's rail, so it brings its own navigation rather than borrowing\n * the notebook sidebar: ten screens is more than a sidebar section should carry, and the reader who\n * is inside Cloudflare is looking at Cloudflare's own vocabulary (DNS, Workers, R2), not at notes.\n *\n * Copy is loaded before the first screen is drawn. A reader who opens the app with a slow network\n * sees a loading state, not a screen full of dotted keys.\n *\n * Only the dashboard is part of the first chunk: it is the landing screen, while the other fourteen\n * screens (and the heavy drawers behind them) are fetched when their rail entry is opened.\n */",
+    "// A narrow rail hides the active entry; keep it in view, and put the keyboard inside the new",
+    "// screen rather than leaving it on a link that is now a page behind.",
   ]],
   ["src/client/features/cloudflare/api/accounts.ts", [
     "/**\n * The accounts slice's calls.\n *\n * Every request goes through `cfRequest`, which carries the notebook's client header and turns the\n * route's error envelope into the sentence the screen shows. The CSV import is a multipart form, so\n * it hands `request()` a `FormData` instead of a JSON body.\n */",
@@ -6603,6 +6607,8 @@ const allowed = new Map([
     "/**\n * A streaming POST (the OpenAI-compatible endpoints).\n *\n * The caller owns the body and must cancel the reader when it stops: this function cannot know when\n * a stream is finished with.\n */",
     "/**\n * The one sentence a failed call shows: the localized line for the code.\n *\n * It used to prefer the server's own English, which put a raw GraphQL complaint in the middle of a\n * Chinese screen. The route's sentence is still worth reading — it just belongs on the detail line\n * below the headline, which is what `cfErrorDetail` is for.\n */",
     "/** The route's or Cloudflare's own words, when they add something the localized headline cannot say. */",
+    "/**\n * An upload with a byte counter.\n *\n * `fetch` reports nothing while the body is going out, and a large object that appears to do\n * nothing reads as a broken button. The headers match `baseHeaders`, so the route's origin check\n * and the reader's language see the same request an ordinary JSON call sends.\n */",
+    "// A proxy's HTML error page is not a body this route wrote; the status is the whole answer.",
   ]],
   ["src/client/features/cloudflare/api/dashboard.ts", [
     "/**\n * The dashboard's requests, one function per route.\n *\n * Response shapes mirror the worker's own interfaces; they are not shared with it because the\n * Cloudflare module's shared contracts belong to the foundation slice and this screen is their first\n * consumer. A field added here without the route would fail the screen's own loading state, which is\n * the place a mismatch should surface.\n */",
@@ -6653,6 +6659,7 @@ const allowed = new Map([
   ["src/client/features/cloudflare/cloudflare.css", [
     "/*\n * The Cloudflare app's own styles: two surfaces Tailwind utility classes cannot express cleanly.\n *\n * Everything else on these screens is utility classes over the app's tokens. What lives here is the\n * rendered-Markdown body (generated HTML, so a class is the only hook) and the code-block chrome that\n * body carries. No colour is written literally; every value is a token.\n */",
     "/* The app's Prism theme is scoped to `pre code`; these blocks are the same kind of surface. */",
+    "/* Loading, empty and error share one height inside a panel, so a state change does not move the page. */",
   ]],
   ["src/client/features/cloudflare/components/CodeEditor.tsx", [
     "/**\n * A plain code editor for values that are code.\n *\n * CodeMirror is loaded on demand: a reader who never opens a deploy dialog should not download an\n * editor. Escape is left to the dialog that owns this surface — the editor binds no global keys —\n * and Tab keeps its default (indent) because the surface is a code box rather than a form field.\n */",
@@ -6815,6 +6822,8 @@ const allowed = new Map([
     "// Naming is best-effort; the question still supplies a usable title.",
     "// Re-armed on every mount: StrictMode cleans a fresh mount up, and a flag left false there would",
     "// discard every streamed answer for the rest of the session.",
+    "// A reader who has scrolled up is reading; following the stream would pull the page out from",
+    "// under them. Only a view already at the bottom follows new tokens.",
   ]],
   ["src/client/features/cloudflare/screens/ai/GatewayTab.tsx", [
     "/**\n * The gateway tab is an operator view, not a chat surface: it shows the local quota gate, the\n * weighted scheduler order, issued keys, the per-account routing switches and the two OpenAI entry\n * points. Request evidence moved to the request-log tab, which is the workspace's landing view.\n */",
@@ -6859,6 +6868,9 @@ const allowed = new Map([
   ["src/client/features/cloudflare/screens/ai/use-ai-accounts.ts", [
     "/**\n * The accounts an AI tab may send a request through.\n *\n * The request still names an account, but \"auto\" is the default the route understands, so a failed\n * account list leaves the tab usable and says so once rather than emptying every selector.\n */",
   ]],
+  ["src/client/features/cloudflare/screens/dashboard/AlertCenterPanel.tsx", [
+    "/**\n * Quota trouble, gathered from the same account read the cards below use.\n *\n * An alert is not a second data source: a resource is listed when it is exhausted or has crossed the\n * high-water mark. The panel is the first thing on the dashboard after the cards, so a reader who\n * needs to act does not have to open every account to find out which one is out.\n */",
+  ]],
   ["src/client/features/cloudflare/screens/dashboard/AuditLogPanel.tsx", [
     "/**\n * The reader's recent Cloudflare activity, filtered and paged by the server.\n *\n * The source screen fetched a capped list and filtered it in the browser; a table with a page\n * control cannot work that way, because the browser only ever holds one page. Every filter, the sort\n * and the offset therefore go to the route, and the table renders exactly what came back.\n */",
     "// Best effort: the list answer carries the same distinct actions, so a failure here only leaves",
@@ -6866,15 +6878,26 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/screens/dashboard/CloudflareAuditPanel.tsx", [
     "/**\n * Cloudflare's own account audit log, separate from the module's local activity table below.\n *\n * The v2 endpoint is cursor-paged and needs a time window, so the panel offers an account, a window\n * and a \"load more\" that continues from Cloudflare's cursor. A failure (a token without\n * `account-settings.read`, for example) is shown as Cloudflare said it, never as an empty page.\n */",
+    "// The button that had focus disappears with the last page; return focus to the list rather",
+    "// than letting it fall to <body>.",
   ]],
   ["src/client/features/cloudflare/screens/dashboard/CompactAccountCard.tsx", [
     "/**\n * One account as a compact row: its name and one dot per allowance it has.\n *\n * The dots are a glance, not the reading. Opening the row is what shows the percentages, and the row\n * is a button so that press is the same with a keyboard as with a pointer.\n */",
   ]],
+  ["src/client/features/cloudflare/screens/dashboard/GuideDialog.tsx", [
+    "/**\n * A short path through the module, for the reader who has just added their first account.\n *\n * Every step is a sentence plus the screen that performs it; the dialog never writes anything.\n */",
+  ]],
   ["src/client/features/cloudflare/screens/dashboard/Panel.tsx", [
     "/**\n * The frame every dashboard panel shares, and the two states a panel shows without a table.\n *\n * A panel is a titled section, not a card with its own chrome: the screen stacks four of them, and\n * four competing shadows would read as four dashboards. Errors are inline and offer the retry in the\n * same block, because a failed panel is exactly where the reader wants the button.\n */",
   ]],
+  ["src/client/features/cloudflare/screens/dashboard/PinnedPanel.tsx", [
+    "/**\n * Resources the reader pinned from an account detail, across accounts and resource types.\n *\n * Pinning is a browser convenience, not server state: the list names an account id and a resource\n * key, and is shown only while both still exist in the quota read.\n */",
+  ]],
   ["src/client/features/cloudflare/screens/dashboard/ResourcesPanel.tsx", [
     "/**\n * Resources and today's usage for one account.\n *\n * A product Cloudflare would not answer shows an em dash instead of a zero. The ring is only drawn\n * when there is a number behind it; a ring at 0% would be a claim the route never made.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/dashboard/RuleDraftPanel.tsx", [
+    "/**\n * A natural-language rule draft, generated by the module's own text model.\n *\n * This panel never writes a rule: the model answers with a JSON sketch, shown for the reader to\n * check, copy and create deliberately in DNS → Rules. A model answer that is not JSON is shown as\n * text rather than guessed at.\n */",
   ]],
   ["src/client/features/cloudflare/screens/dashboard/StatusPanel.tsx", [
     "/**\n * The public Cloudflare service status (cloudflarestatus.com), which needs no reader credential.\n *\n * The panel lists only components that are not operational and unresolved incidents: a healthy\n * status page with hundreds of green components is not a useful card. The whole feed is cached by the\n * worker for five minutes, so opening the dashboard repeatedly does not hammer the public endpoint.\n */",
@@ -6968,6 +6991,7 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/screens/storage/KvPanel.tsx", [
     "/**\n * KV: the namespace list on the left, the selected namespace's keys on the right.\n *\n * Keys are paged by the API's opaque cursor; the prefix filter is applied by Cloudflare rather than by\n * filtering loaded rows, because a namespace can hold far more keys than one page. The local selection\n * is only ever a set of the rows currently on screen, and it is cleared whenever that set is replaced.\n */",
+    "// Shift extends from the last row clicked, the way a file list does.",
   ]],
   ["src/client/features/cloudflare/screens/storage/KvValueDialog.tsx", [
     "/**\n * The KV value editor. A new key can be named; an existing key is fixed, because renaming one is a\n * delete plus a write and the dialog says so by keeping the field read-only.\n */",
@@ -6978,6 +7002,7 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/screens/storage/R2Panel.tsx", [
     "/**\n * R2: buckets on the left, the selected bucket's folder on the right.\n *\n * Folders are the API's delimited prefixes, not real objects, so they are drawn as navigation and never\n * selected for deletion. A file name opens a preview only when its type can be shown inline; every file\n * still has download and delete beside it.\n */",
+    "// Shift extends from the last file clicked; folders never join a selection.",
   ]],
   ["src/client/features/cloudflare/screens/storage/R2PreviewDialog.tsx", [
     "/**\n * Preview an object without leaving the browser: images as an `<img>`, text as a read-only block.\n *\n * The bytes come from the same download route a reader could use, so a preview never grants access to\n * anything the download does not. The object URL is revoked when the dialog closes or the object changes.\n */",
@@ -7010,6 +7035,7 @@ const allowed = new Map([
   ["src/client/features/cloudflare/screens/store/StoreDeployDialog.tsx", [
     "// A binding must name a resource that exists: this deployment can bind, but it cannot create a",
     "// KV namespace or a D1 database, so an \"auto\" choice would deploy a name into an id slot.",
+    "/** The five stages the dialog moves through, so a long deploy says where it is. */",
   ]],
   ["src/client/features/cloudflare/screens/store/helpers.ts", [
     "/** A template id is only unique inside its source, so the two halves are one key. */",
@@ -7054,6 +7080,7 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/screens/workers/WorkerTable.tsx", [
     "/**\n * The Workers table: one row per script or Pages project, with the account's usage beside it.\n *\n * Usage belongs to the account, not to a single script (Cloudflare reports it per account), so the\n * numbers repeat on each row of that account. The column headers say so by naming the deployment\n * count rather than a per-row deployment list.\n */",
+    "/** Row controls: deploy and settings stay visible; the rest sit behind one menu. */",
   ]],
   ["src/client/features/command/CommandPalette.tsx", [
     "// The pointer already sits on its row; scrolling would move other rows under it and",

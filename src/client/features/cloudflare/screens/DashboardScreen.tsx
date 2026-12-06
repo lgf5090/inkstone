@@ -6,10 +6,11 @@
  * Cloudflare product being unreachable cannot blank the screen.
  */
 import { useEffect, useState } from 'react'
+import { Star, StarOff } from 'lucide-react'
 import type { AccountQuotaView } from '@shared/cloudflare/model'
 import { LoadingBlock } from '../../../components/feedback'
 import { Modal } from '../../../components/overlay'
-import { Badge, Button } from '../../../components/primitives'
+import { Badge, Button, IconButton } from '../../../components/primitives'
 import { SearchField } from '../components/SearchField'
 import { SelectMenu } from '../../../components/select-menu'
 import { cfErrorText } from '../api/client'
@@ -27,6 +28,10 @@ import {
 } from '../lib/quota-view'
 import { CompactAccountCard } from './dashboard/CompactAccountCard'
 import { Panel, PanelEmpty, PanelError } from './dashboard/Panel'
+import { AlertCenterPanel } from './dashboard/AlertCenterPanel'
+import { GuideDialog } from './dashboard/GuideDialog'
+import { PinnedPanel, readPins, writePins, type PinnedResource } from './dashboard/PinnedPanel'
+import { RuleDraftPanel } from './dashboard/RuleDraftPanel'
 import { ResourcesPanel } from './dashboard/ResourcesPanel'
 import { TrafficPanel } from './dashboard/TrafficPanel'
 import { AuditLogPanel } from './dashboard/AuditLogPanel'
@@ -55,6 +60,19 @@ export function DashboardScreen() {
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<AccountSort>('name')
   const [detail, setDetail] = useState<AccountQuotaView | null>(null)
+  const [pins, setPins] = useState<PinnedResource[]>(() => readPins())
+  const [guideOpen, setGuideOpen] = useState(false)
+
+  function togglePin(accountId: string, resource: string): void {
+    setPins((current) => {
+      const exists = current.some((pin) => pin.accountId === accountId && pin.resource === resource)
+      const next = exists
+        ? current.filter((pin) => !(pin.accountId === accountId && pin.resource === resource))
+        : [...current, { accountId, resource }]
+      writePins(next)
+      return next
+    })
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -80,7 +98,10 @@ export function DashboardScreen() {
   const withResources = accounts.filter((account) => account.resources.length > 0)
   const query = search.trim().toLowerCase()
   const visible = withResources
-    .filter((account) => !query || account.account_name.toLowerCase().includes(query))
+    .filter((account) => !query
+      || account.account_name.toLowerCase().includes(query)
+      || account.account_id.toLowerCase().includes(query)
+      || account.resources.some((row) => quotaResourceLabel(row.resource).toLowerCase().includes(query)))
     .sort((left, right) => {
       switch (sort) {
         case 'name-desc':
@@ -132,6 +153,9 @@ export function DashboardScreen() {
           {tcf('cloudflare.dashboard.title')}
         </h1>
         <Badge tone="accent">{tcf('cloudflare.dashboard.today_quota')}</Badge>
+        <Button size="sm" variant="secondary" className="ml-auto" onClick={() => setGuideOpen(true)}>
+          {tcf('cloudflare.dashboard.guide')}
+        </Button>
       </header>
 
       <Panel
@@ -217,6 +241,13 @@ export function DashboardScreen() {
         )}
       </Panel>
 
+      <AlertCenterPanel accounts={accounts} />
+      <PinnedPanel
+        accounts={accounts}
+        pins={pins}
+        onUnpin={(pin) => togglePin(pin.accountId, pin.resource)}
+      />
+      <RuleDraftPanel />
       {noAccounts ? null : (
         <>
           <ResourcesPanel accounts={accounts} />
@@ -248,11 +279,19 @@ export function DashboardScreen() {
             {detailResources.map((row) => {
               const label = quotaResourceLabel(row.resource)
               const percent = quotaUsedPercent(row)
+              const pinned = pins.some((pin) => pin.accountId === detail?.account_id && pin.resource === row.resource)
               return (
                 <div key={row.resource}>
                   <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[length:var(--text-12)]">
                     <span className="flex items-center gap-1.5 text-[var(--text-primary)]">
                       {label}
+                      <IconButton
+                        label={pinned ? tcf('cloudflare.dashboard.unpin') : tcf('cloudflare.dashboard.pin')}
+                        size="xs"
+                        onClick={() => { if (detail) togglePin(detail.account_id, row.resource) }}
+                      >
+                        {pinned ? <StarOff size={12} /> : <Star size={12} />}
+                      </IconButton>
                       {row.exhausted ? (
                         <Badge tone="danger">{tcf('cloudflare.compact_card.exhausted')}</Badge>
                       ) : null}
@@ -279,6 +318,7 @@ export function DashboardScreen() {
           </div>
         )}
       </Modal>
+      <GuideDialog open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   )
 }

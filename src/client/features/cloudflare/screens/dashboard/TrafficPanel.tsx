@@ -248,6 +248,12 @@ export function TrafficPanel({ accounts }: { accounts: readonly AccountQuotaView
           {METRICS.map((metric) => {
             const values = traffic.series[metric.key]
             const total = values.reduce((sum, value) => sum + value, 0)
+            const last = values[values.length - 1] ?? 0
+            const previous = values.length > 1 ? values[values.length - 2] ?? 0 : null
+            const delta = previous === null
+              ? null
+              : previous === 0 ? (last === 0 ? 0 : null) : ((last - previous) / previous) * 100
+            const deltaText = delta === null ? '' : `${delta > 0 ? '+' : ''}${delta.toFixed(1)}`
             return (
               <div
                 key={metric.key}
@@ -265,6 +271,16 @@ export function TrafficPanel({ accounts }: { accounts: readonly AccountQuotaView
                   <span className="ml-auto rounded-full bg-[var(--bg-sunken)] px-1.5 text-[length:var(--text-11)] tabular-nums text-[var(--text-secondary)]">
                     {formatMetric(total, metric.isBytes)}
                   </span>
+                  {delta !== null ? (
+                    <span
+                      title={tcf('cloudflare.dashboard.traffic.delta', { value: deltaText })}
+                      className={`rounded-full px-1.5 text-[length:var(--text-10)] tabular-nums ${
+                        delta > 0 ? 'text-[var(--accent)]' : delta < 0 ? 'text-[var(--text-tertiary)]' : 'text-[var(--text-quaternary)]'
+                      }`}
+                    >
+                      {deltaText}%
+                    </span>
+                  ) : null}
                 </div>
                 <LineChart
                   data={traffic.labels.map((label, index) => ({
