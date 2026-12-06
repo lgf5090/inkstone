@@ -45,6 +45,7 @@ const EMAIL_SECRET_FIELDS = new Set(['secret'])
 const MUSIC_SECRET_FIELDS = new Set(['cookie'])
 const MUSIC_MOUNT_SECRET_FIELDS = new Set(['token'])
 const MUSIC_SCROBBLE_SECRET_FIELDS = new Set(['token'])
+// `password` stays only so bundles sealed before CF-04 keep decrypting; new writes never include it.
 const CLOUDFLARE_ACCOUNT_SECRET_FIELDS = new Set(['api_token', 'api_key', 'password'])
 const DATABASE_SECRET_FIELDS = new Set(['token'])
 const GITHUB_SECRET_FIELDS = new Set(['token'])

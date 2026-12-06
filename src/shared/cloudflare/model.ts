@@ -38,9 +38,17 @@ export interface CloudflareAccountCredentials {
   auth_type: CloudflareAuthType
   email: string | null
   cf_account_id: string | null
+  /** Masked for display; the plaintext is only returned by the step-up reveal route. */
   api_token: string | null
   api_key: string | null
-  password: string | null
+  has_api_token: boolean
+  has_api_key: boolean
+}
+
+export interface CloudflareCredentialSecrets {
+  id: string
+  api_token: string | null
+  api_key: string | null
 }
 
 export type QuotaResource = 'workers_requests' | 'ai_neurons' | 'browser_render_seconds'

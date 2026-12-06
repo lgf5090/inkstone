@@ -1,20 +1,23 @@
 /**
  * The credential viewer.
  *
- * Opening it is an audited action on the server; the dialog therefore fetches on each open instead
- * of holding a decrypted value in the screen's state. The values stay behind a password input with a
- * copy button, so a shoulder-surfer does not read them but a reader can still put one on the
- * clipboard.
+ * The summary never carries a plaintext secret: it shows the identity and a mask. Revealing the
+ * values costs the current account password, which the server verifies again (with its own attempt
+ * throttle) before it decrypts the bundle, and the reveal is what writes the audit row.
  *
  * A secret on screen is a secret in a screenshot, a recording and an unattended window, so the
- * dialog drops the value when it closes and again sixty seconds after the fetch. Seeing it a second
- * time costs one more audited fetch, which is the trail this dialog exists to keep.
+ * dialog drops the revealed values when it closes and again sixty seconds after the reveal. Seeing
+ * them a second time costs one more verified fetch, which is the trail this dialog exists to keep.
  */
-import { useEffect, useState } from 'react'
-import type { CloudflareAccount, CloudflareAccountCredentials } from '@shared/cloudflare/model'
+import { useEffect, useState, type FormEvent } from 'react'
+import type {
+  CloudflareAccount,
+  CloudflareAccountCredentials,
+  CloudflareCredentialSecrets,
+} from '@shared/cloudflare/model'
 import { t } from '../../../../lib/i18n'
 import { Badge, Button } from '../../../../components/primitives'
-import { Input } from '../../../../components/form'
+import { Field, Input } from '../../../../components/form'
 import { LoadingBlock } from '../../../../components/feedback'
 import { Modal } from '../../../../components/overlay'
 import { CopyButton } from '../../components/CopyButton'
@@ -37,6 +40,10 @@ export function CredentialsDialog({
   const [data, setData] = useState<CloudflareAccountCredentials | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [revealed, setRevealed] = useState<CloudflareCredentialSecrets | null>(null)
+  const [password, setPassword] = useState('')
+  const [revealing, setRevealing] = useState(false)
+  const [revealError, setRevealError] = useState<string | null>(null)
   const [hidden, setHidden] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const accountId = account?.id ?? null
@@ -45,6 +52,9 @@ export function CredentialsDialog({
     if (!open || !accountId) {
       setData(null)
       setError(null)
+      setRevealed(null)
+      setPassword('')
+      setRevealError(null)
       setHidden(false)
       return
     }
@@ -52,6 +62,9 @@ export function CredentialsDialog({
     setLoading(true)
     setError(null)
     setData(null)
+    setRevealed(null)
+    setPassword('')
+    setRevealError(null)
     setHidden(false)
     accountsApi.credentials(accountId)
       .then((next) => {
@@ -67,13 +80,32 @@ export function CredentialsDialog({
   }, [open, accountId, attempt])
 
   useEffect(() => {
-    if (!open || !data) return
+    if (!open || !revealed) return
     const timer = window.setTimeout(() => {
-      setData(null)
+      setRevealed(null)
       setHidden(true)
     }, CREDENTIALS_VISIBLE_MS)
     return () => window.clearTimeout(timer)
-  }, [open, data])
+  }, [open, revealed])
+
+  async function handleReveal(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault()
+    if (!accountId || !password) return
+    setRevealing(true)
+    setRevealError(null)
+    try {
+      const next = await accountsApi.revealCredentials(accountId, password)
+      setRevealed(next)
+      setPassword('')
+      setHidden(false)
+    } catch (caught) {
+      setRevealError(cfErrorText(caught))
+    } finally {
+      setRevealing(false)
+    }
+  }
+
+  const hasSecret = Boolean(data?.has_api_token || data?.has_api_key)
 
   return (
     <Modal
@@ -110,17 +142,43 @@ export function CredentialsDialog({
               <SummaryRow label={cfT('cloudflare.accounts.email')} value={data.email || '—'} />
             )}
           </dl>
-          {data.api_token && <SecretRow label={cfT('cloudflare.accounts.api_token')} value={data.api_token} />}
-          {data.api_key && <SecretRow label={cfT('cloudflare.accounts.api_key')} value={data.api_key} />}
-          {data.password && <SecretRow label={cfT('cloudflare.accounts.login_password')} value={data.password} />}
-        </div>
-      )}
-      {!loading && !error && !data && hidden && (
-        <div role="status" className="flex flex-col items-start gap-2 rounded-[var(--r-sm)] bg-[var(--bg-sunken)] p-3 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
-          <span>{cfT('cloudflare.accounts.cred_hidden')}</span>
-          <Button size="sm" variant="secondary" onClick={() => setAttempt((value) => value + 1)}>
-            {cfT('cloudflare.accounts.cred_reveal')}
-          </Button>
+          {data.api_token && <MaskedRow label={cfT('cloudflare.accounts.api_token')} value={data.api_token} />}
+          {data.api_key && <MaskedRow label={cfT('cloudflare.accounts.api_key')} value={data.api_key} />}
+          {revealed && (
+            <>
+              <p role="status" className="rounded-[var(--r-sm)] bg-[var(--bg-sunken)] p-2.5 text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                {cfT('cloudflare.accounts.cred_auto_hide')}
+              </p>
+              {revealed.api_token && <SecretRow label={cfT('cloudflare.accounts.api_token')} value={revealed.api_token} />}
+              {revealed.api_key && <SecretRow label={cfT('cloudflare.accounts.api_key')} value={revealed.api_key} />}
+            </>
+          )}
+          {!revealed && hasSecret && (
+            <form onSubmit={(event) => { void handleReveal(event) }} className="grid gap-2">
+              {hidden && (
+                <p role="status" className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+                  {cfT('cloudflare.accounts.cred_hidden')}
+                </p>
+              )}
+              <Field label={cfT('cloudflare.accounts.cred_reveal_password')}>
+                <Input
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete="current-password"
+                  spellCheck={false}
+                />
+              </Field>
+              {revealError && (
+                <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{revealError}</p>
+              )}
+              <div className="flex justify-end">
+                <Button type="submit" size="sm" loading={revealing} disabled={!password}>
+                  {cfT('cloudflare.accounts.cred_reveal_action')}
+                </Button>
+              </div>
+            </form>
+          )}
         </div>
       )}
     </Modal>
@@ -134,6 +192,22 @@ function SummaryRow({ label, value, mono }: { label: string; value: string; mono
       <dd className={`m-0 min-w-0 truncate text-right ${mono ? 'font-mono text-[length:var(--text-11-5)]' : ''}`} title={value}>
         {value}
       </dd>
+    </div>
+  )
+}
+
+function MaskedRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="space-y-1">
+      <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{label}</span>
+      <Input
+        readOnly
+        value={value}
+        aria-label={label}
+        autoComplete="off"
+        spellCheck={false}
+        className="font-mono text-[length:var(--text-12)]"
+      />
     </div>
   )
 }

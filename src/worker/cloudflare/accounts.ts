@@ -73,7 +73,6 @@ export interface CreateAccountInput {
   is_active?: boolean
   api_token?: string
   api_key?: string
-  password?: string
 }
 
 export interface UpdateAccountInput {
@@ -86,7 +85,6 @@ export interface UpdateAccountInput {
   available_features?: string
   api_token?: string
   api_key?: string
-  password?: string
 }
 
 /** The auth material one upstream call needs, decrypted for this request only. */
@@ -275,7 +273,6 @@ export async function createAccount(
   const credentials: CloudflareCredentials = {}
   if (apiToken) credentials.api_token = apiToken
   if (apiKey) credentials.api_key = apiKey
-  if (input.password?.trim()) credentials.password = input.password.trim()
 
   // The file is written first: a row that says it has a credential must have one, and a file without
   // a row is invisible garbage rather than a lie the screens would show.
@@ -366,7 +363,6 @@ export async function updateAccount(
   if (switching) patch.api_key = ''
   if (input.api_token !== undefined) patch.api_token = input.api_token
   if (input.api_key !== undefined) patch.api_key = input.api_key
-  if (input.password !== undefined) patch.password = input.password
   const hasCredentials = await writeAccountCredentials(env, id, patch)
 
   const sets: string[] = ['auth_type = ?', 'has_credentials = ?', 'updated_at = ?']

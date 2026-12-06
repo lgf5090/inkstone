@@ -18,7 +18,6 @@ export interface UnverifiedAccountInput {
   name: string
   email: string
   apiKey: string
-  password?: string | null
 }
 
 export async function createUnverifiedAccount(
@@ -27,10 +26,7 @@ export async function createUnverifiedAccount(
   input: UnverifiedAccountInput,
 ): Promise<string> {
   const id = newId()
-  await writeAccountCredentials(env, id, {
-    api_key: input.apiKey,
-    ...(input.password ? { password: input.password } : {}),
-  })
+  await writeAccountCredentials(env, id, { api_key: input.apiKey })
   const now = Date.now()
   try {
     await env.DB.prepare(

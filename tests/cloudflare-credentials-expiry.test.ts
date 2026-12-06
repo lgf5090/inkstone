@@ -1,9 +1,9 @@
 /**
- * How long a decrypted credential stays on screen.
+ * How long a revealed credential stays on screen.
  *
- * The dialog exists to show a secret, so the interesting question is when it stops showing it: the
- * value leaves after a minute, and it leaves again when the dialog closes. Seeing it a second time
- * has to be asked for, which is also what keeps the audit trail honest — every reveal is a fetch.
+ * The summary never carries plaintext: the dialog shows a mask until the reader enters the current
+ * account password. The interesting question after that is when the secret stops showing: it leaves
+ * after a minute, and it leaves again when the dialog closes.
  */
 import { act, createElement, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -22,9 +22,15 @@ vi.mock('../src/client/features/cloudflare/api/accounts', () => ({
       auth_type: 'token',
       email: null,
       cf_account_id: null,
+      api_token: '••••oken',
+      api_key: null,
+      has_api_token: true,
+      has_api_key: false,
+    })),
+    revealCredentials: vi.fn(async () => ({
+      id: 'a1',
       api_token: 'tok-secret',
       api_key: null,
-      password: null,
     })),
   },
 }))
@@ -52,8 +58,12 @@ async function flush(): Promise<void> {
   await act(async () => { await vi.advanceTimersByTimeAsync(0) })
 }
 
+function inputs(): HTMLInputElement[] {
+  return [...document.body.querySelectorAll<HTMLInputElement>('input')]
+}
+
 function secretFields(): HTMLInputElement[] {
-  return [...document.body.querySelectorAll<HTMLInputElement>('input[type=password]')]
+  return inputs().filter((field) => field.value === 'tok-secret')
 }
 
 async function mount(open: boolean): Promise<void> {
@@ -64,6 +74,22 @@ async function mount(open: boolean): Promise<void> {
       onClose: () => {},
     })))
   })
+  await flush()
+}
+
+function setValue(input: HTMLInputElement, value: string): void {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+async function reveal(): Promise<void> {
+  const password = document.body.querySelector<HTMLInputElement>('input[type=password]')
+  if (!password) throw new Error('no password field before the reveal')
+  await act(async () => { setValue(password, 'correct horse') })
+  const button = [...document.body.querySelectorAll('button')]
+    .find((item) => item.textContent?.trim() === cfT('cloudflare.accounts.cred_reveal_action'))
+  if (!button) throw new Error('no reveal control')
+  await act(async () => { button.click() })
   await flush()
 }
 
@@ -85,32 +111,30 @@ afterEach(() => {
 })
 
 describe('the credential viewer', () => {
-  it('shows the secret, then takes it away by itself', async () => {
+  it('shows a mask, reveals only after the password, then takes the secret away by itself', async () => {
     const { accountsApi } = await import('../src/client/features/cloudflare/api/accounts')
     await mount(true)
+    expect(inputs().some((field) => field.value === '••••oken')).toBe(true)
+    expect(secretFields()).toHaveLength(0)
+
+    await reveal()
     expect(secretFields().map((field) => field.value)).toEqual(['tok-secret'])
+    expect((accountsApi.revealCredentials as Mock)).toHaveBeenCalledWith('a1', 'correct horse')
 
     act(() => { vi.advanceTimersByTime(59_000) })
-    expect(secretFields().map((field) => field.value)).toEqual(['tok-secret'])
+    expect(secretFields()).toHaveLength(1)
 
     act(() => { vi.advanceTimersByTime(1_000) })
     expect(secretFields()).toEqual([])
     expect(document.body.textContent).toContain(cfT('cloudflare.accounts.cred_hidden'))
-
-    const reveal = [...document.body.querySelectorAll('button')]
-      .find((button) => button.textContent?.trim() === cfT('cloudflare.accounts.cred_reveal'))
-    if (!reveal) throw new Error('no reveal control after the secret hid itself')
-    await act(async () => { reveal.click() })
-    await flush()
-    expect(secretFields().map((field) => field.value)).toEqual(['tok-secret'])
-    expect((accountsApi.credentials as Mock).mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(document.body.querySelector('input[type=password]')).not.toBeNull()
   })
 
   it('drops the secret as soon as the dialog closes', async () => {
     await mount(true)
+    await reveal()
     expect(secretFields()).toHaveLength(1)
     await mount(false)
     expect(secretFields()).toEqual([])
-    expect(document.body.textContent).not.toContain(cfT('cloudflare.accounts.cred_hidden'))
   })
 })

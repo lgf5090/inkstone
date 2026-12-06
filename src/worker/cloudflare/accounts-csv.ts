@@ -14,7 +14,6 @@ export interface CsvAccountRow {
   /** Lower-cased; the caller dedupes on this spelling. */
   email: string
   apiKey: string
-  password: string | null
   /** One-based line in the source file, so a result can point at the row that failed. */
   line: number
 }
@@ -43,16 +42,14 @@ export function parseAccountsCsv(text: string): CsvAccountRow[] {
   const emailIndex = columns.get('email')
   const apiKeyIndex = columns.get('apikey') ?? columns.get('api_key')
   if (emailIndex === undefined || apiKeyIndex === undefined) {
-    throw new CsvFormatError('The CSV header must include email and apiKey (password is optional)')
+    throw new CsvFormatError('The CSV header must include email and apiKey')
   }
-  const passwordIndex = columns.get('password')
   const rows: CsvAccountRow[] = []
   for (let index = 1; index < records.length; index++) {
     const cells = records[index]!
     rows.push({
       email: (cells[emailIndex] ?? '').trim().toLowerCase(),
       apiKey: (cells[apiKeyIndex] ?? '').trim(),
-      password: passwordIndex === undefined ? null : (cells[passwordIndex] ?? '').trim() || null,
       line: index + 1,
     })
   }

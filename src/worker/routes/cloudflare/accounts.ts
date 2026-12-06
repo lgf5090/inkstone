@@ -46,6 +46,7 @@ import {
 } from '../../cloudflare/accounts-csv'
 import { auditFailureDetail, createAuditLog, type AuditStatus } from '../../cloudflare/audit'
 import { readAccountCredentials } from '../../cloudflare/credentials'
+import { requireCurrentPassword } from '../../lib/reauth'
 import { clearExhausted, quotaSummary } from '../../cloudflare/quota'
 
 export const accountsRouter = new Hono<AppBindings>()
@@ -277,10 +278,8 @@ accountsRouter.post('/', async (c) => {
   }
   const token = optionalSecret(body, 'api_token')
   const apiKey = optionalSecret(body, 'api_key')
-  const password = optionalString(body, 'password')
   if (token !== undefined) input.api_token = token
   if (apiKey !== undefined) input.api_key = apiKey
-  if (password !== undefined) input.password = password
   const features = optionalString(body, 'enabled_features')
   if (features !== undefined) input.enabled_features = normalizeFeatures(features)
   const active = optionalBoolean(body, 'is_active')
@@ -446,14 +445,12 @@ accountsRouter.post('/import-csv', async (c) => {
             name,
             email: row.email,
             apiKey: row.apiKey,
-            password: row.password,
           })
           : (await createAccount(c.env, userId, {
             name,
             auth_type: 'global_key',
             email: row.email,
             api_key: row.apiKey,
-            ...(row.password ? { password: row.password } : {}),
           })).id
         await audit(c.env, userId, accountId, 'create_account', name, `source=csv${skipVerify ? ' skip_verify' : ''}`)
         results[index] = { email: row.email, name, status: 'success' }
@@ -552,21 +549,42 @@ accountsRouter.post('/batch/proxy', async (c) => {
 // One account
 // ---------------------------------------------------------------------------------------------
 
+/** Enough of a secret to recognise it, never enough to use it. */
+function maskSecret(value: string): string {
+  return value.length <= 4 ? '••••' : `••••${value.slice(-4)}`
+}
+
 accountsRouter.get('/:id/credentials', async (c) => {
   const userId = c.get('userId')
   const row = await getAccountRow(c.env, userId, c.req.param('id'))
   if (!row) throw ApiError.notFound('That Cloudflare account does not exist')
   const credentials = (await readAccountCredentials(c.env, row.id)) ?? {}
-  await audit(c.env, userId, row.id, 'view_credentials', row.name, `auth_type=${row.auth_type}`)
   return c.json({
     id: row.id,
     name: row.name,
     auth_type: row.auth_type,
     email: row.email,
     cf_account_id: row.cf_account_id,
+    api_token: credentials.api_token ? maskSecret(credentials.api_token) : null,
+    api_key: credentials.api_key ? maskSecret(credentials.api_key) : null,
+    has_api_token: Boolean(credentials.api_token),
+    has_api_key: Boolean(credentials.api_key),
+  })
+})
+
+/** The plaintext is only returned after the reader proves the current account password again. */
+accountsRouter.post('/:id/credentials/reveal', async (c) => {
+  const userId = c.get('userId')
+  const row = await getAccountRow(c.env, userId, c.req.param('id'))
+  if (!row) throw ApiError.notFound('That Cloudflare account does not exist')
+  const body = await jsonObject(c)
+  await requireCurrentPassword(c.env.DB, userId, optionalString(body, 'password') ?? '')
+  const credentials = (await readAccountCredentials(c.env, row.id)) ?? {}
+  await audit(c.env, userId, row.id, 'view_credentials', row.name, `reveal auth_type=${row.auth_type}`)
+  return c.json({
+    id: row.id,
     api_token: credentials.api_token ?? null,
     api_key: credentials.api_key ?? null,
-    password: credentials.password ?? null,
   })
 })
 
@@ -620,11 +638,6 @@ accountsRouter.put('/:id', async (c) => {
   if (apiKey !== undefined) {
     input.api_key = apiKey
     changed.push('api_key')
-  }
-  const password = optionalString(body, 'password')
-  if (password !== undefined) {
-    input.password = password
-    changed.push('password')
   }
   if (changed.length === 0) throw ApiError.badRequest('No fields to update')
 

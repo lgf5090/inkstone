@@ -26,10 +26,10 @@ describe('the R2 credential file', () => {
   it('merges patches, clears a field with an empty string, and deletes the file when empty', async () => {
     const bed = await makeCloudflareBed()
     await writeAccountCredentials(bed.env, ACCOUNT, { api_token: 'token-1' })
-    await writeAccountCredentials(bed.env, ACCOUNT, { password: 'login-pass' })
-    expect(await readAccountCredentials(bed.env, ACCOUNT)).toEqual({ api_token: 'token-1', password: 'login-pass' })
+    await writeAccountCredentials(bed.env, ACCOUNT, { api_key: 'key-1' })
+    expect(await readAccountCredentials(bed.env, ACCOUNT)).toEqual({ api_token: 'token-1', api_key: 'key-1' })
 
-    const stillThere = await writeAccountCredentials(bed.env, ACCOUNT, { password: '' })
+    const stillThere = await writeAccountCredentials(bed.env, ACCOUNT, { api_key: '' })
     expect(stillThere).toBe(true)
     expect(await readAccountCredentials(bed.env, ACCOUNT)).toEqual({ api_token: 'token-1' })
 

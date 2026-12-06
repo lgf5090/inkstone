@@ -10,6 +10,7 @@ import type {
   CloudflareAccount,
   CloudflareAccountCredentials,
   CloudflareAuthType,
+  CloudflareCredentialSecrets,
 } from '@shared/cloudflare/model'
 import { cfRequest } from './client'
 
@@ -38,7 +39,6 @@ export interface AccountInput {
   is_active?: boolean
   api_token?: string
   api_key?: string
-  password?: string
 }
 
 export type AccountUpdateInput = Partial<AccountInput>
@@ -149,6 +149,12 @@ export const accountsApi = {
 
   credentials: (id: string) =>
     cfRequest<CloudflareAccountCredentials>(accountPath(id, '/credentials')),
+
+  revealCredentials: (id: string, password: string) =>
+    cfRequest<CloudflareCredentialSecrets>(accountPath(id, '/credentials/reveal'), {
+      method: 'POST',
+      body: { password },
+    }),
 
   importCsv: (file: File, skipVerify: boolean) => {
     const formData = new FormData()

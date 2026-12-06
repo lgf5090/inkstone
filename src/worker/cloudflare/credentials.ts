@@ -17,7 +17,6 @@ import { decryptCloudflareAccountSecret, encryptCloudflareAccountSecret } from '
 export interface CloudflareCredentials {
   api_token?: string
   api_key?: string
-  password?: string
 }
 
 export const CLOUDFLARE_CREDENTIAL_PREFIX = 'cloudflare/txt/accounts/'
@@ -55,7 +54,7 @@ export async function readAccountCredentials(
     )
   }
   const out: CloudflareCredentials = {}
-  for (const key of ['api_token', 'api_key', 'password'] as const) {
+  for (const key of ['api_token', 'api_key'] as const) {
     const value = record[key]
     if (typeof value === 'string' && value) out[key] = value
   }

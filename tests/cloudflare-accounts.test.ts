@@ -16,6 +16,7 @@ vi.mock('../src/worker/middleware/auth', () => ({
 
 import { readAccountCredentials } from '../src/worker/cloudflare/credentials'
 import { utcDay } from '../src/worker/cloudflare/usage'
+import { hashPassword } from '../src/worker/lib/password'
 import {
   accountCredentialPath,
   cfJson,
@@ -75,6 +76,15 @@ function stubHappyCloudflare(rejectedTokens: readonly string[] = []): void {
     if (path.includes('/r2/buckets')) return cfJson([])
     return new Response('not found', { status: 404 })
   })
+}
+
+async function seedLogin(password: string): Promise<void> {
+  await bed.env.DB.prepare(
+    `INSERT INTO users (id, username, password_hash, login, created_at, last_seen_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(TEST_USER, 'tester', await hashPassword(password), 'tester', Date.now(), Date.now())
+    .run()
 }
 
 async function auditActions(): Promise<string[]> {
@@ -287,22 +297,45 @@ describe('PUT /accounts/:id', () => {
   })
 })
 
-describe('GET /accounts/:id/credentials', () => {
-  it('decrypts the bundle and records the view without the secret', async () => {
+describe('credentials', () => {
+  it('returns a masked summary without the plaintext or an audit row', async () => {
     const { id } = await seedAccount(bed, TEST_USER, { token: 'secret-token' })
     const response = await send('GET', `/${id}/credentials`)
     expect(response.status).toBe(200)
-    const credentials = await readJson<{ api_token: string; api_key: string | null; password: string | null }>(response)
-    expect(credentials.api_token).toBe('secret-token')
+    const credentials = await readJson<{
+      api_token: string | null
+      api_key: string | null
+      has_api_token: boolean
+      has_api_key: boolean
+    }>(response)
+    expect(credentials.api_token).toBe('••••oken')
     expect(credentials.api_key).toBeNull()
-    expect(credentials.password).toBeNull()
+    expect(credentials.has_api_token).toBe(true)
+    expect(credentials.has_api_key).toBe(false)
+    expect(await auditActions()).toEqual([])
+  })
 
+  it('reveals only after the current password and audits the reveal', async () => {
+    await seedLogin('correct horse')
+    const { id } = await seedAccount(bed, TEST_USER, { token: 'secret-token' })
+
+    const refused = await send('POST', `/${id}/credentials/reveal`, { password: 'wrong horse' })
+    expect(refused.status).toBe(401)
+    expect(await auditActions()).toEqual([])
+
+    const response = await send('POST', `/${id}/credentials/reveal`, { password: 'correct horse' })
+    expect(response.status).toBe(200)
+    expect(await readJson(response)).toEqual({
+      id,
+      api_token: 'secret-token',
+      api_key: null,
+    })
     const logs = await bed.env.DB.prepare(
       'SELECT action, detail FROM cloudflare_log WHERE user_id = ?',
     )
       .bind(TEST_USER)
       .all<{ action: string; detail: string | null }>()
-    expect(logs.results).toEqual([{ action: 'view_credentials', detail: 'auth_type=token' }])
+    expect(logs.results).toEqual([{ action: 'view_credentials', detail: 'reveal auth_type=token' }])
     expect(JSON.stringify(logs.results)).not.toContain('secret-token')
   })
 })
