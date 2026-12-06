@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import { Activity, KeyRound, Plus, RefreshCw, ShieldCheck, Zap } from 'lucide-react'
 import { LoadingBlock } from '../../../../components/feedback'
-import { Field, Input, Checkbox, Switch } from '../../../../components/form'
+import { Field, Input, Checkbox, Select, Switch } from '../../../../components/form'
 import { Modal, confirm } from '../../../../components/overlay'
 import { Badge, Button, IconButton } from '../../../../components/primitives'
 import { CopyButton } from '../../../../components/copy-button'
@@ -19,6 +19,7 @@ import {
   type GatewayKeyView,
   type GatewayOverview,
   type GatewayReconcileView,
+  type GatewayRotationView,
   type GatewayRoutingView,
 } from '../../api/ai-gateway'
 import { useCfT } from '../../i18n'
@@ -61,6 +62,11 @@ export function GatewayTab() {
   const [routingDrafts, setRoutingDrafts] = useState<Record<string, { enabled: boolean; gatewayId: string; collectLogPayload: boolean }>>({})
   const [routingBusy, setRoutingBusy] = useState<string | null>(null)
   const [routingError, setRoutingError] = useState<string | null>(null)
+  const [rotation, setRotation] = useState<GatewayRotationView | null>(null)
+  const [rotationAccountId, setRotationAccountId] = useState('')
+  const [rotationEnabled, setRotationEnabled] = useState(false)
+  const [rotationBusy, setRotationBusy] = useState(false)
+  const [rotationError, setRotationError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -80,6 +86,20 @@ export function GatewayTab() {
     aiGatewayApi.access()
       .then((body) => { if (!cancelled) setAccess(body) })
       .catch(() => { if (!cancelled) setAccess(null) })
+    return () => { cancelled = true }
+  }, [reload])
+
+  useEffect(() => {
+    let cancelled = false
+    aiGatewayApi.rotation()
+      .then((body) => {
+        if (cancelled) return
+        setRotation(body)
+        setRotationEnabled(body.enabled)
+        setRotationAccountId(body.accountId)
+        setRotationError(null)
+      })
+      .catch((reason: unknown) => { if (!cancelled) setRotationError(cfErrorText(reason)) })
     return () => { cancelled = true }
   }, [reload])
 
@@ -198,6 +218,36 @@ export function GatewayTab() {
     }
   }
 
+  async function saveRotation(): Promise<void> {
+    const turningOn = rotationEnabled && !rotation?.enabled
+    if (turningOn) {
+      const ok = await confirm({
+        title: t('cloudflare.ai_gateway.rotation_confirm_title'),
+        description: t('cloudflare.ai_gateway.rotation_confirm_body'),
+        confirmLabel: t('cloudflare.ai_gateway.rotation_enable'),
+        cancelLabel: uiT('common.cancel'),
+        tone: 'danger',
+      })
+      if (!ok) return
+    }
+    setRotationBusy(true)
+    try {
+      const saved = await aiGatewayApi.saveRotation({
+        enabled: rotationEnabled,
+        accountId: rotationAccountId,
+        ...(turningOn ? { acknowledgeRisk: true } : {}),
+      })
+      setRotation(saved)
+      setRotationEnabled(saved.enabled)
+      setRotationAccountId(saved.accountId)
+      toast({ title: t('cloudflare.ai_gateway.rotation_saved'), tone: 'success' })
+    } catch (reason) {
+      toast({ title: cfErrorText(reason), tone: 'danger' })
+    } finally {
+      setRotationBusy(false)
+    }
+  }
+
   const curlBase = access?.baseUrl ?? '/api/gateway/v1'
   const curlChat = `curl ${curlBase}/chat/completions \\\n  -H "Authorization: Bearer gw_your_key" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"qwen3","messages":[{"role":"user","content":"hello"}]}'`
   const curlResponses = `curl ${curlBase}/responses \\\n  -H "Authorization: Bearer gw_your_key" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"qwen3","input":"hello","max_output_tokens":256}'`
@@ -286,6 +336,50 @@ export function GatewayTab() {
                 </Table>
               </TableScroll>
             )}
+          </AiPanel>
+
+          <AiPanel title={t('cloudflare.ai_gateway.rotation_title')}>
+            <div className="space-y-3">
+              <p className="text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">
+                {t('cloudflare.ai_gateway.rotation_hint')}
+              </p>
+              {rotationError ? <AiError message={rotationError} onRetry={() => setReload((value) => value + 1)} /> : null}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                  {t('cloudflare.ai_gateway.rotation_switch')}
+                </span>
+                <Switch
+                  checked={rotationEnabled}
+                  label={t('cloudflare.ai_gateway.rotation_switch')}
+                  onChange={setRotationEnabled}
+                />
+              </div>
+              <Field
+                label={t('cloudflare.ai_gateway.rotation_single_account')}
+                hint={t('cloudflare.ai_gateway.rotation_single_hint')}
+              >
+                <Select
+                  value={rotationAccountId}
+                  disabled={rotationEnabled}
+                  onChange={(event) => setRotationAccountId(event.target.value)}
+                >
+                  <option value="">{t('cloudflare.ai_gateway.rotation_auto')}</option>
+                  {(overview?.accounts ?? []).map((account) => (
+                    <option key={account.id} value={account.id}>{account.name}</option>
+                  ))}
+                </Select>
+              </Field>
+              {rotationEnabled ? (
+                <p className="text-[length:var(--text-11-5)] leading-relaxed text-[var(--status-warning)]">
+                  {t('cloudflare.ai_gateway.rotation_warning')}
+                </p>
+              ) : null}
+              <div className="flex justify-end">
+                <Button size="sm" variant="primary" loading={rotationBusy} onClick={() => { void saveRotation() }}>
+                  {uiT('common.save')}
+                </Button>
+              </div>
+            </div>
           </AiPanel>
 
           <AiPanel title={t('cloudflare.ai_gateway.routing_title')} bodyClassName="p-0">

@@ -16,6 +16,7 @@ import {
   type LoadedAccount,
 } from './accounts'
 import { getAiUsageToday } from './usage'
+import { readGatewayRotation } from './ai-gateway-rotation'
 
 export const AI_GATEWAY_HARD_LIMIT = 10_000
 export const AI_GATEWAY_DEFAULT_LIMIT = 9_500
@@ -347,13 +348,25 @@ export async function selectGatewayAccount(
   now = Date.now(),
 ): Promise<GatewayCandidate | null> {
   const day = gatewayDay(now)
-  const accounts = (await loadActiveAccounts(env, userId)).filter(({ row }) => (
+  const eligible = (await loadActiveAccounts(env, userId)).filter(({ row }) => (
     Boolean(row.cf_account_id) && accountHasFeature(row, 'ai')
   ))
-  if (accounts.length === 0) return null
+  if (eligible.length === 0) return null
+  // Rotation is an explicit opt-in. With it off the relay stays on one account, so a failure is a
+  // failure rather than a quiet move to somebody else's free allowance.
+  const rotation = await readGatewayRotation(env, userId)
+  const candidates = rotation.enabled
+    ? eligible
+    : (() => {
+      const chosen = rotation.accountId
+        ? eligible.find(({ row }) => row.id === rotation.accountId)
+        : eligible[0]
+      return chosen ? [chosen] : []
+    })()
+  if (candidates.length === 0) return null
   const [ledgers, states] = await Promise.all([readLedgers(env, userId, now), readAccountStates(env, userId)])
   let best: GatewayCandidate | null = null
-  for (const account of accounts) {
+  for (const account of candidates) {
     const id = account.row.id
     if (skip.has(id)) continue
     const state = states.get(id)

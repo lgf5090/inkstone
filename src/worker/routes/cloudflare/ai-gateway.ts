@@ -29,6 +29,10 @@ import {
   readAllGatewayRouting,
   saveGatewayRouting,
 } from '../../cloudflare/ai-gateway-routing'
+import {
+  readGatewayRotation,
+  saveGatewayRotation,
+} from '../../cloudflare/ai-gateway-rotation'
 
 export const aiGatewayRouter = new Hono<AppBindings>()
 
@@ -120,6 +124,49 @@ aiGatewayRouter.delete('/keys/:id', async (c) => {
  * The response lists every active AI account, not only the accounts that already have a row, so the
  * panel can show "off" as a real value instead of treating a missing row as unknown.
  */
+aiGatewayRouter.get('/rotation', async (c) => {
+  return c.json(await readGatewayRotation(c.env, c.get('userId')))
+})
+
+/**
+ * Turning rotation on is the reader's explicit compliance decision, so it needs an acknowledgement
+ * in the same request body; the audit row records both the decision and the designated single account.
+ */
+aiGatewayRouter.put('/rotation', async (c) => {
+  const userId = c.get('userId')
+  const body = await readJson<Record<string, unknown>>(c, 16 * 1024)
+  if (typeof body.enabled !== 'boolean') throw ApiError.badRequest('enabled must be a boolean')
+  if (body.accountId !== undefined && body.accountId !== null && typeof body.accountId !== 'string') {
+    throw ApiError.badRequest('accountId must be a string or null')
+  }
+  if (body.acknowledgeRisk !== undefined && typeof body.acknowledgeRisk !== 'boolean') {
+    throw ApiError.badRequest('acknowledgeRisk must be a boolean')
+  }
+  const accountId = typeof body.accountId === 'string' ? body.accountId.trim() : ''
+  let accountName = ''
+  if (accountId) {
+    const account = (await loadActiveAccounts(c.env, userId))
+      .find(({ row }) => row.id === accountId && Boolean(row.cf_account_id) && accountHasFeature(row, 'ai'))
+    if (!account) throw ApiError.notFound('That Cloudflare account is not serving AI requests')
+    accountName = account.row.name
+  }
+  const rotation = await saveGatewayRotation(c.env, userId, {
+    enabled: body.enabled,
+    accountId,
+    acknowledgeRisk: body.acknowledgeRisk === true,
+  })
+  await createAuditLog(
+    c.env,
+    userId,
+    rotation.accountId,
+    'ai_gateway_rotation_update',
+    accountName || rotation.accountId || 'all-accounts',
+    JSON.stringify({ enabled: rotation.enabled, accountId: rotation.accountId }),
+    'success',
+  )
+  return c.json(rotation)
+})
+
 aiGatewayRouter.get('/routing', async (c) => {
   const userId = c.get('userId')
   const [accounts, routing] = await Promise.all([

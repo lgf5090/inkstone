@@ -59,6 +59,11 @@ export interface GatewayRoutingView {
   collectLogPayload: boolean
 }
 
+export interface GatewayRotationView {
+  enabled: boolean
+  accountId: string
+}
+
 export interface GatewayReconcileView {
   id: string
   accountId: string
@@ -126,6 +131,9 @@ export const aiGatewayApi = {
     return cfRequest<{ items: GatewayReconcileView[]; total: number }>(`/ai-gateway/reconcile${suffix ? `?${suffix}` : ''}`)
   },
   routing: () => cfRequest<{ items: GatewayRoutingView[] }>('/ai-gateway/routing'),
+  rotation: () => cfRequest<GatewayRotationView>('/ai-gateway/rotation'),
+  saveRotation: (body: { enabled: boolean; accountId: string; acknowledgeRisk?: boolean }) =>
+    cfRequest<GatewayRotationView>('/ai-gateway/rotation', { method: 'PUT', body }),
   saveRouting: (accountId: string, body: { enabled: boolean; gatewayId: string; collectLogPayload: boolean }) =>
     cfRequest<GatewayRoutingView>(`/ai-gateway/routing/${encodeURIComponent(accountId)}`, { method: 'PUT', body }),
   access: () => cfRequest<{

@@ -157,6 +157,57 @@ describe('routing API', () => {
   })
 })
 
+describe('rotation API', () => {
+  beforeEach(async () => {
+    await seedAccount(bed, TEST_USER, { id: ACCOUNT, accountId: CF_ACCOUNT })
+  })
+
+  it('is off by default and refuses to turn on without an acknowledgement', async () => {
+    const initial = await bed.app.request('/api/cloudflare/ai-gateway/rotation', {}, bed.env)
+    expect(initial.status).toBe(200)
+    expect(await initial.json()).toEqual({ enabled: false, accountId: '' })
+
+    const refused = await bed.app.request('/api/cloudflare/ai-gateway/rotation', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: true, accountId: ACCOUNT }),
+    }, bed.env)
+    expect(refused.status).toBe(400)
+    const afterRefusal = await bed.app.request('/api/cloudflare/ai-gateway/rotation', {}, bed.env)
+    expect(await afterRefusal.json()).toEqual({ enabled: false, accountId: '' })
+
+    const enabled = await bed.app.request('/api/cloudflare/ai-gateway/rotation', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: true, accountId: ACCOUNT, acknowledgeRisk: true }),
+    }, bed.env)
+    expect(enabled.status).toBe(200)
+    expect(await enabled.json()).toEqual({ enabled: true, accountId: ACCOUNT })
+
+    const logs = await bed.env.DB.prepare(
+      'SELECT action, status FROM cloudflare_log WHERE action = ?1',
+    ).bind('ai_gateway_rotation_update').all<{ action: string; status: string }>()
+    expect(logs.results).toEqual([{ action: 'ai_gateway_rotation_update', status: 'success' }])
+  })
+
+  it('turns off without an acknowledgement and rejects a foreign account', async () => {
+    const foreign = await bed.app.request('/api/cloudflare/ai-gateway/rotation', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: false, accountId: 'z'.repeat(26) }),
+    }, bed.env)
+    expect(foreign.status).toBe(404)
+
+    const off = await bed.app.request('/api/cloudflare/ai-gateway/rotation', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: false, accountId: ACCOUNT }),
+    }, bed.env)
+    expect(off.status).toBe(200)
+    expect(await off.json()).toEqual({ enabled: false, accountId: ACCOUNT })
+  })
+})
+
 describe('relay headers', () => {
   beforeEach(async () => {
     await seedAccount(bed, TEST_USER, { id: ACCOUNT, accountId: CF_ACCOUNT })

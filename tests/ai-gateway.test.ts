@@ -19,6 +19,7 @@ import {
   selectGatewayAccount,
   settleNeurons,
 } from '../src/worker/cloudflare/ai-gateway-quota'
+import { saveGatewayRotation } from '../src/worker/cloudflare/ai-gateway-rotation'
 import {
   makeCloudflareBed,
   seedAccount,
@@ -137,13 +138,17 @@ describe('gateway quota gate', () => {
 })
 
 describe('gateway scheduler', () => {
-  it('rotates between healthy accounts and skips cooling or auth-failed ones', async () => {
+  it('stays on one account by default and rotates only after the reader opts in', async () => {
     await seedAccount(bed, TEST_USER, { id: 'g'.repeat(26), accountId: '1'.repeat(32) })
     await seedAccount(bed, TEST_USER, { id: 'h'.repeat(26), accountId: '2'.repeat(32) })
 
     const first = await selectGatewayAccount(bed.env, TEST_USER, new Set(), 10, 1_000)
     expect(first).not.toBeNull()
     await markAccountSelected(bed.env, TEST_USER, first!.account.row.id)
+    const again = await selectGatewayAccount(bed.env, TEST_USER, new Set(), 10, 1_000)
+    expect(again?.account.row.id).toBe(first!.account.row.id)
+
+    await saveGatewayRotation(bed.env, TEST_USER, { enabled: true, acknowledgeRisk: true })
     const second = await selectGatewayAccount(bed.env, TEST_USER, new Set(), 10, 1_000)
     expect(second?.account.row.id).not.toBe(first?.account.row.id)
 
@@ -153,6 +158,17 @@ describe('gateway scheduler', () => {
 
     await markAccountFailure(bed.env, TEST_USER, second!.account.row.id, 'auth_error', 'upstream_auth')
     expect(await selectGatewayAccount(bed.env, TEST_USER, new Set(), 10, 1_000)).toBeNull()
+  })
+
+  it('uses the designated account while rotation is off and never moves to another', async () => {
+    await seedAccount(bed, TEST_USER, { id: 'g'.repeat(26), accountId: '1'.repeat(32) })
+    await seedAccount(bed, TEST_USER, { id: 'h'.repeat(26), accountId: '2'.repeat(32) })
+    await saveGatewayRotation(bed.env, TEST_USER, { enabled: false, accountId: 'h'.repeat(26) })
+
+    const selected = await selectGatewayAccount(bed.env, TEST_USER, new Set(), 10, 1_000)
+    expect(selected?.account.row.id).toBe('h'.repeat(26))
+
+    expect(await selectGatewayAccount(bed.env, TEST_USER, new Set(['h'.repeat(26)]), 10, 1_000)).toBeNull()
   })
 })
 
