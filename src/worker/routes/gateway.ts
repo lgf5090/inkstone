@@ -426,7 +426,7 @@ async function finalize(
       )
     : 0
   if (usage) {
-    await settleNeurons(env, key.userId, acquired.account.row.id, request.alias, actual, limit, at)
+    await settleNeurons(env, key.userId, acquired.account.row.id, request.alias, acquired.reserved, actual, limit, at)
     await addKeyUsage(env, key.id, key.userId, day, actual, usage.total)
     if (input.status === 'success') await markAccountSuccess(env, key.userId, acquired.account.row.id, at)
   }
@@ -1178,10 +1178,6 @@ async function handleImages(c: Context<AppBindings>): Promise<Response> {
       )
       if ('failure' in outcome) {
         const noAccount = outcome.failure === 'no_account'
-        if (done > 0 && lastAccountId) {
-          const actual = imageSettlement(resolved.alias, 4, done)
-          await settleNeurons(c.env, key.userId, lastAccountId, resolved.alias, actual, limit, Date.now())
-        }
         logGatewayFailure(c.env, key, requestId, { format: 'image', model: resolved.alias, stream: false },
           noAccount ? 'quota' : 'upstream', noAccount ? 429 : (outcome.upstreamStatus && outcome.upstreamStatus < 500 ? 400 : 502),
           noAccount ? 'no_account_quota' : 'upstream_error', started)
@@ -1193,18 +1189,16 @@ async function handleImages(c: Context<AppBindings>): Promise<Response> {
         )
       }
       lastAccountId = outcome.acquired.account.row.id
+      await settleNeurons(
+        c.env, key.userId, outcome.acquired.account.row.id, resolved.alias,
+        outcome.acquired.reserved, imageSettlement(resolved.alias, 4, 1), limit, Date.now(),
+      )
       const image = await extractImage(outcome.response)
       if (responseFormat === 'url') {
-        let stored
-        try {
-          stored = await storeGeneratedImage(
-            c.env, c.env.DB, c.req.raw, key.userId,
-            image.bytes, image.contentType, image.extension, folder, origin,
-          )
-        } catch (storageError) {
-          await settleNeurons(c.env, key.userId, outcome.acquired.account.row.id, resolved.alias, imageSettlement(resolved.alias, 4, 1), limit, Date.now())
-          throw storageError
-        }
+        const stored = await storeGeneratedImage(
+          c.env, c.env.DB, c.req.raw, key.userId,
+          image.bytes, image.contentType, image.extension, folder, origin,
+        )
         if (!stored.reused) {
           await recordGatewayMedia(c.env, {
             userId: key.userId, keyId: key.id, requestId,
@@ -1223,7 +1217,6 @@ async function handleImages(c: Context<AppBindings>): Promise<Response> {
     const actual = imageSettlement(resolved.alias, 4, done)
     const now = Date.now()
     const accountId = lastAccountId
-    if (accountId) await settleNeurons(c.env, key.userId, accountId, resolved.alias, actual, limit, now)
     await addKeyUsage(c.env, key.id, key.userId, day, actual, 0)
     await insertGatewayRequest(c.env, {
       id: requestId, userId: key.userId, keyId: key.id, accountId, day,
@@ -1319,6 +1312,10 @@ async function handleImageEdits(c: Context<AppBindings>): Promise<Response> {
         )
       }
       accountId = outcome.acquired.account.row.id
+      await settleNeurons(
+        c.env, key.userId, outcome.acquired.account.row.id, resolved.alias,
+        outcome.acquired.reserved, imageSettlement(resolved.alias, 20, 1), limit, Date.now(),
+      )
       const output = await extractImage(outcome.response)
       if (responseFormat === 'url') {
         const stored = await storeGeneratedImage(
@@ -1338,7 +1335,6 @@ async function handleImageEdits(c: Context<AppBindings>): Promise<Response> {
     }
     const actual = imageSettlement(resolved.alias, 20, n)
     const now = Date.now()
-    await settleNeurons(c.env, key.userId, accountId, resolved.alias, actual, limit, now)
     await addKeyUsage(c.env, key.id, key.userId, day, actual, 0)
     await markAccountSuccess(c.env, key.userId, accountId, now)
     await insertGatewayRequest(c.env, {
@@ -1451,7 +1447,7 @@ async function handleTranscription(c: Context<AppBindings>, task: 'transcribe' |
     const minutes = transcriptionDurationMinutes(payload, estimatedMinutes)
     const actual = transcriptionSettlement(minutes)
     const now = Date.now()
-    await settleNeurons(c.env, key.userId, outcome.acquired.account.row.id, resolved.alias, actual, limit, now)
+    await settleNeurons(c.env, key.userId, outcome.acquired.account.row.id, resolved.alias, outcome.acquired.reserved, actual, limit, now)
     await addKeyUsage(c.env, key.id, key.userId, day, actual, 0)
     await markAccountSuccess(c.env, key.userId, outcome.acquired.account.row.id, now)
     await insertGatewayRequest(c.env, {
@@ -1545,7 +1541,7 @@ async function handleSpeech(c: Context<AppBindings>): Promise<Response> {
     })
     const actual = speechSettlement(input)
     const now = Date.now()
-    await settleNeurons(c.env, key.userId, outcome.acquired.account.row.id, resolved.alias, actual, limit, now)
+    await settleNeurons(c.env, key.userId, outcome.acquired.account.row.id, resolved.alias, outcome.acquired.reserved, actual, limit, now)
     await addKeyUsage(c.env, key.id, key.userId, day, actual, 0)
     await markAccountSuccess(c.env, key.userId, outcome.acquired.account.row.id, now)
     await insertGatewayRequest(c.env, {
@@ -1649,7 +1645,7 @@ async function handleEmbeddings(c: Context<AppBindings>): Promise<Response> {
     const totalTokens = typeof payload.usage?.total_tokens === 'number' ? payload.usage.total_tokens : usagePrompt
     const actual = Math.max(1, Math.ceil(estimateNeurons(resolved.model, usagePrompt, 0)))
     const now = Date.now()
-    await settleNeurons(c.env, key.userId, outcome.acquired.account.row.id, resolved.alias, actual, limit, now)
+    await settleNeurons(c.env, key.userId, outcome.acquired.account.row.id, resolved.alias, outcome.acquired.reserved, actual, limit, now)
     await addKeyUsage(c.env, key.id, key.userId, day, actual, totalTokens)
     await markAccountSuccess(c.env, key.userId, outcome.acquired.account.row.id, now)
     await insertGatewayRequest(c.env, {

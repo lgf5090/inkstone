@@ -54,33 +54,50 @@ describe('gateway quota gate', () => {
       exhausted: number
     }>()
     expect(Math.max(row?.reserved_neurons ?? 0, row?.actual_neurons ?? 0)).toBeLessThanOrEqual(50)
+    expect((row?.reserved_neurons ?? 0) + (row?.actual_neurons ?? 0)).toBeLessThanOrEqual(50)
   })
 
-  it('raises the gate when actual usage exceeds the reservation and never lowers it', async () => {
+  it('releases the reservation when actual usage is settled', async () => {
     expect((await reserveNeurons(bed.env, TEST_USER, 'account-b', 'qwen3', 10, 100)).ok).toBe(true)
-    const settled = await settleNeurons(bed.env, TEST_USER, 'account-b', 'qwen3', 30, 100)
+    const settled = await settleNeurons(bed.env, TEST_USER, 'account-b', 'qwen3', 10, 30, 100)
     expect(settled.effective).toBeGreaterThanOrEqual(30)
     const again = await reserveNeurons(bed.env, TEST_USER, 'account-b', 'qwen3', 80, 100)
     expect(again.ok).toBe(false)
     const row = await bed.env.DB.prepare(
-      `SELECT MAX(reserved_neurons, actual_neurons) AS effective
+      `SELECT reserved_neurons + actual_neurons AS effective
          FROM ai_gateway_account_ledger
         WHERE user_id = ?1 AND account_id = ?2 AND day = ?3 AND model = '*'`,
     ).bind(TEST_USER, 'account-b', gatewayDay()).first<{ effective: number }>()
     expect(row?.effective).toBeGreaterThanOrEqual(30)
   })
 
+  it('keeps an account available after many low-usage reservations', async () => {
+    for (let index = 0; index < 100; index += 1) {
+      expect((await reserveNeurons(bed.env, TEST_USER, 'account-d', 'qwen3', 50, 10_000)).ok).toBe(true)
+      const settled = await settleNeurons(bed.env, TEST_USER, 'account-d', 'qwen3', 50, 1, 10_000)
+      expect(settled.exhausted).toBe(false)
+    }
+    const row = await bed.env.DB.prepare(
+      `SELECT reserved_neurons, actual_neurons
+         FROM ai_gateway_account_ledger
+        WHERE user_id = ?1 AND account_id = ?2 AND day = ?3 AND model = '*'`,
+    ).bind(TEST_USER, 'account-d', gatewayDay()).first<{ reserved_neurons: number; actual_neurons: number }>()
+    expect(row?.reserved_neurons).toBe(0)
+    expect(row?.actual_neurons).toBe(100)
+  })
+
   it('accumulates settlements instead of letting the last request overwrite the total', async () => {
     expect((await reserveNeurons(bed.env, TEST_USER, 'account-c', 'qwen3', 10, 100)).ok).toBe(true)
-    await settleNeurons(bed.env, TEST_USER, 'account-c', 'qwen3', 5, 100)
-    await settleNeurons(bed.env, TEST_USER, 'account-c', 'qwen3', 7, 100)
+    await settleNeurons(bed.env, TEST_USER, 'account-c', 'qwen3', 10, 5, 100)
+    expect((await reserveNeurons(bed.env, TEST_USER, 'account-c', 'qwen3', 7, 100)).ok).toBe(true)
+    await settleNeurons(bed.env, TEST_USER, 'account-c', 'qwen3', 7, 7, 100)
     const row = await bed.env.DB.prepare(
-      `SELECT actual_neurons, MAX(reserved_neurons, actual_neurons) AS effective
+      `SELECT actual_neurons, reserved_neurons + actual_neurons AS effective
          FROM ai_gateway_account_ledger
         WHERE user_id = ?1 AND account_id = ?2 AND day = ?3 AND model = '*'`,
     ).bind(TEST_USER, 'account-c', gatewayDay()).first<{ actual_neurons: number; effective: number }>()
     expect(row?.actual_neurons).toBe(12)
-    expect(row?.effective).toBeGreaterThanOrEqual(12)
+    expect(row?.effective).toBe(12)
   })
 
   it('reconciles only upward and records an over-budget snapshot', async () => {
@@ -110,7 +127,7 @@ describe('gateway quota gate', () => {
     } as never, 100)
     expect(result.outcome).toBe('over')
     const ledger = await bed.env.DB.prepare(
-      `SELECT MAX(reserved_neurons, actual_neurons) AS effective, exhausted
+      `SELECT reserved_neurons + actual_neurons AS effective, exhausted
          FROM ai_gateway_account_ledger
         WHERE user_id = ?1 AND account_id = ?2 AND day = ?3 AND model = '*'`,
     ).bind(TEST_USER, account.id, gatewayDay()).first<{ effective: number; exhausted: number }>()

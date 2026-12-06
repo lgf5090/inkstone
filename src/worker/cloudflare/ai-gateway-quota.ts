@@ -3,8 +3,9 @@
  *
  * Cloudflare's GraphQL total is authoritative but late; this ledger is what stops a request before it
  * is sent. Every reservation is one conditional UPDATE so two isolates racing on the same account see
- * each other's increment, and a reservation never shrinks: settling only raises `actual`/`reserved`
- * and reconciliation only raises them further. The hard limit is 10,000 neurons per account/day.
+ * each other's increment. `reserved_neurons` is the in-flight amount: settling releases the reservation
+ * and adds the actual usage, and reconciliation only raises `actual`. The hard limit is 10,000 neurons
+ * per account/day.
  */
 import type { Env } from '../env'
 import { newId } from '../lib/id'
@@ -56,8 +57,8 @@ export function gatewayLimit(env: Env): number {
   return Math.min(AI_GATEWAY_HARD_LIMIT, configured)
 }
 
-function maxOf(reserved: number, actual: number): number {
-  return Math.max(reserved, actual)
+function effectiveOf(reserved: number, actual: number): number {
+  return reserved + actual
 }
 
 export async function reserveNeurons(
@@ -91,12 +92,12 @@ export async function reserveNeurons(
         SET reserved_neurons = reserved_neurons + ?5,
             requests = requests + 1,
             exhausted = CASE
-              WHEN MAX(reserved_neurons, actual_neurons) + ?5 >= ?6 THEN 1
+              WHEN actual_neurons + reserved_neurons + ?5 >= ?6 THEN 1
               ELSE exhausted END,
             updated_at = ?4
       WHERE user_id = ?1 AND account_id = ?2 AND day = ?3 AND model = '*'
         AND exhausted = 0
-        AND MAX(reserved_neurons, actual_neurons) + ?5 <= ?6`,
+        AND actual_neurons + reserved_neurons + ?5 <= ?6`,
   ).bind(userId, accountId, day, now, amount, limit).run()
 
   if ((update.meta.changes ?? 0) === 0) {
@@ -110,7 +111,7 @@ export async function reserveNeurons(
       exhausted: number
     }>()
     if (!row) return { ok: false, reason: 'missing', effective: 0 }
-    const effective = maxOf(row.reserved_neurons, row.actual_neurons)
+    const effective = effectiveOf(row.reserved_neurons, row.actual_neurons)
     return {
       ok: false,
       reason: row.exhausted || effective >= limit ? 'exhausted' : 'insufficient',
@@ -132,34 +133,42 @@ export async function settleNeurons(
   userId: string,
   accountId: string,
   model: string,
+  reserved: number,
   actual: number,
   limit: number,
   now = Date.now(),
 ): Promise<{ effective: number; exhausted: boolean }> {
   const day = gatewayDay(now)
+  const held = Math.max(0, Math.round(reserved))
   const amount = Math.max(0, Math.round(actual))
   await env.DB.prepare(
     `UPDATE ai_gateway_account_ledger
-        SET actual_neurons = actual_neurons + ?5,
-            reserved_neurons = MAX(reserved_neurons, actual_neurons + ?5),
+        SET actual_neurons = actual_neurons + ?6,
+            reserved_neurons = MAX(0, reserved_neurons - ?5),
             exhausted = CASE
-              WHEN MAX(reserved_neurons, actual_neurons + ?5) >= ?6 THEN 1
-              ELSE exhausted END,
+              WHEN actual_neurons + ?6 + MAX(0, reserved_neurons - ?5) >= ?7 THEN 1
+              ELSE 0 END,
             updated_at = ?4
       WHERE user_id = ?1 AND account_id = ?2 AND day = ?3 AND model = '*'`,
-  ).bind(userId, accountId, day, now, amount, limit).run()
+  ).bind(userId, accountId, day, now, held, amount, limit).run()
   await env.DB.prepare(
     `UPDATE ai_gateway_account_ledger
-        SET actual_neurons = actual_neurons + ?4, updated_at = ?5
+        SET actual_neurons = actual_neurons + ?4,
+            reserved_neurons = MAX(0, reserved_neurons - ?7),
+            updated_at = ?5
       WHERE user_id = ?1 AND account_id = ?2 AND day = ?3 AND model = ?6`,
-  ).bind(userId, accountId, day, amount, now, model).run()
+  ).bind(userId, accountId, day, amount, now, model, held).run()
 
   const row = await env.DB.prepare(
-    `SELECT MAX(reserved_neurons, actual_neurons) AS effective, exhausted
+    `SELECT reserved_neurons, actual_neurons, exhausted
        FROM ai_gateway_account_ledger
       WHERE user_id = ?1 AND account_id = ?2 AND day = ?3 AND model = '*'`,
-  ).bind(userId, accountId, day).first<{ effective: number; exhausted: number }>()
-  const effective = row?.effective ?? 0
+  ).bind(userId, accountId, day).first<{
+    reserved_neurons: number
+    actual_neurons: number
+    exhausted: number
+  }>()
+  const effective = effectiveOf(row?.reserved_neurons ?? 0, row?.actual_neurons ?? 0)
   const exhausted = (row?.exhausted ?? 0) === 1 || effective >= limit
   if (exhausted) await setAccountStatus(env, userId, accountId, 'exhausted_today', now, 0, null)
   return { effective, exhausted }
@@ -185,7 +194,7 @@ export async function readLedgers(env: Env, userId: string, now = Date.now()): P
       accountId: row.account_id,
       reservedNeurons: row.reserved_neurons,
       actualNeurons: row.actual_neurons,
-      effectiveNeurons: maxOf(row.reserved_neurons, row.actual_neurons),
+      effectiveNeurons: effectiveOf(row.reserved_neurons, row.actual_neurons),
       requests: row.requests,
       exhausted: row.exhausted === 1,
     })
@@ -403,12 +412,11 @@ export async function reconcileAccount(
       env.DB.prepare(
         `INSERT INTO ai_gateway_account_ledger
           (user_id, account_id, day, model, reserved_neurons, actual_neurons, requests, exhausted, updated_at)
-         VALUES (?1, ?2, ?3, '*', ?4, ?4, 0, ?5, ?6)
+         VALUES (?1, ?2, ?3, '*', 0, ?4, 0, ?5, ?6)
          ON CONFLICT(user_id, account_id, day, model) DO UPDATE SET
            actual_neurons = MAX(actual_neurons, excluded.actual_neurons),
-           reserved_neurons = MAX(reserved_neurons, actual_neurons, excluded.actual_neurons),
            exhausted = CASE
-             WHEN MAX(actual_neurons, reserved_neurons, excluded.actual_neurons) >= ?7 THEN 1
+             WHEN MAX(actual_neurons, excluded.actual_neurons) + reserved_neurons >= ?7 THEN 1
              ELSE exhausted END,
            updated_at = excluded.updated_at`,
       ).bind(userId, row.id, day, authoritative, authoritative >= limit ? 1 : 0, now, limit),
