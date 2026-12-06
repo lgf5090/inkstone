@@ -333,6 +333,10 @@ export async function updateAccount(
   const row = await getAccountRow(env, userId, id)
   if (!row) throw ApiError.notFound('That Cloudflare account does not exist')
 
+  // Validate every field before touching the sealed file: a rejected name must not leave a new
+  // credential behind while the row still says the old one.
+  const nextName = input.name === undefined ? null : input.name.trim()
+  if (nextName === '') throw ApiError.badRequest('A name is required')
   const nextAuthType = input.auth_type ?? row.auth_type
   if (nextAuthType !== 'token' && nextAuthType !== 'global_key') {
     throw ApiError.badRequest('auth_type must be token or global_key')
@@ -367,11 +371,9 @@ export async function updateAccount(
 
   const sets: string[] = ['auth_type = ?', 'has_credentials = ?', 'updated_at = ?']
   const values: unknown[] = [nextAuthType, hasCredentials ? 1 : 0, Date.now()]
-  if (input.name !== undefined) {
-    const name = input.name.trim()
-    if (!name) throw ApiError.badRequest('A name is required')
+  if (nextName !== null) {
     sets.push('name = ?')
-    values.push(name)
+    values.push(nextName)
   }
   if (input.email !== undefined) {
     sets.push('email = ?')
@@ -393,9 +395,21 @@ export async function updateAccount(
     sets.push('available_features = ?')
     values.push(input.available_features)
   }
-  await env.DB.prepare(`UPDATE cloudflare_account SET ${sets.join(', ')} WHERE user_id = ? AND id = ?`)
-    .bind(...values, userId, id)
-    .run()
+  try {
+    await env.DB.prepare(`UPDATE cloudflare_account SET ${sets.join(', ')} WHERE user_id = ? AND id = ?`)
+      .bind(...values, userId, id)
+      .run()
+  } catch (error) {
+    // The file was already rewritten; put the old bundle back so a failed row update cannot leave the
+    // sealed secret and `has_credentials` describing different states.
+    try {
+      await deleteAccountCredentials(env, id)
+      if (Object.keys(existing).length > 0) await writeAccountCredentials(env, id, existing)
+    } catch (rollbackError) {
+      console.error('[inkstone] Cloudflare credential rollback failed:', (rollbackError as Error)?.message)
+    }
+    throw error
+  }
 
   let fresh = await getAccountRow(env, userId, id)
   if (fresh && !fresh.cf_account_id) {

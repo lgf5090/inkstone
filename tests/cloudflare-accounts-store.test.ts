@@ -63,6 +63,38 @@ describe('the account store', () => {
     expect((await getAccountRow(bed.env, TEST_USER, id))?.name).toBe('Renamed')
   })
 
+  it('rejects an empty name before writing new credentials', async () => {
+    const bed = await makeCloudflareBed()
+    const { id } = await seedAccount(bed, TEST_USER, { token: 'keep-me' })
+    stubHappyCloudflare()
+    await expect(updateAccount(bed.env, TEST_USER, id, {
+      name: '   ',
+      api_token: 'new-token',
+    })).rejects.toMatchObject({ status: 400 })
+    expect(await readAccountCredentials(bed.env, id)).toEqual({ api_token: 'keep-me' })
+  })
+
+  it('restores the old bundle when the row update fails', async () => {
+    const bed = await makeCloudflareBed()
+    const { id } = await seedAccount(bed, TEST_USER, { token: 'keep-me' })
+    stubHappyCloudflare()
+    const realPrepare = bed.env.DB.prepare.bind(bed.env.DB)
+    const spy = vi.spyOn(bed.env.DB, 'prepare').mockImplementation(((sql: string) => {
+      if (sql.startsWith('UPDATE cloudflare_account SET')) throw new Error('db down')
+      return realPrepare(sql)
+    }) as typeof bed.env.DB.prepare)
+    await expect(updateAccount(bed.env, TEST_USER, id, {
+      name: 'Renamed',
+      api_token: 'new-token',
+    })).rejects.toThrow('db down')
+    spy.mockRestore()
+
+    expect(await readAccountCredentials(bed.env, id)).toEqual({ api_token: 'keep-me' })
+    const row = await getAccountRow(bed.env, TEST_USER, id)
+    expect(row?.name).toBe('Test account')
+    expect(row?.has_credentials).toBe(1)
+  })
+
   it('clears the file and the flag when the token is emptied', async () => {
     const bed = await makeCloudflareBed()
     const { id } = await seedAccount(bed, TEST_USER)
