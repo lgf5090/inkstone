@@ -42,7 +42,31 @@ describe('the R2 credential file', () => {
   it('refuses a bundle sealed for another account', async () => {
     const bed = await makeCloudflareBed()
     await bed.files.put(accountCredentialKey(ACCOUNT), seal(`cloudflare-account:${OTHER}`, { api_token: 'stolen' }))
-    expect(await readAccountCredentials(bed.env, ACCOUNT)).toBeNull()
+    await expect(readAccountCredentials(bed.env, ACCOUNT)).rejects.toMatchObject({
+      status: 500,
+      message: expect.stringContaining('could not be decrypted'),
+    })
+  })
+
+  it('does not rewrite or delete a bundle for a name-only patch', async () => {
+    const bed = await makeCloudflareBed()
+    await writeAccountCredentials(bed.env, ACCOUNT, { api_token: 'token-1' })
+    const before = bed.files.objects.get(accountCredentialKey(ACCOUNT))
+
+    expect(await writeAccountCredentials(bed.env, ACCOUNT, {})).toBe(true)
+    expect(await readAccountCredentials(bed.env, ACCOUNT)).toEqual({ api_token: 'token-1' })
+    expect(bed.files.objects.get(accountCredentialKey(ACCOUNT))).toBe(before)
+  })
+
+  it('treats a corrupt ciphertext as an error instead of an empty bundle', async () => {
+    const bed = await makeCloudflareBed()
+    await bed.files.put(accountCredentialKey(ACCOUNT), 'v1.bm90LWpzb24')
+    await expect(readAccountCredentials(bed.env, ACCOUNT)).rejects.toMatchObject({
+      status: 500,
+      code: 'internal',
+    })
+    // The failed read must not delete the file; a later repair still has the original bytes.
+    expect(bed.files.objects.has(accountCredentialKey(ACCOUNT))).toBe(true)
   })
 
   it('answers 503 when the deployment has no bucket, rather than falling back to plaintext', async () => {

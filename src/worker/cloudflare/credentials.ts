@@ -47,7 +47,13 @@ export async function readAccountCredentials(
   const stored = (await object.text()).trim()
   if (!stored) return null
   const record = await decryptCloudflareAccountSecret(env, accountId, stored)
-  if (!record) return null
+  if (!record) {
+    throw new ApiError(
+      500,
+      'internal',
+      'The stored Cloudflare credential exists but could not be decrypted; refusing to treat it as missing',
+    )
+  }
   const out: CloudflareCredentials = {}
   for (const key of ['api_token', 'api_key', 'password'] as const) {
     const value = record[key]
@@ -69,6 +75,8 @@ export async function writeAccountCredentials(
   patch: CloudflareCredentials,
 ): Promise<boolean> {
   const current = (await readAccountCredentials(env, accountId)) ?? {}
+  // A name-only update carries no credential fields; it must not rewrite or delete the bundle.
+  if (Object.keys(patch).length === 0) return Object.keys(current).length > 0
   const next: Record<string, string> = { ...current }
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue
