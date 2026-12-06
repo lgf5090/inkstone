@@ -21,11 +21,13 @@ import {
   createAccount,
   deleteAccount,
   demoAccountIds,
+  discoverAccounts,
   getAccountRow,
   listAccounts,
   restoreAccount,
   testAccount,
   updateAccount,
+  verifyCredential,
   type CloudflareAuthType,
   listAccountEmails,
   listAccountTargets,
@@ -287,6 +289,40 @@ accountsRouter.post('/', async (c) => {
   const account = await createAccount(c.env, userId, input)
   await audit(c.env, userId, account.id, 'create_account', account.name, `auth_type=${account.auth_type}`)
   return c.json(account, 201)
+})
+
+// ---------------------------------------------------------------------------------------------
+// Discover the accounts a credential can reach, before it is stored
+// ---------------------------------------------------------------------------------------------
+
+accountsRouter.post('/discover', async (c) => {
+  const body = await jsonObject(c)
+  const authType = readAuthType(body)
+  const cfAccountId = optionalNullableString(body, 'cf_account_id') ?? null
+  const token = optionalSecret(body, 'api_token')
+  const apiKey = optionalSecret(body, 'api_key')
+  const email = readEmail(body) ?? null
+  if (authType === 'token' && !token) throw ApiError.badRequest('An API token is required to discover accounts')
+  if (authType === 'global_key' && (!apiKey || !email)) {
+    throw ApiError.badRequest('An API key and an email are required to discover accounts')
+  }
+  const auth = {
+    auth_type: authType,
+    api_token: token ?? null,
+    api_key: apiKey ?? null,
+    email,
+  }
+  try {
+    await verifyCredential(auth, cfAccountId)
+  } catch (error) {
+    // An account-owned token cannot pass the user endpoint; listing accounts is itself proof that the
+    // credential works, so a successful discovery is allowed to stand in for verification.
+    if (authType !== 'token' || cfAccountId) throw error
+    const accounts = await discoverAccounts(auth)
+    if (accounts.length === 0) throw error
+    return c.json({ accounts })
+  }
+  return c.json({ accounts: await discoverAccounts(auth) })
 })
 
 // ---------------------------------------------------------------------------------------------

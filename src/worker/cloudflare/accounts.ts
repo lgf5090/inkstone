@@ -269,7 +269,7 @@ export async function createAccount(
     api_key: apiKey ?? null,
     email,
   }
-  await verifyCredential(auth)
+  await verifyCredential(auth, input.cf_account_id ?? null)
 
   const id = newId()
   const credentials: CloudflareCredentials = {}
@@ -309,8 +309,8 @@ export async function createAccount(
 
   // Both follow-ups are best-effort facts about the credential, not the write itself: a token that
   // verified but cannot list accounts is still a usable token for some products.
-  const detected = await detectAccountId(auth)
-  if (detected && !input.cf_account_id) {
+  const detected = input.cf_account_id ? null : await detectAccountId(auth)
+  if (detected) {
     await env.DB.prepare('UPDATE cloudflare_account SET cf_account_id = ?, updated_at = ? WHERE user_id = ? AND id = ?')
       .bind(detected, Date.now(), userId, id)
       .run()
@@ -358,7 +358,7 @@ export async function updateAccount(
       api_token: newToken ?? (switching ? null : existing.api_token ?? null),
       api_key: newKey ?? (switching ? null : existing.api_key ?? null),
       email: nextEmail,
-    })
+    }, input.cf_account_id ?? row.cf_account_id)
   }
 
   const patch: CloudflareCredentials = {}
@@ -514,7 +514,7 @@ export async function testAccount(
   id: string,
 ): Promise<{ ok: true; cf_account_id: string | null; available_features: string }> {
   const { row, auth } = await loadAccount(env, userId, id)
-  await verifyCredential(auth)
+  await verifyCredential(auth, row.cf_account_id)
   const detected = row.cf_account_id ?? (await detectAccountId(auth))
   const available = (await probeFeatures(auth, detected)) ?? ''
   await env.DB.prepare(
@@ -526,18 +526,44 @@ export async function testAccount(
 }
 
 /**
- * Verify one credential pair against `/user`.
+ * Verify one credential pair against Cloudflare's token verification endpoint.
  *
- * This is deliberately the only verification call: every Cloudflare product answers 403 for a token
- * scoped to another product, and using a product endpoint here would refuse valid narrow tokens.
+ * User-owned tokens answer `GET /user/tokens/verify`; account-owned tokens answer
+ * `GET /accounts/{account_id}/tokens/verify` and are refused by the user endpoint. A token scoped to a
+ * single product still passes its own verify endpoint, which is why verification no longer calls
+ * `/user`: that call needs User read and refused perfectly valid narrow tokens.
+ *
+ * Global API keys have no token endpoint; `/user` remains their check. When an account id is supplied
+ * and the account endpoint refuses the token, the user endpoint is tried once: a user-owned token
+ * paired with an account id is not an invalid credential.
  *
  * A transport failure is not the credential's fault. `cfFetch` reports those without a Cloudflare
  * `cf_code`, and wrapping them as a 400 made the screen say "the request is malformed" for what was
  * really a timeout. They keep their 502; only an answer Cloudflare actually sent becomes a refusal.
  */
-export async function verifyCredential(auth: CloudflareAuth): Promise<void> {
+export async function verifyCredential(
+  auth: CloudflareAuth,
+  cfAccountId?: string | null,
+): Promise<void> {
+  if (auth.auth_type === 'global_key') {
+    await verifyAt(auth, '/user')
+    return
+  }
+  const accountId = (cfAccountId ?? '').trim()
+  if (accountId) {
+    try {
+      await verifyAt(auth, `/accounts/${encodeURIComponent(accountId)}/tokens/verify`)
+      return
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== 'cloudflare_credential_refused') throw error
+    }
+  }
+  await verifyAt(auth, '/user/tokens/verify')
+}
+
+async function verifyAt(auth: CloudflareAuth, path: string): Promise<void> {
   try {
-    await cfFetch<{ result?: unknown }>(auth, '/user')
+    await cfFetch<{ result?: unknown }>(auth, path)
   } catch (error) {
     if (error instanceof ApiError) {
       const details = error.details as { cf_code?: number; upstream_status?: number } | undefined
@@ -556,14 +582,35 @@ export async function verifyCredential(auth: CloudflareAuth): Promise<void> {
   }
 }
 
-async function detectAccountId(auth: CloudflareAuth): Promise<string | null> {
+/**
+ * The accounts a credential can reach, for the add dialog's account picker.
+ *
+ * A narrow token may verify but still be refused `GET /accounts`; that is a real answer about the
+ * token's scope, not a failed verification, so the caller keeps the credential usable and lets the
+ * reader type the account id instead.
+ */
+export async function discoverAccounts(
+  auth: CloudflareAuth,
+  perPage = 50,
+): Promise<Array<{ id: string; name: string }>> {
   try {
-    const body = await cfFetch<{ result?: Array<{ id?: string }> }>(auth, '/accounts?per_page=1')
-    return body.result?.[0]?.id ?? null
+    const limit = Math.min(Math.max(perPage, 1), 50)
+    const body = await cfFetch<{ result?: Array<{ id?: string; name?: string }> }>(
+      auth,
+      `/accounts?per_page=${limit}`,
+    )
+    return (body.result ?? [])
+      .filter((item): item is { id: string; name?: string } => Boolean(item.id))
+      .map((item) => ({ id: item.id, name: item.name?.trim() || item.id }))
   } catch (error) {
     console.warn('[inkstone] Cloudflare account discovery failed:', (error as Error)?.message)
-    return null
+    return []
   }
+}
+
+async function detectAccountId(auth: CloudflareAuth): Promise<string | null> {
+  const accounts = await discoverAccounts(auth, 1)
+  return accounts[0]?.id ?? null
 }
 
 /** Whether R2 is switched on for this account, as the string the account row stores. */

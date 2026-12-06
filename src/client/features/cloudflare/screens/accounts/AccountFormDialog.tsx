@@ -16,9 +16,14 @@ import {
 import { t } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
 import { Button } from '../../../../components/primitives'
-import { Checkbox, Field, Input, Segmented } from '../../../../components/form'
+import { Checkbox, Field, Input, Segmented, Select } from '../../../../components/form'
 import { Modal } from '../../../../components/overlay'
-import { accountsApi, type AccountInput, type AccountUpdateInput } from '../../api/accounts'
+import {
+  accountsApi,
+  type AccountInput,
+  type AccountUpdateInput,
+  type DiscoveredAccount,
+} from '../../api/accounts'
 import { cfErrorDetail, cfErrorText } from '../../api/client'
 import { cfT } from '../../i18n'
 import { enabledFeatures, featureLabel } from './labels'
@@ -43,6 +48,9 @@ export function AccountFormDialog({
   const [token, setToken] = useState('')
   const [email, setEmail] = useState('')
   const [apiKey, setApiKey] = useState('')
+  const [cfAccountId, setCfAccountId] = useState('')
+  const [discovered, setDiscovered] = useState<DiscoveredAccount[]>([])
+  const [discovering, setDiscovering] = useState(false)
   const [features, setFeatures] = useState<CloudflareFeature[]>([...CLOUDFLARE_FEATURES])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -54,6 +62,9 @@ export function AccountFormDialog({
     setToken('')
     setEmail('')
     setApiKey('')
+    setCfAccountId(account?.cf_account_id ?? '')
+    setDiscovered([])
+    setDiscovering(false)
     setFeatures(account ? enabledFeatures(account.enabled_features) : [...CLOUDFLARE_FEATURES])
     setBusy(false)
     setError(null)
@@ -64,6 +75,41 @@ export function AccountFormDialog({
       if (next) return previous.includes(feature) ? previous : [...previous, feature]
       return previous.filter((item) => item !== feature)
     })
+  }
+
+  async function handleDiscover(): Promise<void> {
+    if (authType === 'token' && !token.trim()) {
+      toast({ title: cfT('cloudflare.accounts.msg.token_required'), tone: 'warning' })
+      return
+    }
+    if (authType === 'global_key' && (!apiKey.trim() || !email.trim())) {
+      toast({ title: cfT('cloudflare.accounts.msg.api_key_required'), tone: 'warning' })
+      return
+    }
+    setDiscovering(true)
+    setError(null)
+    try {
+      const result = await accountsApi.discover({
+        auth_type: authType,
+        cf_account_id: cfAccountId.trim() || null,
+        ...(authType === 'token'
+          ? { api_token: token.trim() }
+          : { api_key: apiKey.trim(), email: email.trim() }),
+      })
+      setDiscovered(result.accounts)
+      if (result.accounts.length === 1) setCfAccountId(result.accounts[0].id)
+      if (result.accounts.length === 0) {
+        toast({ title: cfT('cloudflare.accounts.msg.detect_no_accounts'), tone: 'warning' })
+      }
+    } catch (caught) {
+      const shown = cfErrorDetail(caught)
+        ? `${cfErrorText(caught)} — ${cfErrorDetail(caught)}`
+        : cfErrorText(caught)
+      setError(shown)
+      toast({ title: t('common.action_failed'), description: shown, tone: 'danger' })
+    } finally {
+      setDiscovering(false)
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -103,6 +149,8 @@ export function AccountFormDialog({
           if (email.trim()) patch.email = email.trim()
           if (apiKey.trim()) patch.api_key = apiKey.trim()
         }
+        const nextAccountId = cfAccountId.trim() || null
+        if (nextAccountId !== (account.cf_account_id ?? null)) patch.cf_account_id = nextAccountId
         await accountsApi.update(account.id, patch)
         toast({ title: cfT('cloudflare.accounts.msg.update_success'), tone: 'success' })
       } else {
@@ -110,6 +158,7 @@ export function AccountFormDialog({
           name: name.trim(),
           auth_type: authType,
           enabled_features: features.join(','),
+          cf_account_id: cfAccountId.trim() || null,
         }
         if (authType === 'token') {
           input.api_token = token.trim()
@@ -220,6 +269,51 @@ export function AccountFormDialog({
               />
             </Field>
           </>
+        )}
+
+        <Field
+          label={cfT('cloudflare.accounts.cf_account_id')}
+          hint={cfT('cloudflare.accounts.cf_account_id_hint')}
+        >
+          <div className="flex gap-2">
+            <Input
+              value={cfAccountId}
+              onChange={(event) => setCfAccountId(event.target.value)}
+              placeholder={cfT('cloudflare.accounts.cf_account_id_placeholder')}
+              aria-label={cfT('cloudflare.accounts.cf_account_id')}
+              autoComplete={NON_CREDENTIAL_AUTOCOMPLETE}
+              spellCheck={false}
+              maxLength={64}
+              className="min-w-0 flex-1"
+            />
+            {!account && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => { void handleDiscover() }}
+                loading={discovering}
+                className="shrink-0 self-center"
+              >
+                {cfT('cloudflare.accounts.detect_accounts')}
+              </Button>
+            )}
+          </div>
+        </Field>
+
+        {discovered.length > 1 && (
+          <Field label={cfT('cloudflare.accounts.detect_choose')}>
+            <Select
+              value={cfAccountId}
+              onChange={(event) => setCfAccountId(event.target.value)}
+            >
+              <option value="">{cfT('cloudflare.accounts.detect_choose_placeholder')}</option>
+              {discovered.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name === item.id ? item.id : `${item.name} (${item.id})`}
+                </option>
+              ))}
+            </Select>
+          </Field>
         )}
 
         {!account && (

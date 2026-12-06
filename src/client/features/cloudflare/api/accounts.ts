@@ -43,6 +43,13 @@ export interface AccountInput {
 
 export type AccountUpdateInput = Partial<AccountInput>
 
+export interface DiscoveredAccount {
+  id: string
+  name: string
+}
+
+export type DiscoverInput = Pick<AccountInput, 'auth_type' | 'api_token' | 'api_key' | 'email' | 'cf_account_id'>
+
 export type BatchStatus = 'success' | 'skipped' | 'error'
 
 export interface BatchSummary {
@@ -104,6 +111,13 @@ export const accountsApi = {
 
   create: (input: AccountInput) =>
     cfRequest<CloudflareAccount>('/accounts', { method: 'POST', body: input }),
+
+  discover: (input: DiscoverInput) =>
+    cfRequest<{ accounts: DiscoveredAccount[] }>('/accounts/discover', {
+      method: 'POST',
+      body: input,
+      timeoutMs: 60_000,
+    }),
 
   update: (id: string, input: AccountUpdateInput) =>
     cfRequest<CloudflareAccount>(accountPath(id), { method: 'PUT', body: input }),

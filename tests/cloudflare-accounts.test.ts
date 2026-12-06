@@ -61,14 +61,18 @@ function stubHappyCloudflare(rejectedTokens: readonly string[] = []): void {
   stubCloudflare((url, init) => {
     const headers = new Headers(init?.headers)
     const token = headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? headers.get('X-Auth-Key') ?? ''
-    if (url.pathname.endsWith('/user')) {
+    const path = url.pathname
+    const verification = path.endsWith('/user')
+      || path.endsWith('/user/tokens/verify')
+      || /\/accounts\/[^/]+\/tokens\/verify$/.test(path)
+    if (verification) {
       if (rejectedTokens.includes(token)) {
         return Response.json({ success: false, errors: [{ message: 'Invalid API Token' }] }, { status: 403 })
       }
       return cfJson({ id: 'user-1' })
     }
-    if (url.pathname.endsWith('/accounts')) return cfJson([{ id: 'cf-account-1' }])
-    if (url.pathname.includes('/r2/buckets')) return cfJson([])
+    if (path.endsWith('/accounts')) return cfJson([{ id: 'cf-account-1', name: 'Primary' }])
+    if (path.includes('/r2/buckets')) return cfJson([])
     return new Response('not found', { status: 404 })
   })
 }
@@ -154,6 +158,88 @@ describe('POST /accounts', () => {
     const body = await readJson<{ error: { code: string; message: string } }>(response)
     expect(body.error.code).toBe('cloudflare_upstream')
     expect(body.error.message).toContain('could not be reached')
+  })
+
+  it('accepts a narrow user token that /user refuses', async () => {
+    stubCloudflare((url) => {
+      const path = url.pathname
+      if (path.endsWith('/user')) {
+        return Response.json({ success: false, errors: [{ message: 'Authentication error' }] }, { status: 403 })
+      }
+      if (path.endsWith('/user/tokens/verify')) return cfJson({ id: 'tok-narrow', status: 'active' })
+      if (path.endsWith('/accounts')) return cfJson([{ id: 'cf-account-1', name: 'Primary' }])
+      if (path.includes('/r2/buckets')) return cfJson([])
+      return new Response('not found', { status: 404 })
+    })
+
+    const response = await send('POST', '/', { name: 'Narrow', auth_type: 'token', api_token: 'tok-narrow' })
+    expect(response.status).toBe(201)
+    expect((await readJson<{ cf_account_id: string }>(response)).cf_account_id).toBe('cf-account-1')
+  })
+
+  it('verifies an account-owned token at the account endpoint only', async () => {
+    const paths: string[] = []
+    stubCloudflare((url) => {
+      const path = url.pathname
+      paths.push(path)
+      if (path.endsWith('/accounts/cf-owned/tokens/verify')) return cfJson({ id: 'tok-owned', status: 'active' })
+      if (path.includes('/r2/buckets')) return cfJson([])
+      return Response.json({ success: false, errors: [{ message: 'Invalid API Token' }] }, { status: 403 })
+    })
+
+    const response = await send('POST', '/', {
+      name: 'Owned',
+      auth_type: 'token',
+      api_token: 'tok-owned',
+      cf_account_id: 'cf-owned',
+    })
+    expect(response.status).toBe(201)
+    expect((await readJson<{ cf_account_id: string }>(response)).cf_account_id).toBe('cf-owned')
+    expect(paths.some((path) => path.endsWith('/accounts/cf-owned/tokens/verify'))).toBe(true)
+    expect(paths.some((path) => path.endsWith('/user/tokens/verify'))).toBe(false)
+  })
+
+  it('lists every visible account for the add dialog', async () => {
+    stubCloudflare((url) => {
+      const path = url.pathname
+      if (path.endsWith('/user/tokens/verify')) return cfJson({ id: 'tok-multi', status: 'active' })
+      if (path.endsWith('/accounts')) {
+        return cfJson([
+          { id: 'cf-a', name: 'Alpha' },
+          { id: 'cf-b', name: 'Beta' },
+        ])
+      }
+      return new Response('not found', { status: 404 })
+    })
+
+    const response = await send('POST', '/discover', { auth_type: 'token', api_token: 'tok-multi' })
+    expect(response.status).toBe(200)
+    expect(await readJson(response)).toEqual({
+      accounts: [{ id: 'cf-a', name: 'Alpha' }, { id: 'cf-b', name: 'Beta' }],
+    })
+  })
+
+  it('keeps a verified token usable when its scope cannot list accounts', async () => {
+    stubCloudflare((url) => {
+      const path = url.pathname
+      if (path.endsWith('/user/tokens/verify')) return cfJson({ id: 'tok-narrow', status: 'active' })
+      return Response.json({ success: false, errors: [{ message: 'Unauthorized' }] }, { status: 403 })
+    })
+
+    const discovered = await send('POST', '/discover', { auth_type: 'token', api_token: 'tok-narrow' })
+    expect(discovered.status).toBe(200)
+    expect(await readJson(discovered)).toEqual({ accounts: [] })
+
+    const created = await send('POST', '/', {
+      name: 'Manual',
+      auth_type: 'token',
+      api_token: 'tok-narrow',
+      cf_account_id: 'cf-manual',
+    })
+    expect(created.status).toBe(201)
+    const account = await readJson<{ cf_account_id: string; available_features: string }>(created)
+    expect(account.cf_account_id).toBe('cf-manual')
+    expect(account.available_features).toBe('')
   })
 
   it('refuses an email that is not an address, and stores the one that is', async () => {

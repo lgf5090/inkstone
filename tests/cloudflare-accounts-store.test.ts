@@ -17,9 +17,10 @@ afterEach(() => vi.unstubAllGlobals())
 
 function stubHappyCloudflare(): void {
   stubCloudflare((url) => {
-    if (url.pathname.endsWith('/user')) return cfJson({ id: 'user-1' })
-    if (url.pathname.endsWith('/accounts')) return cfJson([{ id: 'cf-account-1' }])
-    if (url.pathname.includes('/r2/buckets')) return cfJson([])
+    const path = url.pathname
+    if (path.endsWith('/user') || path.endsWith('/user/tokens/verify')) return cfJson({ id: 'user-1' })
+    if (path.endsWith('/accounts')) return cfJson([{ id: 'cf-account-1' }])
+    if (path.includes('/r2/buckets')) return cfJson([])
     return new Response('not found', { status: 404 })
   })
 }
