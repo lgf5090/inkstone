@@ -1754,6 +1754,7 @@ export type ApiErrorCode =
   | 'webssh_ai_too_large'
   | 'cloudflare_upstream'
   | 'cloudflare_not_configured'
+  | 'client_closed_request'
   | 'cloudflare_auth_missing'
   | 'cloudflare_secret_pending'
   | 'cloudflare_credential_refused'

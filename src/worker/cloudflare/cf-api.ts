@@ -74,7 +74,11 @@ async function send(auth: CloudflareAuth, path: string, init: CfRequestInit = {}
     ...(init.headers ?? {}),
   }
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), init.timeoutMs ?? CF_TIMEOUT_MS)
+  let timedOut = false
+  const timeout = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, init.timeoutMs ?? CF_TIMEOUT_MS)
   if (init.signal) {
     if (init.signal.aborted) controller.abort(init.signal.reason)
     else init.signal.addEventListener('abort', () => controller.abort(init.signal?.reason), { once: true })
@@ -90,7 +94,10 @@ async function send(auth: CloudflareAuth, path: string, init: CfRequestInit = {}
     })
   } catch (error) {
     if ((error as Error)?.name === 'AbortError') {
-      throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare did not answer in time')
+      if (timedOut) {
+        throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare did not answer in time')
+      }
+      throw new ApiError(400, 'client_closed_request', 'The request was cancelled')
     }
     throw new ApiError(
       502,
@@ -145,6 +152,7 @@ export async function cfFetchAllDetailed<T>(
   const all: T[] = []
   let page = 0
   let totalPages = 1
+  let exhausted = false
   for (; page < MAX_PAGES; page += 1) {
     const separator = path.includes('?') ? '&' : '?'
     const body = await cfFetch<{
@@ -153,10 +161,13 @@ export async function cfFetchAllDetailed<T>(
     }>(auth, `${path}${separator}page=${page + 1}&per_page=${perPage}`)
     const items = body.result ?? []
     all.push(...items)
-    totalPages = body.result_info?.total_pages ?? 1
-    if (items.length === 0 || page + 1 >= totalPages) break
+    totalPages = Math.max(1, body.result_info?.total_pages ?? 1)
+    if (items.length === 0 || page + 1 >= totalPages) {
+      exhausted = true
+      break
+    }
   }
-  return { items: all, truncated: page + 1 < totalPages }
+  return { items: all, truncated: !exhausted }
 }
 
 export async function cfFetchAll<T>(
