@@ -24,6 +24,7 @@ import { dashboardRouter } from './dashboard'
 import { dnsRouter } from './dns'
 import { dnsSecurityRouter } from './dns-security'
 import { networkRouter } from './network'
+import { cloudflareOAuthRouter } from './oauth'
 import { platformRouter } from './platform'
 import { quotaRouter } from './quota'
 import { settingsRouter } from './settings'
@@ -47,6 +48,7 @@ cloudflareRoutes.get('/health', (c) => c.json({
 }))
 
 cloudflareRoutes.route('/accounts', accountsRouter)
+cloudflareRoutes.route('/oauth', cloudflareOAuthRouter)
 cloudflareRoutes.route('/dashboard', dashboardRouter)
 cloudflareRoutes.route('/dashboard', accountInfoRouter)
 cloudflareRoutes.route('/audit-log', auditLogRouter)

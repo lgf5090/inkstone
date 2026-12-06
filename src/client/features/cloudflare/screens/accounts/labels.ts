@@ -34,7 +34,11 @@ export function enabledFeatures(raw: string): CloudflareFeature[] {
 }
 
 export function authTypeLabel(type: CloudflareAuthType, short = false): string {
-  if (short) return cfT(type === 'token' ? 'cloudflare.accounts.table.token' : 'cloudflare.accounts.table.key')
+  if (short) {
+    if (type === 'oauth') return cfT('cloudflare.accounts.table.oauth')
+    return cfT(type === 'token' ? 'cloudflare.accounts.table.token' : 'cloudflare.accounts.table.key')
+  }
+  if (type === 'oauth') return cfT('cloudflare.accounts.auth_type_oauth')
   return cfT(type === 'token' ? 'cloudflare.accounts.auth_type_token' : 'cloudflare.accounts.auth_type_key')
 }
 

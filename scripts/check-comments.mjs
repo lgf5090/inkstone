@@ -6623,6 +6623,9 @@ const allowed = new Map([
   ["src/client/features/cloudflare/api/network.ts", [
     "/**\n * The network screen's door to `/api/cloudflare/network`.\n *\n * Reads and the create/delete pairs the screen exposes. Every write here is a single, named action;\n * nothing is a generic proxy.\n */",
   ]],
+  ["src/client/features/cloudflare/api/oauth.ts", [
+    "/**\n * The Cloudflare OAuth door: configuration, start, status, refresh and revoke.\n *\n * `start` answers the consent URL; the caller performs the top-level navigation. No token ever passes\n * through this module.\n */",
+  ]],
   ["src/client/features/cloudflare/api/platform.ts", [
     "/**\n * The developer-platform screen's door to `/api/cloudflare/platform`.\n *\n * Each product has its own list/detail pair and the create/delete the backend exposes. Durable Object\n * namespaces are read-only here because Cloudflare creates them from a Worker deployment.\n */",
   ]],
@@ -41187,6 +41190,10 @@ const allowed = new Map([
     "// sealed secret and `has_credentials` describing different states.",
     "/**\n * Verify one credential pair against Cloudflare's token verification endpoint.\n *\n * User-owned tokens answer `GET /user/tokens/verify`; account-owned tokens answer\n * `GET /accounts/{account_id}/tokens/verify` and are refused by the user endpoint. A token scoped to a\n * single product still passes its own verify endpoint, which is why verification no longer calls\n * `/user`: that call needs User read and refused perfectly valid narrow tokens.\n *\n * Global API keys have no token endpoint; `/user` remains their check. When an account id is supplied\n * and the account endpoint refuses the token, the user endpoint is tried once: a user-owned token\n * paired with an account id is not an invalid credential.\n *\n * A transport failure is not the credential's fault. `cfFetch` reports those without a Cloudflare\n * `cf_code`, and wrapping them as a 400 made the screen say \"the request is malformed\" for what was\n * really a timeout. They keep their 502; only an answer Cloudflare actually sent becomes a refusal.\n */",
     "/**\n * The accounts a credential can reach, for the add dialog's account picker.\n *\n * A narrow token may verify but still be refused `GET /accounts`; that is a real answer about the\n * token's scope, not a failed verification, so the caller keeps the credential usable and lets the\n * reader type the account id instead.\n */",
+    "// One revoked OAuth grant must not blank every other account's dashboard. The expired token",
+    "// stays in place, so calls that use it answer 401 and name this account.",
+    "// OAuth access tokens are not API tokens, so the token-verify endpoints do not describe them.",
+    "// Listing one account proves the grant is live; a missing account.read scope is still a valid grant.",
   ]],
   ["src/worker/cloudflare/ai-gateway-audio.ts", [
     "/**\n * OpenAI audio compatibility (speech-to-text, translation and text-to-speech).\n *\n * Whisper accepts base64 audio and returns text plus word timings; the gateway turns those words into\n * the `srt`, `vtt` and `verbose_json` shapes the OpenAI clients expect. Speech uses Deepgram Aura so\n * OpenAI voice names map to real speakers and most output encodings are available. None of these\n * calls stream, so a retry can move to another account before any byte reaches the client.\n */",
@@ -41345,6 +41352,7 @@ const allowed = new Map([
     "/** The bundle as stored, or null when the account has no file (an unverified import, or none yet). */",
     "/**\n * Merge a patch into the stored bundle and rewrite the file.\n *\n * An `undefined` field is \"not mentioned\"; an empty string is \"clear this one\". When the merge leaves\n * nothing behind the file is removed rather than written empty, so `has_credentials` stays a fact\n * rather than a guess.\n */",
     "// A name-only update carries no credential fields; it must not rewrite or delete the bundle.",
+    "/** OAuth access-token metadata; `api_token` holds the current access token. */",
   ]],
   ["src/worker/cloudflare/cron.ts", [
     "/**\n * A five-field cron parser for the module's scheduled tasks.\n *\n * The reference module used `node-cron`, which a Worker cannot load. Only the matching half is needed\n * here: a Worker is invoked by the platform's own cron trigger, and the question it asks is \"does this\n * task's expression include this minute?\" — not \"when is the next fire?\".\n *\n * Supported per field: `*`, a number, a range `a-b`, a step `*\\/n` or `a-b/n`, and comma lists. Day of\n * month and day of week follow the usual cron rule: when both are restricted, either may match.\n */",
@@ -41411,6 +41419,16 @@ const allowed = new Map([
     "/** Reads every page of a redirect list so a replacement does not silently drop later pages. */",
     "/**\n * Replaces one item by rewriting the list. Cloudflare has no single-item update, and the PUT endpoint\n * replaces every item, so the full list is read first and each other item is preserved verbatim.\n */",
   ]],
+  ["src/worker/cloudflare/oauth.ts", [
+    "/**\n * Cloudflare OAuth 2.0 sign-in with PKCE.\n *\n * The browser leaves for dash.cloudflare.com and returns to one fixed callback. The state is random,\n * D1 stores only its SHA-256, the PKCE verifier is sealed in the credential vault under that hash, and\n * the access/refresh tokens land in the account's credential file and nowhere else.\n *\n * The callback is a top-level navigation, so it runs under the same session as the Cloudflare app. It\n * consumes the state row atomically with `UPDATE … RETURNING` before the code exchange, which makes a\n * replayed callback fail even when two requests race.\n */",
+    "/**\n * The scopes the connect dialog starts with. They follow Cloudflare's OAuth scope ids, which mirror\n * token permission names; a deployment whose client was registered with a narrower set can edit them.\n */",
+    "/** Accepts an array or a whitespace/comma separated string, dedupes, and always keeps refresh access. */",
+    "/** Start a sign-in: mint state + PKCE, store the sealed verifier, and answer the consent URL. */",
+    "/**\n * Finish a sign-in: consume the state, exchange the code, and upsert one OAuth account row per\n * Cloudflare account the grant can reach.\n */",
+    "/**\n * Return credentials whose access token is still valid, refreshing shortly before it expires.\n * A refresh failure is raised, not swallowed: callers show \"reconnect the account\".\n */",
+    "/** Force-refresh an OAuth account and write the rotated token bundle back to its credential file. */",
+    "/** Revoke the grant at Cloudflare. A 400 means it was already invalid, which is the wanted outcome. */",
+  ]],
   ["src/worker/cloudflare/platform.ts", [
     "/**\n * The developer-platform read shapes and write calls: Queues, Durable Object namespaces and\n * Hyperdrive configs.\n *\n * These products live under the account, not a zone. Cloudflare answers each list with a paginated\n * envelope, so the converters drop the envelope and keep the fields the screens actually draw.\n * Hyperdrive's password is write-only: the create call sends it, and nothing here ever returns it.\n */",
     "/**\n * Account-level creation only supports SQLite-backed namespaces: Cloudflare refuses KV-backed ones\n * (`10099`) and asks for a `new_sqlite_classes` migration instead. Sending `use_sqlite` is therefore a\n * requirement, not a preference.\n */",
@@ -41446,6 +41464,8 @@ const allowed = new Map([
     "// same cron fire produce exactly one execution: the loser's INSERT OR IGNORE changes zero rows.",
     "// The render throttle is a row, not process memory: a redeploy or a second isolate must see the",
     "// same cool-down and the same last-run time.",
+    "// A pending OAuth sign-in. Only the hash of the state is stored; the PKCE verifier is sealed by the",
+    "// credential vault under that hash, and the row dies as soon as the callback consumes it.",
   ]],
   ["src/worker/cloudflare/settings.ts", [
     "/**\n * The Cloudflare module's own settings, one row per key per reader.\n *\n * Only what a reader can change and the server must remember lives here. The reference module also\n * kept the proxy configuration in this table; this deployment has no outbound proxy (see the plan's\n * D-7), so those keys are not read or written.\n */",
@@ -42389,6 +42409,8 @@ const allowed = new Map([
     "// The cron claim is a real row, not a read-then-write check: the primary key lets two isolates",
     "// racing on the same minute agree on exactly one winner.",
     "// Browser-render cool-downs survive a redeploy and are shared by every isolate.",
+    "// OAuth accounts join the existing token/global-key kinds. SQLite cannot widen a CHECK in place,",
+    "// so the table is rebuilt once; every row keeps its id and the credential file keeps its name.",
   ]],
   ["src/worker/db/writes.ts", [
     "/** Keeps tags, backlinks, full-text indexes, and change records consistent with note writes. */",
@@ -42837,6 +42859,9 @@ const allowed = new Map([
     "/**\n   * Development-only escape hatch for the WebSSH outbound gate. `1` or `true` lets a local\n   * `wrangler dev` connect to a private or loopback address. Request-facing gates reject an armed\n   * switch on a non-local origin, and port 25 and Cloudflare's own ranges stay blocked either way.\n   */",
     "/** Last.fm desktop-application credentials; both are server secrets and required together. */",
     "/** The cross-isolate Xget proxy counter; optional, falls back to the bounded isolate-local budget. */",
+    "/** Cloudflare OAuth client id. Unset disables the OAuth connect flow. */",
+    "/** Cloudflare OAuth client secret. Optional for a public PKCE client; never sent to the browser. */",
+    "/** Public origin used for the Cloudflare OAuth callback. Unset uses the request origin. */",
   ]],
   ["src/worker/folders/store.ts", [
     "/**\n * Every read and write the folder HTTP routes make against D1.\n *\n * The shape follows `notes/store.ts` and `assistant/store.ts`: a store built per request from the\n * account it serves, methods that take already-validated input and hand back rows or the record the\n * route needs to answer with, and nothing in between that knows about HTTP. Two rules hold throughout:\n *  - every statement carries `user_id`, so one account's tree can never be read, moved or deleted\n *    through another's ids. The single exception is the id-collision probe, which answers a\n *    client-supplied id and is only meaningful across accounts;\n *  - a mutation's statements stay in one D1 batch. Folder writes are guarded on `updated_at`, and the\n *    recursive `ancestors`/`descendants` clauses inside them read the same rows they are about to\n *    change, so splitting a batch into sequential runs would let a concurrent move slip between the\n *    depth check and the update and produce a cycle the guard was written to refuse.\n *\n * The hierarchy rules themselves — parent validation, depth, subtree height, the name a new folder\n * gets, where a reordered folder lands — stay with the route, because they are decisions about the\n * request, and the errors they raise belong to the response.\n */",
@@ -43011,6 +43036,7 @@ const allowed = new Map([
     "/** A Last.fm session key or ListenBrainz token, sealed to the owning Inkstone account. */",
     "/**\n * One Cloudflare account's credential bundle.\n *\n * The ciphertext is stored in R2 (`cloudflare/txt/accounts/<id>.txt`), so this is the only place the\n * plaintext exists: it is opened for one upstream call, or returned by the reveal route after the\n * reader proves the current account password again. The scope is the account row's own generated id,\n * so a bundle copied onto another row cannot be decrypted with that row's key.\n */",
     "// Legacy bundles may still carry a `password` field; it is read as absent so the next write drops it.",
+    "/**\n * Seal a Cloudflare OAuth PKCE verifier under the hash of its own state.\n *\n * The scope is derived from the state hash, so a callback can reopen exactly the verifier it minted;\n * a raw verifier in the table would let anyone who can read D1 spend the authorization code.\n */",
   ]],
   ["src/worker/lib/encoding.ts", [
     "/**\n * The five markup metacharacters, for a string headed into an HTML document.\n *\n * The share shells interpolate a note title into `<title>` and an `og:title` attribute, and a title is\n * author text: without this a title of `</title><script>` would close the tag the server just opened.\n * It lives here rather than beside each shell because three routes needed the same rule and a route may\n * not import another one.\n */",
@@ -45040,6 +45066,10 @@ const allowed = new Map([
     "/** A load-balancer write refused with \"Access Failed\" means the account lacks the product, not a bad payload. */",
     "// Suppression routes are registered before the zone-addressed read: Hono answers in registration",
     "// order, and `/email-routing/suppressions` would otherwise be read as a zone id.",
+  ]],
+  ["src/worker/routes/cloudflare/oauth.ts", [
+    "/**\n * `/api/cloudflare/oauth` — Cloudflare OAuth sign-in, status, refresh and revocation.\n *\n * The callback is a top-level browser navigation back from dash.cloudflare.com, so it answers with a\n * redirect to the account screen rather than JSON. All other routes are ordinary session routes; the\n * scope list is editable because the OAuth client decides which scopes are actually allowed.\n */",
+    "/**\n * The provider sends the reader's browser here. The state row, not the route, binds the reply to\n * this session; tokens never appear in the redirect.\n */",
   ]],
   ["src/worker/routes/cloudflare/platform.ts", [
     "/**\n * `/api/cloudflare/platform` — Queues, Durable Object namespaces and Hyperdrive configs.\n *\n * All three are account-scoped. Reads fan out to Cloudflare and writes are audited. Durable Object\n * namespaces are created by deploying a Worker that declares the class, so this router exposes the\n * list and the namespace's objects but no namespace create/delete call that Cloudflare does not offer.\n */",
@@ -50500,6 +50530,9 @@ const allowed = new Map([
     "/**\n * The README image rule, mounted the way the drawer mounts it.\n *\n * `MarkdownBody` rewrites image sources after React has drawn the sanitised fragment, and the rewrite\n * reads back the attribute it just wrote. Under StrictMode the effect runs twice over the same DOM, so\n * a second pass that treats its own output as an input wraps every URL around the proxy twice and each\n * image answers 404 — which is exactly what a browser shows and a source-scanning test cannot see.\n */",
     "/** The proxied sources as the browser would request them, with the `url=` parameter decoded. */",
     "/** A decoded source that still names the proxy is the signature of a second wrapping pass. */",
+  ]],
+  ["tests/cloudflare-oauth.test.ts", [
+    "/**\n * CF-21: Cloudflare OAuth 2.0 with PKCE.\n *\n * The token endpoint and account discovery are the two external calls this flow makes, so the test\n * stubs exactly those hosts and asserts the state row, the token bundle, refresh and revocation.\n */",
   ]],
   ["tests/cloudflare-pricing.test.ts", [
     "// Llama 3.1 8B: 25.608 in / 75.147 out per thousand tokens.",

@@ -7,14 +7,14 @@
  * otherwise be a round trip.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Plus, Upload } from 'lucide-react'
+import { KeyRound, Plus, Upload } from 'lucide-react'
 import type { AccountQuotaView, CloudflareAccount } from '@shared/cloudflare/model'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { Button } from '../../../components/primitives'
 import { Empty, LoadingBlock } from '../../../components/feedback'
-import { Segmented } from '../../../components/form'
-import { confirm } from '../../../components/overlay'
+import { Field, Segmented, Textarea } from '../../../components/form'
+import { Modal, confirm } from '../../../components/overlay'
 import { SearchField } from '../components/SearchField'
 import { useSort } from '../lib/sort'
 import {
@@ -24,7 +24,8 @@ import {
   type BatchSummary,
 } from '../api/accounts'
 import { cfErrorText } from '../api/client'
-import { cfT } from '../i18n'
+import { oauthApi, type CloudflareOAuthConfig } from '../api/oauth'
+import { cfT, type CloudflareMessageKey } from '../i18n'
 import { AccountTable } from './accounts/AccountTable'
 import { AccountFormDialog } from './accounts/AccountFormDialog'
 import { BatchFeaturesDialog, BatchResultDialog, FeaturesDialog, toResultRows, type ResultRow } from './accounts/BatchDialogs'
@@ -41,6 +42,14 @@ interface ResultState {
   title: string
   summary: BatchSummary
   rows: ResultRow[]
+}
+
+const OAUTH_REASONS: Record<string, CloudflareMessageKey> = {
+  access_denied: 'cloudflare.accounts.oauth_reason.access_denied',
+  invalid_state: 'cloudflare.accounts.oauth_reason.invalid_state',
+  no_accounts: 'cloudflare.accounts.oauth_reason.no_accounts',
+  failed: 'cloudflare.accounts.oauth_reason.failed',
+  unauthenticated: 'cloudflare.accounts.oauth_reason.unauthenticated',
 }
 
 export function AccountsScreen() {
@@ -65,6 +74,10 @@ export function AccountsScreen() {
   const [batchFeaturesOpen, setBatchFeaturesOpen] = useState(false)
   const [result, setResult] = useState<ResultState | null>(null)
   const [undo, setUndo] = useState<{ id: string; name: string } | null>(null)
+  const [oauthConfig, setOauthConfig] = useState<CloudflareOAuthConfig | null>(null)
+  const [oauthOpen, setOauthOpen] = useState(false)
+  const [oauthScopes, setOauthScopes] = useState('')
+  const [oauthBusy, setOauthBusy] = useState(false)
   const { state: sort, toggle: toggleSort, sorted } = useSort<CloudflareAccount>()
 
   const refresh = useCallback(() => setReload((value) => value + 1), [])
@@ -104,6 +117,41 @@ export function AccountsScreen() {
     }, SEARCH_DEBOUNCE_MS)
     return () => window.clearTimeout(timer)
   }, [searchInput, search])
+
+  useEffect(() => {
+    let cancelled = false
+    oauthApi.config()
+      .then((config) => {
+        if (cancelled) return
+        setOauthConfig(config)
+        setOauthScopes((current) => current || config.defaultScopes.join(' '))
+      })
+      .catch(() => {
+        if (!cancelled) setOauthConfig({ configured: false, defaultScopes: [], callbackPath: '' })
+      })
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const outcome = params.get('oauth')
+    if (!outcome) return
+    const added = Number(params.get('accounts') ?? '')
+    params.delete('oauth')
+    params.delete('accounts')
+    const query = params.toString()
+    window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`)
+    if (outcome === 'connected') {
+      toast({ title: cfT('cloudflare.accounts.oauth_connected', { count: Number.isFinite(added) ? added : 0 }), tone: 'success' })
+      refresh()
+      return
+    }
+    const key = OAUTH_REASONS[outcome] ?? 'cloudflare.accounts.oauth_reason.failed'
+    toast({
+      title: cfT('cloudflare.accounts.oauth_failed', { reason: cfT(key) }),
+      tone: 'danger',
+    })
+  }, [refresh, toast])
 
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE))
   useEffect(() => {
@@ -182,6 +230,45 @@ export function AccountsScreen() {
       setSelected((previous) => previous.filter((id) => id !== account.id))
       setUndo({ id: account.id, name: account.name })
       toast({ title: cfT('cloudflare.accounts.msg.deleted'), tone: 'success' })
+      refresh()
+    } catch (caught) {
+      toast({ title: t('common.action_failed'), description: cfErrorText(caught), tone: 'danger' })
+    }
+  }
+
+  async function startOAuth(): Promise<void> {
+    if (oauthBusy) return
+    setOauthBusy(true)
+    try {
+      const started = await oauthApi.start(oauthScopes)
+      window.location.assign(started.url)
+    } catch (caught) {
+      toast({ title: t('common.action_failed'), description: cfErrorText(caught), tone: 'danger' })
+      setOauthBusy(false)
+    }
+  }
+
+  async function refreshOAuth(account: CloudflareAccount): Promise<void> {
+    try {
+      await oauthApi.refresh(account.id)
+      toast({ title: cfT('cloudflare.accounts.oauth_refreshed'), tone: 'success' })
+      refresh()
+    } catch (caught) {
+      toast({ title: t('common.action_failed'), description: cfErrorText(caught), tone: 'danger' })
+    }
+  }
+
+  async function revokeOAuth(account: CloudflareAccount): Promise<void> {
+    const ok = await confirm({
+      title: cfT('cloudflare.accounts.oauth_revoke'),
+      description: cfT('cloudflare.accounts.oauth_revoke_confirm', { name: account.name }),
+      confirmLabel: cfT('cloudflare.accounts.oauth_revoke'),
+      tone: 'danger',
+    })
+    if (!ok) return
+    try {
+      await oauthApi.revoke(account.id)
+      toast({ title: cfT('cloudflare.accounts.oauth_revoked'), tone: 'success' })
       refresh()
     } catch (caught) {
       toast({ title: t('common.action_failed'), description: cfErrorText(caught), tone: 'danger' })
@@ -321,6 +408,14 @@ export function AccountsScreen() {
         <h1 className="m-0 min-w-0 flex-1 truncate text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
           {cfT('cloudflare.accounts.title')}
         </h1>
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={<KeyRound size={14} />}
+          onClick={() => setOauthOpen(true)}
+        >
+          {cfT('cloudflare.accounts.oauth_connect')}
+        </Button>
         <Button size="sm" variant="secondary" icon={<Upload size={14} />} onClick={() => setImportOpen(true)}>
           {cfT('cloudflare.accounts.import_csv')}
         </Button>
@@ -439,6 +534,8 @@ export function AccountsScreen() {
                 onFeatures={setFeaturesFor}
                 onClearExhausted={(account) => { void clearExhausted(account) }}
                 onDelete={(account) => { void removeOne(account) }}
+                onOAuthRefresh={(account) => { void refreshOAuth(account) }}
+                onOAuthRevoke={(account) => { void revokeOAuth(account) }}
                 emptyAction={emptyAction}
               />
               <div className="flex flex-wrap items-center justify-end gap-2 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
@@ -504,6 +601,50 @@ export function AccountsScreen() {
         rows={result?.rows ?? []}
         onClose={() => setResult(null)}
       />
+      <Modal
+        open={oauthOpen}
+        onClose={() => setOauthOpen(false)}
+        title={cfT('cloudflare.accounts.oauth_dialog_title')}
+        width={560}
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => setOauthOpen(false)} disabled={oauthBusy}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              variant="primary"
+              loading={oauthBusy}
+              disabled={!oauthConfig?.configured || !oauthScopes.trim()}
+              onClick={() => { void startOAuth() }}
+            >
+              {cfT('cloudflare.accounts.oauth_start')}
+            </Button>
+          </>
+        )}
+      >
+        <div className="space-y-3">
+          {oauthConfig && !oauthConfig.configured ? (
+            <p role="alert" className="rounded-[var(--r-sm)] bg-[var(--warning-soft)] px-2.5 py-1.5 text-[length:var(--text-12)] text-[var(--warning)]">
+              {cfT('cloudflare.accounts.oauth_not_configured')}
+            </p>
+          ) : null}
+          <Field
+            label={cfT('cloudflare.accounts.oauth_scopes')}
+            hint={cfT('cloudflare.accounts.oauth_scopes_hint')}
+            required
+          >
+            <Textarea
+              value={oauthScopes}
+              rows={3}
+              className="font-mono text-[length:var(--text-11-5)]"
+              onChange={(event) => setOauthScopes(event.target.value)}
+            />
+          </Field>
+          <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+            {cfT('cloudflare.accounts.oauth_scope_hint')}
+          </p>
+        </div>
+      </Modal>
     </div>
   )
 }

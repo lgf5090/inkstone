@@ -20,8 +20,9 @@ import {
 } from './credentials'
 import { readSettings, DEMO_ACCOUNT_IDS_KEY } from './settings'
 import { readPlan, type CloudflarePlan } from './subscriptions'
+import { ensureFreshOAuthCredentials } from './oauth'
 
-export type CloudflareAuthType = 'token' | 'global_key'
+export type CloudflareAuthType = 'token' | 'global_key' | 'oauth'
 export type CloudflareFeature = 'ai' | 'workers' | 'browser_render' | 'dns' | 'storage'
 
 export const ALL_FEATURES: readonly CloudflareFeature[] = ['ai', 'workers', 'browser_render', 'dns', 'storage']
@@ -217,7 +218,8 @@ export async function getAccountRow(
 export async function loadAccount(env: Env, userId: string, id: string): Promise<LoadedAccount> {
   const row = await getAccountRow(env, userId, id)
   if (!row) throw ApiError.notFound('That Cloudflare account does not exist')
-  const credentials = (await readAccountCredentials(env, id)) ?? {}
+  let credentials = (await readAccountCredentials(env, id)) ?? {}
+  if (row.auth_type === 'oauth') credentials = await ensureFreshOAuthCredentials(env, id, credentials)
   const auth: CloudflareAuth = {
     auth_type: row.auth_type,
     api_token: credentials.api_token ?? null,
@@ -237,7 +239,16 @@ export async function loadActiveAccounts(env: Env, userId: string): Promise<Load
   // Every account needs its own R2 read and vault decrypt; awaiting them one by one made the
   // dashboard wait for the slowest of them in sequence.
   const loaded = await Promise.all((rows.results ?? []).map(async (row): Promise<LoadedAccount> => {
-    const credentials = (await readAccountCredentials(env, row.id)) ?? {}
+    let credentials = (await readAccountCredentials(env, row.id)) ?? {}
+    if (row.auth_type === 'oauth') {
+      try {
+        credentials = await ensureFreshOAuthCredentials(env, row.id, credentials)
+      } catch (error) {
+        // One revoked OAuth grant must not blank every other account's dashboard. The expired token
+        // stays in place, so calls that use it answer 401 and name this account.
+        console.warn('[inkstone] Cloudflare OAuth refresh failed:', (error as Error)?.message)
+      }
+    }
     return {
       row,
       auth: {
@@ -578,6 +589,17 @@ export async function verifyCredential(
   auth: CloudflareAuth,
   cfAccountId?: string | null,
 ): Promise<void> {
+  if (auth.auth_type === 'oauth') {
+    // OAuth access tokens are not API tokens, so the token-verify endpoints do not describe them.
+    // Listing one account proves the grant is live; a missing account.read scope is still a valid grant.
+    try {
+      await cfFetch<{ result?: unknown[] }>(auth, '/accounts?per_page=1')
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'cloudflare_scope_insufficient') return
+      throw error
+    }
+    return
+  }
   if (auth.auth_type === 'global_key') {
     await verifyAt(auth, '/user')
     return

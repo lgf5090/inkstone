@@ -15,7 +15,7 @@ export const CLOUDFLARE_SCHEMA_STATEMENTS: readonly string[] = [
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
     name TEXT NOT NULL,
-    auth_type TEXT NOT NULL CHECK (auth_type IN ('token', 'global_key')),
+    auth_type TEXT NOT NULL CHECK (auth_type IN ('token', 'global_key', 'oauth')),
     email TEXT,
     cf_account_id TEXT,
     is_active INTEGER NOT NULL DEFAULT 1,
@@ -47,6 +47,20 @@ export const CLOUDFLARE_SCHEMA_STATEMENTS: readonly string[] = [
     updated_at INTEGER NOT NULL,
     deleted_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, id)
+  )`,
+
+  // A pending OAuth sign-in. Only the hash of the state is stored; the PKCE verifier is sealed by the
+  // credential vault under that hash, and the row dies as soon as the callback consumes it.
+  `CREATE TABLE IF NOT EXISTS cloudflare_oauth_state (
+    user_id TEXT NOT NULL,
+    state_hash TEXT NOT NULL,
+    verifier_ciphertext TEXT NOT NULL,
+    redirect_to TEXT NOT NULL,
+    scopes TEXT NOT NULL DEFAULT '',
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, state_hash)
   )`,
 
   `CREATE TABLE IF NOT EXISTS cloudflare_quota_usage (
@@ -174,6 +188,7 @@ export const CLOUDFLARE_SCHEMA_STATEMENTS: readonly string[] = [
 export const CLOUDFLARE_REQUIRED_TABLES: readonly string[] = [
   'cloudflare_account',
   'cloudflare_account_trash',
+  'cloudflare_oauth_state',
   'cloudflare_quota_usage',
   'cloudflare_log',
   'cloudflare_scheduled_task',
@@ -206,6 +221,9 @@ export const CLOUDFLARE_REQUIRED_COLUMNS: Readonly<Record<string, readonly strin
   cloudflare_account_trash: [
     'id', 'user_id', 'name', 'auth_type', 'email', 'cf_account_id', 'is_active',
     'enabled_features', 'available_features', 'has_credentials', 'created_at', 'updated_at', 'deleted_at',
+  ],
+  cloudflare_oauth_state: [
+    'user_id', 'state_hash', 'verifier_ciphertext', 'redirect_to', 'scopes', 'expires_at', 'used_at', 'created_at',
   ],
   cloudflare_quota_usage: ['user_id', 'account_id', 'resource', 'date', 'count', 'optimistic', 'exhausted'],
   cloudflare_log: ['id', 'user_id', 'account_id', 'action', 'target', 'detail', 'status', 'created_at'],

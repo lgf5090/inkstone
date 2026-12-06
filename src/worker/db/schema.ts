@@ -6259,6 +6259,49 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       )`,
     ],
   },
+  {
+    // OAuth accounts join the existing token/global-key kinds. SQLite cannot widen a CHECK in place,
+    // so the table is rebuilt once; every row keeps its id and the credential file keeps its name.
+    version: 577,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS cloudflare_account_v577 (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        auth_type TEXT NOT NULL CHECK (auth_type IN ('token', 'global_key', 'oauth')),
+        email TEXT,
+        cf_account_id TEXT,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        enabled_features TEXT NOT NULL DEFAULT 'ai,workers,browser_render,dns,storage',
+        available_features TEXT NOT NULL DEFAULT '',
+        plan TEXT NOT NULL DEFAULT '',
+        has_credentials INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`,
+      `INSERT OR IGNORE INTO cloudflare_account_v577
+        (id, user_id, name, auth_type, email, cf_account_id, is_active, enabled_features,
+         available_features, plan, has_credentials, created_at, updated_at)
+       SELECT id, user_id, name, auth_type, email, cf_account_id, is_active, enabled_features,
+              available_features, plan, has_credentials, created_at, updated_at
+         FROM cloudflare_account`,
+      `DROP TABLE cloudflare_account`,
+      `ALTER TABLE cloudflare_account_v577 RENAME TO cloudflare_account`,
+      `CREATE INDEX IF NOT EXISTS idx_cloudflare_account_user
+        ON cloudflare_account(user_id, created_at DESC)`,
+      `CREATE TABLE IF NOT EXISTS cloudflare_oauth_state (
+        user_id TEXT NOT NULL,
+        state_hash TEXT NOT NULL,
+        verifier_ciphertext TEXT NOT NULL,
+        redirect_to TEXT NOT NULL,
+        scopes TEXT NOT NULL DEFAULT '',
+        expires_at INTEGER NOT NULL,
+        used_at INTEGER,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, state_hash)
+      )`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

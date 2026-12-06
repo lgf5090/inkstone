@@ -7,7 +7,7 @@
  * arrive, and the screen that shows them is the only consumer.
  */
 
-export type CloudflareAuthType = 'token' | 'global_key'
+export type CloudflareAuthType = 'token' | 'global_key' | 'oauth'
 export type CloudflareFeature = 'ai' | 'workers' | 'browser_render' | 'dns' | 'storage'
 
 export interface CloudflareAccount {

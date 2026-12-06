@@ -38,6 +38,8 @@ export interface AccountTableProps {
   onFeatures: (account: CloudflareAccount) => void
   onClearExhausted: (account: CloudflareAccount) => void
   onDelete: (account: CloudflareAccount) => void
+  onOAuthRefresh: (account: CloudflareAccount) => void
+  onOAuthRevoke: (account: CloudflareAccount) => void
   emptyAction: ReactNode
 }
 
@@ -128,6 +130,8 @@ export function AccountTable(props: AccountTableProps) {
                 onFeatures={props.onFeatures}
                 onClearExhausted={props.onClearExhausted}
                 onDelete={props.onDelete}
+                onOAuthRefresh={props.onOAuthRefresh}
+                onOAuthRevoke={props.onOAuthRevoke}
               />
             ))}
             {accounts.length === 0 && (
@@ -156,6 +160,8 @@ function AccountRow({
   onFeatures,
   onClearExhausted,
   onDelete,
+  onOAuthRefresh,
+  onOAuthRevoke,
 }: {
   account: CloudflareAccount
   quota: AccountQuotaView | undefined
@@ -168,6 +174,8 @@ function AccountRow({
   onFeatures: (account: CloudflareAccount) => void
   onClearExhausted: (account: CloudflareAccount) => void
   onDelete: (account: CloudflareAccount) => void
+  onOAuthRefresh: (account: CloudflareAccount) => void
+  onOAuthRevoke: (account: CloudflareAccount) => void
 }) {
   const ai = quota?.resources.find((resource) => resource.resource === 'ai_neurons')
   const available = (account.available_features || '').split(',').map((part) => part.trim())
@@ -195,7 +203,7 @@ function AccountRow({
         </span>
       </Td>
       <Td>
-        <Badge tone={account.auth_type === 'token' ? 'accent' : 'warning'}>
+        <Badge tone={account.auth_type === 'oauth' ? 'success' : account.auth_type === 'token' ? 'accent' : 'warning'}>
           {authTypeLabel(account.auth_type, true)}
         </Badge>
       </Td>
@@ -230,6 +238,8 @@ function AccountRow({
           onFeatures={onFeatures}
           onClearExhausted={onClearExhausted}
           onDelete={onDelete}
+          onOAuthRefresh={onOAuthRefresh}
+          onOAuthRevoke={onOAuthRevoke}
         />
       </Td>
     </Tr>
@@ -279,6 +289,8 @@ function RowActions({
   onFeatures,
   onClearExhausted,
   onDelete,
+  onOAuthRefresh,
+  onOAuthRevoke,
 }: {
   account: CloudflareAccount
   testing: boolean
@@ -289,6 +301,8 @@ function RowActions({
   onFeatures: (account: CloudflareAccount) => void
   onClearExhausted: (account: CloudflareAccount) => void
   onDelete: (account: CloudflareAccount) => void
+  onOAuthRefresh: (account: CloudflareAccount) => void
+  onOAuthRevoke: (account: CloudflareAccount) => void
 }) {
   const anchor = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
@@ -300,6 +314,22 @@ function RowActions({
       disabled: locked,
       onSelect: () => onCredentials(account),
     },
+    ...(account.auth_type === 'oauth'
+      ? [
+        {
+          id: 'oauth-refresh',
+          label: cfT('cloudflare.accounts.oauth_refresh'),
+          disabled: locked,
+          onSelect: () => onOAuthRefresh(account),
+        },
+        {
+          id: 'oauth-revoke',
+          label: cfT('cloudflare.accounts.oauth_revoke'),
+          disabled: locked,
+          onSelect: () => onOAuthRevoke(account),
+        },
+      ]
+      : []),
     {
       id: 'features',
       label: cfT('cloudflare.accounts.table.feature_switch'),

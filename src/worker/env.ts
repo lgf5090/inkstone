@@ -46,6 +46,15 @@ export interface Env {
   /** Signs the daily visitor-fingerprint salt; without it no fingerprint is recorded. */
   SHORTLINKS_SECRET?: string
 
+  /** Cloudflare OAuth client id. Unset disables the OAuth connect flow. */
+  CF_OAUTH_CLIENT_ID?: string
+
+  /** Cloudflare OAuth client secret. Optional for a public PKCE client; never sent to the browser. */
+  CF_OAUTH_CLIENT_SECRET?: string
+
+  /** Public origin used for the Cloudflare OAuth callback. Unset uses the request origin. */
+  CF_OAUTH_REDIRECT_BASE?: string
+
   /** Click-detail retention in days; unset keeps the default, `0` disables the sweep. */
   SHORTLINKS_CLICK_RETENTION_DAYS?: string
 

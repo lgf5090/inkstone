@@ -17,6 +17,11 @@ import { decryptCloudflareAccountSecret, encryptCloudflareAccountSecret } from '
 export interface CloudflareCredentials {
   api_token?: string
   api_key?: string
+  /** OAuth access-token metadata; `api_token` holds the current access token. */
+  oauth_refresh_token?: string
+  oauth_expires_at?: string
+  oauth_scope?: string
+  oauth_token_type?: string
 }
 
 export const CLOUDFLARE_CREDENTIAL_PREFIX = 'cloudflare/txt/accounts/'
@@ -54,7 +59,14 @@ export async function readAccountCredentials(
     )
   }
   const out: CloudflareCredentials = {}
-  for (const key of ['api_token', 'api_key'] as const) {
+  for (const key of [
+    'api_token',
+    'api_key',
+    'oauth_refresh_token',
+    'oauth_expires_at',
+    'oauth_scope',
+    'oauth_token_type',
+  ] as const) {
     const value = record[key]
     if (typeof value === 'string' && value) out[key] = value
   }

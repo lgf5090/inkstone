@@ -367,6 +367,15 @@ export async function decryptApiTesterWsTicket(env: Env, ticketId: string, store
  * reader proves the current account password again. The scope is the account row's own generated id,
  * so a bundle copied onto another row cannot be decrypted with that row's key.
  */
+const CLOUDFLARE_CREDENTIAL_MAX: Readonly<Record<string, number>> = {
+  api_token: 4 * 1024,
+  api_key: 4 * 1024,
+  oauth_refresh_token: 8 * 1024,
+  oauth_expires_at: 20,
+  oauth_scope: 4 * 1024,
+  oauth_token_type: 32,
+}
+
 export async function encryptCloudflareAccountSecret(
   env: Env,
   accountId: string,
@@ -374,10 +383,13 @@ export async function encryptCloudflareAccountSecret(
 ): Promise<string> {
   if (!isValidId(accountId)) throw new Error('invalid_cloudflare_credential')
   const entries = Object.entries(record)
-  if (entries.length < 1 || entries.length > 2) throw new Error('invalid_cloudflare_credential')
+  if (entries.length < 1 || entries.length > Object.keys(CLOUDFLARE_CREDENTIAL_MAX).length) {
+    throw new Error('invalid_cloudflare_credential')
+  }
   for (const [key, value] of entries) {
-    if (!['api_token', 'api_key'].includes(key)) throw new Error('invalid_cloudflare_credential')
-    if (typeof value !== 'string' || value.length < 1 || value.length > 4 * 1024) {
+    const max = CLOUDFLARE_CREDENTIAL_MAX[key]
+    if (!max) throw new Error('invalid_cloudflare_credential')
+    if (typeof value !== 'string' || value.length < 1 || value.length > max) {
       throw new Error('invalid_cloudflare_credential')
     }
   }
@@ -395,10 +407,10 @@ export async function decryptCloudflareAccountSecret(
   const record = value as Record<string, unknown>
   const out: Record<string, string> = {}
   // Legacy bundles may still carry a `password` field; it is read as absent so the next write drops it.
-  for (const key of ['api_token', 'api_key']) {
+  for (const key of Object.keys(CLOUDFLARE_CREDENTIAL_MAX)) {
     const field = record[key]
     if (field === undefined) continue
-    if (typeof field !== 'string' || field.length < 1 || field.length > 4 * 1024) return null
+    if (typeof field !== 'string' || field.length < 1 || field.length > CLOUDFLARE_CREDENTIAL_MAX[key]) return null
     out[key] = field
   }
   return Object.keys(out).length > 0 ? out : null
@@ -745,6 +757,35 @@ export async function encryptCalendarOAuthVerifier(
     throw new Error('invalid_calendar_oauth_verifier')
   }
   return encryptCalendarBlob(env, stateHash.slice(0, 26), { verifier })
+}
+
+/**
+ * Seal a Cloudflare OAuth PKCE verifier under the hash of its own state.
+ *
+ * The scope is derived from the state hash, so a callback can reopen exactly the verifier it minted;
+ * a raw verifier in the table would let anyone who can read D1 spend the authorization code.
+ */
+export async function encryptCloudflareOAuthVerifier(
+  env: Env,
+  stateHash: string,
+  verifier: string,
+): Promise<string> {
+  if (!/^[a-f0-9]{64}$/.test(stateHash) || !/^[A-Za-z0-9_-]{43,128}$/.test(verifier)) {
+    throw new Error('invalid_cloudflare_oauth_verifier')
+  }
+  return encryptCredential(env, `cloudflare-oauth-verifier:${stateHash.slice(0, 26)}`, { verifier })
+}
+
+export async function decryptCloudflareOAuthVerifier(
+  env: Env,
+  stateHash: string,
+  stored: string,
+): Promise<string | null> {
+  if (!/^[a-f0-9]{64}$/.test(stateHash) || stored.length > 24 * 1024) return null
+  const value = await decryptCredential(env, `cloudflare-oauth-verifier:${stateHash.slice(0, 26)}`, stored)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const verifier = (value as Record<string, unknown>).verifier
+  return typeof verifier === 'string' && /^[A-Za-z0-9_-]{43,128}$/.test(verifier) ? verifier : null
 }
 
 export async function decryptCalendarOAuthVerifier(

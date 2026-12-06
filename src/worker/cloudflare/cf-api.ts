@@ -39,15 +39,21 @@ export class CloudflareApiError extends Error {
 
 /** The account fields a request needs; credentials are decrypted per call, never cached. */
 export interface CloudflareAuth {
-  auth_type: 'token' | 'global_key'
+  auth_type: 'token' | 'global_key' | 'oauth'
   api_token?: string | null
   api_key?: string | null
   email?: string | null
 }
 
 export function authHeaders(auth: CloudflareAuth): Record<string, string> {
-  if (auth.auth_type === 'token') {
-    if (!auth.api_token) throw new ApiError(400, 'cloudflare_not_configured', 'This account has no API token')
+  if (auth.auth_type === 'token' || auth.auth_type === 'oauth') {
+    if (!auth.api_token) {
+      throw new ApiError(
+        400,
+        'cloudflare_not_configured',
+        auth.auth_type === 'oauth' ? 'This OAuth account has no access token' : 'This account has no API token',
+      )
+    }
     return { Authorization: `Bearer ${auth.api_token}` }
   }
   if (!auth.api_key || !auth.email) {
@@ -118,7 +124,7 @@ async function send(auth: CloudflareAuth, path: string, init: CfRequestInit = {}
 export async function cfFetch<T>(auth: CloudflareAuth, path: string, init: CfRequestInit = {}): Promise<T> {
   const response = await send(auth, path, init)
   const text = await response.text()
-  if (!response.ok) throw toApiError(response.status, text)
+  if (!response.ok) throw toApiError(response.status, text, auth)
   if (!text.trim()) return {} as T
   try {
     return JSON.parse(text) as T
@@ -195,7 +201,7 @@ export async function cfGraphQL<T>(
     timeoutMs: 30_000,
   })
   const text = await response.text()
-  if (!response.ok) throw toApiError(response.status, text)
+  if (!response.ok) throw toApiError(response.status, text, auth)
   let payload: { errors?: Array<{ message?: string }>; data?: T }
   try {
     payload = JSON.parse(text) as { errors?: Array<{ message?: string }>; data?: T }
@@ -238,7 +244,23 @@ export function upstreamApiError(error: unknown): ApiError {
   )
 }
 
-function toApiError(status: number, body: string): ApiError {
+function toApiError(status: number, body: string, auth?: CloudflareAuth): ApiError {
+  if (auth?.auth_type === 'oauth') {
+    if (status === 401) {
+      return new ApiError(
+        401,
+        'cloudflare_oauth_expired',
+        'The Cloudflare OAuth authorization is no longer valid. Reconnect the account to continue.',
+      )
+    }
+    if (status === 403) {
+      return new ApiError(
+        403,
+        'cloudflare_scope_insufficient',
+        `The OAuth grant does not allow this action (${describeCloudflareError(status, body)}). Add the missing scope and reconnect the account.`,
+      )
+    }
+  }
   return upstreamApiError(new CloudflareApiError({ status, body, cfCode: readCode(body) }))
 }
 
