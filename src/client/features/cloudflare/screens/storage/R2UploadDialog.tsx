@@ -36,6 +36,7 @@ export function R2UploadDialog({
   const [prefixDraft, setPrefixDraft] = useState(prefix)
   const [file, setFile] = useState<File | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [progress, setProgress] = useState(0)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -44,6 +45,7 @@ export function R2UploadDialog({
     setFile(null)
     setError('')
     setUploading(false)
+    setProgress(0)
   }, [open, prefix])
 
   async function upload(): Promise<void> {
@@ -55,9 +57,13 @@ export function R2UploadDialog({
       return
     }
     setUploading(true)
+    setProgress(0)
     setError('')
     try {
-      await storageApi.uploadR2Object(accountId, bucket, key, file)
+      await storageApi.uploadR2Object(accountId, bucket, key, file, (sent, total) => {
+        if (total > 0) setProgress(Math.min(100, Math.round((sent / total) * 100)))
+      })
+      setProgress(100)
       onUploaded()
       onClose()
     } catch (reason) {
@@ -97,6 +103,22 @@ export function R2UploadDialog({
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}
           />
         </Field>
+        {uploading ? (
+          <div
+            role="progressbar"
+            aria-label={file?.name ?? t('cloudflare.storage.upload_file_title')}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progress}
+            aria-valuetext={`${progress}%`}
+            className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-inset)]"
+          >
+            <div
+              className="h-full bg-[var(--accent)] transition-[width] duration-[var(--dur-fast)]"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+        ) : null}
         {error && (
           <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{error}</p>
         )}

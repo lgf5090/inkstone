@@ -1361,7 +1361,7 @@ function placeTooltip(anchor: DOMRect, tooltip: DOMRect, preferred: TooltipSide)
         left: side === 'right' ? anchor.right + gap : anchor.left - gap - tooltip.width,
     };
 }
-export function Drawer({ open, onClose, side = 'right', width = 380, children, title, zIndex = Z_INDEX.drawer, ariaLabel, leftOffset = 0, bodyClassName, className, }: {
+export function Drawer({ open, onClose, side = 'right', width = 380, children, title, zIndex = Z_INDEX.drawer, ariaLabel, leftOffset = 0, bodyClassName, className, footer, }: {
     open: boolean;
     onClose: () => void;
     side?: 'left' | 'right';
@@ -1377,6 +1377,8 @@ export function Drawer({ open, onClose, side = 'right', width = 380, children, t
     /** Marks the panel itself, so a feature's own stylesheet can reach its header chrome — the close
         button lives outside `bodyClassName`'s subtree. */
     className?: string;
+    /** Actions that stay visible while the body scrolls: save, batch delete and the like. */
+    footer?: ReactNode;
 }) {
     const panelRef = useRef<HTMLDivElement>(null);
     const titleId = useId();
@@ -1401,6 +1403,7 @@ export function Drawer({ open, onClose, side = 'right', width = 380, children, t
             </Tooltip>
           </header>)}
         <div className={cn('min-h-0 flex-1 overflow-y-auto', bodyClassName)}>{children}</div>
+        {footer && (<div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] px-3 py-2">{footer}</div>)}
       </div>
     </div>, document.body);
 }

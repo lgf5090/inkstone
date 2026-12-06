@@ -29,6 +29,66 @@ export interface CloudflareDownload {
   filename: string
 }
 
+/**
+ * An upload with a byte counter.
+ *
+ * `fetch` reports nothing while the body is going out, and a large object that appears to do
+ * nothing reads as a broken button. The headers match `baseHeaders`, so the route's origin check
+ * and the reader's language see the same request an ordinary JSON call sends.
+ */
+export function cfUpload<T>(
+  path: string,
+  formData: FormData,
+  onProgress?: (sent: number, total: number) => void,
+  signal?: AbortSignal,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    const abort = () => xhr.abort()
+    if (signal?.aborted) {
+      reject(new ApiError(0, 'offline', 'The upload was cancelled'))
+      return
+    }
+    signal?.addEventListener('abort', abort, { once: true })
+    const cleanup = () => signal?.removeEventListener('abort', abort)
+    xhr.open('PUT', `${BASE}${path}`)
+    xhr.responseType = 'text'
+    xhr.setRequestHeader(CLIENT_HEADER, '1')
+    xhr.setRequestHeader('X-Inkstone-Origin', CLIENT_ID)
+    xhr.setRequestHeader('Accept-Language', getLocale())
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(event.loaded, event.total)
+    }
+    xhr.onload = () => {
+      cleanup()
+      let body: unknown = null
+      try {
+        body = JSON.parse(xhr.responseText || 'null') as unknown
+      } catch {
+        // A proxy's HTML error page is not a body this route wrote; the status is the whole answer.
+        body = null
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(body as T)
+        return
+      }
+      const message = (body as { error?: { message?: string }; message?: string } | null)?.error?.message
+        ?? (body as { message?: string } | null)?.message
+        ?? `Upload failed (${xhr.status})`
+      reject(new ApiError(xhr.status, 'cloudflare_upstream', message))
+    }
+    xhr.onerror = () => {
+      cleanup()
+      reject(new ApiError(0, 'offline', 'The network is unavailable'))
+    }
+    xhr.onabort = () => {
+      cleanup()
+      reject(new ApiError(0, 'offline', 'The upload was cancelled'))
+    }
+    xhr.send(formData)
+  })
+}
+
 /** A binary answer (an R2 object, a PDF) with the filename the route chose. */
 export async function cfDownload(path: string, fallbackName: string): Promise<CloudflareDownload> {
   let response: Response

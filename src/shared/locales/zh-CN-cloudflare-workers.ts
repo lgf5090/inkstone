@@ -310,4 +310,5 @@ export const ZH_CN_CLOUDFLARE_WORKERS = {
   "cloudflare.workers.live_tail_connected": "已连接",
   "cloudflare.workers.live_tail_closed": "已断开",
   "cloudflare.workers.live_tail_failed": "连接失败",
+  "cloudflare.workers.live_tail_new_lines": "有 {count} 条新日志",
 }

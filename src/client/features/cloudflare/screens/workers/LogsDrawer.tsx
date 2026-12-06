@@ -63,7 +63,29 @@ export function LogsDrawer({
   const [live, setLive] = useState(false)
   const [liveStatus, setLiveStatus] = useState<LiveStatus>('idle')
   const [liveText, setLiveText] = useState('')
+  const [pendingLines, setPendingLines] = useState(0)
   const socketRef = useRef<WebSocket | null>(null)
+  const liveRef = useRef<HTMLPreElement>(null)
+  const nearBottom = useRef(true)
+  const lastLineCount = useRef(0)
+
+  useEffect(() => {
+    const node = liveRef.current
+    if (!node) return
+    const lines = liveText ? liveText.split('\n').length : 0
+    const added = Math.max(0, lines - lastLineCount.current)
+    lastLineCount.current = lines
+    if (!liveText) {
+      setPendingLines(0)
+      return
+    }
+    if (nearBottom.current) {
+      node.scrollTop = node.scrollHeight
+      setPendingLines(0)
+    } else if (added > 0) {
+      setPendingLines((count) => count + added)
+    }
+  }, [liveText])
 
   useEffect(() => {
     if (!open) return
@@ -114,6 +136,9 @@ export function LogsDrawer({
     setLive(true)
     setLiveText('')
     setLiveStatus('connecting')
+    setPendingLines(0)
+    lastLineCount.current = 0
+    nearBottom.current = true
     const socket = new WebSocket(tailSocketUrl(accountId, name))
     socketRef.current = socket
     socket.addEventListener('open', () => setLiveStatus('connected'))
@@ -166,13 +191,37 @@ export function LogsDrawer({
         </div>
 
         {liveText ? (
-          <pre
-            role="log"
-            aria-live="polite"
-            className="max-h-[52vh] overflow-auto rounded-[var(--r-md)] bg-[var(--bg-sunken)] p-3 font-mono text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-secondary)]"
-          >
-            {liveText}
-          </pre>
+          <div className="space-y-2">
+            {pendingLines > 0 ? (
+              <div className="flex justify-center">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    const node = liveRef.current
+                    if (node) node.scrollTop = node.scrollHeight
+                    nearBottom.current = true
+                    setPendingLines(0)
+                  }}
+                >
+                  {t('cloudflare.workers.live_tail_new_lines', { count: pendingLines })}
+                </Button>
+              </div>
+            ) : null}
+            <pre
+              ref={liveRef}
+              role="log"
+              aria-live="polite"
+              onScroll={(event) => {
+                const node = event.currentTarget
+                nearBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 24
+                if (nearBottom.current) setPendingLines(0)
+              }}
+              className="max-h-[52vh] overflow-auto rounded-[var(--r-md)] bg-[var(--bg-sunken)] p-3 font-mono text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-secondary)]"
+            >
+              {liveText}
+            </pre>
+          </div>
         ) : null}
 
         {content && !liveText ? (

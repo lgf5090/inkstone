@@ -588,6 +588,11 @@ export function WorkerSettingsDrawer({
         width={880}
         title={t('cloudflare.worker_settings.drawer_title', { name })}
         bodyClassName="p-3"
+        footer={tab === 'schedules' ? (
+          <Button size="sm" variant="primary" loading={saving} onClick={() => void saveSchedules()}>
+            {t('cloudflare.worker_settings.save_schedules')}
+          </Button>
+        ) : undefined}
       >
         <div className="mb-3">
           <Segmented<SettingsTab> value={tab} options={tabs} onChange={onTabChange} label={t('common.tabs')} />
@@ -756,9 +761,6 @@ export function WorkerSettingsDrawer({
                       {t('cloudflare.worker_settings.no_cron')}
                     </p>
                   )}
-                  <Button size="sm" variant="primary" loading={saving} onClick={() => void saveSchedules()}>
-                    {t('cloudflare.worker_settings.save_schedules')}
-                  </Button>
                 </div>
               </div>
             )}

@@ -5,7 +5,7 @@
  * so a key full of slashes stays one segment. Downloads go through `cfDownload`, which keeps the bytes
  * and the filename the route chose.
  */
-import { cfDownload, cfRequest, type CloudflareDownload } from './client'
+import { cfDownload, cfRequest, cfUpload, type CloudflareDownload } from './client'
 
 export interface KvNamespace {
   id: string
@@ -275,13 +275,20 @@ export const storageApi = {
     return { ...download, filename: key.split('/').pop() || download.filename }
   },
 
-  uploadR2Object: (accountId: string, bucket: string, key: string, file: File) => {
+  uploadR2Object: (
+    accountId: string,
+    bucket: string,
+    key: string,
+    file: File,
+    onProgress?: (sent: number, total: number) => void,
+  ) => {
     const form = new FormData()
     form.append('key', key)
     form.append('file', file)
-    return cfRequest<{ uploaded: boolean; key: string; size: number }>(
+    return cfUpload<{ uploaded: boolean; key: string; size: number }>(
       `${r2Path(accountId, bucket)}/upload`,
-      { method: 'PUT', formData: form, timeoutMs: 120_000 },
+      form,
+      onProgress,
     )
   },
 

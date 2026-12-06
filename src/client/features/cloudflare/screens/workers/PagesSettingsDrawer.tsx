@@ -576,6 +576,27 @@ export function PagesSettingsDrawer({
         open={open}
         onClose={onClose}
         title={t('cloudflare.pages_settings.drawer_title', { name })}
+        footer={tab === 'deployments' ? (
+          <>
+            <Button size="sm" variant="secondary" onClick={() => setSelectedDeployments(pageRows.map((row) => row.id))}>
+              {t('cloudflare.pages_settings.select_all_page')}
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setSelectedDeployments([])}>
+              {t('cloudflare.pages_settings.deselect_all')}
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              disabled={selectedDeployments.length === 0 || saving}
+              onClick={() => void deleteDeployments()}
+            >
+              {t('cloudflare.pages_settings.delete_selected', { count: selectedDeployments.length })}
+            </Button>
+            <Button size="sm" variant="secondary" icon={<RefreshCw size={13} />} onClick={() => void loadDeployments()}>
+              {uiT('common.refresh')}
+            </Button>
+          </>
+        ) : undefined}
       >
         <div className="mb-3">
           <Segmented<PagesTab> value={tab} options={tabs} onChange={setTab} label={t('common.tabs')} />
@@ -765,39 +786,9 @@ export function PagesSettingsDrawer({
 
             {tab === 'deployments' && (
               <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
-                    {t('cloudflare.pages_settings.deployments_hint')}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => setSelectedDeployments(pageRows.map((row) => row.id))}
-                    >
-                      {t('cloudflare.pages_settings.select_all_page')}
-                    </Button>
-                    <Button size="sm" variant="secondary" onClick={() => setSelectedDeployments([])}>
-                      {t('cloudflare.pages_settings.deselect_all')}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      disabled={selectedDeployments.length === 0 || saving}
-                      onClick={() => void deleteDeployments()}
-                    >
-                      {t('cloudflare.pages_settings.delete_selected', { count: selectedDeployments.length })}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      icon={<RefreshCw size={13} />}
-                      onClick={() => void loadDeployments()}
-                    >
-                      {uiT('common.refresh')}
-                    </Button>
-                  </div>
-                </div>
+                <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+                  {t('cloudflare.pages_settings.deployments_hint')}
+                </p>
                 <Table>
                   <THead>
                     <Tr>
@@ -1054,15 +1045,17 @@ function DrawerShell({
   open,
   onClose,
   title,
+  footer,
   children,
 }: {
   open: boolean
   onClose: () => void
   title: string
+  footer?: ReactNode
   children: ReactNode
 }) {
   return (
-    <Drawer open={open} onClose={onClose} width={880} title={title} bodyClassName="p-3">
+    <Drawer open={open} onClose={onClose} width={880} title={title} bodyClassName="p-3" footer={footer}>
       {children}
     </Drawer>
   )

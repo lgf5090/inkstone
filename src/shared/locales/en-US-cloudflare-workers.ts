@@ -310,4 +310,5 @@ export const EN_US_CLOUDFLARE_WORKERS = {
   "cloudflare.workers.live_tail_connected": "Connected",
   "cloudflare.workers.live_tail_closed": "Disconnected",
   "cloudflare.workers.live_tail_failed": "Connection failed",
+  "cloudflare.workers.live_tail_new_lines": "{count} new log lines",
 }

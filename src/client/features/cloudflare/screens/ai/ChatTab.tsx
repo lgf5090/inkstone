@@ -94,6 +94,7 @@ export function ChatTab() {
 
   const abortRef = useRef<AbortController | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const nearBottom = useRef(true)
   const loadSeq = useRef(0)
   const streamSeq = useRef(0)
   const alive = useRef(true)
@@ -143,7 +144,9 @@ export function ChatTab() {
   }, [])
 
   useEffect(() => {
-    scrollToBottom()
+    // A reader who has scrolled up is reading; following the stream would pull the page out from
+    // under them. Only a view already at the bottom follows new tokens.
+    if (nearBottom.current) scrollToBottom()
   }, [messages])
 
   function scrollToBottom(): void {
@@ -453,6 +456,10 @@ export function ChatTab() {
       <main className="flex min-w-0 flex-1 flex-col">
         <div
           ref={scrollRef}
+          onScroll={(event) => {
+            const node = event.currentTarget
+            nearBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 32
+          }}
           className={cn(
             'min-h-0 flex-1',
             messages.length === 0 ? 'flex items-center justify-center p-5' : 'overflow-y-auto p-4',
