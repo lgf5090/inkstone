@@ -194,7 +194,7 @@ export interface PagesEnvVar {
 }
 
 export interface PagesDeploymentConfig {
-  env_vars?: Record<string, PagesEnvVar>
+  env_vars?: Record<string, PagesEnvVar | null>
   kv_namespaces?: Record<string, { namespace_id?: string }>
   d1_databases?: Record<string, { id?: string }>
   r2_buckets?: Record<string, { name?: string }>

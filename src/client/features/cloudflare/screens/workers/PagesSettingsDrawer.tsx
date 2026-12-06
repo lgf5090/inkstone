@@ -35,6 +35,21 @@ import { formatDateTime } from '../../lib/format'
 type PagesTab = 'info' | 'domains' | 'env' | 'bindings' | 'deployments'
 type BindingTypeKey = 'kv_namespaces' | 'd1_databases' | 'r2_buckets' | 'ai'
 
+/**
+ * Cloudflare deletes a Pages environment variable only when its key is sent as `null`.
+ * Omitting the key from the PATCH keeps the old value.
+ */
+export function pagesEnvDeletePatch(
+  production: PagesDeploymentConfig,
+  preview: PagesDeploymentConfig,
+  name: string,
+): Record<string, unknown> {
+  return {
+    production: { ...production, env_vars: { ...(production.env_vars ?? {}), [name]: null } },
+    preview: { ...preview, env_vars: { ...(preview.env_vars ?? {}), [name]: null } },
+  }
+}
+
 interface BindingRow {
   typeKey: BindingTypeKey
   typeLabel: string
@@ -305,15 +320,8 @@ export function PagesSettingsDrawer({
       const current = await workersApi.getPagesProject(accountId, name)
       const prod = current.deployment_configs?.production ?? {}
       const preview = current.deployment_configs?.preview ?? {}
-      const prodVars = { ...(prod.env_vars ?? {}) }
-      const previewVars = { ...(preview.env_vars ?? {}) }
-      delete prodVars[row.name]
-      delete previewVars[row.name]
       await workersApi.editPagesProject(accountId, name, {
-        deployment_configs: {
-          production: { ...prod, env_vars: prodVars },
-          preview: { ...preview, env_vars: previewVars },
-        },
+        deployment_configs: pagesEnvDeletePatch(prod, preview, row.name),
       })
       toast({ title: t('cloudflare.pages_settings.msg.var_deleted'), tone: 'success' })
       await loadProject()
