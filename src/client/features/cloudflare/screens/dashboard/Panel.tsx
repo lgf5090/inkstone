@@ -44,7 +44,7 @@ export function PanelError({ message, detail, onRetry }: { message: string; deta
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--danger)] bg-[color-mix(in_oklab,var(--danger)_8%,transparent)] px-3 py-2"
+      className="cf-state-block flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--danger)] bg-[color-mix(in_oklab,var(--danger)_8%,transparent)] px-3 py-2"
     >
       <div className="min-w-0">
         <p className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">
@@ -62,6 +62,6 @@ export function PanelError({ message, detail, onRetry }: { message: string; deta
 
 export function PanelEmpty({ children }: { children: ReactNode }) {
   return (
-    <p className="py-8 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{children}</p>
+    <p className="cf-state-block flex items-center justify-center text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{children}</p>
   )
 }

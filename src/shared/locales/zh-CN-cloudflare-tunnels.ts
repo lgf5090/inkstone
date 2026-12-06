@@ -12,6 +12,7 @@ export const ZH_CN_CLOUDFLARE_TUNNELS = {
   "cloudflare.tunnels.add_rule": "新增规则",
   "cloudflare.tunnels.advanced_mode": "高级模式",
   "cloudflare.tunnels.advanced_mode_hint": "开启后可直接输入原始 JSON",
+  "cloudflare.tunnels.advanced_restore_note": "已从 JSON 取回表达式；结构化字段无法完整反解时，将以自定义表达式保留原文。",
   "cloudflare.tunnels.cname_target": "CNAME 目标",
   "cloudflare.tunnels.config_hint": "Ingress 规则定义域名→本地服务的映射。最后一条为 catch-all（无 hostname），通常为 http_status:404。",
   "cloudflare.tunnels.config_title": "Ingress 配置 - {name}",

@@ -5,7 +5,7 @@
  * and a "load more" that continues from Cloudflare's cursor. A failure (a token without
  * `account-settings.read`, for example) is shown as Cloudflare said it, never as an empty page.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { AccountQuotaView } from '@shared/cloudflare/model'
 import { LoadingBlock } from '../../../../components/feedback'
 import { Badge, Button } from '../../../../components/primitives'
@@ -41,6 +41,7 @@ export function CloudflareAuditPanel({ accounts }: { accounts: AccountQuotaView[
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
+  const listRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setAccountId((current) => (
@@ -88,6 +89,11 @@ export function CloudflareAuditPanel({ accounts }: { accounts: AccountQuotaView[
       const page = await getCloudflareAudit({ accountId, since, before, limit: 50, cursor })
       setEntries((current) => [...current, ...page.entries])
       setCursor(page.cursor)
+      if (!page.cursor) {
+        // The button that had focus disappears with the last page; return focus to the list rather
+        // than letting it fall to <body>.
+        requestAnimationFrame(() => listRef.current?.focus())
+      }
     } catch (reason) {
       const message = cfErrorText(reason)
       setError(message)
@@ -136,6 +142,7 @@ export function CloudflareAuditPanel({ accounts }: { accounts: AccountQuotaView[
         <PanelEmpty>{tcf('cloudflare.dashboard.no_cf_audit')}</PanelEmpty>
       ) : (
         <>
+          <div ref={listRef} tabIndex={-1} aria-label={tcf('cloudflare.dashboard.cloudflare_audit')} className="outline-none">
           <TableScroll label={tcf('cloudflare.dashboard.cloudflare_audit')}>
             <Table>
               <THead>
@@ -176,6 +183,7 @@ export function CloudflareAuditPanel({ accounts }: { accounts: AccountQuotaView[
               </TBody>
             </Table>
           </TableScroll>
+          </div>
           {cursor ? (
             <div className="flex justify-end">
               <Button size="sm" variant="secondary" loading={loading} onClick={() => void loadMore()}>

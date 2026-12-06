@@ -92,6 +92,7 @@ export function RuleDialog({
   const [action, setAction] = useState(rule?.action ?? RULE_PHASE_ACTIONS[phase][0])
   const [enabled, setEnabled] = useState(rule?.enabled !== false)
   const [advanced, setAdvanced] = useState(false)
+  const [restoredFromJson, setRestoredFromJson] = useState(false)
   const [json, setJson] = useState(JSON.stringify(initialRule(rule, phase), null, 2))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -115,6 +116,7 @@ export function RuleDialog({
       }, null, 2))
       setError('')
       setAdvanced(true)
+      setRestoredFromJson(false)
       return
     }
     try {
@@ -127,6 +129,7 @@ export function RuleDialog({
       // nothing is lost when the reader switches back.
       setForm((current) => ({ ...current, matchType: 'custom', expression }))
       setError('')
+      setRestoredFromJson(true)
       setAdvanced(false)
     } catch (reason) {
       setError(cfErrorText(reason))
@@ -482,6 +485,11 @@ export function RuleDialog({
           checked={advanced}
           onChange={toggleAdvanced}
         />
+        {restoredFromJson && !advanced ? (
+          <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            {t('cloudflare.tunnels.advanced_restore_note')}
+          </p>
+        ) : null}
         {advanced ? (
           <Field label={t('cloudflare.tunnels.advanced_mode')}>
             <Textarea

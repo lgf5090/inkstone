@@ -228,7 +228,7 @@ export function AlertingScreen() {
         title={draft?.id ? tcf('cloudflare.alerting.edit_title') : tcf('cloudflare.alerting.create')}
         width={640}
         footer={(
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={() => setDraft(null)}>{uiT('common.cancel')}</Button>
             <Button
               loading={busy}

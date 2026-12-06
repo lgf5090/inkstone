@@ -275,7 +275,7 @@ export function R2BucketSettingsDialog({
       dismissible={busy === null}
       footer={<Button variant="ghost" onClick={onClose}>{uiT('common.close')}</Button>}
     >
-      <div className="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
+      <div className="space-y-3 pr-1">
         {loading && !settings ? <Loader2 size={16} className="mx-auto my-6 animate-spin text-[var(--text-tertiary)]" /> : null}
         {error && !settings ? <StorageError message={error} onRetry={() => { void load() }} /> : null}
         {settings ? (

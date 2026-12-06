@@ -139,7 +139,8 @@ export function IconButton({
         'inline-flex shrink-0 items-center justify-center rounded-[var(--r-md)]',
         'transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)]',
         'active:scale-[0.94] disabled:pointer-events-none disabled:opacity-40',
-        size === 'xs' ? 'size-11 md:size-6' : size === 'sm' ? 'size-11 md:size-6' : size === 'lg' ? 'size-11 md:size-9' : 'size-11 md:size-7',
+        // Desktop sizes match the Button scale beside them: sm 28, md 32, lg 40. Touch keeps 44.
+        size === 'xs' ? 'size-11 md:size-6' : size === 'sm' ? 'size-11 md:size-7' : size === 'lg' ? 'size-11 md:size-10' : 'size-11 md:size-8',
         active
           ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]'
           : VARIANTS[variant],

@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { hasFeature, type CloudflareAccount } from '@shared/cloudflare/model'
 import { Field, Input, Segmented } from '../../../../components/form'
+import { Tabs } from '../../../../components/tabs'
 import { Modal } from '../../../../components/overlay'
 import { Badge, Button } from '../../../../components/primitives'
 import { MultiSelect } from '../../components/MultiSelect'
@@ -363,12 +364,12 @@ export function DeployDialog({
     setScriptFile(event.target.files?.[0] ?? null)
   }
 
-  const tabOptions: Array<{ value: DeployTab; label: string }> = [
-    { value: 'vars', label: t('cloudflare.workers.deploy_dialog.tab_vars') },
-    { value: 'kv', label: t('cloudflare.workers.deploy_dialog.tab_kv') },
-    { value: 'd1', label: t('cloudflare.workers.deploy_dialog.tab_d1') },
-    ...(showR2 ? [{ value: 'r2' as const, label: t('cloudflare.workers.deploy_dialog.tab_r2') }] : []),
-    { value: 'advanced', label: t('cloudflare.workers.deploy_dialog.tab_advanced') },
+  const tabItems: Array<{ id: DeployTab; label: string }> = [
+    { id: 'vars', label: t('cloudflare.workers.deploy_dialog.tab_vars') },
+    { id: 'kv', label: t('cloudflare.workers.deploy_dialog.tab_kv') },
+    { id: 'd1', label: t('cloudflare.workers.deploy_dialog.tab_d1') },
+    ...(showR2 ? [{ id: 'r2' as const, label: t('cloudflare.workers.deploy_dialog.tab_r2') }] : []),
+    { id: 'advanced', label: t('cloudflare.workers.deploy_dialog.tab_advanced') },
   ]
 
   const accept = deployType === 'pages' ? '.zip' : '.js,.mjs,.zip'
@@ -524,9 +525,9 @@ export function DeployDialog({
           )}
         </div>
 
-        <Segmented<DeployTab>
+        <Tabs
           value={tab}
-          options={tabOptions}
+          items={tabItems}
           onChange={setTab}
           label={t('common.tabs')}
         />

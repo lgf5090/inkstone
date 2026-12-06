@@ -5,7 +5,7 @@
  * selected for deletion. A file name opens a preview only when its type can be shown inline; every file
  * still has download and delete beside it.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Folder, Loader2, Plus, Settings, Trash2 } from 'lucide-react'
 import type { CloudflareAccount } from '@shared/cloudflare/model'
 import { Checkbox, Input } from '../../../../components/form'
@@ -66,6 +66,8 @@ export function R2Panel({ account }: { account: CloudflareAccount }) {
   const [prefix, setPrefix] = useState('')
   const [prefixInput, setPrefixInput] = useState('')
   const [selection, setSelection] = useState<Set<string>>(new Set())
+  const lastSelected = useRef<string | null>(null)
+  const shiftHeld = useRef(false)
 
   const [createOpen, setCreateOpen] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
@@ -249,11 +251,25 @@ export function R2Panel({ account }: { account: CloudflareAccount }) {
     }
   }
 
-  function toggleSelected(key: string): void {
+  function toggleSelected(key: string, shift = false): void {
     setSelection((current) => {
       const next = new Set(current)
+      const anchor = lastSelected.current
+      if (shift && anchor && anchor !== key) {
+        // Shift extends from the last file clicked; folders never join a selection.
+        const keys = rows.filter((row) => row.kind === 'file').map((row) => row.object.key)
+        const from = keys.indexOf(anchor)
+        const to = keys.indexOf(key)
+        if (from >= 0 && to >= 0) {
+          const [start, end] = from < to ? [from, to] : [to, from]
+          for (let index = start; index <= end; index += 1) next.add(keys[index]!)
+          lastSelected.current = key
+          return next
+        }
+      }
       if (next.has(key)) next.delete(key)
       else next.add(key)
+      lastSelected.current = key
       return next
     })
   }
@@ -405,11 +421,13 @@ export function R2Panel({ account }: { account: CloudflareAccount }) {
                     <Tr key={row.kind === 'folder' ? `folder:${row.key}` : `file:${row.object.key}`}>
                       <Td className="w-8">
                         {row.kind === 'file' && !readOnly && (
-                          <Checkbox
-                            checked={selection.has(row.object.key)}
-                            onChange={() => toggleSelected(row.object.key)}
-                            label={<span className="sr-only">{row.object.key}</span>}
-                          />
+                          <span onMouseDown={(event) => { shiftHeld.current = event.shiftKey }}>
+                            <Checkbox
+                              checked={selection.has(row.object.key)}
+                              onChange={() => toggleSelected(row.object.key, shiftHeld.current)}
+                              label={<span className="sr-only">{row.object.key}</span>}
+                            />
+                          </span>
                         )}
                       </Td>
                       <Td>

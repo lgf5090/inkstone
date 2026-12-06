@@ -11,6 +11,7 @@ import { Loader2, Play } from 'lucide-react'
 import type { CloudflareAccount, CloudflareQuotaResponse } from '@shared/cloudflare/model'
 import { Button } from '../../../components/primitives'
 import { Field, Input, Segmented } from '../../../components/form'
+import { Tabs } from '../../../components/tabs'
 import { SelectMenu } from '../../../components/select-menu'
 import { UsageRing } from '../components/UsageRing'
 import { MarkdownBody } from '../components/MarkdownBody'
@@ -221,15 +222,14 @@ export function BrowserRenderScreen() {
             {result.html && (
               <div className="flex flex-col gap-2">
                 <div className="flex items-center gap-2">
-                  <Segmented
+                  <Tabs
                     label={t('cloudflare.browser_render.html_render')}
                     value={htmlSource ? 'source' : 'preview'}
                     onChange={(value) => setHtmlSource(value === 'source')}
-                    options={[
-                      { value: 'preview', label: t('cloudflare.browser_render.preview_mode') },
-                      { value: 'source', label: t('cloudflare.browser_render.source_mode') },
+                    items={[
+                      { id: 'preview', label: t('cloudflare.browser_render.preview_mode') },
+                      { id: 'source', label: t('cloudflare.browser_render.source_mode') },
                     ]}
-                    size="sm"
                   />
                 </div>
                 {htmlSource
@@ -239,15 +239,14 @@ export function BrowserRenderScreen() {
             )}
             {result.markdown && (
               <div className="flex flex-col gap-2">
-                <Segmented
+                <Tabs
                   label={t('cloudflare.browser_render.markdown')}
                   value={markdownSource ? 'source' : 'preview'}
                   onChange={(value) => setMarkdownSource(value === 'source')}
-                  options={[
-                    { value: 'preview', label: t('cloudflare.browser_render.preview_mode') },
-                    { value: 'source', label: t('cloudflare.browser_render.source_mode') },
+                  items={[
+                    { id: 'preview', label: t('cloudflare.browser_render.preview_mode') },
+                    { id: 'source', label: t('cloudflare.browser_render.source_mode') },
                   ]}
-                  size="sm"
                 />
                 {markdownSource
                   ? <pre className="max-h-96 overflow-auto rounded-[var(--r-md)] bg-[var(--bg-inset)] p-3 text-[length:var(--text-12)]">{result.markdown}</pre>

@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Plus, RefreshCw } from 'lucide-react'
-import { Segmented } from '../../../components/form'
+import { Tabs } from '../../../components/tabs'
 import { Empty } from '../../../components/feedback'
 import { confirm } from '../../../components/overlay'
 import { Badge, Button } from '../../../components/primitives'
@@ -138,14 +138,14 @@ export function DnsScreen() {
     if (first) setSelected(first.name)
   }
 
-  const tabOptions = [
-    { value: 'records' as const, label: t('cloudflare.dns.records') },
-    { value: 'settings' as const, label: t('cloudflare.dns.zone_settings') },
-    { value: 'cache' as const, label: t('cloudflare.dns.cache_and_status') },
-    { value: 'rules' as const, label: t('cloudflare.tunnels.rules_engine') },
-    { value: 'ssl' as const, label: t('cloudflare.dns.ssl_and_certificates') },
-    { value: 'ip-access' as const, label: t('cloudflare.dns.ip_access_rules') },
-    { value: 'legacy' as const, label: t('cloudflare.dns.legacy_rules') },
+  const tabItems = [
+    { id: 'records' as const, label: t('cloudflare.dns.records') },
+    { id: 'settings' as const, label: t('cloudflare.dns.zone_settings') },
+    { id: 'cache' as const, label: t('cloudflare.dns.cache_and_status') },
+    { id: 'rules' as const, label: t('cloudflare.tunnels.rules_engine') },
+    { id: 'ssl' as const, label: t('cloudflare.dns.ssl_and_certificates') },
+    { id: 'ip-access' as const, label: t('cloudflare.dns.ip_access_rules') },
+    { id: 'legacy' as const, label: t('cloudflare.dns.legacy_rules') },
   ]
 
   return (
@@ -175,7 +175,7 @@ export function DnsScreen() {
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[19rem_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 md:grid-cols-[17rem_minmax(0,1fr)] lg:grid-cols-[19rem_minmax(0,1fr)]">
         <DomainList
           domains={filtered}
           accounts={accounts}
@@ -198,7 +198,7 @@ export function DnsScreen() {
         <div className="min-h-0 overflow-y-auto rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
           {zone ? (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="sticky top-0 z-[var(--z-sticky)] -mx-3 -mt-3 mb-3 flex flex-wrap items-start justify-between gap-2 bg-[var(--bg-surface)] px-3 pt-3 pb-2">
                 <div className="min-w-0">
                   <h2 className="truncate text-[length:var(--text-15)] font-semibold text-[var(--text-primary)]">
                     {zone.name}
@@ -208,9 +208,9 @@ export function DnsScreen() {
                     <Badge tone={statusTone(zone.status)}>{statusText(t, zone.status)}</Badge>
                   </p>
                 </div>
-                <Segmented<DnsTab>
+                <Tabs
                   value={tab}
-                  options={tabOptions}
+                  items={tabItems}
                   onChange={setTab}
                   label={uiT('common.navigation')}
                 />

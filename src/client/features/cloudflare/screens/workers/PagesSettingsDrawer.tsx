@@ -13,6 +13,7 @@ import { LoadingBlock } from '../../../../components/feedback'
 import { Drawer, Modal, confirm } from '../../../../components/overlay'
 import { Badge, Button, IconButton } from '../../../../components/primitives'
 import { SelectMenu } from '../../../../components/select-menu'
+import { Tabs } from '../../../../components/tabs'
 import { useUi } from '../../../../store/ui'
 import { t as uiT } from '../../../../lib/i18n'
 import { cfErrorText } from '../../api/client'
@@ -28,7 +29,7 @@ import {
   type R2Bucket,
   type ZoneOption,
 } from '../../api/workers'
-import { TBody, Table, Td, THead, Th, Tr } from '../../components/Table'
+import { TBody, Table, TableScroll, Td, THead, Th, Tr } from '../../components/Table'
 import { useCfT } from '../../i18n'
 import { formatDateTime } from '../../lib/format'
 
@@ -555,12 +556,12 @@ export function PagesSettingsDrawer({
     }
   }
 
-  const tabs: Array<{ value: PagesTab; label: string }> = [
-    { value: 'info', label: t('cloudflare.pages_settings.tabs.info') },
-    { value: 'domains', label: t('cloudflare.pages_settings.tabs.domains') },
-    { value: 'env', label: t('cloudflare.pages_settings.tabs.env_vars') },
-    { value: 'bindings', label: t('cloudflare.pages_settings.tabs.bindings') },
-    { value: 'deployments', label: t('cloudflare.pages_settings.tabs.deployments') },
+  const tabItems: Array<{ id: PagesTab; label: string }> = [
+    { id: 'info', label: t('cloudflare.pages_settings.tabs.info') },
+    { id: 'domains', label: t('cloudflare.pages_settings.tabs.domains') },
+    { id: 'env', label: t('cloudflare.pages_settings.tabs.env_vars') },
+    { id: 'bindings', label: t('cloudflare.pages_settings.tabs.bindings') },
+    { id: 'deployments', label: t('cloudflare.pages_settings.tabs.deployments') },
   ]
 
   const bindingTypeOptions: Array<{ value: BindingTypeKey; label: string }> = [
@@ -578,7 +579,11 @@ export function PagesSettingsDrawer({
         title={t('cloudflare.pages_settings.drawer_title', { name })}
         footer={tab === 'deployments' ? (
           <>
-            <Button size="sm" variant="secondary" onClick={() => setSelectedDeployments(pageRows.map((row) => row.id))}>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setSelectedDeployments((current) => [...new Set([...current, ...pageRows.map((row) => row.id)])])}
+            >
               {t('cloudflare.pages_settings.select_all_page')}
             </Button>
             <Button size="sm" variant="secondary" onClick={() => setSelectedDeployments([])}>
@@ -599,7 +604,13 @@ export function PagesSettingsDrawer({
         ) : undefined}
       >
         <div className="mb-3">
-          <Segmented<PagesTab> value={tab} options={tabs} onChange={setTab} label={t('common.tabs')} />
+          <Tabs
+            value={tab}
+            items={tabItems}
+            onChange={setTab}
+            label={t('common.tabs')}
+            className="sticky top-0 z-[var(--z-sticky)] bg-[var(--bg-surface)] pb-1"
+          />
         </div>
         {error && (
           <p role="alert" className="mb-3 rounded-[var(--r-sm)] bg-[var(--bg-sunken)] p-2 text-[length:var(--text-11-5)] text-[var(--danger)]">
@@ -644,7 +655,7 @@ export function PagesSettingsDrawer({
                     {t('cloudflare.pages_settings.add_domain')}
                   </Button>
                 </div>
-                <Table>
+                <TableScroll label={t('cloudflare.pages_settings.drawer_title', { name })}><Table>
                   <THead>
                     <Tr>
                       <Th>{t('cloudflare.pages_settings.domain')}</Th>
@@ -681,7 +692,7 @@ export function PagesSettingsDrawer({
                       </Tr>
                     )}
                   </TBody>
-                </Table>
+                </Table></TableScroll>
               </div>
             )}
 
@@ -695,7 +706,7 @@ export function PagesSettingsDrawer({
                     {t('cloudflare.pages_settings.add_var')}
                   </Button>
                 </div>
-                <Table>
+                <TableScroll label={t('cloudflare.pages_settings.drawer_title', { name })}><Table>
                   <THead>
                     <Tr>
                       <Th>{t('cloudflare.pages_settings.var_name')}</Th>
@@ -736,7 +747,7 @@ export function PagesSettingsDrawer({
                       </Tr>
                     )}
                   </TBody>
-                </Table>
+                </Table></TableScroll>
               </div>
             )}
 
@@ -750,7 +761,7 @@ export function PagesSettingsDrawer({
                     {t('cloudflare.pages_settings.add_binding')}
                   </Button>
                 </div>
-                <Table>
+                <TableScroll label={t('cloudflare.pages_settings.drawer_title', { name })}><Table>
                   <THead>
                     <Tr>
                       <Th>{t('cloudflare.pages_settings.binding_type')}</Th>
@@ -780,7 +791,7 @@ export function PagesSettingsDrawer({
                       </Tr>
                     )}
                   </TBody>
-                </Table>
+                </Table></TableScroll>
               </div>
             )}
 
@@ -789,7 +800,7 @@ export function PagesSettingsDrawer({
                 <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
                   {t('cloudflare.pages_settings.deployments_hint')}
                 </p>
-                <Table>
+                <TableScroll label={t('cloudflare.pages_settings.drawer_title', { name })}><Table>
                   <THead>
                     <Tr>
                       <Th className="w-10">
@@ -865,7 +876,7 @@ export function PagesSettingsDrawer({
                       </Tr>
                     )}
                   </TBody>
-                </Table>
+                </Table></TableScroll>
                 {deployments.length > 0 && (
                   <div className="flex items-center justify-end gap-2 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
                     <Button size="sm" variant="secondary" disabled={deploymentPage <= 1} onClick={() => setDeploymentPage((page) => page - 1)}>

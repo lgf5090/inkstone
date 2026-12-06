@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Badge, Button, IconButton } from '../../../components/primitives'
 import { Field, Input, Segmented, Switch, Textarea } from '../../../components/form'
+import { Tabs } from '../../../components/tabs'
 import { SelectMenu } from '../../../components/select-menu'
 import { Modal, confirm } from '../../../components/overlay'
 import { LoadingBlock, Empty } from '../../../components/feedback'
@@ -282,13 +283,13 @@ export function TunnelsScreen() {
           </div>
         </div>
 
-        <Segmented
+        <Tabs
           label={t('cloudflare.tunnels.tunnel_management')}
           value={tab}
           onChange={setTab}
-          options={[
-            { value: 'tunnels', label: t('cloudflare.tunnels.tunnel_management') },
-            { value: 'rules', label: t('cloudflare.tunnels.rules_engine') },
+          items={[
+            { id: 'tunnels', label: t('cloudflare.tunnels.tunnel_management') },
+            { id: 'rules', label: t('cloudflare.tunnels.rules_engine') },
           ]}
         />
 

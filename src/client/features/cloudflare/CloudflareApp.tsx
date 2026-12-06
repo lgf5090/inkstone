@@ -11,7 +11,7 @@
  * Only the dashboard is part of the first chunk: it is the landing screen, while the other fourteen
  * screens (and the heavy drawers behind them) are fetched when their rail entry is opened.
  */
-import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactElement } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactElement, type Ref } from 'react'
 import './cloudflare.css'
 import {
   Boxes, Bell, Cloud, Database, Globe, Layers, LayoutDashboard, MonitorSmartphone, Network, Settings, Shield, Sparkles, Store, Users, Waypoints, Wrench,
@@ -75,11 +75,12 @@ const NAV_ITEMS: readonly NavItem[] = [
   { screen: 'settings', labelKey: 'cloudflare.settings.title', icon: Settings },
 ]
 
-function NavLink({ item, active }: { item: NavItem; active: boolean }): ReactElement {
+function NavLink({ item, active, activeRef }: { item: NavItem; active: boolean; activeRef?: Ref<HTMLAnchorElement> }): ReactElement {
   const tcf = useCfT()
   const Icon = item.icon
   return (
     <a
+      ref={active ? activeRef : undefined}
       href={cloudflareScreenPath(item.screen)}
       aria-current={active ? 'page' : undefined}
       onClick={(event) => {
@@ -130,8 +131,22 @@ export function CloudflareApp(): ReactElement {
   const address = parseCloudflareAddress(pathname, search)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [attempt, setAttempt] = useState(0)
+  const contentRef = useRef<HTMLElement>(null)
+  const activeNavRef = useRef<HTMLAnchorElement>(null)
+  const previousScreen = useRef(address.screen)
   // Subscribing here is what redraws the frame after the catalogue lands, including after a switch.
   useCloudflareMessagesVersion()
+  const tcf = useCfT()
+  const activeItem = NAV_ITEMS.find((item) => item.screen === address.screen) ?? NAV_ITEMS[0]!
+
+  useEffect(() => {
+    // A narrow rail hides the active entry; keep it in view, and put the keyboard inside the new
+    // screen rather than leaving it on a link that is now a page behind.
+    activeNavRef.current?.scrollIntoView({ block: 'nearest', inline: 'center' })
+    if (previousScreen.current === address.screen) return
+    previousScreen.current = address.screen
+    contentRef.current?.focus()
+  }, [address.screen])
 
   useEffect(() => {
     let cancelled = false
@@ -174,14 +189,24 @@ export function CloudflareApp(): ReactElement {
           <span>{t('app.tabs.cloudflare')}</span>
         </div>
         {NAV_ITEMS.map((item) => (
-          <NavLink key={item.screen} item={item} active={address.screen === item.screen} />
+          <NavLink
+            key={item.screen}
+            item={item}
+            active={address.screen === item.screen}
+            activeRef={activeNavRef}
+          />
         ))}
       </nav>
-      <div className="min-w-0 flex-1 overflow-hidden">
+      <main
+        ref={contentRef}
+        tabIndex={-1}
+        aria-label={tcf(activeItem.labelKey)}
+        className="min-w-0 flex-1 overflow-hidden outline-none"
+      >
         <Suspense fallback={<div className="flex h-full items-center justify-center"><LoadingBlock /></div>}>
           <Screen screen={address.screen} aiTab={address.aiTab} />
         </Suspense>
-      </div>
+      </main>
     </div>
   )
 }

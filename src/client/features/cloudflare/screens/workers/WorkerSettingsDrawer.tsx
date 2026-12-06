@@ -13,6 +13,7 @@ import { LoadingBlock } from '../../../../components/feedback'
 import { Drawer, Modal, confirm } from '../../../../components/overlay'
 import { Badge, Button, IconButton } from '../../../../components/primitives'
 import { SelectMenu } from '../../../../components/select-menu'
+import { Tabs } from '../../../../components/tabs'
 import { useUi } from '../../../../store/ui'
 import { t as uiT } from '../../../../lib/i18n'
 import { cfErrorText } from '../../api/client'
@@ -30,7 +31,7 @@ import {
 } from '../../api/workers'
 import { CopyButton } from '../../components/CopyButton'
 import { CodeEditor } from '../../components/CodeEditor'
-import { TBody, Table, Td, THead, Th, Tr } from '../../components/Table'
+import { TBody, Table, TableScroll, Td, THead, Th, Tr } from '../../components/Table'
 import { useCfT } from '../../i18n'
 import { formatDateTime, stringifyOrPretty } from '../../lib/format'
 import { EnvSyncDialog } from './EnvSyncDialog'
@@ -563,15 +564,15 @@ export function WorkerSettingsDrawer({
     }
   }
 
-  const tabs: Array<{ value: SettingsTab; label: string }> = [
-    { value: 'secrets', label: t('cloudflare.worker_settings.tabs.secrets') },
-    { value: 'schedules', label: t('cloudflare.worker_settings.tabs.schedules') },
-    { value: 'domains', label: t('cloudflare.worker_settings.tabs.domains') },
-    { value: 'subdomain', label: t('cloudflare.worker_settings.tabs.subdomain') },
-    { value: 'settings', label: t('cloudflare.worker_settings.tabs.settings') },
-    { value: 'routes', label: t('cloudflare.worker_settings.tabs.routes') },
-    { value: 'source', label: t('cloudflare.worker_settings.tabs.source') },
-    { value: 'deployments', label: t('cloudflare.worker_settings.tabs.deployments') },
+  const tabItems: Array<{ id: SettingsTab; label: string }> = [
+    { id: 'secrets', label: t('cloudflare.worker_settings.tabs.secrets') },
+    { id: 'schedules', label: t('cloudflare.worker_settings.tabs.schedules') },
+    { id: 'domains', label: t('cloudflare.worker_settings.tabs.domains') },
+    { id: 'subdomain', label: t('cloudflare.worker_settings.tabs.subdomain') },
+    { id: 'settings', label: t('cloudflare.worker_settings.tabs.settings') },
+    { id: 'routes', label: t('cloudflare.worker_settings.tabs.routes') },
+    { id: 'source', label: t('cloudflare.worker_settings.tabs.source') },
+    { id: 'deployments', label: t('cloudflare.worker_settings.tabs.deployments') },
   ]
 
   function onTabChange(next: SettingsTab): void {
@@ -595,7 +596,13 @@ export function WorkerSettingsDrawer({
         ) : undefined}
       >
         <div className="mb-3">
-          <Segmented<SettingsTab> value={tab} options={tabs} onChange={onTabChange} label={t('common.tabs')} />
+          <Tabs
+            value={tab}
+            items={tabItems}
+            onChange={onTabChange}
+            label={t('common.tabs')}
+            className="sticky top-0 z-[var(--z-sticky)] bg-[var(--bg-surface)] pb-1"
+          />
         </div>
         {error && (
           <p role="alert" className="mb-3 rounded-[var(--r-sm)] bg-[var(--bg-sunken)] p-2 text-[length:var(--text-11-5)] text-[var(--danger)]">
@@ -619,7 +626,7 @@ export function WorkerSettingsDrawer({
                     </Button>
                   </div>
                 </div>
-                <Table>
+                <TableScroll label={t('cloudflare.worker_settings.drawer_title', { name })}><Table>
                   <THead>
                     <Tr>
                       <Th>{t('cloudflare.worker_settings.secret_name')}</Th>
@@ -662,7 +669,7 @@ export function WorkerSettingsDrawer({
                       </Tr>
                     )}
                   </TBody>
-                </Table>
+                </Table></TableScroll>
               </div>
             )}
 
@@ -672,7 +679,7 @@ export function WorkerSettingsDrawer({
                   {t('cloudflare.worker_settings.schedules_hint')}
                 </p>
                 {schedules.length > 0 && (
-                  <Table>
+                  <TableScroll label={t('cloudflare.worker_settings.drawer_title', { name })}><Table>
                     <THead>
                       <Tr>
                         <Th>{t('cloudflare.worker_settings.cron_expr')}</Th>
@@ -692,7 +699,7 @@ export function WorkerSettingsDrawer({
                         </Tr>
                       ))}
                     </TBody>
-                  </Table>
+                  </Table></TableScroll>
                 )}
                 <div className="space-y-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-3">
                   <p className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
@@ -775,7 +782,7 @@ export function WorkerSettingsDrawer({
                     {t('cloudflare.worker_settings.add_domain')}
                   </Button>
                 </div>
-                <Table>
+                <TableScroll label={t('cloudflare.worker_settings.drawer_title', { name })}><Table>
                   <THead>
                     <Tr>
                       <Th>{t('cloudflare.worker_settings.domain')}</Th>
@@ -823,7 +830,7 @@ export function WorkerSettingsDrawer({
                       </Tr>
                     )}
                   </TBody>
-                </Table>
+                </Table></TableScroll>
               </div>
             )}
 
@@ -956,7 +963,7 @@ export function WorkerSettingsDrawer({
                     {t('cloudflare.worker_settings.add_route')}
                   </Button>
                 </div>
-                <Table>
+                <TableScroll label={t('cloudflare.worker_settings.drawer_title', { name })}><Table>
                   <THead>
                     <Tr>
                       <Th>{t('cloudflare.worker_settings.pattern')}</Th>
@@ -986,7 +993,7 @@ export function WorkerSettingsDrawer({
                       </Tr>
                     )}
                   </TBody>
-                </Table>
+                </Table></TableScroll>
               </div>
             )}
 
@@ -1039,7 +1046,7 @@ export function WorkerSettingsDrawer({
                     {uiT('common.refresh')}
                   </Button>
                 </div>
-                <Table>
+                <TableScroll label={t('cloudflare.worker_settings.drawer_title', { name })}><Table>
                   <THead>
                     <Tr>
                       <Th>{t('cloudflare.accounts.table.id')}</Th>
@@ -1063,7 +1070,7 @@ export function WorkerSettingsDrawer({
                       </Tr>
                     )}
                   </TBody>
-                </Table>
+                </Table></TableScroll>
               </div>
             )}
           </>

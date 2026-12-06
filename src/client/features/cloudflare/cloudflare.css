@@ -74,6 +74,9 @@
 
 .cf-markdown table {
   width: 100%;
+  max-width: 100%;
+  display: block;
+  overflow-x: auto;
   border-collapse: collapse;
   font-size: 0.95em;
 }
@@ -151,3 +154,8 @@
 .cf-markdown .token.string { color: var(--syntax-string); }
 .cf-markdown .token.number { color: var(--syntax-number); }
 .cf-markdown .token.function { color: var(--syntax-function); }
+
+/* Loading, empty and error share one height inside a panel, so a state change does not move the page. */
+.cf-state-block {
+  min-height: 160px;
+}

@@ -5,7 +5,10 @@
  * numbers repeat on each row of that account. The column headers say so by naming the deployment
  * count rather than a per-row deployment list.
  */
+import { useRef, useState } from 'react'
 import { Badge, Button } from '../../../../components/primitives'
+import { Menu, type MenuItem } from '../../../../components/overlay'
+import { t as uiT } from '../../../../lib/i18n'
 import { SortableHead, TBody, Table, TableScroll, Td, THead, Th, Tr } from '../../components/Table'
 import { formatDateTime, formatNumber } from '../../lib/format'
 import type { SortState } from '../../lib/sort'
@@ -56,8 +59,7 @@ export function WorkerTable({
   const columns = 10
 
   return (
-    <TableScroll label={t('cloudflare.workers.title')}>
-      <Table>
+    <TableScroll label={t('cloudflare.workers.title')}>      <Table>
         <THead>
           <Tr>
             <SortableHead label={t('cloudflare.workers.table.type')} sortKey="type" sort={sort} onToggle={onToggleSort} className="w-20" />
@@ -69,7 +71,7 @@ export function WorkerTable({
             <SortableHead label={t('cloudflare.workers.table.requests')} sortKey="requests" sort={sort} onToggle={onToggleSort} className="w-24" />
             <SortableHead label={t('cloudflare.workers.table.errors')} sortKey="errors" sort={sort} onToggle={onToggleSort} className="w-20" />
             <SortableHead label={t('cloudflare.workers.table.cpu_time')} sortKey="cpu" sort={sort} onToggle={onToggleSort} className="w-24" />
-            <Th className="w-72">{t('cloudflare.workers.table.actions')}</Th>
+            <Th className="w-72" sticky>{t('cloudflare.workers.table.actions')}</Th>
           </Tr>
         </THead>
         <TBody>
@@ -95,30 +97,16 @@ export function WorkerTable({
                 <Td className="tabular">{usage ? formatNumber(usage.requests) : '—'}</Td>
                 <Td className="tabular">{usage ? formatNumber(usage.errors) : '—'}</Td>
                 <Td className="tabular">{usage ? formatCpuTime(usage.cpuTimeMs) : '—'}</Td>
-                <Td>
-                  <div className="flex flex-wrap gap-1">
-                    <Button size="sm" variant="primary" onClick={() => onDeploy(row)}>
-                      {t('cloudflare.workers.table.deploy_btn')}
-                    </Button>
-                    <Button size="sm" variant="secondary" onClick={() => onSettings(row)}>
-                      {t('cloudflare.workers.table.settings_btn')}
-                    </Button>
-                    {row.type === 'worker' && (
-                      <Button size="sm" variant="secondary" onClick={() => onMetrics(row)}>
-                        {t('cloudflare.workers.table.metrics_btn')}
-                      </Button>
-                    )}
-                    {row.type === 'worker' && (
-                      <Button size="sm" variant="secondary" onClick={() => onLogs(row)}>
-                        {t('cloudflare.workers.table.logs_btn')}
-                      </Button>
-                    )}
-                    {!isDemo(row.accountId) && (
-                      <Button size="sm" variant="danger" onClick={() => onDelete(row)}>
-                        {t('cloudflare.workers.table.delete_btn')}
-                      </Button>
-                    )}
-                  </div>
+                <Td sticky>
+                  <WorkerRowActions
+                    row={row}
+                    isDemo={isDemo}
+                    onDeploy={onDeploy}
+                    onSettings={onSettings}
+                    onLogs={onLogs}
+                    onMetrics={onMetrics}
+                    onDelete={onDelete}
+                  />
                 </Td>
               </Tr>
             )
@@ -140,5 +128,77 @@ export function WorkerTable({
         </TBody>
       </Table>
     </TableScroll>
+  )
+}
+
+/** Row controls: deploy and settings stay visible; the rest sit behind one menu. */
+function WorkerRowActions({
+  row,
+  isDemo,
+  onDeploy,
+  onSettings,
+  onLogs,
+  onMetrics,
+  onDelete,
+}: {
+  row: WorkerRow
+  isDemo: (accountId: string) => boolean
+  onDeploy: (row: WorkerRow) => void
+  onSettings: (row: WorkerRow) => void
+  onLogs: (row: WorkerRow) => void
+  onMetrics: (row: WorkerRow) => void
+  onDelete: (row: WorkerRow) => void
+}) {
+  const t = useCfT()
+  const anchor = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  const locked = isDemo(row.accountId)
+  const items: MenuItem[] = [
+    ...(row.type === 'worker'
+      ? [
+        { id: 'metrics', label: t('cloudflare.workers.table.metrics_btn'), onSelect: () => onMetrics(row) },
+        { id: 'logs', label: t('cloudflare.workers.table.logs_btn'), onSelect: () => onLogs(row) },
+      ]
+      : []),
+    ...(!locked
+      ? [{
+        id: 'delete',
+        label: t('cloudflare.workers.table.delete_btn'),
+        tone: 'danger' as const,
+        separatorBefore: true,
+        onSelect: () => onDelete(row),
+      }]
+      : []),
+  ]
+
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-1">
+      <Button size="sm" variant="primary" onClick={() => onDeploy(row)}>
+        {t('cloudflare.workers.table.deploy_btn')}
+      </Button>
+      <Button size="sm" variant="secondary" onClick={() => onSettings(row)}>
+        {t('cloudflare.workers.table.settings_btn')}
+      </Button>
+      <Button
+        ref={anchor}
+        size="sm"
+        variant="secondary"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={items.length === 0}
+        onClick={() => setOpen(true)}
+      >
+        {uiT('common.more_actions')}
+      </Button>
+      <Menu
+        anchor={anchor}
+        open={open}
+        onClose={() => setOpen(false)}
+        items={items}
+        align="end"
+        width={180}
+        label={uiT('common.more_actions')}
+      />
+    </div>
   )
 }

@@ -5,7 +5,7 @@
  * filtering loaded rows, because a namespace can hold far more keys than one page. The local selection
  * is only ever a set of the rows currently on screen, and it is cleared whenever that set is replaced.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, Plus, Trash2 } from 'lucide-react'
 import type { CloudflareAccount } from '@shared/cloudflare/model'
 import { Checkbox } from '../../../../components/form'
@@ -42,6 +42,8 @@ export function KvPanel({ account }: { account: CloudflareAccount }) {
   const [cursor, setCursor] = useState<string | null>(null)
   const [prefix, setPrefix] = useState('')
   const [selection, setSelection] = useState<Set<string>>(new Set())
+  const lastSelected = useRef<string | null>(null)
+  const shiftHeld = useRef(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [valueOpen, setValueOpen] = useState(false)
   const [editing, setEditing] = useState<{
@@ -199,11 +201,25 @@ export function KvPanel({ account }: { account: CloudflareAccount }) {
     }
   }
 
-  function toggleSelected(name: string): void {
+  function toggleSelected(name: string, shift = false): void {
     setSelection((current) => {
       const next = new Set(current)
+      const anchor = lastSelected.current
+      if (shift && anchor && anchor !== name) {
+        // Shift extends from the last row clicked, the way a file list does.
+        const names = sortedKeys.map((row) => row.name)
+        const from = names.indexOf(anchor)
+        const to = names.indexOf(name)
+        if (from >= 0 && to >= 0) {
+          const [start, end] = from < to ? [from, to] : [to, from]
+          for (let index = start; index <= end; index += 1) next.add(names[index]!)
+          lastSelected.current = name
+          return next
+        }
+      }
       if (next.has(name)) next.delete(name)
       else next.add(name)
+      lastSelected.current = name
       return next
     })
   }
@@ -328,11 +344,13 @@ export function KvPanel({ account }: { account: CloudflareAccount }) {
                 {sortedKeys.map((row) => (
                   <Tr key={row.name}>
                     <Td className="w-8">
-                      <Checkbox
-                        checked={selection.has(row.name)}
-                        onChange={() => toggleSelected(row.name)}
-                        label={<span className="sr-only">{row.name}</span>}
-                      />
+                      <span onMouseDown={(event) => { shiftHeld.current = event.shiftKey }}>
+                        <Checkbox
+                          checked={selection.has(row.name)}
+                          onChange={() => toggleSelected(row.name, shiftHeld.current)}
+                          label={<span className="sr-only">{row.name}</span>}
+                        />
+                      </span>
                     </Td>
                     <Td className="max-w-64 truncate font-mono text-[length:var(--text-12)]" title={row.name}>
                       {row.name}

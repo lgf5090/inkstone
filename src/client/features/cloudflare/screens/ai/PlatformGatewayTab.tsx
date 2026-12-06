@@ -31,6 +31,7 @@ import {
 } from '../../api/ai-gateway-platform'
 import { useCfT } from '../../i18n'
 import { useUi } from '../../../../store/ui'
+import { t as uiT } from '../../../../lib/i18n'
 import { AiEmpty, AiError, AiPanel } from './AiPanel'
 import { Table, TableScroll, TBody, Td, Th, THead, Tr } from '../../components/Table'
 
@@ -270,14 +271,13 @@ export function PlatformGatewayTab() {
                 {t('cloudflare.ai_platform.empty_gateways')} {t('cloudflare.ai_platform.empty_gateways_hint')}
               </AiEmpty>
             ) : null}
-            <div role="list" className="flex flex-col gap-1">
+            <nav aria-label={t('cloudflare.ai_platform.gateways')} className="flex flex-col gap-1">
               {(gateways?.items ?? []).map((item) => {
                 const active = item.id === gatewayId
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    role="listitem"
                     aria-current={active ? 'true' : undefined}
                     onClick={() => setGatewayId(item.id)}
                     className={`min-h-10 rounded-[var(--r-sm)] border px-2.5 py-1.5 text-left transition-colors duration-[var(--dur-fast)] ${
@@ -296,7 +296,7 @@ export function PlatformGatewayTab() {
                   </button>
                 )
               })}
-            </div>
+            </nav>
             {gateways ? (
               <Pager page={gateways} onPage={setGatewayPage} label={t('cloudflare.ai_platform.page', { page: gateways.page, pages: gateways.totalPages })} />
             ) : null}
@@ -355,7 +355,7 @@ export function PlatformGatewayTab() {
         title={t('cloudflare.ai_platform.create_gateway')}
         width={560}
         footer={(
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>{t('cloudflare.ai_platform.cancel')}</Button>
             <Button onClick={() => { void submitCreate() }} disabled={createBusy || !draftId.trim()}>
               {createBusy ? t('cloudflare.ai_platform.saving') : t('cloudflare.ai_platform.save')}
@@ -575,7 +575,7 @@ function OverviewSection({ accountId, gateway, cfAccountId, onChanged }: {
       title={t('cloudflare.ai_platform.edit_gateway')}
       width={560}
       footer={(
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <Button variant="secondary" onClick={() => setEditOpen(false)}>{t('cloudflare.ai_platform.cancel')}</Button>
           <Button onClick={() => { void submitEdit() }} disabled={busy}>
             {busy ? t('cloudflare.ai_platform.saving') : t('cloudflare.ai_platform.save')}
@@ -771,6 +771,7 @@ function LogsSection({ accountId, gatewayId }: { accountId: string; gatewayId: s
         onClose={() => setDetail(null)}
         title={t('cloudflare.ai_platform.logs_detail')}
         width={820}
+        footer={<Button variant="secondary" onClick={() => setDetail(null)}>{uiT('common.close')}</Button>}
       >
         {detail ? <LogDetail accountId={accountId} gatewayId={gatewayId} log={detail} /> : null}
       </Modal>
@@ -967,7 +968,13 @@ function RoutingSection({ accountId, gatewayId, cfAccountId }: { accountId: stri
           </Table>
         </TableScroll>
       ) : null}
-      <Modal open={openRoute !== null} onClose={() => setOpenRoute(null)} title={openRoute?.name ?? ''} width={760}>
+      <Modal
+        open={openRoute !== null}
+        onClose={() => setOpenRoute(null)}
+        title={openRoute?.name ?? ''}
+        width={760}
+        footer={<Button variant="secondary" onClick={() => setOpenRoute(null)}>{uiT('common.close')}</Button>}
+      >
         {openRoute ? <RouteDetail accountId={accountId} gatewayId={gatewayId} route={openRoute} /> : null}
       </Modal>
       <Modal
@@ -976,7 +983,7 @@ function RoutingSection({ accountId, gatewayId, cfAccountId }: { accountId: stri
         title={t('cloudflare.ai_platform.routing_create')}
         width={520}
         footer={(
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={() => { setCreateOpen(false); setRouteName('') }}>{t('cloudflare.ai_platform.cancel')}</Button>
             <Button onClick={() => { void createRoute() }} disabled={busy || !routeName.trim()}>
               {busy ? t('cloudflare.ai_platform.saving') : t('cloudflare.ai_platform.routing_create')}
@@ -1221,7 +1228,7 @@ function ProvidersSection({ accountId, gatewayId }: { accountId: string; gateway
       title={t('cloudflare.ai_platform.provider_create')}
       width={520}
       footer={(
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <Button variant="secondary" onClick={() => setCreateOpen(false)}>{t('cloudflare.ai_platform.cancel')}</Button>
           <Button onClick={() => { void createProvider() }} disabled={busy || !alias.trim() || !secret.trim()}>
             {busy ? t('cloudflare.ai_platform.saving') : t('cloudflare.ai_platform.save')}
@@ -1250,7 +1257,7 @@ function ProvidersSection({ accountId, gatewayId }: { accountId: string; gateway
       title={t('cloudflare.ai_platform.provider_rotate')}
       width={520}
       footer={(
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <Button variant="secondary" onClick={() => { setRotateTarget(null); setRotateSecret('') }}>{t('cloudflare.ai_platform.cancel')}</Button>
           <Button onClick={() => { void rotateProvider() }} disabled={busy || !rotateSecret.trim()}>
             {busy ? t('cloudflare.ai_platform.saving') : t('cloudflare.ai_platform.save')}

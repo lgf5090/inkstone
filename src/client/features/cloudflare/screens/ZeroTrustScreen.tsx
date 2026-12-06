@@ -171,7 +171,7 @@ function AppsPanel({ accountId, readOnly }: { accountId: string; readOnly: boole
         onClose={() => setCreateOpen(false)}
         title={tcf('cloudflare.zt.apps.create')}
         footer={(
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>{uiT('common.cancel')}</Button>
             <Button loading={busy} disabled={!name.trim() || !domain.trim() || !allowedEmail.trim()} onClick={() => void create()}>{tcf('cloudflare.zt.create')}</Button>
           </div>
@@ -324,7 +324,7 @@ function GroupsPanel({ accountId, readOnly }: { accountId: string; readOnly: boo
         onClose={() => setCreateOpen(false)}
         title={tcf('cloudflare.zt.groups.create')}
         footer={(
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>{uiT('common.cancel')}</Button>
             <Button loading={busy} disabled={!name.trim() || !email.trim()} onClick={() => void create()}>{tcf('cloudflare.zt.create')}</Button>
           </div>
@@ -452,7 +452,7 @@ function TokensPanel({ accountId, readOnly }: { accountId: string; readOnly: boo
         onClose={() => setCreateOpen(false)}
         title={tcf('cloudflare.zt.tokens.create')}
         footer={(
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>{uiT('common.cancel')}</Button>
             <Button loading={busy} disabled={!name.trim()} onClick={() => void create()}>{tcf('cloudflare.zt.create')}</Button>
           </div>

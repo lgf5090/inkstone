@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import type { CloudflareAccount } from '@shared/cloudflare/model'
 import { Empty, LoadingBlock } from '../../../components/feedback'
-import { Segmented } from '../../../components/form'
+import { Tabs } from '../../../components/tabs'
 import { Button } from '../../../components/primitives'
 import { SelectMenu } from '../../../components/select-menu'
 import { t as uiT } from '../../../lib/i18n'
@@ -77,10 +77,10 @@ export function StorageScreen() {
     if (activeTab === 'r2' && !r2Available) setActiveTab('kv')
   }, [activeTab, r2Available])
 
-  const tabOptions = [
-    { value: 'kv' as const, label: t('cloudflare.storage.kv') },
-    { value: 'd1' as const, label: t('cloudflare.storage.d1') },
-    ...(r2Available ? [{ value: 'r2' as const, label: t('cloudflare.storage.r2') }] : []),
+  const tabItems = [
+    { id: 'kv' as const, label: t('cloudflare.storage.kv') },
+    { id: 'd1' as const, label: t('cloudflare.storage.d1') },
+    ...(r2Available ? [{ id: 'r2' as const, label: t('cloudflare.storage.r2') }] : []),
   ]
 
   const accountOptions = accounts.map((candidate) => ({
@@ -129,9 +129,9 @@ export function StorageScreen() {
 
       {account && (
         <div className="border-b border-[var(--border-subtle)] px-4 py-2">
-          <Segmented<StorageTab>
+          <Tabs
             value={activeTab}
-            options={tabOptions}
+            items={tabItems}
             onChange={setActiveTab}
             label={uiT('common.navigation')}
           />

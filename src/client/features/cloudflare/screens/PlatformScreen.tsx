@@ -176,7 +176,7 @@ function QueuePanel({ accountId, readOnly }: { accountId: string; readOnly: bool
         onClose={() => setCreateOpen(false)}
         title={tcf('cloudflare.platform.queues.create')}
         footer={(
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>{uiT('common.cancel')}</Button>
             <Button loading={busy} disabled={!name.trim()} onClick={() => void create()}>{tcf('cloudflare.platform.create')}</Button>
           </div>
@@ -338,7 +338,7 @@ function DurableObjectsPanel({ accountId, readOnly }: { accountId: string; readO
         onClose={() => setCreateOpen(false)}
         title={tcf('cloudflare.platform.dos.create')}
         footer={(
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>{uiT('common.cancel')}</Button>
             <Button loading={busy} disabled={!name.trim()} onClick={() => void create()}>{tcf('cloudflare.platform.create')}</Button>
           </div>
@@ -510,7 +510,7 @@ function HyperdrivePanel({ accountId, readOnly }: { accountId: string; readOnly:
         title={tcf('cloudflare.platform.hyperdrive.create')}
         width={640}
         footer={(
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>{uiT('common.cancel')}</Button>
             <Button loading={busy} disabled={!name.trim() || !host.trim() || !database.trim() || !user.trim() || !password} onClick={() => void create()}>
               {tcf('cloudflare.platform.create')}

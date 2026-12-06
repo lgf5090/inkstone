@@ -12,6 +12,7 @@ export const EN_US_CLOUDFLARE_TUNNELS = {
   "cloudflare.tunnels.add_rule": "Add Rule",
   "cloudflare.tunnels.advanced_mode": "Advanced Mode",
   "cloudflare.tunnels.advanced_mode_hint": "Enable to input raw JSON directly",
+  "cloudflare.tunnels.advanced_restore_note": "Expression restored from JSON; when the structured fields cannot be reconstructed, the original expression is kept as a custom match.",
   "cloudflare.tunnels.cname_target": "CNAME Target",
   "cloudflare.tunnels.config_hint": "Ingress rules define domain→local service mappings. The last entry is catch-all (no hostname), typically http_status:404.",
   "cloudflare.tunnels.config_title": "Ingress Configuration - {name}",

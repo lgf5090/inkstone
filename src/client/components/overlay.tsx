@@ -1395,7 +1395,7 @@ export function Drawer({ open, onClose, side = 'right', width = 380, children, t
             animation: `ink-slide-in-${side} var(--dur-slow) var(--ease-out) both`,
         }}>
         {title && (<header className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">
-            <span id={titleId} className="text-[length:var(--text-13)] font-semibold">{title}</span>
+            <span id={titleId} className="min-w-0 flex-1 truncate pr-2 text-[length:var(--text-13)] font-semibold">{title}</span>
             <Tooltip label={t("common.close")} combo="escape" side="left">
               <IconButton label={t("common.close")} size="sm" onClick={onClose}>
                 <X size={15}/>

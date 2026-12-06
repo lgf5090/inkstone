@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ExternalLink } from 'lucide-react'
+import { Check, ExternalLink } from 'lucide-react'
 import type { CloudflareAccount } from '@shared/cloudflare/model'
 import { Badge, Button } from '../../../../components/primitives'
 import { Field, Input, Segmented, Checkbox } from '../../../../components/form'
@@ -425,6 +425,7 @@ export function StoreDeployDialog({
       footer={footer}
       dismissible={phase !== 'checking' && phase !== 'deploying'}
     >
+      {item ? <DeploySteps phase={phase} /> : null}
       {!item ? null : phase === 'results' ? (
         <section aria-live="polite" className="space-y-2">
           <h3 className="text-[length:var(--text-12)] font-semibold text-[var(--text-primary)]">
@@ -718,5 +719,50 @@ function SelectResource({
       placeholder={t('cloudflare.store_deploy.select_resource')}
       size="sm"
     />
+  )
+}
+
+const DEPLOY_STEP_KEYS = [
+  'cloudflare.store_deploy.step_form',
+  'cloudflare.store_deploy.step_check',
+  'cloudflare.store_deploy.step_confirm',
+  'cloudflare.store_deploy.step_deploy',
+  'cloudflare.store_deploy.step_results',
+] as const
+
+/** The five stages the dialog moves through, so a long deploy says where it is. */
+function DeploySteps({ phase }: { phase: Phase }) {
+  const t = useCfT()
+  const order: Phase[] = ['form', 'checking', 'confirm', 'deploying', 'results']
+  const active = order.indexOf(phase)
+  return (
+    <ol aria-label={t('cloudflare.store_deploy.steps')} className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1">
+      {order.map((step, index) => {
+        const done = index < active
+        const current = index === active
+        return (
+          <li
+            key={step}
+            aria-current={current ? 'step' : undefined}
+            className="flex items-center gap-1 text-[length:var(--text-11)]"
+          >
+            <span
+              aria-hidden="true"
+              className={`inline-flex size-4 items-center justify-center rounded-full text-[length:var(--text-9)] font-semibold ${
+                done || current
+                  ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                  : 'bg-[var(--bg-inset)] text-[var(--text-tertiary)]'
+              }`}
+            >
+              {done ? <Check size={10} strokeWidth={3} /> : index + 1}
+            </span>
+            <span className={current ? 'font-medium text-[var(--text-primary)]' : 'text-[var(--text-tertiary)]'}>
+              {t(DEPLOY_STEP_KEYS[index]!)}
+            </span>
+            {index < order.length - 1 ? <span aria-hidden="true" className="text-[var(--text-quaternary)]">›</span> : null}
+          </li>
+        )
+      })}
+    </ol>
   )
 }
