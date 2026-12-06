@@ -324,6 +324,69 @@ describe('AI Gateway platform write routes', () => {
     expect(await auditRows()).toEqual([{ action: 'ai_gateway.gateway.update', status: 'error' }])
   })
 
+  it('merges a partial edit over the current gateway instead of resetting untouched fields', async () => {
+    const existing = gatewayFixture({
+      cache_ttl: 30,
+      cache_invalidate_on_update: false,
+      rate_limiting_technique: 'sliding',
+      authentication: true,
+      byok_only: true,
+      retry_max_attempts: 3,
+      retry_delay: 200,
+      retry_backoff: 'linear',
+    })
+    let current = existing
+    stubApi(({ method, path, body }) => {
+      if (method === 'GET' && path.endsWith(`/gateways/${GATEWAY}`)) return cfJson(current)
+      if (method === 'PUT' && path.endsWith(`/gateways/${GATEWAY}`)) {
+        const sent = body as Record<string, unknown>
+        expect(sent).toMatchObject({
+          cache_ttl: 90,
+          cache_invalidate_on_update: false,
+          collect_logs: true,
+          rate_limiting_interval: 60,
+          rate_limiting_limit: 120,
+          rate_limiting_technique: 'sliding',
+          authentication: true,
+          byok_only: true,
+          retry_max_attempts: 3,
+          retry_delay: 200,
+          retry_backoff: 'linear',
+        })
+        current = gatewayFixture(sent)
+        return cfJson(current)
+      }
+      return null
+    })
+    const response = await panelWrite('PUT', `/${ACCOUNT}/gateways/${GATEWAY}`, { cache_ttl: 90 })
+    expect(response.status).toBe(200)
+    expect(((await response.json()) as { gateway: { cache_ttl: number } }).gateway.cache_ttl).toBe(90)
+  })
+
+  it('surfaces a failed rollback instead of claiming the config was restored', async () => {
+    let puts = 0
+    stubApi(({ method, path }) => {
+      if (method === 'GET' && path.endsWith(`/gateways/${GATEWAY}`)) return cfJson(gatewayFixture({ cache_ttl: 30 }))
+      if (method === 'PUT' && path.endsWith(`/gateways/${GATEWAY}`)) {
+        puts += 1
+        if (puts === 1) return cfJson(gatewayFixture({ cache_ttl: 999 }))
+        return Response.json({ success: false, errors: [{ code: 1000, message: 'rollback refused' }] }, { status: 500 })
+      }
+      return null
+    })
+    const response = await panelWrite('PUT', `/${ACCOUNT}/gateways/${GATEWAY}`, { cache_ttl: 60 })
+    expect(response.status).toBe(502)
+    const payload = await response.json() as {
+      error: { message: string; details?: { rollback_failed?: boolean } }
+    }
+    expect(payload.error.message).toContain('rollback failed')
+    expect(payload.error.details?.rollback_failed).toBe(true)
+    const audit = await bed.env.DB.prepare(
+      'SELECT detail FROM cloudflare_log WHERE action = ? ORDER BY rowid DESC LIMIT 1',
+    ).bind('ai_gateway.gateway.update').all<{ detail: string }>()
+    expect(audit.results[0]?.detail).toContain('rollback failed')
+  })
+
   it('deletes a gateway and confirms it is no longer readable', async () => {
     let deleted = false
     stubApi(({ method, path }) => {

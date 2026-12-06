@@ -404,6 +404,11 @@ function OverviewSection({ accountId, gateway, cfAccountId, onChanged }: {
   const [attempts, setAttempts] = useState('0')
   const [delay, setDelay] = useState('0')
   const [collect, setCollect] = useState(true)
+  const [technique, setTechnique] = useState<'fixed' | 'sliding'>('fixed')
+  const [backoff, setBackoff] = useState<'constant' | 'linear' | 'exponential'>('constant')
+  const [authenticated, setAuthenticated] = useState(false)
+  const [byokOnly, setByokOnly] = useState(false)
+  const [invalidate, setInvalidate] = useState(true)
 
   function openEdit(): void {
     setCache(String(gateway.cache_ttl ?? 0))
@@ -412,6 +417,13 @@ function OverviewSection({ accountId, gateway, cfAccountId, onChanged }: {
     setAttempts(String(gateway.retry_max_attempts ?? 0))
     setDelay(String(gateway.retry_delay ?? 0))
     setCollect(gateway.collect_logs)
+    setTechnique(gateway.rate_limiting_technique === 'sliding' ? 'sliding' : 'fixed')
+    setBackoff(gateway.retry_backoff === 'linear' || gateway.retry_backoff === 'exponential'
+      ? gateway.retry_backoff
+      : 'constant')
+    setAuthenticated(gateway.authentication === true)
+    setByokOnly(gateway.byok_only === true)
+    setInvalidate(gateway.cache_invalidate_on_update !== false)
     setEditOpen(true)
   }
 
@@ -419,13 +431,20 @@ function OverviewSection({ accountId, gateway, cfAccountId, onChanged }: {
     if (busy) return
     setBusy(true)
     try {
+      // Send every editable field: a partial PUT must never reset the settings this form does not
+      // happen to show. The server merges absent fields from the current gateway as a second guard.
       await aiGatewayPlatformApi.updateGateway(accountId, gateway.id, {
         cache_ttl: Number(cache) || 0,
+        cache_invalidate_on_update: invalidate,
+        collect_logs: collect,
         rate_limiting_interval: Number(interval) || 0,
         rate_limiting_limit: Number(limit) || 0,
+        rate_limiting_technique: technique,
+        authentication: authenticated,
+        byok_only: byokOnly,
         retry_max_attempts: Number(attempts) || undefined,
         retry_delay: Number(delay) || undefined,
-        collect_logs: collect,
+        retry_backoff: backoff,
       })
       toast({ title: t('cloudflare.ai_platform.updated_toast'), tone: 'success' })
       setEditOpen(false)
@@ -582,7 +601,41 @@ function OverviewSection({ accountId, gateway, cfAccountId, onChanged }: {
             <Input type="number" min={0} max={60000} value={delay} onChange={(event) => setDelay(event.target.value)} />
           </Field>
         </div>
-        <Checkbox checked={collect} onChange={setCollect} label={t('cloudflare.ai_platform.collect_logs')} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label={t('cloudflare.ai_platform.rate_technique')}>
+            <SelectMenu
+              label={t('cloudflare.ai_platform.rate_technique')}
+              value={technique}
+              options={[
+                { value: 'fixed', label: t('cloudflare.ai_platform.technique_fixed') },
+                { value: 'sliding', label: t('cloudflare.ai_platform.technique_sliding') },
+              ]}
+              onChange={(value) => setTechnique(value === 'sliding' ? 'sliding' : 'fixed')}
+              width={220}
+            />
+          </Field>
+          <Field label={t('cloudflare.ai_platform.retry_backoff')}>
+            <SelectMenu
+              label={t('cloudflare.ai_platform.retry_backoff')}
+              value={backoff}
+              options={[
+                { value: 'constant', label: t('cloudflare.ai_platform.backoff_constant') },
+                { value: 'linear', label: t('cloudflare.ai_platform.backoff_linear') },
+                { value: 'exponential', label: t('cloudflare.ai_platform.backoff_exponential') },
+              ]}
+              onChange={(value) => setBackoff(
+                value === 'linear' || value === 'exponential' ? value : 'constant',
+              )}
+              width={220}
+            />
+          </Field>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Checkbox checked={collect} onChange={setCollect} label={t('cloudflare.ai_platform.collect_logs')} />
+          <Checkbox checked={invalidate} onChange={setInvalidate} label={t('cloudflare.ai_platform.edit_cache_invalidate')} />
+          <Checkbox checked={authenticated} onChange={setAuthenticated} label={t('cloudflare.ai_platform.edit_authentication')} />
+          <Checkbox checked={byokOnly} onChange={setByokOnly} label={t('cloudflare.ai_platform.edit_byok_only')} />
+        </div>
       </div>
     </Modal>
     </>

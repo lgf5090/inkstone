@@ -252,27 +252,48 @@ function gatewayBody(body: Record<string, unknown>, accountId: string): AIGatewa
   return params
 }
 
-function updateGatewayBody(body: Record<string, unknown>, accountId: string): AIGatewayUpdateParams {
+/**
+ * A partial edit merges over the gateway as it is now.
+ *
+ * The update replaces the configuration Cloudflare receives, so sending only the fields a form
+ * happened to show used to reset authentication, BYOK, the rate-limit technique and the retry
+ * backoff to their defaults. Fields the request does not name are taken from `before`, not from a
+ * default, so an edit to one value cannot clear the rest.
+ */
+function updateGatewayBody(
+  body: Record<string, unknown>,
+  accountId: string,
+  before: AIGatewayGetResponse,
+): AIGatewayUpdateParams {
   const params: AIGatewayUpdateParams = {
     account_id: accountId,
-    cache_ttl: optionalInteger(body.cache_ttl, 'cache_ttl', 0, 31_536_000) ?? 0,
-    cache_invalidate_on_update: body.cache_invalidate_on_update !== false,
-    collect_logs: body.collect_logs !== false,
-    rate_limiting_interval: optionalInteger(body.rate_limiting_interval, 'rate_limiting_interval', 0, 86_400) ?? 0,
-    rate_limiting_limit: optionalInteger(body.rate_limiting_limit, 'rate_limiting_limit', 0, 10_000_000) ?? 0,
+    cache_ttl: optionalInteger(body.cache_ttl, 'cache_ttl', 0, 31_536_000) ?? before.cache_ttl ?? 0,
+    cache_invalidate_on_update: typeof body.cache_invalidate_on_update === 'boolean'
+      ? body.cache_invalidate_on_update
+      : before.cache_invalidate_on_update,
+    collect_logs: typeof body.collect_logs === 'boolean' ? body.collect_logs : before.collect_logs,
+    rate_limiting_interval: optionalInteger(body.rate_limiting_interval, 'rate_limiting_interval', 0, 86_400)
+      ?? before.rate_limiting_interval ?? 0,
+    rate_limiting_limit: optionalInteger(body.rate_limiting_limit, 'rate_limiting_limit', 0, 10_000_000)
+      ?? before.rate_limiting_limit ?? 0,
   }
-  if (body.rate_limiting_technique === 'fixed' || body.rate_limiting_technique === 'sliding') {
-    params.rate_limiting_technique = body.rate_limiting_technique
-  }
-  if (typeof body.authentication === 'boolean') params.authentication = body.authentication
-  if (typeof body.byok_only === 'boolean') params.byok_only = body.byok_only
+  const technique = body.rate_limiting_technique === 'fixed' || body.rate_limiting_technique === 'sliding'
+    ? body.rate_limiting_technique
+    : before.rate_limiting_technique
+  if (technique) params.rate_limiting_technique = technique
+  const authentication = typeof body.authentication === 'boolean' ? body.authentication : before.authentication
+  if (authentication !== undefined) params.authentication = authentication
+  const byokOnly = typeof body.byok_only === 'boolean' ? body.byok_only : before.byok_only
+  if (byokOnly !== undefined) params.byok_only = byokOnly
   const attempts = optionalInteger(body.retry_max_attempts, 'retry_max_attempts', 1, 5)
-  const delay = optionalInteger(body.retry_delay, 'retry_delay', 0, 60_000)
+    ?? before.retry_max_attempts ?? undefined
   if (attempts !== undefined) params.retry_max_attempts = attempts
+  const delay = optionalInteger(body.retry_delay, 'retry_delay', 0, 60_000) ?? before.retry_delay ?? undefined
   if (delay !== undefined) params.retry_delay = delay
-  if (body.retry_backoff === 'constant' || body.retry_backoff === 'linear' || body.retry_backoff === 'exponential') {
-    params.retry_backoff = body.retry_backoff
-  }
+  const backoff = body.retry_backoff === 'constant' || body.retry_backoff === 'linear' || body.retry_backoff === 'exponential'
+    ? body.retry_backoff
+    : before.retry_backoff
+  if (backoff) params.retry_backoff = backoff
   return params
 }
 
@@ -432,9 +453,10 @@ aiGatewayPlatformRouter.put('/accounts/:id/gateways/:gatewayId', async (c) => {
   const gatewayId = pathId(c.req.param('gatewayId'), 'gateway id')
   const input = await readJson<Record<string, unknown>>(c, 8192)
   const before = await getPlatformGateway(auth, row.cf_account_id, gatewayId)
-  const params = updateGatewayBody(input, row.cf_account_id)
+  const params = updateGatewayBody(input, row.cf_account_id, before)
   // Keep the gateway-level spend limits when this request is only editing the rest of the config.
   params.spend_limits = before.spend_limits ?? { enabled: false, rules: [] }
+  const rollback: { detail: string | null } = { detail: null }
   try {
     const written = await updatePlatformGateway(auth, row.cf_account_id, gatewayId, params)
     const readBack = await getPlatformGateway(auth, row.cf_account_id, gatewayId)
@@ -442,17 +464,29 @@ aiGatewayPlatformRouter.put('/accounts/:id/gateways/:gatewayId', async (c) => {
       'rate_limiting_limit', 'rate_limiting_technique', 'authentication', 'byok_only', 'retry_max_attempts',
       'retry_delay', 'retry_backoff']
     if (!configMatches(readBack, written, keys)) {
-      // Best effort: report the read-back failure even when the rollback itself also fails.
+      // The mismatch is what the caller must see either way; a failed rollback is named, not hidden.
       await updatePlatformGateway(auth, row.cf_account_id, gatewayId, snapshotParams(before, row.cf_account_id))
-        .catch((error) => { console.warn('[inkstone] AI Gateway config rollback failed:', (error as Error)?.message) })
-      throw new ApiError(502, 'cloudflare_upstream', 'The gateway config did not read back as written; it was rolled back')
+        .catch((error) => {
+          rollback.detail = auditFailureDetail(error)
+          console.warn('[inkstone] AI Gateway config rollback failed:', rollback.detail)
+        })
+      throw new ApiError(
+        502,
+        'cloudflare_upstream',
+        rollback.detail
+          ? 'The gateway config did not read back as written and the rollback failed; review the gateway settings'
+          : 'The gateway config did not read back as written; it was rolled back',
+        rollback.detail ? { rollback_failed: true, rollback_error: rollback.detail } : undefined,
+      )
     }
     await createAuditLog(c.env, userId, row.id, 'ai_gateway.gateway.update', gatewayId,
       JSON.stringify({ before: snapshotParams(before, row.cf_account_id), after: params }), 'success')
     return c.json({ gateway: readBack })
   } catch (error) {
-    await createAuditLog(c.env, userId, row.id, 'ai_gateway.gateway.update', gatewayId,
-      auditFailureDetail(error), 'error')
+    const detail = rollback.detail
+      ? `${auditFailureDetail(error)}; rollback failed: ${rollback.detail}`
+      : auditFailureDetail(error)
+    await createAuditLog(c.env, userId, row.id, 'ai_gateway.gateway.update', gatewayId, detail, 'error')
     throw error
   }
 })
@@ -472,6 +506,7 @@ aiGatewayPlatformRouter.put('/accounts/:id/gateways/:gatewayId/spend-limits', as
   const input = await readJson<Record<string, unknown>>(c, 16 * 1024)
   const spendLimits = spendLimitsInput(input)
   const before = await getPlatformGateway(auth, row.cf_account_id, gatewayId)
+  const rollback: { detail: string | null } = { detail: null }
   try {
     const params: AIGatewayUpdateParams = {
       ...snapshotParams(before, row.cf_account_id),
@@ -480,17 +515,29 @@ aiGatewayPlatformRouter.put('/accounts/:id/gateways/:gatewayId/spend-limits', as
     await updatePlatformGateway(auth, row.cf_account_id, gatewayId, params)
     const readBack = await getPlatformGateway(auth, row.cf_account_id, gatewayId)
     if (!spendLimitsMatch(readBack.spend_limits, spendLimits)) {
-      // Best effort: the mismatch is what the caller must see, with or without a clean rollback.
+      // The mismatch is what the caller must see either way; a failed rollback is named, not hidden.
       await updatePlatformGateway(auth, row.cf_account_id, gatewayId, snapshotParams(before, row.cf_account_id))
-        .catch((error) => { console.warn('[inkstone] AI Gateway spend-limit rollback failed:', (error as Error)?.message) })
-      throw new ApiError(502, 'cloudflare_upstream', 'The spend limits did not read back as written; they were rolled back')
+        .catch((error) => {
+          rollback.detail = auditFailureDetail(error)
+          console.warn('[inkstone] AI Gateway spend-limit rollback failed:', rollback.detail)
+        })
+      throw new ApiError(
+        502,
+        'cloudflare_upstream',
+        rollback.detail
+          ? 'The spend limits did not read back as written and the rollback failed; review the gateway settings'
+          : 'The spend limits did not read back as written; they were rolled back',
+        rollback.detail ? { rollback_failed: true, rollback_error: rollback.detail } : undefined,
+      )
     }
     await createAuditLog(c.env, userId, row.id, 'ai_gateway.billing.spend_limits', gatewayId,
       JSON.stringify({ before: before.spend_limits ?? null, after: readBack.spend_limits ?? null }), 'success')
     return c.json({ spendLimits: readBack.spend_limits ?? { enabled: false, rules: [] } })
   } catch (error) {
-    await createAuditLog(c.env, userId, row.id, 'ai_gateway.billing.spend_limits', gatewayId,
-      auditFailureDetail(error), 'error')
+    const detail = rollback.detail
+      ? `${auditFailureDetail(error)}; rollback failed: ${rollback.detail}`
+      : auditFailureDetail(error)
+    await createAuditLog(c.env, userId, row.id, 'ai_gateway.billing.spend_limits', gatewayId, detail, 'error')
     throw error
   }
 })
