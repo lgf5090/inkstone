@@ -80,6 +80,7 @@ dnsSecurityRouter.patch('/domains/:domain/page-rules/:id', async (c) => {
     throw ApiError.badRequest('status must be "active" or "disabled"')
   }
   const target = await zone(c)
+  await assertNotDemo(c.env, userId, target.account.row.id)
   const result = await cfFetch<{ result?: Record<string, unknown> }>(
     target.account.auth,
     `/zones/${target.zoneId}/pagerules/${encodeURIComponent(ruleId)}`,
@@ -134,6 +135,7 @@ dnsSecurityRouter.put('/domains/:domain/url-normalization', async (c) => {
     throw ApiError.badRequest(`scope must be one of ${URL_NORMALIZATION_SCOPES.join(', ')}`)
   }
   const target = await zone(c)
+  await assertNotDemo(c.env, userId, target.account.row.id)
   const result = await cfFetch<{ result?: unknown }>(
     target.account.auth,
     `/zones/${target.zoneId}/url_normalization`,
@@ -203,6 +205,7 @@ dnsSecurityRouter.patch('/domains/:domain/ssl/universal', async (c) => {
   const body = await readBody(c)
   if (typeof body.enabled !== 'boolean') throw ApiError.badRequest('enabled must be a boolean')
   const target = await zone(c)
+  await assertNotDemo(c.env, userId, target.account.row.id)
   const result = await cfFetch<{ result?: unknown }>(
     target.account.auth,
     `/zones/${target.zoneId}/ssl/universal/settings`,
@@ -265,6 +268,7 @@ dnsSecurityRouter.patch('/domains/:domain/ip-access-rules/:id', async (c) => {
   const input = parseIpAccessRuleInput(await readBody(c), true)
   if (Object.keys(input).length === 0) throw ApiError.badRequest('No fields were supplied')
   const target = await zone(c)
+  await assertNotDemo(c.env, userId, target.account.row.id)
   const result = await cfFetch<{ result?: unknown }>(
     target.account.auth,
     `/zones/${target.zoneId}/firewall/access_rules/rules/${encodeURIComponent(ruleId)}`,

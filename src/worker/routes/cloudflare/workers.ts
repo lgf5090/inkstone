@@ -545,6 +545,9 @@ workersRouter.post('/env-sync/execute', async (c) => {
   const keys = parseSyncKeys(body.keys)
   const secretValues = parseSecretValues(body.secretValues)
   const loaded = await loadSyncAccounts(c, source, targets)
+  for (const target of loaded.targets) {
+    await assertNotDemo(c.env, c.get('userId'), target.account.row.id)
+  }
   const results = await executeEnvSync(
     loaded.sourceAccount,
     source.workerName,

@@ -284,7 +284,7 @@ export async function fetchCatalog(rawUrl: string, etag?: string | null): Promis
   const url = assertCatalogUrl(rawUrl)
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (etag) headers['If-None-Match'] = etag
-  const response = await fetchGuarded(url.toString(), { headers }, assertCatalogUrl, CATALOG_TIMEOUT_MS, 'The catalog host')
+  const response = await fetchGuarded(url.toString(), { headers }, assertPublicImageHttps, CATALOG_TIMEOUT_MS, 'The catalog host')
   const responseEtag = response.headers.get('etag')
   if (response.status === 304) {
     return { catalog: null, etag: responseEtag ?? etag ?? null, notModified: true }
@@ -441,7 +441,7 @@ export async function downloadReadme(rawUrl: string): Promise<string> {
   const response = await fetchGuarded(
     rawUrl,
     { headers: { Accept: 'text/plain, text/markdown, */*' } },
-    assertPublicHttps,
+    assertPublicImageHttps,
     TEMPLATE_TIMEOUT_MS,
     'The template readme',
   )
@@ -506,7 +506,7 @@ export async function downloadTemplateBytes(rawUrl: string): Promise<Uint8Array>
   const response = await fetchGuarded(
     rawUrl,
     { headers: { Accept: '*/*' } },
-    assertTemplateUrl,
+    assertPublicImageHttps,
     TEMPLATE_TIMEOUT_MS,
     'The template source',
   )

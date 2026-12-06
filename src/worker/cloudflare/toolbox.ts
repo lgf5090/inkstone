@@ -6,6 +6,7 @@
  * cannot aim the deployment at a private service.
  */
 import { ApiError } from '../lib/errors'
+import { assertPublicHttpUrl, UrlGuardError } from '../imgbed/url-guard'
 
 const TIMEOUT_MS = 15_000
 const DNS_TYPES = new Set(['A', 'AAAA', 'CNAME', 'MX', 'NS', 'TXT', 'SOA', 'SRV', 'CAA'])
@@ -161,51 +162,59 @@ export interface ProbeResult {
   truncated: boolean
 }
 
-function assertProbeUrl(value: string): URL {
-  let url: URL
+async function assertProbeUrl(value: string): Promise<URL> {
   try {
-    url = new URL(value.trim())
-  } catch {
-    throw ApiError.badRequest('URL is not valid')
+    return await assertPublicHttpUrl(value.trim())
+  } catch (error) {
+    if (error instanceof UrlGuardError) throw ApiError.badRequest(error.message)
+    throw error
   }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw ApiError.badRequest('Only http and https URLs are allowed')
-  const host = url.hostname.toLowerCase()
-  if (host === 'localhost' || host.endsWith('.local') || /^[0-9.]+$/.test(host) || host.includes(':')) {
-    throw ApiError.badRequest('Literal or local addresses are not allowed')
-  }
-  return url
 }
 
-export async function probeHttp(value: string, method: 'GET' | 'HEAD'): Promise<ProbeResult> {
-  const url = assertProbeUrl(value)
-  const started = Date.now()
-  const response = await fetchWithTimeout(url.toString(), { method, redirect: 'follow', headers: { 'User-Agent': 'inkstone-toolbox/1' } })
-  const elapsedMs = Date.now() - started
+function probeResult(url: URL, response: Response, started: number): ProbeResult {
   const headers: Record<string, string> = {}
   for (const key of ['content-type', 'content-length', 'server', 'cache-control', 'cf-cache-status', 'cf-ray', 'location']) {
     const header = response.headers.get(key)
     if (header) headers[key] = header
   }
-  let body = ''
-  let truncated = false
-  const contentType = response.headers.get('content-type') ?? ''
-  if (method === 'GET' && /text|json|xml|javascript/.test(contentType)) {
-    const text = await response.text()
-    truncated = text.length > 4096
-    body = text.slice(0, 4096)
-  }
   return {
     url: url.toString(),
-    finalUrl: response.url,
+    finalUrl: response.url || url.toString(),
     status: response.status,
     statusText: response.statusText,
-    elapsedMs,
-    contentType,
+    elapsedMs: Date.now() - started,
+    contentType: response.headers.get('content-type') ?? '',
     contentLength: response.headers.get('content-length') ?? '',
     headers,
-    body,
-    truncated,
+    body: '',
+    truncated: false,
   }
+}
+
+export async function probeHttp(value: string, method: 'GET' | 'HEAD'): Promise<ProbeResult> {
+  let url = await assertProbeUrl(value)
+  const started = Date.now()
+  for (let hop = 0; hop <= 5; hop += 1) {
+    const response = await fetchWithTimeout(url.toString(), {
+      method,
+      redirect: 'manual',
+      headers: { 'User-Agent': 'inkstone-toolbox/1' },
+    })
+    if (![301, 302, 303, 307, 308].includes(response.status)) {
+      const result = probeResult(url, response, started)
+      if (method === 'GET' && /text|json|xml|javascript/.test(result.contentType)) {
+        const text = await response.text()
+        result.truncated = text.length > 4096
+        result.body = text.slice(0, 4096)
+      }
+      return result
+    }
+    const location = response.headers.get('location')
+    if (!location) return probeResult(url, response, started)
+    await response.body?.cancel().catch(() => undefined)
+    url = await assertProbeUrl(new URL(location, url).toString())
+  }
+  throw ApiError.badRequest('The probe redirected too many times')
 }
 
 export async function readCloudflareTrace(): Promise<Record<string, string>> {
