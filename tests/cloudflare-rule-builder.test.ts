@@ -63,9 +63,15 @@ describe('the rule form', () => {
     expect(buildPayload('cache_settings', form({ cacheEnabled: true }), ZONE, 'set_cache_settings')?.action_parameters)
       .toEqual({ cache: true, edge_ttl: { mode: 'respect_origin_ttl' } })
     expect(buildPayload('cache_settings', form({ cacheEnabled: false, ttlMode: 'custom', ttlSeconds: 600 }), ZONE, 'set_cache_settings')?.action_parameters)
-      .toEqual({ cache: false, edge_ttl: { mode: 'override', value: 600 } })
-    expect(buildPayload('rate_limit', form({ limitAction: 'challenge', limitPeriod: 60, limitRequests: 20, limitMitigation: 600 }), ZONE, 'challenge')?.action_parameters)
-      .toEqual({ characteristics: ['ip'], period: 60, requests_per_period: 20, mitigation_timeout: 600 })
+      .toEqual({ cache: false, edge_ttl: { mode: 'override_origin', default: 600 } })
+    const rateLimit = buildPayload('rate_limit', form({ limitAction: 'challenge', limitPeriod: 60, limitRequests: 20, limitMitigation: 600 }), ZONE, 'challenge')
+    expect(rateLimit?.action_parameters).toEqual({})
+    expect(rateLimit?.ratelimit).toEqual({
+      characteristics: ['cf.colo.id', 'ip'],
+      period: 60,
+      requests_per_period: 20,
+      mitigation_timeout: 600,
+    })
   })
 
   it('reads a stored rule back into the fields it came from', () => {

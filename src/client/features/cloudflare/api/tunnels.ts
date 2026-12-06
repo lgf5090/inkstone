@@ -77,7 +77,9 @@ export interface TunnelRule {
   expression: string
   action: string
   action_parameters?: Record<string, unknown>
+  ratelimit?: Record<string, unknown>
   enabled?: boolean
+  [key: string]: unknown
 }
 
 export interface RuleInput {
@@ -85,6 +87,7 @@ export interface RuleInput {
   expression: string
   action: string
   action_parameters?: Record<string, unknown>
+  ratelimit?: Record<string, unknown>
   enabled: boolean
 }
 

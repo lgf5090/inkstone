@@ -326,10 +326,13 @@ export async function saveTunnelConfig(
   tunnelId: string,
   ingress: IngressRule[],
 ): Promise<IngressRule[]> {
+  const path = tunnelApiPath(account, `/${tunnelId}/configurations`)
+  const current = await cfFetch<{ result?: { config?: unknown } }>(account.auth, path)
+  const config = isPlainObject(current.result?.config) ? current.result.config : {}
   const response = await cfFetch<{ result?: { config?: { ingress?: unknown } } }>(
     account.auth,
-    tunnelApiPath(account, `/${tunnelId}/configurations`),
-    { method: 'PUT', body: { config: { ingress } } },
+    path,
+    { method: 'PUT', body: { config: { ...config, ingress } } },
   )
   const saved = readIngress(response.result?.config?.ingress)
   return saved.length > 0 ? saved : ingress
@@ -547,6 +550,7 @@ export interface RuleInput {
   expression: string
   action: string
   action_parameters?: Record<string, unknown>
+  ratelimit?: Record<string, unknown>
   enabled: boolean
 }
 
@@ -573,6 +577,15 @@ export function parseRuleInput(body: Record<string, unknown>): RuleInput {
     }
     input.action_parameters = body.action_parameters
   }
+  if (body.ratelimit !== undefined) {
+    if (!isPlainObject(body.ratelimit)) {
+      throw ApiError.badRequest('ratelimit must be a JSON object')
+    }
+    if (JSON.stringify(body.ratelimit).length > 8_000) {
+      throw ApiError.badRequest('ratelimit is too large')
+    }
+    input.ratelimit = body.ratelimit
+  }
   return input
 }
 
@@ -582,7 +595,9 @@ export interface TunnelRule {
   expression: string
   action: string
   action_parameters?: Record<string, unknown>
+  ratelimit?: Record<string, unknown>
   enabled?: boolean
+  [key: string]: unknown
 }
 
 export function toTunnelRule(value: unknown): TunnelRule | null {
@@ -590,12 +605,7 @@ export function toTunnelRule(value: unknown): TunnelRule | null {
   const expression = stringValue(value.expression)
   const action = stringValue(value.action)
   if (!expression || !action) return null
-  const rule: TunnelRule = { expression, action }
-  if (typeof value.id === 'string') rule.id = value.id
-  if (typeof value.description === 'string') rule.description = value.description
-  if (typeof value.enabled === 'boolean') rule.enabled = value.enabled
-  if (isPlainObject(value.action_parameters)) rule.action_parameters = value.action_parameters
-  return rule
+  return { ...value, expression, action }
 }
 
 export interface RulesetTarget {
@@ -649,18 +659,12 @@ async function loadRuleset(account: LoadedAccount, target: RulesetTarget): Promi
   return { target, rulesetId, rules: [] }
 }
 
-async function writeRules(
-  account: LoadedAccount,
-  ruleset: LoadedRuleset,
-  rules: TunnelRule[],
-): Promise<TunnelRule[]> {
-  const response = await cfFetch<{ result?: { rules?: unknown } }>(
+async function fetchRules(account: LoadedAccount, ruleset: LoadedRuleset): Promise<TunnelRule[]> {
+  const detail = await cfFetch<{ result?: { rules?: unknown } }>(
     account.auth,
     `${ruleset.target.scope}/${ruleset.rulesetId}`,
-    { method: 'PUT', body: { rules } },
   )
-  if (!response.result) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare did not return the ruleset')
-  return (Array.isArray(response.result.rules) ? response.result.rules : [])
+  return (Array.isArray(detail.result?.rules) ? detail.result.rules : [])
     .map(toTunnelRule)
     .filter((rule): rule is TunnelRule => rule !== null)
 }
@@ -673,6 +677,7 @@ function rulePayload(input: RuleInput): TunnelRule {
   }
   if (input.description !== undefined) rule.description = input.description
   if (input.action_parameters !== undefined) rule.action_parameters = input.action_parameters
+  if (input.ratelimit !== undefined) rule.ratelimit = input.ratelimit
   return rule
 }
 
@@ -699,8 +704,12 @@ export async function createZoneRule(
 ): Promise<ZoneRuleList> {
   const zone = await requireAccountZone(account, zoneId)
   const ruleset = await loadRuleset(account, resolveRulesetTarget(account, zone.id, phase))
-  const rules = await writeRules(account, ruleset, [...ruleset.rules, rulePayload(input)])
-  return { zone, rules }
+  await cfFetch(
+    account.auth,
+    `${ruleset.target.scope}/${ruleset.rulesetId}/rules`,
+    { method: 'POST', body: rulePayload(input) },
+  )
+  return { zone, rules: await fetchRules(account, ruleset) }
 }
 
 export async function updateZoneRule(
@@ -715,12 +724,12 @@ export async function updateZoneRule(
   if (!ruleset.rules.some((rule) => rule.id === ruleId)) {
     throw ApiError.notFound('That rule does not exist in this phase')
   }
-  const rules = await writeRules(
-    account,
-    ruleset,
-    ruleset.rules.map((rule) => (rule.id === ruleId ? { ...rule, ...rulePayload(input) } : rule)),
+  await cfFetch(
+    account.auth,
+    `${ruleset.target.scope}/${ruleset.rulesetId}/rules/${encodeURIComponent(ruleId)}`,
+    { method: 'PATCH', body: rulePayload(input) },
   )
-  return { zone, rules }
+  return { zone, rules: await fetchRules(account, ruleset) }
 }
 
 export async function deleteZoneRule(
@@ -734,10 +743,10 @@ export async function deleteZoneRule(
   if (!ruleset.rules.some((rule) => rule.id === ruleId)) {
     throw ApiError.notFound('That rule does not exist in this phase')
   }
-  await writeRules(
-    account,
-    ruleset,
-    ruleset.rules.filter((rule) => rule.id !== ruleId),
+  await cfFetch(
+    account.auth,
+    `${ruleset.target.scope}/${ruleset.rulesetId}/rules/${encodeURIComponent(ruleId)}`,
+    { method: 'DELETE' },
   )
   return { zone, deleted: ruleId }
 }

@@ -110,6 +110,7 @@ export function RuleDialog({
         expression: payload?.expression ?? form.expression,
         action,
         action_parameters: payload?.action_parameters ?? {},
+        ...(payload?.ratelimit ? { ratelimit: payload.ratelimit } : {}),
         enabled,
       }, null, 2))
       setError('')
@@ -186,6 +187,9 @@ export function RuleDialog({
       if (parsed.action_parameters && typeof parsed.action_parameters === 'object' && !Array.isArray(parsed.action_parameters)) {
         input.action_parameters = parsed.action_parameters as Record<string, unknown>
       }
+      if (parsed.ratelimit && typeof parsed.ratelimit === 'object' && !Array.isArray(parsed.ratelimit)) {
+        input.ratelimit = parsed.ratelimit as Record<string, unknown>
+      }
       return input
     }
     const missing = missingField()
@@ -200,6 +204,7 @@ export function RuleDialog({
       action_parameters: payload.action_parameters,
       enabled,
     }
+    if (payload.ratelimit) input.ratelimit = payload.ratelimit
     if (description.trim()) input.description = description.trim()
     return input
   }
@@ -562,7 +567,7 @@ export function RuleDialog({
 
             <Field label={t('cloudflare.tunnels.rule_preview')}>
               <pre className="max-h-32 overflow-auto rounded-[var(--r-sm)] bg-[var(--bg-sunken)] p-2 font-mono text-[length:var(--text-11)] whitespace-pre-wrap break-all text-[var(--text-secondary)]">
-                {payload ? JSON.stringify({ expression: payload.expression, action: payload.action, action_parameters: payload.action_parameters }, null, 2) : '—'}
+                {payload ? JSON.stringify({ expression: payload.expression, action: payload.action, action_parameters: payload.action_parameters, ...(payload.ratelimit ? { ratelimit: payload.ratelimit } : {}) }, null, 2) : '—'}
               </pre>
             </Field>
           </>

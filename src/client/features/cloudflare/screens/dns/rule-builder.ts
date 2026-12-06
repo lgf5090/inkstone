@@ -58,6 +58,7 @@ export interface RulePayload {
   expression: string
   action: string
   action_parameters: Record<string, unknown>
+  ratelimit?: Record<string, unknown>
 }
 
 /** The configuration-rule switches the form offers; unknown keys are preserved only in advanced JSON. */
@@ -180,7 +181,7 @@ export function buildAction(phase: RulePhase, form: RuleFormState): Record<strin
       return {
         cache: form.cacheEnabled,
         edge_ttl: form.ttlMode === 'custom'
-          ? { mode: 'override', value: form.ttlSeconds }
+          ? { mode: 'override_origin', default: form.ttlSeconds }
           : { mode: 'respect_origin_ttl' },
       }
     case 'config':
@@ -195,14 +196,19 @@ export function buildAction(phase: RulePhase, form: RuleFormState): Record<strin
       return parameters
     }
     case 'rate_limit':
-      return {
-        characteristics: ['ip'],
-        period: form.limitPeriod,
-        requests_per_period: form.limitRequests,
-        mitigation_timeout: form.limitMitigation,
-      }
+      return {}
     default:
       return {}
+  }
+}
+
+/** Rate limiting is a top-level object on the rule, not part of `action_parameters`. */
+export function buildRatelimit(form: RuleFormState): Record<string, unknown> {
+  return {
+    characteristics: ['cf.colo.id', 'ip'],
+    period: form.limitPeriod,
+    requests_per_period: form.limitRequests,
+    mitigation_timeout: form.limitMitigation,
   }
 }
 
@@ -215,7 +221,9 @@ export function buildPayload(
 ): RulePayload | null {
   const expression = buildExpression(form, zoneName)
   if (!expression) return null
-  return { expression, action, action_parameters: buildAction(phase, form) }
+  const payload: RulePayload = { expression, action, action_parameters: buildAction(phase, form) }
+  if (phase === 'rate_limit') payload.ratelimit = buildRatelimit(form)
+  return payload
 }
 
 function stringOf(value: unknown): string {

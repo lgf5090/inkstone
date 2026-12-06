@@ -21,6 +21,7 @@ function stubTunnels(options: {
   onConfigPut?: (body: unknown) => void
   onDnsPost?: (body: unknown) => void
   failDns?: boolean
+  config?: Record<string, unknown>
 } = {}): void {
   stubCloudflare((url, init) => {
     const path = url.pathname
@@ -39,7 +40,17 @@ function stubTunnels(options: {
       return Response.json({ success: true, result: [{ id: 'c1', colo_name: 'HKG', version: '2026.1', ip: '1.2.3.4' }] })
     }
     if (path.endsWith('/configurations') && (!init?.method || init.method === 'GET')) {
-      return Response.json({ success: true, result: { config: { ingress: [{ hostname: 'a.example.com', service: 'http://localhost:80' }, { service: 'http_status:404' }] } } })
+      return Response.json({
+        success: true,
+        result: {
+          config: options.config ?? {
+            ingress: [
+              { hostname: 'a.example.com', service: 'http://localhost:80' },
+              { service: 'http_status:404' },
+            ],
+          },
+        },
+      })
     }
     if (path.endsWith('/configurations') && init?.method === 'PUT') {
       options.onConfigPut?.(JSON.parse(String(init.body ?? '{}')))
@@ -111,6 +122,34 @@ describe('the tunnels surface', () => {
     expect(badHost.status).toBe(400)
   })
 
+  it('preserves warp-routing and global originRequest when saving ingress', async () => {
+    const bed = await makeCloudflareBed()
+    const { id } = await seedAccount(bed, TEST_USER)
+    let saved: unknown = null
+    stubTunnels({
+      config: {
+        'warp-routing': { enabled: true },
+        originRequest: { connectTimeout: 30, noTLSVerify: true },
+        ingress: [{ service: 'http_status:404' }],
+      },
+      onConfigPut: (body) => { saved = body },
+    })
+    const response = await send(bed, 'PUT', `/accounts/${id}/tunnels/tunnel-1/config`, {
+      ingress: [{ hostname: 'b.example.com', service: 'http://localhost:8080' }],
+    })
+    expect(response.status).toBe(200)
+    expect(saved).toEqual({
+      config: {
+        'warp-routing': { enabled: true },
+        originRequest: { connectTimeout: 30, noTLSVerify: true },
+        ingress: [
+          { hostname: 'b.example.com', service: 'http://localhost:8080' },
+          { service: 'http_status:404' },
+        ],
+      },
+    })
+  })
+
   it('runs the wizard in create mode: tunnel, CNAME, ingress with a catch-all', async () => {
     const bed = await makeCloudflareBed()
     const { id } = await seedAccount(bed, TEST_USER)
@@ -163,6 +202,75 @@ describe('the tunnels surface', () => {
     expect((await send(bed, 'POST', `/accounts/${id}/wizard`, { mode: 'create', hostname: 'bad host', port: 80 })).status).toBe(400)
     expect((await send(bed, 'POST', `/accounts/${id}/wizard`, { mode: 'create', hostname: 'app.example.com', port: 0 })).status).toBe(400)
     expect((await send(bed, 'POST', `/accounts/${id}/wizard`, { mode: 'create', hostname: 'app.other.net', port: 80 })).status).toBe(400)
+  })
+
+  it('uses single-rule endpoints and keeps unknown rule fields', async () => {
+    const bed = await makeCloudflareBed()
+    const { id } = await seedAccount(bed, TEST_USER)
+    let posted: unknown = null
+    let patched: unknown = null
+    stubCloudflare((url, init) => {
+      const path = url.pathname
+      if (path.endsWith('/zones') || path.endsWith('/zones/')) {
+        return Response.json({ success: true, result: [ZONE], result_info: { total_pages: 1 } })
+      }
+      if (path.endsWith('/zones/zone-1/rulesets') && (!init?.method || init.method === 'GET')) {
+        return Response.json({ success: true, result: [{ id: 'rs-1', phase: 'http_ratelimit' }] })
+      }
+      if (path.endsWith('/zones/zone-1/rulesets/rs-1') && (!init?.method || init.method === 'GET')) {
+        return Response.json({
+          success: true,
+          result: {
+            rules: [{
+              id: 'r1',
+              expression: '(http.host eq "old.example.com")',
+              action: 'block',
+              logging: { enabled: true },
+              ratelimit: { characteristics: ['cf.colo.id', 'ip'], period: 60, requests_per_period: 10 },
+            }],
+          },
+        })
+      }
+      if (path.endsWith('/zones/zone-1/rulesets/rs-1/rules') && init?.method === 'POST') {
+        posted = JSON.parse(String(init.body ?? '{}'))
+        return Response.json({ success: true, result: { id: 'r2' } })
+      }
+      if (path.endsWith('/zones/zone-1/rulesets/rs-1/rules/r1') && init?.method === 'PATCH') {
+        patched = JSON.parse(String(init.body ?? '{}'))
+        return Response.json({ success: true, result: { id: 'r1' } })
+      }
+      return Response.json({ success: true, result: [] })
+    })
+
+    const created = await send(bed, 'POST', `/accounts/${id}/zones/zone-1/rules/rate_limit`, {
+      expression: '(http.host eq "new.example.com")',
+      action: 'block',
+      enabled: true,
+      ratelimit: { characteristics: ['cf.colo.id', 'ip'], period: 60, requests_per_period: 20 },
+    })
+    expect(created.status).toBe(201)
+    expect(posted).toEqual({
+      expression: '(http.host eq "new.example.com")',
+      action: 'block',
+      enabled: true,
+      ratelimit: { characteristics: ['cf.colo.id', 'ip'], period: 60, requests_per_period: 20 },
+    })
+    const createdRules = await readJson<{ rules: Array<Record<string, unknown>> }>(created)
+    expect(createdRules.rules[0]).toMatchObject({ id: 'r1', logging: { enabled: true } })
+
+    const updated = await send(bed, 'PUT', `/accounts/${id}/zones/zone-1/rules/rate_limit/r1`, {
+      expression: '(http.host eq "new.example.com")',
+      action: 'block',
+      enabled: true,
+      ratelimit: { period: 30, requests_per_period: 5 },
+    })
+    expect(updated.status).toBe(200)
+    expect(patched).toEqual({
+      expression: '(http.host eq "new.example.com")',
+      action: 'block',
+      enabled: true,
+      ratelimit: { period: 30, requests_per_period: 5 },
+    })
   })
 
   it('answers an unknown rule phase with 400 and another reader’s account with 404', async () => {
