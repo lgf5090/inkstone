@@ -290,6 +290,27 @@ describe('D1 routes', () => {
       meta: { duration: 3, rows_written: 1 },
     })
     expect(await auditActions()).toContain('d1_write')
+
+    const before = calls.length
+    for (const sql of ['DROP TABLE notes', 'DELETE FROM notes', 'UPDATE notes SET title = 1']) {
+      const response = await send('POST', `/${account.id}/d1/db-1/query`, { sql, allowWrite: true })
+      expect(response.status).toBe(400)
+      expect((await readJson<{ error: { message: string } }>(response)).error.message).toContain('Destructive SQL')
+    }
+    expect(calls).toHaveLength(before)
+
+    const harmless = await send('POST', `/${account.id}/d1/db-1/query`, {
+      sql: 'DELETE FROM notes WHERE id = 1',
+      allowWrite: true,
+    })
+    expect(harmless.status).toBe(200)
+
+    const confirmed = await send('POST', `/${account.id}/d1/db-1/query`, {
+      sql: 'DROP TABLE notes',
+      allowWrite: true,
+      confirmDestructive: true,
+    })
+    expect(confirmed.status).toBe(200)
   })
 
   it('refuses a write on a demo account and hides another reader’s database', async () => {
@@ -299,7 +320,7 @@ describe('D1 routes', () => {
     await markDemo(mine.id)
 
     const demoWrite = await send('POST', `/${mine.id}/d1/db-1/query`, {
-      sql: 'DELETE FROM notes',
+      sql: 'DELETE FROM notes WHERE id = 1',
       allowWrite: true,
     })
     expect(demoWrite.status).toBe(403)

@@ -242,10 +242,10 @@ export const storageApi = {
     { method: 'DELETE', body: { key, allowWrite: true } },
   ),
 
-  executeD1Query: (accountId: string, databaseId: string, sql: string, allowWrite = false) =>
+  executeD1Query: (accountId: string, databaseId: string, sql: string, allowWrite = false, confirmDestructive = false) =>
     cfRequest<D1QueryResult>(`${d1Path(accountId, databaseId)}/query`, {
       method: 'POST',
-      body: { sql, allowWrite },
+      body: { sql, allowWrite, confirmDestructive },
       timeoutMs: 60_000,
     }),
 

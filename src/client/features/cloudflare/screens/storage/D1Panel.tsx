@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Database, History, Loader2, Plus, Settings, Table2, Trash2 } from 'lucide-react'
 import type { CloudflareAccount } from '@shared/cloudflare/model'
-import { quoteIdent } from '@shared/cloudflare/sql-utils'
+import { isDestructiveSql, quoteIdent } from '@shared/cloudflare/sql-utils'
 import { Badge, Button, IconButton } from '../../../../components/primitives'
 import { Checkbox } from '../../../../components/form'
 import { Empty } from '../../../../components/feedback'
@@ -164,10 +164,21 @@ export function D1Panel({ account }: { account: CloudflareAccount }) {
   async function execute(sqlText: string, allow: boolean): Promise<void> {
     const target = sqlText.trim()
     if (!selectedDb || !target || running) return
+    const destructive = allow && isDestructiveSql(target)
+    if (destructive) {
+      const accepted = await confirm({
+        title: t('cloudflare.storage.d1_destructive_title'),
+        description: t('cloudflare.storage.d1_destructive_body'),
+        confirmLabel: t('cloudflare.storage.d1_destructive_confirm'),
+        cancelLabel: uiT('common.cancel'),
+        tone: 'danger',
+      })
+      if (!accepted) return
+    }
     setRunning(true)
     setQueryError(null)
     try {
-      const data = await storageApi.executeD1Query(account.id, selectedDb.id, target, allow)
+      const data = await storageApi.executeD1Query(account.id, selectedDb.id, target, allow, destructive)
       setResult(data)
       remember(target)
     } catch (reason) {

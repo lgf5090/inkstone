@@ -60,7 +60,7 @@ import {
   writeR2CorsPolicy,
   writeR2LifecycleRules,
 } from '../../cloudflare/storage-r2'
-import { isWriteSql } from '../../../shared/cloudflare/sql-utils'
+import { isDestructiveSql, isWriteSql } from '../../../shared/cloudflare/sql-utils'
 
 export const storageRouter = new Hono<AppBindings>()
 
@@ -310,6 +310,9 @@ storageRouter.post('/:accountId/d1/:dbId/query', async (c) => {
   const writes = isWriteSql(body.sql)
   if (writes && !allowWrite) {
     throw ApiError.forbidden('Write statements need the allow-write switch')
+  }
+  if (writes && isDestructiveSql(body.sql) && body.confirmDestructive !== true) {
+    throw ApiError.badRequest('Destructive SQL needs an explicit confirmation')
   }
   if (writes) await assertNotDemo(c.env, c.get('userId'), row.id)
   const result = await runD1Query(auth, cfAccountId, dbId, body.sql)
