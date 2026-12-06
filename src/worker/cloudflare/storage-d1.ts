@@ -6,7 +6,7 @@
  * `quoteIdent`, and table names are re-checked before they are used in a PRAGMA.
  */
 import type { CloudflareAuth } from './cf-api'
-import { cfFetch } from './cf-api'
+import { cfFetch, cfFetchAll } from './cf-api'
 import { ApiError } from '../lib/errors'
 import { quoteIdent } from '../../shared/cloudflare/sql-utils'
 
@@ -76,8 +76,8 @@ export async function listD1Databases(
   auth: CloudflareAuth,
   cfAccountId: string,
 ): Promise<D1Database[]> {
-  const body = await cfFetch<{ result?: CfD1Database[] | null }>(auth, d1Path(cfAccountId))
-  return (body.result ?? []).map(toDatabase).filter((row): row is D1Database => row !== null)
+  const rows = await cfFetchAll<CfD1Database>(auth, d1Path(cfAccountId), 50)
+  return rows.map(toDatabase).filter((row): row is D1Database => row !== null)
 }
 
 export async function createD1Database(

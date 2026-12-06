@@ -198,6 +198,7 @@ storageRouter.put('/:accountId/kv/:nsId/values/:key', async (c) => {
   await putKvValue(auth, cfAccountId, nsId, c.req.param('key'), body.value, {
     ...(expiration !== undefined ? { expiration } : {}),
     ...(expirationTtl !== undefined ? { expirationTtl } : {}),
+    ...(body.metadata !== undefined ? { metadata: body.metadata } : {}),
   })
   return c.json({ saved: true })
 })

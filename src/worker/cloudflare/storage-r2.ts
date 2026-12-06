@@ -125,11 +125,20 @@ export async function listR2Buckets(
   auth: CloudflareAuth,
   cfAccountId: string,
 ): Promise<R2Bucket[]> {
-  const body = await cfFetch<{ result?: CfBucket[] | { buckets?: CfBucket[] } | null }>(
-    auth,
-    `/accounts/${encodeURIComponent(cfAccountId)}/r2/buckets`,
-  )
-  const rows = Array.isArray(body.result) ? body.result : body.result?.buckets ?? []
+  const rows: CfBucket[] = []
+  let cursor = ''
+  let pages = 0
+  do {
+    const query = new URLSearchParams({ per_page: '100' })
+    if (cursor) query.set('cursor', cursor)
+    const body = await cfFetch<{
+      result?: CfBucket[] | { buckets?: CfBucket[] } | null
+      result_info?: { cursor?: string }
+    }>(auth, `/accounts/${encodeURIComponent(cfAccountId)}/r2/buckets?${query.toString()}`)
+    rows.push(...(Array.isArray(body.result) ? body.result : body.result?.buckets ?? []))
+    cursor = body.result_info?.cursor ?? ''
+    pages += 1
+  } while (cursor && pages < 20)
   return rows.map(toBucket).filter((row): row is R2Bucket => row !== null)
 }
 

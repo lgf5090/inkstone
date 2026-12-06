@@ -153,12 +153,14 @@ describe('KV routes', () => {
     const saved = await send('PUT', `/${account.id}/kv/ns-1/values/hello`, {
       value: 'world',
       expiration_ttl: 120,
+      metadata: { owner: 'team' },
     })
     expect(saved.status).toBe(200)
     const putCall = calls.find((call) => call.method === 'PUT')
     expect(putCall?.body).toBe('world')
     expect(putCall?.query.get('expiration_ttl')).toBe('120')
     expect(putCall?.headers['Content-Type']).toBe('text/plain; charset=utf-8')
+    expect(putCall?.headers['CF-KV-Metadata']).toBe('{"owner":"team"}')
 
     const deleted = await send('DELETE', `/${account.id}/kv/ns-1/values/hello`)
     expect(deleted.status).toBe(200)

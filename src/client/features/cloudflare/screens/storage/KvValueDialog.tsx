@@ -18,6 +18,8 @@ export function KvValueDialog({
   namespaceId,
   editKey,
   initialValue,
+  initialExpiration,
+  initialMetadata,
   readOnly = false,
   onClose,
   onSaved,
@@ -27,6 +29,8 @@ export function KvValueDialog({
   namespaceId: string
   editKey: string | null
   initialValue: string
+  initialExpiration?: number
+  initialMetadata?: unknown
   readOnly?: boolean
   onClose: () => void
   onSaved: () => void
@@ -36,6 +40,7 @@ export function KvValueDialog({
   const [key, setKey] = useState('')
   const [value, setValue] = useState('')
   const [ttl, setTtl] = useState('')
+  const [metadataText, setMetadataText] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -44,21 +49,41 @@ export function KvValueDialog({
     setKey(editKey ?? '')
     setValue(initialValue)
     setTtl('')
+    setMetadataText(initialMetadata === undefined ? '' : JSON.stringify(initialMetadata, null, 2))
     setError('')
     setSaving(false)
-  }, [open, editKey, initialValue])
+  }, [open, editKey, initialValue, initialMetadata])
 
   const ttlNumber = ttl.trim() === '' ? undefined : Number(ttl)
   const ttlValid = ttlNumber === undefined || (Number.isInteger(ttlNumber) && ttlNumber >= 60)
   const canSave = key.trim().length > 0 && ttlValid && !saving && !readOnly
+  const ttlHint = initialExpiration !== undefined
+    ? t('cloudflare.storage.ttl_keep_hint', { time: new Date(initialExpiration * 1000).toLocaleString() })
+    : t('cloudflare.storage.ttl_placeholder')
 
   async function save(): Promise<void> {
     if (!canSave) return
     setSaving(true)
     setError('')
+    let metadata: unknown
+    if (metadataText.trim() !== '') {
+      try {
+        metadata = JSON.parse(metadataText)
+      } catch {
+        setError(t('cloudflare.storage.metadata_invalid'))
+        setSaving(false)
+        return
+      }
+    } else if (initialMetadata !== undefined) {
+      // Clearing the editor removes the metadata, rather than silently keeping the old object.
+      metadata = null
+    }
     try {
       await storageApi.putKvValue(accountId, namespaceId, key.trim(), value, {
-        ...(ttlNumber !== undefined ? { expiration_ttl: ttlNumber } : {}),
+        ...(ttlNumber !== undefined
+          ? { expiration_ttl: ttlNumber }
+          : (initialExpiration !== undefined ? { expiration: initialExpiration } : {})),
+        ...(metadata !== undefined ? { metadata } : {}),
       })
       toast({ title: t('cloudflare.storage.msg.kv_saved'), tone: 'success' })
       onSaved()
@@ -104,7 +129,7 @@ export function KvValueDialog({
             onChange={(event) => setValue(event.target.value)}
           />
         </Field>
-        <Field label={t('cloudflare.storage.ttl_seconds')} hint={t('cloudflare.storage.ttl_placeholder')}>
+        <Field label={t('cloudflare.storage.ttl_seconds')} hint={ttlHint}>
           <Input
             type="number"
             min={60}
@@ -112,6 +137,18 @@ export function KvValueDialog({
             invalid={!ttlValid}
             placeholder={t('cloudflare.storage.ttl_placeholder')}
             onChange={(event) => setTtl(event.target.value)}
+          />
+        </Field>
+        <Field
+          label={t('cloudflare.storage.metadata_label')}
+          hint={t('cloudflare.storage.metadata_hint')}
+        >
+          <Textarea
+            value={metadataText}
+            rows={4}
+            placeholder={t('cloudflare.storage.metadata_placeholder')}
+            className="max-h-40 overflow-y-auto font-mono text-[length:var(--text-12)]"
+            onChange={(event) => setMetadataText(event.target.value)}
           />
         </Field>
         {error && (

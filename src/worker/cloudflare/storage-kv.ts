@@ -159,7 +159,11 @@ export async function getKvValue(
 export interface KvValueWriteOptions {
   expiration?: number
   expirationTtl?: number
+  /** Stored beside the value; sent as Cloudflare's `CF-KV-Metadata` header. */
+  metadata?: unknown
 }
+
+const KV_METADATA_MAX_BYTES = 1024
 
 export async function putKvValue(
   auth: CloudflareAuth,
@@ -174,6 +178,13 @@ export async function putKvValue(
   if (options.expiration !== undefined && options.expirationTtl !== undefined) {
     throw ApiError.badRequest('Set either expiration or expiration_ttl, not both')
   }
+  let metadataHeader: string | null = null
+  if (options.metadata !== undefined) {
+    metadataHeader = JSON.stringify(options.metadata)
+    if (new TextEncoder().encode(metadataHeader).byteLength > KV_METADATA_MAX_BYTES) {
+      throw ApiError.badRequest('KV metadata may be at most 1024 bytes')
+    }
+  }
   const query = new URLSearchParams()
   if (options.expiration !== undefined) query.set('expiration', String(options.expiration))
   if (options.expirationTtl !== undefined) query.set('expiration_ttl', String(options.expirationTtl))
@@ -183,7 +194,10 @@ export async function putKvValue(
     `${namespacePath(cfAccountId, namespaceId)}/values/${encodeURIComponent(key)}${suffix}`,
     {
       method: 'PUT',
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        ...(metadataHeader ? { 'CF-KV-Metadata': metadataHeader } : {}),
+      },
       body: value,
     },
   )

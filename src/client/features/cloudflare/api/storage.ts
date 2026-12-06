@@ -173,7 +173,7 @@ export const storageApi = {
     namespaceId: string,
     key: string,
     value: string,
-    options: { expiration?: number; expiration_ttl?: number } = {},
+    options: { expiration?: number; expiration_ttl?: number; metadata?: unknown } = {},
   ) => cfRequest<{ saved: boolean }>(
     `${kvPath(accountId, namespaceId)}/values/${segment(key)}`,
     { method: 'PUT', body: { value, ...options }, timeoutMs: 60_000 },

@@ -44,7 +44,12 @@ export function KvPanel({ account }: { account: CloudflareAccount }) {
   const [selection, setSelection] = useState<Set<string>>(new Set())
   const [createOpen, setCreateOpen] = useState(false)
   const [valueOpen, setValueOpen] = useState(false)
-  const [editing, setEditing] = useState<{ key: string | null; value: string }>({ key: null, value: '' })
+  const [editing, setEditing] = useState<{
+    key: string | null
+    value: string
+    expiration?: number
+    metadata?: unknown
+  }>({ key: null, value: '' })
 
   const sort = useSort<KvKey>()
   const sortedKeys = useMemo(() => sort.sorted(keys), [sort, keys])
@@ -147,7 +152,7 @@ export function KvPanel({ account }: { account: CloudflareAccount }) {
     if (!selectedNs) return
     try {
       const data = await storageApi.getKvValue(account.id, selectedNs.id, row.name)
-      setEditing({ key: row.name, value: data.value })
+      setEditing({ key: row.name, value: data.value, expiration: row.expiration, metadata: row.metadata })
       setValueOpen(true)
     } catch (reason) {
       toast({ title: cfErrorText(reason), tone: 'danger' })
@@ -392,6 +397,8 @@ export function KvPanel({ account }: { account: CloudflareAccount }) {
           namespaceId={selectedNs.id}
           editKey={editing.key}
           initialValue={editing.value}
+          initialExpiration={editing.expiration}
+          initialMetadata={editing.metadata}
           readOnly={readOnly}
           onClose={() => setValueOpen(false)}
           onSaved={() => { void reloadKeys(prefix, false) }}
