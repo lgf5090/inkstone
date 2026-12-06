@@ -40,6 +40,7 @@ export function WorkerTable({
   onSettings,
   onLogs,
   onMetrics,
+  onVersions,
   onDelete,
   isDemo,
 }: {
@@ -52,6 +53,7 @@ export function WorkerTable({
   onSettings: (row: WorkerRow) => void
   onLogs: (row: WorkerRow) => void
   onMetrics: (row: WorkerRow) => void
+  onVersions: (row: WorkerRow) => void
   onDelete: (row: WorkerRow) => void
   isDemo: (accountId: string) => boolean
 }) {
@@ -105,6 +107,7 @@ export function WorkerTable({
                     onSettings={onSettings}
                     onLogs={onLogs}
                     onMetrics={onMetrics}
+                    onVersions={onVersions}
                     onDelete={onDelete}
                   />
                 </Td>
@@ -139,6 +142,7 @@ function WorkerRowActions({
   onSettings,
   onLogs,
   onMetrics,
+  onVersions,
   onDelete,
 }: {
   row: WorkerRow
@@ -147,6 +151,7 @@ function WorkerRowActions({
   onSettings: (row: WorkerRow) => void
   onLogs: (row: WorkerRow) => void
   onMetrics: (row: WorkerRow) => void
+  onVersions: (row: WorkerRow) => void
   onDelete: (row: WorkerRow) => void
 }) {
   const t = useCfT()
@@ -156,6 +161,7 @@ function WorkerRowActions({
   const items: MenuItem[] = [
     ...(row.type === 'worker'
       ? [
+        { id: 'versions', label: t('cloudflare.workers.table.versions_btn'), onSelect: () => onVersions(row) },
         { id: 'metrics', label: t('cloudflare.workers.table.metrics_btn'), onSelect: () => onMetrics(row) },
         { id: 'logs', label: t('cloudflare.workers.table.logs_btn'), onSelect: () => onLogs(row) },
       ]

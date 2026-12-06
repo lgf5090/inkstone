@@ -7082,6 +7082,9 @@ const allowed = new Map([
     "/**\n * The Workers table: one row per script or Pages project, with the account's usage beside it.\n *\n * Usage belongs to the account, not to a single script (Cloudflare reports it per account), so the\n * numbers repeat on each row of that account. The column headers say so by naming the deployment\n * count rather than a per-row deployment list.\n */",
     "/** Row controls: deploy and settings stay visible; the rest sit behind one menu. */",
   ]],
+  ["src/client/features/cloudflare/screens/workers/WorkerVersionsDialog.tsx", [
+    "/**\n * Worker versions and percentage deployments.\n *\n * A deployment names one or more versions; the percentages must total 100. The dialog therefore\n * keeps the current 100% version as the remainder whenever the target is rolled out to less than\n * everything, and a rollback is just a 100% deployment of the version that was serving before.\n */",
+  ]],
   ["src/client/features/command/CommandPalette.tsx", [
     "// The pointer already sits on its row; scrolling would move other rows under it and",
     "// re-trigger the highlight, so only keyboard movement scrolls.",
@@ -45040,6 +45043,7 @@ const allowed = new Map([
     "/**\n * A live tail: create Cloudflare's tail session, open the upstream WebSocket from this Worker and\n * bridge it to the browser's socket.\n *\n * The upstream is fetched as an HTTP upgrade (not a `wss://` URL), which is how the Worker runtime\n * connects to a WebSocket server. The tail URL already carries Cloudflare's one-time token; the\n * reader's own credential is only used to create and delete the session.\n */",
     "/* already closed */",
     "/* the tail stream is read-only */",
+    "/** A deployment is a set of version ids whose percentages must add up to exactly 100. */",
   ]],
   ["src/worker/routes/cloudflare/zero-trust.ts", [
     "/**\n * `/api/cloudflare/zero-trust` — Access applications, groups, service tokens, IdPs, the organization\n * and the device inventory.\n *\n * Writes are limited to applications, groups and service tokens; IdPs, the organization and device\n * policies are read-only because the account already has them configured and this panel has no\n * business rewriting them.\n */",

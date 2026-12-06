@@ -71,6 +71,24 @@ export interface WorkerDeployment {
   id?: string
   created_on?: string
   source?: string
+  strategy?: 'percentage'
+  versions?: Array<{ version_id: string; percentage: number }>
+  annotations?: { 'workers/message'?: string; 'workers/triggered_by'?: string }
+}
+
+export interface WorkerVersion {
+  id?: string
+  number?: number
+  metadata?: {
+    author_email?: string
+    created_on?: string
+    source?: string
+  }
+}
+
+export interface WorkerDeploymentVersion {
+  version_id: string
+  percentage: number
 }
 
 export interface WorkerRoute {
@@ -303,6 +321,20 @@ export const workersApi = {
     cfRequest<WorkerDeployment[] | { deployments?: WorkerDeployment[]; items?: WorkerDeployment[] }>(
       workerPath(accountId, name, '/deployments'),
     ),
+  getVersions: (accountId: string, name: string) =>
+    cfRequest<WorkerVersion[] | { versions?: WorkerVersion[]; items?: WorkerVersion[] }>(
+      workerPath(accountId, name, '/versions'),
+    ),
+  createDeployment: (
+    accountId: string,
+    name: string,
+    versions: WorkerDeploymentVersion[],
+    message?: string,
+  ) =>
+    cfRequest<WorkerDeployment>(workerPath(accountId, name, '/deployments'), {
+      method: 'POST',
+      body: { versions, ...(message ? { message } : {}) },
+    }),
 
   getSecrets: (accountId: string, name: string) =>
     cfRequest<WorkerSecret[]>(workerPath(accountId, name, '/secrets')),

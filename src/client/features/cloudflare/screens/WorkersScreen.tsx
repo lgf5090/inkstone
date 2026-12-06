@@ -28,6 +28,7 @@ import { PagesSettingsDrawer } from './workers/PagesSettingsDrawer'
 import { WorkerSettingsDrawer } from './workers/WorkerSettingsDrawer'
 import { WorkerMetricsDrawer } from './workers/WorkerMetricsDrawer'
 import { WorkerTable, formatCpuTime } from './workers/WorkerTable'
+import { WorkerVersionsDialog } from './workers/WorkerVersionsDialog'
 
 const FREE_DAILY_REQUESTS = 100_000
 
@@ -47,6 +48,7 @@ export function WorkersScreen() {
   const [settings, setSettings] = useState<WorkerRow | null>(null)
   const [logs, setLogs] = useState<WorkerRow | null>(null)
   const [metrics, setMetrics] = useState<WorkerRow | null>(null)
+  const [versions, setVersions] = useState<WorkerRow | null>(null)
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true)
@@ -304,6 +306,7 @@ export function WorkersScreen() {
               onSettings={setSettings}
               onLogs={setLogs}
               onMetrics={setMetrics}
+              onVersions={setVersions}
               onDelete={(row) => void deleteRow(row)}
               isDemo={isDemo}
             />
@@ -353,6 +356,17 @@ export function WorkersScreen() {
           accountId={metrics.accountId}
           name={metrics.name}
           onClose={() => setMetrics(null)}
+        />
+      )}
+
+      {versions && (
+        <WorkerVersionsDialog
+          key={`versions-${versions.accountId}-${versions.name}`}
+          open
+          accountId={versions.accountId}
+          name={versions.name}
+          onClose={() => setVersions(null)}
+          onChanged={() => void load()}
         />
       )}
 

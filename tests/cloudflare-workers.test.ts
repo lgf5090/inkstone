@@ -348,6 +348,94 @@ describe('Worker settings endpoints', () => {
   })
 })
 
+describe('Worker versions and percentage deployments', () => {
+  it('reads versions and deployment history through the account credential', async () => {
+    await seedAccount(bed, TEST_USER, { id: ACCOUNT_A, name: 'Alpha', token: 'token-a', accountId: 'cf-a' })
+    stubApi(({ method, path }) => {
+      if (method === 'GET' && path === '/accounts/cf-a/workers/scripts/demo/versions') {
+        return cfJson([{ id: 'v1'.padEnd(32, '0'), number: 1 }, { id: 'v2'.padEnd(32, '0'), number: 2 }])
+      }
+      if (method === 'GET' && path === '/accounts/cf-a/workers/scripts/demo/deployments') {
+        return cfJson({ deployments: [{ id: 'dep-1', versions: [{ version_id: 'v2'.padEnd(32, '0'), percentage: 100 }] }] })
+      }
+      return null
+    })
+
+    const versions = await json<Array<{ id: string; number: number }>>(await send('GET', `/${ACCOUNT_A}/workers/demo/versions`))
+    expect(versions.map((row) => row.number)).toEqual([1, 2])
+    const history = await json<{ deployments: Array<{ id: string }> }>(
+      await send('GET', `/${ACCOUNT_A}/workers/demo/deployments`),
+    )
+    expect(history.deployments[0]?.id).toBe('dep-1')
+    expect(calls.every((call) => call.token === 'token-a')).toBe(true)
+  })
+
+  it('creates a percentage deployment and audits the write', async () => {
+    await seedAccount(bed, TEST_USER, { id: ACCOUNT_A, name: 'Alpha', token: 'token-a', accountId: 'cf-a' })
+    stubApi(({ method, path }) => (
+      method === 'POST' && path === '/accounts/cf-a/workers/scripts/demo/deployments'
+        ? cfJson({ id: 'dep-2', versions: [{ version_id: '1'.repeat(8), percentage: 90 }] })
+        : null
+    ))
+    const response = await send('POST', `/${ACCOUNT_A}/workers/demo/deployments`, {
+      versions: [
+        { version_id: '1'.repeat(8), percentage: 90 },
+        { version_id: '2'.repeat(8), percentage: 10 },
+      ],
+      message: 'canary',
+    })
+    expect(response.status).toBe(201)
+    expect(await json<{ id: string }>(response)).toEqual({
+      id: 'dep-2',
+      versions: [{ version_id: '1'.repeat(8), percentage: 90 }],
+    })
+    const posted = calls.find((call) => call.method === 'POST')
+    expect(posted?.body).toEqual({
+      strategy: 'percentage',
+      versions: [
+        { version_id: '1'.repeat(8), percentage: 90 },
+        { version_id: '2'.repeat(8), percentage: 10 },
+      ],
+      annotations: { 'workers/message': 'canary' },
+    })
+    expect(await auditActions()).toEqual([{ action: 'workers.deployment.create', status: 'success' }])
+  })
+
+  it('rejects a split that does not total 100 before calling upstream', async () => {
+    await seedAccount(bed, TEST_USER, { id: ACCOUNT_A, name: 'Alpha', token: 'token-a', accountId: 'cf-a' })
+    stubApi()
+    const response = await send('POST', `/${ACCOUNT_A}/workers/demo/deployments`, {
+      versions: [{ version_id: '1'.repeat(8), percentage: 90 }],
+    })
+    expect(response.status).toBe(400)
+    expect(calls).toHaveLength(0)
+    expect(await auditActions()).toEqual([])
+  })
+
+  it('rejects a malformed version id', async () => {
+    await seedAccount(bed, TEST_USER, { id: ACCOUNT_A, name: 'Alpha', token: 'token-a', accountId: 'cf-a' })
+    stubApi()
+    const response = await send('POST', `/${ACCOUNT_A}/workers/demo/deployments`, {
+      versions: [{ version_id: '../../escape', percentage: 100 }],
+    })
+    expect(response.status).toBe(400)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('refuses to deploy on a demo account', async () => {
+    await seedAccount(bed, TEST_USER, { id: ACCOUNT_A, name: 'Alpha', token: 'token-a', accountId: 'cf-a' })
+    await bed.env.DB.prepare(
+      'INSERT INTO cloudflare_setting (user_id, key, value, updated_at) VALUES (?, ?, ?, ?)',
+    ).bind(TEST_USER, 'demo_account_ids', ACCOUNT_A, Date.now()).run()
+    stubApi()
+    const response = await send('POST', `/${ACCOUNT_A}/workers/demo/deployments`, {
+      versions: [{ version_id: '1'.repeat(8), percentage: 100 }],
+    })
+    expect(response.status).toBe(403)
+    expect(calls).toHaveLength(0)
+  })
+})
+
 describe('Pages endpoints', () => {
   it('reads and patches a project and its bindings', async () => {
     await seedAccount(bed, TEST_USER, { id: ACCOUNT_A, name: 'Alpha', token: 'token-a', accountId: 'cf-a' })

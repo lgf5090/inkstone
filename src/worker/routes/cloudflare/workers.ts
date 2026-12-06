@@ -316,6 +316,34 @@ async function readWorkerDeployments(account: LoadedAccount, name: string): Prom
   return body.result ?? []
 }
 
+async function readWorkerVersions(account: LoadedAccount, name: string): Promise<Record<string, unknown> | unknown[]> {
+  const body = await cfFetch<{ result?: Record<string, unknown> | unknown[] }>(account.auth, `${scriptPath(account, name)}/versions`)
+  return body.result ?? []
+}
+
+/** A deployment is a set of version ids whose percentages must add up to exactly 100. */
+function parseDeploymentVersions(value: unknown): Array<{ version_id: string; percentage: number }> {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw ApiError.badRequest('versions must be a non-empty array')
+  }
+  if (value.length > 10) throw ApiError.badRequest('A deployment may contain at most 10 versions')
+  const versions = value.map((raw) => {
+    const row = asRecord(raw)
+    const versionId = textOf(row.version_id).trim()
+    if (!/^[0-9a-f][0-9a-f-]{7,63}$/i.test(versionId)) {
+      throw ApiError.badRequest('Each version_id must be a Cloudflare version identifier')
+    }
+    const percentage = Number(row.percentage)
+    if (!Number.isInteger(percentage) || percentage < 0 || percentage > 100) {
+      throw ApiError.badRequest('Each percentage must be a whole number between 0 and 100')
+    }
+    return { version_id: versionId, percentage }
+  })
+  const total = versions.reduce((sum, row) => sum + row.percentage, 0)
+  if (total !== 100) throw ApiError.badRequest('The version percentages must add up to 100')
+  return versions
+}
+
 async function readPagesProject(account: LoadedAccount, name: string): Promise<Record<string, unknown> | unknown[] | null> {
   const cfId = account.row.cf_account_id ?? ''
   const body = await cfFetch<{ result?: Record<string, unknown> | unknown[] }>(
@@ -668,6 +696,41 @@ workersRouter.get('/:accountId/workers/:name/tail', async (c) => {
 workersRouter.get('/:accountId/workers/:name/deployments', async (c) => {
   const { account, name } = await workerTarget(c)
   return c.json(await readWorkerDeployments(account, name))
+})
+
+workersRouter.get('/:accountId/workers/:name/versions', async (c) => {
+  const { account, name } = await workerTarget(c)
+  return c.json(await readWorkerVersions(account, name))
+})
+
+workersRouter.post('/:accountId/workers/:name/deployments', async (c) => {
+  const { account, name } = await workerTarget(c)
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const body = await readBody(c)
+  const versions = parseDeploymentVersions(body.versions)
+  const message = textOf(body.message).trim().slice(0, 1000)
+  const userId = c.get('userId')
+  try {
+    const result = await cfFetch<{ result?: Record<string, unknown> }>(
+      account.auth,
+      `${scriptPath(account, name)}/deployments`,
+      {
+        method: 'POST',
+        body: {
+          strategy: 'percentage',
+          versions,
+          ...(message ? { annotations: { 'workers/message': message } } : {}),
+        },
+      },
+    )
+    await createAuditLog(c.env, userId, account.row.id, 'workers.deployment.create', name,
+      JSON.stringify({ versions, message }), 'success')
+    return c.json(result.result ?? {}, 201)
+  } catch (error) {
+    await createAuditLog(c.env, userId, account.row.id, 'workers.deployment.create', name,
+      errorText(error), 'error')
+    throw error
+  }
 })
 
 workersRouter.get('/:accountId/workers/:name/schedules', async (c) => {
