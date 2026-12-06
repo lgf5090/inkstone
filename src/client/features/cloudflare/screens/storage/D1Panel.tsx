@@ -24,6 +24,7 @@ import { useCfT } from '../../i18n'
 import { useSort } from '../../lib/sort'
 import {
   clampHistoryLimit,
+  historyScope,
   pushHistory,
   readHistory,
   readHistoryLimit,
@@ -92,12 +93,6 @@ export function D1Panel({ account }: { account: CloudflareAccount }) {
     [tables],
   )
 
-  useEffect(() => {
-    const limit = readHistoryLimit()
-    setHistoryLimit(limit)
-    setHistory(readHistory().slice(0, limit))
-  }, [])
-
   const loadDatabases = useCallback(async () => {
     setDbLoading(true)
     setDbError(null)
@@ -123,6 +118,14 @@ export function D1Panel({ account }: { account: CloudflareAccount }) {
   }, [loadDatabases])
 
   const selectedDbId = selectedDb?.id ?? null
+
+  const historyKey = selectedDbId ? historyScope(account.id, selectedDbId) : null
+
+  useEffect(() => {
+    const limit = readHistoryLimit()
+    setHistoryLimit(limit)
+    setHistory(historyKey ? readHistory(historyKey).slice(0, limit) : [])
+  }, [historyKey])
 
   const loadTables = useCallback(async (counts = false) => {
     if (!selectedDbId) {
@@ -156,9 +159,10 @@ export function D1Panel({ account }: { account: CloudflareAccount }) {
   }, [selectedDbId])
 
   function remember(sqlText: string): void {
+    if (!historyKey) return
     const next = pushHistory(history, sqlText, historyLimit)
     setHistory(next)
-    writeHistory(next, historyLimit)
+    writeHistory(historyKey, next, historyLimit)
   }
 
   async function execute(sqlText: string, allow: boolean): Promise<void> {
@@ -246,12 +250,12 @@ export function D1Panel({ account }: { account: CloudflareAccount }) {
     writeHistoryLimit(next)
     const trimmed = history.slice(0, next)
     setHistory(trimmed)
-    writeHistory(trimmed, next)
+    if (historyKey) writeHistory(historyKey, trimmed, next)
   }
 
   function clearHistory(): void {
     setHistory([])
-    writeHistory([], historyLimit)
+    if (historyKey) writeHistory(historyKey, [], historyLimit)
   }
 
   const meta = result?.meta

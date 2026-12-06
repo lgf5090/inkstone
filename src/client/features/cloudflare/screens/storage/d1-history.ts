@@ -11,10 +11,17 @@ export interface D1HistoryEntry {
 }
 
 const HISTORY_KEY = 'cloudflare:storage:d1-history'
+/** The pre-isolation key; removed on first read so a shared browser stops carrying old SQL. */
+const LEGACY_HISTORY_KEY = HISTORY_KEY
 const HISTORY_LIMIT_KEY = 'cloudflare:storage:d1-history-limit'
 const DEFAULT_LIMIT = 50
 const MIN_LIMIT = 5
 const MAX_LIMIT = 500
+
+/** History belongs to one account and database: switching either must not reveal the other's SQL. */
+export function historyScope(accountId: string, databaseId: string): string {
+  return `${HISTORY_KEY}:${accountId}:${databaseId}`
+}
 
 export function clampHistoryLimit(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_LIMIT
@@ -41,9 +48,10 @@ export function writeHistoryLimit(limit: number): void {
   }
 }
 
-export function readHistory(): D1HistoryEntry[] {
+export function readHistory(scope: string): D1HistoryEntry[] {
   try {
-    const raw = localStorage.getItem(HISTORY_KEY)
+    localStorage.removeItem(LEGACY_HISTORY_KEY)
+    const raw = localStorage.getItem(scope)
     if (!raw) return []
     const parsed = JSON.parse(raw) as unknown
     if (!Array.isArray(parsed)) return []
@@ -59,9 +67,9 @@ export function readHistory(): D1HistoryEntry[] {
   }
 }
 
-export function writeHistory(entries: readonly D1HistoryEntry[], limit: number): void {
+export function writeHistory(scope: string, entries: readonly D1HistoryEntry[], limit: number): void {
   try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(entries.slice(0, clampHistoryLimit(limit))))
+    localStorage.setItem(scope, JSON.stringify(entries.slice(0, clampHistoryLimit(limit))))
   } catch (error) {
     // Best-effort: the query result is already on screen, and a full quota must not hide it.
     console.warn('[inkstone] D1 history could not be stored:', error)
