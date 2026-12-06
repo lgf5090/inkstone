@@ -46,6 +46,65 @@ export interface AccessGroup {
   updatedAt: string
 }
 
+export interface AccessReusablePolicy {
+  id: string
+  name: string
+  decision: string
+  emails: string[]
+  appCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AccessPolicyInput {
+  name: string
+  decision: 'allow' | 'deny'
+  emails: string[]
+}
+
+/** A Gateway rule reduced to the fields the panel edits and displays. */
+export interface GatewayRule {
+  id: string
+  name: string
+  action: string
+  enabled: boolean
+  filters: string[]
+  traffic: string
+  description: string
+  precedence: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface GatewayRuleInput {
+  name: string
+  action: string
+  enabled: boolean
+  filters: string[]
+  traffic: string
+  description: string
+  precedence: number
+}
+
+/** A Gateway list without its item descriptions, which the panel does not edit. */
+export interface GatewayList {
+  id: string
+  name: string
+  type: string
+  description: string
+  count: number
+  items: string[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface GatewayListInput {
+  name: string
+  type: string
+  description: string
+  items: string[]
+}
+
 export interface IdentityProvider {
   id: string
   name: string
@@ -112,6 +171,62 @@ export function toAccessGroup(value: unknown): AccessGroup | null {
   const id = textOf(row.id)
   if (!id) return null
   return { id, name: textOf(row.name), createdAt: textOf(row.created_at), updatedAt: textOf(row.updated_at) }
+}
+
+function emailsFromRules(value: unknown): string[] {
+  return asArray(value)
+    .map((rule) => textOf(asRecord(asRecord(rule).email).email))
+    .filter((email) => email !== '')
+}
+
+export function toAccessReusablePolicy(value: unknown): AccessReusablePolicy | null {
+  const row = asRecord(value)
+  const id = textOf(row.id)
+  if (!id) return null
+  return {
+    id,
+    name: textOf(row.name),
+    decision: textOf(row.decision),
+    emails: emailsFromRules(row.include),
+    appCount: typeof row.app_count === 'number' ? row.app_count : 0,
+    createdAt: textOf(row.created_at),
+    updatedAt: textOf(row.updated_at),
+  }
+}
+
+export function toGatewayRule(value: unknown): GatewayRule | null {
+  const row = asRecord(value)
+  const id = textOf(row.id)
+  if (!id) return null
+  return {
+    id,
+    name: textOf(row.name),
+    action: textOf(row.action),
+    enabled: row.enabled === true,
+    filters: asArray(row.filters).map(textOf).filter((filter) => filter !== ''),
+    traffic: textOf(row.traffic),
+    description: textOf(row.description),
+    precedence: typeof row.precedence === 'number' ? row.precedence : 0,
+    createdAt: textOf(row.created_at),
+    updatedAt: textOf(row.updated_at),
+  }
+}
+
+export function toGatewayList(value: unknown): GatewayList | null {
+  const row = asRecord(value)
+  const id = textOf(row.id)
+  if (!id) return null
+  const items = asArray(row.items).map((item) => textOf(asRecord(item).value)).filter((item) => item !== '')
+  return {
+    id,
+    name: textOf(row.name),
+    type: textOf(row.type),
+    description: textOf(row.description),
+    count: typeof row.count === 'number' ? row.count : items.length,
+    items,
+    createdAt: textOf(row.created_at),
+    updatedAt: textOf(row.updated_at),
+  }
 }
 
 export function toIdentityProvider(value: unknown): IdentityProvider | null {
@@ -193,19 +308,28 @@ export async function listAppPolicies(
 export async function createAccessApp(
   auth: CloudflareAuth,
   accountId: string,
-  input: { name: string; domain: string; allowedEmail: string },
+  input: { name: string; domain: string; allowedEmail?: string; policyIds?: string[]; sessionDuration?: string },
 ): Promise<AccessApp> {
-  const email = input.allowedEmail.trim()
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    throw ApiError.badRequest('A valid email is required for the initial Access policy')
+  const policyIds = input.policyIds ?? []
+  const email = input.allowedEmail?.trim() ?? ''
+  if (policyIds.length === 0 && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw ApiError.badRequest('An existing Access policy or a valid email is required')
   }
-  const body = await cfFetch<{ result?: unknown }>(
+  const body: Record<string, unknown> = {
+    name: input.name,
+    domain: input.domain,
+    type: 'self_hosted',
+    ...(input.sessionDuration ? { session_duration: input.sessionDuration } : {}),
+    ...(policyIds.length > 0 ? { policies: policyIds.map((id) => ({ id })) } : {}),
+  }
+  const created = await cfFetch<{ result?: unknown }>(
     auth,
     `/accounts/${encodeURIComponent(accountId)}/access/apps`,
-    { method: 'POST', body: { name: input.name, domain: input.domain, type: 'self_hosted' } },
+    { method: 'POST', body },
   )
-  const app = toAccessApp(body.result)
+  const app = toAccessApp(created.result)
   if (!app) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare created an application without answering with it')
+  if (policyIds.length > 0) return app
   try {
     await cfFetch(
       auth,
@@ -232,6 +356,32 @@ export async function createAccessApp(
     }
     throw error
   }
+  return app
+}
+
+export async function updateAccessApp(
+  auth: CloudflareAuth,
+  accountId: string,
+  appId: string,
+  changes: { name?: string; domain?: string; sessionDuration?: string },
+): Promise<AccessApp> {
+  const path = `/accounts/${encodeURIComponent(accountId)}/access/apps/${encodeURIComponent(appId)}`
+  const current = await cfFetch<{ result?: unknown }>(auth, path)
+  const row = asRecord(current.result)
+  const domain = changes.domain ?? textOf(row.domain)
+  const type = textOf(row.type) || 'self_hosted'
+  if (!domain) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare did not answer with the application domain')
+  const body = await cfFetch<{ result?: unknown }>(auth, path, {
+    method: 'PUT',
+    body: {
+      name: changes.name ?? textOf(row.name),
+      domain,
+      type,
+      ...(changes.sessionDuration !== undefined ? { session_duration: changes.sessionDuration } : {}),
+    },
+  })
+  const app = toAccessApp(body.result)
+  if (!app) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare updated an application without answering with it')
   return app
 }
 
@@ -328,4 +478,186 @@ export async function listDevicePolicies(auth: CloudflareAuth, accountId: string
     `/accounts/${encodeURIComponent(accountId)}/devices/policies`,
   )
   return asArray(body.result).map(toDevicePolicy).filter((row): row is DevicePolicy => row !== null)
+}
+
+export async function listAccessReusablePolicies(
+  auth: CloudflareAuth,
+  accountId: string,
+): Promise<AccessReusablePolicy[]> {
+  const body = await cfFetch<{ result?: unknown[] }>(auth, `/accounts/${encodeURIComponent(accountId)}/access/policies`)
+  return asArray(body.result)
+    .map(toAccessReusablePolicy)
+    .filter((row): row is AccessReusablePolicy => row !== null)
+}
+
+function policyInclude(emails: string[]): Array<{ email: { email: string } }> {
+  return emails.map((email) => ({ email: { email } }))
+}
+
+export async function createAccessReusablePolicy(
+  auth: CloudflareAuth,
+  accountId: string,
+  input: AccessPolicyInput,
+): Promise<AccessReusablePolicy> {
+  const body = await cfFetch<{ result?: unknown }>(
+    auth,
+    `/accounts/${encodeURIComponent(accountId)}/access/policies`,
+    {
+      method: 'POST',
+      body: { name: input.name, decision: input.decision, include: policyInclude(input.emails) },
+    },
+  )
+  const policy = toAccessReusablePolicy(body.result)
+  if (!policy) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare created a policy without answering with it')
+  return policy
+}
+
+export async function updateAccessReusablePolicy(
+  auth: CloudflareAuth,
+  accountId: string,
+  policyId: string,
+  input: AccessPolicyInput,
+): Promise<AccessReusablePolicy> {
+  const path = `/accounts/${encodeURIComponent(accountId)}/access/policies/${encodeURIComponent(policyId)}`
+  const current = await cfFetch<{ result?: unknown }>(auth, path)
+  const row = asRecord(current.result)
+  const keptRules = asArray(row.include)
+    .filter((rule) => textOf(asRecord(asRecord(rule).email).email) === '')
+  const payload: Record<string, unknown> = {
+    ...row,
+    name: input.name,
+    decision: input.decision,
+    include: [...keptRules, ...policyInclude(input.emails)],
+  }
+  for (const key of ['id', 'account_id', 'created_at', 'updated_at', 'app_count']) delete payload[key]
+  const body = await cfFetch<{ result?: unknown }>(auth, path, { method: 'PUT', body: payload })
+  const policy = toAccessReusablePolicy(body.result)
+  if (!policy) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare updated a policy without answering with it')
+  return policy
+}
+
+export async function deleteAccessReusablePolicy(
+  auth: CloudflareAuth,
+  accountId: string,
+  policyId: string,
+): Promise<void> {
+  await cfFetch(auth, `/accounts/${encodeURIComponent(accountId)}/access/policies/${encodeURIComponent(policyId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export async function listGatewayRules(auth: CloudflareAuth, accountId: string): Promise<GatewayRule[]> {
+  const body = await cfFetch<{ result?: unknown[] }>(auth, `/accounts/${encodeURIComponent(accountId)}/gateway/rules`)
+  return asArray(body.result).map(toGatewayRule).filter((row): row is GatewayRule => row !== null)
+}
+
+export async function createGatewayRule(
+  auth: CloudflareAuth,
+  accountId: string,
+  input: GatewayRuleInput,
+): Promise<GatewayRule> {
+  const body = await cfFetch<{ result?: unknown }>(
+    auth,
+    `/accounts/${encodeURIComponent(accountId)}/gateway/rules`,
+    {
+      method: 'POST',
+      body: {
+        name: input.name,
+        action: input.action,
+        enabled: input.enabled,
+        traffic: input.traffic,
+        description: input.description,
+        precedence: input.precedence,
+        ...(input.filters.length > 0 ? { filters: input.filters } : {}),
+      },
+    },
+  )
+  const rule = toGatewayRule(body.result)
+  if (!rule) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare created a Gateway rule without answering with it')
+  return rule
+}
+
+export async function updateGatewayRule(
+  auth: CloudflareAuth,
+  accountId: string,
+  ruleId: string,
+  input: GatewayRuleInput,
+): Promise<GatewayRule> {
+  const path = `/accounts/${encodeURIComponent(accountId)}/gateway/rules/${encodeURIComponent(ruleId)}`
+  const current = await cfFetch<{ result?: unknown }>(auth, path)
+  const payload: Record<string, unknown> = {
+    ...asRecord(current.result),
+    name: input.name,
+    action: input.action,
+    enabled: input.enabled,
+    traffic: input.traffic,
+    description: input.description,
+    precedence: input.precedence,
+    filters: input.filters,
+  }
+  for (const key of ['id', 'created_at', 'updated_at', 'deleted_at', 'read_only', 'version']) delete payload[key]
+  const body = await cfFetch<{ result?: unknown }>(auth, path, { method: 'PUT', body: payload })
+  const rule = toGatewayRule(body.result)
+  if (!rule) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare updated a Gateway rule without answering with it')
+  return rule
+}
+
+export async function deleteGatewayRule(auth: CloudflareAuth, accountId: string, ruleId: string): Promise<void> {
+  await cfFetch(auth, `/accounts/${encodeURIComponent(accountId)}/gateway/rules/${encodeURIComponent(ruleId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export async function listGatewayLists(auth: CloudflareAuth, accountId: string): Promise<GatewayList[]> {
+  const body = await cfFetch<{ result?: unknown[] }>(auth, `/accounts/${encodeURIComponent(accountId)}/gateway/lists`)
+  return asArray(body.result).map(toGatewayList).filter((row): row is GatewayList => row !== null)
+}
+
+export async function createGatewayList(
+  auth: CloudflareAuth,
+  accountId: string,
+  input: GatewayListInput,
+): Promise<GatewayList> {
+  const body = await cfFetch<{ result?: unknown }>(
+    auth,
+    `/accounts/${encodeURIComponent(accountId)}/gateway/lists`,
+    {
+      method: 'POST',
+      body: {
+        name: input.name,
+        type: input.type,
+        description: input.description,
+        ...(input.items.length > 0 ? { items: input.items.map((value) => ({ value })) } : {}),
+      },
+    },
+  )
+  const list = toGatewayList(body.result)
+  if (!list) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare created a Gateway list without answering with it')
+  return list
+}
+
+export async function updateGatewayList(
+  auth: CloudflareAuth,
+  accountId: string,
+  listId: string,
+  input: GatewayListInput,
+): Promise<GatewayList> {
+  const path = `/accounts/${encodeURIComponent(accountId)}/gateway/lists/${encodeURIComponent(listId)}`
+  const body = await cfFetch<{ result?: unknown }>(auth, path, {
+    method: 'PUT',
+    body: {
+      name: input.name,
+      description: input.description,
+      ...(input.items.length > 0 ? { items: input.items.map((value) => ({ value })) } : {}),
+    },
+  })
+  const list = toGatewayList(body.result)
+  if (!list) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare updated a Gateway list without answering with it')
+  return list
+}
+
+export async function deleteGatewayList(auth: CloudflareAuth, accountId: string, listId: string): Promise<void> {
+  await cfFetch(auth, `/accounts/${encodeURIComponent(accountId)}/gateway/lists/${encodeURIComponent(listId)}`, {
+    method: 'DELETE',
+  })
 }

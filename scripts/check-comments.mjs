@@ -7085,6 +7085,15 @@ const allowed = new Map([
   ["src/client/features/cloudflare/screens/workers/WorkerVersionsDialog.tsx", [
     "/**\n * Worker versions and percentage deployments.\n *\n * A deployment names one or more versions; the percentages must total 100. The dialog therefore\n * keeps the current 100% version as the remainder whenever the target is rolled out to less than\n * everything, and a rollback is just a 100% deployment of the version that was serving before.\n */",
   ]],
+  ["src/client/features/cloudflare/screens/zero-trust/GatewayListsPanel.tsx", [
+    "/**\n * Zero Trust Gateway lists: reusable value sets referenced by Gateway rules.\n *\n * The panel treats the list as a name, a type, a description and one value per line. Item\n * descriptions are not editable here and travel through the server untouched when the list is\n * rewritten, so a dashboard-authored description is not lost by an edit from this screen.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/zero-trust/GatewayRulesPanel.tsx", [
+    "/**\n * Zero Trust Gateway rules: the ordering-sensitive policies that allow, block or inspect traffic.\n *\n * The panel edits name, action, filter layer, wirefilter expression, description, precedence and the\n * enabled flag. Updating keeps every other field the upstream rule carries because the server merges\n * the rule it read before writing.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/zero-trust/PoliciesPanel.tsx", [
+    "/**\n * Reusable Access policies: the account-level rules an application references by id.\n *\n * The editor only touches name, decision and email rules. Everything else the upstream policy\n * carries is preserved by the server, so an edit here cannot silently drop device posture or\n * approval settings configured in the Cloudflare dashboard.\n */",
+  ]],
   ["src/client/features/command/CommandPalette.tsx", [
     "// The pointer already sits on its row; scrolling would move other rows under it and",
     "// re-trigger the highlight, so only keyboard movement scrolls.",
@@ -41502,6 +41511,8 @@ const allowed = new Map([
   ]],
   ["src/worker/cloudflare/zero-trust.ts", [
     "/**\n * Zero Trust (Access) reads and the three create/delete pairs this screen exposes.\n *\n * Access applications, groups and service tokens are account-scoped. Identity providers, the\n * organization and device policies are read-only here: the account already has one IdP, one\n * organization and a default WARP policy, and the panel must not rewrite them.\n */",
+    "/** A Gateway rule reduced to the fields the panel edits and displays. */",
+    "/** A Gateway list without its item descriptions, which the panel does not edit. */",
   ]],
   ["src/worker/db/fts.ts", [
     "/**\n * Queues every live note for re-indexing in one statement. Rebuilding in the request path\n * costs ~3 round trips per 50 notes (600 trips for 10k notes) plus a full-text tokenize\n * pass, which cannot finish inside one invocation; the queue drains in the background.\n */",

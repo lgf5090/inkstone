@@ -6,9 +6,9 @@
  * panel must not rewrite configuration that was set up outside it.
  */
 import { useEffect, useState } from 'react'
-import { Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { CloudflareAccount } from '@shared/cloudflare/model'
-import { Field, Input } from '../../../components/form'
+import { Checkbox, Field, Input } from '../../../components/form'
 import { LoadingBlock } from '../../../components/feedback'
 import { Modal, confirm } from '../../../components/overlay'
 import { Badge, Button, IconButton } from '../../../components/primitives'
@@ -24,6 +24,7 @@ import {
   type AccessGroup,
   type AccessOrganization,
   type AccessPolicy,
+  type AccessReusablePolicy,
   type DevicePolicy,
   type IdentityProvider,
   type ServiceToken,
@@ -31,15 +32,21 @@ import {
 import { useCfT, type CloudflareMessageKey } from '../i18n'
 import { TBody, Table, TableScroll, Td, THead, Th, Tr } from '../components/Table'
 import { Panel, PanelEmpty, PanelError } from './dashboard/Panel'
+import { GatewayListsPanel } from './zero-trust/GatewayListsPanel'
+import { GatewayRulesPanel } from './zero-trust/GatewayRulesPanel'
+import { PoliciesPanel } from './zero-trust/PoliciesPanel'
 
-type ZeroTrustTab = 'apps' | 'groups' | 'tokens' | 'providers' | 'devices'
+type ZeroTrustTab = 'apps' | 'policies' | 'groups' | 'tokens' | 'providers' | 'devices' | 'gateway-rules' | 'gateway-lists'
 
 const TABS: readonly { value: ZeroTrustTab; labelKey: CloudflareMessageKey }[] = [
   { value: 'apps', labelKey: 'cloudflare.zt.tabs.apps' },
+  { value: 'policies', labelKey: 'cloudflare.zt.tabs.policies' },
   { value: 'groups', labelKey: 'cloudflare.zt.tabs.groups' },
   { value: 'tokens', labelKey: 'cloudflare.zt.tabs.tokens' },
   { value: 'providers', labelKey: 'cloudflare.zt.tabs.providers' },
   { value: 'devices', labelKey: 'cloudflare.zt.tabs.devices' },
+  { value: 'gateway-rules', labelKey: 'cloudflare.zt.tabs.gateway_rules' },
+  { value: 'gateway-lists', labelKey: 'cloudflare.zt.tabs.gateway_lists' },
 ]
 
 function AppsPanel({ accountId, readOnly }: { accountId: string; readOnly: boolean }) {
@@ -54,6 +61,14 @@ function AppsPanel({ accountId, readOnly }: { accountId: string; readOnly: boole
   const [name, setName] = useState('')
   const [domain, setDomain] = useState('')
   const [allowedEmail, setAllowedEmail] = useState('')
+  const [sessionDuration, setSessionDuration] = useState('')
+  const [policyOptions, setPolicyOptions] = useState<AccessReusablePolicy[]>([])
+  const [policyLoadError, setPolicyLoadError] = useState<string | null>(null)
+  const [selectedPolicies, setSelectedPolicies] = useState<string[]>([])
+  const [editing, setEditing] = useState<AccessApp | null>(null)
+  const [editName, setEditName] = useState('')
+  const [editDomain, setEditDomain] = useState('')
+  const [editSession, setEditSession] = useState('')
   const [detail, setDetail] = useState<AccessApp | null>(null)
   const [policies, setPolicies] = useState<AccessPolicy[] | null>(null)
   const [policyError, setPolicyError] = useState<string | null>(null)
@@ -62,10 +77,15 @@ function AppsPanel({ accountId, readOnly }: { accountId: string; readOnly: boole
     let cancelled = false
     setLoading(true)
     setError(null)
+    setPolicyOptions([])
+    setSelectedPolicies([])
     zeroTrustApi.apps(accountId)
       .then((body) => { if (!cancelled) setApps(body.apps) })
       .catch((reason: unknown) => { if (!cancelled) setError(cfErrorText(reason)) })
       .finally(() => { if (!cancelled) setLoading(false) })
+    zeroTrustApi.policies(accountId)
+      .then((body) => { if (!cancelled) { setPolicyOptions(body.policies); setPolicyLoadError(null) } })
+      .catch((reason: unknown) => { if (!cancelled) setPolicyLoadError(cfErrorText(reason)) })
     return () => { cancelled = true }
   }, [accountId, nonce])
 
@@ -82,20 +102,62 @@ function AppsPanel({ accountId, readOnly }: { accountId: string; readOnly: boole
 
   async function create(): Promise<void> {
     if (busy) return
+    if (!name.trim() || !domain.trim()) return
+    if (selectedPolicies.length === 0 && !allowedEmail.trim()) return
     setBusy(true)
     try {
-      await zeroTrustApi.createApp(accountId, name.trim(), domain.trim(), allowedEmail.trim())
+      await zeroTrustApi.createApp(accountId, {
+        name: name.trim(),
+        domain: domain.trim(),
+        allowedEmail: selectedPolicies.length === 0 ? allowedEmail.trim() : undefined,
+        policyIds: selectedPolicies,
+        sessionDuration: sessionDuration.trim() || undefined,
+      })
       toast({ title: tcf('cloudflare.zt.apps.created'), tone: 'success' })
       setCreateOpen(false)
       setName('')
       setDomain('')
       setAllowedEmail('')
+      setSessionDuration('')
+      setSelectedPolicies([])
       setNonce((value) => value + 1)
     } catch (reason) {
       toast({ title: uiT('common.action_failed'), description: cfErrorText(reason), tone: 'danger' })
     } finally {
       setBusy(false)
     }
+  }
+
+  function openEdit(app: AccessApp): void {
+    setEditing(app)
+    setEditName(app.name)
+    setEditDomain(app.domain)
+    setEditSession(app.sessionDuration)
+  }
+
+  async function saveEdit(): Promise<void> {
+    if (busy || !editing || !editName.trim()) return
+    setBusy(true)
+    try {
+      await zeroTrustApi.updateApp(accountId, editing.id, {
+        name: editName.trim(),
+        domain: editDomain.trim() || undefined,
+        sessionDuration: editSession.trim() || undefined,
+      })
+      toast({ title: tcf('cloudflare.zt.apps.updated'), tone: 'success' })
+      setEditing(null)
+      setNonce((value) => value + 1)
+    } catch (reason) {
+      toast({ title: uiT('common.action_failed'), description: cfErrorText(reason), tone: 'danger' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function togglePolicy(policyId: string, next: boolean): void {
+    setSelectedPolicies((current) => (
+      next ? [...current, policyId] : current.filter((id) => id !== policyId)
+    ))
   }
 
   async function remove(app: AccessApp): Promise<void> {
@@ -154,6 +216,9 @@ function AppsPanel({ accountId, readOnly }: { accountId: string; readOnly: boole
                   <Td sticky>
                     <div className="flex items-center gap-1">
                       <Button size="sm" variant="ghost" onClick={() => void openDetail(app)}>{tcf('cloudflare.zt.detail')}</Button>
+                      <IconButton label={tcf('cloudflare.zt.edit')} size="sm" variant="ghost" disabled={readOnly || busy} onClick={() => openEdit(app)}>
+                        <Pencil size={14} />
+                      </IconButton>
                       <IconButton label={tcf('cloudflare.zt.delete')} size="sm" variant="ghost" disabled={readOnly || busy} onClick={() => void remove(app)}>
                         <Trash2 size={14} />
                       </IconButton>
@@ -170,10 +235,17 @@ function AppsPanel({ accountId, readOnly }: { accountId: string; readOnly: boole
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title={tcf('cloudflare.zt.apps.create')}
+        width={680}
         footer={(
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>{uiT('common.cancel')}</Button>
-            <Button loading={busy} disabled={!name.trim() || !domain.trim() || !allowedEmail.trim()} onClick={() => void create()}>{tcf('cloudflare.zt.create')}</Button>
+            <Button
+              loading={busy}
+              disabled={!name.trim() || !domain.trim() || (selectedPolicies.length === 0 && !allowedEmail.trim())}
+              onClick={() => void create()}
+            >
+              {tcf('cloudflare.zt.create')}
+            </Button>
           </div>
         )}
       >
@@ -184,8 +256,61 @@ function AppsPanel({ accountId, readOnly }: { accountId: string; readOnly: boole
           <Field label={tcf('cloudflare.zt.apps.domain')} hint={tcf('cloudflare.zt.apps.domain_hint')} required>
             <Input value={domain} onChange={(event) => setDomain(event.target.value)} autoComplete="off" placeholder="zt-test.example.com" />
           </Field>
-          <Field label={tcf('cloudflare.zt.apps.allowed_email')} hint={tcf('cloudflare.zt.apps.allowed_email_hint')} required>
-            <Input value={allowedEmail} onChange={(event) => setAllowedEmail(event.target.value)} autoComplete="email" placeholder={tcf('cloudflare.zt.apps.allowed_email_placeholder')} />
+          <Field label={tcf('cloudflare.zt.apps.session')} hint={tcf('cloudflare.zt.apps.session_hint')}>
+            <Input value={sessionDuration} onChange={(event) => setSessionDuration(event.target.value)} autoComplete="off" placeholder="24h" />
+          </Field>
+          <div className="rounded-[var(--r-sm)] border border-[var(--border-subtle)] p-3">
+            <p className="mb-1 text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{tcf('cloudflare.zt.apps.policy_select')}</p>
+            <p className="mb-2 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{tcf('cloudflare.zt.apps.policy_select_hint')}</p>
+            {policyLoadError ? (
+              <p role="alert" className="text-[length:var(--text-11-5)] text-[var(--danger)]">
+                {tcf('cloudflare.zt.apps.policy_load_failed', { error: policyLoadError })}
+              </p>
+            ) : policyOptions.length === 0 ? (
+              <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{tcf('cloudflare.zt.apps.no_policies_available')}</p>
+            ) : (
+              <div className="flex flex-col gap-1">
+                {policyOptions.map((policy) => (
+                  <Checkbox
+                    key={policy.id}
+                    checked={selectedPolicies.includes(policy.id)}
+                    onChange={(next) => togglePolicy(policy.id, next)}
+                    label={`${policy.name} · ${policy.decision} · ${policy.emails.join(', ')}`}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+          {selectedPolicies.length === 0 ? (
+            <Field label={tcf('cloudflare.zt.apps.allowed_email')} hint={tcf('cloudflare.zt.apps.allowed_email_hint')} required>
+              <Input value={allowedEmail} onChange={(event) => setAllowedEmail(event.target.value)} autoComplete="email" placeholder={tcf('cloudflare.zt.apps.allowed_email_placeholder')} />
+            </Field>
+          ) : null}
+        </div>
+      </Modal>
+
+      <Modal
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        title={tcf('cloudflare.zt.apps.edit')}
+        footer={(
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="secondary" onClick={() => setEditing(null)}>{uiT('common.cancel')}</Button>
+            <Button loading={busy} disabled={!editName.trim() || !editDomain.trim()} onClick={() => void saveEdit()}>
+              {tcf('cloudflare.zt.save')}
+            </Button>
+          </div>
+        )}
+      >
+        <div className="grid grid-cols-1 gap-3">
+          <Field label={tcf('cloudflare.zt.apps.name')} required>
+            <Input value={editName} onChange={(event) => setEditName(event.target.value)} maxLength={128} />
+          </Field>
+          <Field label={tcf('cloudflare.zt.apps.domain')} hint={tcf('cloudflare.zt.apps.domain_hint')} required>
+            <Input value={editDomain} onChange={(event) => setEditDomain(event.target.value)} autoComplete="off" />
+          </Field>
+          <Field label={tcf('cloudflare.zt.apps.session')} hint={tcf('cloudflare.zt.apps.session_hint')}>
+            <Input value={editSession} onChange={(event) => setEditSession(event.target.value)} autoComplete="off" placeholder="24h" />
           </Field>
         </div>
       </Modal>
@@ -687,10 +812,13 @@ export function ZeroTrustScreen() {
       </div>
 
       {tab === 'apps' ? <AppsPanel accountId={accountId} readOnly={readOnly} /> : null}
+      {tab === 'policies' ? <PoliciesPanel accountId={accountId} readOnly={readOnly} /> : null}
       {tab === 'groups' ? <GroupsPanel accountId={accountId} readOnly={readOnly} /> : null}
       {tab === 'tokens' ? <TokensPanel accountId={accountId} readOnly={readOnly} /> : null}
       {tab === 'providers' ? <ProvidersPanel accountId={accountId} /> : null}
       {tab === 'devices' ? <DevicesPanel accountId={accountId} /> : null}
+      {tab === 'gateway-rules' ? <GatewayRulesPanel accountId={accountId} readOnly={readOnly} /> : null}
+      {tab === 'gateway-lists' ? <GatewayListsPanel accountId={accountId} readOnly={readOnly} /> : null}
     </div>
   )
 }
