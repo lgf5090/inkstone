@@ -195,7 +195,7 @@ dnsRouter.post('/domains/:domain/records', async (c) => {
     account.row.id,
     'create_dns',
     zoneName,
-    `${input.type} ${input.name} → ${input.content}`,
+    `${input.type} ${input.name}`,
     'success',
   )
   return c.json(toDnsRecord(response.result), 201)
@@ -221,7 +221,7 @@ dnsRouter.put('/domains/:domain/records/:id', async (c) => {
     account.row.id,
     'update_dns',
     zoneName,
-    `${input.type} ${input.name} → ${input.content}`,
+    `${input.type} ${input.name}`,
     'success',
   )
   return c.json(toDnsRecord(response.result))

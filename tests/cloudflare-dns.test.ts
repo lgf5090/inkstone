@@ -244,6 +244,10 @@ describe('DNS records', () => {
     const create = calls.find((call) => call.method === 'POST' && call.path === '/zones/zone-a/dns_records')
     expect(create?.body).toEqual({ type: 'A', name: 'www', content: '203.0.113.10', ttl: 120, proxied: true })
     expect(await auditActions()).toEqual(['create_dns'])
+    const audit = await bed.env.DB.prepare(
+      "SELECT detail FROM cloudflare_log WHERE user_id = ? AND action = 'create_dns' ORDER BY rowid DESC LIMIT 1",
+    ).bind(TEST_USER).first<{ detail: string }>()
+    expect(audit?.detail).toBe('A www')
   })
 
   it('rejects malformed records before calling Cloudflare', async () => {

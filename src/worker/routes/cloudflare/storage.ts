@@ -60,7 +60,7 @@ import {
   writeR2CorsPolicy,
   writeR2LifecycleRules,
 } from '../../cloudflare/storage-r2'
-import { isDestructiveSql, isWriteSql } from '../../../shared/cloudflare/sql-utils'
+import { isDestructiveSql, isWriteSql, summarizeSqlForAudit } from '../../../shared/cloudflare/sql-utils'
 
 export const storageRouter = new Hono<AppBindings>()
 
@@ -317,7 +317,13 @@ storageRouter.post('/:accountId/d1/:dbId/query', async (c) => {
   if (writes) await assertNotDemo(c.env, c.get('userId'), row.id)
   const result = await runD1Query(auth, cfAccountId, dbId, body.sql)
   if (writes) {
-    await audit(c, row.id, 'd1_write', dbId, body.sql.slice(0, 300))
+    await audit(
+      c,
+      row.id,
+      'd1_write',
+      dbId,
+      `${summarizeSqlForAudit(body.sql)}; rows=${result.meta.changes ?? 0}`,
+    )
   }
   return c.json(result)
 })

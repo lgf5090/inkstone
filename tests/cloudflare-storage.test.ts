@@ -290,6 +290,10 @@ describe('D1 routes', () => {
       meta: { duration: 3, rows_written: 1 },
     })
     expect(await auditActions()).toContain('d1_write')
+    const writeAudit = await bed.env.DB.prepare(
+      "SELECT detail FROM cloudflare_log WHERE user_id = ? AND action = 'd1_write' ORDER BY rowid DESC LIMIT 1",
+    ).bind(TEST_USER).first<{ detail: string }>()
+    expect(writeAudit?.detail).toBe('INSERT notes; rows=0')
 
     const before = calls.length
     for (const sql of ['DROP TABLE notes', 'DELETE FROM notes', 'UPDATE notes SET title = 1']) {

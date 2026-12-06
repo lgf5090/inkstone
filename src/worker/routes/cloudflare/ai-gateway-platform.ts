@@ -409,7 +409,10 @@ aiGatewayPlatformRouter.post('/accounts/:id/gateways', async (c) => {
     await createPlatformGateway(auth, row.cf_account_id, params)
     const readBack = await getPlatformGateway(auth, row.cf_account_id, params.id).catch(() => null)
     if (!readBack) {
-      await deletePlatformGateway(auth, row.cf_account_id, params.id).catch(() => undefined)
+      // The create succeeded upstream but cannot be read back; remove it and surface the failure.
+      await deletePlatformGateway(auth, row.cf_account_id, params.id).catch((error) => {
+        console.warn('[inkstone] AI Gateway create rollback failed:', (error as Error)?.message)
+      })
       throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare reported success but the gateway is not readable')
     }
     await createAuditLog(c.env, userId, row.id, 'ai_gateway.gateway.create', params.id,
@@ -439,8 +442,9 @@ aiGatewayPlatformRouter.put('/accounts/:id/gateways/:gatewayId', async (c) => {
       'rate_limiting_limit', 'rate_limiting_technique', 'authentication', 'byok_only', 'retry_max_attempts',
       'retry_delay', 'retry_backoff']
     if (!configMatches(readBack, written, keys)) {
+      // Best effort: report the read-back failure even when the rollback itself also fails.
       await updatePlatformGateway(auth, row.cf_account_id, gatewayId, snapshotParams(before, row.cf_account_id))
-        .catch(() => undefined)
+        .catch((error) => { console.warn('[inkstone] AI Gateway config rollback failed:', (error as Error)?.message) })
       throw new ApiError(502, 'cloudflare_upstream', 'The gateway config did not read back as written; it was rolled back')
     }
     await createAuditLog(c.env, userId, row.id, 'ai_gateway.gateway.update', gatewayId,
@@ -476,8 +480,9 @@ aiGatewayPlatformRouter.put('/accounts/:id/gateways/:gatewayId/spend-limits', as
     await updatePlatformGateway(auth, row.cf_account_id, gatewayId, params)
     const readBack = await getPlatformGateway(auth, row.cf_account_id, gatewayId)
     if (!spendLimitsMatch(readBack.spend_limits, spendLimits)) {
+      // Best effort: the mismatch is what the caller must see, with or without a clean rollback.
       await updatePlatformGateway(auth, row.cf_account_id, gatewayId, snapshotParams(before, row.cf_account_id))
-        .catch(() => undefined)
+        .catch((error) => { console.warn('[inkstone] AI Gateway spend-limit rollback failed:', (error as Error)?.message) })
       throw new ApiError(502, 'cloudflare_upstream', 'The spend limits did not read back as written; they were rolled back')
     }
     await createAuditLog(c.env, userId, row.id, 'ai_gateway.billing.spend_limits', gatewayId,
@@ -541,7 +546,10 @@ aiGatewayPlatformRouter.post('/accounts/:id/gateways/:gatewayId/routes', async (
     const created = await createPlatformRoute(auth, row.cf_account_id, gatewayId, { name, elements })
     const after = await listPlatformRoutes(auth, row.cf_account_id, gatewayId)
     if (!after.some((route) => route.id === created.id)) {
-      await deletePlatformRoute(auth, row.cf_account_id, gatewayId, created.id).catch(() => undefined)
+      // Best effort: the read-back mismatch is the error to report, not a failed cleanup.
+      await deletePlatformRoute(auth, row.cf_account_id, gatewayId, created.id).catch((error) => {
+        console.warn('[inkstone] AI Gateway route cleanup failed:', (error as Error)?.message)
+      })
       throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare reported success but the route is not listed')
     }
     await createAuditLog(c.env, userId, row.id, 'ai_gateway.route.create', `${gatewayId}/${created.id}`,

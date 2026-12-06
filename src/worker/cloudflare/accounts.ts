@@ -318,7 +318,10 @@ export async function createAccount(
       )
       .run()
   } catch (error) {
-    await deleteAccountCredentials(env, id).catch(() => undefined)
+    await deleteAccountCredentials(env, id).catch((cleanupError) => {
+      // Best-effort cleanup of the file written before the failed insert; the row never existed.
+      console.error('[inkstone] Cloudflare credential cleanup failed:', (cleanupError as Error)?.message)
+    })
     throw error
   }
 

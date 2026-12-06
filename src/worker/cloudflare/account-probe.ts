@@ -38,7 +38,10 @@ export async function createUnverifiedAccount(
       .bind(id, userId, input.name, input.email, DEFAULT_FEATURES, now, now)
       .run()
   } catch (error) {
-    await deleteAccountCredentials(env, id).catch(() => undefined)
+    await deleteAccountCredentials(env, id).catch((cleanupError) => {
+      // Best-effort: the credential file must not outlive a row that failed to insert.
+      console.error('[inkstone] Cloudflare unverified credential cleanup failed:', (cleanupError as Error)?.message)
+    })
     throw error
   }
   return id

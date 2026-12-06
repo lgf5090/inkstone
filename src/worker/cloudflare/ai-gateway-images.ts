@@ -149,6 +149,7 @@ async function imageStillAvailable(
   }
   try {
     const response = await getWholeFile(env, channel, file, 'bytes=0-0')
+    // The reader already has an answer; closing the unread body is best effort.
     await response?.body?.cancel().catch(() => undefined)
     return Boolean(response)
   } catch {
@@ -244,6 +245,10 @@ async function discardUploaded(env: Env, db: D1Database, fileId: string): Promis
   const file = await getFile(db, fileId)
   if (!file) return
   const channel = await resolveFileChannel(env, db, file)
-  if (channel) await deleteWholeFile(env, channel, file).catch(() => undefined)
+  // Best-effort retention cleanup: a failed delete leaves the expiry row to try again, and must not
+  // fail the image response the reader is waiting for.
+  if (channel) await deleteWholeFile(env, channel, file).catch((error) => {
+    console.warn('[inkstone] AI image retention cleanup failed:', (error as Error)?.message)
+  })
   await deleteFileRow(db, fileId)
 }

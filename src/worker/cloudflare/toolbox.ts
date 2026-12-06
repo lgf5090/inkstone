@@ -211,6 +211,7 @@ export async function probeHttp(value: string, method: 'GET' | 'HEAD'): Promise<
     }
     const location = response.headers.get('location')
     if (!location) return probeResult(url, response, started)
+    // The probe's body is not wanted after the headers were read; closing it is best effort.
     await response.body?.cancel().catch(() => undefined)
     url = await assertProbeUrl(new URL(location, url).toString())
   }

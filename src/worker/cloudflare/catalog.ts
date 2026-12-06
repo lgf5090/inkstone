@@ -258,6 +258,7 @@ async function readCapped(response: Response, cap: number, what: string): Promis
       chunks.push(value)
     }
   } catch (error) {
+    // The response is being abandoned; there is no reader left to tell about a failed cancel.
     await reader.cancel().catch(() => undefined)
     throw error
   }
@@ -426,6 +427,7 @@ async function fetchGuarded(
     if (!redirects.has(response.status)) return response
     const location = response.headers.get('location')
     if (!location) return response
+    // The redirect body is not the answer; closing it is best effort before the next hop.
     await response.body?.cancel().catch(() => undefined)
     if (hop >= MAX_REDIRECT_HOPS) {
       throw new ApiError(502, 'cloudflare_upstream', `${what} redirected too many times`)

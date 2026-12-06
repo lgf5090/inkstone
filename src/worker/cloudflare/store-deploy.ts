@@ -424,6 +424,7 @@ async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
       chunks.push(value)
     }
   } catch (error) {
+    // Best effort: the caller is discarding this body, so a failed cancel has no reader to report to.
     await reader.cancel().catch(() => undefined)
     throw error
   }

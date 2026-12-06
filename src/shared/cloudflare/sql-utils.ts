@@ -380,6 +380,41 @@ export function isWriteSql(sql: string): boolean {
   return splitSqlStatements(sql).some(statementIsWrite)
 }
 
+/** Remove string literals, quoted values and comments before a statement reaches an audit row. */
+function stripSqlValues(statement: string): string {
+  return statement
+    .replace(/'(?:''|[^'])*'/g, "''")
+    .replace(/--[^\n]*/g, ' ')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function statementSummary(statement: string): string {
+  const cleaned = stripSqlValues(statement)
+  const verb = /^\s*(?:WITH\b[\s\S]*?\)\s*)?(SELECT|INSERT|REPLACE|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE|PRAGMA|ATTACH|DETACH|VACUUM|REINDEX|ANALYZE)\b/i
+    .exec(cleaned)?.[1]?.toUpperCase() ?? 'SQL'
+  const table = /\b(?:INTO|FROM|UPDATE)\s+([`"[]?[A-Za-z_][\w$]*[`"\]]?)/i.exec(cleaned)?.[1]
+    ?? /\b(?:TABLE|INDEX|VIEW)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?([`"[]?[A-Za-z_][\w$]*[`"\]]?)/i.exec(cleaned)?.[1]
+  const name = table?.replace(/[`"\[\]]/g, '')
+  return name ? `${verb} ${name}` : verb
+}
+
+/**
+ * What an audit row may say about a SQL statement: its verb and table, never a literal or a row value.
+ *
+ * The editor still shows the reader their own statement; this summary is the durable copy, where a
+ * password written into an UPDATE would otherwise sit forever.
+ */
+export function summarizeSqlForAudit(sql: string): string {
+  return splitSqlStatements(sql)
+    .map(statementSummary)
+    .filter(Boolean)
+    .slice(0, 5)
+    .join('; ')
+    .slice(0, 200)
+}
+
 function statementIsDestructive(statement: string): boolean {
   const top = topLevelTokens(statement)
     .filter((word) => word.depth === 0)
