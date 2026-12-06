@@ -193,8 +193,12 @@ export async function listAppPolicies(
 export async function createAccessApp(
   auth: CloudflareAuth,
   accountId: string,
-  input: { name: string; domain: string },
+  input: { name: string; domain: string; allowedEmail: string },
 ): Promise<AccessApp> {
+  const email = input.allowedEmail.trim()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw ApiError.badRequest('A valid email is required for the initial Access policy')
+  }
   const body = await cfFetch<{ result?: unknown }>(
     auth,
     `/accounts/${encodeURIComponent(accountId)}/access/apps`,
@@ -202,6 +206,32 @@ export async function createAccessApp(
   )
   const app = toAccessApp(body.result)
   if (!app) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare created an application without answering with it')
+  try {
+    await cfFetch(
+      auth,
+      `/accounts/${encodeURIComponent(accountId)}/access/apps/${encodeURIComponent(app.id)}/policies`,
+      {
+        method: 'POST',
+        body: {
+          name: `Allow ${email}`,
+          decision: 'allow',
+          include: [{ email: { email } }],
+        },
+      },
+    )
+  } catch (error) {
+    try {
+      await deleteAccessApp(auth, accountId, app.id)
+    } catch (rollbackError) {
+      const message = rollbackError instanceof Error ? rollbackError.message : 'unknown error'
+      throw new ApiError(
+        502,
+        'cloudflare_upstream',
+        `The Access policy could not be created and the empty app could not be removed: ${message}`,
+      )
+    }
+    throw error
+  }
   return app
 }
 

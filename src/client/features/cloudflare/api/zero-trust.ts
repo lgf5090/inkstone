@@ -71,8 +71,8 @@ export const zeroTrustApi = {
   apps: (accountId: string) => cfRequest<{ apps: AccessApp[] }>(`${BASE}/${accountId}/apps`),
   appPolicies: (accountId: string, appId: string) =>
     cfRequest<{ policies: AccessPolicy[] }>(`${BASE}/${accountId}/apps/${encodeURIComponent(appId)}/policies`),
-  createApp: (accountId: string, name: string, domain: string) =>
-    cfRequest<AccessApp>(`${BASE}/${accountId}/apps`, { method: 'POST', body: { name, domain } }),
+  createApp: (accountId: string, name: string, domain: string, allowedEmail: string) =>
+    cfRequest<AccessApp>(`${BASE}/${accountId}/apps`, { method: 'POST', body: { name, domain, allowedEmail } }),
   deleteApp: (accountId: string, appId: string) =>
     cfRequest<{ deleted: true }>(`${BASE}/${accountId}/apps/${encodeURIComponent(appId)}`, { method: 'DELETE' }),
 

@@ -26,6 +26,8 @@ export const EN_US_CLOUDFLARE_ZERO_TRUST = {
   "cloudflare.zt.apps.name": "Application name",
   "cloudflare.zt.apps.domain": "Protected domain",
   "cloudflare.zt.apps.domain_hint": "Hostname only, without a scheme or path.",
+  "cloudflare.zt.apps.allowed_email": "Initial allowed email",
+  "cloudflare.zt.apps.allowed_email_hint": "An allow policy is created for this address so the new app does not lock everyone out.",
   "cloudflare.zt.apps.session": "Session duration",
   "cloudflare.zt.apps.policies": "Access policies",
   "cloudflare.zt.apps.no_policies": "This app has no policies",

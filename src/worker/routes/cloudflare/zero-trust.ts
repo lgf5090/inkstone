@@ -82,6 +82,7 @@ zeroTrustRouter.post('/:accountId/apps', async (c) => {
   const input = {
     name: requiredText(body.name, 'Application name'),
     domain: hostnameText(body.domain),
+    allowedEmail: requiredText(body.allowedEmail, 'Allowed email'),
   }
   await assertNotDemo(c.env, c.get('userId'), account.row.id)
   const app = await createAccessApp(account.auth, account.row.cf_account_id ?? '', input)

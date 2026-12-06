@@ -53,6 +53,7 @@ function AppsPanel({ accountId, readOnly }: { accountId: string; readOnly: boole
   const [createOpen, setCreateOpen] = useState(false)
   const [name, setName] = useState('')
   const [domain, setDomain] = useState('')
+  const [allowedEmail, setAllowedEmail] = useState('')
   const [detail, setDetail] = useState<AccessApp | null>(null)
   const [policies, setPolicies] = useState<AccessPolicy[] | null>(null)
   const [policyError, setPolicyError] = useState<string | null>(null)
@@ -83,11 +84,12 @@ function AppsPanel({ accountId, readOnly }: { accountId: string; readOnly: boole
     if (busy) return
     setBusy(true)
     try {
-      await zeroTrustApi.createApp(accountId, name.trim(), domain.trim())
+      await zeroTrustApi.createApp(accountId, name.trim(), domain.trim(), allowedEmail.trim())
       toast({ title: tcf('cloudflare.zt.apps.created'), tone: 'success' })
       setCreateOpen(false)
       setName('')
       setDomain('')
+      setAllowedEmail('')
       setNonce((value) => value + 1)
     } catch (reason) {
       toast({ title: uiT('common.action_failed'), description: cfErrorText(reason), tone: 'danger' })
@@ -171,7 +173,7 @@ function AppsPanel({ accountId, readOnly }: { accountId: string; readOnly: boole
         footer={(
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>{uiT('common.cancel')}</Button>
-            <Button loading={busy} disabled={!name.trim() || !domain.trim()} onClick={() => void create()}>{tcf('cloudflare.zt.create')}</Button>
+            <Button loading={busy} disabled={!name.trim() || !domain.trim() || !allowedEmail.trim()} onClick={() => void create()}>{tcf('cloudflare.zt.create')}</Button>
           </div>
         )}
       >
@@ -181,6 +183,9 @@ function AppsPanel({ accountId, readOnly }: { accountId: string; readOnly: boole
           </Field>
           <Field label={tcf('cloudflare.zt.apps.domain')} hint={tcf('cloudflare.zt.apps.domain_hint')} required>
             <Input value={domain} onChange={(event) => setDomain(event.target.value)} autoComplete="off" placeholder="zt-test.example.com" />
+          </Field>
+          <Field label={tcf('cloudflare.zt.apps.allowed_email')} hint={tcf('cloudflare.zt.apps.allowed_email_hint')} required>
+            <Input value={allowedEmail} onChange={(event) => setAllowedEmail(event.target.value)} autoComplete="email" placeholder="owner@example.com" />
           </Field>
         </div>
       </Modal>
@@ -223,7 +228,7 @@ function GroupsPanel({ accountId, readOnly }: { accountId: string; readOnly: boo
   const [busy, setBusy] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [name, setName] = useState('')
-  const [email, setEmail] = useState('lgf5481@gmail.com')
+  const [email, setEmail] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -244,6 +249,7 @@ function GroupsPanel({ accountId, readOnly }: { accountId: string; readOnly: boo
       toast({ title: tcf('cloudflare.zt.groups.created'), tone: 'success' })
       setCreateOpen(false)
       setName('')
+      setEmail('')
       setNonce((value) => value + 1)
     } catch (reason) {
       toast({ title: uiT('common.action_failed'), description: cfErrorText(reason), tone: 'danger' })
