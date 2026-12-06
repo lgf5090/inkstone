@@ -6225,6 +6225,13 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     version: 573,
     statements: DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS,
   },
+  {
+    // The plan behind an account decides which daily allowances the quota cards may quote. Empty means
+    // the subscription call has not succeeded yet, which the screens show as unknown rather than free.
+    version: 574,
+    skipIfColumnExists: { table: 'cloudflare_account', column: 'plan' },
+    statements: [`ALTER TABLE cloudflare_account ADD COLUMN plan TEXT NOT NULL DEFAULT ''`],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

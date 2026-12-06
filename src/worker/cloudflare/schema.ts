@@ -21,6 +21,7 @@ export const CLOUDFLARE_SCHEMA_STATEMENTS: readonly string[] = [
     is_active INTEGER NOT NULL DEFAULT 1,
     enabled_features TEXT NOT NULL DEFAULT 'ai,workers,browser_render,dns,storage',
     available_features TEXT NOT NULL DEFAULT '',
+    plan TEXT NOT NULL DEFAULT '',
     has_credentials INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL

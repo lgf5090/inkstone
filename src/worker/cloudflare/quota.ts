@@ -7,9 +7,14 @@
  * reader's id in front so two readers' accounts can never share a counter.
  */
 import type { Env } from '../env'
-import { accountHasFeature, loadActiveAccounts, type CloudflareAccountRow } from './accounts'
+import { accountHasFeature, loadActiveAccounts, setAccountPlan, type CloudflareAccountRow } from './accounts'
+import { normalizePlan, readPlan, type CloudflarePlan } from './subscriptions'
 import { getAiUsageToday, getWorkersUsageToday, utcDay } from './usage'
 
+/**
+ * The free tier's daily allowances. A plan that is not known to be free gets no limit from this table:
+ * quoting the free number for a paid or unreadable plan would be a guess the screens cannot show.
+ */
 export const QUOTA_LIMITS = {
   workers_requests: 100_000,
   ai_neurons: 10_000,
@@ -37,14 +42,16 @@ export interface QuotaRow {
 export interface QuotaResourceView {
   resource: QuotaResource
   count: number
-  limit: number
-  remaining: number
+  /** Null when the plan is not known to be free, or when this resource has no published limit. */
+  limit: number | null
+  remaining: number | null
   exhausted: boolean
 }
 
 export interface AccountQuotaView {
   account_id: string
   account_name: string
+  plan: CloudflarePlan
   resources: QuotaResourceView[]
 }
 
@@ -61,7 +68,7 @@ export async function hasStoredQuota(env: Env, userId: string): Promise<boolean>
 export async function quotaSummary(env: Env, userId: string): Promise<AccountQuotaView[]> {
   const accounts = await env.DB.prepare(
     `SELECT id, user_id, name, auth_type, email, cf_account_id, is_active, enabled_features,
-            available_features, has_credentials, created_at, updated_at
+            available_features, plan, has_credentials, created_at, updated_at
        FROM cloudflare_account WHERE user_id = ? ORDER BY created_at DESC, id DESC`,
   )
     .bind(userId)
@@ -77,24 +84,29 @@ export async function quotaSummary(env: Env, userId: string): Promise<AccountQuo
 
   return (accounts.results ?? [])
     .filter((account) => account.is_active === 1)
-    .map((account) => ({
-      account_id: account.id,
-      account_name: account.name,
-      resources: (Object.keys(QUOTA_LIMITS) as QuotaResource[])
-        .filter((resource) => accountHasFeature(account, RESOURCE_FEATURE[resource]))
-        .map((resource) => {
-          const limit = QUOTA_LIMITS[resource]
-          const row = byKey.get(`${account.id}:${resource}`)
-          const count = row?.count ?? 0
-          return {
-            resource,
-            count,
-            limit,
-            remaining: Math.max(0, limit - count),
-            exhausted: row?.exhausted === 1,
-          }
-        }),
-    }))
+    .map((account) => {
+      const plan = normalizePlan(account.plan)
+      const limits = plan === 'free' ? QUOTA_LIMITS : null
+      return {
+        account_id: account.id,
+        account_name: account.name,
+        plan,
+        resources: (Object.keys(QUOTA_LIMITS) as QuotaResource[])
+          .filter((resource) => accountHasFeature(account, RESOURCE_FEATURE[resource]))
+          .map((resource) => {
+            const limit = limits ? limits[resource] : null
+            const row = byKey.get(`${account.id}:${resource}`)
+            const count = row?.count ?? 0
+            return {
+              resource,
+              count,
+              limit,
+              remaining: limit === null ? null : Math.max(0, limit - count),
+              exhausted: row?.exhausted === 1,
+            }
+          }),
+      }
+    })
 }
 
 /**
@@ -111,6 +123,9 @@ export async function syncQuotaFromCloudflare(env: Env, userId: string): Promise
   await Promise.all(accounts.map(async ({ row, auth }) => {
     const cfAccountId = row.cf_account_id as string
     const jobs: Promise<void>[] = []
+    jobs.push((async () => {
+      await setAccountPlan(env, userId, row.id, await readPlan(auth, cfAccountId))
+    })())
     if (accountHasFeature(row, 'ai')) {
       jobs.push((async () => {
         try {
@@ -162,7 +177,8 @@ export async function setQuota(
   await env.DB.prepare(
     `INSERT INTO cloudflare_quota_usage (user_id, account_id, resource, date, count)
      VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(user_id, account_id, resource, date) DO UPDATE SET count = excluded.count`,
+     ON CONFLICT(user_id, account_id, resource, date)
+     DO UPDATE SET count = MAX(count, excluded.count)`,
   )
     .bind(userId, accountId, resource, utcDay(), count)
     .run()

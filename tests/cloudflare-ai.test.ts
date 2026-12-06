@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearAiModelSchemaCache } from '../src/worker/cloudflare/ai-models'
-import { estimateNeurons } from '../src/worker/cloudflare/pricing'
+import { estimateImageNeurons, estimateNeurons } from '../src/worker/cloudflare/pricing'
 import { setQuota } from '../src/worker/cloudflare/quota'
 import {
   cfJson,
@@ -241,6 +241,11 @@ describe('the chat completions route', () => {
     expect(sent?.max_tokens).toBe(4096)
     const expected = estimateNeurons(LLAMA, 1000, 500, 0)
     expect((await quotaCount(bed, id))?.count).toBe(expected)
+    const ledger = await bed.env.DB.prepare(
+      `SELECT reserved_neurons, actual_neurons FROM ai_gateway_account_ledger
+        WHERE user_id = ? AND account_id = ? AND model = ?`,
+    ).bind(TEST_USER, id, LLAMA).first<{ reserved_neurons: number; actual_neurons: number }>()
+    expect(ledger).toEqual({ reserved_neurons: 0, actual_neurons: expected })
     const audit = await bed.env.DB.prepare(
       'SELECT action, target FROM cloudflare_log WHERE user_id = ?',
     ).bind(TEST_USER).first<{ action: string; target: string }>()
@@ -339,6 +344,32 @@ describe('the chat completions route', () => {
 })
 
 describe('the image route', () => {
+  it('gates concurrent direct calls through the reservation ledger', async () => {
+    const bed = await makeCloudflareBed()
+    const { id } = await seedAccount(bed, TEST_USER)
+    stubCloudflare(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      return cfJson({ image: 'aW1hZ2U=' })
+    })
+
+    const perImage = estimateImageNeurons('@cf/black-forest-labs/flux-1-schnell')
+    const responses = await Promise.all(Array.from({ length: 20 }, () => (
+      bed.app.request('/api/cloudflare/v1/images/generations', jsonRequest({
+        model: '@cf/black-forest-labs/flux-1-schnell',
+        prompt: 'a cat',
+        accountId: id,
+      }), bed.env)
+    )))
+    const succeeded = responses.filter((response) => response.status === 200).length
+    expect(succeeded).toBeLessThanOrEqual(Math.floor(10_000 / perImage))
+    const ledger = await bed.env.DB.prepare(
+      `SELECT reserved_neurons, actual_neurons FROM ai_gateway_account_ledger
+        WHERE user_id = ? AND account_id = ? AND model = '*'`,
+    ).bind(TEST_USER, id).first<{ reserved_neurons: number; actual_neurons: number }>()
+    expect(ledger?.reserved_neurons ?? 0).toBe(0)
+    expect((ledger?.actual_neurons ?? 0)).toBeLessThanOrEqual(10_000)
+  })
+
   it('builds the body each model family expects', async () => {
     const bed = await makeCloudflareBed()
     await seedAccount(bed, TEST_USER)

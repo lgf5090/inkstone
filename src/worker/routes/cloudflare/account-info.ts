@@ -10,21 +10,14 @@ import { Hono } from 'hono'
 import type { AppBindings } from '../../env'
 import { ApiError } from '../../lib/errors'
 import { loadAccount } from '../../cloudflare/accounts'
-import { cfFetch } from '../../cloudflare/cf-api'
+import { readSubscriptions, type CloudflareSubscriptionRow } from '../../cloudflare/subscriptions'
 
 export const accountInfoRouter = new Hono<AppBindings>()
 
 const STATUS_BASE = 'https://www.cloudflarestatus.com/api/v2'
 const STATUS_CACHE_MS = 5 * 60_000
 
-export interface SubscriptionRow {
-  id: string
-  name: string
-  state: string
-  price: number | null
-  currency: string
-  frequency: string
-}
+export type SubscriptionRow = CloudflareSubscriptionRow
 
 export interface StatusComponent {
   id: string
@@ -78,21 +71,7 @@ accountInfoRouter.get('/subscription', async (c) => {
     throw new ApiError(400, 'cloudflare_not_configured', 'This account has no Cloudflare account id')
   }
 
-  const body = await cfFetch<{ result?: Array<Record<string, unknown>> }>(
-    account.auth,
-    `/accounts/${encodeURIComponent(cfAccountId)}/subscriptions`,
-  )
-  const subscriptions = (body.result ?? []).map((row): SubscriptionRow => {
-    const plan = asRecord(row.rate_plan)
-    return {
-      id: textOf(row.id),
-      name: textOf(plan.name) || textOf(plan.id),
-      state: textOf(row.state),
-      price: typeof plan.price === 'number' ? plan.price : null,
-      currency: textOf(plan.currency),
-      frequency: textOf(plan.frequency),
-    }
-  })
+  const subscriptions = await readSubscriptions(account.auth, cfAccountId)
   return c.json({ accountId: account.row.id, subscriptions })
 })
 

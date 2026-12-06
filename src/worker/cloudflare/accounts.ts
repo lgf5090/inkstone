@@ -19,6 +19,7 @@ import {
   type CloudflareCredentials,
 } from './credentials'
 import { readSettings, DEMO_ACCOUNT_IDS_KEY } from './settings'
+import { readPlan, type CloudflarePlan } from './subscriptions'
 
 export type CloudflareAuthType = 'token' | 'global_key'
 export type CloudflareFeature = 'ai' | 'workers' | 'browser_render' | 'dns' | 'storage'
@@ -36,6 +37,8 @@ export interface CloudflareAccountRow {
   is_active: number
   enabled_features: string
   available_features: string
+  /** `free`, `paid`, or empty when the subscription call has not answered. */
+  plan: string
   has_credentials: number
   created_at: number
   updated_at: number
@@ -94,7 +97,7 @@ export interface LoadedAccount {
 }
 
 const ACCOUNT_COLUMNS = `id, user_id, name, auth_type, email, cf_account_id, is_active,
-  enabled_features, available_features, has_credentials, created_at, updated_at`
+  enabled_features, available_features, plan, has_credentials, created_at, updated_at`
 
 export async function listAccounts(
   env: Env,
@@ -180,6 +183,21 @@ export async function setAccountFeatures(
     'UPDATE cloudflare_account SET enabled_features = ?, updated_at = ? WHERE user_id = ? AND id = ?',
   )
     .bind(features, Date.now(), userId, id)
+    .run()
+}
+
+/** Store the plan only when the subscription call actually answered. */
+export async function setAccountPlan(
+  env: Env,
+  userId: string,
+  id: string,
+  plan: CloudflarePlan,
+): Promise<void> {
+  if (plan === 'unknown') return
+  await env.DB.prepare(
+    'UPDATE cloudflare_account SET plan = ?, updated_at = ? WHERE user_id = ? AND id = ?',
+  )
+    .bind(plan, Date.now(), userId, id)
     .run()
 }
 
@@ -318,6 +336,7 @@ export async function createAccount(
       .bind(available, Date.now(), userId, id)
       .run()
   }
+  await setAccountPlan(env, userId, id, await readPlan(auth, detected ?? input.cf_account_id?.trim() ?? null))
 
   const row = await getAccountRow(env, userId, id)
   if (!row) throw new ApiError(500, 'internal', 'The account was written but cannot be read back')
@@ -532,6 +551,7 @@ export async function testAccount(
   )
     .bind(detected, available, Date.now(), userId, id)
     .run()
+  await setAccountPlan(env, userId, id, await readPlan(auth, detected))
   return { ok: true, cf_account_id: detected, available_features: available }
 }
 

@@ -119,6 +119,7 @@ describe('gateway quota gate', () => {
       is_active: 1,
       enabled_features: 'ai',
       available_features: '',
+      plan: '',
       has_credentials: 1,
       created_at: 0,
       updated_at: 0,

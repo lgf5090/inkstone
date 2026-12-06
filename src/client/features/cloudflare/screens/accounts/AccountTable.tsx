@@ -236,7 +236,17 @@ function AccountRow({
   )
 }
 
-function QuotaCell({ count, limit, exhausted }: { count: number; limit: number; exhausted: boolean }) {
+function QuotaCell({ count, limit, exhausted }: { count: number; limit: number | null; exhausted: boolean }) {
+  if (limit === null) {
+    return (
+      <div className="flex w-full max-w-28 flex-col gap-1">
+        <span className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+          {count.toLocaleString()} / —
+        </span>
+        {exhausted && <Badge tone="danger">{cfT('cloudflare.accounts.table.exhausted')}</Badge>}
+      </div>
+    )
+  }
   const percent = percentOf(count, limit)
   return (
     <div className="flex w-full max-w-28 flex-col gap-1">

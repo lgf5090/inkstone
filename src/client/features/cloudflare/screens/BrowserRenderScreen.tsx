@@ -87,7 +87,7 @@ export function BrowserRenderScreen() {
       for (const resource of account.resources) {
         if (resource.resource !== 'browser_render_seconds') continue
         used += resource.count
-        limit += resource.limit
+        limit += resource.limit ?? 0
       }
     }
     return { used, limit }

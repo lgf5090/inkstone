@@ -14,7 +14,11 @@ const ACCOUNT_B = 'b'.repeat(26)
 const ACCOUNT_C = 'c'.repeat(26)
 
 interface QuotaBody {
-  accounts: Array<{ account_id: string; resources: Array<{ resource: string; count: number }> }>
+  accounts: Array<{
+    account_id: string
+    plan: string
+    resources: Array<{ resource: string; count: number; limit: number | null }>
+  }>
 }
 
 const mocks = vi.hoisted(() => ({ userId: '' }))
@@ -106,5 +110,62 @@ describe('the quota sync wave', () => {
     expect(body.accounts[0]?.resources.find((resource) => resource.resource === 'ai_neurons')?.count).toBe(42)
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(calls).toBeGreaterThan(0)
+  })
+
+  it('quotes the free allowance only when the plan is known to be free', async () => {
+    await seedAccount(bed, TEST_USER, { id: ACCOUNT_A, name: 'Alpha', token: 'ta', accountId: 'cf-a' })
+    await seedAccount(bed, TEST_USER, { id: ACCOUNT_B, name: 'Beta', token: 'tb', accountId: 'cf-b' })
+    await seedAccount(bed, TEST_USER, { id: ACCOUNT_C, name: 'Gamma', token: 'tc', accountId: 'cf-c' })
+    stubCloudflare(async (url, init) => {
+      if (url.pathname.endsWith('/subscriptions')) {
+        if (tokenOf(init) === 'tb') {
+          return Response.json({
+            success: true,
+            errors: [],
+            result: [{ id: 'sub-1', state: 'Paid', rate_plan: { id: 'workers-paid', name: 'Workers Paid', price: 20 } }],
+          })
+        }
+        if (tokenOf(init) === 'tc') return new Response('forbidden', { status: 403 })
+        return Response.json({ success: true, errors: [], result: [] })
+      }
+      return Response.json({
+        data: { viewer: { accounts: [{ total: [{ sum: { totalNeurons: 7 } }], byModel: [] }] } },
+      })
+    })
+
+    const response = await bed.app.request('/api/cloudflare/quota', {}, bed.env)
+    expect(response.status).toBe(200)
+    const body = await response.json() as QuotaBody
+    const alpha = body.accounts.find((account) => account.account_id === ACCOUNT_A)
+    const beta = body.accounts.find((account) => account.account_id === ACCOUNT_B)
+    const gamma = body.accounts.find((account) => account.account_id === ACCOUNT_C)
+    expect(alpha?.plan).toBe('free')
+    expect(alpha?.resources.find((resource) => resource.resource === 'ai_neurons')?.limit).toBe(10_000)
+    expect(beta?.plan).toBe('paid')
+    expect(beta?.resources.find((resource) => resource.resource === 'ai_neurons')?.limit).toBeNull()
+    expect(gamma?.plan).toBe('unknown')
+    expect(gamma?.resources.find((resource) => resource.resource === 'ai_neurons')?.limit).toBeNull()
+  })
+
+  it('never lowers a stored count when Cloudflare reports a smaller total', async () => {
+    await seedAccount(bed, TEST_USER, { id: ACCOUNT_A, name: 'Alpha', token: 'ta', accountId: 'cf-a' })
+    await bed.env.DB.prepare(
+      `INSERT INTO cloudflare_quota_usage (user_id, account_id, resource, date, count)
+       VALUES (?, ?, 'ai_neurons', ?, 42)`,
+    )
+      .bind(TEST_USER, ACCOUNT_A, utcDay())
+      .run()
+    stubCloudflare(async () => Response.json({
+      data: { viewer: { accounts: [{ total: [{ sum: { totalNeurons: 5 } }], byModel: [] }] } },
+    }))
+
+    const response = await bed.app.request('/api/cloudflare/quota', {}, bed.env)
+    expect(response.status).toBe(200)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const row = await bed.env.DB.prepare(
+      `SELECT count FROM cloudflare_quota_usage
+        WHERE user_id = ? AND account_id = ? AND resource = 'ai_neurons' AND date = ?`,
+    ).bind(TEST_USER, ACCOUNT_A, utcDay()).first<{ count: number }>()
+    expect(row?.count).toBe(42)
   })
 })

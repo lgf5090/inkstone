@@ -5,13 +5,14 @@
  * Browser-render time is minute/second shaped because that is how the browser-rendering limit is
  * published (600 seconds a day); everything else is a plain count.
  */
+import type { CloudflarePlan } from '@shared/cloudflare/model'
 import { cfT } from '../i18n'
 import { formatNumber, splitSeconds } from './format'
 
 export interface QuotaResourceRow {
   resource: string
   count: number
-  limit: number
+  limit: number | null
   exhausted?: boolean
 }
 
@@ -35,15 +36,30 @@ export function quotaUsedPercent(row: QuotaResourceRow): number {
   return Math.min(100, Math.round(((row.count || 0) / row.limit) * 100))
 }
 
+/** A plan the app cannot read is named, not dressed up as the free tier. */
+export function quotaPlanLabel(plan: CloudflarePlan): string {
+  switch (plan) {
+    case 'free':
+      return cfT('cloudflare.dashboard.plan_free')
+    case 'paid':
+      return cfT('cloudflare.dashboard.plan_paid')
+    default:
+      return cfT('cloudflare.dashboard.plan_unknown')
+  }
+}
+
 export function quotaValueText(row: QuotaResourceRow): string {
   if (row.resource === 'browser_render_seconds') {
     const used = splitSeconds(row.count)
-    const limit = splitSeconds(row.limit)
     const usedText = `${used.m > 0 ? cfT('cloudflare.compact_card.min_fmt', { m: used.m }) : ''}${cfT('cloudflare.compact_card.sec_fmt', { s: used.s })}`
+    if (row.limit === null) return usedText
+    const limit = splitSeconds(row.limit)
     const limitText = `${limit.m > 0 ? cfT('cloudflare.compact_card.min_fmt', { m: limit.m }) : ''}${limit.s > 0 ? cfT('cloudflare.compact_card.sec_fmt', { s: limit.s }) : ''}`
     return `${usedText} / ${limitText}`
   }
-  return `${formatNumber(row.count)} / ${formatNumber(row.limit)}`
+  return row.limit === null
+    ? formatNumber(row.count)
+    : `${formatNumber(row.count)} / ${formatNumber(row.limit)}`
 }
 
 /** A ring colour that reddens as the allowance is spent: the number is the fact, the ring is the glance. */

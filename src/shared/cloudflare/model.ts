@@ -20,6 +20,8 @@ export interface CloudflareAccount {
   is_active: number
   enabled_features: string
   available_features: string
+  /** `free`, `paid`, or empty until the subscription call answers. */
+  plan: string
   has_credentials: number
   is_demo: boolean
   created_at: number
@@ -52,18 +54,21 @@ export interface CloudflareCredentialSecrets {
 }
 
 export type QuotaResource = 'workers_requests' | 'ai_neurons' | 'browser_render_seconds'
+export type CloudflarePlan = 'free' | 'paid' | 'unknown'
 
 export interface QuotaResourceView {
   resource: QuotaResource
   count: number
-  limit: number
-  remaining: number
+  /** Null when the plan is not known to be free; the screen shows the count without a guess. */
+  limit: number | null
+  remaining: number | null
   exhausted: boolean
 }
 
 export interface AccountQuotaView {
   account_id: string
   account_name: string
+  plan: CloudflarePlan
   resources: QuotaResourceView[]
 }
 

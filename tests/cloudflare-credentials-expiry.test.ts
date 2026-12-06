@@ -45,6 +45,7 @@ const ACCOUNT: CloudflareAccount = {
   is_active: 1,
   enabled_features: '',
   available_features: '',
+  plan: '',
   has_credentials: 1,
   is_demo: false,
   created_at: 1,

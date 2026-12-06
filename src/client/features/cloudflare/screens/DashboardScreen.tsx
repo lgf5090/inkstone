@@ -21,6 +21,7 @@ import {
   QUOTA_RESOURCE_ORDER,
   quotaResourceLabel,
   quotaTone,
+  quotaPlanLabel,
   quotaUsedPercent,
   quotaValueText,
 } from '../lib/quota-view'
@@ -239,6 +240,11 @@ export function DashboardScreen() {
           </p>
         ) : (
           <div className="space-y-3">
+            {detail ? (
+              <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+                {tcf('cloudflare.dashboard.plan')}: {quotaPlanLabel(detail.plan)}
+              </p>
+            ) : null}
             {detailResources.map((row) => {
               const label = quotaResourceLabel(row.resource)
               const percent = quotaUsedPercent(row)

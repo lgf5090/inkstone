@@ -37,6 +37,7 @@ import {
   incrementQuota,
   setExhausted,
 } from '../../cloudflare/quota'
+import { reserveNeurons, settleNeurons } from '../../cloudflare/ai-gateway-quota'
 import {
   buildTtsCfBody,
   extractTtsAdvancedParams,
@@ -93,7 +94,15 @@ interface UpstreamFailure {
   body: string
 }
 
-type AttemptOutcome<T> = { ok: true; value: T } | { ok: false; failure: UpstreamFailure }
+type AttemptOutcome<T> =
+  | { ok: true; value: T; neurons?: number }
+  | { ok: false; failure: UpstreamFailure }
+
+/** One chat request's reservation: prompt characters over four, plus the largest reply it may ask for. */
+function chatReservation(model: string, messages: readonly ChatMessage[], maxTokens: number): number {
+  const promptTokens = Math.ceil(messages.reduce((sum, message) => sum + message.content.length, 0) / 4)
+  return Math.min(AI_DAILY_NEURON_LIMIT, estimateNeurons(model, promptTokens, maxTokens))
+}
 
 // ---------------------------------------------------------------------------------------------
 // Request parsing
@@ -361,6 +370,8 @@ async function runWithAiAccount<T>(
   env: Env,
   userId: string,
   accountId: string | undefined,
+  model: string,
+  reserve: number,
   attempt: (account: LoadedAccount) => Promise<AttemptOutcome<T>>,
   firstAccount?: LoadedAccount,
 ): Promise<T> {
@@ -375,8 +386,23 @@ async function runWithAiAccount<T>(
       throw notConfiguredError()
     }
     skip.add(account.row.id)
-    const outcome = await attempt(account)
-    if (outcome.ok) return outcome.value
+    // Reserve before the upstream call so twenty concurrent requests cannot all pass the old
+    // after-the-fact counter; settling releases the hold and records what was actually used.
+    const reservation = await reserveNeurons(env, userId, account.row.id, model, reserve, AI_DAILY_NEURON_LIMIT)
+    if (!reservation.ok) {
+      lastFailure = { status: 429, body: 'daily neuron limit' }
+      if (reservation.reason === 'exhausted') await setExhausted(env, userId, account.row.id, 'ai_neurons')
+      continue
+    }
+    const outcome = await attempt(account).catch(async (error: unknown) => {
+      await settleNeurons(env, userId, account.row.id, model, reserve, 0, AI_DAILY_NEURON_LIMIT)
+      throw error
+    })
+    if (outcome.ok) {
+      await settleNeurons(env, userId, account.row.id, model, reserve, outcome.neurons ?? reserve, AI_DAILY_NEURON_LIMIT)
+      return outcome.value
+    }
+    await settleNeurons(env, userId, account.row.id, model, reserve, 0, AI_DAILY_NEURON_LIMIT)
     lastFailure = outcome.failure
     if (!isNeuronLimitError(outcome.failure.body)) throw upstreamFailureError(outcome.failure)
     await setExhausted(env, userId, account.row.id, 'ai_neurons')
@@ -553,7 +579,8 @@ aiV1Router.post('/chat/completions', async (c) => {
   const rid = newId().slice(0, 8)
 
   if (!stream) {
-    const completion = await runWithAiAccount(c.env, userId, accountId, async (account) => {
+    const reserve = chatReservation(model, messages, typeof body.max_tokens === 'number' ? body.max_tokens : 1024)
+    const completion = await runWithAiAccount(c.env, userId, accountId, model, reserve, async (account) => {
       const response = await postJson(
         account,
         accountPath(account, '/ai/v1/chat/completions'),
@@ -581,6 +608,7 @@ aiV1Router.post('/chat/completions', async (c) => {
       )
       return {
         ok: true,
+        neurons,
         value: {
           ...parsed,
           id: typeof parsed.id === 'string' && parsed.id ? parsed.id : `chatcmpl-${newId()}`,
@@ -598,6 +626,7 @@ aiV1Router.post('/chat/completions', async (c) => {
     const exhausted = await hasAiAccount(c.env, userId)
     throw exhausted ? quotaExceededError() : notConfiguredError()
   }
+  const reserve = chatReservation(model, messages, typeof body.max_tokens === 'number' ? body.max_tokens : 1024)
 
   const encoder = new TextEncoder()
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
@@ -641,6 +670,8 @@ aiV1Router.post('/chat/completions', async (c) => {
 
   const run = async (): Promise<void> => {
     let usedAccount: LoadedAccount | null = null
+    let heldAccount: LoadedAccount | null = null
+    let held = 0
     let usage: ChatUsage | null = null
     let seenDone = false
     let status: 'success' | 'error' = 'success'
@@ -673,6 +704,14 @@ aiV1Router.post('/chat/completions', async (c) => {
           return
         }
         skip.add(account.row.id)
+        const reservation = await reserveNeurons(c.env, userId, account.row.id, model, reserve, AI_DAILY_NEURON_LIMIT)
+        if (!reservation.ok) {
+          if (reservation.reason === 'exhausted') await setExhausted(c.env, userId, account.row.id, 'ai_neurons')
+          account = await chooseAiAccount(c.env, userId, accountId, skip)
+          continue
+        }
+        held = reserve
+        heldAccount = account
         const candidate = await postJson(
           account,
           accountPath(account, '/ai/v1/chat/completions'),
@@ -687,6 +726,9 @@ aiV1Router.post('/chat/completions', async (c) => {
           break
         }
         const failureBody = await candidate.text()
+        await settleNeurons(c.env, userId, account.row.id, model, reserve, 0, AI_DAILY_NEURON_LIMIT)
+        held = 0
+        heldAccount = null
         if (!isNeuronLimitError(failureBody)) {
           status = 'error'
           await sendEvent({
@@ -758,6 +800,16 @@ aiV1Router.post('/chat/completions', async (c) => {
       stopHeartbeat()
       c.req.raw.signal.removeEventListener('abort', onClientAbort)
       if (readerGone) status = 'error'
+      if (heldAccount && held > 0) {
+        try {
+          const actual = usage && usedAccount && heldAccount.row.id === usedAccount.row.id
+            ? neuronsForChat(model, usage)
+            : 0
+          await settleNeurons(c.env, userId, heldAccount.row.id, model, held, actual, AI_DAILY_NEURON_LIMIT)
+        } catch (error) {
+          console.error(`[inkstone] AI stream reservation release failed (${rid}):`, (error as Error)?.message)
+        }
+      }
       if (usedAccount) {
         // Accounting happens after the readable content; a failure here must not leave the stream open.
         try {
@@ -919,7 +971,8 @@ aiV1Router.post('/images/generations', async (c) => {
   const accountId = readAccountId(body.accountId)
   const rid = newId().slice(0, 8)
 
-  const result = await runWithAiAccount(c.env, userId, accountId, async (account) => {
+  const reserve = estimateImageNeurons(model)
+  const result = await runWithAiAccount(c.env, userId, accountId, model, reserve, async (account) => {
     const response = await postJson(
       account,
       runPath(account, model),
@@ -946,6 +999,7 @@ aiV1Router.post('/images/generations', async (c) => {
     )
     return {
       ok: true,
+      neurons,
       value: {
         created: Math.floor(Date.now() / 1000),
         data: [{ b64_json: b64, neurons }],
@@ -1041,7 +1095,7 @@ aiV1Router.post('/audio/speech', async (c) => {
     readTtsOptions(body),
   )
 
-  const result = await runWithAiAccount(c.env, userId, accountId, async (account) => {
+  const result = await runWithAiAccount(c.env, userId, accountId, model, estimateTtsNeurons(input, model), async (account) => {
     const response = await postJson(account, runPath(account, model), cfBody, NON_STREAM_TIMEOUT_MS)
     if (!response.ok) {
       return { ok: false, failure: { status: response.status, body: await response.text() } }
@@ -1063,6 +1117,7 @@ aiV1Router.post('/audio/speech', async (c) => {
     )
     return {
       ok: true,
+      neurons,
       value: {
         data: [{ audio: audio.audio, content_type: audio.contentType, neurons }],
       },
@@ -1091,7 +1146,7 @@ aiV1Router.post('/translations', async (c) => {
     ? { text, target_language: targetLang }
     : { text, source_lang: sourceLang ?? 'en', target_lang: targetLang }
 
-  const result = await runWithAiAccount(c.env, userId, accountId, async (account) => {
+  const result = await runWithAiAccount(c.env, userId, accountId, model, estimateTranslationNeurons(text, model), async (account) => {
     const response = await postJson(account, runPath(account, model), cfBody, NON_STREAM_TIMEOUT_MS)
     if (!response.ok) {
       return { ok: false, failure: { status: response.status, body: await response.text() } }
@@ -1118,6 +1173,7 @@ aiV1Router.post('/translations', async (c) => {
     )
     return {
       ok: true,
+      neurons,
       value: {
         data: [{ translated_text: translated, neurons }],
       },
