@@ -28,7 +28,6 @@ export const ZONE_DEFAULTS: ZoneSettings = {
   development_mode: 'off',
   minify: { js: true, css: true, html: false },
   brotli: 'on',
-  zero_rtt: 'on',
 }
 
 export function ZoneSettingsPanel({ domain }: { domain: string }) {

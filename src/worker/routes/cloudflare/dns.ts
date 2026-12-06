@@ -30,7 +30,7 @@ import {
   readPurgeTags,
   readPurgeUrls,
   RULE_PHASES,
-  SETTING_PATHS,
+  SETTING_KEYS_BY_PATH,
   toDnsRecord,
   toDnsRule,
   type DnsRule,
@@ -180,6 +180,7 @@ dnsRouter.post('/domains/:domain/records', async (c) => {
   const userId = c.get('userId')
   const input = parseRecordInput(await readBody(c))
   const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'))
+  await assertNotDemo(c.env, userId, account.row.id)
   const response = await cfFetch<{ result?: Record<string, unknown> }>(
     account.auth,
     `/zones/${zoneId}/dns_records`,
@@ -205,6 +206,7 @@ dnsRouter.put('/domains/:domain/records/:id', async (c) => {
   const recordId = pathId(c.req.param('id'), 'record id')
   const input = parseRecordInput(await readBody(c))
   const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'))
+  await assertNotDemo(c.env, userId, account.row.id)
   const response = await cfFetch<{ result?: Record<string, unknown> }>(
     account.auth,
     `/zones/${zoneId}/dns_records/${recordId}`,
@@ -243,7 +245,9 @@ dnsRouter.get('/domains/:domain/settings', async (c) => {
   )
   const settings: Record<string, unknown> = {}
   for (const item of response.result ?? []) {
-    if (typeof item.id === 'string' && item.id in SETTING_PATHS) settings[item.id] = item.value
+    if (typeof item.id !== 'string') continue
+    const key = SETTING_KEYS_BY_PATH[item.id]
+    if (key) settings[key] = item.value
   }
   return c.json(settings)
 })
@@ -252,6 +256,7 @@ dnsRouter.patch('/domains/:domain/settings', async (c) => {
   const userId = c.get('userId')
   const entries = parseSettingsPatch(await readBody(c))
   const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'))
+  await assertNotDemo(c.env, userId, account.row.id)
   const updated: string[] = []
   const failed: string[] = []
   for (const entry of entries) {
@@ -287,6 +292,7 @@ dnsRouter.patch('/domains/:domain/proxy', async (c) => {
   if (typeof body.proxied !== 'boolean') throw ApiError.badRequest('proxied must be a boolean')
   const recordId = pathId(body.record_id, 'record id')
   const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'))
+  await assertNotDemo(c.env, userId, account.row.id)
   await cfFetch(account.auth, `/zones/${zoneId}/dns_records/${recordId}`, {
     method: 'PATCH',
     body: { proxied: body.proxied },
@@ -342,6 +348,7 @@ dnsRouter.post('/domains/:domain/purge-cache', async (c) => {
   }
 
   const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'))
+  await assertNotDemo(c.env, userId, account.row.id)
   const response = await cfFetch<{ result?: { id?: string } }>(
     account.auth,
     `/zones/${zoneId}/purge_cache`,
@@ -364,6 +371,7 @@ dnsRouter.patch('/domains/:domain/status', async (c) => {
   const body = await readBody(c)
   if (typeof body.paused !== 'boolean') throw ApiError.badRequest('paused must be a boolean')
   const { account, zoneId, zoneName } = await findDnsZone(c.env, userId, c.req.param('domain'))
+  await assertNotDemo(c.env, userId, account.row.id)
   await cfFetch(account.auth, `/zones/${zoneId}`, { method: 'PATCH', body: { paused: body.paused } })
   await createAuditLog(
     c.env,

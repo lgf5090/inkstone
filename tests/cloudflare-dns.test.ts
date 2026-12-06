@@ -322,22 +322,26 @@ describe('zone settings, cache and status', () => {
         if (method === 'GET' && path === '/zones/zone-a/settings') {
           return cfJson([
             { id: 'ssl', value: 'full' },
-            { id: 'zero_rtt', value: 'on' },
+            { id: '0rtt', value: 'off' },
             { id: 'unrelated', value: 1 },
           ])
         }
         if (method === 'PATCH' && path === '/zones/zone-a/settings/ssl') return cfJson({ id: 'ssl', value: 'strict' })
+        if (method === 'PATCH' && path === '/zones/zone-a/settings/0rtt') return cfJson({ id: '0rtt', value: 'off' })
         return null
       },
     })
 
     const settings = await json<Record<string, unknown>>(await send('GET', '/domains/alpha.com/settings'))
-    expect(settings).toEqual({ ssl: 'full', zero_rtt: 'on' })
+    expect(settings).toEqual({ ssl: 'full', zero_rtt: 'off' })
 
-    const patched = await send('PATCH', '/domains/alpha.com/settings', { ssl: 'strict' })
+    const patched = await send('PATCH', '/domains/alpha.com/settings', { ssl: 'strict', zero_rtt: 'off' })
     expect(patched.status).toBe(200)
-    expect(await json(patched)).toEqual({ updated: ['ssl'], failed: [] })
-    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ value: 'strict' })
+    expect(await json(patched)).toEqual({ updated: ['ssl', 'zero_rtt'], failed: [] })
+    expect(calls.filter((call) => call.method === 'PATCH').map((call) => call.path).sort()).toEqual([
+      '/zones/zone-a/settings/0rtt',
+      '/zones/zone-a/settings/ssl',
+    ])
 
     expect((await send('PATCH', '/domains/alpha.com/settings', { nope: true })).status).toBe(400)
     expect((await send('PATCH', '/domains/alpha.com/settings', { ssl: 'full_strict' })).status).toBe(400)

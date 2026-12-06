@@ -310,6 +310,11 @@ export const SETTING_PATHS: Readonly<Record<string, string>> = {
   opportunistic_encryption: 'opportunistic_encryption',
 }
 
+/** Cloudflare returns the setting id (`0rtt`), while the screen speaks the key (`zero_rtt`). */
+export const SETTING_KEYS_BY_PATH: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(SETTING_PATHS).map(([key, path]) => [path, key]),
+)
+
 const SSL_MODES = ['off', 'flexible', 'full', 'strict'] as const
 const MIN_TLS_VERSIONS = ['1.0', '1.1', '1.2', '1.3'] as const
 const SECURITY_LEVELS = ['essentially_off', 'low', 'medium', 'high', 'under_attack'] as const
