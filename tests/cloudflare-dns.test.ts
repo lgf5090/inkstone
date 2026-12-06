@@ -87,6 +87,12 @@ async function json<T>(response: Response): Promise<T> {
   return await response.json() as T
 }
 
+async function markDemo(accountId: string): Promise<void> {
+  await bed.env.DB.prepare(
+    'INSERT INTO cloudflare_setting (user_id, key, value, updated_at) VALUES (?, ?, ?, ?)',
+  ).bind(TEST_USER, 'demo_account_ids', accountId, Date.now()).run()
+}
+
 async function auditActions(): Promise<string[]> {
   const rows = await bed.env.DB.prepare(
     'SELECT action FROM cloudflare_log WHERE user_id = ? ORDER BY rowid ASC',
@@ -424,6 +430,25 @@ describe('zone creation and deletion', () => {
     expect(await json(deleted)).toMatchObject({ total: 1, succeeded: 1 })
     expect(calls.some((call) => call.method === 'DELETE' && call.path === '/zones/zone-a')).toBe(true)
     expect(await auditActions()).toEqual(['create_zone', 'delete_zone'])
+  })
+
+  it('blocks demo-account zone writes while reads stay available', async () => {
+    const account = await seedAccount(bed, TEST_USER, { id: ACCOUNT_A, name: 'Alpha', token: 'token-a', accountId: 'cf-a' })
+    stubApi({ zones: { 'token-a': [zone('zone-a', 'alpha.com')] } })
+    await markDemo(account.id)
+
+    expect((await send('GET', '/domains')).status).toBe(200)
+
+    const created = await send('POST', '/domains', { names: ['new.com'], account_id: account.id })
+    expect(created.status).toBe(403)
+    expect(calls.some((call) => call.method === 'POST')).toBe(false)
+
+    const deleted = await send('DELETE', '/domains', { domains: ['alpha.com'] })
+    const body = await json<{ succeeded: number; failed: number; results: Array<{ error?: string }> }>(deleted)
+    expect(body).toMatchObject({ succeeded: 0, failed: 1 })
+    expect(body.results[0]?.error).toContain('demo')
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(false)
+    expect(await auditActions()).toEqual([])
   })
 
   it('refuses another reader’s account and an account without the DNS feature', async () => {

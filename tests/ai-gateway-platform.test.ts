@@ -234,12 +234,21 @@ describe('AI Gateway platform read routes', () => {
     expect(payload.body.endsWith('[truncated]')).toBe(true)
   })
 
-  it('refuses a demo account instead of reading real gateways', async () => {
+  it('keeps demo-account reads available and refuses writes', async () => {
+    stubApi(({ method, path }) => (
+      method === 'GET' && path === `/accounts/${CF_ACCOUNT}/ai-gateway/gateways`
+        ? cfJson([])
+        : null
+    ))
     await bed.env.DB.prepare(
       'INSERT INTO cloudflare_setting (user_id, key, value, updated_at) VALUES (?, ?, ?, ?)',
     ).bind(TEST_USER, 'demo_account_ids', ACCOUNT, Date.now()).run()
-    const response = await panelGet(`/${ACCOUNT}/gateways`)
-    expect(response.status).toBe(403)
+
+    expect((await panelGet(`/${ACCOUNT}/gateways`)).status).toBe(200)
+
+    const write = await panelWrite('POST', `/${ACCOUNT}/gateways`, { id: 'g2' })
+    expect(write.status).toBe(403)
+    expect(calls.some((call) => call.method === 'POST')).toBe(false)
   })
 })
 

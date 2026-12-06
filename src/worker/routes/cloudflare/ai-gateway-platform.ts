@@ -52,7 +52,10 @@ function pathId(value: string | undefined, label: string): string {
 
 async function accountFor(c: Context<AppBindings>) {
   const id = pathId(c.req.param('id'), 'account id')
-  await assertNotDemo(c.env, c.get('userId'), id)
+  // Reads stay available on demo accounts; only mutations are blocked.
+  if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+    await assertNotDemo(c.env, c.get('userId'), id)
+  }
   return await loadAccount(c.env, c.get('userId'), id)
 }
 
