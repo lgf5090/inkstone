@@ -27,6 +27,7 @@ import { networkRouter } from './network'
 import { cloudflareOAuthRouter } from './oauth'
 import { platformRouter } from './platform'
 import { quotaRouter } from './quota'
+import { securityToolsRouter } from './security'
 import { settingsRouter } from './settings'
 import { storageRouter } from './storage'
 import { storeRouter } from './store'
@@ -59,6 +60,7 @@ cloudflareRoutes.route('/dns', dnsRouter)
 cloudflareRoutes.route('/dns', dnsSecurityRouter)
 cloudflareRoutes.route('/network', networkRouter)
 cloudflareRoutes.route('/platform', platformRouter)
+cloudflareRoutes.route('/security', securityToolsRouter)
 cloudflareRoutes.route('/alerting', alertingRouter)
 cloudflareRoutes.route('/toolbox', toolboxRouter)
 cloudflareRoutes.route('/zero-trust', zeroTrustRouter)

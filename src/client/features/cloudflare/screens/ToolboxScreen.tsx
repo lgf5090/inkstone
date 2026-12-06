@@ -15,12 +15,13 @@ import { t as uiT } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { cfErrorText } from '../api/client'
 import { toolboxApi, type ProbeResult, type RdapSummary } from '../api/toolbox'
+import { SecurityToolsPanel } from './toolbox/SecurityToolsPanel'
 import { useCfT, type CloudflareMessageKey } from '../i18n'
 import { parseCidr, type CidrResult } from '../lib/cidr'
 import { TBody, Table, TableScroll, Td, THead, Th, Tr } from '../components/Table'
 import { Panel, PanelEmpty, PanelError } from './dashboard/Panel'
 
-type ToolboxTab = 'dns' | 'rdap' | 'probe' | 'trace' | 'cidr'
+type ToolboxTab = 'dns' | 'rdap' | 'probe' | 'trace' | 'cidr' | 'security'
 
 const TABS: readonly { value: ToolboxTab; labelKey: CloudflareMessageKey }[] = [
   { value: 'dns', labelKey: 'cloudflare.toolbox.tabs.dns' },
@@ -28,6 +29,7 @@ const TABS: readonly { value: ToolboxTab; labelKey: CloudflareMessageKey }[] = [
   { value: 'probe', labelKey: 'cloudflare.toolbox.tabs.probe' },
   { value: 'trace', labelKey: 'cloudflare.toolbox.tabs.trace' },
   { value: 'cidr', labelKey: 'cloudflare.toolbox.tabs.cidr' },
+  { value: 'security', labelKey: 'cloudflare.toolbox.tabs.security' },
 ]
 
 const DNS_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SOA', 'SRV', 'CAA'].map((value) => ({ value, label: value }))
@@ -312,6 +314,7 @@ export function ToolboxScreen() {
       {tab === 'probe' ? <ProbePanel /> : null}
       {tab === 'trace' ? <TracePanel /> : null}
       {tab === 'cidr' ? <CidrPanel /> : null}
+      {tab === 'security' ? <SecurityToolsPanel /> : null}
     </div>
   )
 }

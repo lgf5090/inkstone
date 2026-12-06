@@ -6632,6 +6632,9 @@ const allowed = new Map([
   ["src/client/features/cloudflare/api/platform.ts", [
     "/**\n * The developer-platform screen's door to `/api/cloudflare/platform`.\n *\n * Each product has its own list/detail pair and the create/delete the backend exposes. Durable Object\n * namespaces are read-only here because Cloudflare creates them from a Worker deployment.\n */",
   ]],
+  ["src/client/features/cloudflare/api/security-tools.ts", [
+    "/**\n * The security/diagnostics door to `/api/cloudflare/security`.\n */",
+  ]],
   ["src/client/features/cloudflare/api/settings.ts", [
     "/** The module's own configuration: deployment facts and the demo-account list. */",
   ]],
@@ -6944,6 +6947,9 @@ const allowed = new Map([
   ["src/client/features/cloudflare/screens/dns/IpAccessPanel.tsx", [
     "/**\n * Legacy IP Access Rules (the zone's firewall access list): block, challenge or allow one address,\n * range, country or ASN.\n *\n * Cloudflare's own ruleset engine has the newer WAF rules; this list still exists on every zone and\n * is where most readers already keep their IP allow/deny entries. The form mirrors Cloudflare's shape:\n * a mode, a target kind and a value, with the value validated server-side against the chosen target.\n */",
   ]],
+  ["src/client/features/cloudflare/screens/dns/ManagedSecurityPanel.tsx", [
+    "/**\n * Zone managed headers and bot-management settings.\n *\n * Managed headers are saved as the full enabled map so the PATCH cannot half-apply. Bot management\n * writes only the three switches the form owns. Both actions are refused for demo accounts upstream.\n */",
+  ]],
   ["src/client/features/cloudflare/screens/dns/PageRulesPanel.tsx", [
     "/**\n * Legacy Page Rules: list, create, toggle and delete.\n *\n * Creation exposes the subset of actions the form can explain: force HTTPS, an SSL mode, a cache\n * level, or one forwarding redirect. Cloudflare forbids mixing a redirect with setting actions, so\n * the form shows one group at a time. Every write reloads the list rather than patching local state.\n */",
   ]],
@@ -7090,6 +7096,9 @@ const allowed = new Map([
     "/** A template matches when it carries any one of the selected tags. */",
     "/**\n * Favourites lead every order; the chosen order then applies inside each group.\n * `newest` keeps the catalogue order the server answered with.\n */",
     "/**\n * A hybrid template deploys both halves unless one is chosen; the server already defaults to\n * `both`, so the parameter is omitted in that case. Fixed types have nothing to resolve.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/toolbox/SecurityToolsPanel.tsx", [
+    "/**\n * Security and diagnostics tools: URL Scanner, Request Tracer, Security Center, Registrar and the\n * adaptive-analytics drill-down.\n *\n * One account selector feeds every section; the analytics section adds a zone selector because its\n * query is zone-scoped. Each section owns its loading/empty/error state so an unavailable product\n * never blanks the others.\n */",
   ]],
   ["src/client/features/cloudflare/screens/workers/BatchDeployDialog.tsx", [
     "/**\n * The screen-level deploy entry: no target worker, so the dialog starts empty and the reader picks\n * the accounts the deployment goes to.\n */",
@@ -41482,6 +41491,11 @@ const allowed = new Map([
     "// A pending OAuth sign-in. Only the hash of the state is stored; the PKCE verifier is sealed by the",
     "// credential vault under that hash, and the row dies as soon as the callback consumes it.",
   ]],
+  ["src/worker/cloudflare/security-tools.ts", [
+    "/**\n * Security and diagnostic reads: URL Scanner v2, Request Tracer, Registrar, Security Center and\n * Adaptive Analytics.\n *\n * Every converter keeps the fields the screens draw and drops unknown payloads. Nothing here buys,\n * transfers, registers or deletes a domain: Registrar writes are limited to auto-renew and lock.\n */",
+    "/** Flattens the nested trace tree so the screen can draw it as an ordered list. */",
+    "/**\n * One adaptive-analytics drill-down: a chosen dimension, ordered by request count.\n * The dimension is a closed key, never interpolated raw into the GraphQL document.\n */",
+  ]],
   ["src/worker/cloudflare/settings.ts", [
     "/**\n * The Cloudflare module's own settings, one row per key per reader.\n *\n * Only what a reader can change and the server must remember lives here. The reference module also\n * kept the proxy configuration in this table; this deployment has no outbound proxy (see the plan's\n * D-7), so those keys are not read or written.\n */",
   ]],
@@ -45104,6 +45118,9 @@ const allowed = new Map([
   ["src/worker/routes/cloudflare/quota.ts", [
     "/**\n * `/api/cloudflare/quota` — today's allowance.\n *\n * The numbers come from the store the previous visit refreshed; Cloudflare is asked again behind the\n * response, so opening the dashboard costs one read instead of one GraphQL call per product per\n * account. The exception is a day with nothing counted yet: that answer would be blank, so it waits.\n */",
     "// No execution context (unit tests, a runtime that has none): the refresh still runs unawaited.",
+  ]],
+  ["src/worker/routes/cloudflare/security.ts", [
+    "/**\n * `/api/cloudflare/security` — URL Scanner, Request Tracer, Registrar, Security Center, Managed\n * Headers, Bot Management and the adaptive-analytics drill-down.\n *\n * Account reads use the reader's own credential. Zone routes first prove the zone belongs to that\n * account. Registrar writes are limited to auto-renew and lock; nothing here registers, transfers or\n * deletes a domain.\n */",
   ]],
   ["src/worker/routes/cloudflare/settings.ts", [
     "/**\n * `/api/cloudflare/settings` — what the module is configured with, and the one cache it keeps.\n *\n * The reference module's settings screen also carried a global proxy and a Resin pool. Neither exists\n * here: an HTTP proxy is a Node transport, and a Worker that silently ignored the setting would be\n * lying to whoever configured it. The screen therefore shows the deployment's real state — vault, R2,\n * version — and the demo accounts a reader has marked, which is the one value that lives in a table.\n */",
@@ -50570,6 +50587,9 @@ const allowed = new Map([
   ["tests/cloudflare-rule-builder.test.ts", [
     "/**\n * The rule form's pure half.\n *\n * A rule is an expression plus a phase-shaped action object, and the dialog's fields are a friendlier\n * way to say both. These cases pin the exact strings Cloudflare receives — a filter language is not\n * something a reader can proofread by eye, so the test is the only place the wording is checked — and\n * they pin the reverse direction, because an edit that silently loses a rule's shape is worse than a\n * dialog that refuses to open.\n */",
     "// And round-trips: what the form would send is what the rule said.",
+  ]],
+  ["tests/cloudflare-security-tools.test.ts", [
+    "/**\n * CF-23 security/diagnostics endpoints: scanner, tracer, Registrar, Security Center, managed headers,\n * bot management and the adaptive-analytics drill-down.\n */",
   ]],
   ["tests/cloudflare-storage.test.ts", [
     "// A compound `SELECT … UNION ALL` per table is what SQLite rejects on a real database, so the",

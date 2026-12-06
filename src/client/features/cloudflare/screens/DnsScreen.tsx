@@ -23,6 +23,7 @@ import { DnssecPanel } from './dns/DnssecPanel'
 import { DomainList } from './dns/DomainList'
 import { IpAccessPanel } from './dns/IpAccessPanel'
 import { PageRulesPanel } from './dns/PageRulesPanel'
+import { ManagedSecurityPanel } from './dns/ManagedSecurityPanel'
 import { RecordsPanel } from './dns/RecordsPanel'
 import { RulesPanel } from './dns/RulesPanel'
 import { SslPanel } from './dns/SslPanel'
@@ -31,7 +32,7 @@ import { WafManagedPanel } from './dns/WafManagedPanel'
 import { statusText, statusTone } from './dns/options'
 import { ZoneSettingsPanel } from './dns/ZoneSettingsPanel'
 
-type DnsTab = 'records' | 'settings' | 'dns-settings' | 'dnssec' | 'cache' | 'rules' | 'waf' | 'ssl' | 'ip-access' | 'legacy'
+type DnsTab = 'records' | 'settings' | 'dns-settings' | 'dnssec' | 'cache' | 'rules' | 'waf' | 'managed' | 'ssl' | 'ip-access' | 'legacy'
 
 export function DnsScreen() {
   const t = useCfT()
@@ -150,6 +151,7 @@ export function DnsScreen() {
     { id: 'cache' as const, label: t('cloudflare.dns.cache_and_status') },
     { id: 'rules' as const, label: t('cloudflare.tunnels.rules_engine') },
     { id: 'waf' as const, label: t('cloudflare.dns.waf_title') },
+    { id: 'managed' as const, label: t('cloudflare.dns.managed.title') },
     { id: 'ssl' as const, label: t('cloudflare.dns.ssl_and_certificates') },
     { id: 'ip-access' as const, label: t('cloudflare.dns.ip_access_rules') },
     { id: 'legacy' as const, label: t('cloudflare.dns.legacy_rules') },
@@ -261,6 +263,14 @@ export function DnsScreen() {
                 />
               )}
               {tab === 'ssl' && <SslPanel key={zone.name} domain={zone.name} />}
+              {tab === 'managed' && (
+                <ManagedSecurityPanel
+                  key={zone.name}
+                  accountId={zone.cfAccountId}
+                  zoneId={zone.id}
+                  readOnly={readOnly}
+                />
+              )}
               {tab === 'ip-access' && <IpAccessPanel key={zone.name} domain={zone.name} />}
               {tab === 'legacy' && (
                 <div key={zone.name} className="space-y-6">
