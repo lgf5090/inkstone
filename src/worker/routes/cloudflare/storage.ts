@@ -69,7 +69,13 @@ import {
   writeR2CorsPolicy,
   writeR2LifecycleRules,
 } from '../../cloudflare/storage-r2'
-import { isDestructiveSql, isWriteSql, summarizeSqlForAudit } from '../../../shared/cloudflare/sql-utils'
+import {
+  listR2CatalogNamespaces,
+  listR2Catalogs,
+  listR2CatalogTables,
+  runR2Sql,
+} from '../../cloudflare/r2-catalog'
+import { isDestructiveSql, isWriteSql, splitSqlStatements, summarizeSqlForAudit } from '../../../shared/cloudflare/sql-utils'
 
 export const storageRouter = new Hono<AppBindings>()
 
@@ -665,4 +671,53 @@ storageRouter.post('/:accountId/r2/:bucket/temp-credentials', async (c) => {
   })
   await audit(c, row.id, 'create_r2_temp_credentials', bucket, `permission=${body.permission} ttl=${ttlSeconds}s`)
   return c.json(credential, 201)
+})
+
+// ---------------------------------------------------------------------------------------------
+// R2 Data Catalog and R2 SQL
+// ---------------------------------------------------------------------------------------------
+
+const R2_SQL_MAX_QUERY = 4_000
+const R2_SQL_READ_VERBS = new Set(['SELECT', 'SHOW', 'DESCRIBE', 'DESC', 'EXPLAIN', 'WITH'])
+
+storageRouter.get('/:accountId/r2-catalog', async (c) => {
+  const { auth, cfAccountId } = await requireR2Account(c, c.req.param('accountId'))
+  return c.json({ catalogs: await listR2Catalogs(auth, cfAccountId) })
+})
+
+storageRouter.get('/:accountId/r2-catalog/:bucket/namespaces', async (c) => {
+  const { auth, cfAccountId } = await requireR2Account(c, c.req.param('accountId'))
+  const bucket = c.req.param('bucket')
+  assertValidBucketName(bucket)
+  return c.json({ namespaces: await listR2CatalogNamespaces(auth, cfAccountId, bucket) })
+})
+
+storageRouter.get('/:accountId/r2-catalog/:bucket/tables', async (c) => {
+  const { auth, cfAccountId } = await requireR2Account(c, c.req.param('accountId'))
+  const bucket = c.req.param('bucket')
+  assertValidBucketName(bucket)
+  const namespace = (c.req.query('namespace') ?? '').split('\u001f').map((part) => part.trim()).filter(Boolean)
+  if (namespace.length === 0) throw ApiError.badRequest('namespace is required')
+  return c.json({ tables: await listR2CatalogTables(auth, cfAccountId, bucket, namespace) })
+})
+
+storageRouter.post('/:accountId/r2-sql/query', async (c) => {
+  const { auth, cfAccountId } = await requireR2Account(c, c.req.param('accountId'))
+  const body = await readJson<Record<string, unknown>>(c, R2_SQL_MAX_QUERY + 64 * 1024)
+  const warehouse = typeof body.warehouse === 'string' ? body.warehouse.trim() : ''
+  if (!warehouse) throw ApiError.badRequest('warehouse is required')
+  assertValidBucketName(warehouse)
+  const query = typeof body.query === 'string' ? body.query.trim() : ''
+  if (!query) throw ApiError.badRequest('SQL is required')
+  if (query.length > R2_SQL_MAX_QUERY) {
+    throw ApiError.tooLarge(`An R2 SQL query may contain at most ${R2_SQL_MAX_QUERY} characters`)
+  }
+  const statements = splitSqlStatements(query)
+  if (statements.length !== 1) throw ApiError.badRequest('Run one SQL statement at a time')
+  if (isWriteSql(query)) throw ApiError.forbidden('R2 SQL is read-only')
+  const verb = statements[0].trim().split(/\s+/, 1)[0]?.toUpperCase() ?? ''
+  if (!R2_SQL_READ_VERBS.has(verb)) {
+    throw ApiError.badRequest('Only SELECT, SHOW, DESCRIBE and EXPLAIN queries are supported')
+  }
+  return c.json(await runR2Sql(auth, cfAccountId, warehouse, query))
 })

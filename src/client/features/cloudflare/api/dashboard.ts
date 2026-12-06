@@ -109,6 +109,15 @@ export interface CfAuditPage {
   cursor: string | null
 }
 
+export interface CfAuditHistoryPage {
+  accountId: string
+  accountName: string
+  entryId: string
+  historyStatus: string
+  entries: CfAuditEntry[]
+  cursor: string | null
+}
+
 export interface CloudflareSubscription {
   id: string
   name: string
@@ -213,6 +222,25 @@ export function getCloudflareAudit(params: {
 }): Promise<CfAuditPage> {
   return cfRequest<CfAuditPage>(withQuery('/audit-logs', {
     accountId: params.accountId,
+    since: params.since,
+    before: params.before,
+    limit: params.limit,
+    cursor: params.cursor,
+  }))
+}
+
+export function getCloudflareAuditHistory(params: {
+  accountId: string
+  entryId: string
+  actionTime: string
+  since: number
+  before: number
+  limit?: number
+  cursor?: string
+}): Promise<CfAuditHistoryPage> {
+  return cfRequest<CfAuditHistoryPage>(withQuery(`/audit-logs/${encodeURIComponent(params.entryId)}/history`, {
+    accountId: params.accountId,
+    actionTime: params.actionTime,
     since: params.since,
     before: params.before,
     limit: params.limit,

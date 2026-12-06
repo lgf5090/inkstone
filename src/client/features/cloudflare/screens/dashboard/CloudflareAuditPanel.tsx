@@ -8,12 +8,17 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AccountQuotaView } from '@shared/cloudflare/model'
 import { LoadingBlock } from '../../../../components/feedback'
+import { Modal } from '../../../../components/overlay'
 import { Badge, Button } from '../../../../components/primitives'
 import { SelectMenu } from '../../../../components/select-menu'
 import { t as uiT } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
 import { cfErrorText } from '../../api/client'
-import { getCloudflareAudit, type CfAuditEntry } from '../../api/dashboard'
+import {
+  getCloudflareAudit,
+  getCloudflareAuditHistory,
+  type CfAuditEntry,
+} from '../../api/dashboard'
 import { useCfT } from '../../i18n'
 import { formatDateTime } from '../../lib/format'
 import { TBody, Table, TableScroll, Td, THead, Th, Tr } from '../../components/Table'
@@ -41,6 +46,11 @@ export function CloudflareAuditPanel({ accounts }: { accounts: AccountQuotaView[
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
+  const [historyEntry, setHistoryEntry] = useState<CfAuditEntry | null>(null)
+  const [history, setHistory] = useState<CfAuditEntry[]>([])
+  const [historyStatus, setHistoryStatus] = useState('')
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -103,12 +113,43 @@ export function CloudflareAuditPanel({ accounts }: { accounts: AccountQuotaView[
     }
   }
 
+  async function openHistory(entry: CfAuditEntry): Promise<void> {
+    setHistoryEntry(entry)
+    setHistory([])
+    setHistoryStatus('')
+    setHistoryError(null)
+    if (!entry.time) {
+      setHistoryError(tcf('cloudflare.dashboard.audit_history_no_time'))
+      return
+    }
+    const before = Date.now()
+    const since = before - Number(days) * 86_400_000
+    setHistoryLoading(true)
+    try {
+      const page = await getCloudflareAuditHistory({
+        accountId,
+        entryId: entry.id,
+        actionTime: entry.time,
+        since,
+        before,
+        limit: 100,
+      })
+      setHistory(page.entries)
+      setHistoryStatus(page.historyStatus)
+    } catch (reason) {
+      setHistoryError(cfErrorText(reason))
+    } finally {
+      setHistoryLoading(false)
+    }
+  }
+
   const accountOptions = accounts.map((account) => ({
     value: account.account_id,
     label: account.account_name,
   }))
 
   return (
+    <>
     <Panel
       title={tcf('cloudflare.dashboard.cloudflare_audit')}
       actions={(
@@ -152,6 +193,7 @@ export function CloudflareAuditPanel({ accounts }: { accounts: AccountQuotaView[
                   <Th>{tcf('cloudflare.dashboard.action')}</Th>
                   <Th>{tcf('cloudflare.dashboard.target')}</Th>
                   <Th>{tcf('cloudflare.dashboard.status')}</Th>
+                  <Th>{uiT('common.more_actions')}</Th>
                 </Tr>
               </THead>
               <TBody>
@@ -178,6 +220,16 @@ export function CloudflareAuditPanel({ accounts }: { accounts: AccountQuotaView[
                         {entry.result || '—'}
                       </Badge>
                     </Td>
+                    <Td>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={!entry.id}
+                        onClick={() => { void openHistory(entry) }}
+                      >
+                        {tcf('cloudflare.dashboard.audit_history')}
+                      </Button>
+                    </Td>
                   </Tr>
                 ))}
               </TBody>
@@ -194,5 +246,141 @@ export function CloudflareAuditPanel({ accounts }: { accounts: AccountQuotaView[
         </>
       )}
     </Panel>
+
+    <Modal
+      open={historyEntry !== null}
+      onClose={() => setHistoryEntry(null)}
+      title={tcf('cloudflare.dashboard.audit_history_title')}
+      width={760}
+      footer={(
+        <Button variant="secondary" onClick={() => setHistoryEntry(null)}>
+          {uiT('common.close')}
+        </Button>
+      )}
+    >
+      {historyEntry ? (
+        <div className="space-y-4">
+          <dl className="grid grid-cols-1 gap-2 text-[length:var(--text-12)] sm:grid-cols-2">
+            <div>
+              <dt className="text-[var(--text-tertiary)]">{tcf('cloudflare.dashboard.time')}</dt>
+              <dd className="text-[var(--text-primary)]">{timeText(historyEntry.time)}</dd>
+            </div>
+            <div>
+              <dt className="text-[var(--text-tertiary)]">{tcf('cloudflare.dashboard.actor')}</dt>
+              <dd className="text-[var(--text-primary)]">
+                {historyEntry.actor_email || historyEntry.actor_ip || historyEntry.actor_type || '—'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[var(--text-tertiary)]">{tcf('cloudflare.dashboard.action')}</dt>
+              <dd className="text-[var(--text-primary)]">{historyEntry.description || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-[var(--text-tertiary)]">{tcf('cloudflare.dashboard.target')}</dt>
+              <dd className="text-[var(--text-primary)]">
+                {[historyEntry.resource_product, historyEntry.resource_type, historyEntry.zone_name].filter(Boolean).join(' · ') || '—'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[var(--text-tertiary)]">{tcf('cloudflare.dashboard.status')}</dt>
+              <dd>
+                <Badge tone={historyEntry.result?.toLowerCase() === 'success' ? 'success' : historyEntry.result ? 'danger' : 'neutral'}>
+                  {historyEntry.result || '—'}
+                </Badge>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[var(--text-tertiary)]">{tcf('cloudflare.dashboard.audit_resource_id')}</dt>
+              <dd className="break-all font-mono text-[length:var(--text-11)] text-[var(--text-secondary)]">
+                {historyEntry.resource_id || '—'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[var(--text-tertiary)]">{tcf('cloudflare.dashboard.audit_method')}</dt>
+              <dd className="font-mono text-[length:var(--text-11)] text-[var(--text-secondary)]">
+                {[historyEntry.method, historyEntry.uri].filter(Boolean).join(' ') || '—'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[var(--text-tertiary)]">{tcf('cloudflare.dashboard.audit_ip')}</dt>
+              <dd className="font-mono text-[length:var(--text-11)] text-[var(--text-secondary)]">
+                {historyEntry.actor_ip || '—'}
+              </dd>
+            </div>
+          </dl>
+
+          <div className="space-y-2">
+            <div>
+              <h3 className="text-[length:var(--text-12-5)] font-semibold text-[var(--text-primary)]">
+                {tcf('cloudflare.dashboard.audit_history_resource')}
+              </h3>
+              <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                {tcf('cloudflare.dashboard.audit_history_hint')}
+              </p>
+            </div>
+            {historyError ? (
+              <p role="alert" className="rounded-[var(--r-md)] bg-[var(--bg-sunken)] p-2 text-[length:var(--text-11-5)] text-[var(--danger)]">
+                {historyError}
+              </p>
+            ) : historyLoading ? (
+              <LoadingBlock />
+            ) : historyStatus === 'unavailable' ? (
+              <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+                {tcf('cloudflare.dashboard.audit_history_unavailable')}
+              </p>
+            ) : history.length === 0 ? (
+              <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+                {tcf('cloudflare.dashboard.audit_history_empty')}
+              </p>
+            ) : (
+              <>
+                {historyStatus === 'approximate' ? (
+                  <p className="rounded-[var(--r-md)] bg-[var(--bg-sunken)] p-2 text-[length:var(--text-11-5)] text-[var(--warning)]">
+                    {tcf('cloudflare.dashboard.audit_history_approximate')}
+                  </p>
+                ) : null}
+                <TableScroll label={tcf('cloudflare.dashboard.audit_history_resource')}>
+                  <Table>
+                    <THead>
+                      <Tr>
+                        <Th>{tcf('cloudflare.dashboard.time')}</Th>
+                        <Th>{tcf('cloudflare.dashboard.actor')}</Th>
+                        <Th>{tcf('cloudflare.dashboard.action')}</Th>
+                        <Th>{tcf('cloudflare.dashboard.status')}</Th>
+                      </Tr>
+                    </THead>
+                    <TBody>
+                      {history.map((entry) => (
+                        <Tr key={entry.id}>
+                          <Td className="whitespace-nowrap text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+                            {timeText(entry.time)}
+                          </Td>
+                          <Td className="whitespace-nowrap">
+                            <span className="block max-w-40 truncate">
+                              {entry.actor_email || entry.actor_ip || entry.actor_type || '—'}
+                            </span>
+                          </Td>
+                          <Td>
+                            <span className="block max-w-72 truncate" title={entry.description ?? undefined}>
+                              {entry.description || '—'}
+                            </span>
+                          </Td>
+                          <Td>
+                            <Badge tone={entry.result?.toLowerCase() === 'success' ? 'success' : entry.result ? 'danger' : 'neutral'}>
+                              {entry.result || '—'}
+                            </Badge>
+                          </Td>
+                        </Tr>
+                      ))}
+                    </TBody>
+                  </Table>
+                </TableScroll>
+              </>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </Modal>
+    </>
   )
 }

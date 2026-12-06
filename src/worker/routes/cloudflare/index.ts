@@ -19,6 +19,7 @@ import { aiGatewayPlatformRouter } from './ai-gateway-platform'
 import { auditLogRouter } from './audit-log'
 import { auditLogsV2Router } from './audit-logs-v2'
 import { browserRenderRouter } from './browser-render'
+import { buildsRouter } from './builds'
 import { chatSessionsRouter } from './chat-sessions'
 import { dashboardRouter } from './dashboard'
 import { dnsRouter } from './dns'
@@ -65,6 +66,7 @@ cloudflareRoutes.route('/alerting', alertingRouter)
 cloudflareRoutes.route('/toolbox', toolboxRouter)
 cloudflareRoutes.route('/zero-trust', zeroTrustRouter)
 cloudflareRoutes.route('/workers', workersRouter)
+cloudflareRoutes.route('/builds', buildsRouter)
 cloudflareRoutes.route('/storage', storageRouter)
 cloudflareRoutes.route('/tunnels', tunnelsRouter)
 cloudflareRoutes.route('/browser-render', browserRenderRouter)

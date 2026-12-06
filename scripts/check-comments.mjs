@@ -6598,6 +6598,9 @@ const allowed = new Map([
   ["src/client/features/cloudflare/api/browser-render.ts", [
     "/** The browser-rendering door. */",
   ]],
+  ["src/client/features/cloudflare/api/builds.ts", [
+    "/**\n * The platform screen's door to Workers Builds.\n */",
+  ]],
   ["src/client/features/cloudflare/api/chat-sessions.ts", [
     "/** The AI conversation history: sessions and their messages. */",
   ]],
@@ -7013,6 +7016,9 @@ const allowed = new Map([
   ["src/client/features/cloudflare/screens/platform/TurnstilePanel.tsx", [
     "/**\n * Account Turnstile widgets: list, create, edit, rotate a secret and delete.\n *\n * Cloudflare returns a widget secret only when it is created or rotated. The list therefore never\n * carries one, and the rotation dialog is the one place the new secret is shown — once.\n */",
   ]],
+  ["src/client/features/cloudflare/screens/platform/WorkersBuildsPanel.tsx", [
+    "/**\n * Workers Builds: pick a build-configured Worker (by tag), read its recent builds, inspect logs and\n * cancel a queued or running build.\n */",
+  ]],
   ["src/client/features/cloudflare/screens/storage/CreateNameDialog.tsx", [
     "/**\n * The one-field dialog that names a new namespace, database or bucket.\n *\n * The parent owns the request and the success toast; this dialog owns the draft, the pending state and\n * the failure, so a rejected name stays on screen with its reason instead of closing over it.\n */",
   ]],
@@ -7057,6 +7063,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/screens/storage/R2PreviewDialog.tsx", [
     "/**\n * Preview an object without leaving the browser: images as an `<img>`, text as a read-only block.\n *\n * The bytes come from the same download route a reader could use, so a preview never grants access to\n * anything the download does not. The object URL is revoked when the dialog closes or the object changes.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/storage/R2SqlPanel.tsx", [
+    "/**\n * R2 SQL and the R2 Data Catalog.\n *\n * The catalog is an R2 bucket that holds Apache Iceberg metadata. This panel reads it as three\n * columns — catalogs, namespaces, tables — and lets a table name be sent to the SQL box. Queries go\n * through the worker's proxy because the R2 SQL host is not the Cloudflare API host and asks for the\n * account's token.\n *\n * The result table is built from whatever rows the API returned. When the body is an unfamiliar\n * shape the raw JSON is shown instead, so a reader never sees an empty panel after a successful call.\n */",
   ]],
   ["src/client/features/cloudflare/screens/storage/R2TempCredentialsDialog.tsx", [
     "/**\n * R2 temporary S3 credentials scoped to one bucket.\n *\n * A parent R2 access key is required: temporary credentials can never exceed that key's permissions.\n * The secret is shown once, with copy controls, and is never written to the audit log.\n */",
@@ -41317,6 +41326,9 @@ const allowed = new Map([
     "// A Retry-After is a short throughput signal, not proof that the day's allowance is gone: cool",
     "// this account for a bounded window and leave the exhausted flag alone.",
   ]],
+  ["src/worker/cloudflare/builds.ts", [
+    "/**\n * Workers Builds: the worker tags that have a build configuration, their recent builds and logs.\n *\n * The Builds API addresses a Worker by its tag, not its script name, so the first call maps scripts\n * to tags and every later call uses the tag the reader selected.\n */",
+  ]],
   ["src/worker/cloudflare/catalog.ts", [
     "/** The catalogue a reader starts with; three addresses of the same public store. */",
     "/** Tests start from an empty cache; production never needs to. */",
@@ -41475,6 +41487,11 @@ const allowed = new Map([
     "/** Null when the plan is not known to be free, or when this resource has no published limit. */",
     "// Opening several dashboard panels in a row used to fan out to every account each time. The stamp",
     "// lives in the database, so another isolate and a redeploy see the same freshness window.",
+  ]],
+  ["src/worker/cloudflare/r2-catalog.ts", [
+    "/**\n * R2 Data Catalog (Basin Catalog) and R2 SQL.\n *\n * A catalog is an R2 bucket that holds Apache Iceberg metadata; the catalog endpoints are ordinary\n * Cloudflare API calls, so they go through `cfFetch`. R2 SQL is not on api.cloudflare.com: it has its\n * own host, and its response shape is not the `{ result }` envelope the rest of the API uses. The\n * query route therefore calls that host directly, normalises rows here, and passes the raw body back\n * so a reader can still inspect an unfamiliar shape.\n *\n * R2 SQL only accepts a bearer API token. A global-key account gets a clear error instead of a\n * request that would fail upstream with a message about the wrong credential type.\n */",
+    "// Nested namespaces are joined with the unit separator the catalog API documents (`%1F`).",
+    "/** Flatten the shapes R2 SQL has used: a plain array, `{rows}`, `{data}`, or either wrapped in `result`. */",
   ]],
   ["src/worker/cloudflare/rule-phases.ts", [
     "/**\n * Every Cloudflare ruleset phase this app writes, in one table.\n *\n * The DNS surface and the tunnel rule builder each kept their own copy and the two drifted: the DNS\n * table knew about dynamic redirects, config, compression and custom errors, while the tunnel table\n * did not. This union is the single source; a screen picks the subset it offers.\n */",
@@ -45050,9 +45067,13 @@ const allowed = new Map([
     "/** Cursor is opaque; anything else in a \"cursor\" parameter position is refused. */",
     "// The v2 API needs a bounded time window. Default to the last 30 days, which is also what the",
     "// reference client shows.",
+    "/**\n * One entry's resource history.\n *\n * Cloudflare derives the filters from the source entry, so the id and that entry's own action time\n * are the only identifying inputs. The window is still bounded and validated here for the same reason\n * the list route bounds it: the upstream API refuses an unbounded query.\n */",
   ]],
   ["src/worker/routes/cloudflare/browser-render.ts", [
     "/**\n * `/api/cloudflare/browser-render` — one URL, one rendering mode.\n *\n * The response is the render itself (a data URL, HTML, Markdown or a link list) with the browser\n * time it cost. Every refusal is an `ApiError`: the client's ordinary error path already shows the\n * sentence and the status, and a second envelope would only give it two shapes to read.\n */",
+  ]],
+  ["src/worker/routes/cloudflare/builds.ts", [
+    "/**\n * `/api/cloudflare/builds` — Workers Builds read and cancellation.\n *\n * Starts from the reader's account credential, proves nothing about a zone, and audits the one write\n * (cancelling a queued or running build).\n */",
   ]],
   ["src/worker/routes/cloudflare/chat-sessions.ts", [
     "/**\n * `/api/cloudflare/ai/chat/sessions` — the conversation history the AI chat sidebar reads.\n *\n * The route owns the HTTP shape: bodies, limits and which refusal becomes which status. The rows and\n * their SQL live in `cloudflare/chat-sessions.ts`, so this file never names a table. A session that\n * does not belong to the reader is answered as missing, never forbidden.\n */",
@@ -45132,6 +45153,7 @@ const allowed = new Map([
     "// KV",
     "// D1",
     "// R2",
+    "// R2 Data Catalog and R2 SQL",
   ]],
   ["src/worker/routes/cloudflare/store.ts", [
     "/**\n * `/api/cloudflare/store` — catalogue sources, the merged catalogue, and two-phase deployment.\n *\n * Every row is scoped by the reader's id; another reader's source is answered as missing, not\n * forbidden. Deployment is two-phase because the second phase writes to Cloudflare: preflight checks\n * the account, the template and a reachable source without changing anything, and deploy performs the\n * same checks again before the first upload. Batch is per-target by contract — one refused account\n * is a row in the result, never an exception for the whole call.\n */",
@@ -50542,6 +50564,9 @@ const allowed = new Map([
   ]],
   ["tests/cloudflare-cf18-ops.test.ts", [
     "/**\n * CF-18 operational endpoints: queue consumers/purge/messages, alert webhook destinations,\n * load-balancer PATCH, redirect-item delete/replace, Page Rule creation and Pages build/logs.\n *\n * Each test drives the real route against a stubbed Cloudflare API and asserts the upstream path and\n * body, because the failure this task fixes was a missing endpoint rather than a mapping mistake.\n */",
+  ]],
+  ["tests/cloudflare-cf24-developer.test.ts", [
+    "/**\n * CF-24 developer-platform endpoints: Workers Builds, deployment deletion, bulk secrets, R2 Data\n * Catalog / R2 SQL and Audit Log resource history.\n *\n * R2 SQL is the one call that does not go to api.cloudflare.com, so its test stubs both hosts and\n * asserts the bearer token and warehouse path explicitly.\n */",
   ]],
   ["tests/cloudflare-credentials-expiry.test.ts", [
     "/**\n * How long a revealed credential stays on screen.\n *\n * The summary never carries plaintext: the dialog shows a mask until the reader enters the current\n * account password. The interesting question after that is when the secret stops showing: it leaves\n * after a minute, and it leaves again when the dialog closes.\n */",

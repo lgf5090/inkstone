@@ -19,9 +19,10 @@ import { useCfT } from '../i18n'
 import { D1Panel } from './storage/D1Panel'
 import { KvPanel } from './storage/KvPanel'
 import { R2Panel } from './storage/R2Panel'
+import { R2SqlPanel } from './storage/R2SqlPanel'
 import { StorageError } from './storage/StorageError'
 
-type StorageTab = 'kv' | 'd1' | 'r2'
+type StorageTab = 'kv' | 'd1' | 'r2' | 'r2sql'
 
 function hasStorageFeature(account: CloudflareAccount): boolean {
   const features = (account.enabled_features || '').split(',').map((item) => item.trim()).filter(Boolean)
@@ -74,13 +75,18 @@ export function StorageScreen() {
   const r2Available = r2AvailableFor(account)
 
   useEffect(() => {
-    if (activeTab === 'r2' && !r2Available) setActiveTab('kv')
+    if ((activeTab === 'r2' || activeTab === 'r2sql') && !r2Available) setActiveTab('kv')
   }, [activeTab, r2Available])
 
   const tabItems = [
     { id: 'kv' as const, label: t('cloudflare.storage.kv') },
     { id: 'd1' as const, label: t('cloudflare.storage.d1') },
-    ...(r2Available ? [{ id: 'r2' as const, label: t('cloudflare.storage.r2') }] : []),
+    ...(r2Available
+      ? [
+          { id: 'r2' as const, label: t('cloudflare.storage.r2') },
+          { id: 'r2sql' as const, label: t('cloudflare.storage.r2_sql') },
+        ]
+      : []),
   ]
 
   const accountOptions = accounts.map((candidate) => ({
@@ -151,6 +157,8 @@ export function StorageScreen() {
           <KvPanel key={`kv:${account.id}:${reloadKey}`} account={account} />
         ) : activeTab === 'd1' ? (
           <D1Panel key={`d1:${account.id}:${reloadKey}`} account={account} />
+        ) : activeTab === 'r2sql' ? (
+          <R2SqlPanel key={`r2sql:${account.id}:${reloadKey}`} account={account} />
         ) : (
           <R2Panel key={`r2:${account.id}:${reloadKey}`} account={account} />
         )}

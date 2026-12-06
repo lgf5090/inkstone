@@ -8,7 +8,7 @@
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ExternalLink, Plus, RefreshCw, Trash2, X } from 'lucide-react'
-import { Field, Input, Segmented, Switch } from '../../../../components/form'
+import { Field, Input, Segmented, Switch, Textarea } from '../../../../components/form'
 import { LoadingBlock } from '../../../../components/feedback'
 import { Drawer, Modal, confirm } from '../../../../components/overlay'
 import { Badge, Button, IconButton } from '../../../../components/primitives'
@@ -93,6 +93,8 @@ export function WorkerSettingsDrawer({
     value: '',
   })
   const [saving, setSaving] = useState(false)
+  const [bulkOpen, setBulkOpen] = useState(false)
+  const [bulkText, setBulkText] = useState('')
 
   const [schedules, setSchedules] = useState<WorkerCronSchedule[]>([])
   const [cronExpressions, setCronExpressions] = useState<string[]>([])
@@ -198,6 +200,32 @@ export function WorkerSettingsDrawer({
     setDeployments(deploymentList(await workersApi.getDeployments(accountId, name)))
   }
 
+  async function deleteDeployment(deployment: WorkerDeployment): Promise<void> {
+    if (!deployment.id) return
+    const ok = await confirm({
+      title: t('cloudflare.worker_settings.delete_deployment'),
+      description: t('cloudflare.worker_settings.delete_deployment_confirm', { id: deployment.id }),
+      confirmLabel: uiT('common.delete'),
+      cancelLabel: uiT('common.cancel'),
+      tone: 'danger',
+    })
+    if (!ok) return
+    setSaving(true)
+    try {
+      await workersApi.deleteDeployment(accountId, name, deployment.id)
+      toast({ title: t('cloudflare.worker_settings.msg.deployment_deleted'), tone: 'success' })
+      await loadDeployments()
+    } catch (reason) {
+      toast({
+        title: t('cloudflare.worker_settings.msg.delete_failed'),
+        description: cfErrorText(reason),
+        tone: 'danger',
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function loadContent(): Promise<void> {
     setContentLoading(true)
     try {
@@ -282,6 +310,46 @@ export function WorkerSettingsDrawer({
         toast({ title: t('cloudflare.worker_settings.msg.var_saved'), tone: 'success' })
       }
       setSecretModal(false)
+      await loadSecrets()
+    } catch (reason) {
+      toast({
+        title: t('cloudflare.worker_settings.msg.save_failed'),
+        description: cfErrorText(reason),
+        tone: 'danger',
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function saveBulkSecrets(): Promise<void> {
+    const lines = bulkText.split('\n')
+    const set: Record<string, string> = {}
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index].trim()
+      if (!line || line.startsWith('#')) continue
+      const separator = line.indexOf('=')
+      const key = separator > 0 ? line.slice(0, separator).trim() : ''
+      if (!key || !/^[A-Za-z0-9_]{1,255}$/.test(key)) {
+        toast({
+          title: t('cloudflare.worker_settings.msg.bulk_invalid_line', { line: index + 1 }),
+          tone: 'warning',
+        })
+        return
+      }
+      set[key] = line.slice(separator + 1)
+    }
+    const count = Object.keys(set).length
+    if (count === 0) {
+      toast({ title: t('cloudflare.worker_settings.msg.bulk_empty'), tone: 'warning' })
+      return
+    }
+    setSaving(true)
+    try {
+      await workersApi.bulkSecrets(accountId, name, { set })
+      toast({ title: t('cloudflare.worker_settings.msg.bulk_saved', { count }), tone: 'success' })
+      setBulkOpen(false)
+      setBulkText('')
       await loadSecrets()
     } catch (reason) {
       toast({
@@ -620,6 +688,16 @@ export function WorkerSettingsDrawer({
                   <div className="flex gap-2">
                     <Button size="sm" variant="secondary" onClick={() => setEnvSyncOpen(true)}>
                       {t('cloudflare.worker_settings.sync_to_other')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setBulkText('')
+                        setBulkOpen(true)
+                      }}
+                    >
+                      {t('cloudflare.worker_settings.bulk_import')}
                     </Button>
                     <Button size="sm" variant="primary" onClick={() => openSecretModal()}>
                       {t('cloudflare.worker_settings.add_var')}
@@ -1052,6 +1130,7 @@ export function WorkerSettingsDrawer({
                       <Th>{t('cloudflare.accounts.table.id')}</Th>
                       <Th>{t('cloudflare.worker_settings.created_time')}</Th>
                       <Th>{t('cloudflare.worker_settings.source_label')}</Th>
+                      <Th>{t('cloudflare.accounts.table.actions')}</Th>
                     </Tr>
                   </THead>
                   <TBody>
@@ -1060,11 +1139,22 @@ export function WorkerSettingsDrawer({
                         <Td className="font-mono text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{deployment.id ?? '—'}</Td>
                         <Td>{dateText(deployment.created_on)}</Td>
                         <Td>{deployment.source || '—'}</Td>
+                        <Td>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            loading={saving}
+                            disabled={!deployment.id}
+                            onClick={() => void deleteDeployment(deployment)}
+                          >
+                            {uiT('common.delete')}
+                          </Button>
+                        </Td>
                       </Tr>
                     ))}
                     {deployments.length === 0 && (
                       <Tr>
-                        <Td colSpan={3} className="py-6 text-center text-[var(--text-tertiary)]">
+                        <Td colSpan={4} className="py-6 text-center text-[var(--text-tertiary)]">
                           {t('share.no_data_yet')}
                         </Td>
                       </Tr>
@@ -1119,6 +1209,36 @@ export function WorkerSettingsDrawer({
               type={secretForm.type === 'secret_text' ? 'password' : 'text'}
               placeholder={t('cloudflare.worker_settings.var_value_placeholder')}
               onChange={(event) => setSecretForm((form) => ({ ...form, value: event.target.value }))}
+            />
+          </Field>
+        </div>
+      </ModalShell>
+
+      <ModalShell
+        open={bulkOpen}
+        title={t('cloudflare.worker_settings.bulk_import')}
+        onClose={() => setBulkOpen(false)}
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => setBulkOpen(false)} disabled={saving}>
+              {uiT('common.cancel')}
+            </Button>
+            <Button variant="primary" loading={saving} onClick={() => void saveBulkSecrets()}>
+              {t('cloudflare.worker_settings.bulk_import_submit')}
+            </Button>
+          </>
+        )}
+      >
+        <div className="space-y-3">
+          <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+            {t('cloudflare.worker_settings.bulk_import_hint')}
+          </p>
+          <Field label={t('cloudflare.worker_settings.bulk_import')}>
+            <Textarea
+              rows={10}
+              value={bulkText}
+              placeholder={t('cloudflare.worker_settings.bulk_import_placeholder')}
+              onChange={(event) => setBulkText(event.target.value)}
             />
           </Field>
         </div>

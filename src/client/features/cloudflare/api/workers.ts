@@ -332,6 +332,11 @@ export const workersApi = {
     cfRequest<WorkerDeployment[] | { deployments?: WorkerDeployment[]; items?: WorkerDeployment[] }>(
       workerPath(accountId, name, '/deployments'),
     ),
+  deleteDeployment: (accountId: string, name: string, deploymentId: string) =>
+    cfRequest<{ deleted: true }>(
+      `${workerPath(accountId, name, '/deployments')}/${encodeURIComponent(deploymentId)}`,
+      { method: 'DELETE' },
+    ),
   getVersions: (accountId: string, name: string) =>
     cfRequest<WorkerVersion[] | { versions?: WorkerVersion[]; items?: WorkerVersion[] }>(
       workerPath(accountId, name, '/versions'),
@@ -365,6 +370,11 @@ export const workersApi = {
       workerPath(accountId, name, `/secrets/${encodeURIComponent(secretName)}`),
       { method: 'DELETE' },
     ),
+  bulkSecrets: (accountId: string, name: string, input: { set: Record<string, string>; delete?: string[] }) =>
+    cfRequest<Record<string, unknown>>(workerPath(accountId, name, '/secrets-bulk'), {
+      method: 'PATCH',
+      body: input,
+    }),
 
   getSchedules: (accountId: string, name: string) =>
     cfRequest<WorkerSchedulesResponse>(workerPath(accountId, name, '/schedules')),

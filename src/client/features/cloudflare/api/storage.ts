@@ -75,6 +75,39 @@ export interface R2ListPage {
   cursor: string | null
 }
 
+export interface R2CatalogInfo {
+  id: string
+  bucket: string
+  name: string
+  status: string
+  credentialStatus: string | null
+}
+
+export interface R2CatalogNamespace {
+  namespace: string[]
+  uuid: string | null
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+export interface R2CatalogTable {
+  name: string
+  namespace: string[]
+  uuid: string | null
+  location: string | null
+  metadataLocation: string | null
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+export interface R2SqlResult {
+  warehouse: string
+  query: string
+  columns: string[]
+  rows: Record<string, unknown>[]
+  raw: unknown
+}
+
 interface DeletedResponse {
   deleted: number | true
 }
@@ -104,6 +137,10 @@ function d1Path(accountId: string, databaseId?: string): string {
 
 function r2Path(accountId: string, bucket?: string): string {
   return `${accountPath(accountId)}/r2${bucket ? `/${segment(bucket)}` : ''}`
+}
+
+function r2CatalogPath(accountId: string, bucket?: string): string {
+  return `${accountPath(accountId)}/r2-catalog${bucket ? `/${segment(bucket)}` : ''}`
 }
 
 export interface D1RowsPage {
@@ -454,4 +491,21 @@ export const storageApi = {
     method: 'POST',
     body: input,
   }),
+
+  listR2Catalogs: (accountId: string) =>
+    cfRequest<{ catalogs: R2CatalogInfo[] }>(r2CatalogPath(accountId)),
+
+  listR2CatalogNamespaces: (accountId: string, bucket: string) =>
+    cfRequest<{ namespaces: R2CatalogNamespace[] }>(`${r2CatalogPath(accountId, bucket)}/namespaces`),
+
+  listR2CatalogTables: (accountId: string, bucket: string, namespace: string[]) =>
+    cfRequest<{ tables: R2CatalogTable[] }>(
+      `${r2CatalogPath(accountId, bucket)}/tables${queryString({ namespace: namespace.join('\u001f') })}`,
+    ),
+
+  runR2Sql: (accountId: string, input: { warehouse: string; query: string }) =>
+    cfRequest<R2SqlResult>(`${accountPath(accountId)}/r2-sql/query`, {
+      method: 'POST',
+      body: input,
+    }),
 }

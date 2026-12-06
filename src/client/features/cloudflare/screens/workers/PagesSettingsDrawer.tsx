@@ -135,6 +135,9 @@ export function PagesSettingsDrawer({
   const [logLines, setLogLines] = useState<PagesDeploymentLog[]>([])
   const [logLoading, setLogLoading] = useState(false)
   const [logError, setLogError] = useState('')
+  const [buildCommand, setBuildCommand] = useState('')
+  const [buildOutput, setBuildOutput] = useState('')
+  const [buildRoot, setBuildRoot] = useState('')
 
   const production = project?.deployment_configs?.production
   const envVars = useMemo(() => {
@@ -161,6 +164,35 @@ export function PagesSettingsDrawer({
   async function loadProject(): Promise<void> {
     const answer = await workersApi.getPagesProject(accountId, name)
     setProject(answer)
+    const config = answer.build_config && typeof answer.build_config === 'object'
+      ? answer.build_config as Record<string, unknown>
+      : {}
+    setBuildCommand(typeof config.build_command === 'string' ? config.build_command : '')
+    setBuildOutput(typeof config.destination_dir === 'string' ? config.destination_dir : '')
+    setBuildRoot(typeof config.root_dir === 'string' ? config.root_dir : '')
+  }
+
+  async function saveBuildConfig(): Promise<void> {
+    setSaving(true)
+    try {
+      await workersApi.editPagesProject(accountId, name, {
+        build_config: {
+          build_command: buildCommand.trim(),
+          destination_dir: buildOutput.trim(),
+          root_dir: buildRoot.trim(),
+        },
+      })
+      toast({ title: t('cloudflare.pages_settings.msg.build_config_saved'), tone: 'success' })
+      await loadProject()
+    } catch (reason) {
+      toast({
+        title: t('cloudflare.pages_settings.msg.build_config_failed'),
+        description: cfErrorText(reason),
+        tone: 'danger',
+      })
+    } finally {
+      setSaving(false)
+    }
   }
 
   async function loadDomains(): Promise<void> {
@@ -686,6 +718,45 @@ export function PagesSettingsDrawer({
                     ))}
                   </dl>
                 )}
+                <section className="space-y-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-[length:var(--text-12)] font-semibold text-[var(--text-secondary)]">
+                      {t('cloudflare.pages_settings.build_config_title')}
+                    </h3>
+                    <Button size="sm" variant="secondary" loading={saving} onClick={() => void saveBuildConfig()}>
+                      {uiT('common.save')}
+                    </Button>
+                  </div>
+                  <Field label={t('cloudflare.pages_settings.build_command')}>
+                    <Input
+                      value={buildCommand}
+                      placeholder={t('cloudflare.pages_settings.build_command_placeholder')}
+                      className="font-mono text-[length:var(--text-11-5)]"
+                      onChange={(event) => setBuildCommand(event.target.value)}
+                    />
+                  </Field>
+                  <div className="flex flex-wrap gap-3">
+                    <Field label={t('cloudflare.pages_settings.build_output')} className="min-w-40 flex-1">
+                      <Input
+                        value={buildOutput}
+                        placeholder={t('cloudflare.pages_settings.build_output_placeholder')}
+                        className="font-mono text-[length:var(--text-11-5)]"
+                        onChange={(event) => setBuildOutput(event.target.value)}
+                      />
+                    </Field>
+                    <Field label={t('cloudflare.pages_settings.build_root')} className="min-w-40 flex-1">
+                      <Input
+                        value={buildRoot}
+                        placeholder={t('cloudflare.pages_settings.build_root_placeholder')}
+                        className="font-mono text-[length:var(--text-11-5)]"
+                        onChange={(event) => setBuildRoot(event.target.value)}
+                      />
+                    </Field>
+                  </div>
+                  <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                    {t('cloudflare.pages_settings.build_config_hint')}
+                  </p>
+                </section>
               </div>
             )}
 

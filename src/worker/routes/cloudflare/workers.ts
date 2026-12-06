@@ -703,6 +703,21 @@ workersRouter.get('/:accountId/workers/:name/versions', async (c) => {
   return c.json(await readWorkerVersions(account, name))
 })
 
+workersRouter.delete('/:accountId/workers/:name/deployments/:deploymentId', async (c) => {
+  const { account, name } = await workerTarget(c)
+  const deploymentId = assertSafeId(c.req.param('deploymentId') ?? '', 'deployment id')
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const result = await audited(c, account, 'workers.deployment.delete', `${name}/${deploymentId}`, async () => {
+    await cfFetch(
+      account.auth,
+      `${scriptPath(account, name)}/deployments/${encodeURIComponent(deploymentId)}`,
+      { method: 'DELETE' },
+    )
+    return { deleted: true }
+  })
+  return c.json(result)
+})
+
 workersRouter.post('/:accountId/workers/:name/deployments', async (c) => {
   const { account, name } = await workerTarget(c)
   await assertNotDemo(c.env, c.get('userId'), account.row.id)
@@ -805,6 +820,37 @@ workersRouter.delete('/:accountId/workers/:name/secrets/:secretName', async (c) 
     )
   })
   return c.json({ success: true })
+})
+
+workersRouter.patch('/:accountId/workers/:name/secrets-bulk', async (c) => {
+  const { account, name } = await workerTarget(c)
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const body = await readBody(c)
+  const set = asRecord(body.set)
+  const remove = Array.isArray(body.delete) ? body.delete : []
+  const secrets: Record<string, unknown> = {}
+  for (const [rawName, rawValue] of Object.entries(set)) {
+    const secretName = assertSecretName(rawName)
+    const value = textOf(rawValue)
+    if (!value) throw ApiError.badRequest(`Secret ${secretName} needs a value`)
+    if (value.length > 4096) throw ApiError.badRequest(`Secret ${secretName} is too long`)
+    secrets[secretName] = { name: secretName, type: 'secret_text', text: value }
+  }
+  for (const rawName of remove) {
+    const secretName = assertSecretName(textOf(rawName))
+    secrets[secretName] = null
+  }
+  if (Object.keys(secrets).length === 0) throw ApiError.badRequest('No secret changes were supplied')
+  if (Object.keys(secrets).length > 50) throw ApiError.badRequest('At most 50 secret changes are allowed at once')
+  const result = await audited(c, account, 'bulk_update_secrets', name, async () => {
+    const answer = await cfFetch<{ result?: Record<string, unknown> }>(
+      account.auth,
+      `${scriptPath(account, name)}/secrets-bulk`,
+      { method: 'PATCH', body: { secrets } },
+    )
+    return answer.result ?? { saved: true }
+  }, `set=${Object.keys(set).length} delete=${remove.length}`)
+  return c.json(result)
 })
 
 workersRouter.get('/:accountId/workers/:name/domains', async (c) => {
