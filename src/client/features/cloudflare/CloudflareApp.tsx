@@ -7,8 +7,11 @@
  *
  * Copy is loaded before the first screen is drawn. A reader who opens the app with a slow network
  * sees a loading state, not a screen full of dotted keys.
+ *
+ * Only the dashboard is part of the first chunk: it is the landing screen, while the other fourteen
+ * screens (and the heavy drawers behind them) are fetched when their rail entry is opened.
  */
-import { useEffect, useState, type ComponentType, type ReactElement } from 'react'
+import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactElement } from 'react'
 import './cloudflare.css'
 import {
   Boxes, Bell, Cloud, Database, Globe, Layers, LayoutDashboard, MonitorSmartphone, Network, Settings, Shield, Sparkles, Store, Users, Waypoints, Wrench,
@@ -32,20 +35,21 @@ import {
   type CloudflareAiTab,
 } from './cloudflare-address'
 import { DashboardScreen } from './screens/DashboardScreen'
-import { AccountsScreen } from './screens/AccountsScreen'
-import { DnsScreen } from './screens/DnsScreen'
-import { NetworkScreen } from './screens/NetworkScreen'
-import { PlatformScreen } from './screens/PlatformScreen'
-import { AlertingScreen } from './screens/AlertingScreen'
-import { ToolboxScreen } from './screens/ToolboxScreen'
-import { ZeroTrustScreen } from './screens/ZeroTrustScreen'
-import { WorkersScreen } from './screens/WorkersScreen'
-import { StorageScreen } from './screens/StorageScreen'
-import { TunnelsScreen } from './screens/TunnelsScreen'
-import { AiScreen } from './screens/AiScreen'
-import { BrowserRenderScreen } from './screens/BrowserRenderScreen'
-import { StoreScreen } from './screens/StoreScreen'
-import { SettingsScreen } from './screens/SettingsScreen'
+
+const AccountsScreen = lazy(() => import('./screens/AccountsScreen').then((module) => ({ default: module.AccountsScreen })))
+const DnsScreen = lazy(() => import('./screens/DnsScreen').then((module) => ({ default: module.DnsScreen })))
+const NetworkScreen = lazy(() => import('./screens/NetworkScreen').then((module) => ({ default: module.NetworkScreen })))
+const PlatformScreen = lazy(() => import('./screens/PlatformScreen').then((module) => ({ default: module.PlatformScreen })))
+const AlertingScreen = lazy(() => import('./screens/AlertingScreen').then((module) => ({ default: module.AlertingScreen })))
+const ToolboxScreen = lazy(() => import('./screens/ToolboxScreen').then((module) => ({ default: module.ToolboxScreen })))
+const ZeroTrustScreen = lazy(() => import('./screens/ZeroTrustScreen').then((module) => ({ default: module.ZeroTrustScreen })))
+const WorkersScreen = lazy(() => import('./screens/WorkersScreen').then((module) => ({ default: module.WorkersScreen })))
+const StorageScreen = lazy(() => import('./screens/StorageScreen').then((module) => ({ default: module.StorageScreen })))
+const TunnelsScreen = lazy(() => import('./screens/TunnelsScreen').then((module) => ({ default: module.TunnelsScreen })))
+const AiScreen = lazy(() => import('./screens/AiScreen').then((module) => ({ default: module.AiScreen })))
+const BrowserRenderScreen = lazy(() => import('./screens/BrowserRenderScreen').then((module) => ({ default: module.BrowserRenderScreen })))
+const StoreScreen = lazy(() => import('./screens/StoreScreen').then((module) => ({ default: module.StoreScreen })))
+const SettingsScreen = lazy(() => import('./screens/SettingsScreen').then((module) => ({ default: module.SettingsScreen })))
 
 interface NavItem {
   screen: CloudflareScreen
@@ -174,7 +178,9 @@ export function CloudflareApp(): ReactElement {
         ))}
       </nav>
       <div className="min-w-0 flex-1 overflow-hidden">
-        <Screen screen={address.screen} aiTab={address.aiTab} />
+        <Suspense fallback={<div className="flex h-full items-center justify-center"><LoadingBlock /></div>}>
+          <Screen screen={address.screen} aiTab={address.aiTab} />
+        </Suspense>
       </div>
     </div>
   )
