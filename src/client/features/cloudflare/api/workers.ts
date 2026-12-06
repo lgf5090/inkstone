@@ -249,6 +249,17 @@ export interface PagesDeployment {
   [key: string]: unknown
 }
 
+export interface PagesDeploymentLog {
+  line: string
+  ts: string
+}
+
+export interface PagesDeploymentLogs {
+  data: PagesDeploymentLog[]
+  total: number
+  includesContainerLogs: boolean
+}
+
 export interface DeletePagesDeploymentsResult {
   total: number
   succeeded: number
@@ -430,6 +441,15 @@ export const workersApi = {
     ),
   getPagesDeployments: (accountId: string, name: string) =>
     cfRequest<PagesDeployment[]>(pagesPath(accountId, name, '/deployments')),
+  triggerPagesDeployment: (accountId: string, name: string, branch?: string) =>
+    cfRequest<PagesDeployment>(pagesPath(accountId, name, '/deployments'), {
+      method: 'POST',
+      body: branch ? { branch } : {},
+    }),
+  getPagesDeploymentLogs: (accountId: string, name: string, deploymentId: string) =>
+    cfRequest<PagesDeploymentLogs>(
+      `${pagesPath(accountId, name, '/deployments')}/${encodeURIComponent(deploymentId)}/logs`,
+    ),
   retryPagesDeployment: (accountId: string, name: string, deploymentId: string) =>
     cfRequest<unknown>(`${pagesPath(accountId, name, '/deployments')}/${encodeURIComponent(deploymentId)}/retry`, {
       method: 'POST',

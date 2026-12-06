@@ -117,6 +117,197 @@ export async function deleteQueue(auth: CloudflareAuth, accountId: string, queue
   })
 }
 
+export interface QueueConsumerSettings {
+  batchSize: number | null
+  maxRetries: number | null
+  maxWaitTimeMs: number | null
+  maxConcurrency: number | null
+  retryDelay: number | null
+  visibilityTimeoutMs: number | null
+}
+
+export interface QueueConsumerDetail {
+  id: string
+  type: string
+  scriptName: string
+  queueName: string
+  deadLetterQueue: string
+  settings: QueueConsumerSettings
+}
+
+function numberOrNull(value: unknown): number | null {
+  return typeof value === 'number' ? value : null
+}
+
+export function toQueueConsumer(value: unknown): QueueConsumerDetail | null {
+  const row = asRecord(value)
+  const id = textOf(row.consumer_id)
+  if (!id) return null
+  const settings = asRecord(row.settings)
+  return {
+    id,
+    type: textOf(row.type),
+    scriptName: textOf(row.script_name),
+    queueName: textOf(row.queue_name),
+    deadLetterQueue: textOf(row.dead_letter_queue),
+    settings: {
+      batchSize: numberOrNull(settings.batch_size),
+      maxRetries: numberOrNull(settings.max_retries),
+      maxWaitTimeMs: numberOrNull(settings.max_wait_time_ms),
+      maxConcurrency: numberOrNull(settings.max_concurrency),
+      retryDelay: numberOrNull(settings.retry_delay),
+      visibilityTimeoutMs: numberOrNull(settings.visibility_timeout_ms),
+    },
+  }
+}
+
+export async function listQueueConsumers(
+  auth: CloudflareAuth,
+  accountId: string,
+  queueId: string,
+): Promise<QueueConsumerDetail[]> {
+  const body = await cfFetch<{ result?: unknown[] }>(
+    auth,
+    `/accounts/${encodeURIComponent(accountId)}/queues/${encodeURIComponent(queueId)}/consumers`,
+  )
+  return asArray(body.result).map(toQueueConsumer).filter((row): row is QueueConsumerDetail => row !== null)
+}
+
+export interface QueueConsumerInput {
+  scriptName: string
+  deadLetterQueue?: string
+  batchSize?: number
+  maxRetries?: number
+  maxWaitTimeMs?: number
+  maxConcurrency?: number
+  retryDelay?: number
+}
+
+function consumerSettings(input: QueueConsumerInput): Record<string, number> {
+  const settings: Record<string, number> = {}
+  if (input.batchSize !== undefined) settings.batch_size = input.batchSize
+  if (input.maxRetries !== undefined) settings.max_retries = input.maxRetries
+  if (input.maxWaitTimeMs !== undefined) settings.max_wait_time_ms = input.maxWaitTimeMs
+  if (input.maxConcurrency !== undefined) settings.max_concurrency = input.maxConcurrency
+  if (input.retryDelay !== undefined) settings.retry_delay = input.retryDelay
+  return settings
+}
+
+export async function createQueueConsumer(
+  auth: CloudflareAuth,
+  accountId: string,
+  queueId: string,
+  input: QueueConsumerInput,
+): Promise<QueueConsumerDetail> {
+  const scriptName = input.scriptName.trim()
+  if (!/^[A-Za-z0-9_-]{1,63}$/.test(scriptName)) throw ApiError.badRequest('Invalid consumer Worker name')
+  const deadLetterQueue = input.deadLetterQueue?.trim() ?? ''
+  if (deadLetterQueue && !/^[A-Za-z0-9_-]{1,64}$/.test(deadLetterQueue)) {
+    throw ApiError.badRequest('Invalid dead letter queue name')
+  }
+  const body = await cfFetch<{ result?: unknown }>(
+    auth,
+    `/accounts/${encodeURIComponent(accountId)}/queues/${encodeURIComponent(queueId)}/consumers`,
+    {
+      method: 'POST',
+      body: {
+        type: 'worker',
+        script_name: scriptName,
+        ...(deadLetterQueue ? { dead_letter_queue: deadLetterQueue } : {}),
+        ...(Object.keys(consumerSettings(input)).length > 0 ? { settings: consumerSettings(input) } : {}),
+      },
+    },
+  )
+  const consumer = toQueueConsumer(body.result)
+  if (!consumer) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare created a consumer without answering with it')
+  return consumer
+}
+
+export async function deleteQueueConsumer(
+  auth: CloudflareAuth,
+  accountId: string,
+  queueId: string,
+  consumerId: string,
+): Promise<void> {
+  await cfFetch(
+    auth,
+    `/accounts/${encodeURIComponent(accountId)}/queues/${encodeURIComponent(queueId)}/consumers/${encodeURIComponent(consumerId)}`,
+    { method: 'DELETE' },
+  )
+}
+
+export interface QueuePurgeStatus {
+  completed: string
+  startedAt: string
+}
+
+export async function purgeQueue(
+  auth: CloudflareAuth,
+  accountId: string,
+  queueId: string,
+): Promise<QueuePurgeStatus> {
+  const body = await cfFetch<{ result?: unknown }>(
+    auth,
+    `/accounts/${encodeURIComponent(accountId)}/queues/${encodeURIComponent(queueId)}/purge`,
+    { method: 'POST', body: { delete_messages_permanently: true } },
+  )
+  const row = asRecord(body.result)
+  return { completed: textOf(row.completed), startedAt: textOf(row.started_at) }
+}
+
+export interface QueueMessageInput {
+  body: string
+  contentType: 'text' | 'json'
+  delaySeconds?: number
+}
+
+export interface QueuePushResult {
+  backlogCount: number | null
+  backlogBytes: number | null
+  oldestMessageTimestampMs: number | null
+}
+
+export function toQueuePushResult(value: unknown): QueuePushResult {
+  const metrics = asRecord(asRecord(asRecord(value).metadata).metrics)
+  return {
+    backlogCount: numberOrNull(metrics.backlog_count),
+    backlogBytes: numberOrNull(metrics.backlog_bytes),
+    oldestMessageTimestampMs: numberOrNull(metrics.oldest_message_timestamp_ms),
+  }
+}
+
+export async function pushQueueMessage(
+  auth: CloudflareAuth,
+  accountId: string,
+  queueId: string,
+  input: QueueMessageInput,
+): Promise<QueuePushResult> {
+  const body = input.body.trim()
+  if (!body) throw ApiError.badRequest('A message body is required')
+  if (body.length > 128 * 1024) throw ApiError.badRequest('A message body may be at most 128 KiB')
+  let payload: unknown = body
+  if (input.contentType === 'json') {
+    try {
+      payload = JSON.parse(body)
+    } catch {
+      throw ApiError.badRequest('A JSON message body must be valid JSON')
+    }
+  }
+  const answer = await cfFetch<{ result?: unknown }>(
+    auth,
+    `/accounts/${encodeURIComponent(accountId)}/queues/${encodeURIComponent(queueId)}/messages`,
+    {
+      method: 'POST',
+      body: {
+        body: payload,
+        content_type: input.contentType,
+        ...(input.delaySeconds !== undefined ? { delay_seconds: input.delaySeconds } : {}),
+      },
+    },
+  )
+  return toQueuePushResult(answer.result)
+}
+
 export interface DurableObjectNamespace {
   id: string
   name: string

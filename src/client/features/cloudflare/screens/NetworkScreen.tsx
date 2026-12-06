@@ -3,8 +3,8 @@
  *
  * Four management surfaces that share one account/zone selector. Each tab owns its fetch and its
  * loading/empty/error states, so one Cloudflare product being unavailable (or not included in the
- * plan) never blanks the others. Each surface has a create/delete pair wired to an audited route;
- * edit-in-place is intentionally absent because Cloudflare's update payloads differ per product.
+ * plan) never blanks the others. Writes are the create/delete pair plus the edits Cloudflare's API
+ * actually supports: a load balancer PATCH and a whole-list redirect item replacement.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
@@ -89,6 +89,14 @@ function LoadBalancingPanel({ accountId, zoneId, readOnly }: { accountId: string
   const [lbOpen, setLbOpen] = useState(false)
   const [lbName, setLbName] = useState('')
   const [lbPool, setLbPool] = useState('')
+  const [lbEdit, setLbEdit] = useState<ZoneLoadBalancer | null>(null)
+  const [lbEditName, setLbEditName] = useState('')
+  const [lbEditEnabled, setLbEditEnabled] = useState(true)
+  const [lbEditProxied, setLbEditProxied] = useState(true)
+  const [lbEditFallback, setLbEditFallback] = useState('')
+  const [lbEditPools, setLbEditPools] = useState<string[]>([])
+  const [lbEditSteering, setLbEditSteering] = useState('off')
+  const [lbEditDescription, setLbEditDescription] = useState('')
 
   useEffect(() => {
     if (!accountId) return
@@ -181,6 +189,40 @@ function LoadBalancingPanel({ accountId, zoneId, readOnly }: { accountId: string
       toast({ title: tcf('cloudflare.network.created'), tone: 'success' })
       setLbOpen(false)
       setLbName('')
+      setNonce((value) => value + 1)
+    } catch (reason) {
+      toast({ title: cfErrorText(reason), tone: 'danger' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function openLbEdit(loadBalancer: ZoneLoadBalancer): void {
+    setLbEdit(loadBalancer)
+    setLbEditName(loadBalancer.name)
+    setLbEditEnabled(loadBalancer.enabled)
+    setLbEditProxied(loadBalancer.proxied)
+    setLbEditFallback(loadBalancer.fallbackPool)
+    setLbEditPools(loadBalancer.defaultPools)
+    setLbEditSteering(loadBalancer.steeringPolicy || 'off')
+    setLbEditDescription(loadBalancer.description)
+  }
+
+  async function saveLbEdit(): Promise<void> {
+    if (!zoneId || !lbEdit || lbEditPools.length === 0) return
+    setBusy(true)
+    try {
+      await networkApi.updateZoneLoadBalancer(accountId, zoneId, lbEdit.id, {
+        name: lbEditName.trim(),
+        enabled: lbEditEnabled,
+        proxied: lbEditProxied,
+        ...(lbEditFallback ? { fallbackPool: lbEditFallback } : {}),
+        defaultPools: lbEditPools,
+        steeringPolicy: lbEditSteering,
+        description: lbEditDescription.trim(),
+      })
+      toast({ title: tcf('cloudflare.network.updated'), tone: 'success' })
+      setLbEdit(null)
       setNonce((value) => value + 1)
     } catch (reason) {
       toast({ title: cfErrorText(reason), tone: 'danger' })
@@ -404,14 +446,24 @@ function LoadBalancingPanel({ accountId, zoneId, readOnly }: { accountId: string
                     <Td>{lb.steeringPolicy || '—'}</Td>
                     <Td><BadgeForEnabled enabled={lb.enabled} /></Td>
                     <Td>
-                      <IconButton
-                        label={uiT('common.delete')}
-                        size="xs"
-                        disabled={readOnly || busy}
-                        onClick={() => { void removeLoadBalancer(lb) }}
-                      >
-                        <Trash2 size={13} />
-                      </IconButton>
+                      <div className="flex items-center gap-1">
+                        <IconButton
+                          label={tcf('cloudflare.network.lb.edit_load_balancer')}
+                          size="xs"
+                          disabled={readOnly || busy}
+                          onClick={() => openLbEdit(lb)}
+                        >
+                          <Pencil size={13} />
+                        </IconButton>
+                        <IconButton
+                          label={uiT('common.delete')}
+                          size="xs"
+                          disabled={readOnly || busy}
+                          onClick={() => { void removeLoadBalancer(lb) }}
+                        >
+                          <Trash2 size={13} />
+                        </IconButton>
+                      </div>
                     </Td>
                   </Tr>
                 ))}
@@ -603,6 +655,92 @@ function LoadBalancingPanel({ accountId, zoneId, readOnly }: { accountId: string
           </div>
         </div>
       </Modal>
+      <Modal
+        open={lbEdit !== null}
+        onClose={() => setLbEdit(null)}
+        title={tcf('cloudflare.network.lb.edit_load_balancer')}
+        width={560}
+        footer={(
+          <>
+            <Button variant="ghost" onClick={() => setLbEdit(null)}>{uiT('common.cancel')}</Button>
+            <Button
+              variant="primary"
+              loading={busy}
+              disabled={!lbEditName.trim() || lbEditPools.length === 0}
+              onClick={() => { void saveLbEdit() }}
+            >
+              {uiT('common.save')}
+            </Button>
+          </>
+        )}
+      >
+        <div className="space-y-3">
+          <Field label={tcf('cloudflare.network.lb.load_balancer_name')}>
+            <Input
+              value={lbEditName}
+              className="font-mono text-[length:var(--text-11-5)]"
+              onChange={(event) => setLbEditName(event.target.value)}
+            />
+          </Field>
+          <div className="flex flex-wrap gap-4">
+            <Checkbox checked={lbEditEnabled} label={tcf('cloudflare.network.lb.enabled')} onChange={setLbEditEnabled} />
+            <Checkbox checked={lbEditProxied} label={tcf('cloudflare.network.lb.proxied')} onChange={setLbEditProxied} />
+          </div>
+          <div>
+            <p className="mb-1.5 text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+              {tcf('cloudflare.network.lb.default_pools')}
+            </p>
+            <div className="space-y-1.5">
+              {pools.map((pool) => (
+                <Checkbox
+                  key={pool.id}
+                  checked={lbEditPools.includes(pool.id)}
+                  label={pool.name || pool.id}
+                  onChange={(checked) => setLbEditPools((current) => (
+                    checked ? [...current, pool.id] : current.filter((id) => id !== pool.id)
+                  ))}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="w-56">
+            <p className="mb-1.5 text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+              {tcf('cloudflare.network.lb.fallback_pool')}
+            </p>
+            <SelectMenu
+              label={tcf('cloudflare.network.lb.fallback_pool')}
+              value={lbEditFallback}
+              options={pools.map((pool) => ({ value: pool.id, label: pool.name || pool.id }))}
+              onChange={setLbEditFallback}
+            />
+          </div>
+          <div className="w-64">
+            <p className="mb-1.5 text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+              {tcf('cloudflare.network.lb.steering_policy')}
+            </p>
+            <SelectMenu
+              label={tcf('cloudflare.network.lb.steering_policy')}
+              value={lbEditSteering}
+              options={[
+                'off',
+                'geo',
+                'random',
+                'dynamic_latency',
+                'proximity',
+                'least_outstanding_requests',
+                'least_connections',
+              ].map((value) => ({
+                value,
+                label: tcf(`cloudflare.network.lb.steering.${value}` as CloudflareMessageKey),
+              }))}
+              onChange={setLbEditSteering}
+            />
+          </div>
+          <Field label={tcf('cloudflare.network.lb.description')}>
+            <Input value={lbEditDescription} maxLength={256} onChange={(event) => setLbEditDescription(event.target.value)} />
+          </Field>
+        </div>
+      </Modal>
     </div>
   )
 }
@@ -625,6 +763,7 @@ function BulkRedirectsPanel({ accountId, readOnly }: { accountId: string; readOn
   const [listOpen, setListOpen] = useState(false)
   const [listName, setListName] = useState('')
   const [itemOpen, setItemOpen] = useState(false)
+  const [editingItem, setEditingItem] = useState<BulkRedirectItem | null>(null)
   const [sourceUrl, setSourceUrl] = useState('')
   const [targetUrl, setTargetUrl] = useState('')
   const [statusCode, setStatusCode] = useState<'301' | '302' | '307' | '308'>('301')
@@ -711,23 +850,72 @@ function BulkRedirectsPanel({ accountId, readOnly }: { accountId: string; readOn
     }
   }
 
-  async function createItem(): Promise<void> {
+  function openCreateItem(): void {
+    setEditingItem(null)
+    setSourceUrl('')
+    setTargetUrl('')
+    setStatusCode('301')
+    setPreserveQuery(false)
+    setIncludeSubdomains(false)
+    setItemOpen(true)
+  }
+
+  function openEditItem(item: BulkRedirectItem): void {
+    setEditingItem(item)
+    setSourceUrl(item.sourceUrl)
+    setTargetUrl(item.targetUrl)
+    setStatusCode(String(item.statusCode ?? 301) as typeof statusCode)
+    setPreserveQuery(item.preserveQueryString)
+    setIncludeSubdomains(item.includeSubdomains)
+    setItemOpen(true)
+  }
+
+  async function saveItem(): Promise<void> {
     if (!listId) return
     setBusy(true)
     try {
-      await networkApi.createRedirectItem(accountId, listId, {
+      const input = {
         sourceUrl: sourceUrl.trim(),
         targetUrl: targetUrl.trim(),
         statusCode: Number(statusCode),
         preserveQueryString: preserveQuery,
         includeSubdomains,
-      })
-      toast({ title: tcf('cloudflare.network.created'), tone: 'success' })
+      }
+      if (editingItem) {
+        await networkApi.updateRedirectItem(accountId, listId, editingItem.id, input)
+        toast({ title: tcf('cloudflare.network.redirects.item_updated'), tone: 'success' })
+      } else {
+        await networkApi.createRedirectItem(accountId, listId, input)
+        toast({ title: tcf('cloudflare.network.created'), tone: 'success' })
+      }
       setItemOpen(false)
+      setEditingItem(null)
       setSourceUrl('')
       setTargetUrl('')
       setPreserveQuery(false)
       setIncludeSubdomains(false)
+      setNonce((value) => value + 1)
+    } catch (failure) {
+      toast({ title: cfErrorText(failure), tone: 'danger' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function deleteItem(item: BulkRedirectItem): Promise<void> {
+    if (!listId) return
+    const ok = await confirm({
+      title: uiT('common.delete'),
+      description: tcf('cloudflare.network.redirects.delete_item_confirm', { source: item.sourceUrl || item.id }),
+      confirmLabel: uiT('common.delete'),
+      cancelLabel: uiT('common.cancel'),
+      tone: 'danger',
+    })
+    if (!ok) return
+    setBusy(true)
+    try {
+      await networkApi.deleteRedirectItem(accountId, listId, item.id)
+      toast({ title: tcf('cloudflare.network.deleted'), tone: 'success' })
       setNonce((value) => value + 1)
     } catch (failure) {
       toast({ title: cfErrorText(failure), tone: 'danger' })
@@ -810,7 +998,7 @@ function BulkRedirectsPanel({ accountId, readOnly }: { accountId: string; readOn
           variant="secondary"
           icon={<Plus size={13} />}
           disabled={readOnly || !listId}
-          onClick={() => setItemOpen(true)}
+          onClick={openCreateItem}
         >
           {tcf('cloudflare.network.redirects.add_item')}
         </Button>
@@ -836,6 +1024,7 @@ function BulkRedirectsPanel({ accountId, readOnly }: { accountId: string; readOn
                   <Th>{tcf('cloudflare.network.redirects.target')}</Th>
                   <Th>{tcf('cloudflare.network.redirects.status_code')}</Th>
                   <Th>{tcf('cloudflare.network.redirects.flags')}</Th>
+                  <Th>{tcf('cloudflare.network.actions')}</Th>
                 </Tr></THead>
                 <TBody>
                   {visible.map((item) => (
@@ -848,6 +1037,26 @@ function BulkRedirectsPanel({ accountId, readOnly }: { accountId: string; readOn
                           {item.enabled ? null : <Badge tone="neutral">{tcf('cloudflare.network.disabled')}</Badge>}
                           {item.preserveQueryString ? <Badge tone="accent">{tcf('cloudflare.network.redirects.preserve_query')}</Badge> : null}
                           {item.includeSubdomains ? <Badge tone="accent">{tcf('cloudflare.network.redirects.include_subdomains')}</Badge> : null}
+                        </div>
+                      </Td>
+                      <Td>
+                        <div className="flex items-center gap-1">
+                          <IconButton
+                            label={tcf('cloudflare.network.redirects.edit_item')}
+                            size="xs"
+                            disabled={readOnly || busy}
+                            onClick={() => openEditItem(item)}
+                          >
+                            <Pencil size={13} />
+                          </IconButton>
+                          <IconButton
+                            label={uiT('common.delete')}
+                            size="xs"
+                            disabled={readOnly || busy}
+                            onClick={() => void deleteItem(item)}
+                          >
+                            <Trash2 size={13} />
+                          </IconButton>
                         </div>
                       </Td>
                     </Tr>
@@ -888,7 +1097,7 @@ function BulkRedirectsPanel({ accountId, readOnly }: { accountId: string; readOn
       <Modal
         open={itemOpen}
         onClose={() => setItemOpen(false)}
-        title={tcf('cloudflare.network.redirects.add_item')}
+        title={editingItem ? tcf('cloudflare.network.redirects.edit_item') : tcf('cloudflare.network.redirects.add_item')}
         width={560}
         footer={(
           <>
@@ -897,9 +1106,9 @@ function BulkRedirectsPanel({ accountId, readOnly }: { accountId: string; readOn
               variant="primary"
               loading={busy}
               disabled={!sourceUrl.trim() || !targetUrl.trim()}
-              onClick={() => { void createItem() }}
+              onClick={() => { void saveItem() }}
             >
-              {tcf('cloudflare.network.redirects.add_item')}
+              {uiT('common.save')}
             </Button>
           </>
         )}

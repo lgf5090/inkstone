@@ -12,11 +12,16 @@ import { assertNotDemo, loadAccount, type LoadedAccount } from '../../cloudflare
 import { createAuditLog } from '../../cloudflare/audit'
 import {
   createAlertPolicy,
+  createAlertWebhook,
   deleteAlertPolicy,
+  deleteAlertWebhook,
   listAlertPolicies,
   listAlertTypes,
+  listAlertWebhooks,
   updateAlertPolicy,
+  updateAlertWebhook,
   type AlertPolicyInput,
+  type AlertWebhookInput,
 } from '../../cloudflare/alerting'
 
 export const alertingRouter = new Hono<AppBindings>()
@@ -46,12 +51,19 @@ function parseInput(body: Record<string, unknown>): AlertPolicyInput {
     if (typeof value !== 'string' || !EMAIL.test(value.trim())) throw ApiError.badRequest('Invalid recipient email')
     return value.trim()
   })
+  const webhooks = Array.isArray(body.webhooks) ? body.webhooks : []
+  if (webhooks.length > 10) throw ApiError.badRequest('At most 10 webhook destinations are allowed')
+  const webhookIds = webhooks.map((value) => {
+    if (typeof value !== 'string' || !SAFE_ID.test(value)) throw ApiError.badRequest('Invalid webhook destination id')
+    return value
+  })
   return {
     name: requiredText(body.name, 'Policy name'),
     description: typeof body.description === 'string' ? body.description.trim().slice(0, 256) : '',
     alertType: requiredText(body.alertType, 'Alert type'),
     enabled: body.enabled === true,
     emails: clean,
+    webhooks: webhookIds,
   }
 }
 
@@ -100,5 +112,46 @@ alertingRouter.delete('/:accountId/policies/:policyId', async (c) => {
   await assertNotDemo(c.env, c.get('userId'), account.row.id)
   await deleteAlertPolicy(account.auth, account.row.cf_account_id ?? '', policyId)
   await auditWrite(c, account.row.id, 'delete_alert_policy', policyId, 'policy deleted')
+  return c.json({ deleted: true })
+})
+
+alertingRouter.get('/:accountId/destinations/webhooks', async (c) => {
+  const account = await loadAlertingAccount(c)
+  return c.json({ webhooks: await listAlertWebhooks(account.auth, account.row.cf_account_id ?? '') })
+})
+
+function parseWebhookInput(body: Record<string, unknown>): AlertWebhookInput {
+  return {
+    name: requiredText(body.name, 'Webhook name', 100),
+    url: requiredText(body.url, 'Webhook URL', 2048),
+    ...(typeof body.secret === 'string' && body.secret.trim() ? { secret: body.secret.trim() } : {}),
+  }
+}
+
+alertingRouter.post('/:accountId/destinations/webhooks', async (c) => {
+  const account = await loadAlertingAccount(c)
+  const input = parseWebhookInput(await readJson<Record<string, unknown>>(c))
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const webhook = await createAlertWebhook(account.auth, account.row.cf_account_id ?? '', input)
+  await auditWrite(c, account.row.id, 'create_alert_webhook', webhook.id, webhook.name)
+  return c.json(webhook, 201)
+})
+
+alertingRouter.put('/:accountId/destinations/webhooks/:webhookId', async (c) => {
+  const account = await loadAlertingAccount(c)
+  const webhookId = pathId(c.req.param('webhookId'), 'webhook id')
+  const input = parseWebhookInput(await readJson<Record<string, unknown>>(c))
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  await updateAlertWebhook(account.auth, account.row.cf_account_id ?? '', webhookId, input)
+  await auditWrite(c, account.row.id, 'update_alert_webhook', webhookId, input.name)
+  return c.json({ saved: true })
+})
+
+alertingRouter.delete('/:accountId/destinations/webhooks/:webhookId', async (c) => {
+  const account = await loadAlertingAccount(c)
+  const webhookId = pathId(c.req.param('webhookId'), 'webhook id')
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  await deleteAlertWebhook(account.auth, account.row.cf_account_id ?? '', webhookId)
+  await auditWrite(c, account.row.id, 'delete_alert_webhook', webhookId, 'webhook deleted')
   return c.json({ deleted: true })
 })

@@ -20,7 +20,9 @@ import { cfFetch, cfFetchAllDetailed } from '../../cloudflare/cf-api'
 import { findDnsZone, type ZoneTarget } from '../../cloudflare/dns'
 import {
   ipAccessRulePayload,
+  pageRulePayload,
   parseIpAccessRuleInput,
+  parsePageRuleInput,
   toCertificatePack,
   toIpAccessRule,
   toPageRule,
@@ -70,6 +72,29 @@ async function listPageRules(target: ZoneTarget): Promise<PageRule[]> {
 dnsSecurityRouter.get('/domains/:domain/page-rules', async (c) => {
   const target = await zone(c)
   return c.json({ pageRules: await listPageRules(target) })
+})
+
+dnsSecurityRouter.post('/domains/:domain/page-rules', async (c) => {
+  const userId = c.get('userId')
+  const input = parsePageRuleInput(await readBody(c))
+  const target = await zone(c)
+  await assertNotDemo(c.env, userId, target.account.row.id)
+  const result = await cfFetch<{ result?: Record<string, unknown> }>(
+    target.account.auth,
+    `/zones/${target.zoneId}/pagerules`,
+    { method: 'POST', body: pageRulePayload(input) },
+  )
+  const rule = toPageRule(result.result ?? {})
+  await createAuditLog(
+    c.env,
+    userId,
+    target.account.row.id,
+    'create_page_rule',
+    target.zoneName,
+    `${input.operator} ${input.target}`,
+    'success',
+  )
+  return c.json(rule ?? { created: true }, 201)
 })
 
 dnsSecurityRouter.patch('/domains/:domain/page-rules/:id', async (c) => {

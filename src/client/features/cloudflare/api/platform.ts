@@ -32,15 +32,50 @@ export interface PlatformQueue {
   } | null
 }
 
+export interface QueueConsumerDetail {
+  id: string
+  type: string
+  scriptName: string
+  queueName: string
+  deadLetterQueue: string
+  settings: {
+    batchSize: number | null
+    maxRetries: number | null
+    maxWaitTimeMs: number | null
+    maxConcurrency: number | null
+    retryDelay: number | null
+    visibilityTimeoutMs: number | null
+  }
+}
+
+export interface QueueConsumerInput {
+  scriptName: string
+  deadLetterQueue?: string
+  batchSize?: number
+  maxRetries?: number
+  maxWaitTimeMs?: number
+  maxConcurrency?: number
+  retryDelay?: number
+}
+
+export interface QueuePurgeStatus {
+  completed: string
+  startedAt: string
+}
+
+export interface QueuePushResult {
+  backlogCount: number | null
+  backlogBytes: number | null
+  oldestMessageTimestampMs: number | null
+}
+
 export interface DurableObjectNamespace {
   id: string
   name: string
   className: string
   script: string
   useSqlite: boolean
-}
-
-export interface DurableObjectInstance {
+}export interface DurableObjectInstance {
   id: string
   hasStub: boolean
 }
@@ -82,6 +117,38 @@ export const platformApi = {
 
   deleteQueue: (accountId: string, queueId: string) =>
     cfRequest<{ deleted: true }>(`${BASE}/${accountId}/queues/${encodeURIComponent(queueId)}`, { method: 'DELETE' }),
+
+  queueConsumers: (accountId: string, queueId: string) =>
+    cfRequest<{ consumers: QueueConsumerDetail[] }>(
+      `${BASE}/${accountId}/queues/${encodeURIComponent(queueId)}/consumers`,
+    ),
+
+  createQueueConsumer: (accountId: string, queueId: string, input: QueueConsumerInput) =>
+    cfRequest<QueueConsumerDetail>(
+      `${BASE}/${accountId}/queues/${encodeURIComponent(queueId)}/consumers`,
+      { method: 'POST', body: input },
+    ),
+
+  deleteQueueConsumer: (accountId: string, queueId: string, consumerId: string) =>
+    cfRequest<{ deleted: true }>(
+      `${BASE}/${accountId}/queues/${encodeURIComponent(queueId)}/consumers/${encodeURIComponent(consumerId)}`,
+      { method: 'DELETE' },
+    ),
+
+  purgeQueue: (accountId: string, queueId: string) =>
+    cfRequest<QueuePurgeStatus>(
+      `${BASE}/${accountId}/queues/${encodeURIComponent(queueId)}/purge`,
+      { method: 'POST' },
+    ),
+
+  pushQueueMessage: (accountId: string, queueId: string, input: {
+    body: string
+    contentType: 'text' | 'json'
+    delaySeconds?: number
+  }) => cfRequest<QueuePushResult>(
+    `${BASE}/${accountId}/queues/${encodeURIComponent(queueId)}/messages`,
+    { method: 'POST', body: input },
+  ),
 
   durableObjectNamespaces: (accountId: string) =>
     cfRequest<{ namespaces: DurableObjectNamespace[] }>(`${BASE}/${accountId}/durable-objects`),

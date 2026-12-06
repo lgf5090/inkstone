@@ -30,6 +30,7 @@ export interface AlertPolicy {
   enabled: boolean
   alertType: string
   emails: string[]
+  webhooks: string[]
   created: string
   modified: string
 }
@@ -46,6 +47,7 @@ export interface AlertPolicyInput {
   alertType: string
   enabled: boolean
   emails: string[]
+  webhooks: string[]
 }
 
 export function toAlertPolicy(value: unknown): AlertPolicy | null {
@@ -62,6 +64,9 @@ export function toAlertPolicy(value: unknown): AlertPolicy | null {
     emails: asArray(mechanisms.email)
       .map((item) => textOf(asRecord(item).id))
       .filter((email) => email.length > 0),
+    webhooks: asArray(mechanisms.webhook)
+      .map((item) => textOf(asRecord(item).id))
+      .filter((webhook) => webhook.length > 0),
     created: textOf(row.created),
     modified: textOf(row.modified),
   }
@@ -104,7 +109,12 @@ function policyBody(input: AlertPolicyInput): Record<string, unknown> {
     description: input.description,
     alert_type: input.alertType,
     enabled: input.enabled,
-    mechanisms: { email: input.emails.map((email) => ({ id: email })) },
+    mechanisms: {
+      email: input.emails.map((email) => ({ id: email })),
+      ...(input.webhooks.length > 0
+        ? { webhook: input.webhooks.map((webhook) => ({ id: webhook })) }
+        : {}),
+    },
   }
 }
 
@@ -150,6 +160,97 @@ export async function deleteAlertPolicy(
   await cfFetch(
     auth,
     `/accounts/${encodeURIComponent(accountId)}/alerting/v3/policies/${encodeURIComponent(policyId)}`,
+    { method: 'DELETE' },
+  )
+}
+
+export interface AlertWebhook {
+  id: string
+  name: string
+  url: string
+  type: string
+  createdAt: string
+  lastSuccess: string
+  lastFailure: string
+}
+
+export function toAlertWebhook(value: unknown): AlertWebhook | null {
+  const row = asRecord(value)
+  const id = textOf(row.id)
+  if (!id) return null
+  return {
+    id,
+    name: textOf(row.name),
+    url: textOf(row.url),
+    type: textOf(row.type),
+    createdAt: textOf(row.created_at),
+    lastSuccess: textOf(row.last_success),
+    lastFailure: textOf(row.last_failure),
+  }
+}
+
+export async function listAlertWebhooks(auth: CloudflareAuth, accountId: string): Promise<AlertWebhook[]> {
+  const body = await cfFetch<{ result?: unknown[] }>(
+    auth,
+    `/accounts/${encodeURIComponent(accountId)}/alerting/v3/destinations/webhooks`,
+  )
+  return asArray(body.result).map(toAlertWebhook).filter((row): row is AlertWebhook => row !== null)
+}
+
+export interface AlertWebhookInput {
+  name: string
+  url: string
+  secret?: string
+}
+
+function webhookBody(input: AlertWebhookInput): Record<string, unknown> {
+  const name = input.name.trim()
+  if (!name || name.length > 100) throw ApiError.badRequest('A webhook name is required and may be at most 100 characters')
+  const url = input.url.trim()
+  if (!/^https?:\/\/[^\s]{1,2048}$/i.test(url)) throw ApiError.badRequest('A webhook URL must start with http:// or https://')
+  const secret = input.secret?.trim() ?? ''
+  if (secret.length > 1024) throw ApiError.badRequest('A webhook secret is too long')
+  return { name, url, ...(secret ? { secret } : {}) }
+}
+
+export async function createAlertWebhook(
+  auth: CloudflareAuth,
+  accountId: string,
+  input: AlertWebhookInput,
+): Promise<AlertWebhook> {
+  const body = await cfFetch<{ result?: unknown }>(
+    auth,
+    `/accounts/${encodeURIComponent(accountId)}/alerting/v3/destinations/webhooks`,
+    { method: 'POST', body: webhookBody(input) },
+  )
+  const row = asRecord(body.result)
+  const id = textOf(row.id)
+  if (!id) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare created a webhook without answering with its id')
+  return (await listAlertWebhooks(auth, accountId)).find((webhook) => webhook.id === id)
+    ?? { id, name: input.name.trim(), url: input.url.trim(), type: '', createdAt: '', lastSuccess: '', lastFailure: '' }
+}
+
+export async function updateAlertWebhook(
+  auth: CloudflareAuth,
+  accountId: string,
+  webhookId: string,
+  input: AlertWebhookInput,
+): Promise<void> {
+  await cfFetch(
+    auth,
+    `/accounts/${encodeURIComponent(accountId)}/alerting/v3/destinations/webhooks/${encodeURIComponent(webhookId)}`,
+    { method: 'PUT', body: webhookBody(input) },
+  )
+}
+
+export async function deleteAlertWebhook(
+  auth: CloudflareAuth,
+  accountId: string,
+  webhookId: string,
+): Promise<void> {
+  await cfFetch(
+    auth,
+    `/accounts/${encodeURIComponent(accountId)}/alerting/v3/destinations/webhooks/${encodeURIComponent(webhookId)}`,
     { method: 'DELETE' },
   )
 }

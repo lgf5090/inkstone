@@ -13,6 +13,17 @@ export interface PageRule {
   action_ids: string[]
 }
 
+export type PageRuleOperator = 'equals' | 'contains' | 'matches' | 'starts_with' | 'ends_with'
+
+export interface PageRuleInput {
+  target: string
+  operator: PageRuleOperator
+  alwaysUseHttps: boolean
+  ssl: '' | 'off' | 'flexible' | 'full' | 'strict'
+  cacheLevel: '' | 'bypass' | 'basic' | 'simplified' | 'aggressive'
+  forwardingUrl: { url: string; statusCode: number } | null
+}
+
 export interface UrlNormalization {
   type: 'cloudflare' | 'rfc3986'
   scope: 'incoming' | 'both'
@@ -71,6 +82,8 @@ function domainPath(domain: string): string {
 export const dnsSecurityApi = {
   listPageRules: (domain: string) =>
     cfRequest<{ pageRules: PageRule[] }>(`${domainPath(domain)}/page-rules`),
+  createPageRule: (domain: string, input: PageRuleInput) =>
+    cfRequest<PageRule>(`${domainPath(domain)}/page-rules`, { method: 'POST', body: input }),
   updatePageRuleStatus: (domain: string, ruleId: string, status: 'active' | 'disabled') =>
     cfRequest<PageRule>(`${domainPath(domain)}/page-rules/${encodeURIComponent(ruleId)}`, {
       method: 'PATCH',

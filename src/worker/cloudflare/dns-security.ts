@@ -106,6 +106,81 @@ export function toUrlNormalization(value: unknown): UrlNormalization {
   return { type, scope }
 }
 
+export const PAGE_RULE_OPERATORS = ['equals', 'contains', 'matches', 'starts_with', 'ends_with'] as const
+export const PAGE_RULE_SSL = ['off', 'flexible', 'full', 'strict'] as const
+export const PAGE_RULE_CACHE_LEVELS = ['bypass', 'basic', 'simplified', 'aggressive'] as const
+
+export interface PageRuleInput {
+  target: string
+  operator: (typeof PAGE_RULE_OPERATORS)[number]
+  alwaysUseHttps: boolean
+  ssl: string
+  cacheLevel: string
+  forwardingUrl: { url: string; statusCode: number } | null
+}
+
+/** Validates the Page Rule form: one target, and either one redirect or setting actions, never both. */
+export function parsePageRuleInput(body: Record<string, unknown>): PageRuleInput {
+  const target = textOf(body.target).trim()
+  if (!target) throw ApiError.badRequest('A Page Rule target is required')
+  if (target.length > 1024) throw ApiError.badRequest('A Page Rule target is too long')
+  const operator = textOf(body.operator) || 'matches'
+  if (!PAGE_RULE_OPERATORS.includes(operator as (typeof PAGE_RULE_OPERATORS)[number])) {
+    throw ApiError.badRequest(`operator must be one of ${PAGE_RULE_OPERATORS.join(', ')}`)
+  }
+  const alwaysUseHttps = body.alwaysUseHttps === true
+  const ssl = textOf(body.ssl)
+  if (ssl && !PAGE_RULE_SSL.includes(ssl as (typeof PAGE_RULE_SSL)[number])) {
+    throw ApiError.badRequest(`ssl must be one of ${PAGE_RULE_SSL.join(', ')}`)
+  }
+  const cacheLevel = textOf(body.cacheLevel)
+  if (cacheLevel && !PAGE_RULE_CACHE_LEVELS.includes(cacheLevel as (typeof PAGE_RULE_CACHE_LEVELS)[number])) {
+    throw ApiError.badRequest(`cacheLevel must be one of ${PAGE_RULE_CACHE_LEVELS.join(', ')}`)
+  }
+  const forward = asRecord(body.forwardingUrl)
+  const forwardUrl = textOf(forward.url).trim()
+  const forwardCode = Number(forward.statusCode ?? 301)
+  if (forwardUrl) {
+    if (!/^https?:\/\//i.test(forwardUrl)) throw ApiError.badRequest('A forwarding URL must start with http:// or https://')
+    if (forwardUrl.length > 2048) throw ApiError.badRequest('A forwarding URL is too long')
+    if (![301, 302, 307, 308].includes(forwardCode)) {
+      throw ApiError.badRequest('A forwarding status code must be 301, 302, 307 or 308')
+    }
+    if (alwaysUseHttps || ssl || cacheLevel) {
+      throw ApiError.badRequest('A forwarding rule cannot also change settings')
+    }
+  } else if (!alwaysUseHttps && !ssl && !cacheLevel) {
+    throw ApiError.badRequest('A Page Rule needs at least one action')
+  }
+  return {
+    target,
+    operator: operator as PageRuleInput['operator'],
+    alwaysUseHttps,
+    ssl,
+    cacheLevel,
+    forwardingUrl: forwardUrl ? { url: forwardUrl, statusCode: forwardCode } : null,
+  }
+}
+
+export function pageRulePayload(input: PageRuleInput): Record<string, unknown> {
+  const actions: Record<string, unknown>[] = []
+  if (input.forwardingUrl) {
+    actions.push({ id: 'forwarding_url', value: { url: input.forwardingUrl.url, status_code: input.forwardingUrl.statusCode } })
+  } else {
+    if (input.alwaysUseHttps) actions.push({ id: 'always_use_https' })
+    if (input.ssl) actions.push({ id: 'ssl', value: input.ssl })
+    if (input.cacheLevel) actions.push({ id: 'cache_level', value: input.cacheLevel })
+  }
+  return {
+    targets: [{
+      target: 'url',
+      constraint: { operator: input.operator, value: input.target },
+    }],
+    actions,
+    status: 'active',
+  }
+}
+
 export function toCertificatePack(value: unknown): SslCertificatePack | null {
   const row = asRecord(value)
   const id = textOf(row.id)

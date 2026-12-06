@@ -240,6 +240,19 @@ export const networkApi = {
       `${accountPath(accountId)}/load-balancer/zones/${encodeURIComponent(zoneId)}/load-balancers/${encodeURIComponent(loadBalancerId)}`,
       { method: 'DELETE' },
     ),
+  updateZoneLoadBalancer: (accountId: string, zoneId: string, loadBalancerId: string, input: {
+    name?: string
+    enabled?: boolean
+    proxied?: boolean
+    fallbackPool?: string
+    defaultPools?: string[]
+    steeringPolicy?: string
+    ttl?: number
+    description?: string
+  }) => cfRequest<ZoneLoadBalancer>(
+    `${accountPath(accountId)}/load-balancer/zones/${encodeURIComponent(zoneId)}/load-balancers/${encodeURIComponent(loadBalancerId)}`,
+    { method: 'PATCH', body: input },
+  ),
 
   createRedirectList: (accountId: string, name: string) =>
     cfRequest<BulkRedirectList>(`${accountPath(accountId)}/bulk-redirect/lists`, {
@@ -261,6 +274,21 @@ export const networkApi = {
     `${accountPath(accountId)}/bulk-redirect/lists/${encodeURIComponent(listId)}/items`,
     { method: 'POST', body: input },
   ),
+  updateRedirectItem: (accountId: string, listId: string, itemId: string, input: {
+    sourceUrl: string
+    targetUrl: string
+    statusCode: number
+    preserveQueryString: boolean
+    includeSubdomains: boolean
+  }) => cfRequest<{ saved: true }>(
+    `${accountPath(accountId)}/bulk-redirect/lists/${encodeURIComponent(listId)}/items/${encodeURIComponent(itemId)}`,
+    { method: 'PUT', body: input },
+  ),
+  deleteRedirectItem: (accountId: string, listId: string, itemId: string) =>
+    cfRequest<{ deleted: true }>(
+      `${accountPath(accountId)}/bulk-redirect/lists/${encodeURIComponent(listId)}/items/${encodeURIComponent(itemId)}`,
+      { method: 'DELETE' },
+    ),
 
   setEmailRoutingEnabled: (accountId: string, zoneId: string, enabled: boolean) =>
     cfRequest<EmailRoutingSettings>(

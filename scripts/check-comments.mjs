@@ -6763,7 +6763,7 @@ const allowed = new Map([
     "/**\n * DNS management: the domain list on the left, the selected zone's four panels on the right.\n *\n * The screen owns only what is shared between the panels — which domain is open, the filters, the\n * selection and the add/result dialogs. Each panel fetches its own data and draws its own\n * loading/empty/error states, so a slow ruleset list never blanks the records table.\n */",
   ]],
   ["src/client/features/cloudflare/screens/NetworkScreen.tsx", [
-    "/**\n * Network & routing: load balancing, Bulk Redirects, Email Routing and Snippets.\n *\n * Four management surfaces that share one account/zone selector. Each tab owns its fetch and its\n * loading/empty/error states, so one Cloudflare product being unavailable (or not included in the\n * plan) never blanks the others. Each surface has a create/delete pair wired to an audited route;\n * edit-in-place is intentionally absent because Cloudflare's update payloads differ per product.\n */",
+    "/**\n * Network & routing: load balancing, Bulk Redirects, Email Routing and Snippets.\n *\n * Four management surfaces that share one account/zone selector. Each tab owns its fetch and its\n * loading/empty/error states, so one Cloudflare product being unavailable (or not included in the\n * plan) never blanks the others. Writes are the create/delete pair plus the edits Cloudflare's API\n * actually supports: a load balancer PATCH and a whole-list redirect item replacement.\n */",
   ]],
   ["src/client/features/cloudflare/screens/PlatformScreen.tsx", [
     "/**\n * Developer platform: Queues, Durable Object namespaces and Hyperdrive.\n *\n * One account selector and three panels, each with its own fetch. Queues and Hyperdrive have the\n * create/delete pair Cloudflare offers; Durable Object namespaces are read-only because they are\n * created by deploying a Worker that declares the class.\n */",
@@ -6936,7 +6936,7 @@ const allowed = new Map([
     "/**\n * Legacy IP Access Rules (the zone's firewall access list): block, challenge or allow one address,\n * range, country or ASN.\n *\n * Cloudflare's own ruleset engine has the newer WAF rules; this list still exists on every zone and\n * is where most readers already keep their IP allow/deny entries. The form mirrors Cloudflare's shape:\n * a mode, a target kind and a value, with the value validated server-side against the chosen target.\n */",
   ]],
   ["src/client/features/cloudflare/screens/dns/PageRulesPanel.tsx", [
-    "/**\n * Legacy Page Rules: list, toggle and delete.\n *\n * The reference client deliberately does not create or edit Page Rules — Cloudflare's own dashboard\n * is the editor for this deprecated feature. Reading, enabling and deleting are the operations the\n * screen offers, and each write is followed by a reload so the table never drifts from Cloudflare.\n */",
+    "/**\n * Legacy Page Rules: list, create, toggle and delete.\n *\n * Creation exposes the subset of actions the form can explain: force HTTPS, an SSL mode, a cache\n * level, or one forwarding redirect. Cloudflare forbids mixing a redirect with setting actions, so\n * the form shows one group at a time. Every write reloads the list rather than patching local state.\n */",
   ]],
   ["src/client/features/cloudflare/screens/dns/PanelError.tsx", [
     "/** The inline failure every panel shows instead of an empty screen. */",
@@ -41377,6 +41377,7 @@ const allowed = new Map([
     "/** Cloudflare's URL normalization result is a small enum pair, not an object of settings. */",
     "/** Validates an IP Access Rule body before it reaches Cloudflare. */",
     "/** The Cloudflare body for create/update: exactly the fields that were supplied. */",
+    "/** Validates the Page Rule form: one target, and either one redirect or setting actions, never both. */",
   ]],
   ["src/worker/cloudflare/dns.ts", [
     "/** The reader's account row id, not Cloudflare's account id. */",
@@ -41406,6 +41407,9 @@ const allowed = new Map([
     "/** Snippet uploads are multipart, so this one call does not go through `cfFetch`'s JSON body handling. */",
     "/** Enable adds and locks MX/SPF records; disable removes the extra MX records Cloudflare added. */",
     "/** Re-submitting a destination is how Cloudflare re-sends the verification email. */",
+    "/** Updates only the fields the caller supplied; unspecified fields keep their Cloudflare value. */",
+    "/** Reads every page of a redirect list so a replacement does not silently drop later pages. */",
+    "/**\n * Replaces one item by rewriting the list. Cloudflare has no single-item update, and the PUT endpoint\n * replaces every item, so the full list is read first and each other item is preserved verbatim.\n */",
   ]],
   ["src/worker/cloudflare/platform.ts", [
     "/**\n * The developer-platform read shapes and write calls: Queues, Durable Object namespaces and\n * Hyperdrive configs.\n *\n * These products live under the account, not a zone. Cloudflare answers each list with a paginated\n * envelope, so the converters drop the envelope and keep the fields the screens actually draw.\n * Hyperdrive's password is write-only: the create call sends it, and nothing here ever returns it.\n */",
@@ -50466,6 +50470,9 @@ const allowed = new Map([
   ]],
   ["tests/cloudflare-audit-detail.test.ts", [
     "/**\n * The audit trail's line for a failure.\n *\n * The trail is read months later by someone asking \"which call failed, and with what\", so the code has\n * to survive and the sentence has to stay short: an upstream body pasted whole is neither a log row nor\n * a query key. The reader still gets the full sentence from the API answer, not from here.\n */",
+  ]],
+  ["tests/cloudflare-cf18-ops.test.ts", [
+    "/**\n * CF-18 operational endpoints: queue consumers/purge/messages, alert webhook destinations,\n * load-balancer PATCH, redirect-item delete/replace, Page Rule creation and Pages build/logs.\n *\n * Each test drives the real route against a stubbed Cloudflare API and asserts the upstream path and\n * body, because the failure this task fixes was a missing endpoint rather than a mapping mistake.\n */",
   ]],
   ["tests/cloudflare-credentials-expiry.test.ts", [
     "/**\n * How long a revealed credential stays on screen.\n *\n * The summary never carries plaintext: the dialog shows a mask until the reader enters the current\n * account password. The interesting question after that is when the secret stops showing: it leaves\n * after a minute, and it leaves again when the dialog closes.\n */",

@@ -24,6 +24,7 @@ import {
   createZoneLoadBalancer,
   createZoneSnippet,
   deleteBulkRedirectList,
+  deleteBulkRedirectItem,
   setEmailRoutingEnabled,
   deleteEmailDestination,
   deleteEmailRoutingRule,
@@ -48,8 +49,10 @@ import {
   toSnippet,
   toSnippetRule,
   toZoneLoadBalancer,
+  updateBulkRedirectItem,
   updateEmailCatchAll,
   updateEmailRoutingRule,
+  updateZoneLoadBalancer,
 } from '../../cloudflare/network'
 
 export const networkRouter = new Hono<AppBindings>()
@@ -418,6 +421,30 @@ networkRouter.delete('/:accountId/load-balancer/zones/:zoneId/load-balancers/:lo
   return c.json({ deleted: true })
 })
 
+networkRouter.patch('/:accountId/load-balancer/zones/:zoneId/load-balancers/:loadBalancerId', async (c) => {
+  const account = await loadNetworkAccount(c)
+  const zoneId = pathId(c.req.param('zoneId'), 'zone id')
+  const loadBalancerId = pathId(c.req.param('loadBalancerId'), 'load balancer id')
+  const zone = await loadZoneForAccount(account.auth, account.row.cf_account_id ?? '', zoneId)
+  const body = await readJson<Record<string, unknown>>(c)
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const defaultPools = Array.isArray(body.defaultPools)
+    ? body.defaultPools.filter((poolId): poolId is string => typeof poolId === 'string')
+    : undefined
+  const loadBalancer = await updateZoneLoadBalancer(account.auth, zone.id, loadBalancerId, {
+    ...(typeof body.name === 'string' ? { name: body.name } : {}),
+    ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
+    ...(typeof body.proxied === 'boolean' ? { proxied: body.proxied } : {}),
+    ...(typeof body.fallbackPool === 'string' ? { fallbackPool: body.fallbackPool } : {}),
+    ...(defaultPools ? { defaultPools } : {}),
+    ...(typeof body.steeringPolicy === 'string' ? { steeringPolicy: body.steeringPolicy } : {}),
+    ...(body.ttl !== undefined ? { ttl: Number(body.ttl) } : {}),
+    ...(typeof body.description === 'string' ? { description: body.description } : {}),
+  }).catch((error: unknown) => rethrowLoadBalancingEntitlement(error))
+  await auditWrite(c, account.row.id, 'update_zone_lb', `${zone.name}/${loadBalancerId}`, loadBalancer.name)
+  return c.json(loadBalancer)
+})
+
 networkRouter.post('/:accountId/bulk-redirect/lists', async (c) => {
   const account = await loadNetworkAccount(c)
   const body = await readJson<Record<string, unknown>>(c)
@@ -450,6 +477,39 @@ networkRouter.post('/:accountId/bulk-redirect/lists/:listId/items', async (c) =>
   })
   await auditWrite(c, account.row.id, 'create_bulk_item', listId, `${fieldText(body, 'sourceUrl')} -> ${fieldText(body, 'targetUrl')}`)
   return c.json({ saved: true }, 201)
+})
+
+networkRouter.put('/:accountId/bulk-redirect/lists/:listId/items/:itemId', async (c) => {
+  const account = await loadNetworkAccount(c)
+  const listId = pathId(c.req.param('listId'), 'list id')
+  const itemId = pathId(c.req.param('itemId'), 'item id')
+  const body = await readJson<Record<string, unknown>>(c)
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  await updateBulkRedirectItem(account.auth, account.row.cf_account_id ?? '', listId, itemId, {
+    sourceUrl: fieldText(body, 'sourceUrl'),
+    targetUrl: fieldText(body, 'targetUrl'),
+    statusCode: fieldNumber(body, 'statusCode', 301),
+    preserveQueryString: fieldBoolean(body, 'preserveQueryString'),
+    includeSubdomains: fieldBoolean(body, 'includeSubdomains'),
+  })
+  await auditWrite(
+    c,
+    account.row.id,
+    'update_bulk_item',
+    `${listId}/${itemId}`,
+    `${fieldText(body, 'sourceUrl')} -> ${fieldText(body, 'targetUrl')}`,
+  )
+  return c.json({ saved: true })
+})
+
+networkRouter.delete('/:accountId/bulk-redirect/lists/:listId/items/:itemId', async (c) => {
+  const account = await loadNetworkAccount(c)
+  const listId = pathId(c.req.param('listId'), 'list id')
+  const itemId = pathId(c.req.param('itemId'), 'item id')
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  await deleteBulkRedirectItem(account.auth, account.row.cf_account_id ?? '', listId, itemId)
+  await auditWrite(c, account.row.id, 'delete_bulk_item', `${listId}/${itemId}`, 'redirect item deleted')
+  return c.json({ deleted: true })
 })
 
 networkRouter.post('/:accountId/email-routing/:zoneId/rules', async (c) => {

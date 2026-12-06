@@ -23,6 +23,7 @@ import {
   type KvNamespace,
   type PagesDeployment,
   type PagesDeploymentConfig,
+  type PagesDeploymentLog,
   type PagesDomain,
   type PagesEnvVar,
   type PagesProject,
@@ -128,6 +129,12 @@ export function PagesSettingsDrawer({
   const [selectedDeployments, setSelectedDeployments] = useState<string[]>([])
   const [deploymentPage, setDeploymentPage] = useState(1)
   const [deploymentAction, setDeploymentAction] = useState('')
+  const [buildModal, setBuildModal] = useState(false)
+  const [buildBranch, setBuildBranch] = useState('')
+  const [logDeployment, setLogDeployment] = useState<PagesDeployment | null>(null)
+  const [logLines, setLogLines] = useState<PagesDeploymentLog[]>([])
+  const [logLoading, setLogLoading] = useState(false)
+  const [logError, setLogError] = useState('')
 
   const production = project?.deployment_configs?.production
   const envVars = useMemo(() => {
@@ -459,6 +466,40 @@ export function PagesSettingsDrawer({
     ))
   }
 
+  function openBuild(): void {
+    setBuildBranch('')
+    setBuildModal(true)
+  }
+
+  async function triggerBuild(): Promise<void> {
+    setSaving(true)
+    try {
+      await workersApi.triggerPagesDeployment(accountId, name, buildBranch.trim() || undefined)
+      toast({ title: t('cloudflare.pages_settings.msg.build_triggered'), tone: 'success' })
+      setBuildModal(false)
+      await loadDeployments()
+    } catch (failure) {
+      toast({ title: t('cloudflare.pages_settings.msg.build_failed'), description: cfErrorText(failure), tone: 'danger' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function openLogs(row: PagesDeployment): Promise<void> {
+    setLogDeployment(row)
+    setLogLines([])
+    setLogError('')
+    setLogLoading(true)
+    try {
+      const answer = await workersApi.getPagesDeploymentLogs(accountId, name, row.id)
+      setLogLines(answer.data)
+    } catch (failure) {
+      setLogError(cfErrorText(failure))
+    } finally {
+      setLogLoading(false)
+    }
+  }
+
   async function retryDeployment(row: PagesDeployment): Promise<void> {
     const ok = await confirm({
       title: t('cloudflare.pages_settings.retry'),
@@ -599,6 +640,9 @@ export function PagesSettingsDrawer({
             </Button>
             <Button size="sm" variant="secondary" icon={<RefreshCw size={13} />} onClick={() => void loadDeployments()}>
               {uiT('common.refresh')}
+            </Button>
+            <Button size="sm" variant="primary" icon={<Plus size={13} />} disabled={saving} onClick={openBuild}>
+              {t('cloudflare.pages_settings.trigger_build')}
             </Button>
           </>
         ) : undefined}
@@ -864,6 +908,13 @@ export function PagesSettingsDrawer({
                             >
                               {t('cloudflare.pages_settings.rollback')}
                             </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => void openLogs(row)}
+                            >
+                              {t('cloudflare.pages_settings.build_logs')}
+                            </Button>
                           </div>
                         </Td>
                       </Tr>
@@ -1048,6 +1099,47 @@ export function PagesSettingsDrawer({
           )}
         </div>
       </Dialog>
+
+      <Dialog
+        open={buildModal}
+        onClose={() => setBuildModal(false)}
+        title={t('cloudflare.pages_settings.trigger_build_title')}
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => setBuildModal(false)} disabled={saving}>
+              {uiT('common.cancel')}
+            </Button>
+            <Button variant="primary" loading={saving} onClick={() => void triggerBuild()}>
+              {t('cloudflare.pages_settings.trigger_build')}
+            </Button>
+          </>
+        )}
+      >
+        <Field label={t('cloudflare.pages_settings.branch')} hint={t('cloudflare.pages_settings.branch_hint')}>
+          <Input
+            value={buildBranch}
+            className="font-mono text-[length:var(--text-11-5)]"
+            onChange={(event) => setBuildBranch(event.target.value)}
+          />
+        </Field>
+      </Dialog>
+
+      <Modal
+        open={logDeployment !== null}
+        onClose={() => setLogDeployment(null)}
+        title={t('cloudflare.pages_settings.build_logs_title', { id: logDeployment?.id ?? '' })}
+        width={760}
+      >
+        {logLoading ? <LoadingBlock /> : logError ? (
+          <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{logError}</p>
+        ) : logLines.length === 0 ? (
+          <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('cloudflare.pages_settings.no_logs')}</p>
+        ) : (
+          <pre className="max-h-[60vh] overflow-auto rounded-[var(--r-sm)] bg-[var(--bg-sunken)] p-3 font-mono text-[length:var(--text-11)] leading-relaxed text-[var(--text-secondary)]">
+            {logLines.map((line) => `${line.ts ? `[${line.ts}] ` : ''}${line.line}`).join('\n')}
+          </pre>
+        )}
+      </Modal>
     </>
   )
 }

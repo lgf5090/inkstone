@@ -16,7 +16,14 @@ import { SelectMenu } from '../../../components/select-menu'
 import { t as uiT } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { accountsApi } from '../api/accounts'
-import { alertingApi, type AlertPolicy, type AlertPolicyInput, type AlertTypeOption } from '../api/alerting'
+import {
+  alertingApi,
+  type AlertPolicy,
+  type AlertPolicyInput,
+  type AlertTypeOption,
+  type AlertWebhook,
+  type AlertWebhookInput,
+} from '../api/alerting'
 import { cfErrorText } from '../api/client'
 import { useCfT } from '../i18n'
 import { TBody, Table, TableScroll, Td, THead, Th, Tr } from '../components/Table'
@@ -28,10 +35,18 @@ interface Draft {
   description: string
   alertType: string
   emails: string
+  webhooks: string[]
   enabled: boolean
 }
 
-const EMPTY_DRAFT: Draft = { name: '', description: '', alertType: '', emails: '', enabled: true }
+interface WebhookDraft {
+  id?: string
+  name: string
+  url: string
+  secret: string
+}
+
+const EMPTY_DRAFT: Draft = { name: '', description: '', alertType: '', emails: '', webhooks: [], enabled: true }
 
 function toDraft(policy: AlertPolicy): Draft {
   return {
@@ -40,6 +55,7 @@ function toDraft(policy: AlertPolicy): Draft {
     description: policy.description,
     alertType: policy.alertType,
     emails: policy.emails.join(', '),
+    webhooks: policy.webhooks,
     enabled: policy.enabled,
   }
 }
@@ -51,11 +67,13 @@ export function AlertingScreen() {
   const [accountId, setAccountId] = useState('')
   const [policies, setPolicies] = useState<AlertPolicy[]>([])
   const [alerts, setAlerts] = useState<AlertTypeOption[]>([])
+  const [webhooks, setWebhooks] = useState<AlertWebhook[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [nonce, setNonce] = useState(0)
   const [busy, setBusy] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)
+  const [webhookDraft, setWebhookDraft] = useState<WebhookDraft | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -76,11 +94,16 @@ export function AlertingScreen() {
     let cancelled = false
     setLoading(true)
     setError(null)
-    void Promise.all([alertingApi.policies(accountId), alertingApi.availableAlerts(accountId)])
-      .then(([policyBody, alertBody]) => {
+    void Promise.all([
+      alertingApi.policies(accountId),
+      alertingApi.availableAlerts(accountId),
+      alertingApi.webhooks(accountId),
+    ])
+      .then(([policyBody, alertBody, webhookBody]) => {
         if (cancelled) return
         setPolicies(policyBody.policies)
         setAlerts(alertBody.alerts)
+        setWebhooks(webhookBody.webhooks)
       })
       .catch((reason: unknown) => { if (!cancelled) setError(cfErrorText(reason)) })
       .finally(() => { if (!cancelled) setLoading(false) })
@@ -103,6 +126,7 @@ export function AlertingScreen() {
       alertType: draft.alertType,
       enabled: draft.enabled,
       emails,
+      webhooks: draft.webhooks,
     }
     setBusy(true)
     try {
@@ -130,6 +154,51 @@ export function AlertingScreen() {
     try {
       await alertingApi.deletePolicy(accountId, policy.id)
       toast({ title: tcf('cloudflare.alerting.deleted'), tone: 'success' })
+      setNonce((value) => value + 1)
+    } catch (reason) {
+      toast({ title: uiT('common.action_failed'), description: cfErrorText(reason), tone: 'danger' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function saveWebhook(): Promise<void> {
+    if (!webhookDraft || busy || !webhookDraft.name.trim() || !webhookDraft.url.trim()) return
+    const input: AlertWebhookInput = {
+      name: webhookDraft.name.trim(),
+      url: webhookDraft.url.trim(),
+      ...(webhookDraft.secret.trim() ? { secret: webhookDraft.secret.trim() } : {}),
+    }
+    setBusy(true)
+    try {
+      if (webhookDraft.id) {
+        await alertingApi.updateWebhook(accountId, webhookDraft.id, input)
+        toast({ title: tcf('cloudflare.alerting.webhook_saved'), tone: 'success' })
+      } else {
+        await alertingApi.createWebhook(accountId, input)
+        toast({ title: tcf('cloudflare.alerting.webhook_created'), tone: 'success' })
+      }
+      setWebhookDraft(null)
+      setNonce((value) => value + 1)
+    } catch (reason) {
+      toast({ title: uiT('common.action_failed'), description: cfErrorText(reason), tone: 'danger' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function removeWebhook(webhook: AlertWebhook): Promise<void> {
+    const ok = await confirm({
+      title: tcf('cloudflare.alerting.delete_title'),
+      description: tcf('cloudflare.alerting.webhook_delete_confirm', { name: webhook.name || webhook.id }),
+      confirmLabel: tcf('cloudflare.alerting.delete'),
+      tone: 'danger',
+    })
+    if (!ok) return
+    setBusy(true)
+    try {
+      await alertingApi.deleteWebhook(accountId, webhook.id)
+      toast({ title: tcf('cloudflare.alerting.webhook_deleted'), tone: 'success' })
       setNonce((value) => value + 1)
     } catch (reason) {
       toast({ title: uiT('common.action_failed'), description: cfErrorText(reason), tone: 'danger' })
@@ -222,6 +291,71 @@ export function AlertingScreen() {
         )}
       </Panel>
 
+      <Panel
+        title={tcf('cloudflare.alerting.webhooks')}
+        actions={(
+          <Button
+            size="sm"
+            icon={<Plus size={14} />}
+            disabled={readOnly}
+            onClick={() => setWebhookDraft({ name: '', url: '', secret: '' })}
+          >
+            {tcf('cloudflare.alerting.webhook_create')}
+          </Button>
+        )}
+      >
+        {loading ? <LoadingBlock /> : webhooks.length === 0 ? (
+          <PanelEmpty>{tcf('cloudflare.alerting.webhook_empty')}</PanelEmpty>
+        ) : (
+          <TableScroll label={tcf('cloudflare.alerting.webhooks')}>
+            <Table>
+              <THead>
+                <Tr>
+                  <Th>{tcf('cloudflare.alerting.webhook_name')}</Th>
+                  <Th>{tcf('cloudflare.alerting.webhook_url')}</Th>
+                  <Th>{tcf('cloudflare.alerting.webhook_type')}</Th>
+                  <Th>{tcf('cloudflare.alerting.webhook_last_success')}</Th>
+                  <Th>{tcf('cloudflare.alerting.webhook_last_failure')}</Th>
+                  <Th sticky>{tcf('cloudflare.alerting.actions')}</Th>
+                </Tr>
+              </THead>
+              <TBody>
+                {webhooks.map((webhook) => (
+                  <Tr key={webhook.id}>
+                    <Td>{webhook.name || webhook.id}</Td>
+                    <Td className="max-w-80 truncate font-mono text-[length:var(--text-11)]" title={webhook.url}>{webhook.url}</Td>
+                    <Td>{webhook.type || '—'}</Td>
+                    <Td className="text-[var(--text-tertiary)]">{webhook.lastSuccess || '—'}</Td>
+                    <Td className="text-[var(--text-tertiary)]">{webhook.lastFailure || '—'}</Td>
+                    <Td sticky>
+                      <div className="flex items-center gap-1">
+                        <IconButton
+                          label={tcf('cloudflare.alerting.edit')}
+                          size="sm"
+                          disabled={readOnly || busy}
+                          onClick={() => setWebhookDraft({ id: webhook.id, name: webhook.name, url: webhook.url, secret: '' })}
+                        >
+                          <Pencil size={14} />
+                        </IconButton>
+                        <IconButton
+                          label={tcf('cloudflare.alerting.delete')}
+                          size="sm"
+                          variant="ghost"
+                          disabled={readOnly || busy}
+                          onClick={() => void removeWebhook(webhook)}
+                        >
+                          <Trash2 size={14} />
+                        </IconButton>
+                      </div>
+                    </Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </Table>
+          </TableScroll>
+        )}
+      </Panel>
+
       <Modal
         open={draft !== null}
         onClose={() => setDraft(null)}
@@ -257,6 +391,27 @@ export function AlertingScreen() {
             <Field label={tcf('cloudflare.alerting.recipients')} hint={tcf('cloudflare.alerting.recipients_hint')} required>
               <Input value={draft.emails} onChange={(event) => setDraft({ ...draft, emails: event.target.value })} autoComplete="off" />
             </Field>
+            <Field label={tcf('cloudflare.alerting.webhooks_selected')} hint={tcf('cloudflare.alerting.webhooks_hint')}>
+              {webhooks.length === 0 ? (
+                <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{tcf('cloudflare.alerting.webhook_empty')}</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {webhooks.map((webhook) => (
+                    <Checkbox
+                      key={webhook.id}
+                      checked={draft.webhooks.includes(webhook.id)}
+                      label={`${webhook.name || webhook.id} — ${webhook.url}`}
+                      onChange={(checked) => setDraft({
+                        ...draft,
+                        webhooks: checked
+                          ? [...draft.webhooks, webhook.id]
+                          : draft.webhooks.filter((id) => id !== webhook.id),
+                      })}
+                    />
+                  ))}
+                </div>
+              )}
+            </Field>
             <Field label={tcf('cloudflare.alerting.description')}>
               <Textarea value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} rows={3} />
             </Field>
@@ -265,6 +420,53 @@ export function AlertingScreen() {
               onChange={(enabled) => setDraft({ ...draft, enabled })}
               label={tcf('cloudflare.alerting.enabled')}
             />
+          </div>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={webhookDraft !== null}
+        onClose={() => setWebhookDraft(null)}
+        title={webhookDraft?.id ? tcf('cloudflare.alerting.webhook_edit') : tcf('cloudflare.alerting.webhook_create')}
+        width={560}
+        footer={(
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="secondary" onClick={() => setWebhookDraft(null)}>{uiT('common.cancel')}</Button>
+            <Button
+              loading={busy}
+              disabled={!webhookDraft || !webhookDraft.name.trim() || !webhookDraft.url.trim()}
+              onClick={() => void saveWebhook()}
+            >
+              {uiT('common.save')}
+            </Button>
+          </div>
+        )}
+      >
+        {webhookDraft ? (
+          <div className="grid grid-cols-1 gap-3">
+            <Field label={tcf('cloudflare.alerting.webhook_name')} required>
+              <Input
+                value={webhookDraft.name}
+                maxLength={100}
+                onChange={(event) => setWebhookDraft({ ...webhookDraft, name: event.target.value })}
+              />
+            </Field>
+            <Field label={tcf('cloudflare.alerting.webhook_url')} required>
+              <Input
+                value={webhookDraft.url}
+                placeholder="https://hooks.example.com/..."
+                className="font-mono text-[length:var(--text-11-5)]"
+                onChange={(event) => setWebhookDraft({ ...webhookDraft, url: event.target.value })}
+              />
+            </Field>
+            <Field label={tcf('cloudflare.alerting.webhook_secret')} hint={tcf('cloudflare.alerting.webhook_secret_hint')}>
+              <Input
+                value={webhookDraft.secret}
+                type="password"
+                autoComplete="new-password"
+                onChange={(event) => setWebhookDraft({ ...webhookDraft, secret: event.target.value })}
+              />
+            </Field>
           </div>
         ) : null}
       </Modal>

@@ -1148,6 +1148,47 @@ workersRouter.get('/:accountId/pages/:name/deployments', async (c) => {
   return c.json(body.result ?? [])
 })
 
+workersRouter.post('/:accountId/pages/:name/deployments', async (c) => {
+  const { account, name } = await pagesTarget(c)
+  const body = await readBody(c)
+  const rawBranch = textOf(body.branch).trim()
+  if (rawBranch && (!/^[A-Za-z0-9._/-]{1,255}$/.test(rawBranch) || rawBranch.includes('..'))) {
+    throw ApiError.badRequest('Invalid branch name')
+  }
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const cfId = account.row.cf_account_id ?? ''
+  const result = await audited(c, account, 'create_pages_deployment', name, async () => {
+    const answer = await cfFetch<{ result?: Record<string, unknown> | unknown[] }>(
+      account.auth,
+      `/accounts/${encodeURIComponent(cfId)}/pages/projects/${encodeURIComponent(name)}/deployments`,
+      { method: 'POST', body: rawBranch ? { branch: rawBranch } : {} },
+    )
+    return answer.result ?? answer
+  }, rawBranch ? `branch=${rawBranch}` : 'production branch')
+  return c.json(result, 201)
+})
+
+workersRouter.get('/:accountId/pages/:name/deployments/:id/logs', async (c) => {
+  const { account, name } = await pagesTarget(c)
+  const deploymentId = assertSafeId(c.req.param('id') ?? '', 'deployment id')
+  const cfId = account.row.cf_account_id ?? ''
+  const body = await cfFetch<{
+    result?: { data?: unknown[]; includes_container_logs?: boolean; total?: number }
+  }>(
+    account.auth,
+    `/accounts/${encodeURIComponent(cfId)}/pages/projects/${encodeURIComponent(name)}/deployments/${encodeURIComponent(deploymentId)}/history/logs`,
+  )
+  const result = asRecord(body.result)
+  return c.json({
+    data: asArray(result.data).map((line) => {
+      const row = asRecord(line)
+      return { line: textOf(row.line), ts: textOf(row.ts) }
+    }),
+    total: typeof result.total === 'number' ? result.total : 0,
+    includesContainerLogs: result.includes_container_logs === true,
+  })
+})
+
 workersRouter.post('/:accountId/pages/:name/deployments/:id/retry', async (c) => {
   const { account, name } = await pagesTarget(c)
   const deploymentId = assertSafeId(c.req.param('id') ?? '', 'deployment id')

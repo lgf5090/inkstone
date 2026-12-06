@@ -452,6 +452,78 @@ export async function deleteZoneLoadBalancer(
   })
 }
 
+export const STEERING_POLICIES = [
+  'off',
+  'geo',
+  'random',
+  'dynamic_latency',
+  'proximity',
+  'least_outstanding_requests',
+  'least_connections',
+] as const
+
+export interface UpdateLoadBalancerInput {
+  name?: string
+  enabled?: boolean
+  proxied?: boolean
+  fallbackPool?: string
+  defaultPools?: string[]
+  steeringPolicy?: string
+  ttl?: number
+  description?: string
+}
+
+/** Updates only the fields the caller supplied; unspecified fields keep their Cloudflare value. */
+export async function updateZoneLoadBalancer(
+  auth: CloudflareAuth,
+  zoneId: string,
+  loadBalancerId: string,
+  input: UpdateLoadBalancerInput,
+): Promise<ZoneLoadBalancer> {
+  if (!ACCOUNT_ID.test(loadBalancerId)) throw ApiError.badRequest('Invalid load balancer id')
+  const body: Record<string, unknown> = {}
+  if (input.name !== undefined) {
+    const name = requiredText(input.name, 'Load balancer name', 64)
+    if (!LOAD_BALANCER_NAME.test(name)) throw ApiError.badRequest('A load balancer name may contain letters, numbers, dots, hyphens and underscores')
+    body.name = name
+  }
+  if (input.enabled !== undefined) body.enabled = input.enabled
+  if (input.proxied !== undefined) body.proxied = input.proxied
+  if (input.fallbackPool !== undefined) {
+    if (!ACCOUNT_ID.test(input.fallbackPool)) throw ApiError.badRequest('Invalid fallback pool id')
+    body.fallback_pool = input.fallbackPool
+  }
+  if (input.defaultPools !== undefined) {
+    if (input.defaultPools.length === 0) throw ApiError.badRequest('At least one default pool is required')
+    for (const poolId of input.defaultPools) {
+      if (!ACCOUNT_ID.test(poolId)) throw ApiError.badRequest('Invalid default pool id')
+    }
+    body.default_pools = input.defaultPools
+  }
+  if (input.steeringPolicy !== undefined) {
+    if (!STEERING_POLICIES.includes(input.steeringPolicy as (typeof STEERING_POLICIES)[number])) {
+      throw ApiError.badRequest(`steeringPolicy must be one of ${STEERING_POLICIES.join(', ')}`)
+    }
+    body.steering_policy = input.steeringPolicy
+  }
+  if (input.ttl !== undefined) {
+    if (!Number.isInteger(input.ttl) || input.ttl < 1 || input.ttl > 86_400) {
+      throw ApiError.badRequest('ttl must be between 1 and 86400')
+    }
+    body.ttl = input.ttl
+  }
+  if (input.description !== undefined) body.description = input.description.slice(0, 256)
+  if (Object.keys(body).length === 0) throw ApiError.badRequest('No load balancer fields were supplied')
+  const answer = await cfFetch<{ result?: unknown }>(
+    auth,
+    networkZonePath(zoneId, `load_balancers/${encodeURIComponent(loadBalancerId)}`),
+    { method: 'PATCH', body },
+  )
+  const loadBalancer = toZoneLoadBalancer(answer.result)
+  if (!loadBalancer) throw new ApiError(502, 'cloudflare_upstream', 'Cloudflare updated a load balancer without answering with it')
+  return loadBalancer
+}
+
 export async function createBulkRedirectList(
   auth: CloudflareAuth,
   cfAccountId: string,
@@ -489,13 +561,7 @@ export interface CreateRedirectItemInput {
   includeSubdomains: boolean
 }
 
-export async function createBulkRedirectItem(
-  auth: CloudflareAuth,
-  cfAccountId: string,
-  listId: string,
-  input: CreateRedirectItemInput,
-): Promise<void> {
-  if (!ACCOUNT_ID.test(listId)) throw ApiError.badRequest('Invalid list id')
+function redirectItemBody(input: CreateRedirectItemInput): Record<string, unknown> {
   const sourceUrl = requiredText(input.sourceUrl, 'Source URL', 1024)
   const targetUrl = requiredText(input.targetUrl, 'Target URL', 1024)
   if (!/^https?:\/\//i.test(sourceUrl) || !/^https?:\/\//i.test(targetUrl)) {
@@ -504,18 +570,105 @@ export async function createBulkRedirectItem(
   if (![301, 302, 307, 308].includes(input.statusCode)) {
     throw ApiError.badRequest('A redirect status code must be 301, 302, 307 or 308')
   }
+  return {
+    redirect: {
+      source_url: sourceUrl,
+      target_url: targetUrl,
+      status_code: input.statusCode,
+      preserve_query_string: input.preserveQueryString,
+      include_subdomains: input.includeSubdomains,
+      subpath_matching: false,
+    },
+  }
+}
+
+export async function createBulkRedirectItem(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  listId: string,
+  input: CreateRedirectItemInput,
+): Promise<void> {
+  if (!ACCOUNT_ID.test(listId)) throw ApiError.badRequest('Invalid list id')
   await cfFetch(auth, networkAccountPath(cfAccountId, `rules/lists/${encodeURIComponent(listId)}/items`), {
     method: 'POST',
-    body: [{
-      redirect: {
-        source_url: sourceUrl,
-        target_url: targetUrl,
-        status_code: input.statusCode,
-        preserve_query_string: input.preserveQueryString,
-        include_subdomains: input.includeSubdomains,
-        subpath_matching: false,
-      },
-    }],
+    body: [redirectItemBody(input)],
+  })
+}
+
+export async function deleteBulkRedirectItem(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  listId: string,
+  itemId: string,
+): Promise<void> {
+  if (!ACCOUNT_ID.test(listId)) throw ApiError.badRequest('Invalid list id')
+  if (!ACCOUNT_ID.test(itemId)) throw ApiError.badRequest('Invalid item id')
+  await cfFetch(auth, networkAccountPath(cfAccountId, `rules/lists/${encodeURIComponent(listId)}/items`), {
+    method: 'DELETE',
+    body: { items: [{ id: itemId }] },
+  })
+}
+
+function redirectItemsOf(value: unknown): Record<string, unknown>[] {
+  return asArray(value)
+    .map((item) => asRecord(item))
+    .filter((item) => Boolean(textOf(item.id)))
+}
+
+/** Reads every page of a redirect list so a replacement does not silently drop later pages. */
+async function readAllRedirectItems(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  listId: string,
+): Promise<Record<string, unknown>[]> {
+  const items: Record<string, unknown>[] = []
+  let cursor = ''
+  for (let page = 0; page < 20; page += 1) {
+    const query = new URLSearchParams({ per_page: '100' })
+    if (cursor) query.set('cursor', cursor)
+    const body = await cfFetch<{ result?: unknown[]; result_info?: { cursor?: string | null } }>(
+      auth,
+      `${networkAccountPath(cfAccountId, `rules/lists/${encodeURIComponent(listId)}/items`)}?${query.toString()}`,
+    )
+    items.push(...redirectItemsOf(body.result))
+    const next = body.result_info?.cursor ?? ''
+    if (!next || items.length === 0) return items
+    cursor = next
+  }
+  throw new ApiError(502, 'cloudflare_upstream', 'The redirect list is too large to read in one operation')
+}
+
+/**
+ * Replaces one item by rewriting the list. Cloudflare has no single-item update, and the PUT endpoint
+ * replaces every item, so the full list is read first and each other item is preserved verbatim.
+ */
+export async function updateBulkRedirectItem(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  listId: string,
+  itemId: string,
+  input: CreateRedirectItemInput,
+): Promise<void> {
+  if (!ACCOUNT_ID.test(listId)) throw ApiError.badRequest('Invalid list id')
+  if (!ACCOUNT_ID.test(itemId)) throw ApiError.badRequest('Invalid item id')
+  const replacement = redirectItemBody(input)
+  const items = await readAllRedirectItems(auth, cfAccountId, listId)
+  if (!items.some((item) => item.id === itemId)) throw new ApiError(404, 'not_found', 'That redirect item does not exist')
+  const next = items.map((item) => {
+    if (item.id !== itemId) {
+      return {
+        redirect: asRecord(item.redirect),
+        ...(textOf(item.comment) ? { comment: textOf(item.comment) } : {}),
+      }
+    }
+    return {
+      ...replacement,
+      ...(textOf(item.comment) ? { comment: textOf(item.comment) } : {}),
+    }
+  })
+  await cfFetch(auth, networkAccountPath(cfAccountId, `rules/lists/${encodeURIComponent(listId)}/items`), {
+    method: 'PUT',
+    body: next,
   })
 }
 

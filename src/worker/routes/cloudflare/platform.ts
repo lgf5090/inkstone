@@ -15,16 +15,23 @@ import {
   createDurableObjectNamespace,
   createHyperdriveConfig,
   createQueue,
+  createQueueConsumer,
   deleteDurableObjectNamespace,
   deleteHyperdriveConfig,
   deleteQueue,
+  deleteQueueConsumer,
   getHyperdriveConfig,
   getQueue,
   listDurableObjectInstances,
   listDurableObjectNamespaces,
   listHyperdriveConfigs,
+  listQueueConsumers,
   listQueues,
+  purgeQueue,
+  pushQueueMessage,
   type HyperdriveOriginInput,
+  type QueueConsumerInput,
+  type QueueMessageInput,
 } from '../../cloudflare/platform'
 
 export const platformRouter = new Hono<AppBindings>()
@@ -57,6 +64,14 @@ function portNumber(value: unknown): number {
   const port = typeof value === 'number' ? value : Number(value)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw ApiError.badRequest('Port must be between 1 and 65535')
   return port
+}
+
+function optionalWholeNumber(value: unknown, label: string, min: number, max: number): number {
+  const number = typeof value === 'number' ? value : Number(value)
+  if (!Number.isInteger(number) || number < min || number > max) {
+    throw ApiError.badRequest(`${label} must be a whole number between ${min} and ${max}`)
+  }
+  return number
 }
 
 async function loadPlatformAccount(c: AppContext): Promise<LoadedAccount> {
@@ -104,6 +119,69 @@ platformRouter.delete('/:accountId/queues/:queueId', async (c) => {
   await deleteQueue(account.auth, account.row.cf_account_id ?? '', queueId)
   await auditWrite(c, account.row.id, 'delete_queue', queueId, queue?.name ?? 'queue deleted')
   return c.json({ deleted: true })
+})
+
+platformRouter.get('/:accountId/queues/:queueId/consumers', async (c) => {
+  const account = await loadPlatformAccount(c)
+  const queueId = pathId(c.req.param('queueId'), 'queue id')
+  return c.json({ consumers: await listQueueConsumers(account.auth, account.row.cf_account_id ?? '', queueId) })
+})
+
+platformRouter.post('/:accountId/queues/:queueId/consumers', async (c) => {
+  const account = await loadPlatformAccount(c)
+  const queueId = pathId(c.req.param('queueId'), 'queue id')
+  const body = await readJson<Record<string, unknown>>(c)
+  const input: QueueConsumerInput = {
+    scriptName: requiredText(body.scriptName, 'Consumer Worker name', 63),
+    ...(typeof body.deadLetterQueue === 'string' && body.deadLetterQueue.trim()
+      ? { deadLetterQueue: body.deadLetterQueue.trim() }
+      : {}),
+    ...(body.batchSize !== undefined ? { batchSize: optionalWholeNumber(body.batchSize, 'Batch size', 1, 100) } : {}),
+    ...(body.maxRetries !== undefined ? { maxRetries: optionalWholeNumber(body.maxRetries, 'Max retries', 0, 100) } : {}),
+    ...(body.maxWaitTimeMs !== undefined ? { maxWaitTimeMs: optionalWholeNumber(body.maxWaitTimeMs, 'Max wait time', 0, 60_000) } : {}),
+    ...(body.maxConcurrency !== undefined ? { maxConcurrency: optionalWholeNumber(body.maxConcurrency, 'Max concurrency', 1, 250) } : {}),
+    ...(body.retryDelay !== undefined ? { retryDelay: optionalWholeNumber(body.retryDelay, 'Retry delay', 0, 86_400) } : {}),
+  }
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const consumer = await createQueueConsumer(account.auth, account.row.cf_account_id ?? '', queueId, input)
+  await auditWrite(c, account.row.id, 'create_queue_consumer', consumer.id, `${queueId} -> ${consumer.scriptName}`)
+  return c.json(consumer, 201)
+})
+
+platformRouter.delete('/:accountId/queues/:queueId/consumers/:consumerId', async (c) => {
+  const account = await loadPlatformAccount(c)
+  const queueId = pathId(c.req.param('queueId'), 'queue id')
+  const consumerId = pathId(c.req.param('consumerId'), 'consumer id')
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  await deleteQueueConsumer(account.auth, account.row.cf_account_id ?? '', queueId, consumerId)
+  await auditWrite(c, account.row.id, 'delete_queue_consumer', consumerId, queueId)
+  return c.json({ deleted: true })
+})
+
+platformRouter.post('/:accountId/queues/:queueId/purge', async (c) => {
+  const account = await loadPlatformAccount(c)
+  const queueId = pathId(c.req.param('queueId'), 'queue id')
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const status = await purgeQueue(account.auth, account.row.cf_account_id ?? '', queueId)
+  await auditWrite(c, account.row.id, 'purge_queue', queueId, 'all messages permanently deleted')
+  return c.json(status)
+})
+
+platformRouter.post('/:accountId/queues/:queueId/messages', async (c) => {
+  const account = await loadPlatformAccount(c)
+  const queueId = pathId(c.req.param('queueId'), 'queue id')
+  const body = await readJson<Record<string, unknown>>(c)
+  const input: QueueMessageInput = {
+    body: requiredText(body.body, 'Message body', 128 * 1024),
+    contentType: body.contentType === 'json' ? 'json' : 'text',
+    ...(body.delaySeconds !== undefined
+      ? { delaySeconds: optionalWholeNumber(body.delaySeconds, 'Delay', 0, 86_400) }
+      : {}),
+  }
+  await assertNotDemo(c.env, c.get('userId'), account.row.id)
+  const result = await pushQueueMessage(account.auth, account.row.cf_account_id ?? '', queueId, input)
+  await auditWrite(c, account.row.id, 'push_queue_message', queueId, `${input.contentType} message`)
+  return c.json(result)
 })
 
 // ---------------------------------------------------------------------------------------------
