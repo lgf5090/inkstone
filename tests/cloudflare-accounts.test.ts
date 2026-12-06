@@ -519,21 +519,6 @@ describe('batch endpoints', () => {
       .first<{ cf_account_id: string | null }>()
     expect(row?.cf_account_id).toBe('cf-account-1')
   })
-
-  it('skips every proxy row with the Workers reason and writes no setting', async () => {
-    await seedAccount(bed, TEST_USER, { id: FIRST })
-    const response = await send('POST', '/batch/proxy', { ids: [FIRST] })
-    expect(response.status).toBe(200)
-    const body = await readJson<{
-      summary: { total: number; success: number; skipped: number; error: number }
-      results: Array<{ status: string; message: string }>
-    }>(response)
-    expect(body.summary).toEqual({ total: 1, success: 0, skipped: 1, error: 0 })
-    expect(body.results[0]).toMatchObject({ status: 'skipped' })
-    expect(body.results[0]?.message).toContain('Workers')
-    const settings = await bed.env.DB.prepare('SELECT count(*) AS n FROM cloudflare_setting').first<{ n: number }>()
-    expect(settings?.n).toBe(0)
-  })
 })
 
 describe('ownership', () => {

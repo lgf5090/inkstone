@@ -5,7 +5,7 @@
  * only for keys the API did not list, so saving never invents a value for a setting that exists.
  */
 import { useEffect, useState } from 'react'
-import { Checkbox, Field } from '../../../../components/form'
+import { Field } from '../../../../components/form'
 import { LoadingBlock } from '../../../../components/feedback'
 import { Button } from '../../../../components/primitives'
 import { SelectMenu } from '../../../../components/select-menu'
@@ -26,7 +26,6 @@ export const ZONE_DEFAULTS: ZoneSettings = {
   cache_level: 'aggressive',
   browser_cache_ttl: 14400,
   development_mode: 'off',
-  minify: { js: true, css: true, html: false },
   brotli: 'on',
 }
 
@@ -47,7 +46,6 @@ export function ZoneSettingsPanel({ domain }: { domain: string }) {
       cache_level: data.cache_level ?? ZONE_DEFAULTS.cache_level,
       browser_cache_ttl: data.browser_cache_ttl ?? ZONE_DEFAULTS.browser_cache_ttl,
       development_mode: data.development_mode ?? ZONE_DEFAULTS.development_mode,
-      minify: { ...ZONE_DEFAULTS.minify, ...(data.minify ?? {}) },
       brotli: data.brotli ?? ZONE_DEFAULTS.brotli,
       zero_rtt: data.zero_rtt ?? ZONE_DEFAULTS.zero_rtt,
       tls_1_3: data.tls_1_3,
@@ -151,25 +149,6 @@ export function ZoneSettingsPanel({ domain }: { domain: string }) {
         <h3 className="text-[length:var(--text-12)] font-semibold tracking-wide text-[var(--text-secondary)] uppercase">
           {t('cloudflare.dns.performance')}
         </h3>
-        <Field label={t('cloudflare.dns.auto_minify')}>
-          <div className="flex flex-wrap gap-4">
-            <Checkbox
-              checked={form.minify?.js === true}
-              onChange={(next) => setForm((current) => ({ ...current, minify: { ...current.minify, js: next } }))}
-              label={t('cloudflare.dns.minify_js')}
-            />
-            <Checkbox
-              checked={form.minify?.css === true}
-              onChange={(next) => setForm((current) => ({ ...current, minify: { ...current.minify, css: next } }))}
-              label={t('cloudflare.dns.minify_css')}
-            />
-            <Checkbox
-              checked={form.minify?.html === true}
-              onChange={(next) => setForm((current) => ({ ...current, minify: { ...current.minify, html: next } }))}
-              label={t('cloudflare.dns.minify_html')}
-            />
-          </div>
-        </Field>
         <SwitchRow
           label={t('cloudflare.dns.brotli')}
           checked={form.brotli === 'on'}

@@ -25,7 +25,6 @@ import {
   listZonesForAccount,
   parseIngress,
   parseRuleInput,
-  parseRulePhase,
   parseTunnelId,
   parseTunnelName,
   parseWizardInput,
@@ -35,6 +34,7 @@ import {
   tunnelToken,
   updateZoneRule,
 } from '../../cloudflare/tunnels'
+import { parseRulePhase } from '../../cloudflare/rule-phases'
 
 export const tunnelsRouter = new Hono<AppBindings>()
 

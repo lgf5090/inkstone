@@ -185,7 +185,7 @@ function AppsPanel({ accountId, readOnly }: { accountId: string; readOnly: boole
             <Input value={domain} onChange={(event) => setDomain(event.target.value)} autoComplete="off" placeholder="zt-test.example.com" />
           </Field>
           <Field label={tcf('cloudflare.zt.apps.allowed_email')} hint={tcf('cloudflare.zt.apps.allowed_email_hint')} required>
-            <Input value={allowedEmail} onChange={(event) => setAllowedEmail(event.target.value)} autoComplete="email" placeholder="owner@example.com" />
+            <Input value={allowedEmail} onChange={(event) => setAllowedEmail(event.target.value)} autoComplete="email" placeholder={tcf('cloudflare.zt.apps.allowed_email_placeholder')} />
           </Field>
         </div>
       </Modal>

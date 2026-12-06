@@ -530,21 +530,6 @@ accountsRouter.post('/batch/delete', async (c) => {
   return c.json({ summary: summarize(results), results })
 })
 
-accountsRouter.post('/batch/proxy', async (c) => {
-  // Outbound proxies are a Node capability; workerd has no HTTP/SOCKS agent, so the reference module's
-  // proxy switch would be a control that silently does nothing. Answered for completeness: every row
-  // is skipped and no setting is written.
-  const body = await jsonObject(c)
-  const ids = readIds(body)
-  const results: BatchRow[] = ids.map((id) => ({
-    id,
-    name: '',
-    status: 'skipped',
-    message: 'Outbound proxies are not available on Workers',
-  }))
-  return c.json({ summary: summarize(results), results })
-})
-
 // ---------------------------------------------------------------------------------------------
 // One account
 // ---------------------------------------------------------------------------------------------

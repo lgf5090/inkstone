@@ -327,7 +327,6 @@ export const SETTING_PATHS: Readonly<Record<string, string>> = {
   cache_level: 'cache_level',
   browser_cache_ttl: 'browser_cache_ttl',
   development_mode: 'development_mode',
-  minify: 'minify',
   brotli: 'brotli',
   zero_rtt: '0rtt',
   tls_1_3: 'tls_1_3',
@@ -370,18 +369,6 @@ function readSwitch(value: unknown, label: string): 'on' | 'off' {
   return value
 }
 
-function readMinify(value: unknown): { js: boolean; css: boolean; html: boolean } {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw ApiError.badRequest('minify must be an object with js, css and html booleans')
-  }
-  const raw = value as Record<string, unknown>
-  const out = { js: raw.js, css: raw.css, html: raw.html }
-  if (typeof out.js !== 'boolean' || typeof out.css !== 'boolean' || typeof out.html !== 'boolean') {
-    throw ApiError.badRequest('minify must be an object with js, css and html booleans')
-  }
-  return { js: out.js, css: out.css, html: out.html }
-}
-
 /** Validates a settings patch; unknown keys are an error rather than a silently skipped item. */
 export function parseSettingsPatch(body: Record<string, unknown>): SettingEntry[] {
   const entries: SettingEntry[] = []
@@ -411,9 +398,6 @@ export function parseSettingsPatch(body: Record<string, unknown>): SettingEntry[
           throw ApiError.badRequest('browser_cache_ttl must be one of the Cloudflare-supported values')
         }
         normalized = value
-        break
-      case 'minify':
-        normalized = readMinify(value)
         break
       default:
         normalized = readSwitch(value, key)
@@ -477,34 +461,6 @@ export function readPurgeTags(value: unknown): string[] {
     if (!tags.includes(tag)) tags.push(tag)
   }
   return tags
-}
-
-export const RULE_PHASES = {
-  origin: { phase: 'http_request_origin', scope: 'zone' },
-  redirect: { phase: 'http_request_redirect', scope: 'account' },
-  single_redirect: { phase: 'http_request_dynamic_redirect', scope: 'zone' },
-  transform: { phase: 'http_request_transform', scope: 'zone' },
-  request_headers: { phase: 'http_request_late_transform', scope: 'zone' },
-  response_headers: { phase: 'http_response_headers_transform', scope: 'zone' },
-  cache_settings: { phase: 'http_request_cache_settings', scope: 'zone' },
-  config: { phase: 'http_config_settings', scope: 'zone' },
-  compression: { phase: 'http_response_compression', scope: 'zone' },
-  custom_errors: { phase: 'http_custom_errors', scope: 'zone' },
-  firewall: { phase: 'http_request_firewall_custom', scope: 'zone' },
-  rate_limit: { phase: 'http_ratelimit', scope: 'zone' },
-} as const
-
-export type RulePhase = keyof typeof RULE_PHASES
-
-export function isRulePhase(value: string): value is RulePhase {
-  return Object.hasOwn(RULE_PHASES, value)
-}
-
-export function parseRulePhase(value: string): RulePhase {
-  if (!isRulePhase(value)) {
-    throw ApiError.badRequest('Unknown rule phase', { allowed: Object.keys(RULE_PHASES) })
-  }
-  return value
 }
 
 export interface RuleInput {

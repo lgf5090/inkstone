@@ -55,12 +55,6 @@ export interface RecordInput {
   port?: number
 }
 
-export interface ZoneMinify {
-  js?: boolean
-  css?: boolean
-  html?: boolean
-}
-
 export interface ZoneSettings {
   ssl?: string
   always_use_https?: string
@@ -69,7 +63,6 @@ export interface ZoneSettings {
   cache_level?: string
   browser_cache_ttl?: number
   development_mode?: string
-  minify?: ZoneMinify
   brotli?: string
   zero_rtt?: string
   tls_1_3?: string

@@ -1,7 +1,7 @@
 /**
  * Network & routing: load balancing, Bulk Redirects, Email Routing and Snippets.
  *
- * Four read-only surfaces that share one account/zone selector. Each tab owns its fetch and its
+ * Four management surfaces that share one account/zone selector. Each tab owns its fetch and its
  * loading/empty/error states, so one Cloudflare product being unavailable (or not included in the
  * plan) never blanks the others. Each surface has a create/delete pair wired to an audited route;
  * edit-in-place is intentionally absent because Cloudflare's update payloads differ per product.

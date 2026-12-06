@@ -13,6 +13,7 @@ import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { cfFetch, cfFetchAll, upstreamApiError } from './cf-api'
 import { accountHasFeature, loadActiveAccounts, type LoadedAccount } from './accounts'
+import { RULE_PHASES, type RulePhase } from './rule-phases'
 
 export const CATCH_ALL_SERVICE = 'http_status:404'
 const MAX_INGRESS_RULES = 100
@@ -520,30 +521,6 @@ export async function runOriginWizard(account: LoadedAccount, input: WizardInput
 /* -------------------------------------------------------------------------------------------------
  * Rules engine
  * ---------------------------------------------------------------------------------------------- */
-
-export const RULE_PHASES = {
-  origin: { phase: 'http_request_origin', scope: 'zone' },
-  redirect: { phase: 'http_request_redirect', scope: 'account' },
-  transform: { phase: 'http_request_transform', scope: 'zone' },
-  request_headers: { phase: 'http_request_late_transform', scope: 'zone' },
-  response_headers: { phase: 'http_response_headers_transform', scope: 'zone' },
-  cache_settings: { phase: 'http_request_cache_settings', scope: 'zone' },
-  firewall: { phase: 'http_request_firewall_custom', scope: 'zone' },
-  rate_limit: { phase: 'http_ratelimit', scope: 'zone' },
-} as const
-
-export type RulePhase = keyof typeof RULE_PHASES
-
-export function isRulePhase(value: string): value is RulePhase {
-  return Object.hasOwn(RULE_PHASES, value)
-}
-
-export function parseRulePhase(value: string): RulePhase {
-  if (!isRulePhase(value)) {
-    throw ApiError.badRequest('Unknown rule phase', { allowed: Object.keys(RULE_PHASES) })
-  }
-  return value
-}
 
 export interface RuleInput {
   description?: string

@@ -178,11 +178,4 @@ export const accountsApi = {
       method: 'POST',
       body: { ids },
     }),
-
-  /** Present for completeness; the screen does not offer it because Workers cannot proxy outbound. */
-  batchProxy: (ids: string[]) =>
-    cfRequest<BatchResponse>('/accounts/batch/proxy', {
-      method: 'POST',
-      body: { ids },
-    }),
 }

@@ -24,18 +24,16 @@ import {
   parseDomainList,
   parseRecordInput,
   parseRuleInput,
-  parseRulePhase,
   parseSettingsPatch,
   readPurgeHosts,
   readPurgeTags,
   readPurgeUrls,
-  RULE_PHASES,
   SETTING_KEYS_BY_PATH,
   toDnsRecord,
   toDnsRule,
   type DnsRule,
-  type RulePhase,
 } from '../../cloudflare/dns'
+import { parseRulePhase, RULE_PHASES, type RulePhase } from '../../cloudflare/rule-phases'
 
 export const dnsRouter = new Hono<AppBindings>()
 

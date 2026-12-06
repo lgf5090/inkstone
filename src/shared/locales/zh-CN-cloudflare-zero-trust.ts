@@ -28,6 +28,7 @@ export const ZH_CN_CLOUDFLARE_ZERO_TRUST = {
   "cloudflare.zt.apps.domain_hint": "只填主机名，不带协议与路径。",
   "cloudflare.zt.apps.allowed_email": "初始允许邮箱",
   "cloudflare.zt.apps.allowed_email_hint": "会为该地址创建一条允许策略，避免新应用把所有人锁在外面。",
+  "cloudflare.zt.apps.allowed_email_placeholder": "owner@example.com",
   "cloudflare.zt.apps.session": "会话时长",
   "cloudflare.zt.apps.policies": "访问策略",
   "cloudflare.zt.apps.no_policies": "该应用暂无策略",

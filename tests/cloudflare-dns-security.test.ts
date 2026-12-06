@@ -15,7 +15,8 @@ import {
   toUniversalSsl,
   toUrlNormalization,
 } from '../src/worker/cloudflare/dns-security'
-import { parseSettingsPatch, readPurgeHosts, readPurgeTags, readPurgeUrls, RULE_PHASES } from '../src/worker/cloudflare/dns'
+import { parseSettingsPatch, readPurgeHosts, readPurgeTags, readPurgeUrls } from '../src/worker/cloudflare/dns'
+import { RULE_PHASES } from '../src/worker/cloudflare/rule-phases'
 
 const ACCOUNT = 'a'.repeat(26)
 const ZONE_ID = 'zone-a'

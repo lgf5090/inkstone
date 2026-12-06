@@ -6570,13 +6570,12 @@ const allowed = new Map([
     "// The schedule the cron job keeps items on, so a row can say how long it still has.",
   ]],
   ["src/client/features/cloudflare/CloudflareApp.tsx", [
-    "/**\n * The Cloudflare container's frame: a second navigation rail and the screen it names.\n *\n * The app is a guest on the notebook's rail, so it brings its own navigation rather than borrowing\n * the notebook sidebar: ten screens is more than a sidebar section should carry, and the reader who\n * is inside Cloudflare is looking at Cloudflare's own vocabulary (DNS, Workers, R2), not at notes.\n *\n * Copy is loaded before the first screen is drawn. A reader who opens the app with a slow network\n * sees a loading state, not a screen full of dotted keys.\n */",
     "// A modified press or a middle click belongs to the browser: let it open a new tab.",
     "// Subscribing here is what redraws the frame after the catalogue lands, including after a switch.",
+    "/**\n * The Cloudflare container's frame: a second navigation rail and the screen it names.\n *\n * The app is a guest on the notebook's rail, so it brings its own navigation rather than borrowing\n * the notebook sidebar: ten screens is more than a sidebar section should carry, and the reader who\n * is inside Cloudflare is looking at Cloudflare's own vocabulary (DNS, Workers, R2), not at notes.\n *\n * Copy is loaded before the first screen is drawn. A reader who opens the app with a slow network\n * sees a loading state, not a screen full of dotted keys.\n *\n * Only the dashboard is part of the first chunk: it is the landing screen, while the other fourteen\n * screens (and the heavy drawers behind them) are fetched when their rail entry is opened.\n */",
   ]],
   ["src/client/features/cloudflare/api/accounts.ts", [
     "/**\n * The accounts slice's calls.\n *\n * Every request goes through `cfRequest`, which carries the notebook's client header and turns the\n * route's error envelope into the sentence the screen shows. The CSV import is a multipart form, so\n * it hands `request()` a `FormData` instead of a JSON body.\n */",
-    "/** Present for completeness; the screen does not offer it because Workers cannot proxy outbound. */",
   ]],
   ["src/client/features/cloudflare/api/ai-gateway-platform.ts", [
     "/**\n * The read-only contract for the Cloudflare AI Gateway management panel.\n *\n * The shapes mirror the Worker routes, which in turn take their fields from the official SDK. Keeping\n * the subset here means a screen never has to know how a gateway is fetched.\n */",
@@ -6613,6 +6612,7 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/api/dns.ts", [
     "/**\n * The DNS screen's door to `/api/cloudflare/dns`.\n *\n * The screen never builds a URL beyond a domain or a rule id, and both are encoded here so a name a\n * reader typed cannot change which endpoint a call reaches.\n */",
+    "/** What the screen already knows about the zone it has open, so the server need not list every zone. */",
   ]],
   ["src/client/features/cloudflare/api/network.ts", [
     "/**\n * The network screen's door to `/api/cloudflare/network`.\n *\n * Reads and the create/delete pairs the screen exposes. Every write here is a single, named action;\n * nothing is a generic proxy.\n */",
@@ -6725,6 +6725,7 @@ const allowed = new Map([
   ["src/client/features/cloudflare/lib/quota-view.ts", [
     "/**\n * How a quota row reads on screen.\n *\n * The arithmetic is `lib/format`; this file only decides which catalogue sentence goes around it.\n * Browser-render time is minute/second shaped because that is how the browser-rendering limit is\n * published (600 seconds a day); everything else is a plain count.\n */",
     "/** A ring colour that reddens as the allowance is spent: the number is the fact, the ring is the glance. */",
+    "/** A plan the app cannot read is named, not dressed up as the free tier. */",
   ]],
   ["src/client/features/cloudflare/lib/sort.ts", [
     "/**\n * Table sorting, in the one shape every Cloudflare table uses.\n *\n * Clicking a header walks original → ascending → descending → original, because the original order is\n * the one the server chose (newest first, usually) and a reader needs a way back to it without a\n * reload. The comparison is a cached numeric collator, so \"note 2\" sorts before \"note 10\".\n */",
@@ -6755,7 +6756,7 @@ const allowed = new Map([
     "/**\n * DNS management: the domain list on the left, the selected zone's four panels on the right.\n *\n * The screen owns only what is shared between the panels — which domain is open, the filters, the\n * selection and the add/result dialogs. Each panel fetches its own data and draws its own\n * loading/empty/error states, so a slow ruleset list never blanks the records table.\n */",
   ]],
   ["src/client/features/cloudflare/screens/NetworkScreen.tsx", [
-    "/**\n * Network & routing: load balancing, Bulk Redirects, Email Routing and Snippets.\n *\n * Four read-only surfaces that share one account/zone selector. Each tab owns its fetch and its\n * loading/empty/error states, so one Cloudflare product being unavailable (or not included in the\n * plan) never blanks the others. Each surface has a create/delete pair wired to an audited route;\n * edit-in-place is intentionally absent because Cloudflare's update payloads differ per product.\n */",
+    "/**\n * Network & routing: load balancing, Bulk Redirects, Email Routing and Snippets.\n *\n * Four management surfaces that share one account/zone selector. Each tab owns its fetch and its\n * loading/empty/error states, so one Cloudflare product being unavailable (or not included in the\n * plan) never blanks the others. Each surface has a create/delete pair wired to an audited route;\n * edit-in-place is intentionally absent because Cloudflare's update payloads differ per product.\n */",
   ]],
   ["src/client/features/cloudflare/screens/PlatformScreen.tsx", [
     "/**\n * Developer platform: Queues, Durable Object namespaces and Hyperdrive.\n *\n * One account selector and three panels, each with its own fetch. Queues and Hyperdrive have the\n * create/delete pair Cloudflare offers; Durable Object namespaces are read-only because they are\n * created by deploying a Worker that declares the class.\n */",
@@ -6789,7 +6790,7 @@ const allowed = new Map([
     "/** The email for an import, the account id for a batch operation. */",
   ]],
   ["src/client/features/cloudflare/screens/accounts/CredentialsDialog.tsx", [
-    "/**\n * The credential viewer.\n *\n * Opening it is an audited action on the server; the dialog therefore fetches on each open instead\n * of holding a decrypted value in the screen's state. The values stay behind a password input with a\n * copy button, so a shoulder-surfer does not read them but a reader can still put one on the\n * clipboard.\n *\n * A secret on screen is a secret in a screenshot, a recording and an unattended window, so the\n * dialog drops the value when it closes and again sixty seconds after the fetch. Seeing it a second\n * time costs one more audited fetch, which is the trail this dialog exists to keep.\n */",
+    "/**\n * The credential viewer.\n *\n * The summary never carries a plaintext secret: it shows the identity and a mask. Revealing the\n * values costs the current account password, which the server verifies again (with its own attempt\n * throttle) before it decrypts the bundle, and the reveal is what writes the audit row.\n *\n * A secret on screen is a secret in a screenshot, a recording and an unattended window, so the\n * dialog drops the revealed values when it closes and again sixty seconds after the reveal. Seeing\n * them a second time costs one more verified fetch, which is the trail this dialog exists to keep.\n */",
   ]],
   ["src/client/features/cloudflare/screens/accounts/ImportCsvDialog.tsx", [
     "/**\n * The CSV importer.\n *\n * The server decides everything about the file (header, duplicates, name extraction); this dialog\n * only collects the file and the `skipVerify` choice and shows the per-row answer. The result stays\n * on screen after the import so a reader can see which rows were skipped and why.\n */",
@@ -6823,6 +6824,8 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/screens/ai/PlatformGatewayTab.tsx", [
     "/**\n * The Cloudflare-hosted AI Gateway tab: gateways, logs, routing, BYOK, spend limits, analytics and\n * logpush. The account is the one the Cloudflare app already stores; this screen never handles a\n * token.\n */",
+    "// Send every editable field: a partial PUT must never reset the settings this form does not",
+    "// happen to show. The server merges absent fields from the current gateway as a second guard.",
   ]],
   ["src/client/features/cloudflare/screens/ai/RequestsTab.tsx", [
     "/**\n * The relay's own request log, and the AI workspace's landing view.\n *\n * Cloudflare's AI Gateway logs only exist when a request was explicitly routed through a gateway.\n * This table is the opposite: every request the self-hosted relay served, whichever account answered\n * it, recorded at the moment it finished. It is the first place to look when usage or failures need\n * an explanation.\n */",
@@ -6943,6 +6946,7 @@ const allowed = new Map([
     "/** What the dialog sends: the expression, the action and the parameters that go with it. */",
     "/**\n * Read a stored rule back into the form, so an edit starts from the rule's own words.\n *\n * An expression that none of the five shapes describe keeps itself: the form switches to `custom` and\n * carries the expression verbatim, which is the only honest way to edit something the fields cannot\n * express.\n */",
     "/** The configuration-rule switches the form offers; unknown keys are preserved only in advanced JSON. */",
+    "/** Rate limiting is a top-level object on the rule, not part of `action_parameters`. */",
   ]],
   ["src/client/features/cloudflare/screens/dns/use-panel-load.ts", [
     "/**\n * One fetch per panel, with the three states the panels draw.\n *\n * The caller passes a key naming what the request depends on. `loader` is deliberately not a\n * dependency: every caller writes an inline closure, and depending on its identity would refetch on\n * every render. `reload` asks for the same request again.\n */",
@@ -6967,6 +6971,7 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/screens/storage/KvValueDialog.tsx", [
     "/**\n * The KV value editor. A new key can be named; an existing key is fixed, because renaming one is a\n * delete plus a write and the dialog says so by keeping the field read-only.\n */",
+    "// Clearing the editor removes the metadata, rather than silently keeping the old object.",
   ]],
   ["src/client/features/cloudflare/screens/storage/R2BucketSettingsDialog.tsx", [
     "/**\n * One bucket's public-access settings: CORS, lifecycle rules and custom domains.\n *\n * Each section is read from the bucket's own endpoints and written back as the whole policy, because\n * that is the only shape R2 accepts for CORS and lifecycle. Rules arrive from the API as complete\n * objects and go back untouched except for the fields edited here, so a transition this dialog does\n * not draw survives a save. A demo account sees the settings and cannot change them.\n */",
@@ -6990,6 +6995,8 @@ const allowed = new Map([
     "/**\n * The D1 execution history, kept in localStorage beside the editor.\n *\n * This is a convenience list, not a record of truth: a browser that refuses storage loses it without\n * affecting the query that was already run. Entries are newest first and deduplicated by SQL text.\n */",
     "// Storage may be full or disabled; the limit still applies in memory for this visit.",
     "// Best-effort: the query result is already on screen, and a full quota must not hide it.",
+    "/** The pre-isolation key; removed on first read so a shared browser stops carrying old SQL. */",
+    "/** History belongs to one account and database: switching either must not reveal the other's SQL. */",
   ]],
   ["src/client/features/cloudflare/screens/storage/r2-preview.ts", [
     "/** Which contents the preview dialog can show without handing the bytes to a plugin. */",
@@ -7036,6 +7043,7 @@ const allowed = new Map([
   ["src/client/features/cloudflare/screens/workers/PagesSettingsDrawer.tsx", [
     "/**\n * A Pages project's settings: information, custom domains, environment variables, resource bindings\n * and deployment history.\n *\n * Pages keeps environment and binding configuration under `deployment_configs`, once for production\n * and once for preview. Every write here merges into the existing section rather than replacing it,\n * because a form that sends only its own fields would delete the rest of the project's configuration.\n */",
     "// The loaders read accountId/name; reopening on another project is the only reason to reload.",
+    "/**\n * Cloudflare deletes a Pages environment variable only when its key is sent as `null`.\n * Omitting the key from the PATCH keeps the old value.\n */",
   ]],
   ["src/client/features/cloudflare/screens/workers/WorkerMetricsDrawer.tsx", [
     "/**\n * One Worker's metrics over 1, 7 or 30 days, in Cloudflare's own reporting units.\n *\n * Requests, errors, subrequests and CPU quantiles come from `workersInvocationsAdaptive`; the error\n * rate is derived from those two counts and is labelled as a rate, never sent back as a Cloudflare\n * field. A failed CPU-total query hides only that card rather than blanking the rest.\n */",
@@ -33321,6 +33329,9 @@ const allowed = new Map([
   ]],
   ["src/shared/cloudflare/model.ts", [
     "/**\n * The vocabulary the Cloudflare app shares between the worker and the browser.\n *\n * Field names keep the spelling Cloudflare's API uses (`auth_type`, `account_id`, `is_active`), which\n * is also the reference module's spelling. Translating every one of these at the API boundary would\n * add a mapping layer with no reader to serve: the values come from Cloudflare, are stored as they\n * arrive, and the screen that shows them is the only consumer.\n */",
+    "/** `free`, `paid`, or empty until the subscription call answers. */",
+    "/** Masked for display; the plaintext is only returned by the step-up reveal route. */",
+    "/** Null when the plan is not known to be free; the screen shows the count without a guess. */",
   ]],
   ["src/shared/cloudflare/sql-utils.ts", [
     "/**\n * SQL text helpers shared by the D1 editor and the storage routes.\n *\n * The editor needs to know which statement a caret is in, and the route has to reject writes without\n * trusting the editor's own switch. Both answers depend on the same tokenizer, so it lives here once.\n * The scanner understands strings, comments, parentheses and `CREATE TRIGGER ... BEGIN ... END`\n * bodies; everything else can be answered from its token stream.\n */",
@@ -33331,6 +33342,8 @@ const allowed = new Map([
     "/** Whether the text contains any statement that changes data or schema. */",
     "/** The CREATE TABLE text the table builder previews and executes. */",
     "/**\n * The pragmas that only read.\n *\n * `PRAGMA` is both halves of this editor's vocabulary: `table_info` is how a reader inspects a table,\n * while `journal_mode = WAL` or `writable_schema = ON` changes the database. The verb cannot be banned\n * as a whole, so the name decides — and a name nobody listed here is treated as a write, which is the\n * safe direction for a guard that runs before the statement does. `page_size` and `encoding` are reads\n * only without a setter; their `=` and parenthesized forms change the database.\n */",
+    "/** Remove string literals, quoted values and comments before a statement reaches an audit row. */",
+    "/**\n * What an audit row may say about a SQL statement: its verb and table, never a literal or a row value.\n *\n * The editor still shows the reader their own statement; this summary is the durable copy, where a\n * password written into an UPDATE would otherwise sit forever.\n */",
   ]],
   ["src/shared/constants.ts", [
     "// D1 limits an entire row to 2,000,000 bytes; reserve room for note metadata.",
@@ -41061,6 +41074,7 @@ const allowed = new Map([
   ]],
   ["src/worker/cloudflare/account-probe.ts", [
     "/**\n * The import path that stores an account before Cloudflare has vouched for it.\n *\n * `createAccount` verifies the credential first, which is right for the add dialog and wrong for a\n * CSV import with `skipVerify`: that option exists so a bulk paste lands in seconds and the screen\n * tests the rows afterwards. This writes the same two things in the same order — the sealed file,\n * then the row — and leaves `cf_account_id` empty, which is exactly the \"Unverified\" filter.\n *\n * Nothing here talks to Cloudflare, so a row written by this module is inert until `testAccount`\n * probes it.\n */",
+    "// Best-effort: the credential file must not outlive a row that failed to insert.",
   ]],
   ["src/worker/cloudflare/accounts-csv.ts", [
     "/**\n * Reading the CSV an account import is given.\n *\n * The file is the one thing on this screen a reader hands the server that is not a form field, so the\n * parsing is separated from the route that owns the database and the network: this module decides\n * what a row means, the route decides what to do with it.\n *\n * The header is matched case-insensitively because a file exported from another tool usually spells\n * `apiKey` while a hand-written one spells `apikey`; the values themselves are never normalised,\n * because an API key is opaque.\n */",
@@ -41090,9 +41104,17 @@ const allowed = new Map([
     "/** How long a deleted account can be brought back before its credential file goes with it. */",
     "/** Take a deletion back, within the grace window only: past it the row has been purged. */",
     "/**\n * Drop whatever outlived the undo window, credential file included.\n *\n * Runs on the account list rather than on a timer: the list is where a reader notices the trash, and a\n * deployment that never opens it has nothing to leak.\n */",
-    "/**\n * Verify one credential pair against `/user`.\n *\n * This is deliberately the only verification call: every Cloudflare product answers 403 for a token\n * scoped to another product, and using a product endpoint here would refuse valid narrow tokens.\n *\n * A transport failure is not the credential's fault. `cfFetch` reports those without a Cloudflare\n * `cf_code`, and wrapping them as a 400 made the screen say \"the request is malformed\" for what was\n * really a timeout. They keep their 502; only an answer Cloudflare actually sent becomes a refusal.\n */",
     "// A transport failure never carries an upstream status. A 5xx or a 429 is Cloudflare's own",
     "// availability problem, not this credential's; only a 4xx answer is a refusal.",
+    "/** `free`, `paid`, or empty when the subscription call has not answered. */",
+    "/** Store the plan only when the subscription call actually answered. */",
+    "// Best-effort cleanup of the file written before the failed insert; the row never existed.",
+    "// Validate every field before touching the sealed file: a rejected name must not leave a new",
+    "// credential behind while the row still says the old one.",
+    "// The file was already rewritten; put the old bundle back so a failed row update cannot leave the",
+    "// sealed secret and `has_credentials` describing different states.",
+    "/**\n * Verify one credential pair against Cloudflare's token verification endpoint.\n *\n * User-owned tokens answer `GET /user/tokens/verify`; account-owned tokens answer\n * `GET /accounts/{account_id}/tokens/verify` and are refused by the user endpoint. A token scoped to a\n * single product still passes its own verify endpoint, which is why verification no longer calls\n * `/user`: that call needs User read and refused perfectly valid narrow tokens.\n *\n * Global API keys have no token endpoint; `/user` remains their check. When an account id is supplied\n * and the account endpoint refuses the token, the user endpoint is tried once: a user-owned token\n * paired with an account id is not an invalid credential.\n *\n * A transport failure is not the credential's fault. `cfFetch` reports those without a Cloudflare\n * `cf_code`, and wrapping them as a 400 made the screen say \"the request is malformed\" for what was\n * really a timeout. They keep their 502; only an answer Cloudflare actually sent becomes a refusal.\n */",
+    "/**\n * The accounts a credential can reach, for the add dialog's account picker.\n *\n * A narrow token may verify but still be refused `GET /accounts`; that is a real answer about the\n * token's scope, not a failed verification, so the caller keeps the credential usable and lets the\n * reader type the account id instead.\n */",
   ]],
   ["src/worker/cloudflare/ai-gateway-audio.ts", [
     "/**\n * OpenAI audio compatibility (speech-to-text, translation and text-to-speech).\n *\n * Whisper accepts base64 audio and returns text plus word timings; the gateway turns those words into\n * the `srt`, `vtt` and `verbose_json` shapes the OpenAI clients expect. Speech uses Deepgram Aura so\n * OpenAI voice names map to real speakers and most output encodings are available. None of these\n * calls stream, so a retry can move to another account before any byte reaches the client.\n */",
@@ -41106,6 +41128,9 @@ const allowed = new Map([
     "/** `/ai/run` may answer JSON with a base64 image or the image bytes directly. */",
     "/**\n * The channel's own public domain first, then the image bed's configured link prefix, then this\n * deployment's origin. When the bed's whitelist mode would block an origin link, there is no URL.\n */",
     "/** Content-hash id inside the gateway's own folder; a hit is reused when its bytes still exist. */",
+    "// The reader already has an answer; closing the unread body is best effort.",
+    "// Best-effort retention cleanup: a failed delete leaves the expiry row to try again, and must not",
+    "// fail the image response the reader is waiting for.",
   ]],
   ["src/worker/cloudflare/ai-gateway-keys.ts", [
     "/**\n * Gateway keys are issued by Inkstone, not by Cloudflare.\n *\n * Only the SHA-256 hash and a short prefix are stored; the plaintext is returned once at creation and\n * never written to a log or audit row. The per-key daily request counter lives in its own row so the\n * hot path does not update the key metadata.\n */",
@@ -41130,15 +41155,21 @@ const allowed = new Map([
     "/**\n * The Cloudflare AI Gateway management layer behind the panel.\n *\n * The official `cloudflare` SDK is the field contract: response and parameter types are imported\n * from it, while every call goes through `cfFetch`, the single door that already carries account\n * headers, the timeout and the error mapping. Instantiating the SDK's client would pull every\n * Cloudflare resource into the Worker bundle, so the SDK stays type-only here.\n */",
   ]],
   ["src/worker/cloudflare/ai-gateway-quota.ts", [
-    "/**\n * The self-hosted gateway's quota gate.\n *\n * Cloudflare's GraphQL total is authoritative but late; this ledger is what stops a request before it\n * is sent. Every reservation is one conditional UPDATE so two isolates racing on the same account see\n * each other's increment, and a reservation never shrinks: settling only raises `actual`/`reserved`\n * and reconciliation only raises them further. The hard limit is 10,000 neurons per account/day.\n */",
     "// One UPSERT, not \"UPDATE then INSERT\": several requests can be reserving at the same instant and",
     "// the fallback INSERT would then collide on the primary key.",
+    "/**\n * The self-hosted gateway's quota gate.\n *\n * Cloudflare's GraphQL total is authoritative but late; this ledger is what stops a request before it\n * is sent. Every reservation is one conditional UPDATE so two isolates racing on the same account see\n * each other's increment. `reserved_neurons` is the in-flight amount: settling releases the reservation\n * and adds the actual usage, and reconciliation only raises `actual`. The hard limit is 10,000 neurons\n * per account/day.\n */",
+    "// Rotation is an explicit opt-in. With it off the relay stays on one account, so a failure is a",
+    "// failure rather than a quiet move to somebody else's free allowance.",
   ]],
   ["src/worker/cloudflare/ai-gateway-responses.ts", [
     "/**\n * Stored Responses objects and the `previous_response_id` chain.\n *\n * OpenAI's Responses API keeps the conversation on the server; this gateway is stateless at the\n * transport layer but not at the semantic one. The row holds the canonical messages that were sent\n * upstream and the output items that came back, so the next turn can rebuild exactly the same\n * conversation and reserve quota against the full prompt rather than only the new input.\n */",
     "/** Text and tool calls from one response become the assistant turn the next request continues from. */",
     "/**\n * Prior messages + prior output + the new input. A new `instructions` replaces the previous system\n * message rather than stacking a second one; without new instructions the previous one stays.\n */",
     "/** Called by the minute cron; expired rows are also removed lazily when someone reads them. */",
+  ]],
+  ["src/worker/cloudflare/ai-gateway-rotation.ts", [
+    "/**\n * Whether the relay may spread one reader's requests across every AI account.\n *\n * Off is the default and a missing value means off. In that mode the relay keeps using a single\n * account — the one the reader designates, or else the oldest eligible account — and a request that\n * account cannot serve fails instead of silently moving to another. Rotation is a deliberate opt-in\n * because spreading requests across several accounts to stay inside a free allowance is the reader's\n * compliance decision, not a default the app makes for them.\n */",
+    "/** The single account used while rotation is off; empty means the oldest eligible account. */",
   ]],
   ["src/worker/cloudflare/ai-gateway-routing.ts", [
     "/**\n * Per-account routing switches for the self-hosted relay.\n *\n * Off is the default and a missing row means off, so the relay keeps calling Cloudflare directly\n * until a reader turns a switch on. Turning it on only adds the AI Gateway header to `/ai/v1`\n * requests; it never enables caching. Payload collection is a second switch and is never implied by\n * the first one, because it sends prompt bodies to Cloudflare's log store.\n */",
@@ -41179,10 +41210,12 @@ const allowed = new Map([
   ]],
   ["src/worker/cloudflare/browser-render.ts", [
     "/**\n * Browser Rendering: one page, one mode, one account's allowance.\n *\n * Cloudflare allows a small amount of browser time per account per day, so the service has to choose\n * an account, keep a short cool-down between renders (ten seconds, so a burst does not burn the day),\n * and hand the work to another account when one is out. The reference module kept a token bucket in\n * memory and a timer to reset it at UTC midnight; a Worker has no reliable timer across requests, so\n * \"exhausted\" here is stored with the day it belongs to and simply stops applying the next day.\n */",
-    "/** The UTC day the account ran out on; a different day means the flag no longer applies. */",
-    "/** Forget every cool-down and exhaustion flag. Called by the module's cache-clear action. */",
     "/** The one Base64 we need: bytes a browser produced, turned into a data URL. */",
     "/**\n * Render with an explicit account, or let the service choose and fail over once.\n *\n * A daily-limit refusal marks the account and tries exactly one more; retrying in a loop would walk\n * every account in one request and still return nothing when they are all out.\n */",
+    "/** Forget every cool-down. Called by the module's cache-clear action. */",
+    "/** The quota row is the authoritative \"this account is done for today\" signal, across isolates. */",
+    "// A Retry-After is a short throughput signal, not proof that the day's allowance is gone: cool",
+    "// this account for a bounded window and leave the exhausted flag alone.",
   ]],
   ["src/worker/cloudflare/catalog.ts", [
     "/** The catalogue a reader starts with; three addresses of the same public store. */",
@@ -41209,6 +41242,8 @@ const allowed = new Map([
     "/**\n * Where the documents outlive the isolate.\n *\n * The memory cache answers in one read; the bucket answers after a cold start, which is the case it\n * exists for: without a stored document a 304 has nothing behind it and the whole file is downloaded\n * again. Keys are the source URL, so two readers on the same mirror share one object.\n */",
     "// Best-effort: the reader already has the document, and the next fetch will try again.",
     "/** The template's README, read by the worker because the page's connect-src only allows this origin. */",
+    "// The response is being abandoned; there is no reader left to tell about a failed cancel.",
+    "// The redirect body is not the answer; closing it is best effort before the next hop.",
   ]],
   ["src/worker/cloudflare/cf-api.ts", [
     "/**\n * The one door to api.cloudflare.com.\n *\n * The reference module used the Cloudflare Node SDK in one generation and `cfFetch` in the next. A\n * Worker cannot use the SDK's Node transport (and does not need to): every call here is `fetch` with\n * the account's own headers, which is also what makes the module testable — a route test stubs one\n * origin.\n *\n * Errors keep the upstream status and body. A route decides how much of that to show; the words are\n * Cloudflare's own, and the routes never invent a status the API did not send.\n */",
@@ -41236,6 +41271,7 @@ const allowed = new Map([
     "/**\n * The Cloudflare account credential bundle, and the only place it is stored.\n *\n * The reference module kept encrypted tokens in its own SQLite table. This deployment keeps the\n * ciphertext as a file in the R2 bucket instead — one file per account — because the vault is an\n * encryption oracle rather than a store, and because a credential is not relational data: nothing\n * joins to it, and deleting the account must delete it in one step.\n *\n * Path: `cloudflare/txt/accounts/<accountId>.txt`. The second segment is the file kind, so a future\n * secret that is not text (a key pair, a certificate) gets its own kind instead of a second scheme.\n * Contents are the vault's `v1.` ciphertext; plaintext never reaches the bucket.\n */",
     "/** The bundle as stored, or null when the account has no file (an unverified import, or none yet). */",
     "/**\n * Merge a patch into the stored bundle and rewrite the file.\n *\n * An `undefined` field is \"not mentioned\"; an empty string is \"clear this one\". When the merge leaves\n * nothing behind the file is removed rather than written empty, so `has_credentials` stays a fact\n * rather than a guess.\n */",
+    "// A name-only update carries no credential fields; it must not rewrite or delete the bundle.",
   ]],
   ["src/worker/cloudflare/cron.ts", [
     "/**\n * A five-field cron parser for the module's scheduled tasks.\n *\n * The reference module used `node-cron`, which a Worker cannot load. Only the matching half is needed\n * here: a Worker is invoked by the platform's own cron trigger, and the question it asks is \"does this\n * task's expression include this minute?\" — not \"when is the next fire?\".\n *\n * Supported per field: `*`, a number, a range `a-b`, a step `*\\/n` or `a-b/n`, and comma lists. Day of\n * month and day of week follow the usual cron rule: when both are restricted, either may match.\n */",
@@ -41255,11 +41291,12 @@ const allowed = new Map([
     "/**\n * Uploading Workers and Pages, and the two batch operations that surround them.\n *\n * A Worker deployment is the same multipart PUT wrangler performs: one metadata JSON part and one\n * part per module. A Pages deployment is a direct upload: a manifest naming each file by the hash it\n * is stored under. Both live here rather than in the router so the store slice and this one have one\n * place to agree with Cloudflare.\n */",
     "/** A JSON body from the client may be absent; anything present must match the deploy contract. */",
     "/** A script URL is fetched by the server, so its destination is checked before the request exists. */",
-    "// An omitted secret is preserved by Cloudflare; re-sending it without text would blank it.",
     "// Pages never returns secret plaintext, so an untouched secret row means \"keep the deployed one\".",
     "/** A Pages direct upload: the manifest names each content hash for the path it serves. */",
     "/** Names present in the source and absent or different in a target. */",
     "/**\n * Apply selected environment keys to targets.\n *\n * A secret is written through the secrets endpoint. A plain variable can only change with a deploy,\n * so the target's current modules are uploaded again with the merged variable set.\n */",
+    "/** Secret values cannot be read back, so a redeploy keeps them by type instead of re-sending them. */",
+    "// `keep_bindings` above preserves it; re-sending a secret without text would blank it.",
   ]],
   ["src/worker/cloudflare/dns-security.ts", [
     "/**\n * Zone-level security extras that Cloudflare keeps outside the ruleset engine: legacy Page Rules,\n * URL normalization, SSL certificate packs and legacy IP Access Rules.\n *\n * Each converter keeps only the fields the screen shows. Cloudflare returns many more (certificate\n * bundles, rule targets with unknown shapes); passing them through would invite the screen to render\n * values it never modelled, while dropping them entirely would leave an edit unable to round-trip.\n */",
@@ -41269,7 +41306,6 @@ const allowed = new Map([
     "/** The Cloudflare body for create/update: exactly the fields that were supplied. */",
   ]],
   ["src/worker/cloudflare/dns.ts", [
-    "/**\n * DNS zones and the shapes their endpoints accept.\n *\n * The reference module resolved a domain by listing every active account's zones on every call, and\n * that is kept: Cloudflare has no \"zone by name\" lookup, and a cached mapping would go stale exactly\n * when a reader adds or removes a zone. What is not kept is the reference's silent swallowing of\n * per-account failures — a listing keeps the other accounts, while a lookup that could not check\n * every account says so instead of reporting a 404 it cannot prove.\n */",
     "/** The reader's account row id, not Cloudflare's account id. */",
     "/** The reader's active accounts that have the DNS feature switched on. */",
     "/**\n * Every zone of every DNS account. One account's failure is logged and skipped: a reader with two\n * accounts should still see the second when the first token was revoked.\n */",
@@ -41281,6 +41317,11 @@ const allowed = new Map([
     "/** The URL-shaped purge targets (`files` and `prefixes`): absolute http(s) only. */",
     "/** Purge-by-host takes a bare hostname (no scheme, no path). */",
     "/** Cache tags are Cloudflare-defined strings; Cloudflare accepts at most 100 per purge. */",
+    "/**\n * DNS zones and the shapes their endpoints accept.\n *\n * A domain is resolved by the exact name it was asked for. A caller that already knows which account\n * and zone the screen is showing passes them as a hint, which turns resolution into one zone read\n * instead of listing every account's zones; the hint is verified, and a stale or wrong one falls back\n * to the full lookup rather than acting on the wrong zone.\n */",
+    "/** What the screen already knows: the reader's account row id and Cloudflare's zone id. */",
+    "// The screen's hint can be stale (zone moved, token rotated). Verify by name below instead of",
+    "// turning a stale hint into a failed record save.",
+    "/** Cloudflare returns the setting id (`0rtt`), while the screen speaks the key (`zero_rtt`). */",
   ]],
   ["src/worker/cloudflare/model-pricing.ts", [
     "/**\n * Cloudflare's published neuron rates, as the reference module ships them.\n *\n * Data rather than code: the table changes when Cloudflare reprices a model, and the estimates in\n * `pricing.ts` are only as honest as this file. Kept as a TypeScript module so the worker's project\n * includes it without a JSON-in-program exception.\n */",
@@ -41308,12 +41349,23 @@ const allowed = new Map([
     "// and a serial walk made the dashboard wait for every one of them in turn. One account failing",
     "// still must not hide the others' numbers, hence the per-product catch inside the parallel wave.",
     "/** Whether today has been counted at all; a summary alone cannot tell zero from never synced. */",
+    "/**\n * The free tier's daily allowances. A plan that is not known to be free gets no limit from this table:\n * quoting the free number for a paid or unreadable plan would be a guess the screens cannot show.\n */",
+    "/** Null when the plan is not known to be free, or when this resource has no published limit. */",
+    "// Opening several dashboard panels in a row used to fan out to every account each time. The stamp",
+    "// lives in the database, so another isolate and a redeploy see the same freshness window.",
+  ]],
+  ["src/worker/cloudflare/rule-phases.ts", [
+    "/**\n * Every Cloudflare ruleset phase this app writes, in one table.\n *\n * The DNS surface and the tunnel rule builder each kept their own copy and the two drifted: the DNS\n * table knew about dynamic redirects, config, compression and custom errors, while the tunnel table\n * did not. This union is the single source; a screen picks the subset it offers.\n */",
   ]],
   ["src/worker/cloudflare/schema.ts", [
     "/**\n * The Cloudflare app's tables, declared where the boot can find them.\n *\n * Every table leads with `user_id`: the reference module was a single-reader deploy, while this\n * notebook has accounts, and one reader's Cloudflare credentials, logs, conversations and tasks must\n * never be visible to another. Account rows carry a generated 26-character id rather than the\n * reference's autoincrement, because the credential vault derives its key from that id.\n *\n * Credential material is not in any of these tables. It lives in the R2 bucket under\n * `cloudflare/txt/accounts/<id>.txt`, sealed by the credential vault (see `credentials.ts`).\n */",
     "// A deleted account waits here while the reader can still take the deletion back. Every list",
     "// stops seeing it immediately; this copy plus the untouched credential file is what an undo",
     "// restores. Anything past the grace window is purged on the next read of the list.",
+    "// One row per task per wall-clock minute. The primary key is what makes two isolates racing on the",
+    "// same cron fire produce exactly one execution: the loser's INSERT OR IGNORE changes zero rows.",
+    "// The render throttle is a row, not process memory: a redeploy or a second isolate must see the",
+    "// same cool-down and the same last-run time.",
   ]],
   ["src/worker/cloudflare/settings.ts", [
     "/**\n * The Cloudflare module's own settings, one row per key per reader.\n *\n * Only what a reader can change and the server must remember lives here. The reference module also\n * kept the proxy configuration in this table; this deployment has no outbound proxy (see the plan's\n * D-7), so those keys are not read or written.\n */",
@@ -41333,6 +41385,7 @@ const allowed = new Map([
   ["src/worker/cloudflare/storage-kv.ts", [
     "/**\n * KV namespaces, keys and values through the Cloudflare REST API.\n *\n * The service speaks only to Cloudflare; account ownership and demo protection belong to the route.\n * Values are written as raw text with the TTL in the query string, which avoids multipart on a PUT\n * that only carries one field.\n */",
     "/** Deletes in chunks: the bulk endpoint has a per-request key ceiling. */",
+    "/** Stored beside the value; sent as Cloudflare's `CF-KV-Metadata` header. */",
   ]],
   ["src/worker/cloudflare/storage-r2.ts", [
     "/**\n * R2 buckets and objects.\n *\n * Uploads and downloads bypass `cfFetchRaw`'s JSON body handling: an object is bytes, not a value to\n * stringify, so those two calls are made here against the same origin with the account's own headers.\n * Keys are validated before any path is built, because a key is the one part of an R2 URL a reader\n * controls.\n */",
@@ -41358,20 +41411,30 @@ const allowed = new Map([
     "/** Reads the files of a stored or deflated zip, with per-file and total ceilings. */",
     "/** Downloads and reads a Pages archive before anything is deployed. */",
     "/**\n * Deploy one template to one account.\n *\n * Everything needed by either half — downloads, archive parsing, binding validation — happens before\n * the first upstream write. A `both` deployment then runs each half and reports the failure of one\n * beside the success of the other instead of pretending the pair succeeded or failed as a unit.\n */",
+    "/** A template install must not silently replace a Worker or Pages project the reader already owns. */",
+    "// Best effort: the caller is discarding this body, so a failed cancel has no reader to report to.",
+  ]],
+  ["src/worker/cloudflare/subscriptions.ts", [
+    "/**\n * The Cloudflare plan behind an account, read from its subscription list.\n *\n * An empty subscription list on a successful read is the free plan; any subscription with a positive\n * price is a paid plan. A token without billing read is refused, and that is a real answer about the\n * credential's scope: the plan becomes `unknown` so the quota cards never claim a free allowance the\n * account may not have.\n */",
   ]],
   ["src/worker/cloudflare/tasks.ts", [
     "/**\n * Scheduled Cloudflare maintenance: four task kinds a reader can put on a cron.\n *\n * The reference module wrote the rows and never ran them; here the platform's every-minute trigger\n * calls `runDueCloudflareTasks`, which finds the tasks whose expression includes this minute and runs\n * them one by one. Every run is recorded, including a refusal — a task that silently stops is worse\n * than one that fails loudly.\n *\n * Each executor is deliberately bounded: a Worker request (and the cron tick) has a finite budget, so\n * a cleanup deletes at most a batch and the next fire continues. The bound is part of the contract,\n * and the detail line says what was done.\n */",
     "// The KV listing carries no timestamp, so age cannot decide this batch; the prefix is the only",
     "// safe selector, and it is required so a misconfigured task cannot empty the namespace.",
-    "/**\n * The every-minute entry point: run the tasks whose expression includes this minute.\n *\n * A task already executed in this minute is skipped, so a retried cron fire (or two isolates racing)\n * cannot double-run it. One task failing never stops the next: each has its own execution row saying\n * what happened.\n */",
     "// The claim is against the wall-clock minute the run happens in, not the fire's timestamp: the two",
     "// can differ when a retried event arrives late, and the run is what must not happen twice.",
+    "/** One page of a D1 table; the backup walks pages instead of silently stopping at the first one. */",
+    "/** A per-table ceiling so one enormous table cannot exhaust the Worker's memory or the R2 write budget. */",
+    "/**\n * One page of a table, ordered by rowid when the table has one.\n *\n * D1 tables normally do; a WITHOUT ROWID table refuses the order, and the plain page is still the\n * best available answer for a backup.\n */",
+    "/**\n * The every-minute entry point: run the tasks whose expression includes this minute.\n *\n * The execution read keeps a manual run from being repeated by cron in the same minute; the claim row\n * is what makes two isolates racing on that minute agree on one winner. Tasks are interleaved by\n * reader rather than taken in creation order, so one reader with a long list cannot starve the rest.\n */",
+    "/** One task per reader per round, so a long list from one reader cannot fill the whole minute. */",
   ]],
   ["src/worker/cloudflare/toolbox.ts", [
     "/**\n * The toolbox's server-side probes.\n *\n * Everything here is a read: DNS over HTTPS, RDAP, an HTTP probe and Cloudflare's own trace endpoint.\n * Inputs are validated before a request is built, and the probe refuses literal addresses so a reader\n * cannot aim the deployment at a private service.\n */",
     "// Different networks block different DoH hosts; trying the two standard JSON endpoints in order",
     "// keeps the tool useful without pretending a failed lookup is an empty answer.",
     "/** IANA's bootstrap file maps a TLD to the registry's RDAP base URL; rdap.org itself rejects this deployment. */",
+    "// The probe's body is not wanted after the headers were read; closing it is best effort.",
   ]],
   ["src/worker/cloudflare/tunnels.ts", [
     "/**\n * Cloudflare Tunnels, the origin wizard, and the zone rules engine the tunnel screen also drives.\n *\n * A tunnel is addressed through the reader's own Cloudflare account, so every helper here receives an\n * already-owner-checked account row. Zone lookups and rulesets are exported too: the DNS surface needs\n * the same phase mapping, and keeping one copy means the two screens cannot drift apart.\n *\n * The reference wizard appended a catch-all only when the last row happened to carry a hostname, and\n * kept whatever the existing list ended with. Here the catch-all is an invariant: exactly one\n * `http_status:404` entry, always last, on every read and every write.\n */",
@@ -42239,6 +42302,11 @@ const allowed = new Map([
     "// rows through the same rebuild rather than treating the already-migrated table as empty.",
     "// The Xget proxy's cache outcomes, kept as three counters a day so the statistics screen can",
     "// report a hit rate without widening the applied day/platform table.",
+    "// The plan behind an account decides which daily allowances the quota cards may quote. Empty means",
+    "// the subscription call has not succeeded yet, which the screens show as unknown rather than free.",
+    "// The cron claim is a real row, not a read-then-write check: the primary key lets two isolates",
+    "// racing on the same minute agree on exactly one winner.",
+    "// Browser-render cool-downs survive a redeploy and are shared by every isolate.",
   ]],
   ["src/worker/db/writes.ts", [
     "/** Keeps tags, backlinks, full-text indexes, and change records consistent with note writes. */",
@@ -42584,6 +42652,7 @@ const allowed = new Map([
     "/**\n * The API Tester's state is one encrypted archive, so the vault accepts a larger request for that\n * scope alone. Every other scope still bounds its own fields to a few kilobytes below, and D1's row\n * limit is what keeps this number from growing further.\n */",
     "/**\n * `ai:` carries the chat assistant's provider key. The scope is the account id, so a ciphertext stored\n * for one reader cannot be replayed against another's derived key even by someone who can write rows.\n *\n * `mcp:` carries one server's outbound OAuth material, scoped to that server's id rather than the account\n * so a token minted for one third party cannot be read back out of another's row.\n *\n * `channel:` carries one notification channel's whole configuration, scoped to that channel's row id.\n *\n * `memo-webhook:` carries one memo webhook's signing secret, scoped to that webhook's row id.\n *\n * `youtube:` carries the instance's YouTube Data API key. The instance id is a fixed sentinel because one\n * deployment has exactly one key, and the worker secret is the fallback when no key is stored here.\n */",
     "/**\n   * One provider refresh per user/connection, shared by every isolate calling this object. The result is\n   * returned to each caller; the worker that received it seals and persists the rotated token in D1.\n   */",
+    "// `password` stays only so bundles sealed before CF-04 keep decrypting; new writes never include it.",
   ]],
   ["src/worker/durable/shared-limiter.ts", [
     "/** True on the request that crossed the limit, so callers can audit a block once. */",
@@ -42854,11 +42923,12 @@ const allowed = new Map([
     "/**\n * The vault's scope pattern predates the calendar app: it has no `calendar` prefix, and its record\n * policy decides which fields a scope may hold. `mcp` is the one existing scope that accepts a single\n * opaque OAuth-sized bundle (`blob`, up to 16 KiB), which is exactly this payload's shape. The scope\n * still ends in a 26-character id from the vault's own alphabet, so one connection's ciphertext is\n * sealed under a key no other connection's id derives. A calendar scope in the vault would replace\n * this constant and nothing else.\n */",
     "/**\n * The credential of one calendar connection.\n *\n * The payload is one JSON blob inside the vault's opaque-bundle field. The scope is the connection id\n * so a ciphertext cannot be moved to another connection and read back out there. The plaintext exists\n * only inside the worker call that talks to the provider; no route returns it, and a log line never\n * receives it.\n */",
     "/**\n * The PKCE verifier of one pending OAuth state.\n *\n * The state hash is already the row's public identifier and never leaves the server, so sealing under\n * its first 26 hex characters needs no extra column: those are valid vault-id characters, and the\n * callback hashes the state it received and can reopen exactly that one verifier. A raw verifier in\n * the table would let anyone who can read D1 mint the code exchange.\n */",
-    "/**\n * One Cloudflare account's credential bundle.\n *\n * The ciphertext is stored in R2 (`cloudflare/txt/accounts/<id>.txt`), so this is the only place the\n * plaintext exists: it is opened for the duration of one upstream Cloudflare call and never returned\n * by a route. The scope is the account row's own generated id, so a bundle copied onto another row\n * cannot be decrypted with that row's key.\n */",
     "/** The instance's YouTube API key: sealed, never returned, and separate from the Worker secret. */",
     "/** The navigation app's WebDAV password, scoped to one account. */",
     "/**\n * The chat assistant's provider key.\n *\n * A key is stored only as vault ciphertext. Normal assistant calls decrypt it inside the worker; the\n * explicit reveal route returns plaintext only after current-password step-up, a single-use ticket and an\n * audit line, and a backup never carries it. When the vault binding is missing the write fails loudly\n * rather than falling back to storing the key in the clear.\n */",
     "/** A Last.fm session key or ListenBrainz token, sealed to the owning Inkstone account. */",
+    "/**\n * One Cloudflare account's credential bundle.\n *\n * The ciphertext is stored in R2 (`cloudflare/txt/accounts/<id>.txt`), so this is the only place the\n * plaintext exists: it is opened for one upstream call, or returned by the reveal route after the\n * reader proves the current account password again. The scope is the account row's own generated id,\n * so a bundle copied onto another row cannot be decrypted with that row's key.\n */",
+    "// Legacy bundles may still carry a `password` field; it is read as absent so the next write drops it.",
   ]],
   ["src/worker/lib/encoding.ts", [
     "/**\n * The five markup metacharacters, for a string headed into an HTML document.\n *\n * The share shells interpolate a note title into `<title>` and an `og:title` attribute, and a title is\n * author text: without this a title of `</title><script>` would close the tag the server just opened.\n * It lives here rather than beside each shell because three routes needed the same rule and a route may\n * not import another one.\n */",
@@ -44761,12 +44831,14 @@ const allowed = new Map([
     "// List",
     "// Create",
     "// Batch operations — fixed paths, before any `/:id` registration",
-    "// Outbound proxies are a Node capability; workerd has no HTTP/SOCKS agent, so the reference module's",
-    "// proxy switch would be a control that silently does nothing. Answered for completeness: every row",
-    "// is skipped and no setting is written.",
     "// One account",
     "/**\n * The account's email: absent for a token account, and when present it has to be an address.\n *\n * It is sent to Cloudflare as `X-Auth-Email` on every global-key call and echoed back on the accounts\n * screen, so a placeholder there fails much later and much less clearly than a refusal here.\n */",
     "/** The undo behind a delete: only possible while the trash still holds the row. */",
+    "// Discover the accounts a credential can reach, before it is stored",
+    "// An account-owned token cannot pass the user endpoint; listing accounts is itself proof that the",
+    "// credential works, so a successful discovery is allowed to stand in for verification.",
+    "/** Enough of a secret to recognise it, never enough to use it. */",
+    "/** The plaintext is only returned after the reader proves the current account password again. */",
   ]],
   ["src/worker/routes/cloudflare/ai-gateway-platform.ts", [
     "/**\n * `/api/cloudflare/ai-gateway-platform` — the Cloudflare AI Gateway management surface.\n *\n * Every endpoint is addressed through an account the reader owns, and the account's Cloudflare id\n * is the only thing sent upstream. Reads and writes share this router; every write reads before it\n * writes, reads the result back and rolls back when the platform did not apply it.\n */",
@@ -44780,10 +44852,16 @@ const allowed = new Map([
     "/**\n * Provider-key update and delete.\n *\n * The SDK declares only create/list for this resource, but real calls answered PUT and DELETE. A\n * field-by-field probe found that PUT only applies the secret: alias, provider slug, default flag\n * and rate limits came back unchanged. This route therefore rotates the secret only and sends the\n * current metadata back untouched.\n */",
     "// The deprecated create endpoint always answers 403, so this delete has no rollback: the old",
     "// limit can only be removed, not recreated. Say that plainly instead of pretending to restore.",
+    "// Reads stay available on demo accounts; only mutations are blocked.",
+    "/**\n * A partial edit merges over the gateway as it is now.\n *\n * The update replaces the configuration Cloudflare receives, so sending only the fields a form\n * happened to show used to reset authentication, BYOK, the rate-limit technique and the retry\n * backoff to their defaults. Fields the request does not name are taken from `before`, not from a\n * default, so an edit to one value cannot clear the rest.\n */",
+    "// The create succeeded upstream but cannot be read back; remove it and surface the failure.",
+    "// The mismatch is what the caller must see either way; a failed rollback is named, not hidden.",
+    "// Best effort: the read-back mismatch is the error to report, not a failed cleanup.",
   ]],
   ["src/worker/routes/cloudflare/ai-gateway.ts", [
     "/**\n * `/api/cloudflare/ai-gateway` — the session-authenticated management surface for the self-hosted\n * gateway. The public data plane lives under `/api/gateway` and authenticates with `gw_` keys instead.\n */",
     "/**\n * The two per-account switches behind the relay's `/ai/v1` calls.\n *\n * The response lists every active AI account, not only the accounts that already have a row, so the\n * panel can show \"off\" as a real value instead of treating a missing row as unknown.\n */",
+    "/**\n * Turning rotation on is the reader's explicit compliance decision, so it needs an acknowledgement\n * in the same request body; the audit row records both the decision and the designated single account.\n */",
   ]],
   ["src/worker/routes/cloudflare/ai-v1.ts", [
     "/**\n * `/api/cloudflare/v1` — the OpenAI-compatible face of Cloudflare Workers AI.\n *\n * The shapes are OpenAI's on purpose: the screens already speak them, and a request copied from\n * another tool works unchanged. Account selection travels in the body (`accountId`), because the\n * streaming and JSON paths share one request shape and a custom header would only be readable by one\n * of them.\n *\n * Cloudflare's free allowance is per account and per UTC day. A refusal that means \"today is used up\"\n * marks the account exhausted and moves to the next one, so a reader with several accounts never sees\n * a limit before every account has one. The upstream's own words are kept, truncated, for the account\n * owner to read; they are never turned into a status Cloudflare did not send.\n */",
@@ -44809,6 +44887,9 @@ const allowed = new Map([
     "// The schema decides the text field and the speaker enum, so it is read from the account that is",
     "// about to speak; a rotated account receives the same body, which Cloudflare accepts for the model.",
     "// POST /v1/translations",
+    "/** One chat request's reservation: prompt characters over four, plus the largest reply it may ask for. */",
+    "// Reserve before the upstream call so twenty concurrent requests cannot all pass the old",
+    "// after-the-fact counter; settling releases the hold and records what was actually used.",
   ]],
   ["src/worker/routes/cloudflare/ai.ts", [
     "/**\n * `/api/cloudflare/ai` — the numbers behind the AI statistics tab.\n *\n * Cloudflare's GraphQL analytics are the authority for today's neurons. They are also the call most\n * likely to fail while the rest of the module works, so a failed lookup answers the locally counted\n * number with a warning instead of hiding the account: the screen exists to show what is left, and an\n * error there would hide every other account's numbers too.\n */",
@@ -44838,6 +44919,7 @@ const allowed = new Map([
   ["src/worker/routes/cloudflare/dashboard.ts", [
     "/**\n * `/api/cloudflare/dashboard` — the account's resources, today's usage and a zone's traffic.\n *\n * A count that Cloudflare would not answer is `null`, not zero: \"no number\" is a fact the screen can\n * show honestly, while a zero is a claim that the account has none. The same rule applies to each\n * usage figure, which is why their queries are issued separately.\n */",
     "/** Cloudflare's DNS record count needs one call per zone; beyond this the dashboard shows no total. */",
+    "/**\n * The resource panel is the most expensive read in the app (six lists plus four GraphQL queries).\n * A short in-isolate cache keeps a reader switching tabs from paying for it twice; the window is\n * deliberately short, because the counts are a glance and not a ledger.\n */",
   ]],
   ["src/worker/routes/cloudflare/dns-security.ts", [
     "/**\n * `/api/cloudflare/dns` extras: Page Rules, URL normalization, SSL certificate packs and legacy IP\n * Access Rules.\n *\n * These are registered on a second router under the same `/dns` prefix rather than folded into\n * `dns.ts`: the existing file owns zones/records/settings/rulesets, and each of these four uses a\n * different Cloudflare API family. Hono matches by path, and none of these paths overlap the first\n * router's.\n *\n * Every domain-addressed call starts at `findDnsZone`, exactly like `dns.ts`, so a domain belonging\n * to another reader's account is a 404 rather than an upstream call with this reader's credential.\n */",
@@ -44851,6 +44933,7 @@ const allowed = new Map([
     "/**\n * `/api/cloudflare/dns` — zones, records, zone settings, cache, status and rulesets.\n *\n * Every domain-addressed call starts at `findDnsZone`: it lists the reader's own accounts and matches\n * the name exactly, so a domain belonging to somebody else's account is a 404 rather than a request\n * with this reader's token. Rule phases are accepted as a fixed set of slugs and mapped to Cloudflare\n * phases here; a raw phase in the URL would let a caller name any ruleset path it liked.\n */",
     "/** The phase's ruleset, created on first use the way Cloudflare expects. */",
     "/**\n * Every ruleset the zone owns, with its phase and rule count.\n *\n * The per-phase routes answer \"what is in this phase\"; this one answers \"what rulesets exist at all\",\n * which is what an audit of an accidental empty ruleset needs. Cloudflare's list may omit `rules`, so\n * a row without them is fetched once to count. Read-only.\n */",
+    "/** The account/zone the screen already has open, so resolution need not list every zone. */",
   ]],
   ["src/worker/routes/cloudflare/index.ts", [
     "/**\n * The `/api/cloudflare/*` surface.\n *\n * Everything under it needs a session: these routes act with a reader's own Cloudflare credentials,\n * and an unauthenticated caller has none. The routers are mounted with their static prefixes first —\n * `/ai/chat/sessions` before `/ai`, `/workers/summary` inside that router before its `/:accountId`\n * arm — because Hono answers in registration order.\n */",
@@ -50303,7 +50386,10 @@ const allowed = new Map([
     "/**\n * The audit trail's line for a failure.\n *\n * The trail is read months later by someone asking \"which call failed, and with what\", so the code has\n * to survive and the sentence has to stay short: an upstream body pasted whole is neither a log row nor\n * a query key. The reader still gets the full sentence from the API answer, not from here.\n */",
   ]],
   ["tests/cloudflare-credentials-expiry.test.ts", [
-    "/**\n * How long a decrypted credential stays on screen.\n *\n * The dialog exists to show a secret, so the interesting question is when it stops showing it: the\n * value leaves after a minute, and it leaves again when the dialog closes. Seeing it a second time\n * has to be asked for, which is also what keeps the audit trail honest — every reveal is a fetch.\n */",
+    "/**\n * How long a revealed credential stays on screen.\n *\n * The summary never carries plaintext: the dialog shows a mask until the reader enters the current\n * account password. The interesting question after that is when the secret stops showing: it leaves\n * after a minute, and it leaves again when the dialog closes.\n */",
+  ]],
+  ["tests/cloudflare-credentials.test.ts", [
+    "// The failed read must not delete the file; a later repair still has the original bytes.",
   ]],
   ["tests/cloudflare-cron.test.ts", [
     "// 2026-10-25 is a Sunday.",
