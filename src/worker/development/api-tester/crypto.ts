@@ -1,7 +1,7 @@
 import { gzipSync, gunzipSync } from 'fflate'
 import {
   HISTORY_ENTRY_MAX_BYTES,
-  STATE_CIPHERTEXT_MAX_CHARS,
+  STATE_BLOB_MAX_CHARS,
   STATE_GZIP_MAX_BYTES,
   STATE_JSON_MAX_BYTES,
 } from '@shared/development/api-tester/limits'
@@ -37,7 +37,7 @@ export async function sealState(env: Env, workspaceId: string, data: unknown): P
     throw new ApiError(413, 'apitester_state_too_large', `The API Tester state compresses to more than ${STATE_GZIP_MAX_BYTES} bytes`)
   }
   const blob = toBase64(compressed)
-  if (blob.length > STATE_CIPHERTEXT_MAX_CHARS) {
+  if (blob.length > STATE_BLOB_MAX_CHARS) {
     throw new ApiError(413, 'apitester_state_too_large', 'The API Tester state is too large to store safely')
   }
   return { ciphertext: await encryptApiTesterState(env, workspaceId, blob), gzipBytes: compressed.byteLength }

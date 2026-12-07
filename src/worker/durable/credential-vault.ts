@@ -18,7 +18,12 @@ const MASTER_KEY_BYTES = 32
  * limit is what keeps this number from growing further.
  */
 const MAX_REQUEST_BYTES = 1_500_000
-const MAX_CIPHERTEXT_LENGTH = 1_400_000
+/**
+ * The longest ciphertext `/encrypt` can return for the longest plaintext it accepts: the `v1.` prefix
+ * plus base64url of a 12-byte IV, the plaintext and a 16-byte GCM tag. A lower bound here would let
+ * the vault store a value it then refuses to read back.
+ */
+const MAX_CIPHERTEXT_LENGTH = 3 + Math.ceil((12 + MAX_REQUEST_BYTES + 16) / 3) * 4
 /**
  * `ai:` carries the chat assistant's provider key. The scope is the account id, so a ciphertext stored
  * for one reader cannot be replayed against another's derived key even by someone who can write rows.

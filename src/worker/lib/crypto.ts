@@ -6,6 +6,27 @@ import { isValidId } from './id'
 const VAULT_NAME = 'primary'
 const VAULT_ORIGIN = 'https://credential-vault.internal'
 
+/**
+ * Characters a vault ciphertext occupies for a plaintext of `plaintextBytes`: the `v1.` prefix plus
+ * base64url of a 12-byte IV, the plaintext and a 16-byte GCM tag.
+ */
+function ciphertextCharsFor(plaintextBytes: number): number {
+  return 3 + Math.ceil((12 + plaintextBytes + 16) / 3) * 4
+}
+
+/**
+ * `JSON.stringify` wraps a lone string field as `{"<key>":"…"}`; `payload` is the longest field name
+ * any scope here uses, so this covers every record handed to the vault as a single string field.
+ */
+const LONE_STRING_FIELD_JSON_BYTES = 16
+
+/**
+ * The guard that suits the small credentials nearly every scope stores. A scope whose vault field cap
+ * is wider passes its own, or this guard would refuse a value the vault accepts and the write would
+ * fail with an error that points at the wrong thing.
+ */
+const DEFAULT_MAX_CIPHERTEXT_CHARS = 24 * 1024
+
 export class CryptoUnavailableError extends ApiError {
   /**
    * The default sentence is about the one thing only the operator can fix: no binding at all. A caller
@@ -310,15 +331,24 @@ export async function decryptGithubToken(env: Env, accountId: string, stored: st
   return typeof token === 'string' && token.length > 0 && token.length <= 4096 ? token : null
 }
 
-const APITESTER_STATE_CIPHERTEXT_MAX = 1_400_000
-const APITESTER_HISTORY_CIPHERTEXT_MAX = 64_000
-const APITESTER_WS_CIPHERTEXT_MAX = 16_000
+/**
+ * The vault caps each scope's fields at `MAX_FIELD_LENGTH`, so these three are the widths the vault
+ * accepts. The ciphertexts they produce are wider still, which is why the read path needs its own
+ * bound rather than reusing the field cap.
+ */
+const APITESTER_STATE_FIELD_MAX = 1_400_000
+const APITESTER_HISTORY_FIELD_MAX = 64_000
+const APITESTER_WS_FIELD_MAX = 16_000
+
+const APITESTER_STATE_CIPHERTEXT_MAX = ciphertextCharsFor(LONE_STRING_FIELD_JSON_BYTES + APITESTER_STATE_FIELD_MAX)
+const APITESTER_HISTORY_CIPHERTEXT_MAX = ciphertextCharsFor(LONE_STRING_FIELD_JSON_BYTES + APITESTER_HISTORY_FIELD_MAX)
+const APITESTER_WS_CIPHERTEXT_MAX = ciphertextCharsFor(LONE_STRING_FIELD_JSON_BYTES + APITESTER_WS_FIELD_MAX)
 
 export async function encryptApiTesterState(env: Env, workspaceId: string, blob: string): Promise<string> {
-  if (!isValidId(workspaceId) || !blob || blob.length > APITESTER_STATE_CIPHERTEXT_MAX) {
+  if (!isValidId(workspaceId) || !blob || blob.length > APITESTER_STATE_FIELD_MAX) {
     throw new Error('invalid_apitester_state')
   }
-  return encryptCredential(env, `apitester:${workspaceId}`, { blob })
+  return encryptCredential(env, `apitester:${workspaceId}`, { blob }, APITESTER_STATE_CIPHERTEXT_MAX)
 }
 
 export async function decryptApiTesterState(env: Env, workspaceId: string, stored: string): Promise<string | null> {
@@ -326,14 +356,14 @@ export async function decryptApiTesterState(env: Env, workspaceId: string, store
   const value = await decryptCredential(env, `apitester:${workspaceId}`, stored)
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const blob = (value as Record<string, unknown>).blob
-  return typeof blob === 'string' && blob.length > 0 && blob.length <= APITESTER_STATE_CIPHERTEXT_MAX ? blob : null
+  return typeof blob === 'string' && blob.length > 0 && blob.length <= APITESTER_STATE_FIELD_MAX ? blob : null
 }
 
 export async function encryptApiTesterHistory(env: Env, historyId: string, blob: string): Promise<string> {
-  if (!isValidId(historyId) || !blob || blob.length > APITESTER_HISTORY_CIPHERTEXT_MAX) {
+  if (!isValidId(historyId) || !blob || blob.length > APITESTER_HISTORY_FIELD_MAX) {
     throw new Error('invalid_apitester_history')
   }
-  return encryptCredential(env, `apitester-history:${historyId}`, { blob })
+  return encryptCredential(env, `apitester-history:${historyId}`, { blob }, APITESTER_HISTORY_CIPHERTEXT_MAX)
 }
 
 export async function decryptApiTesterHistory(env: Env, historyId: string, stored: string): Promise<string | null> {
@@ -341,14 +371,14 @@ export async function decryptApiTesterHistory(env: Env, historyId: string, store
   const value = await decryptCredential(env, `apitester-history:${historyId}`, stored)
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const blob = (value as Record<string, unknown>).blob
-  return typeof blob === 'string' && blob.length > 0 && blob.length <= APITESTER_HISTORY_CIPHERTEXT_MAX ? blob : null
+  return typeof blob === 'string' && blob.length > 0 && blob.length <= APITESTER_HISTORY_FIELD_MAX ? blob : null
 }
 
 export async function encryptApiTesterWsTicket(env: Env, ticketId: string, payload: string): Promise<string> {
-  if (!isValidId(ticketId) || !payload || payload.length > APITESTER_WS_CIPHERTEXT_MAX) {
+  if (!isValidId(ticketId) || !payload || payload.length > APITESTER_WS_FIELD_MAX) {
     throw new Error('invalid_apitester_ws_ticket')
   }
-  return encryptCredential(env, `apitester-ws:${ticketId}`, { payload })
+  return encryptCredential(env, `apitester-ws:${ticketId}`, { payload }, APITESTER_WS_CIPHERTEXT_MAX)
 }
 
 export async function decryptApiTesterWsTicket(env: Env, ticketId: string, stored: string): Promise<string | null> {
@@ -356,7 +386,7 @@ export async function decryptApiTesterWsTicket(env: Env, ticketId: string, store
   const value = await decryptCredential(env, `apitester-ws:${ticketId}`, stored)
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const payload = (value as Record<string, unknown>).payload
-  return typeof payload === 'string' && payload.length > 0 && payload.length <= APITESTER_WS_CIPHERTEXT_MAX ? payload : null
+  return typeof payload === 'string' && payload.length > 0 && payload.length <= APITESTER_WS_FIELD_MAX ? payload : null
 }
 
 /**
@@ -610,7 +640,12 @@ function isPrivateKeyPem(value: unknown): value is string {
     && /-----BEGIN (?:ENCRYPTED |RSA |EC )?PRIVATE KEY-----/.test(value)
 }
 
-async function encryptCredential(env: Env, scope: string, value: unknown): Promise<string> {
+async function encryptCredential(
+  env: Env,
+  scope: string,
+  value: unknown,
+  maxCiphertextChars = DEFAULT_MAX_CIPHERTEXT_CHARS,
+): Promise<string> {
   const response = await vaultRequest(env, '/encrypt', { scope, value })
   if (!response.ok) {
     throw new CryptoUnavailableError(
@@ -619,7 +654,7 @@ async function encryptCredential(env: Env, scope: string, value: unknown): Promi
   }
   const body: unknown = await response.json().catch(() => null)
   const ciphertext = readStringField(body, 'ciphertext')
-  if (!ciphertext || ciphertext.length > 24 * 1024) throw new CryptoUnavailableError('The credential vault answered without a ciphertext.')
+  if (!ciphertext || ciphertext.length > maxCiphertextChars) throw new CryptoUnavailableError('The credential vault answered without a ciphertext.')
   return ciphertext
 }
 
