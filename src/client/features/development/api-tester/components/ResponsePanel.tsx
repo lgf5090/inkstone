@@ -21,7 +21,9 @@ import { useUi } from '../../../../store/ui'
 import { uploadFile, uploadText } from '../api'
 import { base64ToBytes } from '../lib/relay-client'
 import { downloadBlob } from '../lib/download'
-import { ResponseBody, readResponseBodyShape, type BodyMode } from './ResponseBody'
+import { readResponseBodyShape, type BodyMode } from './ResponseBody'
+import { ResponseBodyView } from './ResponseBodyView'
+import { ResponseCookiesView, ResponseHeadersView } from './ResponseHeadersView'
 import { TimingView } from './TimingView'
 import { TestResultsView } from './TestResultsView'
 import { ConsoleView } from './ConsoleView'
@@ -31,12 +33,6 @@ import { StatusPill } from './StatusPill'
 import { statusTone } from '../lib/status-tone'
 
 type ResponseTab = 'body' | 'headers' | 'cookies' | 'timing' | 'code' | 'tests' | 'console'
-
-const BODY_MODE_KEY = {
-  pretty: 'development.apitester.pretty',
-  raw: 'development.apitester.raw',
-  preview: 'development.apitester.preview',
-} as const
 
 function mediaTypeOf(contentType: string): string {
   return contentType.split(';')[0]?.trim().toLowerCase() ?? ''
@@ -274,102 +270,12 @@ export function ResponsePanel({
         className="min-h-0 flex-1 overflow-hidden focus-visible:outline-none"
       >
         {tab === 'body' && (
-          <div className="flex h-full min-h-0 flex-col">
-            <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] px-2 py-1">
-              <div
-                role="group"
-                aria-label={t('development.apitester.body')}
-                className="flex items-center gap-0.5"
-              >
-                {(Object.keys(BODY_MODE_KEY) as BodyMode[]).map((mode) => (
-                  <Button
-                    key={mode}
-                    size="sm"
-                    variant={bodyMode === mode ? 'secondary' : 'ghost'}
-                    aria-pressed={bodyMode === mode}
-                    className="px-2 text-[length:var(--text-11)]"
-                    onClick={() => setBodyMode(mode)}
-                  >
-                    {t(BODY_MODE_KEY[mode])}
-                  </Button>
-                ))}
-              </div>
-              <div className="flex-1" />
-              <span className="mr-1 hidden min-w-0 max-w-[45%] truncate text-[length:var(--text-10)] text-[var(--text-quaternary)] sm:inline">
-                {result.contentType}
-              </span>
-            </div>
-            <div className="min-h-0 flex-1">
-              <ResponseBody result={result} mode={bodyMode} shape={bodyShape} />
-            </div>
-          </div>
+          <ResponseBodyView result={result} mode={bodyMode} shape={bodyShape} onModeChange={setBodyMode} />
         )}
 
-        {tab === 'headers' && (
-          <div className="h-full overflow-y-auto overscroll-contain p-2 font-mono text-[length:var(--text-11)]">
-            {result.headers.length === 0 ? (
-              <p className="text-[var(--text-tertiary)]">{t('development.apitester.no_headers')}</p>
-            ) : (
-              result.headers.map((header, index) => (
-                <div
-                  key={`${header.key}-${index}`}
-                  className="flex gap-2 border-b border-[var(--border-subtle)] py-1"
-                >
-                  <span className="w-32 shrink-0 font-semibold text-[var(--text-tertiary)] sm:w-44">
-                    {header.key}
-                  </span>
-                  <span className="min-w-0 break-all text-[var(--text-secondary)]">{header.value}</span>
-                </div>
-              ))
-            )}
-          </div>
-        )}
+        {tab === 'headers' && <ResponseHeadersView headers={result.headers} />}
 
-        {tab === 'cookies' && (
-          <div className="h-full overflow-y-auto overscroll-contain p-2 text-[length:var(--text-11)]">
-            {cookieCount === 0 ? (
-              <p className="text-[var(--text-tertiary)]">{t('development.apitester.no_cookies')}</p>
-            ) : (
-              <div className="grid gap-2 sm:grid-cols-2">
-                {result.cookies?.map((cookie, index) => (
-                  <div
-                    key={`${cookie.name}-${index}`}
-                    className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-2 font-mono"
-                  >
-                    <div className="break-all">
-                      <span className="text-[var(--text-tertiary)]">
-                        {t('development.apitester.key_name')}:
-                      </span>{' '}
-                      <span className="text-[var(--text-primary)]">{cookie.name}</span>
-                    </div>
-                    <div className="break-all">
-                      <span className="text-[var(--text-tertiary)]">
-                        {t('development.apitester.key_value')}:
-                      </span>{' '}
-                      <span className="text-[var(--text-primary)]">{cookie.value}</span>
-                    </div>
-                    {cookie.domain && (
-                      <div className="break-all">
-                        <span className="text-[var(--text-tertiary)]">
-                          {t('development.apitester.cookie_domain')}:
-                        </span>{' '}
-                        <span className="text-[var(--text-secondary)]">{cookie.domain}</span>
-                      </div>
-                    )}
-                    {cookie.path && (
-                      <div className="break-all">
-                        <span className="text-[var(--text-tertiary)]">
-                          {t('development.apitester.cookie_path')}:
-                        </span>{' '}
-                        <span className="text-[var(--text-secondary)]">{cookie.path}</span>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+        {tab === 'cookies' && <ResponseCookiesView cookies={result.cookies} />}
 
         {tab === 'timing' && (
           <div className="h-full overflow-y-auto overscroll-contain">

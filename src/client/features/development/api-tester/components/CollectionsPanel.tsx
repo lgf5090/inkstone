@@ -1,49 +1,20 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { FolderPlus, Globe, Plus, Radio, Search, Settings2, Tag as TagIcon, Webhook, X } from 'lucide-react'
+import { FolderPlus, Globe, Plus, Radio, Tag as TagIcon, Webhook, X } from 'lucide-react'
 import type { CollectionNode, RequestKind } from '@shared/development/api-tester/types'
 import { newApiTesterId } from '@shared/development/api-tester/ids'
 import { defaultRequest, defaultWs } from '@shared/development/api-tester/state'
 import type { MenuItem } from '../../../../components/overlay'
 import { Menu, confirm } from '../../../../components/overlay'
 import { IconButton } from '../../../../components/primitives'
-import { Input } from '../../../../components/form'
 import { t } from '../../../../lib/i18n'
 import { useApiTesterStore } from '../store'
 import { childrenOf, collectionMatches, collectionNodesOf, filterByTag, subtreeIds, tagCounts } from '../lib/tree'
+import type { CollectionDragState } from '../lib/collection-drag'
 import { tagPath } from '../lib/variables'
-import { CollectionRow, type CollectionDragState, type CollectionFolderOption } from './CollectionRow'
-import { TagTree } from './TagTree'
+import { CollectionRow, type CollectionFolderOption } from './CollectionRow'
+import { CollectionsTagSection } from './CollectionsTagSection'
+import { SearchField } from './SearchField'
 import { TagManagerDialog } from './TagManagerDialog'
-
-function SearchField({
-  value,
-  onChange,
-  placeholder,
-}: {
-  value: string
-  onChange: (value: string) => void
-  placeholder: string
-}) {
-  return (
-    <Input
-      type="search"
-      value={value}
-      placeholder={placeholder}
-      aria-label={placeholder}
-      leading={<Search size={12} aria-hidden="true" />}
-      trailing={
-        value ? (
-          <IconButton size="xs" label={t('development.apitester.clear')} onClick={() => onChange('')}>
-            <X size={11} />
-          </IconButton>
-        ) : undefined
-      }
-      onChange={(event) => onChange(event.target.value)}
-      density="sm"
-      className="text-[length:var(--text-11-5)]"
-    />
-  )
-}
 
 function CollectionsPanelBase({
   compact,
@@ -71,7 +42,6 @@ function CollectionsPanelBase({
   const deleteTag = useApiTesterStore((s) => s.deleteTag)
 
   const [search, setSearch] = useState('')
-  const [tagSearch, setTagSearch] = useState('')
   const [activeTagId, setActiveTagId] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [renameTarget, setRenameTarget] = useState<string | null>(null)
@@ -243,32 +213,13 @@ function CollectionsPanelBase({
 
   return (
     <section className="flex h-full min-h-0 flex-col" aria-label={t('development.apitester.collections')} data-testid="collections-panel">
-      <div className="flex shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] px-2 py-1.5">
-        <TagIcon size={12} className="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate text-[length:var(--text-11)] font-medium text-[var(--text-secondary)]">
-          {t('development.apitester.tags')}
-        </span>
-        {activeTagId && (
-          <IconButton size="xs" label={t('development.apitester.clear')} onClick={() => setActiveTagId(null)}>
-            <X size={11} />
-          </IconButton>
-        )}
-        <IconButton size="xs" label={t('development.apitester.manage_tags')} onClick={openTagManager}>
-          <Settings2 size={12} />
-        </IconButton>
-      </div>
-      <div className="shrink-0 px-2 py-1">
-        <SearchField value={tagSearch} onChange={setTagSearch} placeholder={t('development.apitester.search_tags')} />
-      </div>
-      <div className="max-h-[38%] min-h-[56px] shrink-0 overflow-y-auto overscroll-contain px-1 pb-1">
-        <TagTree
-          tags={tags}
-          counts={counts}
-          activeTagId={activeTagId}
-          searchKeyword={tagSearch}
-          onSelect={(id) => setActiveTagId((current) => (current === id ? null : id))}
-        />
-      </div>
+      <CollectionsTagSection
+        tags={tags}
+        counts={counts}
+        activeTagId={activeTagId}
+        onSelectTag={setActiveTagId}
+        onOpenTagManager={openTagManager}
+      />
 
       <div className="flex shrink-0 items-center gap-1 border-y border-[var(--border-subtle)] px-2 py-1.5">
         <Globe size={12} className="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />

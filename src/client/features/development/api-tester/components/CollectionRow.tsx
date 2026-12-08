@@ -1,24 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import {
-  ArrowDown,
-  ArrowUp,
-  ChevronRight,
-  Copy,
-  CornerDownRight,
-  Folder,
-  FolderOpen,
-  FolderPlus,
-  Globe,
-  GripVertical,
-  Pencil,
-  Play,
-  Radio,
-  Trash2,
-  Webhook,
-} from 'lucide-react'
+import { ChevronRight, Folder, FolderOpen, Globe, GripVertical, Radio, Webhook } from 'lucide-react'
 import type { CollectionNode, HttpMethod, RequestKind } from '@shared/development/api-tester/types'
-import type { MenuItem, MenuSubmenuContext } from '../../../../components/overlay'
-import { Menu, MenuSubmenuList, useContextMenu } from '../../../../components/overlay'
+import { Menu, useContextMenu } from '../../../../components/overlay'
 import { IconButton } from '../../../../components/primitives'
 import { Input } from '../../../../components/form'
 import { t } from '../../../../lib/i18n'
@@ -29,16 +12,12 @@ import { statusTone } from '../lib/status-tone'
 import { treeItemKeyDown } from '../lib/tree-keyboard'
 import { isImeComposing, isEnterKey } from '../../../../lib/ime'
 import { childrenOf, subtreeIds } from '../lib/tree'
+import { collectionMenuItems } from '../lib/collection-menu'
+import { useCollectionDrag, type CollectionDragState } from '../lib/collection-drag'
 
 export interface CollectionFolderOption {
   id: string
   label: string
-}
-
-export interface CollectionDragState {
-  sourceId: string | null
-  overId: string | null
-  position: 'before' | 'after'
 }
 
 const METHOD_ICON_COLOR: Record<HttpMethod, string> = {
@@ -115,7 +94,8 @@ export function CollectionRow({
   const [name, setName] = useState(node.name)
   const renameInputRef = useRef<HTMLInputElement>(null)
   const renameDoneRef = useRef(false)
-  const [dropPosition, setDropPosition] = useState<'before' | 'after' | null>(null)
+
+  const { dropPosition, dragHandlers } = useCollectionDrag({ node, allNodes, dragState, onReorder })
 
   useEffect(() => {
     if (renameTarget !== node.id) return
@@ -150,150 +130,25 @@ export function CollectionRow({
   const excludedIds = useMemo(() => subtreeIds(allNodes, node.id), [allNodes, node.id])
   const siblings = useMemo(() => childrenOf(allNodes, node.parentId), [allNodes, node.parentId])
   const siblingIndex = siblings.findIndex((entry) => entry.id === node.id)
-  const moveSibling = (delta: -1 | 1) => {
-    const target = siblings[siblingIndex + delta]
-    if (!target) return
-    const ids = siblings.map((entry) => entry.id)
-    const [moving] = ids.splice(siblingIndex, 1)
-    ids.splice(siblingIndex + delta, 0, moving!)
-    onReorder(node.parentId, ids)
-  }
   const moveTargets = useMemo(
     () => folderOptions.filter((option) => !excludedIds.has(option.id)),
     [folderOptions, excludedIds],
   )
 
-  const moveSubmenu = ({ closeMenu }: MenuSubmenuContext) => {
-    const items: MenuItem[] = [
-      {
-        id: 'move-root',
-        label: t('development.apitester.root'),
-        onSelect: () => {
-          onMove(node.id, null)
-          closeMenu()
-        },
-      },
-      ...moveTargets.map((target) => ({
-        id: `move-${target.id}`,
-        label: target.label,
-        onSelect: () => {
-          onMove(node.id, target.id)
-          closeMenu()
-        },
-      })),
-    ]
-    return <MenuSubmenuList label={t('development.apitester.move_to')} items={items} />
-  }
-
-  const menuItems: MenuItem[] = []
-  if (isFolder) {
-    menuItems.push(
-      { id: 'add-rest', label: t('development.apitester.new_rest'), icon: <Globe size={14} />, onSelect: () => onAdd('rest', node.id) },
-      { id: 'add-graphql', label: t('development.apitester.new_graphql'), icon: <Webhook size={14} />, onSelect: () => onAdd('graphql', node.id) },
-      { id: 'add-websocket', label: t('development.apitester.new_websocket'), icon: <Radio size={14} />, onSelect: () => onAdd('websocket', node.id) },
-      { id: 'add-folder', label: t('development.apitester.new_folder'), icon: <FolderPlus size={14} />, onSelect: () => onAdd('folder', node.id) },
-      { id: 'run', label: t('development.apitester.run_collection'), icon: <Play size={14} />, separatorBefore: true, onSelect: () => onRunCollection(node) },
-    )
-  }
-  menuItems.push({
-    id: 'rename',
-    label: t('development.apitester.rename'),
-    icon: <Pencil size={14} />,
-    separatorBefore: isFolder,
-    onSelect: startRename,
+  const menuItems = collectionMenuItems({
+    node,
+    isFolder,
+    siblings,
+    siblingIndex,
+    moveTargets,
+    onStartRename: startRename,
+    onAdd,
+    onDuplicate,
+    onDelete,
+    onMove,
+    onReorder,
+    onRunCollection,
   })
-  menuItems.push({
-    id: 'duplicate',
-    label: t('development.apitester.duplicate'),
-    icon: <Copy size={14} />,
-    onSelect: () => onDuplicate(node.id),
-  })
-  menuItems.push(
-    {
-      id: 'move-up',
-      label: t('development.apitester.move_up'),
-      icon: <ArrowUp size={14} />,
-      disabled: siblingIndex <= 0,
-      onSelect: () => moveSibling(-1),
-    },
-    {
-      id: 'move-down',
-      label: t('development.apitester.move_down'),
-      icon: <ArrowDown size={14} />,
-      disabled: siblingIndex < 0 || siblingIndex >= siblings.length - 1,
-      onSelect: () => moveSibling(1),
-    },
-  )
-  menuItems.push({
-    id: 'move',
-    label: t('development.apitester.move_to'),
-    icon: <CornerDownRight size={14} />,
-    submenu: moveSubmenu,
-  })
-  menuItems.push({
-    id: 'delete',
-    label: t('development.apitester.delete'),
-    icon: <Trash2 size={14} />,
-    tone: 'danger',
-    separatorBefore: true,
-    onSelect: () => onDelete(node.id),
-  })
-
-  const resetDrag = () => {
-    dragState.current.sourceId = null
-    dragState.current.overId = null
-    dragState.current.position = 'after'
-    setDropPosition(null)
-  }
-
-  const onDragStart = (event: React.DragEvent<HTMLDivElement>) => {
-    dragState.current.sourceId = node.id
-    dragState.current.overId = null
-    dragState.current.position = 'after'
-    if (!event.dataTransfer) return
-    event.dataTransfer.effectAllowed = 'move'
-    event.dataTransfer.setData('text/plain', node.id)
-  }
-
-  const onDragOver = (event: React.DragEvent<HTMLDivElement>) => {
-    const drag = dragState.current
-    if (!drag.sourceId || drag.sourceId === node.id) return
-    const source = allNodes.find((entry) => entry.id === drag.sourceId)
-    if (!source || source.parentId !== node.parentId) return
-    event.preventDefault()
-    const rect = event.currentTarget.getBoundingClientRect()
-    const position = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
-    drag.overId = node.id
-    drag.position = position
-    setDropPosition(position)
-  }
-
-  const onDrop = (event: React.DragEvent<HTMLDivElement>) => {
-    const drag = dragState.current
-    if (!drag.sourceId || !drag.overId) return
-    event.preventDefault()
-    const source = allNodes.find((entry) => entry.id === drag.sourceId)
-    const parentId = source?.parentId ?? null
-    const target = allNodes.find((entry) => entry.id === drag.overId)
-    if (!source || !target || target.parentId !== parentId) {
-      resetDrag()
-      return
-    }
-    const ids = childrenOf(allNodes, parentId).map((entry) => entry.id)
-    const from = ids.indexOf(source.id)
-    const to = ids.indexOf(target.id)
-    if (from === -1 || to === -1) {
-      resetDrag()
-      return
-    }
-    ids.splice(from, 1)
-    const insertAt = ids.indexOf(target.id) + (drag.position === 'after' ? 1 : 0)
-    ids.splice(insertAt, 0, source.id)
-    onReorder(parentId, ids)
-    resetDrag()
-  }
-
-  const onDragEnd = () => resetDrag()
 
   const openContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
     setMoreOpen(false)
@@ -322,13 +177,7 @@ export function CollectionRow({
       <div
         draggable={!renaming && !filtering}
         data-drag-row={node.id}
-        onDragStart={onDragStart}
-        onDragOver={onDragOver}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropPosition(null)
-        }}
-        onDrop={onDrop}
-        onDragEnd={onDragEnd}
+        {...dragHandlers}
         onContextMenu={openContextMenu}
         onClick={renaming ? undefined : () => (isFolder ? onToggle(node.id) : onSelect(node.id))}
         onDoubleClick={renaming ? undefined : startRename}
