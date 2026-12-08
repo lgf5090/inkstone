@@ -131,6 +131,31 @@ async function makeDirty(): Promise<void> {
   await settle()
 }
 
+function mountPaging() {
+  const query = vi.fn(async (sql: string): Promise<QueryResult> => {
+    if (sql.includes('COUNT(*)')) throw new Error('COUNT is not available')
+    const offset = Number(/OFFSET (\d+)/i.exec(sql)?.[1] ?? 0)
+    const count = offset === 0 ? 51 : 3
+    return result([ROWID, 'id', 'nullable', 'empty', 'value'], Array.from({ length: count }, (_unused, index) => {
+      const id = offset + index + 1
+      return [id, id, null, '', `Row ${id}`]
+    }))
+  })
+  const driver: StudioDriver = {
+    type: 'sqlite',
+    label: 'paging',
+    query,
+    transaction: vi.fn(async () => undefined),
+    isDirty: () => false,
+    markSaved: () => undefined,
+    close: () => undefined,
+  }
+  rendered = renderElement(
+    <DataTable driver={driver} table={TABLE} onError={() => undefined} />,
+  )
+  return { query }
+}
+
 beforeEach(async () => {
   await initI18n()
   mocks.confirm.mockReset().mockResolvedValue(false)
@@ -214,8 +239,23 @@ const navigationActions: NavigationAction[] = [
   ['refresh', async () => click(button(t('development.database.table.refresh')))],
 ]
 
-describe('DataTable dirty navigation', () => {
-  it.each(navigationActions)('asks before %s and preserves pending edits when cancelled', async (_name, navigate) => {
+describe('DataTable pagination without COUNT', () => {
+  it('keeps the next page usable when COUNT fails and disables it on the last page', async () => {
+    const { query } = mountPaging()
+    await settle()
+
+    expect(document.body.textContent).toContain('1/?')
+    const next = button(t('development.database.table.next_page'))
+    expect(next.disabled).toBe(false)
+
+    await click(next)
+    expect(query.mock.calls.some(([sql]) => /OFFSET 50/i.test(sql))).toBe(true)
+    expect(button(t('development.database.table.next_page')).disabled).toBe(true)
+    expect(document.body.textContent).toContain('2/2')
+  })
+})
+
+describe('DataTable dirty navigation', () => {  it.each(navigationActions)('asks before %s and preserves pending edits when cancelled', async (_name, navigate) => {
     const { query, onDirtyChange } = mount()
     await settle()
     await makeDirty()

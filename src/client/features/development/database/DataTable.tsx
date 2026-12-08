@@ -105,7 +105,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   const rowidResultAlias = useMemo(() => internalRowidAlias(table), [table])
   const useRowid = rowidAlias !== null
   const [rowidUnavailable, setRowidUnavailable] = useState(false)
-  const editable = pkColumns.length > 0 || (useRowid && !rowidUnavailable)
+  const editable = !table.unparsed && (pkColumns.length > 0 || (useRowid && !rowidUnavailable))
   const [columns, setColumns] = useState<string[]>(table.columns.map((column) => column.name))
   const [rows, setRows] = useState<unknown[][]>([])
   const [rowids, setRowids] = useState<unknown[]>([])
@@ -114,6 +114,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     [rows, columns, pkColumns],
   )
   const [total, setTotal] = useState<number | null>(null)
+  const [hasMore, setHasMore] = useState(false)
   const [truncated, setTruncated] = useState(false)
   const [loading, setLoading] = useState(false)
   const [page, setPage] = useState(0)
@@ -188,8 +189,9 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     setLoading(true)
     try {
       const whereValue = targetWhere === undefined ? where : targetWhere
+      const probeLimit = targetPageSize + 1
       const data = buildTableDataSql(table.name, {
-        limit: targetPageSize,
+        limit: probeLimit,
         offset: targetPage * targetPageSize,
         ...(targetSort.length > 0 ? { sort: targetSort } : {}),
         ...(whereValue ? { whereSql: whereValue.sql, whereParams: whereValue.params } : {}),
@@ -227,9 +229,11 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
       const nextColumns = rowid >= 0
         ? result.columns.slice(1)
         : result.columns.length > 0 ? result.columns : table.columns.map((column) => column.name)
+      const pageRows = result.rows.length > targetPageSize ? result.rows.slice(0, targetPageSize) : result.rows
       setColumns(nextColumns)
-      setRowids(result.rows.map((row) => (rowid >= 0 ? row[0] : null)))
-      setRows(result.rows.map((row) => (rowid >= 0 ? row.slice(1) : row)))
+      setRowids(pageRows.map((row) => (rowid >= 0 ? row[0] : null)))
+      setRows(pageRows.map((row) => (rowid >= 0 ? row.slice(1) : row)))
+      setHasMore(result.rows.length > targetPageSize)
       setPage(targetPage)
       setPageSize(targetPageSize)
       setTruncated(Boolean(result.truncated))
@@ -323,7 +327,10 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
 
   const totalPages = total === null ? 0 : Math.max(1, Math.ceil(total / pageSize))
   const goPage = (next: number) => {
-    const clamped = Math.max(0, Math.min(next, totalPages - 1))
+    if (next > page && total === null && !hasMore) return
+    const clamped = total === null
+      ? Math.max(0, next)
+      : Math.max(0, Math.min(next, totalPages - 1))
     if (clamped !== page) void reload(clamped, pageSize, sort, where, true)
   }
 
@@ -954,8 +961,17 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
           <IconButton label={t('development.database.table.prev_page')} size="sm" disabled={page <= 0 || loading} onClick={() => goPage(page - 1)}>
             <ChevronLeft size={14} />
           </IconButton>
-          <span className="tabular-nums">{totalPages > 0 ? `${page + 1}/${totalPages}` : '0/0'}</span>
-          <IconButton label={t('development.database.table.next_page')} size="sm" disabled={page >= totalPages - 1 || loading} onClick={() => goPage(page + 1)}>
+          <span className="tabular-nums">
+            {totalPages > 0
+              ? `${page + 1}/${totalPages}`
+              : hasMore ? `${page + 1}/?` : `${page + 1}/${page + 1}`}
+          </span>
+          <IconButton
+            label={t('development.database.table.next_page')}
+            size="sm"
+            disabled={loading || (total !== null ? page >= totalPages - 1 : !hasMore)}
+            onClick={() => goPage(page + 1)}
+          >
             <ChevronRight size={14} />
           </IconButton>
         </div>
