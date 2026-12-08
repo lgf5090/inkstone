@@ -51175,6 +51175,10 @@ const allowed = new Map([
     "// The URL owns the query, so a row it does not carry is off rather than a second copy of one.",
     "// The relay refuses a body on GET or HEAD, so a configured one is dropped rather than failing.",
   ]],
+  ["tests/development-apitester-request-schema.test.ts", [
+    "// Request validation at the HTTP boundary: the schemas are the last word on what a client may send,",
+    "// so each refusal here is a request the relay never makes.",
+  ]],
   ["tests/development-apitester-request-ui.test.tsx", [
     "// `twMerge` resolves a caller's `focus:` class over the shared field base, so an override here",
     "// removes the only focus indicator the control has. TypeScript cannot see that; the merged class",
@@ -51196,6 +51200,10 @@ const allowed = new Map([
   ["tests/development-apitester-runner.test.tsx", [
     "// The modal renders through a portal, so fields live on `document`, not inside the mount container.",
     "// The mock replaces `executeRequest`, so the assertion is on the variables it was handed.",
+  ]],
+  ["tests/development-apitester-sandbox-fallback.test.ts", [
+    "// The main-thread fallback: without a `Worker` the sandbox runs the script inline, and both public",
+    "// entry points still answer with the same result shape the Worker path produces.",
   ]],
   ["tests/development-apitester-sandbox-worker.test.ts", [
     "// The panel's own copy is localized, so the raw reason is asserted where the store keeps it.",
@@ -51219,6 +51227,10 @@ const allowed = new Map([
   ]],
   ["tests/development-apitester-url-params.test.ts", [
     "// A table edit normalises the encoding, which is expected; what must survive is the decoded value.",
+  ]],
+  ["tests/development-apitester-worker-crypto.test.ts", [
+    "// The worker-side sealing layer around the shared credential vault: what goes in comes out, and the",
+    "// workspace / history / ticket id is part of the AAD, so a blob cannot be opened under another id.",
   ]],
   ["tests/development-apitester-workspace-switch.test.ts", [
     "/**\n * The store keeps its saver, load sequence and initialization promise at module scope, so each test\n * needs a fresh registry — and `ApiError` has to come from that same registry, or the store's\n * `instanceof` check sees a different class than the one the test throws.\n */",
