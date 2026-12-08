@@ -7282,6 +7282,9 @@ const allowed = new Map([
   ["src/client/features/development/api-tester/components/ConsoleView.tsx", [
     "/** What a script wrote to `console`, in the order the sandbox recorded it. */",
   ]],
+  ["src/client/features/development/api-tester/components/CookieJarDialog.tsx", [
+    "/**\n * The jar, with the rows the relay learned and the ones the user adds by hand.\n *\n * `SameSite` is shown because a browser would act on it even though this jar cannot: it has no page of\n * its own, so it always sends what an API client would rather than what a document would.\n */",
+  ]],
   ["src/client/features/development/api-tester/components/EnvironmentDialog.tsx", [
     "// Opening the dialog starts on the active environment; later environment edits must not steal",
     "// the selection back from a newly created one.",
@@ -7399,6 +7402,9 @@ const allowed = new Map([
     "// suffix, makes the cookie one the jar refuses outright. Re-homing it on the response host would",
     "// still let `evil.example` plant a cookie, and honouring it would let one site reach every other",
     "// site under the suffix.",
+    "/**\n * Keeps the jar bounded without discarding the rows the user is still relying on.\n *\n * Expired rows go first; past that the oldest write loses. The previous `slice(0, MAX)` dropped the\n * cookies learned most recently — the ones a live session had just refreshed — which made a jar at its\n * ceiling shed exactly the wrong half.\n */",
+    "// RFC 6265bis §5.4.7: `SameSite=None` without `Secure` is refused by every browser, so a jar that",
+    "// keeps it would send a cookie the real client never would.",
   ]],
   ["src/client/features/development/api-tester/lib/curl-parser.ts", [
     "/**\n * Warnings are returned as stable codes instead of localized text: the UI owns the translation.\n *\n * - `missing_flag_arg`: a flag that needs a value sits at the end of the command.\n * - `unknown_flag`: a dash-prefixed token is not one of the flags handled below.\n */",
@@ -33690,6 +33696,11 @@ const allowed = new Map([
     "/** The one whitespace policy for note passwords: surrounding whitespace is never key material. */",
     "/**\n * The sealed-note primitives shared by the notebook and Memos.\n *\n * Memos keeps its original one-field wire format, with an implicit 150,000-round work factor:\n *\n *   memoenc:v1:<base64url(salt)>:<base64url(iv)>:<base64url(ciphertext)>\n *\n * Notes use a versioned, context-bound format instead:\n *\n *   memoenc:v2:<iterations>:<base64url(salt)>:<base64url(iv)>:<base64url(ciphertext)>\n *\n * PBKDF2-SHA256 derives a 256-bit AES-GCM key. Note ciphertext additionally authenticates the note id\n * and field as AAD, so moving either field to another note or swapping title and body fails closed.\n * Attachments reuse that key with a binary envelope bound to both the note and attachment ids.\n */",
   ]],
+  ["src/shared/development/api-tester/limits.ts", [
+    "/** A response may carry at most this many headers and this many bytes of them. */",
+    "/** Set-Cookie rows one response may contribute to the jar. */",
+    "/** Reading a workspace history decrypts up to a hundred rows, and clearing it deletes them. */",
+  ]],
   ["src/shared/development/api-tester/mock-data.ts", [
     "// The zh/en data pools are data, not interface copy: they stay out of the client i18n gate.",
   ]],
@@ -33703,6 +33714,8 @@ const allowed = new Map([
   ["src/shared/development/api-tester/types.ts", [
     "/** One multipart/form-data field after variable resolution. File fields carry an owned file id. */",
     "/** A cookie the relay learned from a response and may send to the same domain/path later. */",
+    "/** `SameSite` as a browser would read it; absent means the modern default, `Lax`. */",
+    "/** When this row was last set or refreshed by a response; the jar evicts the oldest first. */",
   ]],
   ["src/shared/development/certhub/provider-match.ts", [
     "/**\n * Which provider owns the zone that contains a requested domain.\n *\n * A provider is matched by its configured zone name, not its label: the label is free text, while the\n * zone name is what the token is allowed to write to. The longest matching zone wins, so a provider\n * for `sub.example.com` is preferred over one for `example.com`. The wildcard prefix is dropped before\n * matching because `*.example.com` lives inside the `example.com` zone.\n *\n * Both the request form and the worker's repair path use this: a stored order has to be bound with\n * exactly the same rule the form would have applied, or the two disagree about which zone owns a name.\n */",
@@ -42624,6 +42637,7 @@ const allowed = new Map([
     "// request they never made, so the relay says so instead.",
     "// The remaining ceiling goes in with the read, so an oversized part is refused on its recorded",
     "// size instead of after the whole object has been pulled out of R2.",
+    "/**\n * The response headers, bounded.\n *\n * The body already has a ceiling, but a hostile upstream could still answer with thousands of headers\n * and make the envelope the reader has to hold far larger than the body it was capped for.\n */",
   ]],
   ["src/worker/development/api-tester/schema.ts", [
     "/**\n * One row per live relay socket.\n *\n * The row is inserted when the upgrade is accepted and deleted when the pair closes; `expires_at`\n * is the crash safety net (the same idle window the socket itself honours). Counting these rows is\n * how a single account is kept from parking dozens of long-lived Worker connections.\n */",
@@ -51064,6 +51078,7 @@ const allowed = new Map([
     "// The regression: the shared encrypt guard refused anything past 24 KiB, so this assertion is the",
     "// one that fails if the scope-aware cap is removed again.",
     "// Repetitive bodies gzip away; the ceiling is only reachable with content gzip cannot shrink.",
+    "/**\n   * Locks a budget row the way a burst of calls would, so the route's own guard is what the request\n   * meets. The limits themselves are not re-derived here — `fails` is irrelevant to a live lock and the\n   * route only has to notice it.\n   */",
   ]],
   ["tests/development-apitester-sandbox-worker.test.ts", [
     "// The panel's own copy is localized, so the raw reason is asserted where the store keeps it.",

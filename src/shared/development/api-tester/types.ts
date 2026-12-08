@@ -142,6 +142,9 @@ export interface Environment {
   color?: string
 }
 
+/** `SameSite` as a browser would read it; absent means the modern default, `Lax`. */
+export type CookieSameSite = 'Strict' | 'Lax' | 'None'
+
 /** A cookie the relay learned from a response and may send to the same domain/path later. */
 export interface CookieRecord {
   id: string
@@ -152,6 +155,9 @@ export interface CookieRecord {
   expiresAt?: number
   secure?: boolean
   httpOnly?: boolean
+  sameSite?: CookieSameSite
+  /** When this row was last set or refreshed by a response; the jar evicts the oldest first. */
+  updatedAt?: number
 }
 
 export interface TagNode {
@@ -235,6 +241,7 @@ export interface ResponseResult {
     expiresAt?: number
     secure?: boolean
     httpOnly?: boolean
+    sameSite?: CookieSameSite
   }>
   timing?: ResponseTiming
 }
@@ -280,6 +287,7 @@ export interface ProxyResponse {
     expiresAt?: number
     secure?: boolean
     httpOnly?: boolean
+    sameSite?: CookieSameSite
   }>
   timing: ResponseTiming
   error?: string

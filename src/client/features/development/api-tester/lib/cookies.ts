@@ -78,6 +78,20 @@ export function cookieMatches(cookie: CookieRecord, url: URL, now = Date.now()):
   return domainMatches(hostOf(url), cookie.domain) && pathMatches(url.pathname || '/', cookie.path)
 }
 
+/**
+ * Keeps the jar bounded without discarding the rows the user is still relying on.
+ *
+ * Expired rows go first; past that the oldest write loses. The previous `slice(0, MAX)` dropped the
+ * cookies learned most recently — the ones a live session had just refreshed — which made a jar at its
+ * ceiling shed exactly the wrong half.
+ */
+function pruneJar(cookies: readonly CookieRecord[], now: number): CookieRecord[] {
+  const live = cookies.filter((cookie) => cookie.expiresAt === undefined || cookie.expiresAt > now)
+  if (live.length <= MAX_COOKIES) return live
+  const byAge = [...live].sort((left, right) => (left.updatedAt ?? 0) - (right.updatedAt ?? 0))
+  return byAge.slice(byAge.length - MAX_COOKIES)
+}
+
 /** The `Cookie` header value for a request, longest path first as browsers do. */
 export function cookieHeaderFor(url: URL, cookies: readonly CookieRecord[], now = Date.now()): string {
   const matching = cookies
@@ -112,6 +126,9 @@ export function mergeResponseCookies(
     // still let `evil.example` plant a cookie, and honouring it would let one site reach every other
     // site under the suffix.
     if (attribute && (!domainMatches(host, attribute) || isPublicSuffix(attribute))) continue
+    // RFC 6265bis §5.4.7: `SameSite=None` without `Secure` is refused by every browser, so a jar that
+    // keeps it would send a cookie the real client never would.
+    if (cookie.sameSite === 'None' && cookie.secure !== true) continue
     const domain = attribute ?? host
     const path = cookie.path || '/'
     const key = `${cookie.name}\u0000${domain}\u0000${path}`
@@ -129,7 +146,9 @@ export function mergeResponseCookies(
       expiresAt: cookie.expiresAt,
       secure: cookie.secure === true ? true : undefined,
       httpOnly: cookie.httpOnly === true ? true : undefined,
+      sameSite: cookie.sameSite,
+      updatedAt: now,
     })
   }
-  return [...byId.values()].slice(0, MAX_COOKIES)
+  return pruneJar([...byId.values()], now)
 }

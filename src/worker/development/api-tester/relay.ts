@@ -199,6 +199,12 @@ function parseSetCookie(value: string): ProxyResponse['cookies'][number] | null 
     const attributeValue = trimmed.slice(index + 1).trim()
     if (name === 'domain') cookie.domain = attributeValue
     if (name === 'path') cookie.path = attributeValue
+    if (name === 'samesite') {
+      const normalized = attributeValue.toLowerCase()
+      if (normalized === 'strict') cookie.sameSite = 'Strict'
+      else if (normalized === 'lax') cookie.sameSite = 'Lax'
+      else if (normalized === 'none') cookie.sameSite = 'None'
+    }
     if (name === 'max-age') {
       const seconds = Number(attributeValue)
       if (Number.isFinite(seconds)) cookie.expiresAt = now + seconds * 1_000

@@ -275,6 +275,7 @@ function normalizeCookie(raw: unknown): CookieRecord | null {
   const source = asRecord(raw)
   const name = asString(source.name, '', 256)
   if (!name) return null
+  const sameSite = source.sameSite === 'Strict' || source.sameSite === 'None' ? source.sameSite : source.sameSite === 'Lax' ? 'Lax' : undefined
   return {
     id: typeof source.id === 'string' && source.id ? source.id : newApiTesterId(),
     name,
@@ -284,6 +285,8 @@ function normalizeCookie(raw: unknown): CookieRecord | null {
     expiresAt: typeof source.expiresAt === 'number' && Number.isFinite(source.expiresAt) ? source.expiresAt : undefined,
     secure: source.secure === true ? true : undefined,
     httpOnly: source.httpOnly === true ? true : undefined,
+    sameSite,
+    updatedAt: typeof source.updatedAt === 'number' && Number.isFinite(source.updatedAt) ? source.updatedAt : undefined,
   }
 }
 

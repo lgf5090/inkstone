@@ -499,14 +499,14 @@ describe('relay response handling', () => {
 
   it('reads every Set-Cookie value into the cookie list', async () => {
     const headers = new Headers()
-    headers.append('set-cookie', 'session=abc; Domain=api.example.com; Path=/app')
-    headers.append('set-cookie', 'theme=dark; Path=/')
+    headers.append('set-cookie', 'session=abc; Domain=api.example.com; Path=/app; SameSite=Strict; Secure; HttpOnly')
+    headers.append('set-cookie', 'theme=dark; Path=/; SameSite=none')
     fetchMock.mockResolvedValue(new Response('ok', { headers }))
 
     const body = await proxyJson(await postProxy())
     expect(body.cookies).toEqual([
-      { name: 'session', value: 'abc', domain: 'api.example.com', path: '/app' },
-      { name: 'theme', value: 'dark', path: '/' },
+      { name: 'session', value: 'abc', domain: 'api.example.com', path: '/app', secure: true, httpOnly: true, sameSite: 'Strict' },
+      { name: 'theme', value: 'dark', path: '/', sameSite: 'None' },
     ])
   })
 

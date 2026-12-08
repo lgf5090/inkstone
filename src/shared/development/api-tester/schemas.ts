@@ -212,6 +212,8 @@ const CookieRecordSchema = z.object({
   expiresAt: z.number().optional(),
   secure: z.boolean().optional(),
   httpOnly: z.boolean().optional(),
+  sameSite: z.enum(['Strict', 'Lax', 'None']).optional(),
+  updatedAt: z.number().optional(),
 }).passthrough()
 
 export const StateDataSchema = z

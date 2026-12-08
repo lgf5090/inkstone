@@ -84,14 +84,16 @@ describe('API tester state normalization', () => {
     const state = normalizeState(
       {
         cookies: [
-          { id: 'c1', name: 'sid', value: 'v', domain: '.Example.COM', path: '/api', secure: true, expiresAt: 9_000_000_000_000 },
+          { id: 'c1', name: 'sid', value: 'v', domain: '.Example.COM', path: '/api', secure: true, expiresAt: 9_000_000_000_000, sameSite: 'Strict', updatedAt: 5 },
           { id: 'c2', name: '', value: 'ignored' },
+          { id: 'c3', name: 'bad', value: 'x', domain: 'example.com', sameSite: 'Loose' },
         ],
       },
       'ws',
     )
     expect(state.cookies).toEqual([
-      { id: 'c1', name: 'sid', value: 'v', domain: 'example.com', path: '/api', expiresAt: 9_000_000_000_000, secure: true, httpOnly: undefined },
+      { id: 'c1', name: 'sid', value: 'v', domain: 'example.com', path: '/api', expiresAt: 9_000_000_000_000, secure: true, httpOnly: undefined, sameSite: 'Strict', updatedAt: 5 },
+      { id: 'c3', name: 'bad', value: 'x', domain: 'example.com', path: '/', expiresAt: undefined, secure: undefined, httpOnly: undefined, sameSite: undefined, updatedAt: undefined },
     ])
   })
 })

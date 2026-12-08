@@ -38,13 +38,67 @@ describe('API Tester cookie jar', () => {
     const merged = mergeResponseCookies(existing, {
       url: 'https://api.example.com/login',
       cookies: [
-        { name: 'sid', value: 'new', domain: 'example.com', path: '/', secure: true, httpOnly: true },
+        { name: 'sid', value: 'new', domain: 'example.com', path: '/', secure: true, httpOnly: true, sameSite: 'Lax' },
         { name: 'gone', value: 'x', domain: 'example.com', path: '/', expiresAt: 1 },
       ],
     }, 100)
     expect(merged).toEqual([
-      { id: 'old', name: 'sid', value: 'new', domain: 'example.com', path: '/', expiresAt: undefined, secure: true, httpOnly: true },
+      { id: 'old', name: 'sid', value: 'new', domain: 'example.com', path: '/', expiresAt: undefined, secure: true, httpOnly: true, sameSite: 'Lax', updatedAt: 100 },
     ])
+  })
+
+  it('keeps the SameSite attribute the response declared', () => {
+    const merged = mergeResponseCookies([], {
+      url: 'https://api.example.com/login',
+      cookies: [
+        { name: 'strict', value: 's', path: '/', sameSite: 'Strict' },
+        { name: 'default', value: 'd', path: '/' },
+      ],
+    }, 100)
+    expect(merged.map((entry) => [entry.name, entry.sameSite])).toEqual([['strict', 'Strict'], ['default', undefined]])
+  })
+
+  it('refuses SameSite=None without Secure, as a browser would', () => {
+    const merged = mergeResponseCookies([], {
+      url: 'https://api.example.com/login',
+      cookies: [
+        { name: 'insecure', value: 'x', path: '/', sameSite: 'None' },
+        { name: 'secure', value: 'y', path: '/', sameSite: 'None', secure: true },
+      ],
+    }, 100)
+    expect(merged.map((entry) => entry.name)).toEqual(['secure'])
+  })
+
+  it('evicts the least recently written rows instead of the newest', () => {
+    const existing = Array.from({ length: 500 }, (_, index) => cookie({
+      id: `old-${index}`,
+      name: `old-${index}`,
+      updatedAt: index,
+    }))
+    const merged = mergeResponseCookies(existing, {
+      url: 'https://api.example.com/login',
+      cookies: [{ name: 'fresh', value: 'v', path: '/' }],
+    }, 1_000)
+    expect(merged).toHaveLength(500)
+    expect(merged.some((entry) => entry.name === 'fresh')).toBe(true)
+    expect(merged.some((entry) => entry.name === 'old-0')).toBe(false)
+    expect(merged.some((entry) => entry.name === 'old-1')).toBe(true)
+  })
+
+  it('drops expired rows before it counts the ceiling', () => {
+    const existing = Array.from({ length: 500 }, (_, index) => cookie({
+      id: `old-${index}`,
+      name: `old-${index}`,
+      updatedAt: index,
+      expiresAt: index < 10 ? 1 : undefined,
+    }))
+    const merged = mergeResponseCookies(existing, {
+      url: 'https://api.example.com/login',
+      cookies: [{ name: 'fresh', value: 'v', path: '/' }],
+    }, 1_000)
+    expect(merged).toHaveLength(491)
+    expect(merged.some((entry) => entry.name === 'old-0')).toBe(false)
+    expect(merged.some((entry) => entry.name === 'fresh')).toBe(true)
   })
 
   it('refuses a Domain that is not a suffix of the host that set it', () => {
