@@ -287,12 +287,13 @@ export interface ProxyResponse {
 
 export interface OAuthTokenRequest {
   tokenUrl: string
-  grantType?: 'authorization_code' | 'refresh_token'
+  grantType?: 'authorization_code' | 'refresh_token' | 'client_credentials'
   code?: string
   redirectUri?: string
   clientId?: string
   clientSecret?: string
   refreshToken?: string
+  codeVerifier?: string
 }
 
 export interface OAuthTokenResponse {

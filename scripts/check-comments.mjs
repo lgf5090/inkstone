@@ -7301,6 +7301,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/api-tester/components/OAuth2Editor.tsx", [
     "// Providers commonly omit refresh_token on a refresh response; keep the one we already have.",
+    "/** RFC 7636 verifier: 43 to 128 characters from the unreserved set. */",
+    "// The authorization server echoes the `state` it was handed. A callback that carries a different",
+    "// one was not started by this editor, so the code in it is not ours to redeem.",
   ]],
   ["src/client/features/development/api-tester/components/RawViewer.tsx", [
     "/** One rendered line is exactly one 20px row, which is what makes windowing possible. */",
@@ -33687,6 +33690,9 @@ const allowed = new Map([
   ]],
   ["src/shared/development/api-tester/mock-data.ts", [
     "// The zh/en data pools are data, not interface copy: they stay out of the client i18n gate.",
+  ]],
+  ["src/shared/development/api-tester/schemas.ts", [
+    "/** RFC 7636 verifier, sent with an authorization-code exchange that was started with a challenge. */",
   ]],
   ["src/shared/development/api-tester/state.ts", [
     "/**\n * Breaks parent cycles and over-deep chains in imported or older data.\n *\n * The renderers walk these edges recursively, so one cycle would otherwise hang the sidebar and\n * one very long chain would overflow the stack.\n */",

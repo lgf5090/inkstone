@@ -138,6 +138,8 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.generate_failed": "// 生成失败：{msg}",
   "development.apitester.generate_hint": "点击「生成」按钮生成 Mock 数据",
   "development.apitester.generate_result": "生成结果",
+  "development.apitester.oauth_state_mismatch": "回调的 state 与本次授权不一致，已拒绝兑换。",
+  "development.apitester.oauth_client_credentials": "使用客户端凭据获取",
   "development.apitester.get_token": "获取 Token",
   "development.apitester.global_variables": "全局变量",
   "development.apitester.global_vars_hint": "跨环境共享，优先级低于环境变量",

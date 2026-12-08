@@ -138,6 +138,8 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.generate_failed": "// generation failed: {msg}",
   "development.apitester.generate_hint": "Click Generate to create mock data",
   "development.apitester.generate_result": "Generated result",
+  "development.apitester.oauth_state_mismatch": "The callback state does not match this authorization, so the exchange was refused.",
+  "development.apitester.oauth_client_credentials": "Use client credentials",
   "development.apitester.get_token": "Get token",
   "development.apitester.global_variables": "Global variables",
   "development.apitester.global_vars_hint": "Shared across environments; lower priority than env variables",

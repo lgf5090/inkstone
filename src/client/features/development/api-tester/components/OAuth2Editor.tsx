@@ -20,6 +20,35 @@ function codeFromCallback(input: string): string | null {
   }
 }
 
+function stateFromCallback(input: string): string | null {
+  const trimmed = input.trim()
+  if (!trimmed) return null
+  try {
+    const url = new URL(trimmed)
+    return url.searchParams.get('state') ?? (url.hash ? new URLSearchParams(url.hash.replace(/^#/, '')).get('state') : null)
+  } catch {
+    return null
+  }
+}
+
+const PKCE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~'
+
+/** RFC 7636 verifier: 43 to 128 characters from the unreserved set. */
+function randomVerifier(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(64))
+  let out = ''
+  for (const byte of bytes) out += PKCE_ALPHABET[byte % PKCE_ALPHABET.length]
+  return out
+}
+
+async function challengeFor(verifier: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
+  const bytes = new Uint8Array(digest)
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
 export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onChange: (config: OAuth2Config) => void }) {
   const id = useId()
   const [showSecret, setShowSecret] = useState(false)
@@ -27,6 +56,7 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
   const [exchanging, setExchanging] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
+  const [flow, setFlow] = useState<{ state: string; verifier: string; challenge: string } | null>(null)
 
   useEffect(() => {
     if (!config.expiresAt) return
@@ -37,20 +67,40 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
 
   const redirectUri = typeof window === 'undefined' ? '' : window.location.origin + window.location.pathname
 
+  useEffect(() => {
+    let cancelled = false
+    if (!config.authUrl || typeof crypto === 'undefined') {
+      setFlow(null)
+      return () => {
+        cancelled = true
+      }
+    }
+    const state = `oauth2_${randomVerifier().slice(0, 32)}`
+    const verifier = randomVerifier()
+    void challengeFor(verifier).then((challenge) => {
+      if (!cancelled) setFlow({ state, verifier, challenge })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [config.authUrl, config.clientId, config.scope, redirectUri])
+
   const authUrlWithParams = useMemo(() => {
-    if (!config.authUrl) return ''
+    if (!config.authUrl || !flow) return ''
     try {
       const url = new URL(config.authUrl)
       url.searchParams.set('response_type', 'code')
       if (config.clientId) url.searchParams.set('client_id', config.clientId)
       url.searchParams.set('redirect_uri', redirectUri)
       if (config.scope) url.searchParams.set('scope', config.scope)
-      url.searchParams.set('state', `oauth2_${Date.now()}`)
+      url.searchParams.set('state', flow.state)
+      url.searchParams.set('code_challenge', flow.challenge)
+      url.searchParams.set('code_challenge_method', 'S256')
       return url.toString()
     } catch {
       return ''
     }
-  }, [config.authUrl, config.clientId, config.scope, redirectUri])
+  }, [config.authUrl, config.clientId, config.scope, redirectUri, flow])
 
   const update = (patch: Partial<OAuth2Config>) => onChange({ ...config, ...patch })
 
@@ -89,6 +139,13 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
       setError(t('development.apitester.token_url_required'))
       return
     }
+    // The authorization server echoes the `state` it was handed. A callback that carries a different
+    // one was not started by this editor, so the code in it is not ours to redeem.
+    const returnedState = stateFromCallback(callbackUrl)
+    if (flow && returnedState && returnedState !== flow.state) {
+      setError(t('development.apitester.oauth_state_mismatch'))
+      return
+    }
     setExchanging(true)
     try {
       const data = await exchangeOAuthToken({
@@ -97,6 +154,7 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
         clientSecret: config.clientSecret,
         code,
         redirectUri,
+        codeVerifier: flow?.verifier,
       })
       if (data.error) {
         setError(data.errorDescription ? `${data.error}: ${data.errorDescription}` : data.error)
@@ -108,6 +166,36 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
       }
       applyToken({ ...data, accessToken: data.accessToken })
       setCallbackUrl('')
+    } catch (caught) {
+      setError(errorMessage(caught))
+    } finally {
+      setExchanging(false)
+    }
+  }
+
+  const clientCredentials = async () => {
+    if (!config.tokenUrl) {
+      setError(t('development.apitester.token_url_required'))
+      return
+    }
+    setError(null)
+    setExchanging(true)
+    try {
+      const data = await exchangeOAuthToken({
+        tokenUrl: config.tokenUrl,
+        clientId: config.clientId,
+        clientSecret: config.clientSecret,
+        grantType: 'client_credentials',
+      })
+      if (data.error) {
+        setError(data.errorDescription ? `${data.error}: ${data.errorDescription}` : data.error)
+        return
+      }
+      if (!data.accessToken) {
+        setError(t('development.apitester.no_access_token'))
+        return
+      }
+      applyToken({ ...data, accessToken: data.accessToken })
     } catch (caught) {
       setError(errorMessage(caught))
     } finally {
@@ -298,6 +386,15 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
             onClick={() => void exchange()}
           >
             {t('development.apitester.get_token')}
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="shrink-0"
+            disabled={exchanging || !config.tokenUrl}
+            onClick={() => void clientCredentials()}
+          >
+            {t('development.apitester.oauth_client_credentials')}
           </Button>
         </div>
       </div>

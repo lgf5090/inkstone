@@ -62,7 +62,8 @@ function tokenForm(input: OAuthTokenRequest): URLSearchParams {
   if (grantType === 'authorization_code') {
     setIfPresent(form, 'code', input.code)
     setIfPresent(form, 'redirect_uri', input.redirectUri)
-  } else {
+    setIfPresent(form, 'code_verifier', input.codeVerifier)
+  } else if (grantType === 'refresh_token') {
     setIfPresent(form, 'refresh_token', input.refreshToken)
   }
   setIfPresent(form, 'client_id', input.clientId)

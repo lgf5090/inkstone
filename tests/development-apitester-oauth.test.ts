@@ -263,6 +263,56 @@ describe('POST /oauth2/token', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('sends the PKCE verifier with an authorization-code exchange', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ access_token: 'a', token_type: 'Bearer', expires_in: 60 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await call('POST', '/oauth2/token', {
+      body: {
+        tokenUrl: 'https://auth.example.com/token',
+        code: 'code-1',
+        redirectUri: 'https://app.example.com/',
+        codeVerifier: 'a'.repeat(64),
+      },
+    })
+
+    const body = new URLSearchParams(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body))
+    expect(body.get('grant_type')).toBe('authorization_code')
+    expect(body.get('code_verifier')).toBe('a'.repeat(64))
+  })
+
+  it('rejects a code verifier outside the RFC 7636 alphabet', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const response = await call('POST', '/oauth2/token', {
+      body: { tokenUrl: 'https://auth.example.com/token', code: 'code-1', codeVerifier: 'too short' },
+    })
+
+    expect(response.status).toBe(400)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('exchanges a client-credentials grant without a code', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ access_token: 'a', token_type: 'Bearer', expires_in: 60 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const response = await call('POST', '/oauth2/token', {
+      body: {
+        tokenUrl: 'https://auth.example.com/token',
+        grantType: 'client_credentials',
+        clientId: 'id',
+        clientSecret: 'secret',
+      },
+    })
+
+    expect(response.status).toBe(200)
+    const body = new URLSearchParams(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body))
+    expect(body.get('grant_type')).toBe('client_credentials')
+    expect(body.get('code')).toBeNull()
+    expect(body.get('refresh_token')).toBeNull()
+  })
+
   it('rejects a plain http token endpoint, which would carry the client secret in the clear', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

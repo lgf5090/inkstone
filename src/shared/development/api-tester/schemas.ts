@@ -91,12 +91,14 @@ export const ProxyRequestSchema = z
 
 export const OAuthTokenRequestSchema = z.object({
   tokenUrl: z.string().trim().min(1).max(MAX_URL_CHARS),
-  grantType: z.enum(['authorization_code', 'refresh_token']).optional(),
+  grantType: z.enum(['authorization_code', 'refresh_token', 'client_credentials']).optional(),
   code: z.string().max(16_384).optional(),
   redirectUri: z.string().max(MAX_URL_CHARS).optional(),
   clientId: z.string().max(2_048).optional(),
   clientSecret: z.string().max(4_096).optional(),
   refreshToken: z.string().max(16_384).optional(),
+  /** RFC 7636 verifier, sent with an authorization-code exchange that was started with a challenge. */
+  codeVerifier: z.string().regex(/^[A-Za-z0-9-._~]{43,128}$/).optional(),
 })
 
 export const WsTicketRequestSchema = z.object({
