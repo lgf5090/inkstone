@@ -16,7 +16,18 @@ interface WorkerReply {
 
 let worker: Worker | null = null
 let sequence = 0
-const pending = new Map<number, { resolve: (value: ScriptVmResult) => void; reject: (error: Error) => void; timer: number }>()
+const pending = new Map<number, { resolve: (value: ScriptVmResult) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>()
+
+/** Drops the worker and everything still waiting on it, so the next run starts from a healthy one. */
+function discardWorker(reason: string): void {
+  for (const [id, entry] of pending) {
+    clearTimeout(entry.timer)
+    entry.reject(new Error(reason))
+    pending.delete(id)
+  }
+  worker?.terminate()
+  worker = null
+}
 
 function ensureWorker(): Worker | null {
   if (typeof Worker === 'undefined') return null
@@ -26,20 +37,22 @@ function ensureWorker(): Worker | null {
     const entry = pending.get(event.data.id)
     if (!entry) return
     pending.delete(event.data.id)
-    window.clearTimeout(entry.timer)
+    clearTimeout(entry.timer)
     if (event.data.error) entry.reject(new Error(event.data.error))
     else if (event.data.result) entry.resolve(event.data.result)
     else entry.reject(new Error('The script sandbox returned no result'))
   }
+  // A worker that errored is a dead one: keeping the reference would make every later run post into
+  // the void and time out three seconds later instead of getting a fresh sandbox.
   worker.onerror = (event) => {
-    const error = new Error(event.message || 'The script sandbox failed')
-    for (const [id, entry] of pending) {
-      window.clearTimeout(entry.timer)
-      entry.reject(error)
-      pending.delete(id)
-    }
+    discardWorker(event.message || 'The script sandbox failed')
   }
   return worker
+}
+
+/** Frees the QuickJS worker. The module calls this on unmount so the WASM heap does not outlive it. */
+export function disposeScriptSandbox(): void {
+  discardWorker('The script sandbox was disposed')
 }
 
 async function run(mode: 'pre' | 'tests', script: string, context: ScriptContext): Promise<ScriptVmResult> {
@@ -47,13 +60,36 @@ async function run(mode: 'pre' | 'tests', script: string, context: ScriptContext
   if (!target) return executeScript({ script, mode, context })
   const id = ++sequence
   return new Promise<ScriptVmResult>((resolve, reject) => {
-    const timer = window.setTimeout(() => {
-      pending.delete(id)
-      reject(new Error('The script timed out'))
+    const timer = setTimeout(() => {
+      // The sandbox is still busy with this script, so nothing that follows can be trusted from it.
+      discardWorker('The script timed out')
     }, 3_000)
     pending.set(id, { resolve, reject, timer })
     target.postMessage({ id, mode, script, context } satisfies WorkerRequest)
   })
+}
+
+/**
+ * Runs a script and answers with a result either way. A sandbox that could not run the script at all
+ * — a timeout, a dead worker, a missing reply — is the script failing, not the send failing, so the
+ * caller gets the same `error` shape it already handles instead of an unhandled rejection that would
+ * leave the tab spinning.
+ */
+async function runForCaller(mode: 'pre' | 'tests', script: string, context: ScriptContext): Promise<ScriptVmResult> {
+  try {
+    return await run(mode, script, context)
+  } catch (error) {
+    return {
+      variables: context.variables,
+      env: context.environment,
+      tests: [],
+      logs: [],
+      logsTruncated: false,
+      envSetKeys: [],
+      envUnsetKeys: [],
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
 }
 
 export interface PreScriptResult {
@@ -82,7 +118,7 @@ export async function runPreScript(script: string, context: ScriptContext): Prom
   if (!script.trim()) {
     return { variables: context.variables, env: context.environment, logs: [], logsTruncated: false, envSetKeys: [], envUnsetKeys: [] }
   }
-  const result = await run('pre', script, context)
+  const result = await runForCaller('pre', script, context)
   return {
     headers: result.headers,
     params: result.params,
@@ -100,7 +136,7 @@ export async function runTests(script: string, context: ScriptContext): Promise<
   if (!script.trim()) {
     return { results: [], env: context.environment, logs: [], logsTruncated: false, envSetKeys: [], envUnsetKeys: [] }
   }
-  const result = await run('tests', script, context)
+  const result = await runForCaller('tests', script, context)
   return {
     results: result.tests,
     env: result.env,

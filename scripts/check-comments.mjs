@@ -7419,6 +7419,14 @@ const allowed = new Map([
     "// Leave the text untouched; executeRequest turns a non-http(s) value into a visible error.",
     "// The URL check in executeRequest reports the malformed target.",
   ]],
+  ["src/client/features/development/api-tester/lib/script-sandbox.ts", [
+    "/** Drops the worker and everything still waiting on it, so the next run starts from a healthy one. */",
+    "// A worker that errored is a dead one: keeping the reference would make every later run post into",
+    "// the void and time out three seconds later instead of getting a fresh sandbox.",
+    "/** Frees the QuickJS worker. The module calls this on unmount so the WASM heap does not outlive it. */",
+    "// The sandbox is still busy with this script, so nothing that follows can be trusted from it.",
+    "/**\n * Runs a script and answers with a result either way. A sandbox that could not run the script at all\n * — a timeout, a dead worker, a missing reply — is the script failing, not the send failing, so the\n * caller gets the same `error` shape it already handles instead of an unhandled rejection that would\n * leave the tab spinning.\n */",
+  ]],
   ["src/client/features/development/api-tester/lib/script-vm.ts", [
     "/** A line a script wrote to `console`, kept for the response panel's console tab. */",
     "/**\n * How much a script may log before the sandbox stops recording. A script that loops on `console.log`\n * would otherwise grow the collected result without bound and take the 16 MiB heap with it.\n */",
@@ -50919,6 +50927,9 @@ const allowed = new Map([
     "// The regression: the shared encrypt guard refused anything past 24 KiB, so this assertion is the",
     "// one that fails if the scope-aware cap is removed again.",
     "// Repetitive bodies gzip away; the ceiling is only reachable with content gzip cannot shrink.",
+  ]],
+  ["tests/development-apitester-sandbox-worker.test.ts", [
+    "// The panel's own copy is localized, so the raw reason is asserted where the store keeps it.",
   ]],
   ["tests/development-apitester-workspace-switch.test.ts", [
     "/**\n * The store keeps its saver, load sequence and initialization promise at module scope, so each test\n * needs a fresh registry — and `ApiError` has to come from that same registry, or the store's\n * `instanceof` check sees a different class than the one the test throws.\n */",
