@@ -8,11 +8,13 @@ import {
   GitBranch,
   GitCompare,
   Loader2,
+  Lock,
   Menu as MenuIcon,
   Pencil,
   Plus,
   Table2,
   Trash2,
+  Unlock,
   X,
 } from 'lucide-react'
 import type { DatabaseConnectionView, SchemaModel } from '@shared/development/database/types'
@@ -33,7 +35,8 @@ import { Empty, LoadingBlock } from '../../../components/feedback'
 import { Drawer, Menu, Modal, Tooltip, confirm } from '../../../components/overlay'
 import { Resizer } from '../../shell/Resizer'
 import { ConnectionDialog } from './ConnectionDialog'
-import { StudioSidebar, forgetConnectionMetadata, type ConnectionFilter } from './StudioSidebar'
+import { StudioSidebar, type ConnectionFilter } from './StudioSidebar'
+import { forgetConnectionMetadata } from './connection-metadata'
 import { QueryTab, clearLocalQueryStorage, type QueryDraftState } from './QueryTab'
 import { DataTable } from './DataTable'
 import { SchemaEditor } from './SchemaEditor'
@@ -60,6 +63,7 @@ import { downloadBlob, downloadTextFile, toSchemaSql } from './export-utils'
 import { schemaToMarkdown } from './export-doc'
 import { documentLabels } from './export-doc-labels'
 import { loadStudioLayout, saveStudioLayout, DRAFT_MAX_CHARS, STUDIO_SIDEBAR_WIDTH } from './layout'
+import { clearStudioSession, loadStudioSession, saveStudioSession } from './session'
 import { DEFAULT_GUARD, loadGuards, saveGuards, type ConnectionGuard } from './guards'
 import { StudioCommandPalette } from './StudioCommandPalette'
 import { DatabaseSearchPanel } from './DatabaseSearchPanel'
@@ -145,6 +149,9 @@ export function StudioApp() {
   const [driver, setDriver] = useState<StudioDriver | null>(null)
   const [tabs, setTabs] = useState<StudioTabState[]>(() => [queryTab()])
   const [activeTabId, setActiveTabId] = useState('')
+  // Session-scoped write lock: it protects against accidental edits in a shared screen recording
+  // session, but the server-side connection guard remains the real boundary.
+  const [sessionReadOnly, setSessionReadOnly] = useState(false)
   const [connSearch, setConnSearch] = useState('')
   const [connFilter, setConnFilter] = useState<ConnectionFilter>('all')
   const [tableSearch, setTableSearch] = useState('')
@@ -161,6 +168,9 @@ export function StudioApp() {
   const queryDraftsRef = useRef(queryDrafts)
   const localFileRef = useRef<LocalSqliteOpenFile | null>(null)
   const activeTabIdRef = useRef('')
+  const tabsRef = useRef(tabs)
+  const sessionKeyRef = useRef<string | null>(null)
+  const sessionRestoredRef = useRef<string | null>(null)
   const selectionRef = useRef<StudioSelection | null>(null)
   const { start: startSchemaRequest, cancel: cancelSchemaRequest } = useStudioRequest()
   const recentRequestSeq = useRef(0)
@@ -177,6 +187,7 @@ export function StudioApp() {
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null
   selectionRef.current = selection
   activeTabIdRef.current = activeTabId
+  tabsRef.current = tabs
 
   const setTabDirty = useCallback((id: string, dirty: boolean) => {
     setDirtyTabs((current) => {
@@ -216,6 +227,20 @@ export function StudioApp() {
     draftPending.current = null
   }, [])
 
+  const persistSession = useCallback(() => {
+    const key = sessionKeyRef.current
+    if (!key || sessionRestoredRef.current !== key) return
+    const currentTabs = tabsRef.current
+    saveStudioSession(key, {
+      tabs: currentTabs.map((tab) => ({
+        kind: tab.kind,
+        ...(tab.table ? { table: tab.table } : {}),
+        ...(tab.kind === 'query' ? { sql: queryDraftsRef.current[tab.id]?.sql ?? tab.initialSql ?? '' } : {}),
+      })),
+      activeIndex: Math.max(0, currentTabs.findIndex((tab) => tab.id === activeTabIdRef.current)),
+    })
+  }, [])
+
   const persistDraft = useCallback((tabId: string, connectionId: string, text: string) => {
     const selection = selectionRef.current
     if (selection?.kind !== 'saved' || selection.id !== connectionId || activeTabIdRef.current !== tabId) return
@@ -226,8 +251,9 @@ export function StudioApp() {
       draftPending.current = null
       draftTimer.current = null
       if (pending) saveStudioLayout({ activeConnectionId: pending.connectionId, draft: pending.text.slice(0, DRAFT_MAX_CHARS) })
+      persistSession()
     }, DRAFT_DEBOUNCE_MS)
-  }, [])
+  }, [persistSession])
 
   const draftHandlerFor = (tabId: string, connectionId: string): ((text: string) => void) => {
     const existing = draftHandlers.current.get(tabId)
@@ -340,6 +366,11 @@ export function StudioApp() {
   useEffect(() => {
     if (!activeTabId && tabs.length > 0) setActiveTabId(tabs[0]!.id)
   }, [activeTabId, tabs])
+
+  useEffect(() => {
+    const timer = setTimeout(persistSession, 400)
+    return () => clearTimeout(timer)
+  }, [tabs, activeTabId, persistSession])
 
   const [visitedTabIds, setVisitedTabIds] = useState<ReadonlySet<string>>(() => new Set())
   useEffect(() => {
@@ -459,6 +490,10 @@ export function StudioApp() {
   }
 
   const ensureWritable = async (): Promise<boolean> => {
+    if (sessionReadOnly) {
+      notify(t('development.database.app.read_only_blocked'), undefined, 'warning')
+      return false
+    }
     if (guard.readOnly && !unlocked) {
       const ok = await new Promise<boolean>((resolve) => setUnlockAsk({ resolve }))
       if (!ok) {
@@ -557,6 +592,8 @@ export function StudioApp() {
       return null
     })
     if (!selection) {
+      sessionKeyRef.current = null
+      sessionRestoredRef.current = null
       setTabs((current) => current.length ? current : [queryTab()])
       return
     }
@@ -593,9 +630,22 @@ export function StudioApp() {
     if (selection.kind === 'saved') {
       saveStudioLayout({ activeConnectionId: selection.id, ...(restored ? {} : { draft: '' }) })
     }
-    const nextTabs = [queryTab(restored || undefined, false)]
+    const sessionKey = selection.kind === 'saved'
+      ? `saved:${selection.id}`
+      : `local:${currentLocal?.opfsId ?? selection.name}`
+    const storedSession = loadStudioSession(sessionKey)
+    const nextTabs: StudioTabState[] = []
+    for (const entry of storedSession?.tabs ?? []) {
+      if (entry.kind === 'query') nextTabs.push(queryTab(entry.sql || undefined, false))
+      else if (entry.kind === 'tools' || entry.kind === 'erd') nextTabs.push({ id: nextTabId(), kind: entry.kind })
+      else if (entry.table) nextTabs.push({ id: nextTabId(), kind: entry.kind, table: entry.table })
+    }
+    if (nextTabs.length === 0) nextTabs.push(queryTab(restored || undefined, false))
+    sessionKeyRef.current = sessionKey
+    sessionRestoredRef.current = sessionKey
     setTabs(nextTabs)
-    setActiveTabId(nextTabs[0]!.id)
+    const restoredIndex = Math.min(storedSession?.activeIndex ?? 0, nextTabs.length - 1)
+    setActiveTabId(nextTabs[restoredIndex]!.id)
     void reloadSchema(next)
     return () => {
       next.close()
@@ -746,6 +796,7 @@ export function StudioApp() {
       await deleteConnection(connection.id)
       forgetConnectionMetadata(connection.id)
       clearLocalQueryStorage(connection.id)
+      clearStudioSession(`saved:${connection.id}`)
       if (connection.id in guards) {
         const next = { ...guards }
         delete next[connection.id]
@@ -814,6 +865,10 @@ export function StudioApp() {
         ...(result.handle ? { handle: result.handle } : {}),
       })
       setSelection((active) => (active?.kind === 'local' ? { ...active, name: next.name } : active))
+      // Save As changes the persistence identity, so the next visit must find the session there.
+      const nextSessionKey = `local:${result.opfsId ?? next.name}`
+      sessionKeyRef.current = nextSessionKey
+      sessionRestoredRef.current = nextSessionKey
     }
     const recent: LocalSqliteRecent = {
       id: result.id,
@@ -1104,7 +1159,7 @@ export function StudioApp() {
           {...(tab.initialSql !== undefined ? { initialSql: tab.initialSql } : {})}
           {...(tab.initialDirty !== undefined ? { initialDirty: tab.initialDirty } : {})}
           active={active}
-          writesBlocked={Boolean((guard.readOnly && !unlocked) || guard.production)}
+          writesBlocked={sessionReadOnly || Boolean((guard.readOnly && !unlocked) || guard.production)}
           onDraftChange={draftHandlerFor(tab.id, connectionId)}
           onDraftStateChange={queryStateHandlerFor(tab.id)}
           onSchemaChanged={() => void reloadSchema(driver)}
@@ -1117,6 +1172,14 @@ export function StudioApp() {
     }
     if (tab.kind === 'data') {
       if (!table) {
+        if (schema === null || schemaLoading) {
+          return (
+            <div className="flex h-full items-center justify-center gap-2 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+              <Loader2 size={14} className="animate-spin" />
+              {t('development.database.app.connecting')}
+            </div>
+          )
+        }
         return (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-[var(--text-tertiary)]">
             <Table2 size={28} className="opacity-40" />
@@ -1387,6 +1450,19 @@ export function StudioApp() {
             <Bot size={14} />
           </IconButton>
         </Tooltip>
+        {selection && (
+          <Tooltip label={t(sessionReadOnly ? 'development.database.app.read_only_on' : 'development.database.app.read_only_off')}>
+            <IconButton
+              label={t(sessionReadOnly ? 'development.database.app.read_only_on' : 'development.database.app.read_only_off')}
+              size="sm"
+              active={sessionReadOnly}
+              aria-pressed={sessionReadOnly}
+              onClick={() => setSessionReadOnly((value) => !value)}
+            >
+              {sessionReadOnly ? <Lock size={14} /> : <Unlock size={14} />}
+            </IconButton>
+          </Tooltip>
+        )}
         {!isSmall && selection && (
           <span className="max-w-48 truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">
             {selection.kind === 'local' ? selection.name : activeSaved?.name}

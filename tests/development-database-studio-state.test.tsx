@@ -33,7 +33,9 @@ vi.mock('../src/client/features/chat/AssistantDock', () => ({
 }))
 
 vi.mock('../src/client/features/development/database/QueryTab', () => ({
-  QueryTab: () => <div data-testid="query-tab" />,
+  QueryTab: ({ writesBlocked }: { writesBlocked?: boolean }) => (
+    <div data-testid="query-tab" data-writes-blocked={writesBlocked ? 'true' : 'false'} />
+  ),
 }))
 
 vi.mock('../src/client/components/overlay', async (importOriginal) => ({
@@ -183,6 +185,7 @@ async function openAlpha(): Promise<void> {
 }
 
 beforeEach(async () => {
+  localStorage.clear()
   state.connections = [connection('0123456789abcdefghjkmnpqrs', 'Alpha'), connection('0123456789abcdefghjkmnpqrst', 'Beta')]
   state.pending.clear()
   state.confirm.mockReset().mockResolvedValue(true)
@@ -267,6 +270,27 @@ describe('StudioApp schema requests', () => {
     await settle()
     expect(state.confirm).toHaveBeenCalledTimes(2)
     expect(document.querySelector('[data-testid="data-table"]')).toBeNull()
+  })
+
+  it('restores the saved tab strip when a connection is opened again', async () => {
+    localStorage.setItem(`inkstone.development.database.session.saved:${state.connections[0]!.id}`, JSON.stringify({
+      tabs: [{ kind: 'data', table: 'items' }, { kind: 'query', sql: 'select 1' }],
+      activeIndex: 0,
+    }))
+    await openAlpha()
+    expect(document.querySelectorAll('[role="tab"]')).toHaveLength(2)
+    expect(document.querySelector('[data-testid="data-table"]')).toBeTruthy()
+  })
+
+  it('marks query writes blocked while the session read-only lock is on', async () => {
+    await openAlpha()
+    expect(document.querySelector('[data-testid="query-tab"]')?.getAttribute('data-writes-blocked')).toBe('false')
+    act(() => button(t('development.database.app.read_only_off')).click())
+    await settle()
+    expect(document.querySelector('[data-testid="query-tab"]')?.getAttribute('data-writes-blocked')).toBe('true')
+    act(() => button(t('development.database.app.read_only_on')).click())
+    await settle()
+    expect(document.querySelector('[data-testid="query-tab"]')?.getAttribute('data-writes-blocked')).toBe('false')
   })
 
   it('does not switch connections with a dirty data tab until discard is confirmed', async () => {

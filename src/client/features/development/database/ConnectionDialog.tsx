@@ -54,6 +54,7 @@ import {
   type LocalSqliteRecent,
 } from './drivers'
 import { databaseCapabilitySummary } from './capability-text'
+import { recordConnectionHealth } from './connection-metadata'
 
 type ConnectionType = 'd1' | 'turso' | 'sqlite'
 
@@ -544,9 +545,11 @@ export function ConnectionDialog({
             ...(tursoToken.trim() ? { secret: tursoToken.trim() } : {}),
           })
       if (request !== testRequestSeq.current || revision !== formRevision.current) return
+      if (editing) recordConnectionHealth(editing.id, { ok: true, latencyMs: result.latencyMs })
       setTestResult({ ok: true, text: t('development.database.conn.test_ok', { ms: result.latencyMs }) })
     } catch (error) {
       if (request !== testRequestSeq.current || revision !== formRevision.current) return
+      if (editing) recordConnectionHealth(editing.id, { ok: false, latencyMs: null })
       setTestResult({ ok: false, text: t('development.database.conn.test_failed', { message: describeError(error) }) })
     } finally {
       if (request === testRequestSeq.current && revision === formRevision.current) setTesting(false)

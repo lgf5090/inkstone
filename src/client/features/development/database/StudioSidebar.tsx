@@ -41,7 +41,17 @@ import { Modal, Menu, Tooltip } from '../../../components/overlay'
 import { GuardPanel } from './GuardPanel'
 import { getDatabaseCapabilities, type LocalSqliteRecent } from './drivers'
 import { databaseCapabilitySummary } from './capability-text'
-import { readJsonPreference, writeJsonPreference } from './preferences'
+import {
+  CONNECTION_COLORS,
+  CONNECTION_ENVIRONMENT_MAX_CHARS,
+  CONNECTION_GROUP_MAX_CHARS,
+  CONNECTION_HEALTH_EVENT,
+  metadataFor,
+  readConnectionMetadata,
+  writeConnectionMetadata,
+  type ConnectionColor,
+  type ConnectionMetadataMap,
+} from './connection-metadata'
 import type { ConnectionGuard } from './guards'
 import { consumePendingStudioObjectLocation, STUDIO_OBJECT_LOCATION_EVENT, type StudioObjectLocation, type StudioSelection } from './types'
 
@@ -102,28 +112,13 @@ export interface StudioSidebarProps {
   collapsible?: boolean
 }
 
-const CONNECTION_METADATA_STORAGE_KEY = 'inkstone.development.database.connection-metadata.v1'
-const CONNECTION_COLORS = ['accent', 'success', 'warning', 'danger'] as const
 const CONNECTION_COLOR_LABEL = {
   accent: 'development.database.connection.color_accent',
   success: 'development.database.connection.color_success',
   warning: 'development.database.connection.color_warning',
   danger: 'development.database.connection.color_danger',
 } as const
-const CONNECTION_GROUP_MAX_CHARS = 80
-const CONNECTION_ENVIRONMENT_MAX_CHARS = 40
 const SIDEBAR_OBJECT_LIMIT = 60
-
-type ConnectionColor = (typeof CONNECTION_COLORS)[number]
-
-interface ConnectionMetadata {
-  group: string
-  color: ConnectionColor
-  environment: string
-  lastUsedAt: number
-}
-
-type ConnectionMetadataMap = Record<string, ConnectionMetadata>
 
 interface ConnectionMetadataDraft {
   connection: DatabaseConnectionView
@@ -134,52 +129,6 @@ interface ConnectionMetadataDraft {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function metadataText(value: unknown, max: number): string {
-  return typeof value === 'string' ? value.trim().slice(0, max) : ''
-}
-
-function readConnectionMetadata(): ConnectionMetadataMap {
-  const parsed = readJsonPreference<unknown>(CONNECTION_METADATA_STORAGE_KEY, {})
-  if (!isRecord(parsed)) return {}
-  const next: ConnectionMetadataMap = Object.create(null) as ConnectionMetadataMap
-  for (const [id, value] of Object.entries(parsed)) {
-    if (!id || id.length > 200 || !isRecord(value)) continue
-    const color = CONNECTION_COLORS.find((candidate) => candidate === value.color) ?? 'accent'
-    const lastUsedAt = typeof value.lastUsedAt === 'number' && Number.isFinite(value.lastUsedAt)
-      ? Math.max(0, Math.floor(value.lastUsedAt))
-      : 0
-    next[id] = {
-      group: metadataText(value.group, CONNECTION_GROUP_MAX_CHARS),
-      color,
-      environment: metadataText(value.environment, CONNECTION_ENVIRONMENT_MAX_CHARS),
-      lastUsedAt,
-    }
-  }
-  return next
-}
-
-function writeConnectionMetadata(metadata: ConnectionMetadataMap): void {
-  writeJsonPreference(CONNECTION_METADATA_STORAGE_KEY, metadata)
-}
-
-/** Drops sidebar-only metadata when the server connection is deleted. */
-export function forgetConnectionMetadata(id: string): void {
-  const metadata = readConnectionMetadata()
-  if (!(id in metadata)) return
-  delete metadata[id]
-  writeConnectionMetadata(metadata)
-}
-
-function metadataFor(connection: DatabaseConnectionView, metadata: ConnectionMetadataMap): ConnectionMetadata {
-  const stored = metadata[connection.id]
-  return {
-    group: stored?.group ?? '',
-    color: stored?.color ?? 'accent',
-    environment: stored?.environment || (connection.production ? 'production' : 'development'),
-    lastUsedAt: stored?.lastUsedAt ?? 0,
-  }
 }
 
 function isStudioObjectLocation(value: unknown): value is StudioObjectLocation {
@@ -406,6 +355,22 @@ function ConnectionItem({
                 <Clock size={10} role="img" aria-label={new Date(metadata.lastUsedAt).toLocaleString()} />
               </span>
             )}
+            {metadata.health && (
+              <span
+                className="flex shrink-0 items-center gap-0.5"
+                title={t('development.database.connection.health_title', { time: new Date(metadata.health.at).toLocaleString() })}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn('size-1.5 rounded-full', metadata.health.ok ? 'bg-[var(--success)]' : 'bg-[var(--danger)]')}
+                />
+                <span className={cn('tabular-nums', metadata.health.ok ? 'text-[var(--text-tertiary)]' : 'text-[var(--danger)]')}>
+                  {metadata.health.ok && metadata.health.latencyMs !== null
+                    ? `${metadata.health.latencyMs}ms`
+                    : t('development.database.connection.health_failed')}
+                </span>
+              </span>
+            )}
           </span>
         </span>
       </button>
@@ -614,9 +579,16 @@ export function StudioSidebar(props: StudioSidebarProps) {
         color: current[activeConnection.id]?.color ?? 'accent',
         environment: current[activeConnection.id]?.environment ?? '',
         lastUsedAt: Date.now(),
+        health: current[activeConnection.id]?.health ?? null,
       },
     }))
   }, [activeConnection])
+
+  useEffect(() => {
+    const refresh = () => setConnectionMetadata(readConnectionMetadata())
+    window.addEventListener(CONNECTION_HEALTH_EVENT, refresh)
+    return () => window.removeEventListener(CONNECTION_HEALTH_EVENT, refresh)
+  }, [])
 
   useEffect(() => {
     if (loading || connectionsError) return
