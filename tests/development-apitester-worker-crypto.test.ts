@@ -56,9 +56,8 @@ describe('API Tester worker crypto', () => {
   it('round-trips a workspace state and refuses it under another workspace id', async () => {
     const workspaceId = newApiTesterId()
     const data = { version: 1, nodes: [{ id: 'n1', name: 'probe' }] }
-    const { ciphertext, gzipBytes } = await sealState(env, workspaceId, data)
+    const ciphertext = await sealState(env, workspaceId, data)
     expect(ciphertext.length).toBeGreaterThan(0)
-    expect(gzipBytes).toBeGreaterThan(0)
 
     await expect(openState(env, workspaceId, ciphertext)).resolves.toEqual(data)
     await expect(openState(env, newApiTesterId(), ciphertext)).rejects.toMatchObject({ status: 502 })

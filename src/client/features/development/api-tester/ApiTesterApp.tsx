@@ -261,7 +261,6 @@ export function ApiTesterApp() {
       <MockGeneratorDialog open={dialog === 'mock'} onClose={() => setDialog(null)} />
       <TagManagerHost open={dialog === 'tags'} onClose={() => setDialog(null)} />
       <CollectionRunner open={runnerFolder !== null} folder={runnerFolder} onClose={() => setRunnerFolder(null)} />
-      <span className="sr-only" data-dialog={dialog ?? ''} />
     </div>
   )
 }

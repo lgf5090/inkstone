@@ -32753,6 +32753,9 @@ const allowed = new Map([
     "// Text with a colon is written as an address, so a reading that fails is not a name anyone owns.",
     "/**\n * A label written as a number: decimal, `0x` hexadecimal, or decimal with leading zeros, which is octal.\n *\n * This shape test is deliberately looser than `ipv4Label`, the one that decides what a number means: a\n * label like `018` or `999` is still somebody writing an address, and a host whose every label is a number\n * cannot end in a zone name, so judging the whole thing as an address costs no real provider anything.\n */",
     "/**\n * Zones that answer an arbitrary address from the name itself: `127.0.0.1.nip.io` is a loopback A\n * record, and a hostname that later repoints one is a DNS-rebinding path this runtime cannot check at\n * connect time. They are refused as provider addresses rather than trusted as configured domains.\n */",
+    "// Multicast never names a single host, and the transition ranges carry an IPv4 the guard would",
+    "// otherwise have to decode: 6to4 (2002::/16) embeds it in words 1-2, Teredo (2001::/32) in the",
+    "// last two. Both are refused outright rather than decoded.",
   ]],
   ["src/shared/assistant-icons.ts", [
     "/**\n * What a provider or a model wears in a list.\n *\n * Four kinds of mark share one string so a row can carry exactly one answer: a built-in brand, an emoji,\n * a Lucide name, or an uploaded image as a data URL. `brand:` and `lucide:` are closed sets — the picker\n * can only choose what this file names, and the server validates against the same list. An emoji is\n * whatever the reader picked. An upload is a small image the browser has already cropped and scaled, so\n * the server only has to check that the string is one of the three image types and short enough to be a\n * row rather than a file store.\n */",
@@ -48659,6 +48662,8 @@ const allowed = new Map([
   ]],
   ["tests/ai-proxy-guard.test.ts", [
     "/**\n * The one predicate every relay asks before it points a request at an address the account configured.\n *\n * What is decided here is the text of an address, so the spellings are the whole test: `2130706433` is\n * `127.0.0.1`, `0x7f000001` is `127.0.0.1`, and an IPv6 literal carries the same address in words that\n * only look unlike it. A public host and a public number have to stay allowed, or the guard is a way of\n * breaking the product rather than a guard.\n */",
+    "// Multicast, 6to4 and Teredo: never a single public host, and the transition ranges carry an",
+    "// IPv4 inside them.",
   ]],
   ["tests/ai-proxy-route.test.ts", [
     "// workerd has no `redirect: 'error'`, so the relay must ask for 'manual' and read the status.",

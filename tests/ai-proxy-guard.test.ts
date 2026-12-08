@@ -28,6 +28,9 @@ describe('a literal IP, in every spelling that names one', () => {
       '172.16.0.1', '172.31.255.255', '192.168.1.9', '192.0.0.1', '100.64.0.1', '100.127.255.255',
       '198.18.0.1', '198.19.1.1', '224.0.0.1', '255.255.255.255', '::', '[::]', 'fd00::1', 'fc00::1',
       'fe80::1', 'febf::1', '::ffff:a9fe:a9fe', '::ffff:169.254.169.254',
+      // Multicast, 6to4 and Teredo: never a single public host, and the transition ranges carry an
+      // IPv4 inside them.
+      'ff02::1', 'ff00::', '2002:7f00:1::1', '2002:a9fe:a9fe::', '2001:0:4136:e378:8000:63bf:3fff:fdd2',
     ]) {
       expect(isBlockedTarget(host), host).toBe(true)
     }

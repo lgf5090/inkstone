@@ -45,7 +45,7 @@ function SearchField({
   )
 }
 
-export function CollectionsPanelBase({
+function CollectionsPanelBase({
   compact,
   onOpenTagManager,
   onRunCollection,

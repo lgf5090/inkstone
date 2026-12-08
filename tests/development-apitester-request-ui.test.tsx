@@ -214,14 +214,9 @@ describe('API Tester request builder', () => {
     expect(name.className).toContain('focus:shadow-[var(--shadow-ring-focus)]')
   })
 
-  it('edits the request name and selects it for a new request', () => {
-    const onNameFocusDone = vi.fn()
-    const { view, state } = renderBuilder(nodeWith(), { autoFocusName: true, onNameFocusDone })
+  it('edits the request name', () => {
+    const { view, state } = renderBuilder(nodeWith())
     const name = byPlaceholder<HTMLInputElement>(view.container, t('development.apitester.request_name_placeholder'))
-    expect(document.activeElement).toBe(name)
-    expect(name.selectionStart).toBe(0)
-    expect(name.selectionEnd).toBe(name.value.length)
-    expect(onNameFocusDone).toHaveBeenCalledTimes(1)
     setText(name, 'Renamed request')
     expect(state().name).toBe('Renamed request')
   })

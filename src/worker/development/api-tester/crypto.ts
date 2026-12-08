@@ -26,7 +26,7 @@ function decodeJson<T>(blob: string, what: string): T {
   }
 }
 
-export async function sealState(env: Env, workspaceId: string, data: unknown): Promise<{ ciphertext: string; gzipBytes: number }> {
+export async function sealState(env: Env, workspaceId: string, data: unknown): Promise<string> {
   const json = JSON.stringify(data)
   const bytes = utf8(json)
   if (bytes.byteLength > STATE_JSON_MAX_BYTES) {
@@ -40,7 +40,7 @@ export async function sealState(env: Env, workspaceId: string, data: unknown): P
   if (blob.length > STATE_BLOB_MAX_CHARS) {
     throw new ApiError(413, 'apitester_state_too_large', 'The API Tester state is too large to store safely')
   }
-  return { ciphertext: await encryptApiTesterState(env, workspaceId, blob), gzipBytes: compressed.byteLength }
+  return encryptApiTesterState(env, workspaceId, blob)
 }
 
 export async function openState<T>(env: Env, workspaceId: string, ciphertext: string): Promise<T> {

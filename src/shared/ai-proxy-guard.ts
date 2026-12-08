@@ -167,6 +167,12 @@ export function isBlockedTarget(hostname: string): boolean {
     if (words.every((word) => word === 0)) return true
     if ((words[0]! & 0xfe00) === 0xfc00) return true
     if ((words[0]! & 0xffc0) === 0xfe80) return true
+    // Multicast never names a single host, and the transition ranges carry an IPv4 the guard would
+    // otherwise have to decode: 6to4 (2002::/16) embeds it in words 1-2, Teredo (2001::/32) in the
+    // last two. Both are refused outright rather than decoded.
+    if ((words[0]! & 0xff00) === 0xff00) return true
+    if (words[0] === 0x2002) return true
+    if (words[0] === 0x2001 && words[1] === 0) return true
     const embedded = embeddedIpv4(words)
     return embedded ? isBlockedIpv4(embedded) : false
   }

@@ -40,7 +40,6 @@ function expandVariable(
   stack: ReadonlySet<string>,
 ): string {
   if (depth >= MAX_VARIABLE_DEPTH) return raw
-  VARIABLE_PATTERN.lastIndex = 0
   return raw.replace(VARIABLE_PATTERN, (match, name: string) => {
     const key = name.trim()
     const dynamic = DYNAMIC_FNS[key]

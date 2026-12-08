@@ -151,7 +151,7 @@ developmentApiTesterRoutes.put('/state', async (c) => {
   }
   await assertWorkspace(c.env.DB, userId, input.workspaceId)
   const sealed = await sealState(c.env, input.workspaceId, input.data)
-  const result = await saveState(c.env.DB, userId, input.workspaceId, sealed.ciphertext, input.rev)
+  const result = await saveState(c.env.DB, userId, input.workspaceId, sealed, input.rev)
   return c.json(result)
 })
 

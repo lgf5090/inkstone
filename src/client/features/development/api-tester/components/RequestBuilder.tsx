@@ -62,8 +62,6 @@ export interface RequestBuilderProps {
   onCancel?: () => void
   onChange: (patch: Partial<CollectionNode>) => void
   onSend: () => void
-  autoFocusName?: boolean
-  onNameFocusDone?: () => void
 }
 
 export function RequestBuilder({
@@ -74,8 +72,6 @@ export function RequestBuilder({
   onCancel,
   onChange,
   onSend,
-  autoFocusName,
-  onNameFocusDone,
 }: RequestBuilderProps) {
   const request = node.request ?? defaultRequest()
   const kind = node.kind ?? 'rest'
@@ -90,7 +86,6 @@ export function RequestBuilder({
   const tagPanelRef = useRef<HTMLDivElement | null>(null)
   const methodTriggerRef = useRef<HTMLButtonElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const focusedNameFor = useRef<string | null>(null)
   const nodeRef = useRef(node)
   const onChangeRef = useRef(onChange)
 
@@ -105,16 +100,6 @@ export function RequestBuilder({
     nodeRef.current = node
     onChangeRef.current = onChange
   })
-
-  useEffect(() => {
-    if (!autoFocusName || focusedNameFor.current === node.id) return
-    const input = nameInputRef.current
-    if (!input) return
-    focusedNameFor.current = node.id
-    input.focus()
-    input.select()
-    onNameFocusDone?.()
-  }, [autoFocusName, node.id, onNameFocusDone])
 
   useEffect(() => {
     setCurlWarnings([])

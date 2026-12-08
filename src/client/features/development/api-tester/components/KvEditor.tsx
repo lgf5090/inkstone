@@ -15,7 +15,6 @@ export function KvEditor({
   onChange,
   keyPlaceholder,
   valuePlaceholder,
-  showCheckbox = true,
   variables = [],
   allowFile = false,
   onFileRemoved,
@@ -24,7 +23,6 @@ export function KvEditor({
   onChange: (items: KeyValue[]) => void
   keyPlaceholder?: string
   valuePlaceholder?: string
-  showCheckbox?: boolean
   variables?: readonly AutocompleteVariable[]
   /** form-data fields may point at an uploaded file instead of a text value. */
   allowFile?: boolean
@@ -101,14 +99,12 @@ export function KvEditor({
       )}
       {items.map((item, index) => (
         <div key={item.id} className="flex items-center gap-1.5">
-          {showCheckbox && (
-            <Checkbox
-              checked={item.enabled}
-              onChange={(enabled) => update(item.id, { enabled })}
-              ariaLabel={`${t('development.apitester.enabled')} ${index + 1}`}
-              className="shrink-0"
-            />
-          )}
+          <Checkbox
+            checked={item.enabled}
+            onChange={(enabled) => update(item.id, { enabled })}
+            ariaLabel={`${t('development.apitester.enabled')} ${index + 1}`}
+            className="shrink-0"
+          />
           <VariableAutocomplete
             value={item.key}
             variables={variables}

@@ -24,7 +24,7 @@ export interface ResponseBodyShape {
 const PREVIEW_CSP =
   `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'">`
 
-export function previewDocument(html: string): string {
+function previewDocument(html: string): string {
   return `${PREVIEW_CSP}${html}`
 }
 
