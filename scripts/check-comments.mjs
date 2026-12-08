@@ -42579,10 +42579,10 @@ const allowed = new Map([
     "// The rows still go: an expired file is unreachable either way, and an object R2 refuses to",
     "// delete now is a lifecycle-rule problem rather than a reason to keep serving it.",
     "/** The bytes of a file the caller owns, for a relay request body. */",
-    "/** Removes uploaded objects and rows for a workspace that is being deleted. Best effort by design. */",
     "// One conditional INSERT is the quota decision: checking the count and the sum in the same",
     "// statement keeps two concurrent uploads from both passing the old read-then-write check.",
     "/**\n * Seals the bytes an object is stored under, and opens them again.\n *\n * A file can be a workspace export or a response body, both of which routinely carry tokens, and R2\n * keeps them in the clear. The object is sealed here with a key of its own, and only that key goes to\n * the vault — so the vault still sees a tiny request while an eight-megabyte upload is encrypted at\n * rest. The sealed form is `v1~<base64(iv)>~<vault-sealed key>~<base64(ciphertext)>`, so the object\n * carries everything it needs to be opened again and no column has to remember the key.\n */",
+    "/**\n * Removes uploaded objects and rows for a workspace that is being deleted. Best effort by design.\n *\n * A state may name thousands of file ids, and one query plus one delete per id is a subrequest\n * budget the request cannot survive. The rows are read and deleted in one statement each, the\n * objects in one R2 call, and the list is capped at what a reader can actually own — anything past\n * the cap expires on its own rather than being chased here.\n */",
   ]],
   ["src/worker/development/api-tester/oauth.ts", [
     "/** OAuth token endpoints answer quickly; a hung one must not hold the Worker open. */",
@@ -45310,6 +45310,9 @@ const allowed = new Map([
   ["src/worker/routes/development-api-tester.ts", [
     "// A state that cannot be opened is still deletable; its objects will expire on their own.",
     "// Decrypt in small batches: opening a hundred rows at once would burst the credential vault.",
+    "// The files go first: a failure after the workspace row is gone would leave objects nothing points",
+    "// at, and the reader would never learn which ones. The cleanup itself runs after the response so a",
+    "// large state does not hold the request open.",
   ]],
   ["src/worker/routes/development-certhub.ts", [
     "// A disabled provider is skipped by auto-binding and refused on explicit binding; enabling it makes",
@@ -51000,6 +51003,10 @@ const allowed = new Map([
   ]],
   ["tests/development-apitester-export-cost.test.tsx", [
     "// Only the store's own bookkeeping may serialise; the workspace dump must not be built.",
+  ]],
+  ["tests/development-apitester-file-cleanup.test.ts", [
+    "// The owned row was not in the capped prefix, so it survives; the point is that the call stayed",
+    "// bounded rather than issuing one query per id in the flood.",
   ]],
   ["tests/development-apitester-files.test.ts", [
     "// The object is sealed: an export or a response body routinely carries tokens, and R2 keeps",

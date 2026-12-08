@@ -77,10 +77,19 @@ async function call(method: string, path: string, body?: unknown): Promise<Respo
     headers['content-type'] = 'application/json'
     payload = JSON.stringify(body)
   }
-  return await app.fetch(
+  const pending: Promise<unknown>[] = []
+  const executionCtx = {
+    waitUntil: (promise: Promise<unknown>) => { pending.push(promise) },
+    passThroughOnException: () => {},
+    props: {},
+  } as unknown as ExecutionContext
+  const response = await app.fetch(
     new Request(`http://localhost/api/development/api-tester${path}`, { method, headers, body: payload }),
     env,
+    executionCtx,
   )
+  await Promise.allSettled(pending)
+  return response
 }
 
 async function workspacesOf(): Promise<Workspace[]> {

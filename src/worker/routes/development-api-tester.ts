@@ -98,8 +98,11 @@ developmentApiTesterRoutes.delete('/workspaces/:id', async (c) => {
     }
   }
 
+  // The files go first: a failure after the workspace row is gone would leave objects nothing points
+  // at, and the reader would never learn which ones. The cleanup itself runs after the response so a
+  // large state does not hold the request open.
+  c.executionCtx.waitUntil(deleteOwnedFiles(c.env, userId, fileIds))
   const workspaces = await deleteWorkspace(c.env.DB, userId, workspaceId)
-  await deleteOwnedFiles(c.env, userId, fileIds)
   return c.json(workspaces)
 })
 

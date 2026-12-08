@@ -167,10 +167,12 @@ function toFileView(row: FileRow): ApiTesterFile {
   }
 }
 
+const FILE_COLUMNS = 'id, kind, name, content_type, size, r2_key, created_at, expires_at'
+
 function findFileRow(db: D1Database, userId: string, id: string): Promise<FileRow | null> {
   return db
     .prepare(
-      `SELECT id, kind, name, content_type, size, r2_key, created_at, expires_at
+      `SELECT ${FILE_COLUMNS}
          FROM development_apitester_files
         WHERE user_id = ? AND id = ?`,
     )
@@ -378,27 +380,44 @@ fileRoutes.delete('/files/:id', async (c) => {
   return c.json({ ok: true })
 })
 
-/** Removes uploaded objects and rows for a workspace that is being deleted. Best effort by design. */
+/**
+ * Removes uploaded objects and rows for a workspace that is being deleted. Best effort by design.
+ *
+ * A state may name thousands of file ids, and one query plus one delete per id is a subrequest
+ * budget the request cannot survive. The rows are read and deleted in one statement each, the
+ * objects in one R2 call, and the list is capped at what a reader can actually own — anything past
+ * the cap expires on its own rather than being chased here.
+ */
 export async function deleteOwnedFiles(env: Env, userId: string, fileIds: readonly string[]): Promise<void> {
-  if (fileIds.length === 0) return
+  const ids = fileIds.slice(0, MAX_FILES_PER_USER)
+  if (ids.length === 0) return
+  const placeholders = ids.map((_, index) => `?${index + 2}`).join(', ')
+  let rows: FileRow[]
+  try {
+    const { results } = await env.DB
+      .prepare(`SELECT ${FILE_COLUMNS} FROM development_apitester_files WHERE user_id = ?1 AND id IN (${placeholders})`)
+      .bind(userId, ...ids)
+      .all<FileRow>()
+    rows = results
+  } catch (error) {
+    console.warn('[inkstone] Listing a deleted workspace file rows failed:', error)
+    return
+  }
+  if (rows.length === 0) return
+  try {
+    await env.DB
+      .prepare(`DELETE FROM development_apitester_files WHERE user_id = ?1 AND id IN (${placeholders})`)
+      .bind(userId, ...ids)
+      .run()
+  } catch (error) {
+    console.warn('[inkstone] Removing a deleted workspace file rows failed:', error)
+  }
   const bucket = env.FILES
-  for (const id of fileIds) {
-    const row = await findFileRow(env.DB, userId, id)
-    if (!row) continue
-    try {
-      await env.DB.prepare('DELETE FROM development_apitester_files WHERE user_id = ? AND id = ?')
-        .bind(userId, id)
-        .run()
-    } catch (error) {
-      console.warn('[inkstone] Removing a deleted workspace file row failed:', error)
-    }
-    if (bucket) {
-      try {
-        await bucket.delete(row.r2_key)
-      } catch (error) {
-        console.warn('[inkstone] Removing a deleted workspace file object failed:', error)
-      }
-    }
+  if (!bucket) return
+  try {
+    await bucket.delete(rows.map((row) => row.r2_key))
+  } catch (error) {
+    console.warn('[inkstone] Removing deleted workspace file objects failed:', error)
   }
 }
 
