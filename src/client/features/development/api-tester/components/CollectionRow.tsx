@@ -52,6 +52,7 @@ export function CollectionRow({
   onMove,
   onReorder,
   onRunCollection,
+  onExportCurl,
   tabbableId,
 }: {
   node: CollectionNode
@@ -77,6 +78,7 @@ export function CollectionRow({
   onMove: (id: string, parentId: string | null) => void
   onReorder: (parentId: string | null, orderedIds: string[]) => void
   onRunCollection: (folder: CollectionNode) => void
+  onExportCurl: (folder: CollectionNode) => void
   /** The one row in the tree that answers to Tab; the rest are reached with the arrow keys. */
   tabbableId: string | null
 }) {
@@ -95,7 +97,7 @@ export function CollectionRow({
   const renameInputRef = useRef<HTMLInputElement>(null)
   const renameDoneRef = useRef(false)
 
-  const { dropPosition, dragHandlers } = useCollectionDrag({ node, allNodes, dragState, onReorder })
+  const { dropPosition, dragHandlers } = useCollectionDrag({ node, allNodes, dragState, onReorder, onMove })
 
   useEffect(() => {
     if (renameTarget !== node.id) return
@@ -148,6 +150,7 @@ export function CollectionRow({
     onMove,
     onReorder,
     onRunCollection,
+    onExportCurl,
   })
 
   const openContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -188,6 +191,7 @@ export function CollectionRow({
           active ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
           dropPosition === 'before' && 'shadow-[inset_0_2px_0_0_var(--accent)]',
           dropPosition === 'after' && 'shadow-[inset_0_-2px_0_0_var(--accent)]',
+          dropPosition === 'into' && 'ring-1 ring-[var(--accent)] ring-inset',
         )}
         style={{ paddingLeft: treeIndent(depth) + 2 }}
       >
@@ -340,6 +344,7 @@ export function CollectionRow({
               onMove={onMove}
               onReorder={onReorder}
               onRunCollection={onRunCollection}
+              onExportCurl={onExportCurl}
               tabbableId={tabbableId}
             />
           ))}

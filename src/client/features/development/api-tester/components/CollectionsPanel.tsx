@@ -10,7 +10,9 @@ import { t } from '../../../../lib/i18n'
 import { useApiTesterStore } from '../store'
 import { childrenOf, collectionMatches, collectionNodesOf, filterByTag, subtreeIds, tagCounts } from '../lib/tree'
 import type { CollectionDragState } from '../lib/collection-drag'
-import { tagPath } from '../lib/variables'
+import { activeVariables, tagPath } from '../lib/variables'
+import { collectionCurlScript, curlExportFileName } from '../lib/curl-export'
+import { downloadBlob } from '../lib/download'
 import { CollectionRow, type CollectionFolderOption } from './CollectionRow'
 import { CollectionsTagSection } from './CollectionsTagSection'
 import { SearchField } from './SearchField'
@@ -188,6 +190,12 @@ function CollectionsPanelBase({
 
   const duplicate = (id: string) => duplicateNode(id, t('development.apitester.copy_suffix'))
 
+  const exportCurl = (folder: CollectionNode) => {
+    const snapshot = useApiTesterStore.getState()
+    const script = collectionCurlScript(snapshot.state.nodes, folder, activeVariables(snapshot.state))
+    downloadBlob(curlExportFileName(folder.name), new Blob([script], { type: 'text/x-shellscript' }))
+  }
+
   const move = (id: string, parentId: string | null) => {
     moveNode(id, parentId)
     if (parentId) setExpanded((previous) => new Set(previous).add(parentId))
@@ -295,6 +303,7 @@ function CollectionsPanelBase({
               onMove={move}
               onReorder={(parentId, orderedIds) => reorderNodes(parentId, orderedIds)}
               onRunCollection={onRunCollection}
+              onExportCurl={exportCurl}
               tabbableId={tabbableId}
             />
           ))

@@ -8,6 +8,7 @@ import {
   Pencil,
   Play,
   Radio,
+  Terminal,
   Trash2,
   Webhook,
 } from 'lucide-react'
@@ -40,6 +41,7 @@ export function collectionMenuItems({
   onMove,
   onReorder,
   onRunCollection,
+  onExportCurl,
 }: {
   node: CollectionNode
   isFolder: boolean
@@ -54,6 +56,7 @@ export function collectionMenuItems({
   onMove: (id: string, parentId: string | null) => void
   onReorder: (parentId: string | null, orderedIds: string[]) => void
   onRunCollection: (folder: CollectionNode) => void
+  onExportCurl: (folder: CollectionNode) => void
 }): MenuItem[] {
   const moveSibling = (delta: -1 | 1) => {
     const target = siblings[siblingIndex + delta]
@@ -94,6 +97,7 @@ export function collectionMenuItems({
       { id: 'add-websocket', label: t('development.apitester.new_websocket'), icon: <Radio size={14} />, onSelect: () => onAdd('websocket', node.id) },
       { id: 'add-folder', label: t('development.apitester.new_folder'), icon: <FolderPlus size={14} />, onSelect: () => onAdd('folder', node.id) },
       { id: 'run', label: t('development.apitester.run_collection'), icon: <Play size={14} />, separatorBefore: true, onSelect: () => onRunCollection(node) },
+      { id: 'export-curl', label: t('development.apitester.export_curl'), icon: <Terminal size={14} />, onSelect: () => onExportCurl(node) },
     )
   }
   items.push({

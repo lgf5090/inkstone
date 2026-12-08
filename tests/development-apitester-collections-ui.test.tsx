@@ -120,6 +120,22 @@ function click(element: Element | null): void {
   })
 }
 
+/** Gives a row a measured box, which jsdom never does, so the drop zones can be aimed at. */
+function stubRect(element: HTMLElement, height: number): void {
+  element.getBoundingClientRect = () => ({
+    top: 0,
+    bottom: height,
+    height,
+    left: 0,
+    right: 0,
+    width: 0,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  }) as DOMRect
+}
+
+
 function setInput(input: HTMLInputElement | null, value: string): void {
   if (!input) throw new Error('missing input')
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
@@ -308,6 +324,78 @@ describe('CollectionsPanel', () => {
       'req-b',
       'req-a',
     ])
+  })
+
+  it('moves a dragged request into a folder dropped on its middle', () => {
+    installState()
+    const { container } = mount()
+    const from = row(container, 'req-health')
+    const folder = row(container, 'folder-products')
+    stubRect(folder, 40)
+
+    act(() => {
+      from.dispatchEvent(new MouseEvent('dragstart', { bubbles: true, cancelable: true }))
+    })
+    act(() => {
+      folder.dispatchEvent(new MouseEvent('dragover', { bubbles: true, cancelable: true, clientY: 20 }))
+    })
+    expect(folder.getAttribute('data-drop-position')).toBe('into')
+    act(() => {
+      folder.dispatchEvent(new MouseEvent('drop', { bubbles: true, cancelable: true, clientY: 20 }))
+    })
+
+    const nodes = useApiTesterStore.getState().state.nodes
+    expect(nodes.find((node) => node.id === 'req-health')?.parentId).toBe('folder-products')
+    expect(childrenOf(nodes, 'folder-products').map((node) => node.id)).toEqual(['req-list', 'req-health'])
+  })
+
+  it('refuses to drop a folder inside itself', () => {
+    installState()
+    const { container } = mount()
+    click(container.querySelector(`[data-node-id="folder-products"] [data-action="toggle-folder"]`))
+    const folder = row(container, 'folder-products')
+    const child = row(container, 'req-list')
+    stubRect(child, 40)
+
+    act(() => {
+      folder.dispatchEvent(new MouseEvent('dragstart', { bubbles: true, cancelable: true }))
+    })
+    act(() => {
+      child.dispatchEvent(new MouseEvent('dragover', { bubbles: true, cancelable: true, clientY: 20 }))
+    })
+    expect(child.getAttribute('data-drop-position')).toBeNull()
+    act(() => {
+      child.dispatchEvent(new MouseEvent('drop', { bubbles: true, cancelable: true, clientY: 20 }))
+    })
+
+    const nodes = useApiTesterStore.getState().state.nodes
+    expect(nodes.find((node) => node.id === 'folder-products')?.parentId).toBeNull()
+    expect(childrenOf(nodes, 'folder-products').map((node) => node.id)).toEqual(['req-list'])
+  })
+
+  it('moves a request out of a folder when dropped on a root sibling', () => {
+    installState()
+    const { container } = mount()
+    click(container.querySelector(`[data-node-id="folder-products"] [data-action="toggle-folder"]`))
+    const from = row(container, 'req-list')
+    const target = row(container, 'req-health')
+    stubRect(target, 40)
+
+    act(() => {
+      from.dispatchEvent(new MouseEvent('dragstart', { bubbles: true, cancelable: true }))
+    })
+    act(() => {
+      target.dispatchEvent(new MouseEvent('dragover', { bubbles: true, cancelable: true, clientY: 30 }))
+    })
+    expect(target.getAttribute('data-drop-position')).toBe('after')
+    act(() => {
+      target.dispatchEvent(new MouseEvent('drop', { bubbles: true, cancelable: true, clientY: 30 }))
+    })
+
+    const nodes = useApiTesterStore.getState().state.nodes
+    expect(nodes.find((node) => node.id === 'req-list')?.parentId).toBeNull()
+    expect(childrenOf(nodes, null).map((node) => node.id)).toEqual(['folder-products', 'req-health', 'req-list'])
+    expect(childrenOf(nodes, 'folder-products')).toHaveLength(0)
   })
 
   it('moves a request into a folder through the keyboard-reachable menu', () => {

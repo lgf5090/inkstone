@@ -314,6 +314,19 @@ describe('API Tester request builder', () => {
     expect(state().tests).toBe('pm.test("ok", () => pm.response.to.have.status(200))')
   })
 
+  it('previews the description as Markdown', () => {
+    const { view } = renderBuilder(nodeWith())
+    click(byTab(view.container, t('development.apitester.desc')))
+    const field = byPlaceholder<HTMLTextAreaElement>(view.container, t('development.apitester.desc_placeholder'))
+    setText(field, '## Usage\n\n- one')
+    click(byButtonText(view.container, t('development.apitester.preview')))
+    const preview = view.container.querySelector('[data-slot="apitester-description-preview"]')
+    expect(preview?.querySelector('h2')?.textContent).toBe('Usage')
+    expect(preview?.querySelector('li')?.textContent).toBe('one')
+    click(byButtonText(view.container, t('common.edit')))
+    expect(view.container.querySelector('[data-slot="apitester-description-preview"]')).toBeNull()
+  })
+
   it('uploads, replaces and removes a binary body through the API', async () => {
     const { view, state } = renderBuilder(nodeWith())
     click(byTab(view.container, t('development.apitester.body')))

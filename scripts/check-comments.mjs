@@ -7304,6 +7304,9 @@ const allowed = new Map([
   ["src/client/features/development/api-tester/components/CurlImportDialog.tsx", [
     "/** The parser returns codes, so the wording lives here and only here. */",
   ]],
+  ["src/client/features/development/api-tester/components/DescriptionPanel.tsx", [
+    "/** The description tab: a Markdown editor and the preview it promises. */",
+  ]],
   ["src/client/features/development/api-tester/components/EnvironmentDialog.tsx", [
     "// Opening the dialog starts on the active environment; later environment edits must not steal",
     "// the selection back from a newly created one.",
@@ -7478,7 +7481,11 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/api-tester/lib/collection-drag.ts", [
     "/** The drag in flight, shared between rows so only the dragged row and its drop target react. */",
-    "/**\r\n * Row reordering by drag: a row can only be dropped between its own siblings, so a drag never turns\r\n * into a move between folders (that is what the \"Move to\" submenu is for).\r\n */",
+    "/**\n * Row reordering by drag, within a parent and across folders.\n *\n * A folder row is a drop target in three zones: its edges order the folder among its siblings, the\n * middle moves the dragged node inside it. A request row only orders against its own siblings, so a\n * cross-folder drop always names the folder the row lives in. Every target is checked with the same\n * `canMove` the menu uses, which is what keeps a folder from being dropped inside itself.\n */",
+    "/** Which zone of the hovered row the pointer is in. */",
+    "// A row with no measured height tells nothing about where inside it the pointer is; moving into",
+    "// the folder is the only reading that still does what the reader asked.",
+    "// A drop that would put a folder inside itself, or below the depth ceiling, is not a target.",
   ]],
   ["src/client/features/development/api-tester/lib/collection-menu.tsx", [
     "/** The folder targets a row may be moved into; the caller filters out its own subtree. */",
@@ -7499,6 +7506,10 @@ const allowed = new Map([
     "// RFC 6265bis §5.4.7: `SameSite=None` without `Secure` is refused by every browser, so a jar that",
     "// keeps it would send a cookie the real client never would.",
   ]],
+  ["src/client/features/development/api-tester/lib/curl-export.ts", [
+    "/** A file name a shell script can be saved under without surprising the reader. */",
+    "/**\n * Every request under a folder as one pasteable shell script.\n *\n * The output is meant to be run, not read, so each request is preceded by the name it has in the\n * tree and the variables are resolved the same way the composer resolves them. A WebSocket node has\n * no cURL equivalent; it is named in a comment rather than silently left out.\n */",
+  ]],
   ["src/client/features/development/api-tester/lib/curl-parser.ts", [
     "/**\n * Small shell tokenizer: single quotes, double quotes, backslash escapes and `\\` line\n * continuations. It is not a complete POSIX shell parser, but it covers the commands produced by\n * browser developer tools and the common `curl` flags.\n */",
     "// Inside double quotes only $ ` \" \\ and newline are escapable; single quotes keep the backslash.",
@@ -7518,6 +7529,11 @@ const allowed = new Map([
     "// is told to pick the file. Silently sending `@/tmp/a.png` as text looked like it worked.",
     "// No argument: `-O` means \"write the body to a file named after the URL\". Treating it as one",
     "// swallowed the URL that followed and produced a request with no destination.",
+  ]],
+  ["src/client/features/development/api-tester/lib/description-markdown.ts", [
+    "/**\n * The request description is Markdown, and the editor's hint says so.\n *\n * This is deliberately not the note renderer: a description is documentation attached to a request,\n * so it gets headings, lists, code, tables and links, and nothing that needs a vault behind it. Raw\n * HTML is off, and the result is sanitized again — the description is imported with a workspace, so\n * it arrives from a file the reader may not have written.\n */",
+    "// A relative or scheme-less target would navigate the app itself away from the workspace; only a",
+    "// destination the reader can recognise is left clickable.",
   ]],
   ["src/client/features/development/api-tester/lib/download.ts", [
     "/**\n * Handing bytes to the reader as a file.\n *\n * Three surfaces download (a conflict copy, an import/export file, a response body, a run report), and\n * each had grown its own object-URL dance. The one rule that matters is the revoke: without it every\n * download pins the whole blob for the life of the page.\n */",
@@ -51198,6 +51214,9 @@ const allowed = new Map([
     "// The page hides with an unsaved edit, so a keepalive write goes out.",
     "// The server moved to rev 4 and the page comes back.",
     "// The next save must carry the revision the server actually has.",
+  ]],
+  ["tests/development-apitester-collections-ui.test.tsx", [
+    "/** Gives a row a measured box, which jsdom never does, so the drop zones can be aimed at. */",
   ]],
   ["tests/development-apitester-download.test.ts", [
     "// The anchor is taken out of the document even though nothing ever navigated to it.",

@@ -14,6 +14,7 @@ import { parseCurl } from '../lib/curl-parser'
 import { paramsFromUrl, urlFromParams } from '../lib/url-params'
 import { collectVarNames, type Variable } from '../lib/variables'
 import { AuthEditor } from './AuthEditor'
+import { DescriptionPanel } from './DescriptionPanel'
 import { KvEditor } from './KvEditor'
 import { RequestBodyEditor } from './RequestBodyEditor'
 import { RequestMetaBar } from './RequestMetaBar'
@@ -279,11 +280,8 @@ export function RequestBuilder({
         )}
 
         {activeTab === 'desc' && (
-          <ScriptField
+          <DescriptionPanel
             value={node.description ?? ''}
-            placeholder={t('development.apitester.desc_placeholder')}
-            label={t('development.apitester.desc')}
-            hint={t('development.apitester.desc_hint')}
             onChange={(value) => onChange({ description: value })}
           />
         )}
