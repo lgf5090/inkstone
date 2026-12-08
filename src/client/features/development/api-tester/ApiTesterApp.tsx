@@ -6,7 +6,7 @@ import { t } from '../../../lib/i18n'
 import { useBreakpoint } from '../../../lib/hooks'
 import { Empty, LoadingBlock } from '../../../components/feedback'
 import { Button } from '../../../components/primitives'
-import { Drawer } from '../../../components/overlay'
+import { Drawer, hasOpenLayer } from '../../../components/overlay'
 import { useApiTesterStore } from './store'
 import { sendActiveRequest } from './send'
 import { isSendShortcut } from './lib/shortcut'
@@ -79,8 +79,10 @@ export function ApiTesterApp() {
       const store = useApiTesterStore.getState()
       const node = store.state.nodes.find((entry) => entry.id === store.activeId)
       if (!node || node.type !== 'request' || node.kind === 'websocket' || !node.request) return
-      // A modal owns the keyboard while it is open; sending behind it would be a surprise.
-      if (document.querySelector('[role="dialog"]')) return
+      // A modal, drawer or menu owns the keyboard while it is open; sending behind one would be a
+      // surprise. `hasOpenLayer` reads the stack those overlays already keep, so a menu — which is
+      // `role="menu"`, not `role="dialog"` — is covered too.
+      if (hasOpenLayer()) return
       event.preventDefault()
       void sendActiveRequest()
     }
@@ -141,7 +143,11 @@ export function ApiTesterApp() {
             onReset={() => setCollectionWidth(260)}
           />
         )}
-        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div
+          role="region"
+          aria-label={t('development.apitester.request_workspace')}
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        >
           {loading || !loaded ? (
             <LoadingBlock label={t('development.apitester.loading')} />
           ) : loadError ? (
@@ -176,7 +182,7 @@ export function ApiTesterApp() {
               />
             </div>
           )}
-        </main>
+        </div>
       </div>
       <Drawer
         open={compact && collectionsOpen}

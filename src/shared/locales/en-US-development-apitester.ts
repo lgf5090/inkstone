@@ -238,6 +238,7 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.rename": "Rename",
   "development.apitester.request": "Request",
   "development.apitester.request_cancelled": "Request cancelled",
+  "development.apitester.request_workspace": "Request workspace",
   "development.apitester.request_name": "Request name",
   "development.apitester.request_name_placeholder": "Request name",
   "development.apitester.request_timeout": "Request timeout ({ms}ms)",

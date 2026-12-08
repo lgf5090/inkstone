@@ -238,6 +238,7 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.rename": "重命名",
   "development.apitester.request": "请求",
   "development.apitester.request_cancelled": "请求已取消",
+  "development.apitester.request_workspace": "请求工作区",
   "development.apitester.request_name": "请求名称",
   "development.apitester.request_name_placeholder": "请求名称",
   "development.apitester.request_timeout": "请求超时（{ms}ms）",
