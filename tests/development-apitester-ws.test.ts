@@ -213,7 +213,7 @@ describe('POST /ws-tickets', () => {
   })
 
   it('rejects handshake headers and header injection', async () => {
-    for (const key of ['Connection', 'Upgrade']) {
+    for (const key of ['Connection', 'Upgrade', 'Sec-WebSocket-Version', 'Sec-WebSocket-Protocol', 'Sec-WebSocket-Extensions', 'Sec-WebSocket-Key']) {
       const response = await call('POST', '/ws-tickets', {
         body: { url: SOCKET_URL, headers: [{ key, value: 'keep-alive' }] },
       })

@@ -42659,6 +42659,10 @@ const allowed = new Map([
     "/** How often a live socket renews the row that keeps it inside the per-user cap. */",
     "/**\n * Keeps a live socket inside the per-user cap.\n *\n * The cap counts rows whose expiry is still ahead, so a socket that outlives its first window would\n * stop being counted and the reader could open another eight. Renewing on activity is what keeps the\n * row — and therefore the cap — honest; the write is throttled so a chatty socket does not turn every\n * frame into a D1 round trip.\n */",
     "// The socket keeps working either way; the row still expires with the idle window.",
+    "// The platform composes the WebSocket handshake itself; a caller that names one of these would be",
+    "// negotiating a different protocol than the one this bridge speaks.",
+    "// The refusal carries a body nobody will read; leaving it open holds the connection and its",
+    "// memory until the runtime reclaims it.",
   ]],
   ["src/worker/development/certhub/acme/errors.ts", [
     "// An ApiError is the app's own verdict, not an ACME problem document: it carries `code` and",

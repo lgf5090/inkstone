@@ -42,6 +42,13 @@ const HOP_BY_HOP_HEADERS = new Set([
   'upgrade',
   'host',
   'content-length',
+  // The platform composes the WebSocket handshake itself; a caller that names one of these would be
+  // negotiating a different protocol than the one this bridge speaks.
+  'sec-websocket-key',
+  'sec-websocket-version',
+  'sec-websocket-protocol',
+  'sec-websocket-extensions',
+  'sec-websocket-accept',
 ])
 
 interface WsTicketPayload {
@@ -361,6 +368,9 @@ wsRoutes.get('/ws', async (c) => {
   const upstream = upstreamResponse.webSocket
   if (!upstream) {
     await releaseSession(c.env.DB, userId, sessionId)
+    // The refusal carries a body nobody will read; leaving it open holds the connection and its
+    // memory until the runtime reclaims it.
+    await upstreamResponse.body?.cancel().catch(() => undefined)
     console.warn('[inkstone] API tester WebSocket target refused the upgrade:', target.hostname, upstreamResponse.status)
     throw new ApiError(
       502,
