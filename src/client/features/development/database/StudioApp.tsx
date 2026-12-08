@@ -600,7 +600,7 @@ export function StudioApp() {
     return () => {
       next.close()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- selectionKey encodes the database identity
+    // selectionKey encodes the database identity; selection name changes must not rebuild the driver.
   }, [selectionKey, activeSaved?.type, notifyError, reloadSchema, initialLayout, cancelPendingDraft, cancelSchemaRequest])
 
   const confirmDiagramDiscard = async (): Promise<boolean> => {
