@@ -363,6 +363,7 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.files.load": "加载",
   "development.apitester.files.saved_at": "保存于",
   "development.apitester.ws.relay_hint": "WebSocket 流量经服务端中转。",
+  "development.apitester.ws_not_connected": "尚未连接，请先点击「连接」。",
   "development.apitester.loading": "正在加载 API 测试…",
   "development.apitester.retry": "重试",
   "development.apitester.workspace_split": "调整请求与响应分栏",

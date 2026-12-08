@@ -174,7 +174,9 @@ export function RawViewer({ text }: { text: string }) {
           <ChevronDown size={13} />
         </IconButton>
         {matchInfo && (
-          <span className="shrink-0 px-1 font-mono text-[length:var(--text-10)] text-[var(--text-tertiary)]">
+          // A search that only repaints the counter tells a screen reader nothing; the live region is
+          // what announces "3 / 12" as the reader types.
+          <span role="status" aria-live="polite" className="shrink-0 px-1 font-mono text-[length:var(--text-10)] text-[var(--text-tertiary)]">
             {matchInfo}
           </span>
         )}

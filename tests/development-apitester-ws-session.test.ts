@@ -123,6 +123,18 @@ describe('API Tester WebSocket sessions', () => {
     expect(wsSessionOf('node-5')).toMatchObject({ status: 'idle', messages: [] })
   })
 
+  it('keeps the error state when a failed handshake closes the socket', async () => {
+    await connectWs('node-7', 'wss://example.com/socket', [])
+    const socket = FakeSocket.instances[0]!
+
+    socket.onerror?.()
+    expect(wsSessionOf('node-7').status).toBe('error')
+
+    socket.onclose?.({ code: 1006, reason: '' })
+    expect(wsSessionOf('node-7').status).toBe('error')
+    expect(wsSessionOf('node-7').messages.at(-1)?.data).toContain('1006')
+  })
+
   it('refuses a non-WebSocket URL with a system message instead of opening a socket', async () => {
     await connectWs('node-6', 'https://example.com/socket', [])
 

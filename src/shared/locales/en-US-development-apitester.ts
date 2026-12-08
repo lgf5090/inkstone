@@ -363,6 +363,7 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.files.load": "Load",
   "development.apitester.files.saved_at": "Saved",
   "development.apitester.ws.relay_hint": "WebSocket traffic goes through the server relay.",
+  "development.apitester.ws_not_connected": "Not connected yet — press Connect first.",
   "development.apitester.loading": "Loading API Tester…",
   "development.apitester.retry": "Retry",
   "development.apitester.workspace_split": "Resize request and response panes",

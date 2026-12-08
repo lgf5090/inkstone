@@ -6,6 +6,8 @@ import { Button, IconButton } from '../../../../components/primitives'
 import { Input } from '../../../../components/form'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
+import { isImeComposing } from '../../../../lib/ime'
+import { useUi } from '../../../../store/ui'
 import { resolveVariable, type Variable } from '../lib/variables'
 import {
   connectWs,
@@ -42,11 +44,20 @@ export function WebSocketPanel({
   const { status, messages } = session
   const [input, setInput] = useState('')
   const logRef = useRef<HTMLDivElement>(null)
+  // Follow new messages only while the reader is already at the bottom; a transcript yanked away from
+  // someone scrolling back is worse than a missed line.
+  const pinnedRef = useRef(true)
 
   useEffect(() => {
     const log = logRef.current
-    if (log) log.scrollTop = log.scrollHeight
+    if (log && pinnedRef.current) log.scrollTop = log.scrollHeight
   }, [messages])
+
+  const trackPinned = () => {
+    const log = logRef.current
+    if (!log) return
+    pinnedRef.current = log.scrollHeight - log.scrollTop - log.clientHeight < 32
+  }
 
   const connect = () => {
     void connectWs(
@@ -83,7 +94,7 @@ export function WebSocketPanel({
           density="sm"
           className="min-w-[160px] flex-1 font-mono text-[length:var(--text-11-5)]"
         />
-        <span className={cn('shrink-0 text-[length:var(--text-11)]', STATUS_CLASS[status])}>{statusLabel[status]}</span>
+        <span role="status" aria-live="polite" className={cn('shrink-0 text-[length:var(--text-11)]', STATUS_CLASS[status])}>{statusLabel[status]}</span>
         {status === 'open' ? (
           <Button size="sm" variant="danger" onClick={() => disconnectWs(node.id)}>{t('development.apitester.disconnect')}</Button>
         ) : (
@@ -125,7 +136,7 @@ export function WebSocketPanel({
         </div>
       </details>
       <div className="relative min-h-0 flex-1">
-        <div ref={logRef} className="h-full overflow-y-auto overscroll-contain bg-[var(--bg-sunken)] p-2 font-mono text-[length:var(--text-11)]">
+        <div ref={logRef} onScroll={trackPinned} role="log" aria-live="polite" className="h-full overflow-y-auto overscroll-contain bg-[var(--bg-sunken)] p-2 font-mono text-[length:var(--text-11)]">
           {messages.length === 0 ? (
             <div className="flex h-full items-center justify-center text-[var(--text-tertiary)]">{t('development.apitester.no_messages')}</div>
           ) : (
@@ -146,7 +157,13 @@ export function WebSocketPanel({
           value={input}
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing) send()
+            if (event.key !== 'Enter' || isImeComposing(event)) return
+            // Sending into a socket that is not open fails silently; say why instead.
+            if (status !== 'open') {
+              useUi.getState().toast({ title: t('development.apitester.ws_not_connected'), tone: 'warning' })
+              return
+            }
+            send()
           }}
           placeholder={t('development.apitester.message_placeholder')}
           aria-label={t('development.apitester.message_placeholder')}

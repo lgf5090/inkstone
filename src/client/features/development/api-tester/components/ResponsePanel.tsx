@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Download, Loader2, RefreshCw, Save } from 'lucide-react'
 import type {
   HttpRequestConfig,
@@ -110,6 +110,9 @@ export function ResponsePanel({
   const headerCount = result?.headers.length ?? 0
   const cookieCount = result?.cookies?.length ?? 0
   const passedCount = testResults?.results.filter((entry) => entry.passed).length ?? 0
+  // Several response panels can be mounted at once while tabs switch; a fixed id would point every
+  // tab's `aria-controls` at the first one.
+  const panelId = `response-panel-${useId()}`
 
   const tabs: Array<{ id: ResponseTab; label: string }> = [
     { id: 'body', label: t('development.apitester.body') },
@@ -241,7 +244,9 @@ export function ResponsePanel({
           </IconButton>
         </div>
         {result.error && (
+          // The panel changes without a page navigation, so the error has to announce itself.
           <span
+            role="alert"
             className="min-w-0 max-w-full truncate text-[length:var(--text-11)] text-[var(--danger)]"
             title={result.error}
           >
@@ -263,14 +268,14 @@ export function ResponsePanel({
         onChange={setTab}
         label={t('development.apitester.response')}
         items={tabs}
-        panelId="response-panel"
+        panelId={panelId}
         className="shrink-0 border-b border-[var(--border-subtle)] px-2 py-1"
       />
 
       <div
         role="tabpanel"
-        id="response-panel"
-        aria-labelledby={`response-panel-tab-${tab}`}
+        id={panelId}
+        aria-labelledby={`${panelId}-tab-${tab}`}
         tabIndex={0}
         className="min-h-0 flex-1 overflow-hidden focus-visible:outline-none"
       >
@@ -381,7 +386,15 @@ export function ResponsePanel({
         {tab === 'code' && <CodegenPanel request={request} kind={kind} />}
 
         {tab === 'tests' && testResults && (
-          <TestResultsView results={testResults.results} error={testResults.error} />
+          testResults.results.length > 0 || testResults.error
+            ? <TestResultsView results={testResults.results} error={testResults.error} />
+            : (
+              // A send with no test script still produces `testResults` for its console output, so the
+              // tab needs an answer rather than an empty panel that looks broken.
+              <p className="p-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                {t('development.apitester.no_test_results')}
+              </p>
+            )
         )}
 
         {tab === 'console' && testResults && (

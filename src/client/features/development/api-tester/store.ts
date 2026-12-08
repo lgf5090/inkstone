@@ -74,6 +74,8 @@ export interface ApiTesterStore {
   deleteWorkspace: (id: string) => Promise<void>
 
   patchState: (updater: (state: ApiTesterState) => ApiTesterState) => void
+  /** Replaces the whole workspace state, dropping tabs and results whose nodes no longer exist. */
+  replaceState: (next: ApiTesterState) => void
   updateNode: (id: string, patch: Partial<CollectionNode>) => void
   addNode: (node: CollectionNode) => void
   deleteNode: (id: string) => void
@@ -338,6 +340,23 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
 
     patchState: (updater) => {
       set((snapshot) => ({ state: updater(snapshot.state) }))
+      markDirty()
+    },
+
+    replaceState: (next) => {
+      const live = new Set(next.nodes.filter((node) => node.type === 'request').map((node) => node.id))
+      const snapshot = get()
+      const openTabs = snapshot.openTabs.filter((id) => live.has(id))
+      const keep = <T,>(record: Record<string, T>) =>
+        Object.fromEntries(Object.entries(record).filter(([id]) => live.has(id)))
+      set({
+        state: { ...next, history: snapshot.state.history },
+        openTabs,
+        activeId: snapshot.activeId && live.has(snapshot.activeId) ? snapshot.activeId : (openTabs[0] ?? null),
+        results: keep(snapshot.results),
+        loadingTabs: keep(snapshot.loadingTabs),
+        testResults: keep(snapshot.testResults),
+      })
       markDirty()
     },
 

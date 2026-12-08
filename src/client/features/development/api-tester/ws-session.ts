@@ -122,7 +122,9 @@ export async function connectWs(
     }
     socket.onclose = (event) => {
       if (sockets.get(nodeId) === socket) sockets.delete(nodeId)
-      patch(nodeId, { status: 'closed' })
+      // A failed handshake fires `error` and then `close`; letting `close` win erased the only state
+      // that said why the socket never opened.
+      if (sessions.get(nodeId)?.status !== 'error') patch(nodeId, { status: 'closed' })
       push(
         nodeId,
         'system',

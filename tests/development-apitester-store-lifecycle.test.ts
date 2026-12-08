@@ -168,8 +168,48 @@ describe('API Tester conflict resolution', () => {
   })
 })
 
-describe('API Tester schema version guard', () => {
-  it('opens a state written by a newer client as read-only and never writes it back', async () => {
+describe('API Tester import replacement', () => {
+  it('drops open tabs and results whose nodes the imported state does not contain', async () => {
+    const store = await freshRegistry()
+    await initializeOnA(store)
+    store.getState().setResult(NODE_A, {
+      status: 200,
+      statusText: 'OK',
+      headers: [],
+      contentType: 'application/json',
+      sizeBytes: 2,
+      durationMs: 1,
+      body: '{}',
+      bodyB64: null,
+      redirected: false,
+      url: 'https://api.example.com/',
+      cookies: [],
+      timing: { totalMs: 1 },
+    })
+    expect(store.getState().openTabs).toEqual([NODE_A])
+
+    const imported = defaultState(WORKSPACE_A)
+    imported.nodes = [{
+      id: 'imported-1',
+      type: 'request',
+      kind: 'rest',
+      name: 'Imported',
+      parentId: null,
+      order: 1,
+      tags: [],
+      updatedAt: 1,
+      request: defaultRequest(),
+    }]
+    store.getState().replaceState(imported)
+
+    expect(store.getState().openTabs).toEqual([])
+    expect(store.getState().activeId).toBeNull()
+    expect(store.getState().results).toEqual({})
+    expect(store.getState().state.nodes.map((node) => node.id)).toEqual(['imported-1'])
+  })
+})
+
+describe('API Tester schema version guard', () => {  it('opens a state written by a newer client as read-only and never writes it back', async () => {
     const store = await freshRegistry()
     await initializeOnA(store, {
       ...persistedData(stateWithNode(WORKSPACE_A, 'from A')),

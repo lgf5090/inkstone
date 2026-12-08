@@ -9,7 +9,8 @@ import { CopyButton } from '../../../../components/copy-button'
 import { useUi } from '../../../../store/ui'
 import { t } from '../../../../lib/i18n'
 import { formatBytes } from '../../../../lib/time'
-import { deleteFile, fetchFileText, fileUrl, listFiles, uploadText } from '../api'
+import { fetchFileText, fileUrl, listFiles, uploadText } from '../api'
+import { deleteUploadedFile } from '../lib/uploads'
 import { detectImportFormat, importState, toPostmanCollection } from '../lib/importers'
 import { useApiTesterStore } from '../store'
 
@@ -22,7 +23,7 @@ function isTextFile(file: ApiTesterFile): boolean {
 export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const state = useApiTesterStore((s) => s.state)
   const workspaceId = useApiTesterStore((s) => s.activeWorkspaceId)
-  const patchState = useApiTesterStore((s) => s.patchState)
+  const replaceState = useApiTesterStore((s) => s.replaceState)
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [scriptWarning, setScriptWarning] = useState(false)
@@ -99,7 +100,9 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
         cancelLabel: t('common.cancel'),
       })
       if (!ok) return
-      patchState(() => normalized)
+      // The imported tree replaces every node id, so any open tab or stored result now points at a
+      // request that does not exist. `replaceState` prunes those along with the swap.
+      replaceState(normalized)
       onClose()
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
@@ -126,8 +129,9 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
     })
     if (!ok) return
     try {
-      await deleteFile(file.id)
-      setFiles((current) => current.filter((entry) => entry.id !== file.id))
+      // A file a request still points at stays: deleting it here would break that request's body.
+      deleteUploadedFile(file.id)
+      await loadFiles()
     } catch (failure) {
       useUi.getState().toast({ title: failure instanceof Error ? failure.message : String(failure), tone: 'danger' })
     }

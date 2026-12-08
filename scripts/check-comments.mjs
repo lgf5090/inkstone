@@ -7300,6 +7300,9 @@ const allowed = new Map([
   ["src/client/features/development/api-tester/components/ImportExportDialog.tsx", [
     "// The dialog stays mounted, so this used to serialise the whole workspace on every keystroke in the",
     "// request editor. It is only worth building while the dialog is open.",
+    "// The imported tree replaces every node id, so any open tab or stored result now points at a",
+    "// request that does not exist. `replaceState` prunes those along with the swap.",
+    "// A file a request still points at stays: deleting it here would break that request's body.",
   ]],
   ["src/client/features/development/api-tester/components/KvEditor.tsx", [
     "/** form-data fields may point at an uploaded file instead of a text value. */",
@@ -7317,6 +7320,8 @@ const allowed = new Map([
     "/** A one-character query on a 5 MB body can match a million times; the list is bounded, the count says so. */",
     "// `scrollTop` stays authoritative even when no height can be measured: that is how a jump to a",
     "// match still renders its row in jsdom, where every element reports a zero-height viewport.",
+    "// A search that only repaints the counter tells a screen reader nothing; the live region is",
+    "// what announces \"3 / 12\" as the reader types.",
   ]],
   ["src/client/features/development/api-tester/components/RequestBuilder.tsx", [
     "// The module-level Cmd/Ctrl+Enter handler owns the modified key, so this answers the bare key only.",
@@ -7333,6 +7338,11 @@ const allowed = new Map([
     "/**\n   * `autoPrettify` is a default, not a lock: it picks the first view for each new response and then\n   * leaves the user's Pretty/RAW/Preview choice alone. `lastResult` makes that reset depend on the\n   * response identity rather than on every render or settings change.\n   */",
     "// The response body is binary. It goes up as a binary file, never as a text body.",
     "/* A failure is exactly when the reader wants the same request again, and the composer is out\n            of reach on the compact layout. Retrying is manual on purpose: resending a POST that may\n            already have landed is the user's call, not the client's. */",
+    "// Several response panels can be mounted at once while tabs switch; a fixed id would point every",
+    "// tab's `aria-controls` at the first one.",
+    "// The panel changes without a page navigation, so the error has to announce itself.",
+    "// A send with no test script still produces `testResults` for its console output, so the",
+    "// tab needs an answer rather than an empty panel that looks broken.",
   ]],
   ["src/client/features/development/api-tester/components/TabBar.tsx", [
     "// An imported node id is arbitrary text; an unescaped one closes the selector with a",
@@ -7346,6 +7356,11 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/api-tester/components/VariableAutocomplete.tsx", [
     "/** Passed through to the field, so a dense row still keeps the 44px a finger needs. */",
+  ]],
+  ["src/client/features/development/api-tester/components/WebSocketPanel.tsx", [
+    "// Follow new messages only while the reader is already at the bottom; a transcript yanked away from",
+    "// someone scrolling back is worse than a missed line.",
+    "// Sending into a socket that is not open fails silently; say why instead.",
   ]],
   ["src/client/features/development/api-tester/lib/codegen-request.ts", [
     "/** A fixed boundary so the generated code is stable across renders and can be pasted verbatim. */",
@@ -7607,12 +7622,15 @@ const allowed = new Map([
     "// The revision the server holds now is the only safe base for the local copy; without reading",
     "// it back, \"keep mine\" would just be the same conflict again.",
     "/**\n   * Rewrites one parent's children to a dense `1..n`.\n   *\n   * Deleting or moving a node leaves a hole in the parent it left; the tree only sorts by `order`, so\n   * a hole is harmless until the next copy or insert reuses the number. Renumbering at the edit keeps\n   * the invariant instead of repairing it on every load.\n   */",
+    "/** Replaces the whole workspace state, dropping tabs and results whose nodes no longer exist. */",
   ]],
   ["src/client/features/development/api-tester/ws-session.ts", [
     "/**\n * Socket sessions outlive the panel that shows them.\n *\n * A tab switch unmounts the panel but must not drop the connection or the transcript: the node id\n * owns both, so coming back shows the same conversation and the socket is closed only on an explicit\n * disconnect, a deleted node, or leaving the module.\n */",
     "// The peer may already be gone; the session state below is what the user sees either way.",
     "/** A deleted request takes its conversation with it. */",
     "// A second connect/disconnect while the ticket was in flight owns the session now.",
+    "// A failed handshake fires `error` and then `close`; letting `close` win erased the only state",
+    "// that said why the socket never opened.",
   ]],
   ["src/client/features/development/certhub/CerthubApp.tsx", [
     "/**\n * One domain line of the request form. The label lives on the `Checkbox` itself: an earlier version\n * wrapped the control in a `<label>` that also printed the same string, so every checkbox read twice.\n */",
