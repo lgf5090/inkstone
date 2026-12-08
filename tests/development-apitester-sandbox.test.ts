@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { executeScript } from '../src/client/features/development/api-tester/lib/script-vm'
+import { executeScript, LOG_LIMIT, LOG_MESSAGE_CHARS } from '../src/client/features/development/api-tester/lib/script-vm'
 import type { ScriptContext } from '../src/shared/development/api-tester/types'
 
 function context(): ScriptContext {
@@ -84,5 +84,89 @@ describe('API Tester QuickJS sandbox', () => {
   it('reports a syntax error without executing', async () => {
     const result = await executeScript({ mode: 'pre', script: 'pm.test(', context: context() })
     expect(result.error).toContain('SyntaxError')
+  })
+
+  it('records console output instead of failing the script', async () => {
+    const result = await executeScript({
+      mode: 'pre',
+      script: `
+        console.log('plain', 1, true);
+        console.info({ a: 1, b: [2, 3] });
+        console.warn('careful');
+        console.error('broken');
+        console.debug('detail');
+        pm.variables.set('ran', 'yes');
+      `,
+      context: context(),
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.variables.ran).toBe('yes')
+    expect(result.logs).toEqual([
+      { level: 'log', message: 'plain 1 true' },
+      { level: 'info', message: '{"a":1,"b":[2,3]}' },
+      { level: 'warn', message: 'careful' },
+      { level: 'error', message: 'broken' },
+      { level: 'debug', message: 'detail' },
+    ])
+    expect(result.logsTruncated).toBe(false)
+  })
+
+  it('describes values console cannot stringify as text', async () => {
+    const result = await executeScript({
+      mode: 'pre',
+      script: `
+        console.log(undefined, null);
+        const cyclic = {}; cyclic.self = cyclic;
+        console.log(cyclic);
+      `,
+      context: context(),
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.logs[0]?.message).toBe('undefined null')
+    expect(result.logs[1]?.message).toBe('[object Object]')
+  })
+
+  it('caps how much a script can log', async () => {
+    const result = await executeScript({
+      mode: 'pre',
+      script: `
+        for (let index = 0; index < ${LOG_LIMIT + 25}; index += 1) console.log('line ' + index);
+      `,
+      context: context(),
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.logs).toHaveLength(LOG_LIMIT)
+    expect(result.logsTruncated).toBe(true)
+  })
+
+  it('caps how long one log line may be', async () => {
+    const result = await executeScript({
+      mode: 'pre',
+      script: `console.log('x'.repeat(${LOG_MESSAGE_CHARS + 100}));`,
+      context: context(),
+    })
+    expect(result.logs).toHaveLength(1)
+    expect(result.logs[0]?.message.length).toBe(LOG_MESSAGE_CHARS + 1)
+    expect(result.logs[0]?.message.endsWith('…')).toBe(true)
+    expect(result.logsTruncated).toBe(true)
+  })
+
+  it('keeps the logs a script wrote before it threw', async () => {
+    const result = await executeScript({
+      mode: 'pre',
+      script: `console.log('before'); throw new Error('boom');`,
+      context: context(),
+    })
+    expect(result.error).toContain('boom')
+    expect(result.logs).toEqual([{ level: 'log', message: 'before' }])
+  })
+
+  it('still hides window and fetch from a script that can log', async () => {
+    const result = await executeScript({
+      mode: 'pre',
+      script: `console.log(typeof window, typeof fetch, typeof document, typeof require);`,
+      context: context(),
+    })
+    expect(result.logs[0]?.message).toBe('undefined undefined undefined undefined')
   })
 })

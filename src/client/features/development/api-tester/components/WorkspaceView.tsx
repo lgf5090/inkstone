@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { CollectionNode, ResponseResult, TestResult } from '@shared/development/api-tester/types'
 import { useApiTesterStore } from '../store'
 import { activeVariables } from '../lib/variables'
+import type { ScriptLog } from '../lib/script-vm'
 import { cancelActiveRequest } from '../send'
 import { SplitPane } from '../../../../components/split-pane'
 import { Tabs } from '../../../../components/tabs'
@@ -21,7 +22,7 @@ export function WorkspaceView({
   node: CollectionNode
   result: ResponseResult | null
   loading: boolean
-  testResults?: { results: TestResult[]; error?: string }
+  testResults?: { results: TestResult[]; error?: string; logs: ScriptLog[]; logsTruncated: boolean }
   onSend: () => void
   compact: boolean
 }) {

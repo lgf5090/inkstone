@@ -7,13 +7,51 @@ import baseVariant from '@jitl/quickjs-wasmfile-release-sync'
 import wasmAsset from '@jitl/quickjs-wasmfile-release-sync/wasm?url'
 import type { KeyValue, ScriptContext, TestResult } from '@shared/development/api-tester/types'
 
+/** A line a script wrote to `console`, kept for the response panel's console tab. */
+export interface ScriptLog {
+  level: 'log' | 'info' | 'warn' | 'error' | 'debug'
+  message: string
+}
+
+/**
+ * How much a script may log before the sandbox stops recording. A script that loops on `console.log`
+ * would otherwise grow the collected result without bound and take the 16 MiB heap with it.
+ */
+export const LOG_LIMIT = 200
+export const LOG_MESSAGE_CHARS = 4 * 1024
+
 const PRELUDE = `(function () {
+  const LOG_LIMIT = ${LOG_LIMIT};
+  const LOG_MESSAGE_CHARS = ${LOG_MESSAGE_CHARS};
   const ctx = JSON.parse(__apiTesterContext);
   const headers = ctx.request.headers.map(function (entry) { return Object.assign({}, entry); });
   const params = ctx.request.params.map(function (entry) { return Object.assign({}, entry); });
   const env = Object.assign({}, ctx.environment);
   const vars = Object.assign({}, ctx.variables);
   const tests = [];
+  const logs = [];
+  let logsTruncated = false;
+  const describe = function (value) {
+    if (typeof value === 'string') return value;
+    if (value === undefined) return 'undefined';
+    if (value === null) return 'null';
+    if (typeof value === 'object') {
+      try { return JSON.stringify(value); } catch (error) { return String(value); }
+    }
+    return String(value);
+  };
+  const logTo = function (level, args) {
+    let message = '';
+    for (let index = 0; index < args.length; index += 1) {
+      message += (index > 0 ? ' ' : '') + describe(args[index]);
+    }
+    if (message.length > LOG_MESSAGE_CHARS) {
+      message = message.slice(0, LOG_MESSAGE_CHARS) + '…';
+      logsTruncated = true;
+    }
+    if (logs.length >= LOG_LIMIT) { logsTruncated = true; return; }
+    logs.push({ level: level, message: message });
+  };
   const mk = function (key, value) {
     return { id: Math.random().toString(36).slice(2, 12), key: key, value: value, enabled: true };
   };
@@ -126,8 +164,15 @@ const PRELUDE = `(function () {
     expect: expect
   };
   globalThis.pm = pm;
+  globalThis.console = {
+    log: function () { logTo('log', arguments); },
+    info: function () { logTo('info', arguments); },
+    warn: function () { logTo('warn', arguments); },
+    error: function () { logTo('error', arguments); },
+    debug: function () { logTo('debug', arguments); }
+  };
   globalThis.__apiTesterCollect = function () {
-    return { headers: headers, params: params, variables: vars, env: env, tests: tests };
+    return { headers: headers, params: params, variables: vars, env: env, tests: tests, logs: logs, logsTruncated: logsTruncated };
   };
 })();`
 
@@ -137,6 +182,8 @@ export interface ScriptVmResult {
   variables: Record<string, string>
   env: Record<string, string>
   tests: TestResult[]
+  logs: ScriptLog[]
+  logsTruncated: boolean
   error?: string
 }
 
@@ -184,7 +231,7 @@ export async function executeScript(options: ScriptVmOptions): Promise<ScriptVmR
     if (prelude.error) {
       errorMessage = String((context.dump(prelude.error) as { message?: unknown } | undefined)?.message ?? 'sandbox prelude failed')
       prelude.error.dispose()
-      return { variables: {}, env: {}, tests: [], error: errorMessage }
+      return { variables: {}, env: {}, tests: [], logs: [], logsTruncated: false, error: errorMessage }
     }
     prelude.value.dispose()
     runtime.setInterruptHandler(() => Date.now() > deadlineAt)
@@ -202,7 +249,14 @@ export async function executeScript(options: ScriptVmOptions): Promise<ScriptVmR
     if (collected.error) {
       const dumped = context.dump(collected.error) as { message?: unknown } | undefined
       collected.error.dispose()
-      return { variables: {}, env: {}, tests: [], error: errorMessage || String(dumped?.message ?? 'script result could not be read') }
+      return {
+        variables: {},
+        env: {},
+        tests: [],
+        logs: [],
+        logsTruncated: false,
+        error: errorMessage || String(dumped?.message ?? 'script result could not be read'),
+      }
     }
     const text = context.getString(collected.value)
     collected.value.dispose()
@@ -212,6 +266,8 @@ export async function executeScript(options: ScriptVmOptions): Promise<ScriptVmR
       variables?: Record<string, string>
       env?: Record<string, string>
       tests?: TestResult[]
+      logs?: ScriptLog[]
+      logsTruncated?: boolean
     }
     return {
       headers: parsed.headers,
@@ -219,6 +275,8 @@ export async function executeScript(options: ScriptVmOptions): Promise<ScriptVmR
       variables: parsed.variables ?? {},
       env: parsed.env ?? {},
       tests: parsed.tests ?? [],
+      logs: parsed.logs ?? [],
+      logsTruncated: parsed.logsTruncated === true,
       error: errorMessage || undefined,
     }
   } catch (error) {
@@ -226,6 +284,8 @@ export async function executeScript(options: ScriptVmOptions): Promise<ScriptVmR
       variables: {},
       env: {},
       tests: [],
+      logs: [],
+      logsTruncated: false,
       error: `${error instanceof Error ? error.name : 'Error'}: ${error instanceof Error ? error.message : String(error)}`,
     }
   } finally {

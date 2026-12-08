@@ -20,6 +20,7 @@ import { useUi } from '../../../store/ui'
 import { errorMessage } from './api'
 import * as api from './api'
 import { StateSaver } from './persistence'
+import type { ScriptLog } from './lib/script-vm'
 import { closeAllWsSessions, closeWsSession } from './ws-session'
 import { cancelAllRequests, discardRequest } from './lib/inflight'
 import { canMove, duplicateSubtree, reordered, subtreeIds, tagDescendantIds } from './lib/tree'
@@ -58,7 +59,7 @@ export interface ApiTesterStore {
   openTabs: string[]
   results: Record<string, ResponseResult>
   loadingTabs: Record<string, boolean>
-  testResults: Record<string, { results: TestResult[]; error?: string }>
+  testResults: Record<string, { results: TestResult[]; error?: string; logs: ScriptLog[]; logsTruncated: boolean }>
   historyLoading: boolean
   historyError: string | null
 
@@ -83,7 +84,7 @@ export interface ApiTesterStore {
   setActiveTab: (id: string | null) => void
   setResult: (id: string, result: ResponseResult | null) => void
   setTabLoading: (id: string, loading: boolean) => void
-  setTestResults: (id: string, results: { results: TestResult[]; error?: string } | null) => void
+  setTestResults: (id: string, results: { results: TestResult[]; error?: string; logs: ScriptLog[]; logsTruncated: boolean } | null) => void
   loadHistory: () => Promise<void>
   appendHistoryLocal: (entry: HistoryEntry) => void
   clearHistoryLocal: () => void

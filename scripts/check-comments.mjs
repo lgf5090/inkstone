@@ -7266,6 +7266,9 @@ const allowed = new Map([
   ["src/client/features/development/api-tester/components/CollectionsPanel.tsx", [
     "/**\n * The sidebar's callbacks only close/open panes; the panel's real data arrives through its own\n * store subscriptions. A parent re-render from typing in the request editor therefore must not\n * re-render the whole collection tree.\n */",
   ]],
+  ["src/client/features/development/api-tester/components/ConsoleView.tsx", [
+    "/** What a script wrote to `console`, in the order the sandbox recorded it. */",
+  ]],
   ["src/client/features/development/api-tester/components/EnvironmentDialog.tsx", [
     "// Opening the dialog starts on the active environment; later environment edits must not steal",
     "// the selection back from a newly created one.",
@@ -7416,6 +7419,10 @@ const allowed = new Map([
     "// Leave the text untouched; executeRequest turns a non-http(s) value into a visible error.",
     "// The URL check in executeRequest reports the malformed target.",
   ]],
+  ["src/client/features/development/api-tester/lib/script-vm.ts", [
+    "/** A line a script wrote to `console`, kept for the response panel's console tab. */",
+    "/**\n * How much a script may log before the sandbox stops recording. A script that loops on `console.log`\n * would otherwise grow the collected result without bound and take the 16 MiB heap with it.\n */",
+  ]],
   ["src/client/features/development/api-tester/lib/shortcut.ts", [
     "/**\n * Cmd/Ctrl+Enter sends the active request from anywhere in the module.\n *\n * The URL field's own Enter handler answers the bare key only, so the two paths cannot both fire\n * for one keystroke. An IME frame is excluded the same way every other bare-key handler here is.\n */",
   ]],
@@ -7439,14 +7446,22 @@ const allowed = new Map([
     "// instead of dropping the edit when that save finishes.",
     "// An edit made while this PUT was in flight is newer than the snapshot we sent. Keeping the",
     "// dirty flag guarantees the next close/flush still writes it instead of silently dropping it.",
+    "/**\n   * The pair every write is built from, or `null` when there is nothing safe to write.\n   *\n   * A state that belongs to another workspace must never go out under this one's id: a load that\n   * failed leaves the previous workspace in the store, and writing it would replace the target\n   * workspace with data the reader never opened there.\n   */",
   ]],
   ["src/client/features/development/api-tester/send.ts", [
     "/** One toast per outage, not one per request: a failing history endpoint would otherwise shout every send. */",
     "/** Refreshes an expired OAuth2 access token before the request; failure keeps the old token. */",
     "// A send replaces whatever that tab was doing, including a request still in its pre-script phase.",
+    "// The pre-script never reached the request, but whatever it logged is still the only clue about",
+    "// why, so it belongs in the response panel rather than being dropped with the early return.",
   ]],
   ["src/client/features/development/api-tester/store.ts", [
     "// The workspace may have been switched while the request was in flight.",
+    "// The switch never committed `activeWorkspaceId`, so the workspace the reader was already on is",
+    "// still the one in the store. Taking the screen over would hide work that is still usable.",
+    "// `loadWorkspace` commits the id together with the state it loaded, so a failure here leaves the",
+    "// reader on the workspace they were already using instead of pairing one workspace's id with",
+    "// another's state.",
   ]],
   ["src/client/features/development/api-tester/ws-session.ts", [
     "/**\n * Socket sessions outlive the panel that shows them.\n *\n * A tab switch unmounts the panel but must not drop the connection or the transcript: the node id\n * owns both, so coming back shows the same conversation and the socket is closed only on an explicit\n * disconnect, a deleted node, or leaving the module.\n */",
@@ -42806,6 +42821,7 @@ const allowed = new Map([
     "/**\n * `ai:` carries the chat assistant's provider key. The scope is the account id, so a ciphertext stored\n * for one reader cannot be replayed against another's derived key even by someone who can write rows.\n *\n * `mcp:` carries one server's outbound OAuth material, scoped to that server's id rather than the account\n * so a token minted for one third party cannot be read back out of another's row.\n *\n * `channel:` carries one notification channel's whole configuration, scoped to that channel's row id.\n *\n * `memo-webhook:` carries one memo webhook's signing secret, scoped to that webhook's row id.\n *\n * `youtube:` carries the instance's YouTube Data API key. The instance id is a fixed sentinel because one\n * deployment has exactly one key, and the worker secret is the fallback when no key is stored here.\n */",
     "/**\n   * One provider refresh per user/connection, shared by every isolate calling this object. The result is\n   * returned to each caller; the worker that received it seals and persists the rotated token in D1.\n   */",
     "// `password` stays only so bundles sealed before CF-04 keep decrypting; new writes never include it.",
+    "/**\n * The longest ciphertext `/encrypt` can return for the longest plaintext it accepts: the `v1.` prefix\n * plus base64url of a 12-byte IV, the plaintext and a 16-byte GCM tag. A lower bound here would let\n * the vault store a value it then refuses to read back.\n */",
   ]],
   ["src/worker/durable/shared-limiter.ts", [
     "/** True on the request that crossed the limit, so callers can audit a block once. */",
@@ -43086,6 +43102,10 @@ const allowed = new Map([
     "/**\n * One Cloudflare account's credential bundle.\n *\n * The ciphertext is stored in R2 (`cloudflare/txt/accounts/<id>.txt`), so this is the only place the\n * plaintext exists: it is opened for one upstream call, or returned by the reveal route after the\n * reader proves the current account password again. The scope is the account row's own generated id,\n * so a bundle copied onto another row cannot be decrypted with that row's key.\n */",
     "// Legacy bundles may still carry a `password` field; it is read as absent so the next write drops it.",
     "/**\n * Seal a Cloudflare OAuth PKCE verifier under the hash of its own state.\n *\n * The scope is derived from the state hash, so a callback can reopen exactly the verifier it minted;\n * a raw verifier in the table would let anyone who can read D1 spend the authorization code.\n */",
+    "/**\n * Characters a vault ciphertext occupies for a plaintext of `plaintextBytes`: the `v1.` prefix plus\n * base64url of a 12-byte IV, the plaintext and a 16-byte GCM tag.\n */",
+    "/**\n * `JSON.stringify` wraps a lone string field as `{\"<key>\":\"…\"}`; `payload` is the longest field name\n * any scope here uses, so this covers every record handed to the vault as a single string field.\n */",
+    "/**\n * The guard that suits the small credentials nearly every scope stores. A scope whose vault field cap\n * is wider passes its own, or this guard would refuse a value the vault accepts and the write would\n * fail with an error that points at the wrong thing.\n */",
+    "/**\n * The vault caps each scope's fields at `MAX_FIELD_LENGTH`, so these three are the widths the vault\n * accepts. The ciphertexts they produce are wider still, which is why the read path needs its own\n * bound rather than reusing the field cap.\n */",
   ]],
   ["src/worker/lib/encoding.ts", [
     "/**\n * The five markup metacharacters, for a string headed into an HTML document.\n *\n * The share shells interpolate a note title into `<title>` and an `og:title` attribute, and a title is\n * author text: without this a title of `</title><script>` would close the tag the server just opened.\n * It lives here rather than beside each shell because three routes needed the same rule and a route may\n * not import another one.\n */",
@@ -50881,6 +50901,21 @@ const allowed = new Map([
     "// Public by slug, and the link is the capability: a reader who is not signed in has no account to",
     "// lead the key with. Minted by `newSlug()` (worker/lib/id.ts), the same unguessable 20-character",
     "// generator the note and conversation shares were verified on; management binds user_id.",
+  ]],
+  ["tests/development-apitester-routes.test.ts", [
+    "// Behavioural coverage for `src/worker/routes/development-api-tester.ts` — the HTTP layer the",
+    "// api-tester state and history writes go through.",
+    "//",
+    "// The vault here is the real `CredentialVault` against a stubbed `DurableObjectState`, not a double",
+    "// that accepts anything: the limits that once refused a large workspace lived in the vault and in the",
+    "// shared crypto wrapper around it, so a permissive double would have let the same regression back in.",
+    "/**\n * Base64 that gzip cannot shrink, so a size ceiling is reached by the payload rather than by how\n * repetitive the fixture happens to be. Each call needs its own `seed`: identical bodies across nodes\n * would let gzip's window collapse the whole state back to a few kilobytes.\n */",
+    "// The regression: the shared encrypt guard refused anything past 24 KiB, so this assertion is the",
+    "// one that fails if the scope-aware cap is removed again.",
+    "// Repetitive bodies gzip away; the ceiling is only reachable with content gzip cannot shrink.",
+  ]],
+  ["tests/development-apitester-workspace-switch.test.ts", [
+    "/**\n * The store keeps its saver, load sequence and initialization promise at module scope, so each test\n * needs a fresh registry — and `ApiError` has to come from that same registry, or the store's\n * `instanceof` check sees a different class than the one the test throws.\n */",
   ]],
   ["tests/development-apitester-ws.test.ts", [
     "// 524,289 characters but 1,048,578 bytes: a character-count check would forward this.",

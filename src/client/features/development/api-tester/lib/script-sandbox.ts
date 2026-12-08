@@ -1,4 +1,4 @@
-import { executeScript, type ScriptVmResult } from './script-vm'
+import { executeScript, type ScriptLog, type ScriptVmResult } from './script-vm'
 import type { ScriptContext, TestResult } from '@shared/development/api-tester/types'
 
 interface WorkerRequest {
@@ -61,23 +61,35 @@ export interface PreScriptResult {
   params?: ScriptContext['request']['params']
   variables: Record<string, string>
   env: Record<string, string>
+  logs: ScriptLog[]
+  logsTruncated: boolean
   error?: string
 }
 
 export interface TestsResult {
   results: TestResult[]
   env: Record<string, string>
+  logs: ScriptLog[]
+  logsTruncated: boolean
   error?: string
 }
 
 export async function runPreScript(script: string, context: ScriptContext): Promise<PreScriptResult> {
-  if (!script.trim()) return { variables: context.variables, env: context.environment }
+  if (!script.trim()) return { variables: context.variables, env: context.environment, logs: [], logsTruncated: false }
   const result = await run('pre', script, context)
-  return { headers: result.headers, params: result.params, variables: result.variables, env: result.env, error: result.error }
+  return {
+    headers: result.headers,
+    params: result.params,
+    variables: result.variables,
+    env: result.env,
+    logs: result.logs,
+    logsTruncated: result.logsTruncated,
+    error: result.error,
+  }
 }
 
 export async function runTests(script: string, context: ScriptContext): Promise<TestsResult> {
-  if (!script.trim()) return { results: [], env: context.environment }
+  if (!script.trim()) return { results: [], env: context.environment, logs: [], logsTruncated: false }
   const result = await run('tests', script, context)
-  return { results: result.tests, env: result.env, error: result.error }
+  return { results: result.tests, env: result.env, logs: result.logs, logsTruncated: result.logsTruncated, error: result.error }
 }

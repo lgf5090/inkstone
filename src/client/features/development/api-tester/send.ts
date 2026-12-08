@@ -9,6 +9,7 @@ import type {
 import { appendHistory, exchangeOAuthToken } from './api'
 import { executeRequest, RelayClientError } from './lib/relay-client'
 import { runPreScript, runTests } from './lib/script-sandbox'
+import type { ScriptLog } from './lib/script-vm'
 import { activeVariables, variableRecord, type Variable } from './lib/variables'
 import { mergeResponseCookies } from './lib/cookies'
 import { beginRequest, cancelRequest, discardRequest, endRequest, isCurrentRequest } from './lib/inflight'
@@ -151,6 +152,8 @@ export async function sendActiveRequest(): Promise<void> {
   let environment = variableRecord(baseVariables)
   let request = node.request
   let variables: Variable[] = baseVariables
+  let scriptLogs: ScriptLog[] = []
+  let logsTruncated = false
 
   // A send replaces whatever that tab was doing, including a request still in its pre-script phase.
   discardRequest(tabId)
@@ -186,9 +189,19 @@ export async function sendActiveRequest(): Promise<void> {
         url: request.url,
         error: t('development.apitester.pre_script_error', { msg: pre.error }),
       })
+      // The pre-script never reached the request, but whatever it logged is still the only clue about
+      // why, so it belongs in the response panel rather than being dropped with the early return.
+      store.getState().setTestResults(tabId, {
+        results: [],
+        error: pre.error,
+        logs: pre.logs,
+        logsTruncated: pre.logsTruncated,
+      })
       if (endRequest(tabId, controller)) store.getState().setTabLoading(tabId, false)
       return
     }
+    scriptLogs = pre.logs
+    logsTruncated = pre.logsTruncated
     request = { ...request, headers: pre.headers ?? request.headers, params: pre.params ?? request.params }
     variables = [
       ...baseVariables.filter((variable) => !(variable.key in pre.variables) && !(variable.key in pre.env)),
@@ -248,8 +261,15 @@ export async function sendActiveRequest(): Promise<void> {
           },
         ),
       )
-      store.getState().setTestResults(tabId, { results: tests.results, error: tests.error })
+      store.getState().setTestResults(tabId, {
+        results: tests.results,
+        error: tests.error,
+        logs: [...scriptLogs, ...tests.logs],
+        logsTruncated: logsTruncated || tests.logsTruncated,
+      })
       applyEnvironmentChanges(store, environment, tests.env)
+    } else if (scriptLogs.length > 0) {
+      store.getState().setTestResults(tabId, { results: [], logs: scriptLogs, logsTruncated })
     }
 
     const entry = historyEntry(node, request, kind, result)

@@ -23,10 +23,12 @@ import { base64ToBytes } from '../lib/relay-client'
 import { ResponseBody, readResponseBodyShape, type BodyMode } from './ResponseBody'
 import { TimingView } from './TimingView'
 import { TestResultsView } from './TestResultsView'
+import { ConsoleView } from './ConsoleView'
+import type { ScriptLog } from '../lib/script-vm'
 import { CodegenPanel } from './CodegenPanel'
 import { StatusPill } from './StatusPill'
 
-type ResponseTab = 'body' | 'headers' | 'cookies' | 'timing' | 'code' | 'tests'
+type ResponseTab = 'body' | 'headers' | 'cookies' | 'timing' | 'code' | 'tests' | 'console'
 
 const BODY_MODE_KEY = {
   pretty: 'development.apitester.pretty',
@@ -82,7 +84,7 @@ export function ResponsePanel({
   loading: boolean
   request: HttpRequestConfig | null
   kind: RequestKind
-  testResults?: { results: TestResult[]; error?: string }
+  testResults?: { results: TestResult[]; error?: string; logs: ScriptLog[]; logsTruncated: boolean }
   autoPrettify: boolean
 }): ReactNode {
   const [tab, setTab] = useState<ResponseTab>('body')
@@ -135,6 +137,12 @@ export function ResponsePanel({
           label: testResults.results.length > 0
             ? `${t('development.apitester.tests')} (${passedCount}/${testResults.results.length})`
             : t('development.apitester.tests'),
+        }]
+      : []),
+    ...(testResults && testResults.logs.length > 0
+      ? [{
+          id: 'console' as const,
+          label: `${t('development.apitester.console')} (${testResults.logs.length})`,
         }]
       : []),
   ]
@@ -370,6 +378,10 @@ export function ResponsePanel({
 
         {tab === 'tests' && testResults && (
           <TestResultsView results={testResults.results} error={testResults.error} />
+        )}
+
+        {tab === 'console' && testResults && (
+          <ConsoleView logs={testResults.logs} truncated={testResults.logsTruncated} />
         )}
       </div>
     </div>

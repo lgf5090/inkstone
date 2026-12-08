@@ -12,6 +12,7 @@ import { initI18n, t } from '../src/client/lib/i18n'
 import { renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import { useUi } from '../src/client/store/ui'
 import { ResponsePanel } from '../src/client/features/development/api-tester/components/ResponsePanel'
+import type { ScriptLog } from '../src/client/features/development/api-tester/lib/script-vm'
 import { CodeBlock } from '../src/client/features/development/api-tester/components/CodeBlock'
 
 const apiMock = vi.hoisted(() => ({
@@ -63,7 +64,7 @@ function renderPanel(
     loading?: boolean
     request?: HttpRequestConfig | null
     kind?: RequestKind
-    testResults?: { results: TestResult[]; error?: string }
+    testResults?: { results: TestResult[]; error?: string; logs: ScriptLog[]; logsTruncated: boolean }
     autoPrettify?: boolean
   } = {},
 ): HTMLElement {
@@ -320,6 +321,8 @@ describe('ResponsePanel', () => {
           { name: 'body has id', passed: true },
           { name: 'header exists', passed: false, error: 'expected X-Trace' },
         ],
+        logs: [],
+        logsTruncated: false,
       },
     })
 
