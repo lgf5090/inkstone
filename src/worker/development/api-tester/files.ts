@@ -17,7 +17,7 @@ import { newApiTesterId } from '@shared/development/api-tester/ids'
 import { FILE_UPLOAD_LIMIT, FileListQuerySchema } from '@shared/development/api-tester/schemas'
 import type { ApiTesterFile } from '@shared/development/api-tester/types'
 import type { AppBindings, Env } from '../../env'
-import { ApiError } from '../../lib/errors'
+import { ApiError, errorLogContext } from '../../lib/errors'
 import { readFormDataWithinLimit } from '../../lib/request'
 import { assertAttemptBudget, consumeAttemptBudget } from '../../lib/throttle'
 import { decryptApiTesterFileKey, encryptApiTesterFileKey } from '../../lib/crypto'
@@ -197,7 +197,7 @@ async function cleanupExpiredFiles(env: Env, userId: string): Promise<void> {
       .all<{ r2_key: string }>()
     keys = results.map((row) => row.r2_key)
   } catch (error) {
-    console.warn('[inkstone] Listing expired API tester files failed:', error)
+    console.warn('[inkstone] Listing expired API tester files failed:', errorLogContext(error))
     return
   }
   if (keys.length === 0) return
@@ -206,7 +206,7 @@ async function cleanupExpiredFiles(env: Env, userId: string): Promise<void> {
   } catch (error) {
     // The rows still go: an expired file is unreachable either way, and an object R2 refuses to
     // delete now is a lifecycle-rule problem rather than a reason to keep serving it.
-    console.warn('[inkstone] Removing expired API tester objects failed:', error)
+    console.warn('[inkstone] Removing expired API tester objects failed:', errorLogContext(error))
   }
   try {
     await env.DB.prepare(
@@ -215,7 +215,7 @@ async function cleanupExpiredFiles(env: Env, userId: string): Promise<void> {
       .bind(userId, now)
       .run()
   } catch (error) {
-    console.warn('[inkstone] Deleting expired API tester rows failed:', error)
+    console.warn('[inkstone] Deleting expired API tester rows failed:', errorLogContext(error))
   }
 }
 
@@ -283,7 +283,7 @@ fileRoutes.post('/files', async (c) => {
     }
   } catch (error) {
     if (error instanceof ApiError) throw error
-    console.warn('[inkstone] Recording an API tester file failed:', error)
+    console.warn('[inkstone] Recording an API tester file failed:', errorLogContext(error))
     throw new ApiError(500, 'internal', 'The uploaded file could not be recorded')
   }
 
@@ -295,9 +295,9 @@ fileRoutes.post('/files', async (c) => {
         .bind(userId, id)
         .run()
     } catch (cleanupError) {
-      console.warn('[inkstone] Removing an unrecorded API tester file row failed:', cleanupError)
+      console.warn('[inkstone] Removing an unrecorded API tester file row failed:', errorLogContext(cleanupError))
     }
-    console.warn('[inkstone] Storing an API tester file failed:', error)
+    console.warn('[inkstone] Storing an API tester file failed:', errorLogContext(error))
     throw new ApiError(500, 'internal', 'The uploaded file could not be stored')
   }
 
@@ -375,7 +375,7 @@ fileRoutes.delete('/files/:id', async (c) => {
   try {
     await c.env.FILES?.delete(row.r2_key)
   } catch (error) {
-    console.warn('[inkstone] Removing the object of a deleted API tester file failed:', error)
+    console.warn('[inkstone] Removing the object of a deleted API tester file failed:', errorLogContext(error))
   }
   return c.json({ ok: true })
 })
@@ -400,7 +400,7 @@ export async function deleteOwnedFiles(env: Env, userId: string, fileIds: readon
       .all<FileRow>()
     rows = results
   } catch (error) {
-    console.warn('[inkstone] Listing a deleted workspace file rows failed:', error)
+    console.warn('[inkstone] Listing a deleted workspace file rows failed:', errorLogContext(error))
     return
   }
   if (rows.length === 0) return
@@ -410,14 +410,14 @@ export async function deleteOwnedFiles(env: Env, userId: string, fileIds: readon
       .bind(userId, ...ids)
       .run()
   } catch (error) {
-    console.warn('[inkstone] Removing a deleted workspace file rows failed:', error)
+    console.warn('[inkstone] Removing a deleted workspace file rows failed:', errorLogContext(error))
   }
   const bucket = env.FILES
   if (!bucket) return
   try {
     await bucket.delete(rows.map((row) => row.r2_key))
   } catch (error) {
-    console.warn('[inkstone] Removing deleted workspace file objects failed:', error)
+    console.warn('[inkstone] Removing deleted workspace file objects failed:', errorLogContext(error))
   }
 }
 

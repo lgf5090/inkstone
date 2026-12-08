@@ -11,7 +11,7 @@ import {
 import { WS_TICKET_JSON_LIMIT, WsTicketRequestSchema } from '@shared/development/api-tester/schemas'
 import type { WsTicketResponse } from '@shared/development/api-tester/types'
 import type { AppBindings } from '../../env'
-import { ApiError } from '../../lib/errors'
+import { ApiError, errorLogContext } from '../../lib/errors'
 import { readJson } from '../../lib/request'
 import { assertAttemptBudget, consumeAttemptBudget } from '../../lib/throttle'
 import { openWsTicket, sealWsTicket } from './crypto'
@@ -190,7 +190,7 @@ export async function renewSession(db: D1Database, userId: string, id: string, l
     return now
   } catch (error) {
     // The socket keeps working either way; the row still expires with the idle window.
-    console.warn('[inkstone] API tester WebSocket session renewal failed:', error)
+    console.warn('[inkstone] API tester WebSocket session renewal failed:', errorLogContext(error))
     return lastRenewalAt
   }
 }
@@ -203,7 +203,7 @@ async function releaseSession(db: D1Database, userId: string, id: string): Promi
       .run()
   } catch (error) {
     // The row expires with the idle window regardless; a failed cleanup must not fail the socket.
-    console.warn('[inkstone] API tester WebSocket session cleanup failed:', error)
+    console.warn('[inkstone] API tester WebSocket session cleanup failed:', errorLogContext(error))
   }
 }
 

@@ -51034,6 +51034,11 @@ const allowed = new Map([
     "// The object is sealed: an export or a response body routinely carries tokens, and R2 keeps",
     "// whatever it is handed in the clear.",
   ]],
+  ["tests/development-apitester-log-hygiene.test.ts", [
+    "/**\n * A raw `Error` handed to `console.warn` puts its message — which for a fetch or a D1 failure carries\n * the URL, a token or the statement — straight into the log. `errorLogContext` is the project's own\n * scrubber for that, so the rule is that no file in this module bypasses it.\n */",
+    "// The scrubber takes the error as its own argument, so a bare identifier after the label is",
+    "// exactly the shape this rule forbids.",
+  ]],
   ["tests/development-apitester-relay-client.test.ts", [
     "// The row the URL already carries is not sent a second time, and the resolved space is encoded.",
     "// The URL owns the query, so a row it does not carry is off rather than a second copy of one.",

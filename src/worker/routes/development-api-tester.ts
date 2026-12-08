@@ -17,7 +17,7 @@ import type {
 } from '@shared/development/api-tester/types'
 import { fileIdsOfState } from '@shared/development/api-tester/state'
 import type { AppBindings } from '../env'
-import { ApiError } from '../lib/errors'
+import { ApiError, errorLogContext } from '../lib/errors'
 import { readJson } from '../lib/request'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { requireAuth } from '../middleware/auth'
@@ -94,7 +94,7 @@ developmentApiTesterRoutes.delete('/workspaces/:id', async (c) => {
       fileIds = fileIdsOfState(await openState<ApiTesterStateData>(c.env, workspaceId, row.data))
     } catch (error) {
       // A state that cannot be opened is still deletable; its objects will expire on their own.
-      console.warn('[inkstone] API Tester workspace files could not be listed for deletion', error)
+      console.warn('[inkstone] API Tester workspace files could not be listed for deletion', errorLogContext(error))
     }
   }
 
