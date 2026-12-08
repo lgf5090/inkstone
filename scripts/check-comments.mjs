@@ -7279,6 +7279,9 @@ const allowed = new Map([
     "// natural one, and the first row actually drawn takes over when it is not — a row inside a collapsed",
     "// folder is in the tree but not on screen, so it cannot hold the caret.",
   ]],
+  ["src/client/features/development/api-tester/components/ConflictBanner.tsx", [
+    "/**\n * The stored copy came from a newer client, so this build can read it but must not write over it.\n *\n * Edits are still allowed in memory — freezing the inputs would make the workspace unusable for the\n * copy-and-export path that is the only way out — but the banner says plainly that they are not saved.\n */",
+  ]],
   ["src/client/features/development/api-tester/components/ConsoleView.tsx", [
     "/** What a script wrote to `console`, in the order the sandbox recorded it. */",
   ]],
@@ -7530,6 +7533,7 @@ const allowed = new Map([
     "// restored from bfcache has to ask the server again before it writes, or the next save carries",
     "// a revision the server has already moved past and only a destructive reload is left.",
     "/** Whether a keepalive write went out, so a bfcache restore knows to re-read the revision. */",
+    "/**\n   * Resolve a conflict in favour of the local copy.\n   *\n   * The caller has just read the revision the server holds; writing the local snapshot against that\n   * revision is what turns the blocked conflict into an ordinary save. Nothing here fabricates a\n   * revision: a wrong one simply conflicts again, which is the correct outcome.\n   */",
   ]],
   ["src/client/features/development/api-tester/send.ts", [
     "/** One toast per outage, not one per request: a failing history endpoint would otherwise shout every send. */",
@@ -7554,6 +7558,18 @@ const allowed = new Map([
     "// holds may be one the server has already moved past. Reading the revision back is the only way to",
     "// avoid turning the next save into a conflict whose only exit is discarding the reader's work.",
     "// Without the revision nothing can be written safely, so stop rather than guess and overwrite.",
+    "/** The schema version that made the stored copy read-only, or `null` when this client may write. */",
+    "// A copy written by a newer schema may hold fields this build would drop on the next save, so the",
+    "// saver is blocked before the reader can touch anything. Everything stays visible; only writing",
+    "// is refused, and the banner says so.",
+    "// The pending edits go in before the row disappears: afterwards there is nothing to write them to.",
+    "// Nothing may be written under an id that no longer exists, or the debounce and its retries would",
+    "// spend three attempts failing against a row the server has already deleted. The next successful",
+    "// load re-enables the saver through `setRev`.",
+    "// A socket belongs to the tab that opened it: closing the tab without closing the socket left a",
+    "// live connection counting against the account's ceiling with nothing on screen to close it.",
+    "// The revision the server holds now is the only safe base for the local copy; without reading",
+    "// it back, \"keep mine\" would just be the same conflict again.",
   ]],
   ["src/client/features/development/api-tester/ws-session.ts", [
     "/**\n * Socket sessions outlive the panel that shows them.\n *\n * A tab switch unmounts the panel but must not drop the connection or the transcript: the node id\n * owns both, so coming back shows the same conversation and the socket is closed only on an explicit\n * disconnect, a deleted node, or leaving the module.\n */",
@@ -33710,6 +33726,8 @@ const allowed = new Map([
   ["src/shared/development/api-tester/state.ts", [
     "/**\n * Breaks parent cycles and over-deep chains in imported or older data.\n *\n * The renderers walk these edges recursively, so one cycle would otherwise hang the sidebar and\n * one very long chain would overflow the stack.\n */",
     "/** Every uploaded file a saved workspace still points at, so deletion can clean the objects too. */",
+    "/**\n * How a stored state is brought up to `API_TESTER_STATE_VERSION`.\n *\n * Keyed by the version being replaced, applied in order. Version 1 is the first schema, so the table\n * is empty; it exists so that adding version 2 is a change here rather than in every reader, and so a\n * gap in the chain is something a reader can see instead of guess at.\n */",
+    "/** The `version` a raw payload declares. A payload without one is taken to be current. */",
   ]],
   ["src/shared/development/api-tester/types.ts", [
     "/** One multipart/form-data field after variable resolution. File fields carry an owned file id. */",
@@ -45353,6 +45371,8 @@ const allowed = new Map([
     "// The files go first: a failure after the workspace row is gone would leave objects nothing points",
     "// at, and the reader would never learn which ones. The cleanup itself runs after the response so a",
     "// large state does not hold the request open.",
+    "// A newer client may have written fields this build does not understand; accepting the write would",
+    "// silently drop them. Refusing is the only answer that keeps the newer copy intact.",
   ]],
   ["src/worker/routes/development-certhub.ts", [
     "// A disabled provider is skipped by auto-binding and refused on explicit binding; enabling it makes",
@@ -51082,6 +51102,12 @@ const allowed = new Map([
   ]],
   ["tests/development-apitester-sandbox-worker.test.ts", [
     "// The panel's own copy is localized, so the raw reason is asserted where the store keeps it.",
+  ]],
+  ["tests/development-apitester-store-lifecycle.test.ts", [
+    "// Lifecycle coverage for the pieces of the client store that only run at the edges: closing a tab,",
+    "// deleting a workspace, resolving a conflict in the reader's favour, and opening a state a newer",
+    "// client wrote.",
+    "// Nothing is left on a timer that would write into the row that just disappeared.",
   ]],
   ["tests/development-apitester-touch-targets.test.ts", [
     "/**\n * A field or button that names its own height in a single class loses the mobile floor the shared\n * component carries, because `twMerge` resolves the caller's `h-7` over the base `h-11`. These cases\n * read the source rather than a rendered box: jsdom lays nothing out, so a measured height would be a\n * number this suite invented.\n */",

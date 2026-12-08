@@ -75,6 +75,23 @@ export class StateSaver {
     void this.save()
   }
 
+  /**
+   * Resolve a conflict in favour of the local copy.
+   *
+   * The caller has just read the revision the server holds; writing the local snapshot against that
+   * revision is what turns the blocked conflict into an ordinary save. Nothing here fabricates a
+   * revision: a wrong one simply conflicts again, which is the correct outcome.
+   */
+  rebase(rev: number): void {
+    this.rev = rev
+    this.blocked = false
+    this.dirty = true
+    this.pending = false
+    this.clearRetry()
+    this.retryAttempts = 0
+    void this.save()
+  }
+
   async flush(): Promise<void> {
     let attempts = 0
     while (attempts < 3 && !this.blocked) {

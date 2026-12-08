@@ -1,7 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { defaultRequest, defaultSettings, normalizeState, stateDataOf } from '../src/shared/development/api-tester/state'
-import { MAX_NODES, MAX_TAGS } from '../src/shared/development/api-tester/limits'
+import {
+  STATE_MIGRATIONS,
+  defaultRequest,
+  defaultSettings,
+  normalizeState,
+  stateDataOf,
+  stateVersionOf,
+} from '../src/shared/development/api-tester/state'
+import { API_TESTER_STATE_VERSION, MAX_NODES, MAX_TAGS } from '../src/shared/development/api-tester/limits'
 
 describe('API tester state normalization', () => {
   it('fills defaults for a missing state', () => {
@@ -95,5 +102,23 @@ describe('API tester state normalization', () => {
       { id: 'c1', name: 'sid', value: 'v', domain: 'example.com', path: '/api', expiresAt: 9_000_000_000_000, secure: true, httpOnly: undefined, sameSite: 'Strict', updatedAt: 5 },
       { id: 'c3', name: 'bad', value: 'x', domain: 'example.com', path: '/', expiresAt: undefined, secure: undefined, httpOnly: undefined, sameSite: undefined, updatedAt: undefined },
     ])
+  })
+
+  it('reports the declared schema version and runs each migration step it has', () => {
+    expect(stateVersionOf({ version: 3 })).toBe(3)
+    expect(stateVersionOf({})).toBe(API_TESTER_STATE_VERSION)
+    expect(stateVersionOf(null)).toBe(API_TESTER_STATE_VERSION)
+
+    STATE_MIGRATIONS[API_TESTER_STATE_VERSION - 1] = (data) => ({
+      ...data,
+      nodes: [{ id: 'migrated', type: 'request', name: 'Migrated' }],
+    })
+    try {
+      const state = normalizeState({ version: API_TESTER_STATE_VERSION - 1 }, 'ws')
+      expect(state.nodes.map((node) => node.id)).toEqual(['migrated'])
+      expect(state.version).toBe(API_TESTER_STATE_VERSION)
+    } finally {
+      delete STATE_MIGRATIONS[API_TESTER_STATE_VERSION - 1]
+    }
   })
 })

@@ -391,8 +391,37 @@ function dedupeById<T extends { id: string }>(items: T[]): T[] {
   })
 }
 
+/**
+ * How a stored state is brought up to `API_TESTER_STATE_VERSION`.
+ *
+ * Keyed by the version being replaced, applied in order. Version 1 is the first schema, so the table
+ * is empty; it exists so that adding version 2 is a change here rather than in every reader, and so a
+ * gap in the chain is something a reader can see instead of guess at.
+ */
+export const STATE_MIGRATIONS: Record<number, (data: Record<string, unknown>) => Record<string, unknown>> = {}
+
+/** The `version` a raw payload declares. A payload without one is taken to be current. */
+export function stateVersionOf(raw: unknown): number {
+  const record = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  const version = record.version
+  return typeof version === 'number' && Number.isFinite(version) ? Math.trunc(version) : API_TESTER_STATE_VERSION
+}
+
+function migrateState(raw: unknown): Record<string, unknown> {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {}
+  let data = source
+  let version = stateVersionOf(source)
+  while (version < API_TESTER_STATE_VERSION) {
+    const step = STATE_MIGRATIONS[version]
+    if (!step) break
+    data = step(data)
+    version += 1
+  }
+  return data
+}
+
 export function normalizeState(raw: unknown, workspaceId: string): ApiTesterState {
-  const source = (raw ?? {}) as Partial<ApiTesterState> & { settings?: Partial<ToolsSettings> }
+  const source = migrateState(raw) as Partial<ApiTesterState> & { settings?: Partial<ToolsSettings> }
   const nodes = Array.isArray(source.nodes)
     ? dedupeById(
         source.nodes

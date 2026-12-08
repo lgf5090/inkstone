@@ -10,6 +10,7 @@ import {
   STATE_JSON_LIMIT,
 } from '@shared/development/api-tester/schemas'
 import {
+  API_TESTER_STATE_VERSION,
   HISTORY_BULK_RATE_LIMIT,
   HISTORY_RATE_LIMIT,
   STATE_RATE_LIMIT,
@@ -139,6 +140,15 @@ developmentApiTesterRoutes.put('/state', async (c) => {
     'Too many workspace saves',
   )
   const input = await parseBody(c, StatePutSchema, STATE_JSON_LIMIT)
+  // A newer client may have written fields this build does not understand; accepting the write would
+  // silently drop them. Refusing is the only answer that keeps the newer copy intact.
+  if (input.data.version > API_TESTER_STATE_VERSION) {
+    throw new ApiError(
+      409,
+      'apitester_state_version_unsupported',
+      'This workspace was saved by a newer client and cannot be overwritten',
+    )
+  }
   await assertWorkspace(c.env.DB, userId, input.workspaceId)
   const sealed = await sealState(c.env, input.workspaceId, input.data)
   const result = await saveState(c.env.DB, userId, input.workspaceId, sealed.ciphertext, input.rev)

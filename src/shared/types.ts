@@ -1803,6 +1803,7 @@ export type ApiErrorCode =
   | 'nav_locked_categories'
   | 'nav_import_limit'
   | 'apitester_state_conflict'
+  | 'apitester_state_version_unsupported'
   | 'apitester_state_too_large'
   | 'apitester_history_too_large'
   | 'apitester_history_conflict'

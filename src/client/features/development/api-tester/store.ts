@@ -1,7 +1,7 @@
 import { create } from 'zustand'
-import { HISTORY_LIMIT } from '@shared/development/api-tester/limits'
+import { API_TESTER_STATE_VERSION, HISTORY_LIMIT } from '@shared/development/api-tester/limits'
 import { newApiTesterId } from '@shared/development/api-tester/ids'
-import { defaultState, normalizeState } from '@shared/development/api-tester/state'
+import { defaultState, normalizeState, stateVersionOf } from '@shared/development/api-tester/state'
 import type {
   ApiTesterState,
   CollectionNode,
@@ -52,6 +52,8 @@ export interface ApiTesterStore {
   saving: boolean
   saveError: string | null
   conflict: boolean
+  /** The schema version that made the stored copy read-only, or `null` when this client may write. */
+  readOnlyVersion: number | null
   workspaces: Workspace[]
   activeWorkspaceId: string
   state: ApiTesterState
@@ -100,6 +102,7 @@ export interface ApiTesterStore {
   patchSettings: (patch: Partial<ToolsSettings>) => void
 
   dismissConflict: () => void
+  keepLocalConflict: () => Promise<void>
   retrySave: () => void
   flush: () => Promise<void>
 }
@@ -172,12 +175,19 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
       if (sequence !== workspaceLoadSequence) return
       const state = normalizeState({ ...response.data, workspaceId: id }, id)
       activeSaver.setRev(response.rev)
+      // A copy written by a newer schema may hold fields this build would drop on the next save, so the
+      // saver is blocked before the reader can touch anything. Everything stays visible; only writing
+      // is refused, and the banner says so.
+      const storedVersion = stateVersionOf(response.data)
+      const newerSchema = storedVersion > API_TESTER_STATE_VERSION
+      if (newerSchema) activeSaver.block()
       set({
         state,
         activeWorkspaceId: id,
         loaded: true,
         loading: false,
         conflict: false,
+        readOnlyVersion: newerSchema ? storedVersion : null,
         activeId: null,
         openTabs: [],
         results: {},
@@ -200,6 +210,7 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
           loaded: true,
           loading: false,
           conflict: false,
+          readOnlyVersion: null,
           activeId: null,
           openTabs: [],
           results: {},
@@ -229,6 +240,7 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
     saving: false,
     saveError: null,
     conflict: false,
+    readOnlyVersion: null,
     workspaces: [],
     activeWorkspaceId: '',
     state: defaultState(''),
@@ -242,6 +254,7 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
 
     initialize: () => {
       if (initialization) return initialization
+      set({ loading: true, loadError: null })
       initialization = (async () => {
       try {
         const workspaces = await api.listWorkspaces()
@@ -294,14 +307,20 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
     },
 
     deleteWorkspace: async (id) => {
+      const active = get().activeWorkspaceId === id
+      // The pending edits go in before the row disappears: afterwards there is nothing to write them to.
+      if (active) await saver?.flush()
       const workspaces = await api.deleteWorkspace(id)
       set({ workspaces })
-      if (get().activeWorkspaceId === id) {
-        const next = workspaces[0]
-        if (next) {
-          set({ activeWorkspaceId: '' })
-          await loadWorkspace(next.id)
-        }
+      if (!active) return
+      // Nothing may be written under an id that no longer exists, or the debounce and its retries would
+      // spend three attempts failing against a row the server has already deleted. The next successful
+      // load re-enables the saver through `setRev`.
+      saver?.block()
+      const next = workspaces[0]
+      if (next) {
+        set({ activeWorkspaceId: '' })
+        await loadWorkspace(next.id)
       }
     },
 
@@ -380,6 +399,9 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
     closeTab: (id) => {
       const snapshot = get()
       discardRequest(id)
+      // A socket belongs to the tab that opened it: closing the tab without closing the socket left a
+      // live connection counting against the account's ceiling with nothing on screen to close it.
+      closeWsSession(id)
       const index = snapshot.openTabs.indexOf(id)
       const openTabs = snapshot.openTabs.filter((tab) => tab !== id)
       const activeId = snapshot.activeId === id ? (openTabs[index] ?? openTabs[index - 1] ?? openTabs[0] ?? null) : snapshot.activeId
@@ -530,6 +552,26 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
     dismissConflict: () => {
       set({ conflict: false })
       void get().reloadWorkspace()
+    },
+
+    keepLocalConflict: async () => {
+      const workspaceId = get().activeWorkspaceId
+      if (!workspaceId) return
+      const activeSaver = ensureSaver()
+      try {
+        // The revision the server holds now is the only safe base for the local copy; without reading
+        // it back, "keep mine" would just be the same conflict again.
+        const response = await api.getState(workspaceId)
+        activeSaver.rebase(response.rev)
+        set({ conflict: false })
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          activeSaver.rebase(0)
+          set({ conflict: false })
+          return
+        }
+        useUi.getState().toast({ title: t('development.apitester.load_failed', { msg: errorMessage(error) }), tone: 'danger' })
+      }
     },
 
     retrySave: () => {

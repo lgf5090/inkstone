@@ -17,6 +17,7 @@ import { errorResponse } from '../src/worker/lib/errors'
 import { defaultRequest } from '../src/shared/development/api-tester/state'
 import { newApiTesterId } from '../src/shared/development/api-tester/ids'
 import {
+  API_TESTER_STATE_VERSION,
   HISTORY_BULK_RATE_LIMIT,
   HISTORY_ENTRY_MAX_BYTES,
   MAX_KV_VALUE_CHARS,
@@ -239,6 +240,16 @@ describe('PUT /state and GET /state', () => {
     expect(stale.status).toBe(409)
     expect((await stale.json()) as { error: { code: string } }).toMatchObject({
       error: { code: 'apitester_state_conflict' },
+    })
+  })
+
+  it('refuses to overwrite a state a newer client wrote', async () => {
+    const [workspace] = await workspacesOf()
+    const data = { ...stateWith(1), version: API_TESTER_STATE_VERSION + 1 }
+    const saved = await call('PUT', '/state', { workspaceId: workspace!.id, rev: 0, data })
+    expect(saved.status).toBe(409)
+    expect((await saved.json()) as { error: { code: string } }).toMatchObject({
+      error: { code: 'apitester_state_version_unsupported' },
     })
   })
 

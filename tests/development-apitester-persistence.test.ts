@@ -141,8 +141,23 @@ describe('API Tester state saver', () => {
     expect(warn).toHaveBeenCalledTimes(1)
   })
 
-  it('retries immediately when the user asks', async () => {
-    put
+  it('writes the local copy against the revision a rebase supplies', async () => {
+    put.mockRejectedValueOnce(new ApiError(409, 'apitester_state_conflict', 'saved elsewhere'))
+    const { saver, events } = makeSaver()
+    saver.setRev(3)
+    saver.markDirty()
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS)
+    expect(events.conflicts).toBe(1)
+
+    put.mockResolvedValueOnce({ rev: 11 })
+    saver.rebase(10)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(put).toHaveBeenLastCalledWith('ws-1', 10, expect.any(Object))
+    expect(events.saved).toEqual([11])
+  })
+
+  it('retries immediately when the user asks', async () => {    put
       .mockRejectedValueOnce(new Error('network down'))
       .mockResolvedValueOnce({ rev: 5 })
     const { saver, events } = makeSaver()

@@ -14,7 +14,7 @@ import { closeAllWsSessions } from './ws-session'
 import { disposeScriptSandbox } from './lib/script-sandbox'
 import { AppToolbar, type ToolbarDialog } from './components/AppToolbar'
 import { TabBar } from './components/TabBar'
-import { ConflictBanner } from './components/ConflictBanner'
+import { ConflictBanner, ReadOnlyBanner } from './components/ConflictBanner'
 import { Resizer } from '../../shell/Resizer'
 import { EnvironmentDialog } from './components/EnvironmentDialog'
 import { WorkspaceManagerDialog } from './components/WorkspaceManagerDialog'
@@ -117,6 +117,7 @@ export function ApiTesterApp() {
         onClose={(id) => useApiTesterStore.getState().closeTab(id)}
       />
       <ConflictBanner />
+      <ReadOnlyBanner />
       <div className="relative flex min-h-0 flex-1">
         {!compact && loaded && (
           <div style={{ width: collectionWidth }} className="shrink-0 overflow-hidden border-r border-[var(--border-subtle)]">
