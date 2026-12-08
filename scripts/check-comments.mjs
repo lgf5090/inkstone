@@ -7356,6 +7356,7 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/api-tester/components/VariableAutocomplete.tsx", [
     "/** Passed through to the field, so a dense row still keeps the 44px a finger needs. */",
+    "/* A secret is maskable in the editor, so printing it here would undo that. */",
   ]],
   ["src/client/features/development/api-tester/components/WebSocketPanel.tsx", [
     "// Follow new messages only while the reader is already at the bottom; a transcript yanked away from",
@@ -7566,6 +7567,11 @@ const allowed = new Map([
     "/**\n * Appends one pair to a resolved URL's query.\n *\n * An appended pair is a new pair, so its key and value are escaped in full — `&` and `=` are the\n * separators and leaving them raw would split the pair in two. Everything already in the query is\n * left alone rather than round-tripped through `URLSearchParams`, which is what used to turn\n * `a=b+c` into `a=b%2Bc`.\n */",
     "/** Encodes only the characters a resolved query cannot carry raw, leaving the path untouched. */",
     "/**\n * The table rows a URL's query describes, followed by the rows the URL does not carry.\n *\n * A row the URL does not carry is off — that is what disabling means — so it is marked unchecked\n * rather than dropped, and a reader who deletes a pair from the URL can still see it and turn it\n * back on. A row with no key cannot appear in a query at all, so it keeps whatever the reader set.\n */",
+  ]],
+  ["src/client/features/development/api-tester/lib/variables.ts", [
+    "/** A stored value used while `value` is empty, so the working copy can differ from what is shared. */",
+    "/** A value the interface must not print, only mask. */",
+    "/** What a variable resolves to: its working copy, or the stored value it starts from. */",
   ]],
   ["src/client/features/development/api-tester/persistence.ts", [
     "/** The page is going away: one last keepalive write, under the browser's 64 KiB limit. */",
@@ -33795,6 +33801,8 @@ const allowed = new Map([
     "/** `SameSite` as a browser would read it; absent means the modern default, `Lax`. */",
     "/** When this row was last set or refreshed by a response; the jar evicts the oldest first. */",
     "/** A per-request timeout; absent means the workspace-wide setting applies. */",
+    "/** The value a run uses right now; an empty one falls back to `initialValue`. */",
+    "/** The stored value a reader shares, while `value` stays the local working copy. */",
   ]],
   ["src/shared/development/certhub/provider-match.ts", [
     "/**\n * Which provider owns the zone that contains a requested domain.\n *\n * A provider is matched by its configured zone name, not its label: the label is free text, while the\n * zone name is what the token is allowed to write to. The longest matching zone wins, so a provider\n * for `sub.example.com` is preferred over one for `example.com`. The wildcard prefix is dropped before\n * matching because `*.example.com` lives inside the `example.com` zone.\n *\n * Both the request form and the worker's repair path use this: a stored order has to be bound with\n * exactly the same rule the form would have applied, or the two disagree about which zone owns a name.\n */",

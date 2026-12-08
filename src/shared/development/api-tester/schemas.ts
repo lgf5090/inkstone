@@ -183,6 +183,7 @@ const EnvVariableSchema = z.object({
   id: z.string().min(1).max(256),
   key: z.string().max(MAX_KV_KEY_CHARS),
   value: z.string().max(MAX_KV_VALUE_CHARS),
+  initialValue: z.string().max(MAX_KV_VALUE_CHARS).optional(),
   enabled: z.boolean(),
   secret: z.boolean().optional(),
 }).passthrough()

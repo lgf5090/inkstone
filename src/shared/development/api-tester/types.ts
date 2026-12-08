@@ -132,7 +132,10 @@ export interface ScriptContext {
 export interface EnvVariable {
   id: string
   key: string
+  /** The value a run uses right now; an empty one falls back to `initialValue`. */
   value: string
+  /** The stored value a reader shares, while `value` stays the local working copy. */
+  initialValue?: string
   enabled: boolean
   secret?: boolean
 }

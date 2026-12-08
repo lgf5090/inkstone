@@ -36,6 +36,14 @@ function VariableRow({
         className="min-w-0 flex-1 font-mono text-[length:var(--text-11-5)]"
       />
       <Input
+        value={variable.initialValue ?? ''}
+        onChange={(event) => onChange({ initialValue: event.target.value })}
+        placeholder={t('development.apitester.variable_initial_value')}
+        aria-label={`${t('development.apitester.variable_initial_value')} ${position}`}
+        density="sm"
+        className="min-w-0 flex-1 font-mono text-[length:var(--text-11-5)]"
+      />
+      <Input
         value={variable.value}
         type={variable.secret && !revealed ? 'password' : 'text'}
         onChange={(event) => onChange({ value: event.target.value })}
@@ -76,6 +84,7 @@ function VariableEditor({
       <div className="flex items-center gap-1.5 px-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
         <span className="w-[15px]" />
         <span className="flex-1">{t('development.apitester.variable_name')}</span>
+        <span className="flex-1">{t('development.apitester.variable_initial_value')}</span>
         <span className="flex-1">{t('development.apitester.variable_value')}</span>
         <span className="w-[72px]" />
       </div>

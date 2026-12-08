@@ -270,10 +270,12 @@ function normalizeTag(raw: unknown): TagNode {
 
 function normalizeVariable(raw: unknown): EnvVariable {
   const source = asRecord(raw)
+  const initialValue = asOptionalString(source.initialValue, MAX_KV_VALUE_CHARS)
   return {
     id: typeof source.id === 'string' && source.id ? source.id : newApiTesterId(),
     key: asString(source.key, '', MAX_KV_KEY_CHARS),
     value: asString(source.value, '', MAX_KV_VALUE_CHARS),
+    ...(initialValue === undefined ? {} : { initialValue }),
     enabled: source.enabled !== false,
     secret: source.secret === true ? true : undefined,
   }

@@ -338,6 +338,7 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.var_value_placeholder": "https://api.example.com",
   "development.apitester.variable_autocomplete_hint": "Variable autocomplete · ↑↓ select · Enter confirm · Esc close",
   "development.apitester.variable_name": "Variable name",
+  "development.apitester.variable_initial_value": "Initial value",
   "development.apitester.variable_value": "Variable value",
   "development.apitester.variables": "Variables",
   "development.apitester.variables_placeholder": "{\n  \"limit\": 10\n}",

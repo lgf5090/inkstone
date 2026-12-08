@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { activeVariables, collectVarNames, resolveVariable, tagPath } from '../src/client/features/development/api-tester/lib/variables'
+import { activeVariables, collectVarNames, resolveVariable, tagPath, variableRecord } from '../src/client/features/development/api-tester/lib/variables'
 import { normalizeState } from '../src/shared/development/api-tester/state'
 
 describe('API Tester variable interpolation', () => {
@@ -40,6 +40,33 @@ describe('API Tester variable interpolation', () => {
       { key: 'keep', value: 'yes', enabled: true },
       { key: 'base', value: 'env', enabled: true },
     ])
+  })
+
+  it('falls back to the stored value when the working copy is empty', () => {
+    const variables = [
+      { key: 'base', value: '', initialValue: 'https://stored.example.com' },
+      { key: 'token', value: 'local', initialValue: 'shared' },
+    ]
+    expect(resolveVariable('{{base}}/users?t={{token}}', variables)).toBe('https://stored.example.com/users?t=local')
+    expect(variableRecord(variables)).toEqual({ base: 'https://stored.example.com', token: 'local' })
+  })
+
+  it('normalizes the stored value and keeps it separate from the working copy', () => {
+    const state = normalizeState(
+      {
+        environments: [{
+          id: 'e1',
+          name: 'Prod',
+          variables: [{ id: 'v1', key: 'token', value: 'current', initialValue: 'initial', enabled: true, secret: true }],
+        }],
+      },
+      'ws',
+    )
+    expect(state.environments[0]?.variables[0]).toMatchObject({
+      value: 'current',
+      initialValue: 'initial',
+      secret: true,
+    })
   })
 
   it('renders a tag path without looping on a malformed parent chain', () => {

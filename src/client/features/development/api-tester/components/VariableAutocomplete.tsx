@@ -234,7 +234,10 @@ export function VariableAutocomplete({
                       {variable.key}
                       {CLOSE}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-[var(--text-tertiary)]">{variable.value}</span>
+                    <span className="min-w-0 flex-1 truncate text-[var(--text-tertiary)]">
+                      {/* A secret is maskable in the editor, so printing it here would undo that. */}
+                      {variable.secret ? '••••••' : variable.value || variable.initialValue || ''}
+                    </span>
                   </button>
                 ))}
               </div>

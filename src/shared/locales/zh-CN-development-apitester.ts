@@ -338,6 +338,7 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.var_value_placeholder": "https://api.example.com",
   "development.apitester.variable_autocomplete_hint": "变量补全 · ↑↓ 选择 · Enter 确认 · Esc 关闭",
   "development.apitester.variable_name": "变量名",
+  "development.apitester.variable_initial_value": "初始值",
   "development.apitester.variable_value": "值",
   "development.apitester.variables": "Variables",
   "development.apitester.variables_placeholder": "{\n  \"limit\": 10\n}",

@@ -3,7 +3,16 @@ import type { ApiTesterState, TagNode } from '@shared/development/api-tester/typ
 export interface Variable {
   key: string
   value: string
+  /** A stored value used while `value` is empty, so the working copy can differ from what is shared. */
+  initialValue?: string
   enabled?: boolean
+  /** A value the interface must not print, only mask. */
+  secret?: boolean
+}
+
+/** What a variable resolves to: its working copy, or the stored value it starts from. */
+function valueOf(variable: Variable): string {
+  return variable.value || variable.initialValue || ''
 }
 
 function guid(): string {
@@ -41,7 +50,7 @@ function expandVariable(
     if (!found) return match
     const nextStack = new Set(stack)
     nextStack.add(key)
-    return expandVariable(found.value, variables, depth + 1, nextStack)
+    return expandVariable(valueOf(found), variables, depth + 1, nextStack)
   })
 }
 
@@ -77,7 +86,7 @@ export function activeVariables(state: ApiTesterState): Variable[] {
 export function variableRecord(variables: readonly Variable[]): Record<string, string> {
   const record: Record<string, string> = {}
   for (const variable of variables) {
-    if (variable.enabled !== false && variable.key) record[variable.key] = variable.value
+    if (variable.enabled !== false && variable.key) record[variable.key] = valueOf(variable)
   }
   return record
 }
