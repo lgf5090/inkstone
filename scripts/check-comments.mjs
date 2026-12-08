@@ -7268,6 +7268,15 @@ const allowed = new Map([
     "/** The inflight slot a run registers under, so a workspace switch cancels it like any tab send. */",
     "// The run reads the store on every step rather than the render-time snapshot: a workspace",
     "// switch cancels the run through inflight, and settings changed mid-run have to be honoured.",
+    "/** One iteration's result, kept for the exported report even though the list shows one row per request. */",
+    "/** A CSV cell reader that understands doubled quotes and quoted commas, which is what a data file holds. */",
+    "/**\n * A pasted data file: a JSON array of objects, or CSV with a header row.\n *\n * Each row becomes the variables of one iteration, which is what makes a run \"data driven\" rather than\n * the same request repeated.\n */",
+    "/** Resolves on the timer or on abort, so a stop during the delay is immediate. */",
+    "// Reset on the open transition only. `requests` is derived from the node list, and a run updates",
+    "// that list as it goes (`lastStatus`), so keying the reset on it wiped the live run table.",
+    "// A data file decides how many rounds there are; the iteration field can ask for more, and the",
+    "// rows cycle when it does.",
+    "// A data row becomes the variables of this iteration; an empty file means the environment alone.",
   ]],
   ["src/client/features/development/api-tester/components/CollectionsPanel.tsx", [
     "/**\n * The sidebar's callbacks only close/open panes; the panel's real data arrives through its own\n * store subscriptions. A parent re-render from typing in the request editor therefore must not\n * re-render the whole collection tree.\n */",
@@ -51178,6 +51187,10 @@ const allowed = new Map([
     "// one that fails if the scope-aware cap is removed again.",
     "// Repetitive bodies gzip away; the ceiling is only reachable with content gzip cannot shrink.",
     "/**\n   * Locks a budget row the way a burst of calls would, so the route's own guard is what the request\n   * meets. The limits themselves are not re-derived here — `fails` is irrelevant to a live lock and the\n   * route only has to notice it.\n   */",
+  ]],
+  ["tests/development-apitester-runner.test.tsx", [
+    "// The modal renders through a portal, so fields live on `document`, not inside the mount container.",
+    "// The mock replaces `executeRequest`, so the assertion is on the variables it was handed.",
   ]],
   ["tests/development-apitester-sandbox-worker.test.ts", [
     "// The panel's own copy is localized, so the raw reason is asserted where the store keeps it.",

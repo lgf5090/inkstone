@@ -115,7 +115,72 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+function setField(label: string, value: string): void {
+  // The modal renders through a portal, so fields live on `document`, not inside the mount container.
+  const field = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[aria-label="${label}"]`)
+  if (!field) throw new Error(`missing field ${label}`)
+  const prototype = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+  const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set
+  if (!setter) throw new Error('missing value setter')
+  act(() => {
+    setter.call(field, value)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+async function mountRunner(node: CollectionNode): Promise<HTMLElement> {
+  seed(node)
+  const view = renderElement(
+    <CollectionRunner open folder={{ id: FOLDER_ID, type: 'folder', name: 'runner folder', parentId: null, order: 1, tags: [], updatedAt: 0 }} onClose={() => undefined} />,
+  )
+  views.push(view)
+  await act(async () => { await Promise.resolve() })
+  return view.container
+}
+
+async function clickRun(): Promise<void> {
+  const run = [...document.querySelectorAll('button')].find((button) =>
+    button.textContent?.includes(t('development.apitester.run_selected', { count: 1 })))
+  if (!run) throw new Error('no run button')
+  await act(async () => { run.click() })
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+}
+
 describe('the collection runner', () => {
+  it('runs the selection once per configured iteration', async () => {
+    await mountRunner(requestNode())
+    setField(t('development.apitester.runner_iterations'), '2')
+    await clickRun()
+
+    expect(relayMock.executeRequest).toHaveBeenCalledTimes(2)
+    expect(apiMock.appendHistory).toHaveBeenCalledTimes(2)
+    expect(document.body.textContent).toContain(t('development.apitester.runner_attempts', { count: 2 }))
+  })
+
+  it('feeds each CSV data row into the request as iteration variables', async () => {
+    await mountRunner(requestNode({
+      request: { ...defaultRequest(), method: 'GET', url: 'https://api.example.com/users/{{name}}' },
+    }))
+    setField(t('development.apitester.runner_data'), 'name\nAda\nGrace')
+
+    await clickRun()
+
+    // The mock replaces `executeRequest`, so the assertion is on the variables it was handed.
+    const variables = relayMock.executeRequest.mock.calls.map(
+      (call) => (call[1] as { variables: Array<{ key: string; value: string }> }).variables,
+    )
+    expect(variables).toHaveLength(2)
+    expect(variables[0]).toContainEqual(expect.objectContaining({ key: 'name', value: 'Ada' }))
+    expect(variables[1]).toContainEqual(expect.objectContaining({ key: 'name', value: 'Grace' }))
+  })
+
+  it('reports an invalid data file instead of running it', async () => {
+    await mountRunner(requestNode())
+    setField(t('development.apitester.runner_data'), '{"not":"an array"}')
+
+    expect(document.body.textContent).toContain(t('development.apitester.runner_data_invalid_json'))
+  })
+
   it('records a history entry and the last status for every request it runs', async () => {
     await mountAndRun(requestNode())
 
