@@ -92,23 +92,23 @@ export function WebSocketPanel({
       <details className="shrink-0 border-b border-[var(--border-subtle)] px-2 py-1">
         <summary className="cursor-pointer text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.apitester.headers')}</summary>
         <div className="space-y-1 py-1">
-          {ws.headers.map((header) => (
+          {ws.headers.map((header, index) => (
             <div key={header.id} className="flex items-center gap-1">
               <Input
                 value={header.key}
                 onChange={(event) => updateHeaders(ws.headers.map((entry) => entry.id === header.id ? { ...entry, key: event.target.value } : entry))}
                 placeholder={t('development.apitester.key_name')}
-                aria-label={t('development.apitester.key_name')}
+                aria-label={`${t('development.apitester.key_name')} ${index + 1}`}
                 className="h-7 min-w-0 flex-1 font-mono text-[length:var(--text-11)]"
               />
               <Input
                 value={header.value}
                 onChange={(event) => updateHeaders(ws.headers.map((entry) => entry.id === header.id ? { ...entry, value: event.target.value } : entry))}
                 placeholder={t('development.apitester.key_value')}
-                aria-label={t('development.apitester.key_value')}
+                aria-label={`${t('development.apitester.key_value')} ${index + 1}`}
                 className="h-7 min-w-0 flex-1 font-mono text-[length:var(--text-11)]"
               />
-              <IconButton label={t('development.apitester.delete')} size="sm" onClick={() => updateHeaders(ws.headers.filter((entry) => entry.id !== header.id))}>
+              <IconButton label={`${t('development.apitester.delete')} ${index + 1}`} size="sm" onClick={() => updateHeaders(ws.headers.filter((entry) => entry.id !== header.id))}>
                 <Trash2 size={12} />
               </IconButton>
             </div>

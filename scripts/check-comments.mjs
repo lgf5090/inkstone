@@ -719,6 +719,7 @@ const allowed = new Map([
     "// Fullscreen surfaces own their own inert pass (WebSSH's terminal pane does), so the shared",
     "// dialog only hides the page behind a regular modal.",
     "/** Actions that stay visible while the body scrolls: save, batch delete and the like. */",
+    "/**\n * Registers an open layer for `hasOpenLayer` without taking the caret.\n *\n * A menu runs its own keyboard contract — it never traps focus the way a dialog does — but a global\n * shortcut still must not fire underneath one, so it claims a slot on the same stack.\n */",
   ]],
   ["src/client/components/password-strength.tsx", [
     "/** Shared visual feedback for any flow that asks the reader to choose a password. */",
@@ -7246,7 +7247,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/api-tester/ApiTesterApp.tsx", [
     "/* storage may be unavailable */",
-    "// A modal owns the keyboard while it is open; sending behind it would be a surprise.",
+    "// A modal, drawer or menu owns the keyboard while it is open; sending behind one would be a",
+    "// surprise. `hasOpenLayer` reads the stack those overlays already keep, so a menu — which is",
+    "// `role=\"menu\"`, not `role=\"dialog\"` — is covered too.",
   ]],
   ["src/client/features/development/api-tester/components/CodeBlock.tsx", [
     "/**\n * Codegen language ids are product names (`python-requests`, `javascript-fetch`); Prism knows the\n * language underneath them. Anything not listed here is already a Prism alias, and `plaintext` is\n * deliberately absent so it never waits on a grammar load.\n */",
@@ -7262,9 +7265,13 @@ const allowed = new Map([
   ["src/client/features/development/api-tester/components/CollectionRow.tsx", [
     "/** The filtered tree the row is drawn from. */",
     "/** The complete tree, used for moves and reordering that must see hidden siblings. */",
+    "/** The one row in the tree that answers to Tab; the rest are reached with the arrow keys. */",
   ]],
   ["src/client/features/development/api-tester/components/CollectionsPanel.tsx", [
     "/**\n * The sidebar's callbacks only close/open panes; the panel's real data arrives through its own\n * store subscriptions. A parent re-render from typing in the request editor therefore must not\n * re-render the whole collection tree.\n */",
+    "// One row answers to Tab; the rest are reached with the arrow keys. The active request is the",
+    "// natural one, and the first row actually drawn takes over when it is not — a row inside a collapsed",
+    "// folder is in the tree but not on screen, so it cannot hold the caret.",
   ]],
   ["src/client/features/development/api-tester/components/ConsoleView.tsx", [
     "/** What a script wrote to `console`, in the order the sandbox recorded it. */",
@@ -7272,6 +7279,7 @@ const allowed = new Map([
   ["src/client/features/development/api-tester/components/EnvironmentDialog.tsx", [
     "// Opening the dialog starts on the active environment; later environment edits must not steal",
     "// the selection back from a newly created one.",
+    "/** Where this row sits, so its controls are named apart from every other row's. */",
   ]],
   ["src/client/features/development/api-tester/components/HistoryDialog.tsx", [
     "// History no longer rides along with the workspace state: it is read when the dialog needs it.",
@@ -7446,6 +7454,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/api-tester/lib/tag-colors.ts", [
     "/** Tag/workspace swatches resolve to theme tokens, never to literal colour values. */",
+  ]],
+  ["src/client/features/development/api-tester/lib/tree-keyboard.ts", [
+    "/**\n * The arrow-key contract every `role=\"tree\"` in this module answers to.\n *\n * A row is one tab stop, so the tree moves the caret itself instead of leaving the reader to tab\n * through every row. `event.target` has to be the treeitem: a row holds a rename field and a menu\n * button, and neither of those should answer to the tree's keys.\n */",
   ]],
   ["src/client/features/development/api-tester/lib/tree.ts", [
     "/**\n * The subset of node state the collection sidebar draws.\n *\n * Typing in a request body replaces the node object and the nodes array, but nothing the tree shows\n * changes. Returning the previous array keeps Zustand from re-rendering the whole sidebar on every\n * keystroke; structural edits still produce a new array.\n */",
@@ -50944,6 +50955,11 @@ const allowed = new Map([
   ["tests/development-apitester-relay-client.test.ts", [
     "// The row the URL already carries is not sent a second time, and the resolved space is encoded.",
     "// The URL owns the query, so a row it does not carry is off rather than a second copy of one.",
+  ]],
+  ["tests/development-apitester-request-ui.test.tsx", [
+    "// `twMerge` resolves a caller's `focus:` class over the shared field base, so an override here",
+    "// removes the only focus indicator the control has. TypeScript cannot see that; the merged class",
+    "// list is where the result shows.",
   ]],
   ["tests/development-apitester-routes.test.ts", [
     "// Behavioural coverage for `src/worker/routes/development-api-tester.ts` — the HTTP layer the",

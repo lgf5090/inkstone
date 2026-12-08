@@ -5,6 +5,7 @@ import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { treeIndent } from '../../../../lib/tree/indent'
 import { tagColorValue } from '../lib/tag-colors'
+import { treeItemKeyDown } from '../lib/tree-keyboard'
 
 interface TagTreeNode extends TagNode {
   children: TagTreeNode[]
@@ -54,6 +55,8 @@ function TagTreeRow({
   matchedIds,
   expanded,
   counts,
+  siblings,
+  tabbableId,
   onToggle,
   onSelect,
 }: {
@@ -63,34 +66,50 @@ function TagTreeRow({
   matchedIds: Set<string>
   expanded: ReadonlySet<string>
   counts: Map<string, number>
+  siblings: readonly TagTreeNode[]
+  tabbableId: string | null
   onToggle: (id: string) => void
   onSelect: (id: string) => void
 }) {
   if (matchedIds.size > 0 && !matchedIds.has(node.id)) return null
   const open = expanded.has(node.id)
   const count = counts.get(node.id) ?? 0
+  const position = siblings.findIndex((entry) => entry.id === node.id) + 1
+  const hasChildren = node.children.length > 0
   return (
-    <div>
+    <div
+      role="treeitem"
+      aria-level={depth + 1}
+      aria-setsize={siblings.length}
+      aria-posinset={position}
+      aria-selected={activeTagId === node.id}
+      aria-expanded={hasChildren ? open : undefined}
+      data-tag-id={node.id}
+      tabIndex={tabbableId === node.id ? 0 : -1}
+      onKeyDown={(event) => treeItemKeyDown(event, {
+        isFolder: hasChildren,
+        expanded: open,
+        toggle: () => onToggle(node.id),
+        activate: () => onSelect(node.id),
+      })}
+    >
       <div
+        onClick={() => onSelect(node.id)}
         className={cn(
           'group flex min-h-7 items-center gap-1 rounded-[var(--r-sm)] pr-1.5 text-[length:var(--text-12)]',
           activeTagId === node.id ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
         )}
         style={{ paddingLeft: treeIndent(depth) + 2 }}
-        data-tag-id={node.id}
       >
         {node.children.length > 0 ? (
-          <button
-            type="button"
-            aria-label={open ? t('development.apitester.collapse') : t('development.apitester.expand')}
-            aria-expanded={open}
-            aria-controls={open ? `apitester-tag-children-${node.id}` : undefined}
+          <span
             data-action="toggle-tag"
-            onClick={() => onToggle(node.id)}
-            className="flex size-4 shrink-0 items-center justify-center rounded-[var(--r-xs)] text-[var(--text-quaternary)] hover:text-[var(--text-primary)]"
+            aria-hidden="true"
+            onClick={(event) => { event.stopPropagation(); onToggle(node.id) }}
+            className="flex size-4 shrink-0 items-center justify-center text-[var(--text-quaternary)]"
           >
             <ChevronRight size={12} className={cn('transition-transform', open && 'rotate-90')} />
-          </button>
+          </span>
         ) : (
           <span className="size-4 shrink-0" aria-hidden="true" />
         )}
@@ -99,16 +118,9 @@ function TagTreeRow({
           style={{ backgroundColor: tagColorValue(node.color) ?? undefined }}
           aria-hidden="true"
         />
-        <button
-          type="button"
-          aria-pressed={activeTagId === node.id}
-          data-action="select-tag"
-          onClick={() => onSelect(node.id)}
-          title={node.name}
-          className="min-w-0 flex-1 truncate text-left"
-        >
+        <span data-action="select-tag" title={node.name} className="min-w-0 flex-1 truncate text-left">
           {node.name}
-        </button>
+        </span>
         {count > 0 && (
           <span className="shrink-0 rounded-full bg-[var(--bg-raised)] px-1.5 text-[length:var(--text-10)] tabular-nums text-[var(--text-tertiary)]">
             {count}
@@ -116,7 +128,7 @@ function TagTreeRow({
         )}
       </div>
       {open && node.children.length > 0 && (
-        <div id={`apitester-tag-children-${node.id}`}>
+        <div role="group" id={`apitester-tag-children-${node.id}`}>
           {node.children.map((child) => (
             <TagTreeRow
               key={child.id}
@@ -126,6 +138,8 @@ function TagTreeRow({
               matchedIds={matchedIds}
               expanded={expanded}
               counts={counts}
+              siblings={node.children}
+              tabbableId={tabbableId}
               onToggle={onToggle}
               onSelect={onSelect}
             />
@@ -168,6 +182,20 @@ export function TagTree({
     })
   }, [matchedIds])
 
+  const visibleIds = useMemo(() => {
+    const ids: string[] = []
+    const walk = (nodes: readonly TagTreeNode[]) => {
+      for (const node of nodes) {
+        if (matchedIds.size > 0 && !matchedIds.has(node.id)) continue
+        ids.push(node.id)
+        if (expanded.has(node.id)) walk(node.children)
+      }
+    }
+    walk(tree)
+    return ids
+  }, [tree, expanded, matchedIds])
+  const tabbableId = activeTagId && visibleIds.includes(activeTagId) ? activeTagId : (visibleIds[0] ?? null)
+
   if (tags.length === 0) {
     return <p className="px-2 py-3 text-center text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.apitester.create_tag_hint')}</p>
   }
@@ -186,7 +214,7 @@ export function TagTree({
   }
 
   return (
-    <div className="space-y-px">
+    <div role="tree" aria-label={t('development.apitester.tags')} className="space-y-px">
       {tree.map((node) => (
         <TagTreeRow
           key={node.id}
@@ -196,6 +224,8 @@ export function TagTree({
           matchedIds={matchedIds}
           expanded={expanded}
           counts={counts}
+          siblings={tree}
+          tabbableId={tabbableId}
           onToggle={toggle}
           onSelect={onSelect}
         />

@@ -94,6 +94,21 @@ export function CollectionsPanelBase({
     return list
   }, [nodes, matchedIds, tagFilter])
   const roots = useMemo(() => childrenOf(visibleNodes, null), [visibleNodes])
+  // One row answers to Tab; the rest are reached with the arrow keys. The active request is the
+  // natural one, and the first row actually drawn takes over when it is not — a row inside a collapsed
+  // folder is in the tree but not on screen, so it cannot hold the caret.
+  const drawnIds = useMemo(() => {
+    const ids: string[] = []
+    const walk = (parentId: string | null) => {
+      for (const node of childrenOf(visibleNodes, parentId)) {
+        ids.push(node.id)
+        if (node.type === 'folder' && expanded.has(node.id)) walk(node.id)
+      }
+    }
+    walk(null)
+    return ids
+  }, [visibleNodes, expanded])
+  const tabbableId = activeId && drawnIds.includes(activeId) ? activeId : (drawnIds[0] ?? null)
 
   const autoExpandIds = useMemo(() => {
     const ids = new Set<string>()
@@ -292,7 +307,11 @@ export function CollectionsPanelBase({
         )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1">
+      <div
+        role="tree"
+        aria-label={t('development.apitester.collections')}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1"
+      >
         {roots.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-1.5 px-4 text-center text-[length:var(--text-11)] text-[var(--text-tertiary)]">
             <Globe size={26} className="opacity-30" aria-hidden="true" />
@@ -324,6 +343,7 @@ export function CollectionsPanelBase({
               onMove={move}
               onReorder={(parentId, orderedIds) => reorderNodes(parentId, orderedIds)}
               onRunCollection={onRunCollection}
+              tabbableId={tabbableId}
             />
           ))
         )}

@@ -244,12 +244,12 @@ describe('API Tester request builder', () => {
     setText(byPlaceholder<HTMLInputElement>(view.container, t('development.apitester.key_value')), 'search')
     expect(state().request?.params[0]).toMatchObject({ key: 'q', value: 'search', enabled: true })
     const enabled = [...view.container.querySelectorAll<HTMLElement>('[role="checkbox"]')].find(
-      (element) => element.getAttribute('aria-label') === t('development.apitester.enabled'),
+      (element) => element.getAttribute('aria-label') === `${t('development.apitester.enabled')} 1`,
     )
     if (!enabled) throw new Error('no enabled checkbox')
     click(enabled)
     expect(state().request?.params[0]?.enabled).toBe(false)
-    click(view.container.querySelector<HTMLButtonElement>(`button[aria-label="${t('development.apitester.delete')}"]`)!)
+    click(view.container.querySelector<HTMLButtonElement>(`button[aria-label="${t('development.apitester.delete')} 1"]`)!)
     expect(state().request?.params).toHaveLength(0)
   })
 

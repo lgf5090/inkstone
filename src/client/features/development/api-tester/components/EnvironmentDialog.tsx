@@ -15,20 +15,23 @@ function VariableRow({
   variable,
   onChange,
   onRemove,
+  position,
 }: {
   variable: EnvVariable
   onChange: (patch: Partial<EnvVariable>) => void
   onRemove: () => void
+  /** Where this row sits, so its controls are named apart from every other row's. */
+  position: number
 }) {
   const [revealed, setRevealed] = useState(false)
   return (
     <div className="flex items-center gap-1.5">
-      <Checkbox checked={variable.enabled} onChange={(next) => onChange({ enabled: next })} ariaLabel={t('development.apitester.enabled')} className="shrink-0" />
+      <Checkbox checked={variable.enabled} onChange={(next) => onChange({ enabled: next })} ariaLabel={`${t('development.apitester.enabled')} ${position}`} className="shrink-0" />
       <Input
         value={variable.key}
         onChange={(event) => onChange({ key: event.target.value })}
         placeholder={t('development.apitester.var_name_placeholder')}
-        aria-label={t('development.apitester.variable_name')}
+        aria-label={`${t('development.apitester.variable_name')} ${position}`}
         className="h-7 min-w-0 flex-1 font-mono text-[length:var(--text-11-5)]"
       />
       <Input
@@ -36,7 +39,7 @@ function VariableRow({
         type={variable.secret && !revealed ? 'password' : 'text'}
         onChange={(event) => onChange({ value: event.target.value })}
         placeholder={t('development.apitester.var_value_placeholder')}
-        aria-label={t('development.apitester.variable_value')}
+        aria-label={`${t('development.apitester.variable_value')} ${position}`}
         className="h-7 min-w-0 flex-1 font-mono text-[length:var(--text-11-5)]"
       />
       <IconButton
@@ -74,10 +77,11 @@ function VariableEditor({
         <span className="flex-1">{t('development.apitester.variable_value')}</span>
         <span className="w-[72px]" />
       </div>
-      {variables.map((variable) => (
+      {variables.map((variable, index) => (
         <VariableRow
           key={variable.id}
           variable={variable}
+          position={index + 1}
           onChange={(patch) => onChange(variables.map((entry) => (entry.id === variable.id ? { ...entry, ...patch } : entry)))}
           onRemove={() => onChange(variables.filter((entry) => entry.id !== variable.id))}
         />

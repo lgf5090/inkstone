@@ -165,6 +165,26 @@ const OverlayPortalContext = createContext<HTMLElement | null>(null);
 export function hasOpenLayer(): boolean {
     return dialogStack.length > 0;
 }
+
+/**
+ * Registers an open layer for `hasOpenLayer` without taking the caret.
+ *
+ * A menu runs its own keyboard contract — it never traps focus the way a dialog does — but a global
+ * shortcut still must not fire underneath one, so it claims a slot on the same stack.
+ */
+export function useLayerRegistration(active: boolean): void {
+    useEffect(() => {
+        if (!active)
+            return;
+        const token = Symbol('layer');
+        dialogStack.push(token);
+        return () => {
+            const index = dialogStack.indexOf(token);
+            if (index >= 0)
+                dialogStack.splice(index, 1);
+        };
+    }, [active]);
+}
 const FOCUSABLE_SELECTOR = [
     'a[href]',
     'button:not([disabled])',
@@ -963,6 +983,7 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
     // Escape's two-step, the blur, the swallow that keeps a shortcut from firing mid-word and the
     // invalid-pattern ARIA are the same contract every other filter box answers to; only the chrome is
     // the menu's own, which is why this takes the hook rather than the `FilterInput` component.
+    useLayerRegistration(open);
     const { field: searchField } = useFilterInput({
         value: query,
         onClear: () => setQuery(''),

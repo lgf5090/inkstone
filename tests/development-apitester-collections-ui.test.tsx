@@ -173,8 +173,8 @@ describe('CollectionsPanel', () => {
     click(container.querySelector(`[data-node-id="folder-products"] [data-action="toggle-folder"]`))
     expect(container.querySelector('[data-node-id="req-list"]')).not.toBeNull()
 
-    const active = container.querySelector('[data-node-id="req-list"] [data-action="select-request"]')
-    expect(active?.getAttribute('aria-current')).toBe('true')
+    const active = container.querySelector('[data-node-id="req-list"]')
+    expect(active?.getAttribute('aria-selected')).toBe('true')
     expect(row(container, 'req-list').textContent).toContain('201')
   })
 

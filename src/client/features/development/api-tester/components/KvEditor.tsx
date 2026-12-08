@@ -99,13 +99,13 @@ export function KvEditor({
           onChange={(event) => void handleFileChange(event)}
         />
       )}
-      {items.map((item) => (
+      {items.map((item, index) => (
         <div key={item.id} className="flex items-center gap-1.5">
           {showCheckbox && (
             <Checkbox
               checked={item.enabled}
               onChange={(enabled) => update(item.id, { enabled })}
-              ariaLabel={t('development.apitester.enabled')}
+              ariaLabel={`${t('development.apitester.enabled')} ${index + 1}`}
               className="shrink-0"
             />
           )}
@@ -113,7 +113,7 @@ export function KvEditor({
             value={item.key}
             variables={variables}
             placeholder={keyPlaceholder ?? t('development.apitester.key_name')}
-            ariaLabel={keyPlaceholder ?? t('development.apitester.key_name')}
+            ariaLabel={`${keyPlaceholder ?? t('development.apitester.key_name')} ${index + 1}`}
             wrapperClassName="min-w-0 flex-1"
             className="h-8 font-mono text-[length:var(--text-12)]"
             onValueChange={(key) => update(item.id, { key })}
@@ -126,7 +126,7 @@ export function KvEditor({
                 <span className="shrink-0 text-[var(--text-tertiary)]">{formatBytes(item.fileSize)}</span>
               )}
               <IconButton
-                label={t('development.apitester.remove_file')}
+                label={`${t('development.apitester.remove_file')} ${index + 1}`}
                 size="sm"
                 className="shrink-0 text-[var(--text-tertiary)] hover:text-[var(--danger)]"
                 onClick={() => clearFile(item)}
@@ -139,7 +139,7 @@ export function KvEditor({
               value={item.value}
               variables={variables}
               placeholder={valuePlaceholder ?? t('development.apitester.key_value')}
-              ariaLabel={valuePlaceholder ?? t('development.apitester.key_value')}
+              ariaLabel={`${valuePlaceholder ?? t('development.apitester.key_value')} ${index + 1}`}
               wrapperClassName="min-w-0 flex-1"
               className="h-8 font-mono text-[length:var(--text-12)]"
               onValueChange={(value) => update(item.id, { value })}
@@ -147,7 +147,7 @@ export function KvEditor({
           )}
           {allowFile && (
             <IconButton
-              label={t('development.apitester.choose_file')}
+              label={`${t('development.apitester.choose_file')} ${index + 1}`}
               size="sm"
               className="shrink-0 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
               disabled={uploadingId === item.id}
@@ -157,7 +157,7 @@ export function KvEditor({
             </IconButton>
           )}
           <IconButton
-            label={t('development.apitester.delete')}
+            label={`${t('development.apitester.delete')} ${index + 1}`}
             size="sm"
             className="shrink-0 text-[var(--text-tertiary)] hover:text-[var(--danger)]"
             onClick={() => remove(item)}

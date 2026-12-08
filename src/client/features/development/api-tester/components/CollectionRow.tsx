@@ -25,6 +25,7 @@ import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { treeIndent } from '../../../../lib/tree/indent'
 import { StatusPill } from './StatusPill'
+import { treeItemKeyDown } from '../lib/tree-keyboard'
 import { isImeComposing, isEnterKey } from '../../../../lib/ime'
 import { childrenOf, subtreeIds } from '../lib/tree'
 
@@ -77,6 +78,7 @@ export function CollectionRow({
   onMove,
   onReorder,
   onRunCollection,
+  tabbableId,
 }: {
   node: CollectionNode
   depth: number
@@ -101,11 +103,15 @@ export function CollectionRow({
   onMove: (id: string, parentId: string | null) => void
   onReorder: (parentId: string | null, orderedIds: string[]) => void
   onRunCollection: (folder: CollectionNode) => void
+  /** The one row in the tree that answers to Tab; the rest are reached with the arrow keys. */
+  tabbableId: string | null
 }) {
   const isFolder = node.type === 'folder'
   const active = activeId === node.id
   const open = expanded.has(node.id)
   const kids = childrenOf(nodes, node.id)
+  const visibleSiblings = childrenOf(nodes, node.parentId)
+  const position = visibleSiblings.findIndex((entry) => entry.id === node.id) + 1
 
   const moreRef = useRef<HTMLButtonElement>(null)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -304,7 +310,22 @@ export function CollectionRow({
   const method = node.request?.method ?? 'GET'
 
   return (
-    <div data-node-id={node.id}>
+    <div
+      data-node-id={node.id}
+      role="treeitem"
+      aria-level={depth + 1}
+      aria-setsize={visibleSiblings.length}
+      aria-posinset={position}
+      aria-selected={isFolder ? undefined : active}
+      aria-expanded={isFolder ? open : undefined}
+      tabIndex={tabbableId === node.id ? 0 : -1}
+      onKeyDown={(event) => treeItemKeyDown(event, {
+        isFolder,
+        expanded: open,
+        toggle: () => onToggle(node.id),
+        activate: () => (isFolder ? onToggle(node.id) : onSelect(node.id)),
+      })}
+    >
       <div
         draggable={!renaming && !filtering}
         data-drag-row={node.id}
@@ -316,9 +337,11 @@ export function CollectionRow({
         onDrop={onDrop}
         onDragEnd={onDragEnd}
         onContextMenu={openContextMenu}
+        onClick={renaming ? undefined : () => (isFolder ? onToggle(node.id) : onSelect(node.id))}
+        onDoubleClick={renaming ? undefined : startRename}
         data-drop-position={dropPosition ?? undefined}
         className={cn(
-          'group flex items-center gap-1 rounded-[var(--r-sm)] pr-1 text-[length:var(--text-12)]',
+          'group flex cursor-pointer items-center gap-1 rounded-[var(--r-sm)] pr-1 text-[length:var(--text-12)]',
           compact ? 'min-h-9' : 'min-h-7',
           active ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
           dropPosition === 'before' && 'shadow-[inset_0_2px_0_0_var(--accent)]',
@@ -338,17 +361,13 @@ export function CollectionRow({
         </span>
 
         {isFolder ? (
-          <button
-            type="button"
-            aria-label={open ? t('development.apitester.collapse') : t('development.apitester.expand')}
-            aria-expanded={open}
-            aria-controls={open ? `apitester-children-${node.id}` : undefined}
+          <span
             data-action="toggle-folder"
-            onClick={() => onToggle(node.id)}
-            className="flex size-4 shrink-0 items-center justify-center rounded-[var(--r-xs)] text-[var(--text-quaternary)] hover:text-[var(--text-primary)]"
+            aria-hidden="true"
+            className="flex size-4 shrink-0 items-center justify-center text-[var(--text-quaternary)]"
           >
             <ChevronRight size={12} className={cn('transition-transform', open && 'rotate-90')} />
-          </button>
+          </span>
         ) : (
           <span className="size-4 shrink-0" aria-hidden="true" />
         )}
@@ -389,12 +408,8 @@ export function CollectionRow({
             className="h-6 min-w-0 flex-1 px-1 text-[length:var(--text-11)]"
           />
         ) : (
-          <button
-            type="button"
+          <span
             data-action={isFolder ? 'toggle-folder-name' : 'select-request'}
-            aria-current={active ? 'true' : undefined}
-            onClick={() => (isFolder ? onToggle(node.id) : onSelect(node.id))}
-            onDoubleClick={startRename}
             title={node.name}
             className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-left"
           >
@@ -402,7 +417,7 @@ export function CollectionRow({
               <span className="shrink-0 font-mono text-[length:var(--text-9)] font-semibold text-[var(--text-secondary)]">{method}</span>
             )}
             <span className="truncate">{node.name}</span>
-          </button>
+          </span>
         )}
 
         {!isFolder && typeof node.lastStatus === 'number' && node.lastStatus > 0 && (
@@ -449,7 +464,7 @@ export function CollectionRow({
       </div>
 
       {isFolder && open && (
-        <div id={`apitester-children-${node.id}`}>
+        <div role="group" id={`apitester-children-${node.id}`}>
           {kids.length === 0 && !filtering && (
             <p
               className="py-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]"
@@ -482,6 +497,7 @@ export function CollectionRow({
               onMove={onMove}
               onReorder={onReorder}
               onRunCollection={onRunCollection}
+              tabbableId={tabbableId}
             />
           ))}
         </div>
