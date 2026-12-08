@@ -257,15 +257,17 @@ export async function runNodePipeline(
 
   request = await refreshExpiredOAuth(store, node.id, request)
 
+  // A per-request timeout overrides the workspace setting; the message below names whichever applied.
+  const timeoutMs = request.timeoutMs ?? input.settings.timeoutMs
   let result = await executeRequest(request, {
     variables,
     followRedirects: input.settings.followRedirects,
-    timeoutMs: input.settings.timeoutMs,
+    timeoutMs,
     kind: (node.kind ?? 'rest') as RequestKind,
     cookies: store.getState().state.cookies ?? [],
     signal: input.signal,
   })
-  if (result.error === 'request_timeout') result = { ...result, error: t('development.apitester.request_timeout', { ms: input.settings.timeoutMs }) }
+  if (result.error === 'request_timeout') result = { ...result, error: t('development.apitester.request_timeout', { ms: timeoutMs }) }
   else if (result.error) {
     const key = TRANSPORT_ERROR_KEYS[result.error]
     if (key) result = { ...result, error: t(key) }
@@ -389,7 +391,9 @@ export async function sendActiveRequest(): Promise<void> {
         ? t('development.apitester.url_required')
         : error.code === 'url_protocol'
           ? t('development.apitester.url_protocol')
-          : t('development.apitester.request_cancelled')
+          : error.code === 'graphql_variables'
+            ? t('development.apitester.invalid_graphql_variables')
+            : t('development.apitester.request_cancelled')
       : error instanceof Error ? error.message : String(error)
     store.getState().setResult(tabId, {
       status: 0,

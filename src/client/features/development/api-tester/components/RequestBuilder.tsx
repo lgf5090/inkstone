@@ -1,6 +1,6 @@
 import { useEffect, useDeferredValue, useId, useMemo, useRef, useState } from 'react'
 import { ChevronDown, File as FileIcon, Loader2, Play, Tag as TagIcon, Upload, Variable as VariableIcon, X } from 'lucide-react'
-import { MAX_FILE_BYTES } from '@shared/development/api-tester/limits'
+import { MAX_FILE_BYTES, TIMEOUT_OPTIONS } from '@shared/development/api-tester/limits'
 import { defaultRequest } from '@shared/development/api-tester/state'
 import {
   HTTP_METHODS,
@@ -399,6 +399,19 @@ export function RequestBuilder({
           onPaste={handlePaste}
           onKeyDown={handleUrlKeyDown}
         />
+        <Select
+          aria-label={t('development.apitester.toolbar.timeout')}
+          value={request.timeoutMs ? String(request.timeoutMs) : ''}
+          onChange={(event) => update({ timeoutMs: event.target.value ? Number(event.target.value) : undefined })}
+          density="sm"
+          wrapperClassName="w-20 shrink-0 md:w-24"
+          className="text-[length:var(--text-10-5)]"
+        >
+          <option value="">{t('development.apitester.timeout_default')}</option>
+          {TIMEOUT_OPTIONS.map((ms) => (
+            <option key={ms} value={ms}>{t('development.apitester.timeout_seconds', { sec: ms / 1000 })}</option>
+          ))}
+        </Select>
         {loading ? (
           <Button
             variant="danger"
@@ -423,7 +436,6 @@ export function RequestBuilder({
           </Button>
         )}
       </div>
-
       {(variables.length > 0 || missingVars.length > 0 || curlWarnings.length > 0) && (
         <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] px-3 py-1">
           <VariableIcon size={12} aria-hidden="true" className="text-[var(--text-quaternary)]" />

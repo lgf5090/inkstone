@@ -104,6 +104,23 @@ describe('API tester state normalization', () => {
     ])
   })
 
+  it('keeps a per-request timeout inside the allowed range', () => {
+    const state = normalizeState(
+      {
+        nodes: [
+          { id: 'a', type: 'request', name: 'A', request: { timeoutMs: 5_000 } },
+          { id: 'b', type: 'request', name: 'B', request: { timeoutMs: 10_000_000 } },
+          { id: 'c', type: 'request', name: 'C', request: {} },
+        ],
+      },
+      'ws',
+    )
+    const byId = new Map(state.nodes.map((node) => [node.id, node.request?.timeoutMs]))
+    expect(byId.get('a')).toBe(5_000)
+    expect(byId.get('b')).toBe(120_000)
+    expect(byId.get('c')).toBeUndefined()
+  })
+
   it('renumbers siblings densely and refuses a non-finite order', () => {
     const state = normalizeState(
       {

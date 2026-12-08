@@ -31,7 +31,10 @@ export interface ResolvedRequest {
 }
 
 export class RelayClientError extends Error {
-  constructor(readonly code: 'url_required' | 'url_protocol' | 'cancelled', message: string) {
+  constructor(
+    readonly code: 'url_required' | 'url_protocol' | 'cancelled' | 'graphql_variables',
+    message: string,
+  ) {
     super(message)
     this.name = 'RelayClientError'
   }
@@ -101,11 +104,15 @@ export function buildResolvedRequest(
 
   if (kind === 'graphql') {
     let graphqlVariables: unknown = null
-    try {
-      graphqlVariables = config.graphqlVariables ? JSON.parse(resolveVariable(config.graphqlVariables, variables)) : null
-    } catch {
-      // Invalid JSON is a visible UI error; never send a string where GraphQL expects an object.
-      graphqlVariables = null
+    const rawVariables = resolveVariable(config.graphqlVariables, variables)
+    if (rawVariables.trim()) {
+      try {
+        graphqlVariables = JSON.parse(rawVariables)
+      } catch {
+        // Sending `null` where the user wrote variables would look like a successful query against a
+        // different document; refusing is the only answer that tells them the truth.
+        throw new RelayClientError('graphql_variables', 'GraphQL variables are not valid JSON')
+      }
     }
     body = JSON.stringify({ query: resolveVariable(config.graphqlQuery, variables), variables: graphqlVariables }, null, 2)
     method = 'POST'

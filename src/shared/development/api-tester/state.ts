@@ -242,6 +242,9 @@ export function normalizeRequest(raw: unknown): HttpRequestConfig {
     auth: normalizeAuth(source.auth),
     graphqlQuery: asString(source.graphqlQuery, '', MAX_SCRIPT_CHARS),
     graphqlVariables: asString(source.graphqlVariables, '{\n  \n}', MAX_SCRIPT_CHARS),
+    timeoutMs: typeof source.timeoutMs === 'number' && Number.isFinite(source.timeoutMs)
+      ? clampInt(source.timeoutMs, MIN_TIMEOUT_MS, MAX_TIMEOUT_MS, 30_000)
+      : undefined,
   }
 }
 

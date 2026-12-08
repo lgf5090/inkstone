@@ -7332,6 +7332,11 @@ const allowed = new Map([
     "/** The server-side file kind the \"save to server\" action should ask for. */",
     "/**\n   * `autoPrettify` is a default, not a lock: it picks the first view for each new response and then\n   * leaves the user's Pretty/RAW/Preview choice alone. `lastResult` makes that reset depend on the\n   * response identity rather than on every render or settings change.\n   */",
     "// The response body is binary. It goes up as a binary file, never as a text body.",
+    "/* A failure is exactly when the reader wants the same request again, and the composer is out\n            of reach on the compact layout. Retrying is manual on purpose: resending a POST that may\n            already have landed is the user's call, not the client's. */",
+  ]],
+  ["src/client/features/development/api-tester/components/TabBar.tsx", [
+    "// An imported node id is arbitrary text; an unescaped one closes the selector with a",
+    "// SyntaxError instead of moving focus.",
   ]],
   ["src/client/features/development/api-tester/components/TagManagerDialog.tsx", [
     "/** Descendant count from one children map, so a deep tag tree is walked once per delete. */",
@@ -7488,7 +7493,6 @@ const allowed = new Map([
     "/**\n * A numeric placeholder argument, bounded.\n *\n * `Number(arg) || fallback` read a deliberate `0` as \"absent\" and let any figure through, so a huge\n * array count was allocated before anything could refuse it.\n */",
   ]],
   ["src/client/features/development/api-tester/lib/relay-client.ts", [
-    "// Invalid JSON is a visible UI error; never send a string where GraphQL expects an object.",
     "// fetch writes the multipart boundary; forwarding a user Content-Type would break it.",
     "// Only an absolute URL is a relay target. A relative path must not silently become a call to",
     "// the Inkstone origin the user is reading this module on.",
@@ -7496,6 +7500,8 @@ const allowed = new Map([
     "// The URL check in executeRequest reports the malformed target.",
     "// The relay refuses a body on GET or HEAD, and the request builder already says the body will not",
     "// be sent. Dropping it here keeps a configured-but-unused body from failing the whole request.",
+    "// Sending `null` where the user wrote variables would look like a successful query against a",
+    "// different document; refusing is the only answer that tells them the truth.",
   ]],
   ["src/client/features/development/api-tester/lib/script-sandbox.ts", [
     "/** Drops the worker and everything still waiting on it, so the next run starts from a healthy one. */",
@@ -7572,6 +7578,7 @@ const allowed = new Map([
     "/** Appends the history entry the send produced, locally first and then on the server. */",
     "/** Header names whose value is a credential, so a history row keeps the name and drops the secret. */",
     "/**\n * Strips every credential out of a request before it becomes a history row.\n *\n * History is kept for a hundred sends and has no expiry, and a row is one click away from being\n * restored into a new request — so a token written there is a token stored twice, in a place nobody\n * thinks of as a secret. The shape stays intact so a restored request is still a request; only the\n * values a reader has to type again are gone, and the restore dialog says so.\n */",
+    "// A per-request timeout overrides the workspace setting; the message below names whichever applied.",
   ]],
   ["src/client/features/development/api-tester/store.ts", [
     "// The workspace may have been switched while the request was in flight.",
@@ -33764,6 +33771,7 @@ const allowed = new Map([
     "/** A cookie the relay learned from a response and may send to the same domain/path later. */",
     "/** `SameSite` as a browser would read it; absent means the modern default, `Lax`. */",
     "/** When this row was last set or refreshed by a response; the jar evicts the oldest first. */",
+    "/** A per-request timeout; absent means the workspace-wide setting applies. */",
   ]],
   ["src/shared/development/certhub/provider-match.ts", [
     "/**\n * Which provider owns the zone that contains a requested domain.\n *\n * A provider is matched by its configured zone name, not its label: the label is free text, while the\n * zone name is what the token is allowed to write to. The longest matching zone wins, so a provider\n * for `sub.example.com` is preferred over one for `example.com`. The wildcard prefix is dropped before\n * matching because `*.example.com` lives inside the `example.com` zone.\n *\n * Both the request form and the worker's repair path use this: a stored order has to be bound with\n * exactly the same rule the form would have applied, or the two disagree about which zone owns a name.\n */",
@@ -51144,6 +51152,9 @@ const allowed = new Map([
     "// deleting a workspace, resolving a conflict in the reader's favour, and opening a state a newer",
     "// client wrote.",
     "// Nothing is left on a timer that would write into the row that just disappeared.",
+  ]],
+  ["tests/development-apitester-tabbar.test.tsx", [
+    "// an id an imported workspace can carry",
   ]],
   ["tests/development-apitester-touch-targets.test.ts", [
     "/**\n * A field or button that names its own height in a single class loses the mobile floor the shared\n * component carries, because `twMerge` resolves the caller's `h-7` over the base `h-11`. These cases\n * read the source rather than a rendered box: jsdom lays nothing out, so a measured height would be a\n * number this suite invented.\n */",

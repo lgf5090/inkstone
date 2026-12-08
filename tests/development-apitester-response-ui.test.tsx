@@ -66,6 +66,7 @@ function renderPanel(
     kind?: RequestKind
     testResults?: { results: TestResult[]; error?: string; logs: ScriptLog[]; logsTruncated: boolean }
     autoPrettify?: boolean
+    onRetry?: () => void
   } = {},
 ): HTMLElement {
   rendered = renderElement(
@@ -76,6 +77,7 @@ function renderPanel(
       kind={options.kind ?? 'rest'}
       testResults={options.testResults}
       autoPrettify={options.autoPrettify ?? true}
+      onRetry={options.onRetry}
     />,
   )
   return rendered.container
@@ -168,6 +170,18 @@ describe('ResponsePanel', () => {
     expect(container.querySelector('[data-mode="raw"]')).not.toBeNull()
     expect(container.querySelector('[data-mode="pretty"]')).toBeNull()
     expect(container.textContent).not.toContain('$')
+  })
+
+  it('offers a retry after a failed request and hides it while one is running', () => {
+    const onRetry = vi.fn()
+    const container = renderPanel(response({ status: 0, statusText: '', error: 'upstream_unreachable' }), { onRetry })
+    const retry = buttonByText(container, t('development.apitester.app.retry'))
+    expect(retry).not.toBeNull()
+    click(retry)
+    expect(onRetry).toHaveBeenCalledTimes(1)
+
+    const busy = renderPanel(response({ status: 0, statusText: '', error: 'upstream_unreachable' }), { onRetry, loading: true })
+    expect(buttonByText(busy, t('development.apitester.app.retry'))).toBeNull()
   })
 
   it('shows the error label and error text when the relay reports an error', () => {

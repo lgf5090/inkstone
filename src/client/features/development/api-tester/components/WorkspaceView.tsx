@@ -57,6 +57,7 @@ export function WorkspaceView({
       kind={kind}
       testResults={testResults}
       autoPrettify={state.settings.autoPrettify}
+      onRetry={onSend}
     />
   )
 

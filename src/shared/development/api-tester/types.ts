@@ -70,6 +70,8 @@ export interface HttpRequestConfig {
   auth: AuthConfig
   graphqlQuery: string
   graphqlVariables: string
+  /** A per-request timeout; absent means the workspace-wide setting applies. */
+  timeoutMs?: number
 }
 
 export interface WebSocketConfig {

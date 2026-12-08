@@ -62,7 +62,9 @@ export function TabBar({
                   const index = tabs.findIndex((entry) => entry.id === node.id)
                   const neighbor = tabs[index + 1] ?? tabs[index - 1]
                   onClose(node.id)
-                  if (neighbor) list?.querySelector<HTMLElement>(`[data-tab="${neighbor.id}"]`)?.focus()
+                  // An imported node id is arbitrary text; an unescaped one closes the selector with a
+                  // SyntaxError instead of moving focus.
+                  if (neighbor) list?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(neighbor.id)}"]`)?.focus()
                   return
                 }
                 if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
@@ -70,7 +72,7 @@ export function TabBar({
                 const index = tabs.findIndex((entry) => entry.id === node.id)
                 const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length]
                 if (next) {
-                  list?.querySelector<HTMLElement>(`[data-tab="${next.id}"]`)?.focus()
+                  list?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(next.id)}"]`)?.focus()
                   onSelect(next.id)
                 }
               }}

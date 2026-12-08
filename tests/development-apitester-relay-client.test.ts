@@ -58,6 +58,21 @@ describe('API Tester relay request builder', () => {
     expect(resolved.url).toBe('https://api.example.com/users?a=1,2&b=c+d&e=%2F')
   })
 
+  it('refuses invalid GraphQL variables instead of sending null', () => {
+    const request = config({ url: 'https://api.example.com/graphql', graphqlQuery: 'query { me }', graphqlVariables: '{ not json' })
+    expect(() => buildResolvedRequest(request, [], 'graphql')).toThrowError(
+      expect.objectContaining({ code: 'graphql_variables' }),
+    )
+
+    const valid = buildResolvedRequest(
+      config({ url: 'https://api.example.com/graphql', graphqlQuery: 'query { me }', graphqlVariables: '{"id":1}' }),
+      [],
+      'graphql',
+    )
+    expect(valid.body).toContain('"variables": {')
+    expect(valid.body).toContain('"id": 1')
+  })
+
   it('adds the API key to a query without re-encoding it', () => {
     const resolved = buildResolvedRequest(
       config({

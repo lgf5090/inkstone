@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Download, Loader2, Save } from 'lucide-react'
+import { Download, Loader2, RefreshCw, Save } from 'lucide-react'
 import type {
   HttpRequestConfig,
   RequestKind,
@@ -79,6 +79,7 @@ export function ResponsePanel({
   kind,
   testResults,
   autoPrettify,
+  onRetry,
 }: {
   result: ResponseResult | null
   loading: boolean
@@ -86,6 +87,7 @@ export function ResponsePanel({
   kind: RequestKind
   testResults?: { results: TestResult[]; error?: string; logs: ScriptLog[]; logsTruncated: boolean }
   autoPrettify: boolean
+  onRetry?: () => void
 }): ReactNode {
   const [tab, setTab] = useState<ResponseTab>('body')
   const [bodyMode, setBodyMode] = useState<BodyMode>('pretty')
@@ -251,6 +253,14 @@ export function ResponsePanel({
           >
             {result.error}
           </span>
+        )}
+        {/* A failure is exactly when the reader wants the same request again, and the composer is out
+            of reach on the compact layout. Retrying is manual on purpose: resending a POST that may
+            already have landed is the user's call, not the client's. */}
+        {result.error && onRetry && !loading && (
+          <Button size="sm" variant="secondary" className="shrink-0 gap-1" onClick={onRetry}>
+            <RefreshCw size={12} /> {t('development.apitester.app.retry')}
+          </Button>
         )}
       </div>
 

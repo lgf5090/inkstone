@@ -74,6 +74,22 @@ describe('API tester tab bar keyboard', () => {
     expect(document.activeElement).toBe(buttons[1])
   })
 
+  it('escapes an imported tab id before using it in a selector', () => {
+    const tricky = 'tab-"'  // an id an imported workspace can carry
+    const tabs = [requestNode(tricky, 'Quoted'), requestNode('tab-b', 'Beta')]
+    const onSelect = vi.fn()
+    const view = renderElement(
+      <TabBar tabs={tabs} activeId={tricky} results={{}} loading={{}} onSelect={onSelect} onClose={vi.fn()} />,
+    )
+    views.push(view)
+    const buttons = [...view.container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+
+    act(() => buttons[0].focus())
+    expect(() => press(buttons[0], 'ArrowRight')).not.toThrow()
+    expect(onSelect).toHaveBeenCalledWith('tab-b')
+    expect(document.activeElement).toBe(buttons[1])
+  })
+
   it('keeps the close button out of the tab order but named for assistive technology', () => {
     const { view } = renderTabs('tab-a')
     const close = view.container.querySelector<HTMLButtonElement>('button[title]')
