@@ -332,7 +332,8 @@ describe('QueryTab cancellation', () => {
       input.dispatchEvent(new Event('change', { bubbles: true }))
     })
     await settle()
-    const batch = [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((entry) => entry.textContent === 'Batch')!
+    const batch = [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
+      .find((entry) => entry.textContent === t('development.database.dump.mode_batch'))!
     act(() => batch.click())
     await click(t('development.database.import.run'))
 

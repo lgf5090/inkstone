@@ -1,20 +1,11 @@
 export const DATABASE_CONNECTION_TYPES = ['d1', 'turso'] as const
 export type DatabaseConnectionType = (typeof DATABASE_CONNECTION_TYPES)[number]
 export type DatabaseDriverType = DatabaseConnectionType | 'sqlite'
-export type DatabaseTransactionMode = 'batch' | 'libsql-batch' | 'persistent'
 
 export interface DatabaseCapabilityFlags {
   readonly canCancelQuery: boolean
-  readonly supportsPersistentTransaction: boolean
-  readonly supportsKeysetPagination: boolean
   readonly supportsSchemaRebuild: boolean
   readonly supportsForeignKeyToggle: boolean
-  readonly supportsTimeTravel: boolean
-  readonly supportsBranching: boolean
-  readonly supportsBackupRestore: boolean
-  readonly supportsAttachDatabase: boolean
-  readonly supportsVirtualTables: boolean
-  readonly supportsPersistentStorage: boolean
 }
 
 export type DatabaseCapabilityFlag = keyof DatabaseCapabilityFlags
@@ -24,7 +15,6 @@ export interface DatabaseCapabilities extends DatabaseCapabilityFlags {
   readonly maxParameters: number
   readonly maxResultBytes: number
   readonly maxResultRows: number
-  readonly transactionMode: DatabaseTransactionMode
   readonly summary: string
   readonly unavailableReasons: Readonly<Partial<Record<DatabaseCapabilityFlag, string>>>
 }

@@ -251,7 +251,16 @@ export function runSqliteQuery(db: SqlJsDatabase, sql: string, params: unknown[]
       rows,
       rowsAffected,
       durationMs: Date.now() - started,
-      ...(int64Columns.size > 0 ? { meta: { [INT64_COLUMNS_META_KEY]: [...int64Columns] } } : {}),
+      ...(int64Columns.size > 0 || (truncated && affectsRows(sql) && /\breturning\b/i.test(sql))
+        ? {
+            meta: {
+              ...(int64Columns.size > 0 ? { [INT64_COLUMNS_META_KEY]: [...int64Columns] } : {}),
+              // The step loop stopped at the result cap, so getRowsModified() may not cover every row
+              // a RETURNING statement would have changed.
+              ...(truncated && affectsRows(sql) && /\breturning\b/i.test(sql) ? { rowsAffectedTruncated: true } : {}),
+            },
+          }
+        : {}),
       ...(truncated ? { truncated: true } : {}),
     }
   } finally {

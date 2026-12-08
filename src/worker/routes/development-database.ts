@@ -305,6 +305,25 @@ async function recordQueryRun(
   }
 }
 
+/**
+ * History is auxiliary: in a real Worker it runs after the response via waitUntil, while tests and
+ * other contexts without an ExecutionContext still await it so the next request sees the row.
+ */
+async function queueQueryHistory(
+  c: Context<AppBindings>,
+  connectionId: string,
+  sql: string,
+  durationMs: number,
+  error: string | null,
+): Promise<void> {
+  const task = recordQueryRun(c, connectionId, sql, durationMs, error)
+  try {
+    c.executionCtx.waitUntil(task)
+  } catch {
+    await task
+  }
+}
+
 function queryFailure(error: unknown): never {
   if (error instanceof QueryFailure) throw failureToApiError(error)
   if (error instanceof ApiError) throw error
@@ -1026,12 +1045,12 @@ developmentDatabaseRoutes.post('/query', async (c) => {
         body.params ?? [],
         { confirmProduction: body.confirmProduction === true },
       )
-      if (body.recordHistory) await recordQueryRun(c, body.connectionId, body.sql, Date.now() - startedAt, null)
+      if (body.recordHistory) await queueQueryHistory(c, body.connectionId, body.sql, Date.now() - startedAt, null)
       return c.json({ ok: true, data: result })
     } catch (error) {
       if (error instanceof QueryFailure) {
         const detail = error.detail || error.message
-        if (body.recordHistory) await recordQueryRun(c, body.connectionId, body.sql, Date.now() - startedAt, detail)
+        if (body.recordHistory) await queueQueryHistory(c, body.connectionId, body.sql, Date.now() - startedAt, detail)
         throw failureToApiError(error)
       }
       throw error
@@ -1061,7 +1080,7 @@ developmentDatabaseRoutes.post('/query/batch', async (c) => {
         body.statements,
         { confirmProduction: body.confirmProduction === true },
       )
-      if (body.recordHistory) await recordQueryRun(c, body.connectionId, joined, Date.now() - startedAt, null)
+      if (body.recordHistory) await queueQueryHistory(c, body.connectionId, joined, Date.now() - startedAt, null)
       return c.json({ ok: true, data: { results } })
     } catch (error) {
       if (body.recordHistory) {
@@ -1095,7 +1114,7 @@ developmentDatabaseRoutes.post('/query/transaction', async (c) => {
         body.statements,
         { confirmProduction: body.confirmProduction === true },
       )
-      if (body.recordHistory) await recordQueryRun(c, body.connectionId, joined, Date.now() - startedAt, null)
+      if (body.recordHistory) await queueQueryHistory(c, body.connectionId, joined, Date.now() - startedAt, null)
       return c.json({ ok: true, data: { statements: count } })
     } catch (error) {
       if (body.recordHistory) {

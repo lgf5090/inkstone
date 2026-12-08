@@ -348,7 +348,11 @@ describe('Turso platform sidebar entry', () => {
       />,
     )
     await settle()
-    await click('Turso Platform')
+    await click(`${t('development.database.connection.actions')} · Primary`)
+    const platform = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find((entry) => entry.textContent?.includes(t('development.database.platform.turso.title')))!
+    act(() => platform.click())
+    await settle()
     expect(onEdit).toHaveBeenCalledWith(connection())
 
     rendered.unmount()

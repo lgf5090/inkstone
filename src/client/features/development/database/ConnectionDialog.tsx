@@ -307,12 +307,12 @@ export function ConnectionDialog({
 
   const deleteD1 = async (database: D1DatabaseInfo) => {
     if (!savedD1Connection) {
-      onError('Save this D1 connection before deleting a database.')
+      onError(t('development.database.platform.d1.delete_saved_only'))
       return
     }
     const approved = await confirm({
-      title: `Delete D1 database “${database.name}”?`,
-      description: 'This permanently deletes the Cloudflare database and its data. Saved Studio connections that reference it will stop working.',
+      title: t('development.database.platform.d1.delete_title', { name: database.name }),
+      description: t('development.database.platform.d1.delete_description'),
       confirmLabel: t('common.delete'),
       tone: 'danger',
     })
@@ -338,18 +338,18 @@ export function ConnectionDialog({
 
   const restoreD1 = async () => {
     if (!savedD1Connection) {
-      onError('Save this D1 connection before using Time Travel.')
+      onError(t('development.database.platform.d1.restore_saved_only'))
       return
     }
     const bookmark = d1Bookmark.trim()
     if (!bookmark) {
-      onError('A D1 Time Travel bookmark is required.')
+      onError(t('development.database.platform.d1.restore_bookmark_required'))
       return
     }
     const approved = await confirm({
-      title: `Restore ${savedD1Connection.d1DatabaseName || savedD1Connection.name}?`,
-      description: 'This is a destructive operation: it overwrites the database in place and cancels in-flight queries. Keep the returned previous bookmark to undo the restore.',
-      confirmLabel: 'Restore D1 bookmark',
+      title: t('development.database.platform.d1.restore_title', { name: savedD1Connection.d1DatabaseName || savedD1Connection.name }),
+      description: t('development.database.platform.d1.restore_description'),
+      confirmLabel: t('development.database.platform.d1.restore_confirm'),
       tone: 'danger',
     })
     if (!approved) return
@@ -371,7 +371,7 @@ export function ConnectionDialog({
 
   const exportNativeD1 = async () => {
     if (!savedD1Connection) {
-      onError('Save this D1 connection before exporting native SQL.')
+      onError(t('development.database.platform.d1.export_saved_only'))
       return
     }
     const controller = new AbortController()
@@ -401,11 +401,11 @@ export function ConnectionDialog({
       return
     }
     if (!next.name.toLowerCase().endsWith('.sql') && next.type !== 'text/plain') {
-      onError('Choose a .sql file for a native D1 import.')
+      onError(t('development.database.platform.d1.import_file_required'))
       return
     }
     if (next.size > D1_NATIVE_IMPORT_MAX_BYTES) {
-      onError(`Native D1 SQL imports are limited to ${D1_NATIVE_IMPORT_MAX_BYTES} bytes in Studio.`)
+      onError(t('development.database.platform.d1.import_too_large', { max: D1_NATIVE_IMPORT_MAX_BYTES }))
       return
     }
     setNativeImportFile(next)
@@ -414,17 +414,20 @@ export function ConnectionDialog({
 
   const importNativeD1 = async () => {
     if (!savedD1Connection) {
-      onError('Save this D1 connection before importing native SQL.')
+      onError(t('development.database.platform.d1.import_saved_only'))
       return
     }
     if (!nativeImportFile) {
-      onError('Choose a .sql file for a native D1 import.')
+      onError(t('development.database.platform.d1.import_file_required'))
       return
     }
     const approved = await confirm({
-      title: `Import ${nativeImportFile.name} into ${savedD1Connection.d1DatabaseName || savedD1Connection.name}?`,
-      description: 'This runs the SQL file against the live D1 database and can delete or overwrite data. The database is unavailable while Cloudflare ingests it.',
-      confirmLabel: 'Import native D1 SQL',
+      title: t('development.database.platform.d1.import_title', {
+        file: nativeImportFile.name,
+        name: savedD1Connection.d1DatabaseName || savedD1Connection.name,
+      }),
+      description: t('development.database.platform.d1.import_description'),
+      confirmLabel: t('development.database.platform.d1.import_confirm'),
       tone: 'danger',
     })
     if (!approved) return
@@ -590,12 +593,12 @@ export function ConnectionDialog({
     try {
       const handle = await picker.call(window, {
         multiple: false,
-        types: [{ description: 'SQLite database', accept: { 'application/x-sqlite3': ['.db', '.sqlite', '.sqlite3', '.db3'] } }],
+        types: [{ description: t('development.database.conn.local_file_description'), accept: { 'application/x-sqlite3': ['.db', '.sqlite', '.sqlite3', '.db3'] } }],
       })
       await chooseFile(await handle.getFile(), handle)
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') return
-      onError(`File picker failed (${error instanceof Error ? error.message : String(error)}); using the browser file input instead.`)
+      onError(t('development.database.conn.picker_failed', { message: error instanceof Error ? error.message : String(error) }))
       fileInput.current?.click()
     }
   }
@@ -1179,7 +1182,7 @@ function TursoPlatformPanel({
     apply: (value: T) => void,
   ) => {
     if (!editing && (!organization.trim() || !platformToken.trim())) {
-      setError('Enter the Turso organization and a separate Platform API token first.')
+      setError(t('development.database.platform.turso.org_token_required'))
       return
     }
     const request = ++requestSeq.current
@@ -1218,17 +1221,17 @@ function TursoPlatformPanel({
   const createDatabase = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!databaseName.trim() || !group.trim()) {
-      setError('Enter a new database name and group.')
+      setError(t('development.database.platform.turso.create_fields_required'))
       return
     }
     if (operation !== 'create' && !sourceDatabaseName) {
-      setError('Select a source database first.')
+      setError(t('development.database.platform.turso.source_required'))
       return
     }
     let isoTimestamp: string | undefined
     if (operation === 'pitr') {
       if (!timestamp || !Number.isFinite(Date.parse(timestamp)) || Date.parse(timestamp) > Date.now()) {
-        setError('Choose a valid recovery timestamp that is not in the future.')
+        setError(t('development.database.platform.turso.recovery_time_invalid'))
         return
       }
       isoTimestamp = new Date(timestamp).toISOString()
@@ -1246,15 +1249,15 @@ function TursoPlatformPanel({
         databases: [...current.databases.filter((entry) => entry.name !== value.database.name), value.database],
         quota: { ...current.quota, used: current.quota.used + 1 },
       } : current)
-      setStatus(`${value.database.name} was created as a separate database. It needs a new database token.`)
+      setStatus(t('development.database.platform.turso.created', { name: value.database.name }))
     })
   }
 
   const removeDatabase = (database: TursoPlatformDatabase) => {
     void (async () => {
       const confirmed = await confirm({
-        title: `Delete Turso database ${database.name}?`,
-        description: 'This deletes the Turso database itself. Saved Studio connections are not removed. Paid plans may allow recovery for five days.',
+        title: t('development.database.platform.turso.delete_title', { name: database.name }),
+        description: t('development.database.platform.turso.delete_description'),
         confirmLabel: t('common.delete'),
         tone: 'danger',
       })
@@ -1268,21 +1271,21 @@ function TursoPlatformPanel({
           quota: { ...current.quota, used: Math.max(0, current.quota.used - 1) },
         } : current)
         setCreated((current) => current?.database.name === database.name ? null : current)
-        setStatus(`${database.name} was deleted.`)
+        setStatus(t('development.database.platform.turso.deleted', { name: database.name }))
       })
     })()
   }
 
   const saveCredentials = () => {
     if (!editing || !organization.trim() || !platformToken.trim()) {
-      setError('Enter the organization and Platform API token to save them in the credential vault.')
+      setError(t('development.database.platform.turso.save_token_required'))
       return
     }
     void run('credentials', () => saveTursoPlatformCredentials(
       editing.id, organization.trim(), platformToken.trim(),
     ), () => {
       setPlatformToken('')
-      setStatus('Platform API token saved in the credential vault. Existing token values are never returned.')
+      setStatus(t('development.database.platform.turso.token_saved'))
     })
   }
 
@@ -1293,12 +1296,12 @@ function TursoPlatformPanel({
   const createPlatformToken = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!editing || !resolvedOrganization || !tokenName.trim()) {
-      setError('Load the organization and enter a token name first.')
+      setError(t('development.database.platform.turso.token_name_required'))
       return
     }
     const scopes = tokenScopes.split(/[\s,]+/).map((scope) => scope.trim()).filter(Boolean)
     if (tokenGroup.trim() && scopes.length === 0) {
-      setError('A group-scoped token requires at least one scope.')
+      setError(t('development.database.platform.turso.token_scope_required'))
       return
     }
     const request = ++requestSeq.current
@@ -1320,10 +1323,13 @@ function TursoPlatformPanel({
         if (!mounted.current || request !== requestSeq.current) return
         setTokens((current) => [result.tokenInfo, ...current.filter((entry) => entry.id !== result.tokenInfo.id)])
         setTokenName('')
-        setStatus('Platform API token created and saved in the credential vault. Its secret is not displayed.')
+        setStatus(t('development.database.platform.turso.token_created'))
       } catch (cause) {
         if (!mounted.current || request !== requestSeq.current) return
-        setError(`${describeError(cause)}${minted ? ' The token was created but could not be saved; revoke it in Turso and retry.' : ''}`)
+        const detail = describeError(cause)
+        setError(minted
+          ? `${detail} — ${t('development.database.platform.turso.token_save_failed')}`
+          : detail)
       } finally {
         if (mounted.current && request === requestSeq.current) setBusy(null)
       }
@@ -1333,15 +1339,15 @@ function TursoPlatformPanel({
   const revokeToken = (token: TursoPlatformToken) => {
     void (async () => {
       const confirmed = await confirm({
-        title: `Revoke Turso platform token ${token.name}?`,
-        description: 'Applications using this token will lose Platform API access immediately.',
-        confirmLabel: 'Revoke',
+        title: t('development.database.platform.turso.revoke_title', { name: token.name }),
+        description: t('development.database.platform.turso.revoke_description'),
+        confirmLabel: t('development.database.platform.turso.revoke_confirm'),
         tone: 'danger',
       })
       if (!confirmed) return
       await run(`revoke:${token.id}`, (input) => revokeTursoPlatformToken({ ...input, tokenId: token.id, confirmProduction: true }), () => {
         setTokens((current) => current.filter((entry) => entry.id !== token.id))
-        setStatus(`${token.name} was revoked.`)
+        setStatus(t('development.database.platform.turso.revoked', { name: token.name }))
       })
     })()
   }

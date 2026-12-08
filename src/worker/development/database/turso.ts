@@ -1,4 +1,5 @@
 import { MAX_QUERY_ROWS } from '@shared/development/database/types'
+import { isWriteSql } from '@shared/development/database/sql-utils'
 import { assertRelayableEndpoint } from '@shared/ai-proxy-guard'
 
 const TURSO_SECRET_BUNDLE_PREFIX = 'inkstone.turso.v1.'
@@ -198,7 +199,9 @@ export async function executeTursoBatch(options: TursoBatchOptions): Promise<Tur
         sql: statement.sql,
         args: (statement.params ?? []) as never,
       })),
-      'write',
+      // A read-only token can still run SELECT batches; asking for write mode made libSQL acquire a
+      // write lock (and reject the batch) for statements that never mutate anything.
+      options.statements.some((statement) => isWriteSql(statement.sql)) ? 'write' : 'read',
     )
     return results.map((result) => toStatementResult(result))
   } catch (error) {

@@ -56,7 +56,7 @@ async function requestData<T>(path: string, options: RequestOptions = {}): Promi
   if (payload !== null && typeof payload === 'object' && !Array.isArray(payload) && 'ok' in payload) {
     const envelope = payload as { ok?: boolean; data?: T }
     if (envelope.ok === false) {
-      throw new ApiError(502, 'invalid_response', 'The server rejected the request without an error.')
+      throw new ApiError(502, 'invalid_response', t('development.database.error.invalid_response'))
     }
     return envelope.data as T
   }

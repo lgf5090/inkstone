@@ -346,7 +346,16 @@ export function QueryTab({
   const [sqlOpen, setSqlOpen] = useState(false)
   const [peekOpen, setPeekOpen] = useState(false)
   const [chartOpen, setChartOpen] = useState(false)
-  const diagnostics = useMemo(() => (sql.trim() && sql.length <= 20_000 ? diagnoseSql(sql, schemaModel) : []), [schemaModel, sql])
+  const [diagnosticSql, setDiagnosticSql] = useState(sql)
+  useEffect(() => {
+    const timer = setTimeout(() => setDiagnosticSql(sql), 150)
+    return () => clearTimeout(timer)
+  }, [sql])
+  const diagnostics = useMemo(
+    () => (diagnosticSql.trim() && diagnosticSql.length <= 20_000 ? diagnoseSql(diagnosticSql, schemaModel) : []),
+    [schemaModel, diagnosticSql],
+  )
+  const sqlIsWrite = useMemo(() => isWriteSql(sql), [sql])
   const [restoreOpen, setRestoreOpen] = useState(false)
   const libraryInput = useRef<HTMLInputElement>(null)
   const [cursor, setCursor] = useState({ line: 1, column: 0 })
@@ -1077,7 +1086,7 @@ export function QueryTab({
               {t('development.database.query.more')}
             </Button>
             <div className="flex-1" />
-            {!isWriteSql(sql) && sql.trim() && (
+            {!sqlIsWrite && sql.trim() && (
               <span className="hidden text-[length:var(--text-11)] text-[var(--text-tertiary)] sm:inline">{t('development.database.query.read_only')}</span>
             )}
             <Button variant="secondary" size="sm" onClick={() => openSaveQuery()}>
@@ -1131,7 +1140,7 @@ export function QueryTab({
                   : t('development.database.diag.unknown_column', { table: diagnostic.table, column: diagnostic.column })).join(' · ')}
               </span>
             )}
-            <span className="hidden sm:inline">{t('development.database.query.status_hints')}</span>
+            <span className="hidden lg:inline">{t('development.database.query.status_hints')}</span>
           </div>
           {placeholders.length > 0 && (
             <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1.5">

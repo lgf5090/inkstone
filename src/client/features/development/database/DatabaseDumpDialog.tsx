@@ -262,15 +262,15 @@ function DatabaseRestoreDialog({ open, driver, schema, ensureWritable, onSchemaC
               <p className="text-[length:var(--text-11)] leading-relaxed text-[var(--warning)]">{databaseCapabilityReason(driver.type, 'supportsForeignKeyToggle')}</p>
             )}
             <div>
-              <div className="mb-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.import.mode')}</div>
+              <div className="mb-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.dump.execution_mode')}</div>
               <Segmented
                 value={executionMode}
                 onChange={setExecutionMode}
                 disabled={running}
-                label={t('development.database.import.mode')}
+                label={t('development.database.dump.execution_mode')}
                 options={[
-                  { value: 'transaction', label: 'Transaction' },
-                  { value: 'batch', label: 'Batch' },
+                  { value: 'transaction', label: t('development.database.dump.mode_transaction') },
+                  { value: 'batch', label: t('development.database.dump.mode_batch') },
                 ]}
               />
               <p className="mt-1 text-[length:var(--text-11)] leading-relaxed text-[var(--text-tertiary)]">
@@ -278,6 +278,11 @@ function DatabaseRestoreDialog({ open, driver, schema, ensureWritable, onSchemaC
                   ? t('development.database.diagram.save_hint')
                   : t('development.database.compare.apply_description')}
               </p>
+              {executionMode === 'batch' && driver.type !== 'sqlite' && prepared.statements.length > 20 && (
+                <p className="mt-1 text-[length:var(--text-11)] leading-relaxed text-[var(--warning)]">
+                  {t('development.database.dump.batch_warning', { count: prepared.statements.length })}
+                </p>
+              )}
             </div>
 
             {source.kind === 'sql' ? (

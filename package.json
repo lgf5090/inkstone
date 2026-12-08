@@ -37,6 +37,7 @@
     "typecheck:tests": "tsc -b tsconfig.tests.json",
     "test:unit": "vitest run --config vitest.config.ts",
     "test:coverage": "vitest run --config vitest.config.ts --coverage tests/development-apitester",
+    "test:coverage:database": "vitest run --config vitest.config.ts --coverage \"--coverage.include=src/client/features/development/database/**/*.{ts,tsx}\" \"--coverage.include=src/shared/development/database/**/*.ts\" \"--coverage.include=src/worker/development/database/**/*.ts\" \"--coverage.include=src/worker/routes/development-database.ts\" --coverage.thresholds.lines=76 --coverage.thresholds.statements=72 --coverage.thresholds.functions=69 --coverage.thresholds.branches=64 tests/development-database src/client/features/development/database",
     "test:file": "vitest run --config vitest.config.ts",
     "test:changed": "vitest run --config vitest.config.ts --changed HEAD --passWithNoTests",
     "test:related": "vitest related --config vitest.config.ts --run --passWithNoTests",

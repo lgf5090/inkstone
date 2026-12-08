@@ -120,6 +120,12 @@ afterEach(() => {
 })
 
 describe('StudioApp tab semantics and focus', () => {
+  it('renders as a labeled region instead of a second main landmark', async () => {
+    await mount()
+    expect(document.querySelectorAll('main')).toHaveLength(0)
+    expect(document.querySelector(`section[aria-label="${t('development.database.app.title')}"]`)).not.toBeNull()
+  })
+
   it('labels every tabpanel from its tab and points each tab at its panel', async () => {
     await mount()
     await openQueryTab()

@@ -362,7 +362,7 @@ describe('query execution', () => {
     const error = await pending
     expect(error).toBeInstanceOf(QueryFailure)
     expect((error as QueryFailure).kind).toBe('timeout')
-    expect(failureToApiError(error as QueryFailure).status).toBe(400)
+    expect(failureToApiError(error as QueryFailure).status).toBe(503)
   })
 
   it('rejects a connection owned by another user', async () => {

@@ -31,6 +31,7 @@ import { Button, IconButton } from '../../../components/primitives'
 import { Checkbox, Field, Input } from '../../../components/form'
 import { Drawer, Menu, Modal, confirm, prompt } from '../../../components/overlay'
 import { SelectMenu } from '../../../components/select-menu'
+import { searchableColumns } from './data-search'
 import { ResultGrid } from './ResultGrid'
 import { RowDetailPanel } from './RowDetailPanel'
 import { DistinctValuePanel } from './DistinctValuePanel'
@@ -169,7 +170,9 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   dirtyCountRef.current = dirtyCount
 
   const searchColumns = useMemo(() => table.columns.map((column) => column.name), [table.columns])
-  const where = useMemo(() => buildWhere(filters, debouncedSearch, searchColumns), [filters, debouncedSearch, searchColumns])
+  // BLOB columns cannot be searched as text; casting them forced a full scan for no useful match.
+  const textSearchColumns = useMemo(() => searchableColumns(table.columns), [table.columns])
+  const where = useMemo(() => buildWhere(filters, debouncedSearch, textSearchColumns), [filters, debouncedSearch, textSearchColumns])
   const readOnlyColumns = useMemo(
     () => new Set(table.columns.filter((column) => /blob/i.test(column.type) || Boolean(column.generated)).map((column) => column.name)),
     [table.columns],
@@ -315,7 +318,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     searchTimer.current = setTimeout(() => {
       void (async () => {
         if (!(await discardEditsIfConfirmed())) return
-        const next = buildWhere(filters, search, searchColumns)
+        const next = buildWhere(filters, search, textSearchColumns)
         setDebouncedSearch(search)
         await loadAfterDiscard(0, pageSize, sort, next)
       })()
@@ -367,7 +370,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   const applyFilters = async (next: FilterCondition[]) => {
     if (!(await discardEditsIfConfirmed())) return
     setFilters(next)
-    await loadAfterDiscard(0, pageSize, sort, buildWhere(next, debouncedSearch, searchColumns))
+    await loadAfterDiscard(0, pageSize, sort, buildWhere(next, debouncedSearch, textSearchColumns))
   }
 
   const keyFor = (rowIndex: number) => rowKeyOf(
@@ -401,6 +404,11 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     if (key.kind === 'none') {
       // Silently ignoring the double-click made a read-only row look broken.
       useUi.getState().toast({ title: t('development.database.table.row_readonly'), tone: 'warning' })
+      return
+    }
+    const columnName = columns[column]
+    if (columnName && readOnlyColumns.has(columnName)) {
+      useUi.getState().toast({ title: t('development.database.table.column_readonly', { column: columnName }), tone: 'warning' })
       return
     }
     const pending = dirty.get(row)
@@ -943,17 +951,17 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
         )}
         <ExportPanel columns={visibleColumns} rows={visible.rows} tableName={table.name} selectedRows={selectedRows} truncated={truncated} />
         <AggregatePanel columns={visibleColumns} rows={visible.rows} selectedRows={selectedRows} />
-        <Button variant="secondary" size="sm" onClick={() => void snapshotGrid()}>
+        <Button variant="secondary" size="sm" aria-label={t('development.database.snapshot.grid')} onClick={() => void snapshotGrid()}>
           <Camera size={14} />
-          {t('development.database.snapshot.grid')}
+          <span className="hidden xl:inline">{t('development.database.snapshot.grid')}</span>
         </Button>
-        <Button variant="secondary" size="sm" onClick={() => setSqlOpen((value) => !value)} aria-pressed={sqlOpen}>
+        <Button variant="secondary" size="sm" onClick={() => setSqlOpen((value) => !value)} aria-pressed={sqlOpen} aria-label={t('development.database.grid.show_sql')}>
           <Code2 size={14} />
-          {t('development.database.grid.show_sql')}
+          <span className="hidden xl:inline">{t('development.database.grid.show_sql')}</span>
         </Button>
-        <Button ref={columnsAnchor} variant="secondary" size="sm" onClick={() => setColumnsOpen((value) => !value)} aria-haspopup="dialog" aria-expanded={columnsOpen}>
+        <Button ref={columnsAnchor} variant="secondary" size="sm" onClick={() => setColumnsOpen((value) => !value)} aria-haspopup="dialog" aria-expanded={columnsOpen} aria-label={t('development.database.table.columns')}>
           <Columns3 size={14} />
-          {t('development.database.table.columns')}
+          <span className="hidden xl:inline">{t('development.database.table.columns')}</span>
           {hiddenColumns.size > 0 && <span className="rounded bg-[var(--accent-soft)] px-1 text-[length:var(--text-11)] text-[var(--accent)]">{hiddenColumns.size}</span>}
         </Button>
         {refreshSeconds > 0 && lastRefreshAt && (
@@ -993,6 +1001,11 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
               ? `${page + 1}/${totalPages}`
               : hasMore ? `${page + 1}/?` : `${page + 1}/${page + 1}`}
           </span>
+          {page >= 100 && (
+            <span className="shrink-0 text-[var(--warning)]" title={t('development.database.table.deep_page_hint', { page: page + 1 })}>
+              {'OFFSET'}
+            </span>
+          )}
           <IconButton
             label={t('development.database.table.next_page')}
             size="sm"
@@ -1017,7 +1030,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
                 void (async () => {
                   if (!(await discardEditsIfConfirmed())) return
                   setDebouncedSearch(search)
-                  await loadAfterDiscard(0, pageSize, sort, buildWhere(filters, search, searchColumns))
+                  await loadAfterDiscard(0, pageSize, sort, buildWhere(filters, search, textSearchColumns))
                 })()
               }
               if (event.key === 'Escape') setSearch('')

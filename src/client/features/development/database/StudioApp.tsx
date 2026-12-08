@@ -525,7 +525,7 @@ export function StudioApp() {
   const applyDiagramDdl = useCallback(async (statements: string[]) => {
     if (!driver) throw new Error(t('development.database.diagram.no_connection'))
     const runnable = statements.filter((statement) => (
-      !/^(?:begin|commit|rollback|pragma\s+foreign_keys)\b/i.test(statement.trim())
+      !/^(?:begin|commit|rollback|savepoint|release|pragma\s+foreign_keys)\b/i.test(statement.trim())
     ))
     await driver.transaction(
       runnable.map((sql) => ({ sql })),
@@ -1176,7 +1176,10 @@ export function StudioApp() {
             connectionKey={connectionId}
             ensureWritable={ensureWritable}
             onApplyDdl={applyDiagramDdl}
-            onDirtyChange={setDiagramDirty}
+            onDirtyChange={(dirty) => {
+              setDiagramDirty(dirty)
+              setTabDirty(tab.id, dirty)
+            }}
             remote={driver?.type !== 'sqlite'}
             onOpenData={openDataTab}
             onOpenSchema={openSchemaTab}
@@ -1293,6 +1296,7 @@ export function StudioApp() {
         >
           {tabs.map((tab) => {
             const active = tab.id === activeTabId
+            const dirty = Boolean(dirtyTabs[tab.id] || (tab.kind === 'query' && queryDrafts[tab.id]?.dirty))
             const title = tab.kind === 'query' && queryTabNumbers.size > 1
               ? `${t('development.database.app.query')} ${queryTabNumbers.get(tab.id)}`
               : tabTitle(tab)
@@ -1341,8 +1345,8 @@ export function StudioApp() {
                 >
                   {tabKindIcon(tab.kind)}
                   <span className="min-w-0 flex-1 truncate">{title}</span>
-                  {tab.kind === 'query' && queryDrafts[tab.id]?.dirty && (
-                    <span role="img" aria-label={t('shell.unsaved_changes')} className="size-1.5 shrink-0 rounded-full bg-current" />
+                  {dirty && (
+                    <span role="img" aria-label={t('shell.unsaved_changes')} title={t('shell.unsaved_changes')} className="size-1.5 shrink-0 rounded-full bg-current" />
                   )}
                 </button>
                 <button
@@ -1467,7 +1471,7 @@ export function StudioApp() {
               </IconButton>
             </Tooltip>
           </header>
-          <main className="min-h-0 flex-1">{main}</main>
+          <section aria-label={t('development.database.app.title')} className="min-h-0 flex-1">{main}</section>
           {assistantDockOpen && !IS_DEMO_MODE && (
             <AssistantDock surface="database" database={databaseContext} />
           )}
@@ -1499,7 +1503,7 @@ export function StudioApp() {
               onReset={() => { autoWidth.current = false; setSidebarWidth(STUDIO_SIDEBAR_WIDTH.default) }}
             />
           )}
-          <main className="min-h-0 min-w-0 flex-1">{main}</main>
+          <section aria-label={t('development.database.app.title')} className="min-h-0 min-w-0 flex-1">{main}</section>
           {assistantDockOpen && !IS_DEMO_MODE && (
             <AssistantDock surface="database" database={databaseContext} />
           )}

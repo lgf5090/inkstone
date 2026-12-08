@@ -27,7 +27,6 @@ const exempt = new Set([
   'src/client/features/cloudflare/screens/WorkersScreen.tsx:232',
   'src/client/features/cloudflare/screens/accounts/AccountTable.tsx:247',
   'src/client/features/cloudflare/screens/ai/StatsTab.tsx:396',
-  'src/client/features/development/database/StudioSidebar.tsx:684',
   'src/client/features/imgbed/settings/SettingsPage.tsx:200',
   'src/client/features/memos/pages/memo-settings/ImportExportSettings.tsx:194',
   'src/client/features/subscriptions/SubscriptionDetail.tsx:137',

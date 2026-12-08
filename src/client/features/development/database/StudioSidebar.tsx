@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   ChevronDown,
   Clock,
@@ -702,12 +702,15 @@ export function StudioSidebar(props: StudioSidebarProps) {
     ? locatedObject.name
     : locatedObject?.kind === 'column' ? locatedObject.table : null
   const tableQuery = tableSearch.trim().toLowerCase()
-  const filteredTables = (schema?.tables ?? []).filter((table) =>
-    table.name === locatedTableName
-    || (tableQuery
-      ? table.name.toLowerCase().includes(tableQuery)
-        || table.columns.some((column) => column.name.toLowerCase().includes(tableQuery))
-      : true),
+  const filteredTables = useMemo(
+    () => (schema?.tables ?? []).filter((table) =>
+      table.name === locatedTableName
+      || (tableQuery
+        ? table.name.toLowerCase().includes(tableQuery)
+          || table.columns.some((column) => column.name.toLowerCase().includes(tableQuery))
+        : true),
+    ),
+    [schema?.tables, locatedTableName, tableQuery],
   )
   const limitedTables = filteredTables.length > SIDEBAR_OBJECT_LIMIT && !tableQuery ? filteredTables.slice(0, SIDEBAR_OBJECT_LIMIT) : filteredTables
   const renderedTables = locatedTableName && !limitedTables.some((table) => table.name === locatedTableName)
@@ -745,7 +748,7 @@ export function StudioSidebar(props: StudioSidebarProps) {
       <aside
         ref={asideRef}
         aria-label={t('development.database.app.title')}
-        className="flex h-full min-h-0 w-12 shrink-0 flex-col items-center border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)]"
+        className="flex h-full min-h-0 w-12 shrink-0 flex-col items-center border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11"
       >
         <div className="flex h-11 w-full items-center justify-center border-b border-[var(--border-subtle)]">
           <Tooltip label={t('development.database.app.expand_sidebar')} side="right">
@@ -812,7 +815,7 @@ export function StudioSidebar(props: StudioSidebarProps) {
     <aside
       ref={asideRef}
       aria-label={t('development.database.app.title')}
-      className="flex h-full min-h-0 w-full flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)]"
+      className="flex h-full min-h-0 w-full flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11"
     >
       {collapsible && (
         <header className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-2">

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Download, Eye, Link2, Loader2, Pencil, Save, X } from 'lucide-react'
 import { INKSTONE_BLOB_KEY } from '@shared/development/database/types'
 import { t } from '../../../lib/i18n'
@@ -44,7 +44,17 @@ function formatBytes(size: number): string {
 
 function ImageThumb({ src, alt }: { src: string; alt: string }) {
   const [failed, setFailed] = useState(false)
+  // A remote URL in a row must not phone home until the reader asks for the picture.
+  const [loaded, setLoaded] = useState(() => !/^https?:/i.test(src))
   if (failed) return <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.detail.image_failed')}</p>
+  if (!loaded) {
+    return (
+      <Button variant="secondary" size="sm" onClick={() => setLoaded(true)}>
+        <Eye size={12} />
+        {t('development.database.detail.load_image')}
+      </Button>
+    )
+  }
   return <img src={src} alt={alt} onError={() => setFailed(true)} className="max-h-32 rounded-[var(--r-sm)] border border-[var(--border-subtle)] object-contain" />
 }
 
@@ -75,6 +85,13 @@ export function RowDetailPanel({
   const [saving, setSaving] = useState(false)
   const [hexView, setHexView] = useState<{ column: string; bytes: Uint8Array } | null>(null)
   const fieldId = useId()
+  const panelRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    panelRef.current?.focus()
+    return () => previous?.focus()
+  }, [])
 
   useEffect(() => {
     setEditing(false)
@@ -130,7 +147,20 @@ export function RowDetailPanel({
   }
 
   return (
-    <div className="flex h-full w-full flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-base)] shadow-[var(--shadow-pop)]">
+    <div
+      ref={panelRef}
+      role="complementary"
+      aria-label={title}
+      data-row-detail
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        event.stopPropagation()
+        if (editing) setEditing(false)
+        else onClose()
+      }}
+      className="flex h-full w-full flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-base)] shadow-[var(--shadow-pop)] outline-none"
+    >
       <header className="flex h-9 shrink-0 items-center gap-1.5 border-b border-[var(--border-subtle)] px-2">
         <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{title}</span>
         {editable && !editing && (

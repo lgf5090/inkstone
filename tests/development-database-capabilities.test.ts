@@ -14,22 +14,14 @@ import {
 
 const FLAGS: DatabaseCapabilityFlag[] = [
   'canCancelQuery',
-  'supportsPersistentTransaction',
-  'supportsKeysetPagination',
   'supportsSchemaRebuild',
   'supportsForeignKeyToggle',
-  'supportsTimeTravel',
-  'supportsBranching',
-  'supportsBackupRestore',
-  'supportsAttachDatabase',
-  'supportsVirtualTables',
-  'supportsPersistentStorage',
 ]
 
 const DRIVER_TYPES: DatabaseDriverType[] = ['d1', 'turso', 'sqlite']
 
 describe('database Studio capability contract', () => {
-  it('provides every flag, limit, transaction mode and reason for each driver', () => {
+  it('provides every flag, limit and reason for each driver', () => {
     expect(Object.keys(DATABASE_CAPABILITIES).toSorted()).toEqual([...DRIVER_TYPES].toSorted())
     for (const type of DRIVER_TYPES) {
       const capabilities = getDatabaseCapabilities(type) satisfies DatabaseCapabilities
@@ -51,65 +43,39 @@ describe('database Studio capability contract', () => {
     const d1 = getDatabaseCapabilities('d1')
     expect(d1).toMatchObject({
       canCancelQuery: false,
-      supportsPersistentTransaction: false,
-      supportsKeysetPagination: true,
       supportsSchemaRebuild: true,
       supportsForeignKeyToggle: false,
-      supportsTimeTravel: true,
-      supportsBranching: false,
-      supportsBackupRestore: true,
-      supportsAttachDatabase: false,
-      supportsVirtualTables: false,
       maxSqlBytes: 100 * 1024,
       maxParameters: 100,
       maxResultBytes: 8 * 1024 * 1024,
       maxResultRows: 2_000,
-      transactionMode: 'batch',
     })
     expect(d1.summary).toMatch(/batch transaction/i)
     expect(d1.summary).toMatch(/100 KB/)
     expect(d1.summary).toMatch(/100 parameters/)
-    expect(d1.unavailableReasons.supportsPersistentTransaction).toMatch(/batch|request/i)
+    expect(d1.unavailableReasons.supportsForeignKeyToggle).toMatch(/foreign_keys/i)
   })
 
-  it('describes Turso as libSQL batch-backed with branching and backup support', () => {
+  it('describes Turso as libSQL batch-backed with the same Studio limits', () => {
     const turso = getDatabaseCapabilities('turso')
     expect(turso).toMatchObject({
       canCancelQuery: false,
-      supportsPersistentTransaction: false,
-      supportsKeysetPagination: true,
       supportsSchemaRebuild: true,
       supportsForeignKeyToggle: false,
-      supportsTimeTravel: false,
-      supportsBranching: true,
-      supportsBackupRestore: true,
-      supportsAttachDatabase: false,
-      supportsVirtualTables: true,
       maxSqlBytes: 500_000,
       maxParameters: 1_000,
-      transactionMode: 'libsql-batch',
     })
     expect(turso.summary).toMatch(/libSQL/i)
-    expect(turso.unavailableReasons.supportsPersistentTransaction).toMatch(/libSQL|request/i)
   })
 
   it('describes local SQLite Worker transactions and OPFS persistence with a memory fallback', () => {
     const sqlite = getDatabaseCapabilities('sqlite')
     expect(sqlite).toMatchObject({
       canCancelQuery: true,
-      supportsPersistentTransaction: true,
-      supportsKeysetPagination: true,
       supportsSchemaRebuild: true,
       supportsForeignKeyToggle: true,
-      supportsTimeTravel: false,
-      supportsBranching: false,
-      supportsBackupRestore: true,
-      supportsAttachDatabase: true,
-      supportsVirtualTables: true,
-      supportsPersistentStorage: true,
       maxSqlBytes: 500_000,
       maxParameters: 1_000,
-      transactionMode: 'persistent',
     })
     expect(sqlite.summary).toMatch(/Worker/i)
     expect(sqlite.summary).toMatch(/OPFS/i)
