@@ -18,6 +18,8 @@ import { openWsTicket, sealWsTicket } from './crypto'
 
 export const wsRoutes = new Hono<AppBindings>()
 
+/** How often a live socket renews the row that keeps it inside the per-user cap. */
+const SESSION_RENEW_INTERVAL_MS = 60_000
 const TICKET_PATH = '/api/development/api-tester/ws'
 /** A WebSocket handshake is a header exchange; a target that stalls it must not pin the request. */
 const WS_HANDSHAKE_TIMEOUT_MS = 15_000
@@ -169,6 +171,30 @@ async function insertSession(db: D1Database, userId: string, now: number): Promi
   return result.meta.changes ? id : null
 }
 
+/**
+ * Keeps a live socket inside the per-user cap.
+ *
+ * The cap counts rows whose expiry is still ahead, so a socket that outlives its first window would
+ * stop being counted and the reader could open another eight. Renewing on activity is what keeps the
+ * row — and therefore the cap — honest; the write is throttled so a chatty socket does not turn every
+ * frame into a D1 round trip.
+ */
+export async function renewSession(db: D1Database, userId: string, id: string, lastRenewalAt: number): Promise<number> {
+  const now = Date.now()
+  if (now - lastRenewalAt < SESSION_RENEW_INTERVAL_MS) return lastRenewalAt
+  try {
+    await db
+      .prepare('UPDATE development_apitester_ws_sessions SET expires_at = ?3 WHERE user_id = ?1 AND id = ?2')
+      .bind(userId, id, now + WS_IDLE_TIMEOUT_MS)
+      .run()
+    return now
+  } catch (error) {
+    // The socket keeps working either way; the row still expires with the idle window.
+    console.warn('[inkstone] API tester WebSocket session renewal failed:', error)
+    return lastRenewalAt
+  }
+}
+
 async function releaseSession(db: D1Database, userId: string, id: string): Promise<void> {
   try {
     await db
@@ -205,7 +231,7 @@ function relayCloseCode(event: Event): number {
  * without being buffered anywhere, and an oversized frame closes the pair with 1009 instead of
  * being read into memory.
  */
-export function pipeWebSockets(upstream: WebSocket, server: WebSocket, onFinished?: () => void): void {
+export function pipeWebSockets(upstream: WebSocket, server: WebSocket, onFinished?: () => void, onActivity?: () => void): void {
   upstream.accept()
   server.accept()
 
@@ -233,6 +259,7 @@ export function pipeWebSockets(upstream: WebSocket, server: WebSocket, onFinishe
     if (closed) return
     if (idleTimer !== undefined) clearTimeout(idleTimer)
     idleTimer = setTimeout(() => finish(1000, 'idle timeout'), WS_IDLE_TIMEOUT_MS)
+    onActivity?.()
   }
 
   const relay = (to: WebSocket) => (event: MessageEvent): void => {
@@ -345,8 +372,18 @@ wsRoutes.get('/ws', async (c) => {
   const pair = new WebSocketPair()
   const client = pair[0]
   const server = pair[1]
-  pipeWebSockets(upstream, server, () => {
-    void releaseSession(c.env.DB, userId, sessionId)
-  })
+  let lastRenewalAt = Date.now()
+  pipeWebSockets(
+    upstream,
+    server,
+    () => {
+      void releaseSession(c.env.DB, userId, sessionId)
+    },
+    () => {
+      void renewSession(c.env.DB, userId, sessionId, lastRenewalAt).then((renewedAt) => {
+        lastRenewalAt = renewedAt
+      })
+    },
+  )
   return new Response(null, { status: 101, webSocket: client })
 })

@@ -42634,6 +42634,9 @@ const allowed = new Map([
     "// Redirects are refused the same way the relay and the token exchange refuse them: a hop is a new",
     "// target, and following one would carry the caller's headers to a host `assertSocketTarget` never",
     "// saw. A target that answers 30x is not a WebSocket endpoint anyway.",
+    "/** How often a live socket renews the row that keeps it inside the per-user cap. */",
+    "/**\n * Keeps a live socket inside the per-user cap.\n *\n * The cap counts rows whose expiry is still ahead, so a socket that outlives its first window would\n * stop being counted and the reader could open another eight. Renewing on activity is what keeps the\n * row — and therefore the cap — honest; the write is throttled so a chatty socket does not turn every\n * frame into a D1 round trip.\n */",
+    "// The socket keeps working either way; the row still expires with the idle window.",
   ]],
   ["src/worker/development/certhub/acme/errors.ts", [
     "// An ApiError is the app's own verdict, not an ACME problem document: it carries `code` and",
