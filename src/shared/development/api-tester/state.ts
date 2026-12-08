@@ -253,6 +253,7 @@ function normalizeWs(raw: unknown): WebSocketConfig {
   return {
     url: asString(source.url, '', MAX_URL_CHARS),
     headers: normalizeKeyValueList(source.headers),
+    autoReconnect: source.autoReconnect === true,
   }
 }
 

@@ -77,6 +77,8 @@ export interface HttpRequestConfig {
 export interface WebSocketConfig {
   url: string
   headers: KeyValue[]
+  /** Re-open an unexpected close, with backoff, instead of leaving the reader to press Connect. */
+  autoReconnect?: boolean
 }
 
 export interface CollectionNode {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const apiMock = vi.hoisted(() => ({
   createWsTicket: vi.fn(),
@@ -12,6 +12,7 @@ const {
   closeWsSession,
   connectWs,
   disconnectWs,
+  sendWsBinary,
   sendWsMessage,
   subscribeWsSessions,
   wsSessionOf,
@@ -20,7 +21,7 @@ const {
 class FakeSocket {
   static instances: FakeSocket[] = []
   readyState = 0
-  sent: string[] = []
+  sent: Array<string | ArrayBuffer> = []
   closed = false
   onopen: (() => void) | null = null
   onmessage: ((event: { data: unknown }) => void) | null = null
@@ -31,7 +32,7 @@ class FakeSocket {
     FakeSocket.instances.push(this)
   }
 
-  send(data: string): void {
+  send(data: string | ArrayBuffer): void {
     this.sent.push(data)
   }
 
@@ -52,6 +53,10 @@ beforeEach(() => {
   apiMock.createWsTicket.mockReset()
   apiMock.createWsTicket.mockResolvedValue({ ticket: 't1', url: '/api/development/api-tester/ws?ticket=t1' })
   closeAllWsSessions()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('API Tester WebSocket sessions', () => {
@@ -140,5 +145,61 @@ describe('API Tester WebSocket sessions', () => {
 
     expect(FakeSocket.instances).toHaveLength(0)
     expect(wsSessionOf('node-6').messages.at(-1)?.direction).toBe('system')
+  })
+
+  it('re-opens an unexpected close when the node asks for it', async () => {
+    vi.useFakeTimers()
+    await connectWs('node-8', 'wss://example.com/socket', [], { autoReconnect: true })
+    const first = FakeSocket.instances[0]!
+    first.open()
+    apiMock.createWsTicket.mockClear()
+
+    first.onclose?.({ code: 1006, reason: '' })
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(apiMock.createWsTicket).toHaveBeenCalledTimes(1)
+    expect(FakeSocket.instances).toHaveLength(2)
+    expect(wsSessionOf('node-8').messages.at(-1)?.data).toMatch(/ws_connecting_msg|Connecting/)
+  })
+
+  it('gives up after the retry budget instead of looping forever', async () => {
+    vi.useFakeTimers()
+    await connectWs('node-9', 'wss://example.com/socket', [], { autoReconnect: true })
+    apiMock.createWsTicket.mockClear()
+
+    for (let attempt = 1; attempt <= 6; attempt++) {
+      const socket = FakeSocket.instances.at(-1)!
+      socket.onclose?.({ code: 1006, reason: '' })
+      await vi.advanceTimersByTimeAsync(2 ** (attempt - 1) * 1_000 + 1)
+    }
+
+    // Five retries were spent; the sixth close only produced the give-up line.
+    expect(apiMock.createWsTicket).toHaveBeenCalledTimes(5)
+    expect(wsSessionOf('node-9').messages.at(-1)?.data).toMatch(/reconnect_given_up|Gave up/)
+  })
+
+  it('cancels a pending retry when the reader disconnects', async () => {
+    vi.useFakeTimers()
+    await connectWs('node-10', 'wss://example.com/socket', [], { autoReconnect: true })
+    FakeSocket.instances[0]!.onclose?.({ code: 1006, reason: '' })
+    apiMock.createWsTicket.mockClear()
+
+    disconnectWs('node-10')
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    expect(apiMock.createWsTicket).not.toHaveBeenCalled()
+    expect(wsSessionOf('node-10').status).toBe('closed')
+  })
+
+  it('sends a binary frame and records only its size', async () => {
+    await connectWs('node-11', 'wss://example.com/socket', [])
+    const socket = FakeSocket.instances[0]!
+    socket.open()
+
+    expect(sendWsBinary('node-11', new ArrayBuffer(4))).toBe(true)
+    expect(socket.sent.at(-1)).toBeInstanceOf(ArrayBuffer)
+    expect(wsSessionOf('node-11').messages.at(-1)).toMatchObject({ direction: 'out' })
+    expect(wsSessionOf('node-11').messages.at(-1)?.data).toContain('4 B')
+    expect(sendWsBinary('node-11', new ArrayBuffer(0))).toBe(false)
   })
 })

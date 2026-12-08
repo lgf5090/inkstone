@@ -7734,6 +7734,11 @@ const allowed = new Map([
     "// A second connect/disconnect while the ticket was in flight owns the session now.",
     "// A failed handshake fires `error` and then `close`; letting `close` win erased the only state",
     "// that said why the socket never opened.",
+    "/** An unexpected close is retried this many times before the reader is told to take over. */",
+    "/** What a retry needs to re-open: the same resolved URL and headers the reader last connected with. */",
+    "/** Re-opens an unexpected close with a doubling delay, up to the retry budget. */",
+    "// An explicit connect supersedes any retry that was waiting: the reader has taken over.",
+    "/** Sends bytes; the transcript records the frame's size, never its contents. */",
   ]],
   ["src/client/features/development/certhub/CerthubApp.tsx", [
     "/**\n * One domain line of the request form. The label lives on the `Checkbox` itself: an earlier version\n * wrapped the control in a `<label>` that also printed the same string, so every checkbox read twice.\n */",
@@ -33903,6 +33908,7 @@ const allowed = new Map([
     "/** A per-request timeout; absent means the workspace-wide setting applies. */",
     "/** The value a run uses right now; an empty one falls back to `initialValue`. */",
     "/** The stored value a reader shares, while `value` stays the local working copy. */",
+    "/** Re-open an unexpected close, with backoff, instead of leaving the reader to press Connect. */",
   ]],
   ["src/shared/development/certhub/provider-match.ts", [
     "/**\n * Which provider owns the zone that contains a requested domain.\n *\n * A provider is matched by its configured zone name, not its label: the label is free text, while the\n * zone name is what the token is allowed to write to. The longest matching zone wins, so a provider\n * for `sub.example.com` is preferred over one for `example.com`. The wildcard prefix is dropped before\n * matching because `*.example.com` lives inside the `example.com` zone.\n *\n * Both the request form and the worker's repair path use this: a stored order has to be bound with\n * exactly the same rule the form would have applied, or the two disagree about which zone owns a name.\n */",
@@ -51325,6 +51331,9 @@ const allowed = new Map([
   ]],
   ["tests/development-apitester-workspace-switch.test.ts", [
     "/**\n * The store keeps its saver, load sequence and initialization promise at module scope, so each test\n * needs a fresh registry — and `ApiError` has to come from that same registry, or the store's\n * `instanceof` check sees a different class than the one the test throws.\n */",
+  ]],
+  ["tests/development-apitester-ws-session.test.ts", [
+    "// Five retries were spent; the sixth close only produced the give-up line.",
   ]],
   ["tests/development-apitester-ws.test.ts", [
     "// 524,289 characters but 1,048,578 bytes: a character-count check would forward this.",
