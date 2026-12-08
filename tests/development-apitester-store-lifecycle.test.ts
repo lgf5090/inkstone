@@ -30,6 +30,7 @@ vi.mock('../src/client/store/ui', () => ({ useUi: { getState: () => uiMock } }))
 const WORKSPACE_A = '01m99dahkt0sam38qx3kvew1w1'
 const WORKSPACE_B = '01m99dahkt0sam38qx3kvew1w2'
 const NODE_A = '01m99dahkt0sam38qx3kvew1n1'
+const NODE_B = '01m99dahkt0sam38qx3kvew1n2'
 
 const WORKSPACES = [
   { id: WORKSPACE_A, name: 'A', color: 'blue', sortOrder: 0, createdAt: 1 },
@@ -108,6 +109,50 @@ describe('API Tester tab lifecycle', () => {
 
     expect(wsMock.closeWsSession).toHaveBeenCalledWith(NODE_A)
     expect(store.getState().openTabs).toEqual([])
+  })
+
+  it('closes the other tabs and their sockets together', async () => {
+    const store = await freshRegistry()
+    await initializeOnA(store)
+    store.getState().openTab(NODE_B)
+
+    store.getState().closeOtherTabs(NODE_B)
+
+    expect(store.getState().openTabs).toEqual([NODE_B])
+    expect(store.getState().activeId).toBe(NODE_B)
+    expect(wsMock.closeWsSession).toHaveBeenCalledWith(NODE_A)
+    expect(wsMock.closeWsSession).not.toHaveBeenCalledWith(NODE_B)
+  })
+
+  it('restores the tab strip a workspace was left with', async () => {
+    const a = stateWithNode(WORKSPACE_A, 'from A')
+    a.nodes = [
+      ...a.nodes,
+      {
+        id: NODE_B,
+        type: 'request',
+        kind: 'rest',
+        name: 'Second',
+        parentId: null,
+        order: 2,
+        tags: [],
+        updatedAt: 1_700_000_000_000,
+        request: defaultRequest(),
+      },
+    ]
+    const store = await freshRegistry()
+    await initializeOnA(store, persistedData(a))
+    store.getState().openTab(NODE_B)
+    store.getState().setActiveTab(NODE_A)
+
+    // A reload is a fresh registry over the same localStorage, exactly what the app does.
+    const reloaded = await freshRegistry()
+    apiMock.listWorkspaces.mockResolvedValue(WORKSPACES)
+    apiMock.getState.mockResolvedValue({ data: persistedData(a), rev: 5, updatedAt: 1 })
+    await reloaded.getState().initialize()
+
+    expect(reloaded.getState().openTabs).toEqual([NODE_A, NODE_B])
+    expect(reloaded.getState().activeId).toBe(NODE_A)
   })
 })
 

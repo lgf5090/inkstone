@@ -52,6 +52,7 @@ export function ApiTesterApp() {
   const loaded = useApiTesterStore((s) => s.loaded)
   const loading = useApiTesterStore((s) => s.loading)
   const loadError = useApiTesterStore((s) => s.loadError)
+  const saveError = useApiTesterStore((s) => s.saveError)
   const activeId = useApiTesterStore((s) => s.activeId)
   const openTabs = useApiTesterStore((s) => s.openTabs)
   const state = useApiTesterStore((s) => s.state)
@@ -113,8 +114,12 @@ export function ApiTesterApp() {
         activeId={activeId}
         results={results}
         loading={loadingTabs}
+        saveError={saveError}
         onSelect={(id) => useApiTesterStore.getState().setActiveTab(id)}
         onClose={(id) => useApiTesterStore.getState().closeTab(id)}
+        onCloseOthers={(id) => useApiTesterStore.getState().closeOtherTabs(id)}
+        onCloseAll={() => useApiTesterStore.getState().closeAllTabs()}
+        onReorder={(fromId, toId) => useApiTesterStore.getState().reorderTabs(fromId, toId)}
       />
       <ConflictBanner />
       <ReadOnlyBanner />

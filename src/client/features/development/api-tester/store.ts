@@ -27,6 +27,29 @@ import { canMove, childrenOf, duplicateSubtree, reordered, subtreeIds, tagDescen
 import { fileIdsOfNode, fileIdReferencedByOtherNodes } from './lib/files'
 
 const LAST_WORKSPACE_KEY = 'inkstone.development.api-tester.last-workspace'
+const TABS_KEY_PREFIX = 'inkstone.development.api-tester.tabs.'
+
+/** The tab strip a workspace was left with, so a reload lands where the reader was. */
+interface StoredTabs {
+  tabs: string[]
+  activeId: string | null
+}
+
+function readStoredTabs(workspaceId: string): StoredTabs | null {
+  try {
+    const raw = localStorage.getItem(`${TABS_KEY_PREFIX}${workspaceId}`)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<StoredTabs>
+    if (!Array.isArray(parsed.tabs)) return null
+    return {
+      tabs: parsed.tabs.filter((id): id is string => typeof id === 'string'),
+      activeId: typeof parsed.activeId === 'string' ? parsed.activeId : null,
+    }
+  } catch (error) {
+    console.warn('[inkstone] API Tester tabs could not be restored', error)
+    return null
+  }
+}
 
 function readLastWorkspace(): string | null {
   try {
@@ -85,6 +108,9 @@ export interface ApiTesterStore {
 
   openTab: (id: string) => void
   closeTab: (id: string) => void
+  closeOtherTabs: (id: string) => void
+  closeAllTabs: () => void
+  reorderTabs: (fromId: string, toId: string) => void
   setActiveTab: (id: string | null) => void
   setResult: (id: string, result: ResponseResult | null) => void
   setTabLoading: (id: string, loading: boolean) => void
@@ -162,6 +188,28 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
     get().reorderNodes(parentId, ids)
   }
 
+  /** Writes the tab strip for the active workspace; a reload reads it back through `readStoredTabs`. */
+  const rememberTabs = () => {
+    const snapshot = get()
+    if (!snapshot.activeWorkspaceId) return
+    try {
+      localStorage.setItem(
+        `${TABS_KEY_PREFIX}${snapshot.activeWorkspaceId}`,
+        JSON.stringify({ tabs: snapshot.openTabs, activeId: snapshot.activeId } satisfies StoredTabs),
+      )
+    } catch (error) {
+      console.warn('[inkstone] API Tester tabs could not be saved', error)
+    }
+  }
+
+  /** Closing a tab also ends the work it owned, so the socket and request do not outlive it. */
+  const releaseTabs = (ids: readonly string[]) => {
+    for (const id of ids) {
+      discardRequest(id)
+      closeWsSession(id)
+    }
+  }
+
   const ensureSaver = () => {
     if (saver) return saver
     saver = new StateSaver({
@@ -211,8 +259,17 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
         historyError: null,
       })
       writeLastWorkspace(id)
-      const first = state.nodes.find((node) => node.type === 'request')
-      if (first) set({ activeId: first.id, openTabs: [first.id] })
+      // The strip the reader left is restored when its ids still exist; a pruned id just drops out.
+      const stored = readStoredTabs(id)
+      const requestIds = new Set(state.nodes.filter((node) => node.type === 'request').map((node) => node.id))
+      const restored = (stored?.tabs ?? []).filter((tabId) => requestIds.has(tabId))
+      if (restored.length > 0) {
+        const restoredActive = stored?.activeId && restored.includes(stored.activeId) ? stored.activeId : restored[0]!
+        set({ openTabs: restored, activeId: restoredActive })
+      } else {
+        const first = state.nodes.find((node) => node.type === 'request')
+        if (first) set({ activeId: first.id, openTabs: [first.id] })
+      }
     } catch (error) {
       if (sequence !== workspaceLoadSequence) return
       if (error instanceof ApiError && error.status === 404) {
@@ -358,6 +415,7 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
         testResults: keep(snapshot.testResults),
       })
       markDirty()
+      rememberTabs()
     },
 
     updateNode: (id, patch) => {
@@ -403,6 +461,7 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
         }
       }
       renumberSiblings(removedParentId)
+      rememberTabs()
     },
 
     duplicateNode: (id, suffix) => {
@@ -432,6 +491,7 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
         openTabs: snapshot.openTabs.includes(id) ? snapshot.openTabs : [...snapshot.openTabs, id],
         activeId: id,
       }))
+      rememberTabs()
     },
 
     closeTab: (id) => {
@@ -450,9 +510,47 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
       delete loadingTabs[id]
       delete testResults[id]
       set({ openTabs, activeId, results, loadingTabs, testResults })
+      rememberTabs()
     },
 
-    setActiveTab: (id) => set({ activeId: id }),
+    closeOtherTabs: (id) => {
+      const snapshot = get()
+      if (!snapshot.openTabs.includes(id)) return
+      releaseTabs(snapshot.openTabs.filter((tab) => tab !== id))
+      const keepOnly = <T,>(record: Record<string, T>) => (record[id] === undefined ? {} : { [id]: record[id]! })
+      set({
+        openTabs: [id],
+        activeId: id,
+        results: keepOnly(snapshot.results),
+        loadingTabs: keepOnly(snapshot.loadingTabs),
+        testResults: keepOnly(snapshot.testResults),
+      })
+      rememberTabs()
+    },
+
+    closeAllTabs: () => {
+      const snapshot = get()
+      releaseTabs(snapshot.openTabs)
+      set({ openTabs: [], activeId: null, results: {}, loadingTabs: {}, testResults: {} })
+      rememberTabs()
+    },
+
+    reorderTabs: (fromId, toId) => {
+      const snapshot = get()
+      const from = snapshot.openTabs.indexOf(fromId)
+      const to = snapshot.openTabs.indexOf(toId)
+      if (from < 0 || to < 0 || from === to) return
+      const openTabs = [...snapshot.openTabs]
+      openTabs.splice(from, 1)
+      openTabs.splice(to, 0, fromId)
+      set({ openTabs })
+      rememberTabs()
+    },
+
+    setActiveTab: (id) => {
+      set({ activeId: id })
+      rememberTabs()
+    },
 
     setResult: (id, result) => {
       set((snapshot) => {

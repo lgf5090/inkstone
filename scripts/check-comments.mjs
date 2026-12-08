@@ -7347,6 +7347,7 @@ const allowed = new Map([
   ["src/client/features/development/api-tester/components/TabBar.tsx", [
     "// An imported node id is arbitrary text; an unescaped one closes the selector with a",
     "// SyntaxError instead of moving focus.",
+    "/** A workspace save that failed leaves every open tab unsaved, so the strip says so. */",
   ]],
   ["src/client/features/development/api-tester/components/TagManagerDialog.tsx", [
     "/** Descendant count from one children map, so a deep tag tree is walked once per delete. */",
@@ -7357,6 +7358,8 @@ const allowed = new Map([
   ["src/client/features/development/api-tester/components/VariableAutocomplete.tsx", [
     "/** Passed through to the field, so a dense row still keeps the 44px a finger needs. */",
     "/* A secret is maskable in the editor, so printing it here would undo that. */",
+    "/** A stored value shown while the working copy is empty. */",
+    "/** A value the menu must mask rather than print. */",
   ]],
   ["src/client/features/development/api-tester/components/WebSocketPanel.tsx", [
     "// Follow new messages only while the reader is already at the bottom; a transcript yanked away from",
@@ -7629,6 +7632,10 @@ const allowed = new Map([
     "// it back, \"keep mine\" would just be the same conflict again.",
     "/**\n   * Rewrites one parent's children to a dense `1..n`.\n   *\n   * Deleting or moving a node leaves a hole in the parent it left; the tree only sorts by `order`, so\n   * a hole is harmless until the next copy or insert reuses the number. Renumbering at the edit keeps\n   * the invariant instead of repairing it on every load.\n   */",
     "/** Replaces the whole workspace state, dropping tabs and results whose nodes no longer exist. */",
+    "/** The tab strip a workspace was left with, so a reload lands where the reader was. */",
+    "/** Writes the tab strip for the active workspace; a reload reads it back through `readStoredTabs`. */",
+    "/** Closing a tab also ends the work it owned, so the socket and request do not outlive it. */",
+    "// The strip the reader left is restored when its ids still exist; a pruned id just drops out.",
   ]],
   ["src/client/features/development/api-tester/ws-session.ts", [
     "/**\n * Socket sessions outlive the panel that shows them.\n *\n * A tab switch unmounts the panel but must not drop the connection or the transcript: the node id\n * owns both, so coming back shows the same conversation and the socket is closed only on an explicit\n * disconnect, a deleted node, or leaving the module.\n */",
@@ -51183,6 +51190,7 @@ const allowed = new Map([
     "// deleting a workspace, resolving a conflict in the reader's favour, and opening a state a newer",
     "// client wrote.",
     "// Nothing is left on a timer that would write into the row that just disappeared.",
+    "// A reload is a fresh registry over the same localStorage, exactly what the app does.",
   ]],
   ["tests/development-apitester-tabbar.test.tsx", [
     "// an id an imported workspace can carry",

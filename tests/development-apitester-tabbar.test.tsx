@@ -47,6 +47,24 @@ function press(element: HTMLElement, key: string) {
   })
 }
 
+function clickByLabel(container: HTMLElement, label: string): void {
+  const element = container.querySelector<HTMLElement>(`[aria-label="${label}"]`)
+  if (!element) throw new Error(`missing ${label}`)
+  act(() => {
+    element.click()
+  })
+}
+
+function clickByText(container: HTMLElement | Document, text: string): void {
+  const element = [...container.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (item) => item.textContent?.trim() === text,
+  )
+  if (!element) throw new Error(`missing menu item ${text}`)
+  act(() => {
+    element.click()
+  })
+}
+
 describe('API tester tab bar keyboard', () => {
   it('moves selection and focus between tabs with the arrow keys', () => {
     const { buttons, onSelect } = renderTabs('tab-a')
@@ -88,6 +106,59 @@ describe('API tester tab bar keyboard', () => {
     expect(() => press(buttons[0], 'ArrowRight')).not.toThrow()
     expect(onSelect).toHaveBeenCalledWith('tab-b')
     expect(document.activeElement).toBe(buttons[1])
+  })
+
+  it('closes other tabs and all tabs from the strip menu', () => {
+    const tabs = [requestNode('tab-a', 'Alpha'), requestNode('tab-b', 'Beta'), requestNode('tab-c', 'Gamma')]
+    const onCloseOthers = vi.fn()
+    const onCloseAll = vi.fn()
+    const view = renderElement(
+      <TabBar
+        tabs={tabs}
+        activeId="tab-b"
+        results={{}}
+        loading={{}}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+        onCloseOthers={onCloseOthers}
+        onCloseAll={onCloseAll}
+      />,
+    )
+    views.push(view)
+    clickByLabel(view.container, t('development.apitester.tabs.more'))
+    clickByText(document.body, t('development.apitester.tabs.close_others'))
+    expect(onCloseOthers).toHaveBeenCalledWith('tab-b')
+
+    clickByLabel(view.container, t('development.apitester.tabs.more'))
+    clickByText(document.body, t('development.apitester.tabs.close_all'))
+    expect(onCloseAll).toHaveBeenCalledTimes(1)
+  })
+
+  it('reorders tabs by dragging one onto another', () => {
+    const tabs = [requestNode('tab-a', 'Alpha'), requestNode('tab-b', 'Beta')]
+    const onReorder = vi.fn()
+    const view = renderElement(
+      <TabBar tabs={tabs} activeId="tab-a" results={{}} loading={{}} onSelect={vi.fn()} onClose={vi.fn()} onReorder={onReorder} />,
+    )
+    views.push(view)
+    const first = view.container.querySelector<HTMLElement>('[data-tab-strip="tab-a"]')
+    const second = view.container.querySelector<HTMLElement>('[data-tab-strip="tab-b"]')
+
+    act(() => {
+      first?.dispatchEvent(new MouseEvent('dragstart', { bubbles: true, cancelable: true }))
+    })
+    act(() => {
+      second?.dispatchEvent(new MouseEvent('drop', { bubbles: true, cancelable: true }))
+    })
+    expect(onReorder).toHaveBeenCalledWith('tab-a', 'tab-b')
+  })
+
+  it('marks the strip when the workspace save failed', () => {
+    const view = renderElement(
+      <TabBar tabs={[requestNode('tab-a', 'Alpha')]} activeId="tab-a" results={{}} loading={{}} saveError="boom" onSelect={vi.fn()} onClose={vi.fn()} />,
+    )
+    views.push(view)
+    expect(view.container.querySelector(`[aria-label="${t('development.apitester.app.save_failed')}"]`)).not.toBeNull()
   })
 
   it('keeps the close button out of the tab order but named for assistive technology', () => {
