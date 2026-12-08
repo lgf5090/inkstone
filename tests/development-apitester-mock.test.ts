@@ -408,6 +408,21 @@ describe('mock generator', () => {
     }
   })
 
+  it('bounds placeholder arguments and keeps an explicit zero', () => {
+    const huge = readMock('array:word:100000000', 'en') as unknown[]
+    expect(huge.length).toBeLessThanOrEqual(1000)
+
+    const zero = readMock('array:word:0', 'en') as unknown[]
+    expect(zero).toHaveLength(0)
+
+    // `Number(arg) || fallback` read the explicit zero as "absent" and produced three items.
+    const text = generateMock('{{mock:text:0:1}}', 'en')
+    expect(text.split(' ').length).toBeGreaterThanOrEqual(1)
+
+    const nonsense = readMock('array:word:not-a-number', 'en') as unknown[]
+    expect(nonsense).toHaveLength(3)
+  })
+
   it('produces a parseable example template for both languages', () => {
     for (const lang of LANGUAGES) {
       const parsed = JSON.parse(generateMockJson(exampleTemplate(lang), lang)) as Record<string, unknown>

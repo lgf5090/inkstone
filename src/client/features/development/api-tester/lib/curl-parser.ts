@@ -1,4 +1,5 @@
 import { defaultRequest, emptyAuth, kv } from '@shared/development/api-tester/state'
+import { HTTP_METHODS } from '@shared/development/api-tester/types'
 import type { HttpMethod, HttpRequestConfig } from '@shared/development/api-tester/types'
 
 /**
@@ -6,9 +7,11 @@ import type { HttpMethod, HttpRequestConfig } from '@shared/development/api-test
  *
  * - `missing_flag_arg`: a flag that needs a value sits at the end of the command.
  * - `unknown_flag`: a dash-prefixed token is not one of the flags handled below.
+ * - `invalid_method`: `-X` named something that is not an HTTP method, so the default was kept.
+ * - `file_field_unsupported`: `-F name=@path` names a local file that has to be picked in the app.
  */
 export interface CurlWarning {
-  code: 'missing_flag_arg' | 'unknown_flag'
+  code: 'missing_flag_arg' | 'unknown_flag' | 'invalid_method' | 'file_field_unsupported'
   flag?: string
 }
 
@@ -127,8 +130,15 @@ export function parseCurl(raw: string): CurlParseResult {
       case '--request': {
         const method = takeNext(token)
         if (method) {
-          request.method = method.toUpperCase() as HttpMethod
-          methodSet = true
+          const upper = method.toUpperCase()
+          // `-X` is unchecked text in a pasted command. Casting it to `HttpMethod` put a value the
+          // store would reject on the next load into the request, where it silently became GET.
+          if ((HTTP_METHODS as readonly string[]).includes(upper)) {
+            request.method = upper as HttpMethod
+            methodSet = true
+          } else {
+            warnings.push({ code: 'invalid_method', flag: method })
+          }
         }
         break
       }
@@ -169,14 +179,17 @@ export function parseCurl(raw: string): CurlParseResult {
       case '--data-binary': {
         const body = takeNext(token)
         if (body !== null) {
-          // Port note: the reference only defaulted to POST when the current method was neither
-          // GET nor HEAD. Its default request is GET, so that branch could never run and was
-          // removed as behavior-identical dead code.
           request.body = (request.body ? request.body + '&' : '') + body
           request.bodyType = 'raw'
           if (/^\s*[{[]/.test(body)) request.bodyType = 'json'
           if (/^[^=]+=[^&]*(&[^=]+=[^&]*)*$/.test(body) && !body.startsWith('{')) {
             request.bodyType = 'form-urlencoded'
+          }
+          // `curl -d` is a POST unless `-X` already named another method. Leaving the default GET
+          // produced a GET with a body, which the relay now refuses outright.
+          if (!methodSet) {
+            request.method = 'POST'
+            methodSet = true
           }
         }
         break
@@ -187,9 +200,16 @@ export function parseCurl(raw: string): CurlParseResult {
         if (field) {
           const separator = field.indexOf('=')
           if (separator > -1) {
-            request.formFields = request.formFields.filter((item) => item.key !== field.slice(0, separator))
-            request.formFields.push(kv(field.slice(0, separator), field.slice(separator + 1), true))
+            const key = field.slice(0, separator)
+            const value = field.slice(separator + 1)
+            request.formFields = request.formFields.filter((item) => item.key !== key)
+            request.formFields.push(kv(key, value, true))
             request.bodyType = 'form-data'
+            // A local path cannot be read from the browser, so the field keeps the path and the reader
+            // is told to pick the file. Silently sending `@/tmp/a.png` as text looked like it worked.
+            if (value.startsWith('@') || value.startsWith('<')) {
+              warnings.push({ code: 'file_field_unsupported', flag: key })
+            }
             if (!methodSet) {
               request.method = 'POST'
               methodSet = true
@@ -229,8 +249,6 @@ export function parseCurl(raw: string): CurlParseResult {
         break
       case '-o':
       case '--output':
-      case '-O':
-      case '--remote-name':
       case '-w':
       case '--write-out':
       case '--connect-timeout':
@@ -242,6 +260,11 @@ export function parseCurl(raw: string): CurlParseResult {
       case '--referer':
         // These flags do not affect the request, but their argument must be consumed.
         index++
+        break
+      case '-O':
+      case '--remote-name':
+        // No argument: `-O` means "write the body to a file named after the URL". Treating it as one
+        // swallowed the URL that followed and produced a request with no destination.
         break
       default:
         if (!token.startsWith('-') && !request.url) {

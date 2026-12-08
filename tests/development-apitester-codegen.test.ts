@@ -210,6 +210,45 @@ describe('code generator', () => {
     expect(generateCode('curl', none)).toContain("'https://api.example.com/search'")
   })
 
+  it('appends query parameters before a fragment rather than after it', () => {
+    const request = postRequest({
+      url: 'https://api.example.com/docs#section-2',
+      headers: [],
+      auth: undefined,
+      body: '',
+      bodyType: 'none',
+      queryParams: [{ key: 'page', value: '2', enabled: true }],
+    })
+    expect(generateCode('curl', request)).toContain(
+      'https://api.example.com/docs?page=2#section-2',
+    )
+  })
+
+  it('falls back to the default port in the generated Node client', () => {
+    const plain = postRequest({ url: 'https://api.example.com/items', queryParams: [] })
+    expect(generateCode('node-http', plain)).toContain('port: parsedUrl.port || "443"')
+    const insecure = postRequest({ url: 'http://api.example.com/items', queryParams: [] })
+    expect(generateCode('node-http', insecure)).toContain('port: parsedUrl.port || "80"')
+  })
+
+  it('sends content headers through the C# content rather than request.Headers.Add', () => {
+    const code = generateCode('csharp-httpclient', postRequest())
+    expect(code).toContain('request.Headers.TryAddWithoutValidation("X-Trace", "trace-1");')
+    expect(code).toContain('content.Headers.TryAddWithoutValidation("Content-Type", "application/json");')
+    expect(code).not.toContain('request.Headers.Add("Content-Type"')
+  })
+
+  it('escapes dollar signs for Kotlin and Dart and C0 controls for Java', () => {
+    const body = 'price $total'
+    expect(generateCode('kotlin-okhttp', postRequest({ body, bodyType: 'raw' }))).toContain('price \\$total')
+    expect(generateCode('dart-http', postRequest({ body, bodyType: 'raw' }))).toContain('price \\$total')
+    expect(generateCode('java-okhttp', postRequest({ body, bodyType: 'raw' }))).toContain('price $total')
+
+    const control = 'before\u0001after'
+    expect(generateCode('java-okhttp', postRequest({ body: control, bodyType: 'raw' }))).toContain('before\\u0001after')
+    expect(generateCode('rust-reqwest', postRequest({ body: control, bodyType: 'raw' }))).toContain('before\\u{1}after')
+  })
+
   it('returns an empty string for an unknown language id', () => {
     expect(generateCode('unknown-language', postRequest())).toBe('')
   })

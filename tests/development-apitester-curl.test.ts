@@ -119,7 +119,7 @@ describe('cURL parser', () => {
     const { request, warnings } = parseCurl(
       "curl https://api.example.com/form --form 'name=Ada' -F 'file=@/tmp/a.png' -F 'name=Grace'",
     )
-    expect(warnings).toEqual([])
+    expect(warnings).toEqual([{ code: 'file_field_unsupported', flag: 'file' }])
     expect(request.method).toBe('POST')
     expect(request.bodyType).toBe('form-data')
     expect(request.body).toBe('')
@@ -127,6 +127,30 @@ describe('cURL parser', () => {
       ['file', '@/tmp/a.png'],
       ['name', 'Grace'],
     ])
+  })
+
+  it('implies POST for -d unless -X already named a method', () => {
+    const implied = parseCurl("curl https://api.example.com/items -d '{\"a\":1}'")
+    expect(implied.warnings).toEqual([])
+    expect(implied.request.method).toBe('POST')
+    expect(implied.request.bodyType).toBe('json')
+
+    const explicit = parseCurl("curl https://api.example.com/items -X GET -d '{\"a\":1}'")
+    expect(explicit.warnings).toEqual([])
+    expect(explicit.request.method).toBe('GET')
+  })
+
+  it('does not consume the URL for the argument-less -O flag', () => {
+    const { request, warnings } = parseCurl('curl -O https://api.example.com/export.csv')
+    expect(warnings).toEqual([])
+    expect(request.url).toBe('https://api.example.com/export.csv')
+    expect(request.method).toBe('GET')
+  })
+
+  it('refuses an unknown -X method instead of storing it', () => {
+    const { request, warnings } = parseCurl('curl https://api.example.com/items -X FETCH')
+    expect(warnings).toEqual([{ code: 'invalid_method', flag: 'FETCH' }])
+    expect(request.method).toBe('GET')
   })
 
   it('ignores structural no-op flags and consumes the arguments of output/flags with values', () => {

@@ -64,8 +64,13 @@ function buildUrl(req: CodegenRequest): string {
   const query = params
     .map((p) => encodeURIComponent(p.key) + "=" + encodeURIComponent(p.value))
     .join("&");
-  const separator = req.url.includes("?") ? (req.url.endsWith("?") ? "" : "&") : "?";
-  return req.url + separator + query;
+  // A fragment is not part of what the server receives: `?a=1#frag` appending after `#` would turn the
+  // parameters into fragment text and send none of them.
+  const hashIndex = req.url.indexOf("#");
+  const base = hashIndex === -1 ? req.url : req.url.slice(0, hashIndex);
+  const fragment = hashIndex === -1 ? "" : req.url.slice(hashIndex);
+  const separator = base.includes("?") ? (base.endsWith("?") ? "" : "&") : "?";
+  return base + separator + query + fragment;
 }
 
 // Merge custom headers with auth headers; add Content-Type for a JSON body.
@@ -92,14 +97,31 @@ function buildHeaders(req: CodegenRequest): Array<{ key: string; value: string }
   return Array.from(map.values());
 }
 
+// C0 controls other than \n \r \t, which the escape table above already handles. A literal one inside
+// a double-quoted literal is at best invisible and at worst a compile error (Java rejects several).
+const C0_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+
 // Escape a double-quoted string (JS/Java/C#/Rust/Swift/Kotlin/Dart/Clojure/Go/Python).
-function escapeDoubleQuoted(s: string): string {
-  return s
+function escapeDoubleQuoted(s: string, lang: string): string {
+  const escaped = s
     .replace(/\\/g, "\\\\")
     .replace(/"/g, '\\"')
     .replace(/\n/g, "\\n")
     .replace(/\r/g, "\\r")
     .replace(/\t/g, "\\t");
+  // Kotlin and Dart interpolate `$` inside a double-quoted literal, so an unescaped one turns the
+  // next word into an identifier lookup. Every other target reads `$` as text.
+  const withDollar =
+    lang === "kotlin-okhttp" || lang === "dart-http" ? escaped.replace(/\$/g, "\\$") : escaped;
+  if (withDollar.search(C0_CONTROL) === -1) {
+    return withDollar;
+  }
+  // Rust and Swift spell a Unicode escape with braces; the rest accept `\uXXXX`.
+  const braced = lang === "rust-reqwest" || lang === "swift-urlsession";
+  return withDollar.replace(C0_CONTROL, (char) => {
+    const hex = char.charCodeAt(0).toString(16);
+    return braced ? "\\u{" + hex + "}" : "\\u" + hex.padStart(4, "0");
+  });
 }
 
 // Return a complete string literal (including quotes) for the target language.
@@ -122,14 +144,14 @@ function escapeString(s: string, lang: string): string {
       if (s.indexOf("`") === -1) {
         return "`" + s + "`";
       }
-      return '"' + escapeDoubleQuoted(s) + '"';
+      return '"' + escapeDoubleQuoted(s, lang) + '"';
     case "python-requests":
     case "python-httpx":
-      return '"' + escapeDoubleQuoted(s) + '"';
+      return '"' + escapeDoubleQuoted(s, lang) + '"';
     default:
       // javascript-fetch / javascript-axios / node-http / java-* / rust-reqwest
       // csharp-httpclient / swift-urlsession / kotlin-okhttp / dart-http / clojure-cljhttp
-      return '"' + escapeDoubleQuoted(s) + '"';
+      return '"' + escapeDoubleQuoted(s, lang) + '"';
   }
 }
 
@@ -348,7 +370,8 @@ export const CODEGEN_LANGUAGES: CodegenLanguage[] = [
       lines.push("const options = {");
       lines.push("  method: " + escapeString(method, lang) + ",");
       lines.push("  hostname: parsedUrl.hostname,");
-      lines.push("  port: parsedUrl.port,");
+      // An empty `port` reaches `net.connect` verbatim and fails with ERR_SOCKET_BAD_PORT.
+      lines.push('  port: parsedUrl.port || "' + (isHttps ? "443" : "80") + '",');
       lines.push("  path: parsedUrl.pathname + parsedUrl.search,");
       if (headers.length > 0) {
         lines.push("  headers: {");
@@ -854,9 +877,13 @@ export const CODEGEN_LANGUAGES: CodegenLanguage[] = [
           escapeString(url, lang) +
           ");"
       );
+      // Content-Type and friends belong to `request.Content.Headers`; `request.Headers.Add` throws an
+      // ArgumentException for them, which made every generated request with a body fail at run time.
+      const contentHeaderKeys = new Set(["content-type", "content-length", "content-encoding"]);
       for (const h of headers) {
+        if (withBody && contentHeaderKeys.has(h.key.toLowerCase())) continue;
         lines.push(
-          "request.Headers.Add(" +
+          "request.Headers.TryAddWithoutValidation(" +
             escapeString(h.key, lang) +
             ", " +
             escapeString(h.value, lang) +
@@ -872,6 +899,16 @@ export const CODEGEN_LANGUAGES: CodegenLanguage[] = [
             escapeString(ct, lang) +
             ");"
         );
+        for (const h of headers) {
+          if (!contentHeaderKeys.has(h.key.toLowerCase())) continue;
+          lines.push(
+            "content.Headers.TryAddWithoutValidation(" +
+              escapeString(h.key, lang) +
+              ", " +
+              escapeString(h.value, lang) +
+              ");"
+          );
+        }
         lines.push("request.Content = content;");
       }
       lines.push("");

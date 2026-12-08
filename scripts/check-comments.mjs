@@ -7259,10 +7259,6 @@ const allowed = new Map([
     "// already HTML-escaped, so nothing from the response can become markup while highlighting loads.",
     "/*\n            The only HTML injected here comes from Prism (which escapes every token) or from\n            `escapeHtml` above. Raw response/request text never reaches this node.\n          */",
   ]],
-  ["src/client/features/development/api-tester/components/CodegenPanel.tsx", [
-    "/** Request configuration → the generator's flat input shape. */",
-    "// Invalid variables are a user mistake, not a generator failure: send the raw text as null.",
-  ]],
   ["src/client/features/development/api-tester/components/CollectionRow.tsx", [
     "/** The filtered tree the row is drawn from. */",
     "/** The complete tree, used for moves and reordering that must see hidden siblings. */",
@@ -7287,6 +7283,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/api-tester/components/CookieJarDialog.tsx", [
     "/**\n * The jar, with the rows the relay learned and the ones the user adds by hand.\n *\n * `SameSite` is shown because a browser would act on it even though this jar cannot: it has no page of\n * its own, so it always sends what an API client would rather than what a document would.\n */",
+  ]],
+  ["src/client/features/development/api-tester/components/CurlImportDialog.tsx", [
+    "/** The parser returns codes, so the wording lives here and only here. */",
   ]],
   ["src/client/features/development/api-tester/components/EnvironmentDialog.tsx", [
     "// Opening the dialog starts on the active environment; later environment edits must not steal",
@@ -7343,6 +7342,13 @@ const allowed = new Map([
   ["src/client/features/development/api-tester/components/VariableAutocomplete.tsx", [
     "/** Passed through to the field, so a dense row still keeps the 44px a finger needs. */",
   ]],
+  ["src/client/features/development/api-tester/lib/codegen-request.ts", [
+    "/** A fixed boundary so the generated code is stable across renders and can be pasted verbatim. */",
+    "/**\n * Request configuration → the generator's flat input shape.\n *\n * `{{variables}}` are resolved here rather than inside each of the twenty generators: a generated\n * snippet that still says `{{token}}` is a snippet that leaks the placeholder and works for nobody.\n */",
+    "// Invalid variables are a user mistake, not a generator failure: send the raw text as null.",
+    "// A real multipart body: the previous `k=v` text with a `multipart/form-data` header and no",
+    "// boundary was not a multipart request at all, and every server rejected it.",
+  ]],
   ["src/client/features/development/api-tester/lib/codegen.ts", [
     "// Multi-language HTTP request code generator.",
     "// Pure TypeScript: no React or DOM dependency, usable in browsers and Workers.",
@@ -7394,6 +7400,16 @@ const allowed = new Map([
     "// 19. Dart - http",
     "// 20. Clojure - clj-http",
     "// Generate code for a language id. Unknown ids return an empty string.",
+    "// A fragment is not part of what the server receives: `?a=1#frag` appending after `#` would turn the",
+    "// parameters into fragment text and send none of them.",
+    "// C0 controls other than \\n \\r \\t, which the escape table above already handles. A literal one inside",
+    "// a double-quoted literal is at best invisible and at worst a compile error (Java rejects several).",
+    "// Kotlin and Dart interpolate `$` inside a double-quoted literal, so an unescaped one turns the",
+    "// next word into an identifier lookup. Every other target reads `$` as text.",
+    "// Rust and Swift spell a Unicode escape with braces; the rest accept `\\uXXXX`.",
+    "// An empty `port` reaches `net.connect` verbatim and fails with ERR_SOCKET_BAD_PORT.",
+    "// Content-Type and friends belong to `request.Content.Headers`; `request.Headers.Add` throws an",
+    "// ArgumentException for them, which made every generated request with a body fail at run time.",
   ]],
   ["src/client/features/development/api-tester/lib/cookies.ts", [
     "/** RFC 6265 domain matching, with the leading dot treated as optional. */",
@@ -7410,19 +7426,24 @@ const allowed = new Map([
     "// keeps it would send a cookie the real client never would.",
   ]],
   ["src/client/features/development/api-tester/lib/curl-parser.ts", [
-    "/**\n * Warnings are returned as stable codes instead of localized text: the UI owns the translation.\n *\n * - `missing_flag_arg`: a flag that needs a value sits at the end of the command.\n * - `unknown_flag`: a dash-prefixed token is not one of the flags handled below.\n */",
     "/**\n * Small shell tokenizer: single quotes, double quotes, backslash escapes and `\\` line\n * continuations. It is not a complete POSIX shell parser, but it covers the commands produced by\n * browser developer tools and the common `curl` flags.\n */",
     "// Inside double quotes only $ ` \" \\ and newline are escapable; single quotes keep the backslash.",
     "// URL: the first bare http(s) token. Other bare tokens are accepted below as a fallback.",
     "// Invalid base64: leave the auth configuration untouched.",
     "// A repeated header replaces the earlier one, case-insensitively.",
-    "// Port note: the reference only defaulted to POST when the current method was neither",
-    "// GET nor HEAD. Its default request is GET, so that branch could never run and was",
-    "// removed as behavior-identical dead code.",
     "// These flags do not change the request structure.",
     "// These flags do not affect the request, but their argument must be consumed.",
     "// Form fields always imply form-data, even if a flag combination skipped the branch above.",
     "// An empty raw body is not a body.",
+    "/**\n * Warnings are returned as stable codes instead of localized text: the UI owns the translation.\n *\n * - `missing_flag_arg`: a flag that needs a value sits at the end of the command.\n * - `unknown_flag`: a dash-prefixed token is not one of the flags handled below.\n * - `invalid_method`: `-X` named something that is not an HTTP method, so the default was kept.\n * - `file_field_unsupported`: `-F name=@path` names a local file that has to be picked in the app.\n */",
+    "// `-X` is unchecked text in a pasted command. Casting it to `HttpMethod` put a value the",
+    "// store would reject on the next load into the request, where it silently became GET.",
+    "// `curl -d` is a POST unless `-X` already named another method. Leaving the default GET",
+    "// produced a GET with a body, which the relay now refuses outright.",
+    "// A local path cannot be read from the browser, so the field keeps the path and the reader",
+    "// is told to pick the file. Silently sending `@/tmp/a.png` as text looked like it worked.",
+    "// No argument: `-O` means \"write the body to a file named after the URL\". Treating it as one",
+    "// swallowed the URL that followed and produced a request with no destination.",
   ]],
   ["src/client/features/development/api-tester/lib/files.ts", [
     "/** Every uploaded file a request points at, across its body and multipart fields. */",
@@ -7463,6 +7484,8 @@ const allowed = new Map([
     "// Quoted placeholder: replace the whole quoted span.",
     "// Unquoted placeholder: a string value gets quotes, everything else stays a bare value.",
     "/** Example template shown by the mock generator dialog. */",
+    "/** Ceilings for the numeric placeholders: `{{mock:array:word:100000000}}` used to freeze the tab. */",
+    "/**\n * A numeric placeholder argument, bounded.\n *\n * `Number(arg) || fallback` read a deliberate `0` as \"absent\" and let any figure through, so a huge\n * array count was allocated before anything could refuse it.\n */",
   ]],
   ["src/client/features/development/api-tester/lib/relay-client.ts", [
     "// Invalid JSON is a visible UI error; never send a string where GraphQL expects an object.",
@@ -51083,6 +51106,9 @@ const allowed = new Map([
     "/**\n * A raw `Error` handed to `console.warn` puts its message — which for a fetch or a D1 failure carries\n * the URL, a token or the statement — straight into the log. `errorLogContext` is the project's own\n * scrubber for that, so the rule is that no file in this module bypasses it.\n */",
     "// The scrubber takes the error as its own argument, so a bare identifier after the label is",
     "// exactly the shape this rule forbids.",
+  ]],
+  ["tests/development-apitester-mock.test.ts", [
+    "// `Number(arg) || fallback` read the explicit zero as \"absent\" and produced three items.",
   ]],
   ["tests/development-apitester-relay-client.test.ts", [
     "// The row the URL already carries is not sent a second time, and the resolved space is encoded.",

@@ -266,6 +266,30 @@ function genPrice(min: number, max: number): string {
   return float(min, max, 2).toFixed(2)
 }
 
+/** Ceilings for the numeric placeholders: `{{mock:array:word:100000000}}` used to freeze the tab. */
+const MOCK_MAX_ARRAY_ITEMS = 1_000
+const MOCK_MAX_TEXT_WORDS = 500
+const MOCK_MAX_IMAGE_SIZE = 2_000
+const MOCK_MAX_DECIMALS = 10
+
+/**
+ * A numeric placeholder argument, bounded.
+ *
+ * `Number(arg) || fallback` read a deliberate `0` as "absent" and let any figure through, so a huge
+ * array count was allocated before anything could refuse it.
+ */
+function mockNumber(
+  raw: string | undefined,
+  fallback: number,
+  min = -Number.MAX_SAFE_INTEGER,
+  max = Number.MAX_SAFE_INTEGER,
+): number {
+  if (raw === undefined || raw.trim() === '') return fallback
+  const value = Number(raw)
+  if (!Number.isFinite(value)) return fallback
+  return Math.min(max, Math.max(min, value))
+}
+
 function genSalary(lang: MockLanguage): string {
   if (lang === 'zh') return String(int(5000, 50000))
   return float(3000, 20000, 2).toFixed(2)
@@ -357,9 +381,9 @@ function genValue(typeString: string, lang: MockLanguage): unknown {
     case 'color':
       return pick(MOCK_COMMON.colors)
     case 'int':
-      return int(Number(args[0]) || 0, Number(args[1]) || 100)
+      return int(mockNumber(args[0], 0), mockNumber(args[1], 100))
     case 'float':
-      return float(Number(args[0]) || 0, Number(args[1]) || 1, Number(args[2]) || 2)
+      return float(mockNumber(args[0], 0), mockNumber(args[1], 1), mockNumber(args[2], 2, 0, MOCK_MAX_DECIMALS))
     case 'bool':
       return Math.random() < 0.5
     case 'date':
@@ -377,26 +401,26 @@ function genValue(typeString: string, lang: MockLanguage): unknown {
     case 'paragraph':
       return genParagraph(lang)
     case 'text':
-      return genText(lang, Number(args[0]) || 10, Number(args[1]) || 50)
+      return genText(lang, mockNumber(args[0], 10, 1, MOCK_MAX_TEXT_WORDS), mockNumber(args[1], 50, 1, MOCK_MAX_TEXT_WORDS))
     case 'pick': {
       const options = args.join(':').split(',')
       return options.length > 0 ? pick(options) : ''
     }
     case 'array': {
       const itemType = args[0] || 'name'
-      const count = Number(args[1]) || 3
+      const count = mockNumber(args[1], 3, 0, MOCK_MAX_ARRAY_ITEMS)
       const values: unknown[] = []
       for (let index = 0; index < count; index++) values.push(genValue(itemType, lang))
       return values
     }
     case 'image':
-      return genImage(Number(args[0]) || 200, Number(args[1]) || 200)
+      return genImage(mockNumber(args[0], 200, 1, MOCK_MAX_IMAGE_SIZE), mockNumber(args[1], 200, 1, MOCK_MAX_IMAGE_SIZE))
     case 'avatar':
       return genAvatar()
     case 'status':
       return genStatus().code
     case 'price':
-      return genPrice(Number(args[0]) || 0, Number(args[1]) || 1000)
+      return genPrice(mockNumber(args[0], 0), mockNumber(args[1], 1000))
     case 'emoji':
       return pick(lang === 'zh' ? MOCK_ZH.emoji : MOCK_EN.emoji)
     default:

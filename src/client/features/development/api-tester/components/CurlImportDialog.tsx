@@ -5,7 +5,22 @@ import { Modal } from '../../../../components/overlay'
 import { Button } from '../../../../components/primitives'
 import { Input, Textarea } from '../../../../components/form'
 import { t } from '../../../../lib/i18n'
-import { parseCurl } from '../lib/curl-parser'
+import { parseCurl, type CurlWarning } from '../lib/curl-parser'
+
+/** The parser returns codes, so the wording lives here and only here. */
+function warningText(warning: CurlWarning): string {
+  const values = { flag: warning.flag ?? '' }
+  switch (warning.code) {
+    case 'missing_flag_arg':
+      return t('development.apitester.curl_warn.missing_flag_arg', values)
+    case 'invalid_method':
+      return t('development.apitester.curl_warn.invalid_method', values)
+    case 'file_field_unsupported':
+      return t('development.apitester.curl_warn.file_field_unsupported', values)
+    default:
+      return t('development.apitester.curl_warn.unknown_flag', values)
+  }
+}
 
 export function CurlImportDialog({
   open,
@@ -18,7 +33,7 @@ export function CurlImportDialog({
 }) {
   const [text, setText] = useState('')
   const [parsed, setParsed] = useState<HttpRequestConfig | null>(null)
-  const [warnings, setWarnings] = useState<Array<{ code: string; flag?: string }>>([])
+  const [warnings, setWarnings] = useState<CurlWarning[]>([])
   const [name, setName] = useState('')
 
   useEffect(() => {
@@ -69,7 +84,7 @@ export function CurlImportDialog({
         </Button>
         {warnings.length > 0 && (
           <div className="rounded-[var(--r-sm)] border border-[var(--warning)]/40 bg-[var(--warning-softer)] p-2 text-[length:var(--text-10-5)] text-[var(--warning)]">
-            {warnings.map((warning, index) => <div key={index}>• {warning.flag ?? warning.code}</div>)}
+            {warnings.map((warning, index) => <div key={index}>• {warningText(warning)}</div>)}
           </div>
         )}
         {parsed && (
