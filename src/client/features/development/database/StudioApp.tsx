@@ -1126,7 +1126,7 @@ export function StudioApp() {
           </div>
         )
       }
-      return <DataTable key={tab.id} driver={driver} table={table} active={active} ensureWritable={ensureWritable} onSchemaChanged={() => void reloadSchema(driver)} onDirtyChange={(dirty) => setTabDirty(tab.id, dirty)} onError={notifyError} />
+      return <DataTable key={tab.id} driver={driver} table={table} active={active} gridKey={`${connectionId}:${table.name}`} ensureWritable={ensureWritable} onSchemaChanged={() => void reloadSchema(driver)} onDirtyChange={(dirty) => setTabDirty(tab.id, dirty)} onError={notifyError} />
     }
     if (tab.kind === 'schema') {
       return (

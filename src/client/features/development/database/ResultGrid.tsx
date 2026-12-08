@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronsUpDown, EyeOff, Link2, ListFilter, Pin, PinOff, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, BarChart3, ChevronsUpDown, EyeOff, Link2, ListFilter, Pin, PinOff, X } from 'lucide-react'
 import { INKSTONE_BLOB_KEY, type TableSortRule } from '@shared/development/database/types'
 import { cn } from '../../../lib/cn'
 import { isImeComposing, isEnterKey } from '../../../lib/ime'
@@ -10,13 +10,20 @@ import { Button } from '../../../components/primitives'
 import { Input } from '../../../components/form'
 import { Menu } from '../../../components/overlay'
 import { toMarkdown } from './export-utils'
+import {
+  GRID_DEFAULT_COLUMN_WIDTH,
+  GRID_MAX_COLUMN_WIDTH,
+  GRID_MIN_COLUMN_WIDTH,
+  loadGridLayout,
+  saveGridLayout,
+} from './grid-layout'
 
 const ROW_HEIGHT = 34
 const OVERSCAN = 8
 const COLUMN_OVERSCAN = 2
-const DEFAULT_COLUMN_WIDTH = 150
-const MIN_COLUMN_WIDTH = 60
-const MAX_COLUMN_WIDTH = 600
+const DEFAULT_COLUMN_WIDTH = GRID_DEFAULT_COLUMN_WIDTH
+const MIN_COLUMN_WIDTH = GRID_MIN_COLUMN_WIDTH
+const MAX_COLUMN_WIDTH = GRID_MAX_COLUMN_WIDTH
 const COLUMN_RESIZE_STEP = 10
 const ROW_NUMBER_WIDTH = 46
 const DEFAULT_VIEWPORT_WIDTH = 1_200
@@ -29,6 +36,7 @@ export interface ResultGridProps {
   onSort?: (column: string, additive: boolean) => void
   onSortDir?: (column: string, direction: 'ASC' | 'DESC') => void
   onDistinctColumn?: (column: string) => void
+  onProfileColumn?: (columnIndex: number) => void
   onViewReferences?: (columnIndex: number) => void
   editInputType?: (columnIndex: number) => 'date' | 'time' | 'datetime-local' | undefined
   hiddenColumns?: Set<number>
@@ -47,6 +55,8 @@ export interface ResultGridProps {
   onEditCommit?: () => void
   onEditCancel?: () => void
   onCellContextMenu?: (row: number, col: number, x: number, y: number) => void
+  /** Stable key (connection + table) used to persist column widths and pinned columns. */
+  layoutKey?: string
   className?: string
 }
 
@@ -89,6 +99,7 @@ export const ResultGrid = memo(function ResultGrid({
   onSort,
   onSortDir,
   onDistinctColumn,
+  onProfileColumn,
   onViewReferences,
   editInputType,
   hiddenColumns,
@@ -107,6 +118,7 @@ export const ResultGrid = memo(function ResultGrid({
   onEditCommit,
   onEditCancel,
   onCellContextMenu,
+  layoutKey,
   className,
 }: ResultGridProps) {
   const viewport = useRef<HTMLDivElement>(null)
@@ -115,9 +127,15 @@ export const ResultGrid = memo(function ResultGrid({
   const [scrollLeft, setScrollLeft] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(600)
   const [viewportWidth, setViewportWidth] = useState(DEFAULT_VIEWPORT_WIDTH)
-  const [pinned, setPinned] = useState<Set<number>>(new Set())
-  const [widths, setWidths] = useState<Record<number, number>>({})
+  const [pinned, setPinned] = useState<Set<number>>(() => layoutKey ? loadGridLayout(layoutKey, columns).pinned : new Set())
+  const [widths, setWidths] = useState<Record<number, number>>(() => layoutKey ? loadGridLayout(layoutKey, columns).widths : {})
   const [menu, setMenu] = useState<{ col: number; x: number; y: number } | null>(null)
+
+  useEffect(() => {
+    if (!layoutKey) return
+    const timer = setTimeout(() => saveGridLayout(layoutKey, columns, widths, pinned), 300)
+    return () => clearTimeout(timer)
+  }, [layoutKey, columns, widths, pinned])
 
   useEffect(() => {
     const element = viewport.current
@@ -443,6 +461,15 @@ export const ResultGrid = memo(function ResultGrid({
       separatorBefore: true,
       onSelect: () => {
         onDistinctColumn(columns[menu.col]!)
+        setMenu(null)
+      },
+    }] : []),
+    ...(onProfileColumn ? [{
+      id: 'profile',
+      label: t('development.database.grid.profile_column'),
+      icon: <BarChart3 size={13} />,
+      onSelect: () => {
+        onProfileColumn(menu.col)
         setMenu(null)
       },
     }] : []),

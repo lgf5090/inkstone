@@ -12,7 +12,7 @@ import { computeColumnWidths } from '../src/client/features/development/database
 import { diffSchemas, objectDiffStatements, schemaStatements } from '../src/client/features/development/database/schema-diff'
 import { diffRows } from '../src/client/features/development/database/data-diff'
 import { inferColumnType, parseCsv } from '../src/client/features/development/database/csv-parse'
-import { projectColumns, sqlLiteral, toCsv, toInsertSql, toJson, toMarkdown, toSchemaSql } from '../src/client/features/development/database/export-utils'
+import { projectColumns, sqlLiteral, toCsv, toInsertSql, toJson, toMarkdown, toSchemaSql, toUpdateSql } from '../src/client/features/development/database/export-utils'
 import { transformValue } from '../src/client/features/development/database/transform-value'
 import { INKSTONE_BLOB_KEY } from '../src/shared/development/database/types'
 import { blobBytes, blobFileName, hexDump, imageSource } from '../src/client/features/development/database/blob-view'
@@ -368,6 +368,14 @@ describe('development database core', () => {
 
   it('renders markdown tables with escaped pipes and flattened newlines', () => {
     expect(toMarkdown(['a', 'b'], [['x|y', 'line\nbreak']])).toBe('| a | b |\n| --- | --- |\n| x\\|y | line break |')
+  })
+
+  it('builds UPDATE statements from the primary key and refuses keyless rows', () => {
+    expect(toUpdateSql('items', ['id', 'name'], [7, 'stone'], [{ column: 'id', value: 7 }]))
+      .toBe('UPDATE "items" SET "name" = \'stone\' WHERE "id" = 7;')
+    expect(toUpdateSql('items', ['id'], [7], [{ column: 'rowid', value: 7 }]))
+      .toBe('UPDATE "items" SET "id" = 7 WHERE "rowid" = 7;')
+    expect(toUpdateSql('items', ['id', 'name'], [7, 'stone'], [])).toBeNull()
   })
 
   it('reads blobs, dumps hex and recognises image sources', () => {

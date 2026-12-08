@@ -60,7 +60,9 @@ import {
   type RowMutationStatement,
 } from './row-ops'
 import { insertRowsInChunks } from './transfer-ops'
-import { downloadBlob, projectColumns, sqlLiteral } from './export-utils'
+import { downloadBlob, projectColumns, sqlLiteral, toMarkdown, toUpdateSql } from './export-utils'
+import { ColumnProfileDialog, type ColumnProfileTarget } from './ColumnProfileDialog'
+import { loadHiddenColumns, saveHiddenColumns } from './grid-layout'
 import type { FilterCondition, FilterOperator } from './types'
 import { useStudioRequest } from './use-studio-request'
 import { useDataTableDirtyGuard } from './use-data-table-dirty-guard'
@@ -88,6 +90,8 @@ export interface DataTableProps {
   driver: StudioDriver
   table: ParsedTable
   active?: boolean
+  /** Stable key (connection + table) used to persist the grid layout. */
+  gridKey?: string
   onError: (message: string) => void
 }
 
@@ -100,7 +104,7 @@ function isBlobValue(value: unknown): boolean {
   return value instanceof Uint8Array || (Boolean(value) && typeof value === 'object' && '__inkstone_blob__' in (value as object))
 }
 
-export function DataTable({ driver, table, active = true, ensureWritable, onSchemaChanged, onDirtyChange, onError }: DataTableProps) {
+export function DataTable({ driver, table, active = true, ensureWritable, onSchemaChanged, onDirtyChange, gridKey, onError }: DataTableProps) {
   const pkColumns = useMemo(() => safePrimaryKeyColumns(table), [table])
   const rowidAlias = useMemo(() => availableRowidAlias(table), [table])
   const rowidResultAlias = useMemo(() => internalRowidAlias(table), [table])
@@ -127,7 +131,10 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   const [filterOpen, setFilterOpen] = useState(false)
   const [columnsOpen, setColumnsOpen] = useState(false)
   const columnsAnchor = useRef<HTMLButtonElement>(null)
-  const [hiddenColumns, setHiddenColumns] = useState<Set<number>>(new Set())
+  const [hiddenColumns, setHiddenColumns] = useState<Set<number>>(() => (
+    gridKey ? loadHiddenColumns(gridKey, table.columns.map((column) => column.name)) : new Set()
+  ))
+  const [profileColumn, setProfileColumn] = useState<ColumnProfileTarget | null>(null)
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set())
   const [detailRow, setDetailRow] = useState<number | null>(null)
   const [editing, setEditing] = useState<{ row: number; col: number } | null>(null)
@@ -306,6 +313,11 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     booted.current = true
     void load(0, pageSize, [], where)
   }, [active, load, pageSize, where])
+
+  useEffect(() => {
+    if (!gridKey) return
+    saveHiddenColumns(gridKey, columns, hiddenColumns)
+  }, [gridKey, columns, hiddenColumns])
 
   const searchBooted = useRef(false)
   useEffect(() => {
@@ -706,6 +718,13 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     setReferenceRequest({ column, row })
   }
 
+  const openProfile = (columnIndex: number) => {
+    const column = columns[columnIndex]
+    if (!column) return
+    const type = table.columns.find((entry) => entry.name === column)?.type ?? ''
+    setProfileColumn({ column, type })
+  }
+
   const contextItems = contextMenu ? [
     {
       id: 'references',
@@ -862,6 +881,32 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
       onSelect: () => {
         const row = rows[contextMenu.row] ?? []
         void copy(`INSERT INTO ${quoteIdent(table.name)} (${columns.map(quoteIdent).join(', ')}) VALUES (${columns.map((_, index) => sqlLiteral(row[index])).join(', ')});`)
+        setContextMenu(null)
+      },
+    },
+    {
+      id: 'copy-row-update',
+      label: t('development.database.table.copy_row_update'),
+      onSelect: () => {
+        const rowIndex = contextMenu.row
+        const row = rows[rowIndex] ?? []
+        const keyIndexes = pkColumns.map((name) => columns.indexOf(name)).filter((index) => index >= 0)
+        const keys: Array<{ column: string; value: unknown }> = keyIndexes.length > 0
+          ? keyIndexes.map((index) => ({ column: columns[index]!, value: row[index] }))
+          : rowidAlias !== null && rowids[rowIndex] !== undefined
+            ? [{ column: rowidAlias, value: rowids[rowIndex] }]
+            : []
+        const statement = toUpdateSql(table.name, columns, row, keys)
+        if (statement) void copy(statement)
+        else useUi.getState().toast({ title: t('development.database.table.copy_update_no_key'), tone: 'warning' })
+        setContextMenu(null)
+      },
+    },
+    {
+      id: 'copy-row-markdown',
+      label: t('development.database.table.copy_row_markdown'),
+      onSelect: () => {
+        void copy(toMarkdown(columns, [rows[contextMenu.row] ?? []]))
         setContextMenu(null)
       },
     },
@@ -1096,6 +1141,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
             onSort={sortBy}
             onSortDir={sortOne}
             onDistinctColumn={setDistinctColumn}
+            onProfileColumn={openProfile}
             onViewReferences={openColumnReferences}
             hiddenColumns={hiddenColumns}
             onToggleColumn={(index) => setHiddenColumns((current) => {
@@ -1118,6 +1164,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
             onEditCommit={commitEdit}
             onEditCancel={() => setEditing(null)}
             onCellContextMenu={(row, col, x, y) => setContextMenu({ row, col, x, y })}
+            {...(gridKey ? { layoutKey: gridKey } : {})}
           />
         ) : (
           <ResultGrid
@@ -1126,6 +1173,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
             sort={sort}
             onSort={sortBy}
             onDistinctColumn={setDistinctColumn}
+            onProfileColumn={openProfile}
             onViewReferences={openColumnReferences}
             hiddenColumns={hiddenColumns}
             onToggleColumn={(index) => setHiddenColumns((current) => {
@@ -1139,6 +1187,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
             selectedRow={detailRow}
             onRowClick={(index) => setDetailRow(index)}
             rowKeyHint={t('development.database.table.readonly_hint')}
+            {...(gridKey ? { layoutKey: gridKey } : {})}
           />
         )}
         {detailRow !== null && rows[detailRow] && (
@@ -1314,6 +1363,13 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
         driver={driver}
         onPick={(value) => pickDistinct(value)}
         onClose={() => setDistinctColumn(null)}
+      />
+
+      <ColumnProfileDialog
+        driver={driver}
+        table={table.name}
+        target={profileColumn}
+        onClose={() => setProfileColumn(null)}
       />
 
       <FilterDialog

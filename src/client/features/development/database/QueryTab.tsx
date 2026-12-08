@@ -1178,9 +1178,22 @@ export function QueryTab({
             <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1">
               <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
                 {results.map((result, index) => (
-                  <Button key={index} variant={index === activeResult ? 'primary' : 'ghost'} size="sm" onClick={() => selectResult(index)} aria-pressed={index === activeResult}>
+                  <Button
+                    key={index}
+                    variant={index === activeResult ? 'primary' : 'ghost'}
+                    size="sm"
+                    onClick={() => selectResult(index)}
+                    aria-pressed={index === activeResult}
+                    title={t('development.database.query.result_meta', {
+                      n: index + 1,
+                      rows: result.rows.length,
+                      ms: result.durationMs,
+                    })}
+                  >
                     {t('development.database.query.result', { n: index + 1 })}
                     <span className="ml-1 opacity-70">{result.columns.length} {t('development.database.query.cols')}</span>
+                    {result.rows.length > 0 && <span className="ml-1 opacity-70">{t('development.database.query.result_rows', { count: result.rows.length })}</span>}
+                    <span className="ml-1 tabular-nums opacity-60">{result.durationMs}{t('development.database.query.ms')}</span>
                     {typeof result.rowsAffected === 'number' && result.rowsAffected > 0 && <span className="ml-1 opacity-70">{t('development.database.query.affected', { count: result.rowsAffected })}</span>}
                   </Button>
                 ))}
@@ -1259,6 +1272,7 @@ export function QueryTab({
                     onSelectionChange={setSelectedRows}
                     selectedRow={detailRow}
                     onRowClick={selectDetailRow}
+                    layoutKey={`query:${connectionId}`}
                   />
                 )
               ) : (

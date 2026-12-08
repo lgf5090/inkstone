@@ -173,6 +173,25 @@ export function toInsertSql(table: string, columns: string[], rows: unknown[][])
     .join('\n')
 }
 
+export function toUpdateSql(
+  table: string,
+  columns: string[],
+  row: unknown[],
+  keys: ReadonlyArray<{ column: string; value: unknown }>,
+): string | null {
+  if (!table || columns.length === 0 || keys.length === 0) return null
+  const keyNames = new Set(keys.map((key) => key.column))
+  const targets = columns.filter((column) => !keyNames.has(column))
+  const setColumns = targets.length > 0 ? targets : columns
+  const assignments = setColumns
+    .map((column) => `${quoteIdent(column)} = ${sqlLiteral(row[columns.indexOf(column)])}`)
+    .join(', ')
+  const condition = keys
+    .map((key) => `${quoteIdent(key.column)} = ${sqlLiteral(key.value)}`)
+    .join(' AND ')
+  return `UPDATE ${quoteIdent(table)} SET ${assignments} WHERE ${condition};`
+}
+
 export function toMarkdown(columns: string[], rows: unknown[][]): string {
   const escape = (value: unknown) => cellText(value, '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')
   const lines = [`| ${columns.map(escape).join(' | ')} |`, `| ${columns.map(() => '---').join(' | ')} |`]
