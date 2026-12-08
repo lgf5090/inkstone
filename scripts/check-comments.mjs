@@ -42595,6 +42595,8 @@ const allowed = new Map([
     "// public token endpoint that answers 302 into the network this Worker can see must not be followed.",
     "// The redirect body is never read; a cancel that rejects changes nothing here.",
     "/** A token response is a small JSON object; anything past this is not one. */",
+    "// Unlike a relay target, this body carries `client_secret` and `refresh_token`. An http endpoint",
+    "// would put both on the wire in the clear, so plain http is refused rather than merely allowed.",
   ]],
   ["src/worker/development/api-tester/relay.ts", [
     "/**\n * The headers a relay must never forward.\n *\n * `host` and `content-length` describe the request this worker is making, not the one the user\n * composed, and the rest belong to the connection between two hops rather than to the call itself.\n */",

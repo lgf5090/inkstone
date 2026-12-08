@@ -255,11 +255,23 @@ describe('POST /oauth2/token', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     const response = await call('POST', '/oauth2/token', {
-      body: { tokenUrl: 'http://127.0.0.1:8080/token', code: 'code-1' },
+      body: { tokenUrl: 'https://127.0.0.1:8080/token', code: 'code-1' },
     })
 
     expect(response.status).toBe(403)
     expect((await bodyOf<ErrorEnvelope>(response)).error.code).toBe('apitester_blocked_target')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects a plain http token endpoint, which would carry the client secret in the clear', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const response = await call('POST', '/oauth2/token', {
+      body: { tokenUrl: 'http://auth.example.com/token', code: 'code-1' },
+    })
+
+    expect(response.status).toBe(400)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

@@ -30,7 +30,9 @@ function assertTokenTarget(value: string): URL {
   } catch {
     throw new ApiError(400, 'bad_request', 'invalid_url')
   }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+  if (url.protocol !== 'https:') {
+    // Unlike a relay target, this body carries `client_secret` and `refresh_token`. An http endpoint
+    // would put both on the wire in the clear, so plain http is refused rather than merely allowed.
     throw new ApiError(400, 'bad_request', 'invalid_url')
   }
   if (url.username || url.password) {
