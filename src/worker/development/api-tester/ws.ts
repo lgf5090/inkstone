@@ -321,7 +321,10 @@ wsRoutes.get('/ws', async (c) => {
   const signal = AbortSignal.timeout(WS_HANDSHAKE_TIMEOUT_MS)
   let upstreamResponse: Response
   try {
-    upstreamResponse = await fetch(target.toString(), { headers, signal })
+    // Redirects are refused the same way the relay and the token exchange refuse them: a hop is a new
+    // target, and following one would carry the caller's headers to a host `assertSocketTarget` never
+    // saw. A target that answers 30x is not a WebSocket endpoint anyway.
+    upstreamResponse = await fetch(target.toString(), { headers, signal, redirect: 'manual' })
   } catch {
     await releaseSession(c.env.DB, userId, sessionId)
     console.warn('[inkstone] API tester WebSocket target could not be reached:', target.hostname)

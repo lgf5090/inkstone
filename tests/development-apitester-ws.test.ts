@@ -319,6 +319,8 @@ describe('GET /ws', () => {
       Upgrade: 'websocket',
     })
     expect(init.signal).toBeInstanceOf(AbortSignal)
+    // A hop is a new target the guard never saw, so the handshake must not follow one.
+    expect(init.redirect).toBe('manual')
 
     const second = await call('GET', `/ws?ticket=${ticket.ticket}`, {
       headers: upgradeHeaders(),
@@ -326,6 +328,23 @@ describe('GET /ws', () => {
     expect(second.status).toBe(404)
     expect((await bodyOf<ErrorEnvelope>(second)).error.code).toBe('apitester_ticket_not_found')
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a redirecting target as an unreachable one instead of following it', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, {
+      status: 302,
+      headers: { location: 'https://internal.example.invalid/socket' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const ticket = await createTicket(USER_A, { url: 'wss://socket.example.com/live' })
+
+    const response = await call('GET', `/ws?ticket=${ticket.ticket}`, { headers: upgradeHeaders() })
+
+    expect(response.status).toBe(502)
+    expect((await bodyOf<ErrorEnvelope>(response)).error.code).toBe('apitester_upstream_unreachable')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('https://socket.example.com/live')
   })
 
   it('releases the concurrency slot when the upstream refuses the upgrade', async () => {

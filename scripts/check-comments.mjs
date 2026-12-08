@@ -42566,6 +42566,9 @@ const allowed = new Map([
     "// Workers fetch a WebSocket as an HTTP upgrade, not as a ws(s):// URL.",
     "// The row expires with the idle window regardless; a failed cleanup must not fail the socket.",
     "// Checked before the ticket is consumed so a refused upgrade can be retried with the same ticket.",
+    "// Redirects are refused the same way the relay and the token exchange refuse them: a hop is a new",
+    "// target, and following one would carry the caller's headers to a host `assertSocketTarget` never",
+    "// saw. A target that answers 30x is not a WebSocket endpoint anyway.",
   ]],
   ["src/worker/development/certhub/acme/errors.ts", [
     "// An ApiError is the app's own verdict, not an ACME problem document: it carries `code` and",
@@ -50942,6 +50945,7 @@ const allowed = new Map([
   ]],
   ["tests/development-apitester-ws.test.ts", [
     "// 524,289 characters but 1,048,578 bytes: a character-count check would forward this.",
+    "// A hop is a new target the guard never saw, so the handshake must not follow one.",
   ]],
   ["tests/development-database-local-management.test.tsx", [
     "// Native leave-page prompts are banned across the app; the unload listener flushes the pending",
