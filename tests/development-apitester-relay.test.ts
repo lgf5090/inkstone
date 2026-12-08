@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   FILE_TTL_MS,
   MAX_PROXY_RESPONSE_BYTES,
+  MAX_RESPONSE_COOKIES,
+  MAX_RESPONSE_HEADER_BYTES,
+  MAX_RESPONSE_HEADERS,
   PROXY_RATE_LIMIT,
 } from '../src/shared/development/api-tester/limits'
 import { newApiTesterId } from '../src/shared/development/api-tester/ids'
@@ -505,6 +508,41 @@ describe('relay response handling', () => {
       { name: 'session', value: 'abc', domain: 'api.example.com', path: '/app' },
       { name: 'theme', value: 'dark', path: '/' },
     ])
+  })
+
+  it('caps the number of response headers', async () => {
+    const headers = new Headers({ 'content-type': 'text/plain' })
+    for (let index = 0; index < MAX_RESPONSE_HEADERS + 50; index += 1) {
+      headers.append(`x-bulk-${index}`, String(index))
+    }
+    fetchMock.mockResolvedValue(new Response('ok', { headers }))
+
+    const body = await proxyJson(await postProxy())
+    expect(body.headers.length).toBe(MAX_RESPONSE_HEADERS)
+  })
+
+  it('caps the total bytes of response headers', async () => {
+    const headers = new Headers({ 'content-type': 'text/plain' })
+    const value = 'x'.repeat(8 * 1024)
+    for (let index = 0; index < 32; index += 1) headers.append(`x-big-${index}`, value)
+    fetchMock.mockResolvedValue(new Response('ok', { headers }))
+
+    const body = await proxyJson(await postProxy())
+    const bytes = body.headers.reduce((total, header) => total + header.key.length + header.value.length, 0)
+    expect(bytes).toBeLessThanOrEqual(MAX_RESPONSE_HEADER_BYTES)
+    expect(body.headers.length).toBeLessThan(32)
+    expect(body.headers.length).toBeGreaterThan(0)
+  })
+
+  it('caps the cookies a single response may contribute', async () => {
+    const headers = new Headers({ 'content-type': 'text/plain' })
+    for (let index = 0; index < MAX_RESPONSE_COOKIES + 20; index += 1) {
+      headers.append('set-cookie', `c${index}=v${index}; Path=/`)
+    }
+    fetchMock.mockResolvedValue(new Response('ok', { headers }))
+
+    const body = await proxyJson(await postProxy())
+    expect(body.cookies?.length).toBe(MAX_RESPONSE_COOKIES)
   })
 
   it('reports ttfb, download and total timings separately', async () => {

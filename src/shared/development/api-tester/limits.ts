@@ -30,6 +30,11 @@ export const MAX_SCRIPT_CHARS = 64 * 1024
 export const MAX_TEXT_BODY_BYTES = 5 * 1024 * 1024
 
 export const MAX_PROXY_HEADERS = 100
+/** A response may carry at most this many headers and this many bytes of them. */
+export const MAX_RESPONSE_HEADERS = 100
+export const MAX_RESPONSE_HEADER_BYTES = 64 * 1024
+/** Set-Cookie rows one response may contribute to the jar. */
+export const MAX_RESPONSE_COOKIES = 100
 export const MAX_PROXY_REDIRECTS = 5
 export const MAX_PROXY_RESPONSE_BYTES = 5 * 1024 * 1024
 export const MIN_TIMEOUT_MS = 1_000

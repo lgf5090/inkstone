@@ -4,6 +4,9 @@ import {
   MAX_MULTIPART_BYTES,
   MAX_PROXY_REDIRECTS,
   MAX_PROXY_RESPONSE_BYTES,
+  MAX_RESPONSE_COOKIES,
+  MAX_RESPONSE_HEADER_BYTES,
+  MAX_RESPONSE_HEADERS,
   MAX_TIMEOUT_MS,
   MIN_TIMEOUT_MS,
   PROXY_RATE_LIMIT,
@@ -222,6 +225,7 @@ function readCookies(headers: Headers): ProxyResponse['cookies'] {
       : splitCombinedSetCookie(headers.get('set-cookie'))
   const cookies: ProxyResponse['cookies'] = []
   for (const value of values) {
+    if (cookies.length >= MAX_RESPONSE_COOKIES) break
     const parsed = parseSetCookie(value)
     if (parsed) cookies.push(parsed)
   }
@@ -247,8 +251,22 @@ function isTextContentType(contentType: string): boolean {
   )
 }
 
+/**
+ * The response headers, bounded.
+ *
+ * The body already has a ceiling, but a hostile upstream could still answer with thousands of headers
+ * and make the envelope the reader has to hold far larger than the body it was capped for.
+ */
 function responseHeaders(headers: Headers): ProxyResponse['headers'] {
-  return Array.from(headers.entries(), ([key, value]) => ({ key, value }))
+  const rows: ProxyResponse['headers'] = []
+  let bytes = 0
+  for (const [key, value] of headers.entries()) {
+    if (rows.length >= MAX_RESPONSE_HEADERS) break
+    bytes += key.length + value.length
+    if (bytes > MAX_RESPONSE_HEADER_BYTES) break
+    rows.push({ key, value })
+  }
+  return rows
 }
 
 async function discardBody(response: Response): Promise<void> {
