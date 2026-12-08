@@ -9,7 +9,13 @@ import {
   HISTORY_JSON_LIMIT,
   STATE_JSON_LIMIT,
 } from '@shared/development/api-tester/schemas'
-import { HISTORY_RATE_LIMIT, STATE_RATE_LIMIT } from '@shared/development/api-tester/limits'
+import {
+  HISTORY_BULK_RATE_LIMIT,
+  HISTORY_RATE_LIMIT,
+  STATE_RATE_LIMIT,
+  STATE_READ_RATE_LIMIT,
+  WORKSPACE_WRITE_RATE_LIMIT,
+} from '@shared/development/api-tester/limits'
 import type {
   ApiTesterStateData,
   ApiTesterStateResponse,
@@ -73,8 +79,13 @@ developmentApiTesterRoutes.get('/workspaces', async (c) => {
 })
 
 developmentApiTesterRoutes.post('/workspaces', async (c) => {
+  const userId = userIdOf(c)
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(c.env.DB, [{ key: `apitester-workspaces:${userId}`, ...WORKSPACE_WRITE_RATE_LIMIT }]),
+    'Too many workspace changes',
+  )
   const input = await parseBody(c, CreateWorkspaceSchema, 4 * 1024)
-  return c.json(await createWorkspace(c.env.DB, userIdOf(c), input))
+  return c.json(await createWorkspace(c.env.DB, userId, input))
 })
 
 developmentApiTesterRoutes.put('/workspaces/:id', async (c) => {
@@ -108,6 +119,10 @@ developmentApiTesterRoutes.delete('/workspaces/:id', async (c) => {
 
 developmentApiTesterRoutes.get('/state', async (c) => {
   const userId = userIdOf(c)
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(c.env.DB, [{ key: `apitester-state-read:${userId}`, ...STATE_READ_RATE_LIMIT }]),
+    'Too many workspace loads',
+  )
   const workspaceId = workspaceIdOf(c)
   await assertWorkspace(c.env.DB, userId, workspaceId)
   const row = await getStateRow(c.env.DB, userId, workspaceId)
@@ -132,6 +147,10 @@ developmentApiTesterRoutes.put('/state', async (c) => {
 
 developmentApiTesterRoutes.get('/history', async (c) => {
   const userId = userIdOf(c)
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(c.env.DB, [{ key: `apitester-history-bulk:${userId}`, ...HISTORY_BULK_RATE_LIMIT }]),
+    'Too many history reads',
+  )
   const workspaceId = workspaceIdOf(c)
   await assertWorkspace(c.env.DB, userId, workspaceId)
   const rows = await listHistoryRows(c.env.DB, userId, workspaceId)
@@ -162,6 +181,10 @@ developmentApiTesterRoutes.post('/history', async (c) => {
 
 developmentApiTesterRoutes.delete('/history', async (c) => {
   const userId = userIdOf(c)
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(c.env.DB, [{ key: `apitester-history-bulk:${userId}`, ...HISTORY_BULK_RATE_LIMIT }]),
+    'Too many history changes',
+  )
   const workspaceId = workspaceIdOf(c)
   await assertWorkspace(c.env.DB, userId, workspaceId)
   await clearHistory(c.env.DB, userId, workspaceId)

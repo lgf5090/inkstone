@@ -81,7 +81,11 @@ export const OAUTH_RATE_LIMIT = { maxAttempts: 20, windowMs: 60_000, lockMs: 60_
 export const WS_TICKET_RATE_LIMIT = { maxAttempts: 30, windowMs: 60_000, lockMs: 60_000 } as const
 export const FILE_RATE_LIMIT = { maxAttempts: 30, windowMs: 60_000, lockMs: 60_000 } as const
 export const STATE_RATE_LIMIT = { maxAttempts: 240, windowMs: 60_000, lockMs: 60_000 } as const
+export const STATE_READ_RATE_LIMIT = { maxAttempts: 240, windowMs: 60_000, lockMs: 60_000 } as const
 export const HISTORY_RATE_LIMIT = { maxAttempts: 120, windowMs: 60_000, lockMs: 60_000 } as const
+/** Reading a workspace history decrypts up to a hundred rows, and clearing it deletes them. */
+export const HISTORY_BULK_RATE_LIMIT = { maxAttempts: 60, windowMs: 60_000, lockMs: 60_000 } as const
+export const WORKSPACE_WRITE_RATE_LIMIT = { maxAttempts: 30, windowMs: 60_000, lockMs: 60_000 } as const
 
 export const IMAGE_EXTENSIONS: Record<string, string> = {
   'image/png': 'png',

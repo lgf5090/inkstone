@@ -17,10 +17,13 @@ import { errorResponse } from '../src/worker/lib/errors'
 import { defaultRequest } from '../src/shared/development/api-tester/state'
 import { newApiTesterId } from '../src/shared/development/api-tester/ids'
 import {
+  HISTORY_BULK_RATE_LIMIT,
   HISTORY_ENTRY_MAX_BYTES,
   MAX_KV_VALUE_CHARS,
   MAX_NODES,
   STATE_GZIP_MAX_BYTES,
+  STATE_READ_RATE_LIMIT,
+  WORKSPACE_WRITE_RATE_LIMIT,
 } from '../src/shared/development/api-tester/limits'
 import type { ApiTesterStateData, Workspace } from '../src/shared/development/api-tester/types'
 import type { AppBindings, Env } from '../src/worker/env'
@@ -318,6 +321,64 @@ describe('history routes', () => {
     expect((await call('DELETE', `/history?workspaceId=${first!.id}`)).status).toBe(200)
     const remaining = (await (await call('GET', `/history?workspaceId=${second.id}`)).json()) as unknown[]
     expect(remaining).toHaveLength(1)
+  })
+})
+
+describe('read route throttles', () => {
+  /**
+   * Locks a budget row the way a burst of calls would, so the route's own guard is what the request
+   * meets. The limits themselves are not re-derived here — `fails` is irrelevant to a live lock and the
+   * route only has to notice it.
+   */
+  function lockBudget(key: string, maxAttempts: number): void {
+    const now = Date.now()
+    sqlite
+      .prepare('INSERT INTO login_attempts (key, fails, last_fail_at, locked_until) VALUES (?, ?, ?, ?)')
+      .run(key, maxAttempts, now, now + 60_000)
+  }
+
+  it('throttles GET /state per user', async () => {
+    const [workspace] = await workspacesOf()
+    lockBudget(`apitester-state-read:${USER}`, STATE_READ_RATE_LIMIT.maxAttempts)
+
+    const read = await call('GET', `/state?workspaceId=${workspace!.id}`)
+    expect(read.status).toBe(429)
+    expect((await read.json()) as { error: { code: string } }).toMatchObject({
+      error: { code: 'too_many_attempts' },
+    })
+  })
+
+  it('throttles GET /history per user', async () => {
+    const [workspace] = await workspacesOf()
+    lockBudget(`apitester-history-bulk:${USER}`, HISTORY_BULK_RATE_LIMIT.maxAttempts)
+
+    const read = await call('GET', `/history?workspaceId=${workspace!.id}`)
+    expect(read.status).toBe(429)
+  })
+
+  it('throttles DELETE /history through the same bulk budget', async () => {
+    const [workspace] = await workspacesOf()
+    lockBudget(`apitester-history-bulk:${USER}`, HISTORY_BULK_RATE_LIMIT.maxAttempts)
+
+    const cleared = await call('DELETE', `/history?workspaceId=${workspace!.id}`)
+    expect(cleared.status).toBe(429)
+  })
+
+  it('throttles POST /workspaces per user', async () => {
+    await workspacesOf()
+    lockBudget(`apitester-workspaces:${USER}`, WORKSPACE_WRITE_RATE_LIMIT.maxAttempts)
+
+    const created = await call('POST', '/workspaces', { name: 'Burst' })
+    expect(created.status).toBe(429)
+  })
+
+  it('keeps the throttle per account', async () => {
+    const [workspace] = await workspacesOf()
+    lockBudget(`apitester-state-read:${USER}`, STATE_READ_RATE_LIMIT.maxAttempts)
+
+    mocks.userId = OTHER_USER
+    const read = await call('GET', `/state?workspaceId=${workspace!.id}`)
+    expect(read.status).toBe(404)
   })
 })
 
