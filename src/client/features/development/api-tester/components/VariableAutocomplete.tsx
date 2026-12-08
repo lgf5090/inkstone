@@ -10,6 +10,10 @@ import { isImeComposing } from '../../../../lib/ime'
 export interface AutocompleteVariable {
   key: string
   value: string
+  /** A stored value shown while the working copy is empty. */
+  initialValue?: string
+  /** A value the menu must mask rather than print. */
+  secret?: boolean
 }
 
 const OPEN = VARIABLE_TRIGGERS[0]
