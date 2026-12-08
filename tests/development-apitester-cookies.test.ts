@@ -46,4 +46,56 @@ describe('API Tester cookie jar', () => {
       { id: 'old', name: 'sid', value: 'new', domain: 'example.com', path: '/', expiresAt: undefined, secure: true, httpOnly: true },
     ])
   })
+
+  it('refuses a Domain that is not a suffix of the host that set it', () => {
+    const merged = mergeResponseCookies([], {
+      url: 'https://api.example.com/login',
+      cookies: [
+        { name: 'sid', value: 'x', domain: 'evil.com', path: '/' },
+        { name: 'wide', value: 'y', domain: 'com', path: '/' },
+        { name: 'parent', value: 'z', domain: 'other.example.com', path: '/' },
+      ],
+    })
+    expect(merged).toEqual([])
+  })
+
+  it('refuses a Domain that names a public suffix', () => {
+    const merged = mergeResponseCookies([], {
+      url: 'https://shop.co.uk/login',
+      cookies: [
+        { name: 'sid', value: 'x', domain: 'co.uk', path: '/' },
+        { name: 'wide', value: 'y', domain: 'uk', path: '/' },
+      ],
+    })
+    expect(merged).toEqual([])
+  })
+
+  it('keeps a Domain that is a suffix of the host, and a cookie with no Domain at all', () => {
+    const merged = mergeResponseCookies([], {
+      url: 'https://api.example.com/login',
+      cookies: [
+        { name: 'sid', value: 'x', domain: '.example.com', path: '/' },
+        { name: 'exact', value: 'y', domain: 'api.example.com', path: '/' },
+        { name: 'hostonly', value: 'z', path: '/' },
+      ],
+    })
+    expect(merged.map((entry) => entry.domain).sort()).toEqual(['api.example.com', 'api.example.com', 'example.com'])
+  })
+
+  it('does not let a refused cookie delete the row it would have replaced', () => {
+    const existing = [cookie({ id: 'kept', name: 'sid', value: 'original', domain: 'example.com' })]
+    const merged = mergeResponseCookies(existing, {
+      url: 'https://api.example.com/login',
+      cookies: [{ name: 'sid', value: 'x', domain: 'evil.com', path: '/', expiresAt: 1 }],
+    }, 100)
+    expect(merged).toEqual([{ ...cookie({ id: 'kept', name: 'sid', value: 'original', domain: 'example.com' }) }])
+  })
+
+  it('never sends a refused cookie to an unrelated host', () => {
+    const jar = mergeResponseCookies([], {
+      url: 'https://evil.example/plant',
+      cookies: [{ name: 'sid', value: 'stolen', domain: 'com', path: '/' }],
+    })
+    expect(cookieHeaderFor(new URL('https://bank.com/'), jar)).toBe('')
+  })
 })

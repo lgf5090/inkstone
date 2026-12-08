@@ -7365,6 +7365,12 @@ const allowed = new Map([
     "/** RFC 6265 domain matching, with the leading dot treated as optional. */",
     "/** The `Cookie` header value for a request, longest path first as browsers do. */",
     "/** Applies a response's Set-Cookie list to the jar, keeping one row per name/domain/path. */",
+    "/**\n * Two-label public suffixes a hostname can sit under. The list is deliberately short: the\n * domain-match rule below already refuses every `Domain` that is not a suffix of the host that set\n * it, and this only has to cover the suffixes where that rule would still let one cookie reach\n * unrelated sites — `foo.co.uk` may name `co.uk`.\n */",
+    "/** A single label is always a TLD, so the list only has to name the multi-label ones. */",
+    "// RFC 6265 §5.3: a Domain that does not domain-match the host that set it, or that names a public",
+    "// suffix, makes the cookie one the jar refuses outright. Re-homing it on the response host would",
+    "// still let `evil.example` plant a cookie, and honouring it would let one site reach every other",
+    "// site under the suffix.",
   ]],
   ["src/client/features/development/api-tester/lib/curl-parser.ts", [
     "/**\n * Warnings are returned as stable codes instead of localized text: the UI owns the translation.\n *\n * - `missing_flag_arg`: a flag that needs a value sits at the end of the command.\n * - `unknown_flag`: a dash-prefixed token is not one of the flags handled below.\n */",
