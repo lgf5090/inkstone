@@ -225,7 +225,7 @@ export function ResponsePanel({
         {result.redirected && <StatusPill tone="warning">{t('development.apitester.redirected')}</StatusPill>}
         <div className="flex-1" />
         <div className="flex min-w-0 items-center gap-0.5">
-          <CopyButton text={result.body} disabled={!result.body} className="h-6 px-2" />
+          <CopyButton text={result.body} disabled={!result.body} className="px-2" />
           <IconButton
             label={t('development.apitester.download_response_title')}
             size="xs"
@@ -284,7 +284,7 @@ export function ResponsePanel({
                     size="sm"
                     variant={bodyMode === mode ? 'secondary' : 'ghost'}
                     aria-pressed={bodyMode === mode}
-                    className="h-6 px-2 text-[length:var(--text-11)]"
+                    className="px-2 text-[length:var(--text-11)]"
                     onClick={() => setBodyMode(mode)}
                   >
                     {t(BODY_MODE_KEY[mode])}

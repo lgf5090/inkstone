@@ -144,7 +144,7 @@ export function AppToolbar({
           aria-expanded={workspaceOpen}
           onClick={() => setWorkspaceOpen((open) => !open)}
           className={cn(
-            'inline-flex h-8 min-w-0 shrink items-center gap-1.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] px-2',
+            'inline-flex h-11 min-w-0 shrink items-center gap-1.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] px-2 md:h-8',
             'text-[length:var(--text-12)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
           )}
         >
@@ -175,7 +175,8 @@ export function AppToolbar({
           aria-label={t('development.apitester.toolbar.environment')}
           value={activeEnvId ?? ''}
           onChange={(event) => patchState((current) => ({ ...current, activeEnvId: event.target.value || null }))}
-          className="h-8 w-36 text-[length:var(--text-12)]"
+          density="sm"
+          className="w-36 text-[length:var(--text-12)]"
         >
           <option value="">{t('development.apitester.toolbar.no_environment')}</option>
           {environments.map((environment) => (
@@ -206,7 +207,7 @@ export function AppToolbar({
           <Button
             size="sm"
             variant="ghost"
-            className="h-5 shrink-0 px-1 text-[length:var(--text-10-5)] text-[var(--danger)]"
+            className="shrink-0 px-1 text-[length:var(--text-10-5)] text-[var(--danger)]"
             onClick={retrySave}
           >
             {t('development.apitester.app.retry')}

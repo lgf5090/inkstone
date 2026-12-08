@@ -48,7 +48,8 @@ export function AuthEditor({
       <Select
         aria-label={t('development.apitester.auth')}
         value={auth.type}
-        className="h-8 w-56 text-[length:var(--text-12)]"
+        density="sm"
+ className="text-[length:var(--text-12)]"
         onChange={(event) => onChange({ ...auth, type: event.target.value as AuthType })}
       >
         {options.map((option) => (
@@ -68,7 +69,8 @@ export function AuthEditor({
             value={auth.token}
             variables={variables}
             type={secretType}
-            className="h-8 font-mono text-[length:var(--text-12)]"
+            density="sm"
+ className="text-[length:var(--text-12)]"
             onValueChange={(token) => onChange({ ...auth, token })}
           />
         </div>
@@ -84,7 +86,8 @@ export function AuthEditor({
               id={`${id}-username`}
               value={auth.username}
               variables={variables}
-              className="h-8 font-mono text-[length:var(--text-12)]"
+              density="sm"
+ className="text-[length:var(--text-12)]"
               onValueChange={(username) => onChange({ ...auth, username })}
             />
           </div>
@@ -97,7 +100,8 @@ export function AuthEditor({
               value={auth.password}
               variables={variables}
               type={secretType}
-              className="h-8 font-mono text-[length:var(--text-12)]"
+              density="sm"
+ className="text-[length:var(--text-12)]"
               onValueChange={(password) => onChange({ ...auth, password })}
             />
           </div>
@@ -114,7 +118,8 @@ export function AuthEditor({
               id={`${id}-key-name`}
               value={auth.keyName}
               variables={variables}
-              className="h-8 font-mono text-[length:var(--text-12)]"
+              density="sm"
+ className="text-[length:var(--text-12)]"
               onValueChange={(keyName) => onChange({ ...auth, keyName })}
             />
           </div>
@@ -127,7 +132,8 @@ export function AuthEditor({
               value={auth.keyValue}
               variables={variables}
               type={secretType}
-              className="h-8 font-mono text-[length:var(--text-12)]"
+              density="sm"
+ className="text-[length:var(--text-12)]"
               onValueChange={(keyValue) => onChange({ ...auth, keyValue })}
             />
           </div>

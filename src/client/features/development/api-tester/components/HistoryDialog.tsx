@@ -90,7 +90,8 @@ export function HistoryDialog({ open, onClose }: { open: boolean; onClose: () =>
             placeholder={t('development.apitester.search_history')}
             aria-label={t('development.apitester.search_history')}
             leading={<Search size={12} aria-hidden="true" />}
-            className="h-7 text-[length:var(--text-11-5)]"
+            density="sm"
+ className="text-[length:var(--text-11-5)]"
           />
         )}
         {historyError ? (

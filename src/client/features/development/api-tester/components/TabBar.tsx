@@ -31,7 +31,7 @@ export function TabBar({
 }) {
   if (tabs.length === 0) return null
   return (
-    <div role="tablist" aria-label={t('development.apitester.tabs.label')} className="flex h-9 shrink-0 items-stretch overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)]">
+    <div role="tablist" aria-label={t('development.apitester.tabs.label')} className="flex h-11 shrink-0 items-stretch overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] md:h-9">
       {tabs.map((node) => {
         const active = node.id === activeId
         const kind = kindOf(node)
@@ -75,7 +75,7 @@ export function TabBar({
                 }
               }}
               data-tab={node.id}
-              className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+              className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left"
             >
               {kind === 'websocket' ? (
                 <Radio size={12} className="shrink-0 text-[var(--accent)]" />
@@ -96,7 +96,7 @@ export function TabBar({
               aria-label={t('development.apitester.tabs.close')}
               title={t('development.apitester.tabs.close')}
               onClick={() => onClose(node.id)}
-              className="flex size-4 shrink-0 items-center justify-center rounded text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              className="ink-tap-pad relative flex size-4 shrink-0 items-center justify-center rounded text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             >
               <X size={12} />
             </button>

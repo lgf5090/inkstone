@@ -300,7 +300,8 @@ export function RequestBuilder({
           value={node.name}
           placeholder={t('development.apitester.request_name_placeholder')}
           aria-label={t('development.apitester.request_name')}
-          className="h-8 min-w-0 flex-1 border-transparent bg-transparent px-0 text-[length:var(--text-13)] font-medium"
+          density="sm"
+          className="min-w-0 flex-1 border-transparent bg-transparent px-0 text-[length:var(--text-13)] font-medium"
           onChange={(event) => onChange({ name: event.target.value })}
         />
         <div className="relative shrink-0">
@@ -369,7 +370,7 @@ export function RequestBuilder({
               aria-expanded={methodOpen}
               aria-label={`${t('development.apitester.request')} ${request.method}`}
               onClick={() => setMethodOpen((open) => !open)}
-              className="inline-flex h-8 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] bg-[var(--bg-inset)] px-2 hover:border-[var(--border-strong)]"
+              className="inline-flex h-11 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] bg-[var(--bg-inset)] px-2 hover:border-[var(--border-strong)] md:h-8"
             >
               <span className={cn('font-mono text-[length:var(--text-12)] font-semibold', METHOD_TONE[request.method])}>
                 {request.method}
@@ -392,7 +393,8 @@ export function RequestBuilder({
           placeholder={t(isGraphql ? 'development.apitester.graphql_url_placeholder' : 'development.apitester.url_placeholder')}
           ariaLabel={t(isGraphql ? 'development.apitester.query' : 'development.apitester.request')}
           wrapperClassName="min-w-0 flex-1"
-          className="h-8 font-mono text-[length:var(--text-12)]"
+          density="sm"
+          className="font-mono text-[length:var(--text-12)]"
           onValueChange={changeUrl}
           onPaste={handlePaste}
           onKeyDown={handleUrlKeyDown}
@@ -504,7 +506,8 @@ export function RequestBuilder({
             <Select
               aria-label={t('development.apitester.body')}
               value={request.bodyType}
-              className="h-8 w-52 text-[length:var(--text-12)]"
+              density="sm"
+              className="w-52 text-[length:var(--text-12)]"
               onChange={(event) => update({ bodyType: event.target.value as BodyType })}
             >
               {BODY_TYPES.map((body) => (

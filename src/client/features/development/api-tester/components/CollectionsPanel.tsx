@@ -39,7 +39,8 @@ function SearchField({
         ) : undefined
       }
       onChange={(event) => onChange(event.target.value)}
-      className="h-7 text-[length:var(--text-11-5)]"
+      density="sm"
+      className="text-[length:var(--text-11-5)]"
     />
   )
 }

@@ -145,7 +145,8 @@ export function RawViewer({ text }: { text: string }) {
           onChange={(event) => setQuery(event.target.value)}
           placeholder={t('development.apitester.search_response')}
           aria-label={t('development.apitester.search_response')}
-          className="h-7 min-w-0 flex-1 font-mono text-[length:var(--text-11-5)]"
+          density="sm"
+ className="text-[length:var(--text-11-5)]"
         />
         <IconButton
           label={t('development.apitester.case_sensitive')}

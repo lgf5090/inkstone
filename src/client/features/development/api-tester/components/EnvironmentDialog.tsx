@@ -32,7 +32,8 @@ function VariableRow({
         onChange={(event) => onChange({ key: event.target.value })}
         placeholder={t('development.apitester.var_name_placeholder')}
         aria-label={`${t('development.apitester.variable_name')} ${position}`}
-        className="h-7 min-w-0 flex-1 font-mono text-[length:var(--text-11-5)]"
+        density="sm"
+        className="min-w-0 flex-1 font-mono text-[length:var(--text-11-5)]"
       />
       <Input
         value={variable.value}
@@ -40,7 +41,8 @@ function VariableRow({
         onChange={(event) => onChange({ value: event.target.value })}
         placeholder={t('development.apitester.var_value_placeholder')}
         aria-label={`${t('development.apitester.variable_value')} ${position}`}
-        className="h-7 min-w-0 flex-1 font-mono text-[length:var(--text-11-5)]"
+        density="sm"
+        className="min-w-0 flex-1 font-mono text-[length:var(--text-11-5)]"
       />
       <IconButton
         label={variable.secret ? t('development.apitester.show_sensitive') : t('development.apitester.hide_sensitive')}
@@ -89,7 +91,7 @@ function VariableEditor({
       <Button
         size="sm"
         variant="ghost"
-        className="h-7 gap-1 text-[length:var(--text-11-5)]"
+        className="gap-1 text-[length:var(--text-11-5)]"
         onClick={() => onChange([...variables, { id: newApiTesterId(), key: '', value: '', enabled: true }])}
       >
         <Plus size={13} /> {t('development.apitester.add_variable')}
@@ -181,7 +183,8 @@ export function EnvironmentDialog({ open, onClose }: { open: boolean; onClose: (
                   value={selected.name}
                   onChange={(event) => updateEnvironment(selected.id, { name: event.target.value })}
                   aria-label={t('development.apitester.environments')}
-                  className="h-7 min-w-0 flex-1 text-[length:var(--text-12)]"
+                  density="sm"
+                  className="min-w-0 flex-1 text-[length:var(--text-12)]"
                 />
                 <Button size="sm" variant={activeEnvId === selected.id ? 'secondary' : 'ghost'} onClick={() => setActiveEnvironment(activeEnvId === selected.id ? null : selected.id)}>
                   {activeEnvId === selected.id ? t('development.apitester.active') : t('development.apitester.set_active')}

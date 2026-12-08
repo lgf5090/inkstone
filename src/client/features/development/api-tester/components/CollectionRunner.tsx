@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, CheckCircle2, Loader2, Play, Square, XCircle } from 'lucide-react'
-import type { CollectionNode, ResponseResult, TestResult } from '@shared/development/api-tester/types'
+import type { CollectionNode, TestResult } from '@shared/development/api-tester/types'
 import { Modal } from '../../../../components/overlay'
 import { Button } from '../../../../components/primitives'
 import { Checkbox } from '../../../../components/form'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
-import { executeRequest } from '../lib/relay-client'
-import { runPreScript, runTests } from '../lib/script-sandbox'
 import { activeVariables, variableRecord } from '../lib/variables'
-import { mergeResponseCookies } from '../lib/cookies'
-import { applyEnvironmentChanges } from '../send'
+import { beginRequest, endRequest } from '../lib/inflight'
+import { recordHistory, runNodePipeline } from '../send'
 import { useApiTesterStore } from '../store'
+
+/** The inflight slot a run registers under, so a workspace switch cancels it like any tab send. */
+const RUNNER_INFLIGHT_ID = 'collection-runner'
 
 interface Row {
   nodeId: string
@@ -45,7 +46,6 @@ function collectRequests(nodes: CollectionNode[], folderId: string | null): Coll
 
 export function CollectionRunner({ open, onClose, folder }: { open: boolean; onClose: () => void; folder: CollectionNode | null }) {
   const nodes = useApiTesterStore((s) => s.state.nodes)
-  const state = useApiTesterStore((s) => s.state)
   const requests = useMemo(() => (folder ? collectRequests(nodes, folder.id) : []), [folder, nodes])
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [rows, setRows] = useState<Row[]>([])
@@ -90,78 +90,43 @@ export function CollectionRunner({ open, onClose, folder }: { open: boolean; onC
       durationMs: 0,
       state: selected.has(request.id) ? 'pending' : 'skipped',
     })))
-    const controller = new AbortController()
+    const controller = beginRequest(RUNNER_INFLIGHT_ID)
     abortRef.current = controller
-    let environment = variableRecord(activeVariables(state))
     const patch = (id: string, value: Partial<Row>) => setRows((current) => current.map((row) => (row.nodeId === id ? { ...row, ...value } : row)))
     for (const [index, node] of targets.entries()) {
       if (controller.signal.aborted) break
       setCurrentIndex(index)
       patch(node.id, { state: 'running' })
       try {
-        let request = node.request!
-        let variables = Object.entries(environment).map(([key, value]) => ({ key, value, enabled: true }))
-        if (node.preScript?.trim()) {
-          const pre = await runPreScript(node.preScript, {
-            environment,
-            variables: { ...environment },
-            request: { method: request.method, url: request.url, headers: request.headers, params: request.params, body: request.body },
-            dynamic: { timestamp: Date.now(), uuid: crypto.randomUUID(), iso: new Date().toISOString() },
-          })
-          if (pre.error) {
-            patch(node.id, { state: 'done', error: t('development.apitester.pre_script_error_short', { msg: pre.error }) })
-            continue
-          }
-          request = { ...request, headers: pre.headers ?? request.headers, params: pre.params ?? request.params }
-          applyEnvironmentChanges(useApiTesterStore, pre)
-          environment = pre.env
-          variables = [
-            ...variables.filter((variable) => !(variable.key in pre.variables) && !(variable.key in pre.env)),
-            ...Object.entries(pre.variables).map(([key, value]) => ({ key, value, enabled: true })),
-            ...Object.entries(pre.env).map(([key, value]) => ({ key, value, enabled: true })),
-          ]
-        }
-        const result: ResponseResult = await executeRequest(request, {
-          variables,
-          followRedirects: state.settings.followRedirects,
-          timeoutMs: state.settings.timeoutMs,
-          kind: (node.kind ?? 'rest') as 'rest' | 'graphql' | 'websocket',
-          cookies: useApiTesterStore.getState().state.cookies ?? [],
+        // The run reads the store on every step rather than the render-time snapshot: a workspace
+        // switch cancels the run through inflight, and settings changed mid-run have to be honoured.
+        const snapshot = useApiTesterStore.getState()
+        const baseVariables = activeVariables(snapshot.state)
+        const outcome = await runNodePipeline(useApiTesterStore, node, {
+          environment: variableRecord(baseVariables),
+          variables: baseVariables,
           signal: controller.signal,
+          settings: snapshot.state.settings,
         })
-        if (result.cookies && result.cookies.length > 0) {
-          useApiTesterStore.getState().patchState((snapshot) => ({
-            ...snapshot,
-            cookies: mergeResponseCookies(snapshot.cookies ?? [], result),
-          }))
+        if (controller.signal.aborted) break
+        if (outcome.kind === 'preScriptError') {
+          patch(node.id, { state: 'done', error: t('development.apitester.pre_script_error_short', { msg: outcome.error }) })
+          continue
         }
-        let tests: Row['tests']
-        if (node.tests?.trim()) {
-          const headers: Record<string, string> = {}
-          for (const header of result.headers) headers[header.key] = header.value
-          const outcome = await runTests(node.tests, {
-            environment,
-            variables: { ...environment },
-            request: { method: request.method, url: request.url, headers: request.headers, params: request.params, body: request.body },
-            response: {
-              status: result.status,
-              statusText: result.statusText,
-              headers,
-              body: result.body,
-              durationMs: result.durationMs,
-              sizeBytes: result.sizeBytes,
-            },
-            dynamic: { timestamp: Date.now(), uuid: crypto.randomUUID(), iso: new Date().toISOString() },
-          })
-          tests = outcome
-          applyEnvironmentChanges(useApiTesterStore, outcome)
-          environment = outcome.env
-        }
-        patch(node.id, { state: 'done', status: result.status, durationMs: result.durationMs, error: result.error, tests })
+        useApiTesterStore.getState().updateNode(node.id, { lastStatus: outcome.result.status })
+        recordHistory(node, outcome.request, outcome.result)
+        patch(node.id, {
+          state: 'done',
+          status: outcome.result.status,
+          durationMs: outcome.result.durationMs,
+          error: outcome.result.error,
+          tests: outcome.tests ?? undefined,
+        })
       } catch (error) {
         patch(node.id, { state: 'done', error: error instanceof Error ? error.message : String(error) })
       }
     }
+    endRequest(RUNNER_INFLIGHT_ID, controller)
     setRunning(false)
     setCurrentIndex(-1)
   }

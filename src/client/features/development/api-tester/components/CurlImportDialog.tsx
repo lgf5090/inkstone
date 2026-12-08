@@ -83,7 +83,8 @@ export function CurlImportDialog({
               onChange={(event) => setName(event.target.value)}
               placeholder={t('development.apitester.request_name')}
               aria-label={t('development.apitester.request_name')}
-              className="h-7 text-[length:var(--text-11-5)]"
+              density="sm"
+ className="text-[length:var(--text-11-5)]"
             />
             {parsed.headers.length > 0 && (
               <p className="text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">

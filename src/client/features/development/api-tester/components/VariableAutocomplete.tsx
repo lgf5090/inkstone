@@ -64,6 +64,7 @@ export function VariableAutocomplete({
   ariaLabel,
   onKeyDown,
   onPaste,
+  density,
 }: {
   value: string
   onValueChange?: (value: string) => void
@@ -77,6 +78,8 @@ export function VariableAutocomplete({
   ariaLabel?: string
   onKeyDown?: (event: React.KeyboardEvent) => void
   onPaste?: (event: React.ClipboardEvent) => void
+  /** Passed through to the field, so a dense row still keeps the 44px a finger needs. */
+  density?: 'sm' | 'md'
 }) {
   const menuId = useId()
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -180,6 +183,7 @@ export function VariableAutocomplete({
             inputRef.current = element
           }}
           type={type}
+          density={density}
           className={cn('w-full', className)}
         />
       )}

@@ -120,7 +120,7 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="secondary" className="gap-1" onClick={download}><Download size={13} /> {t('development.apitester.download_json')}</Button>
-          <CopyButton text={exportJson} label={t('development.apitester.common.copy')} toastMessage={t('development.apitester.copied_to_clipboard')} className="h-7 px-2" />
+          <CopyButton text={exportJson} label={t('development.apitester.common.copy')} toastMessage={t('development.apitester.copied_to_clipboard')} className="px-2" />
           <Button size="sm" variant="ghost" className="gap-1" onClick={() => void saveToServer()}><Upload size={13} /> {t('development.apitester.io.save_to_server')}</Button>
         </div>
         <div className="space-y-1">

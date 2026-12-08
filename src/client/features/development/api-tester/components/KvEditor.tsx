@@ -115,7 +115,8 @@ export function KvEditor({
             placeholder={keyPlaceholder ?? t('development.apitester.key_name')}
             ariaLabel={`${keyPlaceholder ?? t('development.apitester.key_name')} ${index + 1}`}
             wrapperClassName="min-w-0 flex-1"
-            className="h-8 font-mono text-[length:var(--text-12)]"
+            density="sm"
+            className="font-mono text-[length:var(--text-12)]"
             onValueChange={(key) => update(item.id, { key })}
           />
           {item.isFile ? (
@@ -141,7 +142,8 @@ export function KvEditor({
               placeholder={valuePlaceholder ?? t('development.apitester.key_value')}
               ariaLabel={`${valuePlaceholder ?? t('development.apitester.key_value')} ${index + 1}`}
               wrapperClassName="min-w-0 flex-1"
-              className="h-8 font-mono text-[length:var(--text-12)]"
+              density="sm"
+            className="font-mono text-[length:var(--text-12)]"
               onValueChange={(value) => update(item.id, { value })}
             />
           )}

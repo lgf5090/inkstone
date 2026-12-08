@@ -147,7 +147,7 @@ export function CodegenPanel({
               size="sm"
               variant={language.id === langId ? 'secondary' : 'ghost'}
               aria-pressed={language.id === langId}
-              className="h-6 px-2 text-[length:var(--text-10-5)]"
+              className="px-2 text-[length:var(--text-10-5)]"
               onClick={() => setLangId(language.id)}
             >
               {language.label}

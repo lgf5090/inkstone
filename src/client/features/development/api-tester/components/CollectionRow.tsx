@@ -342,7 +342,7 @@ export function CollectionRow({
         data-drop-position={dropPosition ?? undefined}
         className={cn(
           'group flex cursor-pointer items-center gap-1 rounded-[var(--r-sm)] pr-1 text-[length:var(--text-12)]',
-          compact ? 'min-h-9' : 'min-h-7',
+          compact ? 'min-h-11' : 'min-h-7',
           active ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
           dropPosition === 'before' && 'shadow-[inset_0_2px_0_0_var(--accent)]',
           dropPosition === 'after' && 'shadow-[inset_0_-2px_0_0_var(--accent)]',
@@ -405,7 +405,8 @@ export function CollectionRow({
                 finishRename(false)
               }
             }}
-            className="h-6 min-w-0 flex-1 px-1 text-[length:var(--text-11)]"
+            density="sm"
+            className="min-w-0 flex-1 px-1 text-[length:var(--text-11)]"
           />
         ) : (
           <span

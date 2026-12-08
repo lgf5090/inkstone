@@ -99,7 +99,7 @@ export function CodeBlock({
           </span>
         )}
         <div className="flex-1" />
-        <CopyButton text={code} disabled={!code} className="h-6 px-2 text-[length:var(--text-11)]" />
+        <CopyButton text={code} disabled={!code} className="px-2 text-[length:var(--text-11)]" />
       </div>
       <div
         className={cn(

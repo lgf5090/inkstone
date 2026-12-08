@@ -36,6 +36,13 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   trailing?: ReactNode
   invalid?: boolean
   wrapperClassName?: string
+  /**
+   * How tall the field is. `md` is the default everywhere; `sm` is the dense row a list or a toolbar
+   * needs, and it still holds the 44px a finger needs on a phone. A caller that overrides the height
+   * with a bare `h-7` instead loses that floor, because `twMerge` resolves it over this one. Named
+   * `density` rather than `size`, which the native input already uses for its character width.
+   */
+  density?: 'sm' | 'md'
 }
 
 /**
@@ -63,11 +70,13 @@ export function Input({
   trailing,
   invalid,
   wrapperClassName,
+  density = 'md',
   'aria-invalid': ariaInvalid,
   type,
   ...rest
 }: InputProps) {
   const accessibleInvalid = invalid ? true : ariaInvalid
+  const height = density === 'sm' ? 'h-11 md:h-7' : 'h-11 md:h-[34px]'
   if (leading || trailing || type === 'search') {
     return (
       <div className={cn('relative flex w-full min-w-0 items-center', wrapperClassName)}>
@@ -82,7 +91,7 @@ export function Input({
           aria-invalid={accessibleInvalid}
           className={cn(
             FIELD_BASE,
-            'h-11 md:h-[34px]',
+            height,
             leading && 'pl-8',
             trailing && 'pr-8',
             trailing && type === 'search' && HIDE_NATIVE_SEARCH_CLEAR,
@@ -99,7 +108,7 @@ export function Input({
       {...rest}
       type={type}
       aria-invalid={accessibleInvalid}
-      className={cn(FIELD_BASE, 'h-11 md:h-[34px]', invalid && 'border-[var(--danger)]', className)}
+      className={cn(FIELD_BASE, height, invalid && 'border-[var(--danger)]', className)}
     />
   )
 }
@@ -176,13 +185,14 @@ export function Select({
   className,
   wrapperClassName,
   children,
+  density = 'md',
   ...rest
-}: SelectHTMLAttributes<HTMLSelectElement> & { ref?: Ref<HTMLSelectElement>; wrapperClassName?: string }) {
+}: SelectHTMLAttributes<HTMLSelectElement> & { ref?: Ref<HTMLSelectElement>; wrapperClassName?: string; density?: 'sm' | 'md' }) {
   return (
     <div className={cn('relative min-w-0', wrapperClassName)}>
       <select
         {...rest}
-        className={cn(FIELD_BASE, 'h-11 cursor-pointer appearance-none pr-7 md:h-[34px]', className)}
+        className={cn(FIELD_BASE, 'h-11 cursor-pointer appearance-none pr-7', density === 'sm' ? 'md:h-7' : 'md:h-[34px]', className)}
       >
         {children}
       </select>

@@ -80,7 +80,8 @@ export function WebSocketPanel({
           onChange={(event) => onChange({ ws: { ...ws, url: event.target.value } })}
           placeholder={t('development.apitester.ws_url_placeholder')}
           aria-label={t('development.apitester.ws_url_placeholder')}
-          className="h-8 min-w-[160px] flex-1 font-mono text-[length:var(--text-11-5)]"
+          density="sm"
+          className="min-w-[160px] flex-1 font-mono text-[length:var(--text-11-5)]"
         />
         <span className={cn('shrink-0 text-[length:var(--text-11)]', STATUS_CLASS[status])}>{statusLabel[status]}</span>
         {status === 'open' ? (
@@ -99,14 +100,16 @@ export function WebSocketPanel({
                 onChange={(event) => updateHeaders(ws.headers.map((entry) => entry.id === header.id ? { ...entry, key: event.target.value } : entry))}
                 placeholder={t('development.apitester.key_name')}
                 aria-label={`${t('development.apitester.key_name')} ${index + 1}`}
-                className="h-7 min-w-0 flex-1 font-mono text-[length:var(--text-11)]"
+                density="sm"
+                className="min-w-0 flex-1 font-mono text-[length:var(--text-11)]"
               />
               <Input
                 value={header.value}
                 onChange={(event) => updateHeaders(ws.headers.map((entry) => entry.id === header.id ? { ...entry, value: event.target.value } : entry))}
                 placeholder={t('development.apitester.key_value')}
                 aria-label={`${t('development.apitester.key_value')} ${index + 1}`}
-                className="h-7 min-w-0 flex-1 font-mono text-[length:var(--text-11)]"
+                density="sm"
+                className="min-w-0 flex-1 font-mono text-[length:var(--text-11)]"
               />
               <IconButton label={`${t('development.apitester.delete')} ${index + 1}`} size="sm" onClick={() => updateHeaders(ws.headers.filter((entry) => entry.id !== header.id))}>
                 <Trash2 size={12} />
@@ -147,7 +150,8 @@ export function WebSocketPanel({
           }}
           placeholder={t('development.apitester.message_placeholder')}
           aria-label={t('development.apitester.message_placeholder')}
-          className="h-8 min-w-0 flex-1 font-mono text-[length:var(--text-11-5)]"
+          density="sm"
+          className="min-w-0 flex-1 font-mono text-[length:var(--text-11-5)]"
         />
         <Button size="sm" className="gap-1" disabled={status !== 'open' || !input} onClick={send}>
           <Send size={13} /> {t('development.apitester.send_message')}

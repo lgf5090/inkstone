@@ -1,14 +1,17 @@
 import { newApiTesterId } from '@shared/development/api-tester/ids'
 import type {
+  CollectionNode,
   EnvVariable,
   HistoryEntry,
   HttpRequestConfig,
+  RequestKind,
   ResponseResult,
   ScriptContext,
+  ToolsSettings,
 } from '@shared/development/api-tester/types'
 import { appendHistory, exchangeOAuthToken } from './api'
 import { executeRequest, RelayClientError } from './lib/relay-client'
-import { runPreScript, runTests } from './lib/script-sandbox'
+import { runPreScript, runTests, type TestsResult } from './lib/script-sandbox'
 import type { ScriptLog } from './lib/script-vm'
 import { activeVariables, variableRecord, type Variable } from './lib/variables'
 import { mergeResponseCookies } from './lib/cookies'
@@ -167,19 +170,136 @@ export function cancelActiveRequest(tabId: string): void {
   cancelRequest(tabId)
 }
 
+/**
+ * One node's whole pipeline: pre-request script, OAuth refresh, the relay call, the cookie jar and the
+ * test script.
+ *
+ * Both the single send and the collection runner go through here. A runner that assembled its own
+ * pipeline silently skipped the OAuth refresh, the history entry and `lastStatus`, so a run could fail
+ * on an expired token and leave no trace of what it did.
+ */
+export type NodePipelineOutcome =
+  | { kind: 'preScriptError'; error: string; logs: ScriptLog[]; logsTruncated: boolean }
+  | {
+      kind: 'done'
+      request: HttpRequestConfig
+      result: ResponseResult
+      tests: TestsResult | null
+      environment: Record<string, string>
+      variables: Variable[]
+      logs: ScriptLog[]
+      logsTruncated: boolean
+    }
+
+export async function runNodePipeline(
+  store: typeof useApiTesterStore,
+  node: CollectionNode,
+  input: {
+    environment: Record<string, string>
+    variables: Variable[]
+    signal: AbortSignal
+    settings: ToolsSettings
+  },
+): Promise<NodePipelineOutcome> {
+  let environment = input.environment
+  let variables = input.variables
+  let request = node.request!
+  let logs: ScriptLog[] = []
+  let logsTruncated = false
+
+  if (node.preScript?.trim()) {
+    const pre = await runPreScript(node.preScript, contextFor(environment, {
+      method: request.method,
+      url: request.url,
+      headers: request.headers,
+      params: request.params,
+      body: request.body,
+    }))
+    if (pre.error) return { kind: 'preScriptError', error: pre.error, logs: pre.logs, logsTruncated: pre.logsTruncated }
+    logs = pre.logs
+    logsTruncated = pre.logsTruncated
+    request = { ...request, headers: pre.headers ?? request.headers, params: pre.params ?? request.params }
+    variables = [
+      ...variables.filter((variable) => !(variable.key in pre.variables) && !(variable.key in pre.env)),
+      ...Object.entries(pre.variables).map(([key, value]) => ({ key, value, enabled: true })),
+      ...Object.entries(pre.env).map(([key, value]) => ({ key, value, enabled: true })),
+    ]
+    applyEnvironmentChanges(store, pre)
+    environment = pre.env
+  }
+
+  request = await refreshExpiredOAuth(store, node.id, request)
+
+  let result = await executeRequest(request, {
+    variables,
+    followRedirects: input.settings.followRedirects,
+    timeoutMs: input.settings.timeoutMs,
+    kind: (node.kind ?? 'rest') as RequestKind,
+    cookies: store.getState().state.cookies ?? [],
+    signal: input.signal,
+  })
+  if (result.error === 'request_timeout') result = { ...result, error: t('development.apitester.request_timeout', { ms: input.settings.timeoutMs }) }
+  else if (result.error) {
+    const key = TRANSPORT_ERROR_KEYS[result.error]
+    if (key) result = { ...result, error: t(key) }
+  }
+  if (result.cookies && result.cookies.length > 0) {
+    store.getState().patchState((state) => ({
+      ...state,
+      cookies: mergeResponseCookies(state.cookies ?? [], result),
+    }))
+  }
+
+  let tests: TestsResult | null = null
+  if (node.tests?.trim()) {
+    const headers: Record<string, string> = {}
+    for (const header of result.headers) headers[header.key] = header.value
+    tests = await runTests(
+      node.tests,
+      contextFor(
+        environment,
+        { method: request.method, url: request.url, headers: request.headers, params: request.params, body: request.body },
+        {
+          status: result.status,
+          statusText: result.statusText,
+          headers,
+          body: result.body,
+          durationMs: result.durationMs,
+          sizeBytes: result.sizeBytes,
+        },
+      ),
+    )
+    applyEnvironmentChanges(store, tests)
+    environment = tests.env
+  }
+
+  return { kind: 'done', request, result, tests, environment, variables, logs, logsTruncated }
+}
+
+/** Appends the history entry the send produced, locally first and then on the server. */
+export function recordHistory(node: CollectionNode, request: HttpRequestConfig, result: ResponseResult): void {
+  const store = useApiTesterStore
+  const entry = historyEntry(node, request, (node.kind ?? 'rest') as HistoryEntry['kind'], result)
+  store.getState().appendHistoryLocal(entry)
+  void appendHistory(store.getState().activeWorkspaceId, entry)
+    .then(() => {
+      historyFailureNotified = false
+    })
+    .catch((error) => {
+      console.warn('[inkstone] API Tester history could not be saved', error)
+      if (historyFailureNotified) return
+      historyFailureNotified = true
+      useUi.getState().toast({ title: t('development.apitester.history_save_failed'), tone: 'danger' })
+    })
+}
+
 export async function sendActiveRequest(): Promise<void> {
   const store = useApiTesterStore
   const snapshot = store.getState()
   const node = snapshot.state.nodes.find((entry) => entry.id === snapshot.activeId)
   if (!node || !node.request || node.kind === 'websocket') return
   const tabId = node.id
-  const kind = (node.kind ?? 'rest') as HistoryEntry['kind']
   const baseVariables = activeVariables(snapshot.state)
-  let environment = variableRecord(baseVariables)
-  let request = node.request
-  let variables: Variable[] = baseVariables
-  let scriptLogs: ScriptLog[] = []
-  let logsTruncated = false
 
   // A send replaces whatever that tab was doing, including a request still in its pre-script phase.
   discardRequest(tabId)
@@ -188,21 +308,17 @@ export async function sendActiveRequest(): Promise<void> {
   store.getState().setResult(tabId, null)
   store.getState().setTestResults(tabId, null)
 
-  if (node.preScript?.trim()) {
-    const context = contextFor(environment, {
-      method: request.method,
-      url: request.url,
-      headers: request.headers,
-      params: request.params,
-      body: request.body,
+  try {
+    const outcome = await runNodePipeline(store, node, {
+      environment: variableRecord(baseVariables),
+      variables: baseVariables,
+      signal: controller.signal,
+      settings: snapshot.state.settings,
     })
-    const pre = await runPreScript(node.preScript, context)
     if (!isCurrentRequest(tabId, controller)) return
-    if (controller.signal.aborted) {
-      if (endRequest(tabId, controller)) store.getState().setTabLoading(tabId, false)
-      return
-    }
-    if (pre.error) {
+    if (controller.signal.aborted) return
+
+    if (outcome.kind === 'preScriptError') {
       store.getState().setResult(tabId, {
         status: 0,
         statusText: 'Pre-script Error',
@@ -212,104 +328,33 @@ export async function sendActiveRequest(): Promise<void> {
         durationMs: 0,
         body: '',
         redirected: false,
-        url: request.url,
-        error: t('development.apitester.pre_script_error', { msg: pre.error }),
+        url: node.request.url,
+        error: t('development.apitester.pre_script_error', { msg: outcome.error }),
       })
       // The pre-script never reached the request, but whatever it logged is still the only clue about
       // why, so it belongs in the response panel rather than being dropped with the early return.
       store.getState().setTestResults(tabId, {
         results: [],
-        error: pre.error,
-        logs: pre.logs,
-        logsTruncated: pre.logsTruncated,
+        error: outcome.error,
+        logs: outcome.logs,
+        logsTruncated: outcome.logsTruncated,
       })
-      if (endRequest(tabId, controller)) store.getState().setTabLoading(tabId, false)
       return
     }
-    scriptLogs = pre.logs
-    logsTruncated = pre.logsTruncated
-    request = { ...request, headers: pre.headers ?? request.headers, params: pre.params ?? request.params }
-    variables = [
-      ...baseVariables.filter((variable) => !(variable.key in pre.variables) && !(variable.key in pre.env)),
-      ...Object.entries(pre.variables).map(([key, value]) => ({ key, value, enabled: true })),
-      ...Object.entries(pre.env).map(([key, value]) => ({ key, value, enabled: true })),
-    ]
-    applyEnvironmentChanges(store, pre)
-    environment = pre.env
-  }
 
-  request = await refreshExpiredOAuth(store, tabId, request)
-  if (!isCurrentRequest(tabId, controller)) return
-  if (controller.signal.aborted) {
-    if (endRequest(tabId, controller)) store.getState().setTabLoading(tabId, false)
-    return
-  }
-
-  try {
-    let result = await executeRequest(request, {
-      variables,
-      followRedirects: snapshot.state.settings.followRedirects,
-      timeoutMs: snapshot.state.settings.timeoutMs,
-      kind,
-      cookies: snapshot.state.cookies ?? [],
-      signal: controller.signal,
-    })
-    if (result.error === 'request_timeout') result = { ...result, error: t('development.apitester.request_timeout', { ms: snapshot.state.settings.timeoutMs }) }
-    else if (result.error) {
-      const key = TRANSPORT_ERROR_KEYS[result.error]
-      if (key) result = { ...result, error: t(key) }
-    }
-    if (!isCurrentRequest(tabId, controller)) return
-    store.getState().setResult(tabId, result)
-    if (result.cookies && result.cookies.length > 0) {
-      store.getState().patchState((state) => ({
-        ...state,
-        cookies: mergeResponseCookies(state.cookies ?? [], result),
-      }))
-    }
-    store.getState().updateNode(tabId, { lastStatus: result.status })
-
-    if (node.tests?.trim()) {
-      const headers: Record<string, string> = {}
-      for (const header of result.headers) headers[header.key] = header.value
-      const tests = await runTests(
-        node.tests,
-        contextFor(
-          environment,
-          { method: request.method, url: request.url, headers: request.headers, params: request.params, body: request.body },
-          {
-            status: result.status,
-            statusText: result.statusText,
-            headers,
-            body: result.body,
-            durationMs: result.durationMs,
-            sizeBytes: result.sizeBytes,
-          },
-        ),
-      )
+    store.getState().setResult(tabId, outcome.result)
+    store.getState().updateNode(tabId, { lastStatus: outcome.result.status })
+    if (outcome.tests) {
       store.getState().setTestResults(tabId, {
-        results: tests.results,
-        error: tests.error,
-        logs: [...scriptLogs, ...tests.logs],
-        logsTruncated: logsTruncated || tests.logsTruncated,
+        results: outcome.tests.results,
+        error: outcome.tests.error,
+        logs: [...outcome.logs, ...outcome.tests.logs],
+        logsTruncated: outcome.logsTruncated || outcome.tests.logsTruncated,
       })
-      applyEnvironmentChanges(store, tests)
-    } else if (scriptLogs.length > 0) {
-      store.getState().setTestResults(tabId, { results: [], logs: scriptLogs, logsTruncated })
+    } else if (outcome.logs.length > 0) {
+      store.getState().setTestResults(tabId, { results: [], logs: outcome.logs, logsTruncated: outcome.logsTruncated })
     }
-
-    const entry = historyEntry(node, request, kind, result)
-    store.getState().appendHistoryLocal(entry)
-    void appendHistory(snapshot.activeWorkspaceId, entry)
-      .then(() => {
-        historyFailureNotified = false
-      })
-      .catch((error) => {
-        console.warn('[inkstone] API Tester history could not be saved', error)
-        if (historyFailureNotified) return
-        historyFailureNotified = true
-        useUi.getState().toast({ title: t('development.apitester.history_save_failed'), tone: 'danger' })
-      })
+    recordHistory(node, outcome.request, outcome.result)
   } catch (error) {
     if (!isCurrentRequest(tabId, controller)) return
     const message = error instanceof RelayClientError
@@ -328,7 +373,7 @@ export async function sendActiveRequest(): Promise<void> {
       durationMs: 0,
       body: '',
       redirected: false,
-      url: request.url,
+      url: node.request.url,
       error: message,
     })
   } finally {

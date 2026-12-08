@@ -585,6 +585,7 @@ const allowed = new Map([
     "/** Hand every step straight to a caller that already batches changes into its own gesture. */",
     "/**\n * The one section-title style inside the settings dialog.\n *\n * Pages had grown two: a small tracked label on most of them and a 13px sentence on a few, so the same\n * depth read as two different levels. The label wins because it is what the dialog already uses around\n * the page title; a page that wants a real sub-heading puts it inside a card, where the emphasis is the\n * card's, not the section's.\n */",
     "/**\n * The three widths a settings control may take.\n *\n * Rows used to pick their own — `w-56`, `w-[156px]`, `w-[200px]` — so the right edge of a page was a\n * staircase and a long value was clipped in a page that had room for it. A row now says which of the\n * three it is: a short number, a select, or a path worth reading.\n */",
+    "/**\n   * How tall the field is. `md` is the default everywhere; `sm` is the dense row a list or a toolbar\n   * needs, and it still holds the 44px a finger needs on a phone. A caller that overrides the height\n   * with a bare `h-7` instead loses that floor, because `twMerge` resolves it over this one. Named\n   * `density` rather than `size`, which the native input already uses for its character width.\n   */",
   ]],
   ["src/client/components/overlay-dialog-focus.test.ts", [
     "/**\n * The dialog's caret guard.\n *\n * `useDialogFocus` pulls the caret back when it falls out of a panel — a field that disappears, a\n * primary button that disables itself mid-save. The `focusout` that announces the change arrives\n * *before* the element taking the caret has it, so the restore runs while the document still reports\n * `body`: the guard read every mouse-driven move between fields as a loss and undid it. The page\n * outside a dialog kept focusing normally, which is why the defect looked like \"inputs cannot be\n * clicked\" once every settings form opened a dialog.\n */",
@@ -7267,6 +7268,11 @@ const allowed = new Map([
     "/** The complete tree, used for moves and reordering that must see hidden siblings. */",
     "/** The one row in the tree that answers to Tab; the rest are reached with the arrow keys. */",
   ]],
+  ["src/client/features/development/api-tester/components/CollectionRunner.tsx", [
+    "/** The inflight slot a run registers under, so a workspace switch cancels it like any tab send. */",
+    "// The run reads the store on every step rather than the render-time snapshot: a workspace",
+    "// switch cancels the run through inflight, and settings changed mid-run have to be honoured.",
+  ]],
   ["src/client/features/development/api-tester/components/CollectionsPanel.tsx", [
     "/**\n * The sidebar's callbacks only close/open panes; the panel's real data arrives through its own\n * store subscriptions. A parent re-render from typing in the request editor therefore must not\n * re-render the whole collection tree.\n */",
     "// One row answers to Tab; the rest are reached with the arrow keys. The active request is the",
@@ -7318,6 +7324,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/api-tester/components/TagTree.tsx", [
     "/** Ids of matching tags plus every ancestor, so the filtered tree keeps its paths. */",
+  ]],
+  ["src/client/features/development/api-tester/components/VariableAutocomplete.tsx", [
+    "/** Passed through to the field, so a dense row still keeps the 44px a finger needs. */",
   ]],
   ["src/client/features/development/api-tester/lib/codegen.ts", [
     "// Multi-language HTTP request code generator.",
@@ -7498,6 +7507,8 @@ const allowed = new Map([
     "// The pre-script never reached the request, but whatever it logged is still the only clue about",
     "// why, so it belongs in the response panel rather than being dropped with the early return.",
     "/**\n * Writes what a script asked for into the active environment, and nothing else.\n *\n * The sandbox hands back a whole environment snapshot, and a snapshot that merely lacks a key says\n * nothing: the snapshot only ever holds the enabled variables, so reading absence as a deletion would\n * drop every disabled variable on the first send that runs a script. Only the keys `pm.environment.set`\n * and `pm.environment.unset` named are treated as intent.\n */",
+    "/**\n * One node's whole pipeline: pre-request script, OAuth refresh, the relay call, the cookie jar and the\n * test script.\n *\n * Both the single send and the collection runner go through here. A runner that assembled its own\n * pipeline silently skipped the OAuth refresh, the history entry and `lastStatus`, so a run could fail\n * on an expired token and leave no trace of what it did.\n */",
+    "/** Appends the history entry the send produced, locally first and then on the server. */",
   ]],
   ["src/client/features/development/api-tester/store.ts", [
     "// The workspace may have been switched while the request was in flight.",
@@ -50975,6 +50986,10 @@ const allowed = new Map([
   ]],
   ["tests/development-apitester-sandbox-worker.test.ts", [
     "// The panel's own copy is localized, so the raw reason is asserted where the store keeps it.",
+  ]],
+  ["tests/development-apitester-touch-targets.test.ts", [
+    "/**\n * A field or button that names its own height in a single class loses the mobile floor the shared\n * component carries, because `twMerge` resolves the caller's `h-7` over the base `h-11`. These cases\n * read the source rather than a rendered box: jsdom lays nothing out, so a measured height would be a\n * number this suite invented.\n */",
+    "// A hand-rolled control has to spell the floor itself; a shared one must not be overridden.",
   ]],
   ["tests/development-apitester-url-params.test.ts", [
     "// A table edit normalises the encoding, which is expected; what must survive is the decoded value.",

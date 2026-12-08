@@ -190,7 +190,8 @@ export function TagManagerDialog({
               onKeyDown={(event) => commitOnEnter(event, add)}
               placeholder={t('development.apitester.tag_name_placeholder')}
               aria-label={t('development.apitester.tag_name_placeholder')}
-              className="h-8 min-w-[140px] flex-1 text-[length:var(--text-12)]"
+              density="sm"
+              className="min-w-[140px] flex-1 text-[length:var(--text-12)]"
             />
             <button
               ref={parentRef}
@@ -199,7 +200,7 @@ export function TagManagerDialog({
               aria-haspopup="menu"
               aria-expanded={parentOpen}
               onClick={() => setParentOpen((value) => !value)}
-              className="inline-flex h-8 max-w-[220px] shrink-0 items-center gap-1 rounded-[var(--r-md)] border border-[var(--border-default)] px-2 text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              className="inline-flex h-11 max-w-[220px] shrink-0 items-center gap-1 rounded-[var(--r-md)] border border-[var(--border-default)] px-2 text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:h-8"
             >
               <span className="min-w-0 truncate">{parentId ? tagPath(tags, parentId) : t('development.apitester.top_level_tag')}</span>
               <ChevronDown size={12} className="shrink-0 opacity-60" />
@@ -253,7 +254,8 @@ export function TagManagerDialog({
                           if (event.key === 'Escape') setEditingId(null)
                         }}
                         aria-label={t('development.apitester.rename')}
-                        className="h-7 min-w-[120px] flex-1 text-[length:var(--text-12)]"
+                        density="sm"
+                        className="min-w-[120px] flex-1 text-[length:var(--text-12)]"
                       />
                       <ColorSwatches value={editColor} onChange={setEditColor} compact />
                       <IconButton size="xs" label={t('development.apitester.rename')} onClick={saveEdit}>

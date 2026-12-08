@@ -202,7 +202,8 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
           <Input
             id={`${id}-auth-url`}
             value={config.authUrl}
-            className="h-8 font-mono text-[length:var(--text-12)]"
+            density="sm"
+ className="text-[length:var(--text-12)]"
             onChange={(event) => update({ authUrl: event.target.value })}
           />
         </div>
@@ -213,7 +214,8 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
           <Input
             id={`${id}-token-url`}
             value={config.tokenUrl}
-            className="h-8 font-mono text-[length:var(--text-12)]"
+            density="sm"
+ className="text-[length:var(--text-12)]"
             onChange={(event) => update({ tokenUrl: event.target.value })}
           />
         </div>
@@ -224,7 +226,8 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
           <Input
             id={`${id}-client-id`}
             value={config.clientId}
-            className="h-8 font-mono text-[length:var(--text-12)]"
+            density="sm"
+ className="text-[length:var(--text-12)]"
             onChange={(event) => update({ clientId: event.target.value })}
           />
         </div>
@@ -236,7 +239,8 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
             id={`${id}-client-secret`}
             value={config.clientSecret}
             type={showSecret ? 'text' : 'password'}
-            className="h-8 font-mono text-[length:var(--text-12)]"
+            density="sm"
+ className="text-[length:var(--text-12)]"
             onChange={(event) => update({ clientSecret: event.target.value })}
           />
         </div>
@@ -247,7 +251,8 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
         <Input
           aria-label={t('development.apitester.scope')}
           value={config.scope}
-          className="h-8 font-mono text-[length:var(--text-12)]"
+          density="sm"
+ className="text-[length:var(--text-12)]"
           onChange={(event) => update({ scope: event.target.value })}
         />,
       )}
@@ -281,7 +286,8 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
           <Input
             id={`${id}-callback`}
             value={callbackUrl}
-            className="h-8 min-w-0 flex-1 font-mono text-[length:var(--text-12)]"
+            density="sm"
+ className="text-[length:var(--text-12)]"
             onChange={(event) => setCallbackUrl(event.target.value)}
           />
           <Button
