@@ -29,6 +29,7 @@ export class StateSaver {
   private pending = false
   private editEpoch = 0
   private activeSave: Promise<void> | null = null
+  private keepaliveIssued = false
 
   constructor(private readonly options: StateSaverOptions) {}
 
@@ -219,8 +220,17 @@ export class StateSaver {
         body: json,
         credentials: 'same-origin',
       })
+      // The answer arrives after the page is gone, so the revision cannot be learned here. A page
+      // restored from bfcache has to ask the server again before it writes, or the next save carries
+      // a revision the server has already moved past and only a destructive reload is left.
+      this.keepaliveIssued = true
     } catch (error) {
       console.warn('[inkstone] API Tester keepalive save failed', error)
     }
+  }
+
+  /** Whether a keepalive write went out, so a bfcache restore knows to re-read the revision. */
+  tookKeepaliveWrite(): boolean {
+    return this.keepaliveIssued
   }
 }

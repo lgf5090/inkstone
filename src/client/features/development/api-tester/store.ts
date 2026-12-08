@@ -117,6 +117,29 @@ function installPagehide(): void {
   if (pagehideInstalled || typeof window === 'undefined') return
   pagehideInstalled = true
   window.addEventListener('pagehide', flushBeforeLeaving)
+  // A page restored from bfcache never saw the answer to its keepalive write, so the revision it
+  // holds may be one the server has already moved past. Reading the revision back is the only way to
+  // avoid turning the next save into a conflict whose only exit is discarding the reader's work.
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted || !saver?.tookKeepaliveWrite()) return
+    void resyncRevision()
+  })
+}
+
+async function resyncRevision(): Promise<void> {
+  const activeSaver = saver
+  if (!activeSaver) return
+  const workspaceId = useApiTesterStore.getState().activeWorkspaceId
+  if (!workspaceId) return
+  try {
+    const response = await api.getState(workspaceId)
+    activeSaver.setRev(response.rev)
+  } catch (error) {
+    // Without the revision nothing can be written safely, so stop rather than guess and overwrite.
+    console.warn('[inkstone] API Tester revision could not be re-read after a restore', error)
+    activeSaver.block()
+    useApiTesterStore.setState({ conflict: true, saving: false })
+  }
 }
 
 export const useApiTesterStore = create<ApiTesterStore>((set, get) => {

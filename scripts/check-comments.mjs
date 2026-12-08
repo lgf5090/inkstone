@@ -7501,6 +7501,10 @@ const allowed = new Map([
     "// An edit made while this PUT was in flight is newer than the snapshot we sent. Keeping the",
     "// dirty flag guarantees the next close/flush still writes it instead of silently dropping it.",
     "/**\n   * The pair every write is built from, or `null` when there is nothing safe to write.\n   *\n   * A state that belongs to another workspace must never go out under this one's id: a load that\n   * failed leaves the previous workspace in the store, and writing it would replace the target\n   * workspace with data the reader never opened there.\n   */",
+    "// The answer arrives after the page is gone, so the revision cannot be learned here. A page",
+    "// restored from bfcache has to ask the server again before it writes, or the next save carries",
+    "// a revision the server has already moved past and only a destructive reload is left.",
+    "/** Whether a keepalive write went out, so a bfcache restore knows to re-read the revision. */",
   ]],
   ["src/client/features/development/api-tester/send.ts", [
     "/** One toast per outage, not one per request: a failing history endpoint would otherwise shout every send. */",
@@ -7521,6 +7525,10 @@ const allowed = new Map([
     "// `loadWorkspace` commits the id together with the state it loaded, so a failure here leaves the",
     "// reader on the workspace they were already using instead of pairing one workspace's id with",
     "// another's state.",
+    "// A page restored from bfcache never saw the answer to its keepalive write, so the revision it",
+    "// holds may be one the server has already moved past. Reading the revision back is the only way to",
+    "// avoid turning the next save into a conflict whose only exit is discarding the reader's work.",
+    "// Without the revision nothing can be written safely, so stop rather than guess and overwrite.",
   ]],
   ["src/client/features/development/api-tester/ws-session.ts", [
     "/**\n * Socket sessions outlive the panel that shows them.\n *\n * A tab switch unmounts the panel but must not drop the connection or the transcript: the node id\n * owns both, so coming back shows the same conversation and the socket is closed only on an explicit\n * disconnect, a deleted node, or leaving the module.\n */",
@@ -50964,6 +50972,11 @@ const allowed = new Map([
     "// Public by slug, and the link is the capability: a reader who is not signed in has no account to",
     "// lead the key with. Minted by `newSlug()` (worker/lib/id.ts), the same unguessable 20-character",
     "// generator the note and conversation shares were verified on; management binds user_id.",
+  ]],
+  ["tests/development-apitester-bfcache-restore.test.ts", [
+    "// The page hides with an unsaved edit, so a keepalive write goes out.",
+    "// The server moved to rev 4 and the page comes back.",
+    "// The next save must carry the revision the server actually has.",
   ]],
   ["tests/development-apitester-environment-changes.test.ts", [
     "// The snapshot still carries every enabled key, which is exactly why absence cannot mean deletion.",
