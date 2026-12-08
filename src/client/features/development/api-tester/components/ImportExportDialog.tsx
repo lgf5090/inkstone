@@ -12,6 +12,7 @@ import { formatBytes } from '../../../../lib/time'
 import { fetchFileText, fileUrl, listFiles, uploadText } from '../api'
 import { deleteUploadedFile } from '../lib/uploads'
 import { detectImportFormat, importState, toPostmanCollection } from '../lib/importers'
+import { datedJsonName, downloadBlob, downloadJson } from '../lib/download'
 import { useApiTesterStore } from '../store'
 
 const TEXT_FILE_KINDS = new Set(['json', 'txt', 'csv', 'xml', 'html'])
@@ -57,27 +58,11 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
   }, [open])
 
   const download = () => {
-    const blob = new Blob([exportJson], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `api-tester-${new Date().toISOString().slice(0, 10)}.json`
-    document.body.appendChild(anchor)
-    anchor.click()
-    anchor.remove()
-    URL.revokeObjectURL(url)
+    downloadBlob(datedJsonName('api-tester'), new Blob([exportJson], { type: 'application/json' }))
   }
 
   const downloadPostman = () => {
-    const blob = new Blob([JSON.stringify(toPostmanCollection(useApiTesterStore.getState().state), null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = 'api-tester.postman_collection.json'
-    document.body.appendChild(anchor)
-    anchor.click()
-    anchor.remove()
-    URL.revokeObjectURL(url)
+    downloadJson('api-tester.postman_collection.json', toPostmanCollection(useApiTesterStore.getState().state))
   }
 
   const importText = async (value: string) => {

@@ -10,6 +10,7 @@ import { cn } from '../../../../lib/cn'
 import { useUi } from '../../../../store/ui'
 import { isImeComposing, isEnterKey } from '../../../../lib/ime'
 import { tagColorValue } from '../lib/tag-colors'
+import { ColorSwatches } from './ColorSwatches'
 import { useApiTesterStore } from '../store'
 
 export function WorkspaceManagerDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -78,17 +79,7 @@ export function WorkspaceManagerDialog({ open, onClose }: { open: boolean; onClo
             className="text-[length:var(--text-12)]"
           />
           <div className="flex shrink-0 items-center gap-1">
-            {WORKSPACE_COLORS.map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-label={value}
-                onClick={() => setColor(value)}
-                className={cn('flex size-6 items-center justify-center rounded-full', color === value && 'ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--bg-base)]')}
-              >
-                <span className="size-3.5 rounded-full" style={{ backgroundColor: tagColorValue(value) ?? undefined }} />
-              </button>
-            ))}
+            <ColorSwatches colors={WORKSPACE_COLORS} value={color} onChange={setColor} />
           </div>
           <Button size="sm" className="gap-1" disabled={!name.trim()} onClick={create}>
             <Plus size={14} /> {t('development.apitester.new_workspace')}

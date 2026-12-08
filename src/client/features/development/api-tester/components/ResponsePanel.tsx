@@ -20,6 +20,7 @@ import { formatBytes } from '../../../../lib/time'
 import { useUi } from '../../../../store/ui'
 import { uploadFile, uploadText } from '../api'
 import { base64ToBytes } from '../lib/relay-client'
+import { downloadBlob } from '../lib/download'
 import { ResponseBody, readResponseBodyShape, type BodyMode } from './ResponseBody'
 import { TimingView } from './TimingView'
 import { TestResultsView } from './TestResultsView'
@@ -152,14 +153,7 @@ export function ResponsePanel({
     const blob = result.bodyB64
       ? new Blob([base64ToBytes(result.bodyB64)], { type: mime })
       : new Blob([result.body], { type: mime })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `response-${result.status}-${Date.now()}.${extensionOf(result)}`
-    document.body.appendChild(anchor)
-    anchor.click()
-    anchor.remove()
-    URL.revokeObjectURL(url)
+    downloadBlob(`response-${result.status}-${Date.now()}.${extensionOf(result)}`, blob)
   }
 
   async function saveToServer() {

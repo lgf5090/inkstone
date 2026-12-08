@@ -4,19 +4,11 @@ import { stateDataOf } from '@shared/development/api-tester/state'
 import { t } from '../../../../lib/i18n'
 import { Button } from '../../../../components/primitives'
 import { confirm } from '../../../../components/overlay'
+import { datedJsonName, downloadJson } from '../lib/download'
 import { useApiTesterStore } from '../store'
 
 function downloadLocalCopy(): void {
-  const state = useApiTesterStore.getState().state
-  const blob = new Blob([JSON.stringify(stateDataOf(state), null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = `api-tester-local-${new Date().toISOString().slice(0, 10)}.json`
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  URL.revokeObjectURL(url)
+  downloadJson(datedJsonName('api-tester-local'), stateDataOf(useApiTesterStore.getState().state))
 }
 
 export function ConflictBanner() {

@@ -7,6 +7,7 @@ import { Checkbox, Input, Textarea } from '../../../../components/form'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { activeVariables, variableRecord, type Variable } from '../lib/variables'
+import { downloadJson } from '../lib/download'
 import { beginRequest, endRequest } from '../lib/inflight'
 import { recordHistory, runNodePipeline } from '../send'
 import { useApiTesterStore } from '../store'
@@ -145,15 +146,7 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 function downloadReport(report: unknown): void {
-  const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = `api-tester-run-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  URL.revokeObjectURL(url)
+  downloadJson(`api-tester-run-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`, report)
 }
 
 export function CollectionRunner({ open, onClose, folder }: { open: boolean; onClose: () => void; folder: CollectionNode | null }) {

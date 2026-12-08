@@ -11,6 +11,7 @@ import { cn } from '../../../../lib/cn'
 import { isImeComposing } from '../../../../lib/ime'
 import { tagPath } from '../lib/variables'
 import { CHART_COLOR_NAMES, tagColorValue } from '../lib/tag-colors'
+import { ColorSwatches } from './ColorSwatches'
 
 /** Descendant count from one children map, so a deep tag tree is walked once per delete. */
 function descendantCount(tags: readonly TagNode[], id: string): number {
@@ -55,38 +56,6 @@ function flattenTags(tags: readonly TagNode[]): TagNode[] {
   }
   for (const root of roots) walk(root)
   return out
-}
-
-function ColorSwatches({
-  value,
-  onChange,
-  compact,
-}: {
-  value: string
-  onChange: (color: string) => void
-  compact?: boolean
-}) {
-  return (
-    <div className={cn('flex max-w-full flex-wrap items-center gap-1', compact && 'max-h-16 w-full overflow-y-auto')}>
-      {CHART_COLOR_NAMES.map((color) => (
-        <button
-          key={color}
-          type="button"
-          aria-label={color}
-          aria-pressed={value === color}
-          title={color}
-          data-color={color}
-          onClick={() => onChange(color)}
-          className={cn(
-            'flex size-6 shrink-0 items-center justify-center rounded-full',
-            value === color && 'ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--bg-base)]',
-          )}
-        >
-          <span className="size-3.5 rounded-full" style={{ backgroundColor: tagColorValue(color) ?? undefined }} />
-        </button>
-      ))}
-    </div>
-  )
 }
 
 export function TagManagerDialog({
@@ -220,7 +189,7 @@ export function TagManagerDialog({
           </div>
           <div className="flex items-start gap-2">
             <span className="shrink-0 pt-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.apitester.color')}</span>
-            <ColorSwatches value={color} onChange={setColor} />
+            <ColorSwatches colors={CHART_COLOR_NAMES} value={color} onChange={setColor} />
           </div>
         </div>
 
@@ -257,7 +226,7 @@ export function TagManagerDialog({
                         density="sm"
                         className="min-w-[120px] flex-1 text-[length:var(--text-12)]"
                       />
-                      <ColorSwatches value={editColor} onChange={setEditColor} compact />
+                      <ColorSwatches colors={CHART_COLOR_NAMES} value={editColor} onChange={setEditColor} compact />
                       <IconButton size="xs" label={t('development.apitester.rename')} onClick={saveEdit}>
                         <Check size={12} />
                       </IconButton>

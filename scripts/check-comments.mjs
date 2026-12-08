@@ -7285,6 +7285,9 @@ const allowed = new Map([
     "// natural one, and the first row actually drawn takes over when it is not — a row inside a collapsed",
     "// folder is in the tree but not on screen, so it cannot hold the caret.",
   ]],
+  ["src/client/features/development/api-tester/components/ColorSwatches.tsx", [
+    "/**\n * The one colour picker the module draws.\n *\n * Workspaces and tags pick from different palettes but render the same swatch row; keeping one\n * component means `aria-pressed`, the ring and the data attribute cannot drift between them.\n */",
+  ]],
   ["src/client/features/development/api-tester/components/ConflictBanner.tsx", [
     "/**\n * The stored copy came from a newer client, so this build can read it but must not write over it.\n *\n * Edits are still allowed in memory — freezing the inputs would make the workspace unusable for the\n * copy-and-export path that is the only way out — but the banner says plainly that they are not saved.\n */",
   ]],
@@ -7353,6 +7356,9 @@ const allowed = new Map([
     "// The panel changes without a page navigation, so the error has to announce itself.",
     "// A send with no test script still produces `testResults` for its console output, so the",
     "// tab needs an answer rather than an empty panel that looks broken.",
+  ]],
+  ["src/client/features/development/api-tester/components/ScriptField.tsx", [
+    "/**\n * The script editor field behind the pre-request, tests and description tabs.\n *\n * Three tabs rendered the same hint-plus-textarea block with the same spell-check and font choices;\n * one component keeps them identical and gives the editor a single place to grow.\n */",
   ]],
   ["src/client/features/development/api-tester/components/TabBar.tsx", [
     "// An imported node id is arbitrary text; an unescaped one closes the selector with a",
@@ -7478,6 +7484,10 @@ const allowed = new Map([
     "// is told to pick the file. Silently sending `@/tmp/a.png` as text looked like it worked.",
     "// No argument: `-O` means \"write the body to a file named after the URL\". Treating it as one",
     "// swallowed the URL that followed and produced a request with no destination.",
+  ]],
+  ["src/client/features/development/api-tester/lib/download.ts", [
+    "/**\n * Handing bytes to the reader as a file.\n *\n * Three surfaces download (a conflict copy, an import/export file, a response body, a run report), and\n * each had grown its own object-URL dance. The one rule that matters is the revoke: without it every\n * download pins the whole blob for the life of the page.\n */",
+    "/** `<name>-YYYY-MM-DD.json`, the shape every API Tester export uses. */",
   ]],
   ["src/client/features/development/api-tester/lib/files.ts", [
     "/** Every uploaded file a request points at, across its body and multipart fields. */",

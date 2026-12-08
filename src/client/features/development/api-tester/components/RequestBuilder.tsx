@@ -11,7 +11,7 @@ import {
   type KeyValue,
   type TagNode,
 } from '@shared/development/api-tester/types'
-import { Checkbox, Input, Select, Textarea } from '../../../../components/form'
+import { Checkbox, Input, Select } from '../../../../components/form'
 import { Menu, useClickOutside, useEscape, type MenuItem } from '../../../../components/overlay'
 import { Badge, Button } from '../../../../components/primitives'
 import { Tabs } from '../../../../components/tabs'
@@ -27,6 +27,7 @@ import { errorMessage, uploadFile } from '../api'
 import { deleteUploadedFile } from '../lib/uploads'
 import { AuthEditor } from './AuthEditor'
 import { KvEditor } from './KvEditor'
+import { ScriptField } from './ScriptField'
 import { VariableAutocomplete } from './VariableAutocomplete'
 
 type RequestTab = 'params' | 'headers' | 'auth' | 'body' | 'preScript' | 'tests' | 'desc' | 'query' | 'variables'
@@ -624,51 +625,33 @@ export function RequestBuilder({
         )}
 
         {activeTab === 'preScript' && (
-          <div className="space-y-2">
-            <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-              {t('development.apitester.pre_script_hint')}
-            </p>
-            <Textarea
-              value={node.preScript ?? ''}
-              placeholder={t('development.apitester.pre_script_placeholder')}
-              aria-label={t('development.apitester.pre_script')}
-              spellCheck={false}
-              className="min-h-[220px] resize-y font-mono text-[length:var(--text-12)]"
-              onChange={(event) => onChange({ preScript: event.target.value })}
-            />
-          </div>
+          <ScriptField
+            value={node.preScript ?? ''}
+            placeholder={t('development.apitester.pre_script_placeholder')}
+            label={t('development.apitester.pre_script')}
+            hint={t('development.apitester.pre_script_hint')}
+            onChange={(value) => onChange({ preScript: value })}
+          />
         )}
 
         {activeTab === 'tests' && (
-          <div className="space-y-2">
-            <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-              {t('development.apitester.tests_hint')}
-            </p>
-            <Textarea
-              value={node.tests ?? ''}
-              placeholder={t('development.apitester.tests_placeholder')}
-              aria-label={t('development.apitester.tests')}
-              spellCheck={false}
-              className="min-h-[220px] resize-y font-mono text-[length:var(--text-12)]"
-              onChange={(event) => onChange({ tests: event.target.value })}
-            />
-          </div>
+          <ScriptField
+            value={node.tests ?? ''}
+            placeholder={t('development.apitester.tests_placeholder')}
+            label={t('development.apitester.tests')}
+            hint={t('development.apitester.tests_hint')}
+            onChange={(value) => onChange({ tests: value })}
+          />
         )}
 
         {activeTab === 'desc' && (
-          <div className="space-y-2">
-            <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-              {t('development.apitester.desc_hint')}
-            </p>
-            <Textarea
-              value={node.description ?? ''}
-              placeholder={t('development.apitester.desc_placeholder')}
-              aria-label={t('development.apitester.desc')}
-              spellCheck={false}
-              className="min-h-[220px] resize-y font-mono text-[length:var(--text-12)]"
-              onChange={(event) => onChange({ description: event.target.value })}
-            />
-          </div>
+          <ScriptField
+            value={node.description ?? ''}
+            placeholder={t('development.apitester.desc_placeholder')}
+            label={t('development.apitester.desc')}
+            hint={t('development.apitester.desc_hint')}
+            onChange={(value) => onChange({ description: value })}
+          />
         )}
       </div>
     </div>
