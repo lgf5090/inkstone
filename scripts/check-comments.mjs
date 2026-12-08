@@ -7289,6 +7289,8 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/api-tester/components/HistoryDialog.tsx", [
     "// History no longer rides along with the workspace state: it is read when the dialog needs it.",
+    "// The stored row had its credentials removed on the way in, so say so rather than hand back a",
+    "// request that silently will not authenticate.",
   ]],
   ["src/client/features/development/api-tester/components/KvEditor.tsx", [
     "/** form-data fields may point at an uploaded file instead of a text value. */",
@@ -7509,6 +7511,8 @@ const allowed = new Map([
     "/**\n * Writes what a script asked for into the active environment, and nothing else.\n *\n * The sandbox hands back a whole environment snapshot, and a snapshot that merely lacks a key says\n * nothing: the snapshot only ever holds the enabled variables, so reading absence as a deletion would\n * drop every disabled variable on the first send that runs a script. Only the keys `pm.environment.set`\n * and `pm.environment.unset` named are treated as intent.\n */",
     "/**\n * One node's whole pipeline: pre-request script, OAuth refresh, the relay call, the cookie jar and the\n * test script.\n *\n * Both the single send and the collection runner go through here. A runner that assembled its own\n * pipeline silently skipped the OAuth refresh, the history entry and `lastStatus`, so a run could fail\n * on an expired token and leave no trace of what it did.\n */",
     "/** Appends the history entry the send produced, locally first and then on the server. */",
+    "/** Header names whose value is a credential, so a history row keeps the name and drops the secret. */",
+    "/**\n * Strips every credential out of a request before it becomes a history row.\n *\n * History is kept for a hundred sends and has no expiry, and a row is one click away from being\n * restored into a new request — so a token written there is a token stored twice, in a place nobody\n * thinks of as a secret. The shape stays intact so a restored request is still a request; only the\n * values a reader has to type again are gone, and the restore dialog says so.\n */",
   ]],
   ["src/client/features/development/api-tester/store.ts", [
     "// The workspace may have been switched while the request was in flight.",

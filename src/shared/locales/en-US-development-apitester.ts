@@ -353,6 +353,7 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.workspace_color": "Workspace color",
   "development.apitester.clear_history_confirm": "Clear all request history for this workspace?",
   "development.apitester.history_hint": "Select an entry to restore it as a new request.",
+  "development.apitester.history_restored_without_credentials": "History keeps no credentials, so the restored request needs its authentication filled in again.",
   "development.apitester.history_save_failed": "History could not be saved",
   "development.apitester.ms": "ms",
   "development.apitester.io.save_to_server": "Save to server files",

@@ -143,7 +143,7 @@ export function KvEditor({
               ariaLabel={`${valuePlaceholder ?? t('development.apitester.key_value')} ${index + 1}`}
               wrapperClassName="min-w-0 flex-1"
               density="sm"
-            className="font-mono text-[length:var(--text-12)]"
+              className="font-mono text-[length:var(--text-12)]"
               onValueChange={(value) => update(item.id, { value })}
             />
           )}

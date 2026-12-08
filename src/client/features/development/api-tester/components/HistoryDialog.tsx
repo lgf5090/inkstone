@@ -55,6 +55,9 @@ export function HistoryDialog({ open, onClose }: { open: boolean; onClose: () =>
       },
       updatedAt: Date.now(),
     })
+    // The stored row had its credentials removed on the way in, so say so rather than hand back a
+    // request that silently will not authenticate.
+    useUi.getState().toast({ title: t('development.apitester.history_restored_without_credentials'), tone: 'warning' })
     onClose()
   }
 
@@ -91,7 +94,7 @@ export function HistoryDialog({ open, onClose }: { open: boolean; onClose: () =>
             aria-label={t('development.apitester.search_history')}
             leading={<Search size={12} aria-hidden="true" />}
             density="sm"
- className="text-[length:var(--text-11-5)]"
+            className="text-[length:var(--text-11-5)]"
           />
         )}
         {historyError ? (

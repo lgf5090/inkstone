@@ -49,7 +49,7 @@ export function AuthEditor({
         aria-label={t('development.apitester.auth')}
         value={auth.type}
         density="sm"
- className="text-[length:var(--text-12)]"
+        className="text-[length:var(--text-12)]"
         onChange={(event) => onChange({ ...auth, type: event.target.value as AuthType })}
       >
         {options.map((option) => (
@@ -70,7 +70,7 @@ export function AuthEditor({
             variables={variables}
             type={secretType}
             density="sm"
- className="text-[length:var(--text-12)]"
+            className="text-[length:var(--text-12)]"
             onValueChange={(token) => onChange({ ...auth, token })}
           />
         </div>
@@ -87,7 +87,7 @@ export function AuthEditor({
               value={auth.username}
               variables={variables}
               density="sm"
- className="text-[length:var(--text-12)]"
+              className="text-[length:var(--text-12)]"
               onValueChange={(username) => onChange({ ...auth, username })}
             />
           </div>
@@ -101,7 +101,7 @@ export function AuthEditor({
               variables={variables}
               type={secretType}
               density="sm"
- className="text-[length:var(--text-12)]"
+              className="text-[length:var(--text-12)]"
               onValueChange={(password) => onChange({ ...auth, password })}
             />
           </div>
@@ -119,7 +119,7 @@ export function AuthEditor({
               value={auth.keyName}
               variables={variables}
               density="sm"
- className="text-[length:var(--text-12)]"
+              className="text-[length:var(--text-12)]"
               onValueChange={(keyName) => onChange({ ...auth, keyName })}
             />
           </div>
@@ -133,7 +133,7 @@ export function AuthEditor({
               variables={variables}
               type={secretType}
               density="sm"
- className="text-[length:var(--text-12)]"
+              className="text-[length:var(--text-12)]"
               onValueChange={(keyValue) => onChange({ ...auth, keyValue })}
             />
           </div>

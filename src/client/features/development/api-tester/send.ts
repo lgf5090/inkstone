@@ -103,6 +103,38 @@ export function applyEnvironmentChanges(
 /** One toast per outage, not one per request: a failing history endpoint would otherwise shout every send. */
 let historyFailureNotified = false
 
+/** Header names whose value is a credential, so a history row keeps the name and drops the secret. */
+const CREDENTIAL_HEADERS = new Set(['authorization', 'cookie', 'x-api-key', 'x-auth-token', 'proxy-authorization'])
+
+/**
+ * Strips every credential out of a request before it becomes a history row.
+ *
+ * History is kept for a hundred sends and has no expiry, and a row is one click away from being
+ * restored into a new request — so a token written there is a token stored twice, in a place nobody
+ * thinks of as a secret. The shape stays intact so a restored request is still a request; only the
+ * values a reader has to type again are gone, and the restore dialog says so.
+ */
+function redactRequest(request: HttpRequestConfig): HttpRequestConfig {
+  const auth = request.auth
+  return {
+    ...request,
+    headers: request.headers.map((header) => (
+      CREDENTIAL_HEADERS.has(header.key.trim().toLowerCase()) ? { ...header, value: '' } : { ...header }
+    )),
+    params: request.params.map((param) => ({ ...param })),
+    formFields: request.formFields.map((field) => ({ ...field })),
+    auth: {
+      ...auth,
+      token: '',
+      password: '',
+      keyValue: '',
+      oauth2: auth.oauth2
+        ? { ...auth.oauth2, clientSecret: '', accessToken: '', refreshToken: undefined }
+        : undefined,
+    },
+  }
+}
+
 function historyEntry(
   node: { name: string; tags: string[] },
   request: HttpRequestConfig,
@@ -119,12 +151,7 @@ function historyEntry(
     status: result.status,
     durationMs: result.durationMs,
     sizeBytes: result.sizeBytes,
-    request: {
-      ...request,
-      headers: request.headers.map((header) => ({ ...header })),
-      params: request.params.map((param) => ({ ...param })),
-      formFields: request.formFields.map((field) => ({ ...field })),
-    },
+    request: redactRequest(request),
     tags: [...node.tags],
   }
 }

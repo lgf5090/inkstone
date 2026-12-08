@@ -353,6 +353,7 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.workspace_color": "空间颜色",
   "development.apitester.clear_history_confirm": "清空此工作区的全部请求历史？",
   "development.apitester.history_hint": "选择一条记录即可恢复为新请求。",
+  "development.apitester.history_restored_without_credentials": "历史记录不含凭据，恢复后需重新填写认证信息。",
   "development.apitester.history_save_failed": "历史记录保存失败",
   "development.apitester.ms": "毫秒",
   "development.apitester.io.save_to_server": "保存到服务器文件",

@@ -203,7 +203,7 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
             id={`${id}-auth-url`}
             value={config.authUrl}
             density="sm"
- className="text-[length:var(--text-12)]"
+            className="text-[length:var(--text-12)]"
             onChange={(event) => update({ authUrl: event.target.value })}
           />
         </div>
@@ -215,7 +215,7 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
             id={`${id}-token-url`}
             value={config.tokenUrl}
             density="sm"
- className="text-[length:var(--text-12)]"
+            className="text-[length:var(--text-12)]"
             onChange={(event) => update({ tokenUrl: event.target.value })}
           />
         </div>
@@ -227,7 +227,7 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
             id={`${id}-client-id`}
             value={config.clientId}
             density="sm"
- className="text-[length:var(--text-12)]"
+            className="text-[length:var(--text-12)]"
             onChange={(event) => update({ clientId: event.target.value })}
           />
         </div>
@@ -240,7 +240,7 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
             value={config.clientSecret}
             type={showSecret ? 'text' : 'password'}
             density="sm"
- className="text-[length:var(--text-12)]"
+            className="text-[length:var(--text-12)]"
             onChange={(event) => update({ clientSecret: event.target.value })}
           />
         </div>
@@ -252,7 +252,7 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
           aria-label={t('development.apitester.scope')}
           value={config.scope}
           density="sm"
- className="text-[length:var(--text-12)]"
+          className="text-[length:var(--text-12)]"
           onChange={(event) => update({ scope: event.target.value })}
         />,
       )}
@@ -287,7 +287,7 @@ export function OAuth2Editor({ config, onChange }: { config: OAuth2Config; onCha
             id={`${id}-callback`}
             value={callbackUrl}
             density="sm"
- className="text-[length:var(--text-12)]"
+            className="text-[length:var(--text-12)]"
             onChange={(event) => setCallbackUrl(event.target.value)}
           />
           <Button

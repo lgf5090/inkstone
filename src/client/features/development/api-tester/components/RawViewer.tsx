@@ -146,7 +146,7 @@ export function RawViewer({ text }: { text: string }) {
           placeholder={t('development.apitester.search_response')}
           aria-label={t('development.apitester.search_response')}
           density="sm"
- className="text-[length:var(--text-11-5)]"
+          className="text-[length:var(--text-11-5)]"
         />
         <IconButton
           label={t('development.apitester.case_sensitive')}

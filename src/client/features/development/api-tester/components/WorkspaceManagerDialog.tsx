@@ -75,7 +75,7 @@ export function WorkspaceManagerDialog({ open, onClose }: { open: boolean; onClo
             placeholder={t('development.apitester.workspace_name_placeholder')}
             aria-label={t('development.apitester.workspace_name_placeholder')}
             density="sm"
- className="text-[length:var(--text-12)]"
+            className="text-[length:var(--text-12)]"
           />
           <div className="flex shrink-0 items-center gap-1">
             {WORKSPACE_COLORS.map((value) => (
@@ -113,7 +113,7 @@ export function WorkspaceManagerDialog({ open, onClose }: { open: boolean; onClo
                   onBlur={() => setEditingId(null)}
                   autoFocus
                   density="sm"
- className="text-[length:var(--text-12)]"
+                  className="text-[length:var(--text-12)]"
                 />
               ) : (
                 <button
@@ -131,7 +131,7 @@ export function WorkspaceManagerDialog({ open, onClose }: { open: boolean; onClo
                 value={workspace.color}
                 onChange={(event) => void setWorkspaceColor(workspace.id, event.target.value).catch(fail)}
                 density="sm"
- className="text-[length:var(--text-10)] text-[var(--text-secondary)]"
+                className="text-[length:var(--text-10)] text-[var(--text-secondary)]"
               >
                 {WORKSPACE_COLORS.map((value) => <option key={value} value={value}>{value}</option>)}
               </Select>
