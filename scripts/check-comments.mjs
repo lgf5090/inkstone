@@ -7252,6 +7252,7 @@ const allowed = new Map([
     "// surprise. `hasOpenLayer` reads the stack those overlays already keep, so a menu — which is",
     "// `role=\"menu\"`, not `role=\"dialog\"` — is covered too.",
     "/** The start page offers the three request kinds a new workspace can begin with. */",
+    "// Another dialog owns the keyboard; opening a palette behind it would take the caret away.",
   ]],
   ["src/client/features/development/api-tester/components/CodeBlock.tsx", [
     "/**\n * Codegen language ids are product names (`python-requests`, `javascript-fetch`); Prism knows the\n * language underneath them. Anything not listed here is already a Prism alias, and `plaintext` is\n * deliberately absent so it never waits on a grammar load.\n */",
@@ -7291,6 +7292,10 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/api-tester/components/ColorSwatches.tsx", [
     "/**\n * The one colour picker the module draws.\n *\n * Workspaces and tags pick from different palettes but render the same swatch row; keeping one\n * component means `aria-pressed`, the ring and the data attribute cannot drift between them.\n */",
+  ]],
+  ["src/client/features/development/api-tester/components/CommandPalette.tsx", [
+    "/** The keys a reader could press instead, shown at the end of the row. */",
+    "/**\n * The module's actions behind one searchable list.\n *\n * It exists because the shortcuts that matter here do not have free key combinations left: browsers\n * own the ones a reader would expect. Keeping every action in a list that opens the same way means\n * the answer to \"how do I…\" is one keystroke, and a new action is discovered rather than remembered.\n */",
   ]],
   ["src/client/features/development/api-tester/components/ConflictBanner.tsx", [
     "/**\n * The stored copy came from a newer client, so this build can read it but must not write over it.\n *\n * Edits are still allowed in memory — freezing the inputs would make the workspace unusable for the\n * copy-and-export path that is the only way out — but the banner says plainly that they are not saved.\n */",
@@ -7617,6 +7622,7 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/api-tester/lib/shortcut.ts", [
     "/**\n * Cmd/Ctrl+Enter sends the active request from anywhere in the module.\n *\n * The URL field's own Enter handler answers the bare key only, so the two paths cannot both fire\n * for one keystroke. An IME frame is excluded the same way every other bare-key handler here is.\n */",
+    "/**\n * Cmd/Ctrl+K opens the command palette — the single entry point to the shortcuts on offer, so a new\n * action does not need a memorable key combination of its own.\n *\n * The modified key is checked on the letter rather than the layout, and Alt is excluded because on\n * Windows AltGr arrives as Ctrl+Alt (typing `k` on such a layout must not open a palette).\n */",
   ]],
   ["src/client/features/development/api-tester/lib/status-tone.ts", [
     "/**\n * The one place a status code becomes a colour.\n *\n * Four copies of this table had drifted apart: a 3xx was a warning in three of them and neutral in the\n * fourth, and \"no response yet\" (`0`) was red in one. Every reader now asks this function, so a status\n * looks the same in the tree, the tab bar, the response panel and the history list.\n */",
@@ -7635,6 +7641,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/api-tester/lib/uploads.ts", [
     "/**\n * Deletes a server-side upload only when no remaining request still points at it.\n *\n * Duplicating a binary/multipart request copies the file id, so deleting the file from one copy\n * would otherwise break the other.\n */",
+  ]],
+  ["src/client/features/development/api-tester/lib/url-focus.ts", [
+    "/**\n * A request to put the caret in the URL field, sent to whichever composer is on screen.\n *\n * The palette lives above the composer and the field lives below it, so a direct ref would tie the\n * two components together. One window event keeps the palette from knowing how a request is composed.\n */",
   ]],
   ["src/client/features/development/api-tester/lib/url-params.ts", [
     "/**\n * The URL field and the params table are two views of one query string.\n *\n * Keeping them independent is what produced duplicate keys and a rewritten encoding: a reader who\n * pasted `?a=1` and then added an `a` row sent `?a=1&a=1`, and re-serialising the whole query through\n * `URLSearchParams` turned `a=b+c` into `a=b%2Bc` without anyone asking. Here the URL owns the query,\n * the table is derived from it, and a table edit is the only thing that rewrites the query.\n */",

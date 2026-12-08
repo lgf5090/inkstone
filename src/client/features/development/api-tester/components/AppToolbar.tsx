@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Briefcase,
   Columns2,
+  Command,
   Globe,
   History,
   Layers,
@@ -33,10 +34,12 @@ export function AppToolbar({
   compact,
   onOpen,
   onOpenCollections,
+  onOpenPalette,
 }: {
   compact: boolean
   onOpen: (dialog: ToolbarDialog) => void
   onOpenCollections?: () => void
+  onOpenPalette?: () => void
 }) {
   const workspaces = useApiTesterStore((s) => s.workspaces)
   const activeWorkspaceId = useApiTesterStore((s) => s.activeWorkspaceId)
@@ -96,6 +99,9 @@ export function AppToolbar({
   ]
 
   const settingsItems: MenuItem[] = [
+    ...(onOpenPalette
+      ? [{ id: 'palette', label: t('development.apitester.app.command_palette'), icon: <Command size={14} />, combo: 'Ctrl/⌘ K', onSelect: () => { setSettingsOpen(false); onOpenPalette() } }]
+      : []),
     { id: 'workspaces', label: t('development.apitester.toolbar.manage_workspaces'), icon: <Layers size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('workspaces') } },
     { id: 'env', label: t('development.apitester.toolbar.environments'), icon: <Globe size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('env') } },
     { id: 'tags', label: t('development.apitester.toolbar.tags'), icon: <Tag size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('tags') } },

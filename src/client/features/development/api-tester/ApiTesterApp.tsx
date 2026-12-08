@@ -9,7 +9,8 @@ import { Button } from '../../../components/primitives'
 import { Drawer, hasOpenLayer } from '../../../components/overlay'
 import { useApiTesterStore } from './store'
 import { sendActiveRequest } from './send'
-import { isSendShortcut } from './lib/shortcut'
+import { isPaletteShortcut, isSendShortcut } from './lib/shortcut'
+import { requestUrlFocus } from './lib/url-focus'
 import { closeAllWsSessions } from './ws-session'
 import { disposeScriptSandbox } from './lib/script-sandbox'
 import { AppToolbar, type ToolbarDialog } from './components/AppToolbar'
@@ -25,6 +26,7 @@ import { ImportExportDialog } from './components/ImportExportDialog'
 import { MockGeneratorDialog } from './components/MockGeneratorDialog'
 import { TagManagerHost } from './components/TagManagerHost'
 import { CollectionRunner } from './components/CollectionRunner'
+import { CommandPalette, type PaletteAction } from './components/CommandPalette'
 import type { CollectionNode } from '@shared/development/api-tester/types'
 
 const CollectionsPanel = lazy(() =>
@@ -38,6 +40,7 @@ export function ApiTesterApp() {
   const breakpoint = useBreakpoint()
   const compact = breakpoint !== 'desktop'
   const [dialog, setDialog] = useState<ToolbarDialog | null>(null)
+  const [paletteOpen, setPaletteOpen] = useState(false)
   const [collectionsOpen, setCollectionsOpen] = useState(false)
   const [runnerFolder, setRunnerFolder] = useState<CollectionNode | null>(null)
   const [collectionWidth, setCollectionWidth] = useState(() => {
@@ -77,6 +80,13 @@ export function ApiTesterApp() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isPaletteShortcut(event)) {
+        // Another dialog owns the keyboard; opening a palette behind it would take the caret away.
+        if (hasOpenLayer() && !paletteOpen) return
+        event.preventDefault()
+        setPaletteOpen((open) => !open)
+        return
+      }
       if (!isSendShortcut(event)) return
       const store = useApiTesterStore.getState()
       const node = store.state.nodes.find((entry) => entry.id === store.activeId)
@@ -90,7 +100,7 @@ export function ApiTesterApp() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [paletteOpen])
 
   const createRest = () => {
     const node = {
@@ -124,9 +134,35 @@ export function ApiTesterApp() {
     )
   }
 
+  const canSendActive = Boolean(activeNode && activeNode.type === 'request' && activeNode.kind !== 'websocket' && activeNode.request)
+
+  const paletteActions: PaletteAction[] = [
+    { id: 'send', label: t('development.apitester.send'), hint: 'Ctrl/⌘ ↵', disabled: !canSendActive, run: () => { void sendActiveRequest() } },
+    { id: 'focus-url', label: t('development.apitester.app.focus_url'), disabled: !canSendActive, run: () => requestAnimationFrame(requestUrlFocus) },
+    { id: 'new-rest', label: t('development.apitester.new_rest'), run: createRest },
+    { id: 'new-graphql', label: t('development.apitester.new_graphql'), run: () => createRequest('graphql') },
+    { id: 'new-websocket', label: t('development.apitester.new_websocket'), run: () => createRequest('websocket') },
+    { id: 'close-tab', label: t('development.apitester.tabs.close_tab'), disabled: !activeId, run: () => { if (activeId) useApiTesterStore.getState().closeTab(activeId) } },
+    { id: 'close-others', label: t('development.apitester.tabs.close_others'), disabled: !activeId, run: () => { if (activeId) useApiTesterStore.getState().closeOtherTabs(activeId) } },
+    {
+      id: 'toggle-sidebar',
+      label: sidebarCollapsed
+        ? t('development.apitester.toolbar.show_collections')
+        : t('development.apitester.toolbar.hide_collections'),
+      run: () => useApiTesterStore.getState().patchSettings({ sidebarCollapsed: !sidebarCollapsed }),
+    },
+    { id: 'history', label: t('development.apitester.toolbar.history'), run: () => setDialog('history') },
+    { id: 'env', label: t('development.apitester.toolbar.environments'), run: () => setDialog('env') },
+    { id: 'tags', label: t('development.apitester.toolbar.tags'), run: () => setDialog('tags') },
+    { id: 'cookies', label: t('development.apitester.toolbar.cookies'), run: () => setDialog('cookies') },
+    { id: 'mock', label: t('development.apitester.toolbar.mock'), run: () => setDialog('mock') },
+    { id: 'import-export', label: t('development.apitester.toolbar.io'), run: () => setDialog('io') },
+    { id: 'workspaces', label: t('development.apitester.toolbar.manage_workspaces'), run: () => setDialog('workspaces') },
+  ]
+
   return (
     <div data-testid="api-tester-app-root" className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-base)]">
-      <AppToolbar compact={compact} onOpen={setDialog} onOpenCollections={() => setCollectionsOpen(true)} />
+      <AppToolbar compact={compact} onOpen={setDialog} onOpenCollections={() => setCollectionsOpen(true)} onOpenPalette={() => setPaletteOpen(true)} />
       <TabBar
         tabs={tabs}
         activeId={activeId}
@@ -261,6 +297,7 @@ export function ApiTesterApp() {
       <MockGeneratorDialog open={dialog === 'mock'} onClose={() => setDialog(null)} />
       <TagManagerHost open={dialog === 'tags'} onClose={() => setDialog(null)} />
       <CollectionRunner open={runnerFolder !== null} folder={runnerFolder} onClose={() => setRunnerFolder(null)} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={paletteActions} />
     </div>
   )
 }

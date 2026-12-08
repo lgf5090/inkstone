@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Loader2, Play } from 'lucide-react'
 import { TIMEOUT_OPTIONS } from '@shared/development/api-tester/limits'
 import { HTTP_METHODS, type HttpMethod, type HttpRequestConfig } from '@shared/development/api-tester/types'
@@ -8,6 +8,7 @@ import { Button } from '../../../../components/primitives'
 import { cn } from '../../../../lib/cn'
 import { t } from '../../../../lib/i18n'
 import { isImeComposing } from '../../../../lib/ime'
+import { onRequestUrlFocus } from '../lib/url-focus'
 import { VariableAutocomplete, type AutocompleteVariable } from './VariableAutocomplete'
 
 const METHOD_TONE: Record<HttpMethod, string> = {
@@ -43,7 +44,18 @@ export function RequestUrlBar({
   onPaste: (event: React.ClipboardEvent) => void
 }) {
   const methodTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const barRef = useRef<HTMLDivElement | null>(null)
   const [methodOpen, setMethodOpen] = useState(false)
+
+  useEffect(
+    () =>
+      onRequestUrlFocus(() => {
+        const field = barRef.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')
+        field?.focus()
+        field?.select()
+      }),
+    [],
+  )
 
   const handleUrlKeyDown = (event: React.KeyboardEvent) => {
     // The module-level Cmd/Ctrl+Enter handler owns the modified key, so this answers the bare key only.
@@ -62,7 +74,7 @@ export function RequestUrlBar({
   }))
 
   return (
-    <div className="flex shrink-0 items-center gap-1.5 border-b border-[var(--border-subtle)] px-3 py-2">
+    <div ref={barRef} className="flex shrink-0 items-center gap-1.5 border-b border-[var(--border-subtle)] px-3 py-2">
       {!isGraphql && (
         <div className="relative shrink-0">
           <button

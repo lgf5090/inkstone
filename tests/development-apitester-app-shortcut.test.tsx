@@ -75,6 +75,11 @@ function pressSend(container: HTMLElement): void {
   container.ownerDocument.defaultView?.dispatchEvent(event)
 }
 
+function pressPalette(container: HTMLElement): void {
+  const event = new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true, cancelable: true })
+  container.ownerDocument.defaultView?.dispatchEvent(event)
+}
+
 describe('the module-wide send shortcut', () => {
   it('collapses and expands the collections sidebar from the toolbar', async () => {
     // The toggle only exists on the desktop layout, and jsdom's breakpoint is not desktop, so the
@@ -114,5 +119,51 @@ describe('the module-wide send shortcut', () => {
 
     pressSend(container)
     expect(sendMock.sendActiveRequest).not.toHaveBeenCalled()
+  })
+
+  it('opens the command palette with Ctrl+K and filters it', async () => {
+    const container = await renderApp()
+    pressPalette(container)
+    await act(async () => { await Promise.resolve() })
+
+    const dialog = document.querySelector('[role="dialog"]')
+    expect(dialog?.textContent).toContain(t('development.apitester.app.command_palette'))
+    expect(document.querySelector('[data-palette-action="new-rest"]')).toBeTruthy()
+
+    const search = document.querySelector<HTMLInputElement>(
+      `input[aria-label="${t('development.apitester.app.command_palette_search')}"]`,
+    )
+    expect(search).toBeTruthy()
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      setter!.call(search, 'websocket')
+      search!.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(document.querySelector('[data-palette-action="new-rest"]')).toBeNull()
+    expect(document.querySelector('[data-palette-action="new-websocket"]')).toBeTruthy()
+  })
+
+  it('runs the first matching command on Enter', async () => {
+    const container = await renderApp()
+    pressPalette(container)
+    await act(async () => { await Promise.resolve() })
+
+    const search = document.querySelector<HTMLInputElement>(
+      `input[aria-label="${t('development.apitester.app.command_palette_search')}"]`,
+    )
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      setter!.call(search, 'new rest')
+      search!.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      search!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    })
+
+    const created = useApiTesterStore.getState().state.nodes.find(
+      (node) => node.name === t('development.apitester.new_request_name'),
+    )
+    expect(created?.type).toBe('request')
+    expect(document.querySelector('[data-palette-action="new-rest"]')).toBeNull()
   })
 })
