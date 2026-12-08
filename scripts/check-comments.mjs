@@ -42622,6 +42622,12 @@ const allowed = new Map([
   ["src/worker/development/api-tester/schema.ts", [
     "/**\n * One row per live relay socket.\n *\n * The row is inserted when the upgrade is accepted and deleted when the pair closes; `expires_at`\n * is the crash safety net (the same idle window the socket itself honours). Counting these rows is\n * how a single account is kept from parking dozens of long-lived Worker connections.\n */",
   ]],
+  ["src/worker/development/api-tester/store.ts", [
+    "// One conditional INSERT is the quota decision: reading the count first and inserting after would",
+    "// let two concurrent creates both pass the check and leave the reader over the limit.",
+    "// The guard is part of the DELETE: two concurrent deletes of the last two workspaces would both",
+    "// pass a read-then-delete check and leave the reader with none.",
+  ]],
   ["src/worker/development/api-tester/ws.ts", [
     "/** A WebSocket handshake is a header exchange; a target that stalls it must not pin the request. */",
     "/**\n * Headers the relay writes itself or that belong to the connection between hops.\n *\n * A user header with one of these names would fight the handshake the platform is composing, so the\n * ticket route refuses it before anything is encrypted. Header names are case-insensitive.\n */",

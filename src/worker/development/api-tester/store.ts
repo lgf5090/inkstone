@@ -68,27 +68,30 @@ export async function createWorkspace(
   userId: string,
   input: { name: string; color?: string },
 ): Promise<{ workspace: Workspace; workspaces: Workspace[] }> {
-  const existing = await listWorkspaces(db, userId)
-  if (existing.length >= MAX_WORKSPACES) {
-    throw new ApiError(409, 'apitester_workspace_limit', `A workspace limit of ${MAX_WORKSPACES} is in force`)
-  }
   const now = Date.now()
   const id = newApiTesterId()
   const workspace: Workspace = {
     id,
     name: input.name,
     color: input.color || DEFAULT_WORKSPACE_COLOR,
-    sortOrder: existing.length,
+    sortOrder: 0,
     createdAt: now,
   }
-  await db
+  // One conditional INSERT is the quota decision: reading the count first and inserting after would
+  // let two concurrent creates both pass the check and leave the reader over the limit.
+  const inserted = await db
     .prepare(
       `INSERT INTO development_apitester_workspaces (user_id, id, name, color, sort_order, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       SELECT ?1, ?2, ?3, ?4, (SELECT COUNT(*) FROM development_apitester_workspaces WHERE user_id = ?1), ?5, ?5
+        WHERE (SELECT COUNT(*) FROM development_apitester_workspaces WHERE user_id = ?1) < ?6`,
     )
-    .bind(userId, id, workspace.name, workspace.color, workspace.sortOrder, now, now)
+    .bind(userId, id, workspace.name, workspace.color, now, MAX_WORKSPACES)
     .run()
-  return { workspace, workspaces: [...existing, workspace] }
+  if (!inserted.meta.changes) {
+    throw new ApiError(409, 'apitester_workspace_limit', `A workspace limit of ${MAX_WORKSPACES} is in force`)
+  }
+  const existing = await listWorkspaces(db, userId)
+  return { workspace: existing.find((entry) => entry.id === id) ?? workspace, workspaces: existing }
 }
 
 export async function updateWorkspace(
@@ -122,15 +125,24 @@ export async function updateWorkspace(
 }
 
 export async function deleteWorkspace(db: D1Database, userId: string, id: string): Promise<Workspace[]> {
-  const existing = await listWorkspaces(db, userId)
-  if (existing.length <= 1) {
+  // The guard is part of the DELETE: two concurrent deletes of the last two workspaces would both
+  // pass a read-then-delete check and leave the reader with none.
+  const result = await db
+    .prepare(
+      `DELETE FROM development_apitester_workspaces
+        WHERE user_id = ?1 AND id = ?2
+          AND (SELECT COUNT(*) FROM development_apitester_workspaces WHERE user_id = ?1) > 1`,
+    )
+    .bind(userId, id)
+    .run()
+  if (!result.meta.changes) {
+    const existing = await listWorkspaces(db, userId)
+    if (!existing.some((workspace) => workspace.id === id)) throw ApiError.notFound('Workspace not found')
     throw new ApiError(400, 'apitester_last_workspace', 'The last workspace cannot be removed')
   }
-  if (!existing.some((workspace) => workspace.id === id)) throw ApiError.notFound('Workspace not found')
   await db.batch([
     db.prepare('DELETE FROM development_apitester_state WHERE user_id = ? AND workspace_id = ?').bind(userId, id),
     db.prepare('DELETE FROM development_apitester_history WHERE user_id = ? AND workspace_id = ?').bind(userId, id),
-    db.prepare('DELETE FROM development_apitester_workspaces WHERE user_id = ? AND id = ?').bind(userId, id),
   ])
   return listWorkspaces(db, userId)
 }

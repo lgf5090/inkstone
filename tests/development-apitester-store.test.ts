@@ -14,6 +14,7 @@ import {
   updateWorkspace,
 } from '../src/worker/development/api-tester/store'
 import { makeD1 } from './doubles/d1-sqlite'
+import { MAX_WORKSPACES } from '../src/shared/development/api-tester/limits'
 
 const USER = 'user-a'
 const OTHER = 'user-b'
@@ -46,6 +47,22 @@ describe('API Tester workspace store', () => {
     const after = await deleteWorkspace(db, USER, created.workspace.id)
     expect(after).toHaveLength(1)
     await expect(deleteWorkspace(db, USER, after[0]!.id)).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('refuses a create past the workspace limit with one conditional insert', async () => {
+    await ensureDefaultWorkspace(db, USER)
+    for (let index = 1; index < MAX_WORKSPACES; index += 1) {
+      await createWorkspace(db, USER, { name: `W${index}` })
+    }
+    await expect(createWorkspace(db, USER, { name: 'one too many' })).rejects.toMatchObject({ status: 409 })
+    expect(await listWorkspaces(db, USER)).toHaveLength(MAX_WORKSPACES)
+  })
+
+  it('refuses to delete the last workspace and an unknown one', async () => {
+    const [only] = await ensureDefaultWorkspace(db, USER)
+    await expect(deleteWorkspace(db, USER, only!.id)).rejects.toMatchObject({ status: 400 })
+    await expect(deleteWorkspace(db, USER, 'not-a-workspace')).rejects.toMatchObject({ status: 404 })
+    expect(await listWorkspaces(db, USER)).toHaveLength(1)
   })
 
   it('inserts and updates state with revision protection', async () => {
