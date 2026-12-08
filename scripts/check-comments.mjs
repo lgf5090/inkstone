@@ -7292,6 +7292,10 @@ const allowed = new Map([
     "// The stored row had its credentials removed on the way in, so say so rather than hand back a",
     "// request that silently will not authenticate.",
   ]],
+  ["src/client/features/development/api-tester/components/ImportExportDialog.tsx", [
+    "// The dialog stays mounted, so this used to serialise the whole workspace on every keystroke in the",
+    "// request editor. It is only worth building while the dialog is open.",
+  ]],
   ["src/client/features/development/api-tester/components/KvEditor.tsx", [
     "/** form-data fields may point at an uploaded file instead of a text value. */",
   ]],
@@ -50980,6 +50984,9 @@ const allowed = new Map([
   ]],
   ["tests/development-apitester-environment-changes.test.ts", [
     "// The snapshot still carries every enabled key, which is exactly why absence cannot mean deletion.",
+  ]],
+  ["tests/development-apitester-export-cost.test.tsx", [
+    "// Only the store's own bookkeeping may serialise; the workspace dump must not be built.",
   ]],
   ["tests/development-apitester-files.test.ts", [
     "// The object is sealed: an export or a response body routinely carries tokens, and R2 keeps",

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Download, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { normalizeState, stateDataOf } from '@shared/development/api-tester/state'
 import type { ApiTesterFile } from '@shared/development/api-tester/types'
@@ -28,7 +28,12 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
   const [files, setFiles] = useState<ApiTesterFile[]>([])
   const [filesLoading, setFilesLoading] = useState(false)
 
-  const exportJson = JSON.stringify(stateDataOf(state), null, 2)
+  // The dialog stays mounted, so this used to serialise the whole workspace on every keystroke in the
+  // request editor. It is only worth building while the dialog is open.
+  const exportJson = useMemo(
+    () => (open ? JSON.stringify(stateDataOf(state), null, 2) : ''),
+    [open, state],
+  )
 
   const loadFiles = async () => {
     setFilesLoading(true)
