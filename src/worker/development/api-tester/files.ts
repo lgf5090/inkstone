@@ -421,17 +421,25 @@ export async function deleteOwnedFiles(env: Env, userId: string, fileIds: readon
   }
 }
 
-/** The bytes of a file the caller owns, for a relay request body. */
-export async function readOwnedFileBytes(env: Env, userId: string, fileId: string): Promise<Uint8Array> {
+/**
+ * The bytes of a file the caller owns, for a relay request body.
+ *
+ * `budgetBytes` is checked against the recorded size before the object is fetched, so a multipart body
+ * that is already over its ceiling is refused without pulling megabytes out of R2 first.
+ */
+export async function readOwnedFileBytes(env: Env, userId: string, fileId: string, budgetBytes = MAX_FILE_BYTES): Promise<Uint8Array> {
   const bucket = requireBucket(env)
   const row = await findFileRow(env.DB, userId, fileId)
   if (!row || row.expires_at <= Date.now()) throw ApiError.notFound('File not found')
+  if (row.size > budgetBytes) {
+    throw new ApiError(413, 'apitester_file_too_large', `Files are limited to ${budgetBytes} bytes`)
+  }
 
   const object = await bucket.get(row.r2_key)
   if (!object) throw ApiError.notFound('File data is missing')
   const bytes = await openFileBytes(env, row.id, new Uint8Array(await object.arrayBuffer()))
-  if (bytes.byteLength > MAX_FILE_BYTES) {
-    throw new ApiError(413, 'apitester_file_too_large', `Files are limited to ${MAX_FILE_BYTES} bytes`)
+  if (bytes.byteLength > budgetBytes) {
+    throw new ApiError(413, 'apitester_file_too_large', `Files are limited to ${budgetBytes} bytes`)
   }
   return bytes
 }

@@ -154,11 +154,10 @@ async function resolveRequestBody(
     for (const field of input.multipart) {
       if (field.isFile) {
         if (!field.fileId) throw ApiError.badRequest('A multipart file field is missing its file id')
-        const bytes = await readOwnedFileBytes(env, userId, field.fileId)
+        // The remaining ceiling goes in with the read, so an oversized part is refused on its recorded
+        // size instead of after the whole object has been pulled out of R2.
+        const bytes = await readOwnedFileBytes(env, userId, field.fileId, MAX_MULTIPART_BYTES - total)
         total += bytes.byteLength
-        if (total > MAX_MULTIPART_BYTES) {
-          throw new ApiError(413, 'payload_too_large', `Multipart bodies are limited to ${MAX_MULTIPART_BYTES} bytes`)
-        }
         form.append(
           field.key,
           new Blob([bytes], { type: field.contentType || 'application/octet-stream' }),

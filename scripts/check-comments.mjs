@@ -42586,11 +42586,11 @@ const allowed = new Map([
     "/**\n * Drops expired rows and their objects. Cleanup is triggered by the routes that touch the library,\n * and a failure is logged rather than allowed to fail the user's own upload or listing.\n */",
     "// The rows still go: an expired file is unreachable either way, and an object R2 refuses to",
     "// delete now is a lifecycle-rule problem rather than a reason to keep serving it.",
-    "/** The bytes of a file the caller owns, for a relay request body. */",
     "// One conditional INSERT is the quota decision: checking the count and the sum in the same",
     "// statement keeps two concurrent uploads from both passing the old read-then-write check.",
     "/**\n * Seals the bytes an object is stored under, and opens them again.\n *\n * A file can be a workspace export or a response body, both of which routinely carry tokens, and R2\n * keeps them in the clear. The object is sealed here with a key of its own, and only that key goes to\n * the vault — so the vault still sees a tiny request while an eight-megabyte upload is encrypted at\n * rest. The sealed form is `v1~<base64(iv)>~<vault-sealed key>~<base64(ciphertext)>`, so the object\n * carries everything it needs to be opened again and no column has to remember the key.\n */",
     "/**\n * Removes uploaded objects and rows for a workspace that is being deleted. Best effort by design.\n *\n * A state may name thousands of file ids, and one query plus one delete per id is a subrequest\n * budget the request cannot survive. The rows are read and deleted in one statement each, the\n * objects in one R2 call, and the list is capped at what a reader can actually own — anything past\n * the cap expires on its own rather than being chased here.\n */",
+    "/**\n * The bytes of a file the caller owns, for a relay request body.\n *\n * `budgetBytes` is checked against the recorded size before the object is fetched, so a multipart body\n * that is already over its ceiling is refused without pulling megabytes out of R2 first.\n */",
   ]],
   ["src/worker/development/api-tester/oauth.ts", [
     "/** OAuth token endpoints answer quickly; a hung one must not hold the Worker open. */",
@@ -42622,6 +42622,8 @@ const allowed = new Map([
     "// A FormData body owns its boundary; a user-supplied Content-Type would make it unreadable.",
     "// A reader who configured a body on a GET meant to send it. Dropping it silently would answer a",
     "// request they never made, so the relay says so instead.",
+    "// The remaining ceiling goes in with the read, so an oversized part is refused on its recorded",
+    "// size instead of after the whole object has been pulled out of R2.",
   ]],
   ["src/worker/development/api-tester/schema.ts", [
     "/**\n * One row per live relay socket.\n *\n * The row is inserted when the upgrade is accepted and deleted when the pair closes; `expires_at`\n * is the crash safety net (the same idle window the socket itself honours). Counting these rows is\n * how a single account is kept from parking dozens of long-lived Worker connections.\n */",
