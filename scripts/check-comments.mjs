@@ -7415,6 +7415,16 @@ const allowed = new Map([
   ["src/client/features/development/api-tester/lib/files.ts", [
     "/** Every uploaded file a request points at, across its body and multipart fields. */",
   ]],
+  ["src/client/features/development/api-tester/lib/importers.ts", [
+    "/**\n * Readers for the collection formats other clients export.\n *\n * Everything here answers the same two questions — is this file one of the formats we read, and what\n * does it become in this module's own shape — so the dialog can accept a file without asking the\n * reader which client it came from. `normalizeState` still has the last word: whatever a reader\n * produces here is treated as untrusted input on the way in.\n */",
+    "/** A header/query entry in either `{ key, value, disabled }` or `{ name, value }` spelling. */",
+    "/** The query a URL already carries becomes the URL; the table is derived from it at render time. */",
+    "// The raw string already spells the query, so appending the structured list too would send every",
+    "// parameter twice.",
+    "/** Which format a parsed file is, or `null` when it is none of the ones this module reads. */",
+    "/** The module's own state for a parsed file of any supported format. */",
+    "/** A Postman v2.1 collection for the current state, so an export can be opened elsewhere. */",
+  ]],
   ["src/client/features/development/api-tester/lib/inflight.ts", [
     "/** One in-flight controller per tab, so a send in one tab cannot abort a send in another. */",
     "/** Starts a request for a tab, aborting only that tab's earlier request. */",

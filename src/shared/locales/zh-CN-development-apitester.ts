@@ -95,6 +95,7 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.desc_placeholder": "## 用途\n\n简要说明此请求的用途、参数含义、示例响应等。",
   "development.apitester.disconnect": "断开",
   "development.apitester.disconnected": "未连接",
+  "development.apitester.download_postman": "下载 Postman 集合",
   "development.apitester.download_json": "下载 JSON",
   "development.apitester.download_response_title": "下载响应体到文件",
   "development.apitester.drag_to_sort": "拖拽排序",

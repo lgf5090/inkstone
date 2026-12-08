@@ -95,6 +95,7 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.desc_placeholder": "## Purpose\n\nBriefly describe the purpose, parameters and example response.",
   "development.apitester.disconnect": "Disconnect",
   "development.apitester.disconnected": "Disconnected",
+  "development.apitester.download_postman": "Download Postman collection",
   "development.apitester.download_json": "Download JSON",
   "development.apitester.download_response_title": "Download response body",
   "development.apitester.drag_to_sort": "Drag to sort",

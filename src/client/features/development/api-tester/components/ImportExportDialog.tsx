@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, RefreshCw, Trash2, Upload } from 'lucide-react'
-import { normalizeState, stateDataOf } from '@shared/development/api-tester/state'
+import { stateDataOf } from '@shared/development/api-tester/state'
 import type { ApiTesterFile } from '@shared/development/api-tester/types'
 import { Modal, confirm } from '../../../../components/overlay'
 import { Button, IconButton } from '../../../../components/primitives'
@@ -10,6 +10,7 @@ import { useUi } from '../../../../store/ui'
 import { t } from '../../../../lib/i18n'
 import { formatBytes } from '../../../../lib/time'
 import { deleteFile, fetchFileText, fileUrl, listFiles, uploadText } from '../api'
+import { detectImportFormat, importState, toPostmanCollection } from '../lib/importers'
 import { useApiTesterStore } from '../store'
 
 const TEXT_FILE_KINDS = new Set(['json', 'txt', 'csv', 'xml', 'html'])
@@ -66,13 +67,25 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
     URL.revokeObjectURL(url)
   }
 
+  const downloadPostman = () => {
+    const blob = new Blob([JSON.stringify(toPostmanCollection(useApiTesterStore.getState().state), null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = 'api-tester.postman_collection.json'
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    URL.revokeObjectURL(url)
+  }
+
   const importText = async (value: string) => {
     try {
       const parsed = JSON.parse(value) as unknown
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray((parsed as { nodes?: unknown }).nodes)) {
+      if (!detectImportFormat(parsed)) {
         throw new Error(t('development.apitester.invalid_state'))
       }
-      const normalized = normalizeState(parsed, workspaceId)
+      const normalized = importState(parsed, workspaceId)
       const hasScripts = normalized.nodes.some((node) => node.preScript?.trim() || node.tests?.trim())
       if (hasScripts && !scriptWarning) {
         setScriptWarning(true)
@@ -125,6 +138,7 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="secondary" className="gap-1" onClick={download}><Download size={13} /> {t('development.apitester.download_json')}</Button>
+          <Button size="sm" variant="ghost" className="gap-1" onClick={downloadPostman}><Download size={13} /> {t('development.apitester.download_postman')}</Button>
           <CopyButton text={exportJson} label={t('development.apitester.common.copy')} toastMessage={t('development.apitester.copied_to_clipboard')} className="px-2" />
           <Button size="sm" variant="ghost" className="gap-1" onClick={() => void saveToServer()}><Upload size={13} /> {t('development.apitester.io.save_to_server')}</Button>
         </div>
