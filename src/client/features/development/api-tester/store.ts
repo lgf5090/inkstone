@@ -23,7 +23,7 @@ import { StateSaver } from './persistence'
 import type { ScriptLog } from './lib/script-vm'
 import { closeAllWsSessions, closeWsSession } from './ws-session'
 import { cancelAllRequests, discardRequest } from './lib/inflight'
-import { canMove, duplicateSubtree, reordered, subtreeIds, tagDescendantIds } from './lib/tree'
+import { canMove, childrenOf, duplicateSubtree, reordered, subtreeIds, tagDescendantIds } from './lib/tree'
 import { fileIdsOfNode, fileIdReferencedByOtherNodes } from './lib/files'
 
 const LAST_WORKSPACE_KEY = 'inkstone.development.api-tester.last-workspace'
@@ -147,6 +147,18 @@ async function resyncRevision(): Promise<void> {
 
 export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
   const markDirty = () => saver?.markDirty()
+
+  /**
+   * Rewrites one parent's children to a dense `1..n`.
+   *
+   * Deleting or moving a node leaves a hole in the parent it left; the tree only sorts by `order`, so
+   * a hole is harmless until the next copy or insert reuses the number. Renumbering at the edit keeps
+   * the invariant instead of repairing it on every load.
+   */
+  const renumberSiblings = (parentId: string | null) => {
+    const ids = childrenOf(get().state.nodes, parentId).map((node) => node.id)
+    get().reorderNodes(parentId, ids)
+  }
 
   const ensureSaver = () => {
     if (saver) return saver
@@ -337,12 +349,15 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
     },
 
     addNode: (node) => {
-      get().patchState((state) => ({ ...state, nodes: [...state.nodes, node] }))
+      const siblings = get().state.nodes.filter((entry) => entry.parentId === node.parentId)
+      const order = siblings.reduce((max, entry) => Math.max(max, entry.order), 0) + 1
+      get().patchState((state) => ({ ...state, nodes: [...state.nodes, { ...node, order }] }))
       if (node.type === 'request') get().openTab(node.id)
     },
 
     deleteNode: (id) => {
       const before = get().state.nodes
+      const removedParentId = before.find((node) => node.id === id)?.parentId ?? null
       const removed = subtreeIds(before, id)
       const removedFileIds = new Set<string>()
       for (const node of before) {
@@ -368,6 +383,7 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
           })
         }
       }
+      renumberSiblings(removedParentId)
     },
 
     duplicateNode: (id, suffix) => {
@@ -381,8 +397,11 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
     moveNode: (id, parentId) => {
       const nodes = get().state.nodes
       if (!canMove(nodes, id, parentId)) return
+      const sourceParentId = nodes.find((node) => node.id === id)?.parentId ?? null
       const order = nodes.filter((node) => node.parentId === parentId).reduce((max, node) => Math.max(max, node.order), 0) + 1
       get().updateNode(id, { parentId, order })
+      if (sourceParentId !== parentId) renumberSiblings(sourceParentId)
+      renumberSiblings(parentId)
     },
 
     reorderNodes: (parentId, orderedIds) => {

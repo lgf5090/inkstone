@@ -324,6 +324,19 @@ describe('CollectionsPanel', () => {
     expect(useApiTesterStore.getState().state.nodes.find((node) => node.id === 'req-health')?.parentId).toBe('folder-products')
   })
 
+  it('duplicates a folder with its whole subtree from the menu', () => {
+    installState()
+    const { container } = mount()
+
+    click(container.querySelector(`[data-node-id="folder-products"] button[aria-label="${t('development.apitester.more_actions')}"]`))
+    click(menuItem(t('development.apitester.duplicate')) ?? null)
+
+    const nodes = useApiTesterStore.getState().state.nodes
+    const copy = nodes.find((node) => node.name === `Products ${t('development.apitester.copy_suffix')}`)
+    expect(copy?.type).toBe('folder')
+    expect(nodes.find((node) => node.parentId === copy?.id)?.name).toBe('List users')
+  })
+
   it('selects a request and closes the compact drawer', () => {
     installState()
     const { container, onRequestClose } = mount(true)

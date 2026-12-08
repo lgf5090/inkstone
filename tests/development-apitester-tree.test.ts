@@ -36,6 +36,20 @@ describe('API Tester collection tree', () => {
     expect(copies[2]?.parentId).toBe(copies[0]?.id)
   })
 
+  it('places a duplicated subtree after its siblings with dense orders', () => {
+    const nodes = [
+      node('folder', null, 'folder', { order: 1 }),
+      node('one', 'folder', 'request', { order: 1 }),
+      node('two', 'folder', 'request', { order: 2 }),
+      node('last', null, 'request', { order: 2 }),
+    ]
+    const copies = duplicateSubtree(nodes, 'folder', 'copy')
+    const [rootCopy, firstChild, secondChild] = copies
+    expect(rootCopy?.order).toBe(3)
+    expect(firstChild?.order).toBe(1)
+    expect(secondChild?.order).toBe(2)
+  })
+
   it('reorders only the named siblings', () => {
     const next = reordered(NODES, 'folder', ['b', 'a'])
     expect(next.find((entry) => entry.id === 'b')?.order).toBe(1)

@@ -7499,6 +7499,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/api-tester/lib/tree.ts", [
     "/**\n * The subset of node state the collection sidebar draws.\n *\n * Typing in a request body replaces the node object and the nodes array, but nothing the tree shows\n * changes. Returning the previous array keeps Zustand from re-rendering the whole sidebar on every\n * keystroke; structural edits still produce a new array.\n */",
+    "// Each parent keeps a running counter seeded from the highest order it already holds, so a copied",
+    "// folder lands after its siblings and its children keep the order they had. A single `Date.now()`",
+    "// for every copy made siblings tie and depend on array position.",
   ]],
   ["src/client/features/development/api-tester/lib/uploads.ts", [
     "/**\n * Deletes a server-side upload only when no remaining request still points at it.\n *\n * Duplicating a binary/multipart request copies the file id, so deleting the file from one copy\n * would otherwise break the other.\n */",
@@ -7570,6 +7573,7 @@ const allowed = new Map([
     "// live connection counting against the account's ceiling with nothing on screen to close it.",
     "// The revision the server holds now is the only safe base for the local copy; without reading",
     "// it back, \"keep mine\" would just be the same conflict again.",
+    "/**\n   * Rewrites one parent's children to a dense `1..n`.\n   *\n   * Deleting or moving a node leaves a hole in the parent it left; the tree only sorts by `order`, so\n   * a hole is harmless until the next copy or insert reuses the number. Renumbering at the edit keeps\n   * the invariant instead of repairing it on every load.\n   */",
   ]],
   ["src/client/features/development/api-tester/ws-session.ts", [
     "/**\n * Socket sessions outlive the panel that shows them.\n *\n * A tab switch unmounts the panel but must not drop the connection or the transcript: the node id\n * owns both, so coming back shows the same conversation and the socket is closed only on an explicit\n * disconnect, a deleted node, or leaving the module.\n */",
@@ -33728,6 +33732,9 @@ const allowed = new Map([
     "/** Every uploaded file a saved workspace still points at, so deletion can clean the objects too. */",
     "/**\n * How a stored state is brought up to `API_TESTER_STATE_VERSION`.\n *\n * Keyed by the version being replaced, applied in order. Version 1 is the first schema, so the table\n * is empty; it exists so that adding version 2 is a change here rather than in every reader, and so a\n * gap in the chain is something a reader can see instead of guess at.\n */",
     "/** The `version` a raw payload declares. A payload without one is taken to be current. */",
+    "/**\n * Truncates text to at most `maxBytes` of UTF-8 without splitting a code point.\n *\n * `MAX_TEXT_BODY_BYTES` names bytes, while `String.slice` counts UTF-16 units: a body of that many CJK\n * characters is three times the ceiling once encoded, which is enough to push an otherwise valid\n * workspace past the JSON budget on its next save.\n */",
+    "// Even three bytes per unit fits: the encoder is only worth building when it cannot.",
+    "/**\n * Gives every parent a dense `1..n` order over its children.\n *\n * The tree only ever sorts by `order`, so gaps and duplicate values (a copied folder and its source\n * can share one, and a `Date.now()` seed does not sort the way it looks) make sibling order depend on\n * array position. Sorting stably by the stored value first keeps the visible order the reader had.\n */",
   ]],
   ["src/shared/development/api-tester/types.ts", [
     "/** One multipart/form-data field after variable resolution. File fields carry an owned file id. */",
@@ -51102,6 +51109,9 @@ const allowed = new Map([
   ]],
   ["tests/development-apitester-sandbox-worker.test.ts", [
     "// The panel's own copy is localized, so the raw reason is asserted where the store keeps it.",
+  ]],
+  ["tests/development-apitester-state.test.ts", [
+    "// NaN becomes 0, so C sorts first; ties (A and B at 7) keep their array order.",
   ]],
   ["tests/development-apitester-store-lifecycle.test.ts", [
     "// Lifecycle coverage for the pieces of the client store that only run at the edges: closing a tab,",

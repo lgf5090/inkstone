@@ -8,7 +8,7 @@ import {
   stateDataOf,
   stateVersionOf,
 } from '../src/shared/development/api-tester/state'
-import { API_TESTER_STATE_VERSION, MAX_NODES, MAX_TAGS } from '../src/shared/development/api-tester/limits'
+import { API_TESTER_STATE_VERSION, MAX_NODES, MAX_TAGS, MAX_TEXT_BODY_BYTES } from '../src/shared/development/api-tester/limits'
 
 describe('API tester state normalization', () => {
   it('fills defaults for a missing state', () => {
@@ -102,6 +102,45 @@ describe('API tester state normalization', () => {
       { id: 'c1', name: 'sid', value: 'v', domain: 'example.com', path: '/api', expiresAt: 9_000_000_000_000, secure: true, httpOnly: undefined, sameSite: 'Strict', updatedAt: 5 },
       { id: 'c3', name: 'bad', value: 'x', domain: 'example.com', path: '/', expiresAt: undefined, secure: undefined, httpOnly: undefined, sameSite: undefined, updatedAt: undefined },
     ])
+  })
+
+  it('renumbers siblings densely and refuses a non-finite order', () => {
+    const state = normalizeState(
+      {
+        nodes: [
+          { id: 'a', type: 'request', name: 'A', parentId: null, order: 7 },
+          { id: 'b', type: 'request', name: 'B', parentId: null, order: 7 },
+          { id: 'c', type: 'request', name: 'C', parentId: null, order: Number.NaN },
+          { id: 'd', type: 'request', name: 'D', parentId: 'f', order: 42 },
+          { id: 'f', type: 'folder', name: 'F', parentId: null, order: 1 },
+        ],
+      },
+      'ws',
+    )
+    const byId = new Map(state.nodes.map((node) => [node.id, node.order]))
+    // NaN becomes 0, so C sorts first; ties (A and B at 7) keep their array order.
+    expect(byId.get('c')).toBe(1)
+    expect(byId.get('f')).toBe(2)
+    expect(byId.get('a')).toBe(3)
+    expect(byId.get('b')).toBe(4)
+    expect(byId.get('d')).toBe(1)
+  })
+
+  it('truncates a CJK body by UTF-8 bytes and never splits a character', () => {
+    const state = normalizeState(
+      {
+        nodes: [{
+          id: 'n1',
+          type: 'request',
+          name: 'Big',
+          request: { bodyType: 'raw', body: '汉'.repeat(MAX_TEXT_BODY_BYTES) },
+        }],
+      },
+      'ws',
+    )
+    const body = state.nodes[0]?.request?.body ?? ''
+    expect(new TextEncoder().encode(body).byteLength).toBeLessThanOrEqual(MAX_TEXT_BODY_BYTES)
+    expect(body.endsWith('汉')).toBe(true)
   })
 
   it('reports the declared schema version and runs each migration step it has', () => {

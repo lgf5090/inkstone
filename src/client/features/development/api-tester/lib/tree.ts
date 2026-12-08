@@ -60,13 +60,28 @@ export function duplicateSubtree(nodes: readonly CollectionNode[], id: string, s
   if (!root) return []
   const idMap = new Map<string, string>()
   const copies: CollectionNode[] = []
+  // Each parent keeps a running counter seeded from the highest order it already holds, so a copied
+  // folder lands after its siblings and its children keep the order they had. A single `Date.now()`
+  // for every copy made siblings tie and depend on array position.
+  const nextOrder = new Map<string | null, number>()
+  const orderFor = (parentId: string | null): number => {
+    const known = nextOrder.get(parentId)
+    if (known !== undefined) {
+      nextOrder.set(parentId, known + 1)
+      return known
+    }
+    const highest = nodes.reduce((max, node) => (node.parentId === parentId ? Math.max(max, node.order) : max), 0)
+    nextOrder.set(parentId, highest + 2)
+    return highest + 1
+  }
   const walk = (node: CollectionNode, isRoot: boolean) => {
+    const parentId = isRoot ? node.parentId : (idMap.get(node.parentId ?? '') ?? node.parentId)
     const copy: CollectionNode = {
       ...node,
       id: newApiTesterId(),
       name: isRoot ? `${node.name} ${suffix}` : node.name,
-      parentId: isRoot ? node.parentId : (idMap.get(node.parentId ?? '') ?? node.parentId),
-      order: Date.now(),
+      parentId,
+      order: orderFor(parentId),
       updatedAt: Date.now(),
     }
     idMap.set(node.id, copy.id)

@@ -143,6 +143,23 @@ function asOptionalString(value: unknown, max?: number): string | undefined {
   return typeof value === 'string' ? (max === undefined ? value : value.slice(0, max)) : undefined
 }
 
+/**
+ * Truncates text to at most `maxBytes` of UTF-8 without splitting a code point.
+ *
+ * `MAX_TEXT_BODY_BYTES` names bytes, while `String.slice` counts UTF-16 units: a body of that many CJK
+ * characters is three times the ceiling once encoded, which is enough to push an otherwise valid
+ * workspace past the JSON budget on its next save.
+ */
+function truncateUtf8(text: string, maxBytes: number): string {
+  // Even three bytes per unit fits: the encoder is only worth building when it cannot.
+  if (text.length * 3 <= maxBytes) return text
+  const bytes = new TextEncoder().encode(text)
+  if (bytes.byteLength <= maxBytes) return text
+  let end = maxBytes
+  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1
+  return new TextDecoder().decode(bytes.subarray(0, end))
+}
+
 function normalizeKeyValue(raw: unknown, maxKey = MAX_KV_KEY_CHARS): KeyValue | null {
   const source = asRecord(raw)
   const key = asString(source.key, '', maxKey)
@@ -217,7 +234,7 @@ export function normalizeRequest(raw: unknown): HttpRequestConfig {
     params: normalizeKeyValueList(source.params),
     headers: normalizeKeyValueList(source.headers),
     bodyType,
-    body: asString(source.body, '', MAX_TEXT_BODY_BYTES),
+    body: truncateUtf8(asString(source.body, ''), MAX_TEXT_BODY_BYTES),
     bodyFileId: typeof source.bodyFileId === 'string' && source.bodyFileId ? source.bodyFileId : undefined,
     bodyFileName: asOptionalString(source.bodyFileName, 200),
     bodyFileSize: typeof source.bodyFileSize === 'number' && Number.isFinite(source.bodyFileSize) ? source.bodyFileSize : undefined,
@@ -300,7 +317,7 @@ function normalizeNode(raw: unknown): CollectionNode | null {
     type,
     name: asString(source.name, type === 'folder' ? 'New folder' : 'New request', MAX_NAME_CHARS),
     parentId: typeof source.parentId === 'string' ? source.parentId : null,
-    order: typeof source.order === 'number' ? source.order : Date.now(),
+    order: typeof source.order === 'number' && Number.isFinite(source.order) ? source.order : 0,
     collapsed: source.collapsed === true,
     kind: type === 'request' ? kind : undefined,
     request: type === 'request' && kind !== 'websocket' ? normalizeRequest(source.request) : undefined,
@@ -382,6 +399,26 @@ function sanitizeNodeParents(nodes: CollectionNode[]): void {
   }
 }
 
+/**
+ * Gives every parent a dense `1..n` order over its children.
+ *
+ * The tree only ever sorts by `order`, so gaps and duplicate values (a copied folder and its source
+ * can share one, and a `Date.now()` seed does not sort the way it looks) make sibling order depend on
+ * array position. Sorting stably by the stored value first keeps the visible order the reader had.
+ */
+function renumberOrders(nodes: CollectionNode[]): void {
+  const byParent = new Map<string | null, CollectionNode[]>()
+  for (const node of nodes) {
+    const list = byParent.get(node.parentId) ?? []
+    list.push(node)
+    byParent.set(node.parentId, list)
+  }
+  for (const list of byParent.values()) {
+    list.sort((left, right) => left.order - right.order)
+    list.forEach((node, index) => { node.order = index + 1 })
+  }
+}
+
 function dedupeById<T extends { id: string }>(items: T[]): T[] {
   const seen = new Set<string>()
   return items.filter((item) => {
@@ -431,6 +468,7 @@ export function normalizeState(raw: unknown, workspaceId: string): ApiTesterStat
       )
     : []
   sanitizeNodeParents(nodes)
+  renumberOrders(nodes)
   const tags = Array.isArray(source.tags)
     ? dedupeById(source.tags.slice(0, MAX_TAGS).map((tag) => normalizeTag(tag)))
     : []

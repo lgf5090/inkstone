@@ -292,7 +292,7 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.tests_hint": "响应到达后执行的断言，用 pm.test + pm.expect 校验。",
   "development.apitester.tests_passed_count": "{passed}/{total} 通过",
   "development.apitester.tests_placeholder": "// 示例：断言状态码为 200\npm.test('状态码 200', () => {\n  pm.expect(pm.response.status).to.equal(200)\n})",
-  "development.apitester.timing_footer": "直连模式可显示 DNS/Connect/TLS 分段（由浏览器 Performance API 提供）；代理模式仅显示 TTFB 与 Download。",
+  "development.apitester.timing_footer": "时序全部来自服务端中转：TTFB 为上游首字节时间，Download 为读取正文耗时，Total 为两者之和。",
   "development.apitester.timing": "Timing",
   "development.apitester.timing_title": "响应耗时水位图",
   "development.apitester.token": "Token",

@@ -207,14 +207,12 @@ export function CollectionRow({
     separatorBefore: isFolder,
     onSelect: startRename,
   })
-  if (!isFolder) {
-    menuItems.push({
-      id: 'duplicate',
-      label: t('development.apitester.duplicate'),
-      icon: <Copy size={14} />,
-      onSelect: () => onDuplicate(node.id),
-    })
-  }
+  menuItems.push({
+    id: 'duplicate',
+    label: t('development.apitester.duplicate'),
+    icon: <Copy size={14} />,
+    onSelect: () => onDuplicate(node.id),
+  })
   menuItems.push(
     {
       id: 'move-up',

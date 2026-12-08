@@ -292,7 +292,7 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.tests_hint": "Assertions run after the response arrives; use pm.test + pm.expect to validate.",
   "development.apitester.tests_passed_count": "{passed}/{total} passed",
   "development.apitester.tests_placeholder": "// e.g. assert status 200\npm.test('Status 200', () => {\n  pm.expect(pm.response.status).to.equal(200)\n})",
-  "development.apitester.timing_footer": "Direct mode shows DNS/Connect/TLS segments (via the Performance API); proxy mode shows TTFB and Download only.",
+  "development.apitester.timing_footer": "Every timing comes from the server relay: TTFB is the upstream's first byte, Download is the body read, and Total is their sum.",
   "development.apitester.timing": "Timing",
   "development.apitester.timing_title": "Response timing waterfall",
   "development.apitester.token": "Token",
