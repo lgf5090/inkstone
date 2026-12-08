@@ -440,6 +440,47 @@ describe('CollectionsPanel', () => {
     expect(folder?.preScript).toBe('pm.environment.set("folder", "1")')
   })
 
+  it('deletes the selected rows in one confirmed action', async () => {
+    installState([HEALTH, requestNode('req-a', 'Alpha', null, 1), requestNode('req-b', 'Beta', null, 2)])
+    const { container } = mount()
+
+    click(container.querySelector(`button[aria-label="${t('development.apitester.select')}"]`))
+    click(container.querySelector('[data-node-id="req-a"] [role="checkbox"]'))
+    click(container.querySelector('[data-node-id="req-b"] [role="checkbox"]'))
+    expect(container.textContent).toContain(t('development.apitester.batch_selected_count', { count: 2 }))
+
+    const remove = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => (button.textContent ?? '').trim() === t('development.apitester.batch_delete'),
+    )
+    click(remove ?? null)
+    await act(async () => {})
+    const confirmButton = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      (button) => (button.textContent ?? '').trim() === t('common.delete'),
+    )
+    click(confirmButton ?? null)
+    await act(async () => {})
+
+    expect(useApiTesterStore.getState().state.nodes.map((node) => node.id)).toEqual(['req-health'])
+    expect(container.textContent).not.toContain(t('development.apitester.batch_selected_count', { count: 2 }))
+  })
+
+  it('moves the selected rows into a folder', () => {
+    installState()
+    const { container } = mount()
+
+    click(container.querySelector(`button[aria-label="${t('development.apitester.select')}"]`))
+    click(container.querySelector('[data-node-id="req-health"] [role="checkbox"]'))
+    const move = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => (button.textContent ?? '').trim() === t('development.apitester.batch_move'),
+    )
+    click(move ?? null)
+    click(menuItem('Products') ?? null)
+
+    expect(
+      useApiTesterStore.getState().state.nodes.find((node) => node.id === 'req-health')?.parentId,
+    ).toBe('folder-products')
+  })
+
   it('moves a request into a folder through the keyboard-reachable menu', () => {
     installState()
     const { container } = mount()

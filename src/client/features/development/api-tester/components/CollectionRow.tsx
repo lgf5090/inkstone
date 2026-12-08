@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { ChevronRight, Folder, FolderOpen, Globe, GripVertical, Radio, Star, Webhook } from 'lucide-react'
 import type { CollectionNode, HttpMethod, RequestKind } from '@shared/development/api-tester/types'
 import { Menu, useContextMenu } from '../../../../components/overlay'
+import { Checkbox } from '../../../../components/form'
 import { IconButton } from '../../../../components/primitives'
 import { Input } from '../../../../components/form'
 import { t } from '../../../../lib/i18n'
@@ -55,6 +56,9 @@ export function CollectionRow({
   onExportCurl,
   onToggleFavorite,
   onFolderSettings,
+  selectable = false,
+  selectedIds,
+  onToggleSelected,
   tabbableId,
 }: {
   node: CollectionNode
@@ -83,6 +87,10 @@ export function CollectionRow({
   onExportCurl: (folder: CollectionNode) => void
   onToggleFavorite: (id: string) => void
   onFolderSettings: (folder: CollectionNode) => void
+  /** Batch selection: rows grow a checkbox and the panel owns the chosen set. */
+  selectable?: boolean
+  selectedIds?: ReadonlySet<string>
+  onToggleSelected?: (id: string) => void
   /** The one row in the tree that answers to Tab; the rest are reached with the arrow keys. */
   tabbableId: string | null
 }) {
@@ -201,6 +209,15 @@ export function CollectionRow({
         )}
         style={{ paddingLeft: treeIndent(depth) + 2 }}
       >
+        {selectable && (
+          <span className="shrink-0" onClick={(event) => event.stopPropagation()}>
+            <Checkbox
+              checked={selectedIds?.has(node.id) ?? false}
+              ariaLabel={`${t('development.apitester.select')} ${node.name}`}
+              onChange={() => onToggleSelected?.(node.id)}
+            />
+          </span>
+        )}
         <span
           className={cn(
             'flex size-4 shrink-0 cursor-grab items-center justify-center text-[var(--text-quaternary)] active:cursor-grabbing',
@@ -357,6 +374,9 @@ export function CollectionRow({
               onExportCurl={onExportCurl}
               onToggleFavorite={onToggleFavorite}
               onFolderSettings={onFolderSettings}
+              selectable={selectable}
+              selectedIds={selectedIds}
+              onToggleSelected={onToggleSelected}
               tabbableId={tabbableId}
             />
           ))}

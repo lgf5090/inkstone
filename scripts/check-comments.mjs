@@ -7268,6 +7268,7 @@ const allowed = new Map([
     "/** The filtered tree the row is drawn from. */",
     "/** The complete tree, used for moves and reordering that must see hidden siblings. */",
     "/** The one row in the tree that answers to Tab; the rest are reached with the arrow keys. */",
+    "/** Batch selection: rows grow a checkbox and the panel owns the chosen set. */",
   ]],
   ["src/client/features/development/api-tester/components/CollectionRunner.tsx", [
     "/** The inflight slot a run registers under, so a workspace switch cancels it like any tab send. */",
@@ -7288,6 +7289,7 @@ const allowed = new Map([
     "// One row answers to Tab; the rest are reached with the arrow keys. The active request is the",
     "// natural one, and the first row actually drawn takes over when it is not — a row inside a collapsed",
     "// folder is in the tree but not on screen, so it cannot hold the caret.",
+    "/** A selected parent already takes its children with it, so only the topmost ids are acted on. */",
   ]],
   ["src/client/features/development/api-tester/components/CollectionsTagSection.tsx", [
     "/** The tag half of the sidebar: filter by tag, search tags, and the way into tag management. */",

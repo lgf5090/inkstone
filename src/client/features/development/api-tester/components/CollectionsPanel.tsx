@@ -1,11 +1,11 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { FolderPlus, Globe, Plus, Radio, Star, Tag as TagIcon, Webhook, X } from 'lucide-react'
+import { CornerDownRight, FolderPlus, Globe, ListChecks, Plus, Radio, Star, Tag as TagIcon, Trash2, Webhook, X } from 'lucide-react'
 import type { CollectionNode, RequestKind } from '@shared/development/api-tester/types'
 import { newApiTesterId } from '@shared/development/api-tester/ids'
 import { defaultRequest, defaultWs } from '@shared/development/api-tester/state'
 import type { MenuItem } from '../../../../components/overlay'
 import { Menu, confirm } from '../../../../components/overlay'
-import { IconButton } from '../../../../components/primitives'
+import { IconButton, Button } from '../../../../components/primitives'
 import { t } from '../../../../lib/i18n'
 import { useApiTesterStore } from '../store'
 import { childrenOf, collectionMatches, collectionNodesOf, filterByTag, filterFavorites, subtreeIds, tagCounts } from '../lib/tree'
@@ -51,6 +51,10 @@ function CollectionsPanelBase({
   const [renameTarget, setRenameTarget] = useState<string | null>(null)
   const [tagManagerOpen, setTagManagerOpen] = useState(false)
   const [settingsFolderId, setSettingsFolderId] = useState<string | null>(null)
+  const [selectionMode, setSelectionMode] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [moveOpen, setMoveOpen] = useState(false)
+  const moveRef = useRef<HTMLButtonElement>(null)
   const [addOpen, setAddOpen] = useState(false)
   const addRef = useRef<HTMLButtonElement>(null)
   const dragState = useRef<CollectionDragState>({ sourceId: null, overId: null, position: 'after' })
@@ -202,6 +206,63 @@ function CollectionsPanelBase({
 
   const duplicate = (id: string) => duplicateNode(id, t('development.apitester.copy_suffix'))
 
+  /** A selected parent already takes its children with it, so only the topmost ids are acted on. */
+  const selectedRoots = useMemo(() => {
+    const chosen = selected
+    return [...chosen].filter((id) => {
+      let parentId = nodes.find((node) => node.id === id)?.parentId ?? null
+      while (parentId) {
+        if (chosen.has(parentId)) return false
+        parentId = nodes.find((node) => node.id === parentId)?.parentId ?? null
+      }
+      return true
+    })
+  }, [selected, nodes])
+
+  const toggleSelected = (id: string) => {
+    setSelected((previous) => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const exitSelection = () => {
+    setSelectionMode(false)
+    setSelected(new Set())
+    setMoveOpen(false)
+  }
+
+  const removeSelected = async () => {
+    if (selectedRoots.length === 0) return
+    const ok = await confirm({
+      title: t('development.apitester.batch_delete_title'),
+      description: t('development.apitester.batch_delete_confirm', { count: selectedRoots.length }),
+      tone: 'danger',
+      confirmLabel: t('common.delete'),
+      cancelLabel: t('common.cancel'),
+    })
+    if (!ok) return
+    for (const id of selectedRoots) deleteNode(id)
+    exitSelection()
+  }
+
+  const moveSelected = (parentId: string | null) => {
+    for (const id of selectedRoots) moveNode(id, parentId)
+    setMoveOpen(false)
+    setSelected(new Set())
+  }
+
+  const moveMenuItems: MenuItem[] = [
+    { id: 'batch-move-root', label: t('development.apitester.root'), onSelect: () => moveSelected(null) },
+    ...folderOptions.map((option) => ({
+      id: `batch-move-${option.id}`,
+      label: option.label,
+      onSelect: () => moveSelected(option.id),
+    })),
+  ]
+
   const exportCurl = (folder: CollectionNode) => {
     const snapshot = useApiTesterStore.getState()
     const script = collectionCurlScript(snapshot.state.nodes, folder, activeVariables(snapshot.state))
@@ -250,6 +311,15 @@ function CollectionsPanelBase({
         </span>
         <IconButton
           size="xs"
+          label={t('development.apitester.select')}
+          aria-pressed={selectionMode}
+          className={selectionMode ? 'text-[var(--accent)]' : undefined}
+          onClick={() => (selectionMode ? exitSelection() : setSelectionMode(true))}
+        >
+          <ListChecks size={13} />
+        </IconButton>
+        <IconButton
+          size="xs"
           label={t('development.apitester.show_favorites')}
           aria-pressed={favoritesOnly}
           className={favoritesOnly ? 'text-[var(--warning)]' : undefined}
@@ -290,6 +360,48 @@ function CollectionsPanelBase({
         )}
       </div>
 
+      {selectionMode && (
+        <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] px-2 py-1">
+          <span role="status" className="text-[length:var(--text-11)] text-[var(--text-secondary)]">
+            {t('development.apitester.batch_selected_count', { count: selected.size })}
+          </span>
+          <div className="flex-1" />
+          <Button
+            ref={moveRef}
+            size="sm"
+            variant="ghost"
+            disabled={selected.size === 0}
+            aria-haspopup="menu"
+            aria-expanded={moveOpen}
+            icon={<CornerDownRight size={12} />}
+            onClick={() => setMoveOpen((open) => !open)}
+          >
+            {t('development.apitester.batch_move')}
+          </Button>
+          <Menu
+            anchor={moveRef}
+            open={moveOpen}
+            onClose={() => setMoveOpen(false)}
+            items={moveMenuItems}
+            align="end"
+            width={200}
+            label={t('development.apitester.batch_move')}
+          />
+          <Button
+            size="sm"
+            variant="danger"
+            disabled={selected.size === 0}
+            icon={<Trash2 size={12} />}
+            onClick={() => void removeSelected()}
+          >
+            {t('development.apitester.batch_delete')}
+          </Button>
+          <IconButton size="xs" label={t('development.apitester.batch_clear')} onClick={() => setSelected(new Set())}>
+            <X size={11} />
+          </IconButton>
+        </div>
+      )}
+
       <div
         role="tree"
         aria-label={t('development.apitester.collections')}
@@ -329,6 +441,9 @@ function CollectionsPanelBase({
               onExportCurl={exportCurl}
               onToggleFavorite={(id) => updateNode(id, { favorite: !nodes.find((node) => node.id === id)?.favorite })}
               onFolderSettings={(folder) => setSettingsFolderId(folder.id)}
+              selectable={selectionMode}
+              selectedIds={selected}
+              onToggleSelected={toggleSelected}
               tabbableId={tabbableId}
             />
           ))
