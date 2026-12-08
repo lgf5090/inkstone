@@ -81,6 +81,7 @@ describe('API Tester relay request builder', () => {
   it('encodes urlencoded bodies, builds multipart fields and carries binary file ids', () => {
     const form = buildResolvedRequest(
       config({
+        method: 'POST',
         bodyType: 'form-urlencoded',
         formFields: [{ id: '1', key: 'a b', value: 'c&d', enabled: true }],
       }),
@@ -92,6 +93,7 @@ describe('API Tester relay request builder', () => {
 
     const multipart = buildResolvedRequest(
       config({
+        method: 'POST',
         bodyType: 'form-data',
         formFields: [
           { id: '2', key: 'name', value: '{{user}}', enabled: true },
@@ -109,12 +111,21 @@ describe('API Tester relay request builder', () => {
     expect(multipart.headers.some((header) => header.key.toLowerCase() === 'content-type')).toBe(false)
 
     const binary = buildResolvedRequest(
-      config({ bodyType: 'binary', bodyFileId: 'file-1', bodyFileName: 'a.bin' }),
+      config({ method: 'POST', bodyType: 'binary', bodyFileId: 'file-1', bodyFileName: 'a.bin' }),
       [],
       'rest',
     )
     expect(binary.bodyFileId).toBe('file-1')
     expect(binary.body).toBeNull()
+
+    // The relay refuses a body on GET or HEAD, so a configured one is dropped rather than failing.
+    const getWithBody = buildResolvedRequest(
+      config({ method: 'GET', bodyType: 'binary', bodyFileId: 'file-1' }),
+      [],
+      'rest',
+    )
+    expect(getWithBody.bodyFileId).toBeUndefined()
+    expect(getWithBody.body).toBeNull()
   })
 
   it('formats sizes and parses JSON safely', () => {

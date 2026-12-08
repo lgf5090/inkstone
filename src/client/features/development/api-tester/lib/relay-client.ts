@@ -184,6 +184,14 @@ export function buildResolvedRequest(
     }
   }
 
+  // The relay refuses a body on GET or HEAD, and the request builder already says the body will not
+  // be sent. Dropping it here keeps a configured-but-unused body from failing the whole request.
+  if (method === 'GET' || method === 'HEAD') {
+    body = null
+    bodyFileId = undefined
+    multipart = undefined
+  }
+
   return { method: method.toUpperCase(), url, headers, body, bodyFileId, multipart }
 }
 

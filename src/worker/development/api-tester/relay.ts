@@ -140,7 +140,14 @@ async function resolveRequestBody(
   if (input.bodyFileId && input.body !== undefined) {
     throw ApiError.badRequest('body and bodyFileId are mutually exclusive')
   }
-  if (input.method === 'GET' || input.method === 'HEAD') return undefined
+  if (input.method === 'GET' || input.method === 'HEAD') {
+    // A reader who configured a body on a GET meant to send it. Dropping it silently would answer a
+    // request they never made, so the relay says so instead.
+    if (input.body !== undefined || input.bodyFileId || input.multipart) {
+      throw ApiError.badRequest('A GET or HEAD request cannot carry a body')
+    }
+    return undefined
+  }
   if (input.multipart) {
     const form = new FormData()
     let total = 0

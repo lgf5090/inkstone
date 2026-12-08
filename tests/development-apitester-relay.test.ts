@@ -233,14 +233,23 @@ describe('relay request shaping', () => {
     expect(init.body).toBe('payload')
   })
 
-  it('forces GET and HEAD to carry no body', async () => {
+  it('refuses a body on GET or HEAD instead of dropping it', async () => {
     fetchMock.mockResolvedValue(textResponse('ok'))
 
-    await postProxy({ method: 'GET', body: 'ignored' })
-    await postProxy({ method: 'HEAD', body: 'ignored' })
+    const get = await postProxy({ method: 'GET', body: 'ignored' })
+    const head = await postProxy({ method: 'HEAD', body: 'ignored' })
+
+    expect(get.status).toBe(400)
+    expect(head.status).toBe(400)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('still sends a GET with no body at all', async () => {
+    fetchMock.mockResolvedValue(textResponse('ok'))
+
+    await postProxy({ method: 'GET' })
 
     expect(fetchMock.mock.calls[0]![1]!.body).toBeUndefined()
-    expect(fetchMock.mock.calls[1]![1]!.body).toBeUndefined()
   })
 
   it('reads a body file that belongs to the caller', async () => {

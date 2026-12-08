@@ -7462,6 +7462,8 @@ const allowed = new Map([
     "// the Inkstone origin the user is reading this module on.",
     "// Leave the text untouched; executeRequest turns a non-http(s) value into a visible error.",
     "// The URL check in executeRequest reports the malformed target.",
+    "// The relay refuses a body on GET or HEAD, and the request builder already says the body will not",
+    "// be sent. Dropping it here keeps a configured-but-unused body from failing the whole request.",
   ]],
   ["src/client/features/development/api-tester/lib/script-sandbox.ts", [
     "/** Drops the worker and everything still waiting on it, so the next run starts from a healthy one. */",
@@ -42618,6 +42620,8 @@ const allowed = new Map([
     "/**\n * Decodes text with the charset the response declares, falling back to UTF-8 when the label is\n * absent or unknown. The previous fixed UTF-8 decoder turned every GBK/Shift_JIS response into\n * mojibake even though the upstream had said what it was.\n */",
     "/**\n * The 30x response itself, kept intact for the user: status, headers (including `Location`) and the\n * body the upstream sent. The `error` field tells the client why automatic following stopped.\n */",
     "// A FormData body owns its boundary; a user-supplied Content-Type would make it unreadable.",
+    "// A reader who configured a body on a GET meant to send it. Dropping it silently would answer a",
+    "// request they never made, so the relay says so instead.",
   ]],
   ["src/worker/development/api-tester/schema.ts", [
     "/**\n * One row per live relay socket.\n *\n * The row is inserted when the upgrade is accepted and deleted when the pair closes; `expires_at`\n * is the crash safety net (the same idle window the socket itself honours). Counting these rows is\n * how a single account is kept from parking dozens of long-lived Worker connections.\n */",
@@ -51029,6 +51033,7 @@ const allowed = new Map([
   ["tests/development-apitester-relay-client.test.ts", [
     "// The row the URL already carries is not sent a second time, and the resolved space is encoded.",
     "// The URL owns the query, so a row it does not carry is off rather than a second copy of one.",
+    "// The relay refuses a body on GET or HEAD, so a configured one is dropped rather than failing.",
   ]],
   ["tests/development-apitester-request-ui.test.tsx", [
     "// `twMerge` resolves a caller's `focus:` class over the shared field base, so an override here",
