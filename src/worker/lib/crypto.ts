@@ -374,6 +374,23 @@ export async function decryptApiTesterHistory(env: Env, historyId: string, store
   return typeof blob === 'string' && blob.length > 0 && blob.length <= APITESTER_HISTORY_FIELD_MAX ? blob : null
 }
 
+const APITESTER_FILE_KEY_MAX = 256
+
+export async function encryptApiTesterFileKey(env: Env, fileId: string, key: string): Promise<string> {
+  if (!isValidId(fileId) || !key || key.length > APITESTER_FILE_KEY_MAX) {
+    throw new Error('invalid_apitester_file_key')
+  }
+  return encryptCredential(env, `apitester-file:${fileId}`, { key })
+}
+
+export async function decryptApiTesterFileKey(env: Env, fileId: string, stored: string): Promise<string | null> {
+  if (!isValidId(fileId) || stored.length > APITESTER_FILE_KEY_MAX * 4) return null
+  const value = await decryptCredential(env, `apitester-file:${fileId}`, stored)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const key = (value as Record<string, unknown>).key
+  return typeof key === 'string' && key.length > 0 && key.length <= APITESTER_FILE_KEY_MAX ? key : null
+}
+
 export async function encryptApiTesterWsTicket(env: Env, ticketId: string, payload: string): Promise<string> {
   if (!isValidId(ticketId) || !payload || payload.length > APITESTER_WS_FIELD_MAX) {
     throw new Error('invalid_apitester_ws_ticket')

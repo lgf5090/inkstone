@@ -59,6 +59,7 @@ function seed(node: CollectionNode): void {
     activeWorkspaceId: '01m99dahkt0sam38qx3kvew1w1',
     state: {
       version: 1,
+      workspaceId: '01m99dahkt0sam38qx3kvew1w1',
       nodes: [
         { id: FOLDER_ID, type: 'folder', name: 'runner folder', parentId: null, order: 1, tags: [], updatedAt: 0 },
         node,

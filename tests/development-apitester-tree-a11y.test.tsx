@@ -69,6 +69,8 @@ function mount(): HTMLElement {
     activeWorkspaceId: 'ws-1',
     state: {
       version: 1,
+      workspaceId: '01m99dahkt0sam38qx3kvew1w1',
+      history: [],
       nodes: NODES,
       environments: [],
       globalVariables: [],

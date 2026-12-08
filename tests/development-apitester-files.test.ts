@@ -18,7 +18,8 @@ import {
 } from '../src/worker/development/api-tester/files'
 import { DEVELOPMENT_APITESTER_SCHEMA_STATEMENTS } from '../src/worker/development/api-tester/schema'
 import { ApiError, errorResponse } from '../src/worker/lib/errors'
-import { testBindings, testR2Bucket, type TestR2Bucket } from './doubles/bindings'
+import { CredentialVault } from '../src/worker/durable/credential-vault'
+import { testBindings, testDurableObjectNamespace, testR2Bucket, type TestR2Bucket } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
 
 const USER = 'user-owner'
@@ -37,6 +38,23 @@ let db: D1Database
 let bucket: TestR2Bucket
 let env: Env
 let currentUser = USER
+const vaultStorage = new Map<string, unknown>()
+
+function vaultState(): DurableObjectState {
+  return {
+    storage: {
+      async get(key: string) {
+        return vaultStorage.get(key)
+      },
+      async put(key: string, value: unknown) {
+        vaultStorage.set(key, value)
+      },
+    },
+    async blockConcurrencyWhile<T>(fn: () => Promise<T>): Promise<T> {
+      return await fn()
+    },
+  } as unknown as DurableObjectState
+}
 
 const app = new Hono<AppBindings>()
 app.use('*', async (c, next) => {
@@ -122,7 +140,9 @@ beforeEach(() => {
   for (const statement of DEVELOPMENT_APITESTER_SCHEMA_STATEMENTS) sqlite.exec(statement)
   db = makeD1(sqlite)
   bucket = testR2Bucket()
-  env = testBindings(db, { FILES: bucket })
+  vaultStorage.clear()
+  const vault = new CredentialVault(vaultState())
+  env = testBindings(db, { FILES: bucket, CREDENTIAL_VAULT: testDurableObjectNamespace((request) => vault.fetch(request)) })
 })
 
 afterEach(() => {
@@ -174,7 +194,11 @@ describe('file uploads', () => {
 
     const key = `development/apitester/json/${USER}/${file.id}.json`
     expect(bucket.objects.has(key)).toBe(true)
-    expect(new TextDecoder().decode(bucket.objects.get(key))).toBe('{"a":1}')
+    // The object is sealed: an export or a response body routinely carries tokens, and R2 keeps
+    // whatever it is handed in the clear.
+    const stored = new TextDecoder().decode(bucket.objects.get(key))
+    expect(stored).not.toContain('{"a":1}')
+    expect(stored.startsWith('v1~')).toBe(true)
     expect(bucket.types.get(key)).toBe('application/json; charset=utf-8')
 
     const row = sqlite

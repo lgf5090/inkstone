@@ -20,6 +20,8 @@ import type { AppBindings, Env } from '../../env'
 import { ApiError } from '../../lib/errors'
 import { readFormDataWithinLimit } from '../../lib/request'
 import { assertAttemptBudget, consumeAttemptBudget } from '../../lib/throttle'
+import { decryptApiTesterFileKey, encryptApiTesterFileKey } from '../../lib/crypto'
+import { fromBase64, fromUtf8, toBase64, utf8 } from '../../lib/encoding'
 
 export const fileRoutes = new Hono<AppBindings>()
 
@@ -67,6 +69,36 @@ function requireBucket(env: Env): R2Bucket {
     throw new ApiError(503, 'storage_unavailable', 'File storage is not configured on this deployment')
   }
   return env.FILES
+}
+
+/**
+ * Seals the bytes an object is stored under, and opens them again.
+ *
+ * A file can be a workspace export or a response body, both of which routinely carry tokens, and R2
+ * keeps them in the clear. The object is sealed here with a key of its own, and only that key goes to
+ * the vault — so the vault still sees a tiny request while an eight-megabyte upload is encrypted at
+ * rest. The sealed form is `v1~<base64(iv)>~<vault-sealed key>~<base64(ciphertext)>`, so the object
+ * carries everything it needs to be opened again and no column has to remember the key.
+ */
+export async function sealFileBytes(env: Env, fileId: string, bytes: Uint8Array): Promise<Uint8Array> {
+  const key = (await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt'])) as CryptoKey
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes))
+  const raw = (await crypto.subtle.exportKey('raw', key)) as ArrayBuffer
+  const wrapped = await encryptApiTesterFileKey(env, fileId, toBase64(raw))
+  return utf8(`v1~${toBase64(iv)}~${wrapped}~${toBase64(sealed)}`)
+}
+
+export async function openFileBytes(env: Env, fileId: string, stored: Uint8Array): Promise<Uint8Array> {
+  const parts = fromUtf8(stored).split('~')
+  const [version, iv, wrapped, ciphertext] = parts
+  if (version !== 'v1' || !iv || !wrapped || !ciphertext || parts.length !== 4) {
+    throw new ApiError(500, 'internal', 'The stored file could not be opened')
+  }
+  const storedKey = await decryptApiTesterFileKey(env, fileId, wrapped)
+  if (!storedKey) throw new ApiError(500, 'internal', 'The stored file key could not be opened')
+  const key = await crypto.subtle.importKey('raw', fromBase64(storedKey), { name: 'AES-GCM' }, false, ['decrypt'])
+  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(iv) }, key, fromBase64(ciphertext)))
 }
 
 function normalizeMime(value: string | undefined): string {
@@ -254,7 +286,7 @@ fileRoutes.post('/files', async (c) => {
   }
 
   try {
-    await bucket.put(key, bytes, { httpMetadata: { contentType } })
+    await bucket.put(key, await sealFileBytes(c.env, id, bytes), { httpMetadata: { contentType } })
   } catch (error) {
     try {
       await c.env.DB.prepare('DELETE FROM development_apitester_files WHERE user_id = ? AND id = ?')
@@ -317,7 +349,8 @@ fileRoutes.get('/files/:id', async (c) => {
 
   const object = await bucket.get(row.r2_key)
   if (!object) throw ApiError.notFound('File data is missing')
-  return new Response(object.body as BodyInit, {
+  const plain = await openFileBytes(c.env, row.id, new Uint8Array(await object.arrayBuffer()))
+  return new Response(plain as BodyInit, {
     headers: {
       'Content-Type': row.content_type,
       'Content-Disposition': contentDisposition(row.name),
@@ -377,7 +410,7 @@ export async function readOwnedFileBytes(env: Env, userId: string, fileId: strin
 
   const object = await bucket.get(row.r2_key)
   if (!object) throw ApiError.notFound('File data is missing')
-  const bytes = new Uint8Array(await object.arrayBuffer())
+  const bytes = await openFileBytes(env, row.id, new Uint8Array(await object.arrayBuffer()))
   if (bytes.byteLength > MAX_FILE_BYTES) {
     throw new ApiError(413, 'apitester_file_too_large', `Files are limited to ${MAX_FILE_BYTES} bytes`)
   }

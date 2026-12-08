@@ -42560,6 +42560,7 @@ const allowed = new Map([
     "/** Removes uploaded objects and rows for a workspace that is being deleted. Best effort by design. */",
     "// One conditional INSERT is the quota decision: checking the count and the sum in the same",
     "// statement keeps two concurrent uploads from both passing the old read-then-write check.",
+    "/**\n * Seals the bytes an object is stored under, and opens them again.\n *\n * A file can be a workspace export or a response body, both of which routinely carry tokens, and R2\n * keeps them in the clear. The object is sealed here with a key of its own, and only that key goes to\n * the vault — so the vault still sees a tiny request while an eight-megabyte upload is encrypted at\n * rest. The sealed form is `v1~<base64(iv)>~<vault-sealed key>~<base64(ciphertext)>`, so the object\n * carries everything it needs to be opened again and no column has to remember the key.\n */",
   ]],
   ["src/worker/development/api-tester/oauth.ts", [
     "/** OAuth token endpoints answer quickly; a hung one must not hold the Worker open. */",
@@ -50966,6 +50967,10 @@ const allowed = new Map([
   ]],
   ["tests/development-apitester-environment-changes.test.ts", [
     "// The snapshot still carries every enabled key, which is exactly why absence cannot mean deletion.",
+  ]],
+  ["tests/development-apitester-files.test.ts", [
+    "// The object is sealed: an export or a response body routinely carries tokens, and R2 keeps",
+    "// whatever it is handed in the clear.",
   ]],
   ["tests/development-apitester-relay-client.test.ts", [
     "// The row the URL already carries is not sent a second time, and the resolved space is encoded.",

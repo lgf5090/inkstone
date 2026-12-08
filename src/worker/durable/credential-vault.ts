@@ -38,7 +38,7 @@ const MAX_CIPHERTEXT_LENGTH = 3 + Math.ceil((12 + MAX_REQUEST_BYTES + 16) / 3) *
  * `youtube:` carries the instance's YouTube Data API key. The instance id is a fixed sentinel because one
  * deployment has exactly one key, and the worker secret is the fallback when no key is stored here.
  */
-const CREDENTIAL_SCOPE_PATTERN = /^(?:backup|totp|ai|mcp|channel|memo-webhook|note-webhook|project-webhook|project-integration|email|music|music-mount|music-scrobble|cloudflare-account|database|github|apitester-history|apitester-ws|apitester|imgbed|youtube|nav|clouddrive|webssh|certhub-account|certhub-order|certhub-dns):[0-9a-hjkmnp-tv-z]{26}$/
+const CREDENTIAL_SCOPE_PATTERN = /^(?:backup|totp|ai|mcp|channel|memo-webhook|note-webhook|project-webhook|project-integration|email|music|music-mount|music-scrobble|cloudflare-account|database|github|apitester-file|apitester-history|apitester-ws|apitester|imgbed|youtube|nav|clouddrive|webssh|certhub-account|certhub-order|certhub-dns):[0-9a-hjkmnp-tv-z]{26}$/
 const CIPHERTEXT_PATTERN = /^v1\.([A-Za-z0-9_-]+)$/
 const HKDF_SALT = utf8('inkstone.backup-credentials.v1')
 const BACKUP_SECRET_FIELDS = new Set(['password', 'accessKeyId', 'secretAccessKey'])
@@ -58,6 +58,7 @@ const YOUTUBE_SECRET_FIELDS = new Set(['apiKey'])
 const APITESTER_STATE_FIELDS = new Set(['blob'])
 const APITESTER_HISTORY_FIELDS = new Set(['blob'])
 const APITESTER_WS_FIELDS = new Set(['payload'])
+const APITESTER_FILE_FIELDS = new Set(['key'])
 const NAV_SECRET_FIELDS = new Set(['password'])
 const WEBSSH_SECRET_FIELDS = new Set(['password', 'privateKey', 'passphrase'])
 const CERTHUB_KEY_FIELDS = new Set(['privateKey'])
@@ -88,6 +89,7 @@ const MAX_FIELD_LENGTH: Record<string, number> = {
   apitester: 1_400_000,
   'apitester-history': 64_000,
   'apitester-ws': 16_000,
+  'apitester-file': 256,
   clouddrive: 8 * 1024,
   webssh: 16 * 1024,
   'certhub-account': 16 * 1024,
@@ -363,6 +365,8 @@ function isCredentialRecord(scope: string, value: unknown): value is CredentialR
                       ? YOUTUBE_SECRET_FIELDS
                       : scope.startsWith('apitester-ws:')
                       ? APITESTER_WS_FIELDS
+                      : scope.startsWith('apitester-file:')
+                      ? APITESTER_FILE_FIELDS
                       : scope.startsWith('apitester-history:')
                         ? APITESTER_HISTORY_FIELDS
                         : scope.startsWith('nav:')

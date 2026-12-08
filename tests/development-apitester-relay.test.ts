@@ -14,7 +14,9 @@ import { DEVELOPMENT_APITESTER_SCHEMA_STATEMENTS } from '../src/worker/developme
 import { relayRoutes } from '../src/worker/development/api-tester/relay'
 import { toBase64 } from '../src/worker/lib/encoding'
 import { errorResponse } from '../src/worker/lib/errors'
-import { testBindings, testR2Bucket, type TestR2Bucket } from './doubles/bindings'
+import { CredentialVault } from '../src/worker/durable/credential-vault'
+import { sealFileBytes } from '../src/worker/development/api-tester/files'
+import { testBindings, testDurableObjectNamespace, testR2Bucket, type TestR2Bucket } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
 
 const USER = 'user-owner'
@@ -79,14 +81,34 @@ async function proxyJson(response: Response): Promise<ProxyResponse> {
   return (await response.json()) as ProxyResponse
 }
 
+const vaultStorage = new Map<string, unknown>()
+
+function vaultState(): DurableObjectState {
+  return {
+    storage: {
+      async get(key: string) {
+        return vaultStorage.get(key)
+      },
+      async put(key: string, value: unknown) {
+        vaultStorage.set(key, value)
+      },
+    },
+    async blockConcurrencyWhile<T>(fn: () => Promise<T>): Promise<T> {
+      return await fn()
+    },
+  } as unknown as DurableObjectState
+}
+
 beforeEach(() => {
   currentUser = USER
+  vaultStorage.clear()
   sqlite = new DatabaseSync(':memory:')
   for (const statement of DEVELOPMENT_APITESTER_SCHEMA_STATEMENTS) sqlite.exec(statement)
   sqlite.exec(LOGIN_ATTEMPTS_SCHEMA)
   db = makeD1(sqlite)
   bucket = testR2Bucket()
-  env = testBindings(db, { FILES: bucket })
+  const vault = new CredentialVault(vaultState())
+  env = testBindings(db, { FILES: bucket, CREDENTIAL_VAULT: testDurableObjectNamespace((request) => vault.fetch(request)) })
   fetchMock = vi.fn<(...args: FetchArgs) => Promise<Response>>()
   vi.stubGlobal('fetch', fetchMock)
 })
@@ -224,7 +246,7 @@ describe('relay request shaping', () => {
   it('reads a body file that belongs to the caller', async () => {
     const fileId = newApiTesterId()
     const key = `development/apitester/bin/${USER}/${fileId}.bin`
-    await bucket.put(key, new Uint8Array([1, 2, 3]))
+    await bucket.put(key, await sealFileBytes(env, fileId, new Uint8Array([1, 2, 3])))
     const now = Date.now()
     db.prepare(
       `INSERT INTO development_apitester_files
@@ -269,7 +291,7 @@ describe('relay request shaping', () => {
   it('builds a real multipart body with text and file fields', async () => {
     const fileId = newApiTesterId()
     const key = `development/apitester/bin/${USER}/${fileId}.bin`
-    await bucket.put(key, new Uint8Array([4, 5, 6]))
+    await bucket.put(key, await sealFileBytes(env, fileId, new Uint8Array([4, 5, 6])))
     const now = Date.now()
     db.prepare(
       `INSERT INTO development_apitester_files

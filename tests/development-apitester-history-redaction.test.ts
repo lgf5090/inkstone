@@ -63,9 +63,8 @@ function credentialRequest(): HttpRequestConfig {
 
 function entryFor(request: HttpRequestConfig) {
   recordHistory(
-    { name: 'probe', tags: ['t1'] },
+    { id: 'node', type: 'request', name: 'probe', tags: ['t1'], parentId: null, order: 1, updatedAt: 0 },
     request,
-    'rest',
     { status: 200, statusText: 'OK', headers: [], contentType: '', sizeBytes: 0, durationMs: 1, body: '', redirected: false, url: request.url },
   )
   const history = useApiTesterStore.getState().state.history
