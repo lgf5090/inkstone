@@ -7422,6 +7422,8 @@ const allowed = new Map([
   ["src/client/features/development/api-tester/lib/script-vm.ts", [
     "/** A line a script wrote to `console`, kept for the response panel's console tab. */",
     "/**\n * How much a script may log before the sandbox stops recording. A script that loops on `console.log`\n * would otherwise grow the collected result without bound and take the 16 MiB heap with it.\n */",
+    "/** Keys pm.environment.set named; the environment snapshot alone cannot tell them from untouched keys. */",
+    "/** Keys pm.environment.unset named; a snapshot that merely lacks a key is not a deletion. */",
   ]],
   ["src/client/features/development/api-tester/lib/shortcut.ts", [
     "/**\n * Cmd/Ctrl+Enter sends the active request from anywhere in the module.\n *\n * The URL field's own Enter handler answers the bare key only, so the two paths cannot both fire\n * for one keystroke. An IME frame is excluded the same way every other bare-key handler here is.\n */",
@@ -7454,6 +7456,7 @@ const allowed = new Map([
     "// A send replaces whatever that tab was doing, including a request still in its pre-script phase.",
     "// The pre-script never reached the request, but whatever it logged is still the only clue about",
     "// why, so it belongs in the response panel rather than being dropped with the early return.",
+    "/**\n * Writes what a script asked for into the active environment, and nothing else.\n *\n * The sandbox hands back a whole environment snapshot, and a snapshot that merely lacks a key says\n * nothing: the snapshot only ever holds the enabled variables, so reading absence as a deletion would\n * drop every disabled variable on the first send that runs a script. Only the keys `pm.environment.set`\n * and `pm.environment.unset` named are treated as intent.\n */",
   ]],
   ["src/client/features/development/api-tester/store.ts", [
     "// The workspace may have been switched while the request was in flight.",
@@ -50901,6 +50904,9 @@ const allowed = new Map([
     "// Public by slug, and the link is the capability: a reader who is not signed in has no account to",
     "// lead the key with. Minted by `newSlug()` (worker/lib/id.ts), the same unguessable 20-character",
     "// generator the note and conversation shares were verified on; management binds user_id.",
+  ]],
+  ["tests/development-apitester-environment-changes.test.ts", [
+    "// The snapshot still carries every enabled key, which is exactly why absence cannot mean deletion.",
   ]],
   ["tests/development-apitester-routes.test.ts", [
     "// Behavioural coverage for `src/worker/routes/development-api-tester.ts` — the HTTP layer the",

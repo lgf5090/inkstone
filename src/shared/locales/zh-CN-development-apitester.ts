@@ -252,6 +252,7 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.runner_title": "Collection Runner",
   "development.apitester.save_failed": "保存失败——数据可能未持久化",
   "development.apitester.scope": "Scope（空格分隔）",
+  "development.apitester.script_env_without_environment": "没有选中的环境，脚本写入的环境变量未保存。",
   "development.apitester.script_execution_error": "脚本执行错误：{msg}",
   "development.apitester.script_warning": "⚠️ 导入的数据包含 Pre-request / Tests 脚本。脚本会在你的浏览器中执行（可读取本页数据），请确认数据来源可信后再导入。",
   "development.apitester.search_requests": "搜索请求 / URL…",

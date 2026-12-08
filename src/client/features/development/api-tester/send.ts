@@ -44,27 +44,53 @@ function contextFor(
   }
 }
 
-export function applyEnvironmentChanges(store: typeof useApiTesterStore, before: Record<string, string>, after: Record<string, string>): void {
+/**
+ * Writes what a script asked for into the active environment, and nothing else.
+ *
+ * The sandbox hands back a whole environment snapshot, and a snapshot that merely lacks a key says
+ * nothing: the snapshot only ever holds the enabled variables, so reading absence as a deletion would
+ * drop every disabled variable on the first send that runs a script. Only the keys `pm.environment.set`
+ * and `pm.environment.unset` named are treated as intent.
+ */
+export function applyEnvironmentChanges(
+  store: typeof useApiTesterStore,
+  changes: { env: Record<string, string>; envSetKeys: string[]; envUnsetKeys: string[] },
+): void {
   const state = store.getState()
   const environment = state.state.environments.find((entry) => entry.id === state.state.activeEnvId)
-  if (!environment) return
+  if (!environment) {
+    if (changes.envSetKeys.length > 0 || changes.envUnsetKeys.length > 0) {
+      useUi.getState().toast({ title: t('development.apitester.script_env_without_environment'), tone: 'warning' })
+    }
+    return
+  }
+  const setKeys = new Set(changes.envSetKeys)
+  const unsetKeys = new Set(changes.envUnsetKeys)
   let changed = false
   const variables: EnvVariable[] = []
+  const kept = new Set<string>()
   for (const variable of environment.variables) {
-    if (after[variable.key] === undefined) {
+    if (unsetKeys.has(variable.key)) {
       changed = true
       continue
     }
-    if (after[variable.key] !== variable.value) {
+    kept.add(variable.key)
+    if (!setKeys.has(variable.key)) {
+      variables.push(variable)
+      continue
+    }
+    const value = changes.env[variable.key]
+    if (value !== undefined && value !== variable.value) {
       changed = true
-      variables.push({ ...variable, value: after[variable.key]! })
+      variables.push({ ...variable, value })
     } else {
       variables.push(variable)
     }
   }
-  const existing = new Set(variables.map((variable) => variable.key))
-  for (const [key, value] of Object.entries(after)) {
-    if (before[key] === value || existing.has(key)) continue
+  for (const key of setKeys) {
+    if (kept.has(key)) continue
+    const value = changes.env[key]
+    if (value === undefined) continue
     changed = true
     variables.push({ id: newApiTesterId(), key, value, enabled: true })
   }
@@ -208,7 +234,7 @@ export async function sendActiveRequest(): Promise<void> {
       ...Object.entries(pre.variables).map(([key, value]) => ({ key, value, enabled: true })),
       ...Object.entries(pre.env).map(([key, value]) => ({ key, value, enabled: true })),
     ]
-    applyEnvironmentChanges(store, environment, pre.env)
+    applyEnvironmentChanges(store, pre)
     environment = pre.env
   }
 
@@ -267,7 +293,7 @@ export async function sendActiveRequest(): Promise<void> {
         logs: [...scriptLogs, ...tests.logs],
         logsTruncated: logsTruncated || tests.logsTruncated,
       })
-      applyEnvironmentChanges(store, environment, tests.env)
+      applyEnvironmentChanges(store, tests)
     } else if (scriptLogs.length > 0) {
       store.getState().setTestResults(tabId, { results: [], logs: scriptLogs, logsTruncated })
     }

@@ -29,6 +29,8 @@ const PRELUDE = `(function () {
   const env = Object.assign({}, ctx.environment);
   const vars = Object.assign({}, ctx.variables);
   const tests = [];
+  const envSet = {};
+  const envUnset = {};
   const logs = [];
   let logsTruncated = false;
   const describe = function (value) {
@@ -145,9 +147,19 @@ const PRELUDE = `(function () {
   };
   const pm = {
     environment: {
-      set: function (key, value) { env[String(key)] = String(value); },
+      set: function (key, value) {
+        const name = String(key);
+        env[name] = String(value);
+        envSet[name] = true;
+        delete envUnset[name];
+      },
       get: function (key) { return env[String(key)] === undefined ? '' : env[String(key)]; },
-      unset: function (key) { delete env[String(key)]; }
+      unset: function (key) {
+        const name = String(key);
+        delete env[name];
+        envUnset[name] = true;
+        delete envSet[name];
+      }
     },
     variables: {
       set: function (key, value) { vars[String(key)] = String(value); },
@@ -172,7 +184,17 @@ const PRELUDE = `(function () {
     debug: function () { logTo('debug', arguments); }
   };
   globalThis.__apiTesterCollect = function () {
-    return { headers: headers, params: params, variables: vars, env: env, tests: tests, logs: logs, logsTruncated: logsTruncated };
+    return {
+      headers: headers,
+      params: params,
+      variables: vars,
+      env: env,
+      envSet: Object.keys(envSet),
+      envUnset: Object.keys(envUnset),
+      tests: tests,
+      logs: logs,
+      logsTruncated: logsTruncated
+    };
   };
 })();`
 
@@ -184,6 +206,10 @@ export interface ScriptVmResult {
   tests: TestResult[]
   logs: ScriptLog[]
   logsTruncated: boolean
+  /** Keys pm.environment.set named; the environment snapshot alone cannot tell them from untouched keys. */
+  envSetKeys: string[]
+  /** Keys pm.environment.unset named; a snapshot that merely lacks a key is not a deletion. */
+  envUnsetKeys: string[]
   error?: string
 }
 
@@ -231,7 +257,7 @@ export async function executeScript(options: ScriptVmOptions): Promise<ScriptVmR
     if (prelude.error) {
       errorMessage = String((context.dump(prelude.error) as { message?: unknown } | undefined)?.message ?? 'sandbox prelude failed')
       prelude.error.dispose()
-      return { variables: {}, env: {}, tests: [], logs: [], logsTruncated: false, error: errorMessage }
+      return { variables: {}, env: {}, tests: [], logs: [], logsTruncated: false, envSetKeys: [], envUnsetKeys: [], error: errorMessage }
     }
     prelude.value.dispose()
     runtime.setInterruptHandler(() => Date.now() > deadlineAt)
@@ -255,6 +281,8 @@ export async function executeScript(options: ScriptVmOptions): Promise<ScriptVmR
         tests: [],
         logs: [],
         logsTruncated: false,
+        envSetKeys: [],
+        envUnsetKeys: [],
         error: errorMessage || String(dumped?.message ?? 'script result could not be read'),
       }
     }
@@ -268,6 +296,8 @@ export async function executeScript(options: ScriptVmOptions): Promise<ScriptVmR
       tests?: TestResult[]
       logs?: ScriptLog[]
       logsTruncated?: boolean
+      envSet?: string[]
+      envUnset?: string[]
     }
     return {
       headers: parsed.headers,
@@ -277,6 +307,8 @@ export async function executeScript(options: ScriptVmOptions): Promise<ScriptVmR
       tests: parsed.tests ?? [],
       logs: parsed.logs ?? [],
       logsTruncated: parsed.logsTruncated === true,
+      envSetKeys: parsed.envSet ?? [],
+      envUnsetKeys: parsed.envUnset ?? [],
       error: errorMessage || undefined,
     }
   } catch (error) {
@@ -286,6 +318,8 @@ export async function executeScript(options: ScriptVmOptions): Promise<ScriptVmR
       tests: [],
       logs: [],
       logsTruncated: false,
+      envSetKeys: [],
+      envUnsetKeys: [],
       error: `${error instanceof Error ? error.name : 'Error'}: ${error instanceof Error ? error.message : String(error)}`,
     }
   } finally {

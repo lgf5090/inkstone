@@ -102,7 +102,6 @@ export function CollectionRunner({ open, onClose, folder }: { open: boolean; onC
         let request = node.request!
         let variables = Object.entries(environment).map(([key, value]) => ({ key, value, enabled: true }))
         if (node.preScript?.trim()) {
-          const before = environment
           const pre = await runPreScript(node.preScript, {
             environment,
             variables: { ...environment },
@@ -114,7 +113,7 @@ export function CollectionRunner({ open, onClose, folder }: { open: boolean; onC
             continue
           }
           request = { ...request, headers: pre.headers ?? request.headers, params: pre.params ?? request.params }
-          applyEnvironmentChanges(useApiTesterStore, before, pre.env)
+          applyEnvironmentChanges(useApiTesterStore, pre)
           environment = pre.env
           variables = [
             ...variables.filter((variable) => !(variable.key in pre.variables) && !(variable.key in pre.env)),
@@ -140,7 +139,6 @@ export function CollectionRunner({ open, onClose, folder }: { open: boolean; onC
         if (node.tests?.trim()) {
           const headers: Record<string, string> = {}
           for (const header of result.headers) headers[header.key] = header.value
-          const before = environment
           const outcome = await runTests(node.tests, {
             environment,
             variables: { ...environment },
@@ -156,7 +154,7 @@ export function CollectionRunner({ open, onClose, folder }: { open: boolean; onC
             dynamic: { timestamp: Date.now(), uuid: crypto.randomUUID(), iso: new Date().toISOString() },
           })
           tests = outcome
-          applyEnvironmentChanges(useApiTesterStore, before, outcome.env)
+          applyEnvironmentChanges(useApiTesterStore, outcome)
           environment = outcome.env
         }
         patch(node.id, { state: 'done', status: result.status, durationMs: result.durationMs, error: result.error, tests })

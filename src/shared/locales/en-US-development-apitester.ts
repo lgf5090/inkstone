@@ -252,6 +252,7 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.runner_title": "Collection Runner",
   "development.apitester.save_failed": "Save failed — changes may not persist",
   "development.apitester.scope": "Scope (space-separated)",
+  "development.apitester.script_env_without_environment": "No environment is selected, so the variables the script wrote were not saved.",
   "development.apitester.script_execution_error": "Script error: {msg}",
   "development.apitester.script_warning": "⚠️ The imported data contains Pre-request / Tests scripts. Scripts run in your browser (they can read this page's data) — only import from trusted sources.",
   "development.apitester.search_requests": "Search requests / URL…",
