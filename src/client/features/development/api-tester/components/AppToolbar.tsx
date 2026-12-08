@@ -7,6 +7,8 @@ import {
   Globe,
   History,
   Layers,
+  PanelLeftClose,
+  PanelLeftOpen,
   Rows2,
   Settings2,
   Sparkles,
@@ -213,6 +215,18 @@ export function AppToolbar({
             {t('development.apitester.app.retry')}
           </Button>
         </div>
+      )}
+      {!compact && (
+        <Tooltip label={settings.sidebarCollapsed ? t('development.apitester.toolbar.show_collections') : t('development.apitester.toolbar.hide_collections')}>
+          <IconButton
+            label={settings.sidebarCollapsed ? t('development.apitester.toolbar.show_collections') : t('development.apitester.toolbar.hide_collections')}
+            size="sm"
+            aria-pressed={!settings.sidebarCollapsed}
+            onClick={() => patchSettings({ sidebarCollapsed: !settings.sidebarCollapsed })}
+          >
+            {settings.sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          </IconButton>
+        </Tooltip>
       )}
       {!compact && (
         <Tooltip label={settings.splitDirection === 'vertical' ? t('development.apitester.toolbar.split_horizontal') : t('development.apitester.toolbar.split_vertical')}>

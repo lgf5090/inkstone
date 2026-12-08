@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
-import { Send } from 'lucide-react'
+import { Code2, Radio, Send, Webhook } from 'lucide-react'
 import { newApiTesterId } from '@shared/development/api-tester/ids'
-import { defaultRequest } from '@shared/development/api-tester/state'
+import { defaultRequest, defaultWs } from '@shared/development/api-tester/state'
 import { t } from '../../../lib/i18n'
 import { useBreakpoint } from '../../../lib/hooks'
 import { Empty, LoadingBlock } from '../../../components/feedback'
@@ -60,6 +60,7 @@ export function ApiTesterApp() {
   const loadingTabs = useApiTesterStore((s) => s.loadingTabs)
   const testResults = useApiTesterStore((s) => s.testResults)
   const activeNode = state.nodes.find((node) => node.id === activeId) ?? null
+  const sidebarCollapsed = state.settings.sidebarCollapsed
   const tabs = useMemo(
     () => openTabs.map((id) => state.nodes.find((node) => node.id === id)).filter((node): node is NonNullable<typeof node> => Boolean(node)),
     [openTabs, state.nodes],
@@ -106,6 +107,23 @@ export function ApiTesterApp() {
     useApiTesterStore.getState().addNode(node)
   }
 
+  /** The start page offers the three request kinds a new workspace can begin with. */
+  const createRequest = (kind: 'graphql' | 'websocket') => {
+    const base = {
+      id: newApiTesterId(),
+      type: 'request' as const,
+      kind,
+      name: t(kind === 'graphql' ? 'development.apitester.new_graphql' : 'development.apitester.new_websocket'),
+      parentId: null,
+      order: Date.now(),
+      tags: [],
+      updatedAt: Date.now(),
+    }
+    useApiTesterStore.getState().addNode(
+      kind === 'graphql' ? { ...base, request: defaultRequest() } : { ...base, ws: defaultWs() },
+    )
+  }
+
   return (
     <div data-testid="api-tester-app-root" className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-base)]">
       <AppToolbar compact={compact} onOpen={setDialog} onOpenCollections={() => setCollectionsOpen(true)} />
@@ -124,7 +142,7 @@ export function ApiTesterApp() {
       <ConflictBanner />
       <ReadOnlyBanner />
       <div className="relative flex min-h-0 flex-1">
-        {!compact && loaded && (
+        {!compact && loaded && !sidebarCollapsed && (
           <div style={{ width: collectionWidth }} className="shrink-0 overflow-hidden border-r border-[var(--border-subtle)]">
             <Suspense fallback={<LoadingBlock />}>
               <CollectionsPanel
@@ -136,7 +154,7 @@ export function ApiTesterApp() {
             </Suspense>
           </div>
         )}
-        {!compact && loaded && (
+        {!compact && loaded && !sidebarCollapsed && (
           <Resizer
             label={t('development.apitester.collections.resize')}
             value={collectionWidth}
@@ -175,17 +193,27 @@ export function ApiTesterApp() {
               />
             </Suspense>
           ) : (
-            <div className="flex h-full items-center justify-center p-6">
-              <Empty
-                art="select"
-                title={t('development.apitester.app.empty_title')}
-                description={t('development.apitester.app.empty_hint')}
-                action={
-                  <Button size="sm" className="gap-1" onClick={createRest}>
-                    <Send size={14} /> {t('development.apitester.app.new_rest')}
-                  </Button>
-                }
-              />
+            <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+              <p className="text-[length:var(--text-13-5)] font-medium text-[var(--text-secondary)]">
+                {t('development.apitester.app.empty_title')}
+              </p>
+              <p className="max-w-[320px] text-[length:var(--text-12)] leading-relaxed text-[var(--text-quaternary)]">
+                {t('development.apitester.app.empty_hint')}
+              </p>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button size="sm" className="gap-1" onClick={createRest}>
+                  <Send size={14} /> {t('development.apitester.new_rest')}
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => createRequest('graphql')}>
+                  <Webhook size={14} /> {t('development.apitester.new_graphql')}
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => createRequest('websocket')}>
+                  <Radio size={14} /> {t('development.apitester.new_websocket')}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setDialog('curl')}>
+                  <Code2 size={14} /> {t('development.apitester.curl_title')}
+                </Button>
+              </div>
             </div>
           )}
         </div>

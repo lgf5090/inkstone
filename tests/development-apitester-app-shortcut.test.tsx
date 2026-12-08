@@ -76,6 +76,28 @@ function pressSend(container: HTMLElement): void {
 }
 
 describe('the module-wide send shortcut', () => {
+  it('collapses and expands the collections sidebar from the toolbar', async () => {
+    // The toggle only exists on the desktop layout, and jsdom's breakpoint is not desktop, so the
+    // toolbar is rendered on its own with `compact` pinned.
+    const { AppToolbar } = await import('../src/client/features/development/api-tester/components/AppToolbar')
+    const view = renderElement(<AppToolbar compact={false} onOpen={() => undefined} onOpenCollections={() => undefined} />)
+    views.push(view)
+    await act(async () => { await Promise.resolve() })
+
+    const collapse = [...view.container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.getAttribute('aria-label') === t('development.apitester.toolbar.hide_collections'))
+    expect(collapse).toBeTruthy()
+
+    await act(async () => { collapse!.click() })
+    expect(useApiTesterStore.getState().state.settings.sidebarCollapsed).toBe(true)
+
+    const expand = [...view.container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.getAttribute('aria-label') === t('development.apitester.toolbar.show_collections'))
+    expect(expand).toBeTruthy()
+    await act(async () => { expand!.click() })
+    expect(useApiTesterStore.getState().state.settings.sidebarCollapsed).toBe(false)
+  })
+
   it('sends when nothing owns the keyboard', async () => {
     const container = await renderApp()
     pressSend(container)

@@ -7251,6 +7251,7 @@ const allowed = new Map([
     "// A modal, drawer or menu owns the keyboard while it is open; sending behind one would be a",
     "// surprise. `hasOpenLayer` reads the stack those overlays already keep, so a menu — which is",
     "// `role=\"menu\"`, not `role=\"dialog\"` — is covered too.",
+    "/** The start page offers the three request kinds a new workspace can begin with. */",
   ]],
   ["src/client/features/development/api-tester/components/CodeBlock.tsx", [
     "/**\n * Codegen language ids are product names (`python-requests`, `javascript-fetch`); Prism knows the\n * language underneath them. Anything not listed here is already a Prism alias, and `plaintext` is\n * deliberately absent so it never waits on a grammar load.\n */",
@@ -51137,6 +51138,10 @@ const allowed = new Map([
     "// Public by slug, and the link is the capability: a reader who is not signed in has no account to",
     "// lead the key with. Minted by `newSlug()` (worker/lib/id.ts), the same unguessable 20-character",
     "// generator the note and conversation shares were verified on; management binds user_id.",
+  ]],
+  ["tests/development-apitester-app-shortcut.test.tsx", [
+    "// The toggle only exists on the desktop layout, and jsdom's breakpoint is not desktop, so the",
+    "// toolbar is rendered on its own with `compact` pinned.",
   ]],
   ["tests/development-apitester-bfcache-restore.test.ts", [
     "// The page hides with an unsaved edit, so a keepalive write goes out.",
