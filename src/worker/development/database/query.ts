@@ -33,10 +33,10 @@ export function assertWritePolicy(
   if (!statements.some((statement) => isWriteSql(statement.sql))) return
   const unlocked = connection.unlockedUntil > Date.now()
   if (connection.readOnly && !unlocked) {
-    throw ApiError.forbidden('This database connection is read-only')
+    throw new ApiError(403, 'database_read_only', 'This database connection is read-only')
   }
   if (connection.production && options.confirmProduction !== true) {
-    throw ApiError.badRequest('Writes to a production connection require explicit confirmation')
+    throw new ApiError(400, 'database_production_confirm', 'Writes to a production connection require explicit confirmation')
   }
 }
 
@@ -52,6 +52,8 @@ export class QueryFailure extends Error {
     readonly kind: DatabaseErrorKind,
     readonly detail: string,
     readonly statementIndex?: number,
+    /** Upstream 5xx responses keep their status instead of becoming a generic 400. */
+    readonly upstreamStatus?: 500 | 502 | 503,
   ) {
     super(databaseErrorMessage(kind))
     this.name = 'QueryFailure'
@@ -114,11 +116,16 @@ export function failureFromError(error: unknown, secrets: string[] = []): QueryF
   let kind = classifyDatabaseError(message)
   if (kind === 'unknown' && (status === 401 || status === 403)) kind = 'permission'
   if (kind === 'unknown' && status === 429) kind = 'rate_limit'
-  return new QueryFailure(kind, sanitizeDetail(message, secrets), errorStatementIndex(error))
+  const upstreamStatus = status === 500 || status === 502 || status === 503 ? status : undefined
+  return new QueryFailure(kind, sanitizeDetail(message, secrets), errorStatementIndex(error), upstreamStatus)
 }
 
 export function failureToApiError(failure: QueryFailure): ApiError {
-  const status = failure.kind === 'rate_limit' ? 429 : failure.kind === 'permission' ? 403 : 400
+  if (failure.kind === 'timeout') {
+    return new ApiError(503, 'database_query_timeout', failure.message, { kind: failure.kind })
+  }
+  const status = failure.upstreamStatus
+    ?? (failure.kind === 'rate_limit' ? 429 : failure.kind === 'permission' ? 403 : 400)
   const code = status === 429 ? 'too_many_attempts' : status === 403 ? 'forbidden' : 'bad_request'
   const details: Record<string, unknown> = { kind: failure.kind }
   if (failure.detail) details.detail = failure.detail

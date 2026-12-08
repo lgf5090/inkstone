@@ -33,7 +33,7 @@ import {
   MAX_SQL_LENGTH,
   type TursoPlatformAccessInput,
 } from '@shared/development/database/types'
-import { splitSqlStatements } from '@shared/development/database/sql-utils'
+import { maskSqlForHistory, splitSqlStatements } from '@shared/development/database/sql-utils'
 import { utf8ByteLength } from '@shared/text-utils'
 import type { AppBindings } from '../env'
 import { newId } from '../lib/id'
@@ -42,7 +42,7 @@ import { ApiError, errorLogContext } from '../lib/errors'
 import { JSON_BODY_LIMITS, readJson, requestClientIp } from '../lib/request'
 import { acquireAttemptLease, acquireAttemptSlot, assertAttemptBudget, consumeAttemptBudget, consumeCallerBudget, releaseAttemptKey, ThrottleError } from '../lib/throttle'
 import { requireAuth } from '../middleware/auth'
-import { executeD1Query, listD1DatabasePage, listD1Databases } from '../development/database/d1'
+import { D1_REQUEST_TIMEOUT_MS, executeD1Query, listD1DatabasePage, listD1Databases } from '../development/database/d1'
 import {
   createD1Database,
   deleteD1Database,
@@ -141,7 +141,10 @@ const TURSO_PLATFORM_BODY_LIMIT = 16 * 1024
 const MINUTE_MS = 60 * 1000
 const DAY_MS = 24 * 60 * 60 * 1_000
 const MAX_CONCURRENT_QUERIES = 2
-const QUERY_SLOT_TTL_MS = 10 * MINUTE_MS
+// A Worker killed mid-query never reaches its finally block. Queries time out at 30 s, so a 90 s
+// lease is long enough for a slow-but-alive request and short enough that a leaked slot does not
+// lock the user out for ten minutes.
+const QUERY_SLOT_TTL_MS = 90 * 1000
 const ACCOUNT_LOCK_TTL_MS = 2 * MINUTE_MS
 const MAX_EXPORT_FILES = 20
 const MAX_EXPORT_TOTAL_BYTES = 64 * 1024 * 1024
@@ -289,7 +292,7 @@ async function recordQueryRun(
       {
         id: newId(),
         connectionId,
-        query: sql.slice(0, MAX_HISTORY_SQL_LENGTH),
+        query: maskSqlForHistory(sql).slice(0, MAX_HISTORY_SQL_LENGTH),
         executedAt: now,
         durationMs,
         error,
@@ -330,7 +333,7 @@ developmentDatabaseRoutes.post('/connections', async (c) => {
   const release = await acquireAccountLock(c, `development-database-connection-lock:${userId}`, 'connection')
   try {
     if ((await countConnections(c.env.DB, userId)) >= MAX_CONNECTIONS) {
-      throw ApiError.badRequest(`Connections are limited to ${MAX_CONNECTIONS} per account`)
+      throw new ApiError(400, 'database_connection_limit', `Connections are limited to ${MAX_CONNECTIONS} per account`)
     }
     const secret = body.secret.trim()
     if (!secret) throw ApiError.badRequest('The credential cannot be blank')
@@ -372,7 +375,8 @@ developmentDatabaseRoutes.post('/connections/test', async (c) => {
       if (!apiToken) apiToken = await openConnectionSecret(c.env, connection.id, connection.secretCiphertext)
     }
     try {
-      await executeD1Query({ accountId, databaseId, apiToken, sql: 'SELECT 1' })
+      // Connection tests are user-initiated and must not hang until the Worker is killed.
+      await executeD1Query({ accountId, databaseId, apiToken, sql: 'SELECT 1', signal: AbortSignal.timeout(D1_REQUEST_TIMEOUT_MS) })
       return c.json({ ok: true, data: { ok: true, latencyMs: Date.now() - started } })
     } catch (error) {
       queryFailure(failureFromError(error, [apiToken]))
@@ -388,7 +392,7 @@ developmentDatabaseRoutes.post('/connections/test', async (c) => {
   }
   try {
     assertTursoUrl(url)
-    await executeTursoQuery({ url, token, sql: 'SELECT 1' })
+    await executeTursoQuery({ url, token, sql: 'SELECT 1', signal: AbortSignal.timeout(D1_REQUEST_TIMEOUT_MS) })
     return c.json({ ok: true, data: { ok: true, latencyMs: Date.now() - started } })
   } catch (error) {
     queryFailure(failureFromError(error, [token]))
@@ -601,12 +605,13 @@ function d1TargetRequest(c: Context<AppBindings>, target: QueryTarget) {
   }
 }
 
-function assertD1Destructive(target: QueryTarget): void {
-  // Platform restore/import/delete have the same data-loss risk as an unqualified SQL DELETE. The
-  // caller's explicit destructive confirmation also satisfies the production guard; read-only still
-  // requires the existing timed unlock.
+function assertD1Destructive(target: QueryTarget, confirmed: boolean): void {
+  // Platform restore/import/delete have the same data-loss risk as an unqualified SQL DELETE. Each
+  // request carries its own false-by-default confirmation field (confirmDelete/confirmDestructive/
+  // confirmImport), and that field satisfies the production guard; read-only still requires the
+  // existing timed unlock.
   assertWritePolicy(target.connection, [{ sql: 'DELETE FROM "__d1_platform_operation__"' }], {
-    confirmProduction: true,
+    confirmProduction: confirmed,
   })
 }
 
@@ -674,7 +679,7 @@ developmentDatabaseRoutes.post('/d1/databases/delete', async (c) => {
   await enforceWorkBudget(c, 'd1-platform')
   const body = await parseBody(c, D1DeleteDatabaseSchema, CONNECTION_BODY_LIMIT)
   const target = await requireD1Target(c, body.connectionId)
-  assertD1Destructive(target)
+  assertD1Destructive(target, body.confirmDelete)
   try {
     await deleteD1Database({
       accountId: target.connection.d1AccountId,
@@ -707,7 +712,7 @@ developmentDatabaseRoutes.post('/d1/time-travel/restore', async (c) => {
   await enforceWorkBudget(c, 'd1-platform')
   const body = await parseBody(c, D1RestoreSchema, CONNECTION_BODY_LIMIT)
   const target = await requireD1Target(c, body.connectionId)
-  assertD1Destructive(target)
+  assertD1Destructive(target, body.confirmDestructive)
   try {
     const result = await restoreD1Bookmark({ ...d1TargetRequest(c, target), bookmark: body.bookmark })
     return c.json({ ok: true, data: result })
@@ -738,7 +743,7 @@ developmentDatabaseRoutes.post('/d1/import', async (c) => {
     throw ApiError.tooLarge(`Native D1 SQL imports are limited to ${D1_NATIVE_IMPORT_MAX_BYTES} bytes in Studio`)
   }
   const target = await requireD1Target(c, body.connectionId)
-  assertD1Destructive(target)
+  assertD1Destructive(target, body.confirmImport)
   try {
     const result = await startD1SqlImport({ ...d1TargetRequest(c, target), sql: body.sql })
     return c.json({ ok: true, data: result })
@@ -770,6 +775,7 @@ const TursoPlatformAccessSchema = z.object({
   connectionId: DatabaseIdSchema.optional(),
   organization: TursoOrganizationSchema.optional(),
   platformToken: TursoPlatformTokenSchema.optional(),
+  confirmProduction: z.boolean().optional(),
 }).refine(
   (value) => Boolean(value.connectionId || (value.organization && value.platformToken)),
   'Provide connectionId or organization with platformToken',
@@ -882,8 +888,9 @@ async function runTursoPlatform<T>(
 ): Promise<Response> {
   const access = await resolveTursoPlatformAccess(c, body)
   if (options.destructive && access.connection) {
+    // The caller marks its own destructive confirmation; the server no longer assumes it.
     assertWritePolicy(access.connection, [{ sql: 'DELETE FROM "__turso_platform_operation__"' }], {
-      confirmProduction: true,
+      confirmProduction: body.confirmProduction === true,
     })
   }
   try {
@@ -996,7 +1003,7 @@ developmentDatabaseRoutes.post('/turso/platform/tokens/create', async (c) => {
 developmentDatabaseRoutes.post('/turso/platform/tokens/revoke', async (c) => {
   await enforceWorkBudget(c, 'turso-platform')
   const body = await parseBody(c, TursoPlatformTokenRevokeSchema, TURSO_PLATFORM_BODY_LIMIT)
-  return runTursoPlatform(c, body, (access) => revokeTursoPlatformToken({ ...access, tokenId: body.tokenId }))
+  return runTursoPlatform(c, body, (access) => revokeTursoPlatformToken({ ...access, tokenId: body.tokenId }), { destructive: true })
 })
 
 developmentDatabaseRoutes.post('/query', async (c) => {

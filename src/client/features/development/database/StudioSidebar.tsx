@@ -62,6 +62,7 @@ export interface StudioSidebarProps {
   recentLocalError?: string | null
   onRetryRecentLocal?: () => void
   onSelectRecentLocal?: (id: string) => void
+  onRemoveRecentLocal?: (id: string) => void
   onSaveLocal?: () => void
   localSaving?: boolean
   schema: SchemaModel | null
@@ -163,6 +164,14 @@ function writeConnectionMetadata(metadata: ConnectionMetadataMap): void {
   writeJsonPreference(CONNECTION_METADATA_STORAGE_KEY, metadata)
 }
 
+/** Drops sidebar-only metadata when the server connection is deleted. */
+export function forgetConnectionMetadata(id: string): void {
+  const metadata = readConnectionMetadata()
+  if (!(id in metadata)) return
+  delete metadata[id]
+  writeConnectionMetadata(metadata)
+}
+
 function metadataFor(connection: DatabaseConnectionView, metadata: ConnectionMetadataMap): ConnectionMetadata {
   const stored = metadata[connection.id]
   return {
@@ -198,6 +207,7 @@ function LocalFileItem({
   onSelect,
   onSave,
   onDownload,
+  onRemove,
 }: {
   entry: LocalSqliteRecent | { name: string }
   active: boolean
@@ -206,8 +216,11 @@ function LocalFileItem({
   onSelect?: () => void
   onSave?: () => void
   onDownload?: () => void
+  onRemove?: () => void
 }) {
   const recent = 'updatedAt' in entry ? entry : null
+  const removeAnchor = useRef<HTMLButtonElement>(null)
+  const [removeOpen, setRemoveOpen] = useState(false)
   return (
     <div className="group flex items-center">
       <button
@@ -253,6 +266,37 @@ function LocalFileItem({
               </IconButton>
             </Tooltip>
           )}
+        </div>
+      )}
+      {recent && onRemove && (
+        <div className="flex shrink-0 items-center">
+          <IconButton
+            ref={removeAnchor}
+            label={`${t('development.database.local.remove_recent')} · ${entry.name}`}
+            size="sm"
+            onClick={() => setRemoveOpen((open) => !open)}
+            aria-haspopup="menu"
+            aria-expanded={removeOpen}
+          >
+            <MoreHorizontal size={14} />
+          </IconButton>
+          <Menu
+            anchor={removeAnchor}
+            open={removeOpen}
+            onClose={() => setRemoveOpen(false)}
+            label={`${entry.name} ${t('development.database.local.remove_recent')}`}
+            align="end"
+            items={[{
+              id: 'remove',
+              label: t('development.database.local.remove_recent'),
+              icon: <Trash2 size={13} />,
+              tone: 'danger' as const,
+              onSelect: () => {
+                setRemoveOpen(false)
+                onRemove()
+              },
+            }]}
+          />
         </div>
       )}
     </div>
@@ -502,6 +546,7 @@ export function StudioSidebar(props: StudioSidebarProps) {
     recentLocalError,
     onRetryRecentLocal,
     onSelectRecentLocal,
+    onRemoveRecentLocal,
     onSaveLocal,
     localSaving = false,
     schema,
@@ -947,6 +992,7 @@ export function StudioSidebar(props: StudioSidebarProps) {
                       onSelect={onSelectRecentLocal ? () => onSelectRecentLocal(entry.id) : undefined}
                       onSave={onSaveLocal}
                       onDownload={onDownloadLocal}
+                      onRemove={onRemoveRecentLocal ? () => onRemoveRecentLocal(entry.id) : undefined}
                     />
                   ))}
                   {showMemoryLocal && localName && (

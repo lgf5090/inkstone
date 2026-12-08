@@ -10,6 +10,7 @@ import { Modal, confirm } from '../../../components/overlay'
 import { SelectMenu } from '../../../components/select-menu'
 import { useUi } from '../../../store/ui'
 import { createDriver, type StudioDriver } from './drivers'
+import { isConnectionLocked } from './connection-policy'
 import { loadSchema } from './schema-utils'
 import { parseCreateTableDefinitions } from './schema-parse'
 import { diffSchemas, objectDiffStatements, schemaStatements, type TableShape } from './schema-diff'
@@ -270,7 +271,9 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
     let closeAfter = false
     try {
       if (target) {
-        if (target.readOnly) {
+        // A timed unlock from the sidebar must also unlock compare/apply; the server allows writes
+        // until unlockedUntil, so the client guard follows the same rule.
+        if (isConnectionLocked(target)) {
           onError(t('development.database.transfer.readonly_target', { name: target.name }))
           return
         }

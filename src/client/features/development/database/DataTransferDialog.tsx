@@ -8,6 +8,7 @@ import { Modal, confirm } from '../../../components/overlay'
 import { SelectMenu } from '../../../components/select-menu'
 import { useUi } from '../../../store/ui'
 import { createDriver, isAbortError, type StudioDriver } from './drivers'
+import { isConnectionLocked } from './connection-policy'
 import { buildTransferPlan, DataTransferCancelledError, DEFAULT_TRANSFER_BUDGET } from './transfer-ops'
 
 const TARGET_TRANSACTION_CANCEL_MESSAGE = 'Cancellation was requested while the target transaction was running; it may have completed.'
@@ -53,7 +54,9 @@ export function DataTransferDialog({ open, sourceDriver, sourceLabel, sourceConn
   const run = async () => {
     const target = targets.find((connection) => connection.id === targetId)
     if (!target || chosen.length === 0 || running) return
-    if (target.readOnly) {
+    // A read-only connection that the user unlocked from the sidebar is writable; the server accepts
+    // the same timed unlock, so rejecting it here would be stricter than the policy.
+    if (isConnectionLocked(target)) {
       onError(t('development.database.transfer.readonly_target', { name: target.name }))
       return
     }

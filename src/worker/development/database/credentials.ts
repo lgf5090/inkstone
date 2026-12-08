@@ -24,7 +24,7 @@ export async function openConnectionSecret(
   connectionId: string,
   ciphertext: string,
 ): Promise<string> {
-  if (!ciphertext) throw ApiError.badRequest('The database connection has no stored credential')
+  if (!ciphertext) throw new ApiError(400, 'database_credential_missing', 'The database connection has no stored credential')
   assertCredentialVault(env)
   const token = await decryptDatabaseSecret(env, connectionId, ciphertext)
   if (!token) {

@@ -270,6 +270,17 @@ describe('D1 platform route security and contracts', () => {
     expect(text).toContain('[redacted]')
   })
 
+  it('reports invalid upstream JSON instead of a generic rejection', async () => {
+    const created = await createConnection()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('not-json', { status: 200 })))
+
+    const response = await call('POST', '/query', { body: { connectionId: created.id, sql: 'select 1' } })
+    expect(response.status).toBe(502)
+    const failure = (await bodyOf(response)).error
+    expect(failure?.message).toBe('The query failed')
+    expect(JSON.stringify(failure?.details)).toMatch(/invalid JSON/i)
+  })
+
   it('passes export bookmarks and import SQL through authenticated transfer routes', async () => {
     const created = await createConnection()
     const fetchMock = vi.fn()

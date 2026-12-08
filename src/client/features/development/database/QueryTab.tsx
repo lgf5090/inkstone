@@ -25,7 +25,7 @@ import {
   X,
 } from 'lucide-react'
 import type { DatabaseCapabilities, QueryHistoryEntry, QueryResult, SavedQuery, SchemaModel } from '@shared/development/database/types'
-import { HISTORY_LIMIT_MAX, MAX_SAVED_QUERIES, MAX_SAVED_SQL_LENGTH } from '@shared/development/database/types'
+import { HISTORY_LIMIT_MAX, MAX_SAVED_QUERIES, MAX_SAVED_SQL_LENGTH, MAX_TRANSACTION_STATEMENTS } from '@shared/development/database/types'
 import { utf8ByteLength } from '@shared/text-utils'
 import { splitSqlStatements, isWriteSql, isDestructiveSql, isSchemaChangeSql } from '@shared/development/database/sql-utils'
 import { isImeComposing, isEnterKey } from '../../../lib/ime'
@@ -76,6 +76,17 @@ import {
 const LOCAL_HISTORY_PREFIX = 'inkstone.development.database.history.'
 const LOCAL_SAVED_PREFIX = 'inkstone.development.database.saved.'
 const LOCAL_SAVED_METADATA_PREFIX = 'inkstone.development.database.saved-metadata.'
+
+/** Drops the local history and saved-query metadata of a connection that no longer exists. */
+export function clearLocalQueryStorage(connectionId: string): void {
+  for (const prefix of [LOCAL_HISTORY_PREFIX, LOCAL_SAVED_PREFIX, LOCAL_SAVED_METADATA_PREFIX]) {
+    try {
+      localStorage.removeItem(`${prefix}${connectionId}`)
+    } catch (error) {
+      console.warn('[inkstone] Local query storage could not be removed', prefix, error)
+    }
+  }
+}
 const SAVED_QUERY_NAME_MAX_CHARS = 100
 const SAVED_QUERY_NAMESPACE_MAX_CHARS = 50
 const SAVED_QUERY_PARAMETER_MAX_CHARS = 4_096
@@ -512,8 +523,42 @@ export function QueryTab({
     const startedAt = Date.now()
     let failedAt: number | null = null
     const next: QueryResult[] = []
+    const writeScript = statements.some((statement) => isWriteSql(statement.sql))
+    // A multi-statement script that writes must not silently commit chunk by chunk: D1/libSQL
+    // batches are atomic only inside one request, and the local driver can run the whole script in
+    // one transaction up to the same 500-statement ceiling.
+    const transactional = writeScript && statements.length > 1 && statements.length <= MAX_TRANSACTION_STATEMENTS
     try {
-      if (!isLocal && statements.length > 1) {
+      if (transactional) {
+        setProgress({ current: statements.length, total: statements.length })
+        try {
+          await driver.transaction(statements, { confirmProduction: confirmedProduction, signal: controller.signal })
+        } catch (cause) {
+          if (cause instanceof ApiError) {
+            const index = (cause.details as { statementIndex?: unknown } | undefined)?.statementIndex
+            if (typeof index === 'number' && Number.isInteger(index) && index >= 0) failedAt = index + 1
+          }
+          throw cause
+        }
+        next.push({
+          columns: ['#', t('development.database.query.transaction_statement')],
+          rows: statements.map((statement, index) => [
+            index + 1,
+            statement.sql.length > 200 ? `${statement.sql.slice(0, 197)}...` : statement.sql,
+          ]),
+          durationMs: Date.now() - startedAt,
+          rowsAffected: statements.length,
+        })
+      } else if (!isLocal && statements.length > 1) {
+        if (writeScript) {
+          useUi.getState().toast({
+            title: t('development.database.query.transaction_chunked', {
+              max: MAX_TRANSACTION_STATEMENTS,
+              size: MAX_BATCH_STATEMENTS,
+            }),
+            tone: 'warning',
+          })
+        }
         for (let offset = 0; offset < statements.length; offset += MAX_BATCH_STATEMENTS) {
           const chunk = statements.slice(offset, offset + MAX_BATCH_STATEMENTS)
           setProgress({ current: Math.min(offset + chunk.length, statements.length), total: statements.length })
@@ -557,13 +602,16 @@ export function QueryTab({
       const detail = failedAt !== null
         ? `${message} — ${t('development.database.query.batch_partial', { n: failedAt })}`
         : message
+      const finalDetail = transactional
+        ? `${detail} — ${t('development.database.query.transaction_rolled_back')}`
+        : detail
       if (next.length > 0) {
         setResults(next)
         setExecutedSql(target)
         setActiveResult(0)
       }
-      setError(detail)
-      pushHistory(target, Date.now() - startedAt, detail)
+      setError(finalDetail)
+      pushHistory(target, Date.now() - startedAt, finalDetail)
     } finally {
       if (queryAbort.current === controller) queryAbort.current = null
       setProgress(null)

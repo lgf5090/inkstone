@@ -298,6 +298,8 @@ export interface TursoPlatformAccessInput {
   connectionId?: string
   organization?: string
   platformToken?: string
+  /** Set only after the user confirmed a destructive platform action on a production connection. */
+  confirmProduction?: boolean
 }
 
 export interface TursoDatabaseCreateInput extends TursoPlatformAccessInput {

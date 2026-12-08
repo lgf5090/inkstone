@@ -3,6 +3,7 @@ export {
   isDestructiveSql,
   isSchemaChangeSql,
   isWriteSql,
+  maskSqlForHistory,
   quoteIdent,
   splitSqlStatements,
 } from '../../cloudflare/sql-utils'

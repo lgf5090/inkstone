@@ -102,6 +102,10 @@ export async function listRecentLocalSqliteFiles(): Promise<LocalSqliteRecent[]>
   return (await import('./sqlite-memory')).listRecentLocalSqliteFiles()
 }
 
+export async function removeRecentLocalSqliteFile(id: string): Promise<void> {
+  return (await import('./sqlite-memory')).removeRecentLocalSqliteFile(id)
+}
+
 export async function createLocalSqliteFile(name: string): Promise<LocalSqliteOpenFile> {
   return (await import('./sqlite-memory')).createLocalSqliteFile(name)
 }

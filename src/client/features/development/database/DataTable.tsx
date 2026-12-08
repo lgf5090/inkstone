@@ -398,7 +398,11 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   const startEdit = (row: number, column: number) => {
     if (!editable) return
     const key = keyFor(row)
-    if (key.kind === 'none') return
+    if (key.kind === 'none') {
+      // Silently ignoring the double-click made a read-only row look broken.
+      useUi.getState().toast({ title: t('development.database.table.row_readonly'), tone: 'warning' })
+      return
+    }
     const pending = dirty.get(row)
     const value = pending?.has(column) ? pending.get(column) : rows[row]?.[column]
     if (isBlobValue(value)) return
@@ -419,12 +423,24 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     if (!(await allowed())) return
     if (dirtyCount === 0) return
     const statements: RowMutationStatement[] = []
+    const keyless: number[] = []
     for (const [rowIndex, cells] of dirty) {
       const key = keyFor(rowIndex)
-      if (key.kind === 'none') continue
+      if (key.kind === 'none') {
+        keyless.push(rowIndex + 1)
+        continue
+      }
       const changes = [...cells].map(([column, value]) => [columns[column] ?? '', value] as const).filter(([column]) => column)
       const statement = buildUpdate(table.name, key, changes, snapshotFor(rowIndex))
       if (statement) statements.push(statement)
+    }
+    if (keyless.length > 0) {
+      // Committing the rest would leave the grid half-saved and hide which rows were skipped.
+      useUi.getState().toast({
+        title: t('development.database.table.rows_without_key', { count: keyless.length }),
+        tone: 'warning',
+      })
+      return
     }
     if (statements.length === 0) return
     try {
@@ -565,11 +581,22 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     })
     if (value === null) return
     const statements: RowMutationStatement[] = []
+    let keyless = 0
     for (const rowIndex of targets) {
       const key = keyFor(rowIndex)
-      if (key.kind === 'none') continue
+      if (key.kind === 'none') {
+        keyless += 1
+        continue
+      }
       const statement = buildUpdate(table.name, key, [[column, value]], snapshotFor(rowIndex))
       if (statement) statements.push(statement)
+    }
+    if (keyless > 0) {
+      useUi.getState().toast({
+        title: t('development.database.table.rows_without_key', { count: keyless }),
+        tone: 'warning',
+      })
+      return
     }
     if (statements.length === 0 || !(await discardEditsIfConfirmed())) return
     try {

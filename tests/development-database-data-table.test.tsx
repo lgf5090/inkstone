@@ -131,8 +131,31 @@ async function makeDirty(): Promise<void> {
   await settle()
 }
 
-function mountPaging() {
+function mountKeyless() {
   const query = vi.fn(async (sql: string): Promise<QueryResult> => {
+    if (sql.includes('COUNT(*)')) return result(['__cnt'], [[2]])
+    // The rowid probe fails, and both rows share the primary key, so no row can be located safely.
+    if (sql.includes(ROWID)) return result(['id', 'nullable', 'empty', 'value'], [])
+    return result(['id', 'nullable', 'empty', 'value'], [
+      [1, null, '', 'Alice'],
+      [1, null, '', 'Bob'],
+    ])
+  })
+  const transaction = vi.fn(async () => undefined)
+  const driver: StudioDriver = {
+    type: 'sqlite',
+    label: 'keyless',
+    query,
+    transaction,
+    isDirty: () => false,
+    markSaved: () => undefined,
+    close: () => undefined,
+  }
+  rendered = renderElement(<DataTable driver={driver} table={TABLE} onError={() => undefined} />)
+  return { query, transaction }
+}
+
+function mountPaging() {  const query = vi.fn(async (sql: string): Promise<QueryResult> => {
     if (sql.includes('COUNT(*)')) throw new Error('COUNT is not available')
     const offset = Number(/OFFSET (\d+)/i.exec(sql)?.[1] ?? 0)
     const count = offset === 0 ? 51 : 3
@@ -238,6 +261,20 @@ const navigationActions: NavigationAction[] = [
   }],
   ['refresh', async () => click(button(t('development.database.table.refresh')))],
 ]
+
+describe('DataTable rows without a usable key', () => {
+  it('explains why a keyless row cannot be edited instead of ignoring the double-click', async () => {
+    const { transaction } = mountKeyless()
+    await settle()
+
+    act(() => cell(0, 3).dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
+    await settle()
+
+    expect(cell(0, 3).querySelector('input')).toBeNull()
+    expect(transaction).not.toHaveBeenCalled()
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ tone: 'warning' }))
+  })
+})
 
 describe('DataTable pagination without COUNT', () => {
   it('keeps the next page usable when COUNT fails and disables it on the last page', async () => {

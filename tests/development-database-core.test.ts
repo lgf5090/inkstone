@@ -22,7 +22,8 @@ import { SCHEMA_PROMPT_BUDGET_CHARS, buildSchemaPrompt } from '../src/client/fea
 import { asRowMutationConflict, assertRowsAffected, buildDelete, buildInsert, buildUpdate, fromTemporalInput, rowKeyOf, temporalKind, toTemporalInput } from '../src/client/features/development/database/row-ops'
 import type { StudioDriver } from '../src/client/features/development/database/drivers'
 import { bindPlaceholders, bindSqlStatements, findPlaceholders } from '../src/client/features/development/database/placeholders'
-import { isDestructiveSql, isSchemaChangeSql, isWriteSql, splitSqlStatements } from '../src/shared/development/database/sql-utils'
+import { isConnectionLocked } from '../src/client/features/development/database/connection-policy'
+import { isDestructiveSql, isSchemaChangeSql, isWriteSql, maskSqlForHistory, splitSqlStatements } from '../src/shared/development/database/sql-utils'
 
 describe('development database core', () => {
   it('parses composite keys, constraints and index columns', () => {
@@ -285,6 +286,23 @@ describe('development database core', () => {
     const schema = await loadSchema(driver)
     expect(schema.unparsedTables).toEqual(['docs', 'snapshot'])
     expect(schema.tables.map((table) => [table.name, table.columns.length])).toEqual([['docs', 2], ['snapshot', 1]])
+  })
+
+  it('masks literals in the durable history copy without damaging identifiers or placeholders', () => {
+    expect(maskSqlForHistory("UPDATE users SET password = 'top-secret' WHERE id = 42"))
+      .toBe("UPDATE users SET password = '?' WHERE id = ?")
+    expect(maskSqlForHistory("INSERT INTO t1 VALUES (?1, X'0AFF', 'it''s')"))
+      .toBe("INSERT INTO t1 VALUES (?1, X'?', '?')")
+    expect(maskSqlForHistory('SELECT * FROM schema1.t2 LIMIT 10'))
+      .toBe('SELECT * FROM schema1.t2 LIMIT ?')
+  })
+
+  it('treats a read-only connection as writable only while its unlock is in the future', () => {
+    const now = 1_000
+    expect(isConnectionLocked({ readOnly: true, unlockedUntil: 0 }, now)).toBe(true)
+    expect(isConnectionLocked({ readOnly: true, unlockedUntil: now + 1 }, now)).toBe(false)
+    expect(isConnectionLocked({ readOnly: true, unlockedUntil: now }, now)).toBe(true)
+    expect(isConnectionLocked({ readOnly: false, unlockedUntil: 0 }, now)).toBe(false)
   })
 
   it('keeps the AI schema prompt inside its budget and leads with mentioned tables', () => {

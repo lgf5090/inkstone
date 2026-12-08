@@ -66,6 +66,8 @@ beforeEach(() => {
   localStorage.clear()
   mocks.getSettings.mockReset().mockResolvedValue({ historyLimit: 30 })
   onError = vi.fn<(message: string) => void>()
+  vi.mocked(driver.query).mockClear()
+  vi.mocked(driver.transaction).mockClear()
 })
 
 afterEach(() => {
@@ -73,6 +75,52 @@ afterEach(() => {
   view = null
   document.body.innerHTML = ''
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+})
+
+describe('QueryTab multi-statement execution', () => {
+  function mountScript(sql: string): void {
+    view = renderElement(
+      <QueryTab
+        driver={driver}
+        connectionId="local:test.sqlite"
+        connectionType="sqlite"
+        schemaModel={{ tables: [], views: [], triggers: [], indexes: [] }}
+        initialSql={sql}
+        onError={onError}
+      />,
+    )
+  }
+
+  function runAll(): HTMLButtonElement {
+    const button = [...document.querySelectorAll<HTMLButtonElement>('button')]
+      .find((entry) => entry.textContent?.trim() === t('development.database.query.run_all'))
+    if (!button) throw new Error('Missing Run All button')
+    return button
+  }
+
+  it('runs a multi-statement write script as one transaction', async () => {
+    mountScript('INSERT INTO t VALUES (1);\nINSERT INTO t VALUES (2)')
+    await settle()
+    await act(async () => { runAll().click() })
+    await settle()
+
+    expect(driver.transaction).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(driver.transaction).mock.calls[0]![0].map((statement) => statement.sql)).toEqual([
+      'INSERT INTO t VALUES (1);',
+      'INSERT INTO t VALUES (2)',
+    ])
+    expect(driver.query).not.toHaveBeenCalled()
+  })
+
+  it('reports that a failed transactional script rolled everything back', async () => {
+    vi.mocked(driver.transaction).mockRejectedValueOnce(new Error('boom'))
+    mountScript('INSERT INTO t VALUES (1);\nINSERT INTO t VALUES (2)')
+    await settle()
+    await act(async () => { runAll().click() })
+    await settle()
+
+    expect(document.body.textContent).toContain(t('development.database.query.transaction_rolled_back'))
+  })
 })
 
 describe('QueryTab AI panel surfaces', () => {

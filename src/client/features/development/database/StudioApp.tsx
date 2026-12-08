@@ -33,8 +33,8 @@ import { Empty, LoadingBlock } from '../../../components/feedback'
 import { Drawer, Menu, Modal, Tooltip, confirm } from '../../../components/overlay'
 import { Resizer } from '../../shell/Resizer'
 import { ConnectionDialog } from './ConnectionDialog'
-import { StudioSidebar, type ConnectionFilter } from './StudioSidebar'
-import { QueryTab, type QueryDraftState } from './QueryTab'
+import { StudioSidebar, forgetConnectionMetadata, type ConnectionFilter } from './StudioSidebar'
+import { QueryTab, clearLocalQueryStorage, type QueryDraftState } from './QueryTab'
 import { DataTable } from './DataTable'
 import { SchemaEditor } from './SchemaEditor'
 import { MassDropPanel } from './MassDropPanel'
@@ -46,6 +46,7 @@ import {
   openLocalSqliteFile,
   openRecentLocalSqliteFile,
   pickLocalSqliteSaveHandle,
+  removeRecentLocalSqliteFile,
   type LocalSqliteOpenFile,
   type LocalSqliteRecent,
   type LocalSqliteSaveResult,
@@ -674,8 +675,27 @@ export function StudioApp() {
     void refreshRecentLocal()
   }
 
-  const handleLocalFile = (file: File, handle?: FileSystemFileHandle) => {
+  const handleRemoveRecentLocal = (id: string) => {
     void (async () => {
+      const name = recentLocalFiles.find((entry) => entry.id === id)?.name ?? id
+      const ok = await confirm({
+        title: t('development.database.local.remove_recent_title', { name }),
+        description: t('development.database.local.remove_recent_description'),
+        confirmLabel: t('development.database.local.remove_recent'),
+        tone: 'danger',
+      })
+      if (!ok) return
+      try {
+        await removeRecentLocalSqliteFile(id)
+        await refreshRecentLocal()
+        notify(t('development.database.local.remove_recent_done'), undefined, 'success')
+      } catch (error) {
+        notifyError(error instanceof Error ? error.message : String(error))
+      }
+    })()
+  }
+
+  const handleLocalFile = (file: File, handle?: FileSystemFileHandle) => {    void (async () => {
       const request = ++localOpenSeq.current
       if (!(await confirmDiscardLocal())) return
       try {
@@ -724,6 +744,14 @@ export function StudioApp() {
     if (!ok) return
     try {
       await deleteConnection(connection.id)
+      forgetConnectionMetadata(connection.id)
+      clearLocalQueryStorage(connection.id)
+      if (connection.id in guards) {
+        const next = { ...guards }
+        delete next[connection.id]
+        saveGuards(next)
+        setGuards(next)
+      }
       if (selection?.kind === 'saved' && selection.id === connection.id) setSelection(null)
       await refreshConnections()
       notify(t('development.database.app.delete_done', { name: connection.name }), undefined, 'success')
@@ -1175,6 +1203,7 @@ export function StudioApp() {
       recentLocalError={recentLocalError}
       onRetryRecentLocal={() => void refreshRecentLocal()}
       onSelectRecentLocal={handleRecentLocal}
+      onRemoveRecentLocal={handleRemoveRecentLocal}
       onSaveLocal={() => void handleSaveLocal()}
       localSaving={localSaving}
       onNewLocal={handleNewLocal}

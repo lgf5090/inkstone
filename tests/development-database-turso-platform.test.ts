@@ -436,6 +436,28 @@ describe('Turso platform routes', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('requires the caller to confirm before a destructive platform action on production', async () => {
+    const connection = await createTursoConnection()
+    await call('PUT', '/turso/platform/credentials', {
+      connectionId: connection.id, organization: 'acme', platformToken: PLATFORM_TOKEN,
+    })
+    await call('PATCH', `/connections/${connection.id}/flags`, { production: true })
+    const fetchMock = platformFetch()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const unconfirmed = await call('POST', '/turso/platform/databases/delete', {
+      connectionId: connection.id, name: 'main', confirmation: 'main',
+    })
+    expect(unconfirmed.status).toBe(400)
+    expect((await bodyOf(unconfirmed)).error?.code).toBe('database_production_confirm')
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    const confirmed = await call('POST', '/turso/platform/databases/delete', {
+      connectionId: connection.id, name: 'main', confirmation: 'main', confirmProduction: true,
+    })
+    expect(confirmed.status).toBe(200)
+  })
+
   it('redacts the SQL token from libSQL failures even when the stored secret is a bundle', async () => {
     const connection = await createTursoConnection()
     await call('PUT', '/turso/platform/credentials', {

@@ -265,7 +265,13 @@ async function readBody(response: Response, maxBytes: number): Promise<unknown> 
     return JSON.parse(text) as unknown
   } catch (error) {
     if (error instanceof D1ApiError) throw error
-    return null
+    // An aborted read is the timeout path; let the caller classify it instead of reporting a 502.
+    if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) throw error
+    if (error instanceof SyntaxError) throw new D1ApiError(502, 'Cloudflare API returned invalid JSON')
+    throw new D1ApiError(
+      502,
+      `Cloudflare API response could not be read: ${error instanceof Error ? error.message : String(error)}`,
+    )
   } finally {
     reader.releaseLock()
   }

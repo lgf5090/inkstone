@@ -420,7 +420,9 @@ describe('D1 database discovery', () => {
     await call('PATCH', `/connections/${created.id}`, { body: { secret: '' } })
     const cleared = await call('POST', '/d1/databases', { body: { connectionId: created.id } })
     expect(cleared.status).toBe(400)
-    expect((await bodyOf(cleared)).error?.message).toContain('no stored credential')
+    const clearedBody = await bodyOf(cleared)
+    expect(clearedBody.error?.message).toContain('no stored credential')
+    expect(clearedBody.error?.code).toBe('database_credential_missing')
   })
 })
 
@@ -440,6 +442,7 @@ describe('connection test', () => {
     expect(url).toBe(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/d1/database/${DATABASE_ID}/query`)
     expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TOKEN}`)
     expect(String(init.body)).toContain('SELECT 1')
+    expect(init.signal).toBeInstanceOf(AbortSignal)
   })
 
   it('tests ad hoc credentials without persisting them', async () => {
@@ -617,8 +620,31 @@ describe('query endpoint', () => {
       await call('GET', `/history?connectionId=${created.id}`),
     )
     expect(history.data).toHaveLength(5)
-    expect(history.data?.[0]?.query).toBe('select 7')
+    expect(history.data?.[0]?.query).toBe('select ?')
     expect(history.data?.map((entry) => entry.query)).not.toContain('select 1')
+  })
+
+  it('masks literals before persisting history', async () => {
+    const created = await createConnection('Primary')
+    vi.stubGlobal('fetch', vi.fn(async () => queryResponse([])))
+    const response = await call('POST', '/query', {
+      body: {
+        connectionId: created.id,
+        sql: "UPDATE users SET password = 'top-secret', token = 'abc' WHERE id = 42",
+        recordHistory: true,
+      },
+    })
+    expect(response.status).toBe(200)
+
+    const history = await bodyOf<QueryHistoryEntry[]>(
+      await call('GET', `/history?connectionId=${created.id}`),
+    )
+    const stored = history.data?.[0]?.query ?? ''
+    expect(stored).toContain('UPDATE users')
+    expect(stored).toContain("'?'")
+    expect(stored).not.toContain('top-secret')
+    expect(stored).not.toContain('abc')
+    expect(stored).not.toContain('42')
   })
 })
 
@@ -635,6 +661,7 @@ describe('server-side write policy', () => {
       body: { connectionId: created.id, sql: 'update t set a = 1' },
     })
     expect(blocked.status).toBe(403)
+    expect((await bodyOf(blocked)).error?.code).toBe('database_read_only')
     expect(fetchMock).not.toHaveBeenCalled()
 
     const unlocked = await call('POST', `/connections/${created.id}/unlock`, { body: { minutes: 1 } })
@@ -664,6 +691,7 @@ describe('server-side write policy', () => {
       body: { connectionId: created.id, sql: 'delete from t where id = 1' },
     })
     expect(unconfirmed.status).toBe(400)
+    expect((await bodyOf(unconfirmed)).error?.code).toBe('database_production_confirm')
     expect(fetchMock).not.toHaveBeenCalled()
 
     const confirmed = await call('POST', '/query', {

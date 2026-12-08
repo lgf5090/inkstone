@@ -32,6 +32,7 @@ import {
   listRecentLocalSqliteFiles,
   openLocalSqliteFile,
   openRecentLocalSqliteFile,
+  removeRecentLocalSqliteFile,
 } from '../src/client/features/development/database/sqlite-memory'
 
 class MockWritable {
@@ -88,6 +89,12 @@ class MockOpfsDirectory {
     }
     if (!file) throw new Error(`Missing file: ${name}`)
     return file
+  }
+
+  async removeEntry(name: string): Promise<void> {
+    if (!this.files.delete(name)) {
+      throw new DOMException(`Missing file: ${name}`, 'NotFoundError')
+    }
   }
 }
 
@@ -207,6 +214,21 @@ describe('local SQLite OPFS persistence', () => {
     expect(listRecentLocalSqliteFiles()).toEqual([
       expect.objectContaining({ id: opened.recent!.id, name: 'private.sqlite', storage: 'opfs' }),
     ])
+  })
+
+  it('removes a recent entry together with its OPFS snapshot', async () => {
+    const { opened, driver } = await createPersisted('remove-me.sqlite')
+    await driver.query('CREATE TABLE t (id INTEGER)')
+    await driver.save()
+    driver.close()
+    const directory = await root.getDirectoryHandle('database-studio')
+    expect(directory.files.has(`${opened.recent!.id}.sqlite`)).toBe(true)
+
+    await removeRecentLocalSqliteFile(opened.recent!.id)
+
+    expect(listRecentLocalSqliteFiles()).toEqual([])
+    expect(directory.files.has(`${opened.recent!.id}.sqlite`)).toBe(false)
+    await expect(openRecentLocalSqliteFile(opened.recent!.id)).rejects.toThrow(/not found/i)
   })
 
   it('retains the 100 MB limit and rejects an invalid SQLite header', async () => {

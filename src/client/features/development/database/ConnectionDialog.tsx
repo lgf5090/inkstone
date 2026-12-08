@@ -1260,7 +1260,7 @@ function TursoPlatformPanel({
       })
       if (!confirmed) return
       await run(`delete:${database.name}`, (input) => deleteTursoDatabase({
-        ...input, name: database.name, confirmation: database.name,
+        ...input, name: database.name, confirmation: database.name, confirmProduction: true,
       }), () => {
         setOverview((current) => current ? {
           ...current,
@@ -1339,7 +1339,7 @@ function TursoPlatformPanel({
         tone: 'danger',
       })
       if (!confirmed) return
-      await run(`revoke:${token.id}`, (input) => revokeTursoPlatformToken({ ...input, tokenId: token.id }), () => {
+      await run(`revoke:${token.id}`, (input) => revokeTursoPlatformToken({ ...input, tokenId: token.id, confirmProduction: true }), () => {
         setTokens((current) => current.filter((entry) => entry.id !== token.id))
         setStatus(`${token.name} was revoked.`)
       })

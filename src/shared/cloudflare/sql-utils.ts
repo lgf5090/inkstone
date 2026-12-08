@@ -415,6 +415,20 @@ export function summarizeSqlForAudit(sql: string): string {
     .slice(0, 200)
 }
 
+/**
+ * The durable copy of an executed statement with every literal replaced by a placeholder.
+ *
+ * History must stay readable ("UPDATE users SET password = ? WHERE id = ?") without keeping the
+ * password or any PII in the application database. Placeholders the user already wrote are left
+ * untouched, and identifiers such as `t1` or `schema1.table` are not numbers.
+ */
+export function maskSqlForHistory(sql: string): string {
+  return sql
+    .replace(/\b[xX]'[0-9a-fA-F]*'/g, "X'?'")
+    .replace(/'(?:[^']|'')*'/g, "'?'")
+    .replace(/(^|[^\w$.?])([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![\w$])/g, '$1?')
+}
+
 function statementIsDestructive(statement: string): boolean {
   const top = topLevelTokens(statement)
     .filter((word) => word.depth === 0)

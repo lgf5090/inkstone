@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   createLocalSqliteFile: vi.fn(),
   openLocalSqliteFile: vi.fn(),
   openRecentLocalSqliteFile: vi.fn(),
+  removeRecentLocalSqliteFile: vi.fn(),
   listRecentLocalSqliteFiles: vi.fn(),
   confirm: vi.fn(),
   toast: vi.fn(),
@@ -55,6 +56,7 @@ vi.mock('../src/client/features/development/database/drivers', async (importOrig
   createLocalSqliteFile: mocks.createLocalSqliteFile,
   openLocalSqliteFile: mocks.openLocalSqliteFile,
   openRecentLocalSqliteFile: mocks.openRecentLocalSqliteFile,
+  removeRecentLocalSqliteFile: mocks.removeRecentLocalSqliteFile,
   listRecentLocalSqliteFiles: mocks.listRecentLocalSqliteFiles,
   validateLocalSqliteHeader: async (file: File) => {
     const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer())
@@ -181,6 +183,9 @@ beforeEach(() => {
     return { name: entry.name, opfsId: entry.id, recent: entry }
   })
   mocks.listRecentLocalSqliteFiles.mockReset().mockImplementation(async () => mocks.recent)
+  mocks.removeRecentLocalSqliteFile.mockReset().mockImplementation(async (id: string) => {
+    mocks.recent = mocks.recent.filter((entry) => entry.id !== id)
+  })
   mocks.confirm.mockReset().mockResolvedValue(true)
   mocks.toast.mockReset()
   mocks.downloadBlob.mockReset()
@@ -304,6 +309,19 @@ describe('StudioApp local file management', () => {
     expect(mocks.createDriver).toHaveBeenCalledTimes(driverCalls)
     expect(sourceDriver.rebindStorage).toHaveBeenCalledWith({ handle })
     expect(document.querySelector('[role="tab"]')!.getAttribute('data-tab-id')).toBe(tabId)
+  })
+
+  it('removes a recent entry after confirmation', async () => {
+    await mountStudio()
+    await click(button(`${t('development.database.local.remove_recent')} · one.sqlite`))
+    const remove = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find((entry) => entry.textContent?.includes(t('development.database.local.remove_recent')))
+    if (!remove) throw new Error('Missing remove menu item')
+    await click(remove)
+
+    expect(mocks.confirm).toHaveBeenCalledTimes(1)
+    expect(mocks.removeRecentLocalSqliteFile).toHaveBeenCalledWith('recent-one')
+    expect(document.body.textContent).not.toContain('one.sqlite')
   })
 
   it('announces picker failure and falls back to a download', async () => {

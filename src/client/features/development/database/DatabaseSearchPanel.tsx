@@ -28,6 +28,8 @@ type SearchOutcome =
   | { status: 'complete' }
   | { status: 'cancelled'; done: number; total: number }
 
+const SEARCH_CONCURRENCY = 3
+
 export function DatabaseSearchPanel({ open, tables, driver, onClose, onOpenTable, onError }: DatabaseSearchPanelProps) {
   const [keyword, setKeyword] = useState('')
   const [limit, setLimit] = useState('20')
@@ -39,11 +41,13 @@ export function DatabaseSearchPanel({ open, tables, driver, onClose, onOpenTable
   const cancelled = useRef(false)
   const requestSeq = useRef(0)
   const completedTables = useRef(0)
+  const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     if (open) return
     requestSeq.current += 1
     cancelled.current = true
+    abortRef.current?.abort()
     setRunning(false)
     setProgress(null)
   }, [open])
@@ -51,6 +55,7 @@ export function DatabaseSearchPanel({ open, tables, driver, onClose, onOpenTable
   useEffect(() => () => {
     requestSeq.current += 1
     cancelled.current = true
+    abortRef.current?.abort()
   }, [])
 
   const reset = () => {
@@ -72,33 +77,46 @@ export function DatabaseSearchPanel({ open, tables, driver, onClose, onOpenTable
     reset()
     completedTables.current = 0
     cancelled.current = false
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
     setRunning(true)
     const perTable = Math.max(1, Math.min(DATA_SEARCH_LIMIT_MAX, Math.trunc(Number(limit)) || 20))
     const found: TableHit[] = []
     const errors: Array<{ table: string; message: string }> = []
+    const current = () => request === requestSeq.current && !cancelled.current && !controller.signal.aborted
+    let cursor = 0
     try {
-      for (let index = 0; index < tables.length; index++) {
-        if (request !== requestSeq.current || cancelled.current) return
-        const table = tables[index]!
-        setProgress({ done: index, total: tables.length, table: table.name })
-        const columns = searchableColumns(table.columns)
-        const built = buildDataSearchSql(table.name, columns, text, perTable)
-        if (!built) {
-          completedTables.current = index + 1
-          continue
+      // The panels used to await one table after another, so a remote database with 100 tables paid
+      // 100 sequential HTTP round trips. Three workers keep D1/libSQL busy without flooding it.
+      const workers = Array.from({ length: Math.min(SEARCH_CONCURRENCY, tables.length) }, async () => {
+        while (current()) {
+          const index = cursor++
+          const table = tables[index]
+          if (!table) return
+          setProgress({ done: completedTables.current, total: tables.length, table: table.name })
+          const columns = searchableColumns(table.columns)
+          const built = buildDataSearchSql(table.name, columns, text, perTable)
+          if (!built) {
+            completedTables.current += 1
+            continue
+          }
+          try {
+            const result = await driver.query(built.sql, built.params, { signal: controller.signal })
+            if (!current()) return
+            if (result.rows.length > 0) {
+              found.push({ table: table.name, rows: result.rows, columns: result.columns })
+              setHits([...found])
+            }
+          } catch (error) {
+            if (!current()) return
+            errors.push({ table: table.name, message: error instanceof Error ? error.message : String(error) })
+          }
+          completedTables.current += 1
         }
-        try {
-          const result = await driver.query(built.sql, built.params)
-          if (request !== requestSeq.current || cancelled.current) return
-          if (result.rows.length > 0) found.push({ table: table.name, rows: result.rows, columns: result.columns })
-        } catch (error) {
-          if (request !== requestSeq.current || cancelled.current) return
-          errors.push({ table: table.name, message: error instanceof Error ? error.message : String(error) })
-        }
-        completedTables.current = index + 1
-        if (found.length > 0) setHits([...found])
-      }
-      if (request !== requestSeq.current || cancelled.current) return
+      })
+      await Promise.all(workers)
+      if (!current()) return
       setHits(found)
       setFailures(errors)
       setOutcome({ status: 'complete' })
@@ -110,12 +128,14 @@ export function DatabaseSearchPanel({ open, tables, driver, onClose, onOpenTable
         setRunning(false)
         setProgress(null)
       }
+      if (abortRef.current === controller) abortRef.current = null
     }
   }
 
   const stop = () => {
     cancelled.current = true
     requestSeq.current += 1
+    abortRef.current?.abort()
     setOutcome({ status: 'cancelled', done: completedTables.current, total: tables.length })
     setRunning(false)
     setProgress(null)

@@ -1,6 +1,6 @@
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url'
 import type { Database as SqlJsDatabase, SqlJsStatic } from 'sql.js'
-import { createStore, get, set } from 'idb-keyval'
+import { createStore, del, get, set } from 'idb-keyval'
 import type { QueryResult } from '@shared/development/database/types'
 import { isWriteSql } from '@shared/development/database/sql-utils'
 import { runSqliteQuery, runSqliteTransaction } from './sqlite-query'
@@ -122,6 +122,29 @@ function touchRecent(entry: LocalSqliteRecent): LocalSqliteRecent {
   const recent = { ...entry, updatedAt: Date.now() }
   rememberRecent(recent)
   return recent
+}
+
+/** Removes a recent entry together with its OPFS snapshot and stored file handle. */
+export async function removeRecentLocalSqliteFile(id: string): Promise<void> {
+  assertLocalId(id)
+  const remaining = listRecentLocalSqliteFiles().filter((entry) => entry.id !== id)
+  browserStorage().setItem(RECENT_FILES_KEY, JSON.stringify(remaining))
+  try {
+    await del(handleKey(id), HANDLE_STORE)
+  } catch (error) {
+    console.warn('[inkstone] The local SQLite file handle could not be removed', error)
+  }
+  if (canUseOpfs()) {
+    try {
+      const directory = await opfsDirectory()
+      await directory.removeEntry(`${id}.sqlite`)
+    } catch (error) {
+      // A handle-only entry has no OPFS snapshot; only unexpected failures deserve a warning.
+      if (!(error instanceof DOMException && error.name === 'NotFoundError')) {
+        console.warn('[inkstone] The local SQLite OPFS snapshot could not be removed', error)
+      }
+    }
+  }
 }
 
 function handleKey(id: string): string {
