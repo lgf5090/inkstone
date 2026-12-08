@@ -86,11 +86,20 @@ const PRELUDE = `(function () {
   };
   let parsed;
   let parsedReady = false;
+  const responseHeaders = Object.assign({}, (ctx.response && ctx.response.headers) || {});
+  responseHeaders.get = function (name) {
+    const needle = String(name).toLowerCase();
+    const keys = Object.keys(responseHeaders);
+    for (let index = 0; index < keys.length; index += 1) {
+      if (keys[index] !== 'get' && keys[index].toLowerCase() === needle) return responseHeaders[keys[index]];
+    }
+    return '';
+  };
   const response = ctx.response ? {
     status: ctx.response.status,
     statusText: ctx.response.statusText,
     code: ctx.response.status,
-    headers: ctx.response.headers,
+    headers: responseHeaders,
     body: ctx.response.body,
     durationMs: ctx.response.durationMs,
     sizeBytes: ctx.response.sizeBytes,
@@ -101,49 +110,87 @@ const PRELUDE = `(function () {
     },
     text: function () { return ctx.response.body; }
   } : undefined;
-  const expect = function (actual) {
-    const self = {
-      to: {
-        equal: function (expected) {
-          if (actual !== expected) throw new Error('Expected ' + JSON.stringify(actual) + ' to equal ' + JSON.stringify(expected));
-          return self;
+  if (response) {
+    // The response matcher form (pm.response.to.have.status) is the spelling most Postman suites use;
+    // it throws inside the pm.test callback, which is what turns the assertion into a failed test.
+    response.to = {
+      have: {
+        status: function (code) {
+          if (ctx.response.status !== code) throw new Error('Expected response status ' + code + ', got ' + ctx.response.status);
+          return response;
         },
-        eql: function (expected) {
-          if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error('Expected ' + JSON.stringify(actual) + ' to deeply equal ' + JSON.stringify(expected));
-          return self;
+        json: function () {
+          try { response.json(); } catch (error) { throw new Error('Expected the response body to be JSON'); }
+          return response;
         },
-        include: function (value) {
-          if (typeof actual === 'string') {
-            if (actual.indexOf(String(value)) < 0) throw new Error('Expected the text to include ' + value);
-          } else if (Array.isArray(actual)) {
-            if (actual.indexOf(value) < 0) throw new Error('Expected the array to include ' + JSON.stringify(value));
-          } else {
-            throw new Error('include only supports strings and arrays');
-          }
-          return self;
-        },
-        have: {
-          property: function (key, value) {
-            if (actual === null || typeof actual !== 'object') throw new Error('Expected an object to inspect');
-            if (!(key in actual)) throw new Error('Expected property ' + key);
-            if (value !== undefined && actual[key] !== value) throw new Error('Expected ' + key + ' to equal ' + JSON.stringify(value));
-            return expect(actual[key]);
-          }
-        },
-        be: {
-          ok: function () { if (!actual) throw new Error('Expected a truthy value, got ' + JSON.stringify(actual)); return self; },
-          an: function (type) {
-            const actualType = Array.isArray(actual) ? 'array' : typeof actual;
-            if (actualType !== type) throw new Error('Expected type ' + type + ', got ' + actualType);
-            return self;
-          },
-          above: function (value) { if (typeof actual !== 'number' || actual <= value) throw new Error('Expected a number above ' + value); return self; },
-          below: function (value) { if (typeof actual !== 'number' || actual >= value) throw new Error('Expected a number below ' + value); return self; }
+        header: function (name) {
+          if (!responseHeaders.get(name)) throw new Error('Expected response header ' + name);
+          return response;
+        }
+      }
+    };
+  }
+  const deepEqual = function (left, right) {
+    if (left === right) return true;
+    if (left === null || right === null) return false;
+    if (typeof left !== 'object' || typeof right !== 'object') return false;
+    if (Array.isArray(left) !== Array.isArray(right)) return false;
+    const leftKeys = Object.keys(left);
+    const rightKeys = Object.keys(right);
+    if (leftKeys.length !== rightKeys.length) return false;
+    for (let index = 0; index < leftKeys.length; index += 1) {
+      if (!deepEqual(left[leftKeys[index]], right[leftKeys[index]])) return false;
+    }
+    return true;
+  };
+  // One assertion builder serves both polarities: .to.x and .to.not.x differ only in which side of
+  // the boolean fails, so a negation cannot drift away from the assertion it negates.
+  const assertionSet = function (actual, negate, api) {
+    const check = function (pass, message) {
+      if (negate ? pass : !pass) throw new Error((negate ? 'Expected not: ' : 'Expected: ') + message);
+      return api;
+    };
+    const set = {
+      equal: function (expected) { return check(actual === expected, JSON.stringify(actual) + ' to equal ' + JSON.stringify(expected)); },
+      eql: function (expected) { return check(deepEqual(actual, expected), JSON.stringify(actual) + ' to deeply equal ' + JSON.stringify(expected)); },
+      include: function (value) {
+        if (typeof actual === 'string') return check(actual.indexOf(String(value)) >= 0, 'text to include ' + value);
+        if (Array.isArray(actual)) return check(actual.indexOf(value) >= 0, 'array to include ' + JSON.stringify(value));
+        throw new Error('include only supports strings and arrays');
+      },
+      have: {
+        property: function (key, value) {
+          if (actual === null || typeof actual !== 'object') throw new Error('Expected an object to inspect');
+          const present = key in actual;
+          const pass = present && (value === undefined || deepEqual(actual[key], value));
+          return check(pass, 'property ' + key);
         }
       },
-      ok: function () { if (!actual) throw new Error('Expected a truthy value, got ' + JSON.stringify(actual)); return self; }
+      be: {
+        ok: function () { return check(Boolean(actual), 'a truthy value, got ' + JSON.stringify(actual)); },
+        a: function (type) { return set.be.an(type); },
+        an: function (type) {
+          const actualType = actual === null ? 'null' : Array.isArray(actual) ? 'array' : typeof actual;
+          return check(actualType === type, 'type ' + type + ', got ' + actualType);
+        },
+        above: function (value) { return check(typeof actual === 'number' && actual > value, 'a number above ' + value); },
+        below: function (value) { return check(typeof actual === 'number' && actual < value, 'a number below ' + value); }
+      }
     };
-    return self;
+    set.deep = { equal: set.eql };
+    return set;
+  };
+  const expect = function (actual) {
+    const api = {};
+    const positive = assertionSet(actual, false, api);
+    const negative = assertionSet(actual, true, api);
+    positive.not = negative;
+    positive.deep = { equal: positive.eql };
+    api.to = positive;
+    api.not = negative;
+    api.be = positive.be;
+    api.ok = positive.be.ok;
+    return api;
   };
   const pm = {
     environment: {
@@ -172,6 +219,11 @@ const PRELUDE = `(function () {
     test: function (name, fn) {
       try { fn(); tests.push({ name: String(name), passed: true }); }
       catch (error) { tests.push({ name: String(name), passed: false, error: String(error && error.message ? error.message : error) }); }
+    },
+    // QuickJS cannot await a network call the host has to perform, so a script that asks for one is
+    // told plainly instead of silently doing nothing.
+    sendRequest: function () {
+      throw new Error('pm.sendRequest is not supported inside the browser sandbox');
     },
     expect: expect
   };

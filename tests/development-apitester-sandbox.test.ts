@@ -61,6 +61,55 @@ describe('API Tester QuickJS sandbox', () => {
     expect(result.tests[2]?.error).toContain('include')
   })
 
+  it('supports negation, deep equality, response matchers and header lookup', async () => {
+    const ctx = context()
+    ctx.response = {
+      status: 201,
+      statusText: 'Created',
+      headers: { 'content-type': 'application/json' },
+      body: '{"ok":true,"items":[1,2]}',
+      durationMs: 10,
+      sizeBytes: 20,
+    }
+    const result = await executeScript({
+      mode: 'tests',
+      script: `
+        pm.test('not equal', () => pm.expect(pm.response.status).to.not.equal(200));
+        pm.test('not ok', () => pm.expect(pm.response.json().missing).to.not.be.ok());
+        pm.test('deep', () => pm.expect(pm.response.json().items).to.deep.equal([1, 2]));
+        pm.test('status matcher', () => pm.response.to.have.status(201));
+        pm.test('json matcher', () => pm.response.to.have.json());
+        pm.test('header', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('json'));
+        pm.test('type alias', () => pm.expect(pm.response.status).to.be.a('number'));
+        pm.test('wrong status', () => pm.response.to.have.status(500));
+      `,
+      context: ctx,
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.tests.map((test) => test.passed)).toEqual([true, true, true, true, true, true, true, false])
+    expect(result.tests[7]?.error).toContain('500')
+  })
+
+  it('rejects pm.sendRequest with a clear error instead of doing nothing', async () => {
+    const ctx = context()
+    ctx.response = {
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      body: '{}',
+      durationMs: 1,
+      sizeBytes: 2,
+    }
+    const result = await executeScript({
+      mode: 'tests',
+      script: `pm.test('send', () => pm.sendRequest('https://api.example.com/other', function () {}));`,
+      context: ctx,
+    })
+    expect(result.tests).toHaveLength(1)
+    expect(result.tests[0]?.passed).toBe(false)
+    expect(result.tests[0]?.error).toContain('not supported')
+  })
+
   it('cannot see window or fetch', async () => {
     const result = await executeScript({
       mode: 'pre',
