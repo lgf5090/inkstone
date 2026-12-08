@@ -164,6 +164,29 @@ describe('ResponsePanel', () => {
     expect(container.querySelector('[data-mode="pretty"]')).not.toBeNull()
   })
 
+  it('narrows a JSON response with a path', () => {
+    const container = renderPanel(
+      response({ body: '{"data":{"items":[{"id":7},{"id":9}]}}', sizeBytes: 34 }),
+    )
+    const input = container.querySelector<HTMLInputElement>(
+      `input[aria-label="${t('development.apitester.json_filter')}"]`,
+    )
+    if (!input) throw new Error('no JSON path input')
+
+    setInput(input, '$.data.items[0].id')
+    expect(container.textContent).toContain('7')
+
+    setInput(input, '$.data.items[*].id')
+    expect(container.textContent).toContain('7')
+    expect(container.textContent).toContain('9')
+
+    setInput(input, '$.data.missing')
+    expect(container.textContent).toContain(t('development.apitester.json_filter_no_match'))
+
+    setInput(input, '$.data..')
+    expect(container.textContent).toContain(t('development.apitester.json_filter_invalid'))
+  })
+
   it('falls back to RAW for JSON when autoPrettify is off', () => {
     const container = renderPanel(response({ body: '{"alpha":1}' }), { autoPrettify: false })
 

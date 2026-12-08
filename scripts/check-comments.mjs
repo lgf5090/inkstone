@@ -7365,7 +7365,9 @@ const allowed = new Map([
     "// loading `result.url` here would fetch straight from the target, outside the relay.",
   ]],
   ["src/client/features/development/api-tester/components/ResponseBodyView.tsx", [
-    "/** The body tab: view switch, content type and the rendered body itself. */",
+    "/** The body tab: view switch, content type, an optional JSON path, and the body itself. */",
+    "// A path belongs to the response it was written against; the next response starts from the body.",
+    "/* The clear button sits beside the field rather than in its `trailing` slot: that slot\n              changes the field's element tree, so the first keystroke would remount the input and\n              drop the caret. */",
   ]],
   ["src/client/features/development/api-tester/components/ResponseHeadersView.tsx", [
     "/** The response's headers, as the wire sent them. */",
@@ -7559,6 +7561,13 @@ const allowed = new Map([
     "/** Aborts every tab's request, for a workspace switch or module teardown. */",
     "/** Whether this controller is still the request the tab should publish results for. */",
     "/** Drops a tab's request entirely: abort it and forget it, so a late result is not published. */",
+  ]],
+  ["src/client/features/development/api-tester/lib/json-path.ts", [
+    "/**\n * A small read-only JSON path, sized for the response panel.\n *\n * It answers \"where is the value I am looking at\" without pulling a query language into the bundle:\n * dotted keys, numeric indexes, bracket keys and a `*` wildcard are enough to land on any node of a\n * response, and every other spelling is reported as a syntax error rather than guessed at.\n */",
+    "/** The value the path landed on; a path with a wildcard always answers with an array. */",
+    "/** Whether the expression asked for several nodes, so callers can present an array rather than one. */",
+    "// A path may start at a key (`data.items`) rather than at the root (`$.data.items`).",
+    "/** Reads one path out of a parsed JSON value. Throws `SyntaxError` for a path it cannot read. */",
   ]],
   ["src/client/features/development/api-tester/lib/mock-generator.ts", [
     "/** Reference-compatible alias; the shared keyword module owns the actual union. */",
