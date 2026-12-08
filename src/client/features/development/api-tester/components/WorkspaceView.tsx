@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { CollectionNode, ResponseResult, TestResult } from '@shared/development/api-tester/types'
 import { useApiTesterStore } from '../store'
-import { activeVariables } from '../lib/variables'
+import { inheritedAuthFolder, variablesForNode } from '../lib/inheritance'
 import type { ScriptLog } from '../lib/script-vm'
 import { cancelActiveRequest } from '../send'
 import { SplitPane } from '../../../../components/split-pane'
@@ -30,7 +30,8 @@ export function WorkspaceView({
   const updateNode = useApiTesterStore((s) => s.updateNode)
   const [mode, setMode] = useState<'request' | 'response'>('request')
   const [ratio, setRatio] = useState(0.5)
-  const variables = useMemo(() => activeVariables(state), [state])
+  const variables = useMemo(() => variablesForNode(state, node), [state, node])
+  const inheritedAuthFrom = useMemo(() => inheritedAuthFolder(state.nodes, node)?.name, [state.nodes, node])
   const kind = node.kind ?? 'rest'
   const onChange = (patch: Partial<CollectionNode>) => updateNode(node.id, patch)
 
@@ -44,6 +45,7 @@ export function WorkspaceView({
       tags={state.tags}
       variables={variables}
       loading={loading}
+      inheritedAuthFrom={inheritedAuthFrom}
       onCancel={() => cancelActiveRequest(node.id)}
       onChange={onChange}
       onSend={onSend}

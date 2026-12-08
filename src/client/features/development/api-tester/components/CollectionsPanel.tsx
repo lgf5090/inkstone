@@ -15,6 +15,7 @@ import { collectionCurlScript, curlExportFileName } from '../lib/curl-export'
 import { downloadBlob } from '../lib/download'
 import { CollectionRow, type CollectionFolderOption } from './CollectionRow'
 import { CollectionsTagSection } from './CollectionsTagSection'
+import { FolderSettingsDialog } from './FolderSettingsDialog'
 import { SearchField } from './SearchField'
 import { TagManagerDialog } from './TagManagerDialog'
 
@@ -49,6 +50,7 @@ function CollectionsPanelBase({
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [renameTarget, setRenameTarget] = useState<string | null>(null)
   const [tagManagerOpen, setTagManagerOpen] = useState(false)
+  const [settingsFolderId, setSettingsFolderId] = useState<string | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const addRef = useRef<HTMLButtonElement>(null)
   const dragState = useRef<CollectionDragState>({ sourceId: null, overId: null, position: 'after' })
@@ -326,6 +328,7 @@ function CollectionsPanelBase({
               onRunCollection={onRunCollection}
               onExportCurl={exportCurl}
               onToggleFavorite={(id) => updateNode(id, { favorite: !nodes.find((node) => node.id === id)?.favorite })}
+              onFolderSettings={(folder) => setSettingsFolderId(folder.id)}
               tabbableId={tabbableId}
             />
           ))
@@ -340,6 +343,7 @@ function CollectionsPanelBase({
         onUpdate={updateTag}
         onDelete={deleteTag}
       />
+      <FolderSettingsDialog folderId={settingsFolderId} onClose={() => setSettingsFolderId(null)} />
     </section>
   )
 }

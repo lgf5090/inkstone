@@ -6,7 +6,8 @@ import { Button } from '../../../../components/primitives'
 import { Checkbox, Input, Textarea } from '../../../../components/form'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
-import { activeVariables, variableRecord, type Variable } from '../lib/variables'
+import { variableRecord, type Variable } from '../lib/variables'
+import { variablesForNode } from '../lib/inheritance'
 import { downloadJson } from '../lib/download'
 import { beginRequest, endRequest } from '../lib/inflight'
 import { recordHistory, runNodePipeline } from '../send'
@@ -235,7 +236,7 @@ export function CollectionRunner({ open, onClose, folder }: { open: boolean; onC
           // The run reads the store on every step rather than the render-time snapshot: a workspace
           // switch cancels the run through inflight, and settings changed mid-run have to be honoured.
           const snapshot = useApiTesterStore.getState()
-          const baseVariables = activeVariables(snapshot.state)
+          const baseVariables = variablesForNode(snapshot.state, node)
           const variables = [...dataVariables, ...baseVariables]
           const outcome = await runNodePipeline(useApiTesterStore, node, {
             environment: variableRecord(variables),

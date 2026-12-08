@@ -54,6 +54,7 @@ export function CollectionRow({
   onRunCollection,
   onExportCurl,
   onToggleFavorite,
+  onFolderSettings,
   tabbableId,
 }: {
   node: CollectionNode
@@ -81,6 +82,7 @@ export function CollectionRow({
   onRunCollection: (folder: CollectionNode) => void
   onExportCurl: (folder: CollectionNode) => void
   onToggleFavorite: (id: string) => void
+  onFolderSettings: (folder: CollectionNode) => void
   /** The one row in the tree that answers to Tab; the rest are reached with the arrow keys. */
   tabbableId: string | null
 }) {
@@ -154,6 +156,7 @@ export function CollectionRow({
     onRunCollection,
     onExportCurl,
     onToggleFavorite,
+    onFolderSettings,
   })
 
   const openContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -353,6 +356,7 @@ export function CollectionRow({
               onRunCollection={onRunCollection}
               onExportCurl={onExportCurl}
               onToggleFavorite={onToggleFavorite}
+              onFolderSettings={onFolderSettings}
               tabbableId={tabbableId}
             />
           ))}

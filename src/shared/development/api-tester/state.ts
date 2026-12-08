@@ -336,6 +336,8 @@ function normalizeNode(raw: unknown): CollectionNode | null {
     description: asOptionalString(source.description, MAX_DESCRIPTION_CHARS),
     preScript: asOptionalString(source.preScript, MAX_SCRIPT_CHARS),
     tests: asOptionalString(source.tests, MAX_SCRIPT_CHARS),
+    auth: type === 'folder' && source.auth !== undefined ? normalizeAuth(source.auth) : undefined,
+    variables: type === 'folder' && Array.isArray(source.variables) ? normalizeKeyValueList(source.variables) : undefined,
     lastStatus: typeof source.lastStatus === 'number' ? source.lastStatus : undefined,
     updatedAt: typeof source.updatedAt === 'number' ? source.updatedAt : Date.now(),
   }

@@ -8,6 +8,7 @@ import {
   Pencil,
   Play,
   Radio,
+  Settings2,
   Star,
   Terminal,
   Trash2,
@@ -44,6 +45,7 @@ export function collectionMenuItems({
   onRunCollection,
   onExportCurl,
   onToggleFavorite,
+  onFolderSettings,
 }: {
   node: CollectionNode
   isFolder: boolean
@@ -60,6 +62,7 @@ export function collectionMenuItems({
   onRunCollection: (folder: CollectionNode) => void
   onExportCurl: (folder: CollectionNode) => void
   onToggleFavorite: (id: string) => void
+  onFolderSettings: (folder: CollectionNode) => void
 }): MenuItem[] {
   const moveSibling = (delta: -1 | 1) => {
     const target = siblings[siblingIndex + delta]
@@ -101,6 +104,7 @@ export function collectionMenuItems({
       { id: 'add-folder', label: t('development.apitester.new_folder'), icon: <FolderPlus size={14} />, onSelect: () => onAdd('folder', node.id) },
       { id: 'run', label: t('development.apitester.run_collection'), icon: <Play size={14} />, separatorBefore: true, onSelect: () => onRunCollection(node) },
       { id: 'export-curl', label: t('development.apitester.export_curl'), icon: <Terminal size={14} />, onSelect: () => onExportCurl(node) },
+      { id: 'folder-settings', label: t('development.apitester.folder_settings'), icon: <Settings2 size={14} />, onSelect: () => onFolderSettings(node) },
     )
   }
   items.push({

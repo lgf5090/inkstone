@@ -33,6 +33,8 @@ export interface RequestBuilderProps {
   tags: TagNode[]
   variables: Variable[]
   loading: boolean
+  /** Name of the parent folder whose auth applies while this request's own auth is `none`. */
+  inheritedAuthFrom?: string
   onCancel?: () => void
   onChange: (patch: Partial<CollectionNode>) => void
   onSend: () => void
@@ -43,6 +45,7 @@ export function RequestBuilder({
   tags,
   variables,
   loading,
+  inheritedAuthFrom,
   onCancel,
   onChange,
   onSend,
@@ -215,7 +218,12 @@ export function RequestBuilder({
         )}
 
         {activeTab === 'auth' && (
-          <AuthEditor auth={request.auth} variables={variables} onChange={(auth) => update({ auth })} />
+          <AuthEditor
+            auth={request.auth}
+            variables={variables}
+            inheritedAuthFrom={inheritedAuthFrom}
+            onChange={(auth) => update({ auth })}
+          />
         )}
 
         {activeTab === 'query' && (

@@ -7254,6 +7254,9 @@ const allowed = new Map([
     "/** The start page offers the three request kinds a new workspace can begin with. */",
     "// Another dialog owns the keyboard; opening a palette behind it would take the caret away.",
   ]],
+  ["src/client/features/development/api-tester/components/AuthEditor.tsx", [
+    "/** The parent folder whose auth applies while this one stays `none`. */",
+  ]],
   ["src/client/features/development/api-tester/components/CodeBlock.tsx", [
     "/**\n * Codegen language ids are product names (`python-requests`, `javascript-fetch`); Prism knows the\n * language underneath them. Anything not listed here is already a Prism alias, and `plaintext` is\n * deliberately absent so it never waits on a grammar load.\n */",
     "/** Fill the parent height instead of capping the scroll area (response body panes). */",
@@ -7317,6 +7320,9 @@ const allowed = new Map([
     "// the selection back from a newly created one.",
     "/** Where this row sits, so its controls are named apart from every other row's. */",
   ]],
+  ["src/client/features/development/api-tester/components/FolderSettingsDialog.tsx", [
+    "/**\n * A folder's own variables, auth and scripts.\n *\n * Editing writes straight to the node, the same way a request tab does, so the workspace saver sees\n * one kind of change. What the folder holds is inherited by its requests; the dialog says so because\n * a setting a reader cannot see in the request they are looking at must still be explicable.\n */",
+  ]],
   ["src/client/features/development/api-tester/components/HistoryDialog.tsx", [
     "// History no longer rides along with the workspace state: it is read when the dialog needs it.",
     "// The stored row had its credentials removed on the way in, so say so rather than hand back a",
@@ -7356,6 +7362,7 @@ const allowed = new Map([
   ["src/client/features/development/api-tester/components/RequestBuilder.tsx", [
     "// The table is a view of the URL, so it is derived rather than stored: a workspace saved before the",
     "// two were tied together still shows the query it carries.",
+    "/** Name of the parent folder whose auth applies while this request's own auth is `none`. */",
   ]],
   ["src/client/features/development/api-tester/components/RequestMetaBar.tsx", [
     "/** The request's own name and tag picker: everything above the URL row. */",
@@ -7566,6 +7573,14 @@ const allowed = new Map([
     "/** Aborts every tab's request, for a workspace switch or module teardown. */",
     "/** Whether this controller is still the request the tab should publish results for. */",
     "/** Drops a tab's request entirely: abort it and forget it, so a late result is not published. */",
+  ]],
+  ["src/client/features/development/api-tester/lib/inheritance.ts", [
+    "/**\n * Folder settings a request inherits.\n *\n * The nearest folder wins for auth and variables, while scripts run outermost first so a suite can\n * prepare a token in a parent folder and let each request add to it. A request that sets any of these\n * itself keeps it: inheritance only fills what the request left empty.\n */",
+    "// `ancestorIds` answers nearest first; reversing gives the order scripts run in.",
+    "/** The pre-request and test scripts a request actually runs, parent folders included. */",
+    "/** The folder whose auth a request without its own uses, if any. */",
+    "/** The auth a request is sent with: its own when set, otherwise the nearest parent folder's. */",
+    "/**\n * Variables as this request sees them: folder variables closest-first, then the environment ones\n * that are not shadowed. Resolution takes the first match, so the order is the precedence.\n */",
   ]],
   ["src/client/features/development/api-tester/lib/json-path.ts", [
     "/**\n * A small read-only JSON path, sized for the response panel.\n *\n * It answers \"where is the value I am looking at\" without pulling a query language into the bundle:\n * dotted keys, numeric indexes, bracket keys and a `*` wildcard are enough to land on any node of a\n * response, and every other spelling is reported as a syntax error rather than guessed at.\n */",
@@ -33912,6 +33927,7 @@ const allowed = new Map([
     "/** Re-open an unexpected close, with backoff, instead of leaving the reader to press Connect. */",
     "/** Pinned by the reader; the sidebar can filter down to these. */",
     "/** Which operation to run when the document holds more than one. */",
+    "/** Folder-level settings: a request inside inherits these unless it sets its own. */",
   ]],
   ["src/shared/development/certhub/provider-match.ts", [
     "/**\n * Which provider owns the zone that contains a requested domain.\n *\n * A provider is matched by its configured zone name, not its label: the label is free text, while the\n * zone name is what the token is allowed to write to. The longest matching zone wins, so a provider\n * for `sub.example.com` is preferred over one for `example.com`. The wildcard prefix is dropped before\n * matching because `*.example.com` lives inside the `example.com` zone.\n *\n * Both the request form and the worker's repair path use this: a stored order has to be bound with\n * exactly the same rule the form would have applied, or the two disagree about which zone owns a name.\n */",

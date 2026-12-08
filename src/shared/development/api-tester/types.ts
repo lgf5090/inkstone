@@ -99,6 +99,9 @@ export interface CollectionNode {
   description?: string
   preScript?: string
   tests?: string
+  /** Folder-level settings: a request inside inherits these unless it sets its own. */
+  auth?: AuthConfig
+  variables?: KeyValue[]
   lastStatus?: number
   updatedAt: number
 }

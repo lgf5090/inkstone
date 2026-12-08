@@ -417,6 +417,29 @@ describe('CollectionsPanel', () => {
     expect(container.querySelector('[data-node-id="folder-products"]')).not.toBeNull()
   })
 
+  it('edits folder-level settings that its requests inherit', () => {
+    installState()
+    const { container } = mount()
+
+    click(container.querySelector(`[data-node-id="folder-products"] button[aria-label="${t('development.apitester.more_actions')}"]`))
+    click(menuItem(t('development.apitester.folder_settings')) ?? null)
+    const dialog = document.querySelector('[role="dialog"]')
+    expect(dialog?.textContent).toContain(t('development.apitester.folder_variables'))
+
+    const script = [...document.querySelectorAll<HTMLTextAreaElement>('textarea')].find(
+      (element) => element.getAttribute('aria-label') === t('development.apitester.pre_script'),
+    )
+    if (!script) throw new Error('no folder pre-request script field')
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
+    act(() => {
+      setter!.call(script, 'pm.environment.set("folder", "1")')
+      script.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+
+    const folder = useApiTesterStore.getState().state.nodes.find((node) => node.id === 'folder-products')
+    expect(folder?.preScript).toBe('pm.environment.set("folder", "1")')
+  })
+
   it('moves a request into a folder through the keyboard-reachable menu', () => {
     installState()
     const { container } = mount()

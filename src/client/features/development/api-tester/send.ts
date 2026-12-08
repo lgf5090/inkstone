@@ -13,7 +13,8 @@ import { appendHistory, exchangeOAuthToken } from './api'
 import { executeRequest, RelayClientError } from './lib/relay-client'
 import { runPreScript, runTests, type TestsResult } from './lib/script-sandbox'
 import type { ScriptLog } from './lib/script-vm'
-import { activeVariables, variableRecord, type Variable } from './lib/variables'
+import { variableRecord, type Variable } from './lib/variables'
+import { effectiveAuth, effectiveScripts, variablesForNode } from './lib/inheritance'
 import { mergeResponseCookies } from './lib/cookies'
 import { beginRequest, cancelRequest, discardRequest, endRequest, isCurrentRequest } from './lib/inflight'
 import { t, type MessageKey } from '../../../lib/i18n'
@@ -230,12 +231,14 @@ export async function runNodePipeline(
 ): Promise<NodePipelineOutcome> {
   let environment = input.environment
   let variables = input.variables
-  let request = node.request!
+  const nodes = store.getState().state.nodes
+  const scripts = effectiveScripts(nodes, node)
+  let request = { ...node.request!, auth: effectiveAuth(nodes, node) }
   let logs: ScriptLog[] = []
   let logsTruncated = false
 
-  if (node.preScript?.trim()) {
-    const pre = await runPreScript(node.preScript, contextFor(environment, {
+  if (scripts.preScript.trim()) {
+    const pre = await runPreScript(scripts.preScript, contextFor(environment, {
       method: request.method,
       url: request.url,
       headers: request.headers,
@@ -280,11 +283,11 @@ export async function runNodePipeline(
   }
 
   let tests: TestsResult | null = null
-  if (node.tests?.trim()) {
+  if (scripts.tests.trim()) {
     const headers: Record<string, string> = {}
     for (const header of result.headers) headers[header.key] = header.value
     tests = await runTests(
-      node.tests,
+      scripts.tests,
       contextFor(
         environment,
         { method: request.method, url: request.url, headers: request.headers, params: request.params, body: request.body },
@@ -328,7 +331,7 @@ export async function sendActiveRequest(): Promise<void> {
   const node = snapshot.state.nodes.find((entry) => entry.id === snapshot.activeId)
   if (!node || !node.request || node.kind === 'websocket') return
   const tabId = node.id
-  const baseVariables = activeVariables(snapshot.state)
+  const baseVariables = variablesForNode(snapshot.state, node)
 
   // A send replaces whatever that tab was doing, including a request still in its pre-script phase.
   discardRequest(tabId)

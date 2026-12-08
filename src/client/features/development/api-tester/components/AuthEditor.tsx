@@ -22,10 +22,13 @@ export function AuthEditor({
   auth,
   onChange,
   variables = [],
+  inheritedAuthFrom,
 }: {
   auth: AuthConfig
   onChange: (auth: AuthConfig) => void
   variables?: readonly AutocompleteVariable[]
+  /** The parent folder whose auth applies while this one stays `none`. */
+  inheritedAuthFrom?: string
 }) {
   const id = useId()
   const [showSensitive, setShowSensitive] = useState(false)
@@ -58,6 +61,12 @@ export function AuthEditor({
           </option>
         ))}
       </Select>
+
+      {auth.type === 'none' && inheritedAuthFrom && (
+        <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+          {t('development.apitester.auth_inherited_from', { name: inheritedAuthFrom })}
+        </p>
+      )}
 
       {auth.type === 'bearer' && (
         <div className="space-y-1">

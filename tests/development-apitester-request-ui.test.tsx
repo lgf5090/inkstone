@@ -331,6 +331,14 @@ describe('API Tester request builder', () => {
     expect(view.container.querySelector('[data-slot="apitester-description-preview"]')).toBeNull()
   })
 
+  it('says when a request uses its parent folder auth', () => {
+    const { view } = renderBuilder(nodeWith(), { inheritedAuthFrom: 'Products' })
+    click(byTab(view.container, t('development.apitester.auth')))
+    expect(view.container.textContent).toContain(
+      t('development.apitester.auth_inherited_from', { name: 'Products' }),
+    )
+  })
+
   it('uploads, replaces and removes a binary body through the API', async () => {
     const { view, state } = renderBuilder(nodeWith())
     click(byTab(view.container, t('development.apitester.body')))
