@@ -114,7 +114,13 @@ export function buildResolvedRequest(
         throw new RelayClientError('graphql_variables', 'GraphQL variables are not valid JSON')
       }
     }
-    body = JSON.stringify({ query: resolveVariable(config.graphqlQuery, variables), variables: graphqlVariables }, null, 2)
+    body = JSON.stringify({
+      query: resolveVariable(config.graphqlQuery, variables),
+      variables: graphqlVariables,
+      ...(config.graphqlOperationName?.trim()
+        ? { operationName: resolveVariable(config.graphqlOperationName, variables).trim() }
+        : {}),
+    }, null, 2)
     method = 'POST'
     pushHeader('Content-Type', 'application/json')
   } else {

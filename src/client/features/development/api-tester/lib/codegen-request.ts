@@ -48,7 +48,13 @@ export function toCodegenRequest(
       console.warn('[inkstone] API Tester GraphQL variables are not valid JSON', error)
       graphqlVariables = null
     }
-    body = JSON.stringify({ query: resolve(request.graphqlQuery), variables: graphqlVariables }, null, 2)
+    body = JSON.stringify({
+      query: resolve(request.graphqlQuery),
+      variables: graphqlVariables,
+      ...(request.graphqlOperationName?.trim()
+        ? { operationName: resolve(request.graphqlOperationName).trim() }
+        : {}),
+    }, null, 2)
     bodyType = 'json'
   } else {
     switch (request.bodyType) {

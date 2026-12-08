@@ -167,6 +167,7 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.global_variables": "全局变量",
   "development.apitester.global_vars_hint": "跨环境共享，优先级低于环境变量",
   "development.apitester.graphql_url_placeholder": "https://api.example.com/graphql",
+  "development.apitester.graphql_operation_name": "操作名（可选）",
   "development.apitester.headers": "Headers",
   "development.apitester.hide_secret": "隐藏密钥",
   "development.apitester.hide_sensitive": "隐藏敏感值",

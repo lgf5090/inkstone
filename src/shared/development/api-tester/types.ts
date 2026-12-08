@@ -70,6 +70,8 @@ export interface HttpRequestConfig {
   auth: AuthConfig
   graphqlQuery: string
   graphqlVariables: string
+  /** Which operation to run when the document holds more than one. */
+  graphqlOperationName?: string
   /** A per-request timeout; absent means the workspace-wide setting applies. */
   timeoutMs?: number
 }

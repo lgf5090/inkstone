@@ -93,6 +93,18 @@ describe('API Tester relay request builder', () => {
     expect(JSON.parse(resolved.body ?? '{}')).toEqual({ query: 'query { me }', variables: { id: 1 } })
   })
 
+  it('names the GraphQL operation only when the reader asked for one', () => {
+    const plain = buildResolvedRequest(config({ graphqlQuery: 'query A { a } query B { b }' }), [], 'graphql')
+    expect(JSON.parse(plain.body ?? '{}')).not.toHaveProperty('operationName')
+
+    const named = buildResolvedRequest(
+      config({ graphqlQuery: 'query A { a } query B { b }', graphqlOperationName: ' B ' }),
+      [],
+      'graphql',
+    )
+    expect(JSON.parse(named.body ?? '{}')).toMatchObject({ operationName: 'B' })
+  })
+
   it('encodes urlencoded bodies, builds multipart fields and carries binary file ids', () => {
     const form = buildResolvedRequest(
       config({

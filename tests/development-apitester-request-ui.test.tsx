@@ -297,6 +297,10 @@ describe('API Tester request builder', () => {
     const variables = byPlaceholder<HTMLTextAreaElement>(view.container, t('development.apitester.variables_placeholder'))
     setText(variables, '{"limit":5}')
     expect(state().request?.graphqlVariables).toBe('{"limit":5}')
+    click(byTab(view.container, t('development.apitester.query')))
+    const operation = byPlaceholder<HTMLInputElement>(view.container, t('development.apitester.graphql_operation_name'))
+    setText(operation, 'Me')
+    expect(state().request?.graphqlOperationName).toBe('Me')
   })
 
   it('edits the pre-request script and the test script from their own tabs', () => {

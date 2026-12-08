@@ -33911,6 +33911,7 @@ const allowed = new Map([
     "/** The stored value a reader shares, while `value` stays the local working copy. */",
     "/** Re-open an unexpected close, with backoff, instead of leaving the reader to press Connect. */",
     "/** Pinned by the reader; the sidebar can filter down to these. */",
+    "/** Which operation to run when the document holds more than one. */",
   ]],
   ["src/shared/development/certhub/provider-match.ts", [
     "/**\n * Which provider owns the zone that contains a requested domain.\n *\n * A provider is matched by its configured zone name, not its label: the label is free text, while the\n * zone name is what the token is allowed to write to. The longest matching zone wins, so a provider\n * for `sub.example.com` is preferred over one for `example.com`. The wildcard prefix is dropped before\n * matching because `*.example.com` lives inside the `example.com` zone.\n *\n * Both the request form and the worker's repair path use this: a stored order has to be bound with\n * exactly the same rule the form would have applied, or the two disagree about which zone owns a name.\n */",

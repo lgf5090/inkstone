@@ -7,6 +7,7 @@ import type {
   KeyValue,
   TagNode,
 } from '@shared/development/api-tester/types'
+import { Input } from '../../../../components/form'
 import { Badge } from '../../../../components/primitives'
 import { Tabs } from '../../../../components/tabs'
 import { t } from '../../../../lib/i18n'
@@ -218,15 +219,25 @@ export function RequestBuilder({
         )}
 
         {activeTab === 'query' && (
-          <VariableAutocomplete
-            multiline
-            value={request.graphqlQuery}
-            variables={variables}
-            placeholder={t('development.apitester.query_placeholder')}
-            ariaLabel={t('development.apitester.query')}
-            className="min-h-[260px] resize-y font-mono text-[length:var(--text-12)]"
-            onValueChange={(graphqlQuery) => update({ graphqlQuery })}
-          />
+          <div className="space-y-1">
+            <VariableAutocomplete
+              multiline
+              value={request.graphqlQuery}
+              variables={variables}
+              placeholder={t('development.apitester.query_placeholder')}
+              ariaLabel={t('development.apitester.query')}
+              className="min-h-[260px] resize-y font-mono text-[length:var(--text-12)]"
+              onValueChange={(graphqlQuery) => update({ graphqlQuery })}
+            />
+            <Input
+              value={request.graphqlOperationName ?? ''}
+              aria-label={t('development.apitester.graphql_operation_name')}
+              placeholder={t('development.apitester.graphql_operation_name')}
+              density="sm"
+              className="font-mono text-[length:var(--text-12)]"
+              onChange={(event) => update({ graphqlOperationName: event.target.value })}
+            />
+          </div>
         )}
 
         {activeTab === 'variables' && (

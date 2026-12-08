@@ -167,6 +167,7 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.global_variables": "Global variables",
   "development.apitester.global_vars_hint": "Shared across environments; lower priority than env variables",
   "development.apitester.graphql_url_placeholder": "https://api.example.com/graphql",
+  "development.apitester.graphql_operation_name": "Operation name (optional)",
   "development.apitester.headers": "Headers",
   "development.apitester.hide_secret": "Hide secret",
   "development.apitester.hide_sensitive": "Hide sensitive values",
