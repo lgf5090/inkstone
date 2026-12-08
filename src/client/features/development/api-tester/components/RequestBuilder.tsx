@@ -300,7 +300,7 @@ export function RequestBuilder({
           value={node.name}
           placeholder={t('development.apitester.request_name_placeholder')}
           aria-label={t('development.apitester.request_name')}
-          className="h-8 min-w-0 flex-1 border-transparent bg-transparent px-0 text-[length:var(--text-13)] font-medium focus:border-transparent focus:shadow-none"
+          className="h-8 min-w-0 flex-1 border-transparent bg-transparent px-0 text-[length:var(--text-13)] font-medium"
           onChange={(event) => onChange({ name: event.target.value })}
         />
         <div className="relative shrink-0">

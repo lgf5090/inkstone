@@ -204,6 +204,16 @@ afterEach(() => {
 })
 
 describe('API Tester request builder', () => {
+  it('leaves the request name field its focus ring', () => {
+    const { view } = renderBuilder(nodeWith())
+    const name = byPlaceholder<HTMLInputElement>(view.container, t('development.apitester.request_name_placeholder'))
+    // `twMerge` resolves a caller's `focus:` class over the shared field base, so an override here
+    // removes the only focus indicator the control has. TypeScript cannot see that; the merged class
+    // list is where the result shows.
+    expect(name.className).toContain('focus:border-[var(--accent)]')
+    expect(name.className).toContain('focus:shadow-[var(--shadow-ring-focus)]')
+  })
+
   it('edits the request name and selects it for a new request', () => {
     const onNameFocusDone = vi.fn()
     const { view, state } = renderBuilder(nodeWith(), { autoFocusName: true, onNameFocusDone })
