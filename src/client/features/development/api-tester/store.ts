@@ -15,6 +15,8 @@ import type {
   Workspace,
 } from '@shared/development/api-tester/types'
 import { ApiError } from '../../../lib/api'
+import { t } from '../../../lib/i18n'
+import { useUi } from '../../../store/ui'
 import { errorMessage } from './api'
 import * as api from './api'
 import { StateSaver } from './persistence'
@@ -185,6 +187,13 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
         writeLastWorkspace(id)
         return
       }
+      // The switch never committed `activeWorkspaceId`, so the workspace the reader was already on is
+      // still the one in the store. Taking the screen over would hide work that is still usable.
+      if (get().loaded) {
+        set({ loading: false })
+        useUi.getState().toast({ title: t('development.apitester.load_failed', { msg: errorMessage(error) }), tone: 'danger' })
+        return
+      }
       set({ loading: false, loaded: true, loadError: errorMessage(error) })
     }
   }
@@ -218,7 +227,7 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
           set({ loading: false, loaded: true, loadError: 'No workspace could be created' })
           return
         }
-        set({ workspaces, activeWorkspaceId: active.id })
+        set({ workspaces })
         await loadWorkspace(active.id)
       } catch (error) {
         set({ loading: false, loaded: true, loadError: errorMessage(error) })
@@ -240,7 +249,9 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
       await saver?.flush()
       cancelAllRequests()
       closeAllWsSessions()
-      set({ activeWorkspaceId: id })
+      // `loadWorkspace` commits the id together with the state it loaded, so a failure here leaves the
+      // reader on the workspace they were already using instead of pairing one workspace's id with
+      // another's state.
       await loadWorkspace(id)
     },
 

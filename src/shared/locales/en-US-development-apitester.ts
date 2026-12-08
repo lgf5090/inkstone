@@ -16,6 +16,7 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.app.retry": "Retry",
   "development.apitester.app.save_failed": "Save failed",
   "development.apitester.app.save_too_large": "The workspace state exceeds the save limit",
+  "development.apitester.app.save_workspace_mismatch": "This content belongs to another workspace, so saving stopped rather than overwrite it",
   "development.apitester.app.saving": "Saving…",
   "development.apitester.app.unsaved": "Unsaved changes",
   "development.apitester.auth": "Auth",

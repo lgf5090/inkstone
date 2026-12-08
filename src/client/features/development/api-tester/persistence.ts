@@ -134,8 +134,26 @@ export class StateSaver {
     return task
   }
 
-  private async performSave(): Promise<void> {
+  /**
+   * The pair every write is built from, or `null` when there is nothing safe to write.
+   *
+   * A state that belongs to another workspace must never go out under this one's id: a load that
+   * failed leaves the previous workspace in the store, and writing it would replace the target
+   * workspace with data the reader never opened there.
+   */
+  private snapshot(): { state: ApiTesterState; workspaceId: string } | null {
     const snapshot = this.options.read()
+    if (!snapshot) return null
+    if (snapshot.state.workspaceId !== snapshot.workspaceId) {
+      this.block()
+      this.options.onError(t('development.apitester.app.save_workspace_mismatch'))
+      return null
+    }
+    return snapshot
+  }
+
+  private async performSave(): Promise<void> {
+    const snapshot = this.snapshot()
     if (!snapshot) return
     const data = stateDataOf(snapshot.state)
     const json = JSON.stringify(data)
@@ -180,7 +198,7 @@ export class StateSaver {
 
   /** The page is going away: one last keepalive write, under the browser's 64 KiB limit. */
   flushOnHide(): void {
-    const snapshot = this.options.read()
+    const snapshot = this.snapshot()
     if (!snapshot || (!this.dirty && !this.saving) || this.blocked) return
     const json = JSON.stringify({
       workspaceId: snapshot.workspaceId,

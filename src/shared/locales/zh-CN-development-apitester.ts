@@ -16,6 +16,7 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.app.retry": "重试",
   "development.apitester.app.save_failed": "保存失败",
   "development.apitester.app.save_too_large": "工作区状态超出保存上限",
+  "development.apitester.app.save_workspace_mismatch": "当前内容属于另一个工作区，已停止保存以免覆盖",
   "development.apitester.app.saving": "保存中…",
   "development.apitester.app.unsaved": "有未保存的更改",
   "development.apitester.auth": "Auth",
