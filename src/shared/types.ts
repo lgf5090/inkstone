@@ -1805,6 +1805,7 @@ export type ApiErrorCode =
   | 'apitester_state_conflict'
   | 'apitester_state_too_large'
   | 'apitester_history_too_large'
+  | 'apitester_history_conflict'
   | 'apitester_blocked_target'
   | 'apitester_upstream_unreachable'
   | 'apitester_request_timeout'

@@ -79,7 +79,8 @@ describe('API Tester workspace store', () => {
     const second = await createWorkspace(db, USER, { name: 'Other' })
     await insertHistory(db, USER, first!.id, { id: 'h-shared', ts: 10, ciphertext: 'first-copy' })
 
-    await insertHistory(db, USER, second.workspace.id, { id: 'h-shared', ts: 20, ciphertext: 'second-copy' })
+    await expect(insertHistory(db, USER, second.workspace.id, { id: 'h-shared', ts: 20, ciphertext: 'second-copy' }))
+      .rejects.toMatchObject({ status: 409 })
 
     const rows = await listHistoryRows(db, USER, first!.id)
     expect(rows).toHaveLength(1)

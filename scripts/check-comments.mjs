@@ -42633,6 +42633,8 @@ const allowed = new Map([
     "// let two concurrent creates both pass the check and leave the reader over the limit.",
     "// The guard is part of the DELETE: two concurrent deletes of the last two workspaces would both",
     "// pass a read-then-delete check and leave the reader with none.",
+    "// The `WHERE` on the conflict branch makes a row that already belongs to another workspace a",
+    "// silent no-op. Without this check the reader is told the entry was stored when nothing was.",
   ]],
   ["src/worker/development/api-tester/ws.ts", [
     "/** A WebSocket handshake is a header exchange; a target that stalls it must not pin the request. */",

@@ -239,28 +239,33 @@ export async function insertHistory(
   workspaceId: string,
   entry: { id: string; ts: number; ciphertext: string },
 ): Promise<void> {
-  await db.batch([
-    db
-      .prepare(
-        `INSERT INTO development_apitester_history (id, user_id, workspace_id, data, ts)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(user_id, id) DO UPDATE SET data = excluded.data, ts = excluded.ts
-          WHERE development_apitester_history.workspace_id = excluded.workspace_id`,
-      )
-      .bind(entry.id, userId, workspaceId, entry.ciphertext, entry.ts),
-    db
-      .prepare(
-        `DELETE FROM development_apitester_history
-          WHERE user_id = ? AND workspace_id = ?
-            AND id NOT IN (
-              SELECT id FROM development_apitester_history
-               WHERE user_id = ? AND workspace_id = ?
-               ORDER BY ts DESC
-               LIMIT ${HISTORY_LIMIT}
-            )`,
-      )
-      .bind(userId, workspaceId, userId, workspaceId),
-  ])
+  const upsert = await db
+    .prepare(
+      `INSERT INTO development_apitester_history (id, user_id, workspace_id, data, ts)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, id) DO UPDATE SET data = excluded.data, ts = excluded.ts
+        WHERE development_apitester_history.workspace_id = excluded.workspace_id`,
+    )
+    .bind(entry.id, userId, workspaceId, entry.ciphertext, entry.ts)
+    .run()
+  // The `WHERE` on the conflict branch makes a row that already belongs to another workspace a
+  // silent no-op. Without this check the reader is told the entry was stored when nothing was.
+  if (!upsert.meta.changes) {
+    throw new ApiError(409, 'apitester_history_conflict', 'That history entry belongs to another workspace')
+  }
+  await db
+    .prepare(
+      `DELETE FROM development_apitester_history
+        WHERE user_id = ? AND workspace_id = ?
+          AND id NOT IN (
+            SELECT id FROM development_apitester_history
+             WHERE user_id = ? AND workspace_id = ?
+             ORDER BY ts DESC
+             LIMIT ${HISTORY_LIMIT}
+          )`,
+    )
+    .bind(userId, workspaceId, userId, workspaceId)
+    .run()
 }
 
 export async function clearHistory(db: D1Database, userId: string, workspaceId: string): Promise<void> {
