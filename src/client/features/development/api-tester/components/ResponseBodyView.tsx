@@ -107,7 +107,7 @@ export function ResponseBodyView({
             aria-label={t('development.apitester.json_filter')}
             placeholder={t('development.apitester.json_filter_placeholder')}
             density="sm"
-            className="h-7 min-w-0 flex-1 font-mono text-[length:var(--text-11)]"
+            className="min-w-0 flex-1 font-mono text-[length:var(--text-11)]"
             onChange={(event) => setFilter(event.target.value)}
           />
           {filter && (

@@ -69,7 +69,7 @@ export function CommandPalette({
           aria-label={t('development.apitester.app.command_palette_search')}
           placeholder={t('development.apitester.app.command_palette_search')}
           density="sm"
-          className="h-8 font-mono text-[length:var(--text-12)]"
+          className="font-mono text-[length:var(--text-12)]"
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
             if (isImeComposing(event)) return

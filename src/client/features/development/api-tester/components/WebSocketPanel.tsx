@@ -174,7 +174,7 @@ export function WebSocketPanel({
           placeholder={t('development.apitester.ws_search_placeholder')}
           aria-label={t('development.apitester.ws_search_placeholder')}
           density="sm"
-          className="h-7 min-w-0 flex-1 font-mono text-[length:var(--text-11)]"
+          className="min-w-0 flex-1 font-mono text-[length:var(--text-11)]"
         />
         {needle && (
           <span role="status" className="shrink-0 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">
