@@ -266,6 +266,11 @@
      below the drawer it can be opened over. It belongs at `--z-modal`; it is left out of the scale so
      the scale does not bless a mis-ordered tier. */
 
+  /* A dialog body scrolls inside one ceiling instead of at a height each dialog picked for itself. */
+  --overlay-body-max-h: 60vh;
+  /* Generated code and long single-value blocks scroll at this ceiling inside a panel. */
+  --code-max-h: 420px;
+
   --kanban-tag-gray-fg: oklch(46.5% 0.005 106.6);
   --kanban-tag-gray-bg: color-mix(in oklab, var(--kanban-tag-gray-fg) 14%, transparent);
   --kanban-tag-brown-fg: oklch(49% 0.076 45.6);

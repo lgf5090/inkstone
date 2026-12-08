@@ -2,16 +2,10 @@ import { Radio, Webhook, X } from 'lucide-react'
 import type { CollectionNode, RequestKind, ResponseResult } from '@shared/development/api-tester/types'
 import { cn } from '../../../../lib/cn'
 import { t } from '../../../../lib/i18n'
+import { STATUS_TEXT_CLASS, statusTone } from '../lib/status-tone'
 
 function kindOf(node: CollectionNode): RequestKind {
   return (node.kind ?? 'rest') as RequestKind
-}
-
-function statusClass(status?: number): string {
-  if (!status) return ''
-  if (status >= 200 && status < 300) return 'text-[var(--success)]'
-  if (status >= 400) return 'text-[var(--danger)]'
-  return 'text-[var(--warning)]'
 }
 
 export function TabBar({
@@ -89,7 +83,7 @@ export function TabBar({
                 </span>
               )}
               <span className="min-w-0 flex-1 truncate">{node.name}</span>
-              {status > 0 && <span className={cn('shrink-0 font-mono text-[length:var(--text-10)]', statusClass(status))}>{status}</span>}
+              {status > 0 && <span className={cn('shrink-0 font-mono text-[length:var(--text-10)]', STATUS_TEXT_CLASS[statusTone(status)])}>{status}</span>}
               {loading[node.id] && <span className="size-2 shrink-0 animate-pulse rounded-full bg-[var(--accent)]" />}
             </button>
             <button

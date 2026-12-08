@@ -137,7 +137,7 @@ export function CookieJarDialog({ open, onClose }: { open: boolean; onClose: () 
         {cookies.length === 0 ? (
           <p className="py-8 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('development.apitester.cookie_jar_empty')}</p>
         ) : (
-          <div className="max-h-[55vh] overflow-y-auto overscroll-contain">
+          <div className="max-h-[var(--overlay-body-max-h)] overflow-y-auto overscroll-contain">
             {cookies.map((cookie) => (
               <div key={cookie.id} className="flex items-center gap-2 border-b border-[var(--border-subtle)] py-1.5 text-[length:var(--text-11)]">
                 <span className="min-w-0 flex-1 truncate font-mono">

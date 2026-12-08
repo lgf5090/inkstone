@@ -180,7 +180,7 @@ export function TagManagerDialog({
 
   return (
     <Modal open={open} onClose={onClose} title={t('development.apitester.tag_manager_title')} width={640}>
-      <div className="flex max-h-[70vh] min-h-[340px] flex-col gap-3">
+      <div className="flex max-h-[var(--overlay-body-max-h)] min-h-[340px] flex-col gap-3">
         <div className="shrink-0 space-y-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-2.5">
           <p className="text-[length:var(--text-11)] font-medium text-[var(--text-primary)]">{t('development.apitester.new_tag')}</p>
           <div className="flex flex-wrap items-center gap-1.5">

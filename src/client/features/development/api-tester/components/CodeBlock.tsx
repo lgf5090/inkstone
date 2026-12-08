@@ -48,7 +48,7 @@ export function CodeBlock({
   code,
   lang = 'plaintext',
   label,
-  maxHeightClass = 'max-h-[420px]',
+  maxHeightClass = 'max-h-[var(--code-max-h)]',
   fill = false,
   className,
 }: {

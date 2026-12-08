@@ -25,6 +25,7 @@ import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { treeIndent } from '../../../../lib/tree/indent'
 import { StatusPill } from './StatusPill'
+import { statusTone } from '../lib/status-tone'
 import { treeItemKeyDown } from '../lib/tree-keyboard'
 import { isImeComposing, isEnterKey } from '../../../../lib/ime'
 import { childrenOf, subtreeIds } from '../lib/tree'
@@ -48,12 +49,6 @@ const METHOD_ICON_COLOR: Record<HttpMethod, string> = {
   DELETE: 'var(--danger)',
   HEAD: 'var(--text-tertiary)',
   OPTIONS: 'var(--text-tertiary)',
-}
-
-function statusTone(status: number): 'success' | 'warning' | 'danger' {
-  if (status < 300) return 'success'
-  if (status < 400) return 'warning'
-  return 'danger'
 }
 
 export function CollectionRow({

@@ -90,7 +90,7 @@ export function ResponseBody({
         ) : shape.isHtml ? (
           <iframe
             title={t('development.apitester.preview')}
-            className="h-full min-h-[240px] w-full rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-white"
+            className="h-full min-h-[240px] w-full rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-base)]"
             srcDoc={previewDocument(result.body)}
             sandbox=""
             referrerPolicy="no-referrer"

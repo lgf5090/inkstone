@@ -11,12 +11,7 @@ import { cn } from '../../../../lib/cn'
 import { useUi } from '../../../../store/ui'
 import { clearHistory as clearHistoryRemote } from '../api'
 import { useApiTesterStore } from '../store'
-
-function statusClass(status: number): string {
-  if (status < 300) return 'text-[var(--success)] border-[var(--success)]/40'
-  if (status < 400) return 'text-[var(--warning)] border-[var(--warning)]/40'
-  return 'text-[var(--danger)] border-[var(--danger)]/40'
-}
+import { STATUS_BORDER_CLASS, STATUS_TEXT_CLASS, statusTone } from '../lib/status-tone'
 
 export function HistoryDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const history = useApiTesterStore((s) => s.state.history)
@@ -111,7 +106,7 @@ export function HistoryDialog({ open, onClose }: { open: boolean; onClose: () =>
         ) : visible.length === 0 ? (
           <p className="py-8 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('development.apitester.no_match_found')}</p>
         ) : (
-          <div className="max-h-[60vh] overflow-y-auto overscroll-contain">
+          <div className="max-h-[var(--overlay-body-max-h)] overflow-y-auto overscroll-contain">
             {visible.map((entry) => (
               <button
                 key={entry.id}
@@ -122,7 +117,7 @@ export function HistoryDialog({ open, onClose }: { open: boolean; onClose: () =>
               >
                 <span className="w-12 shrink-0 font-mono text-[length:var(--text-10)] font-semibold text-[var(--text-secondary)]">{entry.method}</span>
                 <span className="min-w-0 flex-1 truncate font-mono text-[var(--text-primary)]">{entry.url || entry.name}</span>
-                <span className={cn('shrink-0 rounded border px-1 font-mono text-[length:var(--text-10)]', statusClass(entry.status))}>{entry.status}</span>
+                <span className={cn('shrink-0 rounded border px-1 font-mono text-[length:var(--text-10)]', STATUS_TEXT_CLASS[statusTone(entry.status)], STATUS_BORDER_CLASS[statusTone(entry.status)])}>{entry.status}</span>
                 <span className="shrink-0 text-[var(--text-tertiary)]">{entry.durationMs} {t('development.apitester.ms')}</span>
                 <span className="shrink-0 text-[var(--text-quaternary)]">{new Date(entry.ts).toLocaleTimeString()}</span>
               </button>

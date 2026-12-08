@@ -193,7 +193,7 @@ export function RawViewer({ text }: { text: string }) {
                 <div key={index} className="flex h-5 w-max min-w-full leading-5">
                   <span
                     aria-hidden="true"
-                    className="sticky left-0 z-10 w-12 shrink-0 select-none border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] pr-2 text-right tabular-nums text-[var(--text-quaternary)]"
+                    className="sticky left-0 z-[var(--z-sticky)] w-12 shrink-0 select-none border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] pr-2 text-right tabular-nums text-[var(--text-quaternary)]"
                   >
                     {index + 1}
                   </span>

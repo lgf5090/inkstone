@@ -27,6 +27,7 @@ import { ConsoleView } from './ConsoleView'
 import type { ScriptLog } from '../lib/script-vm'
 import { CodegenPanel } from './CodegenPanel'
 import { StatusPill } from './StatusPill'
+import { statusTone } from '../lib/status-tone'
 
 type ResponseTab = 'body' | 'headers' | 'cookies' | 'timing' | 'code' | 'tests' | 'console'
 
@@ -63,13 +64,6 @@ function extensionOf(result: ResponseResult): string {
   const mediaType = mediaTypeOf(result.contentType)
   if (mediaType.startsWith('image/')) return IMAGE_EXTENSIONS[mediaType] ?? 'png'
   return FILE_EXTENSIONS[fileKindOf(result.contentType)]
-}
-
-function statusTone(status: number): 'success' | 'warning' | 'danger' | 'neutral' {
-  if (status >= 200 && status < 300) return 'success'
-  if (status >= 300 && status < 400) return 'warning'
-  if (status >= 400) return 'danger'
-  return 'neutral'
 }
 
 export function ResponsePanel({

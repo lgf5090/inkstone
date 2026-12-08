@@ -7520,6 +7520,9 @@ const allowed = new Map([
   ["src/client/features/development/api-tester/lib/shortcut.ts", [
     "/**\n * Cmd/Ctrl+Enter sends the active request from anywhere in the module.\n *\n * The URL field's own Enter handler answers the bare key only, so the two paths cannot both fire\n * for one keystroke. An IME frame is excluded the same way every other bare-key handler here is.\n */",
   ]],
+  ["src/client/features/development/api-tester/lib/status-tone.ts", [
+    "/**\n * The one place a status code becomes a colour.\n *\n * Four copies of this table had drifted apart: a 3xx was a warning in three of them and neutral in the\n * fourth, and \"no response yet\" (`0`) was red in one. Every reader now asks this function, so a status\n * looks the same in the tree, the tab bar, the response panel and the history list.\n */",
+  ]],
   ["src/client/features/development/api-tester/lib/tag-colors.ts", [
     "/** Tag/workspace swatches resolve to theme tokens, never to literal colour values. */",
   ]],
@@ -32641,6 +32644,8 @@ const allowed = new Map([
     "/* The width reserved for a code block's line numbers; the content column starts after it. */",
     "/* Foreground for danger fills, readable in both themes. */",
     "/* Ink on the light red, the mirror of the light theme's paper on a dark one: `--danger` sits high in\n     this theme precisely so it can be read *as* text, which leaves no room for white on top of it. */",
+    "/* A dialog body scrolls inside one ceiling instead of at a height each dialog picked for itself. */",
+    "/* Generated code and long single-value blocks scroll at this ceiling inside a panel. */",
   ]],
   ["src/client/styles/ui-primitives.css", [
     "/*\n * Shared floating-surface primitives.\n *\n * Kept out of app.css so the blog reading runtime can carry the same viewport, popover, utility and\n * animation rules without importing the whole application stylesheet. Both entries import this file;\n * the note app and a published article therefore draw a toast, a lightbox or a menu with one skin.\n */",
