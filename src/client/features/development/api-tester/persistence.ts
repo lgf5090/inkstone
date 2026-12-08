@@ -230,12 +230,16 @@ export class StateSaver {
       return
     }
     try {
+      // The write is deliberately not awaited — the page is leaving — but its rejection still has to
+      // land somewhere: an unhandled one is noise the reader can never act on and hides the failure.
       void fetch('/api/development/api-tester/state', {
         method: 'PUT',
         keepalive: true,
         headers: { 'Content-Type': 'application/json', [CLIENT_HEADER]: '1' },
         body: json,
         credentials: 'same-origin',
+      }).catch((error: unknown) => {
+        console.warn('[inkstone] API Tester keepalive save failed', error)
       })
       // The answer arrives after the page is gone, so the revision cannot be learned here. A page
       // restored from bfcache has to ask the server again before it writes, or the next save carries

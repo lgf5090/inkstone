@@ -118,6 +118,19 @@ describe('API Tester state saver', () => {
     expect(init.method).toBe('PUT')
   })
 
+  it('reports a failed keepalive write instead of leaving an unhandled rejection', async () => {
+    const fetchMock = vi.fn(() => Promise.reject(new Error('keepalive refused')))
+    vi.stubGlobal('fetch', fetchMock)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { saver } = makeSaver()
+
+    saver.markDirty()
+    saver.flushOnHide()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(warn).toHaveBeenCalledWith('[inkstone] API Tester keepalive save failed', expect.any(Error))
+  })
+
   it('skips the keepalive write when a CJK-heavy state is under 60k characters but over 60k bytes', () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetchMock)

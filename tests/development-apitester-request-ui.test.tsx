@@ -299,6 +299,21 @@ describe('API Tester request builder', () => {
     expect(state().request?.graphqlVariables).toBe('{"limit":5}')
   })
 
+  it('edits the pre-request script and the test script from their own tabs', () => {
+    const { view, state } = renderBuilder(nodeWith())
+    click(byTab(view.container, t('development.apitester.pre_script')))
+    const preScript = byPlaceholder<HTMLTextAreaElement>(
+      view.container,
+      t('development.apitester.pre_script_placeholder'),
+    )
+    setText(preScript, 'pm.environment.set("token", "rotated")')
+    expect(state().preScript).toBe('pm.environment.set("token", "rotated")')
+    click(byTab(view.container, t('development.apitester.tests')))
+    const tests = byPlaceholder<HTMLTextAreaElement>(view.container, t('development.apitester.tests_placeholder'))
+    setText(tests, 'pm.test("ok", () => pm.response.to.have.status(200))')
+    expect(state().tests).toBe('pm.test("ok", () => pm.response.to.have.status(200))')
+  })
+
   it('uploads, replaces and removes a binary body through the API', async () => {
     const { view, state } = renderBuilder(nodeWith())
     click(byTab(view.container, t('development.apitester.body')))

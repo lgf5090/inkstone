@@ -7285,6 +7285,10 @@ const allowed = new Map([
     "// natural one, and the first row actually drawn takes over when it is not — a row inside a collapsed",
     "// folder is in the tree but not on screen, so it cannot hold the caret.",
   ]],
+  ["src/client/features/development/api-tester/components/CollectionsTagSection.tsx", [
+    "/** The tag half of the sidebar: filter by tag, search tags, and the way into tag management. */",
+    "/** `null` clears the filter; the same tag toggles off. */",
+  ]],
   ["src/client/features/development/api-tester/components/ColorSwatches.tsx", [
     "/**\n * The one colour picker the module draws.\n *\n * Workspaces and tags pick from different palettes but render the same swatch row; keeping one\n * component means `aria-pressed`, the ring and the data attribute cannot drift between them.\n */",
   ]],
@@ -7336,15 +7340,33 @@ const allowed = new Map([
     "// A search that only repaints the counter tells a screen reader nothing; the live region is",
     "// what announces \"3 / 12\" as the reader types.",
   ]],
+  ["src/client/features/development/api-tester/components/RequestBodyEditor.tsx", [
+    "/**\n * The request body tab: type switch, text/form editors and the binary upload.\n *\n * The upload is async, so the node it belongs to is read from a ref at completion time: the user may\n * have switched to another request while the file was in flight, and the result must not land there.\n */",
+    "/** Applies a single field change to the request the caller is currently rendering. */",
+    "/** Replaces the whole request, used after an upload so no edit lands on a stale copy. */",
+  ]],
   ["src/client/features/development/api-tester/components/RequestBuilder.tsx", [
-    "// The module-level Cmd/Ctrl+Enter handler owns the modified key, so this answers the bare key only.",
     "// The table is a view of the URL, so it is derived rather than stored: a workspace saved before the",
     "// two were tied together still shows the query it carries.",
+  ]],
+  ["src/client/features/development/api-tester/components/RequestMetaBar.tsx", [
+    "/** The request's own name and tag picker: everything above the URL row. */",
+  ]],
+  ["src/client/features/development/api-tester/components/RequestUrlBar.tsx", [
+    "/** Method, URL, timeout and the send button: the row a request is actually fired from. */",
+    "// The module-level Cmd/Ctrl+Enter handler owns the modified key, so this answers the bare key only.",
   ]],
   ["src/client/features/development/api-tester/components/ResponseBody.tsx", [
     "/**\n * The response body's own CSP, injected at the front of `srcdoc`. `sandbox=\"\"` already gives the\n * document an opaque origin; this stops it from loading scripts, network resources or fonts even if a\n * future browser relaxes the sandbox default. Inline styles and data/blob images are allowed so a\n * self-contained HTML report still renders.\n */",
     "// The relay refused to buffer it (over the size cap), so there is nothing to show and",
     "// loading `result.url` here would fetch straight from the target, outside the relay.",
+  ]],
+  ["src/client/features/development/api-tester/components/ResponseBodyView.tsx", [
+    "/** The body tab: view switch, content type and the rendered body itself. */",
+  ]],
+  ["src/client/features/development/api-tester/components/ResponseHeadersView.tsx", [
+    "/** The response's headers, as the wire sent them. */",
+    "/** The cookies the relay read out of the response. */",
   ]],
   ["src/client/features/development/api-tester/components/ResponsePanel.tsx", [
     "/** The server-side file kind the \"save to server\" action should ask for. */",
@@ -7359,6 +7381,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/api-tester/components/ScriptField.tsx", [
     "/**\n * The script editor field behind the pre-request, tests and description tabs.\n *\n * Three tabs rendered the same hint-plus-textarea block with the same spell-check and font choices;\n * one component keeps them identical and gives the editor a single place to grow.\n */",
+  ]],
+  ["src/client/features/development/api-tester/components/SearchField.tsx", [
+    "/** The sidebar's compact search field, with its own clear button. */",
   ]],
   ["src/client/features/development/api-tester/components/TabBar.tsx", [
     "// An imported node id is arbitrary text; an unescaped one closes the selector with a",
@@ -7450,6 +7475,15 @@ const allowed = new Map([
     "// An empty `port` reaches `net.connect` verbatim and fails with ERR_SOCKET_BAD_PORT.",
     "// Content-Type and friends belong to `request.Content.Headers`; `request.Headers.Add` throws an",
     "// ArgumentException for them, which made every generated request with a body fail at run time.",
+  ]],
+  ["src/client/features/development/api-tester/lib/collection-drag.ts", [
+    "/** The drag in flight, shared between rows so only the dragged row and its drop target react. */",
+    "/**\r\n * Row reordering by drag: a row can only be dropped between its own siblings, so a drag never turns\r\n * into a move between folders (that is what the \"Move to\" submenu is for).\r\n */",
+  ]],
+  ["src/client/features/development/api-tester/lib/collection-menu.tsx", [
+    "/** The folder targets a row may be moved into; the caller filters out its own subtree. */",
+    "/**\n * The row's \"more actions\" menu, built from the row's data rather than held in its state.\n *\n * It is a function instead of a component because both the kebab button and the context menu render\n * the same list; the row keeps one copy and hands it to both.\n */",
+    "/** The node's siblings in the complete tree, so moves see rows a filter hides. */",
   ]],
   ["src/client/features/development/api-tester/lib/cookies.ts", [
     "/** RFC 6265 domain matching, with the leading dot treated as optional. */",
@@ -7613,6 +7647,8 @@ const allowed = new Map([
     "// a revision the server has already moved past and only a destructive reload is left.",
     "/** Whether a keepalive write went out, so a bfcache restore knows to re-read the revision. */",
     "/**\n   * Resolve a conflict in favour of the local copy.\n   *\n   * The caller has just read the revision the server holds; writing the local snapshot against that\n   * revision is what turns the blocked conflict into an ordinary save. Nothing here fabricates a\n   * revision: a wrong one simply conflicts again, which is the correct outcome.\n   */",
+    "// The write is deliberately not awaited — the page is leaving — but its rejection still has to",
+    "// land somewhere: an unhandled one is noise the reader can never act on and hides the failure.",
   ]],
   ["src/client/features/development/api-tester/send.ts", [
     "/** One toast per outage, not one per request: a failing history endpoint would otherwise shout every send. */",
@@ -51163,6 +51199,9 @@ const allowed = new Map([
     "// The server moved to rev 4 and the page comes back.",
     "// The next save must carry the revision the server actually has.",
   ]],
+  ["tests/development-apitester-download.test.ts", [
+    "// The anchor is taken out of the document even though nothing ever navigated to it.",
+  ]],
   ["tests/development-apitester-environment-changes.test.ts", [
     "// The snapshot still carries every enabled key, which is exactly why absence cannot mean deletion.",
   ]],
@@ -55003,6 +55042,15 @@ const allowed = new Map([
     "// A package may also name the file itself (`@resvg/resvg-wasm/index_bg.wasm`); its `exports`",
     "// map decides the real path, and Node's own wasm loader would otherwise try to resolve the",
     "// module's imports as packages (`wbg`) instead of handing back a module.",
+    "// The API tester is the one module whose coverage is held to a floor. It shipped with several",
+    "// request paths that no test touched, and the gates cannot see that in a green run. The scope is",
+    "// the module's own files, so a number that moves means this code changed, not the rest of the app.",
+    "// The sandbox's worker half is bundled as source text and run in a second context; the",
+    "// instrumented copy here is never the code that executes, so it would always read as zero.",
+    "// A summary on stdout; the gate exists to be read in a terminal, not to publish a site.",
+    "// Thresholds are one point under the measured floor (lines 83.6, statements 81.0, functions",
+    "// 72.3, branches 70.7): a real regression drops a point or more, while splitting a file or",
+    "// adding an untested branch does not trip the gate by itself.",
   ]],
 ])
 const found = new Map()

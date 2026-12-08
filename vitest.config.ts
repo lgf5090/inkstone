@@ -96,6 +96,34 @@ export default defineConfig({
     // the line still state their own budget (kanban render, calendar vault); this is the net under
     // the rest, so a heavy test says so out loud instead of racing a stopwatch it cannot win.
     testTimeout: 30_000,
+    // The API tester is the one module whose coverage is held to a floor. It shipped with several
+    // request paths that no test touched, and the gates cannot see that in a green run. The scope is
+    // the module's own files, so a number that moves means this code changed, not the rest of the app.
+    coverage: {
+      provider: 'v8',
+      include: [
+        'src/client/features/development/api-tester/**/*.{ts,tsx}',
+        'src/shared/development/api-tester/**/*.ts',
+        'src/worker/development/api-tester/**/*.ts',
+        'src/worker/routes/development-api-tester.ts',
+      ],
+      exclude: [
+        // The sandbox's worker half is bundled as source text and run in a second context; the
+        // instrumented copy here is never the code that executes, so it would always read as zero.
+        'src/client/features/development/api-tester/lib/script.worker.ts',
+      ],
+      // A summary on stdout; the gate exists to be read in a terminal, not to publish a site.
+      reporter: ['text-summary'],
+      // Thresholds are one point under the measured floor (lines 83.6, statements 81.0, functions
+      // 72.3, branches 70.7): a real regression drops a point or more, while splitting a file or
+      // adding an untested branch does not trip the gate by itself.
+      thresholds: {
+        lines: 82,
+        statements: 80,
+        functions: 71,
+        branches: 69,
+      },
+    },
     // hookTimeout keeps its 10 s default because the suite never came near it. Measured over the
     // three full-suite runs behind the number above (5,279 to 5,441 tests, the last under 24 extra
     // CPU hogs): no hook timed out, and everything a file spends outside its tests — imports, hooks,
