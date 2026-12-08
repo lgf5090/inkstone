@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { FolderPlus, Globe, Plus, Radio, Tag as TagIcon, Webhook, X } from 'lucide-react'
+import { FolderPlus, Globe, Plus, Radio, Star, Tag as TagIcon, Webhook, X } from 'lucide-react'
 import type { CollectionNode, RequestKind } from '@shared/development/api-tester/types'
 import { newApiTesterId } from '@shared/development/api-tester/ids'
 import { defaultRequest, defaultWs } from '@shared/development/api-tester/state'
@@ -8,7 +8,7 @@ import { Menu, confirm } from '../../../../components/overlay'
 import { IconButton } from '../../../../components/primitives'
 import { t } from '../../../../lib/i18n'
 import { useApiTesterStore } from '../store'
-import { childrenOf, collectionMatches, collectionNodesOf, filterByTag, subtreeIds, tagCounts } from '../lib/tree'
+import { childrenOf, collectionMatches, collectionNodesOf, filterByTag, filterFavorites, subtreeIds, tagCounts } from '../lib/tree'
 import type { CollectionDragState } from '../lib/collection-drag'
 import { activeVariables, tagPath } from '../lib/variables'
 import { collectionCurlScript, curlExportFileName } from '../lib/curl-export'
@@ -45,6 +45,7 @@ function CollectionsPanelBase({
 
   const [search, setSearch] = useState('')
   const [activeTagId, setActiveTagId] = useState<string | null>(null)
+  const [favoritesOnly, setFavoritesOnly] = useState(false)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [renameTarget, setRenameTarget] = useState<string | null>(null)
   const [tagManagerOpen, setTagManagerOpen] = useState(false)
@@ -60,12 +61,20 @@ function CollectionsPanelBase({
     () => (activeTagId ? filterByTag(nodes, activeTagId, tags) : null),
     [nodes, activeTagId, tags],
   )
+  const favoriteFilter = useMemo(
+    () => (favoritesOnly ? filterFavorites(nodes) : null),
+    [favoritesOnly, nodes],
+  )
   const visibleNodes = useMemo(() => {
     let list: readonly CollectionNode[] = nodes
     if (tagFilter) list = tagFilter.visibleNodes
+    if (favoriteFilter) {
+      const keep = new Set(favoriteFilter.visibleNodes.map((node) => node.id))
+      list = list.filter((node) => keep.has(node.id))
+    }
     if (matchedIds) list = list.filter((node) => matchedIds.has(node.id))
     return list
-  }, [nodes, matchedIds, tagFilter])
+  }, [nodes, matchedIds, tagFilter, favoriteFilter])
   const roots = useMemo(() => childrenOf(visibleNodes, null), [visibleNodes])
   // One row answers to Tab; the rest are reached with the arrow keys. The active request is the
   // natural one, and the first row actually drawn takes over when it is not — a row inside a collapsed
@@ -87,8 +96,9 @@ function CollectionsPanelBase({
     const ids = new Set<string>()
     if (matchedIds) for (const id of matchedIds) ids.add(id)
     if (tagFilter) for (const id of tagFilter.autoExpandIds) ids.add(id)
+    if (favoriteFilter) for (const id of favoriteFilter.autoExpandIds) ids.add(id)
     return ids
-  }, [matchedIds, tagFilter])
+  }, [matchedIds, tagFilter, favoriteFilter])
 
   useEffect(() => {
     if (autoExpandIds.size === 0) return
@@ -124,7 +134,7 @@ function CollectionsPanelBase({
     return options
   }, [nodes])
 
-  const filtering = Boolean(search.trim() || activeTagId)
+  const filtering = Boolean(search.trim() || activeTagId || favoritesOnly)
   const activeTag = activeTagId ? tags.find((tag) => tag.id === activeTagId) : undefined
 
   const toggle = (id: string) => {
@@ -213,11 +223,13 @@ function CollectionsPanelBase({
     { id: 'new-folder', label: t('development.apitester.new_folder'), icon: <FolderPlus size={14} />, separatorBefore: true, onSelect: () => add('folder', null) },
   ]
 
-  const emptyText = activeTagId
-    ? t('development.apitester.no_requests_in_tag')
-    : search.trim()
-      ? t('development.apitester.no_match')
-      : t('development.apitester.no_requests')
+  const emptyText = favoritesOnly
+    ? t('development.apitester.no_favorites')
+    : activeTagId
+      ? t('development.apitester.no_requests_in_tag')
+      : search.trim()
+        ? t('development.apitester.no_match')
+        : t('development.apitester.no_requests')
 
   return (
     <section className="flex h-full min-h-0 flex-col" aria-label={t('development.apitester.collections')} data-testid="collections-panel">
@@ -234,6 +246,15 @@ function CollectionsPanelBase({
         <span className="min-w-0 flex-1 truncate text-[length:var(--text-11)] font-medium text-[var(--text-secondary)]">
           {t('development.apitester.collections')}
         </span>
+        <IconButton
+          size="xs"
+          label={t('development.apitester.show_favorites')}
+          aria-pressed={favoritesOnly}
+          className={favoritesOnly ? 'text-[var(--warning)]' : undefined}
+          onClick={() => setFavoritesOnly((value) => !value)}
+        >
+          <Star size={13} className={favoritesOnly ? 'fill-current' : undefined} />
+        </IconButton>
         <IconButton
           ref={addRef}
           size="xs"
@@ -304,6 +325,7 @@ function CollectionsPanelBase({
               onReorder={(parentId, orderedIds) => reorderNodes(parentId, orderedIds)}
               onRunCollection={onRunCollection}
               onExportCurl={exportCurl}
+              onToggleFavorite={(id) => updateNode(id, { favorite: !nodes.find((node) => node.id === id)?.favorite })}
               tabbableId={tabbableId}
             />
           ))

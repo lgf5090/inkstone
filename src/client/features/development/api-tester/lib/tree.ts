@@ -119,6 +119,26 @@ export function collectionMatches(nodes: readonly CollectionNode[], query: strin
   return matched
 }
 
+/** The nodes the reader pinned, plus every ancestor needed to draw them where they live. */
+export function filterFavorites(nodes: readonly CollectionNode[]): { visibleNodes: CollectionNode[]; autoExpandIds: Set<string> } {
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  const keep = new Set<string>()
+  const expand = new Set<string>()
+  for (const node of nodes) {
+    if (!node.favorite) continue
+    keep.add(node.id)
+    let current = node
+    while (current.parentId) {
+      keep.add(current.parentId)
+      expand.add(current.parentId)
+      const parent = byId.get(current.parentId)
+      if (!parent) break
+      current = parent
+    }
+  }
+  return { visibleNodes: nodes.filter((node) => keep.has(node.id)), autoExpandIds: expand }
+}
+
 export function filterByTag(
   nodes: readonly CollectionNode[],
   tagId: string,
@@ -200,6 +220,7 @@ function sameCollectionNode(left: CollectionNode, right: CollectionNode): boolea
     && left.parentId === right.parentId
     && left.order === right.order
     && left.collapsed === right.collapsed
+    && left.favorite === right.favorite
     && left.kind === right.kind
     && left.lastStatus === right.lastStatus
     && left.request?.method === right.request?.method

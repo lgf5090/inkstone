@@ -6,6 +6,7 @@ import {
   collectionMatches,
   duplicateSubtree,
   filterByTag,
+  filterFavorites,
   reordered,
   subtreeIds,
   tagCounts,
@@ -19,6 +20,18 @@ function node(id: string, parentId: string | null, type: 'folder' | 'request' = 
 const NODES = [node('folder', null, 'folder'), node('a', 'folder'), node('b', 'folder'), node('c', null)]
 
 describe('API Tester collection tree', () => {
+  it('keeps a favorite and the folders above it, and asks to reveal them', () => {
+    const nodes = [
+      node('outer', null, 'folder'),
+      node('inner', 'outer', 'folder'),
+      node('pinned', 'inner', 'request', { favorite: true }),
+      node('plain', 'inner', 'request'),
+    ]
+    const result = filterFavorites(nodes)
+    expect(result.visibleNodes.map((entry) => entry.id)).toEqual(['outer', 'inner', 'pinned'])
+    expect([...result.autoExpandIds].sort()).toEqual(['inner', 'outer'])
+  })
+
   it('finds children, subtrees and blocks moves into descendants', () => {
     expect(childrenOf(NODES, 'folder').map((entry) => entry.id)).toEqual(['a', 'b'])
     expect([...subtreeIds(NODES, 'folder')].sort()).toEqual(['a', 'b', 'folder'])

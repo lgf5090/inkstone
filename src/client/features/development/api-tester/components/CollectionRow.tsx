@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { ChevronRight, Folder, FolderOpen, Globe, GripVertical, Radio, Webhook } from 'lucide-react'
+import { ChevronRight, Folder, FolderOpen, Globe, GripVertical, Radio, Star, Webhook } from 'lucide-react'
 import type { CollectionNode, HttpMethod, RequestKind } from '@shared/development/api-tester/types'
 import { Menu, useContextMenu } from '../../../../components/overlay'
 import { IconButton } from '../../../../components/primitives'
@@ -53,6 +53,7 @@ export function CollectionRow({
   onReorder,
   onRunCollection,
   onExportCurl,
+  onToggleFavorite,
   tabbableId,
 }: {
   node: CollectionNode
@@ -79,6 +80,7 @@ export function CollectionRow({
   onReorder: (parentId: string | null, orderedIds: string[]) => void
   onRunCollection: (folder: CollectionNode) => void
   onExportCurl: (folder: CollectionNode) => void
+  onToggleFavorite: (id: string) => void
   /** The one row in the tree that answers to Tab; the rest are reached with the arrow keys. */
   tabbableId: string | null
 }) {
@@ -151,6 +153,7 @@ export function CollectionRow({
     onReorder,
     onRunCollection,
     onExportCurl,
+    onToggleFavorite,
   })
 
   const openContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -257,9 +260,13 @@ export function CollectionRow({
         ) : (
           <span
             data-action={isFolder ? 'toggle-folder-name' : 'select-request'}
+            data-favorite={node.favorite ? 'true' : undefined}
             title={node.name}
             className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-left"
           >
+            {node.favorite && (
+              <Star size={11} aria-hidden="true" className="shrink-0 fill-current text-[var(--warning)]" />
+            )}
             {!isFolder && (node.kind ?? 'rest') === 'rest' && (
               <span className="shrink-0 font-mono text-[length:var(--text-9)] font-semibold text-[var(--text-secondary)]">{method}</span>
             )}
@@ -345,6 +352,7 @@ export function CollectionRow({
               onReorder={onReorder}
               onRunCollection={onRunCollection}
               onExportCurl={onExportCurl}
+              onToggleFavorite={onToggleFavorite}
               tabbableId={tabbableId}
             />
           ))}

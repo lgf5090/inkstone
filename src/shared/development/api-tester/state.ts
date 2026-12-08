@@ -325,6 +325,7 @@ function normalizeNode(raw: unknown): CollectionNode | null {
     parentId: typeof source.parentId === 'string' ? source.parentId : null,
     order: typeof source.order === 'number' && Number.isFinite(source.order) ? source.order : 0,
     collapsed: source.collapsed === true,
+    favorite: source.favorite === true ? true : undefined,
     kind: type === 'request' ? kind : undefined,
     request: type === 'request' && kind !== 'websocket' ? normalizeRequest(source.request) : undefined,
     ws: type === 'request' && kind === 'websocket' ? normalizeWs(source.ws) : undefined,

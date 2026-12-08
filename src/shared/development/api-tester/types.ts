@@ -88,6 +88,8 @@ export interface CollectionNode {
   parentId: string | null
   order: number
   collapsed?: boolean
+  /** Pinned by the reader; the sidebar can filter down to these. */
+  favorite?: boolean
   kind?: RequestKind
   request?: HttpRequestConfig
   ws?: WebSocketConfig

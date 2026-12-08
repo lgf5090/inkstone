@@ -398,6 +398,25 @@ describe('CollectionsPanel', () => {
     expect(childrenOf(nodes, 'folder-products')).toHaveLength(0)
   })
 
+  it('stars a request and filters the tree down to favorites', () => {
+    installState()
+    const { container } = mount()
+
+    click(container.querySelector(`[data-node-id="req-health"] button[aria-label="${t('development.apitester.more_actions')}"]`))
+    click(menuItem(t('development.apitester.favorite')) ?? null)
+    const stored = useApiTesterStore.getState().state.nodes.find((node) => node.id === 'req-health')
+    expect(stored?.favorite).toBe(true)
+    expect(container.querySelector('[data-node-id="req-health"] [data-favorite="true"]')).not.toBeNull()
+
+    click(container.querySelector(`button[aria-label="${t('development.apitester.show_favorites')}"]`))
+    expect(container.querySelector('[data-node-id="req-health"]')).not.toBeNull()
+    expect(container.querySelector('[data-node-id="folder-products"]')).toBeNull()
+    expect(container.querySelector('[data-node-id="req-list"]')).toBeNull()
+
+    click(container.querySelector(`button[aria-label="${t('development.apitester.show_favorites')}"]`))
+    expect(container.querySelector('[data-node-id="folder-products"]')).not.toBeNull()
+  })
+
   it('moves a request into a folder through the keyboard-reachable menu', () => {
     installState()
     const { container } = mount()

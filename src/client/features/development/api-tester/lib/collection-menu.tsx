@@ -8,6 +8,7 @@ import {
   Pencil,
   Play,
   Radio,
+  Star,
   Terminal,
   Trash2,
   Webhook,
@@ -42,6 +43,7 @@ export function collectionMenuItems({
   onReorder,
   onRunCollection,
   onExportCurl,
+  onToggleFavorite,
 }: {
   node: CollectionNode
   isFolder: boolean
@@ -57,6 +59,7 @@ export function collectionMenuItems({
   onReorder: (parentId: string | null, orderedIds: string[]) => void
   onRunCollection: (folder: CollectionNode) => void
   onExportCurl: (folder: CollectionNode) => void
+  onToggleFavorite: (id: string) => void
 }): MenuItem[] {
   const moveSibling = (delta: -1 | 1) => {
     const target = siblings[siblingIndex + delta]
@@ -106,6 +109,14 @@ export function collectionMenuItems({
     icon: <Pencil size={14} />,
     separatorBefore: isFolder,
     onSelect: onStartRename,
+  })
+  items.push({
+    id: 'favorite',
+    label: node.favorite
+      ? t('development.apitester.unfavorite')
+      : t('development.apitester.favorite'),
+    icon: <Star size={14} className={node.favorite ? 'fill-current' : undefined} />,
+    onSelect: () => onToggleFavorite(node.id),
   })
   items.push({
     id: 'duplicate',

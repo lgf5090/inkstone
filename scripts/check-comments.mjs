@@ -7638,6 +7638,7 @@ const allowed = new Map([
     "// Each parent keeps a running counter seeded from the highest order it already holds, so a copied",
     "// folder lands after its siblings and its children keep the order they had. A single `Date.now()`",
     "// for every copy made siblings tie and depend on array position.",
+    "/** The nodes the reader pinned, plus every ancestor needed to draw them where they live. */",
   ]],
   ["src/client/features/development/api-tester/lib/uploads.ts", [
     "/**\n * Deletes a server-side upload only when no remaining request still points at it.\n *\n * Duplicating a binary/multipart request copies the file id, so deleting the file from one copy\n * would otherwise break the other.\n */",
@@ -33909,6 +33910,7 @@ const allowed = new Map([
     "/** The value a run uses right now; an empty one falls back to `initialValue`. */",
     "/** The stored value a reader shares, while `value` stays the local working copy. */",
     "/** Re-open an unexpected close, with backoff, instead of leaving the reader to press Connect. */",
+    "/** Pinned by the reader; the sidebar can filter down to these. */",
   ]],
   ["src/shared/development/certhub/provider-match.ts", [
     "/**\n * Which provider owns the zone that contains a requested domain.\n *\n * A provider is matched by its configured zone name, not its label: the label is free text, while the\n * zone name is what the token is allowed to write to. The longest matching zone wins, so a provider\n * for `sub.example.com` is preferred over one for `example.com`. The wildcard prefix is dropped before\n * matching because `*.example.com` lives inside the `example.com` zone.\n *\n * Both the request form and the worker's repair path use this: a stored order has to be bound with\n * exactly the same rule the form would have applied, or the two disagree about which zone owns a name.\n */",
