@@ -11,8 +11,10 @@ import {
   FilePlus2,
   FileText,
   GripVertical,
+  Info,
   KeyRound,
   Loader2,
+  MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
@@ -35,7 +37,7 @@ import { isImeComposing } from '../../../lib/ime'
 import { t } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
 import { Field, Input } from '../../../components/form'
-import { Modal, Tooltip } from '../../../components/overlay'
+import { Modal, Menu, Tooltip } from '../../../components/overlay'
 import { GuardPanel } from './GuardPanel'
 import { getDatabaseCapabilities, type LocalSqliteRecent } from './drivers'
 import { databaseCapabilitySummary } from './capability-text'
@@ -101,6 +103,12 @@ export interface StudioSidebarProps {
 
 const CONNECTION_METADATA_STORAGE_KEY = 'inkstone.development.database.connection-metadata.v1'
 const CONNECTION_COLORS = ['accent', 'success', 'warning', 'danger'] as const
+const CONNECTION_COLOR_LABEL = {
+  accent: 'development.database.connection.color_accent',
+  success: 'development.database.connection.color_success',
+  warning: 'development.database.connection.color_warning',
+  danger: 'development.database.connection.color_danger',
+} as const
 const CONNECTION_GROUP_MAX_CHARS = 80
 const CONNECTION_ENVIRONMENT_MAX_CHARS = 40
 const SIDEBAR_OBJECT_LIMIT = 60
@@ -277,6 +285,8 @@ function ConnectionItem({
   onMove: (direction: 'up' | 'down') => void
 }) {
   const dragId = useRef<string | null>(null)
+  const actionsAnchor = useRef<HTMLButtonElement>(null)
+  const [actionsOpen, setActionsOpen] = useState(false)
   return (
     <div
       data-connection-id={connection.id}
@@ -355,54 +365,80 @@ function ConnectionItem({
           </span>
         </span>
       </button>
-      <div className="flex shrink-0 items-center opacity-0 focus-within:opacity-100 group-hover:opacity-100 max-sm:opacity-100">
+      <div className="flex shrink-0 items-center">
         <Tooltip label={`${t('common.settings')} · ${connection.name}`}>
           <IconButton label={`${t('common.settings')} · ${connection.name}`} size="sm" onClick={onCustomize}>
             <Settings2 size={12} />
           </IconButton>
         </Tooltip>
-        <Tooltip label={connection.isFavorite ? t('development.database.app.unfavorite') : t('development.database.app.favorite')}>
-          <IconButton
-            label={connection.isFavorite ? t('development.database.app.unfavorite') : t('development.database.app.favorite')}
-            size="sm"
-            onClick={onToggleFavorite}
-            className={connection.isFavorite ? 'text-[var(--warning)]' : undefined}
-          >
-            <Star size={12} />
-          </IconButton>
-        </Tooltip>
-        <Tooltip label={connection.isPinned ? t('development.database.app.unpin') : t('development.database.app.pin')}>
-          <IconButton
-            label={connection.isPinned ? t('development.database.app.unpin') : t('development.database.app.pin')}
-            size="sm"
-            onClick={onTogglePinned}
-            className={connection.isPinned ? 'text-[var(--accent)]' : undefined}
-          >
-            <Pin size={12} />
-          </IconButton>
-        </Tooltip>
-        {connection.type === 'turso' && TURSO_PLATFORM_CAPABILITIES.databaseManagement && (
-          <Tooltip label={t('development.database.platform.turso.title')}>
-            <IconButton label={t('development.database.platform.turso.title')} size="sm" onClick={onEdit}>
-              <Settings2 size={12} />
-            </IconButton>
-          </Tooltip>
-        )}
-        <Tooltip label={t('development.database.app.edit_connection')}>
-          <IconButton label={t('development.database.app.edit_connection')} size="sm" onClick={onEdit}>
-            <Pencil size={12} />
-          </IconButton>
-        </Tooltip>
-        <Tooltip label={t('development.database.app.delete_connection')}>
-          <IconButton
-            label={t('development.database.app.delete_connection')}
-            size="sm"
-            onClick={onDelete}
-            className="hover:text-[var(--danger)]"
-          >
-            <Trash2 size={12} />
-          </IconButton>
-        </Tooltip>
+        <IconButton
+          ref={actionsAnchor}
+          label={`${t('development.database.connection.actions')} · ${connection.name}`}
+          size="sm"
+          onClick={() => setActionsOpen((open) => !open)}
+          aria-haspopup="menu"
+          aria-expanded={actionsOpen}
+        >
+          <MoreHorizontal size={14} />
+        </IconButton>
+        <Menu
+          anchor={actionsAnchor}
+          open={actionsOpen}
+          onClose={() => setActionsOpen(false)}
+          label={`${connection.name} ${t('development.database.connection.actions')}`}
+          align="end"
+          items={[
+            {
+              id: 'favorite',
+              label: connection.isFavorite ? t('development.database.app.unfavorite') : t('development.database.app.favorite'),
+              icon: <Star size={13} />,
+              onSelect: () => {
+                setActionsOpen(false)
+                onToggleFavorite()
+              },
+            },
+            {
+              id: 'pin',
+              label: connection.isPinned ? t('development.database.app.unpin') : t('development.database.app.pin'),
+              icon: <Pin size={13} />,
+              onSelect: () => {
+                setActionsOpen(false)
+                onTogglePinned()
+              },
+            },
+            ...(connection.type === 'turso' && TURSO_PLATFORM_CAPABILITIES.databaseManagement
+              ? [{
+                  id: 'platform',
+                  label: t('development.database.platform.turso.title'),
+                  icon: <Cloud size={13} />,
+                  onSelect: () => {
+                    setActionsOpen(false)
+                    onEdit()
+                  },
+                }]
+              : []),
+            {
+              id: 'edit',
+              label: t('development.database.app.edit_connection'),
+              icon: <Pencil size={13} />,
+              separatorBefore: true,
+              onSelect: () => {
+                setActionsOpen(false)
+                onEdit()
+              },
+            },
+            {
+              id: 'delete',
+              label: t('development.database.app.delete_connection'),
+              icon: <Trash2 size={13} />,
+              tone: 'danger' as const,
+              onSelect: () => {
+                setActionsOpen(false)
+                onDelete()
+              },
+            },
+          ]}
+        />
       </div>
     </div>
   )
@@ -513,6 +549,8 @@ export function StudioSidebar(props: StudioSidebarProps) {
     : activeConnection ? getDatabaseCapabilities(activeConnection.type) : null
   const [expandedTables, setExpandedTables] = useState<ReadonlySet<string>>(new Set())
   const [guardOpen, setGuardOpen] = useState(false)
+  const [schemaActionsOpen, setSchemaActionsOpen] = useState(false)
+  const schemaActionsAnchor = useRef<HTMLButtonElement>(null)
   const [connectionMetadata, setConnectionMetadata] = useState<ConnectionMetadataMap>(readConnectionMetadata)
   const [customizingConnection, setCustomizingConnection] = useState<ConnectionMetadataDraft | null>(null)
   const [locatedObject, setLocatedObject] = useState<StudioObjectLocation | null>(null)
@@ -739,11 +777,24 @@ export function StudioSidebar(props: StudioSidebarProps) {
               {t('development.database.app.title')}
             </span>
           </div>
-          <Tooltip label={t('development.database.app.collapse_sidebar')}>
-            <IconButton label={t('development.database.app.collapse_sidebar')} size="sm" onClick={onCollapse}>
-              <PanelLeftClose size={15} />
-            </IconButton>
-          </Tooltip>
+          <div className="flex shrink-0 items-center gap-0.5">
+            {selection && capabilities && (
+              <Tooltip label={databaseCapabilitySummary(localSelected ? 'sqlite' : activeConnection?.type ?? 'sqlite')}>
+                <IconButton
+                  label={t('development.database.app.capabilities')}
+                  size="sm"
+                  data-capability-summary={localSelected ? 'sqlite' : activeConnection?.type}
+                >
+                  <Info size={14} />
+                </IconButton>
+              </Tooltip>
+            )}
+            <Tooltip label={t('development.database.app.collapse_sidebar')}>
+              <IconButton label={t('development.database.app.collapse_sidebar')} size="sm" onClick={onCollapse}>
+                <PanelLeftClose size={15} />
+              </IconButton>
+            </Tooltip>
+          </div>
         </header>
       )}
 
@@ -946,40 +997,72 @@ export function StudioSidebar(props: StudioSidebarProps) {
             {t('development.database.app.schema')}
           </span>
           {schema && (
-            <span className="flex items-center gap-1">
-              <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            <span className="flex min-w-0 items-center gap-1">
+              <span className="min-w-0 truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                 {tableSearch.trim()
                   ? t('development.database.app.table_count_filtered', { shown: filteredTables.length, total: schema.tables.length })
                   : t('development.database.app.table_count', { count: schema.tables.length })}
               </span>
-              {onSearchData && schema.tables.length > 0 && (
-                <Tooltip label={t('development.database.search.title')}>
-                  <IconButton label={t('development.database.search.title')} size="sm" onClick={onSearchData}>
-                    <Search size={12} />
+              <span className="flex shrink-0 items-center gap-0.5">
+                {onSearchData && schema.tables.length > 0 && (
+                  <Tooltip label={t('development.database.search.title')}>
+                    <IconButton label={t('development.database.search.title')} size="sm" onClick={onSearchData}>
+                      <Search size={12} />
+                    </IconButton>
+                  </Tooltip>
+                )}
+                {(onExportSchema || onExportDoc || onExportDatabase) && (
+                  <IconButton
+                    ref={schemaActionsAnchor}
+                    label={t('development.database.app.schema_actions')}
+                    size="sm"
+                    onClick={() => setSchemaActionsOpen((open) => !open)}
+                    aria-haspopup="menu"
+                    aria-expanded={schemaActionsOpen}
+                  >
+                    <MoreHorizontal size={14} />
                   </IconButton>
-                </Tooltip>
-              )}
-              {onExportSchema && (schema.tables.length > 0 || schema.views.length > 0) && (
-                <Tooltip label={t('development.database.app.export_schema')}>
-                  <IconButton label={t('development.database.app.export_schema')} size="sm" onClick={onExportSchema}>
-                    <Download size={12} />
-                  </IconButton>
-                </Tooltip>
-              )}
-              {onExportDoc && schema.tables.length > 0 && (
-                <Tooltip label={t('development.database.doc.export')}>
-                  <IconButton label={t('development.database.doc.export')} size="sm" onClick={onExportDoc}>
-                    <FileText size={13} />
-                  </IconButton>
-                </Tooltip>
-              )}
-              {onExportDatabase && schema.tables.length > 0 && (
-                <Tooltip label={t('development.database.dump.title')}>
-                  <IconButton label={t('development.database.dump.title')} size="sm" onClick={onExportDatabase}>
-                    <Database size={12} />
-                  </IconButton>
-                </Tooltip>
-              )}
+                )}
+              </span>
+              <Menu
+                anchor={schemaActionsAnchor}
+                open={schemaActionsOpen}
+                onClose={() => setSchemaActionsOpen(false)}
+                label={t('development.database.app.schema_actions')}
+                align="end"
+                items={[
+                  ...(onExportSchema ? [{
+                    id: 'schema',
+                    label: t('development.database.app.export_schema'),
+                    icon: <Download size={13} />,
+                    disabled: schema.tables.length === 0 && schema.views.length === 0,
+                    onSelect: () => {
+                      setSchemaActionsOpen(false)
+                      onExportSchema()
+                    },
+                  }] : []),
+                  ...(onExportDoc ? [{
+                    id: 'doc',
+                    label: t('development.database.doc.export'),
+                    icon: <FileText size={13} />,
+                    disabled: schema.tables.length === 0,
+                    onSelect: () => {
+                      setSchemaActionsOpen(false)
+                      onExportDoc()
+                    },
+                  }] : []),
+                  ...(onExportDatabase ? [{
+                    id: 'dump',
+                    label: t('development.database.dump.title'),
+                    icon: <Database size={13} />,
+                    disabled: schema.tables.length === 0,
+                    onSelect: () => {
+                      setSchemaActionsOpen(false)
+                      onExportDatabase()
+                    },
+                  }] : []),
+                ]}
+              />
             </span>
           )}
         </div>
@@ -1011,15 +1094,6 @@ export function StudioSidebar(props: StudioSidebarProps) {
           </div>
         )}
 
-        {capabilities && (
-          <p
-            role="status"
-            data-capability-summary={localSelected ? 'sqlite' : activeConnection?.type}
-            className="mb-1.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2 py-1.5 text-[length:var(--text-11)] leading-relaxed text-[var(--text-secondary)]"
-          >
-            {databaseCapabilitySummary(localSelected ? 'sqlite' : activeConnection?.type ?? 'sqlite')}
-          </p>
-        )}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {schemaLoading ? (
             <div className="flex justify-center py-4">
@@ -1043,6 +1117,14 @@ export function StudioSidebar(props: StudioSidebarProps) {
               {schema.truncated && (
                 <p role="status" className="mx-1.5 rounded-[var(--r-md)] border border-[var(--warning)]/30 bg-[var(--warning-soft)] p-2 text-[length:var(--text-11)] leading-relaxed text-[var(--warning)]">
                   {t('development.database.app.schema_truncated')}
+                </p>
+              )}
+              {(schema.unparsedTables?.length ?? 0) > 0 && (
+                <p role="status" className="mx-1.5 rounded-[var(--r-md)] border border-[var(--warning)]/30 bg-[var(--warning-soft)] p-2 text-[length:var(--text-11)] leading-relaxed text-[var(--warning)]">
+                  {t('development.database.app.schema_unparsed', {
+                    count: schema.unparsedTables!.length,
+                    names: schema.unparsedTables!.slice(0, 3).join(', '),
+                  })}
                 </p>
               )}
               {renderedTables.map((table) => {
@@ -1084,10 +1166,11 @@ export function StudioSidebar(props: StudioSidebarProps) {
                           {table.columns.length ? t('development.database.app.column_count_short', { count: table.columns.length }) : '?'}
                         </span>
                       </button>
-                      <Tooltip label={t('development.database.app.edit_schema')}>
+                      <Tooltip label={table.unparsed ? t('development.database.schema.unparsed_hint') : t('development.database.app.edit_schema')}>
                         <IconButton
                           label={t('development.database.app.edit_schema')}
                           size="sm"
+                          disabled={table.unparsed === true}
                           onClick={() => onOpenSchema(table.name)}
                           className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100 max-sm:opacity-100"
                         >
@@ -1176,32 +1259,32 @@ export function StudioSidebar(props: StudioSidebarProps) {
       }
     >
       <div className="space-y-3">
-        <Field label={t('development.database.query.namespace')}>
+        <Field label={t('development.database.connection.group')} hint={t('development.database.connection.group_placeholder')}>
           <Input
-            aria-label={t('development.database.query.namespace')}
+            aria-label={t('development.database.connection.group')}
             value={customizingConnection?.group ?? ''}
             onChange={(event) => setCustomizingConnection((current) => current ? { ...current, group: event.target.value } : current)}
             maxLength={CONNECTION_GROUP_MAX_CHARS}
-            placeholder="default"
+            placeholder={t('development.database.connection.group_placeholder')}
           />
         </Field>
-        <Field label={t('development.database.conn.name_placeholder')}>
+        <Field label={t('development.database.connection.environment')} hint={t('development.database.connection.environment_placeholder')}>
           <Input
-            aria-label={t('development.database.conn.name_placeholder')}
+            aria-label={t('development.database.connection.environment')}
             value={customizingConnection?.environment ?? ''}
             onChange={(event) => setCustomizingConnection((current) => current ? { ...current, environment: event.target.value } : current)}
             maxLength={CONNECTION_ENVIRONMENT_MAX_CHARS}
-            placeholder={t('development.database.conn.name_placeholder')}
+            placeholder={t('development.database.connection.environment_placeholder')}
           />
         </Field>
-        <div role="group" aria-label={t('common.settings')} className="flex items-center gap-2">
+        <div role="group" aria-label={t('development.database.connection.color')} className="flex items-center gap-2">
           {CONNECTION_COLORS.map((color) => (
             <button
               key={color}
               type="button"
-              aria-label={`${t('common.settings')} ${color}`}
+              aria-label={t(CONNECTION_COLOR_LABEL[color])}
               aria-pressed={customizingConnection?.color === color}
-              title={color}
+              title={t(CONNECTION_COLOR_LABEL[color])}
               onClick={() => setCustomizingConnection((current) => current ? { ...current, color } : current)}
               className={cn(
                 'size-8 rounded-full border-2 border-[var(--bg-overlay)] ring-1 ring-[var(--border-default)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]',

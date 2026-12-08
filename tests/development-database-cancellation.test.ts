@@ -99,7 +99,7 @@ describe('database driver cancellation', () => {
   })
 
   it('terminates the active SQLite worker, rejects pending work, and reopens on the next query', async () => {
-    const driver = new SqliteWorkerDriver(undefined, 'Local')
+    const driver = new SqliteWorkerDriver({ kind: 'local', label: 'Local' })
     const controller = new AbortController()
     const pending = driver.query('SELECT 1', [], { signal: controller.signal })
     const rejection = expect(pending).rejects.toMatchObject({ name: 'AbortError' })
@@ -127,7 +127,7 @@ describe('database driver cancellation', () => {
   })
 
   it('rejects every pending SQLite worker request when one signal aborts', async () => {
-    const driver = new SqliteWorkerDriver(undefined, 'Local')
+    const driver = new SqliteWorkerDriver({ kind: 'local', label: 'Local' })
     const initial = driver.query('SELECT 0')
     await settle()
     const worker = FakeWorker.instances[0]!
@@ -152,7 +152,7 @@ describe('database driver cancellation', () => {
   })
 
   it('rejects a pre-aborted SQLite query without creating a worker', async () => {
-    const driver = new SqliteWorkerDriver(undefined, 'Local')
+    const driver = new SqliteWorkerDriver({ kind: 'local', label: 'Local' })
     const controller = new AbortController()
     controller.abort()
 

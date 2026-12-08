@@ -1,4 +1,5 @@
 import type {
+  ParsedColumn,
   ParsedTable,
   RawSchemaObject,
   SchemaModel,
@@ -23,6 +24,106 @@ const SQLITE_INTERNAL_OBJECTS = new Set([
 ])
 const D1_INTERNAL_OBJECTS = new Set([...SQLITE_INTERNAL_OBJECTS, '_cf_kv', '_cf_metadata'])
 
+const TABLE_COLUMNS_SQL = `SELECT m.name AS table_name, x.name AS column_name, x.type AS column_type,
+  x."notnull" AS column_not_null, x.dflt_value AS column_default, x.pk AS column_pk, x.hidden AS column_hidden
+  FROM sqlite_master AS m JOIN pragma_table_xinfo(m.name) AS x
+  WHERE m.type = 'table'
+  ORDER BY m.name, x.cid`
+
+function pragmaColumn(row: Record<string, unknown>): ParsedColumn {
+  const hidden = Number(row.column_hidden ?? 0)
+  const primaryKey = Number(row.column_pk ?? 0)
+  return {
+    name: String(row.column_name ?? ''),
+    type: String(row.column_type ?? ''),
+    notNull: Number(row.column_not_null ?? 0) === 1,
+    pk: primaryKey > 0,
+    pkPosition: primaryKey,
+    default: row.column_default === null || row.column_default === undefined ? null : String(row.column_default),
+    unique: false,
+    generated: hidden === 2 || hidden === 3 ? 'GENERATED' : null,
+    autoIncrement: false,
+  }
+}
+
+function columnsFromRows(rows: unknown[][], columns: string[]): Map<string, ParsedColumn[]> {
+  const tableIndex = columns.indexOf('table_name')
+  if (tableIndex < 0) return new Map()
+  const result = new Map<string, ParsedColumn[]>()
+  for (const row of rows) {
+    const record: Record<string, unknown> = {}
+    columns.forEach((column, index) => { record[column] = row[index] })
+    const table = String(row[tableIndex] ?? '')
+    if (!table) continue
+    const parsed = pragmaColumn(record)
+    if (!parsed.name) continue
+    const list = result.get(table)
+    if (list) list.push(parsed)
+    else result.set(table, [parsed])
+  }
+  return result
+}
+
+async function readColumnsByPragma(
+  driver: StudioDriver,
+  tables: readonly string[],
+): Promise<Map<string, ParsedColumn[]>> {
+  try {
+    const result = await driver.query(TABLE_COLUMNS_SQL)
+    return columnsFromRows(result.rows, result.columns)
+  } catch (error) {
+    console.warn('[inkstone] Bulk table column introspection failed; falling back to per-table queries', error)
+  }
+  const columns = new Map<string, ParsedColumn[]>()
+  for (const table of tables) {
+    try {
+      const result = await driver.query('SELECT * FROM pragma_table_xinfo(?)', [table])
+      const parsed = result.rows
+        .map((row) => {
+          const record: Record<string, unknown> = {}
+          result.columns.forEach((column, index) => { record[column] = row[index] })
+          return {
+            name: String(record.name ?? ''),
+            type: String(record.type ?? ''),
+            notNull: Number(record.notnull ?? 0) === 1,
+            pk: Number(record.pk ?? 0),
+            default: record.dflt_value === null || record.dflt_value === undefined ? null : String(record.dflt_value),
+            generated: Number(record.hidden ?? 0) === 2 || Number(record.hidden ?? 0) === 3 ? 'GENERATED' : null,
+          }
+        })
+        .filter((column) => column.name)
+        .map((column): ParsedColumn => ({
+          name: column.name,
+          type: column.type,
+          notNull: column.notNull,
+          pk: column.pk > 0,
+          pkPosition: column.pk,
+          default: column.default,
+          unique: false,
+          generated: column.generated,
+          autoIncrement: false,
+        }))
+      if (parsed.length > 0) columns.set(table, parsed)
+    } catch (error) {
+      console.warn(`[inkstone] Table column introspection failed for ${table}`, error)
+    }
+  }
+  return columns
+}
+
+function fallbackTable(object: RawSchemaObject, columns: ParsedColumn[] | undefined): ParsedTable {
+  const sql = object.sql ?? ''
+  return {
+    name: object.name,
+    sql,
+    columns: columns ?? [],
+    tableConstraints: [],
+    withoutRowid: /\bWITHOUT\s+ROWID\b/i.test(sql),
+    strict: /\bSTRICT\b/i.test(sql),
+    unparsed: true,
+  }
+}
+
 export async function loadSchema(driver: StudioDriver): Promise<SchemaModel> {
   const result = await driver.query(
     'SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type, name',
@@ -41,14 +142,15 @@ export async function loadSchema(driver: StudioDriver): Promise<SchemaModel> {
     ))
 
   const tables: ParsedTable[] = []
+  const unparsed: RawSchemaObject[] = []
   const views: { name: string; sql: string; table?: string }[] = []
   const triggers: { name: string; sql: string; table?: string }[] = []
 
   for (const object of objects) {
     if (object.type === 'table') {
       const parsed = object.sql ? parseCreateTable(object.sql) : null
-      if (!parsed) throw new Error(`Could not parse the schema for table "${object.name}".`)
-      tables.push(parsed)
+      if (parsed) tables.push(parsed)
+      else unparsed.push(object)
     } else if (object.type === 'view') {
       if (object.sql) views.push({ name: object.name, sql: object.sql, table: object.tbl_name })
     } else if (object.type === 'trigger') {
@@ -56,8 +158,25 @@ export async function loadSchema(driver: StudioDriver): Promise<SchemaModel> {
     }
   }
 
+  // Virtual tables and `CREATE TABLE ... AS SELECT` have no column list for the DDL parser.
+  // SQLite itself can describe them, so read the columns through pragmas instead of failing the
+  // whole schema: one table the parser does not understand must not hide every other table.
+  const pragmaColumns = unparsed.length > 0
+    ? await readColumnsByPragma(driver, unparsed.map((object) => object.name))
+    : new Map<string, ParsedColumn[]>()
+  for (const object of unparsed) {
+    tables.push(fallbackTable(object, pragmaColumns.get(object.name)))
+  }
+
   const indexes: TableIndexInfo[] = parseIndexesFromSchema(objects)
-  return { tables, views, triggers, indexes, ...(result.truncated ? { truncated: true } : {}) }
+  return {
+    tables,
+    views,
+    triggers,
+    indexes,
+    ...(result.truncated ? { truncated: true } : {}),
+    ...(unparsed.length > 0 ? { unparsedTables: unparsed.map((object) => object.name) } : {}),
+  }
 }
 
 export function buildTableDataSql(

@@ -655,7 +655,6 @@ export function ConnectionDialog({
           disabled={isEdit}
         />
         <p
-          role="status"
           data-capability-summary={type}
           className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2 py-1.5 text-[length:var(--text-11)] leading-relaxed text-[var(--text-secondary)]"
         >

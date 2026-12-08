@@ -20,8 +20,11 @@ export const STUDIO_SIDEBAR_WIDTH = {
 
 export function loadStudioLayout(): Partial<StudioLayout> {
   const parsed = readJsonPreference<Partial<StudioLayout>>(STORAGE_KEY, {})
+  const width = typeof parsed.sidebarWidth === 'number' && Number.isFinite(parsed.sidebarWidth)
+    ? Math.min(STUDIO_SIDEBAR_WIDTH.max, Math.max(STUDIO_SIDEBAR_WIDTH.min, Math.round(parsed.sidebarWidth)))
+    : undefined
   return {
-    ...(typeof parsed.sidebarWidth === 'number' ? { sidebarWidth: parsed.sidebarWidth } : {}),
+    ...(width !== undefined ? { sidebarWidth: width } : {}),
     ...(typeof parsed.sidebarCollapsed === 'boolean' ? { sidebarCollapsed: parsed.sidebarCollapsed } : {}),
     ...(typeof parsed.activeConnectionId === 'string' ? { activeConnectionId: parsed.activeConnectionId } : {}),
     ...(typeof parsed.draft === 'string' ? { draft: parsed.draft.slice(0, DRAFT_MAX_CHARS) } : {}),

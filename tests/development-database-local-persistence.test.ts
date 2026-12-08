@@ -149,18 +149,13 @@ async function createPersisted(name = 'notes.sqlite') {
 }
 
 describe('local SQLite OPFS persistence', () => {
-  it('routes managed local files through the save-capable driver even when Worker exists', async () => {
-    vi.stubGlobal('Worker', class {
-      constructor() {
-        throw new Error('Managed local files must not use the temporary Worker driver.')
-      }
-    })
+  it('keeps the save-capable main-thread driver when no Worker exists', async () => {
+    vi.stubGlobal('Worker', undefined)
     const opened = await createLocalSqliteFile('managed.sqlite')
     const driver = createDriver({
       kind: 'local',
       label: opened.name,
       opfsId: opened.opfsId,
-      managed: true,
     })
     expect(driver.canCancelQuery).toBe(false)
     expect(driver.save).toBeTypeOf('function')
@@ -168,6 +163,15 @@ describe('local SQLite OPFS persistence', () => {
     await driver.query('INSERT INTO t VALUES (1)')
     await driver.save!()
     expect(driver.isDirty()).toBe(false)
+    driver.close()
+  })
+
+  it('prefers the Worker driver for local files and keeps save available', async () => {
+    vi.stubGlobal('Worker', class {})
+    const opened = await createLocalSqliteFile('worker.sqlite')
+    const driver = createDriver({ kind: 'local', label: opened.name, opfsId: opened.opfsId })
+    expect(driver.canCancelQuery).toBe(true)
+    expect(driver.save).toBeTypeOf('function')
     driver.close()
   })
 
@@ -242,6 +246,31 @@ describe('local SQLite OPFS persistence', () => {
     const reopened = await openRecentLocalSqliteFile(saved.id)
     const next = new MemorySqliteDriver(reopened.file, reopened.name, { opfsId: reopened.opfsId })
     expect((await next.query('SELECT value FROM t')).rows).toEqual([['saved']])
+    next.close()
+  })
+
+  it('keeps the direct file readable when the OPFS snapshot fails during Save As', async () => {
+    const opened = await createLocalSqliteFile('quota.sqlite')
+    const onWarning = vi.fn()
+    const driver = new MemorySqliteDriver(undefined, opened.name, { opfsId: opened.opfsId, onWarning })
+    await driver.query('CREATE TABLE t (value TEXT)')
+    await driver.query("INSERT INTO t VALUES ('direct')")
+
+    const handle = mockHandle('quota-copy.sqlite')
+    vi.spyOn(navigator.storage, 'getDirectory').mockRejectedValue(new Error('quota exceeded'))
+    const saved = await driver.save({ handle, saveAs: true })
+
+    // The failed OPFS write must not become the storage source: reopening reads the direct file.
+    expect(saved).toMatchObject({ storage: 'handle', name: 'quota-copy.sqlite' })
+    expect(saved.opfsId).toBeUndefined()
+    expect(onWarning).toHaveBeenCalledWith(expect.stringMatching(/OPFS.*failed/i))
+    driver.close()
+
+    const reopened = await openRecentLocalSqliteFile(saved.id)
+    expect(reopened.opfsId).toBeUndefined()
+    expect(reopened.handle).toBe(handle)
+    const next = new MemorySqliteDriver(reopened.file, reopened.name, { handle: reopened.handle })
+    expect((await next.query('SELECT value FROM t')).rows).toEqual([['direct']])
     next.close()
   })
 

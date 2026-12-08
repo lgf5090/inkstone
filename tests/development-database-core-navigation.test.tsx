@@ -122,11 +122,11 @@ describe('StudioSidebar connection organization', () => {
     act(() => document.querySelector<HTMLButtonElement>(`button[aria-label="${t('common.settings')} · Alpha"]`)!.click())
     await settle()
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
-    const groupInput = dialog.querySelector<HTMLInputElement>(`input[aria-label="${t('development.database.query.namespace')}"]`)!
-    const environmentInput = dialog.querySelector<HTMLInputElement>(`input[aria-label="${t('development.database.conn.name_placeholder')}"]`)!
+    const groupInput = dialog.querySelector<HTMLInputElement>(`input[aria-label="${t('development.database.connection.group')}"]`)!
+    const environmentInput = dialog.querySelector<HTMLInputElement>(`input[aria-label="${t('development.database.connection.environment')}"]`)!
     setInput(groupInput, 'Payments')
     setInput(environmentInput, 'Production')
-    act(() => dialog.querySelector<HTMLButtonElement>(`button[aria-label="Settings success"]`)!.click())
+    act(() => dialog.querySelector<HTMLButtonElement>(`button[aria-label="${t('development.database.connection.color_success')}"]`)!.click())
     act(() => [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((entry) => entry.textContent?.trim() === t('common.save'))!.click())
     await settle()
 

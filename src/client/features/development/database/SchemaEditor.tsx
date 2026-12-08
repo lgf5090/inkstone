@@ -734,6 +734,19 @@ export function SchemaEditor({
     )
   }
 
+  if (table?.unparsed) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
+        <Table2 size={30} className="opacity-40" aria-hidden="true" />
+        <p className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{t('development.database.schema.unparsed_title')}</p>
+        <p className="max-w-md text-[length:var(--text-12)] leading-relaxed text-[var(--text-tertiary)]">
+          {t('development.database.schema.unparsed_hint')}
+        </p>
+        <p className="font-mono text-[length:var(--text-11)] text-[var(--text-quaternary)]">{table.name}</p>
+      </div>
+    )
+  }
+
   const foreignKeys = tableDraft.constraints.filter((constraint) => constraint.kind === 'foreign-key')
   const uniques = tableDraft.constraints.filter((constraint) => constraint.kind === 'unique')
   const checks = tableDraft.constraints.filter((constraint) => constraint.kind === 'check')

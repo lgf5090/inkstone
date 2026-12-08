@@ -28,12 +28,10 @@ export function LocalMaintenancePanel({ driver, schema, ensureWritable, onSchema
   const [attached, setAttached] = useState<AttachedDatabase[]>([])
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
-  const [attachPath, setAttachPath] = useState('')
-  const [attachAlias, setAttachAlias] = useState('')
   const [ftsName, setFtsName] = useState('')
   const [ftsColumns, setFtsColumns] = useState('')
   const [ftsContent, setFtsContent] = useState('')
-  const ftsTables = schema.tables.filter((table) => /\bUSING\s+fts5\b/i.test(table.sql))
+  const ftsTables = schema.tables.filter((table) => /\bUSING\s+fts[45]\b/i.test(table.sql))
 
   const refreshAttached = useCallback(async () => {
     setLoading(true)
@@ -67,25 +65,6 @@ export function LocalMaintenancePanel({ driver, schema, ensureWritable, onSchema
     }
   }
 
-  const attach = () => {
-    const path = attachPath.trim()
-    const alias = attachAlias.trim()
-    if (!path) {
-      onError(t('development.database.local.attach_path_required'))
-      return
-    }
-    if (!IDENTIFIER.test(alias)) {
-      onError(t('development.database.local.identifier_required'))
-      return
-    }
-    void run('attach', async () => {
-      await driver.query(`ATTACH DATABASE ? AS ${quoteIdent(alias)}`, [path], { confirmProduction: true })
-      setAttachPath('')
-      setAttachAlias('')
-      await refreshAttached()
-    })
-  }
-
   const createFts = () => {
     const name = ftsName.trim()
     const columns = ftsColumns.split(',').map((column) => column.trim()).filter(Boolean)
@@ -96,7 +75,7 @@ export function LocalMaintenancePanel({ driver, schema, ensureWritable, onSchema
     }
     void run('fts', async () => {
       const definition = [...columns.map(quoteIdent), ...(content ? [`content=${sqlLiteral(content)}`] : [])].join(', ')
-      await driver.query(`CREATE VIRTUAL TABLE ${quoteIdent(name)} USING fts5(${definition})`, undefined, { confirmProduction: true })
+      await driver.query(`CREATE VIRTUAL TABLE ${quoteIdent(name)} USING fts4(${definition})`, undefined, { confirmProduction: true })
       setFtsName('')
       setFtsColumns('')
       setFtsContent('')
@@ -134,15 +113,9 @@ export function LocalMaintenancePanel({ driver, schema, ensureWritable, onSchema
           ))}
         </ul>
       )}
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); attach() }}>
-        <Field label={t('development.database.local.attach_path')}>
-          <Input value={attachPath} onChange={(event) => setAttachPath(event.target.value)} aria-label={t('development.database.local.attach_path')} className="h-8 min-w-48 flex-1" />
-        </Field>
-        <Field label={t('development.database.local.attach_alias')}>
-          <Input value={attachAlias} onChange={(event) => setAttachAlias(event.target.value)} aria-label={t('development.database.local.attach_alias')} className="h-8 w-32" spellCheck={false} />
-        </Field>
-        <Button type="submit" size="sm" loading={busy === 'attach'}>{t('development.database.local.attach_action')}</Button>
-      </form>
+      <p className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-2 text-[length:var(--text-11)] leading-relaxed text-[var(--text-tertiary)]">
+        {t('development.database.local.attach_unavailable')}
+      </p>
 
       <div className="border-t border-[var(--border-subtle)] pt-3">
         <h3 className="mb-2 font-semibold text-[var(--text-primary)]">{t('development.database.local.fts5')}</h3>

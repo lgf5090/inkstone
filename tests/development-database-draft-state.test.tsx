@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   connections: [] as DatabaseConnectionView[],
   pending: new Map<string, (schema: SchemaModel) => void>(),
   queryProps: new Map<number, MockQueryTabProps>(),
+  queryRenders: 0,
   saveStudioLayout: vi.fn(),
   confirm: vi.fn(),
   listRecentLocalSqliteFiles: vi.fn(async () => []),
@@ -46,6 +47,7 @@ vi.mock('../src/client/features/development/database/QueryTab', async () => {
   return {
     QueryTab: (props: MockQueryTabProps) => {
       const [id] = useState(() => ++nextId)
+      state.queryRenders += 1
       state.queryProps.set(id, props)
       return <div data-testid="query-tab" data-query-id={id} />
     },
@@ -180,6 +182,7 @@ beforeEach(async () => {
   state.connections = [connection('alpha-id', 'Alpha'), connection('beta-id', 'Beta')]
   state.pending.clear()
   state.queryProps.clear()
+  state.queryRenders = 0
   state.saveStudioLayout.mockReset()
   state.confirm.mockReset().mockResolvedValue(false)
   state.listRecentLocalSqliteFiles.mockClear()
@@ -226,6 +229,24 @@ describe('StudioApp query draft persistence and dirty coordination', () => {
     rendered!.unmount()
     rendered = null
     expect(state.saveStudioLayout.mock.calls.some(([layout]) => layout && 'draft' in layout)).toBe(false)
+  })
+
+  it('does not re-render the Studio tree for every keystroke while the tab stays dirty', async () => {
+    await openAlpha()
+    const before = state.queryRenders
+    act(() => {
+      for (let index = 0; index < 20; index += 1) {
+        latestQueryProps().onDraftStateChange?.({
+          sql: `SELECT ${index}`,
+          dirty: true,
+          revision: index + 1,
+        })
+      }
+    })
+    await settle()
+    // The first update flips the tab to dirty; the remaining 19 stay in the ref and must not
+    // re-render the sidebar or sibling tabs.
+    expect(state.queryRenders - before).toBeLessThanOrEqual(2)
   })
 
   it('keeps a dirty query tab open until discard is confirmed', async () => {

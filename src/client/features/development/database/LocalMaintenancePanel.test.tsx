@@ -74,17 +74,14 @@ async function click(label: string): Promise<void> {
 }
 
 describe('LocalMaintenancePanel', () => {
-  it('lists attached databases and binds the ATTACH path', async () => {
+  it('lists attached databases and explains why file ATTACH is unavailable', async () => {
     await mount()
     expect(document.body.textContent).toContain('/tmp/main.sqlite')
-    await type(t('development.database.local.attach_path'), '/tmp/archive.sqlite')
-    await type(t('development.database.local.attach_alias'), 'archive')
-    await click(t('development.database.local.attach_action'))
-
-    expect(query).toHaveBeenCalledWith('ATTACH DATABASE ? AS "archive"', ['/tmp/archive.sqlite'], { confirmProduction: true })
+    expect(document.body.textContent).toContain(t('development.database.local.attach_unavailable'))
+    expect(document.body.textContent).not.toContain('Attach database')
   })
 
-  it('creates a validated FTS5 table and refreshes schema', async () => {
+  it('creates a validated FTS4 table and refreshes schema', async () => {
     await mount()
     await type(t('development.database.local.fts_name'), 'documents_fts')
     await type(t('development.database.local.fts_columns'), 'title, body')
@@ -92,7 +89,7 @@ describe('LocalMaintenancePanel', () => {
     await click(t('development.database.local.fts_create'))
 
     expect(query).toHaveBeenCalledWith(
-      'CREATE VIRTUAL TABLE "documents_fts" USING fts5("title", "body", content=\'documents\')',
+      'CREATE VIRTUAL TABLE "documents_fts" USING fts4("title", "body", content=\'documents\')',
       undefined,
       { confirmProduction: true },
     )

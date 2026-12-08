@@ -147,16 +147,19 @@ beforeEach(() => {
       close: vi.fn(),
     }
     if (source.kind === 'local') {
+      driver.rebindStorage = vi.fn()
       driver.save = vi.fn(async (options?: { handle?: FileSystemFileHandle; saveAs?: boolean }) => {
         dirty = false
         source.onDirtyChange?.(false)
+        const id = options?.saveAs ? 'saved-as-id' : source.opfsId ?? 'saved-id'
         return {
-          id: options?.saveAs ? 'saved-as-id' : source.opfsId ?? 'saved-id',
+          id,
           name: options?.handle?.name ?? source.label,
           size: 4096,
           updatedAt: 3,
           storage: options?.handle ? 'handle' as const : 'opfs' as const,
           ...(options?.handle ? { handle: options.handle } : {}),
+          ...(options?.handle ? {} : { opfsId: id }),
         }
       })
     }
@@ -203,12 +206,12 @@ async function newLocal(): Promise<void> {
 }
 
 describe('StudioApp local file management', () => {
-  it('lists recent files and opens them through a managed local driver', async () => {
+  it('lists recent files and opens them through a local driver', async () => {
     await mountStudio()
     expect(document.body.textContent).toContain('one.sqlite')
     await click(namedButton('one.sqlite'))
     expect(mocks.openRecentLocalSqliteFile).toHaveBeenCalledWith('recent-one')
-    expect(latestLocalSource()).toMatchObject({ managed: true, opfsId: 'recent-one', label: 'one.sqlite' })
+    expect(latestLocalSource()).toMatchObject({ opfsId: 'recent-one', label: 'one.sqlite' })
   })
 
   it('creates a local database and surfaces an explicit in-memory fallback notice', async () => {
@@ -220,7 +223,7 @@ describe('StudioApp local file management', () => {
     await mountStudio()
     await newLocal()
     expect(mocks.createLocalSqliteFile).toHaveBeenCalledWith('untitled.sqlite')
-    expect(latestLocalSource()).toMatchObject({ managed: true, label: 'untitled.sqlite' })
+    expect(latestLocalSource()).toMatchObject({ label: 'untitled.sqlite' })
     expect(latestLocalSource().file).toBeInstanceOf(File)
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ tone: 'warning', description: expect.stringMatching(/OPFS/) }))
   })
@@ -282,19 +285,25 @@ describe('StudioApp local file management', () => {
     expect(document.body.textContent).toContain(t('development.database.app.local_dirty'))
   })
 
-  it('uses a selected handle for Save As and clears dirty after direct persistence', async () => {
+  it('uses a selected handle for Save As and keeps the live session intact', async () => {
     const handle = { name: 'copy.sqlite' } as FileSystemFileHandle
     const picker = vi.fn(async () => handle)
     Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: picker })
     await mountStudio()
     await newLocal()
     const sourceDriver = latestDriver()
+    const tabId = document.querySelector('[role="tab"]')!.getAttribute('data-tab-id')
+    const driverCalls = mocks.createDriver.mock.calls.length
     act(() => latestLocalSource().onDirtyChange?.(true))
     await click(button(t('development.database.app.download_sqlite')))
     expect(picker).toHaveBeenCalledWith(expect.objectContaining({ suggestedName: 'untitled.sqlite' }))
     expect(sourceDriver.save).toHaveBeenCalledWith({ handle, saveAs: true })
     expect(mocks.downloadBlob).not.toHaveBeenCalled()
     expect(document.body.textContent).not.toContain(t('development.database.app.local_dirty'))
+    // Save As rebinds the storage pointers instead of rebuilding the Studio session.
+    expect(mocks.createDriver).toHaveBeenCalledTimes(driverCalls)
+    expect(sourceDriver.rebindStorage).toHaveBeenCalledWith({ handle })
+    expect(document.querySelector('[role="tab"]')!.getAttribute('data-tab-id')).toBe(tabId)
   })
 
   it('announces picker failure and falls back to a download', async () => {

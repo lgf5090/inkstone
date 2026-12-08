@@ -330,6 +330,94 @@ export async function openRecentLocalSqliteFile(id: string): Promise<LocalSqlite
   }
 }
 
+export interface LocalSqlitePersistOptions {
+  bytes: Uint8Array
+  name: string
+  opfsId?: string
+  handle?: FileSystemFileHandle
+  /** A Save As target; it takes precedence over the currently bound handle. */
+  nextHandle?: FileSystemFileHandle
+  saveAs?: boolean
+  onWarning?: (message: string) => void
+}
+
+export interface LocalSqlitePersisted {
+  result: LocalSqliteSaveResult
+  /** The live storage pointers; a failed OPFS write must not be remembered as the source. */
+  opfsId?: string
+  handle?: FileSystemFileHandle
+}
+
+export async function persistLocalSqliteBytes(options: LocalSqlitePersistOptions): Promise<LocalSqlitePersisted> {
+  const { bytes, name } = options
+  assertLocalSqliteBytes(bytes, name)
+  const id = options.saveAs || !options.opfsId ? newLocalId() : options.opfsId
+  const directHandle = options.nextHandle ?? (options.saveAs ? undefined : options.handle)
+  let directSaved = false
+  let directError: unknown
+  if (directHandle) {
+    try {
+      await writeHandle(directHandle, bytes)
+      directSaved = true
+    } catch (error) {
+      directError = error
+    }
+  }
+
+  let opfsSaved = false
+  let opfsError: unknown
+  try {
+    await writeOpfs(id, bytes)
+    opfsSaved = true
+  } catch (error) {
+    opfsError = error
+  }
+
+  if (!directSaved && !opfsSaved) {
+    const detail = [
+      directHandle ? `Direct file: ${errorMessage(directError)}.` : '',
+      `Browser storage: ${errorMessage(opfsError)}.`,
+    ].filter(Boolean).join(' ')
+    throw new Error(`Local SQLite could not be saved. ${detail} Use Download to keep a copy.`)
+  }
+
+  if (directHandle && !directSaved) {
+    options.onWarning?.(`Direct file write failed; saved to browser storage (OPFS) instead: ${errorMessage(directError)}`)
+  }
+  if (directSaved && !opfsSaved) {
+    options.onWarning?.(`Browser storage (OPFS) snapshot failed; saved to the selected file instead: ${errorMessage(opfsError)}`)
+  }
+
+  let storedHandle = directSaved ? directHandle : undefined
+  if (storedHandle) {
+    try {
+      await set(handleKey(id), storedHandle, HANDLE_STORE)
+    } catch (error) {
+      if (!opfsSaved) throw new Error(`Local SQLite was written, but its recent-file handle could not be saved: ${errorMessage(error)}`)
+      options.onWarning?.(`The direct file handle could not be added to recent files (${errorMessage(error)}); using the OPFS snapshot.`)
+      storedHandle = undefined
+    }
+  }
+
+  const recent: LocalSqliteRecent = {
+    id,
+    name,
+    size: bytes.length,
+    updatedAt: Date.now(),
+    storage: storedHandle ? 'handle' : 'opfs',
+  }
+  rememberRecent(recent)
+  return {
+    result: {
+      ...recent,
+      ...(storedHandle ? { handle: storedHandle } : {}),
+      ...(opfsSaved ? { opfsId: id } : {}),
+    },
+    ...(opfsSaved ? { opfsId: id } : {}),
+    ...(storedHandle ? { handle: storedHandle } : {}),
+  }
+}
+
 export class MemorySqliteDriver implements StudioDriver {
   readonly type = 'sqlite' as const
 
@@ -365,16 +453,46 @@ export class MemorySqliteDriver implements StudioDriver {
     if (!this.initPromise) {
       const init = (async () => {
         const SQL = await loadSql()
-        let db: SqlJsDatabase
-        if (this.opfsId) {
-          const file = await readOpfs(this.opfsId, this.label)
-          db = new SQL.Database(new Uint8Array(await file.arrayBuffer()))
-        } else if (this.file) {
-          assertLocalName(this.file.name)
-          const bytes = new Uint8Array(await this.file.arrayBuffer())
-          assertLocalSqliteBytes(bytes, this.file.name)
-          db = new SQL.Database(bytes)
-        } else {
+        const handle = this.handle
+        const opfsId = this.opfsId
+        const file = this.file
+        const attempts: Array<() => Promise<Uint8Array>> = []
+        if (handle) {
+          attempts.push(async () => {
+            const opened = await handle.getFile()
+            const bytes = new Uint8Array(await opened.arrayBuffer())
+            assertLocalSqliteBytes(bytes, opened.name)
+            return bytes
+          })
+        }
+        if (opfsId) {
+          attempts.push(async () => {
+            const stored = await readOpfs(opfsId, this.label)
+            return new Uint8Array(await stored.arrayBuffer())
+          })
+        }
+        if (file) {
+          attempts.push(async () => {
+            assertLocalName(file.name)
+            const bytes = new Uint8Array(await file.arrayBuffer())
+            assertLocalSqliteBytes(bytes, file.name)
+            return bytes
+          })
+        }
+        let db: SqlJsDatabase | null = null
+        let lastError: unknown
+        for (const attempt of attempts) {
+          try {
+            db = new SQL.Database(await attempt())
+            break
+          } catch (error) {
+            // A revoked file handle or an OPFS quota failure must fall through to the next source,
+            // not make an otherwise readable database look corrupt.
+            lastError = error
+          }
+        }
+        if (!db) {
+          if (lastError) throw lastError
           db = new SQL.Database()
         }
         if (this.closed) {
@@ -407,69 +525,19 @@ export class MemorySqliteDriver implements StudioDriver {
 
   async save(options: LocalSqliteSaveOptions = {}): Promise<LocalSqliteSaveResult> {
     const revision = this.mutationRevision
-    const bytes = await this.exportFile()
-    const name = options.handle?.name ?? this.label
-    assertLocalSqliteBytes(bytes, name)
-    const id = options.saveAs || !this.opfsId ? newLocalId() : this.opfsId
-    const directHandle = options.handle ?? (options.saveAs ? undefined : this.handle)
-    let directSaved = false
-    let directError: unknown
-    if (directHandle) {
-      try {
-        await writeHandle(directHandle, bytes)
-        directSaved = true
-      } catch (error) {
-        directError = error
-      }
-    }
-
-    let opfsSaved = false
-    let opfsError: unknown
-    try {
-      await writeOpfs(id, bytes)
-      opfsSaved = true
-    } catch (error) {
-      opfsError = error
-    }
-
-    if (!directSaved && !opfsSaved) {
-      const detail = [
-        directHandle ? `Direct file: ${errorMessage(directError)}.` : '',
-        `Browser storage: ${errorMessage(opfsError)}.`,
-      ].filter(Boolean).join(' ')
-      throw new Error(`Local SQLite could not be saved. ${detail} Use Download to keep a copy.`)
-    }
-
-    if (directHandle && !directSaved) {
-      this.options.onWarning?.(`Direct file write failed; saved to browser storage (OPFS) instead: ${errorMessage(directError)}`)
-    }
-    if (directSaved && !opfsSaved) {
-      this.options.onWarning?.(`Browser storage (OPFS) snapshot failed; saved to the selected file instead: ${errorMessage(opfsError)}`)
-    }
-
-    let storedHandle = directSaved ? directHandle : undefined
-    if (storedHandle) {
-      try {
-        await set(handleKey(id), storedHandle, HANDLE_STORE)
-      } catch (error) {
-        if (!opfsSaved) throw new Error(`Local SQLite was written, but its recent-file handle could not be saved: ${errorMessage(error)}`)
-        this.options.onWarning?.(`The direct file handle could not be added to recent files (${errorMessage(error)}); using the OPFS snapshot.`)
-        storedHandle = undefined
-      }
-    }
-
-    const recent: LocalSqliteRecent = {
-      id,
-      name,
-      size: bytes.length,
-      updatedAt: Date.now(),
-      storage: storedHandle ? 'handle' : 'opfs',
-    }
-    this.opfsId = id
-    this.handle = storedHandle
-    rememberRecent(recent)
+    const persisted = await persistLocalSqliteBytes({
+      bytes: await this.exportFile(),
+      name: options.handle?.name ?? this.label,
+      ...(this.opfsId ? { opfsId: this.opfsId } : {}),
+      ...(this.handle ? { handle: this.handle } : {}),
+      ...(options.handle ? { nextHandle: options.handle } : {}),
+      ...(options.saveAs ? { saveAs: true } : {}),
+      ...(this.options.onWarning ? { onWarning: this.options.onWarning } : {}),
+    })
+    this.opfsId = persisted.opfsId
+    this.handle = persisted.handle
     if (revision === this.mutationRevision) this.setDirty(false)
-    return { ...recent, ...(storedHandle ? { handle: storedHandle } : {}), dirty: this.dirty }
+    return { ...persisted.result, dirty: this.dirty }
   }
 
   async batch(statements: string[]): Promise<void> {
@@ -487,6 +555,11 @@ export class MemorySqliteDriver implements StudioDriver {
 
   isDirty(): boolean {
     return this.dirty
+  }
+
+  rebindStorage(storage: { opfsId?: string; handle?: FileSystemFileHandle }): void {
+    this.opfsId = storage.opfsId
+    this.handle = storage.handle
   }
 
   markSaved(): void {

@@ -120,6 +120,7 @@ export function StudioApp() {
   const [connectionsError, setConnectionsError] = useState<string | null>(null)
   const [selection, setSelection] = useState<StudioSelection | null>(null)
   const [localFile, setLocalFile] = useState<LocalSqliteOpenFile | null>(null)
+  const [localEpoch, setLocalEpoch] = useState(0)
   const [recentLocalFiles, setRecentLocalFiles] = useState<LocalSqliteRecent[]>([])
   const [recentLocalLoading, setRecentLocalLoading] = useState(true)
   const [recentLocalError, setRecentLocalError] = useState<string | null>(null)
@@ -157,6 +158,7 @@ export function StudioApp() {
   const draftHandlers = useRef(new Map<string, (text: string) => void>())
   const queryStateHandlers = useRef(new Map<string, (state: QueryDraftState) => void>())
   const queryDraftsRef = useRef(queryDrafts)
+  const localFileRef = useRef<LocalSqliteOpenFile | null>(null)
   const activeTabIdRef = useRef('')
   const selectionRef = useRef<StudioSelection | null>(null)
   const { start: startSchemaRequest, cancel: cancelSchemaRequest } = useStudioRequest()
@@ -174,7 +176,6 @@ export function StudioApp() {
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null
   selectionRef.current = selection
   activeTabIdRef.current = activeTabId
-  queryDraftsRef.current = queryDrafts
 
   const setTabDirty = useCallback((id: string, dirty: boolean) => {
     setDirtyTabs((current) => {
@@ -187,8 +188,12 @@ export function StudioApp() {
   }, [])
 
   const setQueryDraftState = useCallback((id: string, state: QueryDraftState) => {
+    const previous = queryDraftsRef.current[id]
     const next = { ...queryDraftsRef.current, [id]: state }
     queryDraftsRef.current = next
+    // The tab strip and the close guard only read `dirty`; the SQL text and revision stay in the ref.
+    // Updating state on every keystroke used to re-render the sidebar and every mounted tab.
+    if (previous && previous.dirty === state.dirty) return
     setQueryDrafts(next)
     setTabDirty(id, state.dirty)
   }, [setTabDirty])
@@ -359,10 +364,11 @@ export function StudioApp() {
     }
     const estimated = Math.min(STUDIO_SIDEBAR_WIDTH.max, Math.max(
       STUDIO_SIDEBAR_WIDTH.default,
-      ...connections.map((connection) => measure(connection.name) + 176),
+      ...connections.map((connection) => measure(connection.name) + 120),
       ...(schema?.tables.map((table) => measure(table.name) + 64) ?? []),
     ))
     setSidebarWidth((current) => Math.max(current, estimated))
+    if (schema) autoWidth.current = false
   }, [connections, schema])
 
   const activeSaved = selection?.kind === 'saved'
@@ -527,6 +533,12 @@ export function StudioApp() {
     await reloadSchema(driver)
   }, [driver, reloadSchema])
 
+  // Only a user switching the active database may rebuild the driver. Save As updates the file
+  // name and storage pointers in place; it must not clear tabs or query drafts.
+  const selectionKey = selection
+    ? selection.kind === 'saved' ? `saved:${selection.id}` : `local:${localEpoch}`
+    : null
+
   useEffect(() => {
     cancelSchemaRequest()
     cancelPendingDraft()
@@ -548,18 +560,18 @@ export function StudioApp() {
       return
     }
 
+    const currentLocal = localFileRef.current
     let next: StudioDriver
     try {
       next = selection.kind === 'local'
         ? createDriver({
             kind: 'local',
-            label: localFile?.name ?? selection.name,
-            ...(localFile?.file ? { file: localFile.file } : {}),
-            ...(localFile?.opfsId ? { opfsId: localFile.opfsId } : {}),
-            ...(localFile?.handle ? { handle: localFile.handle } : {}),
-            managed: true,
+            label: currentLocal?.name ?? selection.name,
+            ...(currentLocal?.file ? { file: currentLocal.file } : {}),
+            ...(currentLocal?.opfsId ? { opfsId: currentLocal.opfsId } : {}),
+            ...(currentLocal?.handle ? { handle: currentLocal.handle } : {}),
             onDirtyChange: setLocalDirty,
-            onWarning: (message) => notify(localFile?.name ?? selection.name, message, 'warning'),
+            onWarning: (message) => notify(currentLocal?.name ?? selection.name, message, 'warning'),
           })
         : createDriver({
             kind: 'remote',
@@ -587,7 +599,8 @@ export function StudioApp() {
     return () => {
       next.close()
     }
-  }, [selection, localFile, activeSaved?.type, notifyError, reloadSchema, initialLayout, cancelPendingDraft, cancelSchemaRequest])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- selectionKey encodes the database identity
+  }, [selectionKey, activeSaved?.type, notifyError, reloadSchema, initialLayout, cancelPendingDraft, cancelSchemaRequest])
 
   const confirmDiagramDiscard = async (): Promise<boolean> => {
     if (!diagramDirty) return true
@@ -651,8 +664,10 @@ export function StudioApp() {
   }
 
   const activateLocalFile = (opened: LocalSqliteOpenFile) => {
+    localFileRef.current = opened
     setLocalFile(opened)
     setSelection({ kind: 'local', name: opened.name, ...(opened.file ? { file: opened.file } : {}) })
+    setLocalEpoch((epoch) => epoch + 1)
     setMobileSidebarOpen(false)
     setDialogOpen(false)
     if (opened.notice) notify(opened.name, opened.notice, 'warning')
@@ -749,16 +764,28 @@ export function StudioApp() {
   }
 
   const applyLocalSave = (result: LocalSqliteSaveResult) => {
-    const current = localFile
-    if (current && result.dirty !== true && (current.name !== result.name || current.opfsId !== result.id || current.handle !== result.handle)) {
+    const current = localFileRef.current
+    const changed = current !== null && result.dirty !== true && (
+      current.name !== result.name
+      || current.opfsId !== result.opfsId
+      || current.handle !== result.handle
+    )
+    if (changed) {
+      // The in-memory database stays the live source; only its persistence pointers change. The
+      // driver is rebound instead of recreated, so tabs, drafts and scroll state survive Save As.
       const next: LocalSqliteOpenFile = {
         name: result.name,
-        opfsId: result.id,
+        ...(result.opfsId ? { opfsId: result.opfsId } : {}),
         ...(result.handle ? { handle: result.handle } : {}),
         recent: result,
       }
+      localFileRef.current = next
       setLocalFile(next)
-      setSelection({ kind: 'local', name: next.name })
+      driver?.rebindStorage({
+        ...(result.opfsId ? { opfsId: result.opfsId } : {}),
+        ...(result.handle ? { handle: result.handle } : {}),
+      })
+      setSelection((active) => (active?.kind === 'local' ? { ...active, name: next.name } : active))
     }
     const recent: LocalSqliteRecent = {
       id: result.id,
@@ -1117,7 +1144,7 @@ export function StudioApp() {
             tables={schema?.tables ?? []}
             schema={schema ?? EMPTY_SCHEMA}
             className="h-full w-full"
-            editable={Boolean(driver)}
+            editable={Boolean(driver) && !(schema?.unparsedTables?.length)}
             connectionKey={connectionId}
             ensureWritable={ensureWritable}
             onApplyDdl={applyDiagramDdl}
@@ -1171,7 +1198,7 @@ export function StudioApp() {
       onSelectLocal={() => {
         void (async () => {
           if (!localFile || !(await confirmDiscardLocal())) return
-          setSelection((current) => current?.kind === 'local' && current.name === localFile.name && current.file === localFile.file
+          setSelection((current) => current?.kind === 'local'
             ? current
             : { kind: 'local', name: localFile.name, file: localFile.file })
           setMobileSidebarOpen(false)
@@ -1513,7 +1540,7 @@ export function StudioApp() {
         onSelectLocal={() => {
           void (async () => {
             if (!localFile || !(await confirmDiscardLocal())) return
-            setSelection((current) => current?.kind === 'local' && current.name === localFile.name && current.file === localFile.file
+            setSelection((current) => current?.kind === 'local'
               ? current
               : { kind: 'local', name: localFile.name, file: localFile.file })
           })()

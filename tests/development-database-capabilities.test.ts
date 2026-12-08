@@ -117,7 +117,7 @@ describe('database Studio capability contract', () => {
   })
 
   it('distinguishes Worker cancellation from the main-thread SQLite fallback', () => {
-    const worker = new SqliteWorkerDriver(undefined, 'worker')
+    const worker = new SqliteWorkerDriver({ kind: 'local', label: 'worker' })
     const memory = createDriver({ kind: 'local', label: 'memory' })
     try {
       expect(worker.canCancelQuery).toBe(true)

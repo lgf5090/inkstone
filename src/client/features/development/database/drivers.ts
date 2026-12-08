@@ -52,6 +52,8 @@ export interface LocalSqliteRecent {
 export interface LocalSqliteSaveResult extends LocalSqliteRecent {
   handle?: FileSystemFileHandle
   dirty?: boolean
+  /** Set only when an OPFS snapshot was written; a direct-file-only save must not point OPFS at it. */
+  opfsId?: string
 }
 
 export interface LocalSqliteSaveOptions {
@@ -68,6 +70,8 @@ export interface StudioDriver {
   transaction(statements: StudioStatement[], options?: StudioQueryOptions): Promise<void>
   exportFile?(): Promise<Uint8Array>
   save?(options?: LocalSqliteSaveOptions): Promise<LocalSqliteSaveResult>
+  /** A Save As changes where the database lives; the live driver keeps its in-memory state. */
+  rebindStorage?(storage: { opfsId?: string; handle?: FileSystemFileHandle }): void
   isDirty(): boolean
   markSaved(): void
   close(): void
@@ -81,7 +85,6 @@ export type DriverSource =
       file?: File
       opfsId?: string
       handle?: FileSystemFileHandle
-      managed?: boolean
       onDirtyChange?: (dirty: boolean) => void
       onWarning?: (message: string) => void
     }
@@ -235,9 +238,9 @@ export function getDatabaseCapabilities(type: DatabaseDriverType): DatabaseCapab
 
 export function createDriver(source: DriverSource): StudioDriver {
   if (source.kind === 'local') {
-    if (!source.managed && !source.opfsId && !source.handle && source.file && typeof Worker === 'function') {
-      return new SqliteWorkerDriver(source.file, source.label, source.onDirtyChange)
-    }
+    // Every local database runs in the Worker when the platform can create one: queries, transactions
+    // and exports are synchronous sql.js calls, so the main thread may only do async byte I/O.
+    if (typeof Worker === 'function') return new SqliteWorkerDriver(source)
     return new LazyMemorySqliteDriver(source.file, source.label, source)
   }
   return new RemoteDriver(source.connectionId, source.type, source.label)
@@ -320,6 +323,7 @@ interface PendingRequest {
 export class SqliteWorkerDriver implements StudioDriver {
   readonly type = 'sqlite' as const
   readonly canCancelQuery = true
+  readonly label: string
 
   private worker: Worker | null = null
   private pending = new Map<number, PendingRequest>()
@@ -327,13 +331,15 @@ export class SqliteWorkerDriver implements StudioDriver {
   private opened: Promise<void> | null = null
   private closed = false
   private dirty = false
+  private mutationRevision = 0
+  private opfsId: string | undefined
+  private handle: FileSystemFileHandle | undefined
 
-  constructor(
-    private readonly file: File | undefined,
-    readonly label: string,
-    private readonly onDirtyChange?: (dirty: boolean) => void,
-  ) {
-    if (file && file.size > MAX_LOCAL_SQLITE_FILE_BYTES) {
+  constructor(private readonly source: Extract<DriverSource, { kind: 'local' }>) {
+    this.label = source.label
+    this.opfsId = source.opfsId
+    this.handle = source.handle
+    if (source.file && source.file.size > MAX_LOCAL_SQLITE_FILE_BYTES) {
       throw new Error('The SQLite file is larger than the 100 MB limit.')
     }
   }
@@ -341,7 +347,7 @@ export class SqliteWorkerDriver implements StudioDriver {
   private setDirty(dirty: boolean): void {
     if (this.dirty === dirty) return
     this.dirty = dirty
-    this.onDirtyChange?.(dirty)
+    this.source.onDirtyChange?.(dirty)
   }
 
   private ensureWorker(): Worker {
@@ -420,7 +426,7 @@ export class SqliteWorkerDriver implements StudioDriver {
     if (signal?.aborted) return Promise.reject(abortError(signal))
     if (!this.opened) {
       const opening = (async () => {
-        const buffer = this.file ? await this.file.arrayBuffer() : null
+        const buffer = this.source.file ? await this.source.file.arrayBuffer() : null
         if (signal?.aborted) throw abortError(signal)
         await this.request({ type: 'open', bytes: buffer }, buffer ? [buffer] : [], signal)
       })()
@@ -436,7 +442,10 @@ export class SqliteWorkerDriver implements StudioDriver {
   async query(sql: string, params: unknown[] = [], options?: StudioQueryOptions): Promise<QueryResult> {
     await this.ensureOpen(options?.signal)
     const result = await this.request<QueryResult>({ type: 'query', sql, params }, [], options?.signal)
-    if (isWriteSql(sql)) this.setDirty(true)
+    if (isWriteSql(sql)) {
+      this.mutationRevision += 1
+      this.setDirty(true)
+    }
     if (options?.signal?.aborted) throw abortError(options.signal)
     return result
   }
@@ -448,7 +457,10 @@ export class SqliteWorkerDriver implements StudioDriver {
   async transaction(statements: StudioStatement[], options?: StudioQueryOptions): Promise<void> {
     await this.ensureOpen(options?.signal)
     await this.request({ type: 'batch', statements, foreignKeysOff: options?.foreignKeysOff === true }, [], options?.signal)
-    if (statements.some((statement) => isWriteSql(statement.sql))) this.setDirty(true)
+    if (statements.some((statement) => isWriteSql(statement.sql))) {
+      this.mutationRevision += 1
+      this.setDirty(true)
+    }
     if (options?.signal?.aborted) throw abortError(options.signal)
   }
 
@@ -456,6 +468,30 @@ export class SqliteWorkerDriver implements StudioDriver {
     await this.ensureOpen()
     const bytes = await this.request<Uint8Array>({ type: 'export' })
     return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes as ArrayBuffer)
+  }
+
+  async save(options: LocalSqliteSaveOptions = {}): Promise<LocalSqliteSaveResult> {
+    const revision = this.mutationRevision
+    // Byte export runs inside the Worker; only the async OPFS/handle writes happen here.
+    const { persistLocalSqliteBytes } = await import('./sqlite-memory')
+    const persisted = await persistLocalSqliteBytes({
+      bytes: await this.exportFile(),
+      name: options.handle?.name ?? this.label,
+      ...(this.opfsId ? { opfsId: this.opfsId } : {}),
+      ...(this.handle ? { handle: this.handle } : {}),
+      ...(options.handle ? { nextHandle: options.handle } : {}),
+      ...(options.saveAs ? { saveAs: true } : {}),
+      ...(this.source.onWarning ? { onWarning: this.source.onWarning } : {}),
+    })
+    this.opfsId = persisted.opfsId
+    this.handle = persisted.handle
+    if (revision === this.mutationRevision) this.setDirty(false)
+    return { ...persisted.result, dirty: this.dirty }
+  }
+
+  rebindStorage(storage: { opfsId?: string; handle?: FileSystemFileHandle }): void {
+    this.opfsId = storage.opfsId
+    this.handle = storage.handle
   }
 
   isDirty(): boolean {
@@ -549,6 +585,12 @@ class LazyMemorySqliteDriver implements StudioDriver {
     const result = await (await this.load()).save(options)
     this.setDirty(result.dirty ?? false)
     return result
+  }
+
+  rebindStorage(storage: { opfsId?: string; handle?: FileSystemFileHandle }): void {
+    void this.load().then((driver) => driver.rebindStorage?.(storage)).catch((error) => {
+      console.warn('[inkstone] local SQLite storage could not be rebound', error)
+    })
   }
 
   isDirty(): boolean {

@@ -378,6 +378,8 @@ export interface ParsedTable {
   tableConstraints: string[]
   withoutRowid: boolean
   strict: boolean
+  /** The DDL text could not be parsed; columns came from SQLite pragmas and edits stay read-only. */
+  unparsed?: boolean
 }
 
 export interface TableIndexInfo {
@@ -406,6 +408,8 @@ export interface SchemaModel {
   triggers: { name: string; sql: string; table?: string }[]
   indexes: TableIndexInfo[]
   truncated?: boolean
+  /** Tables whose DDL could not be parsed; their columns were read from pragmas. */
+  unparsedTables?: string[]
 }
 
 export interface TableSortRule {

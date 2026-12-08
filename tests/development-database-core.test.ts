@@ -226,7 +226,7 @@ describe('development database core', () => {
     expect(d1.triggers.map((trigger) => trigger.name)).toEqual(['trg_users'])
   })
 
-  it('surfaces table schema parse failures instead of returning empty columns', async () => {
+  it('keeps an unparseable table and reads its columns from pragmas instead of failing the schema', async () => {
     const driver: StudioDriver = {
       type: 'sqlite',
       label: 'fake',
@@ -234,13 +234,57 @@ describe('development database core', () => {
       transaction: async () => {},
       isDirty: () => false,
       markSaved: () => {},
-      query: async () => ({
-        columns: ['type', 'name', 'tbl_name', 'sql'],
-        rows: [['table', 'broken', 'broken', 'CREATE TABLE broken']],
-        durationMs: 0,
-      }),
+      query: async (sql) => sql.includes('pragma_table_xinfo')
+        ? {
+            columns: ['table_name', 'column_name', 'column_type', 'column_not_null', 'column_default', 'column_pk', 'column_hidden'],
+            rows: [['broken', 'id', 'INTEGER', 0, null, 1, 0]],
+            durationMs: 0,
+          }
+        : {
+            columns: ['type', 'name', 'tbl_name', 'sql'],
+            rows: [['table', 'broken', 'broken', 'CREATE TABLE broken']],
+            durationMs: 0,
+          },
     }
-    await expect(loadSchema(driver)).rejects.toThrow(/could not parse.*broken/i)
+    const schema = await loadSchema(driver)
+    expect(schema.unparsedTables).toEqual(['broken'])
+    expect(schema.tables).toHaveLength(1)
+    expect(schema.tables[0]).toMatchObject({ name: 'broken', unparsed: true })
+    expect(schema.tables[0]!.columns).toEqual([
+      expect.objectContaining({ name: 'id', type: 'INTEGER', pk: true, pkPosition: 1 }),
+    ])
+  })
+
+  it('loads virtual tables and CTAS tables through pragmas', async () => {
+    const driver: StudioDriver = {
+      type: 'sqlite',
+      label: 'fake',
+      close: () => {},
+      transaction: async () => {},
+      isDirty: () => false,
+      markSaved: () => {},
+      query: async (sql) => sql.includes('pragma_table_xinfo')
+        ? {
+            columns: ['table_name', 'column_name', 'column_type', 'column_not_null', 'column_default', 'column_pk', 'column_hidden'],
+            rows: [
+              ['docs', 'title', 'TEXT', 0, null, 0, 0],
+              ['docs', 'body', 'TEXT', 0, null, 0, 0],
+              ['snapshot', 'id', 'INTEGER', 0, null, 1, 0],
+            ],
+            durationMs: 0,
+          }
+        : {
+            columns: ['type', 'name', 'tbl_name', 'sql'],
+            rows: [
+              ['table', 'docs', 'docs', 'CREATE VIRTUAL TABLE docs USING fts5(title, body)'],
+              ['table', 'snapshot', 'snapshot', 'CREATE TABLE snapshot AS SELECT 1 AS id'],
+            ],
+            durationMs: 0,
+          },
+    }
+    const schema = await loadSchema(driver)
+    expect(schema.unparsedTables).toEqual(['docs', 'snapshot'])
+    expect(schema.tables.map((table) => [table.name, table.columns.length])).toEqual([['docs', 2], ['snapshot', 1]])
   })
 
   it('keeps the AI schema prompt inside its budget and leads with mentioned tables', () => {
