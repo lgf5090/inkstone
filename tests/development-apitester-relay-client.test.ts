@@ -12,7 +12,7 @@ function config(patch: Partial<HttpRequestConfig> = {}): HttpRequestConfig {
 describe('API Tester relay request builder', () => {
   it('applies variables, query params, duplicate headers and bearer auth', () => {
     const request = config({
-      url: '{{base}}/users',
+      url: '{{base}}/users?q={{term}}',
       headers: [
         { id: '1', key: 'X-Trace', value: '{{trace}}', enabled: true },
         { id: '2', key: 'x-trace', value: 'override', enabled: true },
@@ -27,12 +27,47 @@ describe('API Tester relay request builder', () => {
       { key: 'term', value: 'hello world' },
       { key: 'token', value: 'secret' },
     ], 'rest')
-    expect(resolved.url).toBe('https://api.example.com/users?q=hello+world')
+    // The row the URL already carries is not sent a second time, and the resolved space is encoded.
+    expect(resolved.url).toBe('https://api.example.com/users?q=hello%20world')
     expect(resolved.headers).toEqual([
       { key: 'x-trace', value: 'override' },
       { key: 'Authorization', value: 'Bearer secret' },
     ])
     expect(resolved.method).toBe('GET')
+  })
+
+  it('does not send a table row the URL no longer carries', () => {
+    const resolved = buildResolvedRequest(
+      config({
+        url: 'https://api.example.com/users',
+        params: [{ id: '1', key: 'q', value: '{{term}}', enabled: true }],
+      }),
+      [{ key: 'term', value: 'hello world' }],
+      'rest',
+    )
+    // The URL owns the query, so a row it does not carry is off rather than a second copy of one.
+    expect(resolved.url).toBe('https://api.example.com/users')
+  })
+
+  it('leaves a query the reader typed byte for byte', () => {
+    const resolved = buildResolvedRequest(
+      config({ url: 'https://api.example.com/users?a=1,2&b=c+d&e=%2F' }),
+      [],
+      'rest',
+    )
+    expect(resolved.url).toBe('https://api.example.com/users?a=1,2&b=c+d&e=%2F')
+  })
+
+  it('adds the API key to a query without re-encoding it', () => {
+    const resolved = buildResolvedRequest(
+      config({
+        url: 'https://api.example.com/users?a=1,2',
+        auth: { ...defaultRequest().auth, type: 'apikey-query', keyName: 'api key', keyValue: 'v&w' },
+      }),
+      [],
+      'rest',
+    )
+    expect(resolved.url).toBe('https://api.example.com/users?a=1,2&api%20key=v%26w')
   })
 
   it('builds a GraphQL POST body and content type', () => {

@@ -8,6 +8,7 @@ import {
   type CollectionNode,
   type HttpMethod,
   type HttpRequestConfig,
+  type KeyValue,
   type TagNode,
 } from '@shared/development/api-tester/types'
 import { Checkbox, Input, Select, Textarea } from '../../../../components/form'
@@ -20,6 +21,7 @@ import { isImeComposing } from '../../../../lib/ime'
 import { formatBytes } from '../../../../lib/time'
 import { parseCurl } from '../lib/curl-parser'
 import { tagColorValue } from '../lib/tag-colors'
+import { paramsFromUrl, urlFromParams } from '../lib/url-params'
 import { collectVarNames, tagPath, type Variable } from '../lib/variables'
 import { errorMessage, uploadFile } from '../api'
 import { deleteUploadedFile } from '../lib/uploads'
@@ -130,6 +132,10 @@ export function RequestBuilder({
 
   const update = (patch: Partial<HttpRequestConfig>) => onChange({ request: { ...request, ...patch } })
 
+  // The table is a view of the URL, so it is derived rather than stored: a workspace saved before the
+  // two were tied together still shows the query it carries.
+  const params = useMemo(() => paramsFromUrl(request.url, request.params), [request.url, request.params])
+
   const deferredBody = useDeferredValue(request.body)
   const deferredGraphqlQuery = useDeferredValue(request.graphqlQuery)
   const deferredGraphqlVariables = useDeferredValue(request.graphqlVariables)
@@ -143,7 +149,7 @@ export function RequestBuilder({
       deferredGraphqlQuery,
       deferredGraphqlVariables,
       ...request.headers.map((header) => header.key + header.value),
-      ...request.params.map((param) => param.key + param.value),
+      ...params.map((param) => param.key + param.value),
       ...request.formFields.map((field) => field.key + field.value),
     ]
     for (const text of texts) {
@@ -152,11 +158,15 @@ export function RequestBuilder({
       }
     }
     return [...names]
-  }, [request.url, request.headers, request.params, request.formFields, deferredBody, deferredGraphqlQuery, deferredGraphqlVariables, variables])
+  }, [request.url, request.headers, params, request.formFields, deferredBody, deferredGraphqlQuery, deferredGraphqlVariables, variables])
 
   const changeUrl = (url: string) => {
     if (curlWarnings.length > 0) setCurlWarnings([])
     update({ url })
+  }
+
+  const changeParams = (next: KeyValue[]) => {
+    update({ params: next, url: urlFromParams(request.url, next) })
   }
 
   const handlePaste = (event: React.ClipboardEvent) => {
@@ -254,7 +264,7 @@ export function RequestBuilder({
 
   const tabItems = tabs.map((id) => {
     if (id === 'params') {
-      const count = request.params.filter((param) => param.key).length
+      const count = params.filter((param) => param.key).length
       return { id, label: count > 0 ? `${t('development.apitester.params')} (${count})` : t('development.apitester.params') }
     }
     if (id === 'headers') {
@@ -442,7 +452,7 @@ export function RequestBuilder({
         className="min-h-0 flex-1 overflow-y-auto p-2"
       >
         {activeTab === 'params' && (
-          <KvEditor items={request.params} variables={variables} onChange={(params) => update({ params })} />
+          <KvEditor items={params} variables={variables} onChange={changeParams} />
         )}
 
         {activeTab === 'headers' && (

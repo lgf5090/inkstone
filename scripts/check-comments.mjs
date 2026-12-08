@@ -7292,6 +7292,8 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/api-tester/components/RequestBuilder.tsx", [
     "// The module-level Cmd/Ctrl+Enter handler owns the modified key, so this answers the bare key only.",
+    "// The table is a view of the URL, so it is derived rather than stored: a workspace saved before the",
+    "// two were tied together still shows the query it carries.",
   ]],
   ["src/client/features/development/api-tester/components/ResponseBody.tsx", [
     "/**\n * The response body's own CSP, injected at the front of `srcdoc`. `sandbox=\"\"` already gives the\n * document an opaque origin; this stops it from loading scripts, network resources or fonts even if a\n * future browser relaxes the sandbox default. Inline styles and data/blob images are allowed so a\n * self-contained HTML report still renders.\n */",
@@ -7450,6 +7452,20 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/api-tester/lib/uploads.ts", [
     "/**\n * Deletes a server-side upload only when no remaining request still points at it.\n *\n * Duplicating a binary/multipart request copies the file id, so deleting the file from one copy\n * would otherwise break the other.\n */",
+  ]],
+  ["src/client/features/development/api-tester/lib/url-params.ts", [
+    "/**\n * The URL field and the params table are two views of one query string.\n *\n * Keeping them independent is what produced duplicate keys and a rewritten encoding: a reader who\n * pasted `?a=1` and then added an `a` row sent `?a=1&a=1`, and re-serialising the whole query through\n * `URLSearchParams` turned `a=b+c` into `a=b%2Bc` without anyone asking. Here the URL owns the query,\n * the table is derived from it, and a table edit is the only thing that rewrites the query.\n */",
+    "/** The one placeholder syntax `resolveVariable` understands; a table cell may still hold one. */",
+    "/** Characters RFC 3986 lets a query carry unencoded, including `%` so an existing escape survives. */",
+    "/** Encodes a table cell for the query while leaving any `{{variable}}` it holds resolvable. */",
+    "// A query a reader typed by hand can hold a lone `%`; showing it as typed beats throwing.",
+    "/** Where the query starts and ends, or `null` when the `?` sits inside a fragment. */",
+    "/** The URL with its query removed, keeping any fragment. */",
+    "/** The URL a table's enabled rows describe, leaving the rest of the URL alone. */",
+    "/** The keys a URL's query already carries, so a send never appends a second copy of one. */",
+    "/**\n * Appends one pair to a resolved URL's query.\n *\n * An appended pair is a new pair, so its key and value are escaped in full — `&` and `=` are the\n * separators and leaving them raw would split the pair in two. Everything already in the query is\n * left alone rather than round-tripped through `URLSearchParams`, which is what used to turn\n * `a=b+c` into `a=b%2Bc`.\n */",
+    "/** Encodes only the characters a resolved query cannot carry raw, leaving the path untouched. */",
+    "/**\n * The table rows a URL's query describes, followed by the rows the URL does not carry.\n *\n * A row the URL does not carry is off — that is what disabling means — so it is marked unchecked\n * rather than dropped, and a reader who deletes a pair from the URL can still see it and turn it\n * back on. A row with no key cannot appear in a query at all, so it keeps whatever the reader set.\n */",
   ]],
   ["src/client/features/development/api-tester/persistence.ts", [
     "/** The page is going away: one last keepalive write, under the browser's 64 KiB limit. */",
@@ -50925,6 +50941,10 @@ const allowed = new Map([
   ["tests/development-apitester-environment-changes.test.ts", [
     "// The snapshot still carries every enabled key, which is exactly why absence cannot mean deletion.",
   ]],
+  ["tests/development-apitester-relay-client.test.ts", [
+    "// The row the URL already carries is not sent a second time, and the resolved space is encoded.",
+    "// The URL owns the query, so a row it does not carry is off rather than a second copy of one.",
+  ]],
   ["tests/development-apitester-routes.test.ts", [
     "// Behavioural coverage for `src/worker/routes/development-api-tester.ts` — the HTTP layer the",
     "// api-tester state and history writes go through.",
@@ -50939,6 +50959,9 @@ const allowed = new Map([
   ]],
   ["tests/development-apitester-sandbox-worker.test.ts", [
     "// The panel's own copy is localized, so the raw reason is asserted where the store keeps it.",
+  ]],
+  ["tests/development-apitester-url-params.test.ts", [
+    "// A table edit normalises the encoding, which is expected; what must survive is the decoded value.",
   ]],
   ["tests/development-apitester-workspace-switch.test.ts", [
     "/**\n * The store keeps its saver, load sequence and initialization promise at module scope, so each test\n * needs a fresh registry — and `ApiError` has to come from that same registry, or the store's\n * `instanceof` check sees a different class than the one the test throws.\n */",

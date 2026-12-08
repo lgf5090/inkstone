@@ -9,6 +9,7 @@ import type {
 } from '@shared/development/api-tester/types'
 import { sendProxy } from '../api'
 import { cookieHeaderFor } from './cookies'
+import { appendQueryPair, encodeResolvedQuery } from './url-params'
 import { resolveVariable, type Variable } from './variables'
 
 export interface ExecuteOptions {
@@ -78,13 +79,6 @@ export function buildResolvedRequest(
   for (const header of config.headers) {
     if (header.enabled && header.key.trim()) {
       pushHeader(resolveVariable(header.key, variables), resolveVariable(header.value, variables))
-    }
-  }
-
-  const params: Array<[string, string]> = []
-  for (const param of config.params) {
-    if (param.enabled && param.key.trim()) {
-      params.push([resolveVariable(param.key, variables), resolveVariable(param.value, variables)])
     }
   }
 
@@ -168,15 +162,13 @@ export function buildResolvedRequest(
     }
   }
 
-  let url = resolveVariable(config.url, variables)
-  if (params.length > 0 || auth.type === 'apikey-query') {
+  let url = encodeResolvedQuery(resolveVariable(config.url, variables))
+  if (auth.type === 'apikey-query' && auth.keyName) {
+    // Only an absolute URL is a relay target. A relative path must not silently become a call to
+    // the Inkstone origin the user is reading this module on.
     try {
-      // Only an absolute URL is a relay target. A relative path must not silently become a call to
-      // the Inkstone origin the user is reading this module on.
-      const parsed = new URL(url)
-      for (const [key, value] of params) parsed.searchParams.append(key, value)
-      if (auth.type === 'apikey-query' && auth.keyName) parsed.searchParams.set(auth.keyName, auth.keyValue)
-      url = parsed.toString()
+      new URL(url)
+      url = appendQueryPair(url, auth.keyName, auth.keyValue)
     } catch {
       // Leave the text untouched; executeRequest turns a non-http(s) value into a visible error.
     }
