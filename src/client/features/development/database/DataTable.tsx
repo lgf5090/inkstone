@@ -54,6 +54,7 @@ import {
   fromTemporalInput,
   loadForeignKeyReferenceRows,
   rowKeyOf,
+  summarizeChildReferences,
   temporalKind,
   toTemporalInput,
   type ForeignKeyReferenceRows,
@@ -477,12 +478,38 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     }
   }
 
+  const describeDeleteImpact = async (targets: Set<number>): Promise<string | null> => {
+    if (targets.size !== 1 || pkColumns.length === 0) return null
+    const row = rows[[...targets][0]!]
+    if (!row) return null
+    const counts = new Map<string, number>()
+    for (const key of pkColumns) {
+      try {
+        const references = await loadForeignKeyReferenceRows(driver, { table: table.name, column: key, columns, row })
+        for (const entry of summarizeChildReferences(references)) {
+          counts.set(entry.table, (counts.get(entry.table) ?? 0) + entry.count)
+        }
+      } catch (cause) {
+        // The preview is advisory: a refused PRAGMA must not block the delete the user asked for.
+        console.warn('[inkstone] Development database delete preview failed:', cause)
+      }
+    }
+    if (counts.size === 0) return null
+    const list = [...counts.entries()]
+      .map(([name, count]) => t('development.database.table.delete_reference_item', { table: name, count }))
+      .join(', ')
+    return t('development.database.table.delete_reference_warning', { tables: list })
+  }
+
   const deleteRows = async (targets: Set<number>) => {
     if (targets.size === 0) return
     if (!(await allowed())) return
+    const impact = await describeDeleteImpact(targets)
     const okToDelete = await confirm({
       title: t('development.database.table.delete_title', { count: targets.size }),
-      description: t('development.database.table.delete_description'),
+      description: impact
+        ? `${t('development.database.table.delete_description')} ${impact}`
+        : t('development.database.table.delete_description'),
       confirmLabel: t('development.database.table.delete'),
       tone: 'danger',
     })

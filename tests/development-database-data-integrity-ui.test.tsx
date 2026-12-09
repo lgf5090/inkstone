@@ -41,6 +41,14 @@ vi.mock('../src/client/features/development/database/export-utils', async (impor
 vi.mock('../src/client/features/development/database/drivers', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/client/features/development/database/drivers')>(),
   createDriver: mocks.createDriver,
+  validateLocalSqliteHeader: async () => undefined,
+}))
+
+const localSource = vi.hoisted(() => ({ schema: null as SchemaModel | null }))
+
+vi.mock('../src/client/features/development/database/schema-utils', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../src/client/features/development/database/schema-utils')>(),
+  loadSchema: async () => localSource.schema!,
 }))
 
 vi.mock('../src/client/features/development/database/SqlEditor', () => ({
@@ -487,6 +495,20 @@ describe('dump and transfer success boundaries', () => {
     })
     return { onError, onClose }
   }
+
+  it('uses a picked local SQLite file as the transfer source', async () => {
+    localSource.schema = schema()
+    const { onError } = mountTransfer(async () => emptyResult, vi.fn(async () => undefined))
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const file = new File([new Uint8Array([1])], 'local.sqlite')
+    await act(async () => {
+      Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await settle()
+    expect(onError).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain(t('development.database.transfer.file_ready', { name: 'local.sqlite', tables: 1 }))
+  })
 
   it('never starts the target transaction when a transfer page is truncated', async () => {
     const transaction = vi.fn(async () => undefined)

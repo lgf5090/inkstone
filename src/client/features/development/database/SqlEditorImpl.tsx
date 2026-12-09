@@ -213,6 +213,7 @@ export interface SqlEditorImplProps {
   onExecute: (sql: string) => void
   onFormat?: (sql: string) => void
   onCursorChange?: (line: number, column: number) => void
+  insertRequest?: { text: string; nonce: number }
   placeholder?: string
   readOnly?: boolean
   ariaLabel?: string
@@ -226,6 +227,7 @@ export default function SqlEditorImpl({
   onExecute,
   onFormat,
   onCursorChange,
+  insertRequest,
   placeholder,
   readOnly = false,
   ariaLabel,
@@ -393,6 +395,18 @@ export default function SqlEditorImpl({
       editor.dispatch({ changes: { from: 0, to: current.length, insert: value } })
     }
   }, [value])
+
+  useEffect(() => {
+    if (!insertRequest) return
+    const editor = view.current
+    if (!editor) return
+    const selection = editor.state.selection.main
+    editor.dispatch({
+      changes: { from: selection.from, to: selection.to, insert: insertRequest.text },
+      selection: { anchor: selection.from + insertRequest.text.length },
+    })
+    editor.focus()
+  }, [insertRequest])
 
   useEffect(() => {
     const editor = view.current

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   Bookmark,
+  Blocks,
   Eraser,
   FolderPen,
   History,
@@ -59,6 +60,7 @@ import { buildQueryInsights } from './query-insights'
 import { readJsonPreference, writeJsonPreference } from './preferences'
 import { bindPlaceholders, bindSqlStatements, findPlaceholders, type PlaceholderValues } from './placeholders'
 import { formatSql } from './format-sql'
+import { SQL_SNIPPETS } from './snippets'
 import {
   clearHistory,
   createSavedQuery,
@@ -374,6 +376,9 @@ export function QueryTab({
   const [historyOpen, setHistoryOpen] = useState(false)
   const [savedOpen, setSavedOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [snippetsOpen, setSnippetsOpen] = useState(false)
+  const [insertRequest, setInsertRequest] = useState<{ text: string; nonce: number } | undefined>(undefined)
+  const snippetSeq = useRef(0)
   const [historyLimited, setHistoryLimited] = useState(30)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [saveOpen, setSaveOpen] = useState(false)
@@ -1116,6 +1121,7 @@ export function QueryTab({
               { id: 'chart', label: t('development.database.chart.title'), icon: <BarChart3 size={13} />, disabled: results.length === 0, onSelect: () => { setMoreOpen(false); setChartOpen((value) => !value) } },
               { id: 'peek', label: t('development.database.query.peek_title'), icon: <Table2 size={13} />, onSelect: () => { setMoreOpen(false); setPeekOpen(true) } },
               { id: 'format', label: t('development.database.query.format'), icon: <Wand2 size={13} />, onSelect: () => { setMoreOpen(false); void format() } },
+              { id: 'snippets', label: t('development.database.snippets.title'), icon: <Blocks size={13} />, onSelect: () => { setMoreOpen(false); setSnippetsOpen(true) } },
               { id: 'clear', label: t('development.database.query.clear_results'), icon: <Eraser size={13} />, disabled: results.length === 0, onSelect: () => { setMoreOpen(false); clearResults() } },
               { id: 'history', label: t('development.database.query.history'), icon: <History size={13} />, separatorBefore: true, onSelect: () => { setMoreOpen(false); setHistoryOpen(true) } },
               { id: 'saved', label: t('development.database.query.saved_queries'), icon: <Bookmark size={13} />, onSelect: () => { setMoreOpen(false); setSavedOpen(true) } },
@@ -1130,6 +1136,7 @@ export function QueryTab({
               onExecute={(text) => { if (!capabilityLimitReason) void execute(text) }}
               onFormat={() => void format()}
               onCursorChange={(line, column) => setCursor({ line, column })}
+              {...(insertRequest ? { insertRequest } : {})}
               className="h-full min-h-0"
             />
           </div>
@@ -1290,6 +1297,34 @@ export function QueryTab({
                 </div>
               )}
             </div>
+            <Modal
+              open={snippetsOpen}
+              onClose={() => setSnippetsOpen(false)}
+              title={t('development.database.snippets.title')}
+              description={t('development.database.snippets.description')}
+              width={560}
+            >
+              <ul className="space-y-1">
+                {SQL_SNIPPETS.map((snippet) => (
+                  <li key={snippet.id}>
+                    <button
+                      type="button"
+                      data-snippet-id={snippet.id}
+                      onClick={() => {
+                        snippetSeq.current += 1
+                        setInsertRequest({ text: snippet.sql, nonce: snippetSeq.current })
+                        setSnippetsOpen(false)
+                      }}
+                      className="w-full rounded-[var(--r-md)] border border-[var(--border-subtle)] px-2.5 py-2 text-left hover:bg-[var(--bg-hover)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
+                    >
+                      <span className="block text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t(snippet.labelKey)}</span>
+                      <span className="block text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t(snippet.descriptionKey)}</span>
+                      <pre className="mt-1 overflow-hidden font-mono text-[length:var(--text-10)] leading-relaxed text-[var(--text-quaternary)]">{snippet.sql}</pre>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </Modal>
             <StructurePeekDialog open={peekOpen} tables={schemaModel.tables} onClose={() => setPeekOpen(false)} onOpenSql={(text) => { if (onOpenSql) onOpenSql(text); else setSql(text) }} />
             {detail !== null && detailRow !== null && (
               <div className="absolute inset-y-0 right-0 z-20 w-[85vw] max-w-sm">

@@ -227,6 +227,21 @@ export interface ForeignKeyReferenceRows {
   rows: unknown[][]
 }
 
+export interface ChildReferenceCount {
+  table: string
+  count: number
+}
+
+/** Collapses the reference query into the child tables a delete is about to touch. */
+export function summarizeChildReferences(references: readonly ForeignKeyReferenceRows[]): ChildReferenceCount[] {
+  const counts = new Map<string, number>()
+  for (const reference of references) {
+    if (reference.direction !== 'child' || reference.rows.length === 0) continue
+    counts.set(reference.table, (counts.get(reference.table) ?? 0) + reference.rows.length)
+  }
+  return [...counts.entries()].map(([table, count]) => ({ table, count }))
+}
+
 interface ForeignKeyMetadata {
   id: number
   seq: number

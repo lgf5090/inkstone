@@ -19,7 +19,7 @@ import { blobBytes, blobFileName, hexDump, imageSource } from '../src/client/fea
 import { buildWhere } from '../src/client/features/development/database/filter-ops'
 import { listObjectsSql, previewSql, searchObjectsSql, tableInfoSql } from '../src/worker/development/database/tool-core'
 import { SCHEMA_PROMPT_BUDGET_CHARS, buildSchemaPrompt } from '../src/client/features/development/database/schema-prompt'
-import { asRowMutationConflict, assertRowsAffected, buildDelete, buildInsert, buildUpdate, fromTemporalInput, rowKeyOf, temporalKind, toTemporalInput } from '../src/client/features/development/database/row-ops'
+import { asRowMutationConflict, assertRowsAffected, buildDelete, buildInsert, buildUpdate, fromTemporalInput, rowKeyOf, summarizeChildReferences, temporalKind, toTemporalInput } from '../src/client/features/development/database/row-ops'
 import type { StudioDriver } from '../src/client/features/development/database/drivers'
 import { bindPlaceholders, bindSqlStatements, findPlaceholders } from '../src/client/features/development/database/placeholders'
 import { isConnectionLocked } from '../src/client/features/development/database/connection-policy'
@@ -376,6 +376,16 @@ describe('development database core', () => {
     expect(toUpdateSql('items', ['id'], [7], [{ column: 'rowid', value: 7 }]))
       .toBe('UPDATE "items" SET "id" = 7 WHERE "rowid" = 7;')
     expect(toUpdateSql('items', ['id', 'name'], [7, 'stone'], [])).toBeNull()
+  })
+
+  it('summarises the child tables a delete touches', () => {
+    expect(summarizeChildReferences([
+      { direction: 'child', table: 'orders', columns: [], rows: [[1], [2]] },
+      { direction: 'parent', table: 'users', columns: [], rows: [[9]] },
+      { direction: 'child', table: 'items', columns: [], rows: [[3]] },
+      { direction: 'child', table: 'orders', columns: [], rows: [[4]] },
+      { direction: 'child', table: 'logs', columns: [], rows: [] },
+    ])).toEqual([{ table: 'orders', count: 3 }, { table: 'items', count: 1 }])
   })
 
   it('reads blobs, dumps hex and recognises image sources', () => {

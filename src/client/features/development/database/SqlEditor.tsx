@@ -10,6 +10,8 @@ export interface SqlEditorProps {
   onExecute: (sql: string) => void
   onFormat?: (sql: string) => void
   onCursorChange?: (line: number, column: number) => void
+  /** Inserts text at the caret whenever `nonce` changes; used by the snippet library. */
+  insertRequest?: { text: string; nonce: number }
   placeholder?: string
   readOnly?: boolean
   ariaLabel?: string
