@@ -135,17 +135,14 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
     writeJsonPreference(STORAGE_KEY, settings)
   }, [settings])
 
-  useEffect(() => {
-    if (settings.scope === 'table' && !streamTable) {
-      setSettings((current) => ({ ...current, scope: 'visible' }))
-    }
-  }, [settings.scope, streamTable])
+  // The scope preference is shared with the query result panel, which has no whole-table reader.
+  const effectiveScope: Scope = settings.scope === 'table' && !streamTable ? 'visible' : settings.scope
 
-  const selected = settings.scope === 'table'
+  const selected = effectiveScope === 'table'
     ? []
     : maskSensitive
-      ? maskRows(columns, selectExportRows(rows, selectedRows, settings.scope, pageRows))
-      : selectExportRows(rows, selectedRows, settings.scope, pageRows)
+      ? maskRows(columns, selectExportRows(rows, selectedRows, effectiveScope, pageRows))
+      : selectExportRows(rows, selectedRows, effectiveScope, pageRows)
 
   const content = (): string => {
     if (settings.format === 'json') return toJson(columns, selected)
@@ -237,7 +234,7 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
   }
 
   const run = async () => {
-    if (settings.scope === 'table') {
+    if (effectiveScope === 'table') {
       await runTableExport()
       return
     }
@@ -322,7 +319,7 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
           <div>
             <div className="mb-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.export.scope')}</div>
             <Segmented
-              value={settings.scope}
+              value={effectiveScope}
               onChange={(value) => set('scope', value)}
               label={t('development.database.export.scope')}
               options={[
@@ -364,7 +361,7 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
               ))}
             </div>
           )}
-          {settings.scope === 'table' && settings.target === 'clipboard' && (
+          {effectiveScope === 'table' && settings.target === 'clipboard' && (
             <p role="alert" className="rounded-[var(--r-md)] border border-[var(--warning)]/30 bg-[var(--warning-soft)] p-2 text-[length:var(--text-11)] leading-relaxed text-[var(--warning)]">
               {t('development.database.export.table_use_file')}
             </p>
@@ -413,7 +410,7 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
           </div>
           <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-2">
             <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>{t('development.database.common.cancel')}</Button>
-            <Button size="sm" onClick={() => void run()} disabled={busy || invalidSettings || (settings.scope !== 'table' && selected.length === 0)}>
+            <Button size="sm" onClick={() => void run()} disabled={busy || invalidSettings || (effectiveScope !== 'table' && selected.length === 0)}>
               {busy && <Loader2 size={13} className="animate-spin" />}
               {t('development.database.export.export')}
             </Button>
