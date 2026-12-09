@@ -166,6 +166,7 @@ function NavigationHarness(props: Pick<StudioCommandPaletteProps, 'onOpenData' |
         onNewQuery={vi.fn()}
         onExportSchema={vi.fn()}
         onRefreshSchema={vi.fn()}
+        onShowShortcuts={vi.fn()}
         {...props}
       />
     </>
@@ -234,6 +235,7 @@ describe('StudioCommandPalette definition navigation', () => {
         onNewQuery={vi.fn()}
         onExportSchema={vi.fn()}
         onRefreshSchema={vi.fn()}
+        onShowShortcuts={vi.fn()}
       />,
     )
     await settle()

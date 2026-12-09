@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { cn } from '../../../lib/cn'
-import { t } from '../../../lib/i18n'
+import { t, type MessageKey } from '../../../lib/i18n'
 import { Segmented } from '../../../components/form'
 import { SvgFlow } from './SvgFlow'
 import { layoutExplainTree, type ExplainPlanRow } from './flow-layout'
@@ -40,7 +40,7 @@ function classify(detail: string): NodeKind {
 
 type PlanCost = 'high' | 'medium' | 'low'
 
-const COST_LABEL: Record<PlanCost, string> = {
+const COST_LABEL: Record<PlanCost, MessageKey> = {
   high: 'development.database.explain.cost_high',
   medium: 'development.database.explain.cost_medium',
   low: 'development.database.explain.cost_low',

@@ -50,6 +50,7 @@ import {
   readConnectionMetadata,
   writeConnectionMetadata,
   type ConnectionColor,
+  type ConnectionMetadata,
   type ConnectionMetadataMap,
 } from './connection-metadata'
 import type { ConnectionGuard } from './guards'
@@ -634,6 +635,7 @@ export function StudioSidebar(props: StudioSidebarProps) {
         color,
         environment: environment.trim().slice(0, CONNECTION_ENVIRONMENT_MAX_CHARS),
         lastUsedAt: current[connection.id]?.lastUsedAt ?? 0,
+        health: current[connection.id]?.health ?? null,
       },
     }))
     setCustomizingConnection(null)

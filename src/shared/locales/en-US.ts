@@ -5537,7 +5537,7 @@ Press \`Ctrl + ,\` to change the interface language, theme, typography, editor, 
     "linter.add_tooltip": "Add",
 } as const;
 
-const CORE_MESSAGES_TAIL = {
+const CORE_MESSAGES_TAIL_A = {
     "linter.all_rules_option": "All",
     "linter.already_in_list": "Already in the list",
     "linter.cancel_button_text": "Cancel",
@@ -8638,6 +8638,9 @@ const CORE_MESSAGES_TAIL = {
     "assistant.settings.key_stored_hint": "key stored ····{hint}",
     "assistant.settings.key_missing": "no key",
     "assistant.keys.title": "API keys",
+} as const;
+
+const CORE_MESSAGES_TAIL_B = {
     "assistant.keys.count": "{count} keys in the ring",
     "assistant.keys.hint": "A provider can hold several keys: when one is rate-limited or refused the next one answers, least recently used first. A key is written once and never shown again \u2014 only its last four characters are kept here.",
     "assistant.insights.title": "{name} · stats and logs",
@@ -11759,6 +11762,11 @@ const CORE_MESSAGES_TAIL = {
     ...EN_US_INK_SETTINGS,
     ...EN_US_PROJECT,
 } as const;
+
+const CORE_MESSAGES_TAIL: typeof CORE_MESSAGES_TAIL_A & typeof CORE_MESSAGES_TAIL_B = {
+    ...CORE_MESSAGES_TAIL_A,
+    ...CORE_MESSAGES_TAIL_B,
+};
 
 const CORE_MESSAGES_ALL: typeof CORE_MESSAGES & typeof CORE_MESSAGES_TAIL = { ...CORE_MESSAGES, ...CORE_MESSAGES_TAIL };
 const GITHUB_MESSAGES = { ...EN_US_DEVELOPMENT_GITHUB } as const;

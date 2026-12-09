@@ -867,7 +867,7 @@ export function StudioApp() {
       }
       localFileRef.current = next
       setLocalFile(next)
-      driver?.rebindStorage({
+      driver?.rebindStorage?.({
         ...(result.opfsId ? { opfsId: result.opfsId } : {}),
         ...(result.handle ? { handle: result.handle } : {}),
       })
