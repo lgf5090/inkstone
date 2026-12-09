@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Download, Loader2, RefreshCw, Save } from 'lucide-react'
+import { Download, ExternalLink, Loader2, RefreshCw, Save } from 'lucide-react'
 import type {
   HttpRequestConfig,
   RequestKind,
@@ -71,6 +71,7 @@ export function ResponsePanel({
   testResults,
   autoPrettify,
   onRetry,
+  onFollowRedirect,
 }: {
   result: ResponseResult | null
   loading: boolean
@@ -79,6 +80,8 @@ export function ResponsePanel({
   testResults?: { results: TestResult[]; error?: string; logs: ScriptLog[]; logsTruncated: boolean }
   autoPrettify: boolean
   onRetry?: () => void
+  /** Send the request again with the cross-origin redirect's `Location`, at the reader's request. */
+  onFollowRedirect?: (url: string) => void
 }): ReactNode {
   const [tab, setTab] = useState<ResponseTab>('body')
   const [bodyMode, setBodyMode] = useState<BodyMode>('pretty')
@@ -104,6 +107,9 @@ export function ResponsePanel({
   }, [autoPrettify, bodyShape.isJson, result])
 
   const canDownload = Boolean(result && (result.body || result.bodyB64))
+  const redirectLocation = result?.error === 'cross_origin_redirect'
+    ? result.headers.find((header) => header.key.toLowerCase() === 'location')?.value
+    : undefined
   const headerCount = result?.headers.length ?? 0
   const cookieCount = result?.cookies?.length ?? 0
   const passedCount = testResults?.results.filter((entry) => entry.passed).length ?? 0
@@ -251,6 +257,19 @@ export function ResponsePanel({
             <RefreshCw size={12} /> {t('development.apitester.app.retry')}
           </Button>
         )}
+        {/* The relay stops at a cross-origin hop instead of forwarding credentials to a host the
+            reader never configured. Following it is a deliberate second request, not a retry. */}
+        {redirectLocation && onFollowRedirect && !loading && (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="shrink-0 gap-1"
+            icon={<ExternalLink size={12} />}
+            onClick={() => onFollowRedirect(redirectLocation)}
+          >
+            {t('development.apitester.follow_redirect')}
+          </Button>
+        )}
       </div>
 
       <Tabs
@@ -273,7 +292,7 @@ export function ResponsePanel({
           <ResponseBodyView result={result} mode={bodyMode} shape={bodyShape} onModeChange={setBodyMode} />
         )}
 
-        {tab === 'headers' && <ResponseHeadersView headers={result.headers} />}
+        {tab === 'headers' && <ResponseHeadersView headers={result.headers} redirects={result.redirects} />}
 
         {tab === 'cookies' && <ResponseCookiesView cookies={result.cookies} />}
 

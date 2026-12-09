@@ -405,6 +405,8 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.folder_settings": "Folder settings",
   "development.apitester.folder_settings_hint": "Requests inside inherit these unless they set their own.",
   "development.apitester.folder_variables": "Folder variables",
+  "development.apitester.follow_redirect": "Follow this cross-origin redirect",
+  "development.apitester.redirect_chain": "Redirects",
   "development.apitester.files.title": "Server files",
   "development.apitester.files.empty": "No files on the server yet.",
   "development.apitester.files.download": "Download",

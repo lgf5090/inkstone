@@ -220,6 +220,7 @@ function toResponse(data: ProxyResponse): ResponseResult {
     bodyB64: data.bodyB64,
     redirected: data.redirected,
     url: data.url,
+    redirects: data.redirects,
     error: data.error,
     cookies: data.cookies,
     timing: data.timing,

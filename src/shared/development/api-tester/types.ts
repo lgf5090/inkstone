@@ -235,6 +235,13 @@ export interface ResponseTiming {
   totalMs: number
 }
 
+/** One redirect the relay saw: what it answered, where it pointed. */
+export interface RedirectHop {
+  status: number
+  url: string
+  location: string
+}
+
 export interface ResponseResult {
   status: number
   statusText: string
@@ -247,6 +254,8 @@ export interface ResponseResult {
   redirected: boolean
   url: string
   error?: string
+  /** Each 30x the relay followed or stopped at, in order; absent when there was none. */
+  redirects?: RedirectHop[]
   cookies?: Array<{
     name: string
     value: string
@@ -293,6 +302,8 @@ export interface ProxyResponse {
   bodyB64: string | null
   redirected: boolean
   url: string
+  /** Each 30x the relay followed or stopped at, in order; absent when there was none. */
+  redirects?: RedirectHop[]
   cookies: Array<{
     name: string
     value: string

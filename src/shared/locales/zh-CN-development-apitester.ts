@@ -405,6 +405,8 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.folder_settings": "文件夹设置",
   "development.apitester.folder_settings_hint": "文件夹内的请求会继承这里的配置，除非请求自己设置了。",
   "development.apitester.folder_variables": "文件夹变量",
+  "development.apitester.follow_redirect": "跟随此跨域跳转",
+  "development.apitester.redirect_chain": "重定向",
   "development.apitester.files.title": "服务器文件",
   "development.apitester.files.empty": "服务器上还没有文件。",
   "development.apitester.files.download": "下载",

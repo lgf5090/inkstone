@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { buildResolvedRequest, tryParseJson } from '../src/client/features/development/api-tester/lib/relay-client'
 import { formatBytes } from '../src/client/lib/time'
 import { defaultRequest } from '../src/shared/development/api-tester/state'
+import { followedRedirectMethod } from '../src/shared/development/api-tester/redirect'
 import type { HttpRequestConfig } from '../src/shared/development/api-tester/types'
 
 function config(patch: Partial<HttpRequestConfig> = {}): HttpRequestConfig {
@@ -161,5 +162,16 @@ describe('API Tester relay request builder', () => {
     expect(formatBytes(2 * 1024 * 1024)).toBe('2.0 MB')
     expect(tryParseJson('{"a":1}')).toEqual({ a: 1 })
     expect(tryParseJson('no')).toBeNull()
+  })
+})
+
+describe('API Tester redirect follow', () => {
+  it('turns a redirected POST into GET only where browsers do', () => {
+    expect(followedRedirectMethod('POST', 301)).toBe('GET')
+    expect(followedRedirectMethod('POST', 302)).toBe('GET')
+    expect(followedRedirectMethod('PUT', 302)).toBe('PUT')
+    expect(followedRedirectMethod('PUT', 303)).toBe('GET')
+    expect(followedRedirectMethod('POST', 307)).toBe('POST')
+    expect(followedRedirectMethod('POST', 308)).toBe('POST')
   })
 })

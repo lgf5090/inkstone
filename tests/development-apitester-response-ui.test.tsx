@@ -67,6 +67,7 @@ function renderPanel(
     testResults?: { results: TestResult[]; error?: string; logs: ScriptLog[]; logsTruncated: boolean }
     autoPrettify?: boolean
     onRetry?: () => void
+    onFollowRedirect?: (url: string) => void
   } = {},
 ): HTMLElement {
   rendered = renderElement(
@@ -78,6 +79,7 @@ function renderPanel(
       testResults={options.testResults}
       autoPrettify={options.autoPrettify ?? true}
       onRetry={options.onRetry}
+      onFollowRedirect={options.onFollowRedirect}
     />,
   )
   return rendered.container
@@ -205,6 +207,62 @@ describe('ResponsePanel', () => {
 
     const busy = renderPanel(response({ status: 0, statusText: '', error: 'upstream_unreachable' }), { onRetry, loading: true })
     expect(buttonByText(busy, t('development.apitester.app.retry'))).toBeNull()
+  })
+
+  it('offers to follow a cross-origin redirect with its Location and only for that error', () => {
+    const onFollowRedirect = vi.fn()
+    const crossOrigin = response({
+      status: 302,
+      statusText: 'Found',
+      error: 'cross_origin_redirect',
+      headers: [{ key: 'location', value: 'https://other.example/next' }],
+    })
+    const container = renderPanel(crossOrigin, { onFollowRedirect })
+    const follow = buttonByText(container, t('development.apitester.follow_redirect'))
+    expect(follow).not.toBeNull()
+    click(follow)
+    expect(onFollowRedirect).toHaveBeenCalledWith('https://other.example/next')
+
+    rendered?.unmount()
+    const otherError = renderPanel(
+      response({
+        status: 0,
+        statusText: '',
+        error: 'upstream_unreachable',
+        headers: [{ key: 'location', value: 'https://other.example/next' }],
+      }),
+      { onFollowRedirect },
+    )
+    expect(buttonByText(otherError, t('development.apitester.follow_redirect'))).toBeNull()
+
+    rendered?.unmount()
+    const noHandler = renderPanel(crossOrigin)
+    expect(buttonByText(noHandler, t('development.apitester.follow_redirect'))).toBeNull()
+  })
+
+  it('lists the redirects the relay followed before the response headers', () => {
+    const container = renderPanel(
+      response({
+        redirected: true,
+        url: 'https://api.example.com/final',
+        headers: [{ key: 'content-type', value: 'text/plain' }],
+        redirects: [
+          { status: 301, url: 'https://api.example.com/start', location: 'https://api.example.com/middle' },
+          { status: 302, url: 'https://api.example.com/middle', location: 'https://api.example.com/final' },
+        ],
+      }),
+    )
+
+    click(tab(container, 1))
+    expect(container.textContent).toContain(t('development.apitester.redirect_chain'))
+    const hops = container.querySelectorAll('ol li')
+    expect(hops).toHaveLength(2)
+    expect(hops[0]?.textContent).toContain('301')
+    expect(hops[0]?.textContent).toContain('https://api.example.com/start')
+    expect(hops[0]?.textContent).toContain('https://api.example.com/middle')
+    expect(hops[1]?.textContent).toContain('302')
+    expect(hops[1]?.textContent).toContain('https://api.example.com/final')
+    expect(container.textContent).toContain('content-type')
   })
 
   it('shows the error label and error text when the relay reports an error', () => {

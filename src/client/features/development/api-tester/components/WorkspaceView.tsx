@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { CollectionNode, ResponseResult, TestResult } from '@shared/development/api-tester/types'
+import { defaultRequest } from '@shared/development/api-tester/state'
+import { followedRedirectMethod } from '@shared/development/api-tester/redirect'
 import { useApiTesterStore } from '../store'
 import { inheritedAuthFolder, variablesForNode } from '../lib/inheritance'
 import type { ScriptLog } from '../lib/script-vm'
@@ -60,6 +62,17 @@ export function WorkspaceView({
       testResults={testResults}
       autoPrettify={state.settings.autoPrettify}
       onRetry={onSend}
+      onFollowRedirect={(url) => {
+        const current = node.request ?? defaultRequest()
+        onChange({
+          request: {
+            ...current,
+            url,
+            method: followedRedirectMethod(current.method, result?.status ?? 0),
+          },
+        })
+        onSend()
+      }}
     />
   )
 

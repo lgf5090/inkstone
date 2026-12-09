@@ -12,7 +12,8 @@ import {
   PROXY_RATE_LIMIT,
 } from '@shared/development/api-tester/limits'
 import { PROXY_JSON_LIMIT, ProxyRequestSchema } from '@shared/development/api-tester/schemas'
-import type { HttpMethod, ProxyRequest, ProxyResponse } from '@shared/development/api-tester/types'
+import { followedRedirectMethod } from '@shared/development/api-tester/redirect'
+import type { HttpMethod, ProxyRequest, ProxyResponse, RedirectHop } from '@shared/development/api-tester/types'
 import type { AppBindings, Env } from '../../env'
 import { toBase64 } from '../../lib/encoding'
 import { ApiError } from '../../lib/errors'
@@ -291,6 +292,7 @@ async function redirectEnvelope(input: {
   response: Response
   url: URL
   redirected: boolean
+  redirects: RedirectHop[]
   startedAt: number
   ttfbAt: number
 }): Promise<ProxyResponse> {
@@ -313,6 +315,7 @@ async function redirectEnvelope(input: {
     bodyB64: read.bytes && !text ? toBase64(read.bytes) : null,
     redirected: input.redirected,
     url: input.url.toString(),
+    redirects: input.redirects.length > 0 ? input.redirects : undefined,
     cookies,
     timing: { ttfbMs: Math.max(0, Math.round(input.ttfbAt - input.startedAt)), downloadMs, totalMs },
     error: 'cross_origin_redirect',
@@ -323,6 +326,7 @@ function errorEnvelope(input: {
   error: string
   url: string
   redirected: boolean
+  redirects?: RedirectHop[]
   totalMs: number
   ttfbMs?: number
   status?: number
@@ -344,6 +348,7 @@ function errorEnvelope(input: {
     bodyB64: null,
     redirected: input.redirected,
     url: input.url,
+    redirects: input.redirects && input.redirects.length > 0 ? input.redirects : undefined,
     cookies: input.cookies ?? [],
     timing: { ttfbMs, downloadMs: Math.max(0, input.totalMs - ttfbMs), totalMs: input.totalMs },
     error: input.error,
@@ -361,6 +366,7 @@ async function runProxy(
   let currentBody: string | Uint8Array | FormData | undefined = body
   let redirected = false
   let hops = 0
+  const redirects: RedirectHop[] = []
   const headers = buildRequestHeaders(input.headers)
   // A FormData body owns its boundary; a user-supplied Content-Type would make it unreadable.
   if (body instanceof FormData) headers.delete('content-type')
@@ -387,6 +393,7 @@ async function runProxy(
               error: 'too_many_redirects',
               url: current.toString(),
               redirected,
+              redirects,
               totalMs,
               ttfbMs,
               status: 0,
@@ -406,6 +413,7 @@ async function runProxy(
               error: 'invalid_redirect',
               url: current.toString(),
               redirected,
+              redirects,
               totalMs,
               ttfbMs,
               headers: responseHeaders(response.headers),
@@ -423,22 +431,26 @@ async function runProxy(
           }
 
           if (next.origin !== current.origin) {
+            redirects.push({ status: response.status, url: current.toString(), location: next.toString() })
             return redirectEnvelope({
               response,
               url: current,
               redirected,
+              redirects,
               startedAt,
               ttfbAt,
             })
           }
 
-          if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === 'POST')) {
-            method = 'GET'
+          const nextMethod = followedRedirectMethod(method, response.status)
+          if (nextMethod !== method) {
+            method = nextMethod
             currentBody = undefined
           }
 
           hops += 1
           redirected = true
+          redirects.push({ status: response.status, url: current.toString(), location: next.toString() })
           current = next
           await discardBody(response)
           continue
@@ -465,6 +477,7 @@ async function runProxy(
           bodyB64: null,
           redirected,
           url: current.toString(),
+          redirects: redirects.length > 0 ? redirects : undefined,
           cookies,
           timing: { ttfbMs, downloadMs, totalMs },
           error: 'response_too_large',
@@ -483,6 +496,7 @@ async function runProxy(
         bodyB64: text ? null : toBase64(read.bytes),
         redirected,
         url: current.toString(),
+        redirects: redirects.length > 0 ? redirects : undefined,
         cookies,
         timing: { ttfbMs, downloadMs, totalMs },
       }
@@ -498,6 +512,7 @@ async function runProxy(
       error: failure,
       url: current.toString(),
       redirected,
+      redirects,
       totalMs: Math.max(0, Math.round(performance.now() - startedAt)),
     })
   }

@@ -1,10 +1,33 @@
-import type { ResponseResult } from '@shared/development/api-tester/types'
+import type { RedirectHop, ResponseResult } from '@shared/development/api-tester/types'
 import { t } from '../../../../lib/i18n'
 
 /** The response's headers, as the wire sent them. */
-export function ResponseHeadersView({ headers }: { headers: ResponseResult['headers'] }) {
+export function ResponseHeadersView({
+  headers,
+  redirects,
+}: {
+  headers: ResponseResult['headers']
+  redirects?: RedirectHop[]
+}) {
   return (
     <div className="h-full overflow-y-auto overscroll-contain p-2 font-mono text-[length:var(--text-11)]">
+      {redirects && redirects.length > 0 && (
+        <section className="mb-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-2">
+          <h3 className="mb-1 font-sans text-[length:var(--text-11)] font-medium text-[var(--text-secondary)]">
+            {t('development.apitester.redirect_chain')}
+          </h3>
+          <ol className="space-y-1">
+            {redirects.map((hop, index) => (
+              <li key={`${hop.url}-${index}`} className="break-all">
+                <span className="mr-1 font-semibold text-[var(--text-secondary)]">{hop.status}</span>
+                <span className="text-[var(--text-tertiary)]">{hop.url}</span>
+                <span aria-hidden="true" className="px-1 text-[var(--text-quaternary)]">→</span>
+                <span className="text-[var(--text-secondary)]">{hop.location}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
       {headers.length === 0 ? (
         <p className="text-[var(--text-tertiary)]">{t('development.apitester.no_headers')}</p>
       ) : (

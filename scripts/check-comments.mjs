@@ -7397,6 +7397,8 @@ const allowed = new Map([
     "// The panel changes without a page navigation, so the error has to announce itself.",
     "// A send with no test script still produces `testResults` for its console output, so the",
     "// tab needs an answer rather than an empty panel that looks broken.",
+    "/** Send the request again with the cross-origin redirect's `Location`, at the reader's request. */",
+    "/* The relay stops at a cross-origin hop instead of forwarding credentials to a host the\n            reader never configured. Following it is a deliberate second request, not a retry. */",
   ]],
   ["src/client/features/development/api-tester/components/ScriptField.tsx", [
     "/**\n * The script editor field behind the pre-request, tests and description tabs.\n *\n * Three tabs rendered the same hint-plus-textarea block with the same spell-check and font choices;\n * one component keeps them identical and gives the editor a single place to grow.\n */",
@@ -33906,6 +33908,9 @@ const allowed = new Map([
   ["src/shared/development/api-tester/mock-data.ts", [
     "// The zh/en data pools are data, not interface copy: they stay out of the client i18n gate.",
   ]],
+  ["src/shared/development/api-tester/redirect.ts", [
+    "/**\n * RFC 9110: a 303 always makes the follow a GET, while 301/302 do it only for a POST — the same\n * rule browsers apply. 307/308 keep the method and body. The relay and the explicit cross-origin\n * follow share this so a redirected POST is never replayed as a POST where it should not be.\n */",
+  ]],
   ["src/shared/development/api-tester/schemas.ts", [
     "/** RFC 7636 verifier, sent with an authorization-code exchange that was started with a challenge. */",
   ]],
@@ -33930,6 +33935,8 @@ const allowed = new Map([
     "/** Pinned by the reader; the sidebar can filter down to these. */",
     "/** Which operation to run when the document holds more than one. */",
     "/** Folder-level settings: a request inside inherits these unless it sets its own. */",
+    "/** One redirect the relay saw: what it answered, where it pointed. */",
+    "/** Each 30x the relay followed or stopped at, in order; absent when there was none. */",
   ]],
   ["src/shared/development/certhub/provider-match.ts", [
     "/**\n * Which provider owns the zone that contains a requested domain.\n *\n * A provider is matched by its configured zone name, not its label: the label is free text, while the\n * zone name is what the token is allowed to write to. The longest matching zone wins, so a provider\n * for `sub.example.com` is preferred over one for `example.com`. The wildcard prefix is dropped before\n * matching because `*.example.com` lives inside the `example.com` zone.\n *\n * Both the request form and the worker's repair path use this: a stored order has to be bound with\n * exactly the same rule the form would have applied, or the two disagree about which zone owns a name.\n */",

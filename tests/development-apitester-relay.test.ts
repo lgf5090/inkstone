@@ -346,6 +346,9 @@ describe('relay redirects', () => {
     expect(body.body).toBe('done')
     expect(body.redirected).toBe(true)
     expect(body.url).toBe('https://api.example.com/next')
+    expect(body.redirects).toEqual([
+      { status: 301, url: 'https://api.example.com/items', location: 'https://api.example.com/next' },
+    ])
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock.mock.calls[0]![1]!.method).toBe('POST')
     expect(fetchMock.mock.calls[1]![1]!.method).toBe('GET')
@@ -400,6 +403,9 @@ describe('relay redirects', () => {
     expect(body.error).toBe('cross_origin_redirect')
     expect(body.body).toBe('moved')
     expect(body.url).toBe('https://api.example.com/items')
+    expect(body.redirects).toEqual([
+      { status: 307, url: 'https://api.example.com/items', location: 'https://other.example/next' },
+    ])
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(seen[0]!.get('x-api-key')).toBe('secret-key')
   })
@@ -431,6 +437,8 @@ describe('relay redirects', () => {
     expect(response.status).toBe(200)
     expect(body.error).toBe('too_many_redirects')
     expect(body.status).toBe(0)
+    expect(body.redirects).toHaveLength(5)
+    expect(body.redirects?.every((hop) => hop.status === 302)).toBe(true)
     expect(fetchMock).toHaveBeenCalledTimes(6)
   })
 
@@ -444,6 +452,7 @@ describe('relay redirects', () => {
     expect(body.body).toBe('moved')
     expect(body.redirected).toBe(false)
     expect(body.url).toBe('https://api.example.com/items')
+    expect(body.redirects).toBeUndefined()
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })
