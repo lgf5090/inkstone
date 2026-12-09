@@ -37,12 +37,13 @@ export interface StudioCommandPaletteProps {
   onNewQuery: () => void
   onExportSchema: () => void
   onRefreshSchema: () => void
+  onShowShortcuts: () => void
 }
 
 export function StudioCommandPalette({
   open, onClose, connections, hasLocal, schema,
   onSelectSaved, onSelectLocal, onOpenData, onOpenSchema, onViewSql,
-  onNewQuery, onExportSchema, onRefreshSchema,
+  onNewQuery, onExportSchema, onRefreshSchema, onShowShortcuts,
 }: StudioCommandPaletteProps) {
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
@@ -83,8 +84,9 @@ export function StudioCommandPalette({
     list.push({ id: 'action-new-query', label: t('development.database.palette.action_new_query'), hint: 'Ctrl/Cmd+Enter', group: t('development.database.palette.group_actions'), icon: 'action', run: onNewQuery })
     list.push({ id: 'action-export-schema', label: t('development.database.palette.action_export_schema'), hint: '.schema.sql', group: t('development.database.palette.group_actions'), icon: 'action', run: onExportSchema })
     list.push({ id: 'action-refresh-schema', label: t('development.database.palette.action_refresh_schema'), hint: 'PRAGMA', group: t('development.database.palette.group_actions'), icon: 'action', run: onRefreshSchema })
+    list.push({ id: 'action-shortcuts', label: t('development.database.palette.action_shortcuts'), hint: '?', group: t('development.database.palette.group_actions'), icon: 'action', run: onShowShortcuts })
     return list
-  }, [open, connections, hasLocal, onExportSchema, onNewQuery, onOpenData, onOpenSchema, onRefreshSchema, onSelectLocal, onSelectSaved, onViewSql, schema])
+  }, [open, connections, hasLocal, onExportSchema, onNewQuery, onOpenData, onOpenSchema, onRefreshSchema, onSelectLocal, onSelectSaved, onShowShortcuts, onViewSql, schema])
 
   const compiledQuery = useMemo(() => compileQuery(query), [query])
 

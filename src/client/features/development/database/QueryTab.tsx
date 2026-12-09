@@ -275,6 +275,8 @@ export interface QueryTabProps {
   initialDirty?: boolean
   active?: boolean
   writesBlocked?: boolean
+  /** Masks password/token columns in the result grid and exports when on. */
+  maskSensitive?: boolean
   onDraftChange?: (sql: string) => void
   onDraftStateChange?: (state: QueryDraftState) => void
   onSchemaChanged?: () => void
@@ -293,6 +295,7 @@ export function QueryTab({
   initialDirty = Boolean(initialSql),
   active: tabActive = true,
   writesBlocked = false,
+  maskSensitive = false,
   onDraftChange,
   onDraftStateChange,
   onSchemaChanged,
@@ -1204,7 +1207,7 @@ export function QueryTab({
                   {t('development.database.grid.show_sql')}
                 </Button>
               )}
-              {active && <ExportPanel columns={active.columns} rows={filteredRows} pageRows={active.rows} tableName={resultTableName(executedSql) ?? t('development.database.query.result_name', { n: activeResult + 1 })} selectedRows={selectedRows} truncated={Boolean(active.truncated)} />}
+              {active && <ExportPanel columns={active.columns} rows={filteredRows} pageRows={active.rows} tableName={resultTableName(executedSql) ?? t('development.database.query.result_name', { n: activeResult + 1 })} selectedRows={selectedRows} truncated={Boolean(active.truncated)} maskSensitive={maskSensitive} />}
               {active && <AggregatePanel columns={active.columns} rows={filteredRows} selectedRows={selectedRows} />}
               {active?.truncated && (
                 <span className="shrink-0 rounded bg-[var(--warning-soft)] px-1.5 py-0.5 text-[length:var(--text-11)] text-[var(--warning)]">
@@ -1273,6 +1276,7 @@ export function QueryTab({
                     selectedRow={detailRow}
                     onRowClick={selectDetailRow}
                     layoutKey={`query:${connectionId}`}
+                    maskSensitive={maskSensitive}
                   />
                 )
               ) : (

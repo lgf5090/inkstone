@@ -63,6 +63,7 @@ import { insertRowsInChunks } from './transfer-ops'
 import { downloadBlob, projectColumns, sqlLiteral, toMarkdown, toUpdateSql } from './export-utils'
 import { ColumnProfileDialog, type ColumnProfileTarget } from './ColumnProfileDialog'
 import { loadHiddenColumns, saveHiddenColumns } from './grid-layout'
+import { isSensitiveColumn, maskValue } from './sensitive-columns'
 import type { FilterCondition, FilterOperator } from './types'
 import { useStudioRequest } from './use-studio-request'
 import { useDataTableDirtyGuard } from './use-data-table-dirty-guard'
@@ -92,6 +93,8 @@ export interface DataTableProps {
   active?: boolean
   /** Stable key (connection + table) used to persist the grid layout. */
   gridKey?: string
+  /** Masks password/token columns in the grid, exports and snapshots when on. */
+  maskSensitive?: boolean
   onError: (message: string) => void
 }
 
@@ -104,7 +107,7 @@ function isBlobValue(value: unknown): boolean {
   return value instanceof Uint8Array || (Boolean(value) && typeof value === 'object' && '__inkstone_blob__' in (value as object))
 }
 
-export function DataTable({ driver, table, active = true, ensureWritable, onSchemaChanged, onDirtyChange, gridKey, onError }: DataTableProps) {
+export function DataTable({ driver, table, active = true, ensureWritable, onSchemaChanged, onDirtyChange, gridKey, maskSensitive = false, onError }: DataTableProps) {
   const pkColumns = useMemo(() => safePrimaryKeyColumns(table), [table])
   const rowidAlias = useMemo(() => availableRowidAlias(table), [table])
   const rowidResultAlias = useMemo(() => internalRowidAlias(table), [table])
@@ -672,8 +675,9 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   const snapshotGrid = async () => {
     const visible = columns.filter((_, index) => !hiddenColumns.has(index))
     const indexes = columns.map((_, index) => index).filter((index) => !hiddenColumns.has(index))
+    const sensitive = columns.map((column) => maskSensitive && isSensitiveColumn(column))
     const text = rows.slice(0, SNAPSHOT_MAX_ROWS).map((row) => indexes.map((index) => {
-      const value = row[index]
+      const value = sensitive[index] ? maskValue(row[index]) : row[index]
       if (value === null || value === undefined) return 'NULL'
       if (value instanceof Uint8Array) return `[BLOB ${value.byteLength}B]`
       return String(value)
@@ -994,7 +998,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
             )}
           </>
         )}
-        <ExportPanel columns={visibleColumns} rows={visible.rows} tableName={table.name} selectedRows={selectedRows} truncated={truncated} />
+        <ExportPanel columns={visibleColumns} rows={visible.rows} tableName={table.name} selectedRows={selectedRows} truncated={truncated} maskSensitive={maskSensitive} />
         <AggregatePanel columns={visibleColumns} rows={visible.rows} selectedRows={selectedRows} />
         <Button variant="secondary" size="sm" aria-label={t('development.database.snapshot.grid')} onClick={() => void snapshotGrid()}>
           <Camera size={14} />
@@ -1164,6 +1168,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
             onEditCommit={commitEdit}
             onEditCancel={() => setEditing(null)}
             onCellContextMenu={(row, col, x, y) => setContextMenu({ row, col, x, y })}
+            maskSensitive={maskSensitive}
             {...(gridKey ? { layoutKey: gridKey } : {})}
           />
         ) : (
@@ -1187,6 +1192,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
             selectedRow={detailRow}
             onRowClick={(index) => setDetailRow(index)}
             rowKeyHint={t('development.database.table.readonly_hint')}
+            maskSensitive={maskSensitive}
             {...(gridKey ? { layoutKey: gridKey } : {})}
           />
         )}

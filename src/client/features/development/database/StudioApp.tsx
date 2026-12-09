@@ -3,10 +3,13 @@ import {
   Bot,
   Code2,
   Database,
+  Eye,
+  EyeOff,
   FileCode2,
   ArrowRightLeft,
   GitBranch,
   GitCompare,
+  Keyboard,
   Loader2,
   Lock,
   Menu as MenuIcon,
@@ -64,8 +67,10 @@ import { schemaToMarkdown } from './export-doc'
 import { documentLabels } from './export-doc-labels'
 import { loadStudioLayout, saveStudioLayout, DRAFT_MAX_CHARS, STUDIO_SIDEBAR_WIDTH } from './layout'
 import { clearStudioSession, loadStudioSession, saveStudioSession } from './session'
+import { readMaskPreference, writeMaskPreference } from './sensitive-columns'
 import { DEFAULT_GUARD, loadGuards, saveGuards, type ConnectionGuard } from './guards'
 import { StudioCommandPalette } from './StudioCommandPalette'
+import { ShortcutHelpDialog } from './ShortcutHelpDialog'
 import { DatabaseSearchPanel } from './DatabaseSearchPanel'
 import { DatabaseDumpDialog } from './DatabaseDumpDialog'
 import { DataTransferDialog } from './DataTransferDialog'
@@ -141,6 +146,7 @@ export function StudioApp() {
   const [queryDrafts, setQueryDrafts] = useState<Record<string, QueryDraftState>>({})
   const [unlockAsk, setUnlockAsk] = useState<{ resolve: (ok: boolean) => void } | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [dumpOpen, setDumpOpen] = useState(false)
   const [transferOpen, setTransferOpen] = useState(false)
@@ -152,6 +158,7 @@ export function StudioApp() {
   // Session-scoped write lock: it protects against accidental edits in a shared screen recording
   // session, but the server-side connection guard remains the real boundary.
   const [sessionReadOnly, setSessionReadOnly] = useState(false)
+  const [maskSensitive, setMaskSensitive] = useState(readMaskPreference)
   const [connSearch, setConnSearch] = useState('')
   const [connFilter, setConnFilter] = useState<ConnectionFilter>('all')
   const [tableSearch, setTableSearch] = useState('')
@@ -1160,6 +1167,7 @@ export function StudioApp() {
           {...(tab.initialDirty !== undefined ? { initialDirty: tab.initialDirty } : {})}
           active={active}
           writesBlocked={sessionReadOnly || Boolean((guard.readOnly && !unlocked) || guard.production)}
+          maskSensitive={maskSensitive}
           onDraftChange={draftHandlerFor(tab.id, connectionId)}
           onDraftStateChange={queryStateHandlerFor(tab.id)}
           onSchemaChanged={() => void reloadSchema(driver)}
@@ -1189,7 +1197,7 @@ export function StudioApp() {
           </div>
         )
       }
-      return <DataTable key={tab.id} driver={driver} table={table} active={active} gridKey={`${connectionId}:${table.name}`} ensureWritable={ensureWritable} onSchemaChanged={() => void reloadSchema(driver)} onDirtyChange={(dirty) => setTabDirty(tab.id, dirty)} onError={notifyError} />
+      return <DataTable key={tab.id} driver={driver} table={table} active={active} gridKey={`${connectionId}:${table.name}`} maskSensitive={maskSensitive} ensureWritable={ensureWritable} onSchemaChanged={() => void reloadSchema(driver)} onDirtyChange={(dirty) => setTabDirty(tab.id, dirty)} onError={notifyError} />
     }
     if (tab.kind === 'schema') {
       return (
@@ -1451,6 +1459,22 @@ export function StudioApp() {
           </IconButton>
         </Tooltip>
         {selection && (
+          <Tooltip label={t(maskSensitive ? 'development.database.app.mask_on' : 'development.database.app.mask_off')}>
+            <IconButton
+              label={t(maskSensitive ? 'development.database.app.mask_on' : 'development.database.app.mask_off')}
+              size="sm"
+              active={maskSensitive}
+              aria-pressed={maskSensitive}
+              onClick={() => setMaskSensitive((value) => {
+                writeMaskPreference(!value)
+                return !value
+              })}
+            >
+              {maskSensitive ? <EyeOff size={14} /> : <Eye size={14} />}
+            </IconButton>
+          </Tooltip>
+        )}
+        {selection && (
           <Tooltip label={t(sessionReadOnly ? 'development.database.app.read_only_on' : 'development.database.app.read_only_off')}>
             <IconButton
               label={t(sessionReadOnly ? 'development.database.app.read_only_on' : 'development.database.app.read_only_off')}
@@ -1463,6 +1487,15 @@ export function StudioApp() {
             </IconButton>
           </Tooltip>
         )}
+        <Tooltip label={t('development.database.shortcuts.show')}>
+          <IconButton
+            label={t('development.database.shortcuts.show')}
+            size="sm"
+            onClick={() => setShortcutsOpen(true)}
+          >
+            <Keyboard size={14} />
+          </IconButton>
+        </Tooltip>
         {!isSmall && selection && (
           <span className="max-w-48 truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">
             {selection.kind === 'local' ? selection.name : activeSaved?.name}
@@ -1660,7 +1693,10 @@ export function StudioApp() {
         onNewQuery={() => openQueryTab()}
         onExportSchema={handleExportSchema}
         onRefreshSchema={() => { if (driver) void reloadSchema(driver) }}
+        onShowShortcuts={() => setShortcutsOpen(true)}
       />
+
+      <ShortcutHelpDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       <ConnectionDialog
         open={dialogOpen}

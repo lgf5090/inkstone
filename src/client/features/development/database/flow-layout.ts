@@ -6,6 +6,8 @@ export interface FlowNodeLayout {
   y: number
   width: number
   height: number
+  /** Tree depth, only set by layouts that carry a hierarchy (query plans). */
+  depth?: number
 }
 
 export interface FlowEdgeDef {
@@ -279,6 +281,7 @@ export function layoutExplainTree(rows: ExplainPlanRow[]): ExplainFlowLayout {
       y,
       width: EXPLAIN_NODE_WIDTH,
       height: EXPLAIN_NODE_HEIGHT,
+      depth,
     })
     return y
   }

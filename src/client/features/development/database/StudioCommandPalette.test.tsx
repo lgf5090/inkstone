@@ -6,7 +6,7 @@ import { renderElement, type RenderedElement } from '../../../lib/test-render'
 import { StudioCommandPalette, type StudioCommandPaletteProps } from './StudioCommandPalette'
 
 let view: RenderedElement | null = null
-let callbacks: Pick<StudioCommandPaletteProps, 'onClose' | 'onSelectSaved' | 'onSelectLocal' | 'onOpenData' | 'onOpenSchema' | 'onViewSql' | 'onNewQuery' | 'onExportSchema' | 'onRefreshSchema'>
+let callbacks: Pick<StudioCommandPaletteProps, 'onClose' | 'onSelectSaved' | 'onSelectLocal' | 'onOpenData' | 'onOpenSchema' | 'onViewSql' | 'onNewQuery' | 'onExportSchema' | 'onRefreshSchema' | 'onShowShortcuts'>
 
 async function settle(): Promise<void> {
   await act(async () => {
@@ -73,6 +73,7 @@ beforeEach(() => {
     onNewQuery: vi.fn(),
     onExportSchema: vi.fn(),
     onRefreshSchema: vi.fn(),
+    onShowShortcuts: vi.fn(),
   }
 })
 
@@ -103,7 +104,7 @@ describe('StudioCommandPalette combobox contract', () => {
     expect(options().at(-1)?.getAttribute('aria-selected')).toBe('true')
 
     await press('Enter')
-    expect(callbacks.onRefreshSchema).toHaveBeenCalledTimes(1)
+    expect(callbacks.onShowShortcuts).toHaveBeenCalledTimes(1)
     expect(callbacks.onClose).toHaveBeenCalledTimes(1)
   })
 
@@ -133,6 +134,7 @@ describe('StudioCommandPalette combobox contract', () => {
     await press('Home')
     await press('Enter')
     expect(callbacks.onRefreshSchema).not.toHaveBeenCalled()
+    expect(callbacks.onShowShortcuts).not.toHaveBeenCalled()
     expect(callbacks.onNewQuery).not.toHaveBeenCalled()
     expect(callbacks.onClose).not.toHaveBeenCalled()
   })

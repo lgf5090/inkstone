@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
+import { Segmented } from '../../../components/form'
 import { SvgFlow } from './SvgFlow'
 import { layoutExplainTree, type ExplainPlanRow } from './flow-layout'
 import { buildPlanInsights } from './query-insights'
@@ -37,6 +38,30 @@ function classify(detail: string): NodeKind {
   return 'other'
 }
 
+type PlanCost = 'high' | 'medium' | 'low'
+
+const COST_LABEL: Record<PlanCost, string> = {
+  high: 'development.database.explain.cost_high',
+  medium: 'development.database.explain.cost_medium',
+  low: 'development.database.explain.cost_low',
+}
+
+const COST_CLASS: Record<PlanCost, string> = {
+  high: 'bg-[var(--danger-soft)] text-[var(--danger)]',
+  medium: 'bg-[var(--warning-soft)] text-[var(--warning)]',
+  low: 'bg-[var(--bg-inset)] text-[var(--text-quaternary)]',
+}
+
+/**
+ * SQLite's EXPLAIN QUERY PLAN reports no numeric cost, so the marker is a heuristic: a full table
+ * scan or a correlated subquery is where rows multiply, an index search or a co-routine is not.
+ */
+function planCost(kind: NodeKind): PlanCost {
+  if (kind === 'scan' || kind === 'subquery') return 'high'
+  if (kind === 'temp') return 'medium'
+  return 'low'
+}
+
 export function isExplainPlanResult(columns: string[]): boolean {
   const lower = columns.map((column) => column.toLowerCase())
   return lower.includes('id') && lower.includes('parent') && lower.includes('notused') && lower.includes('detail')
@@ -56,6 +81,8 @@ export function toExplainPlanRows(rows: unknown[][]): ExplainPlanRow[] {
 export function ExplainPlanView({ rows, sql, className }: { rows: ExplainPlanRow[]; sql?: string; className?: string }) {
   const layout = useMemo(() => layoutExplainTree(rows), [rows])
   const insights = useMemo(() => buildPlanInsights(sql ?? '', rows), [rows, sql])
+  const depthById = useMemo(() => new Map(layout.nodes.map((node) => [node.id, node.depth ?? 0])), [layout])
+  const [view, setView] = useState<'graph' | 'tree'>('graph')
   const [nodes, setNodes] = useState(layout.nodes)
   useEffect(() => { setNodes(layout.nodes) }, [layout])
   const move = (id: string, x: number, y: number) => {
@@ -73,6 +100,16 @@ export function ExplainPlanView({ rows, sql, className }: { rows: ExplainPlanRow
         <span role="status" className="rounded bg-[var(--bg-inset)] px-2 py-1 text-[var(--text-tertiary)]">
           {t('development.database.explain.insights_summary', { scans: insights.scans.length, temp: insights.tempBtrees })}
         </span>
+        <Segmented
+          size="sm"
+          value={view}
+          onChange={setView}
+          label={t('development.database.explain.view')}
+          options={[
+            { value: 'graph', label: t('development.database.explain.view_graph') },
+            { value: 'tree', label: t('development.database.explain.view_tree') },
+          ]}
+        />
         {insights.suggestions.length > 0 && (
           <ul aria-label={t('development.database.explain.suggestions_label')} className="flex min-w-0 flex-wrap gap-1.5">
             {insights.suggestions.map((suggestion) => (
@@ -83,31 +120,61 @@ export function ExplainPlanView({ rows, sql, className }: { rows: ExplainPlanRow
           </ul>
         )}
       </div>
-      <SvgFlow
-        nodes={nodes}
-        edges={layout.edges}
-        onNodesChange={move}
-        renderNode={(id) => {
-          const row = rows.find((entry) => String(entry.id) === id)
-          if (!row) return null
-          const kind = classify(row.detail)
-          return (
-            <div className={cn('min-w-full rounded-[var(--r-md)] border bg-[var(--bg-overlay)] px-2.5 py-1.5 shadow-[var(--shadow-pop)]', KIND_CLASS[kind])}>
-              <span className="mb-1 inline-block rounded px-1 py-0.5 font-mono text-[length:var(--text-11)] font-semibold tracking-wide">
-                {KIND_LABEL[kind]}
-              </span>
-              <div className="font-mono text-[length:var(--text-11)] leading-snug break-words">{row.detail}</div>
-            </div>
-          )
-        }}
-        nodeLabel={(id) => t('development.database.explain.node_label', { id })}
-        exportNode={exportNode}
-        exportName="inkstone-explain-plan"
-        onError={(message) => {
-          console.warn('[inkstone] explain plan export failed:', message)
-        }}
-        className="h-full min-h-0 w-full flex-1"
-      />
+      {view === 'tree' ? (
+        <ul aria-label={t('development.database.explain.view_tree')} className="min-h-0 flex-1 overflow-auto rounded-[var(--r-md)] border border-[var(--border-subtle)]">
+          {rows.map((row) => {
+            const kind = classify(row.detail)
+            const cost = planCost(kind)
+            const depth = depthById.get(String(row.id)) ?? 0
+            return (
+              <li
+                key={row.id}
+                data-plan-depth={depth}
+                className="flex items-start gap-2 border-b border-[var(--border-subtle)] px-2 py-1 last:border-b-0"
+                style={{ paddingLeft: 8 + depth * 18 }}
+              >
+                <span className={cn('mt-0.5 shrink-0 rounded px-1 py-0.5 font-mono text-[length:var(--text-10)] font-semibold', KIND_CLASS[kind])}>
+                  {KIND_LABEL[kind]}
+                </span>
+                <span className="min-w-0 flex-1 font-mono text-[length:var(--text-11)] leading-relaxed break-words text-[var(--text-secondary)]">{row.detail}</span>
+                <span className={cn('mt-0.5 shrink-0 rounded px-1 py-0.5 text-[length:var(--text-10)]', COST_CLASS[cost])}>
+                  {t(COST_LABEL[cost])}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <SvgFlow
+          nodes={nodes}
+          edges={layout.edges}
+          onNodesChange={move}
+          renderNode={(id) => {
+            const row = rows.find((entry) => String(entry.id) === id)
+            if (!row) return null
+            const kind = classify(row.detail)
+            const cost = planCost(kind)
+            return (
+              <div className={cn('min-w-full rounded-[var(--r-md)] border bg-[var(--bg-overlay)] px-2.5 py-1.5 shadow-[var(--shadow-pop)]', KIND_CLASS[kind])}>
+                <span className="mb-1 inline-block rounded px-1 py-0.5 font-mono text-[length:var(--text-11)] font-semibold tracking-wide">
+                  {KIND_LABEL[kind]}
+                </span>
+                <span className={cn('ml-1 inline-block rounded px-1 py-0.5 text-[length:var(--text-10)]', COST_CLASS[cost])}>
+                  {t(COST_LABEL[cost])}
+                </span>
+                <div className="font-mono text-[length:var(--text-11)] leading-snug break-words">{row.detail}</div>
+              </div>
+            )
+          }}
+          nodeLabel={(id) => t('development.database.explain.node_label', { id })}
+          exportNode={exportNode}
+          exportName="inkstone-explain-plan"
+          onError={(message) => {
+            console.warn('[inkstone] explain plan export failed:', message)
+          }}
+          className="h-full min-h-0 w-full flex-1"
+        />
+      )}
     </div>
   )
 }

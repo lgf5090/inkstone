@@ -10,6 +10,7 @@ import { confirm } from '../../../components/overlay'
 import { ToolbarPanel } from './ToolbarPanel'
 import { createExport, deleteExport, fetchExportBlob, listExports } from './api'
 import { downloadBlob, exportFilename, exportMimeType, selectExportRows, toCsv, toDelimited, toInsertSql, toJson, type ExportRowScope } from './export-utils'
+import { maskRows } from './sensitive-columns'
 import { readJsonPreference, writeJsonPreference } from './preferences'
 
 type UiFormat = 'csv' | 'delimited' | 'json' | 'sql'
@@ -63,9 +64,11 @@ export interface ExportPanelProps {
   selectedRows: Set<number>
   pageRows?: unknown[][]
   truncated?: boolean
+  /** Keeps password/token columns out of the exported text while the mask toggle is on. */
+  maskSensitive?: boolean
 }
 
-export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows = rows, truncated = false }: ExportPanelProps) {
+export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows = rows, truncated = false, maskSensitive = false }: ExportPanelProps) {
   const anchor = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [settings, setSettings] = useState<ExportSettings>(loadSettings)
@@ -128,7 +131,9 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
     writeJsonPreference(STORAGE_KEY, settings)
   }, [settings])
 
-  const selected = selectExportRows(rows, selectedRows, settings.scope, pageRows)
+  const selected = maskSensitive
+    ? maskRows(columns, selectExportRows(rows, selectedRows, settings.scope, pageRows))
+    : selectExportRows(rows, selectedRows, settings.scope, pageRows)
 
   const content = (): string => {
     if (settings.format === 'json') return toJson(columns, selected)

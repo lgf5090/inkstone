@@ -10,6 +10,7 @@ import { Button } from '../../../components/primitives'
 import { Input } from '../../../components/form'
 import { Menu } from '../../../components/overlay'
 import { toMarkdown } from './export-utils'
+import { isSensitiveColumn, maskValue } from './sensitive-columns'
 import {
   GRID_DEFAULT_COLUMN_WIDTH,
   GRID_MAX_COLUMN_WIDTH,
@@ -57,6 +58,8 @@ export interface ResultGridProps {
   onCellContextMenu?: (row: number, col: number, x: number, y: number) => void
   /** Stable key (connection + table) used to persist column widths and pinned columns. */
   layoutKey?: string
+  /** Masks password/token style columns; editing still works on the real value. */
+  maskSensitive?: boolean
   className?: string
 }
 
@@ -119,6 +122,7 @@ export const ResultGrid = memo(function ResultGrid({
   onEditCancel,
   onCellContextMenu,
   layoutKey,
+  maskSensitive = false,
   className,
 }: ResultGridProps) {
   const viewport = useRef<HTMLDivElement>(null)
@@ -652,7 +656,9 @@ export const ResultGrid = memo(function ResultGrid({
                     const pendingCells = dirty?.get(index)
                     const pending = pendingCells?.has(column) ? pendingCells.get(column) : undefined
                     const hasPending = pendingCells?.has(column) ?? false
-                    const cell = renderCellValue(hasPending ? pending : row[column])
+                    const cell = renderCellValue(maskSensitive && isSensitiveColumn(columns[column] ?? '')
+                      ? maskValue(hasPending ? pending : row[column])
+                      : hasPending ? pending : row[column])
                     const isEditing = editable && editing?.row === index && editing.col === column
                     const isFocused = focusTarget?.row === index && focusTarget.vcol === vpos
                     if (isEditing) {
