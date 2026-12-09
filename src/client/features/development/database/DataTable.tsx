@@ -64,6 +64,7 @@ import { insertRowsInChunks } from './transfer-ops'
 import { downloadBlob, projectColumns, sqlLiteral, toMarkdown, toUpdateSql } from './export-utils'
 import { ColumnProfileDialog, type ColumnProfileTarget } from './ColumnProfileDialog'
 import { loadHiddenColumns, saveHiddenColumns } from './grid-layout'
+import { streamTableRows } from './table-export'
 import { isSensitiveColumn, maskValue } from './sensitive-columns'
 import type { FilterCondition, FilterOperator } from './types'
 import { useStudioRequest } from './use-studio-request'
@@ -699,6 +700,11 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     })
   }
 
+  const streamTable = async (onChunk: (columns: string[], rows: unknown[][]) => void | Promise<void>) => {
+    const streamColumns = table.columns.map((column) => column.name)
+    return await streamTableRows(driver, table, { onPage: (pageRows) => onChunk(streamColumns, pageRows) })
+  }
+
   const snapshotGrid = async () => {
     const visible = columns.filter((_, index) => !hiddenColumns.has(index))
     const indexes = columns.map((_, index) => index).filter((index) => !hiddenColumns.has(index))
@@ -1025,7 +1031,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
             )}
           </>
         )}
-        <ExportPanel columns={visibleColumns} rows={visible.rows} tableName={table.name} selectedRows={selectedRows} truncated={truncated} maskSensitive={maskSensitive} />
+        <ExportPanel columns={visibleColumns} rows={visible.rows} tableName={table.name} selectedRows={selectedRows} truncated={truncated} maskSensitive={maskSensitive} streamTable={streamTable} />
         <AggregatePanel columns={visibleColumns} rows={visible.rows} selectedRows={selectedRows} />
         <Button variant="secondary" size="sm" aria-label={t('development.database.snapshot.grid')} onClick={() => void snapshotGrid()}>
           <Camera size={14} />

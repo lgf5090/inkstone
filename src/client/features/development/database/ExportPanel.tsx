@@ -12,10 +12,12 @@ import { createExport, deleteExport, fetchExportBlob, listExports } from './api'
 import { downloadBlob, exportFilename, exportMimeType, selectExportRows, toCsv, toDelimited, toInsertSql, toJson, type ExportRowScope } from './export-utils'
 import { maskRows } from './sensitive-columns'
 import { readJsonPreference, writeJsonPreference } from './preferences'
+import type { StreamTableRowsResult } from './table-export'
+import { TABLE_EXPORT_MAX_ROWS } from './table-export'
 
 type UiFormat = 'csv' | 'delimited' | 'json' | 'sql'
 type Target = 'clipboard' | 'file'
-type Scope = ExportRowScope
+type Scope = ExportRowScope | 'table'
 
 interface ExportSettings {
   format: UiFormat
@@ -41,7 +43,7 @@ const DEFAULTS: ExportSettings = {
 
 function loadSettings(): ExportSettings {
   const parsed = readJsonPreference<Partial<ExportSettings>>(STORAGE_KEY, {})
-  const scope = parsed.scope === 'page' || parsed.scope === 'selected' || parsed.scope === 'visible'
+  const scope = parsed.scope === 'page' || parsed.scope === 'selected' || parsed.scope === 'visible' || parsed.scope === 'table'
     ? parsed.scope
     : DEFAULTS.scope
   return { ...DEFAULTS, ...parsed, scope }
@@ -66,9 +68,11 @@ export interface ExportPanelProps {
   truncated?: boolean
   /** Keeps password/token columns out of the exported text while the mask toggle is on. */
   maskSensitive?: boolean
+  /** Reads the whole table page by page; supplying it enables the "whole table" scope. */
+  streamTable?: (onChunk: (columns: string[], rows: unknown[][]) => void | Promise<void>) => Promise<StreamTableRowsResult>
 }
 
-export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows = rows, truncated = false, maskSensitive = false }: ExportPanelProps) {
+export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows = rows, truncated = false, maskSensitive = false, streamTable }: ExportPanelProps) {
   const anchor = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [settings, setSettings] = useState<ExportSettings>(loadSettings)
@@ -131,9 +135,17 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
     writeJsonPreference(STORAGE_KEY, settings)
   }, [settings])
 
-  const selected = maskSensitive
-    ? maskRows(columns, selectExportRows(rows, selectedRows, settings.scope, pageRows))
-    : selectExportRows(rows, selectedRows, settings.scope, pageRows)
+  useEffect(() => {
+    if (settings.scope === 'table' && !streamTable) {
+      setSettings((current) => ({ ...current, scope: 'visible' }))
+    }
+  }, [settings.scope, streamTable])
+
+  const selected = settings.scope === 'table'
+    ? []
+    : maskSensitive
+      ? maskRows(columns, selectExportRows(rows, selectedRows, settings.scope, pageRows))
+      : selectExportRows(rows, selectedRows, settings.scope, pageRows)
 
   const content = (): string => {
     if (settings.format === 'json') return toJson(columns, selected)
@@ -160,7 +172,75 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
   const invalidSettings = (settings.format === 'csv' || settings.format === 'delimited')
     && (!parseEscapes(settings.delimiter) || !parseEscapes(settings.lineTerminator) || settings.encloser.length !== 1)
 
+  const runTableExport = async () => {
+    if (!streamTable) return
+    if (settings.target === 'clipboard') {
+      useUi.getState().toast({ title: t('development.database.export.table_use_file'), tone: 'warning' })
+      return
+    }
+    if (invalidSettings) {
+      useUi.getState().toast({ title: t('development.database.export.invalid_settings'), tone: 'danger' })
+      return
+    }
+    setBusy(true)
+    try {
+      const lineTerminator = parseEscapes(settings.lineTerminator)
+      const parts: string[] = []
+      const collected: unknown[][] = []
+      let streamColumns = columns
+      let header = true
+      const outcome = await streamTable(async (chunkColumns, chunkRows) => {
+        streamColumns = chunkColumns
+        const masked = maskSensitive ? maskRows(chunkColumns, chunkRows) : chunkRows
+        if (settings.format === 'json') {
+          collected.push(...masked)
+          header = false
+          return
+        }
+        if (settings.format === 'sql') {
+          const text = toInsertSql(tableName || 'data', chunkColumns, masked)
+          if (text) parts.push(text)
+          header = false
+          return
+        }
+        parts.push(toDelimited(chunkColumns, masked, {
+          ...(settings.format === 'delimited' ? { delimiter: parseEscapes(settings.delimiter) } : {}),
+          lineTerminator,
+          encloser: settings.encloser,
+          nullText: settings.nullText,
+          includeHeader: header,
+          bom: header,
+        }))
+        header = false
+      })
+      const separator = settings.format === 'sql' ? '\n' : lineTerminator
+      const text = settings.format === 'json' ? toJson(streamColumns, collected) : parts.join(separator)
+      downloadBlob(
+        exportFilename(tableName, extension, truncated || outcome.truncated),
+        new Blob([text], { type: `${exportMimeType(formatForServer)};charset=utf-8` }),
+      )
+      useUi.getState().toast({
+        title: t('development.database.export.downloaded', { count: outcome.rows }),
+        ...(outcome.truncated ? { description: t('development.database.export.table_truncated', { rows: TABLE_EXPORT_MAX_ROWS }) } : {}),
+        tone: outcome.truncated ? 'warning' : 'success',
+      })
+      setOpen(false)
+    } catch (error) {
+      useUi.getState().toast({
+        title: t('development.database.export.failed'),
+        description: error instanceof Error ? error.message : String(error),
+        tone: 'danger',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const run = async () => {
+    if (settings.scope === 'table') {
+      await runTableExport()
+      return
+    }
     if (selected.length === 0) {
       useUi.getState().toast({ title: t('development.database.export.no_data'), tone: 'warning' })
       return
@@ -249,6 +329,7 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
                 { value: 'page', label: `${t('development.database.table.page')} (${pageRows.length})` },
                 { value: 'selected', label: t('development.database.export.selected_rows', { count: selectedRows.size }) },
                 { value: 'visible', label: t('development.database.export.all_rows', { count: rows.length }) },
+                ...(streamTable ? [{ value: 'table' as const, label: t('development.database.export.all_table') }] : []),
               ]}
             />
           </div>
@@ -282,6 +363,11 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
                 </label>
               ))}
             </div>
+          )}
+          {settings.scope === 'table' && settings.target === 'clipboard' && (
+            <p role="alert" className="rounded-[var(--r-md)] border border-[var(--warning)]/30 bg-[var(--warning-soft)] p-2 text-[length:var(--text-11)] leading-relaxed text-[var(--warning)]">
+              {t('development.database.export.table_use_file')}
+            </p>
           )}
           {invalidSettings && (
             <p role="alert" className="rounded-[var(--r-md)] border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-2 text-[length:var(--text-11)] leading-relaxed text-[var(--danger)]">
@@ -327,7 +413,7 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
           </div>
           <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-2">
             <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>{t('development.database.common.cancel')}</Button>
-            <Button size="sm" onClick={() => void run()} disabled={busy || selected.length === 0 || invalidSettings}>
+            <Button size="sm" onClick={() => void run()} disabled={busy || invalidSettings || (settings.scope !== 'table' && selected.length === 0)}>
               {busy && <Loader2 size={13} className="animate-spin" />}
               {t('development.database.export.export')}
             </Button>
