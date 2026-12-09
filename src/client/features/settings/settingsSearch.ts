@@ -129,6 +129,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { section: 'editor', titleKey: 'settings.math', detailKey: 'settings.render_and_using_katex' },
   { section: 'editor', titleKey: 'settings.diagram', detailKey: 'settings.render_mermaid_code_blocks_into_flowcharts' },
   { section: 'editor', titleKey: 'settings.chart', detailKey: 'settings.render_chart_fences_as_charts' },
+  { section: 'editor', titleKey: 'settings.remote_images', detailKey: 'settings.remote_images_description' },
   { section: 'editor', titleKey: 'settings.collapse_long_code_blocks', detailKey: 'settings.collapse_long_code_blocks_description' },
   { section: 'editor', titleKey: 'settings.code_format_button', detailKey: 'settings.code_format_button_description' },
   { section: 'editor', titleKey: 'settings.json_view', detailKey: 'settings.json_view_description', termKeys: ['preview.json_view_tree', 'preview.json_view_map', 'preview.json_view_source'] },
