@@ -127,6 +127,8 @@ const allowed = new Map([
     "// Address place-name data and its self-contained public share page are content surfaces, not",
     "// React interface copy: the data files hold localized city/region names, and the share page",
     "// ships its own bilingual HTML shell for anonymous readers.",
+    "// The English catalog is split in two so neither object literal's inferred type exceeds the",
+    "// declaration-emit serialization limit (TS7056); both halves are read as one catalog here.",
   ]],
   ["scripts/e2e.mjs", [
     "// The route counts the body while it streams, under a ceiling of 25 MiB plus a 512 KiB form",
@@ -7789,20 +7791,137 @@ const allowed = new Map([
     "// The matching rule lives in the shared layer because the worker repairs stored orders with it too;",
     "// a client-only copy would let the form and the repair path disagree about a domain's zone.",
   ]],
+  ["src/client/features/development/database/CompareDialog.tsx", [
+    "// A timed unlock from the sidebar must also unlock compare/apply; the server allows writes",
+    "// until unlockedUntil, so the client guard follows the same rule.",
+  ]],
+  ["src/client/features/development/database/DataTable.tsx", [
+    "/** Stable key (connection + table) used to persist the grid layout. */",
+    "/** Masks password/token columns in the grid, exports and snapshots when on. */",
+    "// BLOB columns cannot be searched as text; casting them forced a full scan for no useful match.",
+    "// Silently ignoring the double-click made a read-only row look broken.",
+    "// Committing the rest would leave the grid half-saved and hide which rows were skipped.",
+    "// The preview is advisory: a refused PRAGMA must not block the delete the user asked for.",
+  ]],
+  ["src/client/features/development/database/DataTransferDialog.tsx", [
+    "// The temporary local driver must be closed when the file is replaced, the dialog closes or the",
+    "// component unmounts: an OPFS-backed handle would otherwise stay open for the whole session.",
+    "// A read-only connection that the user unlocked from the sidebar is writable; the server accepts",
+    "// the same timed unlock, so rejecting it here would be stricter than the policy.",
+  ]],
+  ["src/client/features/development/database/DatabaseSearchPanel.tsx", [
+    "// The panels used to await one table after another, so a remote database with 100 tables paid",
+    "// 100 sequential HTTP round trips. Three workers keep D1/libSQL busy without flooding it.",
+  ]],
+  ["src/client/features/development/database/ExplainPlanView.tsx", [
+    "/**\n * SQLite's EXPLAIN QUERY PLAN reports no numeric cost, so the marker is a heuristic: a full table\n * scan or a correlated subquery is where rows multiply, an index search or a co-routine is not.\n */",
+  ]],
+  ["src/client/features/development/database/ExportPanel.tsx", [
+    "/** Keeps password/token columns out of the exported text while the mask toggle is on. */",
+    "/** Reads the whole table page by page; supplying it enables the \"whole table\" scope. */",
+    "// The scope preference is shared with the query result panel, which has no whole-table reader.",
+  ]],
+  ["src/client/features/development/database/QueryTab.tsx", [
+    "/** Drops the local history and saved-query metadata of a connection that no longer exists. */",
+    "/** Masks password/token columns in the result grid and exports when on. */",
+    "// A multi-statement script that writes must not silently commit chunk by chunk: D1/libSQL",
+    "// batches are atomic only inside one request, and the local driver can run the whole script in",
+    "// one transaction up to the same 500-statement ceiling.",
+  ]],
+  ["src/client/features/development/database/ResultGrid.tsx", [
+    "/** Stable key (connection + table) used to persist column widths and pinned columns. */",
+    "/** Masks password/token style columns; editing still works on the real value. */",
+  ]],
+  ["src/client/features/development/database/RowDetailPanel.tsx", [
+    "// A remote URL in a row must not phone home until the reader asks for the picture.",
+  ]],
+  ["src/client/features/development/database/SqlEditor.tsx", [
+    "/** Inserts text at the caret whenever `nonce` changes; used by the snippet library. */",
+  ]],
   ["src/client/features/development/database/StudioApp.tsx", [
     "// The page can disappear without an in-app exit, so the pending draft is flushed here. Raising the",
     "// browser's leave-page dialog is not an option: native prompts are banned across the app.",
+    "// Session-scoped write lock: it protects against accidental edits in a shared screen recording",
+    "// session, but the server-side connection guard remains the real boundary.",
+    "// The tab strip and the close guard only read `dirty`; the SQL text and revision stay in the ref.",
+    "// Updating state on every keystroke used to re-render the sidebar and every mounted tab.",
+    "// Only a user switching the active database may rebuild the driver. Save As updates the file",
+    "// name and storage pointers in place; it must not clear tabs or query drafts.",
+    "// selectionKey encodes the database identity; selection name changes must not rebuild the driver.",
+    "// The in-memory database stays the live source; only its persistence pointers change. The",
+    "// driver is rebound instead of recreated, so tabs, drafts and scroll state survive Save As.",
+    "// Save As changes the persistence identity, so the next visit must find the session there.",
+  ]],
+  ["src/client/features/development/database/column-profile.ts", [
+    "/**\n * One aggregate plus one GROUP BY keeps the profile cheap: both statements use the column\n * index when one exists and never load the table into the client.\n */",
+  ]],
+  ["src/client/features/development/database/connection-metadata.ts", [
+    "/** Drops sidebar-only metadata when the server connection is deleted. */",
+    "/** Records the outcome of the last connection test so the sidebar can show reachability. */",
+  ]],
+  ["src/client/features/development/database/connection-policy.ts", [
+    "/**\n * A read-only connection is writable again while its timed unlock is in the future. The server\n * applies the same rule, so migration and compare targets must not be stricter than the API.\n */",
   ]],
   ["src/client/features/development/database/drivers.ts", [
     "// sql.js runs synchronously inside the Worker, so the message cannot preempt the active call;",
     "// terminating the Worker is the interruption boundary for both queries and transactions.",
+    "/** Set only when an OPFS snapshot was written; a direct-file-only save must not point OPFS at it. */",
+    "/** A Save As changes where the database lives; the live driver keeps its in-memory state. */",
+    "// Every local database runs in the Worker when the platform can create one: queries, transactions",
+    "// and exports are synchronous sql.js calls, so the main thread may only do async byte I/O.",
+    "// Byte export runs inside the Worker; only the async OPFS/handle writes happen here.",
+  ]],
+  ["src/client/features/development/database/flow-layout.ts", [
+    "/** Tree depth, only set by layouts that carry a hierarchy (query plans). */",
+  ]],
+  ["src/client/features/development/database/grid-layout.ts", [
+    "/** Layouts are keyed by column name so a schema change or column reorder keeps the widths. */",
+    "/** Hidden columns are stored by name for the same reason as widths. */",
   ]],
   ["src/client/features/development/database/row-ops.ts", [
     "// Remote transactions commit before their per-statement metadata reaches the client. This companion",
     "// statement turns SQLite's CHANGES() result into an in-transaction error, preserving server-side rollback.",
+    "/** Collapses the reference query into the child tables a delete is about to touch. */",
+  ]],
+  ["src/client/features/development/database/schema-utils.ts", [
+    "// Virtual tables and `CREATE TABLE ... AS SELECT` have no column list for the DDL parser.",
+    "// SQLite itself can describe them, so read the columns through pragmas instead of failing the",
+    "// whole schema: one table the parser does not understand must not hide every other table.",
+  ]],
+  ["src/client/features/development/database/sensitive-columns.ts", [
+    "/** Column-name heuristic shared by the grid, exports and screenshots. */",
+  ]],
+  ["src/client/features/development/database/session.ts", [
+    "/** Restores the tab strip of a connection; an unreadable or invalid entry simply means no session. */",
+  ]],
+  ["src/client/features/development/database/shortcuts.ts", [
+    "/** Combo understood by `Kbd`/`prettyCombo` (e.g. `mod+enter`). */",
+    "/** Literal key caps for keys that are not a chord (Arrow keys, Home/End). */",
+    "/**\n * The chips below mirror handlers that live in CodeMirror (`SqlEditorImpl`), the grid\n * (`ResultGrid`) and the Studio shell (`StudioApp`). They are documentation only: each handler\n * keeps answering its own chord, so the list never intercepts a key.\n */",
+  ]],
+  ["src/client/features/development/database/snippets.ts", [
+    "/** Small, editable starting points; a snippet never runs on its own. */",
+  ]],
+  ["src/client/features/development/database/sqlite-memory.ts", [
+    "/** Removes a recent entry together with its OPFS snapshot and stored file handle. */",
+    "// A handle-only entry has no OPFS snapshot; only unexpected failures deserve a warning.",
+    "/** A Save As target; it takes precedence over the currently bound handle. */",
+    "/** The live storage pointers; a failed OPFS write must not be remembered as the source. */",
+    "// A revoked file handle or an OPFS quota failure must fall through to the next source,",
+    "// not make an otherwise readable database look corrupt.",
   ]],
   ["src/client/features/development/database/sqlite-query.ts", [
     "/**\n * SQL.js binds bigint as TEXT and safe integers above 32 bits as REAL. Casting only integer placeholders\n * keeps decimal text exact while preserving INTEGER semantics for typeof(?), comparisons and RETURNING.\n */",
+    "// The step loop stopped at the result cap, so getRowsModified() may not cover every row",
+    "// a RETURNING statement would have changed.",
+  ]],
+  ["src/client/features/development/database/table-export.ts", [
+    "/** True when the export stopped at `maxRows` or the server truncated a page. */",
+    "/**\n * Reads a table page by page instead of through the 2000-row result cap. Keyset pagination is used\n * whenever the table has a usable key so the cost per page stays flat; tables without one fall back\n * to LIMIT/OFFSET and accept the deeper-page cost.\n */",
+    "// No primary key and no rowid alias: fall back to OFFSET pagination instead of failing the export.",
+  ]],
+  ["src/client/features/development/database/table-view-state.ts", [
+    "/** Restores the table view (filters, search, sort, page size) of one connection + table pair. */",
   ]],
   ["src/client/features/development/icons/IconsApp.tsx", [
     "// The tuple below is the exact filter surface; the browse object also carries view settings that",
@@ -33760,6 +33879,7 @@ const allowed = new Map([
     "/**\n * The pragmas that only read.\n *\n * `PRAGMA` is both halves of this editor's vocabulary: `table_info` is how a reader inspects a table,\n * while `journal_mode = WAL` or `writable_schema = ON` changes the database. The verb cannot be banned\n * as a whole, so the name decides — and a name nobody listed here is treated as a write, which is the\n * safe direction for a guard that runs before the statement does. `page_size` and `encoding` are reads\n * only without a setter; their `=` and parenthesized forms change the database.\n */",
     "/** Remove string literals, quoted values and comments before a statement reaches an audit row. */",
     "/**\n * What an audit row may say about a SQL statement: its verb and table, never a literal or a row value.\n *\n * The editor still shows the reader their own statement; this summary is the durable copy, where a\n * password written into an UPDATE would otherwise sit forever.\n */",
+    "/**\n * The durable copy of an executed statement with every literal replaced by a placeholder.\n *\n * History must stay readable (\"UPDATE users SET password = ? WHERE id = ?\") without keeping the\n * password or any PII in the application database. Placeholders the user already wrote are left\n * untouched, and identifiers such as `t1` or `schema1.table` are not numbers.\n */",
   ]],
   ["src/shared/constants.ts", [
     "// D1 limits an entire row to 2,000,000 bytes; reserve room for note metadata.",
@@ -33947,6 +34067,11 @@ const allowed = new Map([
   ]],
   ["src/shared/development/database/assistant-context.ts", [
     "/** Absent for a local SQLite file, which only exists in the browser. */",
+  ]],
+  ["src/shared/development/database/types.ts", [
+    "/** Set only after the user confirmed a destructive platform action on a production connection. */",
+    "/** The DDL text could not be parsed; columns came from SQLite pragmas and edits stay read-only. */",
+    "/** Tables whose DDL could not be parsed; their columns were read from pragmas. */",
   ]],
   ["src/shared/development/icons/builtins.ts", [
     "/**\n * The collections a fresh personal library starts with.\n *\n * They are imported by the worker into the reader's own R2/D1 space the first time the library is\n * opened, so the grid shows real icons instead of an empty state. The list is shared with the client\n * so the import dialog can describe every library before a single request goes out.\n */",
@@ -42977,6 +43102,10 @@ const allowed = new Map([
   ["src/worker/development/database/d1.ts", [
     "// D1 REST batch is the transaction boundary: a failed entry rolls the whole sequence back.",
     "/** Fixed-host JSON control-plane request shared by D1 platform operations. */",
+    "// An aborted read is the timeout path; let the caller classify it instead of reporting a 502.",
+  ]],
+  ["src/worker/development/database/query.ts", [
+    "/** Upstream 5xx responses keep their status instead of becoming a generic 400. */",
   ]],
   ["src/worker/development/database/r2.ts", [
     "/**\n * Remove expired export objects in bounded batches, then remove only the metadata whose whole R2 batch\n * succeeded. A rejected batch stays eligible for the next call; deleting an already-missing R2 object is\n * safe, so a metadata-write failure can also be retried without losing the record prematurely.\n *\n * Export routes invoke this lazily. R2 has no automatic object TTL, and the Worker cron entry is not wired\n * to this per-user sweep here: without route activity, expired objects and their rows remain until a\n * maintenance caller invokes the cleanup for the owning users.\n */",
@@ -42992,6 +43121,8 @@ const allowed = new Map([
   ["src/worker/development/database/turso.ts", [
     "/** The existing vault field stores one opaque token; this bundle keeps SQL and control-plane credentials separate inside it. */",
     "/** Single-token records created before platform management remain valid SQL credentials. */",
+    "// A read-only token can still run SELECT batches; asking for write mode made libSQL acquire a",
+    "// write lock (and reject the batch) for statements that never mutate anything.",
   ]],
   ["src/worker/development/icons/bulk-import.ts", [
     "/** Names this job will walk (the missing subset for a fill-missing job). */",
@@ -45586,9 +45717,16 @@ const allowed = new Map([
   ["src/worker/routes/development-database.ts", [
     "// The lock has a short TTL, so a failed release must not replace the query/export result. The stale",
     "// row is reclaimed by the next acquisition once that TTL passes.",
-    "// Platform restore/import/delete have the same data-loss risk as an unqualified SQL DELETE. The",
-    "// caller's explicit destructive confirmation also satisfies the production guard; read-only still",
-    "// requires the existing timed unlock.",
+    "// A Worker killed mid-query never reaches its finally block. Queries time out at 30 s, so a 90 s",
+    "// lease is long enough for a slow-but-alive request and short enough that a leaked slot does not",
+    "// lock the user out for ten minutes.",
+    "/**\n * History is auxiliary: in a real Worker it runs after the response via waitUntil, while tests and\n * other contexts without an ExecutionContext still await it so the next request sees the row.\n */",
+    "// Connection tests are user-initiated and must not hang until the Worker is killed.",
+    "// Platform restore/import/delete have the same data-loss risk as an unqualified SQL DELETE. Each",
+    "// request carries its own false-by-default confirmation field (confirmDelete/confirmDestructive/",
+    "// confirmImport), and that field satisfies the production guard; read-only still requires the",
+    "// existing timed unlock.",
+    "// The caller marks its own destructive confirmation; the server no longer assumes it.",
   ]],
   ["src/worker/routes/development-icons.ts", [
     "/** A brake on a client that spams the conversion endpoint; it is per isolate, like the other budgets. */",
@@ -51367,9 +51505,20 @@ const allowed = new Map([
     "// 524,289 characters but 1,048,578 bytes: a character-count check would forward this.",
     "// A hop is a new target the guard never saw, so the handshake must not follow one.",
   ]],
+  ["tests/development-database-data-table.test.tsx", [
+    "// The rowid probe fails, and both rows share the primary key, so no row can be located safely.",
+  ]],
+  ["tests/development-database-draft-state.test.tsx", [
+    "// The first update flips the tab to dirty; the remaining 19 stay in the ref and must not",
+    "// re-render the sidebar or sibling tabs.",
+  ]],
   ["tests/development-database-local-management.test.tsx", [
     "// Native leave-page prompts are banned across the app; the unload listener flushes the pending",
     "// draft instead of blocking the navigation or asking the in-app discard dialog.",
+    "// Save As rebinds the storage pointers instead of rebuilding the Studio session.",
+  ]],
+  ["tests/development-database-local-persistence.test.ts", [
+    "// The failed OPFS write must not become the storage source: reopening reads the direct file.",
   ]],
   ["tests/development-icons-counts.test.ts", [
     "/**\n * A D1-shaped facade over Node's built-in SQLite.\n *\n * The counting bug this guards against was a data-shape bug — the rail, the facet chips and the grid\n * each asked the database a different question — so the test runs the real SQL over a real database\n * rather than mocking the store.\n */",
