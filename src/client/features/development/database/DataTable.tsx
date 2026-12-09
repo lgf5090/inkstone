@@ -64,6 +64,7 @@ import { insertRowsInChunks } from './transfer-ops'
 import { downloadBlob, projectColumns, sqlLiteral, toMarkdown, toUpdateSql } from './export-utils'
 import { ColumnProfileDialog, type ColumnProfileTarget } from './ColumnProfileDialog'
 import { loadHiddenColumns, saveHiddenColumns } from './grid-layout'
+import { loadTableViewState, saveTableViewState } from './table-view-state'
 import { streamTableRows } from './table-export'
 import { isSensitiveColumn, maskValue } from './sensitive-columns'
 import type { FilterCondition, FilterOperator } from './types'
@@ -127,12 +128,15 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   const [hasMore, setHasMore] = useState(false)
   const [truncated, setTruncated] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [loadTableView] = useState(() => (
+    gridKey ? loadTableViewState(gridKey, table.columns.map((column) => column.name)) : null
+  ))
   const [page, setPage] = useState(0)
-  const [pageSize, setPageSize] = useState<number>(50)
-  const [sort, setSort] = useState<TableSortRule[]>([])
-  const [filters, setFilters] = useState<FilterCondition[]>([])
-  const [search, setSearch] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [pageSize, setPageSize] = useState<number>(loadTableView?.pageSize ?? 50)
+  const [sort, setSort] = useState<TableSortRule[]>(loadTableView?.sort ?? [])
+  const [filters, setFilters] = useState<FilterCondition[]>(loadTableView?.filters ?? [])
+  const [search, setSearch] = useState(loadTableView?.search ?? '')
+  const [debouncedSearch, setDebouncedSearch] = useState(loadTableView?.search ?? '')
   const [filterOpen, setFilterOpen] = useState(false)
   const [columnsOpen, setColumnsOpen] = useState(false)
   const columnsAnchor = useRef<HTMLButtonElement>(null)
@@ -324,6 +328,14 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     saveHiddenColumns(gridKey, columns, hiddenColumns)
   }, [gridKey, columns, hiddenColumns])
 
+  useEffect(() => {
+    if (!gridKey) return
+    const timer = setTimeout(() => {
+      saveTableViewState(gridKey, { filters, search, sort, pageSize })
+    }, 400)
+    return () => clearTimeout(timer)
+  }, [gridKey, filters, search, sort, pageSize])
+
   const searchBooted = useRef(false)
   useEffect(() => {
     if (!active) return
@@ -497,7 +509,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     }
     if (counts.size === 0) return null
     const list = [...counts.entries()]
-      .map(([name, count]) => t('development.database.table.delete_reference_item', { table: name, count }))
+      .map(([name, count]) => t('development.database.table.delete_reference_item', { table: name, count: count >= MAX_QUERY_ROWS ? `${count}+` : count }))
       .join(', ')
     return t('development.database.table.delete_reference_warning', { tables: list })
   }
