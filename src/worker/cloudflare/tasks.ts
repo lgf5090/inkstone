@@ -13,6 +13,7 @@
 import type { Env } from '../env'
 import { newId } from '../lib/id'
 import { cfFetch, cfFetchRaw, upstreamApiError, type CloudflareAuth } from './cf-api'
+import { createSubrequestBudget, type SubrequestBudget } from './budget'
 import { assertNotDemo, loadAccount } from './accounts'
 import { createAuditLog } from './audit'
 import { cronMatches, isValidCron } from './cron'
@@ -55,11 +56,23 @@ export interface TaskExecution {
 
 const CLEANUP_BATCH = 100
 const KV_BATCH = 1000
+/**
+ * Upstream calls one task execution may spend. A free-plan Worker invocation allows 50
+ * subrequests, and crossing the cap fails the whole run mid-way; stopping at the budget instead
+ * leaves a recorded "continues next run" execution rather than a half-done error.
+ */
+const TASK_SUBREQUEST_BUDGET = 40
 /** One page of a D1 table; the backup walks pages instead of silently stopping at the first one. */
 const BACKUP_PAGE_SIZE = 1_000
 /** A per-table ceiling so one enormous table cannot exhaust the Worker's memory or the R2 write budget. */
 const BACKUP_MAX_ROWS_PER_TABLE = 5_000
 const BACKUP_TABLE_LIMIT = 20
+/** Where D1 dumps live: cloudflare/d1-backups/<user>/<database>/<day>/<table>.jsonl. */
+const BACKUP_ROOT = 'cloudflare/d1-backups'
+/** Day folders older than this are pruned by the next backup run. */
+const BACKUP_RETENTION_DAYS = 7
+/** Old backup objects removed per run, keeping the prune to one bounded delete call. */
+const BACKUP_PRUNE_BATCH = 50
 const CRON_MAX_TASKS = 100
 const CRON_CLAIM_RETENTION_MS = 7 * 24 * 60 * 60_000
 
@@ -209,6 +222,7 @@ export async function executeTask(env: Env, task: CloudflareTask): Promise<{ sta
 
 async function runExecutor(env: Env, task: CloudflareTask): Promise<string> {
   const config = parseConfig(task)
+  const budget = createSubrequestBudget(TASK_SUBREQUEST_BUDGET)
   switch (task.type) {
     case 'quota_report': {
       await syncQuotaFromCloudflare(env, task.user_id)
@@ -216,14 +230,19 @@ async function runExecutor(env: Env, task: CloudflareTask): Promise<string> {
       const resources = accounts.reduce((sum, account) => sum + account.resources.length, 0)
       return `Reported ${resources} allowances across ${accounts.length} accounts`
     }
-    case 'kv_cleanup': return await runKvCleanup(env, task, config)
-    case 'd1_backup': return await runD1Backup(env, task, config)
-    case 'r2_cleanup': return await runR2Cleanup(env, task, config)
+    case 'kv_cleanup': return await runKvCleanup(env, task, config, budget)
+    case 'd1_backup': return await runD1Backup(env, task, config, budget)
+    case 'r2_cleanup': return await runR2Cleanup(env, task, config, budget)
     default: throw new Error(`Unknown task type: ${String(task.type)}`)
   }
 }
 
-async function runKvCleanup(env: Env, task: CloudflareTask, config: TaskConfig): Promise<string> {
+async function runKvCleanup(
+  env: Env,
+  task: CloudflareTask,
+  config: TaskConfig,
+  budget: SubrequestBudget,
+): Promise<string> {
   const accountId = requireString(config, 'account_id', 'Pick the account to clean')
   const namespaceId = requireString(config, 'namespace_id', 'Pick the KV namespace to clean')
   // The KV listing carries no timestamp, so age cannot decide this batch; the prefix is the only
@@ -232,12 +251,14 @@ async function runKvCleanup(env: Env, task: CloudflareTask, config: TaskConfig):
   const { row, auth } = await loadAccount(env, task.user_id, accountId)
   await assertNotDemo(env, task.user_id, row.id)
   if (!row.cf_account_id) throw new Error('That account has no Cloudflare account id')
+  if (!budget.take(1)) return `Subrequest budget reached before listing keys under ${prefix}; continues next run`
   const listed = await cfFetch<{ result?: Array<{ name?: string }> }>(
     auth,
     `/accounts/${row.cf_account_id}/storage/kv/namespaces/${encodeURIComponent(namespaceId)}/keys?limit=${KV_BATCH}&prefix=${encodeURIComponent(prefix)}`,
   )
   const keys = (listed.result ?? []).map((entry) => entry.name).filter((name): name is string => Boolean(name))
   if (keys.length === 0) return `No keys under ${prefix}`
+  if (!budget.take(1)) return `Subrequest budget reached before deleting ${keys.length} keys under ${prefix}; continues next run`
   await cfFetch(
     auth,
     `/accounts/${row.cf_account_id}/storage/kv/namespaces/${encodeURIComponent(namespaceId)}/bulk`,
@@ -246,7 +267,12 @@ async function runKvCleanup(env: Env, task: CloudflareTask, config: TaskConfig):
   return `Deleted ${keys.length} keys under ${prefix}`
 }
 
-async function runD1Backup(env: Env, task: CloudflareTask, config: TaskConfig): Promise<string> {
+async function runD1Backup(
+  env: Env,
+  task: CloudflareTask,
+  config: TaskConfig,
+  budget: SubrequestBudget,
+): Promise<string> {
   const accountId = requireString(config, 'account_id', 'Pick the account to back up')
   const databaseId = requireString(config, 'database_id', 'Pick the D1 database to back up')
   const { row, auth } = await loadAccount(env, task.user_id, accountId)
@@ -254,6 +280,7 @@ async function runD1Backup(env: Env, task: CloudflareTask, config: TaskConfig): 
   if (!row.cf_account_id) throw new Error('That account has no Cloudflare account id')
   if (!env.FILES) throw new Error('This deployment has no R2 bucket to write the backup into')
 
+  if (!budget.take(1)) throw new Error('Subrequest budget reached before reading the table list; continues next run')
   const tables = await d1Query<{ name?: string }>(
     auth, row.cf_account_id, databaseId,
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name",
@@ -261,47 +288,102 @@ async function runD1Backup(env: Env, task: CloudflareTask, config: TaskConfig): 
   const allNames = tables.map((entry) => entry.name).filter((name): name is string => Boolean(name))
   const names = allNames.slice(0, BACKUP_TABLE_LIMIT)
   const day = utcDay()
+  // The reader's id is part of the prefix: two readers backing up the same database id, and the
+  // retention prune below, must never touch each other's dumps.
+  const prefix = `${BACKUP_ROOT}/${task.user_id}/${databaseId}`
   let exported = 0
   let rows = 0
   const truncated: string[] = []
+  let budgetHit = false
   for (const name of names) {
     const escaped = name.replaceAll('"', '""')
     let offset = 0
+    let tableRows = 0
     let body = ''
     let tableTruncated = false
+    let tableBudgetHit = false
     for (;;) {
-      const page = await backupPage(auth, row.cf_account_id, databaseId, escaped, offset)
+      const page = await backupPage(auth, row.cf_account_id, databaseId, escaped, offset, budget)
+      if (page === null) {
+        tableBudgetHit = true
+        break
+      }
       if (page.length === 0) break
       body += `${page.map((entry) => JSON.stringify(entry)).join('\n')}\n`
-      rows += page.length
+      tableRows += page.length
       offset += page.length
       if (page.length < BACKUP_PAGE_SIZE) break
       if (offset >= BACKUP_MAX_ROWS_PER_TABLE) {
-        const more = await d1Query<Record<string, unknown>>(
-          auth,
-          row.cf_account_id,
-          databaseId,
-          `SELECT * FROM "${escaped}" LIMIT 1 OFFSET ${offset}`,
-        )
-        tableTruncated = more.length > 0
+        if (budget.take(1)) {
+          const more = await d1Query<Record<string, unknown>>(
+            auth,
+            row.cf_account_id,
+            databaseId,
+            `SELECT * FROM "${escaped}" LIMIT 1 OFFSET ${offset}`,
+          )
+          tableTruncated = more.length > 0
+        }
         break
       }
     }
+    // A table stopped by the budget is not written: a dump missing its tail would overwrite a
+    // complete earlier dump under the same key.
+    if (tableBudgetHit) {
+      budgetHit = true
+      break
+    }
     if (tableTruncated) truncated.push(name)
     await env.FILES.put(
-      `cloudflare/d1-backups/${databaseId}/${day}/${name}.jsonl`,
+      `${prefix}/${day}/${name}.jsonl`,
       body,
       { httpMetadata: { contentType: 'application/x-ndjson' } },
     )
+    rows += tableRows
     exported += 1
   }
+  const prune = await pruneOldBackups(env, prefix, budget)
   const tableNote = allNames.length > names.length
     ? ` (table list truncated at ${BACKUP_TABLE_LIMIT})`
     : ''
   const rowNote = truncated.length > 0
     ? `; row limit reached for ${truncated.join(', ')}`
     : ''
-  return `Backed up ${exported} tables (${rows} rows) to cloudflare/d1-backups/${databaseId}/${day}/${tableNote}${rowNote}`
+  const budgetNote = budgetHit
+    ? '; budget reached, continues next run'
+    : ''
+  const pruneNote = prune.pruned > 0
+    ? `; pruned ${prune.pruned} old backup objects`
+    : ''
+  return `Backed up ${exported} tables (${rows} rows) to ${prefix}/${day}${tableNote}${rowNote}${budgetNote}${pruneNote}`
+}
+
+/**
+ * Removes day folders older than the retention window under one reader's backup prefix.
+ *
+ * Keys sort by day inside the prefix, so a listing capped at one page still starts with the oldest
+ * dumps. One bounded batch per run keeps the prune to a single R2 call.
+ */
+async function pruneOldBackups(
+  env: Env,
+  prefix: string,
+  budget: SubrequestBudget,
+): Promise<{ pruned: number; budgetHit: boolean }> {
+  if (!env.FILES) return { pruned: 0, budgetHit: false }
+  if (budget.remaining() < 2) return { pruned: 0, budgetHit: true }
+  budget.take(1)
+  const listed = await env.FILES.list({ prefix: `${prefix}/`, limit: 1000 })
+  const cutoff = utcDay(new Date(Date.now() - BACKUP_RETENTION_DAYS * 86_400_000))
+  const stale = listed.objects
+    .map((object) => object.key)
+    .filter((key) => {
+      const day = key.slice(prefix.length + 1, prefix.length + 11)
+      return /^\d{4}-\d{2}-\d{2}$/.test(day) && day < cutoff
+    })
+    .slice(0, BACKUP_PRUNE_BATCH)
+  if (stale.length === 0) return { pruned: 0, budgetHit: false }
+  if (!budget.take(1)) return { pruned: 0, budgetHit: true }
+  await env.FILES.delete(stale)
+  return { pruned: stale.length, budgetHit: false }
 }
 
 /**
@@ -316,7 +398,9 @@ async function backupPage(
   databaseId: string,
   escapedTable: string,
   offset: number,
-): Promise<Array<Record<string, unknown>>> {
+  budget: SubrequestBudget,
+): Promise<Array<Record<string, unknown>> | null> {
+  if (!budget.take(1)) return null
   try {
     return await d1Query<Record<string, unknown>>(
       auth,
@@ -326,6 +410,7 @@ async function backupPage(
     )
   } catch (error) {
     if (!/rowid/i.test((error as Error)?.message ?? '')) throw error
+    if (!budget.take(1)) return null
     return await d1Query<Record<string, unknown>>(
       auth,
       cfAccountId,
@@ -335,7 +420,12 @@ async function backupPage(
   }
 }
 
-async function runR2Cleanup(env: Env, task: CloudflareTask, config: TaskConfig): Promise<string> {
+async function runR2Cleanup(
+  env: Env,
+  task: CloudflareTask,
+  config: TaskConfig,
+  budget: SubrequestBudget,
+): Promise<string> {
   const accountId = requireString(config, 'account_id', 'Pick the account to clean')
   const bucket = requireString(config, 'bucket', 'Pick the R2 bucket to clean')
   const prefix = requireString(config, 'prefix', 'A key prefix is required so a task cannot empty a bucket')
@@ -350,7 +440,12 @@ async function runR2Cleanup(env: Env, task: CloudflareTask, config: TaskConfig):
   let cursor = ''
   let pages = 0
   let scanTruncated = false
+  let budgetHit = false
   do {
+    if (!budget.take(1)) {
+      budgetHit = true
+      break
+    }
     const query = new URLSearchParams({ prefix, per_page: '1000' })
     if (cursor) query.set('cursor', cursor)
     const response = await cfFetchRaw(
@@ -375,24 +470,35 @@ async function runR2Cleanup(env: Env, task: CloudflareTask, config: TaskConfig):
     }
   } while (cursor)
 
+  // One bulk delete call (R2's Delete Objects endpoint takes up to 1,000 keys) instead of one
+  // subrequest per key: the old serial loop could spend 100 calls on a single batch.
   const batch = stale.slice(0, CLEANUP_BATCH)
   let deleted = 0
   let failed = 0
-  for (const key of batch) {
-    const response = await cfFetchRaw(
-      auth,
-      `/accounts/${row.cf_account_id}/r2/buckets/${encodeURIComponent(bucket)}/objects/${encodeURIComponent(key)}`,
-      { method: 'DELETE' },
-    )
-    if (response.ok) deleted += 1
-    else failed += 1
+  if (batch.length > 0) {
+    if (!budget.take(1)) {
+      budgetHit = true
+    } else {
+      const outcome = await cfFetch<{ success?: boolean; errors?: unknown[] }>(
+        auth,
+        `/accounts/${row.cf_account_id}/r2/buckets/${encodeURIComponent(bucket)}/objects`,
+        { method: 'DELETE', body: batch },
+      )
+      if (outcome.success === false) {
+        failed = Array.isArray(outcome.errors) && outcome.errors.length > 0 ? outcome.errors.length : batch.length
+        deleted = batch.length - failed
+      } else {
+        deleted = batch.length
+      }
+    }
   }
   const remaining = stale.length - deleted
   const scan = scanTruncated ? ` (scan stopped after ${pages} pages; more objects may exist)` : ''
+  const budgetNote = budgetHit ? '; budget reached, continues next run' : ''
   if (stale.length === 0) {
-    return `No objects under ${prefix} older than ${days} days${scan}`
+    return `No objects under ${prefix} older than ${days} days${scan}${budgetNote}`
   }
-  return `Deleted ${deleted} of ${batch.length} selected objects under ${prefix} older than ${days} days; ${failed} failed, ${remaining} more stale objects remain${scan}`
+  return `Deleted ${deleted} of ${batch.length} selected objects under ${prefix} older than ${days} days; ${failed} failed, ${remaining} more stale objects remain${scan}${budgetNote}`
 }
 
 async function d1Query<T>(auth: CloudflareAuth, cfAccountId: string, databaseId: string, sql: string): Promise<T[]> {

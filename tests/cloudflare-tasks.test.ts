@@ -30,7 +30,6 @@ function stubCloudflareForTasks(options: {
   kvKeys?: string[]
   tables?: string[]
   r2Objects?: Array<{ key: string; last_modified: string }>
-  onDelete?: (path: string) => void
 } = {}): void {
   stubCloudflare((url, init) => {
     if (url.pathname.endsWith('/graphql')) return Response.json({ data: GRAPHQL })
@@ -47,9 +46,9 @@ function stubCloudflareForTasks(options: {
       }
       return cfJson([{ results: [{ id: 1, title: 'A note' }] }])
     }
-    if (url.pathname.includes('/objects/') && init?.method === 'DELETE') {
-      options.onDelete?.(url.pathname)
-      return Response.json({ success: true })
+    if (url.pathname.endsWith('/objects') && init?.method === 'DELETE') {
+      const keys = JSON.parse(String(init?.body ?? '[]')) as string[]
+      return Response.json({ success: true, result: keys.map((key) => ({ key })) })
     }
     if (url.pathname.endsWith('/objects')) {
       return Response.json({ success: true, result: options.r2Objects ?? [] })
@@ -110,9 +109,13 @@ describe('scheduled tasks', () => {
     expect(calls.some((call) => call.includes('prefix=tmp%2F'))).toBe(true)
   })
 
-  it('writes a D1 table dump into the deployment bucket', async () => {
+  it('writes a D1 table dump under the reader’s prefix and prunes dumps past the retention window', async () => {
     const bed = await makeCloudflareBed()
     const { id: accountId } = await seedAccount(bed, TEST_USER)
+    const prefix = `cloudflare/d1-backups/${TEST_USER}/db-1`
+    await bed.files.put(`${prefix}/2020-01-01/notes.jsonl`, 'old')
+    await bed.files.put(`${prefix}/2099-01-01/notes.jsonl`, 'future')
+    await bed.files.put(`cloudflare/d1-backups/${'o'.repeat(26)}/db-1/2020-01-01/notes.jsonl`, 'other reader')
     stubCloudflareForTasks({ tables: ['notes'] })
     const id = await createTask(bed.env, TEST_USER, {
       name: 'D1',
@@ -122,22 +125,63 @@ describe('scheduled tasks', () => {
     })
     const result = await runTaskNow(bed.env, TEST_USER, id)
     expect(result.status).toBe('success')
-    const keys = [...bed.files.objects.keys()].filter((key) => key.startsWith('cloudflare/d1-backups/db-1/'))
-    expect(keys.length).toBe(1)
-    expect(keys[0]!.endsWith('/notes.jsonl')).toBe(true)
-    expect(new TextDecoder().decode(bed.files.objects.get(keys[0]!))).toContain('"title":"A note"')
+    expect(result.detail).toContain('pruned 1 old backup objects')
+    const keys = [...bed.files.objects.keys()].filter((key) => key.startsWith(`${prefix}/`))
+    expect(keys.some((key) => key.endsWith('/notes.jsonl') && key !== `${prefix}/2099-01-01/notes.jsonl`)).toBe(true)
+    expect(keys).not.toContain(`${prefix}/2020-01-01/notes.jsonl`)
+    expect(keys).toContain(`${prefix}/2099-01-01/notes.jsonl`)
+    expect([...bed.files.objects.keys()]).toContain(`cloudflare/d1-backups/${'o'.repeat(26)}/db-1/2020-01-01/notes.jsonl`)
+    const written = keys.find((key) => key !== `${prefix}/2099-01-01/notes.jsonl` && key.endsWith('/notes.jsonl'))
+    expect(new TextDecoder().decode(bed.files.objects.get(written!))).toContain('"title":"A note"')
   })
 
-  it('deletes only R2 objects older than the configured age', async () => {
+  it('stops a D1 backup at the subrequest budget without writing a partial table', async () => {
     const bed = await makeCloudflareBed()
     const { id: accountId } = await seedAccount(bed, TEST_USER)
-    const deleted: string[] = []
-    stubCloudflareForTasks({
-      r2Objects: [
-        { key: 'backup/old', last_modified: '2020-01-01T00:00:00Z' },
-        { key: 'backup/new', last_modified: new Date().toISOString() },
-      ],
-      onDelete: (path) => deleted.push(path),
+    const tables = Array.from({ length: 10 }, (_, index) => `t${String(index).padStart(2, '0')}`)
+    stubCloudflare((url, init) => {
+      if (!url.pathname.endsWith('/query')) return new Response('not found', { status: 404 })
+      const sql = (JSON.parse(String(init?.body ?? '{}')) as { sql?: string }).sql ?? ''
+      if (sql.includes('sqlite_master')) return cfJson([{ results: tables.map((name) => ({ name })) }])
+      if (/OFFSET 5000/.test(sql)) return cfJson([{ results: [] }])
+      return cfJson([{ results: Array.from({ length: 1_000 }, () => ({ id: 1 })) }])
+    })
+    const id = await createTask(bed.env, TEST_USER, {
+      name: 'Many tables',
+      type: 'd1_backup',
+      cron: '0 2 * * *',
+      config: { account_id: accountId, database_id: 'db-1' },
+    })
+    const result = await runTaskNow(bed.env, TEST_USER, id)
+    expect(result.status).toBe('success')
+    expect(result.detail).toContain('budget reached, continues next run')
+    const written = [...bed.files.objects.keys()].filter((key) => key.startsWith(`cloudflare/d1-backups/${TEST_USER}/db-1/`))
+    expect(written.length).toBe(6)
+    expect(written.some((key) => key.includes('/t06.jsonl'))).toBe(false)
+  })
+
+  it('deletes only R2 objects older than the configured age through one bulk call', async () => {
+    const bed = await makeCloudflareBed()
+    const { id: accountId } = await seedAccount(bed, TEST_USER)
+    const deleted: string[][] = []
+    const deletes: string[] = []
+    stubCloudflare((url, init) => {
+      if (url.pathname.endsWith('/objects') && init?.method === 'DELETE') {
+        const keys = JSON.parse(String(init.body ?? '[]')) as string[]
+        deleted.push(keys)
+        deletes.push(url.pathname)
+        return Response.json({ success: true, result: keys.map((key) => ({ key })) })
+      }
+      if (url.pathname.endsWith('/objects')) {
+        return Response.json({
+          success: true,
+          result: [
+            { key: 'backup/old', last_modified: '2020-01-01T00:00:00Z' },
+            { key: 'backup/new', last_modified: new Date().toISOString() },
+          ],
+        })
+      }
+      return new Response('not found', { status: 404 })
     })
     const id = await createTask(bed.env, TEST_USER, {
       name: 'R2',
@@ -148,8 +192,9 @@ describe('scheduled tasks', () => {
     const result = await runTaskNow(bed.env, TEST_USER, id)
     expect(result.status).toBe('success')
     expect(result.detail).toContain('Deleted 1 of 1 selected objects')
-    expect(deleted.length).toBe(1)
-    expect(deleted[0]).toContain('backup%2Fold')
+    expect(deleted).toEqual([['backup/old']])
+    expect(deletes).toHaveLength(1)
+    expect(deletes[0]!.endsWith('/r2/buckets/b/objects')).toBe(true)
   })
 
   it('records a refusal instead of pretending, and one task does not stop the next', async () => {
