@@ -8,6 +8,7 @@
 import { Hono, type Context } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
+import { spendCrossIsolateBudget } from '../lib/cross-isolate-limiter'
 import { readOptionalJson } from '../lib/request'
 import { createMinuteBudget } from '../lib/rate-limit'
 import { MusicStore } from '../music/store'
@@ -17,7 +18,12 @@ import type { MusicRouteDeps } from './music'
 const COMMENT_ID_MAX = 32
 const COMMENT_OFFSET_MAX = 10_000
 const COMMENT_CONTENT_MAX = 500
-const commentWriteBudget = createMinuteBudget(20, 'Too many comment writes. Try again in a minute.')
+const COMMENT_WRITE_LIMIT = 20
+const COMMENT_WRITE_MESSAGE = 'Too many comment writes. Try again in a minute.'
+const COMMENT_LIKE_LIMIT = 60
+const COMMENT_LIKE_MESSAGE = 'Too many comment likes. Try again in a minute.'
+const commentWriteBudget = createMinuteBudget(COMMENT_WRITE_LIMIT, COMMENT_WRITE_MESSAGE)
+const commentLikeBudget = createMinuteBudget(COMMENT_LIKE_LIMIT, COMMENT_LIKE_MESSAGE)
 
 function trackIdOf(c: Context<AppBindings>): string {
   const id = c.req.param('trackId') ?? ''
@@ -69,7 +75,9 @@ export function createMusicCommentsRoutes(deps: MusicRouteDeps): Hono<AppBinding
   })
 
   routes.post('/comments/:trackId', async (c) => {
-    commentWriteBudget(c.get('userId'))
+    const userId = c.get('userId')
+    commentWriteBudget(userId)
+    await spendCrossIsolateBudget(c.env, `music:comment-write:${userId}`, COMMENT_WRITE_LIMIT, COMMENT_WRITE_MESSAGE)
     const track = await trackFor(c)
     const thread = commentThread(track)
     if (!thread) throw ApiError.badRequest('This track has no comment thread')
@@ -96,6 +104,9 @@ export function createMusicCommentsRoutes(deps: MusicRouteDeps): Hono<AppBinding
   })
 
   routes.post('/comments/:trackId/like', async (c) => {
+    const userId = c.get('userId')
+    commentLikeBudget(userId)
+    await spendCrossIsolateBudget(c.env, `music:comment-like:${userId}`, COMMENT_LIKE_LIMIT, COMMENT_LIKE_MESSAGE)
     const track = await trackFor(c)
     const thread = commentThread(track)
     if (!thread) throw ApiError.badRequest('This track has no comment thread')

@@ -9,10 +9,11 @@ import { MusicStore } from '../src/worker/music/store'
 import { errorResponse } from '../src/worker/lib/errors'
 import type { AppBindings, Env } from '../src/worker/env'
 import { createMusicCommentsRoutes } from '../src/worker/routes/music-comments'
-import { testBindings } from './doubles/bindings'
+import { testBindings, testDurableObjectNamespace } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
 
 const USER = 'user-comments'
+let currentUser = USER
 
 const page: MusicCommentPage = {
   hot: [{ id: '1', userId: 'u', nickname: 'N', avatarUrl: '', content: 'hot', createdAt: 1, likedCount: 2, liked: false, ipLocation: '' }],
@@ -31,8 +32,8 @@ function testApp(): Hono<AppBindings> {
   const hono = new Hono<AppBindings>()
   hono.onError((error, c) => errorResponse(c, error))
   hono.use('/api/music/*', async (c, next) => {
-    c.set('userId', USER)
-    c.set('user', { id: USER, username: USER, login: USER, name: USER, avatarUrl: '', role: 'member', createdAt: 0, settingsRaw: '{}' })
+    c.set('userId', currentUser)
+    c.set('user', { id: currentUser, username: currentUser, login: currentUser, name: currentUser, avatarUrl: '', role: 'member', createdAt: 0, settingsRaw: '{}' })
     await next()
   })
   hono.route('/api/music', createMusicCommentsRoutes({
@@ -109,6 +110,34 @@ describe('music comments route', () => {
     const response = await call('POST', `/api/music/comments/${track.id}/like`, { commentId: '3', liked: true })
     expect(response.status).toBe(200)
     expect(provider.likeComment).toHaveBeenCalledWith({ thread: 'R_SO_4_42', commentId: '3', liked: true })
+  })
+
+  it('reports a shared limiter refusal on a comment like with its retry window', async () => {
+    const track = await store.upsertTrack({ provider: 'netease', providerId: '42', title: 'Song' })
+    env = testBindings(env.DB, {
+      MUSIC_SHARE_LIMITER: testDurableObjectNamespace(async () => Response.json({ allowed: false, retryAfter: 17 }, { status: 429 })),
+    })
+    const response = await call('POST', `/api/music/comments/${track.id}/like`, { commentId: '3', liked: true })
+    expect(response.status).toBe(429)
+    expect((await response.json() as { error: { code: string; details?: { retryAfter: number } } }).error)
+      .toMatchObject({ code: 'too_many_attempts', details: { retryAfter: 17 } })
+    expect(provider.likeComment).not.toHaveBeenCalled()
+  })
+
+  it('caps comment likes per account in one minute', async () => {
+    currentUser = 'user-like-cap'
+    const track = await new MusicStore(env.DB, currentUser).upsertTrack({ provider: 'netease', providerId: '42', title: 'Song' })
+    try {
+      for (let index = 0; index < 60; index += 1) {
+        const allowed = await call('POST', `/api/music/comments/${track.id}/like`, { commentId: '3', liked: true })
+        expect(allowed.status).toBe(200)
+      }
+      const blocked = await call('POST', `/api/music/comments/${track.id}/like`, { commentId: '3', liked: true })
+      expect(blocked.status).toBe(429)
+      expect(provider.likeComment).toHaveBeenCalledTimes(60)
+    } finally {
+      currentUser = USER
+    }
   })
 
   it('requires a connected account before posting and never returns its cookie', async () => {

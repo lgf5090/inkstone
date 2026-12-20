@@ -10,7 +10,9 @@ import { Hono } from 'hono'
 import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
+import { spendCrossIsolateBudget } from '../lib/cross-isolate-limiter'
 import { isValidId } from '../lib/id'
+import { createMinuteBudget } from '../lib/rate-limit'
 import {
   assertDeclaredBodySize,
   readBytesWithinLimit,
@@ -28,6 +30,10 @@ import {
   MusicUploadStore,
 } from '../music/upload-store'
 import { normalizeMusicLimit, normalizeMusicPage } from '../music/store'
+
+const UPLOAD_INIT_LIMIT = 30
+const UPLOAD_INIT_MESSAGE = 'Too many uploads started. Try again in a minute.'
+const uploadInitBudget = createMinuteBudget(UPLOAD_INIT_LIMIT, UPLOAD_INIT_MESSAGE)
 
 export const musicUploadRoutes = new Hono<AppBindings>()
 
@@ -50,8 +56,11 @@ musicUploadRoutes.get('/:id', async (c) => {
 })
 
 musicUploadRoutes.post('/', async (c) => {
+  const userId = c.get('userId')
+  uploadInitBudget(userId)
+  await spendCrossIsolateBudget(c.env, `music:upload-init:${userId}`, UPLOAD_INIT_LIMIT, UPLOAD_INIT_MESSAGE)
   const body = await readJson<Record<string, unknown>>(c, MUSIC_LIMITS.uploadInitMaxBytes)
-  const init = await startMusicUpload(c.env, c.get('userId'), {
+  const init = await startMusicUpload(c.env, userId, {
     filename: body.filename,
     mime: body.mime,
     size: body.size,

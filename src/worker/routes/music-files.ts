@@ -14,6 +14,7 @@ import type { AppBindings, Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { contentDisposition } from '../lib/http-range'
 import { readStreamWithinLimit } from '../lib/request'
+import { spendCrossIsolateBudget } from '../lib/cross-isolate-limiter'
 import { createMinuteBudget } from '../lib/rate-limit'
 import { requireAuth } from '../middleware/auth'
 import { MusicStore } from '../music/store'
@@ -45,7 +46,9 @@ const COVER_MIME_BY_EXTENSION: Record<string, string> = {
   avif: 'image/avif',
 }
 const COVER_FETCH_TIMEOUT_MS = 15_000
-const providerCoverBudget = createMinuteBudget(60, 'Too many cover requests. Try again in a minute.')
+const PROVIDER_COVER_LIMIT = 60
+const PROVIDER_COVER_MESSAGE = 'Too many cover requests. Try again in a minute.'
+const providerCoverBudget = createMinuteBudget(PROVIDER_COVER_LIMIT, PROVIDER_COVER_MESSAGE)
 /** Raster formats only: an SVG from a cover host is markup, not a picture this route should relay. */
 const COVER_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'])
 /** Netease's image CDN labels JPEG as `image/jpg`, which is not the registered `image/jpeg` type. */
@@ -214,7 +217,9 @@ async function bodyForMethod(method: string, upstream: Response): Promise<BodyIn
 musicFileRoutes.get('/provider-cover', async (c) => {
   const url = c.req.query('url') ?? ''
   if (!url || url.length > 2_048) throw ApiError.badRequest('A cover address is required')
-  providerCoverBudget(c.get('userId'))
+  const userId = c.get('userId')
+  providerCoverBudget(userId)
+  await spendCrossIsolateBudget(c.env, `music:provider-cover:${userId}`, PROVIDER_COVER_LIMIT, PROVIDER_COVER_MESSAGE)
   return proxiedProviderCoverResponse(url, c.req.raw, c.env.MUSIC_COVER_HOSTS)
 })
 

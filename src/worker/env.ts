@@ -220,7 +220,7 @@ export interface Env {
   /** Icon conversion queue; optional so a deployment without Queues falls back to browser conversion. */
   ICONS_JOBS?: Queue
 
-  /** The cross-isolate public-share counter; optional so a small deployment can omit it. */
+  /** The cross-isolate limiter counter for public playlist links and music write budgets; optional so a small deployment falls back to isolate budgets. */
   MUSIC_SHARE_LIMITER?: DurableObjectNamespace
 
   /** The cross-isolate GitHub request counter; optional, falls back to the isolate-local budget. */

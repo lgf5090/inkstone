@@ -36,6 +36,7 @@ import { newId } from '../lib/id'
 import { encryptMusicMountToken } from '../lib/crypto'
 import { readFormDataWithinLimit, readJson } from '../lib/request'
 import { createMinuteBudget } from '../lib/rate-limit'
+import { spendCrossIsolateBudget } from '../lib/cross-isolate-limiter'
 import { relocateCloudTrack } from '../music/cloud-relocation'
 import { purgeR2Objects, restoreR2Objects, trashR2Objects } from '../music/r2-trash'
 import { MusicDownloadStore } from '../music/download-store'
@@ -96,7 +97,15 @@ const TRANSFER_USER_AGENT = 'Mozilla/5.0 (compatible; Inkstone/1.0; +https://git
 const TRANSFER_REFERER = 'https://music.163.com'
 const UPLOAD_FILENAME_MAX = 180
 const PLAYLIST_ID_MAX = 128
-const moveBudget = createMinuteBudget(60, 'Too many cloud music moves. Try again in a minute.')
+const MOVE_LIMIT = 60
+const MOVE_MESSAGE = 'Too many cloud music moves. Try again in a minute.'
+const TRANSFER_LIMIT = 20
+const TRANSFER_MESSAGE = 'Too many cloud transfers. Try again in a minute.'
+const ALIST_UPLOAD_LIMIT = 20
+const ALIST_UPLOAD_MESSAGE = 'Too many Alist uploads. Try again in a minute.'
+const moveBudget = createMinuteBudget(MOVE_LIMIT, MOVE_MESSAGE)
+const transferBudget = createMinuteBudget(TRANSFER_LIMIT, TRANSFER_MESSAGE)
+const alistUploadBudget = createMinuteBudget(ALIST_UPLOAD_LIMIT, ALIST_UPLOAD_MESSAGE)
 
 export const musicDriveRoutes = new Hono<AppBindings>()
 
@@ -112,7 +121,9 @@ musicDriveRoutes.get('/', async (c) => {
 })
 
 musicDriveRoutes.post('/cloud/move', async (c) => {
-  moveBudget(c.get('userId'))
+  const userId = c.get('userId')
+  moveBudget(userId)
+  await spendCrossIsolateBudget(c.env, `music:drive-move:${userId}`, MOVE_LIMIT, MOVE_MESSAGE)
   const body = await readJson<{ trackId?: unknown; fromPath?: unknown; toPath?: unknown }>(c, 4 * 1024)
   const trackId = typeof body.trackId === 'string' ? body.trackId.trim() : ''
   const fromPath = typeof body.fromPath === 'string' ? body.fromPath : ''
@@ -459,6 +470,9 @@ musicDriveRoutes.post('/imported/:trackId/metadata', async (c) => {
  * track row are one operation; a failed row insert removes the upload that was just written.
  */
 musicDriveRoutes.post('/transfer', async (c) => {
+  const transferUserId = c.get('userId')
+  transferBudget(transferUserId)
+  await spendCrossIsolateBudget(c.env, `music:drive-transfer:${transferUserId}`, TRANSFER_LIMIT, TRANSFER_MESSAGE)
   const body = await readJson<Record<string, unknown>>(c, TRANSFER_BODY_LIMIT)
   const trackId = typeof body.trackId === 'string' && body.trackId.length <= 128 ? body.trackId : ''
   if (!trackId) throw ApiError.badRequest('A track id is required')
@@ -973,6 +987,9 @@ musicDriveRoutes.post('/alist/:id/import', async (c) => {
 })
 
 musicDriveRoutes.put('/alist/:id/upload', async (c) => {
+  const uploadUserId = c.get('userId')
+  alistUploadBudget(uploadUserId)
+  await spendCrossIsolateBudget(c.env, `music:alist-upload:${uploadUserId}`, ALIST_UPLOAD_LIMIT, ALIST_UPLOAD_MESSAGE)
   const dir = normalizeAlistPath(c.req.query('path') ?? '')
   const filename = uploadFilename(c.req.query('name') ?? '')
   const format = formatFromFilename(filename)

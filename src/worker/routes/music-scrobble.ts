@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
+import { spendCrossIsolateBudget } from '../lib/cross-isolate-limiter'
 import { createMinuteBudget } from '../lib/rate-limit'
 import { readJson } from '../lib/request'
 import {
@@ -19,10 +20,18 @@ import {
 } from '../music/scrobble'
 
 const BODY_LIMIT = 8 * 1024
-const accountBudget = createMinuteBudget(20, 'Too many scrobble account changes. Try again in a minute.')
-const authorizationBudget = createMinuteBudget(20, 'Too many Last.fm authorization attempts. Try again in a minute.')
-const eventBudget = createMinuteBudget(300, 'Too many scrobble events. Try again in a minute.')
-const retryBudget = createMinuteBudget(60, 'Too many scrobble retries. Try again in a minute.')
+const ACCOUNT_LIMIT = 20
+const ACCOUNT_MESSAGE = 'Too many scrobble account changes. Try again in a minute.'
+const AUTHORIZATION_LIMIT = 20
+const AUTHORIZATION_MESSAGE = 'Too many Last.fm authorization attempts. Try again in a minute.'
+const EVENT_LIMIT = 300
+const EVENT_MESSAGE = 'Too many scrobble events. Try again in a minute.'
+const RETRY_LIMIT = 60
+const RETRY_MESSAGE = 'Too many scrobble retries. Try again in a minute.'
+const accountBudget = createMinuteBudget(ACCOUNT_LIMIT, ACCOUNT_MESSAGE)
+const authorizationBudget = createMinuteBudget(AUTHORIZATION_LIMIT, AUTHORIZATION_MESSAGE)
+const eventBudget = createMinuteBudget(EVENT_LIMIT, EVENT_MESSAGE)
+const retryBudget = createMinuteBudget(RETRY_LIMIT, RETRY_MESSAGE)
 
 function tokenOf(value: unknown): string {
   const token = typeof value === 'string' ? value.trim() : ''
@@ -55,7 +64,9 @@ musicScrobbleRoutes.get('/', async (c) => {
 })
 
 musicScrobbleRoutes.put('/account', async (c) => {
-  accountBudget(c.get('userId'))
+  const userId = c.get('userId')
+  accountBudget(userId)
+  await spendCrossIsolateBudget(c.env, `music:scrobble-account:${userId}`, ACCOUNT_LIMIT, ACCOUNT_MESSAGE)
   const body = await readJson<Record<string, unknown>>(c, BODY_LIMIT)
   if (body.provider !== 'off' && body.provider !== 'lastfm' && body.provider !== 'listenbrainz') {
     throw ApiError.badRequest('provider must be off, lastfm or listenbrainz')
@@ -81,7 +92,9 @@ musicScrobbleRoutes.put('/account', async (c) => {
 })
 
 musicScrobbleRoutes.post('/lastfm/token', async (c) => {
-  authorizationBudget(c.get('userId'))
+  const userId = c.get('userId')
+  authorizationBudget(userId)
+  await spendCrossIsolateBudget(c.env, `music:scrobble-auth:${userId}`, AUTHORIZATION_LIMIT, AUTHORIZATION_MESSAGE)
   try {
     return c.json(await createLastfmAuthorization(c.env))
   } catch (error) {
@@ -91,7 +104,9 @@ musicScrobbleRoutes.post('/lastfm/token', async (c) => {
 })
 
 musicScrobbleRoutes.post('/lastfm/session', async (c) => {
-  authorizationBudget(c.get('userId'))
+  const userId = c.get('userId')
+  authorizationBudget(userId)
+  await spendCrossIsolateBudget(c.env, `music:scrobble-auth:${userId}`, AUTHORIZATION_LIMIT, AUTHORIZATION_MESSAGE)
   const body = await readJson<Record<string, unknown>>(c, BODY_LIMIT)
   try {
     const sessionKey = await exchangeLastfmSession(c.env, tokenOf(body.token))
@@ -104,14 +119,18 @@ musicScrobbleRoutes.post('/lastfm/session', async (c) => {
 })
 
 musicScrobbleRoutes.post('/events', async (c) => {
-  eventBudget(c.get('userId'))
+  const userId = c.get('userId')
+  eventBudget(userId)
+  await spendCrossIsolateBudget(c.env, `music:scrobble-events:${userId}`, EVENT_LIMIT, EVENT_MESSAGE)
   const body = await readJson<Record<string, unknown>>(c, BODY_LIMIT)
   const input = parseMusicScrobbleEventInput(body)
   return c.json({ event: await enqueueMusicScrobble(c.env, c.get('userId'), input) })
 })
 
 musicScrobbleRoutes.post('/events/:eventId/retry', async (c) => {
-  retryBudget(c.get('userId'))
+  const userId = c.get('userId')
+  retryBudget(userId)
+  await spendCrossIsolateBudget(c.env, `music:scrobble-retry:${userId}`, RETRY_LIMIT, RETRY_MESSAGE)
   const eventId = c.req.param('eventId') ?? ''
   return c.json({ event: await retryMusicScrobble(c.env.DB, c.get('userId'), eventId) })
 })

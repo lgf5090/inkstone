@@ -3,6 +3,7 @@ import { Hono, type Context } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { checkRateLimit, createMinuteBudget } from '../lib/rate-limit'
+import { spendCrossIsolateBudget } from '../lib/cross-isolate-limiter'
 import { readJson } from '../lib/request'
 import { requireAuth } from '../middleware/auth'
 import { MusicStore } from '../music/store'
@@ -18,7 +19,14 @@ import {
 
 const BODY_LIMIT = 8 * 1024
 const USERNAME_PATTERN = /^[a-z0-9_-]{3,32}$/i
-const writeBudget = createMinuteBudget(60, 'Too many collaboration changes. Try again in a minute.')
+const WRITE_LIMIT = 60
+const WRITE_MESSAGE = 'Too many collaboration changes. Try again in a minute.'
+const writeBudget = createMinuteBudget(WRITE_LIMIT, WRITE_MESSAGE)
+
+async function meterWrite(c: Context<AppBindings>, userId: string): Promise<void> {
+  writeBudget(userId)
+  await spendCrossIsolateBudget(c.env, `music:playlist-members:${userId}`, WRITE_LIMIT, WRITE_MESSAGE)
+}
 
 export const musicPlaylistMemberRoutes = new Hono<AppBindings>()
 musicPlaylistMemberRoutes.use('*', requireAuth)
@@ -41,7 +49,7 @@ musicPlaylistMemberRoutes.get('/playlists/:id/members', async (c) => {
 
 musicPlaylistMemberRoutes.post('/playlists/:id/members', async (c) => {
   const ownerId = c.get('userId')
-  writeBudget(ownerId)
+  await meterWrite(c, ownerId)
   const id = playlistId(c.req.param('id'))
   await ownedPlaylist(c, id)
   const body = await readJson<Record<string, unknown>>(c, BODY_LIMIT)
@@ -59,7 +67,7 @@ musicPlaylistMemberRoutes.post('/playlists/:id/members', async (c) => {
 
 musicPlaylistMemberRoutes.delete('/playlists/:id/members/:memberId', async (c) => {
   const ownerId = c.get('userId')
-  writeBudget(ownerId)
+  await meterWrite(c, ownerId)
   const id = playlistId(c.req.param('id'))
   const memberId = playlistId(c.req.param('memberId'))
   await ownedPlaylist(c, id)
@@ -73,7 +81,7 @@ musicPlaylistMemberRoutes.delete('/playlists/:id/members/:memberId', async (c) =
 
 musicPlaylistMemberRoutes.post('/playlist-invitations/:playlistId/response', async (c) => {
   const memberId = c.get('userId')
-  writeBudget(memberId)
+  await meterWrite(c, memberId)
   const id = playlistId(c.req.param('playlistId'))
   const body = await readJson<Record<string, unknown>>(c, BODY_LIMIT)
   if (body.status !== 'accepted' && body.status !== 'declined') {
@@ -87,7 +95,7 @@ musicPlaylistMemberRoutes.post('/playlist-invitations/:playlistId/response', asy
 
 musicPlaylistMemberRoutes.delete('/playlist-invitations/:playlistId', async (c) => {
   const memberId = c.get('userId')
-  writeBudget(memberId)
+  await meterWrite(c, memberId)
   const id = playlistId(c.req.param('playlistId'))
   if (await leavePlaylist(c.env.DB, id, memberId) === 0) throw ApiError.notFound('Membership not found')
   return c.json({ ok: true })

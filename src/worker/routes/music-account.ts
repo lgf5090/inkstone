@@ -11,6 +11,8 @@ import { Hono } from 'hono'
 import type { MusicAccount } from '@shared/music/model'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
+import { spendCrossIsolateBudget } from '../lib/cross-isolate-limiter'
+import { createMinuteBudget } from '../lib/rate-limit'
 import { encryptMusicCookie } from '../lib/crypto'
 import { readJson } from '../lib/request'
 import { MusicStore } from '../music/store'
@@ -20,6 +22,15 @@ import type { MusicRouteDeps } from './music'
 const COOKIE_MAX = 8 * 1024
 const QR_KEY_MAX = 256
 const COOKIE_BODY_LIMIT = 16 * 1024
+const QR_START_LIMIT = 30
+const QR_START_MESSAGE = 'Too many sign-in QR requests. Try again in a minute.'
+const QR_POLL_LIMIT = 60
+const QR_POLL_MESSAGE = 'Too many sign-in status checks. Try again in a minute.'
+const COOKIE_LIMIT = 20
+const COOKIE_MESSAGE = 'Too many account sign-in attempts. Try again in a minute.'
+const qrStartBudget = createMinuteBudget(QR_START_LIMIT, QR_START_MESSAGE)
+const qrPollBudget = createMinuteBudget(QR_POLL_LIMIT, QR_POLL_MESSAGE)
+const cookieBudget = createMinuteBudget(COOKIE_LIMIT, COOKIE_MESSAGE)
 
 function cookieOf(body: Record<string, unknown>): string {
   const value = body.cookie
@@ -42,6 +53,9 @@ export function createMusicAccountRoutes(deps: MusicRouteDeps): Hono<AppBindings
 
   // Static segments first: a QR key route must never be read as an action on the account row.
   routes.post('/netease/qr', async (c) => {
+    const userId = c.get('userId')
+    qrStartBudget(userId)
+    await spendCrossIsolateBudget(c.env, `music:account-qr:${userId}`, QR_START_LIMIT, QR_START_MESSAGE)
     try {
       const provider = await deps.provider(c, { anonymous: true })
       const challenge = await provider.loginQrKey()
@@ -55,6 +69,9 @@ export function createMusicAccountRoutes(deps: MusicRouteDeps): Hono<AppBindings
     const key = (c.req.param('key') ?? '').trim()
     if (!key) throw ApiError.badRequest('A QR key is required')
     if (key.length > QR_KEY_MAX) throw ApiError.badRequest('That QR key is too long')
+    const userId = c.get('userId')
+    qrPollBudget(userId)
+    await spendCrossIsolateBudget(c.env, `music:account-qr-poll:${userId}`, QR_POLL_LIMIT, QR_POLL_MESSAGE)
     try {
       const provider = await deps.provider(c, { anonymous: true })
       const result = await provider.loginQrPoll(key)
@@ -86,6 +103,9 @@ export function createMusicAccountRoutes(deps: MusicRouteDeps): Hono<AppBindings
   })
 
   routes.put('/netease/cookie', async (c) => {
+    const userId = c.get('userId')
+    cookieBudget(userId)
+    await spendCrossIsolateBudget(c.env, `music:account-cookie:${userId}`, COOKIE_LIMIT, COOKIE_MESSAGE)
     const body = await readJson<Record<string, unknown>>(c, COOKIE_BODY_LIMIT)
     const cookie = cookieOf(body)
     try {

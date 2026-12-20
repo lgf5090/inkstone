@@ -43375,7 +43375,6 @@ const allowed = new Map([
   ["src/worker/env.ts", [
     "/** Workers AI binding for semantic search; optional so AI search degrades gracefully. */",
     "/** The per-account download queue; optional so a deployment without R2 can omit it. */",
-    "/** The cross-isolate public-share counter; optional so a small deployment can omit it. */",
     "/**\n   * The VAPID key pair Web Push is signed with, both set as secrets (`wrangler secret put`), never in a\n   * config file. The public half is the base64url of an uncompressed P-256 point and is handed to browsers;\n   * the private half is its JWK and leaves this process only inside a signed claim. With either unset, the\n   * push routes say so instead of pretending a send happened — see `assistant/push.ts`.\n   */",
     "/**\n   * The contact a push service may reach for abuse reports, as a `mailto:` or `https:` value. Optional: a\n   * deployment that leaves it unset signs a claim without a subject.\n   */",
     "/**\n   * Comma-separated bare provider hosts added to CSP `connect-src`, for a deployment whose readers\n   * call an AI endpoint of their own. Optional; blank keeps the built-in preset hosts.\n   */",
@@ -43414,6 +43413,7 @@ const allowed = new Map([
     "/** Cloudflare OAuth client secret. Optional for a public PKCE client; never sent to the browser. */",
     "/** Public origin used for the Cloudflare OAuth callback. Unset uses the request origin. */",
     "/**\n   * Comma-separated bare image hosts the cover proxy may relay in addition to the Netease CDN,\n   * for deployments whose saved tracks or playlists name another public cover host. Optional;\n   * blank leaves only the built-in Netease image hosts.\n   */",
+    "/** The cross-isolate limiter counter for public playlist links and music write budgets; optional so a small deployment falls back to isolate budgets. */",
   ]],
   ["src/worker/folders/store.ts", [
     "/**\n * Every read and write the folder HTTP routes make against D1.\n *\n * The shape follows `notes/store.ts` and `assistant/store.ts`: a store built per request from the\n * account it serves, methods that take already-validated input and hand back rows or the record the\n * route needs to answer with, and nothing in between that knows about HTTP. Two rules hold throughout:\n *  - every statement carries `user_id`, so one account's tree can never be read, moved or deleted\n *    through another's ids. The single exception is the id-collision probe, which answers a\n *    client-supplied id and is only meaningful across accounts;\n *  - a mutation's statements stay in one D1 batch. Folder writes are guarded on `updated_at`, and the\n *    recursive `ancestors`/`descendants` clauses inside them read the same rows they are about to\n *    change, so splitting a batch into sequential runs would let a concurrent move slip between the\n *    depth check and the update and produce a cycle the guard was written to refuse.\n *\n * The hierarchy rules themselves — parent validation, depth, subtree height, the name a new folder\n * gets, where a reordered folder lands — stay with the route, because they are decisions about the\n * request, and the errors they raise belong to the response.\n */",
@@ -43570,6 +43570,11 @@ const allowed = new Map([
     "/** The bounded buffer required by external drivers that cannot sign or slice a streaming body. */",
     "// Node-based route tests do not expose Cloudflare's FixedLengthStream. The validating stream is",
     "// equivalent for those consumers; Workers always take the native branch above so R2 knows length.",
+  ]],
+  ["src/worker/lib/cross-isolate-limiter.ts", [
+    "/**\n * Deployment-wide rate budgets backed by a Durable Object.\n *\n * Every isolate keeps its own in-memory minute budget as the cheap first brake, but one deployment\n * can run many isolates at once, so the same limit would otherwise multiply by the isolate count.\n * The shared limiter counts each spend in a Durable Object bucket keyed by the caller and scope,\n * and keys are sharded so a hot caller cannot serialize every other caller in the deployment. A\n * deployment without the limiter binding, or a limiter call that fails, answers `null` and the\n * caller keeps its isolate budget as the fallback.\n */",
+    "/** Spends one unit in the shared counter; `null` means no shared limiter answered. */",
+    "/** Spends one unit of a shared window; a refusal throws the same 429 shape as the local budget. */",
   ]],
   ["src/worker/lib/crypto.ts", [
     "/**\n   * The default sentence is about the one thing only the operator can fix: no binding at all. A caller\n   * that got an answer and did not like it passes its own sentence instead — a refusal and an absent\n   * binding are different failures, and reporting a refusal as \"the binding is missing\" sends whoever\n   * reads it looking in the wrong place. Neither message carries the value that was being stored.\n   */",
@@ -51277,6 +51282,11 @@ const allowed = new Map([
   ["tests/credential-revocation.test.ts", [
     "// `revokeGrant(id, userId)` is a two-argument call; typing the fake that way is what lets the",
     "// assertion below read the grant id out of the recorded call.",
+  ]],
+  ["tests/cross-isolate-limiter.test.ts", [
+    "// One state for every shard: the limiter's storage buckets are keyed by the meter key, so",
+    "// requests for the same key meet the same counter whatever shard name routes them here.",
+    "// Another key is a different bucket.",
   ]],
   ["tests/custom-accent-contrast.test.ts", [
     "/**\n * A reader's own colour, still readable.\n *\n * `deriveCustomAccent` walks the accent it was handed until it carries text, and the floor it has to clear is\n * the one `AGENTS.md` rule 13 sets. This measures the derived tokens the same way\n * `tests/accent-on-soft-contrast.test.ts` measures the seven shipped accents — the on-soft colour against the\n * accent's own wash on every surface, the on-accent colour against the accent and its hover step — so the\n * custom accent and the named ones are held to one standard and not two.\n */",
