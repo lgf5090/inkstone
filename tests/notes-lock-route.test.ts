@@ -4,6 +4,7 @@ import { Hono } from 'hono'
 import type { ExecutionContext } from 'hono'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { SCHEMA_MIGRATIONS, SCHEMA_STATEMENTS } from '../src/worker/db/schema'
+import { tagSelectQuery } from '../src/worker/db/rows'
 import { notesRoutes } from '../src/worker/routes/notes'
 import { SearchStore } from '../src/worker/search/store'
 import { emptyParsedQuery } from '../src/shared/search-query'
@@ -60,6 +61,13 @@ function seedNote(): void {
     `INSERT INTO fts_index_queue (user_id, note_id, kind, created_at) VALUES (?, 'n1', 'upsert', 1)`,
   ).run(USER)
   sqlite.prepare(`INSERT INTO notes_fts (note_id, user_id, title, body) VALUES ('n1', ?, 'Secret title', 'visible body')`).run(USER)
+  sqlite.prepare(`INSERT INTO tags (id, user_id, name, is_manual, created_at) VALUES ('tag-secret', ?, 'secret-tag', 0, 1)`).run(USER)
+  sqlite.prepare(`INSERT INTO tags (id, user_id, name, is_manual, created_at) VALUES ('tag-manual', ?, 'manual-tag', 1, 1)`).run(USER)
+  sqlite.prepare(`INSERT INTO note_tags (note_id, tag_id) VALUES ('n1', 'tag-secret'), ('n1', 'tag-manual')`).run()
+  sqlite.prepare(`INSERT INTO note_properties (user_id, note_id, key, key_key, ordinal, kind, is_array, value_text)
+    VALUES (?, 'n1', 'status', 'status', 0, 'text', 0, 'active')`).run(USER)
+  sqlite.prepare(`INSERT INTO note_task_reminders (user_id, id, note_id, line_number, title, due_day, completed, updated_at)
+    VALUES (?, 'reminder-1', 'n1', 1, 'Pay rent', '2026-12-31', 0, 1)`).run(USER)
 }
 
 async function patch(body: Record<string, unknown>): Promise<Response> {
@@ -114,6 +122,22 @@ describe('a sealed note writes only ciphertext', () => {
     expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM fts_index_queue WHERE note_id = 'n1'`).get()).toMatchObject({ n: 0 })
     expect(sqlite.prepare(`SELECT is_enabled AS enabled FROM shares WHERE note_id = 'n1'`).get()).toMatchObject({ enabled: 0 })
     expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM notes_fts WHERE note_id = 'n1'`).get()).toMatchObject({ n: 0 })
+    expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM note_tags WHERE note_id = 'n1'`).get()).toMatchObject({ n: 0 })
+    expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM note_properties WHERE note_id = 'n1'`).get()).toMatchObject({ n: 0 })
+    expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM note_task_reminders WHERE note_id = 'n1'`).get()).toMatchObject({ n: 0 })
+    // The auto tag derived from this note lost its last reference and goes; a manual tag stays.
+    expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM tags WHERE id = 'tag-secret'`).get()).toMatchObject({ n: 0 })
+    expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM tags WHERE id = 'tag-manual'`).get()).toMatchObject({ n: 1 })
+  })
+
+  it('keeps tag listings blind to a locked note even when a stale tag link survives', () => {
+    sqlite.prepare(`UPDATE notes SET is_encrypted = 1, deleted_at = NULL, is_archived = 0 WHERE id = 'n1'`).run()
+    const rows = (sqlite.prepare(`${tagSelectQuery('t.user_id = ?1')} ORDER BY t.name`).all(USER) as Array<Record<string, unknown>>)
+      .map((row) => ({ id: row.id, name: row.name, note_count: row.note_count }))
+    expect(rows).toEqual([
+      { id: 'tag-manual', name: 'manual-tag', note_count: 0 },
+      { id: 'tag-secret', name: 'secret-tag', note_count: 0 },
+    ])
   })
 
   it('rolls the lock and every plaintext projection back together when the batch fails', async () => {

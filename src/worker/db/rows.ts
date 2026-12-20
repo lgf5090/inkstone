@@ -194,11 +194,13 @@ const TAG_SELECT_COLUMNS = `t.id, t.name, t.color, t.is_pinned, t.created_at,
   COUNT(n.id) AS note_count`
 
 export function tagSelectQuery(whereClause: string): string {
+  // Locked (sealed) notes contribute nothing to tag names or counts: the tag rows were derived
+  // from plaintext, so keeping them in a listing would leak what the lock is meant to hide.
   return `SELECT ${TAG_SELECT_COLUMNS}
     FROM tags t
     LEFT JOIN note_tags nt ON nt.tag_id = t.id
     LEFT JOIN notes n ON n.id = nt.note_id AND n.user_id = t.user_id
-      AND n.deleted_at IS NULL AND n.is_archived = 0
+      AND n.deleted_at IS NULL AND n.is_archived = 0 AND n.is_encrypted = 0
    WHERE ${whereClause}
    GROUP BY t.id, t.name, t.color, t.is_pinned, t.created_at`
 }

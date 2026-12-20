@@ -894,6 +894,18 @@ export class NotesStore {
         guarded(`UPDATE shares SET is_enabled = 0 WHERE user_id = ?1 AND note_id = ?2`, [this.userId, id]),
         guarded(`UPDATE blog_pages SET published_at = NULL WHERE user_id = ?1 AND note_id = ?2`, [this.userId, id]),
         guarded(`UPDATE blog_posts SET status = 'withdrawn' WHERE user_id = ?1 AND note_id = ?2`, [this.userId, id]),
+        // Tags, frontmatter properties and task reminders were all derived from the plaintext;
+        // leaving them behind would keep tag names and due dates readable after the body is sealed.
+        guarded(`DELETE FROM note_tags WHERE note_id = ?1 AND EXISTS (
+          SELECT 1 FROM tags t WHERE t.id = note_tags.tag_id AND t.user_id = ?2
+        )`, [id, this.userId]),
+        guarded(`DELETE FROM note_properties WHERE user_id = ?1 AND note_id = ?2`, [this.userId, id]),
+        guarded(`DELETE FROM note_task_reminders WHERE user_id = ?1 AND note_id = ?2`, [this.userId, id]),
+        this.db.prepare(
+          `DELETE FROM tags WHERE user_id = ?1 AND is_manual = 0
+             AND ${shiftSqlPlaceholders(mutationGuard, 1)}
+             AND NOT EXISTS (SELECT 1 FROM note_tags WHERE tag_id = tags.id)`,
+        ).bind(this.userId, ...mutationValues),
       )
       if (this.ftsEnabled) {
         statements.push(guarded(`DELETE FROM notes_fts WHERE ${FTS_NOTE_MATCH_SQL} AND user_id = ?2`, [id, this.userId]))

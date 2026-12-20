@@ -1217,7 +1217,7 @@ async function loadTagOrNull(db: D1Database, userId: string, id: string) {
   const row = await db.prepare(
     `SELECT t.id, t.name, t.color, t.is_manual,
        (SELECT COUNT(*) FROM note_tags nt JOIN notes n ON n.id = nt.note_id
-         WHERE nt.tag_id = t.id AND n.user_id = t.user_id AND n.deleted_at IS NULL) AS note_count
+         WHERE nt.tag_id = t.id AND n.user_id = t.user_id AND n.deleted_at IS NULL AND n.is_encrypted = 0) AS note_count
        FROM tags t WHERE t.id = ?1 AND t.user_id = ?2`,
   ).bind(id, userId).first<{
     id: string
