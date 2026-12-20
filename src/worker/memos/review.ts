@@ -97,6 +97,14 @@ export async function getMemoReview(
     )
     .bind(userId, start, end, limit)
     .all<MemoRow>()
+  const todayTotal = await db
+    .prepare(
+      `SELECT COUNT(*) AS count FROM memos_items i
+        WHERE i.user_id = ?1 AND i.state = 'normal' AND i.parent_id IS NULL AND i.deleted_at IS NULL
+          AND i.created_at >= ?2 AND i.created_at < ?3`,
+    )
+    .bind(userId, start, end)
+    .first<{ count: number }>()
   const rows = [...todayRows]
   if (rows.length < limit) {
     const { results: older } = await db
@@ -114,7 +122,7 @@ export async function getMemoReview(
     items: await hydrateMemos(db, userId, rows),
     nextCursor: null,
     date: dayKey(today),
-    todayCount: todayRows.length,
+    todayCount: todayTotal?.count ?? todayRows.length,
   }
 }
 
