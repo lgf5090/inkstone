@@ -184,9 +184,11 @@ async function renderShell(
     `<meta name="robots" content="noindex, nofollow" />`,
   ].filter(Boolean).join('\n    ')
 
-  const html = (await shell.text())
-    .replace(/<title>[\s\S]*?<\/title>/i, '')
-    .replace('</head>', `    ${meta}\n  </head>`)
+  const shellHtml = (await shell.text()).replace(/<title>[\s\S]*?<\/title>/i, '')
+  const headEnd = shellHtml.indexOf('</head>')
+  const html = headEnd < 0
+    ? shellHtml
+    : `${shellHtml.slice(0, headEnd)}    ${meta}\n  ${shellHtml.slice(headEnd)}`
   return c.html(html, 200, { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' })
 }
 
