@@ -14,6 +14,7 @@ import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
 import { parseMusicAddress, type MusicPage } from './music-address'
 import { LoadingBlock } from '../../components/feedback'
+import './pages/music-pages.css'
 
 const AlbumPage = lazy(() => import('./pages/AlbumPage').then((module) => ({ default: module.AlbumPage })))
 const ArtistPage = lazy(() => import('./pages/ArtistPage').then((module) => ({ default: module.ArtistPage })))
