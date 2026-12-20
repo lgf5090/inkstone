@@ -17,6 +17,7 @@ import {
 import { MUSIC_QUALITIES, type MusicQuality, type MusicTrack } from '@shared/music/model'
 import { assertRelayableEndpoint, isBlockedTarget } from '@shared/ai-proxy-guard'
 import type { Env } from '../env'
+import { sha256Hex } from '../lib/encoding'
 import { ApiError } from '../lib/errors'
 import { contentDisposition, parseByteRange } from '../lib/http-range'
 import { MusicProviderError, type MusicProvider, type MusicStreamSource } from './providers/types'
@@ -39,6 +40,9 @@ const streamSourceCache = new Map<string, { source: MusicStreamSource; storedAt:
 const streamSourcePending = new Map<string, Promise<MusicStreamSource | null>>()
 const UPSTREAM_USER_AGENT = 'Mozilla/5.0 (compatible; Inkstone/1.0; +https://github.com/shuaiplus/inkstone)'
 const UPSTREAM_REFERER = 'https://music.163.com'
+/** Official online streams may live five minutes in the browser's private cache. */
+const ONLINE_STREAM_CACHE_CONTROL = 'private, max-age=300'
+const ONLINE_STREAM_NO_STORE = 'private, no-store'
 
 /**
  * The hosts the Netease player URLs and cover URLs use. A source address outside this list is
@@ -192,6 +196,35 @@ async function serveOnlineTrack(
     if (cacheKey) forgetSources(cacheKey)
     source = await nextSource()
   }
+  // A short private cache lets a reload or a replayed track come from the browser cache or a cheap
+  // 304 without fetching the media again. Custom resolver URLs and free-trial previews stay
+  // uncached: a resolver URL may carry its own credentials, a preview must not outlive the
+  // account's entitlement, and a download always answers no-store so the saved file is fresh.
+  const cacheable = !custom && !source.freeTrial && new URL(request.url).searchParams.get('download') !== '1'
+  const entityTag = cacheable
+    ? `"${(await sha256Hex([
+        track.id,
+        track.format,
+        quality,
+        source.level,
+        source.quality,
+        source.bitrate ?? '',
+        track.size ?? '',
+      ].join('|'))).slice(0, 32)}"`
+    : null
+  if (entityTag) {
+    const ifNoneMatch = request.headers.get('if-none-match')
+    if (ifNoneMatch && ifNoneMatch.split(',').some((tag) => tag.trim() === entityTag)) {
+      const headers = new Headers({
+        'Cache-Control': ONLINE_STREAM_CACHE_CONTROL,
+        'ETag': entityTag,
+        'Accept-Ranges': 'bytes',
+        'X-Content-Type-Options': 'nosniff',
+      })
+      applyStreamSourceHeaders(headers, source)
+      return new Response(null, { status: 304, headers })
+    }
+  }
   const fetchSource = custom ? fetchRelayableMusicSource : fetchAllowedMusicUrl
 
   let upstream: Response
@@ -240,7 +273,7 @@ async function serveOnlineTrack(
     const headers = new Headers({
       'Accept-Ranges': 'bytes',
       'Content-Range': upstream.headers.get('content-range') ?? 'bytes */*',
-      'Cache-Control': 'private, no-store',
+      'Cache-Control': ONLINE_STREAM_NO_STORE,
       'X-Content-Type-Options': 'nosniff',
     })
     return new Response(null, { status: 416, headers })
@@ -253,21 +286,27 @@ async function serveOnlineTrack(
 
   const contentType = upstreamMediaType(upstream, track)
   const headers = baseStreamHeaders(contentType, track)
-  headers.set('Cache-Control', 'private, no-store')
-  headers.set('X-Music-Free-Trial', source.freeTrial ? '1' : '0')
-  headers.set('X-Music-Quality', source.level || source.quality)
-  headers.set('X-Music-Gain', String(source.gain))
-  headers.set('X-Music-Peak', String(source.peak))
+  headers.set('Cache-Control', cacheable ? ONLINE_STREAM_CACHE_CONTROL : ONLINE_STREAM_NO_STORE)
+  applyStreamSourceHeaders(headers, source)
   copyHeader(upstream, headers, 'content-length')
   copyHeader(upstream, headers, 'content-range')
-  copyHeader(upstream, headers, 'etag')
   copyHeader(upstream, headers, 'last-modified')
+  if (entityTag) headers.set('ETag', entityTag)
+  else copyHeader(upstream, headers, 'etag')
   headers.set('Accept-Ranges', 'bytes')
 
   return new Response(await bodyForMethod(method, upstream), {
     status: upstream.status,
     headers,
   })
+}
+
+/** The source metadata every online answer carries, body or 304 alike. */
+function applyStreamSourceHeaders(headers: Headers, source: MusicStreamSource): void {
+  headers.set('X-Music-Free-Trial', source.freeTrial ? '1' : '0')
+  headers.set('X-Music-Quality', source.level || source.quality)
+  headers.set('X-Music-Gain', String(source.gain))
+  headers.set('X-Music-Peak', String(source.peak))
 }
 
 /** A HEAD answer has no body; cancel the upstream transfer instead of letting it run to completion. */

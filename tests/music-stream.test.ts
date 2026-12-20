@@ -116,6 +116,9 @@ describe('online music stream', () => {
     expect(first.headers.get('x-music-gain')).toBe('3.2')
     expect(first.headers.get('x-music-peak')).toBe('0.9')
     expect(new Uint8Array(await first.arrayBuffer())).toEqual(AUDIO.slice(0, 4))
+    expect(first.headers.get('cache-control')).toBe('private, max-age=300')
+    const etag = first.headers.get('etag')
+    expect(etag).toMatch(/^"[a-f0-9]{32}"$/)
 
     const second = await app.fetch(new Request(
       `http://localhost/api/music/media/stream/${track.id}`,
@@ -127,6 +130,16 @@ describe('online music stream', () => {
     expect(ranges).toEqual(['bytes=0-3', 'bytes=4-9'])
     expect(providerMock.options).toMatchObject({ spendBudget: false })
 
+    const revalidated = await app.fetch(new Request(
+      `http://localhost/api/music/media/stream/${track.id}`,
+      { headers: { 'if-none-match': etag! } },
+    ), env)
+    expect(revalidated.status).toBe(304)
+    expect(revalidated.headers.get('cache-control')).toBe('private, max-age=300')
+    expect(revalidated.headers.get('etag')).toBe(etag)
+    expect(revalidated.headers.get('x-music-quality')).toBe('hires')
+    expect(ranges).toEqual(['bytes=0-3', 'bytes=4-9'])
+
     const download = await app.fetch(new Request(
       `http://localhost/api/music/media/stream/${track.id}?download=1`,
       { headers: { range: 'bytes=0-9' } },
@@ -137,6 +150,37 @@ describe('online music stream', () => {
     expect(download.headers.get('cache-control')).toBe('private, no-store')
     expect(new Uint8Array(await download.arrayBuffer())).toEqual(AUDIO)
     expect(stream).toHaveBeenCalledTimes(1)
+    expect(download.headers.get('cache-control')).toBe('private, no-store')
+  })
+
+  it('keeps a free-trial preview out of the browser cache', async () => {
+    const source: MusicStreamSource = {
+      url: SOURCE_URL,
+      expiresAt: Date.now() + 10 * 60_000,
+      format: 'mp3',
+      bitrate: 128_000,
+      size: AUDIO.byteLength,
+      quality: 'standard',
+      level: 'standard',
+      gain: 0,
+      peak: 0,
+      freeTrial: true,
+    }
+    providerMock.provider = { id: 'netease', stream: vi.fn(async () => source) } as unknown as MusicProvider
+    const track = await new MusicStore(db, USER).upsertTrack({
+      provider: 'netease', providerId: '44', title: 'Trial', format: 'mp3', size: AUDIO.byteLength,
+    })
+    vi.stubGlobal('fetch', async () => new Response(AUDIO, {
+      status: 200,
+      headers: { 'content-type': 'audio/mpeg', 'content-length': String(AUDIO.byteLength), 'etag': '"upstream"' },
+    }))
+    const response = await app.fetch(new Request(
+      `http://localhost/api/music/media/stream/${track.id}`,
+      { headers: { 'if-none-match': '"upstream"' } },
+    ), env)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('private, no-store')
+    expect(response.headers.get('x-music-free-trial')).toBe('1')
   })
 
   it('caches a custom resolver answer across repeated range requests', async () => {
@@ -186,6 +230,8 @@ describe('online music stream', () => {
         { headers: { range } },
       ), env)
       expect(response.status).toBe(206)
+      expect(response.headers.get('cache-control')).toBe('private, no-store')
+      expect(response.headers.get('etag')).toBeNull()
       await response.arrayBuffer()
     }
     expect(resolverCalls).toBe(1)

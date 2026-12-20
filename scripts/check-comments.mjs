@@ -44423,6 +44423,8 @@ const allowed = new Map([
     "// is the only change that keeps the browser from blocking the mixed content.",
     "// The response is being discarded; a body that refuses to cancel is dropped with it.",
     "/** The browser can fetch the CDN itself when this deployment's egress cannot. */",
+    "/** Official online streams may live five minutes in the browser's private cache. */",
+    "/** The source metadata every online answer carries, body or 304 alike. */",
   ]],
   ["src/worker/music/upload-store.ts", [
     "/** How many parts a declared size needs; small files are one part. */",
