@@ -293,7 +293,7 @@ export async function inknoteAssetIsReferenced(
 }
 
 /** The set of asset ids the account still references outside `inknote_assets`. */
-async function referencedAssetIds(env: Env, userId: string): Promise<Set<string>> {
+export async function referencedAssetIds(env: Env, userId: string): Promise<Set<string>> {
   const db = env.DB
   const ids = new Set<string>()
   const add = (value: unknown): void => {

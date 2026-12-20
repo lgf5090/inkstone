@@ -313,6 +313,38 @@ describe('inknote snapshots', () => {
     expect(bucket.objects.has(timelineKey)).toBe(false)
   })
 
+  it('scans the account asset references once when purging a note with many assets', async () => {
+    insertSubject(ALICE, SUBJECT)
+    insertNotebook(ALICE, NOTEBOOK, SUBJECT)
+    insertNote(ALICE, NOTE, NOTEBOOK, 'Many assets')
+    for (let index = 0; index < 12; index++) {
+      sqlite.prepare(
+        `INSERT INTO inknote_assets (
+           user_id, id, note_id, page_id, kind, filename, mime, size, sha256,
+           object_key, width, height, storage, created_at
+         ) VALUES (?, ?, ?, NULL, 'image', 'a.png', 'image/png', 10, 'hash', ?, 1, 1, 'r2', 1)`,
+      ).run(ALICE, id(600 + index), NOTE, `inknote/images/${ALICE}/${id(600 + index)}.png`)
+    }
+    const db = makeD1(sqlite)
+    const scans: string[] = []
+    env = testBindings(new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === 'prepare') {
+          return (sql: string) => {
+            if (/FROM inknote_page_asset_refs/i.test(sql) && !/asset_id\s*=\s*\?2/i.test(sql)) scans.push(sql)
+            return target.prepare(sql)
+          }
+        }
+        const value = Reflect.get(target, prop, receiver)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    }), { FILES: bucket })
+
+    expect((await send('DELETE', `/notes/${NOTE}/purge`)).status).toBe(200)
+    expect(scans).toHaveLength(1)
+    expect(count('SELECT COUNT(*) AS n FROM inknote_assets WHERE user_id = ?', ALICE)).toBe(0)
+  })
+
   it('restores every table in batches and keeps asset rows', async () => {
     library()
     for (let index = 1; index < 120; index++) {

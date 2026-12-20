@@ -26,7 +26,7 @@ import { ApiError } from '../lib/errors'
 import { isValidId, newId } from '../lib/id'
 import { acquireLease } from '../lib/lease'
 import { selectAttachmentStorage } from '../attachments/backend'
-import { drainInknoteCleanup, inknoteAssetIsReferenced, inknoteAssetKeysByNote } from './assets'
+import { drainInknoteCleanup, inknoteAssetKeysByNote, referencedAssetIds } from './assets'
 import {
   createInknoteNoteVersion,
   deleteInknoteNoteVersion,
@@ -679,8 +679,9 @@ export class InknoteStore {
         this.db.prepare(`INSERT OR IGNORE INTO inknote_cleanup (user_id, object_key, storage, created_at) VALUES (?1, ?2, 'r2', ?3)`).bind(this.userId, row.timeline_key, now),
       )
     }
+    const referenced = assets.length ? await referencedAssetIds(env, this.userId) : new Set<string>()
     for (const asset of assets) {
-      if (await inknoteAssetIsReferenced(env, this.userId, asset.id)) continue
+      if (referenced.has(asset.id)) continue
       cleanup.push(
         this.db.prepare(`DELETE FROM inknote_assets WHERE user_id = ?1 AND id = ?2`).bind(this.userId, asset.id),
         this.db.prepare(`INSERT OR IGNORE INTO inknote_cleanup (user_id, object_key, storage, created_at) VALUES (?1, ?2, ?3, ?4)`).bind(this.userId, asset.objectKey, asset.storage, now),
