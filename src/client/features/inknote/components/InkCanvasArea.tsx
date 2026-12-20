@@ -16,6 +16,7 @@ import { Slider } from '../../../components/form'
 import { ColorWellField } from '../../../components/color-field'
 import { prompt } from '../../../components/overlay'
 import { detectInknoteText } from '../../../lib/inknote/text-detector'
+import { scaledCornerPoint } from '../../../lib/inknote/document-ops'
 import { InknoteEngineImpl, type InknoteEngineApi, type InknoteEngineHostExtras } from '../engine/inknote-engine'
 import { renderPageToCanvas } from '../engine/renderer'
 import { shareOrDownload } from '../../../lib/inknote/share'
@@ -522,9 +523,7 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
       const box = engine.selectionBox()
       if (!box) return
       const factor = key === '-' ? 1 / KEYBOARD_SCALE_FACTOR : KEYBOARD_SCALE_FACTOR
-      const width = box.w * factor
-      const height = box.h * factor
-      engine.scaleSelection('se', { x: box.x + (box.w + width) / 2, y: box.y + (box.h + height) / 2 })
+      engine.scaleSelection('se', scaledCornerPoint(box, 'se', factor))
     }
   }
 
