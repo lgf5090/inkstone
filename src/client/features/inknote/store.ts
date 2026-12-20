@@ -230,7 +230,10 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
   async function persistNow(noteId: string, pageId: string): Promise<boolean> {
     const { pages } = get()
     const page = pages.find((entry) => entry.id === pageId)
-    if (!page) return false
+    // Nothing left to save: the page was deleted, or the open note changed while an earlier failed
+    // save was still marked dirty (its draft already lives under the old note id). Treat this as a
+    // successful no-op instead of reporting a failure for the note that is now open.
+    if (!page) return true
     set({ saveState: 'saving', saveError: null })
     try {
       const content = serializePageContent(page.content)
@@ -723,6 +726,10 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
       const library = get().library
       const target = notebookId ?? library?.notebooks[0]?.id
       if (!target) { set({ error: 'Create a notebook first' }); return null }
+      // Open notes must land on disk before the state switches to another note: a pending debounce
+      // timer or an in-flight save would otherwise resolve against the new note id and drop the edit.
+      await get().saveAll()
+      dirtyPages.clear()
       try {
         const settings = library?.settings
         const size = settings?.defaultPageSize === 'wide' ? { pageWidth: 1056, pageHeight: 816 } : {}
@@ -741,6 +748,11 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
           tabs: [response.note.id, ...state.tabs].slice(0, 20),
           contentVersion: state.contentVersion + 1,
           saveState: 'saved',
+          saveError: null,
+          conflicts: {},
+          drafts: {},
+          undoStack: [],
+          redoStack: [],
         }))
         await Promise.all([cacheCurrentNote(), cacheCurrentLibrary()]).catch((error) => {
           console.warn('[inkstone] Could not cache the new Inknote note:', error)
@@ -840,6 +852,10 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     },
 
     async duplicateNote(id) {
+      // The server copies what is stored; flushing first both preserves pending edits of the open
+      // note and guarantees the duplicate includes the very latest stroke.
+      await get().saveAll()
+      dirtyPages.clear()
       const response = await inknoteApi.duplicateNote(id)
       set((state) => ({
         library: state.library ? { ...state.library, notes: [response.note, ...state.library.notes] } : state.library,
@@ -849,6 +865,12 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
         activePageIndex: 0,
         tabs: [response.note.id, ...state.tabs].slice(0, 20),
         contentVersion: state.contentVersion + 1,
+        saveState: 'saved',
+        saveError: null,
+        conflicts: {},
+        drafts: {},
+        undoStack: [],
+        redoStack: [],
       }))
       await Promise.all([cacheCurrentNote(), cacheCurrentLibrary()]).catch((error) => {
         console.warn('[inkstone] Could not cache the duplicated Inknote note:', error)

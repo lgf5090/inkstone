@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   settings: vi.fn(),
   templates: vi.fn(),
   saveSettings: vi.fn(),
+  createNote: vi.fn(),
+  duplicateNote: vi.fn(),
 }))
 
 vi.mock('./api', () => ({
@@ -27,6 +29,8 @@ vi.mock('./api', () => ({
     settings: mocks.settings,
     templates: mocks.templates,
     saveSettings: mocks.saveSettings,
+    createNote: mocks.createNote,
+    duplicateNote: mocks.duplicateNote,
   },
 }))
 
@@ -242,5 +246,40 @@ describe('page saving', () => {
     expect(raw).not.toBeNull()
     expect(JSON.parse(raw!)).toMatchObject({ offline: true })
     expect(serializePageContent(store.getState().pages[0]!.content)).toBe(JSON.parse(raw!).content)
+  })
+
+  it('flushes unsaved edits of the open note before creating a new note', async () => {
+    const store = await loaded()
+    const created = { ...note(), id: 'n2', notebookId: 'b1' }
+    mocks.createNote.mockResolvedValue({ note: created, pages: [page('p3', 0)] })
+    store.getState().pages[0]!.content.texts.push({
+      id: 't1', x: 0, y: 0, w: 0.5, h: 0.1, text: 'last stroke', fontSize: 26, color: '#1e293b',
+      align: 'left', bold: false, italic: false, underline: false, hl: null, lh: 1.3, list: null,
+    })
+    store.getState().touchPage()
+    await store.getState().createNote('b1', 'New note')
+    expect(mocks.savePage).toHaveBeenCalledTimes(1)
+    expect(mocks.savePage.mock.calls[0]![0]).toBe('n1')
+    expect(mocks.savePage.mock.calls[0]![1]).toBe('p1')
+    expect(mocks.savePage.mock.calls[0]![2]).toContain('last stroke')
+    expect(mocks.savePage.mock.invocationCallOrder[0]!).toBeLessThan(mocks.createNote.mock.invocationCallOrder[0]!)
+    expect(store.getState().note?.id).toBe('n2')
+    expect(store.getState().saveState).toBe('saved')
+    // Nothing left over from the previous note should be saved against the new note id.
+    await store.getState().saveAll()
+    expect(mocks.savePage).toHaveBeenCalledTimes(1)
+  })
+
+  it('flushes unsaved edits before duplicating the open note', async () => {
+    const store = await loaded()
+    const copy = { ...note(), id: 'n3' }
+    mocks.duplicateNote.mockResolvedValue({ note: copy, pages: [page('p4', 0)] })
+    store.getState().touchPage()
+    await store.getState().duplicateNote('n1')
+    expect(mocks.savePage).toHaveBeenCalledTimes(1)
+    expect(mocks.savePage.mock.invocationCallOrder[0]!).toBeLessThan(mocks.duplicateNote.mock.invocationCallOrder[0]!)
+    expect(store.getState().note?.id).toBe('n3')
+    await store.getState().saveAll()
+    expect(mocks.savePage).toHaveBeenCalledTimes(1)
   })
 })
