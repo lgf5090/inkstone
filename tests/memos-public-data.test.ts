@@ -502,3 +502,14 @@ describe('public share page', () => {
     })
   })
 })
+
+describe('public memo rate limiting', () => {
+  it('rejects requests over the per-address public budget', async () => {
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      const response = await request('/explore')
+      expect(response.status).toBe(200)
+    }
+    const blocked = await request('/explore')
+    expect(blocked.status).toBe(429)
+  })
+})

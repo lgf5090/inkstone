@@ -152,6 +152,7 @@ describe('memo file access', () => {
       const response = await request(`/api/memos/files/${id(n)}`, { headers: viewer(ALICE) })
       expect(response.status).toBe(200)
       expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+      expect(response.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox")
       expect(response.headers.get('cache-control')).toBe(PRIVATE_CACHE)
     }
     await expectBody(await request(`/api/memos/files/${id(11)}`, { headers: viewer(ALICE) }), privateBytes)

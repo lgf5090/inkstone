@@ -2,13 +2,24 @@ import { Hono, type Context } from 'hono'
 import { MEMO_PUBLIC_PAGE_SIZE } from '@shared/memos/constants'
 import type { AppBindings } from '../../env'
 import { ApiError } from '../../lib/errors'
-import { clampInt } from '../../lib/request'
+import { clampInt, requestClientIp } from '../../lib/request'
+import { assertAttemptBudget, consumeAttemptBudget } from '../../lib/throttle'
 import {
   MEMO_PUBLIC_MAX_PAGE_SIZE,
   getPublicMemo,
   getSharedMemo,
   listPublicMemos,
 } from '../../memos/public'
+
+const PUBLIC_MEMO_IP_BUDGET = { maxAttempts: 120, windowMs: 60_000 }
+
+async function throttlePublicMemoRead(c: Context<AppBindings>): Promise<void> {
+  const ip = requestClientIp(c)
+  await assertAttemptBudget(() => consumeAttemptBudget(c.env.DB, [{
+    key: `memos-public:ip:${ip}`,
+    ...PUBLIC_MEMO_IP_BUDGET,
+  }]), 'Too many public memo requests')
+}
 
 function viewerId(c: Context<AppBindings>): string | null {
   return c.get('userId') || null
@@ -19,6 +30,11 @@ function pageLimit(c: Context<AppBindings>): number {
 }
 
 export const memoPublicDataRoutes = new Hono<AppBindings>()
+
+memoPublicDataRoutes.use('*', async (c, next) => {
+  await throttlePublicMemoRead(c)
+  await next()
+})
 
 memoPublicDataRoutes.get('/users/:username/memos', async (c) => {
   const page = await listPublicMemos(c.env.DB, viewerId(c), {
