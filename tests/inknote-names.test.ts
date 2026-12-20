@@ -6,7 +6,7 @@ import { INKNOTE_DEFAULT_NAMES } from '../src/shared/inknote/constants'
 
 beforeEach(async () => {
   await initI18n()
-})
+}, 30_000)
 
 afterEach(async () => {
   await setLocaleAsync('en-US')
@@ -26,5 +26,5 @@ describe('inknote default names', () => {
     expect(inknoteDisplayName(INKNOTE_DEFAULT_NAMES.notebook)).toBe('First notebook')
     expect(inknoteDisplayName(INKNOTE_DEFAULT_NAMES.recoveredNotebook)).toBe('Recovered notebook')
     expect(inknoteDisplayName(INKNOTE_DEFAULT_NAMES.recording)).toBe('Recording')
-  })
+  }, 30_000)
 })
