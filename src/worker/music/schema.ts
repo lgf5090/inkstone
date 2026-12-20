@@ -249,6 +249,15 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_music_upload_status
     ON music_upload(user_id, status, created_at)`,
+  `CREATE TABLE IF NOT EXISTS music_upload_part (
+    user_id TEXT NOT NULL,
+    upload_id TEXT NOT NULL,
+    part_number INTEGER NOT NULL,
+    etag TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, upload_id, part_number)
+  )`,
 
   `CREATE TABLE IF NOT EXISTS music_lyric (
     user_id TEXT NOT NULL,
@@ -440,6 +449,7 @@ export const MUSIC_REQUIRED_TABLES: readonly string[] = [
   'music_download',
   'music_object',
   'music_upload',
+  'music_upload_part',
   'music_lyric',
   'music_lyric_ai',
   'music_account',
@@ -533,6 +543,7 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
     'user_id', 'id', 'filename', 'mime', 'size', 'format', 'status', 'r2_key', 'track_id',
     'cover_key', 'metadata_json', 'upload_id', 'parts_json', 'error', 'created_at', 'updated_at',
   ],
+  music_upload_part: ['user_id', 'upload_id', 'part_number', 'etag', 'size', 'created_at'],
   music_lyric: ['user_id', 'track_key', 'source', 'lrc', 'tlyric', 'yrc', 'fetched_at'],
   music_lyric_ai: [
     'user_id', 'track_key', 'kind', 'lang', 'source_hash', 'payload', 'model', 'created_at',

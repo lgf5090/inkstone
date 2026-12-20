@@ -5,6 +5,8 @@
  * R2 multipart upload. This module owns the task row that survives between those requests: the R2
  * upload id, the parts already accepted, and the metadata the browser reported. It is also the only
  * place that finishes a task, which is where the object becomes a `music_track` plus its ledger row.
+ * Accepted parts live one row each in `music_upload_part`, so two part writes merge in SQLite instead
+ * of rewriting a shared JSON list; rows written before that table existed are backfilled on first read.
  *
  * Completion is the trust boundary. The declared extension chose the multipart key at init, but the
  * bytes decide the recorded format: the first four kilobytes are sniffed from R2, and a container
@@ -137,8 +139,27 @@ export class MusicUploadStore {
       upload: toUpload(row),
       r2UploadId: row.upload_id || null,
       metadata: parseStoredUploadMetadata(row.metadata_json, titleFromFilename(row.filename)),
-      parts: parseParts(row.parts_json),
+      parts: await this.readParts(row),
     }
+  }
+
+  private async readParts(row: UploadRow): Promise<MusicUploadPart[]> {
+    const { results } = await this.db.prepare(
+      `SELECT part_number, etag, size FROM music_upload_part
+        WHERE user_id = ?1 AND upload_id = ?2 ORDER BY part_number`,
+    ).bind(this.userId, row.id).all<{ part_number: number; etag: string; size: number }>()
+    if (results.length > 0) {
+      return results.map((part) => ({ partNumber: part.part_number, etag: part.etag, size: part.size }))
+    }
+    const legacy = parseParts(row.parts_json)
+    if (legacy.length > 0 && row.status === 'uploading') {
+      const now = Date.now()
+      await this.db.batch(legacy.map((part) => this.db.prepare(
+        `INSERT OR IGNORE INTO music_upload_part (user_id, upload_id, part_number, etag, size, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
+      ).bind(this.userId, row.id, part.partNumber, part.etag, part.size, now)))
+    }
+    return legacy
   }
 
   async list(limit = UPLOAD_LIST_LIMIT): Promise<MusicUpload[]> {
@@ -220,13 +241,25 @@ export class MusicUploadStore {
     return (result.meta.changes ?? 0) > 0
   }
 
-  /** Replace the whole part list; false means the task stopped accepting parts meanwhile. */
-  async setParts(id: string, parts: readonly MusicUploadPart[]): Promise<boolean> {
+  /**
+   * Record one accepted part without touching the others; false means the task stopped accepting
+   * parts meanwhile. The existence check and the upsert are one statement, so concurrent PUTs for
+   * different parts each insert their own row instead of overwriting a shared list.
+   */
+  async addPart(id: string, part: MusicUploadPart): Promise<boolean> {
+    const now = Date.now()
     const result = await this.db.prepare(
-      `UPDATE music_upload SET parts_json = ?3, updated_at = ?4
-        WHERE user_id = ?1 AND id = ?2 AND status = 'uploading'`,
-    ).bind(this.userId, id, JSON.stringify(parts), Date.now()).run()
-    return (result.meta.changes ?? 0) > 0
+      `INSERT INTO music_upload_part (user_id, upload_id, part_number, etag, size, created_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6
+        WHERE EXISTS (SELECT 1 FROM music_upload WHERE user_id = ?1 AND id = ?2 AND status = 'uploading')
+       ON CONFLICT(user_id, upload_id, part_number)
+       DO UPDATE SET etag = excluded.etag, size = excluded.size, created_at = excluded.created_at`,
+    ).bind(this.userId, id, part.partNumber, part.etag, part.size, now).run()
+    if ((result.meta.changes ?? 0) === 0) return false
+    await this.db.prepare(
+      `UPDATE music_upload SET updated_at = ?3 WHERE user_id = ?1 AND id = ?2`,
+    ).bind(this.userId, id, now).run()
+    return true
   }
 
   async setCoverKey(id: string, coverKey: string): Promise<boolean> {
@@ -248,18 +281,24 @@ export class MusicUploadStore {
     id: string,
     input: { trackId: string; format: MusicFormat; size: number },
   ): Promise<void> {
-    await this.db.prepare(
-      `UPDATE music_upload SET status = 'completed', track_id = ?3, format = ?4, size = ?5,
-         error = '', updated_at = ?6
-        WHERE user_id = ?1 AND id = ?2 AND status = 'uploading' AND upload_id = ''`,
-    ).bind(this.userId, id, input.trackId, input.format, input.size, Date.now()).run()
+    await this.db.batch([
+      this.db.prepare(
+        `UPDATE music_upload SET status = 'completed', track_id = ?3, format = ?4, size = ?5,
+           error = '', updated_at = ?6
+          WHERE user_id = ?1 AND id = ?2 AND status = 'uploading' AND upload_id = ''`,
+      ).bind(this.userId, id, input.trackId, input.format, input.size, Date.now()),
+      this.partsCleanup(id),
+    ])
   }
 
   async markFailed(id: string, error: string): Promise<void> {
-    await this.db.prepare(
-      `UPDATE music_upload SET status = 'failed', error = ?3, updated_at = ?4
-        WHERE user_id = ?1 AND id = ?2 AND status = 'uploading'`,
-    ).bind(this.userId, id, truncateText(error, MAX_STORED_ERROR_CHARS), Date.now()).run()
+    await this.db.batch([
+      this.db.prepare(
+        `UPDATE music_upload SET status = 'failed', error = ?3, updated_at = ?4
+          WHERE user_id = ?1 AND id = ?2 AND status = 'uploading'`,
+      ).bind(this.userId, id, truncateText(error, MAX_STORED_ERROR_CHARS), Date.now()),
+      this.partsCleanup(id),
+    ])
   }
 
   /**
@@ -276,10 +315,19 @@ export class MusicUploadStore {
   }
 
   async markAborted(id: string): Promise<void> {
-    await this.db.prepare(
-      `UPDATE music_upload SET status = 'aborted', cover_key = NULL, error = '', updated_at = ?3
-        WHERE user_id = ?1 AND id = ?2`,
-    ).bind(this.userId, id, Date.now()).run()
+    await this.db.batch([
+      this.db.prepare(
+        `UPDATE music_upload SET status = 'aborted', cover_key = NULL, error = '', updated_at = ?3
+          WHERE user_id = ?1 AND id = ?2`,
+      ).bind(this.userId, id, Date.now()),
+      this.partsCleanup(id),
+    ])
+  }
+
+  private partsCleanup(id: string): D1PreparedStatement {
+    return this.db.prepare(
+      `DELETE FROM music_upload_part WHERE user_id = ?1 AND upload_id = ?2`,
+    ).bind(this.userId, id)
   }
 }
 
@@ -403,12 +451,13 @@ export async function uploadMusicPart(
     throw new ApiError(502, 'music_storage_unavailable', 'The upload part could not be stored')
   }
 
-  const parts = upsertPart(snapshot.parts, {
+  if (!(await uploads.addPart(id, {
     partNumber: uploaded.partNumber,
     etag: uploaded.etag,
     size: bytes.byteLength,
-  })
-  if (!(await uploads.setParts(id, parts))) throw uploadClosed()
+  }))) {
+    throw uploadClosed()
+  }
   return { partNumber: uploaded.partNumber, etag: uploaded.etag }
 }
 
@@ -648,12 +697,6 @@ async function abortMultipart(env: Env, key: string, uploadId: string): Promise<
     // The multipart session may already have expired; the task row still records the failure.
     console.warn('[inkstone] Music multipart upload could not be aborted:', error)
   }
-}
-
-function upsertPart(parts: readonly MusicUploadPart[], next: MusicUploadPart): MusicUploadPart[] {
-  const updated = parts.filter((part) => part.partNumber !== next.partNumber)
-  updated.push(next)
-  return updated.sort((left, right) => left.partNumber - right.partNumber)
 }
 
 function parseParts(raw: string): MusicUploadPart[] {
