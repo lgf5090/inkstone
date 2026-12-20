@@ -489,7 +489,7 @@ export const EN_US_INKNOTE = {
   'inknote.lock.password': 'Password',
   'inknote.lock.action': 'Lock note',
   'inknote.lock.create': 'Lock this note',
-  'inknote.lock.confirm_description': 'The title and pages will be encrypted. Existing snapshots are deleted because they may contain plaintext, and share links are revoked.',
+  'inknote.lock.confirm_description': 'The title and pages will be encrypted. All snapshots in this account are deleted because they may contain plaintext, and share links are revoked.',
   'inknote.lock.hint': 'The title and page contents are encrypted on the server.',
   'inknote.lock.unlocked_hint': 'Unlocked for viewing. Unlock for editing to make changes.',
   'inknote.lock.unlock_view': 'Unlock to view',

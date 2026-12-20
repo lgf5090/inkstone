@@ -489,7 +489,7 @@ export const ZH_CN_INKNOTE = {
   'inknote.lock.password': '密码',
   'inknote.lock.action': '锁定笔记',
   'inknote.lock.create': '锁定这篇笔记',
-  'inknote.lock.confirm_description': '标题与页面将被加密。由于现有快照可能包含明文，锁定时会删除快照并撤销分享链接。',
+  'inknote.lock.confirm_description': '标题与页面将被加密。由于现有快照可能包含明文，锁定时会删除该账号的全部快照并撤销分享链接。',
   'inknote.lock.hint': '标题与页面内容已加密存储在服务端。',
   'inknote.lock.unlocked_hint': '已解锁供查看；需要修改时请解锁编辑。',
   'inknote.lock.unlock_view': '解锁查看',

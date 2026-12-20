@@ -43,7 +43,14 @@ inknoteSnapshotsRoutes.post('/snapshots', async (c) => {
 inknoteSnapshotsRoutes.post('/snapshots/:id/restore', async (c) => {
   const id = c.req.param('id')
   if (!isValidId(id)) throw ApiError.notFound('Snapshot not found')
-  const result = await restoreInknoteSnapshot(c.env, c.get('userId'), id)
+  const userId = c.get('userId')
+  await assertAttemptBudget(() => consumeAttemptBudget(c.env.DB, [{
+    key: `inknote-snapshot-restore:${userId}`,
+    maxAttempts: INKNOTE_LIMITS.snapshotRestoresPerMinute,
+    windowMs: 60 * 1000,
+    lockMs: 60 * 1000,
+  }]), 'Too many snapshot restores. Try again shortly.')
+  const result = await restoreInknoteSnapshot(c.env, userId, id)
   return c.json(result)
 })
 

@@ -175,14 +175,17 @@ export class InknoteStore {
   async writeSettings(raw: unknown, baseUpdatedAt?: number): Promise<{ config: InknoteSettings; updatedAt: number }> {
     const settings = sanitizeInknoteSettings(raw)
     const now = Date.now()
-    if (baseUpdatedAt !== undefined) {
-      const current = await this.db.prepare(`SELECT updated_at FROM inknote_settings WHERE user_id = ?1`).bind(this.userId).first<{ updated_at: number }>()
-      if (current && current.updated_at !== baseUpdatedAt) throw ApiError.conflict('The settings changed on another device')
-    }
-    await this.db.prepare(
-      `INSERT INTO inknote_settings (user_id, config, updated_at) VALUES (?1, ?2, ?3)
-       ON CONFLICT(user_id) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`,
-    ).bind(this.userId, JSON.stringify(settings), now).run()
+    const result = baseUpdatedAt === undefined
+      ? await this.db.prepare(
+        `INSERT INTO inknote_settings (user_id, config, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(user_id) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`,
+      ).bind(this.userId, JSON.stringify(settings), now).run()
+      : await this.db.prepare(
+        `INSERT INTO inknote_settings (user_id, config, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(user_id) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at
+         WHERE inknote_settings.updated_at = ?4`,
+      ).bind(this.userId, JSON.stringify(settings), now, baseUpdatedAt).run()
+    if (baseUpdatedAt !== undefined && !result.meta.changes) throw ApiError.conflict('The settings changed on another device')
     return { config: settings, updatedAt: now }
   }
 
@@ -652,9 +655,10 @@ export class InknoteStore {
     return toNoteMeta(restored!)
   }
 
-  async purgeNote(id: string, env: Env): Promise<void> {
-    const note = await this.db.prepare(`SELECT id FROM inknote_notes WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first()
+  async purgeNote(id: string, env: Env, options: { rollback?: boolean } = {}): Promise<void> {
+    const note = await this.db.prepare(`SELECT id, deleted_at FROM inknote_notes WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first<Row>()
     if (!note) throw ApiError.notFound('Note not found')
+    if (typeof note.deleted_at !== 'number' && !options.rollback) throw ApiError.conflict('Move the note to trash before deleting it permanently')
     const assets = await inknoteAssetKeysByNote(this.db, this.userId, id)
     const recordings = await this.db.prepare(`SELECT timeline_key FROM inknote_recordings WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id).all<{ timeline_key: string }>()
     await this.db.batch([

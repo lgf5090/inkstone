@@ -159,14 +159,14 @@ inknoteRoutes.post('/subjects', async (c) => {
 inknoteRoutes.patch('/subjects/:id', async (c) => {
   const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
   const name = body.name === undefined ? undefined : requiredName(body.name)
-  return c.json(await storeFor(c).updateSubject(c.req.param('id'), {
+  return c.json(await storeFor(c).updateSubject(requiredId(c.req.param('id'), 'id'), {
     name,
     position: optionalPosition(body.position, 'position'),
   }))
 })
 
 inknoteRoutes.delete('/subjects/:id', async (c) => {
-  return c.json(await storeFor(c).deleteSubject(c.req.param('id')))
+  return c.json(await storeFor(c).deleteSubject(requiredId(c.req.param('id'), 'id')))
 })
 
 // ----------------------------------------------------------------------- notebooks
@@ -187,7 +187,7 @@ inknoteRoutes.post('/notebooks', async (c) => {
 
 inknoteRoutes.patch('/notebooks/:id', async (c) => {
   const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
-  return c.json(await storeFor(c).updateNotebook(c.req.param('id'), {
+  return c.json(await storeFor(c).updateNotebook(requiredId(c.req.param('id'), 'id'), {
     name: body.name === undefined ? undefined : requiredName(body.name),
     coverColor: optionalText(body.coverColor, 'coverColor', 32),
     emoji: optionalText(body.emoji, 'emoji', 16),
@@ -196,7 +196,7 @@ inknoteRoutes.patch('/notebooks/:id', async (c) => {
 })
 
 inknoteRoutes.delete('/notebooks/:id', async (c) => {
-  return c.json(await storeFor(c).deleteNotebook(c.req.param('id')))
+  return c.json(await storeFor(c).deleteNotebook(requiredId(c.req.param('id'), 'id')))
 })
 
 // ---------------------------------------------------------------------------- notes
@@ -206,7 +206,7 @@ inknoteRoutes.get('/notes/:id', async (c) => {
   if (requested !== undefined && requested !== 'all' && requested !== 'none') {
     throw ApiError.badRequest("content must be 'all' or 'none'")
   }
-  const note = await storeFor(c).getNoteWithPages(c.req.param('id'), requested === 'none' ? 'none' : 'all')
+  const note = await storeFor(c).getNoteWithPages(requiredId(c.req.param('id'), 'id'), requested === 'none' ? 'none' : 'all')
   if (!note) throw ApiError.notFound('Note not found')
   const response: InknoteNoteResponse = note
   return c.json(response)
@@ -391,7 +391,7 @@ inknoteRoutes.patch('/notes/:id', async (c) => {
     throw ApiError.badRequest('baseRev must be a positive integer')
   }
   const notebookId = body.notebookId === undefined ? undefined : requiredId(body.notebookId, 'notebookId')
-  return c.json(await storeFor(c).updateNote(c.req.param('id'), {
+  return c.json(await storeFor(c).updateNote(requiredId(c.req.param('id'), 'id'), {
     title: optionalText(body.title, 'title', INKNOTE_LIMITS.titleMaxLength),
     notebookId,
     paper: optionalPaper(body.paper),
@@ -425,7 +425,7 @@ inknoteRoutes.put('/notes/:id/replace', async (c) => {
     if (typeof page.content !== 'string') throw ApiError.badRequest('Each page needs serialized content')
     return { id: requiredId(page.id, 'page id'), content: page.content }
   })
-  const result = await withInknoteAssetLease(c.env, c.get('userId'), () => storeFor(c).replaceNote(c.req.param('id'), {
+  const result = await withInknoteAssetLease(c.env, c.get('userId'), () => storeFor(c).replaceNote(requiredId(c.req.param('id'), 'id'), {
     baseRev: body.baseRev as number,
     title: optionalText(body.title, 'title', INKNOTE_LIMITS.titleMaxLength),
     notebookId: body.notebookId === undefined ? undefined : requiredId(body.notebookId, 'notebookId'),
@@ -440,16 +440,17 @@ inknoteRoutes.put('/notes/:id/replace', async (c) => {
 })
 
 inknoteRoutes.delete('/notes/:id', async (c) => {
-  return c.json(await storeFor(c).deleteNote(c.req.param('id')))
+  return c.json(await storeFor(c).deleteNote(requiredId(c.req.param('id'), 'id')))
 })
 
 inknoteRoutes.post('/notes/:id/restore', async (c) => {
-  return c.json(await storeFor(c).restoreNote(c.req.param('id')))
+  return c.json(await storeFor(c).restoreNote(requiredId(c.req.param('id'), 'id')))
 })
 
 inknoteRoutes.delete('/notes/:id/purge', async (c) => {
   await withInknoteAssetLease(c.env, c.get('userId'), async () => {
-    await storeFor(c).purgeNote(c.req.param('id'), c.env)
+    const rollback = c.req.query('rollback') === '1'
+    await storeFor(c).purgeNote(requiredId(c.req.param('id'), 'id'), c.env, { rollback })
     await drainInknoteCleanup(c.env, c.get('userId'))
       .catch((error) => console.warn('[inkstone] Purged Inknote objects will be cleaned up later:', error))
   })
@@ -459,7 +460,7 @@ inknoteRoutes.delete('/notes/:id/purge', async (c) => {
 inknoteRoutes.post('/notes/:id/duplicate', async (c) => {
   const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
   const result = await storeFor(c).duplicateNote(
-    c.req.param('id'),
+    requiredId(c.req.param('id'), 'id'),
     optionalText(body.title, 'title', INKNOTE_LIMITS.titleMaxLength),
   )
   const response: InknoteNoteResponse = { note: result.note, pages: result.pages }
@@ -471,7 +472,7 @@ inknoteRoutes.post('/notes/:id/duplicate', async (c) => {
 /** Static page paths are registered before the `:pageId` shapes they would otherwise be read as. */
 inknoteRoutes.patch('/notes/:id/pages/order', async (c) => {
   const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
-  return c.json(await storeFor(c).reorderPages(c.req.param('id'), pageIdsField(body.pageIds)))
+  return c.json(await storeFor(c).reorderPages(requiredId(c.req.param('id'), 'id'), pageIdsField(body.pageIds)))
 })
 
 inknoteRoutes.post('/notes/:id/pages/copy', async (c) => {
@@ -480,9 +481,9 @@ inknoteRoutes.post('/notes/:id/pages/copy', async (c) => {
     throw ApiError.badRequest('pageId is required')
   }
   const page = await storeFor(c).copyPage(
-    c.req.param('id'),
+    requiredId(c.req.param('id'), 'id'),
     requiredId(body.sourceNoteId, 'sourceNoteId'),
-    body.pageId,
+    requiredId(body.pageId, 'pageId'),
   )
   return c.json(page, 201)
 })
@@ -495,9 +496,9 @@ inknoteRoutes.post('/notes/:id/pages', async (c) => {
   if (body.afterPageId !== undefined && typeof body.afterPageId !== 'string') {
     throw ApiError.badRequest('afterPageId must be a string')
   }
-  const result = await storeFor(c).createPage(c.req.param('id'), {
+  const result = await storeFor(c).createPage(requiredId(c.req.param('id'), 'id'), {
     id: optionalId(body.id, 'id'),
-    afterPageId: body.afterPageId as string | undefined,
+    afterPageId: optionalId(body.afterPageId, 'afterPageId'),
     content: body.content as string | undefined,
   })
   const page: InknotePageDto = result.page
@@ -505,7 +506,7 @@ inknoteRoutes.post('/notes/:id/pages', async (c) => {
 })
 
 inknoteRoutes.post('/notes/:id/pages/:pageId/duplicate', async (c) => {
-  return c.json(await storeFor(c).duplicatePage(c.req.param('id'), c.req.param('pageId')), 201)
+  return c.json(await storeFor(c).duplicatePage(requiredId(c.req.param('id'), 'id'), requiredId(c.req.param('pageId'), 'pageId')), 201)
 })
 
 inknoteRoutes.put('/notes/:id/pages/:pageId', async (c) => {
@@ -519,8 +520,8 @@ inknoteRoutes.put('/notes/:id/pages/:pageId', async (c) => {
   const content = body.content
   const baseRev = body.baseRev
   const result = await withInknoteAssetLease(c.env, c.get('userId'), () => storeFor(c).savePageContent(
-    c.req.param('id'),
-    c.req.param('pageId'),
+    requiredId(c.req.param('id'), 'id'),
+    requiredId(c.req.param('pageId'), 'pageId'),
     content,
     baseRev,
   ))
@@ -529,7 +530,7 @@ inknoteRoutes.put('/notes/:id/pages/:pageId', async (c) => {
 })
 
 inknoteRoutes.delete('/notes/:id/pages/:pageId', async (c) => {
-  return c.json(await storeFor(c).deletePage(c.req.param('id'), c.req.param('pageId')))
+  return c.json(await storeFor(c).deletePage(requiredId(c.req.param('id'), 'id'), requiredId(c.req.param('pageId'), 'pageId')))
 })
 
 // --------------------------------------------------------------------------- search

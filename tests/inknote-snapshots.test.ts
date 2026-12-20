@@ -306,6 +306,7 @@ describe('inknote snapshots', () => {
       .run(ALICE, RECORDING, NOTE, ASSET, timelineKey)
     bucket.objects.set(timelineKey, new TextEncoder().encode('[]'))
     sqlite.prepare(`UPDATE inknote_assets SET note_id = ? WHERE user_id = ?`).run(NOTE, ALICE)
+    sqlite.prepare(`UPDATE inknote_notes SET deleted_at = 2 WHERE user_id = ? AND id = ?`).run(ALICE, NOTE)
 
     expect((await send('DELETE', `/notes/${NOTE}/purge`)).status).toBe(200)
     expect(count('SELECT COUNT(*) AS n FROM inknote_assets WHERE user_id = ? AND id = ?', ALICE, COVER)).toBe(0)
@@ -339,10 +340,47 @@ describe('inknote snapshots', () => {
         return typeof value === 'function' ? value.bind(target) : value
       },
     }), { FILES: bucket })
+    sqlite.prepare(`UPDATE inknote_notes SET deleted_at = 2 WHERE user_id = ? AND id = ?`).run(ALICE, NOTE)
 
     expect((await send('DELETE', `/notes/${NOTE}/purge`)).status).toBe(200)
     expect(scans).toHaveLength(1)
     expect(count('SELECT COUNT(*) AS n FROM inknote_assets WHERE user_id = ?', ALICE)).toBe(0)
+  })
+
+  it('requires a note to be in the trash before purging it unless rollback cleanup is requested', async () => {
+    library()
+
+    expect((await send('DELETE', `/notes/${NOTE}/purge`)).status).toBe(409)
+    expect(count('SELECT COUNT(*) AS n FROM inknote_notes WHERE user_id = ? AND id = ? AND deleted_at IS NULL', ALICE, NOTE)).toBe(1)
+
+    expect((await send('DELETE', `/notes/${NOTE}/purge?rollback=1`)).status).toBe(200)
+    expect(count('SELECT COUNT(*) AS n FROM inknote_notes WHERE user_id = ? AND id = ?', ALICE, NOTE)).toBe(0)
+  })
+
+  it('refuses to restore while this account holds an active save lease', async () => {
+    library()
+    const snapshot = await json<InknoteSnapshotMeta>(await send('POST', '/snapshots', { label: 'restore-race' }))
+    sqlite.prepare(`UPDATE inknote_notes SET title = 'Changed' WHERE user_id = ? AND id = ?`).run(ALICE, NOTE)
+    sqlite.prepare(`INSERT INTO app_meta (key, value) VALUES (?, ?)`).run(
+      `inknote-save:${ALICE}:${NOTE}`,
+      JSON.stringify({ token: 'save', expiresAt: Date.now() + 60_000 }),
+    )
+
+    expect((await send('POST', `/snapshots/${snapshot.id}/restore`)).status).toBe(409)
+    const title = sqlite.prepare('SELECT title FROM inknote_notes WHERE user_id = ? AND id = ?').get(ALICE, NOTE) as { title: string }
+    expect(title.title).toBe('Changed')
+
+    sqlite.prepare('DELETE FROM app_meta WHERE key = ?').run(`inknote-save:${ALICE}:${NOTE}`)
+    expect((await send('POST', `/snapshots/${snapshot.id}/restore`)).status).toBe(200)
+  })
+
+  it('rate limits snapshot restores', async () => {
+    library()
+    const snapshot = await json<InknoteSnapshotMeta>(await send('POST', '/snapshots', { label: 'rate' }))
+    for (let attempt = 0; attempt < 6; attempt++) {
+      expect((await send('POST', `/snapshots/${snapshot.id}/restore`)).status).toBe(200)
+    }
+    expect((await send('POST', `/snapshots/${snapshot.id}/restore`)).status).toBe(429)
   })
 
   it('restores every table in batches and keeps asset rows', async () => {

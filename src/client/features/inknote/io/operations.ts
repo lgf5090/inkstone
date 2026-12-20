@@ -268,7 +268,7 @@ export async function insertPdf(file: File, notebookId: string, options: PdfImpo
 
 /** A cancelled or failed import leaves no half-note behind; its uploaded backgrounds go with it. */
 async function purgeImportedNote(noteId: string): Promise<void> {
-  await inknoteApi.purgeNote(noteId).catch((error) => { console.warn('[inkstone] Could not purge a failed PDF import:', error) })
+  await inknoteApi.purgeNote(noteId, true).catch((error) => { console.warn('[inkstone] Could not purge a failed PDF import:', error) })
 }
 
 export async function exportPagePng(note: InknoteNoteMeta, page: InknotePage, settings: { fontFamily: string }): Promise<void> {
@@ -634,7 +634,7 @@ export async function importNoteFile(file: File, notebookId: string, options: Im
     if (createdNotes[0]) await useInknoteStore.getState().openNote(createdNotes[0])
     return { notes: imported }
   } catch (error) {
-    for (const id of createdNotes) await inknoteApi.purgeNote(id).catch((reason) => { console.warn('[inkstone] Could not remove a half-imported note:', reason) })
+    for (const id of createdNotes) await inknoteApi.purgeNote(id, true).catch((reason) => { console.warn('[inkstone] Could not remove a half-imported note:', reason) })
     for (const id of uploadedAssets) await inknoteApi.deleteAsset(id).catch((reason) => { console.warn('[inkstone] Could not remove a half-imported asset:', reason) })
     await useInknoteStore.getState().refreshLibrary()
     throw new Error(t('inknote.error.import_rollback', { error: error instanceof Error ? error.message : String(error) }), { cause: error })
