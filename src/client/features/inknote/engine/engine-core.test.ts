@@ -861,6 +861,19 @@ describe('history and selection', () => {
     expect(engine.textLayerItems()).toHaveLength(1)
   })
 
+  it('restores layer definitions when undo and redo replay a snapshot', () => {
+    const page = blankPage({ layers: [{ id: 'base', name: 'Base', visible: true }] })
+    const { engine } = setup({ page })
+    const before = serializePageContent(page)
+    page.layers = [{ id: 'base', name: 'Base', visible: false }]
+    const after = serializePageContent(page)
+    expect(engine.commitExternal(before, after, 'layer')).toBe(true)
+    expect(engine.undo()).toBe(true)
+    expect(page.layers).toEqual([{ id: 'base', name: 'Base', visible: true }])
+    expect(engine.redo()).toBe(true)
+    expect(page.layers).toEqual([{ id: 'base', name: 'Base', visible: false }])
+  })
+
   it('commits a host text edit as one undo step and ignores an identical snapshot', () => {
     const { engine, page } = setup()
     const before = serializePageContent(page)

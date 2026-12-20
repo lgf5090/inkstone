@@ -1898,6 +1898,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     page.texts = parsed.texts
     page.images = parsed.images
     page.bg = parsed.bg
+    page.layers = parsed.layers
   }
 
   private afterHistoryApply(): void {
