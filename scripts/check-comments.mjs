@@ -9664,8 +9664,10 @@ const allowed = new Map([
   ]],
   ["src/client/features/music/query.ts", [
     "/** One small async-state hook for music pages; the project does not use a query library. */",
-    "/**\n * Run `loader` whenever `deps` change. The loader is deliberately not a dependency: callers pass an\n * inline closure over the same values, and requiring a memoized function would only add noise.\n * A previous answer stays visible while a reload is in flight.\n */",
     "// The caller owns the dependency list; the loader is intentionally excluded.",
+    "/** Drop `data` and `error` whenever the query is disabled; the default keeps the last answer visible. */",
+    "/** Keep the previous answer on screen while a new load runs; pass `false` when the loader's deps changed. */",
+    "/**\n * Run `loader` whenever `deps` change. The loader is deliberately not a dependency: callers pass an\n * inline closure over the same values, and requiring a memoized function would only add noise.\n *\n * `data` is only replaced by a load that was started for the current deps and was not aborted, so a\n * stale response can never overwrite a newer one. By default the last answer stays visible while the\n * next load is in flight and while the query is disabled; `keepPreviousData: false` clears it when a\n * new load starts, and `clearOnDisabled: true` clears it when `enabled` turns false. Without those\n * flags a page whose deps changed must compare its own key against `data`, as SearchPage used to.\n */",
   ]],
   ["src/client/features/music/radio/RadioChip.tsx", [
     "/**\n * The station label above the Now Playing title: what is growing this queue, a dislike for FM, and\n * the way out.\n *\n * Exiting drops the station but not the track: the reader keeps listening to the song that is already\n * playing, and the queue simply stops growing at its end. Dislike is only offered for FM because the\n * provider's trash endpoint is the FM signal, not a heart-mode control.\n */",

@@ -78,12 +78,11 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
   const removeSearchHistory = useMusicUi((state) => state.removeSearchHistory)
   const clearSearchHistory = useMusicUi((state) => state.clearSearchHistory)
   const searching = term.length > 0
-  const resultKey = JSON.stringify([term, type, page])
   const hot = useMusicQuery(() => musicApi.hot(), [], { enabled: !searching })
   const resultQuery = useMusicQuery(
-    async (signal) => ({ key: resultKey, result: await musicApi.search(type, term, page, PAGE_SIZE, signal) }),
+    (signal) => musicApi.search(type, term, page, PAGE_SIZE, signal),
     [term, type, page],
-    { enabled: searching },
+    { enabled: searching, keepPreviousData: false },
   )
 
   // Back/forward and a pasted link are the only writers of `query` the box did not produce itself.
@@ -149,7 +148,7 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
 
   const hotItems = hot.data?.items ?? []
   const hotLoading = hot.status === 'idle' || hot.status === 'loading'
-  const result = resultQuery.data?.key === resultKey ? resultQuery.data.result : null
+  const result = resultQuery.data
   const searchingIdle = resultQuery.status === 'idle'
   const resultLabel = musicText(SEARCH_TYPE_KEYS[type])
 
