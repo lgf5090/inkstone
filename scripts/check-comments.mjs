@@ -6625,6 +6625,8 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/api/dashboard.ts", [
     "/**\n * The dashboard's requests, one function per route.\n *\n * Response shapes mirror the worker's own interfaces; they are not shared with it because the\n * Cloudflare module's shared contracts belong to the foundation slice and this screen is their first\n * consumer. A field added here without the route would fail the screen's own loading state, which is\n * the place a mismatch should surface.\n */",
+    "/** True when the DNS count covers only part of the account's zones. */",
+    "/** Count keys whose listing stopped at the page cap or the subrequest budget. */",
   ]],
   ["src/client/features/cloudflare/api/dns-security.ts", [
     "/**\n * The DNS screen's door to the zone-level extras: Page Rules, URL normalization, SSL packs and IP\n * Access Rules. Every path is encoded here, and the domain is part of the path, never of a body.\n */",
@@ -6673,6 +6675,8 @@ const allowed = new Map([
   ["src/client/features/cloudflare/api/workers.ts", [
     "/**\n * The Workers screen's door to `/api/cloudflare/workers`.\n *\n * Every account id and worker name is encoded here, so a name a reader typed cannot change which\n * endpoint a call reaches. Batch deploys are multipart because the script is a file, not JSON.\n */",
     "/** The same-origin WebSocket address for a live tail; the browser sends the session cookie itself. */",
+    "/** Workers requests alone; `requests` also counts Pages Functions. */",
+    "/** Pages Functions requests, or null when that dataset could not be read. */",
   ]],
   ["src/client/features/cloudflare/api/zero-trust.ts", [
     "/**\n * The Zero Trust screen's door to `/api/cloudflare/zero-trust`.\n */",
@@ -6753,6 +6757,7 @@ const allowed = new Map([
     "/** A percentage for a ring or a bar, clamped to what can be drawn. */",
     "/** Neurons are billed in fractions, so a whole-number separator would hide a busy model row. */",
     "/**\n * A usage percentage a reader can act on.\n *\n * Rounding alone turned \"489 of 100,000\" into a flat `0%`, which is indistinguishable from \"nothing\n * used\" on the same screen that prints `—` for \"no number at all\".\n */",
+    "/** Hour and minute only, for \"updated at\" stamps next to live numbers. */",
   ]],
   ["src/client/features/cloudflare/lib/quota-view.ts", [
     "/**\n * How a quota row reads on screen.\n *\n * The arithmetic is `lib/format`; this file only decides which catalogue sentence goes around it.\n * Browser-render time is minute/second shaped because that is how the browser-rendering limit is\n * published (600 seconds a day); everything else is a plain count.\n */",
@@ -6783,6 +6788,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/screens/DashboardScreen.tsx", [
     "/**\n * The Cloudflare dashboard: quota cards, resources and usage, zone traffic, recent activity.\n *\n * The screen owns only the quota read, because every other panel needs the account list it returns.\n * Each panel then loads its own data and shows its own loading, empty and error states, so one\n * Cloudflare product being unreachable cannot blank the screen.\n */",
+    "/** How many times a stale quota answer is re-fetched while the background Cloudflare sync lands. */",
+    "// The server answers from storage while Cloudflare refreshes behind the response; ask again",
+    "// shortly so the numbers the sync just produced actually reach the cards.",
   ]],
   ["src/client/features/cloudflare/screens/DnsScreen.tsx", [
     "/**\n * DNS management: the domain list on the left, the selected zone's four panels on the right.\n *\n * The screen owns only what is shared between the panels — which domain is open, the filters, the\n * selection and the add/result dialogs. Each panel fetches its own data and draws its own\n * loading/empty/error states, so a slow ruleset list never blanks the records table.\n */",
@@ -33923,6 +33931,8 @@ const allowed = new Map([
     "/** `free`, `paid`, or empty until the subscription call answers. */",
     "/** Masked for display; the plaintext is only returned by the step-up reveal route. */",
     "/** Null when the plan is not known to be free; the screen shows the count without a guess. */",
+    "/** Epoch ms of the last completed Cloudflare sync today, or null when today has none. */",
+    "/** True when the numbers came from storage and a background refresh may still replace them. */",
   ]],
   ["src/shared/cloudflare/sql-utils.ts", [
     "/**\n * SQL text helpers shared by the D1 editor and the storage routes.\n *\n * The editor needs to know which statement a caret is in, and the route has to reject writes without\n * trusting the editor's own switch. Both answers depend on the same tokenizer, so it lives here once.\n * The scanner understands strings, comments, parentheses and `CREATE TRIGGER ... BEGIN ... END`\n * bodies; everything else can be answered from its token stream.\n */",
@@ -41845,6 +41855,12 @@ const allowed = new Map([
     "// A Retry-After is a short throughput signal, not proof that the day's allowance is gone: cool",
     "// this account for a bounded window and leave the exhausted flag alone.",
   ]],
+  ["src/worker/cloudflare/budget.ts", [
+    "/**\n * Subrequest budget for one Worker invocation.\n *\n * Cloudflare Workers on the free plan allow 50 upstream calls per invocation (1,000 on paid), and a\n * request that crosses the cap fails as a whole — mid-way, with nothing to show for the calls already\n * made. A budget turns that cliff into a graceful stop: callers reserve a call with `take()` before\n * each upstream request and report \"partial\" when the budget, not the data, ended the walk.\n */",
+    "/** The number of upstream calls this invocation may still spend. */",
+    "/** Calls reserved so far. */",
+    "/**\n   * Reserve `count` calls. Returns false — and reserves nothing — when that would exceed the budget\n   * or `count` is not a non-negative integer. A zero reservation is a no-op that succeeds.\n   */",
+  ]],
   ["src/worker/cloudflare/builds.ts", [
     "/**\n * Workers Builds: the worker tags that have a build configuration, their recent builds and logs.\n *\n * The Builds API addresses a Worker by its tag, not its script name, so the first call maps scripts\n * to tags and every later call uses the tag the reader selected.\n */",
   ]],
@@ -41885,7 +41901,6 @@ const allowed = new Map([
     "/**\n * Every page of a list endpoint.\n *\n * `MAX_PAGES` is a guard, not a feature: a listing that answers \"more pages\" forever would otherwise\n * hold a request open until the Worker is killed. Twenty pages at 50 rows is 1,000 rows, which is\n * already more than the screens show at once.\n */",
     "/** The GraphQL door. Cloudflare reports query problems in a 200 body, so both shapes are checked. */",
     "/** The error a route rethrows when an operation relied on Cloudflare and the call did not land. */",
-    "/** True when the page cap stopped the walk with pages left: the listing is not the whole set. */",
     "// The platform's own code and status travel beside the message so a reader (or the audit trail)",
     "// can name the failure without parsing an English sentence that Cloudflare is free to reword.",
     "// `upstream_status` is what lets a credential check tell \"Cloudflare refused this key\" from",
@@ -41893,6 +41908,9 @@ const allowed = new Map([
     "// Built before the try: a missing credential is a configuration error, and wrapping it as \"Cloudflare",
     "// could not be reached\" would hide that from callers that classify auth failures.",
     "/** A multipart body; takes precedence over `body` and supplies its own Content-Type. */",
+    "/** True when the page cap or the subrequest budget stopped the walk with pages left. */",
+    "/** When given, every page fetch reserves one call; the walk stops when the budget is spent. */",
+    "/** Tightens MAX_PAGES for this call (never raises it). */",
   ]],
   ["src/worker/cloudflare/chat-sessions.ts", [
     "/**\n * The AI conversation history, as rows.\n *\n * Every statement carries the reader's id; the session id alone never proves ownership, and a query\n * that finds nothing is answered as missing rather than forbidden so ids cannot be probed. The route\n * above this module parses bodies and maps refusals to HTTP; it does not know the schema.\n */",
@@ -41919,6 +41937,8 @@ const allowed = new Map([
     "/** Groups become parallel arrays because that is the shape `LineChart` reads. */",
     "/** The zone dataset matches the resolution: `httpRequests1hGroups` is hourly, `…1dGroups` is daily. */",
     "/**\n * Country breakdowns only exist on the adaptive dataset: `httpRequests1dGroups` has no\n * `clientCountryName` dimension on this account. The adaptive dataset is sampled, so the answer is a\n * request count rather than an exact byte total.\n */",
+    "/** True when the page cap or the subrequest budget stopped the walk before the last page. */",
+    "/**\n * The dashboard's \"requests today\" number uses the same definition as the quota sync\n * (`getWorkersUsageToday`: Workers plus Pages Functions), so the two cards can never disagree about\n * the same account on the same day. A failed query throws so the caller's `attempt` records \"no number\".\n */",
   ]],
   ["src/worker/cloudflare/deploy.ts", [
     "/**\n * Uploading Workers and Pages, and the two batch operations that surround them.\n *\n * A Worker deployment is the same multipart PUT wrangler performs: one metadata JSON part and one\n * part per module. A Pages deployment is a direct upload: a manifest naming each file by the hash it\n * is stored under. Both live here rather than in the router so the store slice and this one have one\n * place to agree with Cloudflare.\n */",
@@ -41983,6 +42003,10 @@ const allowed = new Map([
     "/**\n * Return credentials whose access token is still valid, refreshing shortly before it expires.\n * A refresh failure is raised, not swallowed: callers show \"reconnect the account\".\n */",
     "/** Force-refresh an OAuth account and write the rotated token bundle back to its credential file. */",
     "/** Revoke the grant at Cloudflare. A 400 means it was already invalid, which is the wanted outcome. */",
+    "/**\n * Refreshes in flight per account, so concurrent callers on one isolate share a single upstream token\n * request instead of racing with the same (single-use) refresh token. Cross-isolate races are settled\n * by the compare-and-swap in `refreshCloudflareOAuth`.\n */",
+    "/**\n * Explicit refresh for the \"refresh token\" button. Shares the in-flight refresh when there is one and\n * answers with the stored bundle when the same account was refreshed moments ago, so double clicks do\n * not submit the same refresh token twice.\n */",
+    "// Compare-and-swap: a concurrent refresh on another isolate may have rotated the refresh token while",
+    "// ours was in flight. Overwriting would discard the newer bundle, so keep what is stored instead.",
   ]],
   ["src/worker/cloudflare/platform.ts", [
     "/**\n * The developer-platform read shapes and write calls: Queues, Durable Object namespaces and\n * Hyperdrive configs.\n *\n * These products live under the account, not a zone. Cloudflare answers each list with a paginated\n * envelope, so the converters drop the envelope and keep the fields the screens actually draw.\n * Hyperdrive's password is write-only: the create call sends it, and nothing here ever returns it.\n */",
@@ -41997,7 +42021,6 @@ const allowed = new Map([
   ]],
   ["src/worker/cloudflare/quota.ts", [
     "/**\n * Daily allowances, and what is left of them.\n *\n * Cloudflare's free tier is the budget: each account has its own Workers requests, AI neurons and\n * browser-render seconds per UTC day. The reference module kept a row per account/resource/day and\n * refreshed it from Cloudflare whenever the dashboard opened; this port keeps that shape, with the\n * reader's id in front so two readers' accounts can never share a counter.\n */",
-    "/**\n * Refresh today's counters from Cloudflare before answering the dashboard.\n *\n * One account failing must not hide the others' numbers, which is the whole reason the screens exist;\n * the failure is logged with the account and the rest of the sync continues.\n */",
     "// Accounts and products are read concurrently: each GraphQL call can take the full client timeout,",
     "// and a serial walk made the dashboard wait for every one of them in turn. One account failing",
     "// still must not hide the others' numbers, hence the per-product catch inside the parallel wave.",
@@ -42006,6 +42029,14 @@ const allowed = new Map([
     "/** Null when the plan is not known to be free, or when this resource has no published limit. */",
     "// Opening several dashboard panels in a row used to fan out to every account each time. The stamp",
     "// lives in the database, so another isolate and a redeploy see the same freshness window.",
+    "/** Last completed sync (epoch ms). Only written when every account and product answered. */",
+    "/** Last sync attempt (epoch ms). Drives the TTL window so a failing account cannot cause a stampede. */",
+    "/** Epoch ms of the last successful sync today, or null when today has no completed sync. */",
+    "/** True when the numbers came from storage and may be older than the freshness window. */",
+    "/** Freshness of today's stored counters: the last completed sync and whether it is still within TTL. */",
+    "// A stamp from a previous UTC day says nothing about today's counters.",
+    "/**\n * Refresh today's counters from Cloudflare before answering the dashboard.\n *\n * One account failing must not hide the others' numbers, which is the whole reason the screens exist;\n * the failure is logged with the account and the rest of the sync continues. The attempt stamp is\n * written before the fan-out (so a persistently failing account cannot cause a stampede every\n * request), while the success stamp is written only after every account and product answered.\n */",
+    "// A failed query answers null (\"no number\"): keep the stored counter rather than a fake zero.",
   ]],
   ["src/worker/cloudflare/r2-catalog.ts", [
     "/**\n * R2 Data Catalog (Basin Catalog) and R2 SQL.\n *\n * A catalog is an R2 bucket that holds Apache Iceberg metadata; the catalog endpoints are ordinary\n * Cloudflare API calls, so they go through `cfFetch`. R2 SQL is not on api.cloudflare.com: it has its\n * own host, and its response shape is not the `{ result }` envelope the rest of the API uses. The\n * query route therefore calls that host directly, normalises rows here, and passes the raw body back\n * so a reader can still inspect an unfamiliar shape.\n *\n * R2 SQL only accepts a bearer API token. A global-key account gets a clear error instead of a\n * request that would fail upstream with a message about the wrong credential type.\n */",
@@ -42120,9 +42151,11 @@ const allowed = new Map([
     "/**\n * Turnstile widgets: account-level site keys and their one-time secret rotations.\n *\n * The widget secret is write-once in this module: list/detail/carry the public fields, and only\n * `rotateTurnstileSecret` returns a secret, because Cloudflare shows it once and never again.\n */",
   ]],
   ["src/worker/cloudflare/usage.ts", [
-    "/**\n * Today's usage, read from Cloudflare's analytics rather than guessed from request counts.\n *\n * Both queries are the reference module's own: Workers/Pagess invocations and AI neurons, filtered to\n * one Cloudflare account and the current UTC day. The screens treat a failed query as \"no number\",\n * which is why the workers query answers zeros on failure while the AI query throws — the AI tab has\n * somewhere to show the failure, the resource cards only have a number slot.\n */",
     "// The total is left unrounded: the model rows below are not rounded either, and a share taken",
     "// against a rounded whole can exceed 100%.",
+    "/**\n * Today's usage, read from Cloudflare's analytics rather than guessed from request counts.\n *\n * Workers and Pages Functions are two separate datasets, so each is queried on its own: one failing\n * must not zero the other. A failed Workers query answers `null` (\"no number\") rather than zero, so a\n * stale stored counter is kept instead of being overwritten by a fake zero; the single exception is\n * the Pages dataset, which degrades to `pages: null` because the Workers number is still valid. The\n * AI query still throws — the AI tab has somewhere to show the failure.\n */",
+    "/** Workers requests plus Pages Functions requests: what the shared 100k daily allowance counts. */",
+    "/** Null when the Pages Functions dataset could not be read; `requests` then covers Workers only. */",
   ]],
   ["src/worker/cloudflare/worker-metrics.ts", [
     "/**\n * Per-script Worker metrics, read from Cloudflare's documented `workersInvocationsAdaptive` dataset.\n *\n * The field names and the three queries mirror the reference client's analytics service: one summary,\n * one per-status breakdown, and one series whose dimension is hourly for a one-day window and daily\n * otherwise. CPU is reported both as p50/p99 (quantiles) and as a total in microseconds, because\n * Cloudflare exposes them through two separate shapes and neither can be derived from the other.\n */",
@@ -45700,8 +45733,17 @@ const allowed = new Map([
   ]],
   ["src/worker/routes/cloudflare/dashboard.ts", [
     "/**\n * `/api/cloudflare/dashboard` — the account's resources, today's usage and a zone's traffic.\n *\n * A count that Cloudflare would not answer is `null`, not zero: \"no number\" is a fact the screen can\n * show honestly, while a zero is a claim that the account has none. The same rule applies to each\n * usage figure, which is why their queries are issued separately.\n */",
-    "/** Cloudflare's DNS record count needs one call per zone; beyond this the dashboard shows no total. */",
-    "/**\n * The resource panel is the most expensive read in the app (six lists plus four GraphQL queries).\n * A short in-isolate cache keeps a reader switching tabs from paying for it twice; the window is\n * deliberately short, because the counts are a glance and not a ledger.\n */",
+    "/** True when the DNS count covers only part of the account's zones (or the zone list was cut short). */",
+    "/** Count keys whose listing stopped at the page cap or the subrequest budget. */",
+    "/**\n * The upstream calls one `/resources` request may spend. Cloudflare Workers on the free plan allow 50\n * subrequests per invocation; stopping at 40 leaves headroom for the OAuth refresh and any listing\n * page the budget still allows, instead of failing the whole read at the 51st call.\n */",
+    "/** Cloudflare's DNS record count needs one call per zone; past this the count covers the first zones only. */",
+    "/**\n * The resource panel is the most expensive read in the app (six lists plus five GraphQL queries and\n * one DNS-count call per zone). A short in-isolate LRU cache keeps a reader switching tabs from\n * paying for it twice; the window is deliberately short, because the counts are a glance and not a\n * ledger. The entry cap keeps the module-level Map from growing for the isolate's whole lifetime.\n */",
+    "// Re-insert so the most recently read entry sits at the end of the Map's insertion order.",
+    "/** One call per given zone; any failure or budget shortfall leaves the whole count as \"no number\". */",
+    "// The DNS count runs after the lists: it takes what the budget has left, up to MAX_DNS_ZONES",
+    "// zones. Past that the count covers the first zones only, and the response says so.",
+    "// The four usage queries reserve their calls up-front; a budget spent by paginated lists leaves",
+    "// the usage numbers empty (null) rather than pushing the request over Cloudflare's subrequest cap.",
   ]],
   ["src/worker/routes/cloudflare/dns-security.ts", [
     "/**\n * `/api/cloudflare/dns` extras: Page Rules, URL normalization, SSL certificate packs and legacy IP\n * Access Rules.\n *\n * These are registered on a second router under the same `/dns` prefix rather than folded into\n * `dns.ts`: the existing file owns zones/records/settings/rulesets, and each of these four uses a\n * different Cloudflare API family. Hono matches by path, and none of these paths overlap the first\n * router's.\n *\n * Every domain-addressed call starts at `findDnsZone`, exactly like `dns.ts`, so a domain belonging\n * to another reader's account is a 404 rather than an upstream call with this reader's credential.\n */",
@@ -45757,8 +45799,8 @@ const allowed = new Map([
     "// by this app.",
   ]],
   ["src/worker/routes/cloudflare/quota.ts", [
-    "/**\n * `/api/cloudflare/quota` — today's allowance.\n *\n * The numbers come from the store the previous visit refreshed; Cloudflare is asked again behind the\n * response, so opening the dashboard costs one read instead of one GraphQL call per product per\n * account. The exception is a day with nothing counted yet: that answer would be blank, so it waits.\n */",
     "// No execution context (unit tests, a runtime that has none): the refresh still runs unawaited.",
+    "/**\n * `/api/cloudflare/quota` — today's allowance.\n *\n * The numbers come from the store the previous visit refreshed; Cloudflare is asked again behind the\n * response, so opening the dashboard costs one read instead of one GraphQL call per product per\n * account. The exception is a day with nothing counted yet: that answer would be blank, so it waits.\n * The response carries `syncedAt`/`stale` so the client knows when the numbers are old enough to\n * fetch again once the background refresh has landed.\n */",
   ]],
   ["src/worker/routes/cloudflare/security.ts", [
     "/**\n * `/api/cloudflare/security` — URL Scanner, Request Tracer, Registrar, Security Center, Managed\n * Headers, Bot Management and the adaptive-analytics drill-down.\n *\n * Account reads use the reader's own credential. Zone routes first prove the zone belongs to that\n * account. Registrar writes are limited to auto-renew and lock; nothing here registers, transfers or\n * deletes a domain.\n */",
@@ -51248,6 +51290,7 @@ const allowed = new Map([
   ]],
   ["tests/cloudflare-dashboard.test.ts", [
     "/** seedAccount's default Cloudflare account id. */",
+    "// A distinct row id keeps this case from reading the previous test's in-isolate cache entry.",
   ]],
   ["tests/cloudflare-fixtures.ts", [
     "/**\n * A deployment shaped like the real one, for the Cloudflare routes.\n *\n * The vault double is deliberately strict about scope: a ciphertext sealed for one account must not\n * open under another, because that is the property the real Durable Object enforces and the property\n * the route tests are supposed to prove.\n */",
@@ -51273,6 +51316,7 @@ const allowed = new Map([
   ["tests/cloudflare-quota-sync.test.ts", [
     "// A serial walk over accounts and products holds the peak at one request at a time.",
     "// A refresh nobody is waiting for: a blocking read would never answer.",
+    "// A failing Pages dataset degrades to Workers only instead of zeroing the whole number.",
   ]],
   ["tests/cloudflare-rule-builder.test.ts", [
     "/**\n * The rule form's pure half.\n *\n * A rule is an expression plus a phase-shaped action object, and the dialog's fields are a friendlier\n * way to say both. These cases pin the exact strings Cloudflare receives — a filter language is not\n * something a reader can proofread by eye, so the test is the only place the wording is checked — and\n * they pin the reverse direction, because an edit that silently loses a rule's shape is worse than a\n * dialog that refuses to open.\n */",
