@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronRight, FilePlus2, FolderInput, FolderPlus, ListChecks, MoreHorizontal, NotebookPen, Pin, Search, Trash2, X } from 'lucide-react'
 import type { InknoteNoteMeta, InknoteSearchResult } from '@shared/inknote/types'
 import { TAG_COLORS } from '@shared/inknote/constants'
-import { paperForegroundFor, paperSurfaceFor } from '@shared/inknote/color'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
@@ -16,6 +15,7 @@ import { useUi } from '../../../store/ui'
 import { inknoteApi } from '../api'
 import { useInknoteStore } from '../store'
 import { inknoteDisplayName, inknoteNoteTitle } from '../names'
+import { NoteCover } from './NoteCover'
 
 interface Props {
   selectedNotebookId: string | null
@@ -31,41 +31,6 @@ interface MenuState {
   items: MenuItem[]
 }
 
-const coverCache = new Map<string, string>()
-const COVER_CACHE_LIMIT = 60
-const COVER_CONCURRENCY = 2
-const coverQueue: Array<() => Promise<void>> = []
-let coverRunning = 0
-
-function rememberCover(noteId: string, data: string): void {
-  coverCache.delete(noteId)
-  coverCache.set(noteId, data)
-  while (coverCache.size > COVER_CACHE_LIMIT) {
-    const oldest = coverCache.keys().next().value
-    if (oldest === undefined) break
-    coverCache.delete(oldest)
-  }
-}
-
-/** Load covers only as they scroll into view, two at a time: the list used to fetch every note's
- * full page detail the moment the panel mounted. */
-function queueCover(task: () => Promise<void>): void {
-  coverQueue.push(task)
-  pumpCovers()
-}
-
-function pumpCovers(): void {
-  while (coverRunning < COVER_CONCURRENCY) {
-    const task = coverQueue.shift()
-    if (!task) return
-    coverRunning += 1
-    void task().finally(() => {
-      coverRunning -= 1
-      pumpCovers()
-    })
-  }
-}
-
 /** A colour swatch is data, not a name: the readable name is what a reader hears and sees on hover. */
 const TAG_COLOR_KEYS: Record<(typeof TAG_COLORS)[number], 'inknote.color.red' | 'inknote.color.orange' | 'inknote.color.yellow' | 'inknote.color.green' | 'inknote.color.blue' | 'inknote.color.purple'> = {
   '#ef4444': 'inknote.color.red',
@@ -79,56 +44,6 @@ const TAG_COLOR_KEYS: Record<(typeof TAG_COLORS)[number], 'inknote.color.red' | 
 function tagColorLabel(color: string): string {
   const key = TAG_COLOR_KEYS[color as (typeof TAG_COLORS)[number]]
   return key ? t(key) : color
-}
-
-function NoteCover({ note }: { note: InknoteNoteMeta }) {
-  const surface = paperSurfaceFor(note.paper.color)
-  const holder = useRef<HTMLSpanElement>(null)
-  const cacheKey = `${note.id}:${note.contentVersion ?? 0}`
-  const [visible, setVisible] = useState(false)
-  const [src, setSrc] = useState<string | null>(note.contentVersion ? null : note.coverUrl ?? coverCache.get(cacheKey) ?? null)
-  useEffect(() => {
-    setSrc(note.contentVersion ? null : note.coverUrl ?? coverCache.get(cacheKey) ?? null)
-  }, [note.coverUrl, note.contentVersion, cacheKey])
-  useEffect(() => {
-    if (src || visible) return
-    // An empty note has no cover yet and no ink to preview; fetching its detail only to render a blank
-    // page was one request per new note.
-    if (note.contentBytes <= 0 && !note.coverUrl) return
-    const node = holder.current
-    if (!node) return
-    if (typeof IntersectionObserver === 'undefined') { setVisible(true); return }
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setVisible(true)
-    }, { rootMargin: '160px' })
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [src, visible, note.contentBytes, note.coverUrl])
-  useEffect(() => {
-    if (src || !visible) return
-    let cancelled = false
-    queueCover(async () => {
-      if (cancelled) return
-      try {
-        const detail = await inknoteApi.note(note.id, 'all')
-        if (cancelled || !detail.pages[0]) return
-        const { renderPageToCanvas } = await import('../engine/renderer')
-        const { fontStackFor } = await import('../../../lib/inknote/text-layout')
-        if (cancelled) return
-        const canvas = renderPageToCanvas(detail.pages[0].content, note.paper, { width: note.pageWidth, height: note.pageHeight, contentWidth: note.contentWidth, contentHeight: note.contentHeight }, 90, fontStackFor('system'))
-        const data = canvas?.toDataURL('image/jpeg', 0.72) ?? null
-        if (data && !cancelled) { rememberCover(cacheKey, data); setSrc(data) }
-      } catch (error) {
-        console.warn('[inkstone] The note cover could not be rendered:', error)
-      }
-    })
-    return () => { cancelled = true }
-  }, [note.id, note.contentVersion, cacheKey, note.paper, note.pageWidth, note.pageHeight, note.contentWidth, note.contentHeight, src, visible])
-  return (
-    <span ref={holder} className="relative flex h-12 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[3px] border border-[var(--border-subtle)] text-[length:var(--text-12)] font-semibold" style={{ background: surface.bg, color: paperForegroundFor(note.paper.color) }}>
-      {src ? <img src={src} alt="" className="size-full object-cover" loading="lazy" /> : inknoteNoteTitle(note).slice(0, 1)}
-    </span>
-  )
 }
 
 export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen, embedded = false }: Props) {
