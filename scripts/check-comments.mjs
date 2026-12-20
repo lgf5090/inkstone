@@ -45884,6 +45884,7 @@ const allowed = new Map([
     "// ASCII names so a translated screen never changes what the request means.",
     "// Both Netease adapters return the complete album in one upstream answer. Page that answer here",
     "// rather than ignoring the client's page/limit and drawing a pager over the same full list.",
+    "/**\n   * The home shelf for one account, cached for a minute in the colo cache.\n   *\n   * The key carries the caller and the connected provider account row (id, status and update time),\n   * so two readers never share a personalised shelf and connecting or reconnecting an account misses\n   * the old entry. Upstream failures are thrown by `guarded` and never reach the cache.\n   */",
   ]],
   ["src/worker/routes/music-downloads.ts", [
     "// The page's storage gauge must describe the whole account, not the rows on this page.",
@@ -52327,6 +52328,11 @@ const allowed = new Map([
   ]],
   ["tests/music-queue.test.ts", [
     "/** A deterministic source of randomness: Fisher-Yates consumes one value per step. */",
+  ]],
+  ["tests/music-route.test.ts", [
+    "// Another account never reads this shelf: the cache key carries the caller.",
+    "// Once the entry is gone, the next read reaches the provider again.",
+    "// Connecting a provider account changes the key, so the personalised shelf is rebuilt.",
   ]],
   ["tests/music-search.test.tsx", [
     "/**\n * Search's two new result shapes and the typed suggestion list.\n *\n * The page state is driven by the address, so a test renders it with a committed query and waits\n * for the mocked API. A suggestion pick is asserted at the boundary the box promises: an entity\n * is handed to `onPickSuggestion`, and a term falls back to a normal search commit.\n */",

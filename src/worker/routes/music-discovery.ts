@@ -31,6 +31,7 @@ import type { MusicRouteDeps } from './music'
 
 const KEYWORDS_MAX = 200
 const ID_MAX = 128
+const HOME_CACHE_TTL_SECONDS = 60
 const AREAS = ['ALL', 'ZH', 'EA', 'KR', 'JP'] as const
 const MV_AREA: Record<string, string> = {
   ALL: '',
@@ -128,7 +129,45 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     return response
   }
 
-  routes.get('/home', (c) => guarded(c, async (provider) => c.json(await provider.home())))
+  /**
+   * The home shelf for one account, cached for a minute in the colo cache.
+   *
+   * The key carries the caller and the connected provider account row (id, status and update time),
+   * so two readers never share a personalised shelf and connecting or reconnecting an account misses
+   * the old entry. Upstream failures are thrown by `guarded` and never reach the cache.
+   */
+  async function cachedHome(
+    c: Context<AppBindings>,
+    run: (provider: MusicProvider) => Promise<Response>,
+  ): Promise<Response> {
+    const cache = typeof caches === 'undefined' ? null : caches.default
+    if (!cache) return await guarded(c, run)
+    const userId = c.get('userId')
+    const account = await new MusicStore(c.env.DB, userId).getAccount('netease')
+    const session = account ? `${account.accountId}:${account.status}:${account.updatedAt}` : 'anonymous'
+    const key = new Request(
+      `https://inkstone-music-cache.invalid/api/music/discovery/home/${encodeURIComponent(userId)}?session=${encodeURIComponent(session)}`,
+    )
+    try {
+      const hit = await cache.match(key)
+      if (hit) return hit
+    } catch (error) {
+      console.warn('[inkstone] Music home cache could not be read:', error)
+    }
+    const response = await guarded(c, run)
+    if (response.ok) {
+      try {
+        const cached = response.clone()
+        cached.headers.set('Cache-Control', `public, max-age=${HOME_CACHE_TTL_SECONDS}`)
+        await cache.put(key, cached)
+      } catch (error) {
+        console.warn('[inkstone] Music home cache could not be written:', error)
+      }
+    }
+    return response
+  }
+
+  routes.get('/home', (c) => cachedHome(c, async (provider) => c.json(await provider.home())))
 
   routes.get('/daily', (c) => guarded(c, async (provider) => c.json({ tracks: await provider.dailyTracks() })))
 

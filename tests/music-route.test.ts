@@ -210,6 +210,49 @@ describe('discovery routes', () => {
     expect(calls).toEqual(['categories', 'playlist:123'])
   })
 
+  it('caches the home shelf per user and provider login for a short window', async () => {
+    let homeCalls = 0
+    const local = new Hono<AppBindings>()
+    local.onError((err, c) => errorResponse(c, err))
+    local.use('/api/music/*', async (c, next) => {
+      c.set('userId', c.req.header('x-test-user') ?? 'user-a')
+      await next()
+    })
+    local.route('/api/music', createMusicDiscoveryRoutes({
+      provider: async () => ({
+        home: async () => {
+          homeCalls += 1
+          return { dailyTracks: [], fmEnabled: false, recommendedPlaylists: [], hotArtists: [], newAlbums: [], newTracks: [] }
+        },
+      }) as unknown as MusicProvider,
+      translate: (error) => error,
+    }))
+    const stored = new Map<string, Response>()
+    const cache = {
+      match: async (request: Request) => stored.get(request.url)?.clone(),
+      put: async (request: Request, response: Response) => { stored.set(request.url, response.clone()) },
+    }
+    vi.stubGlobal('caches', { default: cache })
+    const home = (user: string) => new Request('http://localhost/api/music/home', { headers: { 'x-test-user': user } })
+
+    expect((await local.fetch(home('user-a'), env)).status).toBe(200)
+    expect((await local.fetch(home('user-a'), env)).status).toBe(200)
+    expect(homeCalls).toBe(1)
+    // Another account never reads this shelf: the cache key carries the caller.
+    expect((await local.fetch(home('user-b'), env)).status).toBe(200)
+    expect(homeCalls).toBe(2)
+    // Once the entry is gone, the next read reaches the provider again.
+    stored.clear()
+    expect((await local.fetch(home('user-a'), env)).status).toBe(200)
+    expect(homeCalls).toBe(3)
+    // Connecting a provider account changes the key, so the personalised shelf is rebuilt.
+    await new MusicStore(env.DB, 'user-a').saveAccount({
+      accountId: '99', nickname: 'N', avatarUrl: '', cookieCiphertext: 'cipher',
+    })
+    expect((await local.fetch(home('user-a'), env)).status).toBe(200)
+    expect(homeCalls).toBe(4)
+  })
+
   it('clamps page and limit before they reach the provider', async () => {
     const { local, calls } = discoveryApp()
 
