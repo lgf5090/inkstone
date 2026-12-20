@@ -6873,8 +6873,6 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/screens/ai/PlatformGatewayTab.tsx", [
     "/**\n * The Cloudflare-hosted AI Gateway tab: gateways, logs, routing, BYOK, spend limits, analytics and\n * logpush. The account is the one the Cloudflare app already stores; this screen never handles a\n * token.\n */",
-    "// Send every editable field: a partial PUT must never reset the settings this form does not",
-    "// happen to show. The server merges absent fields from the current gateway as a second guard.",
   ]],
   ["src/client/features/cloudflare/screens/ai/RequestsTab.tsx", [
     "/**\n * The relay's own request log, and the AI workspace's landing view.\n *\n * Cloudflare's AI Gateway logs only exist when a request was explicitly routed through a gateway.\n * This table is the opposite: every request the self-hosted relay served, whichever account answered\n * it, recorded at the moment it finished. It is the first place to look when usage or failures need\n * an explanation.\n */",
@@ -6910,6 +6908,32 @@ const allowed = new Map([
     "/** A session starts with an empty title because the first answer supplies it later. */",
     "/** IndicTrans2 only translates from English; M2M100 accepts an auto-detected source. */",
     "/** The language pair a model starts on, and the pair the swap control restores. */",
+  ]],
+  ["src/client/features/cloudflare/screens/ai/platform-gateway/AnalyticsSection.tsx", [
+    "/**\n * AI Gateway analytics: request totals over a selectable day window.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/ai/platform-gateway/BillingSection.tsx", [
+    "/**\n * AI Gateway billing: legacy spending limit and the per-window spend rules.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/ai/platform-gateway/LogpushSection.tsx", [
+    "/**\n * AI Gateway logpush: whether the selected gateway forwards logs to the reader's logpush job.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/ai/platform-gateway/LogsSection.tsx", [
+    "/**\n * AI Gateway logs: the paged, filterable request log and the detail drawer for one request.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/ai/platform-gateway/OverviewSection.tsx", [
+    "/**\n * AI Gateway overview: the selected gateway's settings and the edit modal for its name and flags.\n */",
+    "// Send every editable field: a partial PUT must never reset the settings this form does not",
+    "// happen to show. The server merges absent fields from the current gateway as a second guard.",
+  ]],
+  ["src/client/features/cloudflare/screens/ai/platform-gateway/ProvidersSection.tsx", [
+    "/**\n * AI Gateway providers: configured BYOK provider keys and their create/rotate/delete modals.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/ai/platform-gateway/RoutingSection.tsx", [
+    "/**\n * AI Gateway routing: dynamic route list, create/delete actions and the route version/deployment detail.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/ai/platform-gateway/shared.tsx", [
+    "/**\n * Small helpers shared by the Cloudflare-hosted AI Gateway sections: date and number formatting,\n * permission-error wording, the definition-list field and the page stepper.\n */",
   ]],
   ["src/client/features/cloudflare/screens/ai/use-ai-accounts.ts", [
     "/**\n * The accounts an AI tab may send a request through.\n *\n * The request still names an account, but \"auto\" is the default the route understands, so a failed\n * account list leaves the tab usable and says so once rather than emptying every selector.\n */",
