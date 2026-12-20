@@ -1192,7 +1192,12 @@ export const useNotes = create<NotesState>((set, get) => ({
             return;
         if (wasOpen)
             useUi.getState().removeWorkspaceNote(id);
-        await enqueueNoteWrite(id, async () => {
+        await runNoteMutation(id, () => {
+            finishNoteMutation(id, mutation);
+            rollbackNoteMutation(id, mutation, set, get);
+            if (wasOpen)
+                restoreWorkspaceState(workspaceBefore);
+        }, t("common.delete_failed"), async () => {
             if (!(await saveDirtyBeforeDestructiveMutation(id, set, get))) {
                 finishNoteMutation(id, mutation);
                 rollbackNoteMutation(id, mutation, set, get);
@@ -1229,7 +1234,10 @@ export const useNotes = create<NotesState>((set, get) => ({
         const mutation = beginNoteMutation(id, { deletedAt: null }, set, get);
         if (!mutation)
             return;
-        await enqueueNoteWrite(id, async () => {
+        await runNoteMutation(id, () => {
+            finishNoteMutation(id, mutation);
+            rollbackNoteMutation(id, mutation, set, get);
+        }, t("common.restore_failed"), async () => {
             try {
                 const note = await api.notes.restore(id);
                 finishNoteMutation(id, mutation);
@@ -1266,7 +1274,9 @@ export const useNotes = create<NotesState>((set, get) => ({
         }));
         scheduleShellSave(get);
         void localDb.setContent(id, { content, rev: before.rev, updatedAt });
-        return enqueueNoteWrite(id, async () => {
+        const restored = await runNoteMutation(id, () => {
+            restoreVersionSnapshot(id, optimistic, before, content, beforeContent, set, get);
+        }, t("common.restore_failed"), async () => {
             if (!(await saveDirtyBeforeDestructiveMutation(id, set, get))) {
                 restoreVersionSnapshot(id, optimistic, before, content, beforeContent, set, get);
                 return false;
@@ -1283,6 +1293,7 @@ export const useNotes = create<NotesState>((set, get) => ({
                 return false;
             }
         });
+        return restored ?? false;
     },
     /**
      * Wrap one bare mention of `targetId`'s title in a link inside `sourceId`.
@@ -1294,27 +1305,33 @@ export const useNotes = create<NotesState>((set, get) => ({
      * the row they clicked may no longer mean what it said.
      */
     async linkMention(targetId, sourceId) {
-        if (!(await saveDirtyBeforeDestructiveMutation(sourceId, set, get))) {
-            useUi.getState().toast({ title: t("workspace.mention_link_failed"), tone: 'danger' });
-            return 'error';
-        }
-        return enqueueNoteWrite(sourceId, async () => {
-            let result: Awaited<ReturnType<typeof api.notes.linkMention>>;
-            try {
-                result = await api.notes.linkMention(targetId, sourceId);
-            }
-            catch (err) {
-                toastError(err, t("workspace.mention_link_failed"));
+        try {
+            if (!(await saveDirtyBeforeDestructiveMutation(sourceId, set, get))) {
+                useUi.getState().toast({ title: t("workspace.mention_link_failed"), tone: 'danger' });
                 return 'error';
             }
-            if (result.status === 'no-mention') {
-                useUi.getState().toast({ title: t("workspace.mention_is_gone") });
-                return 'none';
-            }
-            adoptNote(result.note, set, get);
-            useUi.getState().toast({ title: t("workspace.mention_linked"), tone: 'success' });
-            return 'linked';
-        });
+            return await enqueueNoteWrite(sourceId, async () => {
+                let result: Awaited<ReturnType<typeof api.notes.linkMention>>;
+                try {
+                    result = await api.notes.linkMention(targetId, sourceId);
+                }
+                catch (err) {
+                    toastError(err, t("workspace.mention_link_failed"));
+                    return 'error';
+                }
+                if (result.status === 'no-mention') {
+                    useUi.getState().toast({ title: t("workspace.mention_is_gone") });
+                    return 'none';
+                }
+                adoptNote(result.note, set, get);
+                useUi.getState().toast({ title: t("workspace.mention_linked"), tone: 'success' });
+                return 'linked';
+            });
+        }
+        catch (err) {
+            toastError(err, t("workspace.mention_link_failed"));
+            return 'error';
+        }
     },
     /**
      * Rewrite the body of a note the reader is not looking at.
@@ -1328,30 +1345,36 @@ export const useNotes = create<NotesState>((set, get) => ({
     async editRemoteContent(id, transform) {
         if (get().notes[id]?.isEncrypted)
             return 'conflict';
-        if (!(await saveDirtyBeforeDestructiveMutation(id, set, get)))
+        try {
+            if (!(await saveDirtyBeforeDestructiveMutation(id, set, get)))
+                return 'missing';
+            return await enqueueNoteWrite(id, async () => {
+                let current: Note;
+                try {
+                    current = await api.notes.get(id);
+                }
+                catch {
+                    return 'missing';
+                }
+                const next = transform(current.content ?? '');
+                if (next === null)
+                    return 'conflict';
+                if (next === current.content)
+                    return 'written';
+                try {
+                    const saved = await api.notes.patch(id, { rev: current.rev, content: next });
+                    adoptNote(saved, set, get);
+                    return 'written';
+                }
+                catch {
+                    return 'missing';
+                }
+            });
+        }
+        catch (err) {
+            toastError(err, t("common.action_failed"));
             return 'missing';
-        return enqueueNoteWrite(id, async () => {
-            let current: Note;
-            try {
-                current = await api.notes.get(id);
-            }
-            catch {
-                return 'missing';
-            }
-            const next = transform(current.content ?? '');
-            if (next === null)
-                return 'conflict';
-            if (next === current.content)
-                return 'written';
-            try {
-                const saved = await api.notes.patch(id, { rev: current.rev, content: next });
-                adoptNote(saved, set, get);
-                return 'written';
-            }
-            catch {
-                return 'missing';
-            }
-        });
+        }
     },
     async purgeNote(id) {
         if (!requireOnlineMutation(get)) return;
@@ -1363,7 +1386,11 @@ export const useNotes = create<NotesState>((set, get) => ({
         const workspaceBefore = captureWorkspaceState();
         const wasOpen = workspaceContainsNote(id);
         markNotesOptimisticallyPurged([id], set, get);
-        await enqueueNoteWrite(id, async () => {
+        await runNoteMutation(id, () => {
+            restoreOptimisticallyPurgedNotes([{ note: before, content: beforeContent, hadContent }], set, get);
+            if (wasOpen)
+                restoreWorkspaceState(workspaceBefore);
+        }, t("notes.permanent_deletion_failed"), async () => {
             if (!(await saveDirtyBeforeDestructiveMutation(id, set, get))) {
                 restoreOptimisticallyPurgedNotes([{ note: before, content: beforeContent, hadContent }], set, get);
                 if (wasOpen)
@@ -2028,6 +2055,27 @@ function enqueueNoteWrite<T>(id: string, operation: () => Promise<T>): Promise<T
             noteWriteTails.delete(id);
     });
     return result;
+}
+/**
+ * Run an optimistic note write and guarantee the rollback runs when the queued task rejects
+ * before reaching its own error handling — for example when flushing dirty text or reading
+ * the outbox throws. Leaving it unhandled would keep the optimistic state on screen with no
+ * toast and reject the caller's promise.
+ */
+async function runNoteMutation<T>(
+    id: string,
+    rollback: () => void,
+    message: string,
+    task: () => Promise<T>,
+): Promise<T | undefined> {
+    try {
+        return await enqueueNoteWrite(id, task);
+    }
+    catch (err) {
+        rollback();
+        toastError(err, message);
+        return undefined;
+    }
 }
 function beginFolderMutation(entityId: string, restoreMissingEntity: boolean, apply: (folders: Folder[]) => Folder[], set: SetNotesState, get: () => NotesState): PendingFolderMutation {
     const mutation: PendingFolderMutation = { entityId, restoreMissingEntity, before: get().folders, apply };

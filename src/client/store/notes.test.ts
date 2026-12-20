@@ -586,6 +586,51 @@ it('leaves the note untouched when the link request cannot be made', async () =>
   expect(useNotes.getState().notes[PRISTINE].rev).toBe(1)
 })
 
+describe('optimistic note writes when flushing dirty text throws', () => {
+  async function withFailingFlush<T>(run: () => Promise<T>): Promise<T> {
+    const realFlush = useNotes.getState().flush
+    useNotes.setState({ flush: vi.fn().mockRejectedValueOnce(new Error('flush failed')) })
+    try {
+      return await run()
+    } finally {
+      useNotes.setState({ flush: realFlush })
+    }
+  }
+
+  it('restores a deleted note and reports the failure', async () => {
+    const originalToast = useUi.getState().toast
+    const toast = vi.fn()
+    useUi.setState({ toast })
+
+    await withFailingFlush(() => useNotes.getState().deleteNote(note.id))
+
+    expect(useNotes.getState().notes[note.id]).toMatchObject({ id: note.id, deletedAt: null })
+    expect(toast).toHaveBeenCalledTimes(1)
+    useUi.setState({ toast: originalToast })
+  })
+
+  it('keeps a purged note when the flush throws', async () => {
+    await withFailingFlush(() => useNotes.getState().purgeNote(note.id))
+
+    expect(useNotes.getState().notes[note.id]).toBeDefined()
+    expect(useNotes.getState().contents[note.id]).toBe('old')
+  })
+
+  it('keeps the previous body when restoring a version cannot flush', async () => {
+    const restored = await withFailingFlush(() =>
+      useNotes.getState().restoreVersion(note.id, 'v1', 'version body', 'Version'))
+
+    expect(restored).toBe(false)
+    expect(useNotes.getState().contents[note.id]).toBe('old')
+    expect(useNotes.getState().notes[note.id].excerpt).toBe('old')
+  })
+
+  it('answers linkMention and editRemoteContent with a failure instead of rejecting', async () => {
+    await expect(withFailingFlush(() => useNotes.getState().linkMention('01targetnote', note.id))).resolves.toBe('error')
+    await expect(withFailingFlush(() => useNotes.getState().editRemoteContent(note.id, (text) => `${text}!`))).resolves.toBe('missing')
+  })
+})
+
 describe('editRemoteContent', () => {
   it('writes a note the store has never held a body for', async () => {
     useNotes.setState({ contents: {} })
