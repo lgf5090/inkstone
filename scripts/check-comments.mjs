@@ -45937,6 +45937,9 @@ const allowed = new Map([
     "/**\n * Copy one online track's bytes into a cloud folder and register the resulting reference.\n *\n * A Netease track is not reachable from the WebDAV or Alist server, and the browser cannot hand a\n * stream to either service, so the worker fetches the provider's file once, writes it through the\n * same upload helper the cloud page uses and then records the reference in the library. A preview\n * stream is refused: saving 45 seconds under the full song's name would be a lie. The file and the\n * track row are one operation; a failed row insert removes the upload that was just written.\n */",
     "/**\n * Delete the remote file. A library row that references it is deliberately left alone: the reader\n * can still see what they imported, and the stream route answers 404 for the missing bytes.\n */",
   ]],
+  ["src/worker/routes/music-favorites.ts", [
+    "/**\n * Account favourites routes under /api/music/library.\n */",
+  ]],
   ["src/worker/routes/music-files.ts", [
     "/** Raster formats only: an SVG from a cover host is markup, not a picture this route should relay. */",
     "// A reference can change under the reader; nothing here is immutable or shared.",
@@ -45956,14 +45959,17 @@ const allowed = new Map([
     "/**\n * Whether a cover URL may be relayed: the Netease image CDN hosts, plus any bare host an operator\n * listed in `MUSIC_COVER_HOSTS`. Without the host list this endpoint would be an open image proxy.\n */",
     "/**\n * A provider cover URL, proxied through the public-HTTPS guard. A URL outside the cover host\n * allowlist is refused before any fetch; the response stays capped at the cover ceiling and is\n * never shared.\n */",
   ]],
-  ["src/worker/routes/music-library.ts", [
+  ["src/worker/routes/music-history.ts", [
+    "/**\n * Listening history and recent-container routes under /api/music/library.\n */",
+  ]],
+  ["src/worker/routes/music-library-shared.ts", [
+    "/**\n * Shared validation, field limits and playlist access helpers for the music library routes.\n *\n * Keeping these beside the route modules means favourites, playlists and history parse request\n * bodies with the same bounds and produce the same 404 for rows owned by another account.\n */",
     "// A playlist cover this deployment stores is addressed as a same-origin media route; a provider",
     "// cover stays an HTTP(S) address. Anything else (javascript:, data:, //host) is refused.",
     "/** Read the display snapshot a client may save. Upstream identity and metadata only. */",
+  ]],
+  ["src/worker/routes/music-library.ts", [
     "/** Snapshot shelves for the local/cloud library: uploads today, WebDAV files beside them. */",
-    "/** Replace the cover with one image. The bytes are sniffed, never trusted from the filename. */",
-    "// The cover is a ledger object like audio; its row is the last reference, so drop the bytes and",
-    "// the ledger row together.",
     "/**\n * The account's own library: saved track snapshots, favourites, playlists, history, recent\n * containers and subscriptions.\n *\n * All persistence goes through `MusicStore`, whose queries carry the session's user id. A row that\n * belongs to another account therefore answers 404 from every handler here: confirming that an id\n * exists but is not yours is a leak, so \"not found\" is the only refusal this surface gives.\n *\n * Track snapshots are display metadata plus an upstream identity. Storage columns (`r2Key`,\n * `coverKey`, `sha256`, `size`) are deliberately not read from the request: an R2 key names an object\n * that this deployment serves by key, and accepting one from a client would let a caller point a\n * track row at another account's bytes. Those columns are written only by the upload and download\n * flows, and `upsertTrack` preserves them across a metadata refresh.\n */",
     "/**\n * Translate one track's provider lyric with the reader's own assistant model.\n *\n * Only an explicit request from the reader reaches this path: the lyric is sent to the model\n * provider they configured, and the answer is cached under the lyric's own hash so a second open is\n * free. Failures are separated by what the reader can do about them — activate a model, wait for the\n * daily ceiling, try a track that has lyrics, or retry the provider.\n */",
     "/**\n * One library snapshot by id. The uploads page keeps only the task row, so this is how a finished\n * upload becomes a playable track without listing the whole library on that screen.\n */",
@@ -45972,6 +45978,12 @@ const allowed = new Map([
   ["src/worker/routes/music-playlist-members.ts", [
     "/** Owner-managed collaborators and the invitee's own accept/decline/leave actions. */",
     "// Unknown usernames and self-invites have the same response as a delivered invitation.",
+  ]],
+  ["src/worker/routes/music-playlists.ts", [
+    "/**\n * Playlist folders, playlists, cover uploads and playlist item routes under /api/music/library.\n */",
+    "/** Replace the cover with one image. The bytes are sniffed, never trusted from the filename. */",
+    "// The cover is a ledger object like audio; its row is the last reference, so drop the bytes and",
+    "// the ledger row together.",
   ]],
   ["src/worker/routes/music-settings.ts", [
     "/**\n * Music preferences, plus the owner's custom resolver coordinates.\n *\n * Settings are one JSON document per account because they are only ever read as a whole. Every field\n * is rebuilt from `DEFAULT_MUSIC_SETTINGS` on the way in, so a stored document written by an older\n * build (or edited by hand) cannot leave the client with a missing property. `storageQuotaBytes` is\n * display-only and is always the server constant, never a client value.\n *\n * The resolver is configuration, not code: it stores a URL, HTTP method, parameters, a response path\n * and a quality map. Nothing here executes a script, and only the owner may change it because the\n * worker will later make outbound requests on those coordinates.\n */",

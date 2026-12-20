@@ -24,6 +24,9 @@ import { createMusicDiscoveryRoutes } from './music-discovery'
 import { createMusicCommentsRoutes } from './music-comments'
 import { musicDriveRoutes } from './music-drive'
 import { musicLibraryRoutes } from './music-library'
+import { musicFavoritesRoutes } from './music-favorites'
+import { musicHistoryRoutes } from './music-history'
+import { musicPlaylistRoutes } from './music-playlists'
 import { musicPlaylistMemberRoutes } from './music-playlist-members'
 import { musicListeningRoutes } from './music-listening'
 import { createMusicAccountRoutes } from './music-account'
@@ -270,6 +273,9 @@ const deps: MusicRouteDeps = {
 // it does not own with its own 404 before the next router saw the request, so every router gets a
 // prefix and discovery is the only app left at the root, registered last.
 musicRoutes.route('/library', musicLibraryRoutes)
+musicRoutes.route('/library', musicFavoritesRoutes)
+musicRoutes.route('/library', musicHistoryRoutes)
+musicRoutes.route('/library', musicPlaylistRoutes)
 musicRoutes.route('/library', musicPlaylistMemberRoutes)
 musicRoutes.route('/library', musicListeningRoutes)
 musicRoutes.route('/library/scrobble', musicScrobbleRoutes)
