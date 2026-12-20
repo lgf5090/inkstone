@@ -94,7 +94,7 @@ export async function pruneExpiredMemoTrash(env: Env, now: number, limit = 20): 
     const result = await purgeMemo(env.DB, row.user_id, row.id)
     if (!result) continue
     purged += 1
-    if (result.attachmentObjects.length) await deleteMemoObjects(env, result.attachmentObjects)
+    if (result.attachmentObjects.length) await deleteMemoObjects(env, result.attachmentObjects, row.user_id)
   }
   return purged
 }
