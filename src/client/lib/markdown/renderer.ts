@@ -1206,11 +1206,6 @@ export const PURIFY_CONFIG = {
     ],
     ALLOW_DATA_ATTR: false,
 };
-DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-    if (node.nodeName === 'A' && node.getAttribute('target')?.toLowerCase() === '_blank') {
-        node.setAttribute('rel', 'noopener noreferrer');
-    }
-});
 
 const COLOR_ONLY_STYLE = /^(?:color|background(?:-color)?):\s*#[0-9a-fA-F]{3,8}$/i;
 const COLOR_STYLE_TAGS = new Set(['FONT', 'MARK', 'SPAN', 'U', 'SUP', 'SUB']);
@@ -1224,6 +1219,11 @@ const COLOR_STYLE_TAGS = new Set(['FONT', 'MARK', 'SPAN', 'U', 'SUP', 'SUB']);
  * is still dropped, so the blanket ban on `style` in {@link PURIFY_CONFIG} keeps its teeth.
  */
 const colorStylePurify = typeof window === 'undefined' ? DOMPurify : DOMPurify(window);
+colorStylePurify.addHook('afterSanitizeAttributes', (node) => {
+    if (node.nodeName === 'A' && node.getAttribute('target')?.toLowerCase() === '_blank') {
+        node.setAttribute('rel', 'noopener noreferrer');
+    }
+});
 colorStylePurify.addHook('uponSanitizeAttribute', (node, data) => {
     if (data.attrName === 'data-line') {
         if (!/^\d+$/.test(data.attrValue)) data.keepAttr = false;
