@@ -61,6 +61,7 @@ const VISIBILITY_KEYS: Record<MemoVisibility, MessageKey> = {
 
 const INBOX_DRAFT_SCOPE = 'inbox'
 const MEGABYTE = 1024 * 1024
+const ATTACHMENT_BATCH_DELETE_MAX = 100
 
 function sameLocation(first: MemoLocation | null, second: MemoLocation | null): boolean {
   if (!first || !second) return first === second
@@ -104,6 +105,16 @@ async function rollbackComposerAttachment(id: string): Promise<void> {
   }
 }
 
+async function discardComposerAttachments(ids: string[]): Promise<void> {
+  for (let offset = 0; offset < ids.length; offset += ATTACHMENT_BATCH_DELETE_MAX) {
+    try {
+      await memosApi.attachments.batchDelete(ids.slice(offset, offset + ATTACHMENT_BATCH_DELETE_MAX))
+    } catch (error) {
+      console.warn('[inkstone] Could not discard unsaved memo attachments', error)
+    }
+  }
+}
+
 export function MemoComposer({
   memo,
   initialContent,
@@ -136,6 +147,7 @@ export function MemoComposer({
   const initialAttachmentIdsRef = useRef([...initialAttachmentIds])
   const removedAttachmentIdsRef = useRef<string[]>([])
   const attachmentIdsRef = useRef<string[]>([...initialAttachmentIds])
+  const newAttachmentIdsRef = useRef<Set<string>>(new Set())
   const reasonId = useId()
   const previousSpaceProp = useRef(spaceId)
 
@@ -182,6 +194,9 @@ export function MemoComposer({
       transcribeAbort.current?.abort()
       for (const controller of uploadControllersRef.current) controller.abort()
       uploadControllersRef.current.clear()
+      const leftover = [...newAttachmentIdsRef.current]
+      newAttachmentIdsRef.current.clear()
+      if (leftover.length > 0) void discardComposerAttachments(leftover)
     }
   }, [])
 
@@ -361,7 +376,7 @@ export function MemoComposer({
         file: prepared.file,
         thumbnail: prepared.thumbnail,
         metadata: prepared.metadata,
-        memoId: memo?.id ?? null,
+        memoId: null,
         motionGroupId: motion?.groupId ?? null,
         motionRole: motion?.role ?? null,
       }, controller.signal)
@@ -371,6 +386,7 @@ export function MemoComposer({
         return false
       }
       if (motion?.role !== 'video') appendSnippet(attachmentMarkdown(uploaded))
+      newAttachmentIdsRef.current.add(uploaded.id)
       attachmentIdsRef.current = [...attachmentIdsRef.current, uploaded.id]
       setAttachmentIds((current) => [...current, uploaded.id])
       setAttachmentItems((current) => [...current, { id: uploaded.id, filename: uploaded.filename, mime: uploaded.mime }])
@@ -467,6 +483,7 @@ export function MemoComposer({
 
   const removeAttachment = (id: string): void => {
     const item = attachmentItems.find((entry) => entry.id === id)
+    const uploadedThisSession = newAttachmentIdsRef.current.delete(id)
     attachmentIdsRef.current = attachmentIdsRef.current.filter((entry) => entry !== id)
     setAttachmentIds(attachmentIdsRef.current)
     setAttachmentItems((current) => current.filter((entry) => entry.id !== id))
@@ -474,7 +491,7 @@ export function MemoComposer({
       const markdown = attachmentMarkdown({ ...item, url: `${MEMOS_API_PREFIX}/files/${encodeURIComponent(id)}` })
       setText((current) => current.split(markdown).join('').replace(/\n{3,}/g, '\n\n'))
     }
-    if (editing) {
+    if (editing && !uploadedThisSession) {
       removedAttachmentIdsRef.current = [...new Set([...removedAttachmentIdsRef.current, id])]
     } else {
       void memosApi.attachments.delete(id).catch((error: unknown) => {
@@ -487,6 +504,9 @@ export function MemoComposer({
     for (const controller of uploadControllersRef.current) controller.abort()
     uploadControllersRef.current.clear()
     if (mountedRef.current) setUploadTasks([])
+    const leftover = [...newAttachmentIdsRef.current]
+    newAttachmentIdsRef.current.clear()
+    if (leftover.length > 0) void discardComposerAttachments(leftover)
     onCancel?.()
   }
 
@@ -606,6 +626,7 @@ export function MemoComposer({
       return
     }
     revRef.current = saved.rev
+    newAttachmentIdsRef.current.clear()
     if (editing && removedAttachmentIdsRef.current.length > 0) {
       const removed = removedAttachmentIdsRef.current
       removedAttachmentIdsRef.current = []
