@@ -2,9 +2,11 @@
  * The `/api/cloudflare/*` surface.
  *
  * Everything under it needs a session: these routes act with a reader's own Cloudflare credentials,
- * and an unauthenticated caller has none. The routers are mounted with their static prefixes first —
- * `/ai/chat/sessions` before `/ai`, `/workers/summary` inside that router before its `/:accountId`
- * arm — because Hono answers in registration order.
+ * and an unauthenticated caller has none. The one exception is the OAuth callback: the provider
+ * returns the browser there as a top-level navigation, so it answers with a redirect to the accounts
+ * page even when the session expired during consent, never with a JSON 401. The routers are mounted
+ * with their static prefixes first — `/ai/chat/sessions` before `/ai`, `/workers/summary` inside that
+ * router before its `/:accountId` arm — because Hono answers in registration order.
  */
 import { Hono } from 'hono'
 import type { AppBindings } from '../../env'
@@ -28,6 +30,7 @@ import { networkRouter } from './network'
 import { cloudflareOAuthRouter } from './oauth'
 import { platformRouter } from './platform'
 import { quotaRouter } from './quota'
+import { cloudflareRateLimit } from './rate-limit'
 import { securityToolsRouter } from './security'
 import { settingsRouter } from './settings'
 import { storageRouter } from './storage'
@@ -40,7 +43,26 @@ import { zeroTrustRouter } from './zero-trust'
 
 export const cloudflareRoutes = new Hono<AppBindings>()
 
-cloudflareRoutes.use('*', requireAuth)
+const OAUTH_CALLBACK_PATH = '/api/cloudflare/oauth/callback'
+
+cloudflareRoutes.use('*', async (c, next) => {
+  // The callback reads the session itself (see the OAuth router) so an expired session still lands
+  // on the accounts page instead of a JSON 401; every other route requires one here.
+  if (c.req.path === OAUTH_CALLBACK_PATH) {
+    await next()
+    return
+  }
+  await requireAuth(c, next)
+})
+
+// Expensive or amplifying endpoint groups, each with its own per-reader minute budget (CF-08).
+cloudflareRoutes.use('/browser-render/*', cloudflareRateLimit('browser-render', 20))
+cloudflareRoutes.use('/v1/*', cloudflareRateLimit('ai-v1', 30))
+cloudflareRoutes.use('/store/refresh', cloudflareRateLimit('store-refresh', 6))
+cloudflareRoutes.use('/store/image', cloudflareRateLimit('store-image', 60))
+cloudflareRoutes.use('/security/*', cloudflareRateLimit('security-toolbox', 30))
+cloudflareRoutes.use('/toolbox/*', cloudflareRateLimit('security-toolbox', 30))
+cloudflareRoutes.use('/accounts/test-batch', cloudflareRateLimit('accounts-batch', 10))
 
 /** What the module needs from the deployment. Answers, it does not guess. */
 cloudflareRoutes.get('/health', (c) => c.json({

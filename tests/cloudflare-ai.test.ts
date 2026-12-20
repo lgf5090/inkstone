@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearAiModelSchemaCache } from '../src/worker/cloudflare/ai-models'
 import { estimateImageNeurons, estimateNeurons } from '../src/worker/cloudflare/pricing'
 import { setQuota } from '../src/worker/cloudflare/quota'
+import { clearRateLimit } from '../src/worker/lib/rate-limit'
 import {
   cfJson,
   makeCloudflareBed,
@@ -22,7 +23,11 @@ vi.mock('../src/worker/middleware/auth', () => ({
   },
 }))
 
-beforeEach(() => clearAiModelSchemaCache())
+beforeEach(() => {
+  clearAiModelSchemaCache()
+  // The per-minute `/v1` budget lives in the isolate; each case starts from a fresh minute.
+  clearRateLimit()
+})
 afterEach(() => vi.unstubAllGlobals())
 
 const CF_ACCOUNT = 'b'.repeat(32)

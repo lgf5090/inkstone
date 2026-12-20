@@ -10,12 +10,15 @@ import { Hono } from 'hono'
 import { APP_VERSION } from '@shared/constants'
 import type { AppBindings } from '../../env'
 import { ApiError } from '../../lib/errors'
+import { readJson } from '../../lib/request'
 import { resetRenderState } from '../../cloudflare/browser-render'
 import { DEMO_ACCOUNT_IDS_KEY, readSetting, setSetting } from '../../cloudflare/settings'
 
 export const settingsRouter = new Hono<AppBindings>()
 
 const DEMO_ID = /^[0-9a-hjkmnp-tv-z]{26}$/
+const DEMO_BODY_LIMIT = 32 * 1024
+const DEMO_IDS_LIMIT = 500
 
 settingsRouter.get('/', async (c) => {
   const userId = c.get('userId')
@@ -37,9 +40,12 @@ settingsRouter.post('/cache/clear', async (c) => {
 /** Mark accounts as demo accounts: the server refuses destructive actions on them. */
 settingsRouter.put('/demo-accounts', async (c) => {
   const userId = c.get('userId')
-  const body = await c.req.json().catch(() => null) as { ids?: unknown } | null
+  const body = await readJson<{ ids?: unknown }>(c, DEMO_BODY_LIMIT)
   if (!Array.isArray(body?.ids)) throw ApiError.badRequest('ids must be an array of account ids')
-  const ids = body.ids.map((value) => String(value).trim()).filter(Boolean)
+  if (body.ids.length > DEMO_IDS_LIMIT) {
+    throw ApiError.badRequest(`At most ${DEMO_IDS_LIMIT} demo accounts can be marked at once`)
+  }
+  const ids = [...new Set(body.ids.map((value) => String(value).trim()).filter(Boolean))]
   if (ids.some((id) => !DEMO_ID.test(id))) throw ApiError.badRequest('Every demo account id must be a 26-character id')
   await setSetting(c.env, userId, DEMO_ACCOUNT_IDS_KEY, ids.join(','))
   return c.json({ demo_account_ids: ids.join(',') })

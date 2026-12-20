@@ -10,6 +10,7 @@ import type { AppBindings } from '../../env'
 import { ApiError } from '../../lib/errors'
 import { readJson } from '../../lib/request'
 import { createMinuteBudget } from '../../lib/rate-limit'
+import { loadSession } from '../../middleware/auth'
 import { assertNotDemo, getAccountRow } from '../../cloudflare/accounts'
 import { createAuditLog } from '../../cloudflare/audit'
 import { deleteAccountCredentials, readAccountCredentials } from '../../cloudflare/credentials'
@@ -80,9 +81,13 @@ cloudflareOAuthRouter.post('/start', async (c) => {
 
 /**
  * The provider sends the reader's browser here. The state row, not the route, binds the reply to
- * this session; tokens never appear in the redirect.
+ * this session; tokens never appear in the redirect. The route is exempt from `requireAuth`: a
+ * session that expired while the consent page was open still gets a redirect to the accounts page
+ * carrying `oauth=unauthenticated`, so the session is read here when the upstream middleware did not
+ * already populate it.
  */
 cloudflareOAuthRouter.get('/callback', async (c) => {
+  if (!c.get('userId')) await loadSession(c, async () => {})
   const userId = c.get('userId')
   if (!userId) return c.redirect('/cloudflare/accounts?oauth=unauthenticated', 302)
   if (c.req.query('error')) return c.redirect('/cloudflare/accounts?oauth=access_denied', 302)

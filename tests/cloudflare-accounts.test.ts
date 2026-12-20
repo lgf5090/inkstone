@@ -474,6 +474,26 @@ describe('POST /accounts/import-csv', () => {
     const response = await sendForm('/import-csv', form)
     expect(response.status).toBe(400)
   })
+
+  it('treats emails that differ only in case or spacing as one account', async () => {
+    stubHappyCloudflare()
+    const csv = [
+      'email,apiKey,password',
+      'Mixed.Case@Example.com,key-1,',
+      '  mixed.case@example.com ,key-2,',
+    ].join('\n')
+    const form = new FormData()
+    form.append('file', new File([csv], 'accounts.csv', { type: 'text/csv' }))
+    const response = await sendForm('/import-csv', form)
+    expect(response.status).toBe(200)
+    const body = await readJson<{
+      summary: { total: number; success: number; skipped: number; error: number }
+      results: Array<{ email: string; status: string }>
+    }>(response)
+    expect(body.summary).toEqual({ total: 2, success: 1, skipped: 1, error: 0 })
+    expect(body.results[0]).toMatchObject({ email: 'mixed.case@example.com', status: 'success' })
+    expect(body.results[1]).toMatchObject({ email: 'mixed.case@example.com', status: 'skipped' })
+  })
 })
 
 describe('batch endpoints', () => {

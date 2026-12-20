@@ -35,12 +35,17 @@ describe('settings and tasks routes', () => {
   it('stores demo account ids and refuses a malformed one', async () => {
     const bed = await makeCloudflareBed()
     const { id } = await seedAccount(bed, TEST_USER)
-    const saved = await send(bed, 'PUT', '/settings/demo-accounts', { ids: [id] })
+    const saved = await send(bed, 'PUT', '/settings/demo-accounts', { ids: [id, id] })
     expect(saved.status).toBe(200)
+    expect(await readJson<{ demo_account_ids: string }>(saved)).toEqual({ demo_account_ids: id })
     const reread = await readJson<{ demo_account_ids: string }>(await send(bed, 'GET', '/settings'))
     expect(reread.demo_account_ids).toBe(id)
     const bad = await send(bed, 'PUT', '/settings/demo-accounts', { ids: ['not-an-id'] })
     expect(bad.status).toBe(400)
+    const tooMany = await send(bed, 'PUT', '/settings/demo-accounts', {
+      ids: Array.from({ length: 501 }, (_, index) => id.slice(0, 25) + String.fromCharCode(97 + (index % 26))),
+    })
+    expect(tooMany.status).toBe(400)
   })
 
   it('clears the module cache', async () => {

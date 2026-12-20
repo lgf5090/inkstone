@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '../src/worker/env'
 import { readAccountCredentials, writeAccountCredentials } from '../src/worker/cloudflare/credentials'
-import { ensureFreshOAuthCredentials, refreshCloudflareOAuth } from '../src/worker/cloudflare/oauth'
+import { ensureFreshOAuthCredentials, internalRedirect, refreshCloudflareOAuth } from '../src/worker/cloudflare/oauth'
 import {
   cfJson,
   makeCloudflareBed,
@@ -27,6 +27,13 @@ vi.mock('../src/worker/middleware/auth', () => ({
     next: () => Promise<void>,
   ) => {
     c.set('userId', mocks.userId)
+    await next()
+  },
+  loadSession: async (
+    c: { set: (key: string, value: string) => void },
+    next: () => Promise<void>,
+  ) => {
+    if (mocks.userId) c.set('userId', mocks.userId)
     await next()
   },
 }))
@@ -123,6 +130,27 @@ describe('Cloudflare OAuth', () => {
       body: JSON.stringify({ scopes: ['account.read'] }),
     }, bed.env)
     expect(refused.status).toBe(503)
+  })
+
+  it('redirects a callback that arrives without a session back to the accounts page', async () => {
+    mocks.userId = ''
+    const response = await bed.app.request('/api/cloudflare/oauth/callback?code=code-1&state=state-1', {}, bed.env)
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location')).toBe('/cloudflare/accounts?oauth=unauthenticated')
+  })
+
+  it('refuses a return address outside the Cloudflare app or carrying control characters', async () => {
+    for (const redirectTo of ['/notes', '//evil.example.com/cloudflare/accounts', '/cloudflare/accounts\r\nX-Injected: 1', '/cloudflare/accounts\\evil', '/cloudflare/accounts\u0000']) {
+      expect(() => internalRedirect(redirectTo)).toThrow(/internal path/)
+    }
+    expect(internalRedirect(undefined)).toBe('/cloudflare/accounts')
+    expect(internalRedirect('/cloudflare/accounts?welcome=1')).toBe('/cloudflare/accounts?welcome=1')
+    const response = await bed.app.request('/api/cloudflare/oauth/start', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ scopes: ['account.read'], redirectTo: '/notes' }),
+    }, bed.env)
+    expect(response.status).toBe(400)
   })
 
   it('builds a PKCE consent URL and stores only the state hash plus a sealed verifier', async () => {

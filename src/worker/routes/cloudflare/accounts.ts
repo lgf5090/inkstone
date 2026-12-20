@@ -419,20 +419,21 @@ accountsRouter.post('/import-csv', async (c) => {
   const pending: Array<{ index: number; row: CsvAccountRow; name: string }> = []
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index]!
-    if (!isValidEmailAddress(row.email)) {
-      results[index] = { email: row.email, name: '', status: 'error', message: 'A valid email is required' }
+    const email = row.email.trim().toLowerCase()
+    if (!isValidEmailAddress(email)) {
+      results[index] = { email, name: '', status: 'error', message: 'A valid email is required' }
       continue
     }
     if (!row.apiKey) {
-      results[index] = { email: row.email, name: accountNameFromEmail(row.email), status: 'error', message: 'An API key is required' }
+      results[index] = { email, name: accountNameFromEmail(email), status: 'error', message: 'An API key is required' }
       continue
     }
-    if (seen.has(row.email)) {
-      results[index] = { email: row.email, name: accountNameFromEmail(row.email), status: 'skipped', message: 'Duplicate email' }
+    if (seen.has(email)) {
+      results[index] = { email, name: accountNameFromEmail(email), status: 'skipped', message: 'Duplicate email' }
       continue
     }
-    seen.add(row.email)
-    pending.push({ index, row, name: accountNameFromEmail(row.email) })
+    seen.add(email)
+    pending.push({ index, row: { ...row, email }, name: accountNameFromEmail(email) })
   }
 
   await mapLimit(

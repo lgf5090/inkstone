@@ -141,6 +141,24 @@ describe('the chat sessions routes', () => {
     expect(invalidRole.status).toBe(400)
   })
 
+  it('treats LIKE wildcards in the search box as literal characters', async () => {
+    const bed = await makeCloudflareBed()
+    const percent = await createSession(bed, '50% off')
+    await createSession(bed, '50X off')
+    const underscore = await createSession(bed, 'a_b')
+    await createSession(bed, 'axb')
+
+    const percentHits = await readJson<SessionBody[]>(
+      await bed.app.request(`${BASE}?q=${encodeURIComponent('50%')}`, {}, bed.env),
+    )
+    expect(percentHits.map((row) => row.id)).toEqual([percent.id])
+
+    const underscoreHits = await readJson<SessionBody[]>(
+      await bed.app.request(`${BASE}?q=${encodeURIComponent('a_b')}`, {}, bed.env),
+    )
+    expect(underscoreHits.map((row) => row.id)).toEqual([underscore.id])
+  })
+
   it('removes the last assistant turn, clears the transcript and deletes the session', async () => {
     const bed = await makeCloudflareBed()
     const session = await createSession(bed)

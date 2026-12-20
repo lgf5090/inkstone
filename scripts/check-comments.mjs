@@ -41923,6 +41923,7 @@ const allowed = new Map([
     "/**\n * The AI conversation history, as rows.\n *\n * Every statement carries the reader's id; the session id alone never proves ownership, and a query\n * that finds nothing is answered as missing rather than forbidden so ids cannot be probed. The route\n * above this module parses bodies and maps refusals to HTTP; it does not know the schema.\n */",
     "/** Null means the row is not this reader's (or does not exist); the route answers 404 either way. */",
     "// A batch keeps its order even when two messages share a millisecond.",
+    "/** Escapes LIKE wildcards so searching for `%` or `_` matches those characters instead of everything. */",
   ]],
   ["src/worker/cloudflare/credentials.ts", [
     "/**\n * The Cloudflare account credential bundle, and the only place it is stored.\n *\n * The reference module kept encrypted tokens in its own SQLite table. This deployment keeps the\n * ciphertext as a file in the R2 bucket instead — one file per account — because the vault is an\n * encryption oracle rather than a store, and because a credential is not relational data: nothing\n * joins to it, and deleting the account must delete it in one step.\n *\n * Path: `cloudflare/txt/accounts/<accountId>.txt`. The second segment is the file kind, so a future\n * secret that is not text (a key pair, a certificate) gets its own kind instead of a second scheme.\n * Contents are the vault's `v1.` ciphertext; plaintext never reaches the bucket.\n */",
@@ -42014,6 +42015,7 @@ const allowed = new Map([
     "/**\n * Explicit refresh for the \"refresh token\" button. Shares the in-flight refresh when there is one and\n * answers with the stored bundle when the same account was refreshed moments ago, so double clicks do\n * not submit the same refresh token twice.\n */",
     "// Compare-and-swap: a concurrent refresh on another isolate may have rotated the refresh token while",
     "// ours was in flight. Overwriting would discard the newer bundle, so keep what is stored instead.",
+    "/** Keeps the post-consent return address inside the Cloudflare app and rejects control characters. */",
   ]],
   ["src/worker/cloudflare/platform.ts", [
     "/**\n * The developer-platform read shapes and write calls: Queues, Durable Object namespaces and\n * Hyperdrive configs.\n *\n * These products live under the account, not a zone. Cloudflare answers each list with a paginated\n * envelope, so the converters drop the envelope and keep the fields the screens actually draw.\n * Hyperdrive's password is write-only: the create call sends it, and nothing here ever returns it.\n */",
@@ -45778,13 +45780,15 @@ const allowed = new Map([
     "/** The account/zone the screen already has open, so resolution need not list every zone. */",
   ]],
   ["src/worker/routes/cloudflare/index.ts", [
-    "/**\n * The `/api/cloudflare/*` surface.\n *\n * Everything under it needs a session: these routes act with a reader's own Cloudflare credentials,\n * and an unauthenticated caller has none. The routers are mounted with their static prefixes first —\n * `/ai/chat/sessions` before `/ai`, `/workers/summary` inside that router before its `/:accountId`\n * arm — because Hono answers in registration order.\n */",
-    "/** What the module needs from the deployment. Answers, it does not guess. */",
     "// Before `/ai`: the chat history is an `/ai/chat/sessions` address, and an `/ai` router mounted first",
     "// would answer it with its own not-found before this one saw the request.",
     "// Page Rules / URL normalization / SSL packs / IP Access Rules. Registered under the same prefix",
     "// because they are all zone-addressed; none of their paths overlap `dnsRouter`'s.",
     "// The Cloudflare-hosted AI Gateway management panel, distinct from the self-hosted relay above.",
+    "/**\n * The `/api/cloudflare/*` surface.\n *\n * Everything under it needs a session: these routes act with a reader's own Cloudflare credentials,\n * and an unauthenticated caller has none. The one exception is the OAuth callback: the provider\n * returns the browser there as a top-level navigation, so it answers with a redirect to the accounts\n * page even when the session expired during consent, never with a JSON 401. The routers are mounted\n * with their static prefixes first — `/ai/chat/sessions` before `/ai`, `/workers/summary` inside that\n * router before its `/:accountId` arm — because Hono answers in registration order.\n */",
+    "// The callback reads the session itself (see the OAuth router) so an expired session still lands",
+    "// on the accounts page instead of a JSON 401; every other route requires one here.",
+    "// Expensive or amplifying endpoint groups, each with its own per-reader minute budget (CF-08).",
   ]],
   ["src/worker/routes/cloudflare/network.ts", [
     "// ---------------------------------------------------------------------------------------------",
@@ -45804,7 +45808,7 @@ const allowed = new Map([
   ]],
   ["src/worker/routes/cloudflare/oauth.ts", [
     "/**\n * `/api/cloudflare/oauth` — Cloudflare OAuth sign-in, status, refresh and revocation.\n *\n * The callback is a top-level browser navigation back from dash.cloudflare.com, so it answers with a\n * redirect to the account screen rather than JSON. All other routes are ordinary session routes; the\n * scope list is editable because the OAuth client decides which scopes are actually allowed.\n */",
-    "/**\n * The provider sends the reader's browser here. The state row, not the route, binds the reply to\n * this session; tokens never appear in the redirect.\n */",
+    "/**\n * The provider sends the reader's browser here. The state row, not the route, binds the reply to\n * this session; tokens never appear in the redirect. The route is exempt from `requireAuth`: a\n * session that expired while the consent page was open still gets a redirect to the accounts page\n * carrying `oauth=unauthenticated`, so the session is read here when the upstream middleware did not\n * already populate it.\n */",
   ]],
   ["src/worker/routes/cloudflare/platform.ts", [
     "/**\n * `/api/cloudflare/platform` — Queues, Durable Object namespaces and Hyperdrive configs.\n *\n * All three are account-scoped. Reads fan out to Cloudflare and writes are audited. Durable Object\n * namespaces are created by deploying a Worker that declares the class, so this router exposes the\n * list and the namespace's objects but no namespace create/delete call that Cloudflare does not offer.\n */",
@@ -45819,6 +45823,9 @@ const allowed = new Map([
   ["src/worker/routes/cloudflare/quota.ts", [
     "// No execution context (unit tests, a runtime that has none): the refresh still runs unawaited.",
     "/**\n * `/api/cloudflare/quota` — today's allowance.\n *\n * The numbers come from the store the previous visit refreshed; Cloudflare is asked again behind the\n * response, so opening the dashboard costs one read instead of one GraphQL call per product per\n * account. The exception is a day with nothing counted yet: that answer would be blank, so it waits.\n * The response carries `syncedAt`/`stale` so the client knows when the numbers are old enough to\n * fetch again once the background refresh has landed.\n */",
+  ]],
+  ["src/worker/routes/cloudflare/rate-limit.ts", [
+    "/**\n * Per-reader request brakes for the Cloudflare module's expensive and amplifying endpoints.\n *\n * A signed-in session can otherwise drive browser rendering, streaming AI chat, template refreshes\n * and image proxying, the security/toolbox scans and the account batch test without any ceiling.\n * Every such call spends this Worker's CPU and subrequests, and often the reader's own Cloudflare\n * allowance. Buckets live in the isolate's memory beside the sign-in budget: this is a brake on a\n * runaway client, not an account quota, and each isolate keeps its own count.\n */",
   ]],
   ["src/worker/routes/cloudflare/security.ts", [
     "/**\n * `/api/cloudflare/security` — URL Scanner, Request Tracer, Registrar, Security Center, Managed\n * Headers, Bot Management and the adaptive-analytics drill-down.\n *\n * Account reads use the reader's own credential. Zone routes first prove the zone belongs to that\n * account. Registrar writes are limited to auto-renew and lock; nothing here registers, transfers or\n * deletes a domain.\n */",
@@ -51283,6 +51290,7 @@ const allowed = new Map([
     "// A later request sees the exhausted marker and does not ask Cloudflare again.",
     "// The ledger keeps the fraction Cloudflare reports: a rounded allowance beside an unrounded model",
     "// row is what made a single model read as 104.7% of itself.",
+    "// The per-minute `/v1` budget lives in the isolate; each case starts from a fresh minute.",
   ]],
   ["tests/cloudflare-audit-detail.test.ts", [
     "/**\n * The audit trail's line for a failure.\n *\n * The trail is read months later by someone asking \"which call failed, and with what\", so the code has\n * to survive and the sentence has to stay short: an upstream body pasted whole is neither a log row nor\n * a query key. The reader still gets the full sentence from the API answer, not from here.\n */",

@@ -125,9 +125,17 @@ function callbackUrl(env: Env, origin: string): string {
   return `${requestOrigin.origin}${CLOUDFLARE_OAUTH_CALLBACK_PATH}`
 }
 
-function internalRedirect(value: unknown): string {
+/** Keeps the post-consent return address inside the Cloudflare app and rejects control characters. */
+export function internalRedirect(value: unknown): string {
   if (value === undefined) return '/cloudflare/accounts'
-  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) {
+  if (
+    typeof value !== 'string'
+    || !value.startsWith('/')
+    || value.startsWith('//')
+    || value.includes('\\')
+    || /[\u0000-\u001f\u007f]/.test(value)
+    || !(value === '/cloudflare' || value.startsWith('/cloudflare/') || value.startsWith('/cloudflare?'))
+  ) {
     throw ApiError.badRequest('The return address must be an internal path')
   }
   return value.slice(0, 512)

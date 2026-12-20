@@ -41,6 +41,11 @@ const SESSION_COLUMNS = `s.id, s.title, s.pinned, s.favorite, s.created_at, s.up
   (SELECT count(*) FROM cloudflare_chat_message m
     WHERE m.user_id = s.user_id AND m.session_id = s.id) AS message_count`
 
+/** Escapes LIKE wildcards so searching for `%` or `_` matches those characters instead of everything. */
+function likePattern(query: string): string {
+  return `%${query.replace(/[\\%_]/g, (char) => `\\${char}`)}%`
+}
+
 export async function listSessions(
   env: Env,
   userId: string,
@@ -49,11 +54,12 @@ export async function listSessions(
   const conditions = ['s.user_id = ?']
   const values: unknown[] = [userId]
   if (query.q) {
-    conditions.push(`(s.title LIKE ? OR EXISTS (
+    conditions.push(`(s.title LIKE ? ESCAPE '\\' OR EXISTS (
       SELECT 1 FROM cloudflare_chat_message m
-      WHERE m.user_id = s.user_id AND m.session_id = s.id AND m.content LIKE ?
+      WHERE m.user_id = s.user_id AND m.session_id = s.id AND m.content LIKE ? ESCAPE '\\'
     ))`)
-    values.push(`%${query.q}%`, `%${query.q}%`)
+    const pattern = likePattern(query.q)
+    values.push(pattern, pattern)
   }
   if (query.tab === 'pinned') conditions.push('s.pinned = 1')
   if (query.tab === 'favorite') conditions.push('s.favorite = 1')
