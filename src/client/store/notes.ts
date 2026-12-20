@@ -1506,11 +1506,25 @@ export const useNotes = create<NotesState>((set, get) => ({
         const queued = await localDb.getOutbox();
         if (queued.some((item) => item.entity === 'note' && (item.entityId === targetId || uniqueSources.includes(item.entityId))))
             throw new Error(t('notes.merge_unsynced'));
+        // flush() saved any dirty body through the outbox and adopted the server's new revision,
+        // so the snapshots read before it are stale: requesting the merge with those revisions
+        // would fail every time a merged note had just been typed into. Re-read what the store
+        // holds now and serialize behind any write still queued for the target.
+        const freshTarget = get().notes[targetId];
+        const freshSources: NoteSummary[] = [];
+        if (!freshTarget || freshTarget.isEncrypted || freshTarget.deletedAt)
+            return 0;
+        for (const id of uniqueSources) {
+            const fresh = get().notes[id];
+            if (!fresh || fresh.isEncrypted || fresh.deletedAt)
+                return 0;
+            freshSources.push(fresh);
+        }
         for (const id of [targetId, ...uniqueSources]) commitPendingSummaryDerivation(id);
-        const result = await api.notes.merge(targetId, {
-            rev: target.rev,
-            sources: sources.map((note) => ({ id: note.id, rev: note.rev })),
-        });
+        const result = await enqueueNoteWrite(targetId, () => api.notes.merge(targetId, {
+            rev: freshTarget.rev,
+            sources: freshSources.map((fresh) => ({ id: fresh.id, rev: fresh.rev })),
+        }));
         adoptNote(result.note, set, get);
         set((state) => {
             const notes = { ...state.notes };

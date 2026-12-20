@@ -114,6 +114,31 @@ it('merges through the server and removes source notes from local state', async 
   expect(useUi.getState().selectedIds).toEqual([note.id])
 })
 
+it('merges with the revisions flush adopted when notes still had unsaved text', async () => {
+  const source = { ...note, id: '01mergesource', title: 'Source', content: 'source body' }
+  const merged = { ...note, rev: 3, content: 'merged body', excerpt: 'merged body' }
+  useNotes.setState({
+    notes: { [note.id]: note, [source.id]: source },
+    contents: { [note.id]: note.content, [source.id]: source.content },
+  })
+  useNotes.getState().editContent(note.id, 'target typed')
+  useNotes.getState().editContent(source.id, 'source typed')
+  await flushLocalDbWrites()
+  mocks.patch.mockImplementation(async (id: string) => id === note.id
+    ? { ...note, rev: 2, content: 'target typed', excerpt: 'target typed' }
+    : { ...source, rev: 2, content: 'source typed', excerpt: 'source typed' })
+  mocks.merge.mockImplementationOnce(async (_id: string, body: { rev: number; sources: Array<{ id: string; rev: number }> }) => {
+    if (body.rev !== 2 || body.sources[0]?.rev !== 2)
+      throw new ApiError(409, 'conflict', 'This note was modified elsewhere')
+    return { note: merged, merged: 1 }
+  })
+
+  expect(await useNotes.getState().mergeNotes(note.id, [source.id])).toBe(1)
+  expect(mocks.merge).toHaveBeenCalledWith(note.id, { rev: 2, sources: [{ id: source.id, rev: 2 }] })
+  expect(useNotes.getState().notes[note.id]?.rev).toBe(3)
+  expect(useNotes.getState().notes[source.id]).toBeUndefined()
+})
+
 it('moves every note of a deleted folder in a single store write', async () => {
   const many = Object.fromEntries(Array.from({ length: 500 }, (_, index) => {
     const id = `bulk-${index}`
