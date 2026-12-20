@@ -3060,6 +3060,7 @@
 
 /* A feed with one memo should not draw one card across 1100px of text: cap it and centre the track. */
 [data-memos-feed] article[data-memo-id]:only-child {
+  width: 100%;
   max-width: var(--memo-card-max-width);
   justify-self: center;
 }
