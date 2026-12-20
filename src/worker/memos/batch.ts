@@ -1,9 +1,9 @@
 import type { MemoBatchAction, MemoBatchResult } from '@shared/memos/types'
-import { MAX_BATCH_STATEMENTS } from '../db/writes'
 import { ApiError } from '../lib/errors'
 import { isValidId, newId } from '../lib/id'
 import { deriveMemoFields } from './derive'
 import { spaceBelongsToUser } from './space-access'
+import { runStatementGroups, type RowStatementGroup } from './statement-batch'
 import { parseNullableId, parseTagList } from './store/fields'
 import { hydrateMemos, loadMemoRows, type MemoRow } from './store/hydrate'
 import type { MemoWebhookEvent } from './webhooks'
@@ -23,44 +23,12 @@ export interface MemoBatchOutcome {
 const BATCH_ACTIONS = ['archive', 'restore', 'trash', 'move', 'tag'] as const
 const MEMO_CHANGE_KIND = `CASE WHEN parent_id IS NULL THEN 'memo' ELSE 'comment' END`
 
-interface RowStatementGroup {
-  statements: D1PreparedStatement[]
-  /** Index of the UPDATE whose change count decides whether the memo was written. */
-  updateIndex: number | null
-}
-
 function nowSeconds(): number {
   return Math.floor(Date.now() / 1000)
 }
 
 function resultRows<T>(result: D1Result<unknown> | undefined): T[] {
   return (result?.results ?? []) as T[]
-}
-
-/** Run per-memo statement groups inside as few D1 batches as the statement ceiling allows. */
-async function runStatementGroups(
-  db: D1Database,
-  groups: readonly RowStatementGroup[],
-  onUpdated: (groupIndex: number) => void,
-): Promise<void> {
-  let statements: D1PreparedStatement[] = []
-  let tracked: Array<{ index: number; groupIndex: number }> = []
-  const flush = async () => {
-    if (!statements.length) return
-    const results = await db.batch(statements)
-    for (const entry of tracked) {
-      if (results[entry.index]?.meta.changes) onUpdated(entry.groupIndex)
-    }
-    statements = []
-    tracked = []
-  }
-  for (const [groupIndex, group] of groups.entries()) {
-    if (statements.length + group.statements.length > MAX_BATCH_STATEMENTS) await flush()
-    const base = statements.length
-    statements.push(...group.statements)
-    if (group.updateIndex !== null) tracked.push({ index: base + group.updateIndex, groupIndex })
-  }
-  await flush()
 }
 
 function orderedExistingRows(ids: readonly string[], rowById: ReadonlyMap<string, MemoRow>): MemoRow[] {

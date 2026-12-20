@@ -139,4 +139,31 @@ describe('memo writes within the D1 budget at scale', () => {
     expect(response.status, await response.clone().text()).toBe(200)
     expect(await json(response)).toEqual({ updated: 2, failed: 1 })
   })
+
+  it('rewrites and deletes a tag across 25 memos within the D1 budget', async () => {
+    await Promise.all(Array.from({ length: 25 }, (_, index) => createMemo(`note ${index} #legacy`)))
+
+    const rename = await call('POST', '/api/memos/tags/rewrite', { body: { from: 'legacy', to: 'fresh', action: 'rename' } })
+    expect(rename.status, await rename.clone().text()).toBe(200)
+    expect(await json(rename)).toEqual({ updated: 25, encryptedSkipped: 0, deleted: 0 })
+    const renamed = await json<MemoListResponse>(await call('GET', '/api/memos?limit=50'))
+    expect(renamed.items).toHaveLength(25)
+    expect(renamed.items.every((memo) => memo.content.includes('#fresh') && memo.tags.includes('fresh') && !memo.tags.includes('legacy'))).toBe(true)
+
+    const detach = await call('POST', '/api/memos/tags/rewrite', { body: { from: 'fresh', action: 'detach' } })
+    expect(detach.status, await detach.clone().text()).toBe(200)
+    expect(await json(detach)).toEqual({ updated: 25, encryptedSkipped: 0, deleted: 0 })
+    const detached = await json<MemoListResponse>(await call('GET', '/api/memos?limit=50'))
+    expect(detached.items.every((memo) => !memo.content.includes('#fresh') && !memo.tags.includes('fresh'))).toBe(true)
+
+    const ids = renamed.items.map((memo) => memo.id)
+    const tag = await call('POST', '/api/memos/batch', { body: { ids, action: 'tag', tag: 'junk' } })
+    expect(tag.status, await tag.clone().text()).toBe(200)
+    const remove = await call('POST', '/api/memos/tags/rewrite', { body: { from: 'junk', action: 'delete' } })
+    expect(remove.status, await remove.clone().text()).toBe(200)
+    expect(await json(remove)).toEqual({ updated: 0, encryptedSkipped: 0, deleted: 25 })
+    const remaining = await json<MemoListResponse>(await call('GET', '/api/memos?limit=50'))
+    expect(remaining.items).toHaveLength(0)
+    expect(Number((sqlite.prepare('SELECT COUNT(*) AS count FROM memos_items WHERE deleted_at IS NOT NULL').get() as { count: number }).count)).toBe(25)
+  }, 60_000)
 })

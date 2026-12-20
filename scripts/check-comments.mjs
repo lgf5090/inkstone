@@ -44093,10 +44093,6 @@ const allowed = new Map([
     "// Resolve the credential first: a delegating call that only reports its refusal afterwards cannot",
     "// catch the scope it just learned, and the route would already have run.",
   ]],
-  ["src/worker/memos/batch.ts", [
-    "/** Index of the UPDATE whose change count decides whether the memo was written. */",
-    "/** Run per-memo statement groups inside as few D1 batches as the statement ceiling allows. */",
-  ]],
   ["src/worker/memos/pat.ts", [
     "/** A token's reach, named explicitly; anything else would silently become a session. */",
     "/**\n * Revokes one token and every token it minted.\n *\n * A token can create children (an owner-scope token does, when it manages the ledger), and a child\n * outliving its parent would be exactly the \"revoked but still works\" hole the scope split exists to\n * close. The recursive CTE walks that parent chain in one statement.\n */",
@@ -44111,6 +44107,10 @@ const allowed = new Map([
     "// A sealed memo is unreadable to everyone but its owner's browser. Attachments are not sealed,",
     "// so a public view does not hand them out either: the lock would otherwise be a cover over the",
     "// text while the picture beside it stayed visible.",
+  ]],
+  ["src/worker/memos/statement-batch.ts", [
+    "/** Index of the UPDATE whose change count decides whether the row was written. */",
+    "/** Run per-row statement groups inside as few D1 batches as the statement ceiling allows. */",
   ]],
   ["src/worker/memos/store/fields.ts", [
     "/**\n * The sealed value the browser sends: `<prefix><salt>:<nonce>:<ciphertext>`.\n *\n * The server never inspects or opens it; it only refuses a value that is too large for the row or\n * that does not even carry the envelope. A forged value is useless because only the reader's key\n * can open it, and the browser reports a failed open rather than rendering garbage.\n */",
