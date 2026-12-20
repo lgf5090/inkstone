@@ -140,6 +140,34 @@ describe('memo writes within the D1 budget at scale', () => {
     expect(await json(response)).toEqual({ updated: 2, failed: 1 })
   })
 
+  it('deletes a space holding 25 memos in either mode within the D1 budget', async () => {
+    const memos = await Promise.all(Array.from({ length: 25 }, (_, index) => createMemo(`space note ${index}`)))
+    const ids = memos.map((memo) => memo.id)
+    const firstResponse = await call('POST', '/api/memos/spaces', { body: { title: 'Unfile' } })
+    expect(firstResponse.status).toBe(201)
+    const firstSpace = await json<MemoSpace>(firstResponse)
+    const move = await call('POST', '/api/memos/batch', { body: { ids, action: 'move', spaceId: firstSpace.id } })
+    expect(move.status, await move.clone().text()).toBe(200)
+
+    const unfile = await call('DELETE', `/api/memos/spaces/${firstSpace.id}`)
+    expect(unfile.status, await unfile.clone().text()).toBe(200)
+    expect(await json(unfile)).toEqual({ ok: true })
+    const unfiled = await json<MemoListResponse>(await call('GET', '/api/memos?limit=50'))
+    expect(unfiled.items).toHaveLength(25)
+    expect(unfiled.items.every((memo) => memo.spaceId === null)).toBe(true)
+
+    const secondResponse = await call('POST', '/api/memos/spaces', { body: { title: 'Delete' } })
+    const secondSpace = await json<MemoSpace>(secondResponse)
+    const moveAgain = await call('POST', '/api/memos/batch', { body: { ids, action: 'move', spaceId: secondSpace.id } })
+    expect(moveAgain.status, await moveAgain.clone().text()).toBe(200)
+
+    const remove = await call('DELETE', `/api/memos/spaces/${secondSpace.id}?mode=delete`)
+    expect(remove.status, await remove.clone().text()).toBe(200)
+    expect(await json(remove)).toEqual({ ok: true })
+    const remaining = await json<MemoListResponse>(await call('GET', '/api/memos?limit=50'))
+    expect(remaining.items).toHaveLength(0)
+  }, 60_000)
+
   it('rewrites and deletes a tag across 25 memos within the D1 budget', async () => {
     await Promise.all(Array.from({ length: 25 }, (_, index) => createMemo(`note ${index} #legacy`)))
 

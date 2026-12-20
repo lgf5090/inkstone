@@ -3,6 +3,7 @@ import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 import { spaceBelongsToUser } from './space-access'
 import type { MemoAttachmentObjectRef } from './store'
+import { MEMO_COLUMNS, type MemoRow } from './store/hydrate'
 
 export { spaceBelongsToUser }
 
@@ -91,12 +92,16 @@ export async function listSpaces(db: D1Database, userId: string): Promise<MemoSp
   return results.map(toSpace)
 }
 
-export async function listSpaceRootMemoIds(db: D1Database, userId: string, spaceId: string): Promise<string[]> {
+export async function loadSpaceRootRows(db: D1Database, userId: string, spaceId: string): Promise<MemoRow[]> {
   const { results } = await db
-    .prepare('SELECT id FROM memos_items WHERE user_id = ?1 AND space_id = ?2 AND parent_id IS NULL')
+    .prepare(
+      `SELECT ${MEMO_COLUMNS} FROM memos_items i
+        WHERE i.user_id = ?1 AND i.space_id = ?2 AND i.parent_id IS NULL AND i.deleted_at IS NULL
+        ORDER BY i.created_at ASC, i.id ASC`,
+    )
     .bind(userId, spaceId)
-    .all<{ id: string }>()
-  return results.map((row) => row.id)
+    .all<MemoRow>()
+  return results
 }
 
 export async function createSpace(
@@ -177,6 +182,7 @@ export async function deleteSpace(
   userId: string,
   id: string,
   mode: MemoSpaceDeleteMode,
+  now: number = nowSeconds(),
 ): Promise<MemoSpaceDeleteResult> {
   if (!(await spaceBelongsToUser(db, userId, id))) {
     return { deleted: false, attachmentObjects: [] }
@@ -197,7 +203,6 @@ export async function deleteSpace(
       attachmentObjects.push({ storage: row.storage, key: row.storage_key })
       if (row.thumbnail_key) attachmentObjects.push({ storage: row.storage, key: row.thumbnail_key })
     }
-    const changeAt = nowSeconds()
     const results = await db.batch([
       db.prepare(`DELETE FROM memos_attachments WHERE user_id = ?1 AND memo_id IN ${scope}`).bind(userId, id),
       db.prepare(`DELETE FROM memos_relations
@@ -207,13 +212,14 @@ export async function deleteSpace(
       db.prepare(`DELETE FROM memos_shares WHERE memo_id IN ${scope}`).bind(userId, id),
       db.prepare(`DELETE FROM memos_tags WHERE memo_id IN ${scope}`).bind(userId, id),
       db.prepare(`DELETE FROM memos_versions WHERE user_id = ?1 AND memo_id IN ${scope}`).bind(userId, id),
+      db.prepare(`DELETE FROM memos_file_grants WHERE user_id = ?1 AND memo_id IN ${scope}`).bind(userId, id),
       db.prepare(`INSERT INTO memos_changes (user_id, kind, memo_id, at)
                   SELECT ?1, 'memo', id, ?2 FROM memos_items
-                   WHERE user_id = ?1 AND space_id = ?3 AND parent_id IS NULL`).bind(userId, changeAt, id),
+                   WHERE user_id = ?1 AND space_id = ?3 AND parent_id IS NULL`).bind(userId, now, id),
       db.prepare(`DELETE FROM memos_items WHERE user_id = ?1 AND space_id = ?2`).bind(userId, id),
       db.prepare('DELETE FROM memos_spaces WHERE id = ?2 AND user_id = ?1').bind(userId, id),
     ])
-    return { deleted: (results[8]?.meta.changes ?? 0) > 0, attachmentObjects }
+    return { deleted: (results[9]?.meta.changes ?? 0) > 0, attachmentObjects }
   }
 
   const results = await db.batch([
@@ -223,7 +229,7 @@ export async function deleteSpace(
             SET space_id = NULL, updated_at = MAX(?3, updated_at + 1)
           WHERE user_id = ?1 AND space_id = ?2`,
       )
-      .bind(userId, id, nowSeconds()),
+      .bind(userId, id, now),
     db.prepare(`DELETE FROM memos_spaces WHERE id = ?2 AND user_id = ?1`).bind(userId, id),
   ])
   return { deleted: (results[1]?.meta.changes ?? 0) > 0, attachmentObjects: [] }
