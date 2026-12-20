@@ -33,7 +33,7 @@ import { FolderPicker } from '../folders/FolderPicker';
 import { useLongPress } from '../workspace/context-menu/use-long-press';
 import { useLintNoteMenuItems } from '../linter/useLintMenuItems';
 import { noteLockMenuItems } from '../notes/note-lock-menu';
-import { offlineNoteMenuItems } from '../notes/offline-notes';
+import { offlineGateMenuItem, offlineNoteMenuItems, useOfflineGate } from '../notes/offline-notes';
 import { TemplateQuickActions } from '../templates/quick-actions';
 import { SavedSearchMenu } from './SavedSearchMenu';
 import { OmnisearchEntry } from '../omnisearch/OmnisearchEntry';
@@ -117,6 +117,7 @@ export function NoteList() {
     const loadError = useNotes((s) => s.loadError);
     const retryLoad = useNotes((s) => s.bootstrap);
     const openNote = useNotes((s) => s.openNote);
+    const { offline, reason: offlineReason } = useOfflineGate();
     const { emptyTrash, emptyingTrash } = useEmptyTrash();
     const filter = useUi((s) => s.searchQuery);
     const setFilter = useUi((s) => s.setSearchQuery);
@@ -229,10 +230,7 @@ export function NoteList() {
     const filteredIds = useMemo(() => filtered.map((item) => item.note.id), [filtered]);
     const filteredIdsRef = useRef(filteredIds);
     filteredIdsRef.current = filteredIds;
-    const filteredPositions = useMemo(
-        () => new Map(filtered.map((item, index) => [item.note.id, index + 1])),
-        [filtered]);
-    const groups = useMemo(() => groupNotes(filtered, sort, view === 'trash', nowMinute, filtered.some((i) => i.note.isPinned)), [filtered, sort, view, locale, nowMinute]);
+        const groups = useMemo(() => groupNotes(filtered, sort, view === 'trash', nowMinute, filtered.some((i) => i.note.isPinned)), [filtered, sort, view, locale, nowMinute]);
     const virtualItems = useMemo<VirtualItem[]>(() => groups.flatMap((group) => [
         ...(group.label ? [{ kind: 'header' as const, key: `group:${group.key}`, label: group.label }] : []),
         ...group.items.map(({ note, ranges }) => ({
@@ -282,6 +280,10 @@ export function NoteList() {
         if (matches(event.nativeEvent, NOTE_LIST_SHORTCUTS.delete) && view !== 'trash') {
             event.preventDefault();
             if (event.repeat) return;
+            if (offline) {
+                useUi.getState().toast({ title: offlineReason ?? '' });
+                return;
+            }
             const ui = useUi.getState();
             const ids = ui.selectedIds.length ? ui.selectedIds : activeNoteId ? [activeNoteId] : [];
             const targets = ids.filter((id) => filteredIds.includes(id));
@@ -366,10 +368,6 @@ export function NoteList() {
         { id: 'ink', label: t("common.new_ink"), icon: <PenLine size={13}/>, onSelect: () => void useNotes.getState().createInkNote(folderId ?? undefined) },
         { id: 'mindmap', label: t("common.new_mindmap"), icon: <Network size={13}/>, onSelect: () => void useNotes.getState().createMindmapNote(folderId ?? undefined) },
     ];
-    const activeVirtualIndex = activeNoteId ? virtualNotePositions.get(activeNoteId) : undefined;
-    const activeDescendant = activeVirtualIndex !== undefined && activeVirtualIndex >= virtual.start && activeVirtualIndex < virtual.end
-        ? `note-option-${activeNoteId}`
-        : undefined;
     return (<section className={cn('relative flex h-full min-h-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-base)]', breakpoint === 'mobile' && 'mobile-note-list')}>
       <header className="shrink-0 px-3 pt-3 pb-2">
         {breakpoint === 'mobile' && <div className="mobile-library-brand"><Logo size={22}/><span>{t('common.product_name')}</span></div>}
@@ -451,10 +449,10 @@ export function NoteList() {
 
         {breakpoint === 'mobile' && <MobileLibraryFilters />}
 
-        {view === 'trash' && notes.length > 0 && (<button type="button" disabled={emptyingTrash} aria-busy={emptyingTrash} onClick={() => void emptyTrash()} className="mt-2 w-full rounded-[var(--r-md)] border border-[var(--border-subtle)] py-1.5 text-[length:var(--text-11-5)] text-[var(--text-tertiary)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)] disabled:pointer-events-none disabled:opacity-50">{t("notes.empty_trash")}{notes.length}{t("notes.notes_93aeb9")}</button>)}
+        {view === 'trash' && notes.length > 0 && (<button type="button" disabled={emptyingTrash || offline} title={offline ? offlineReason : undefined} aria-busy={emptyingTrash} onClick={() => void emptyTrash()} className="mt-2 w-full rounded-[var(--r-md)] border border-[var(--border-subtle)] py-1.5 text-[length:var(--text-11-5)] text-[var(--text-tertiary)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)] disabled:pointer-events-none disabled:opacity-50">{t("notes.empty_trash")}{notes.length}{t("notes.notes_93aeb9")}</button>)}
       </header>
 
-      <div key={`${view}:${folderId ?? ''}:${tagFilters.join('+')}`} ref={(node) => { listRef.current = node; virtual.containerRef.current = node; }} data-note-list role="listbox" aria-label={title} aria-multiselectable="true" aria-activedescendant={activeDescendant} tabIndex={0} onKeyDown={onKeyDown} onScroll={virtual.onScroll} className="anim-view-content min-h-0 flex-1 overflow-y-auto px-2 pb-4 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--accent)]">
+      <div key={`${view}:${folderId ?? ''}:${tagFilters.join('+')}`} ref={(node) => { listRef.current = node; virtual.containerRef.current = node; }} data-note-list role="list" aria-label={title} tabIndex={0} onKeyDown={onKeyDown} onScroll={virtual.onScroll} className="anim-view-content min-h-0 flex-1 overflow-y-auto px-2 pb-4 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--accent)]">
         {loadError ? (<div role="alert" className="m-2 rounded-[var(--r-md)] border border-[var(--danger)] p-3 text-[length:var(--text-12)] text-[var(--text-secondary)]">
           <p>{loadError}</p>
           <Button size="sm" variant="ghost" className="mt-2" onClick={() => void retryLoad()}>{t('common.retry')}</Button>
@@ -466,7 +464,7 @@ export function NoteList() {
                 </div>)}
               <div role="presentation">
                 {segment.rows.map((item) => (<div key={item.key} data-virtual-index={item.index} className="pb-px">
-                  <NoteRow note={item.note} highlight={item.ranges} density={density} tagColors={tagColors} position={filteredPositions.get(item.note.id) ?? 1} total={filtered.length} onRangeSelect={selectRange}/>
+                  <NoteRow note={item.note} highlight={item.ranges} density={density} tagColors={tagColors} onRangeSelect={selectRange}/>
                 </div>))}
               </div>
             </div>))}
@@ -480,7 +478,7 @@ export function NoteList() {
       <Menu anchor={createButtonRef} open={createMenuOpen} onClose={() => setCreateMenuOpen(false)} items={createItems} align="end"/>
     </section>);
 }
-const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, position, total, onRangeSelect, }: {
+const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, onRangeSelect, }: {
     note: NoteSummary;
     highlight: [
         number,
@@ -488,8 +486,6 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
     ][];
     density: 'comfortable' | 'compact';
     tagColors: Map<string, string | null>;
-    position: number;
-    total: number;
     onRangeSelect: (noteId: string) => void;
 }) {
     const breakpoint = useBreakpoint();
@@ -526,6 +522,8 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
         setMenuOpen(false);
         menu.openAt(point);
     });
+    const { offline, reason: offlineReason } = useOfflineGate();
+    const offlineGate = offlineGateMenuItem(offline, offlineReason);
     const lintItems = useLintNoteMenuItems(note.id);
     const menuButtonRef = useRef<HTMLButtonElement>(null);
     const [menuOpen, setMenuOpen] = useState(false);
@@ -598,14 +596,15 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
     };
     const noteActions: MenuItem[] = inTrash
         ? [
-            { id: 'restore', label: t("common.restore"), icon: <RotateCcw size={13}/>, separatorBefore: true, onSelect: () => void restoreNote(note.id) },
+            { id: 'restore', label: t("common.restore"), icon: <RotateCcw size={13}/>, separatorBefore: true, ...offlineGate, onSelect: () => void restoreNote(note.id) },
             {
                 id: 'purge',
                 label: t("notes.delete_permanently"),
                 icon: <Trash2 size={13}/>,
                 tone: 'danger',
                 separatorBefore: true,
-                disabled: purging,
+                disabled: purging || offline,
+                ...(offline ? { reason: offlineReason } : {}),
                 onSelect: () => void purge(),
             },
         ]
@@ -631,6 +630,7 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
                 id: 'pin',
                 label: note.isPinned ? t("notes.unpin") : t("notes.pin"),
                 icon: note.isPinned ? <PinOff size={13}/> : <Pin size={13}/>,
+                ...offlineGate,
                 onSelect: () => void patchNote(note.id, { isPinned: !note.isPinned }),
             },
             {
@@ -638,6 +638,7 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
                 label: note.isStarred ? t("common.remove_from_favorites") : t("navigation.favorites"),
                 icon: note.isStarred ? <StarOff size={13}/> : <Star size={13}/>,
                 combo: active ? APP_SHORTCUTS.star : undefined,
+                ...offlineGate,
                 onSelect: () => void patchNote(note.id, { isStarred: !note.isStarred }),
             },
             ...(role === 'owner' ? [
@@ -646,12 +647,14 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
                     label: t("notes.publish_to_blog"),
                     icon: <Newspaper size={13}/>,
                     separatorBefore: true,
+                    ...offlineGate,
                     onSelect: () => void publishBlog(true),
                 },
                 {
                     id: 'blog-unpublish',
                     label: t("notes.unpublish_from_blog"),
                     icon: <Undo2 size={13}/>,
+                    ...offlineGate,
                     onSelect: () => void publishBlog(false),
                 },
             ] : []),
@@ -663,7 +666,7 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
                 disabled: locked,
                 onSelect: () => startChatAboutNote(note.id),
             },
-            { id: 'duplicate', label: t("notes.create_a_copy"), icon: <Copy size={13}/>, disabled: locked, onSelect: () => void duplicateNote(note.id) },
+            { id: 'duplicate', label: t("notes.create_a_copy"), icon: <Copy size={13}/>, disabled: locked || offline, ...(offline ? { reason: offlineReason } : {}), onSelect: () => void duplicateNote(note.id) },
             { id: 'new-drawing', label: t("common.new_drawing"), icon: <Brush size={13}/>, onSelect: () => void useNotes.getState().createExcalidrawNote(note.folderId) },
             { id: 'new-ink', label: t("common.new_ink"), icon: <PenLine size={13}/>, onSelect: () => void useNotes.getState().createInkNote(note.folderId) },
             { id: 'new-mindmap', label: t("common.new_mindmap"), icon: <Network size={13}/>, onSelect: () => void useNotes.getState().createMindmapNote(note.folderId) },
@@ -671,6 +674,7 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
                 id: 'archive',
                 label: note.isArchived ? t("common.unarchive") : t("navigation.archive"),
                 icon: <Archive size={13}/>,
+                ...offlineGate,
                 onSelect: () => void patchNote(note.id, { isArchived: !note.isArchived }),
             },
             {
@@ -678,6 +682,7 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
                 label: t("notes.move_to_folder"),
                 icon: <FolderInput size={13}/>,
                 separatorBefore: true,
+                ...offlineGate,
                 onSelect: () => setMoveOpen(true),
             },
             { id: 'export-md', label: t("workspace.export_markdown"), icon: <FileText size={13}/>, separatorBefore: true, onSelect: () => void exportNote('md') },
@@ -689,6 +694,7 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
                 icon: <Trash2 size={13}/>,
                 tone: 'danger',
                 separatorBefore: true,
+                ...offlineGate,
                 onSelect: () => void deleteNote(note.id),
             },
         ];
@@ -707,7 +713,7 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
         ? 36
         : 40 + (!locked && note.excerpt ? 39 : 0) + (!locked && note.tags.length ? 22 : 0);
     return (<>
-      <div id={`note-option-${note.id}`} role="option" aria-selected={active || selected} aria-posinset={position} aria-setsize={total} tabIndex={-1} data-note-id={note.id} draggable {...longPress.handlers} style={{ contentVisibility: 'auto', containIntrinsicSize: `auto ${intrinsicHeight}px` }} onDragStart={(e) => {
+      <div role="listitem" aria-current={active ? 'true' : undefined} data-note-id={note.id} draggable {...longPress.handlers} style={{ contentVisibility: 'auto', containIntrinsicSize: `auto ${intrinsicHeight}px` }} onDragStart={(e) => {
             writeNoteDrag(e, selectedIds.length > 1 && selectedIds.includes(note.id) ? selectedIds : [note.id]);
         }} onClick={(event) => {
             if (longPress.justLongPressed())
@@ -774,10 +780,10 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
                         }} className="truncate hover:underline" style={{ color: tagColors.get(tag) ?? undefined }}>
                       #{tag}
                     </button>
-                    <button type="button" aria-label={t("notes.remove_tag_value0", { value0: tag })} onClick={(event) => {
+                    <button type="button" aria-label={t("notes.remove_tag_value0", { value0: tag })} disabled={offline} onClick={(event) => {
                             event.stopPropagation();
                             void removeTagFromNote(note.id, tag);
-                        }} className="shrink-0 text-[var(--text-quaternary)] opacity-0 transition-opacity hover:text-[var(--danger)] focus-visible:opacity-100 group-hover/tags:opacity-100">
+                        }} className="shrink-0 text-[var(--text-quaternary)] opacity-0 transition-opacity hover:text-[var(--danger)] focus-visible:opacity-100 group-hover/tags:opacity-100 disabled:hidden">
                       <X size={9}/>
                     </button>
                   </span>))}
@@ -831,6 +837,8 @@ function BulkBar() {
     const tags = useNotes((s) => s.tags);
     const editRemoteContent = useNotes((s) => s.editRemoteContent);
     const mergeNotes = useNotes((s) => s.mergeNotes);
+    const { offline, reason: offlineReason } = useOfflineGate();
+    const offlineTooltip = offline ? offlineReason : null;
     const activeNoteId = useUi((s) => s.activeNoteId);
     const toast = useUi((s) => s.toast);
     const [folderPickerOpen, setFolderPickerOpen] = useState(false);
@@ -929,33 +937,33 @@ function BulkBar() {
     return (<div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center pb-3">
       <div className="anim-rise pointer-events-auto flex max-w-[calc(100%-1rem)] items-center gap-1 overflow-x-auto rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] p-1 pl-3 shadow-[var(--shadow-pop)]">
         <span className="mr-1 text-[length:var(--text-11-5)] whitespace-nowrap text-[var(--text-secondary)]">{t("notes.selected")}<span className="tabular font-medium">{ids.length}</span>{t("notes.notes")}</span>
-        <Tooltip label={allStarred ? t("common.remove_from_favorites") : t("navigation.favorites")}>
-          <IconButton label={t("navigation.favorites")} size="sm" disabled={busy} onClick={() => void runAll(() => performAll((id) => patchNote(id, { isStarred: !allStarred }), allStarred ? t("notes.removed_from_favorites") : t("notes.added_to_favorites")))}>
+        <Tooltip label={offlineTooltip ?? (allStarred ? t("common.remove_from_favorites") : t("navigation.favorites"))}>
+          <IconButton label={t("navigation.favorites")} size="sm" disabled={busy || offline} onClick={() => void runAll(() => performAll((id) => patchNote(id, { isStarred: !allStarred }), allStarred ? t("notes.removed_from_favorites") : t("notes.added_to_favorites")))}>
             <Star size={13} className={allStarred ? 'fill-current' : undefined}/>
           </IconButton>
         </Tooltip>
-        <Tooltip label={t("notes.move_to_folder")}>
-          <IconButton label={t("notes.move_to_folder")} size="sm" disabled={busy} onClick={() => setFolderPickerOpen(true)}>
+        <Tooltip label={offlineTooltip ?? t("notes.move_to_folder")}>
+          <IconButton label={t("notes.move_to_folder")} size="sm" disabled={busy || offline} onClick={() => setFolderPickerOpen(true)}>
             <FolderInput size={13}/>
           </IconButton>
         </Tooltip>
-        <Tooltip label={t("notes.bulk_tag")}>
-          <IconButton ref={tagButtonRef} label={t("notes.bulk_tag")} size="sm" disabled={busy} onClick={() => setTagMenuOpen(true)}>
+        <Tooltip label={offlineTooltip ?? t("notes.bulk_tag")}>
+          <IconButton ref={tagButtonRef} label={t("notes.bulk_tag")} size="sm" disabled={busy || offline} onClick={() => setTagMenuOpen(true)}>
             <Tag size={13}/>
           </IconButton>
         </Tooltip>
-        <Tooltip label={t("notes.merge_notes")}>
-          <IconButton label={t("notes.merge_notes")} size="sm" disabled={busy} onClick={mergeSelected}>
+        <Tooltip label={offlineTooltip ?? t("notes.merge_notes")}>
+          <IconButton label={t("notes.merge_notes")} size="sm" disabled={busy || offline} onClick={mergeSelected}>
             <Merge size={13}/>
           </IconButton>
         </Tooltip>
-        <Tooltip label={t("navigation.archive")}>
-          <IconButton label={t("navigation.archive")} size="sm" disabled={busy} onClick={() => void runAll(() => performAll((id) => patchNote(id, { isArchived: true }), t("notes.archived")))}>
+        <Tooltip label={offlineTooltip ?? t("navigation.archive")}>
+          <IconButton label={t("navigation.archive")} size="sm" disabled={busy || offline} onClick={() => void runAll(() => performAll((id) => patchNote(id, { isArchived: true }), t("notes.archived")))}>
             <Archive size={13}/>
           </IconButton>
         </Tooltip>
-        <Tooltip label={t("common.move_to_trash")}>
-          <IconButton label={t("common.move_to_trash")} size="sm" disabled={busy} className="text-[var(--text-tertiary)] hover:text-[var(--danger)]" onClick={() => void runAll(async () => {
+        <Tooltip label={offlineTooltip ?? t("common.move_to_trash")}>
+          <IconButton label={t("common.move_to_trash")} size="sm" disabled={busy || offline} className="text-[var(--text-tertiary)] hover:text-[var(--danger)]" onClick={() => void runAll(async () => {
             const ok = await confirm({
                 title: t("notes.move_value0_notes_to_trash", { value0: ids.length }),
                 description: t("notes.restore_it_from_trash_at_any_time"),

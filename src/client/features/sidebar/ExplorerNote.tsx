@@ -14,7 +14,7 @@ import { useUi } from '../../store/ui';
 import { FolderPicker } from '../folders/FolderPicker';
 import { useLintNoteMenuItems } from '../linter/useLintMenuItems';
 import { noteLockMenuItems } from '../notes/note-lock-menu';
-import { offlineNoteMenuItems } from '../notes/offline-notes';
+import { offlineGateMenuItem, offlineNoteMenuItems, useOfflineGate } from '../notes/offline-notes';
 import { useSession } from '../../store/session';
 import { writeNoteDrag } from '../../lib/note-drag';
 import { treeIndent, treeItemProps, useTreeKeyboard } from '../../lib/tree';
@@ -71,6 +71,8 @@ function ExplorerNoteRow({ note, depth, canOpenToSide, trailing, highlight, setS
     const deleteNote = useNotes((s) => s.deleteNote);
     const folders = useNotes((s) => s.folders);
     const lintItems = useLintNoteMenuItems(note.id);
+    const { offline, reason: offlineReason } = useOfflineGate();
+    const offlineGate = offlineGateMenuItem(offline, offlineReason);
     const anchor = useRef<HTMLDivElement>(null);
     const contextMenu = useContextMenu();
     const [menuOpen, setMenuOpen] = useState(false);
@@ -82,16 +84,16 @@ function ExplorerNoteRow({ note, depth, canOpenToSide, trailing, highlight, setS
     };
     const items: MenuItem[] = [
         ...(canOpenToSide ? [{ id: 'side', label: t('notes.open_to_side'), icon: <Columns2 size={13}/>, onSelect: () => open(true) }] : []),
-        { id: 'star', label: note.isStarred ? t('common.remove_from_favorites') : t('navigation.favorites'), icon: <Star size={13}/>, onSelect: () => void patchNote(note.id, { isStarred: !note.isStarred }) },
+        { id: 'star', label: note.isStarred ? t('common.remove_from_favorites') : t('navigation.favorites'), icon: <Star size={13}/>, ...offlineGate, onSelect: () => void patchNote(note.id, { isStarred: !note.isStarred }) },
         { id: 'new-drawing', label: t('common.new_drawing'), icon: <Brush size={13}/>, onSelect: () => void useNotes.getState().createExcalidrawNote(note.folderId) },
         { id: 'new-ink', label: t('common.new_ink'), icon: <PenLine size={13}/>, onSelect: () => void useNotes.getState().createInkNote(note.folderId) },
         { id: 'new-mindmap', label: t('common.new_mindmap'), icon: <Network size={13}/>, onSelect: () => void useNotes.getState().createMindmapNote(note.folderId) },
-        { id: 'move', label: t('notes.move_to_folder'), icon: <FolderInput size={13}/>, onSelect: () => setMoving(true) },
-        { id: 'archive', label: t('navigation.archive'), icon: <Archive size={13}/>, onSelect: () => void patchNote(note.id, { isArchived: true }) },
+        { id: 'move', label: t('notes.move_to_folder'), icon: <FolderInput size={13}/>, ...offlineGate, onSelect: () => setMoving(true) },
+        { id: 'archive', label: t('navigation.archive'), icon: <Archive size={13}/>, ...offlineGate, onSelect: () => void patchNote(note.id, { isArchived: true }) },
         ...lintItems,
         ...noteLockMenuItems(note, unlockedTitle !== null),
         ...offlineNoteMenuItems(note),
-        { id: 'delete', label: t('common.move_to_trash'), icon: <Trash2 size={13}/>, separatorBefore: true, tone: 'danger', onSelect: () => void deleteNote(note.id) },
+        { id: 'delete', label: t('common.move_to_trash'), icon: <Trash2 size={13}/>, separatorBefore: true, tone: 'danger', ...offlineGate, onSelect: () => void deleteNote(note.id) },
     ];
     const isDrawing = note.title.endsWith('.excalidraw');
     const isInk = isInkNoteTitle(note.title);

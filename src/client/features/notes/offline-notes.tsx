@@ -85,3 +85,12 @@ export function offlineNoteMenuItems(note: NoteSummary): MenuItem[] {
     onSelect: () => void (pinned ? unpinNoteForOffline(note.id) : pinNoteForOffline(note.id)),
   }]
 }
+
+export function useOfflineGate(): { offline: boolean; reason: string | undefined } {
+  const offline = useNotes((state) => !state.online)
+  return { offline, reason: offline ? t('notes.offline_action_unavailable') : undefined }
+}
+
+export function offlineGateMenuItem(offline: boolean, reason: string | undefined): Pick<MenuItem, 'disabled' | 'reason'> {
+  return offline ? { disabled: true, reason } : {}
+}
