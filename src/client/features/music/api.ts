@@ -18,8 +18,7 @@ import type {
   MusicHealth,
   MusicHistorySummary,
   MusicHome,
-  MusicLibraryPayload,
-  MusicListeningRoom,
+    MusicListeningRoom,
   MusicListeningRoomUpdate,
   MusicLyricResponse,
   MusicMvDetail,
@@ -312,7 +311,6 @@ export const musicApi = {
   logoutAccount: () => request<{ ok: true }>('/api/music/account/netease', { method: 'DELETE' }),
   user: (id: string) => request<MusicUserProfile>(`/api/music/user/${encodeURIComponent(id)}`),
 
-  library: () => request<MusicLibraryPayload>('/api/music/library'),
   scrobble: () => request<MusicScrobbleLibrary>('/api/music/library/scrobble'),
   saveScrobbleAccount: (input: MusicScrobbleAccountInput) =>
     request<{ account: MusicScrobbleAccount | null }>('/api/music/library/scrobble/account', {

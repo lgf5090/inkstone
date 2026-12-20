@@ -45951,8 +45951,6 @@ const allowed = new Map([
     "// A playlist cover this deployment stores is addressed as a same-origin media route; a provider",
     "// cover stays an HTTP(S) address. Anything else (javascript:, data:, //host) is refused.",
     "/** Read the display snapshot a client may save. Upstream identity and metadata only. */",
-    "// Downloads are owned by the download queue and its own route; this aggregate reports none",
-    "// rather than reading a table whose lifecycle it does not control.",
     "/** Snapshot shelves for the local/cloud library: uploads today, WebDAV files beside them. */",
     "/** Replace the cover with one image. The bytes are sniffed, never trusted from the filename. */",
     "// The cover is a ledger object like audio; its row is the last reference, so drop the bytes and",

@@ -492,12 +492,9 @@ describe('library routes', () => {
     const other = await call('DELETE', `/api/music/library/favorites/${trackId}`, { user: MEMBER })
     expect(other.status).toBe(404)
 
-    const aggregate = await call('GET', '/api/music/library', { user: OWNER })
-    expect(aggregate.status).toBe(200)
-    await expect(json(aggregate)).resolves.toMatchObject({
-      favorites: [{ id: trackId }],
-      tracks: [{ id: trackId }],
-    })
+    const favorites = await call('GET', '/api/music/library/favorites', { user: OWNER })
+    expect(favorites.status).toBe(200)
+    await expect(json(favorites)).resolves.toMatchObject({ items: [{ id: trackId }] })
   })
 })
 

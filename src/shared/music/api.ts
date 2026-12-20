@@ -313,17 +313,6 @@ export interface MusicLibrary {
   subscriptions: MusicSubscription[]
 }
 
-export interface MusicLibraryPayload {
-  tracks: MusicTrack[]
-  playlists: MusicPlaylist[]
-  favorites: MusicTrack[]
-  history: Array<MusicHistoryEntry & { track: MusicTrack | null }>
-  recent: MusicRecentEntry[]
-  downloads: Array<MusicDownload & { track: MusicTrack | null }>
-  uploads: MusicUpload[]
-  subscriptions: MusicSubscription[]
-}
-
 export interface MusicDownloadListPayload {
   items: Array<MusicDownload & { track: MusicTrack | null }>
   truncated?: boolean

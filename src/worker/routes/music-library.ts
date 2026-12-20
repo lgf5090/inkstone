@@ -13,7 +13,6 @@
  * flows, and `upsertTrack` preserves them across a metadata refresh.
  */
 import { Hono, type Context } from 'hono'
-import type { MusicLibraryPayload } from '@shared/music/api'
 import { parseMusicAiTranslateBody } from '@shared/music/lyrics-ai'
 import type {
   MusicArtist,
@@ -45,8 +44,6 @@ import {
   type MusicHistoryInput,
   type MusicTrackInput,
 } from '../music/store'
-import { listMusicUploads } from '../music/upload-store'
-import { markMusicRouteDeprecated } from '../music/deprecation'
 import { inspectMusicCover } from '../music/metadata'
 import { translateMusicLyrics } from '../music/lyrics-ai'
 import { MusicSmartPlaylistStore } from '../music/smart-playlist-store'
@@ -204,35 +201,6 @@ async function accessiblePlaylist(c: Context<AppBindings>, id: string): Promise<
 }
 
 export const musicLibraryRoutes = new Hono<AppBindings>()
-
-musicLibraryRoutes.get('/', async (c) => {
-  const store = new MusicStore(c.env.DB, c.get('userId'))
-  const [playlists, favorites, history, recent, uploads, subscriptions] = await Promise.all([
-    store.listPlaylists(),
-    store.listFavorites({ page: 1, limit: MUSIC_PAGE_LIMIT_MAX }),
-    store.listHistory({ page: 1, limit: MUSIC_PAGE_LIMIT_MAX }),
-    store.listRecent(MUSIC_PAGE_LIMIT_MAX),
-    listMusicUploads(c.env, c.get('userId')),
-    store.listSubscriptions(),
-  ])
-  const known = new Map<string, MusicTrack>()
-  for (const track of favorites.items) known.set(track.id, track)
-  for (const entry of history.items) known.set(entry.track.id, entry.track)
-
-  const payload: MusicLibraryPayload = {
-    tracks: [...known.values()],
-    playlists,
-    favorites: favorites.items,
-    history: history.items,
-    recent,
-    // Downloads are owned by the download queue and its own route; this aggregate reports none
-    // rather than reading a table whose lifecycle it does not control.
-    downloads: [],
-    uploads,
-    subscriptions,
-  }
-  return c.json(payload)
-})
 
 musicLibraryRoutes.post('/tracks', async (c) => {
   const body = await readJson<{ tracks?: unknown }>(c, TRACK_BODY_LIMIT)
@@ -765,22 +733,6 @@ musicLibraryRoutes.post('/playlists/:id/items', async (c) => {
     total: items.total,
     hasMore: items.hasMore,
   })
-})
-
-musicLibraryRoutes.put('/playlists/:id/items/order', async (c) => {
-  markMusicRouteDeprecated(c)
-  const body = await readJson<{ trackIds?: unknown }>(c, TRACK_BODY_LIMIT)
-  if (!Array.isArray(body.trackIds)) throw ApiError.badRequest('trackIds must be a list')
-  if (body.trackIds.length > MUSIC_LIMITS.playlistItems) {
-    throw ApiError.badRequest(`At most ${MUSIC_LIMITS.playlistItems} tracks may be reordered at once`)
-  }
-  const trackIds = body.trackIds
-    .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
-  const { owner } = await accessiblePlaylist(c, c.req.param('id'))
-  if (await owner.reorderPlaylistItems(c.req.param('id'), trackIds) === null) {
-    throw ApiError.notFound('That playlist does not exist')
-  }
-  return c.json({ ok: true })
 })
 
 musicLibraryRoutes.delete('/playlists/:id/items/:trackId', async (c) => {

@@ -277,6 +277,7 @@
 | `PATCH /api/music/drive/alist/:id` | 返回 `Deprecation`/`Sunset` | 当前 UI 无调用；到期按外部消费者审计决定删除或恢复 |
 | `POST /api/music/drive/alist/:id/test` | 返回 `Deprecation`/`Sunset` | 当前 UI 无调用；到期按外部消费者审计决定删除或恢复 |
 | `PUT /api/music/library/playlists/:id/items/order` | 返回 `Deprecation`/`Sunset` | 当前 UI 使用设备端顺序；到期确认服务端排序需求 |
+| `GET /api/music/library` 聚合载荷与 `PUT /api/music/library/playlists/:id/items/order` 旧排序端点 | 2026-12-20 迁移后下线（聚合原仅 `use-tool-effects.ts:111` 使用）；移除窗口截止 2027-03-31，到期前按外部消费者审计决定是否恢复 | `use-tool-effects.ts` 改为并行调用 `favorites()`/`history()` 解析曲目；排序走设备端顺序 |
 | `DELETE /api/music/settings/source-overrides/:trackKey` | 返回弃用头与 successor Link | 改为 `PUT` 同路径并传 `{"source":"official"}` |
 
 审计初稿的“14 个零调用端点”按当前代码重新核对后，部分端点只是被 store 间接调用或已有 UI 调用，因此没有误标弃用；剩余候选需在移除窗口内结合访问日志再次确认。

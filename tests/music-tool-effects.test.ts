@@ -12,8 +12,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatStreamEvent, MusicClientEffect, ToolActivity } from '@shared/assistant'
 import { clipMusicClientEffect, isToolEffectEnvelope, MAX_MUSIC_EFFECT_PATH_CHARS, MAX_MUSIC_EFFECT_SEEK_MS, MAX_MUSIC_EFFECT_TRACK_REFS } from '@shared/assistant'
-import type { MusicLibraryPayload } from '@shared/music/api'
-import type { MusicTrack } from '@shared/music/model'
+import type { MusicFavoriteTrack, MusicTrack } from '@shared/music/model'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { AssistantRunner } from '../src/worker/assistant/runner'
 import { AssistantStore } from '../src/worker/assistant/store'
@@ -73,16 +72,24 @@ function activity(id: string, effect: MusicClientEffect): ToolActivity {
   return { id, name: 'music_play', status: 'success', effect }
 }
 
-function library(tracks: MusicTrack[] = []): MusicLibraryPayload {
+function favorites(items: MusicTrack[] = []): { items: MusicFavoriteTrack[] } {
+  return { items: items as MusicFavoriteTrack[] }
+}
+
+function history(tracks: MusicTrack[] = []) {
   return {
-    tracks,
-    playlists: [],
-    favorites: [],
-    history: [],
-    recent: [],
-    downloads: [],
-    uploads: [],
-    subscriptions: [],
+    items: tracks.map((track, index) => ({
+      id: `history-${index}`,
+      trackId: track.id,
+      playedAt: index,
+      durationPlayed: 0,
+      completed: true,
+      contextType: 'library',
+      contextId: '',
+      track,
+    })),
+    total: tracks.length,
+    hasMore: false,
   }
 }
 
@@ -93,7 +100,8 @@ beforeEach(() => {
   player.queue = { tracks: [], index: 0, mode: 'order', original: null }
   player.status = 'idle'
   vi.clearAllMocks()
-  vi.spyOn(musicApi, 'library').mockResolvedValue(library())
+  vi.spyOn(musicApi, 'favorites').mockResolvedValue(favorites())
+  vi.spyOn(musicApi, 'history').mockResolvedValue(history())
   toast = vi.spyOn(useUi.getState(), 'toast').mockReturnValue('toast')
   useMusicUi.setState({ lyricsOpen: false, queueOpen: false })
 })
@@ -132,14 +140,16 @@ describe('the effect envelope', () => {
 describe('running a local turn', () => {
   it('plays resolved refs once, even when the same activity is seen again', async () => {
     const sample = track('1')
-    vi.mocked(musicApi.library).mockResolvedValue(library([sample]))
-    const turn = { tools: [activity('call-play-once', { kind: 'music.play', trackRefs: ['netease:1'], mode: 'replace' })] }
+    const played = track('2')
+    vi.mocked(musicApi.favorites).mockResolvedValue(favorites([sample]))
+    vi.mocked(musicApi.history).mockResolvedValue(history([played]))
+    const turn = { tools: [activity('call-play-once', { kind: 'music.play', trackRefs: ['netease:1', 'netease:2'], mode: 'replace' })] }
 
     await runPendingMusicEffects(turn, false)
     await runPendingMusicEffects(turn, false)
 
     expect(player.setQueue).toHaveBeenCalledTimes(1)
-    expect(player.setQueue).toHaveBeenCalledWith([sample], { autoplay: true })
+    expect(player.setQueue).toHaveBeenCalledWith([sample, played], { autoplay: true })
     expect(JSON.parse(sessionStorage.getItem('inkstone.music.appliedToolEffects') ?? '[]')).toContain('call-play-once')
   })
 
@@ -164,7 +174,8 @@ describe('running a local turn', () => {
     player.queue = { tracks: [first, second], index: 0, mode: 'order', original: null }
     await runPendingMusicEffects({ tools: [activity('call-append', { kind: 'music.play', trackRefs: ['netease:1', 'netease:2'], mode: 'append' })] }, false)
 
-    expect(musicApi.library).not.toHaveBeenCalled()
+    expect(musicApi.favorites).not.toHaveBeenCalled()
+    expect(musicApi.history).not.toHaveBeenCalled()
     expect(player.addNext.mock.calls.map(([entry]) => entry.id)).toEqual([second.id, first.id])
   })
 
@@ -185,8 +196,8 @@ describe('running a local turn', () => {
 
   it('serializes effects from concurrent turns so pause cannot overtake play', async () => {
     const sample = track('serial')
-    let release: ((value: MusicLibraryPayload) => void) | undefined
-    vi.mocked(musicApi.library).mockImplementation(() => new Promise((resolve) => { release = resolve }))
+    let release: ((value: { items: MusicFavoriteTrack[] }) => void) | undefined
+    vi.mocked(musicApi.favorites).mockImplementation(() => new Promise((resolve) => { release = resolve }))
     const playing = runPendingMusicEffects({
       tools: [activity('call-serial-play', { kind: 'music.play', trackRefs: ['netease:serial'], mode: 'replace' })],
     }, false)
@@ -197,7 +208,7 @@ describe('running a local turn', () => {
     expect(player.toggle).not.toHaveBeenCalled()
     player.status = 'playing'
     player.queue = { tracks: [sample], index: 0, mode: 'order', original: null }
-    release?.(library([sample]))
+    release?.(favorites([sample]))
     await Promise.all([playing, pausing])
     expect(player.setQueue).toHaveBeenCalledOnce()
     expect(player.pause).toHaveBeenCalledOnce()

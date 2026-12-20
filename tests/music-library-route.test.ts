@@ -112,13 +112,13 @@ describe('music routes', () => {
     expect(denied.status).toBe(404)
   })
 
-  it('records history and returns the aggregate library', async () => {
+  it('records history and lists it through the paginated history route', async () => {
     const history = await send('POST', '/library/history', { track, durationPlayed: 900, completed: true })
     expect(history.status).toBe(200)
     const entry = (await json<{ entry: { id: string } }>(history)).entry
-    const library = await json<{ history: unknown[]; favorites: unknown[]; tracks: unknown[] }>(await send('GET', '/library'))
-    expect(library.history).toHaveLength(1)
-    expect(library.tracks).toHaveLength(1)
+    const listed = await json<{ items: Array<{ track: { title: string } | null }> }>(await send('GET', '/library/history'))
+    expect(listed.items).toHaveLength(1)
+    expect(listed.items[0]?.track?.title).toBe('Song')
 
     const summary = await json<{ totalPlays: number; activeDays: number; latest: { track: { title: string } } }>(
       await send('GET', '/library/history/summary?tzOffset=480'),
@@ -632,10 +632,10 @@ describe('music routes', () => {
     expect(rejected.status).toBe(400)
   })
 
-  it('caps a reorder request before building D1 statements', async () => {
-    const playlist = await json<{ id: string }>(await send('POST', '/library/playlists', { name: 'Huge' }))
-    const trackIds = Array.from({ length: 5_001 }, (_, index) => `track-${index}`)
-    const response = await send('PUT', `/library/playlists/${playlist.id}/items/order`, { trackIds })
-    expect(response.status).toBe(400)
+  it('answers 404 for the retired library aggregate and item order endpoints', async () => {
+    const aggregate = await send('GET', '/library')
+    expect(aggregate.status).toBe(404)
+    const reorder = await send('PUT', '/library/playlists/playlist-1/items/order', { trackIds: ['track-1'] })
+    expect(reorder.status).toBe(404)
   })
 })

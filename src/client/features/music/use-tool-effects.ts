@@ -108,8 +108,12 @@ async function resolveTrackRefs(refs: readonly string[]): Promise<{ tracks: Musi
   const index = trackIndex(useMusicPlayer.getState().queue.tracks)
   let missing = refs.filter((ref) => !index.has(ref))
   if (missing.length) {
-    const library = await musicApi.library()
-    for (const [ref, track] of trackIndex([...library.tracks, ...library.favorites])) index.set(ref, track)
+    const [favorites, history] = await Promise.all([musicApi.favorites(), musicApi.history()])
+    const known: MusicTrack[] = [
+      ...favorites.items,
+      ...history.items.flatMap((entry) => (entry.track ? [entry.track] : [])),
+    ]
+    for (const [ref, track] of trackIndex(known)) index.set(ref, track)
     missing = refs.filter((ref) => !index.has(ref))
   }
   const tracks: MusicTrack[] = []

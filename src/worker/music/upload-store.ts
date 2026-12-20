@@ -163,15 +163,6 @@ export class MusicUploadStore {
     return legacy
   }
 
-  async list(limit = UPLOAD_LIST_LIMIT): Promise<MusicUpload[]> {
-    const capped = Math.max(1, Math.min(UPLOAD_LIST_LIMIT, Math.trunc(limit)))
-    const { results } = await this.db.prepare(
-      `SELECT ${UPLOAD_COLUMNS} FROM music_upload
-        WHERE user_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2`,
-    ).bind(this.userId, capped).all<UploadRow>()
-    return results.map(toUpload)
-  }
-
   async listPage(page = 1, limit: number = UPLOAD_LIST_LIMIT): Promise<{ items: MusicUpload[]; total: number; hasMore: boolean }> {
     const capped = Math.max(1, Math.min(UPLOAD_LIST_LIMIT, Math.trunc(limit)))
     const offset = (Math.max(1, Math.trunc(page)) - 1) * capped
@@ -679,10 +670,6 @@ export async function readMusicUpload(
   id: string,
 ): Promise<MusicUploadSnapshot | null> {
   return new MusicUploadStore(env.DB, userId).get(id)
-}
-
-export async function listMusicUploads(env: Env, userId: string): Promise<MusicUpload[]> {
-  return new MusicUploadStore(env.DB, userId).list()
 }
 
 async function readHeaderBytes(env: Env, key: string, length: number): Promise<Uint8Array> {
