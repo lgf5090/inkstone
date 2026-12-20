@@ -57,9 +57,9 @@ cloudflareRoutes.use('*', async (c, next) => {
 
 // Expensive or amplifying endpoint groups, each with its own per-reader minute budget (CF-08).
 cloudflareRoutes.use('/browser-render/*', cloudflareRateLimit('browser-render', 20))
-cloudflareRoutes.use('/v1/*', cloudflareRateLimit('ai-v1', 30))
+cloudflareRoutes.use('/v1/*', cloudflareRateLimit('ai-v1', 60))
 cloudflareRoutes.use('/store/refresh', cloudflareRateLimit('store-refresh', 6))
-cloudflareRoutes.use('/store/image', cloudflareRateLimit('store-image', 60))
+cloudflareRoutes.use('/store/image', cloudflareRateLimit('store-image', 120))
 cloudflareRoutes.use('/security/*', cloudflareRateLimit('security-toolbox', 30))
 cloudflareRoutes.use('/toolbox/*', cloudflareRateLimit('security-toolbox', 30))
 cloudflareRoutes.use('/accounts/test-batch', cloudflareRateLimit('accounts-batch', 10))
