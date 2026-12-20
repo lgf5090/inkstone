@@ -136,7 +136,16 @@ function pageIdsField(value: unknown): string[] {
 // ---------------------------------------------------------------- library, trash
 
 inknoteRoutes.get('/library', async (c) => {
-  return c.json(await storeFor(c).library())
+  const limitRaw = c.req.query('limit')
+  const cursor = c.req.query('cursor')
+  let notesLimit: number | undefined
+  if (limitRaw !== undefined) {
+    if (!/^\d+$/.test(limitRaw)) throw ApiError.badRequest('limit must be a positive integer')
+    notesLimit = Number(limitRaw)
+    if (notesLimit < 1 || notesLimit > 500) throw ApiError.badRequest('limit must be between 1 and 500')
+  }
+  if (cursor !== undefined && cursor !== '' && notesLimit === undefined) throw ApiError.badRequest('cursor requires limit')
+  return c.json(await storeFor(c).library({ notesLimit, notesCursor: cursor || undefined }))
 })
 
 inknoteRoutes.get('/trash', async (c) => {

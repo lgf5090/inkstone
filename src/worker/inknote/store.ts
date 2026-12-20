@@ -134,23 +134,57 @@ export class InknoteStore {
     return acquireLease(this.db, `inknote-save:${this.userId}:${noteId}`, 2 * 60 * 1000, 'This note is being saved elsewhere. Try again.')
   }
 
-  async library(): Promise<InknoteLibrary & { counts: { subjects: number; notebooks: number; notes: number } }> {
+  private static readonly LIBRARY_PAGE_MAX = 500
+
+  async library(options: { notesLimit?: number; notesCursor?: string } = {}): Promise<InknoteLibrary & { counts: { subjects: number; notebooks: number; notes: number }; notesNextCursor?: string }> {
     await ensureInknoteSeed(this.db, this.userId)
-    const [subjects, notebooks, notes, settings, templates] = await Promise.all([
+    let cursor: { pinned: number; updatedAt: number; id: string } | null = null
+    if (options.notesCursor) {
+      const match = /^([01]):(\d+):([0-9a-z]+)$/.exec(options.notesCursor)
+      if (!match || !isValidId(match[3]!)) throw ApiError.badRequest('notesCursor is invalid')
+      cursor = { pinned: Number(match[1]), updatedAt: Number(match[2]), id: match[3]! }
+    }
+    const notesLimit = options.notesLimit
+    if (notesLimit !== undefined && (!Number.isSafeInteger(notesLimit) || notesLimit < 1 || notesLimit > InknoteStore.LIBRARY_PAGE_MAX)) {
+      throw ApiError.badRequest(`notesLimit must be between 1 and ${InknoteStore.LIBRARY_PAGE_MAX}`)
+    }
+    const selectNotes = `SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND deleted_at IS NULL`
+    const orderNotes = ` ORDER BY pinned DESC, updated_at DESC, id`
+    const notesQuery = notesLimit === undefined
+      ? this.db.prepare(`${selectNotes}${orderNotes}`).bind(this.userId)
+      : cursor
+        ? this.db.prepare(`${selectNotes} AND (pinned < ?2 OR (pinned = ?2 AND (updated_at < ?3 OR (updated_at = ?3 AND id > ?4))))${orderNotes} LIMIT ?5`)
+          .bind(this.userId, cursor.pinned, cursor.updatedAt, cursor.id, notesLimit + 1)
+        : this.db.prepare(`${selectNotes}${orderNotes} LIMIT ?2`).bind(this.userId, notesLimit + 1)
+    const [subjects, notebooks, notes, settings, templates, noteTotal] = await Promise.all([
       this.db.prepare(`SELECT id, name, position FROM inknote_subjects WHERE user_id = ?1 ORDER BY position, id`).bind(this.userId).all<Row>(),
       this.db.prepare(`SELECT id, subject_id, name, cover_color, emoji, position FROM inknote_notebooks WHERE user_id = ?1 ORDER BY position, id`).bind(this.userId).all<Row>(),
-      this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY pinned DESC, updated_at DESC, id`).bind(this.userId).all<Row>(),
+      notesQuery.all<Row>(),
       this.readSettings(),
       this.db.prepare(`SELECT id, name, paper_style, paper_color, paper_spacing, bg_asset_id, texts, title, sub, title_size, sub_size, created_at FROM inknote_templates WHERE user_id = ?1 ORDER BY created_at, id`).bind(this.userId).all<Row>(),
+      notesLimit === undefined
+        ? Promise.resolve(null)
+        : this.db.prepare(`SELECT COUNT(*) AS n FROM inknote_notes WHERE user_id = ?1 AND deleted_at IS NULL`).bind(this.userId).first<{ n: number }>(),
     ])
-    const noteMetas = notes.results.map(toNoteMeta)
+    const hasMore = notesLimit !== undefined && notes.results.length > notesLimit
+    const visibleRows = hasMore ? notes.results.slice(0, notesLimit) : notes.results
+    const noteMetas = visibleRows.map(toNoteMeta)
+    const last = hasMore ? visibleRows[visibleRows.length - 1] : undefined
+    const notesNextCursor = last
+      ? `${number(last, 'pinned')}:${number(last, 'updated_at')}:${text(last, 'id')}`
+      : undefined
     return {
       subjects: subjects.results.map(toSubject),
       notebooks: notebooks.results.map(toNotebook),
       notes: noteMetas,
       settings,
       templates: templates.results.map(toTemplate),
-      counts: { subjects: subjects.results.length, notebooks: notebooks.results.length, notes: noteMetas.length },
+      counts: {
+        subjects: subjects.results.length,
+        notebooks: notebooks.results.length,
+        notes: noteTotal ? Number(noteTotal.n) : noteMetas.length,
+      },
+      ...(notesNextCursor ? { notesNextCursor } : {}),
     }
   }
 

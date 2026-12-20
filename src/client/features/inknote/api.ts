@@ -34,7 +34,13 @@ import type {
 const BASE = '/api/inknote'
 
 export const inknoteApi = {
-  library: () => request<InknoteLibraryResponse>(`${BASE}/library`),
+  library: (options?: { notesLimit?: number; notesCursor?: string }) => {
+    const query = new URLSearchParams()
+    if (options?.notesLimit !== undefined) query.set('limit', String(options.notesLimit))
+    if (options?.notesCursor) query.set('cursor', options.notesCursor)
+    const search = query.toString()
+    return request<InknoteLibraryResponse>(`${BASE}/library${search ? `?${search}` : ''}`)
+  },
   trash: () => request<{ notes: InknoteNoteMeta[] }>(`${BASE}/trash`),
   note: (id: string, content: 'all' | 'none' = 'all') => request<InknoteNoteResponse>(`${BASE}/notes/${id}?content=${content}`),
 
