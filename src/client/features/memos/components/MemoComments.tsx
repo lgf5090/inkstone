@@ -471,7 +471,7 @@ function MemoCommentsThread({
                 <div className="flex items-center gap-2">
                   <time
                     dateTime={new Date(comment.createdAt * 1000).toISOString()}
-                    className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]"
+                    className="text-[length:var(--text-11)] text-[var(--text-quaternary)]"
                   >
                     {shortTime(comment.createdAt * 1000)}
                   </time>
@@ -528,7 +528,7 @@ function MemoCommentsThread({
                         <Paperclip size={14} />
                       </TooltipIconButton>
                       {uploadingEdit ? (
-                        <span role="status" className="inline-flex items-center gap-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+                        <span role="status" className="inline-flex items-center gap-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
                           <Spinner size={12} />
                           {t('memos.comments.uploading_attachment')}
                         </span>
@@ -645,12 +645,12 @@ function MemoCommentsThread({
               <Paperclip size={14} />
             </TooltipIconButton>
             {uploadingNew || restoringAttachments ? (
-              <span role="status" className="inline-flex items-center gap-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+              <span role="status" className="inline-flex items-center gap-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
                 <Spinner size={12} />
                 {t('memos.comments.uploading_attachment')}
               </span>
             ) : null}
-            <span className="hidden text-[length:var(--text-10-5)] text-[var(--text-quaternary)] sm:inline">
+            <span className="hidden text-[length:var(--text-11)] text-[var(--text-quaternary)] sm:inline">
               {t('memos.comments.hint')}
             </span>
             <Button

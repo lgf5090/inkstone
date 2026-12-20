@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import { ChevronRight, Hash, List, ListTree } from 'lucide-react'
+import { ChevronRight, List, ListTree } from 'lucide-react'
 import { MEMOS_APP_PATH } from '@shared/memos/constants'
 import type { MemoDisplayPreferences } from '@shared/memos/types'
 import { usePathname } from '../../../lib/app-history'
@@ -8,6 +8,7 @@ import { t } from '../../../lib/i18n'
 import { treeIndent, treeItemProps, useTreeKeyboard } from '../../../lib/tree'
 import type { TagTreeNode } from '../../../lib/tag-tree'
 import { Button, SectionLabel } from '../../../components/primitives'
+import { tagChipSurface } from '../../../components/TagChip'
 import { TooltipIconButton } from '../../../components/tooltip-icon-button'
 import { Skeleton } from '../../../components/feedback'
 import { Tooltip } from '../../../components/overlay'
@@ -196,19 +197,16 @@ export function TagsSection(): ReactElement {
                   aria-current={active ? 'page' : undefined}
                   onClick={() => openTag(node.fullPath)}
                   className={cn(
-                    'flex min-h-10 w-full items-center gap-1.5 rounded-[var(--r-md)] px-2 text-left',
-                    'text-[length:var(--text-12-5)] transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)]',
+                    tagChipSurface('outline', active),
+                    'min-h-10 w-full justify-between md:min-h-0',
                     'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
-                    'md:min-h-0 md:h-7',
-                    active
-                      ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
                   )}
                 >
-                  <Hash size={12} aria-hidden="true" className="shrink-0 text-[var(--text-quaternary)]" />
-                  <span className="min-w-0 flex-1 truncate">{node.fullPath}</span>
+                  <span className="min-w-0 flex-1 truncate text-left">
+                    <span aria-hidden="true">#</span>{node.fullPath}
+                  </span>
                   {node.count > 0 ? (
-                    <span className="shrink-0 text-[length:var(--text-10-5)] tabular text-[var(--text-quaternary)]">{node.count}</span>
+                    <span className="shrink-0 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)]">{node.count}</span>
                   ) : null}
                 </button>
               </li>
@@ -256,9 +254,7 @@ function MemoTagTreeItem({
         className={cn(
           'flex min-h-10 items-center gap-1 rounded-[var(--r-md)] pr-1 md:min-h-0 md:h-7',
           'transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)]',
-          active
-            ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
+          active ? '' : 'hover:bg-[var(--bg-hover)]',
         )}
         style={{ paddingLeft: treeIndent(node.depth) }}
       >
@@ -285,7 +281,6 @@ function MemoTagTreeItem({
         ) : (
           <span aria-hidden="true" className="size-6 shrink-0 md:size-5" />
         )}
-        <Hash size={12} aria-hidden="true" className="shrink-0 text-[var(--text-quaternary)]" />
         <button
           type="button"
           data-tree-row
@@ -294,15 +289,17 @@ function MemoTagTreeItem({
           onClick={() => onSelect(node.fullPath)}
           onKeyDown={onKeyDown}
           className={cn(
-            'min-w-0 flex-1 self-stretch truncate py-1 text-left text-[length:var(--text-12-5)] font-medium',
-            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
+            tagChipSurface('outline', active),
+            'min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
           )}
         >
-          {node.name}
+          <span className="min-w-0 truncate text-left">
+            <span aria-hidden="true">#</span>{node.name}
+          </span>
+          {count > 0 ? (
+            <span className="shrink-0 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)]">{count}</span>
+          ) : null}
         </button>
-        {count > 0 ? (
-          <span className="shrink-0 text-[length:var(--text-10-5)] tabular text-[var(--text-quaternary)]">{count}</span>
-        ) : null}
       </div>
       {hasChildren && open ? (
         <ul role="group" className="space-y-px">

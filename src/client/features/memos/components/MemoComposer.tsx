@@ -808,7 +808,7 @@ export function MemoComposer({
               </span>
               {task.status === 'error' ? (
                 <>
-                  <span className="text-[length:var(--text-10-5)] text-[var(--danger)]">{task.error}</span>
+                  <span className="text-[length:var(--text-11)] text-[var(--danger)]">{task.error}</span>
                   <Button size="sm" variant="ghost" className="h-7 px-1.5" onClick={() => retryUpload(task)}>
                     {t('memos.common.retry')}
                   </Button>
@@ -879,7 +879,7 @@ export function MemoComposer({
             <option value={space}>{t('memos.composer.space_unknown')}</option>
           ) : null}
         </Select>
-        <span className="inline-flex min-w-0 items-center gap-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+        <span className="inline-flex min-w-0 items-center gap-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
           <time dateTime={new Date(createdAt * 1000).toISOString()} className="truncate">
             {fullTime(createdAt * 1000)}
           </time>
@@ -895,7 +895,7 @@ export function MemoComposer({
         {timeOpen ? (
           <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <span className="w-full shrink-0 text-[length:var(--text-10-5)] text-[var(--text-quaternary)] sm:w-20">
+              <span className="w-full shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)] sm:w-20">
                 {t('memos.composer.created_at')}
               </span>
               <DatePicker
@@ -913,7 +913,7 @@ export function MemoComposer({
               </span>
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <span className="w-full shrink-0 text-[length:var(--text-10-5)] text-[var(--text-quaternary)] sm:w-20">
+              <span className="w-full shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)] sm:w-20">
                 {t('memos.composer.updated_at')}
               </span>
               <DatePicker
@@ -1021,7 +1021,7 @@ export function MemoComposer({
         </div>
       </div>
       {location ? (
-        <div className="mt-1 flex min-w-0 items-center gap-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+        <div className="mt-1 flex min-w-0 items-center gap-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
           <MapPin size={11} aria-hidden="true" />
           <span className="min-w-0 truncate">{memoPlaceLabel(location)}</span>
           <TooltipIconButton label={t('memos.composer.location_clear')} size="xs" onClick={() => setLocation(null)}>
@@ -1043,11 +1043,11 @@ export function MemoComposer({
         }}
       />
       {disabledReason ? (
-        <p id={reasonId} className="mt-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+        <p id={reasonId} className="mt-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
           {disabledReason}
         </p>
       ) : (
-        <p className="mt-1 hidden text-[length:var(--text-10-5)] text-[var(--text-quaternary)] sm:block">
+        <p className="mt-1 hidden text-[length:var(--text-11)] text-[var(--text-quaternary)] sm:block">
           {t('memos.composer.hint')}
         </p>
       )}

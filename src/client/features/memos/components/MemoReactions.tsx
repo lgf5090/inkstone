@@ -138,7 +138,7 @@ export function MemoReactions({
         return readOnly ? (
           <span key={reaction.type} className={shape} aria-label={`${reaction.type} ${reaction.count}`}>
             <span aria-hidden="true">{reaction.type}</span>
-            <span className="tabular text-[length:var(--text-10-5)]">{reaction.count}</span>
+            <span className="tabular text-[length:var(--text-11)]">{reaction.count}</span>
           </span>
         ) : (
           <button
@@ -150,7 +150,7 @@ export function MemoReactions({
             className={cn(shape, 'transition-colors hover:bg-[var(--bg-hover)]')}
           >
             <span aria-hidden="true">{reaction.type}</span>
-            <span className="tabular text-[length:var(--text-10-5)]">{reaction.count}</span>
+            <span className="tabular text-[length:var(--text-11)]">{reaction.count}</span>
           </button>
         )
       })}

@@ -347,6 +347,7 @@ export function MemoFeedPage({
                     && preferences.preferences.enableLinkPreview
                   }
                   doubleClickEdit={preferences.preferences.enableDoubleClickEdit}
+                  defaultVisibility={preferences.preferences.defaultVisibility}
                   highlight={highlightWords}
                   maskAutoLockMinutes={preferences.preferences.maskAutoLockMinutes}
                   selection={selecting ? { selected: selected.has(memo.id), onToggle: () => toggleSelected(memo.id) } : undefined}

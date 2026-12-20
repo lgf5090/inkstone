@@ -132,7 +132,7 @@ export function MemoPublicArticle({ memo, backHref, backLabel }: MemoPublicArtic
         </span>
       </header>
       {updatedMs !== createdMs ? (
-        <p className="mt-0.5 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+        <p className="mt-0.5 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
           {t('memos.card.updated_at', { time: fullTime(updatedMs) })}
         </p>
       ) : null}

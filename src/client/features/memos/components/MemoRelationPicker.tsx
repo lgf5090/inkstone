@@ -157,7 +157,7 @@ export function MemoRelationPicker({
                         {candidateLabel(candidate)}
                       </span>
                       {candidate.snippet.trim() && candidate.title.trim() ? (
-                        <span className="truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+                        <span className="truncate text-[length:var(--text-11)] text-[var(--text-quaternary)]">
                           {candidate.snippet}
                         </span>
                       ) : null}

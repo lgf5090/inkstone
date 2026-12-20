@@ -261,7 +261,7 @@ export function MemoAttachmentsPage({ onOpenMemo }: MemoAttachmentsPageProps): R
         <span className="inline-flex items-center gap-1">
           <span>{label}</span>
           {count !== null ? (
-            <span className="text-[length:var(--text-10-5)] tabular text-[var(--text-quaternary)]">{count}</span>
+            <span className="text-[length:var(--text-11)] tabular text-[var(--text-quaternary)]">{count}</span>
           ) : null}
         </span>
       ),

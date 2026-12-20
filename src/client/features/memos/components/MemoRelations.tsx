@@ -34,7 +34,7 @@ function RelationList({
   if (relations.length === 0) return null
   return (
     <div>
-      <p className="text-[length:var(--text-10-5)] font-semibold uppercase tracking-[0.075em] text-[var(--text-quaternary)]">
+      <p className="text-[length:var(--text-11)] font-semibold uppercase tracking-[0.075em] text-[var(--text-quaternary)]">
         {label}
       </p>
       <ul className="mt-1 space-y-1">

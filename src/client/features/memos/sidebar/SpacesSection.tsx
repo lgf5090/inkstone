@@ -98,7 +98,7 @@ export function SpacesSection({
           <p className="text-[length:var(--text-11)] font-medium text-[var(--danger)]">
             {t('memos.spaces.delete_failed')}
           </p>
-          <p className="mt-0.5 text-[length:var(--text-10-5)] leading-relaxed text-[var(--text-tertiary)]">
+          <p className="mt-0.5 text-[length:var(--text-11)] leading-relaxed text-[var(--text-tertiary)]">
             {deleteError}
           </p>
         </div>

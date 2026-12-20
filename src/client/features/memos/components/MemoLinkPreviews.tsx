@@ -103,11 +103,11 @@ function PreviewCard({
           {title}
         </span>
         {description ? (
-          <span className="mt-0.5 line-clamp-2 break-words text-[length:var(--text-10-5)] leading-snug text-[var(--text-tertiary)]">
+          <span className="mt-0.5 line-clamp-2 break-words text-[length:var(--text-11)] leading-snug text-[var(--text-tertiary)]">
             {description}
           </span>
         ) : null}
-        <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+        <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
           <ExternalLink size={10} aria-hidden="true" className="shrink-0" />
           <span className="truncate">{domainOf(item.url)}</span>
           <span className="sr-only">{t('memos.link_preview.new_tab')}</span>
