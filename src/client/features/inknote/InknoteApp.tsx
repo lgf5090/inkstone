@@ -45,6 +45,7 @@ import { AssistantDock } from '../chat/AssistantDock'
 import { AttachmentsDialog } from './io/AttachmentsDialog'
 import { ExportPdfDialog } from './io/ExportPdfDialog'
 import { ExportLibraryPdfDialog } from './io/ExportLibraryPdfDialog'
+import { ExportProgressDialog } from './io/ExportProgressDialog'
 import { PdfImportDialog } from './io/PdfImportDialog'
 import { ScanDialog } from './io/ScanDialog'
 import { ImportNoteDialog } from './io/ImportNoteDialog'
@@ -134,6 +135,8 @@ export function InknoteApp() {
   const [pdfFile, setPdfFile] = useState<File | null>(null)
   const [scanOpen, setScanOpen] = useState(false)
   const [libraryPdfOpen, setLibraryPdfOpen] = useState(false)
+  const [longImageOpen, setLongImageOpen] = useState(false)
+  const [notebookExportOpen, setNotebookExportOpen] = useState(false)
   const [importFile, setImportFile] = useState<File | null>(null)
   const [moreMenu, setMoreMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
   const imageInput = useRef<HTMLInputElement>(null)
@@ -523,9 +526,9 @@ export function InknoteApp() {
       { id: 'pdf-export', label: t('inknote.action.export_pdf'), separatorBefore: true, onSelect: () => { setMoreMenu(null); setPdfExportOpen(true) } },
       { id: 'png-export', label: t('inknote.action.export_page_png'), onSelect: () => { setMoreMenu(null); exportActivePagePng() } },
       { id: 'library-pdf', label: t('inknote.action.export_library_pdf'), onSelect: () => { setMoreMenu(null); setLibraryPdfOpen(true) } },
-      { id: 'long-image', label: t('inknote.action.export_long_image'), onSelect: () => { setMoreMenu(null); void exportLongImage(note, pages, settings, { title: note.title }).then((ok) => { if (ok) toast({ title: t('inknote.export.long_done') }) }).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })) } },
+      { id: 'long-image', label: t('inknote.action.export_long_image'), onSelect: () => { setMoreMenu(null); setLongImageOpen(true) } },
       { id: 'note-export', label: t('inknote.action.export_note'), onSelect: () => { setMoreMenu(null); void exportNoteFile(note, pages) } },
-      { id: 'notebook-export', label: t('inknote.action.export_notebook'), onSelect: () => { setMoreMenu(null); void exportNotebookFile() } },
+      { id: 'notebook-export', label: t('inknote.action.export_notebook'), onSelect: () => { setMoreMenu(null); setNotebookExportOpen(true) } },
       { id: 'text-export', label: t('inknote.action.export_text'), onSelect: () => { setMoreMenu(null); exportTextFile(note, pages, 'txt') } },
       { id: 'md-export', label: t('inknote.action.export_markdown'), onSelect: () => { setMoreMenu(null); exportTextFile(note, pages, 'md') } },
       { id: 'rtf-export', label: t('inknote.action.export_rtf'), onSelect: () => { setMoreMenu(null); exportTextFile(note, pages, 'rtf') } },
@@ -649,7 +652,7 @@ export function InknoteApp() {
         <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-[var(--danger)] bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-12)]">
           <span className="min-w-0 flex-1 truncate" title={backupError}>{t('inknote.backup_failed')}</span>
           <button type="button" className="underline" onClick={() => void retryAutoSnapshot()}>{t('inknote.backup_retry')}</button>
-          <button type="button" className="underline" onClick={() => void exportNotebookFile().catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))}>{t('inknote.backup_export')}</button>
+          <button type="button" className="underline" onClick={() => setNotebookExportOpen(true)}>{t('inknote.backup_export')}</button>
         </div>
       )}
       {offlineCacheError && (
@@ -799,6 +802,8 @@ export function InknoteApp() {
       <AttachmentsDialog open={attachmentsOpen} onClose={() => setAttachmentsOpen(false)} note={note}/>
       <ScanDialog open={scanOpen} onClose={() => setScanOpen(false)} notebookId={note?.notebookId ?? library?.notebooks[0]?.id ?? null}/>
       {note && settings && <ExportLibraryPdfDialog open={libraryPdfOpen} onClose={() => setLibraryPdfOpen(false)} notes={(library?.notes ?? []).filter((entry) => entry.notebookId === note.notebookId)} settings={settings}/>}
+      {note && settings && <ExportProgressDialog open={longImageOpen} onClose={() => setLongImageOpen(false)} title={t('inknote.action.export_long_image')} actionLabel={t('inknote.action.export_long_image')} doneMessage={t('inknote.export.long_done')} run={(options) => exportLongImage(note, pages, settings, { title: note.title, ...options })}/>}
+      <ExportProgressDialog open={notebookExportOpen} onClose={() => setNotebookExportOpen(false)} title={t('inknote.action.export_notebook')} hint={t('inknote.export.notebook_hint')} actionLabel={t('inknote.action.export_notebook')} doneMessage={t('inknote.export.notebook_done')} run={exportNotebookFile}/>
       <ImportNoteDialog open={importFile !== null} onClose={() => setImportFile(null)} file={importFile} notebookId={note?.notebookId ?? library?.notebooks[0]?.id ?? null}/>
       <PdfImportDialog open={pdfFile !== null} onClose={() => setPdfFile(null)} file={pdfFile} notebookId={note?.notebookId ?? library?.notebooks[0]?.id ?? null}/>
       {note && settings && <ExportPdfDialog open={pdfExportOpen} onClose={() => setPdfExportOpen(false)} note={note} pages={pages} settings={settings}/>}

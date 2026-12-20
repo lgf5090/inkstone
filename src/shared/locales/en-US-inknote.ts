@@ -349,6 +349,8 @@ export const EN_US_INKNOTE = {
   'inknote.export.cancel': 'Cancel export',
   'inknote.export.cancelled': 'Export cancelled',
   'inknote.export.long_done': 'Long image exported',
+  'inknote.export.notebook_done': 'Notebook file exported',
+  'inknote.export.notebook_hint': 'Exports all notes, notebooks and images into one notebook file.',
   'inknote.selection.crop': 'Crop image',
   'inknote.crop.title': 'Crop image',
   'inknote.crop.x': 'Left',

@@ -349,6 +349,8 @@ export const ZH_CN_INKNOTE = {
   'inknote.export.cancel': '取消导出',
   'inknote.export.cancelled': '已取消导出',
   'inknote.export.long_done': '长图已导出',
+  'inknote.export.notebook_done': '笔记本文件已导出',
+  'inknote.export.notebook_hint': '将全部笔记、笔记本与图片导出为一个笔记本文件。',
   'inknote.selection.crop': '裁剪图片',
   'inknote.crop.title': '裁剪图片',
   'inknote.crop.x': '左',
