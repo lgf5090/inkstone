@@ -1,10 +1,12 @@
 /**
  * `/api/cloudflare/v1` — the OpenAI-compatible face of Cloudflare Workers AI.
  *
- * The shapes are OpenAI's on purpose: the screens already speak them, and a request copied from
- * another tool works unchanged. Account selection travels in the body (`accountId`), because the
- * streaming and JSON paths share one request shape and a custom header would only be readable by one
- * of them.
+ * The shapes are OpenAI's on purpose so the app's own screens speak one request format across the
+ * streaming and JSON paths. This route is not a public OpenAI endpoint: it sits under the same
+ * session-only `/api/cloudflare` mount, so callers need a signed-in session (`requireAuth`), the
+ * client-header CSRF guard (`CLIENT_HEADER`), and stay inside the per-reader `/v1` rate limit. A bare
+ * API key copied from an external tool is refused. Account selection therefore travels in the body
+ * (`accountId`) rather than a header, because the streaming and JSON paths share one request shape.
  *
  * Cloudflare's free allowance is per account and per UTC day. A refusal that means "today is used up"
  * marks the account exhausted and moves to the next one, so a reader with several accounts never sees

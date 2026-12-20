@@ -45701,7 +45701,6 @@ const allowed = new Map([
     "/**\n * Turning rotation on is the reader's explicit compliance decision, so it needs an acknowledgement\n * in the same request body; the audit row records both the decision and the designated single account.\n */",
   ]],
   ["src/worker/routes/cloudflare/ai-v1.ts", [
-    "/**\n * `/api/cloudflare/v1` — the OpenAI-compatible face of Cloudflare Workers AI.\n *\n * The shapes are OpenAI's on purpose: the screens already speak them, and a request copied from\n * another tool works unchanged. Account selection travels in the body (`accountId`), because the\n * streaming and JSON paths share one request shape and a custom header would only be readable by one\n * of them.\n *\n * Cloudflare's free allowance is per account and per UTC day. A refusal that means \"today is used up\"\n * marks the account exhausted and moves to the next one, so a reader with several accounts never sees\n * a limit before every account has one. The upstream's own words are kept, truncated, for the account\n * owner to read; they are never turned into a status Cloudflare did not send.\n */",
     "/** Cloudflare model ids look like `@cf/meta/llama-3.1-8b-instruct`; nothing else may enter a path. */",
     "/** The 64x64 white mask SDXL's image-to-image mode requires; a full-white mask allows every pixel to change. */",
     "// ---------------------------------------------------------------------------------------------",
@@ -45728,6 +45727,7 @@ const allowed = new Map([
     "// Reserve before the upstream call so twenty concurrent requests cannot all pass the old",
     "// after-the-fact counter; settling releases the hold and records what was actually used.",
     "// Embeddings, reranking and speech-to-text",
+    "/**\n * `/api/cloudflare/v1` — the OpenAI-compatible face of Cloudflare Workers AI.\n *\n * The shapes are OpenAI's on purpose so the app's own screens speak one request format across the\n * streaming and JSON paths. This route is not a public OpenAI endpoint: it sits under the same\n * session-only `/api/cloudflare` mount, so callers need a signed-in session (`requireAuth`), the\n * client-header CSRF guard (`CLIENT_HEADER`), and stay inside the per-reader `/v1` rate limit. A bare\n * API key copied from an external tool is refused. Account selection therefore travels in the body\n * (`accountId`) rather than a header, because the streaming and JSON paths share one request shape.\n *\n * Cloudflare's free allowance is per account and per UTC day. A refusal that means \"today is used up\"\n * marks the account exhausted and moves to the next one, so a reader with several accounts never sees\n * a limit before every account has one. The upstream's own words are kept, truncated, for the account\n * owner to read; they are never turned into a status Cloudflare did not send.\n */",
   ]],
   ["src/worker/routes/cloudflare/ai.ts", [
     "/**\n * `/api/cloudflare/ai` — the numbers behind the AI statistics tab.\n *\n * Cloudflare's GraphQL analytics are the authority for today's neurons. They are also the call most\n * likely to fail while the rest of the module works, so a failed lookup answers the locally counted\n * number with a warning instead of hiding the account: the screen exists to show what is left, and an\n * error there would hide every other account's numbers too.\n */",
@@ -51298,6 +51298,9 @@ const allowed = new Map([
     "// The ledger keeps the fraction Cloudflare reports: a rounded allowance beside an unrounded model",
     "// row is what made a single model read as 104.7% of itself.",
     "// The per-minute `/v1` budget lives in the isolate; each case starts from a fresh minute.",
+  ]],
+  ["tests/cloudflare-app.test.tsx", [
+    "// Tick inside act so the container's own data effects settle without React's act warning.",
   ]],
   ["tests/cloudflare-audit-detail.test.ts", [
     "/**\n * The audit trail's line for a failure.\n *\n * The trail is read months later by someone asking \"which call failed, and with what\", so the code has\n * to survive and the sentence has to stay short: an upstream body pasted whole is neither a log row nor\n * a query key. The reader still gets the full sentence from the API answer, not from here.\n */",
