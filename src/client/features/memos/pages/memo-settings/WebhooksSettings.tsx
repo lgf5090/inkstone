@@ -73,7 +73,7 @@ function validateWebhook(title: string, url: string): WebhookProblem | null {
   } catch {
     return { field: 'url', message: t('memos.settings.webhooks_url_invalid') }
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+  if (parsed.protocol !== 'https:') {
     return { field: 'url', message: t('memos.settings.webhooks_url_invalid') }
   }
   return null

@@ -162,7 +162,7 @@ export const EN_US_MEMOS_DATA = {
   "memos.settings.webhooks_title_too_long": "Keep the title under {max} characters.",
   "memos.settings.webhooks_url_required": "Enter an endpoint URL.",
   "memos.settings.webhooks_url_too_long": "The URL can be at most {max} characters.",
-  "memos.settings.webhooks_url_invalid": "Enter an http or https URL.",
+  "memos.settings.webhooks_url_invalid": "Enter an HTTPS URL.",
   "memos.settings.transfer": "Import and export",
   "memos.settings.transfer_description": "Move memos between this account and a Memos ZIP export. Imports are staged until you confirm the plan.",
   "memos.settings.capture": "Quick capture",

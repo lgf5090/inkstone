@@ -162,7 +162,7 @@ export const ZH_CN_MEMOS_DATA = {
   "memos.settings.webhooks_title_too_long": "名称不能超过 {max} 个字符。",
   "memos.settings.webhooks_url_required": "请输入端点 URL。",
   "memos.settings.webhooks_url_too_long": "URL 不能超过 {max} 个字符。",
-  "memos.settings.webhooks_url_invalid": "请输入 http 或 https URL。",
+  "memos.settings.webhooks_url_invalid": "请输入 HTTPS URL。",
   "memos.settings.transfer": "导入与导出",
   "memos.settings.transfer_description": "在此账户与 Memos ZIP 导出文件之间迁移 memo。导入会先暂存，直到你确认计划。",
   "memos.settings.capture": "快速捕获",
