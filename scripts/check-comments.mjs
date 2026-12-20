@@ -7035,8 +7035,23 @@ const allowed = new Map([
   ["src/client/features/cloudflare/screens/dns/use-panel-load.ts", [
     "/**\n * One fetch per panel, with the three states the panels draw.\n *\n * The caller passes a key naming what the request depends on. `loader` is deliberately not a\n * dependency: every caller writes an inline closure, and depending on its identity would refetch on\n * every render. `reload` asks for the same request again.\n */",
   ]],
+  ["src/client/features/cloudflare/screens/network/BulkRedirectsPanel.tsx", [
+    "/**\n * Bulk Redirects: lists and their ordered items, written by replacing the whole item list.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/network/EmailRoutingPanel.tsx", [
+    "/**\n * Email Routing: routing settings, catch-all rule, address destinations and per-zone rules.\n */",
+  ]],
   ["src/client/features/cloudflare/screens/network/HealthChecksPanel.tsx", [
     "/**\n * Zone health checks: the origin probes Cloudflare runs, with create/edit/pause/delete.\n *\n * A pause is a full PATCH of the same shape the form produces with `suspended` flipped, because\n * Cloudflare's PATCH treats omitted fields as unchanged only for the fields it knows about.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/network/LoadBalancingPanel.tsx", [
+    "/**\n * Load balancing: pools, monitors and zone load balancers, including the PATCH edits the API allows.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/network/SnippetsPanel.tsx", [
+    "/**\n * Snippets: account-level Worker snippets and the rules that bind them to zone URLs.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/network/shared.tsx", [
+    "/**\n * Pieces shared by the Network & routing panels: the enabled/disabled badge and the reloadable\n * loader hook each tab uses to own its loading, empty and error states.\n */",
   ]],
   ["src/client/features/cloudflare/screens/platform/TurnstilePanel.tsx", [
     "/**\n * Account Turnstile widgets: list, create, edit, rotate a secret and delete.\n *\n * Cloudflare returns a widget secret only when it is created or rotated. The list therefore never\n * carries one, and the rotation dialog is the one place the new secret is shown — once.\n */",
