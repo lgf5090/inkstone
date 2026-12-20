@@ -211,6 +211,10 @@ const allowed = new Map([
   ["scripts/profile-database-studio.mjs", [
     "// Retry while Chrome starts.",
   ]],
+  ["src/blog-runtime/blog-player.ts", [
+    "/**\n * The blog card's own lightweight playback store.\n *\n * The published blog only needs a transport over public files: a queue, an audio element and the\n * handful of controls the card draws. The music app's full store carries library sync, offline\n * playback, scrobbling, radio feeds, settings persistence and the API client, and pulling any of that\n * into the blog runtime would make the card pay for the whole app before its first press. This store\n * keeps the same queue arithmetic and the same audio engine, with explicit source overrides as the\n * only way a track resolves to a URL.\n */",
+    "/** A dedicated engine keeps blog playback independent from the lazily loaded app player store. */",
+  ]],
   ["src/blog-runtime/katex-stub.css", [
     "/* The blog entry already ships KaTeX's stylesheet; the runtime must not inline its fonts a second time. */",
   ]],
@@ -226,9 +230,11 @@ const allowed = new Map([
     "// the board has buttons to sweep.",
     "/** Vault attachments published alongside the article, keyed by their original names and ids. */",
   ]],
+  ["src/blog-runtime/music.css", [
+    "/*\n * Styles for the opt-in floating player embed on blog pages. The embed's modules are lazy-loaded;\n * these rules cover the standalone cover square and the floating surface it draws, without pulling\n * the music app's full stylesheet into the blog runtime's static CSS.\n */",
+  ]],
   ["src/blog-runtime/music.tsx", [
-    "/**\n * The blog's music card.\n *\n * Playback is the music app's own queue store and audio engine; this file only turns the blog's public\n * track list into that model, points the stream resolver at the published URLs, and draws the small\n * transport the sidebar has room for.\n */",
-    "// Navigation replaces the card but must not stop the station; the engine and queue outlive it.",
+    "/**\n * The blog's music card.\n *\n * Playback is a small blog-local queue store over the shared audio engine with the blog's public\n * track list and published URLs; this file only turns the blog's public track list into that model\n * and draws the small transport the sidebar has room for. The full floating player is an opt-in\n * embed: its app-store, UI and rendering dependencies are loaded lazily only when `mountFloating`\n * is called, so a page that renders the card never downloads the music app's runtime.\n */",
   ]],
   ["src/blog-runtime/runtime.css", [
     "/*\n * Styles for the reading runtime only.\n *\n * The app's own `app.css` scans every feature and ships the styles of screens this runtime never\n * mounts (editor, mail, music, ink tools, …), which on a public article is a megabyte of CSS paid for\n * nothing. This entry keeps the shared tokens and the block styles, and limits Tailwind's source scan\n * to the components the reading surface can actually put on the page.\n */",
@@ -50680,6 +50686,9 @@ const allowed = new Map([
   ["tests/blog-contract.test.ts", [
     "// The calendar widget formats through this value; an unknown name would throw in the browser",
     "// and leave the widget blank, so the projection answers with the site default instead.",
+  ]],
+  ["tests/blog-music-card.test.ts", [
+    "/**\n * The blog music card's standalone transport: mounting renders the public track list without the\n * music app's store, and its controls update the blog-local queue and mode.\n */",
   ]],
   ["tests/blog-purge-posts.test.ts", [
     "/**\n * A trashed post is the only row the delete path may see, and it owns two things the row alone does\n * not show: the assets it pinned in `blog_post_assets` and the R2 render snapshot under `render_key`.\n * Leaving either behind makes the media library refuse to delete the file and keeps paying for storage.\n */",
