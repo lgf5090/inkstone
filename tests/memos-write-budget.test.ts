@@ -6,6 +6,7 @@ import type { Memo, MemoListResponse, MemoSpace } from '../src/shared/memos/type
 import { createApp } from '../src/worker/app'
 import type { Env } from '../src/worker/env'
 import { hashToken } from '../src/worker/lib/session-store'
+import { hashOpaqueToken } from '../src/worker/memos/tokens'
 import { testBindings } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
 
@@ -193,5 +194,49 @@ describe('memo writes within the D1 budget at scale', () => {
     const remaining = await json<MemoListResponse>(await call('GET', '/api/memos?limit=50'))
     expect(remaining.items).toHaveLength(0)
     expect(Number((sqlite.prepare('SELECT COUNT(*) AS count FROM memos_items WHERE deleted_at IS NOT NULL').get() as { count: number }).count)).toBe(25)
+  }, 60_000)
+
+  it('grants a share page with 16 attachments in one insert within the D1 budget', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const memoId = 'm' + '0'.repeat(25)
+    const shareId = 's' + '0'.repeat(25)
+    const shareToken = 'b'.repeat(43)
+    const attachmentIds = Array.from({ length: 16 }, (_, index) => `a${String(index).padStart(25, '0')}`)
+    const body = attachmentIds.map((id) => `![photo](/api/memos/files/${id})`).join('\n')
+    sqlite.prepare(
+      `INSERT INTO memos_items (
+         id, user_id, space_id, parent_id, content, title, snippet, visibility,
+         state, pinned, has_link, has_code, has_task_list, has_incomplete_tasks, has_location,
+         location_placeholder, latitude, longitude, rev, created_at, updated_at
+       ) VALUES (?, ?, NULL, NULL, ?, 'shared', '', 'private',
+         'normal', 0, 0, 0, 0, 0, 0, NULL, NULL, NULL, 1, ?, ?)`,
+    ).run(memoId, OWNER_ID, body, now, now)
+    const insertAttachment = sqlite.prepare(
+      `INSERT INTO memos_attachments (
+         id, user_id, memo_id, filename, mime, size, storage, storage_key, width, height,
+         thumbnail_key, media_metadata, motion_group_id, motion_role, created_at, updated_at
+       ) VALUES (?, ?, ?, 'photo.png', 'image/png', 4, 'r2', ?, 1, 1, ?, NULL, NULL, NULL, ?, ?)`,
+    )
+    for (const [index, attachmentId] of attachmentIds.entries()) {
+      insertAttachment.run(attachmentId, OWNER_ID, memoId, `memos/photo-${index}`, `memos/thumb-${index}`, now, now)
+    }
+    sqlite.prepare(
+      `INSERT INTO memos_shares (id, user_id, memo_id, token_hash, expires_at, created_at, revoked_at)
+       VALUES (?, ?, ?, ?, NULL, ?, NULL)`,
+    ).run(shareId, OWNER_ID, memoId, await hashOpaqueToken(shareToken), now)
+
+    const response = await call('GET', `/api/memos/public/shares/${shareToken}`)
+    expect(response.status, await response.clone().text()).toBe(200)
+    const shared = await json<Memo>(response)
+    expect(shared.attachments).toHaveLength(16)
+    for (const attachment of shared.attachments) {
+      const grant = new URL(attachment.url, 'http://localhost').searchParams.get('grant')
+      const thumbGrant = new URL(attachment.thumbnailUrl!, 'http://localhost').searchParams.get('grant')
+      expect(grant).toBeTruthy()
+      expect(thumbGrant).toBe(grant)
+      expect(shared.content).toContain(`/api/memos/files/${attachment.id}?grant=${encodeURIComponent(grant!)}`)
+    }
+    expect(shared.attachments[0]!.url).toContain('/api/memos/files/')
+    expect(Number((sqlite.prepare('SELECT COUNT(*) AS count FROM memos_file_grants').get() as { count: number }).count)).toBe(16)
   }, 60_000)
 })
