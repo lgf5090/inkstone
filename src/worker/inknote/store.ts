@@ -1013,35 +1013,6 @@ export class InknoteStore {
   }
 
 
-  async createTemplate(input: { id?: string; name: string; paper: unknown; bgAssetId?: string | null; texts?: unknown; title?: string; sub?: string }): Promise<InknoteTemplate> {
-    const count = Number((await this.db.prepare(`SELECT COUNT(*) AS n FROM inknote_templates WHERE user_id = ?1`).bind(this.userId).first<{ n: number }>())?.n ?? 0)
-    if (count >= INKNOTE_LIMITS.templatesPerUser) throw ApiError.badRequest('Too many templates')
-    const paper = sanitizePaperInput(input.paper)
-    if (input.bgAssetId) await this.assertAsset(input.bgAssetId)
-    const id = input.id ?? newId()
-    const now = Date.now()
-    const name = input.name.trim().slice(0, INKNOTE_LIMITS.nameMaxLength) || 'Template'
-    const texts = Array.isArray(input.texts) ? JSON.stringify(input.texts).slice(0, 500_000) : '[]'
-    await this.db.prepare(
-      `INSERT INTO inknote_templates (user_id, id, name, paper_style, paper_color, paper_spacing, bg_asset_id, texts, title, sub, title_size, sub_size, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 32, 15, ?11, ?11)`,
-    ).bind(this.userId, id, name, paper.style, paper.color, paper.spacing, input.bgAssetId ?? null, texts, (input.title ?? '').slice(0, 512), (input.sub ?? '').slice(0, 512), now).run()
-    const row = await this.db.prepare(`SELECT id, name, paper_style, paper_color, paper_spacing, bg_asset_id, texts, title, sub, title_size, sub_size, created_at FROM inknote_templates WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first<Row>()
-    return toTemplate(row!)
-  }
-
-  async updateTemplate(id: string, patch: { name?: string }): Promise<void> {
-    const name = (patch.name ?? '').trim().slice(0, INKNOTE_LIMITS.nameMaxLength)
-    if (!name) throw ApiError.badRequest('A template needs a name')
-    const result = await this.db.prepare(`UPDATE inknote_templates SET name = ?3, updated_at = ?4 WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id, name, Date.now()).run()
-    if (!result.meta.changes) throw ApiError.notFound('Template not found')
-  }
-
-  async deleteTemplate(id: string): Promise<void> {
-    const result = await this.db.prepare(`DELETE FROM inknote_templates WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).run()
-    if (!result.meta.changes) throw ApiError.notFound('Template not found')
-  }
-
   async assertAsset(id: string): Promise<void> {
     const asset = await this.db.prepare(`SELECT id FROM inknote_assets WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first()
     if (!asset) throw ApiError.badRequest('Unknown asset')
