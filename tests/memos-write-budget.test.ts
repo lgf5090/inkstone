@@ -1,0 +1,142 @@
+// @vitest-environment node
+import { DatabaseSync } from 'node:sqlite'
+import type { ExecutionContext } from 'hono'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import type { Memo, MemoListResponse, MemoSpace } from '../src/shared/memos/types'
+import { createApp } from '../src/worker/app'
+import type { Env } from '../src/worker/env'
+import { hashToken } from '../src/worker/lib/session-store'
+import { testBindings } from './doubles/bindings'
+import { makeD1 } from './doubles/d1-sqlite'
+
+const OWNER_ID = 'user-owner'
+const OWNER_TOKEN = 'a'.repeat(64)
+
+const app = createApp()
+const pending: Promise<unknown>[] = []
+const ctx: ExecutionContext = {
+  waitUntil(promise) {
+    pending.push(promise)
+  },
+  passThroughOnException() {},
+  props: {},
+}
+
+let sqlite: DatabaseSync
+let env: Env
+
+function insertUser(id: string, username: string): void {
+  const now = Date.now()
+  sqlite.prepare(
+    `INSERT INTO users (id, username, password_hash, login, name, avatar_url, role, settings, created_at, last_seen_at)
+     VALUES (?, ?, 'hash', ?, ?, '', 'owner', '{}', ?, ?)`,
+  ).run(id, username, username, username, now, now)
+}
+
+async function insertSession(token: string, userId: string): Promise<void> {
+  const now = Date.now()
+  sqlite.prepare('INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
+    .run(await hashToken(token), userId, now + 3_600_000, now)
+}
+
+interface CallOptions {
+  body?: unknown
+}
+
+async function call(method: string, path: string, options: CallOptions = {}): Promise<Response> {
+  const headers: Record<string, string> = { Cookie: `inkstone_session=${OWNER_TOKEN}` }
+  if (method !== 'GET') headers['X-Inkstone-Client'] = '1'
+  let body: string | undefined
+  if (options.body !== undefined && method !== 'GET' && method !== 'HEAD') {
+    headers['content-type'] = 'application/json'
+    body = JSON.stringify(options.body)
+  }
+  return app.fetch(new Request(`http://localhost${path}`, { method, headers, body }), env, ctx)
+}
+
+async function json<T>(response: Response): Promise<T> {
+  return await response.json() as T
+}
+
+async function createMemo(content: string): Promise<Memo> {
+  const response = await call('POST', '/api/memos', { body: { content } })
+  expect(response.status, await response.clone().text()).toBe(201)
+  return json<Memo>(response)
+}
+
+beforeAll(async () => {
+  sqlite = new DatabaseSync(':memory:')
+  // Schema bootstrap itself batches more statements than the per-request ceiling, so it runs first on
+  // an unbounded double; every request afterwards goes through the strict ceilings.
+  await app.fetch(new Request('http://localhost/api/health'), testBindings(makeD1(sqlite)), ctx)
+  // The suite opts into D1's bound-parameter and batch-statement ceilings so a write path that
+  // forgets to chunk fails here instead of in the field.
+  env = testBindings(makeD1(sqlite, { maxBoundParameters: 100, maxBatchStatements: 90 }))
+  await app.fetch(new Request('http://localhost/api/health'), env, ctx)
+})
+
+beforeEach(async () => {
+  for (const table of [
+    'memos_items', 'memos_tags', 'memos_relations', 'memos_reactions', 'memos_attachments',
+    'memos_shares', 'memos_changes', 'memos_versions', 'memos_spaces', 'memos_file_grants',
+    'sessions', 'users',
+  ]) {
+    sqlite.exec(`DELETE FROM ${table}`)
+  }
+  insertUser(OWNER_ID, 'owner')
+  await insertSession(OWNER_TOKEN, OWNER_ID)
+})
+
+describe('memo writes within the D1 budget at scale', () => {
+  it('runs every batch action over 25 memos without exceeding the query budget', async () => {
+    const memos = await Promise.all(Array.from({ length: 25 }, (_, index) => createMemo(`memo ${index} #seed`)))
+    const ids = memos.map((memo) => memo.id)
+    const spaceResponse = await call('POST', '/api/memos/spaces', { body: { title: 'Scale' } })
+    expect(spaceResponse.status).toBe(201)
+    const space = await json<MemoSpace>(spaceResponse)
+
+    const archive = await call('POST', '/api/memos/batch', { body: { ids, action: 'archive' } })
+    expect(archive.status, await archive.clone().text()).toBe(200)
+    expect(await json(archive)).toEqual({ updated: 25, failed: 0 })
+    const archived = await json<MemoListResponse>(await call('GET', '/api/memos?state=archived&limit=50'))
+    expect(archived.items).toHaveLength(25)
+    expect(archived.items.every((memo) => memo.state === 'archived')).toBe(true)
+
+    const restore = await call('POST', '/api/memos/batch', { body: { ids, action: 'restore' } })
+    expect(restore.status, await restore.clone().text()).toBe(200)
+    expect(await json(restore)).toEqual({ updated: 25, failed: 0 })
+    const active = await json<MemoListResponse>(await call('GET', '/api/memos?limit=50'))
+    expect(active.items).toHaveLength(25)
+    expect(active.items.every((memo) => memo.state === 'normal' && memo.rev === 3)).toBe(true)
+
+    const tag = await call('POST', '/api/memos/batch', { body: { ids, action: 'tag', tag: 'bulk' } })
+    expect(tag.status, await tag.clone().text()).toBe(200)
+    expect(await json(tag)).toEqual({ updated: 25, failed: 0 })
+    const tagged = await json<MemoListResponse>(await call('GET', '/api/memos?limit=50'))
+    expect(tagged.items.every((memo) => memo.content.endsWith('\n\n#bulk') && memo.tags.includes('bulk'))).toBe(true)
+
+    const move = await call('POST', '/api/memos/batch', { body: { ids, action: 'move', spaceId: space.id } })
+    expect(move.status, await move.clone().text()).toBe(200)
+    expect(await json(move)).toEqual({ updated: 25, failed: 0 })
+    const moved = await json<MemoListResponse>(await call('GET', '/api/memos?limit=50'))
+    expect(moved.items.every((memo) => memo.spaceId === space.id)).toBe(true)
+
+    const trash = await call('POST', '/api/memos/batch', { body: { ids, action: 'trash' } })
+    expect(trash.status, await trash.clone().text()).toBe(200)
+    expect(await json(trash)).toEqual({ updated: 25, failed: 0 })
+    const afterTrash = await json<MemoListResponse>(await call('GET', '/api/memos?limit=50'))
+    expect(afterTrash.items).toHaveLength(0)
+    expect(Number((sqlite.prepare('SELECT COUNT(*) AS count FROM memos_items WHERE deleted_at IS NOT NULL').get() as { count: number }).count)).toBe(25)
+  }, 60_000)
+
+  it('counts unknown ids as failed without losing the valid ones', async () => {
+    const first = await createMemo('kept')
+    const second = await createMemo('also kept')
+    const missingId = 'z'.repeat(26)
+    const response = await call('POST', '/api/memos/batch', {
+      body: { ids: [first.id, missingId, second.id], action: 'archive' },
+    })
+    expect(response.status, await response.clone().text()).toBe(200)
+    expect(await json(response)).toEqual({ updated: 2, failed: 1 })
+  })
+})

@@ -44093,6 +44093,10 @@ const allowed = new Map([
     "// Resolve the credential first: a delegating call that only reports its refusal afterwards cannot",
     "// catch the scope it just learned, and the route would already have run.",
   ]],
+  ["src/worker/memos/batch.ts", [
+    "/** Index of the UPDATE whose change count decides whether the memo was written. */",
+    "/** Run per-memo statement groups inside as few D1 batches as the statement ceiling allows. */",
+  ]],
   ["src/worker/memos/pat.ts", [
     "/** A token's reach, named explicitly; anything else would silently become a session. */",
     "/**\n * Revokes one token and every token it minted.\n *\n * A token can create children (an owner-scope token does, when it manages the ledger), and a child\n * outliving its parent would be exactly the \"revoked but still works\" hole the scope split exists to\n * close. The recursive CTE walks that parent chain in one statement.\n */",
@@ -44152,6 +44156,10 @@ const allowed = new Map([
   ["src/worker/memos/webhooks.ts", [
     "/**\n * Standard Webhooks signs `id.timestamp.body` with the decoded secret, and the versioned prefix is what\n * lets a receiver tell which scheme produced the value. The body is the JSON exactly as sent, so a\n * re-serialised copy at the receiver would not verify.\n */",
     "/** Deliver one memo activity to every webhook the account owns. */",
+    "// A batch route can emit dozens of activities at once. Draining every delivery inline would spend",
+    "// three D1 queries per delivery and hit the request budget, so only a few are attempted here and the",
+    "// scheduled drain picks up the rest.",
+    "/** Deliver memo activities to every webhook the account owns in as few D1 queries as possible. */",
   ]],
   ["src/worker/middleware/auth.ts", [
     "/**\n * How stale `users.last_seen_at` may get before a request writes a fresh one.\n *\n * A reader's every request would otherwise take a write to the `users` row, so the bump is rate-limited\n * to one per interval; the same number is the guard in the `UPDATE` so two concurrent requests cannot\n * both decide they were the one that crossed the interval.\n */",
@@ -46086,6 +46094,9 @@ const allowed = new Map([
     "// of a memo download the whole image again even though the response carries an ETag; a short private",
     "// window keeps the ETag useful while still expiring soon after a share is revoked or an account is",
     "// signed out.",
+  ]],
+  ["src/worker/routes/memos/webhook-dispatch.ts", [
+    "/** Hand memo webhook activities to the execution context without failing the write when none exists. */",
   ]],
   ["src/worker/routes/music-account.ts", [
     "/**\n * The optional Netease content account.\n *\n * Inkstone's own session is the application login; this is a second, optional account that only\n * unlocks personalised content. The cookie is the credential: it is validated before it is stored,\n * sealed through the credential vault, and never returned by any route. The QR image is drawn by the\n * browser from the URL the provider returns; polling only ever answers with a status and, once the\n * scan is confirmed, the profile.\n */",
@@ -52475,6 +52486,12 @@ const allowed = new Map([
   ["tests/memos-tokens.test.ts", [
     "// A PAT reaches memo data and nothing beyond it: the ledger and the archive are session-only",
     "// unless the token was explicitly minted with the owner scope.",
+  ]],
+  ["tests/memos-write-budget.test.ts", [
+    "// Schema bootstrap itself batches more statements than the per-request ceiling, so it runs first on",
+    "// an unbounded double; every request afterwards goes through the strict ceilings.",
+    "// The suite opts into D1's bound-parameter and batch-statement ceilings so a write path that",
+    "// forgets to chunk fails here instead of in the field.",
   ]],
   ["tests/mention-identity.test.ts", [
     "/**\n * The note a mention points at, and the note that actually arrives.\n *\n * A picked note used to travel as nothing but its title, which is a description rather than an address:\n * rename the note, or give two notes the same title, and the model is handed a different document from the\n * one the reader chose — quietly. So the composer writes the id into the link and keeps the title as the\n * alias the reader reads, and the worker resolves on the id first. The mentions already stored in a\n * conversation are title-only and stay that way, so the older lookup has to keep answering too.\n *\n * This file sits with the worker's tests because it is the only place both halves can be reached: the\n * composer writes the text on one side of the boundary and the resolver reads it back on the other, and\n * the round trip is the promise.\n */",
