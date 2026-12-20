@@ -217,9 +217,10 @@ describe('cloud file rows and uploads', () => {
 
     expect(abort).toHaveBeenCalledWith('upload-1')
     expect(warning).toHaveBeenCalledWith(
-      '[inkstone] Cloud-drive upload cleanup failed:',
-      expect.objectContaining({ uploadId: 'upload-1' }),
+      expect.stringContaining('[inkstone] [music/pages/cloud-drive-transfers] Cloud-drive upload cleanup failed:'),
     )
+    expect(String(warning.mock.calls[0][0])).toContain('"uploadId":"upload-1"')
+    expect(String(warning.mock.calls[0][0])).toContain('Error: cleanup refused')
   })
 
   it('cancels Alist uploads on folder/mount changes and keeps media names non-interactive', async () => {

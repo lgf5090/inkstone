@@ -42,6 +42,7 @@ import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 import { normalizeMusicSettings } from './settings'
 import { MusicSubscriptionStore } from './subscription-store'
+import { logger } from '../lib/logger'
 
 export const MUSIC_HISTORY_LIMIT = MUSIC_LIMITS.historyEntries
 export const MUSIC_RECENT_LIMIT = MUSIC_LIMITS.recentEntries
@@ -446,7 +447,7 @@ function parseArtists(raw: string): MusicArtist[] {
   } catch (error) {
     // Display metadata written by an older build or a hand edit: a broken snapshot must not take the
     // whole library down, and the title still renders without its artist line.
-    console.warn('[inkstone] music track artists are not valid JSON:', error)
+    logger.warn('music/store', '[inkstone] music track artists are not valid JSON:', error)
     return []
   }
   if (!Array.isArray(value)) return []
@@ -783,7 +784,7 @@ export class MusicStore {
       try {
         settings = normalizeMusicSettings(parseStoredObject<MusicSettings>(row.settings_json, 'music settings'))
       } catch (error) {
-        console.warn('[inkstone] Music settings could not be read; using defaults:', error)
+        logger.warn('music/store', '[inkstone] Music settings could not be read; using defaults:', error)
       }
     }
     return { track: toTrack(row), cookieCiphertext: row.account_cookie, settings, sourceOverride: row.override_source }
@@ -2047,7 +2048,7 @@ export class MusicStore {
     } catch (error) {
       // One hand-edited or half-written row must not make settings, backups and the cloud routes
       // fail together; defaults are the same state a fresh account starts from.
-      console.warn('[inkstone] Music settings could not be read; using defaults:', error)
+      logger.warn('music/store', '[inkstone] Music settings could not be read; using defaults:', error)
       return null
     }
   }

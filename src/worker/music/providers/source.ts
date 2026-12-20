@@ -8,6 +8,7 @@
 import type { MusicSettings, MusicTrack } from '@shared/music/model'
 import { resolveCustomSource, type CustomResolverConfig } from './custom/resolver'
 import type { MusicStreamSource } from './types'
+import { logger } from '../../lib/logger'
 
 export interface MusicSourceResolver {
   resolveCustom(quality: string): Promise<MusicStreamSource | null>
@@ -75,7 +76,7 @@ export async function resolveMusicSource(
       if (custom) return { source: custom, custom: true }
     } catch (error) {
       if (!resolver.officialAllowed) throw error
-      console.warn('[inkstone] Custom music resolver failed; using the official source:',
+      logger.warn('music/providers/source', '[inkstone] Custom music resolver failed; using the official source:',
         error instanceof Error ? error.message : error)
     }
     return { source: await official(), custom: false }
@@ -89,7 +90,7 @@ export async function resolveMusicSource(
       const custom = await resolver.resolveCustom(quality)
       if (custom) return { source: custom, custom: true }
     } catch (customError) {
-      console.warn('[inkstone] Official music source and custom resolver both failed:',
+      logger.warn('music/providers/source', '[inkstone] Official music source and custom resolver both failed:',
         customError instanceof Error ? customError.message : customError)
     }
     throw officialError

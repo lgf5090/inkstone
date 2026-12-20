@@ -12,6 +12,7 @@ import { MusicStore } from '../store'
 import { createNeteaseProvider } from './netease/client'
 import { spendProviderRead } from './budget'
 import type { MusicProvider } from './types'
+import { logger } from '../../lib/logger'
 
 export async function musicProviderFor(
   env: Env,
@@ -28,7 +29,7 @@ export async function musicProviderFor(
     try {
       cookie = await decryptMusicCookie(env, userId, stored)
     } catch (error) {
-      console.warn('[inkstone] Music account cookie could not be decrypted; reading anonymously:', error)
+      logger.warn('music/providers/account', '[inkstone] Music account cookie could not be decrypted; reading anonymously:', error)
     }
   }
   return createNeteaseProvider({

@@ -4,6 +4,7 @@ import { musicApi } from '../api'
 import { musicText } from '../components/labels'
 import { useUi } from '../../../store/ui'
 import { toastFailure } from './parts/P2QueryState'
+import { logger } from '../logger'
 
 const MAX_UPLOAD_LABEL = Math.round(MUSIC_DRIVE_UPLOAD_MAX_BYTES / (1024 * 1024))
 
@@ -166,12 +167,12 @@ export async function uploadR2Files(files: readonly File[], runtime: CloudUpload
     } catch (error) {
       if (runtime.isCurrent()) {
         failed += 1
-        console.warn('[inkstone] A cloud-drive upload failed:', error)
+        logger.warn('music/pages/cloud-drive-transfers', '[inkstone] A cloud-drive upload failed:', error)
       }
     } finally {
       if (uploadId && !finished) {
         await musicApi.abortUpload(uploadId).catch((abortError: unknown) => {
-          console.warn('[inkstone] Cloud-drive upload cleanup failed:', { uploadId, error: abortError })
+          logger.warn('music/pages/cloud-drive-transfers', '[inkstone] Cloud-drive upload cleanup failed:', { uploadId, error: abortError })
         })
       }
     }

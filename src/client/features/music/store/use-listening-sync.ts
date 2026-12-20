@@ -5,6 +5,7 @@ import { ApiError } from '../../../lib/api'
 import { MUSIC_ROOM_REALTIME_EVENT, type MusicRoomRealtimeDetail } from '../realtime-events'
 import { selectCurrentTrack, useMusicPlayer } from './player'
 import { useMusicListening } from './listening'
+import { logger } from '../logger'
 
 const POSITION_SYNC_MS = 10_000
 const HEARTBEAT_MS = 15_000
@@ -34,7 +35,7 @@ export function useListeningRoomSync(): void {
         }
         return
       }
-      console.warn('[inkstone] Listening room refresh failed:', error)
+      logger.warn('music/store/use-listening-sync', '[inkstone] Listening room refresh failed:', error)
     }
   }, [])
 
@@ -65,7 +66,7 @@ export function useListeningRoomSync(): void {
           useMusicListening.getState().apply(answer.room)
         }
       } catch (error) {
-        console.warn('[inkstone] Listening room update failed:', error)
+        logger.warn('music/store/use-listening-sync', '[inkstone] Listening room update failed:', error)
         await refresh()
       }
     })
@@ -147,7 +148,7 @@ export function useListeningRoomSync(): void {
         useMusicPlayer.getState().seek(expected)
       }
     })().catch((error: unknown) => {
-      console.warn('[inkstone] Listening room follow failed:', error)
+      logger.warn('music/store/use-listening-sync', '[inkstone] Listening room follow failed:', error)
     })
     return () => { cancelled = true }
   }, [playlistId, role, room])

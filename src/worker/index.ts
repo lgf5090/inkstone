@@ -24,6 +24,7 @@ import { refreshDueIcsSubscriptions } from './calendar/subscriptions'
 import { sweepCalendarReminders } from './calendar/reminders'
 import { syncDueProviderConnections } from './calendar/provider-sync'
 import { ApiError } from './lib/errors'
+import { setLogLevel } from './lib/logger'
 import { withSecurityHeaders } from './lib/security-headers'
 import { isXgetProxyPath } from './development/xget/paths'
 import { normalizeRepeatedOAuthResource } from './lib/oauth-request'
@@ -78,6 +79,7 @@ const OAUTH_AUTHORIZATION_SERVER_METADATA = '/.well-known/oauth-authorization-se
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    setLogLevel(env.LOG_LEVEL)
     let oauthRequest: Request
     try {
       oauthRequest = await normalizeRepeatedOAuthResource(request)
@@ -102,6 +104,7 @@ export default {
   },
 
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    setLogLevel(env.LOG_LEVEL)
     ctx.waitUntil((async () => {
       const { ftsEnabled } = await initializeDatabase(env)
       await encryptLegacyProjectWebhookSecrets(env).catch((error) => {

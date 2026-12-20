@@ -30,6 +30,7 @@ import {
   readMusicObjectStream,
   requireMusicStorage,
 } from './storage'
+import { logger } from '../lib/logger'
 
 /** How long to wait for response headers. The body of a track may legitimately stream for minutes. */
 const HEADER_TIMEOUT_MS = 8_000
@@ -238,7 +239,7 @@ async function serveOnlineTrack(
     // Workerd egress can be slower than the browser's own path to a CDN; a checked redirect keeps
     // the track playable without turning the Worker into the only network hop that must work. A
     // resolver URL is not on the media CSP allowlist, so it can only be proxied.
-    console.warn('[inkstone] Music stream proxy could not reach the CDN; redirecting:', error instanceof Error ? error.message : error)
+    logger.warn('music/stream', '[inkstone] Music stream proxy could not reach the CDN; redirecting:', error instanceof Error ? error.message : error)
     if (custom) throw sourceUnavailable('The custom music source could not be reached')
     return directSourceRedirect(source)
   }
@@ -315,7 +316,7 @@ async function bodyForMethod(method: string, upstream: Response): Promise<BodyIn
   try {
     await upstream.body?.cancel()
   } catch (error) {
-    console.warn('[inkstone] HEAD music stream body could not be cancelled:', error)
+    logger.warn('music/stream', '[inkstone] HEAD music stream body could not be cancelled:', error)
   }
   return null
 }
@@ -345,7 +346,7 @@ async function resolveStreamSource(
     return await provider.stream(track.providerId, quality)
   } catch (error) {
     if (!(error instanceof MusicProviderError)) throw error
-    console.warn('[inkstone] Music provider could not resolve a stream:', error.code, error.status)
+    logger.warn('music/stream', '[inkstone] Music provider could not resolve a stream:', error.code, error.status)
     if (error.code === 'auth_required') {
       throw new ApiError(
         409,
@@ -509,7 +510,7 @@ function directSourceRedirect(source: MusicStreamSource): Response {
 
 function sourceUnavailable(message: string, cause?: unknown): ApiError {
   if (cause !== undefined) {
-    console.warn('[inkstone] Music stream fetch failed:', cause instanceof Error ? cause.message : cause)
+    logger.warn('music/stream', '[inkstone] Music stream fetch failed:', cause instanceof Error ? cause.message : cause)
   }
   return new ApiError(502, 'music_source_unavailable', message)
 }

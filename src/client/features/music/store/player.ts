@@ -64,6 +64,7 @@ import { useMusicLibrary } from './library'
 import { musicSourceOverride } from '../player/source-overrides'
 import { notifyMusicPlayer as notify } from '../player/notices'
 import { MusicScrobbleTracker, SCROBBLE_MAX_DURATION_MS } from '../player/scrobble'
+import { logger } from '../logger'
 
 const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.music.player' : 'inkstone.music.player'
 
@@ -465,7 +466,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         if (url) return { url, offline: true }
       } catch (error) {
         if (!online) throw error
-        console.warn('[inkstone] Offline music lookup failed; using the network stream:', error)
+        logger.warn('music/store/player', '[inkstone] Offline music lookup failed; using the network stream:', error)
       }
     }
     if (!online) throw new OfflineStorageError('offline', 'This track is not saved for offline playback')
@@ -485,7 +486,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       try {
         await musicApi.upsertTracks([track])
       } catch (error) {
-        console.warn('[inkstone] Music track metadata could not be saved before playback:', error)
+        logger.warn('music/store/player', '[inkstone] Music track metadata could not be saved before playback:', error)
       }
     }
     if (requestGeneration !== generation) return null
@@ -501,7 +502,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
           signal: AbortSignal.timeout(STREAM_PROBE_TIMEOUT_MS),
         })
         await response.body?.cancel().catch((error: unknown) => {
-          console.warn('[inkstone] Music stream probe body could not be cancelled:', error)
+          logger.warn('music/store/player', '[inkstone] Music stream probe body could not be cancelled:', error)
         })
         if (graphWanted) graphAllowed = response.ok && streamStaysSameOrigin(response.url, window.location.origin)
         quality = response.headers.get('x-music-quality') || quality
@@ -510,7 +511,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         preview = response.headers.get('x-music-free-trial') === '1'
       } catch (error) {
         if (graphWanted) graphAllowed = false
-        console.warn('[inkstone] Music preview probe failed:', error)
+        logger.warn('music/store/player', '[inkstone] Music preview probe failed:', error)
       }
     }
     if (requestGeneration !== generation) return null
@@ -574,7 +575,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       candidate.request = resolved?.request ?? null
     }).catch((error: unknown) => {
       if (transitionCandidate === candidate) transitionCandidate = null
-      console.warn('[inkstone] Music next-track preparation failed:', error)
+      logger.warn('music/store/player', '[inkstone] Music next-track preparation failed:', error)
     })
   }
 
@@ -638,7 +639,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     try {
       await musicAudioEngine.transition(request, commit, crossfadeMs)
     } catch (error) {
-      if (!committed) console.warn('[inkstone] Music gapless handoff fell back to the track end:', error)
+      if (!committed) logger.warn('music/store/player', '[inkstone] Music gapless handoff fell back to the track end:', error)
       return false
     }
     if (!committed) return false
@@ -1056,7 +1057,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         set({ radioFailures: failures })
         // Prefetch is best effort: a bad beat is logged and the station is tried again near the
         // next end. Five in a row release the station instead of warning on every track.
-        console.warn('[inkstone] Music radio prefetch failed:', error)
+        logger.warn('music/store/player', '[inkstone] Music radio prefetch failed:', error)
         if (failures >= MAX_CONSECUTIVE_FAILURES) stopRadioFeed()
       } finally {
         if (request === radioRequest) set({ radioLoading: false })
@@ -1103,7 +1104,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         set({ radioLoading: false, radioFailures: failures, status: 'ended' })
         persistPlayer(get().queue, get().positionMs)
         syncMediaSession(get())
-        console.warn('[inkstone] Music radio feed failed:', error)
+        logger.warn('music/store/player', '[inkstone] Music radio feed failed:', error)
         if (failures >= MAX_CONSECUTIVE_FAILURES) {
           stopRadioFeed()
           set({ status: 'ended' })

@@ -36,6 +36,7 @@ import {
   isAllowedMusicSourceHost,
   serveMusicStream,
 } from '../music/stream'
+import { logger } from '../lib/logger'
 
 const COVER_MIME_BY_EXTENSION: Record<string, string> = {
   jpg: 'image/jpeg',
@@ -202,7 +203,7 @@ async function bodyForMethod(method: string, upstream: Response): Promise<BodyIn
   try {
     await upstream.body?.cancel()
   } catch (error) {
-    console.warn('[inkstone] HEAD cloud-music stream body could not be cancelled:', error)
+    logger.warn('routes/music-files', '[inkstone] HEAD cloud-music stream body could not be cancelled:', error)
   }
   return null
 }

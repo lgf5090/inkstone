@@ -6,6 +6,7 @@ import { PodcastWatchStore } from './podcast-watch-store'
 import { musicProviderFor } from './providers/account'
 import { kickMusicQueue } from './queue'
 import { MusicStore } from './store'
+import { logger } from '../lib/logger'
 
 const CHECK_INTERVAL_MS = 30 * 60_000
 const RETRY_INTERVAL_MS = 5 * 60_000
@@ -47,7 +48,7 @@ export async function cancelPodcastAutoCache(env: Env, userId: string, programId
       await downloads.requestCancel(task.id)
       await kickMusicQueue(env, userId, task.id)
     } catch {
-      console.warn('[inkstone] Podcast auto-cache cancel could not wake the queue: queue_unavailable')
+      logger.warn('music/podcast-updates', '[inkstone] Podcast auto-cache cancel could not wake the queue: queue_unavailable')
     }
   }
 }
@@ -135,7 +136,7 @@ export async function runPodcastUpdateSweep(env: Env, now = Date.now()): Promise
           } catch {
             await watches.markCacheState(watch.programId, episodeId, 'failed')
             result.failed += 1
-            console.warn('[inkstone] Podcast auto-cache could not be queued: cache_queue_failed')
+            logger.warn('music/podcast-updates', '[inkstone] Podcast auto-cache could not be queued: cache_queue_failed')
           }
         }
       }
@@ -145,7 +146,7 @@ export async function runPodcastUpdateSweep(env: Env, now = Date.now()): Promise
       const retry = authFailure(error) ? AUTH_RETRY_INTERVAL_MS : RETRY_INTERVAL_MS
       await watches.markChecked(watch.subscriptionId, now + retry, authFailure(error) ? 'auth_required' : 'upstream_failed')
       result.failed += 1
-      console.warn('[inkstone] Podcast update check failed:', authFailure(error) ? 'auth_required' : 'upstream_failed')
+      logger.warn('music/podcast-updates', '[inkstone] Podcast update check failed:', authFailure(error) ? 'auth_required' : 'upstream_failed')
     }
   }
 

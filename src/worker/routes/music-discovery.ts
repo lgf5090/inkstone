@@ -28,6 +28,7 @@ import type {
   MusicRadioListQuery,
 } from '../music/providers/types'
 import type { MusicRouteDeps } from './music'
+import { logger } from '../lib/logger'
 
 const KEYWORDS_MAX = 200
 const ID_MAX = 128
@@ -114,7 +115,7 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
       const hit = await cache.match(key)
       if (hit) return hit
     } catch (error) {
-      console.warn('[inkstone] Music discovery cache could not be read:', error)
+      logger.warn('routes/music-discovery', '[inkstone] Music discovery cache could not be read:', error)
     }
     const response = await guarded(c, run)
     if (response.ok) {
@@ -123,7 +124,7 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
       cached.headers.set('Cache-Control', `public, max-age=${ttlSeconds}`)
       await cache.put(key, cached)
       } catch (error) {
-        console.warn('[inkstone] Music discovery cache could not be written:', error)
+        logger.warn('routes/music-discovery', '[inkstone] Music discovery cache could not be written:', error)
       }
     }
     return response
@@ -152,7 +153,7 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
       const hit = await cache.match(key)
       if (hit) return hit
     } catch (error) {
-      console.warn('[inkstone] Music home cache could not be read:', error)
+      logger.warn('routes/music-discovery', '[inkstone] Music home cache could not be read:', error)
     }
     const response = await guarded(c, run)
     if (response.ok) {
@@ -161,7 +162,7 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
         cached.headers.set('Cache-Control', `public, max-age=${HOME_CACHE_TTL_SECONDS}`)
         await cache.put(key, cached)
       } catch (error) {
-        console.warn('[inkstone] Music home cache could not be written:', error)
+        logger.warn('routes/music-discovery', '[inkstone] Music home cache could not be written:', error)
       }
     }
     return response

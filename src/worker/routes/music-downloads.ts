@@ -23,6 +23,7 @@ import {
   type MusicDownloadTransition,
 } from '../music/download-store'
 import { kickMusicQueue, requireMusicQueue } from '../music/queue'
+import { logger } from '../lib/logger'
 
 const DOWNLOAD_ACTIONS = ['pause', 'resume', 'retry', 'cancel'] as const
 type DownloadAction = (typeof DOWNLOAD_ACTIONS)[number]
@@ -113,7 +114,7 @@ musicDownloadRoutes.delete('/:id', async (c) => {
     if (await musicStore.removeObject(removed.r2Key)) {
       if (await discardMusicObjects(c.env, musicStore, [removed.r2Key])) {
         await musicStore.dropCleanup(removed.r2Key).catch((error: unknown) => {
-          console.warn('[inkstone] Removed download cleanup could not be marked done:', error)
+          logger.warn('routes/music-downloads', '[inkstone] Removed download cleanup could not be marked done:', error)
         })
       }
     }
@@ -165,6 +166,6 @@ async function nudgeQueue(
   try {
     await kickMusicQueue(env, userId, downloadId)
   } catch (error) {
-    console.warn('[inkstone] Music download cancel could not wake the queue:', error)
+    logger.warn('routes/music-downloads', '[inkstone] Music download cancel could not wake the queue:', error)
   }
 }

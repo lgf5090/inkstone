@@ -1,6 +1,7 @@
 /** Import a Netease playlist into the local library through the public playlist endpoints. */
 import type { MusicPlaylist, MusicTrack } from '@shared/music/model'
 import { musicApi } from './api'
+import { logger } from './logger'
 
 const IMPORT_PAGE_SIZE = 100
 const IMPORT_MAX_PAGES = 10
@@ -71,7 +72,7 @@ export async function importPlaylistText(
     try {
       await musicApi.deletePlaylist(playlist.id)
     } catch (rollbackError) {
-      console.warn('[inkstone] A half-imported text playlist could not be removed:', rollbackError)
+      logger.warn('music/playlist-import', '[inkstone] A half-imported text playlist could not be removed:', rollbackError)
     }
     throw error
   }
@@ -133,7 +134,7 @@ export async function importNeteasePlaylist(
     try {
       await musicApi.deletePlaylist(playlist.id)
     } catch (rollbackError) {
-      console.warn('[inkstone] A half-imported music playlist could not be removed:', rollbackError)
+      logger.warn('music/playlist-import', '[inkstone] A half-imported music playlist could not be removed:', rollbackError)
       // Best-effort rollback; the server may already have removed it or be unreachable.
     }
     throw error

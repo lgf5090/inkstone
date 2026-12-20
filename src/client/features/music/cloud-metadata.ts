@@ -10,6 +10,7 @@ import { ApiError } from '../../lib/api'
 import { musicApi } from './api'
 import { useMusicLibrary } from './store/library'
 import { useMusicPlayer } from './store/player'
+import { logger } from './logger'
 
 const attempted = new Set<string>()
 const MAX_AUTO_TRACKS = 20
@@ -37,7 +38,7 @@ async function enrichOne(track: MusicTrack): Promise<boolean> {
     size: track.size,
   })
   if (!parsed.ok) {
-    console.warn('[inkstone] Imported music metadata could not be read:', parsed.error)
+    logger.warn('music/cloud-metadata', '[inkstone] Imported music metadata could not be read:', parsed.error)
     return false
   }
   let answer
@@ -46,7 +47,7 @@ async function enrichOne(track: MusicTrack): Promise<boolean> {
   } catch (error) {
     // A malformed embedded image should not cost the row its duration and lyrics.
     if (!(error instanceof ApiError) || error.status !== 415 || !parsed.data.cover) throw error
-    console.warn('[inkstone] Imported music cover was refused; saving the other tags:', error)
+    logger.warn('music/cloud-metadata', '[inkstone] Imported music cover was refused; saving the other tags:', error)
     answer = await musicApi.attachImportedMetadata(track.id, { ...parsed.data, cover: null })
   }
   // A restored or already-playing queue holds the old snapshot; refresh it so the bar and queue
@@ -76,7 +77,7 @@ export async function enrichImportedTracks(
       try {
         if (await enrichOne(track)) completed += 1
       } catch (error) {
-        console.warn('[inkstone] Imported music metadata could not be saved:', error)
+        logger.warn('music/cloud-metadata', '[inkstone] Imported music metadata could not be saved:', error)
       }
     }
   }

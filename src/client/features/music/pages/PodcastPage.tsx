@@ -27,6 +27,7 @@ import {
   onMusicLink,
   toastFailure,
 } from './parts/P2QueryState'
+import { logger } from '../logger'
 
 const PAGE_SIZE = 30
 const DISCOVER_TAB = 'discover'
@@ -288,7 +289,7 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
         if (duration <= 0 || answer.progress.positionMs < duration - 5_000) resumeMs = answer.progress.positionMs
       }
     } catch (error) {
-      console.warn('[inkstone] Podcast progress could not be read; starting from the beginning:', error)
+      logger.warn('music/pages/PodcastPage', '[inkstone] Podcast progress could not be read; starting from the beginning:', error)
     }
     await player.playTrack(track, { queue })
     if (resumeMs > 0) player.seek(resumeMs)
@@ -311,7 +312,7 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
       const state = useMusicPlayer.getState()
       if (state.queue.tracks[state.queue.index]?.id !== currentTrack.id) return
       void musicApi.savePodcastProgress(programId, state.positionMs, state.durationMs).catch((error: unknown) => {
-        console.warn('[inkstone] Podcast progress could not be saved:', error)
+        logger.warn('music/pages/PodcastPage', '[inkstone] Podcast progress could not be saved:', error)
       })
     }
     const timer = window.setInterval(save, 10_000)

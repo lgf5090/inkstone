@@ -52,6 +52,7 @@ import {
   type MusicObjectStream,
 } from './storage'
 import { MusicStore } from './store'
+import { logger } from '../lib/logger'
 
 const MAX_UPLOAD_PARTS = 10_000
 const MAX_STORED_ERROR_CHARS = 300
@@ -395,9 +396,9 @@ export async function startMusicUpload(
       customMetadata: { userId, trackId: id, kind: 'track' },
     })
   } catch (error) {
-    console.warn('[inkstone] Music multipart upload could not be created:', error)
+    logger.warn('music/upload-store', '[inkstone] Music multipart upload could not be created:', error)
     await uploads.markAborted(id).catch((releaseError: unknown) => {
-      console.warn('[inkstone] Reserved music upload could not be released:', releaseError)
+      logger.warn('music/upload-store', '[inkstone] Reserved music upload could not be released:', releaseError)
     })
     throw new ApiError(502, 'music_storage_unavailable', 'The upload could not be started')
   }
@@ -447,7 +448,7 @@ export async function uploadMusicPart(
   try {
     uploaded = await bucket.resumeMultipartUpload(r2Key, r2UploadId).uploadPart(partNumber, bytes)
   } catch (error) {
-    console.warn('[inkstone] Music upload part could not be stored:', error)
+    logger.warn('music/upload-store', '[inkstone] Music upload part could not be stored:', error)
     throw new ApiError(502, 'music_storage_unavailable', 'The upload part could not be stored')
   }
 
@@ -561,7 +562,7 @@ export async function completeMusicUpload(
         parts.map((part) => ({ partNumber: part.partNumber, etag: part.etag })),
       )
     } catch (error) {
-      console.warn('[inkstone] Music multipart upload could not be completed:', error)
+      logger.warn('music/upload-store', '[inkstone] Music multipart upload could not be completed:', error)
       await abortMultipart(env, r2Key, r2UploadId)
       await uploads.markFailed(id, 'The upload could not be completed')
       throw new ApiError(502, 'music_storage_unavailable', 'The upload could not be completed')
@@ -623,7 +624,7 @@ export async function completeMusicUpload(
           tlyric: '',
           yrc: '',
         }).catch((error: unknown) => {
-          console.warn('[inkstone] Embedded music lyrics could not be cached:', error)
+          logger.warn('music/upload-store', '[inkstone] Embedded music lyrics could not be cached:', error)
         })
       }
       await uploads.markCompleted(id, { trackId: track.id, format, size: head.size })
@@ -635,7 +636,7 @@ export async function completeMusicUpload(
       await discardMusicObjects(env, musicStore, [r2Key])
       if (track) {
         await musicStore.deleteTrack(track.id).catch((cleanupError) => {
-          console.warn('[inkstone] A failed music upload left its track row to be cleaned up:', cleanupError)
+          logger.warn('music/upload-store', '[inkstone] A failed music upload left its track row to be cleaned up:', cleanupError)
         })
       }
       if (snapshot.upload.coverKey) {
@@ -646,7 +647,7 @@ export async function completeMusicUpload(
       }
       await uploads.markFailed(id, failureMessage(error))
       if (error instanceof ApiError) throw error
-      console.warn('[inkstone] Music upload completion failed:', error)
+      logger.warn('music/upload-store', '[inkstone] Music upload completion failed:', error)
       throw new ApiError(500, 'internal', 'The upload could not be completed')
     }
   })
@@ -695,7 +696,7 @@ async function abortMultipart(env: Env, key: string, uploadId: string): Promise<
     await requireMusicBucket(env).resumeMultipartUpload(key, uploadId).abort()
   } catch (error) {
     // The multipart session may already have expired; the task row still records the failure.
-    console.warn('[inkstone] Music multipart upload could not be aborted:', error)
+    logger.warn('music/upload-store', '[inkstone] Music multipart upload could not be aborted:', error)
   }
 }
 
@@ -704,7 +705,7 @@ function parseParts(raw: string): MusicUploadPart[] {
   try {
     value = JSON.parse(raw) as unknown
   } catch (error) {
-    console.warn('[inkstone] Music upload parts are not valid JSON:', error)
+    logger.warn('music/upload-store', '[inkstone] Music upload parts are not valid JSON:', error)
     return []
   }
   if (!Array.isArray(value)) return []

@@ -22,6 +22,7 @@ import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
 import { acquireLease, type LeaseRelease } from '../lib/lease'
 import type { MusicQuota, MusicStore } from './store'
+import { logger } from '../lib/logger'
 
 export type MusicStorage = 'r2'
 
@@ -242,7 +243,7 @@ export async function discardMusicObjects(
     return true
   } catch (error) {
     // The user-facing operation already failed; the cleanup row is the durable part.
-    console.warn('[inkstone] Music object discard will retry from the cleanup queue:', error)
+    logger.warn('music/storage', '[inkstone] Music object discard will retry from the cleanup queue:', error)
     return false
   }
 }

@@ -84,6 +84,7 @@ import {
   putMusicObject,
   statMusicObject,
 } from '../music/cloud/webdav'
+import { logger } from '../lib/logger'
 
 /** Room for fifty maximum-length paths plus their JSON punctuation. */
 const IMPORT_BODY_LIMIT = 64 * 1024
@@ -250,7 +251,7 @@ musicDriveRoutes.post('/r2/delete', async (c) => {
       await store.dropCleanup(key)
       result.removed.push(key)
     } catch (error) {
-      console.warn('[inkstone] R2 object could not be deleted:', error)
+      logger.warn('routes/music-drive', '[inkstone] R2 object could not be deleted:', error)
       result.skipped.push({ path: key, reason: 'failed' })
     }
   }
@@ -411,7 +412,7 @@ musicDriveRoutes.post('/imported/:trackId/metadata', async (c) => {
       coverKey = key
     } else {
       // The deployment has a music library without object storage; tags and lyrics still apply.
-      console.warn('[inkstone] Imported music cover was skipped because this deployment has no music storage')
+      logger.warn('routes/music-drive', '[inkstone] Imported music cover was skipped because this deployment has no music storage')
     }
   }
 
@@ -449,7 +450,7 @@ musicDriveRoutes.post('/imported/:trackId/metadata', async (c) => {
       tlyric: '',
       yrc: '',
     }).catch((error: unknown) => {
-      console.warn('[inkstone] Embedded cloud music lyrics could not be cached:', error)
+      logger.warn('routes/music-drive', '[inkstone] Embedded cloud music lyrics could not be cached:', error)
     })
   }
   if (previousCoverKey && previousCoverKey !== coverKey) {
@@ -582,7 +583,7 @@ musicDriveRoutes.post('/transfer', async (c) => {
   } catch (error) {
     if (cleanup && !(error instanceof ApiError && error.status === 409)) {
       await cleanup().catch((cleanupError: unknown) => {
-        console.warn('[inkstone] A partial transferred music file could not be rolled back:', cleanupError)
+        logger.warn('routes/music-drive', '[inkstone] A partial transferred music file could not be rolled back:', cleanupError)
       })
     }
     if (bounded.exceeded()) {
@@ -592,7 +593,7 @@ musicDriveRoutes.post('/transfer', async (c) => {
   }
   if (bounded.bytes() === 0) {
     if (cleanup) await cleanup().catch((cleanupError: unknown) => {
-      console.warn('[inkstone] An empty transferred music file could not be removed:', cleanupError)
+      logger.warn('routes/music-drive', '[inkstone] An empty transferred music file could not be removed:', cleanupError)
     })
     throw new ApiError(502, 'music_source_unavailable', 'The music source returned an empty file')
   }
@@ -620,7 +621,7 @@ musicDriveRoutes.post('/transfer', async (c) => {
   } catch (error) {
     if (cleanup) {
       await cleanup().catch((cleanupError: unknown) => {
-        console.warn('[inkstone] A transferred music file could not be rolled back:', cleanupError)
+        logger.warn('routes/music-drive', '[inkstone] A transferred music file could not be rolled back:', cleanupError)
       })
     }
     throw error
@@ -635,7 +636,7 @@ musicDriveRoutes.post('/transfer', async (c) => {
       tlyric: lyric.tlyric,
       yrc: lyric.yrc,
     }).catch((error: unknown) => {
-      console.warn('[inkstone] Transferred music lyrics could not be cached:', error)
+      logger.warn('routes/music-drive', '[inkstone] Transferred music lyrics could not be cached:', error)
     })
   }
   return c.json({ track: saved, target, path, mountName }, 201)
@@ -744,7 +745,7 @@ musicDriveRoutes.put('/webdav/upload', async (c) => {
     // would remove the file that won the race.
     if (!(error instanceof ApiError && error.status === 409)) {
       await deleteMusicObject(ctx, target).catch((cleanupError: unknown) => {
-        console.warn('[inkstone] A partial WebDAV upload could not be rolled back:', cleanupError)
+        logger.warn('routes/music-drive', '[inkstone] A partial WebDAV upload could not be rolled back:', cleanupError)
       })
     }
     if (bounded.exceeded()) {
@@ -754,7 +755,7 @@ musicDriveRoutes.put('/webdav/upload', async (c) => {
   }
   if (bounded.bytes() === 0) {
     await deleteMusicObject(ctx, target).catch((cleanupError: unknown) => {
-      console.warn('[inkstone] An empty WebDAV upload could not be removed:', cleanupError)
+      logger.warn('routes/music-drive', '[inkstone] An empty WebDAV upload could not be removed:', cleanupError)
     })
     throw ApiError.badRequest('That file is empty.')
   }
@@ -791,7 +792,7 @@ musicDriveRoutes.post('/webdav/delete', async (c) => {
       if (await deleteMusicObject(ctx, path)) result.removed.push(path)
       else result.skipped.push({ path, reason: 'missing' })
     } catch (error) {
-      console.warn('[inkstone] WebDAV file could not be deleted:', error)
+      logger.warn('routes/music-drive', '[inkstone] WebDAV file could not be deleted:', error)
       result.skipped.push({ path, reason: 'failed' })
     }
   }
@@ -1016,7 +1017,7 @@ musicDriveRoutes.put('/alist/:id/upload', async (c) => {
     // delete the file that already owned the name.
     if (!(error instanceof ApiError && error.status === 409)) {
       await removeAlistFile(ctx, target).catch((cleanupError: unknown) => {
-        console.warn('[inkstone] A partial Alist upload could not be rolled back:', cleanupError)
+        logger.warn('routes/music-drive', '[inkstone] A partial Alist upload could not be rolled back:', cleanupError)
       })
     }
     if (bounded.exceeded()) {
@@ -1026,7 +1027,7 @@ musicDriveRoutes.put('/alist/:id/upload', async (c) => {
   }
   if (bounded.bytes() === 0) {
     await removeAlistFile(ctx, target).catch((cleanupError: unknown) => {
-      console.warn('[inkstone] An empty Alist upload could not be removed:', cleanupError)
+      logger.warn('routes/music-drive', '[inkstone] An empty Alist upload could not be removed:', cleanupError)
     })
     throw ApiError.badRequest('That file is empty.')
   }
@@ -1053,7 +1054,7 @@ musicDriveRoutes.post('/alist/:id/delete', async (c) => {
       if (await removeAlistFile(ctx, path)) result.removed.push(path)
       else result.skipped.push({ path, reason: 'missing' })
     } catch (error) {
-      console.warn('[inkstone] Alist file could not be deleted:', error)
+      logger.warn('routes/music-drive', '[inkstone] Alist file could not be deleted:', error)
       result.skipped.push({ path, reason: 'failed' })
     }
   }

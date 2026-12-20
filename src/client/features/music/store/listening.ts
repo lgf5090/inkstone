@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { MusicListeningRoom } from '@shared/music/api'
 import { musicApi } from '../api'
 import { useMusicPlayer } from './player'
+import { logger } from '../logger'
 
 interface MusicListeningState {
   playlistId: string | null
@@ -77,7 +78,7 @@ export const useMusicListening = create<MusicListeningState>((set, get) => ({
     try {
       await musicApi.closeListeningRoom(playlistId)
     } catch (error) {
-      console.warn('[inkstone] Listening room close failed:', error)
+      logger.warn('music/store/listening', '[inkstone] Listening room close failed:', error)
     }
   },
 }))

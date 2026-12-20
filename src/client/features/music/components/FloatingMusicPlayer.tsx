@@ -62,6 +62,7 @@ import { useMusicToolEffects } from '../use-tool-effects'
 import { useMusicShortcuts } from '../shortcuts'
 import { RemotePlaybackButton } from './RemotePlaybackButton'
 import { musicText } from './labels'
+import { logger } from '../logger'
 
 const STORAGE_KEY = 'inkstone.music.floating'
 const PANEL_WIDTH = 340
@@ -264,7 +265,7 @@ export function FloatingMusicPlayer(): ReactElement | null {
       const state = useMusicPlayer.getState()
       if (state.queue.tracks[state.queue.index]?.id !== trackId) return
       void musicApi.savePlaybackState(trackId, state.positionMs, state.durationMs).catch((error: unknown) => {
-        console.warn('[inkstone] Cross-device playback progress could not be saved:', error)
+        logger.warn('music/components/FloatingMusicPlayer', '[inkstone] Cross-device playback progress could not be saved:', error)
       })
     }
     const timer = window.setInterval(save, 10_000)

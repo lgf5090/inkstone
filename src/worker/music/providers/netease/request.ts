@@ -8,6 +8,7 @@
  */
 import { apiForm, eapi, weapi } from './crypto'
 import { readStreamWithinLimit } from '../../../lib/request'
+import { logger } from '../../../lib/logger'
 
 export type NeteaseCryptoMode = 'weapi' | 'eapi' | 'api' | 'plain'
 export type NeteaseCookieInput = string | Record<string, string>
@@ -353,7 +354,7 @@ export async function requestNetease(
       return failure(502, 'Netease redirected to an address this client will not follow')
     }
     await response.body?.cancel().catch((error: unknown) => {
-      console.warn('[inkstone] Netease redirect body could not be cancelled:', error)
+      logger.warn('music/providers/netease/request', '[inkstone] Netease redirect body could not be cancelled:', error)
     })
     url = target.toString()
     if (response.status === 303 || response.status === 301 || response.status === 302) {

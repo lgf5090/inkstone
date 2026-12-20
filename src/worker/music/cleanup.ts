@@ -10,6 +10,7 @@ import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { Env } from '../env'
 import { abortMusicUpload } from './upload-store'
 import { kickMusicQueue } from './queue'
+import { logger } from '../lib/logger'
 
 const CLEANUP_BATCH = 200
 const DELETE_CHUNK = 50
@@ -54,13 +55,13 @@ async function runMusicObjectCleanup(env: Env): Promise<{ objectsRemoved: number
   } catch (error) {
     // One bad key must not keep the rest queued forever: retry each key so the successful ones can
     // leave the queue and only the genuine failures come back next hour.
-    console.warn('[inkstone] Music cleanup batch failed; retrying keys one by one:', error)
+    logger.warn('music/cleanup', '[inkstone] Music cleanup batch failed; retrying keys one by one:', error)
     for (const row of results) {
       try {
         await bucket.delete(row.object_key)
         removed.push(row.object_key)
       } catch (failure) {
-        console.warn('[inkstone] Music object cleanup failed:', row.object_key, failure)
+        logger.warn('music/cleanup', '[inkstone] Music object cleanup failed:', row.object_key, failure)
       }
     }
   }
@@ -92,7 +93,7 @@ async function runStaleUploadCleanup(env: Env, now: number): Promise<number> {
       aborted += 1
     } catch (error) {
       // A completion that won the race is fine; the next sweep will see its terminal status.
-      console.warn('[inkstone] Stale music upload could not be aborted:', row.id, error)
+      logger.warn('music/cleanup', '[inkstone] Stale music upload could not be aborted:', row.id, error)
     }
   }
   return aborted
@@ -109,7 +110,7 @@ async function runQueuedDownloadRecovery(env: Env): Promise<number> {
       await kickMusicQueue(env, row.user_id)
       nudged += 1
     } catch (error) {
-      console.warn('[inkstone] Queued music downloads could not be re-woken:', row.user_id, error)
+      logger.warn('music/cleanup', '[inkstone] Queued music downloads could not be re-woken:', row.user_id, error)
     }
   }
   return nudged

@@ -15,6 +15,7 @@ import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
 import { musicText } from '../components/labels'
 import { useMusicLibrary } from './library'
+import { logger } from '../logger'
 
 export type QueueStatus = 'parsing' | 'ready' | 'uploading' | 'cover' | 'completing' | 'done' | 'failed' | 'aborted'
 
@@ -306,7 +307,7 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
         get().patchItem(id, { uploadId })
         if (controller.signal.aborted) {
           await musicApi.abortUpload(uploadId).catch((error) => {
-            console.warn('[inkstone] An upload canceled before its first part could not be aborted:', error)
+            logger.warn('music/store/uploads', '[inkstone] An upload canceled before its first part could not be aborted:', error)
           })
           throw abortError()
         }
@@ -417,7 +418,7 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
     if (!item || isQueueItemBusy(item)) return
     if (item.uploadId && item.status !== 'done') {
       void musicApi.abortUpload(item.uploadId).catch((error) => {
-        console.warn('[inkstone] A removed music upload task could not be aborted:', error)
+        logger.warn('music/store/uploads', '[inkstone] A removed music upload task could not be aborted:', error)
       })
     }
     set((state) => ({ items: state.items.filter((entry) => entry.id !== id) }))

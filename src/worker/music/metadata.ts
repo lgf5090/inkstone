@@ -22,6 +22,7 @@ import {
   readImageSize,
 } from '../lib/image'
 import { asciiAt } from '@shared/bytes'
+import { logger } from '../lib/logger'
 
 /** The prefix read back from R2 for magic detection; no full-file read enters the isolate. */
 export const MUSIC_MAGIC_HEADER_BYTES = 4096
@@ -134,7 +135,7 @@ export function parseStoredUploadMetadata(raw: string, fallbackTitle: string): M
   try {
     return sanitizeUploadMetadata(JSON.parse(raw) as unknown, fallbackTitle)
   } catch (error) {
-    console.warn('[inkstone] Music upload metadata is not valid JSON:', error)
+    logger.warn('music/metadata', '[inkstone] Music upload metadata is not valid JSON:', error)
     return sanitizeUploadMetadata(null, fallbackTitle)
   }
 }

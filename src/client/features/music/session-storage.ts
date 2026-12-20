@@ -5,6 +5,7 @@
  * into the next account on the same browser. A prefix sweep is deliberately broader than the
  * current key list so a new music preference cannot quietly outlive a session.
  */
+import { logger } from './logger'
 const MUSIC_STORAGE_PREFIXES = ['inkstone.music.', 'inkstone.demo.music.'] as const
 
 export function clearMusicSessionStorage(): void {
@@ -16,7 +17,7 @@ export function clearMusicSessionStorage(): void {
     }
     for (const key of keys) localStorage.removeItem(key)
   } catch (error) {
-    console.warn('[inkstone] Music local preferences could not be cleared:', error)
+    logger.warn('music/session-storage', '[inkstone] Music local preferences could not be cleared:', error)
   }
 }
 

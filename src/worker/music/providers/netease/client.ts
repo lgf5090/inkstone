@@ -80,6 +80,7 @@ import {
 import { cookieJarToString, cookiePairs, parseCookie, requestNetease, type NeteaseResponse } from './request'
 import { NeteaseLogin, type NeteaseLoginRequest, type NeteaseLoginTransport } from './login'
 import { ExternalNeteaseProvider } from './external'
+import { logger } from '../../../lib/logger'
 
 export interface NeteaseProviderOptions {
   cookie?: string
@@ -252,7 +253,7 @@ export class NeteaseProvider implements MusicProvider, NeteaseLoginTransport {
     const daily = this.hasSession()
       ? this.dailyTracks().catch((error: unknown) => {
           if (!(error instanceof MusicProviderError) || error.code !== 'auth_required') throw error
-          console.warn('[music] daily recommendations need a fresh Netease login:', error.message)
+          logger.warn('music/providers/netease/client', '[music] daily recommendations need a fresh Netease login:', error.message)
           return []
         })
       : Promise.resolve<MusicTrack[]>([])

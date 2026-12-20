@@ -23,6 +23,7 @@ import {
 import { ApiError } from '../../lib/errors'
 import { uploadBodyInit } from './request-body'
 import { decodeHrefPath, isMediaEntry, parseMultistatus, type WebdavPropfindEntry } from './webdav-xml'
+import { logger } from '../../lib/logger'
 
 const PROPFIND_MAX_BYTES = 512 * 1024
 const MAX_PATH = 1024
@@ -141,7 +142,7 @@ async function webdavCall<T>(action: string, work: () => Promise<T>, rethrowAbor
       if (rethrowAbort) throw error
       throw new ApiError(502, 'music_storage_unavailable', `The WebDAV server did not answer in time while ${action}.`)
     }
-    console.warn('[inkstone] Music WebDAV request failed:', error instanceof Error ? error.message : error)
+    logger.warn('music/cloud/webdav', '[inkstone] Music WebDAV request failed:', error instanceof Error ? error.message : error)
     throw new ApiError(502, 'music_storage_unavailable', `The WebDAV server could not be reached while ${action}.`)
   }
 }

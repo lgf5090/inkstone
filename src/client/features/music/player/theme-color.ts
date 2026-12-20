@@ -9,6 +9,7 @@
  * the variables unset, and the stylesheet's fallback (the app accent) stays in charge.
  */
 import tinycolor from 'tinycolor2'
+import { logger } from '../logger'
 
 export interface MusicThemeRgb {
   r: number
@@ -154,7 +155,7 @@ export function loadCoverThemeColors(url: string): Promise<MusicThemeColors | nu
     .catch((error: unknown) => {
       // The promise chain only fails on an unexpected engine fault; the fallback accent is still a
       // complete answer, and the reason is worth a low-level note rather than a user-facing error.
-      console.warn('[inkstone] Music cover colour could not be read:', error)
+      logger.warn('music/player/theme-color', '[inkstone] Music cover colour could not be read:', error)
       colorCache.set(url, null)
       return null
     })

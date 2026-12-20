@@ -9319,6 +9319,9 @@ const allowed = new Map([
   ["src/client/features/music/components/labels.ts", [
     "/**\n * Music copy is served from the `music` locale fragment. Until that fragment carries a key, `t`\n * answers with the key itself, which is readable in development and keeps a half-translated label\n * from drifting into copy that has to be translated twice. The cast is the seam the fragment removes.\n */",
   ]],
+  ["src/client/features/music/logger.ts", [
+    "/**\n * Scoped console logging for the music client.\n *\n * Lines keep the `[inkstone]` prefix so existing console filters match, add the calling module's\n * scope, and redact signed URLs and credential-shaped values before they reach devtools or any\n * error reporter hooked to the console.\n */",
+  ]],
   ["src/client/features/music/lyrics-ai.ts", [
     "/** The translation target the UI asks for: resolved from the lyric's own script by the worker. */",
     "// The endpoint resolves `auto` from the lyric's own script. Picking the interface language here",
@@ -43414,6 +43417,7 @@ const allowed = new Map([
     "/** Public origin used for the Cloudflare OAuth callback. Unset uses the request origin. */",
     "/**\n   * Comma-separated bare image hosts the cover proxy may relay in addition to the Netease CDN,\n   * for deployments whose saved tracks or playlists name another public cover host. Optional;\n   * blank leaves only the built-in Netease image hosts.\n   */",
     "/** The cross-isolate limiter counter for public playlist links and music write budgets; optional so a small deployment falls back to isolate budgets. */",
+    "/**\n   * Minimum log level emitted by the Worker logger: `debug`, `info`, `warn` (default), `error` or\n   * `silent`. Unset or unknown values keep warnings and errors.\n   */",
   ]],
   ["src/worker/folders/store.ts", [
     "/**\n * Every read and write the folder HTTP routes make against D1.\n *\n * The shape follows `notes/store.ts` and `assistant/store.ts`: a store built per request from the\n * account it serves, methods that take already-validated input and hand back rows or the record the\n * route needs to answer with, and nothing in between that knows about HTTP. Two rules hold throughout:\n *  - every statement carries `user_id`, so one account's tree can never be read, moved or deleted\n *    through another's ids. The single exception is the id-collision probe, which answers a\n *    client-supplied id and is only meaningful across accounts;\n *  - a mutation's statements stay in one D1 batch. Folder writes are guarded on `updated_at`, and the\n *    recursive `ancestors`/`descendants` clauses inside them read the same rows they are about to\n *    change, so splitting a batch into sequential runs would let a concurrent move slip between the\n *    depth check and the update and produce a cycle the guard was written to refuse.\n *\n * The hierarchy rules themselves — parent validation, depth, subtree height, the name a new folder\n * gets, where a reordered folder lands — stay with the route, because they are decisions about the\n * request, and the errors they raise belong to the response.\n */",
@@ -43633,6 +43637,10 @@ const allowed = new Map([
     "/** A plain object, or `{}` for anything else — an array, a primitive, or malformed text. */",
     "/** The members of a stored JSON array, keeping only the ones that are strings. */",
     "/**\n * Reading back a column this app wrote as JSON.\n *\n * Several routes each used to carry their own copy of the same three lines — `JSON.parse` inside a\n * `try`, one `typeof` guard, `{}` on failure — and each copy silently settled for a different\n * shape when the stored text was not a plain object. These are the three shapes a stored column\n * actually holds, so the shape a route asks for is the one it gets. A malformed or hand-edited row\n * is a data problem to recover from, never a reason to fail the request that reads it, so every\n * one of these answers with its fallback rather than throwing.\n */",
+  ]],
+  ["src/worker/lib/logger.ts", [
+    "/**\n * Scoped, level-filtered logging for Worker code.\n *\n * Every line keeps the `[inkstone]` prefix so existing log filters still match, adds a scope such\n * as `music/stream`, and passes details through `errorLogContext` or the redactor below so signed\n * URLs, SQL and credential-shaped values never reach the log stream. The optional `LOG_LEVEL` env\n * var sets the bar per deployment; unset or unknown values keep warnings and errors.\n */",
+    "/** Applies the deployment's `LOG_LEVEL`; an unknown or blank value restores the default. */",
   ]],
   ["src/worker/lib/no-redirect.ts", [
     "/**\n * workerd accepts only `follow` and `manual` for `RequestRedirect`; passing `'error'` throws before the\n * request leaves the isolate, so an endpoint that meant to refuse redirects instead reports every upstream\n * as unreachable. Node (the vite dev proxy) does accept `'error'`, which is why a local unit test on the\n * literal never sees this. Guard the status ourselves instead.\n */",

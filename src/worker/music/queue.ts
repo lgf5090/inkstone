@@ -41,6 +41,7 @@ import {
 } from './storage'
 import { fetchAllowedMusicUrl, fetchRelayableMusicSource } from './stream'
 import { MusicProviderError, type MusicProvider, type MusicStreamSource } from './providers/types'
+import { logger } from '../lib/logger'
 
 /** One slice is one upload part: the same 8 MiB the upload path uses, and above R2's 5 MiB minimum. */
 export const MUSIC_DOWNLOAD_SLICE_BYTES = MUSIC_LIMITS.uploadPartBytes
@@ -244,7 +245,7 @@ async function beginCursor(
       customMetadata: { userId, trackId: track.id, kind: 'track' },
     })
   } catch (error) {
-    console.warn('[inkstone] Music download multipart could not be created:', error)
+    logger.warn('music/queue', '[inkstone] Music download multipart could not be created:', error)
     throw new DownloadFailure('The music library could not start the download')
   }
 
@@ -446,7 +447,7 @@ async function refreshSource(
       if (!resolver.officialAllowed) {
         throw new DownloadFailure(error instanceof Error ? error.message : 'The custom resolver could not provide this track')
       }
-      console.warn('[inkstone] Custom music resolver could not refresh a download; using the official source:',
+      logger.warn('music/queue', '[inkstone] Custom music resolver could not refresh a download; using the official source:',
         error instanceof Error ? error.message : error)
     }
     cursor.custom = false
@@ -496,7 +497,7 @@ async function downloadSource(
         if (fallback instanceof MusicProviderError && fallback.code === 'auth_required') {
           throw new DownloadFailure('The connected music account needs to sign in again', false)
         }
-        console.warn(
+        logger.warn('music/queue', 
           '[inkstone] Music provider could not resolve a download:',
           fallback instanceof MusicProviderError ? fallback.code : 'unknown',
           fallback instanceof MusicProviderError ? fallback.status : '',
@@ -504,7 +505,7 @@ async function downloadSource(
         throw new DownloadFailure('The music provider could not provide this track')
       }
     } else {
-      console.warn('[inkstone] Music provider could not resolve a download:', error.code, error.status)
+      logger.warn('music/queue', '[inkstone] Music provider could not resolve a download:', error.code, error.status)
       throw new DownloadFailure('The music provider could not provide this track')
     }
   }
@@ -609,7 +610,7 @@ async function abortMultipart(bucket: R2Bucket, cursor: MusicDownloadCursor): Pr
     await bucket.resumeMultipartUpload(cursor.key, cursor.uploadId).abort()
   } catch (error) {
     // The session may already be gone; the task row already records why this attempt stopped.
-    console.warn('[inkstone] Music download multipart could not be aborted:', error)
+    logger.warn('music/queue', '[inkstone] Music download multipart could not be aborted:', error)
   }
 }
 
@@ -626,7 +627,7 @@ function isRetryable(error: unknown): boolean {
 
 function describeFailure(error: unknown, downloadId: string): string {
   if (error instanceof DownloadFailure || error instanceof ApiError) return error.message
-  console.warn(`[inkstone] Music download ${downloadId} stopped with an unexpected error:`, error)
+  logger.warn('music/queue', `[inkstone] Music download ${downloadId} stopped with an unexpected error:`, error)
   return 'The download could not be completed'
 }
 
@@ -650,7 +651,7 @@ async function readSliceBytes(body: ReadableStream<Uint8Array>, limit: number): 
     // The slice reader is being abandoned; a failed cancel has no body left to observe, but the
     // low-level warning is what keeps this from being a silent swallow.
     await reader.cancel().catch((error) => {
-      console.warn('[inkstone] Music download slice reader could not be cancelled:', error)
+      logger.warn('music/queue', '[inkstone] Music download slice reader could not be cancelled:', error)
     })
   }
   const length = Math.min(total, limit)
@@ -702,7 +703,7 @@ async function forEachBodySlice(
     // The slice reader is being abandoned; a failed cancel has no body left to observe, but the
     // low-level warning is what keeps this from being a silent swallow.
     await reader.cancel().catch((error) => {
-      console.warn('[inkstone] Music download slice reader could not be cancelled:', error)
+      logger.warn('music/queue', '[inkstone] Music download slice reader could not be cancelled:', error)
     })
   }
 }
@@ -765,11 +766,11 @@ export async function kickMusicQueue(env: Env, userId: string, downloadId?: stri
       body: JSON.stringify({ action: 'kick', userId, ...(downloadId ? { downloadId } : {}) }),
     })
   } catch (error) {
-    console.warn('[inkstone] Music queue could not be notified:', error)
+    logger.warn('music/queue', '[inkstone] Music queue could not be notified:', error)
     throw new ApiError(502, 'music_storage_unavailable', 'The download queue could not be notified')
   }
   if (!response.ok) {
-    console.warn('[inkstone] Music queue refused a kick:', response.status)
+    logger.warn('music/queue', '[inkstone] Music queue refused a kick:', response.status)
     throw new ApiError(502, 'music_storage_unavailable', 'The download queue could not be notified')
   }
 }
@@ -868,7 +869,7 @@ export class MusicQueue implements DurableObject {
       results = settled.flatMap((entry) => entry.status === 'fulfilled' ? [entry.value] : [])
       const rejected = settled.some((entry) => entry.status === 'rejected')
       if (rejected) {
-        console.warn('[inkstone] One music download slice failed before it could record an outcome')
+        logger.warn('music/queue', '[inkstone] One music download slice failed before it could record an outcome')
       }
       await this.remember(results, cursors)
       if (rejected) {
@@ -878,7 +879,7 @@ export class MusicQueue implements DurableObject {
     } catch (error) {
       // Nothing task-level reached a row: D1, R2 or the vault failed before the slices could decide.
       // The cursors are kept as they were, and the queue tries again after the retry delay.
-      console.warn('[inkstone] Music download queue could not run a slice:', error)
+      logger.warn('music/queue', '[inkstone] Music download queue could not run a slice:', error)
       await this.state.storage.setAlarm(Date.now() + RETRY_DELAY_MS)
       return
     }

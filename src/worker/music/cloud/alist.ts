@@ -16,6 +16,7 @@ import { followMusicRedirects } from '../redirects'
 import type { MusicMount } from '@shared/music/model'
 import { isBlockedTarget } from '@shared/ai-proxy-guard'
 import { uploadBodyInit } from './request-body'
+import { logger } from '../../lib/logger'
 
 const MAX_PATH = 1_024
 const MAX_NAME = 120
@@ -183,7 +184,7 @@ async function discardAlistBody(response: Response): Promise<void> {
   try {
     await response.body?.cancel()
   } catch (error) {
-    console.warn('[inkstone] Alist response body could not be cancelled:', error)
+    logger.warn('music/cloud/alist', '[inkstone] Alist response body could not be cancelled:', error)
   }
 }
 
@@ -212,7 +213,7 @@ async function alistRequest<T>(ctx: AlistContext, endpoint: string, body: Record
       if (error instanceof Error && error.name === 'AbortError') {
         throw new ApiError(502, 'music_storage_unavailable', 'The Alist server did not answer in time.')
       }
-      console.warn('[inkstone] Alist request failed:', error)
+      logger.warn('music/cloud/alist', '[inkstone] Alist request failed:', error)
       throw new ApiError(502, 'music_storage_unavailable', 'The Alist server could not be reached.')
     }
     if (response.status >= 300 && response.status < 400) {
@@ -227,7 +228,7 @@ async function alistRequest<T>(ctx: AlistContext, endpoint: string, body: Record
       // Some Alist builds answer a missing path with a 5xx envelope whose `message` is the only
       // place that says "not found"; reading that small body keeps the caller from misclassifying it.
       const refusal = await readJsonLimited(response).catch((error: unknown) => {
-        console.warn('[inkstone] Alist refusal body could not be read:', error)
+        logger.warn('music/cloud/alist', '[inkstone] Alist refusal body could not be read:', error)
         return null
       }) as AlistResponse<unknown> | null
       if (alistNotFound(refusal)) {
@@ -469,7 +470,7 @@ export async function putAlistFile(
     if (error instanceof Error && error.name === 'AbortError') {
       throw new ApiError(502, 'music_storage_unavailable', 'The Alist server did not answer in time.')
     }
-    console.warn('[inkstone] Alist upload failed:', error)
+    logger.warn('music/cloud/alist', '[inkstone] Alist upload failed:', error)
     throw new ApiError(502, 'music_storage_unavailable', 'The Alist server could not be reached.')
   } finally {
     clearTimeout(timer)

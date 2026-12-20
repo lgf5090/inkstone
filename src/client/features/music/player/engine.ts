@@ -1,4 +1,5 @@
 import { musicEqualizer } from './eq'
+import { logger } from '../logger'
 
 export interface MusicEngineFailure {
   code: number | null
@@ -209,7 +210,7 @@ export class MusicAudioEngine {
       audio.load()
       this.preloaded = { audio, url }
     } catch (error) {
-      console.warn('[inkstone] Music next-track preload failed:', error)
+      logger.warn('music/player/engine', '[inkstone] Music next-track preload failed:', error)
     }
   }
 
@@ -255,7 +256,7 @@ export class MusicAudioEngine {
       try {
         accepted = commit()
       } catch (error) {
-        console.warn('[inkstone] Music transition commit failed:', error)
+        logger.warn('music/player/engine', '[inkstone] Music transition commit failed:', error)
       }
       if (!accepted) throw this.replacedError()
       this.audio = candidate
@@ -662,7 +663,7 @@ export class MusicAudioEngine {
       try {
         listener(payload)
       } catch (error) {
-        console.warn('[inkstone] A music engine subscriber failed:', error)
+        logger.warn('music/player/engine', '[inkstone] A music engine subscriber failed:', error)
         // One subscriber failing must not stop the others or the audio element's own event handler.
       }
     }

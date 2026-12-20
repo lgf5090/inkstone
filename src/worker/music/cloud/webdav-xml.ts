@@ -6,6 +6,7 @@
  * allowed to use any namespace prefix. One malformed response block is skipped; it must not fail the
  * whole listing.
  */
+import { logger } from '../../lib/logger'
 export interface WebdavPropfindEntry {
   href: string
   isCollection: boolean
@@ -68,7 +69,7 @@ export function parseMultistatus(xml: string): WebdavPropfindResult {
         })
       }
     } catch (error) {
-      console.warn('[inkstone] webdav multistatus entry skipped:', error)
+      logger.warn('music/cloud/webdav-xml', '[inkstone] webdav multistatus entry skipped:', error)
     }
     match = RESPONSE_RE.exec(xml)
   }

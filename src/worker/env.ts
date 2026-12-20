@@ -192,6 +192,12 @@ export interface Env {
   MUSIC_COVER_HOSTS?: string
 
   /**
+   * Minimum log level emitted by the Worker logger: `debug`, `info`, `warn` (default), `error` or
+   * `silent`. Unset or unknown values keep warnings and errors.
+   */
+  LOG_LEVEL?: string
+
+  /**
    * YouTube Data API v3 key, set as a secret (`wrangler secret put`). With it unset the YouTube
    * app still opens its saved library, and every upstream route answers 503.
    */

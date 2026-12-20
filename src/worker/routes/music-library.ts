@@ -56,6 +56,7 @@ import { listInvites } from '../music/playlist-members'
 import { PodcastWatchStore } from '../music/podcast-watch-store'
 import { cancelPodcastAutoCache } from '../music/podcast-updates'
 import { getMusicListeningRoom, notifyMusicListeningRoom } from '../music/listening-room'
+import { logger } from '../lib/logger'
 
 const TITLE_MAX = 500
 const NAME_MAX = 200
@@ -347,11 +348,11 @@ musicLibraryRoutes.post('/tracks/merge', async (c) => {
       await deleteMusicObjects(c.env, store, result.queuedObjects)
       for (const key of result.queuedObjects) {
         await store.dropCleanup(key).catch((error: unknown) => {
-          console.warn('[inkstone] Merged track cleanup could not be marked done:', error)
+          logger.warn('routes/music-library', '[inkstone] Merged track cleanup could not be marked done:', error)
         })
       }
     } catch (error) {
-      console.warn('[inkstone] Merged tracks left objects for the cleanup queue:', error)
+      logger.warn('routes/music-library', '[inkstone] Merged tracks left objects for the cleanup queue:', error)
     }
   }
   return c.json({ removed: result.removed })
@@ -378,11 +379,11 @@ musicLibraryRoutes.post('/tracks/delete', async (c) => {
       await deleteMusicObjects(c.env, store, result.queuedObjects)
       for (const key of result.queuedObjects) {
         await store.dropCleanup(key).catch((error: unknown) => {
-          console.warn('[inkstone] Removed track cleanup could not be marked done:', error)
+          logger.warn('routes/music-library', '[inkstone] Removed track cleanup could not be marked done:', error)
         })
       }
     } catch (error) {
-      console.warn('[inkstone] Removed tracks left objects for the cleanup queue:', error)
+      logger.warn('routes/music-library', '[inkstone] Removed tracks left objects for the cleanup queue:', error)
     }
   }
   return c.json({ removed: result.removed, skipped: result.skipped })

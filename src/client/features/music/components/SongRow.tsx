@@ -51,6 +51,7 @@ import { useMusicPlayer } from '../store/player'
 import { Cover } from './Cover'
 import { musicText } from './labels'
 import { trackSource } from '../track-order'
+import { logger } from '../logger'
 
 export type SongRowVariant = 'list' | 'compact' | 'card'
 
@@ -146,12 +147,12 @@ export function SongRow({
       preview = probe.headers.get('x-music-free-trial') === '1'
       refused = !probe.ok && probe.status !== 206
       await probe.body?.cancel().catch((error: unknown) => {
-        console.warn('[inkstone] Music preview probe body could not be cancelled:', error)
+        logger.warn('music/components/SongRow', '[inkstone] Music preview probe body could not be cancelled:', error)
       })
     } catch (error) {
       // The probe can fail when the worker hands playback to a provider CDN; the anchor below is
       // still the browser's own request and may work, so a probe failure must not block it.
-      console.warn('[inkstone] Music preview probe failed; the device download will be attempted:', error)
+      logger.warn('music/components/SongRow', '[inkstone] Music preview probe failed; the device download will be attempted:', error)
     }
     if (preview) {
       useUi.getState().toast({ title: musicText('music.song.preview_only'), tone: 'warning' })

@@ -21,6 +21,7 @@ import {
 import { Cover } from './Cover'
 import { SectionHeader } from './SectionHeader'
 import { QueryError, toastFailure } from '../pages/parts/P2QueryState'
+import { logger } from '../logger'
 
 export function OfflineLibraryPanel({
   userId,
@@ -52,7 +53,7 @@ export function OfflineLibraryPanel({
       setEstimate(nextEstimate)
       setPersistent(nextPersistent)
     }).catch((error: unknown) => {
-      if (active) console.warn('[inkstone] Offline storage status could not be read:', error)
+      if (active) logger.warn('music/components/OfflineLibraryPanel', '[inkstone] Offline storage status could not be read:', error)
     })
     return () => { active = false }
   }, [items, revision])
