@@ -474,15 +474,16 @@ export async function updateAccount(
 export async function deleteAccount(env: Env, userId: string, id: string): Promise<void> {
   const row = await getAccountRow(env, userId, id)
   if (!row) throw ApiError.notFound('That Cloudflare account does not exist')
+  const now = Date.now()
   await env.DB.batch([
     env.DB.prepare(
       `INSERT OR REPLACE INTO cloudflare_account_trash
         (id, user_id, name, auth_type, email, cf_account_id, is_active, enabled_features,
-         available_features, has_credentials, created_at, updated_at, deleted_at)
+         available_features, has_credentials, created_at, updated_at, deleted_at, purge_after)
        SELECT id, user_id, name, auth_type, email, cf_account_id, is_active, enabled_features,
-              available_features, has_credentials, created_at, updated_at, ?
+              available_features, has_credentials, created_at, updated_at, ?, ?
          FROM cloudflare_account WHERE user_id = ? AND id = ?`,
-    ).bind(Date.now(), userId, id),
+    ).bind(now, now + ACCOUNT_UNDO_GRACE_MS, userId, id),
     env.DB.prepare('DELETE FROM cloudflare_account WHERE user_id = ? AND id = ?').bind(userId, id),
   ])
 }
@@ -529,25 +530,53 @@ export async function restoreAccount(
   return row
 }
 
+const ACCOUNT_PURGE_BATCH = 200
+
+async function dropTrashedAccounts(
+  env: Env,
+  rows: ReadonlyArray<{ id: string; user_id: string }>,
+): Promise<number> {
+  for (const row of rows) {
+    await deleteAccountCredentials(env, row.id)
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM cloudflare_quota_usage WHERE user_id = ? AND account_id = ?').bind(row.user_id, row.id),
+      env.DB.prepare('DELETE FROM cloudflare_account_trash WHERE user_id = ? AND id = ?').bind(row.user_id, row.id),
+    ])
+  }
+  return rows.length
+}
+
 /**
  * Drop whatever outlived the undo window, credential file included.
  *
- * Runs on the account list rather than on a timer: the list is where a reader notices the trash, and a
- * deployment that never opens it has nothing to leak.
+ * Runs when the account list is read so a returning reader finds the trash already settled; the
+ * minute cron sweep below covers readers who never open the list.
  */
-export async function purgeDeletedAccounts(env: Env, userId: string): Promise<void> {
+export async function purgeDeletedAccounts(env: Env, userId: string): Promise<number> {
   const stale = await env.DB.prepare(
-    'SELECT id FROM cloudflare_account_trash WHERE user_id = ? AND deleted_at < ?',
+    `SELECT id, user_id FROM cloudflare_account_trash
+      WHERE user_id = ? AND COALESCE(purge_after, deleted_at + ?) < ?`,
   )
-    .bind(userId, Date.now() - ACCOUNT_UNDO_GRACE_MS)
-    .all<{ id: string }>()
-  for (const row of stale.results ?? []) {
-    await deleteAccountCredentials(env, row.id)
-    await env.DB.batch([
-      env.DB.prepare('DELETE FROM cloudflare_quota_usage WHERE user_id = ? AND account_id = ?').bind(userId, row.id),
-      env.DB.prepare('DELETE FROM cloudflare_account_trash WHERE user_id = ? AND id = ?').bind(userId, row.id),
-    ])
-  }
+    .bind(userId, ACCOUNT_UNDO_GRACE_MS, Date.now())
+    .all<{ id: string; user_id: string }>()
+  return dropTrashedAccounts(env, stale.results ?? [])
+}
+
+/**
+ * Sweep expired trash rows across every reader on the minute cron, at most `limit` rows per fire so
+ * one busy minute cannot spend the whole scheduled invocation on R2 deletes.
+ */
+export async function purgeExpiredAccounts(env: Env, limit = ACCOUNT_PURGE_BATCH): Promise<number> {
+  const now = Date.now()
+  const stale = await env.DB.prepare(
+    `SELECT id, user_id FROM cloudflare_account_trash
+      WHERE COALESCE(purge_after, deleted_at + ?) < ?
+      ORDER BY COALESCE(purge_after, deleted_at + ?) ASC
+      LIMIT ?`,
+  )
+    .bind(ACCOUNT_UNDO_GRACE_MS, now, ACCOUNT_UNDO_GRACE_MS, limit)
+    .all<{ id: string; user_id: string }>()
+  return dropTrashedAccounts(env, stale.results ?? [])
 }
 
 /** Re-check a stored credential against Cloudflare, and refresh what the account can do. */

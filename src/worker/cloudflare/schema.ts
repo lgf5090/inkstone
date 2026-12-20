@@ -31,7 +31,8 @@ export const CLOUDFLARE_SCHEMA_STATEMENTS: readonly string[] = [
 
   // A deleted account waits here while the reader can still take the deletion back. Every list
   // stops seeing it immediately; this copy plus the untouched credential file is what an undo
-  // restores. Anything past the grace window is purged on the next read of the list.
+  // restores. `purge_after` is the moment that copy may go: the minute cron sweeps rows past it in
+  // bounded batches, and reading the list also purges that reader's expired rows.
   `CREATE TABLE IF NOT EXISTS cloudflare_account_trash (
     id TEXT NOT NULL,
     user_id TEXT NOT NULL,
@@ -46,6 +47,7 @@ export const CLOUDFLARE_SCHEMA_STATEMENTS: readonly string[] = [
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     deleted_at INTEGER NOT NULL,
+    purge_after INTEGER,
     PRIMARY KEY (user_id, id)
   )`,
 
@@ -220,7 +222,7 @@ export const CLOUDFLARE_REQUIRED_COLUMNS: Readonly<Record<string, readonly strin
   ],
   cloudflare_account_trash: [
     'id', 'user_id', 'name', 'auth_type', 'email', 'cf_account_id', 'is_active',
-    'enabled_features', 'available_features', 'has_credentials', 'created_at', 'updated_at', 'deleted_at',
+    'enabled_features', 'available_features', 'has_credentials', 'created_at', 'updated_at', 'deleted_at', 'purge_after',
   ],
   cloudflare_oauth_state: [
     'user_id', 'state_hash', 'verifier_ciphertext', 'redirect_to', 'scopes', 'expires_at', 'used_at', 'created_at',

@@ -243,6 +243,12 @@ export default {
         console.warn('[inkstone] Cloudflare scheduled tasks failed:', (error as Error).message)
         return null
       })
+      // Trashed accounts are past their undo window whether or not the reader returns to the list, so
+      // the minute fire sweeps them in bounded batches instead of leaving credential files behind.
+      const cloudflareTrashTick = import('./cloudflare/accounts').then(({ purgeExpiredAccounts }) => purgeExpiredAccounts(env)).catch((error) => {
+        console.warn('[inkstone] Cloudflare trash purge failed:', (error as Error).message)
+        return 0
+      })
       const emailScheduledTick = runScheduledSends(env, event.scheduledTime, 3).catch((error) => {
         console.warn('[inkstone] scheduled email send sweep failed:', (error as Error).message)
         return null
@@ -261,7 +267,7 @@ export default {
         return null
       })
       if (!isDrainFire(event.scheduledTime)) {
-        await Promise.all([assistantTick, subscriptionTick, blogScheduleTick, newsletterCampaignTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, memoWebhookTick, noteWebhookTick, projectRetentionTick, memoTrashTick, memoFileGrantTick, memoImportTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, compareTick, clouddriveTick])
+        await Promise.all([assistantTick, subscriptionTick, blogScheduleTick, newsletterCampaignTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, memoWebhookTick, noteWebhookTick, projectRetentionTick, memoTrashTick, memoFileGrantTick, memoImportTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, cloudflareTrashTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, compareTick, clouddriveTick])
         return
       }
       const drains: Promise<unknown>[] = [
@@ -322,7 +328,7 @@ export default {
             })(),
           ]
         : []
-      await Promise.all([...drains, ...heavy, subscriptionTick, blogScheduleTick, newsletterCampaignTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, clouddriveTick])
+      await Promise.all([...drains, ...heavy, subscriptionTick, blogScheduleTick, newsletterCampaignTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, cloudflareTrashTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, clouddriveTick])
     })())
   },
 

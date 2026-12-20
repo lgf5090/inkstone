@@ -6302,6 +6302,14 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       )`,
     ],
   },
+  {
+    // The moment a trashed Cloudflare account may be purged, recorded when the delete happens so the
+    // minute cron sweep does not have to recompute it; rows written before this version keep NULL and
+    // the purge queries fall back to `deleted_at + grace`.
+    version: 578,
+    skipIfColumnExists: { table: 'cloudflare_account_trash', column: 'purge_after' },
+    statements: [`ALTER TABLE cloudflare_account_trash ADD COLUMN purge_after INTEGER`],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

@@ -14,6 +14,7 @@ vi.mock('../src/worker/middleware/auth', () => ({
   },
 }))
 
+import { ACCOUNT_UNDO_GRACE_MS, deleteAccount, purgeExpiredAccounts } from '../src/worker/cloudflare/accounts'
 import { readAccountCredentials } from '../src/worker/cloudflare/credentials'
 import { utcDay } from '../src/worker/cloudflare/usage'
 import { hashPassword } from '../src/worker/lib/password'
@@ -375,8 +376,9 @@ describe('DELETE /accounts/:id', () => {
       .run()
     await send('DELETE', `/${id}`)
     // A row that has sat in the trash past the window is what the next list read is looking for.
-    await bed.env.DB.prepare('UPDATE cloudflare_account_trash SET deleted_at = ? WHERE id = ?')
-      .bind(Date.now() - 10 * 60_000, id)
+    const longAgo = Date.now() - 10 * 60_000
+    await bed.env.DB.prepare('UPDATE cloudflare_account_trash SET deleted_at = ?, purge_after = ? WHERE id = ?')
+      .bind(longAgo, longAgo, id)
       .run()
     await send('GET', '/')
     expect(bed.files.objects.has(accountCredentialPath(id))).toBe(false)
@@ -387,6 +389,42 @@ describe('DELETE /accounts/:id', () => {
       .first<{ n: number }>()
     expect(quota?.n).toBe(0)
     expect((await send('POST', `/${id}/restore`)).status).toBe(404)
+  })
+
+  it('records when the trashed row becomes purgeable and the cron sweep clears it across readers in bounded batches', async () => {
+    const mine = await seedAccount(bed, TEST_USER, { id: FIRST })
+    const theirs = await seedAccount(bed, OTHER_USER, { id: SECOND })
+    const fresh = await seedAccount(bed, TEST_USER, { id: THIRD })
+    await send('DELETE', `/${mine.id}`)
+    await deleteAccount(bed.env, OTHER_USER, theirs.id)
+    await deleteAccount(bed.env, TEST_USER, fresh.id)
+
+    const trashed = await bed.env.DB.prepare(
+      'SELECT deleted_at, purge_after FROM cloudflare_account_trash WHERE user_id = ? AND id = ?',
+    ).bind(TEST_USER, mine.id).first<{ deleted_at: number; purge_after: number }>()
+    expect(trashed?.purge_after).toBe((trashed?.deleted_at ?? 0) + ACCOUNT_UNDO_GRACE_MS)
+
+    const past = Date.now() - 1000
+    await bed.env.DB.prepare('UPDATE cloudflare_account_trash SET purge_after = ? WHERE id IN (?, ?)')
+      .bind(past, mine.id, theirs.id)
+      .run()
+
+    expect(await purgeExpiredAccounts(bed.env, 1)).toBe(1)
+    const remainingAfterOne = await bed.env.DB.prepare(
+      'SELECT count(*) AS n FROM cloudflare_account_trash WHERE id IN (?, ?)',
+    ).bind(mine.id, theirs.id).first<{ n: number }>()
+    expect(remainingAfterOne?.n).toBe(1)
+
+    expect(await purgeExpiredAccounts(bed.env)).toBe(1)
+    expect(bed.files.objects.has(accountCredentialPath(mine.id))).toBe(false)
+    expect(bed.files.objects.has(accountCredentialPath(theirs.id))).toBe(false)
+    expect(bed.files.objects.has(accountCredentialPath(fresh.id))).toBe(true)
+    const kept = await bed.env.DB.prepare(
+      'SELECT id FROM cloudflare_account_trash WHERE id IN (?, ?)',
+    ).bind(mine.id, theirs.id).all()
+    expect(kept.results).toEqual([])
+    const freshRow = await bed.env.DB.prepare('SELECT id FROM cloudflare_account_trash WHERE id = ?').bind(fresh.id).first()
+    expect(freshRow).not.toBeNull()
   })
 })
 
