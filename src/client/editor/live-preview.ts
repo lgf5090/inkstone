@@ -364,12 +364,17 @@ interface LiveState {
     revision: number;
 }
 
+const LARGE_DOCUMENT_CHARS = 512_000;
+const MEDIUM_DOCUMENT_CHARS = 128_000;
+const LARGE_DOCUMENT_DELAY_MS = 1200;
+
 /**
  * Reparsing the whole document costs tens to hundreds of ms on big notes, so the idle
  * window widens with the document instead of reparsing on every keystroke pause.
  */
-function parseDelayFor(state: EditorState): number {
-    if (state.doc.lines > 5000) return 600;
+export function parseDelayFor(state: EditorState): number {
+    if (state.doc.length > LARGE_DOCUMENT_CHARS) return LARGE_DOCUMENT_DELAY_MS;
+    if (state.doc.length > MEDIUM_DOCUMENT_CHARS || state.doc.lines > 5000) return 600;
     if (state.doc.lines > 2000) return 250;
     return 90;
 }
@@ -422,7 +427,7 @@ function blockOptions(): { emojiShortcodes: boolean, properties: ReturnType<type
 export function livePreview(onHeadings: (headings: Heading[]) => void, getTitle: () => string = () => ''): Extension {
     const field = StateField.define<LiveState>({
         create(state) {
-            const result = renderMarkdownBlocks(state.doc.toString(), blockOptions());
+            const result = renderMarkdownBlocks(docSource(state), blockOptions());
             const value: LiveState = { ...result, decorations: Decoration.none, focused: false, revision: 0 };
             value.decorations = decorate(state, value, getTitle());
             return value;
@@ -444,7 +449,7 @@ export function livePreview(onHeadings: (headings: Heading[]) => void, getTitle:
                     html: delta ? block.html.replace(/(data-(?:task-)?line=")(\d+)(")/g, (_, before, line, after) => `${before}${Number(line) + delta}${after}`) : block.html,
                     endLine: tr.state.doc.lineAt(tr.changes.mapPos(to, -1)).number }];
             }) : value.blocks;
-            const next = { ...value, blocks: mapped, ...(refreshed ? renderMarkdownBlocks(tr.state.doc.toString(), blockOptions()) : {}),
+            const next = { ...value, blocks: mapped, ...(refreshed ? renderMarkdownBlocks(docSource(tr.state), blockOptions()) : {}),
                 focused: focused ? focused.value : value.focused, revision: value.revision + (refreshed?.value ? 1 : 0) };
             next.decorations = decorate(tr.state, next, getTitle());
             return next;
@@ -454,6 +459,7 @@ export function livePreview(onHeadings: (headings: Heading[]) => void, getTitle:
     return [field, ViewPlugin.fromClass(class {
         timer = 0;
         parseTimer = 0;
+        lastHeadings: Heading[] | null = null;
         observer: MutationObserver;
         unsubscribe: () => void;
         unsubscribeEmoji: () => void;
@@ -474,15 +480,19 @@ export function livePreview(onHeadings: (headings: Heading[]) => void, getTitle:
                     || state.settings.preview.mediaToolbar !== previous.settings.preview.mediaToolbar
                     || state.settings.appearance.proseFont !== previous.settings.appearance.proseFont) refreshView();
             });
-            queueMicrotask(() => { const value = view.state.field(field, false); if (value) onHeadings(value.headings); });
+            queueMicrotask(() => { const value = view.state.field(field, false); if (value) this.emitHeadings(value.headings); });
+        }
+        emitHeadings(headings: Heading[]) {
+            if (headings === this.lastHeadings) return;
+            this.lastHeadings = headings;
+            queueMicrotask(() => { if (this.view.state.field(field, false)) onHeadings(headings); });
         }
         update(update: { docChanged: boolean; state: EditorState }) {
             if (update.docChanged) {
                 clearTimeout(this.parseTimer);
                 this.parseTimer = window.setTimeout(() => this.view.dispatch({ effects: refresh.of(false) }), parseDelayFor(update.state));
             }
-            const headings = update.state.field(field).headings;
-            queueMicrotask(() => { if (this.view.state.field(field, false)) onHeadings(headings); });
+            this.emitHeadings(update.state.field(field).headings);
         }
         destroy() { clearTimeout(this.timer); clearTimeout(this.parseTimer); this.observer.disconnect(); this.unsubscribe(); this.unsubscribeEmoji(); }
     }), EditorView.domEventHandlers({

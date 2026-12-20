@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { EditorState } from '@codemirror/state';
+import { parseDelayFor } from './live-preview';
 import { renderMarkdownBlocks } from '../lib/markdown/renderer';
 import { DEFAULT_SETTINGS, mergeSettings, mergeSettingsPatch } from '@shared/constants';
 
@@ -67,5 +69,16 @@ describe('live preview Markdown compatibility', () => {
         expect(html).not.toContain('<script');
         expect(html).not.toContain('SECRET_COMMENT');
         expect(blocks.find((block) => block.html.includes('Visible'))?.startLine).toBe(2);
+    });
+});
+
+describe('live preview parse delay', () => {
+    it('widens the idle window for long line counts and large bodies', () => {
+        const delay = (doc: string) => parseDelayFor(EditorState.create({ doc }));
+        expect(delay('short note')).toBe(90);
+        expect(delay(Array.from({ length: 2005 }, () => 'line').join('\n'))).toBe(250);
+        expect(delay(Array.from({ length: 5005 }, () => 'line').join('\n'))).toBe(600);
+        expect(delay('x'.repeat(130_000))).toBe(600);
+        expect(delay('x'.repeat(520_000))).toBe(1200);
     });
 });
