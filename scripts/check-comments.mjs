@@ -9814,11 +9814,24 @@ const allowed = new Map([
     "/** Split a line into at most `maxParts` segments, preferring the author's word breaks. */",
     "/**\n * The parts of a tilt line.\n *\n * Exactly one part carries the accent and the tilt when there is more than one. A single-part line\n * still tilts: it is the only part, and the style would otherwise be indistinguishable from plain\n * centred text.\n */",
   ]],
-  ["src/client/features/music/store/library.ts", [
-    "/**\n * The account's music library as this device last saw it.\n *\n * Reads follow the planned `/api/music/library/*` routes; writes are optimistic and rolled back when\n * the Worker refuses them. The server is still the authority: a successful write replaces the local\n * row with whatever came back, and a reload replaces the whole cache.\n *\n * The endpoints and answer shapes are the port's contract. No Worker route is implemented here; a\n * missing route surfaces as the same error a failed one does, which is what the three-state pages\n * need while the backend catches up.\n */",
+  ["src/client/features/music/store/library-downloads.ts", [
+    "/**\n * Download request and upload-progress actions for the music library store.\n *\n * Downloads always save the track snapshot first so the queue has a library id to reference, and\n * progress events upsert rows while keeping the track snapshot already loaded on the device.\n */",
+    "// The download route takes a library track id, not a provider id. Save the snapshot first so",
+    "// a track opened from discovery has a row the queue can name.",
+  ]],
+  ["src/client/features/music/store/library-playlists.ts", [
+    "/**\n * Playlist, folder and collaborator actions for the music library store.\n *\n * Playlist rows update optimistically and roll back from the previous shelf when the worker refuses\n * a write; membership endpoints stay on the shared `musicApi` client.\n */",
+    "// The route accepts at most one batch; splitting here keeps a select-all action working while",
+    "// the server still gets a bounded body.",
+  ]],
+  ["src/client/features/music/store/library-shared.ts", [
+    "/**\n * Music library request helpers, error keys, input shapes and optimistic-update utilities.\n *\n * The store and its action modules share these helpers so every write goes through the same\n * `MusicLibraryError` wrapping and the same local row ordering.\n */",
     "/** A history write for the same track inside this window is dropped: playing on repeat is not 30 rows. */",
     "/** The planned routes differ on whether a row comes back bare or wrapped; accept either. */",
     "/** Pinned playlists lead, then the shelf order the server keeps; pinning should move a row now. */",
+  ]],
+  ["src/client/features/music/store/library.ts", [
+    "/**\n * The account's music library as this device last saw it.\n *\n * Reads follow the planned `/api/music/library/*` routes; writes are optimistic and rolled back when\n * the Worker refuses them. The server is still the authority: a successful write replaces the local\n * row with whatever came back, and a reload replaces the whole cache.\n *\n * The endpoints and answer shapes are the port's contract. No Worker route is implemented here; a\n * missing route surfaces as the same error a failed one does, which is what the three-state pages\n * need while the backend catches up.\n */",
     "/** The server's total, so a page knows whether the loaded window is the whole list. */",
     "/** False when the sync ceiling stopped loading before the server total. */",
     "/** Bumped when a track snapshot changes outside this store, so track-listing pages reload. */",
@@ -9831,10 +9844,6 @@ const allowed = new Map([
     "// with the library row, which is the id its history foreign key can actually point at.",
     "// The window is cleared so the next real play can try again rather than being dropped as a",
     "// duplicate of a write that never happened.",
-    "// The route accepts at most one batch; splitting here keeps a select-all action working while",
-    "// the server still gets a bounded body.",
-    "// The download route takes a library track id, not a provider id. Save the snapshot first so",
-    "// a track opened from discovery has a row the queue can name.",
   ]],
   ["src/client/features/music/store/player.ts", [
     "/** Where the first track starts, in milliseconds. */",
