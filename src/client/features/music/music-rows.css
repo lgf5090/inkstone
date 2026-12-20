@@ -1,0 +1,485 @@
+/**
+ * The song row family: the songlist frame and head, row variants, actions, drag handles and the
+ * library-only columns.
+ *
+ * Imported through `music.css` because rows render on every music page. Responsive rules follow the
+ * shell ladder; the 900px step is library-row-only and drops the album, source and size columns
+ * before the 767px layout takes over.
+ */
+
+/* ── Song rows ────────────────────────────────────────────────────────────────────────────────── */
+
+.music-songlist__frame {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.music-songlist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-0-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.music-songlist--card {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--sp-1);
+}
+
+.music-songlist__group {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: var(--z-sticky);
+  margin: 0;
+  padding: var(--sp-2) var(--sp-2) var(--sp-1);
+  background: var(--bg-base);
+  font-family: var(--font-display);
+  font-size: var(--text-15);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.music-songlist__section + .music-songlist__section {
+  margin-block-start: var(--sp-3);
+}
+
+.music-songlist__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-0-5);
+}
+
+.music-row {
+  --music-row-height: 52px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-0-5);
+  min-block-size: var(--music-row-height);
+  border-radius: var(--r-sm);
+}
+
+.music-row:hover {
+  background: var(--bg-hover);
+}
+
+.music-row--compact {
+  --music-row-height: 40px;
+}
+
+.music-row--card {
+  --music-row-height: 48px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.music-row--card:hover {
+  border-color: var(--border-default);
+  background: var(--bg-surface);
+}
+
+.music-row--active::before {
+  content: '';
+  position: absolute;
+  inset-block: 28%;
+  inset-inline-start: 0;
+  inline-size: 2px;
+  border-radius: var(--r-full);
+  background: var(--accent);
+}
+
+.music-row--active .music-row__title {
+  color: var(--accent);
+}
+
+.music-row__main {
+  display: grid;
+  grid-template-columns: 24px 40px minmax(0, 1.7fr) minmax(0, 1fr) 52px;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--sp-3);
+  min-inline-size: 0;
+  min-block-size: var(--music-row-height);
+  padding: var(--sp-1) var(--sp-2);
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.music-row__main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* A row a page cannot offer stays focusable: its tooltip is the explanation, and a disabled button
+   would drop both the reason and the row out of the tab order. */
+.music-row__main[aria-disabled='true'] {
+  cursor: default;
+}
+
+.music-row__state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-12);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-quaternary);
+}
+
+.music-row__state--active {
+  color: var(--accent);
+}
+
+.music-row__text {
+  display: flex;
+  min-inline-size: 0;
+  flex-direction: column;
+  gap: 1px;
+  min-inline-size: 0;
+}
+
+.music-row__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-13-5);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.music-row__meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-11-5);
+  color: var(--text-tertiary);
+}
+
+.music-row__album {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-12);
+  color: var(--text-tertiary);
+}
+
+.music-row__duration {
+  flex: 0 0 auto;
+  min-inline-size: 44px;
+  text-align: end;
+  font-size: var(--text-12);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+}
+
+.music-row__actions {
+  display: flex;
+  flex: 0 0 52px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-0-5);
+  padding-inline-end: var(--sp-1);
+  opacity: 0.72;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.music-row:hover .music-row__actions,
+.music-row:focus-within .music-row__actions {
+  opacity: 1;
+}
+
+/* The favourites tools: one wrapping row on desktop, text-only buttons on a phone. */
+.music-favorites__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+}
+
+@media (max-width: 767px) {
+  .music-favorites__toolbar {
+    inline-size: 100%;
+    justify-content: flex-start;
+  }
+
+  .music-favorites__toolbar button > svg {
+    display: none;
+  }
+}
+
+/* The list's column names, aligned with the row grid rather than a second arrangement. */
+.music-songlist__head {
+  display: grid;
+  grid-template-columns: 24px 40px minmax(0, 1.7fr) minmax(0, 1fr) 52px 52px;
+  align-items: center;
+  gap: var(--sp-3);
+  min-block-size: 30px;
+  padding-inline: var(--sp-2);
+  border-block-end: 1px solid var(--border-subtle);
+  font-size: var(--text-11);
+  color: var(--text-quaternary);
+}
+
+.music-songlist__head-state,
+.music-songlist__head-duration {
+  text-align: center;
+}
+
+.music-songlist__head-duration {
+  text-align: end;
+}
+
+/* The merged library table: one drag handle, source and size beside the usual columns. */
+.music-songlist__head--library {
+  grid-template-columns: 18px 24px 40px minmax(0, 1.6fr) minmax(0, 1fr) 72px 76px 52px 52px;
+  min-block-size: 34px;
+  font-size: var(--text-12);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.music-songlist__head-grip {
+  inline-size: 18px;
+}
+
+.music-songlist__head--library .music-songlist__head-source,
+.music-songlist__head--library .music-songlist__head-size {
+  text-align: end;
+}
+
+.music-songlist__head--library .music-songlist__head-size {
+  font-variant-numeric: tabular-nums;
+}
+
+.music-songlist__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  padding: 2px 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.music-songlist__sort:hover {
+  color: var(--text-primary);
+}
+
+.music-songlist__sort:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.music-songlist__sort-idle {
+  opacity: 0.35;
+}
+
+.music-row--library {
+  gap: 0;
+}
+
+.music-row--library .music-row__grip {
+  margin-inline-end: var(--sp-3);
+}
+
+.music-row--library .music-row__actions {
+  margin-inline-start: var(--sp-3);
+}
+
+.music-row--library .music-row__main {
+  grid-template-columns: 24px 40px minmax(0, 1.6fr) minmax(0, 1fr) 72px 76px 52px;
+}
+
+.music-row__grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 18px;
+  align-self: stretch;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-quaternary);
+  cursor: grab;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.music-row:hover .music-row__grip,
+.music-row:focus-within .music-row__grip {
+  opacity: 0.75;
+}
+
+.music-row__grip:active {
+  cursor: grabbing;
+}
+
+.music-row--library .music-row__grip {
+  opacity: 0.3;
+}
+
+.music-row--library:hover .music-row__grip,
+.music-row--library:focus-within .music-row__grip {
+  opacity: 0.85;
+}
+
+.music-row--dragging {
+  opacity: 0.45;
+}
+
+.music-row--drop-target {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.music-row--selected {
+  background: var(--accent-soft);
+}
+
+.music-row__source {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: var(--text-11-5);
+  white-space: nowrap;
+}
+
+.music-row__source-dot {
+  inline-size: 6px;
+  block-size: 6px;
+  flex: none;
+  border-radius: var(--r-full);
+  background: var(--text-quaternary);
+}
+
+.music-row__source[data-source='upload'] .music-row__source-dot {
+  background: var(--success);
+}
+
+.music-row__source[data-source='webdav'] .music-row__source-dot {
+  background: var(--accent);
+}
+
+.music-row__source[data-source='alist'] .music-row__source-dot {
+  background: var(--warning);
+}
+
+.music-row__size {
+  text-align: end;
+  color: var(--text-tertiary);
+  font-size: var(--text-11-5);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.music-row__state--selected {
+  color: var(--accent);
+}
+
+/* Library-row-only breakpoint (900px): album, source and size columns go first; 767px finishes the collapse. */
+@media (max-width: 900px) {
+  .music-row--library .music-row__main {
+    grid-template-columns: 24px 40px minmax(0, 1fr) 52px;
+  }
+
+  .music-row--library .music-row__album,
+  .music-row--library .music-row__source,
+  .music-row--library .music-row__size {
+    display: none;
+  }
+
+  .music-songlist__head--library {
+    grid-template-columns: 18px 24px 40px minmax(0, 1fr) 52px 52px;
+  }
+
+  .music-songlist__head--library .music-songlist__head-album,
+  .music-songlist__head--library .music-songlist__head-source,
+  .music-songlist__head--library .music-songlist__head-size {
+    display: none;
+  }
+}
+
+.music-row--disabled .music-row__title,
+.music-row--disabled .music-row__meta,
+.music-row--disabled .music-row__duration {
+  color: var(--text-quaternary);
+}
+
+.music-row--compact .music-row__state,
+.music-row--compact .music-row__album {
+  display: none;
+}
+
+.music-row--card .music-row__state {
+  display: none;
+}
+
+.music-row--compact .music-row__title {
+  font-size: var(--text-12-5);
+}
+
+@media (pointer: coarse) {
+  .music-row__actions {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 767px) {
+  .music-row {
+    --music-row-height: 56px;
+  }
+
+  .music-row__main {
+    grid-template-columns: 24px 40px minmax(0, 1fr) 44px;
+  }
+
+  .music-row__album {
+    display: none;
+  }
+
+  .music-songlist__head {
+    grid-template-columns: 24px 40px minmax(0, 1fr) 44px 52px;
+  }
+
+  /* The library head has five surviving cells after album/source/size/duration are hidden; the
+     generic five-column rule would put the last one in an implicit column and pull the title out
+     of line with its rows. */
+  .music-songlist__head--library {
+    grid-template-columns: 18px 24px 40px minmax(0, 1fr) 52px;
+  }
+
+  .music-songlist__head-album,
+  .music-songlist__head--library .music-songlist__head-duration {
+    display: none;
+  }
+
+  /* A phone row keeps the title readable instead of squeezing it under the duration cell. */
+  .music-row--library .music-row__main {
+    grid-template-columns: 24px 40px minmax(0, 1fr);
+  }
+
+  .music-row--library .music-row__duration {
+    display: none;
+  }
+
+  .music-row__actions {
+    opacity: 1;
+  }
+}
