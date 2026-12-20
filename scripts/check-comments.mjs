@@ -51349,6 +51349,7 @@ const allowed = new Map([
   ]],
   ["tests/cloudflare-app.test.tsx", [
     "// Tick inside act so the container's own data effects settle without React's act warning.",
+    "// The dashboard opens on top of the rail: its sort control is named, and empty panels are compact.",
   ]],
   ["tests/cloudflare-audit-detail.test.ts", [
     "/**\n * The audit trail's line for a failure.\n *\n * The trail is read months later by someone asking \"which call failed, and with what\", so the code has\n * to survive and the sentence has to stay short: an upstream body pasted whole is neither a log row nor\n * a query key. The reader still gets the full sentence from the API answer, not from here.\n */",

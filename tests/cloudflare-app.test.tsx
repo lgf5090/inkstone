@@ -4,7 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { getLocale, initI18n } from '../src/client/lib/i18n'
 import { flushLazyModules, installTestGlobals, renderElement } from '../src/client/lib/test-render'
 import { CloudflareApp } from '../src/client/features/cloudflare/CloudflareApp'
-import { ensureCloudflareMessages } from '../src/client/features/cloudflare/i18n'
+import { cfT, ensureCloudflareMessages } from '../src/client/features/cloudflare/i18n'
 
 beforeAll(async () => {
   installTestGlobals()
@@ -31,8 +31,18 @@ describe('the Cloudflare container', () => {
     })
     const view = renderElement(createElement(CloudflareApp))
     // Tick inside act so the container's own data effects settle without React's act warning.
-    await flushLazyModules(() => document.querySelectorAll('nav a[href^="/cloudflare"]').length === 15, 2000)
+    const railReady = () => document.querySelectorAll('nav a[href^="/cloudflare"]').length === 15
+    await flushLazyModules(railReady, 2000)
+    expect(railReady()).toBe(true)
     expect(document.querySelectorAll('nav a[href^="/cloudflare"]').length).toBe(15)
+    // The dashboard opens on top of the rail: its sort control is named, and empty panels are compact.
+    await flushLazyModules(
+      () => document.querySelector(`button[aria-label="${cfT('cloudflare.dashboard.sort_by')}"]`) !== null
+        && document.querySelector('.cf-state-block-compact') !== null,
+      2000,
+    )
+    expect(document.querySelector(`button[aria-label="${cfT('cloudflare.dashboard.sort_by')}"]`)).not.toBeNull()
+    expect(document.querySelectorAll('.cf-state-block-compact').length).toBeGreaterThan(0)
     const links = [...document.querySelectorAll('nav a[href^="/cloudflare"]')]
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       '/cloudflare',
