@@ -1,11 +1,10 @@
 /** Coordinates the note cache, offline write-ahead log, optimistic updates, and server synchronization. */
 import { create, type StoreApi } from 'zustand';
-import { numericCollator } from '../lib/collator';
 import { useMemo } from 'react';
 import { countText, deriveExcerpt, extractTags, normalizeLinkKey, notesCarryAnyTag, notesCarryEveryTag, sortTagNames } from '@shared/markdown-utils';
 import { duplicateNoteTitle } from '@shared/text-utils';
 import { LIMITS } from '@shared/constants';
-import type { AppLocale, Folder, Note, NoteSummary, SortKey, SortOrder, SyncResponse, Tag, ViewKind, } from '@shared/types';
+import type { Folder, Note, NoteSummary, SyncResponse, Tag, ViewKind } from '@shared/types';
 import { api, ApiError, CLIENT_ID } from '../lib/api';
 import { isDeleted } from '../lib/note-visibility';
 import { requestSyncIssues } from '../lib/sync-issues';
@@ -45,6 +44,7 @@ import {
     replaceFolder,
 } from './notes-folders';
 import { consolidateFullSync, mergeById, reconcileList } from './notes-sync-utils';
+import { compare, compareTrash, compactOptimisticPatch, deletionCursorFrom, folderEqual, hasOwnContent, normalizeFolder, noteSummaryEqual, stripContent, tagEqual, type OptimisticNotePatch } from './notes-helpers';
 import {
     adjustTagCountsForNoteEdit,
     buildFolderTree,
@@ -198,7 +198,6 @@ const openSequences: Record<WorkspacePane, number> = { primary: 0, secondary: 0 
 const latestRequestedNoteIds: Record<WorkspacePane, string | null> = { primary: null, secondary: null };
 
 const noteWriteTails = new Map<string, Promise<void>>();
-type OptimisticNotePatch = Partial<Pick<NoteSummary, 'folderId' | 'isPinned' | 'isStarred' | 'isArchived' | 'deletedAt' | 'updatedAt'>>;
 interface PendingNoteMutation {
     patch: OptimisticNotePatch;
     before: NoteSummary;
@@ -2165,14 +2164,6 @@ function rollbackFolderMutation(mutation: PendingFolderMutation, set: SetNotesSt
 function applyPendingFolderMutations(folders: Folder[]): Folder[] {
     return pendingFolderMutations.reduce((current, mutation) => mutation.apply(current), folders);
 }
-function compactOptimisticPatch(patch: OptimisticNotePatch): OptimisticNotePatch {
-    const compact: OptimisticNotePatch = {};
-    for (const key of ['folderId', 'isPinned', 'isStarred', 'isArchived', 'deletedAt', 'updatedAt'] as const) {
-        if (patch[key] !== undefined)
-            Object.assign(compact, { [key]: patch[key] });
-    }
-    return compact;
-}
 function beginNoteMutation(id: string, patch: OptimisticNotePatch, set: SetNotesState, get: () => NotesState): PendingNoteMutation | null {
     return beginNoteMutations([{ id, patch }], set, get)[0]?.[1] ?? null;
 }
@@ -2493,10 +2484,6 @@ function adoptNote(note: Note | NoteSummary, set: SetNotesState, get: () => Note
     if (shellChanged)
         scheduleShellSave(get);
 }
-function stripContent(note: Note | NoteSummary): NoteSummary {
-    const { content: _content, ...summary } = note as Note;
-    return summary;
-}
 /**
  * Replace everything this device still held for a sealed note.
  *
@@ -2536,9 +2523,6 @@ async function replaceSealedCache(id: string, ciphertext: string | null, revisio
     catch (error) {
         console.warn('[inkstone] could not replace the cached body of a locked note', error);
     }
-}
-function hasOwnContent(contents: Record<string, string>, id: string): boolean {
-    return Object.prototype.hasOwnProperty.call(contents, id);
 }
 function requestNote(id: string): Promise<Note> {
     const pending = noteRequests.get(id);
@@ -2609,24 +2593,6 @@ async function settleSavedPatch(id: string, submitted: Pick<DirtyNoteWrite, 'con
     dirty.delete(id);
     adoptNote(saved, set, get);
 }
-function noteSummaryEqual(a: NoteSummary, b: NoteSummary): boolean {
-    return (a.id === b.id &&
-        a.title === b.title &&
-        a.excerpt === b.excerpt &&
-        a.folderId === b.folderId &&
-        a.isPinned === b.isPinned &&
-        a.isStarred === b.isStarred &&
-        a.isArchived === b.isArchived &&
-        a.wordCount === b.wordCount &&
-        a.charCount === b.charCount &&
-        a.rev === b.rev &&
-        a.position === b.position &&
-        a.createdAt === b.createdAt &&
-        a.updatedAt === b.updatedAt &&
-        a.deletedAt === b.deletedAt &&
-        a.tags.length === b.tags.length &&
-        a.tags.every((tag, index) => tag === b.tags[index]));
-}
 function scheduleShellSave(get: () => NotesState): void {
     localDb.scheduleShellSave(() => {
         const state = get();
@@ -2637,10 +2603,6 @@ function scheduleShellSave(get: () => NotesState): void {
             cursor: state.cursor,
         };
     });
-}
-function deletionCursorFrom(err: ApiError): number | null {
-    const value = (err.details as { deletionCursor?: unknown } | undefined)?.deletionCursor;
-    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 interface CompletedNoteReplay {
     item: OutboxItem;
@@ -3246,20 +3208,6 @@ function mergeDirtySummary(current: NoteSummary | undefined, incoming: NoteSumma
         updatedAt: current.updatedAt,
     };
 }
-function folderEqual(a: Folder, b: Folder): boolean {
-    return (a.id === b.id &&
-        a.parentId === b.parentId &&
-        a.name === b.name &&
-        a.icon === b.icon &&
-        a.color === b.color &&
-        a.position === b.position &&
-        a.createdAt === b.createdAt &&
-        a.updatedAt === b.updatedAt &&
-        a.noteCount === b.noteCount);
-}
-function normalizeFolder(folder: Folder): Folder {
-    return folder.color === undefined ? { ...folder, color: null } : folder;
-}
 function reconcileFolderUi(folders: Folder[]): void {
     const validIds = new Set(folders.map((folder) => folder.id));
     const isRealOrVirtual = (id: string) => validIds.has(id) || isVirtualFolderId(id);
@@ -3269,14 +3217,6 @@ function reconcileFolderUi(folders: Folder[]): void {
         useUi.setState({ expandedFolders });
     if (ui.view === 'folder' && (!ui.folderId || !isVirtualFolderId(ui.folderId) && !validIds.has(ui.folderId)))
         ui.openView('all');
-}
-function tagEqual(a: Tag, b: Tag): boolean {
-    return (a.id === b.id &&
-        a.name === b.name &&
-        a.color === b.color &&
-        Boolean(a.isPinned) === Boolean(b.isPinned) &&
-        a.count === b.count &&
-        a.createdAt === b.createdAt);
 }
 function currentFolderId(): string | null {
     const ui = useUi.getState();
@@ -3506,28 +3446,6 @@ function matchesView(note: NoteSummary, view: ViewKind, ctx: ViewContext): boole
         default:
             return true;
     }
-}
-function compare(a: NoteSummary, b: NoteSummary, sort: SortKey, order: SortOrder, locale: AppLocale): number {
-    if (a.isPinned !== b.isPinned)
-        return a.isPinned ? -1 : 1;
-    const dir = order === 'asc' ? 1 : -1;
-    let result: number;
-    switch (sort) {
-        case 'created':
-            result = (a.createdAt - b.createdAt) * dir;
-            break;
-        case 'title':
-            result = numericCollator(locale).compare(a.title, b.title) * dir;
-            break;
-        case 'updated':
-        default:
-            result = (a.updatedAt - b.updatedAt) * dir;
-            break;
-    }
-    return result || a.id.localeCompare(b.id) * dir;
-}
-function compareTrash(a: NoteSummary, b: NoteSummary): number {
-    return (b.deletedAt ?? b.updatedAt) - (a.deletedAt ?? a.updatedAt) || a.id.localeCompare(b.id);
 }
 /**
  * A second note under a name another note already carries.
