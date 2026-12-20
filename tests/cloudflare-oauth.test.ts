@@ -7,7 +7,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '../src/worker/env'
-import { readAccountCredentials } from '../src/worker/cloudflare/credentials'
+import { readAccountCredentials, writeAccountCredentials } from '../src/worker/cloudflare/credentials'
+import { ensureFreshOAuthCredentials, refreshCloudflareOAuth } from '../src/worker/cloudflare/oauth'
 import {
   cfJson,
   makeCloudflareBed,
@@ -194,6 +195,92 @@ describe('Cloudflare OAuth', () => {
     const replay = await bed.app.request(path, {}, bed.env)
     expect(replay.status).toBe(302)
     expect(replay.headers.get('location')).toContain('oauth=invalid_state')
+  })
+
+  it('shares one upstream refresh across concurrent expired-token calls', async () => {
+    stubOAuth()
+    const accountId = await connect()
+    await writeAccountCredentials(bed.env, accountId, { oauth_expires_at: String(Date.now() - 1000) })
+    const expired = await readAccountCredentials(bed.env, accountId)
+    expect(expired?.oauth_refresh_token).toBe('refresh-1')
+
+    let refreshCalls = 0
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url)
+      if (url.hostname === 'dash.cloudflare.com' && url.pathname === '/oauth2/token') {
+        refreshCalls += 1
+        if (refreshCalls > 1) {
+          return new Response(JSON.stringify({ error: 'invalid_grant' }), {
+            status: 400,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        return Response.json({
+          access_token: 'access-2',
+          refresh_token: 'refresh-2',
+          expires_in: 3600,
+          scope: 'account.read offline_access',
+          token_type: 'Bearer',
+        })
+      }
+      throw new Error(`Unexpected outbound fetch in an OAuth test: ${url.toString()}`)
+    })
+
+    const [first, second] = await Promise.all([
+      ensureFreshOAuthCredentials(bed.env, accountId, expired ?? {}),
+      ensureFreshOAuthCredentials(bed.env, accountId, expired ?? {}),
+    ])
+    expect(refreshCalls).toBe(1)
+    expect(first.api_token).toBe('access-2')
+    expect(second.oauth_refresh_token).toBe('refresh-2')
+    expect((await readAccountCredentials(bed.env, accountId))?.api_token).toBe('access-2')
+  })
+
+  it('keeps a concurrently rotated bundle instead of overwriting it with a late refresh', async () => {
+    stubOAuth()
+    const accountId = await connect()
+    await writeAccountCredentials(bed.env, accountId, {
+      api_token: 'access-2',
+      oauth_refresh_token: 'refresh-2',
+      oauth_expires_at: String(Date.now() + 3_600_000),
+    })
+    stubOAuth({ accessToken: 'access-late', refreshToken: 'refresh-late' })
+    const stale = {
+      api_token: 'access-1',
+      oauth_refresh_token: 'refresh-1',
+      oauth_expires_at: String(Date.now() - 1000),
+    }
+    const result = await refreshCloudflareOAuth(bed.env, accountId, stale, true)
+    expect(tokenForms[0].get('refresh_token')).toBe('refresh-1')
+    expect(result.api_token).toBe('access-2')
+    expect(result.oauth_refresh_token).toBe('refresh-2')
+    const stored = await readAccountCredentials(bed.env, accountId)
+    expect(stored?.api_token).toBe('access-2')
+    expect(stored?.oauth_refresh_token).toBe('refresh-2')
+  })
+
+  it('answers a repeated refresh click from the stored bundle within the debounce window', async () => {
+    stubOAuth()
+    const accountId = await connect()
+    let refreshCalls = 0
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url)
+      if (url.hostname === 'dash.cloudflare.com' && url.pathname === '/oauth2/token') {
+        refreshCalls += 1
+        return Response.json({
+          access_token: `access-${refreshCalls + 1}`,
+          refresh_token: `refresh-${refreshCalls + 1}`,
+          expires_in: 3600,
+          scope: 'account.read offline_access',
+          token_type: 'Bearer',
+        })
+      }
+      throw new Error(`Unexpected outbound fetch in an OAuth test: ${url.toString()}`)
+    })
+    const path = `/api/cloudflare/oauth/${accountId}/refresh`
+    expect((await bed.app.request(path, { method: 'POST' }, bed.env)).status).toBe(200)
+    expect((await bed.app.request(path, { method: 'POST' }, bed.env)).status).toBe(200)
+    expect(refreshCalls).toBe(1)
   })
 })
 

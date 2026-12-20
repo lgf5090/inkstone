@@ -43,6 +43,7 @@ const OAUTH_TIMEOUT_MS = 15_000
 const MAX_TOKEN_RESPONSE_BYTES = 64 * 1024
 const STATE_TTL_MS = 10 * 60 * 1000
 const REFRESH_SKEW_MS = 60 * 1000
+const REFRESH_DEBOUNCE_MS = 5_000
 const DEFAULT_TOKEN_LIFETIME_SECONDS = 60 * 60
 const MAX_SCOPES = 20
 const SAFE_SCOPE = /^[A-Za-z0-9_.:-]{1,64}$/
@@ -388,6 +389,32 @@ export async function completeCloudflareOAuth(
 }
 
 /**
+ * Refreshes in flight per account, so concurrent callers on one isolate share a single upstream token
+ * request instead of racing with the same (single-use) refresh token. Cross-isolate races are settled
+ * by the compare-and-swap in `refreshCloudflareOAuth`.
+ */
+const refreshingOAuth = new Map<string, Promise<CloudflareCredentials>>()
+const lastOAuthRefreshAt = new Map<string, number>()
+
+function sharedOAuthRefresh(
+  accountId: string,
+  start: () => Promise<CloudflareCredentials>,
+): Promise<CloudflareCredentials> {
+  const inflight = refreshingOAuth.get(accountId)
+  if (inflight) return inflight
+  const task = start()
+    .then((credentials) => {
+      lastOAuthRefreshAt.set(accountId, Date.now())
+      return credentials
+    })
+    .finally(() => {
+      if (refreshingOAuth.get(accountId) === task) refreshingOAuth.delete(accountId)
+    })
+  refreshingOAuth.set(accountId, task)
+  return task
+}
+
+/**
  * Return credentials whose access token is still valid, refreshing shortly before it expires.
  * A refresh failure is raised, not swallowed: callers show "reconnect the account".
  */
@@ -400,7 +427,26 @@ export async function ensureFreshOAuthCredentials(
   if (!refreshToken) return credentials
   const expiresAt = Number(credentials.oauth_expires_at ?? '')
   if (Number.isFinite(expiresAt) && expiresAt > Date.now() + REFRESH_SKEW_MS) return credentials
-  return refreshCloudflareOAuth(env, accountId, credentials, true)
+  return sharedOAuthRefresh(accountId, () => refreshCloudflareOAuth(env, accountId, credentials, true))
+}
+
+/**
+ * Explicit refresh for the "refresh token" button. Shares the in-flight refresh when there is one and
+ * answers with the stored bundle when the same account was refreshed moments ago, so double clicks do
+ * not submit the same refresh token twice.
+ */
+export async function refreshOAuthAccount(env: Env, accountId: string): Promise<CloudflareCredentials> {
+  const inflight = refreshingOAuth.get(accountId)
+  if (inflight) return inflight
+  const last = lastOAuthRefreshAt.get(accountId) ?? 0
+  if (last > 0 && Date.now() - last < REFRESH_DEBOUNCE_MS) {
+    const stored = await readAccountCredentials(env, accountId)
+    if (stored) return stored
+  }
+  return sharedOAuthRefresh(accountId, async () => {
+    const stored = (await readAccountCredentials(env, accountId)) ?? {}
+    return refreshCloudflareOAuth(env, accountId, stored, true)
+  })
 }
 
 /** Force-refresh an OAuth account and write the rotated token bundle back to its credential file. */
@@ -417,6 +463,12 @@ export async function refreshCloudflareOAuth(
   if (!alreadyChecked) credentials = await readAccountCredentials(env, accountId) ?? credentials
   const tokens = await refreshTokens(env, refreshToken)
   const next = credentialsFromTokens(tokens, refreshToken)
+  // Compare-and-swap: a concurrent refresh on another isolate may have rotated the refresh token while
+  // ours was in flight. Overwriting would discard the newer bundle, so keep what is stored instead.
+  const stored = await readAccountCredentials(env, accountId)
+  if (!stored) return { ...credentials, ...next }
+  const storedRefresh = stored.oauth_refresh_token ?? ''
+  if (storedRefresh && storedRefresh !== refreshToken) return stored
   await writeAccountCredentials(env, accountId, next)
   return { ...credentials, ...next }
 }

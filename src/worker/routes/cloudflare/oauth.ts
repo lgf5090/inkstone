@@ -19,7 +19,7 @@ import {
   completeCloudflareOAuth,
   isCloudflareOAuthConfigured,
   readOAuthStatus,
-  refreshCloudflareOAuth,
+  refreshOAuthAccount,
   revokeCloudflareOAuth,
   startCloudflareOAuth,
 } from '../../cloudflare/oauth'
@@ -123,8 +123,7 @@ cloudflareOAuthRouter.post('/:accountId/refresh', async (c) => {
   if (!row) throw ApiError.notFound('That Cloudflare account does not exist')
   if (row.auth_type !== 'oauth') throw ApiError.badRequest('That account does not use OAuth')
   await assertNotDemo(c.env, userId, accountId)
-  const credentials = (await readAccountCredentials(c.env, accountId)) ?? {}
-  const refreshed = await refreshCloudflareOAuth(c.env, accountId, credentials)
+  const refreshed = await refreshOAuthAccount(c.env, accountId)
   await audit(c, accountId, 'oauth_refresh', row.name, 'access token refreshed')
   return c.json(readOAuthStatus(c.env, refreshed))
 })
