@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { AssistantStore } from '../src/worker/assistant/store'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { buildNoteDerivedStatements } from '../src/worker/db/writes'
 import { backfillNoteTaskReminders } from '../src/worker/db/note-task-reminders'
@@ -77,5 +78,23 @@ describe('note task reminders', () => {
     const result = await sweepNoteTaskReminders(env, NOW)
     expect(result.sent).toBe(0)
     expect(result.skipped).toBe(1)
+  })
+
+  it('releases the claim when creating the notification fails so the next sweep retries', async () => {
+    await derive(OPEN_TASK)
+    const createNotification = vi.spyOn(AssistantStore.prototype, 'createNotification')
+      .mockRejectedValueOnce(new Error('transient failure'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const first = await sweepNoteTaskReminders(env, NOW)
+    expect(first.sent).toBe(0)
+    expect(first.failed).toBe(1)
+    expect(sqlite.prepare('SELECT fired_at FROM note_task_reminders').get()).toEqual({ fired_at: null })
+
+    const second = await sweepNoteTaskReminders(env, NOW + 60_000)
+    expect(second.sent).toBe(1)
+    expect(createNotification).toHaveBeenCalledTimes(2)
+    createNotification.mockRestore()
+    vi.restoreAllMocks()
   })
 })

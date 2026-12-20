@@ -68,6 +68,7 @@ export async function sweepNoteTaskReminders(
   let failed = 0
 
   for (const row of results) {
+    let claimedHere = false
     try {
       let store = stores.get(row.user_id)
       if (!store) {
@@ -92,18 +93,32 @@ export async function sweepNoteTaskReminders(
         claimed++
         continue
       }
+      claimedHere = true
       const copy = copyFor(settings.language)
       const notification = await store.createNotification({
         title: `${copy.title} · ${row.title}`,
         body: copy.due.replace('{when}', row.due_day),
         link: `note:${row.note_id}`,
       })
+      claimedHere = false
       fanout.track(row.user_id, notification.id)
       sent++
     }
     catch (error) {
       failed++
       console.error('[inkstone] note task reminder failed:', error instanceof Error ? error.message : error)
+      if (claimedHere) {
+        // The claim was written before the notification existed; release it so the next sweep
+        // retries instead of the reminder being marked fired with nothing ever delivered.
+        try {
+          await env.DB.prepare(
+            `UPDATE note_task_reminders SET fired_at = NULL WHERE user_id = ?1 AND id = ?2 AND fired_at = ?3`,
+          ).bind(row.user_id, row.id, now).run()
+        }
+        catch (rollbackError) {
+          console.error('[inkstone] note task reminder claim rollback failed:', rollbackError instanceof Error ? rollbackError.message : rollbackError)
+        }
+      }
     }
   }
 
