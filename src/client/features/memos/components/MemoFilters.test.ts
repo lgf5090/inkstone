@@ -86,4 +86,17 @@ describe('the memo filter row', () => {
     click(trigger!)
     expect(document.body.textContent).toContain(t('memos.quick_find.title'))
   })
+
+  it('keeps every filter-row icon button at the mobile touch target size', () => {
+    render([])
+    const labels = ['quick_find', 'filters', 'sort', 'display'] as const
+    for (const key of labels) {
+      const button = view!.container.querySelector<HTMLButtonElement>(
+        `button[aria-label="${t(`memos.feed.${key}`)}"]`,
+      )
+      expect(button, key).not.toBeNull()
+      expect(button!.className, key).toContain('size-11')
+      expect(button!.className, key).toContain('md:size-7')
+    }
+  })
 })
