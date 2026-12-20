@@ -30,7 +30,7 @@ describe('notes app responsive UI contracts', () => {
   })
 
   it('lets batch actions wrap inside a bounded note-list bar', () => {
-    const list = read('src/client/features/list/NoteList.tsx')
+    const list = read('src/client/features/list/NoteList.tsx') + read('src/client/features/list/NoteListRows.tsx')
     const hub = read('src/client/features/attachment-hub/attachment-batch-bar.tsx')
     expect(list).toContain('max-w-[calc(100%-1rem)]')
     expect(list).toContain('overflow-x-auto')
@@ -75,7 +75,7 @@ describe('notes app responsive UI contracts', () => {
   })
 
   it('gives tablet and mobile note rows a visible actions trigger and a long-press menu', () => {
-    const list = read('src/client/features/list/NoteList.tsx')
+    const list = read('src/client/features/list/NoteList.tsx') + read('src/client/features/list/NoteListRows.tsx')
     // Desktop keeps hover quick actions; every narrower breakpoint shows the "more" button and can
     // open the same menu with a held press, since touch tablets have neither hover nor right-click.
     expect(list).toContain("{breakpoint !== 'desktop' && (<Tooltip label={t(\"common.more_actions\")} side=\"left\">")

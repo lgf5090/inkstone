@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-const list = readFileSync('src/client/features/list/NoteList.tsx', 'utf8')
+const list = readFileSync('src/client/features/list/NoteList.tsx', 'utf8') + readFileSync('src/client/features/list/NoteListRows.tsx', 'utf8')
 
 describe('note list semantics', () => {
   it('uses list and listitem roles so nested row buttons are not controls inside an option', () => {

@@ -10,7 +10,7 @@ describe('offline action gating', () => {
     expect(notes).toContain("notes.offline_action_unavailable")
     expect(notes).toContain('export function offlineGateMenuItem(')
 
-    const list = read('src/client/features/list/NoteList.tsx')
+    const list = read('src/client/features/list/NoteList.tsx') + read('src/client/features/list/NoteListRows.tsx')
     expect(list).toContain('offlineGateMenuItem(offline, offlineReason)')
     expect(list).toContain('disabled={busy || offline}')
     expect(list).toContain('disabled={emptyingTrash || offline}')

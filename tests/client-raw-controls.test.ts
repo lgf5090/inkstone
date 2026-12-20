@@ -447,6 +447,13 @@ const CLICK_CONTAINER_EXCEPTIONS = new Map<string, { sites: number; reason: stri
       reason: 'The memo card opens on click for the pointer path and keeps an explicit Open memo link plus real action buttons for keyboard and screen-reader users; nested controls stop propagation, so the article is a pointer shortcut rather than the control container.',
     },
   ],
+  [
+    'src/client/features/list/NoteListRows.tsx',
+    {
+      sites: 1,
+      reason: 'The note row selects and opens a note on click for the pointer path while its tag-remove, open-to-side, floating-window and more buttons are real controls that stop propagation; the row is the list\'s own selection affordance, exactly like the file, gist and host rows above, so it is not treated as a control container.',
+    },
+  ],
   // The archive shelf and the import/export panel used to be listed here: each wrote its own
   // `stopPropagation` div. Both are drawn by the board's shared panel now, which stops the same
   // presses at one place (`ui/kanban-panel.tsx`) while placing them under their own control, so the
@@ -856,7 +863,7 @@ const PLAIN_Z_INDEX_BASELINE = new Map<string, { values: Record<string, number>;
   ['src/client/features/development/icons/IconsApp.tsx', { values: { '10': 1, '30': 1 }, reason: 'Sticky table head and development jobs overlay are local to the icon catalog surface.' }],
   ['src/client/features/folders/FolderAppearanceMenus.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
   ['src/client/features/imgbed/library/LibraryPage.tsx', { values: { '20': 1 }, reason: LOCAL_OVERLAY_REASON }],
-  ['src/client/features/list/NoteList.tsx', { values: { '20': 1 }, reason: 'Scroll-to-bottom control layered over the note list’s own scrollport.' }],
+  ['src/client/features/list/NoteListRows.tsx', { values: { '20': 1 }, reason: 'Scroll-to-bottom control layered over the note list’s own scrollport.' }],
   ['src/client/features/music/components/FullLyrics.tsx', { values: { '10': 4, '20': 1 }, reason: 'Header, lyric scroller, comments and controls are ordered within the full-lyrics surface.' }],
   ['src/client/features/nav/NavApp.tsx', { values: { '30': 1 }, reason: 'Search suggestions are layered over the navigation header.' }],
   ['src/client/features/nav/NavLinkCard.tsx', { values: { '0': 1, '10': 6, '20': 1 }, reason: 'Stretched link, text and hover actions form one local nav-card stacking context.' }],
