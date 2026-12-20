@@ -279,4 +279,23 @@ describe('Inknote offline library', () => {
     await expect(cacheNoteAssets('user-2', note, new Map(), async () => new Map())).rejects.toThrow('could not fetch asset')
     expect(await readCachedAsset('user-2', 'cover-1')).toBeUndefined()
   })
+
+  it('skips assets already stored offline and stops at the byte budget', async () => {
+    const note = noteResponse()
+    await saveCachedAsset('user-3', 'image-1', new Blob(['image']))
+    const fetcher = vi.fn(async () => new Map([['cover-1', new Blob(['cover'])] ]))
+    await cacheNoteAssets('user-3', note, new Map(), fetcher)
+    expect(fetcher.mock.calls.flat()).toEqual([['cover-1']])
+    expect(await (await readCachedAsset('user-3', 'cover-1'))?.blob.text()).toBe('cover')
+
+    const big = noteResponse()
+    big.note.coverAssetId = null
+    big.pages[0]!.content = pageContent(['asset-a', 'asset-b'])
+    const budgetFetcher = vi.fn(async ([assetId]: readonly string[]) => new Map([
+      [assetId, new Blob([assetId === 'asset-a' ? 'aa' : 'bbbb'])],
+    ]))
+    await cacheNoteAssets('user-4', big, new Map(), budgetFetcher, { concurrency: 1, maxBytes: 5 })
+    expect(await readCachedAsset('user-4', 'asset-a')).toBeDefined()
+    expect(await readCachedAsset('user-4', 'asset-b')).toBeUndefined()
+  })
 })

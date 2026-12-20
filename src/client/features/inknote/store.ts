@@ -46,6 +46,9 @@ const SAVE_DELAY = 1_200
 const SETTINGS_SAVE_DELAY = 350
 const IMAGE_INSERT_MAX_WIDTH = 0.44
 const IMAGE_INSERT_MAX_HEIGHT = 0.3
+const OPEN_NOTE_CACHE_CONCURRENCY = 3
+/** Assets kept offline for one note; a larger note falls back to the network for the rest. */
+const OPEN_NOTE_CACHE_MAX_BYTES = 60 * 1024 * 1024
 const syncChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('inknote-tabs')
 const contentVersions = new Map<string, number>()
 let settingsTimer: number | undefined
@@ -111,12 +114,11 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
       const blobs = new Map<string, Blob>()
       for (const assetId of assetIds) blobs.set(assetId, await fetchAssetBlob(`/api/inknote/assets/${assetId}`))
       return blobs
-    })
+    }, { concurrency: OPEN_NOTE_CACHE_CONCURRENCY, maxBytes: OPEN_NOTE_CACHE_MAX_BYTES })
+    // Recording metadata is tiny and keeps the list readable offline; audio bytes are cached on
+    // playback (RecordingPanel) instead of downloading every recording the moment a note opens.
     const recordings = await inknoteApi.recordings(response.note.id)
     await saveCachedRecordings(userId, response.note.id, recordings.recordings)
-    for (const recording of recordings.recordings) {
-      await saveCachedAsset(userId, recording.audioAssetId, await fetchAssetBlob(recording.audioUrl))
-    }
   }
 
   async function cacheCurrentNote(): Promise<void> {
