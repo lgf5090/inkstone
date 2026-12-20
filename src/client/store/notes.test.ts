@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   merge: vi.fn(),
   linkMention: vi.fn(),
+  emptyTrash: vi.fn(),
   setContent: vi.fn(),
   markOutboxFailure: vi.fn(),
   completeBatch: vi.fn(),
@@ -44,7 +45,7 @@ vi.mock('../lib/db', () => ({
 }))
 vi.mock('../lib/api', async () => {
   const actual = await vi.importActual<any>('../lib/api')
-  return { ...actual, api: { ...actual.api, notes: { get: mocks.get, patch: mocks.patch, create: mocks.create, merge: mocks.merge, linkMention: mocks.linkMention } } }
+  return { ...actual, api: { ...actual.api, notes: { get: mocks.get, patch: mocks.patch, create: mocks.create, merge: mocks.merge, linkMention: mocks.linkMention, emptyTrash: mocks.emptyTrash } } }
 })
 import { findNoteByTitle, flushLocalDbWrites, useNotes } from './notes'
 import { api } from '../lib/api'
@@ -81,7 +82,7 @@ function withPristineNote(content: string): void {
 beforeEach(() => {
   vi.useFakeTimers()
   mocks.queue = []
-  mocks.get.mockReset(); mocks.patch.mockReset(); mocks.create.mockReset(); mocks.merge.mockReset(); mocks.linkMention.mockReset()
+  mocks.get.mockReset(); mocks.patch.mockReset(); mocks.create.mockReset(); mocks.merge.mockReset(); mocks.linkMention.mockReset(); mocks.emptyTrash.mockReset()
   mocks.setContent.mockReset().mockResolvedValue(undefined)
   mocks.completeBatch.mockReset().mockImplementation(async (items: Array<{ id: string; writeId: string }>) => {
     const completed = new Set(items.map((item) => JSON.stringify([item.id, item.writeId])))
@@ -628,6 +629,37 @@ describe('optimistic note writes when flushing dirty text throws', () => {
   it('answers linkMention and editRemoteContent with a failure instead of rejecting', async () => {
     await expect(withFailingFlush(() => useNotes.getState().linkMention('01targetnote', note.id))).resolves.toBe('error')
     await expect(withFailingFlush(() => useNotes.getState().editRemoteContent(note.id, (text) => `${text}!`))).resolves.toBe('missing')
+  })
+})
+
+describe('emptyTrash', () => {
+  it('keeps calling the server until it reports no more trash remains', async () => {
+    const trashed = { ...note, id: '01trashednote', deletedAt: 5 }
+    useNotes.setState({ notes: { [trashed.id]: trashed }, contents: { [trashed.id]: 'old' } })
+    mocks.emptyTrash
+      .mockResolvedValueOnce({ purged: 500, hasMore: true, cursor: 'c1' })
+      .mockResolvedValueOnce({ purged: 12, hasMore: false, cursor: null })
+
+    const total = await useNotes.getState().emptyTrash()
+
+    expect(total).toBe(512)
+    expect(mocks.emptyTrash).toHaveBeenCalledTimes(2)
+    expect(mocks.emptyTrash).toHaveBeenLastCalledWith({ maxBatches: 10 })
+    expect(useNotes.getState().notes[trashed.id]).toBeUndefined()
+  })
+
+  it('restores the optimistic removal when a follow-up request fails', async () => {
+    const trashed = { ...note, id: '01trashedagain', deletedAt: 5 }
+    useNotes.setState({ notes: { [trashed.id]: trashed }, contents: { [trashed.id]: 'old' } })
+    mocks.emptyTrash
+      .mockResolvedValueOnce({ purged: 500, hasMore: true, cursor: 'c1' })
+      .mockRejectedValueOnce(new ApiError(500, 'internal', 'boom'))
+
+    const total = await useNotes.getState().emptyTrash()
+
+    expect(total).toBeNull()
+    expect(useNotes.getState().notes[trashed.id]).toBeDefined()
+    expect(useNotes.getState().contents[trashed.id]).toBe('old')
   })
 })
 

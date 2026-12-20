@@ -1344,7 +1344,8 @@ export const api = {
       request<Note>(`/api/notes/${id}/duplicate`, { method: 'POST', body }),
     merge: (id: string, body: import('@shared/types').MergeNotesBody) =>
       request<{ note: Note; merged: number }>(`/api/notes/${id}/merge`, { method: 'POST', body }),
-    emptyTrash: () => request<{ purged: number }>('/api/notes/trash/empty', { method: 'POST' }),
+    emptyTrash: (body: { maxBatches?: number } = {}) =>
+      request<{ purged: number; hasMore: boolean; cursor: string | null }>('/api/notes/trash/empty', { method: 'POST', body }),
     versions: (id: string, signal?: AbortSignal) =>
       request<{ versions: NoteVersionMeta[] }>(`/api/notes/${id}/versions`, { signal }),
     version: (id: string, versionId: string, signal?: AbortSignal) =>

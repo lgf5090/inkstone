@@ -269,7 +269,7 @@ export function createDemoBackend(): DemoBackend {
   app.post('/api/notes/trash/empty', (c) => {
     const ids = [...state.notes.values()].filter((note) => note.deletedAt !== null).map((note) => note.id)
     for (const id of ids) purgeNote(state, id)
-    return c.json({ purged: ids.length })
+    return c.json({ purged: ids.length, hasMore: false, cursor: null })
   })
   app.get('/api/notes/:id/versions', (c) => {
     const versions = state.versions.get(c.req.param('id')) ?? []

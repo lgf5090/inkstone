@@ -247,6 +247,9 @@ const pendingNoteCreates = new Map<string, Promise<Note>>();
  */
 const offlineCreates = new Map<string, { folderId: string | null; isStarred: boolean; isPinned: boolean }>();
 const OFFLINE_CREATE_QUEUE = 'create:';
+/** Batches asked for per empty-trash request, and the limit on follow-up requests per click. */
+const EMPTY_TRASH_BATCHES_PER_REQUEST = 10;
+const EMPTY_TRASH_MAX_REQUESTS = 100;
 
 interface PendingFolderMutation {
     entityId: string;
@@ -1444,7 +1447,16 @@ export const useNotes = create<NotesState>((set, get) => ({
             toastError(new Error(t("notes.permanent_deletion_was_canceled_because_the_note_body_is_not_safely_sync")), t("common.action_failed"));
             return null;
         }
-        const remaining = await localDb.getOutbox();
+        let remaining: Awaited<ReturnType<typeof localDb.getOutbox>>;
+        try {
+            remaining = await localDb.getOutbox();
+        }
+        catch (err) {
+            restoreOptimisticallyPurgedNotes(snapshots, set, get);
+            restoreWorkspaceState(workspaceBefore);
+            toastError(err, t("notes.clearing_failed"));
+            return null;
+        }
         if (remaining.some((item) => item.entity === 'note' && ids.includes(item.entityId))) {
             restoreOptimisticallyPurgedNotes(snapshots, set, get);
             restoreWorkspaceState(workspaceBefore);
@@ -1455,13 +1467,23 @@ export const useNotes = create<NotesState>((set, get) => ({
             return null;
         }
         try {
-            const result = await api.notes.emptyTrash();
+            // The server empties the trash in bounded batches and reports whether more remain, so a
+            // large trash is cleared across several requests instead of one call running out of budget.
+            let purged = 0;
+            let hasMore = true;
+            for (let request = 0; hasMore && request < EMPTY_TRASH_MAX_REQUESTS; request++) {
+                const result = await api.notes.emptyTrash({ maxBatches: EMPTY_TRASH_BATCHES_PER_REQUEST });
+                purged += result.purged;
+                hasMore = result.hasMore === true;
+            }
+            if (hasMore)
+                throw new Error(t("notes.clearing_failed"));
             for (const id of ids) {
                 discardNoteRuntimeState(id);
                 void localDb.dropContent(id);
             }
             void get().pull().catch(() => { });
-            return result.purged;
+            return purged;
         }
         catch (err) {
             restoreOptimisticallyPurgedNotes(snapshots, set, get);

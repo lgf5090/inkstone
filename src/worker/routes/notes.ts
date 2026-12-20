@@ -35,7 +35,7 @@ import { fromBase64Url, fromUtf8, sha256Hex, toBase64Url, utf8 } from '../lib/en
 import { ApiError } from '../lib/errors'
 import { isValidId, newId } from '../lib/id'
 import { broadcastCursor, scheduleFtsDrain } from '../lib/notify'
-import { assertContentSize, clampInt, JSON_BODY_LIMITS, readJson } from '../lib/request'
+import { assertContentSize, clampInt, JSON_BODY_LIMITS, readJson, readOptionalJson } from '../lib/request'
 import { requireAuth } from '../middleware/auth'
 import { scheduleAiDrainForNote } from '../mcp/ai-search'
 import { syncBlogPostFromNote, unpublishPost } from '../blog/store'
@@ -67,6 +67,9 @@ const NOTE_VIEWS = new Set<ViewKind>(['all', 'recent', 'starred', 'pinned', 'unf
 const NOTE_SORTS = new Set<SortKey>(['updated', 'created', 'title'])
 /** Ids per dependent-table delete when emptying the trash. */
 const TRASH_EMPTY_BATCH = 500
+/** Bounded work per empty-trash request so a huge trash cannot exhaust a Worker's statement budget. */
+const TRASH_EMPTY_DEFAULT_BATCHES = 4
+const TRASH_EMPTY_MAX_BATCHES = 10
 
 /**
  * The persistence layer for these routes, bound to the account the request authenticated as.
@@ -149,28 +152,40 @@ notesRoutes.get('/', async (c) => {
 notesRoutes.post('/trash/empty', async (c) => {
   const userId = c.get('userId')
   const s = store(c)
+  const body = await readOptionalJson<{ maxBatches?: unknown }>(c, JSON_BODY_LIMITS.small, {})
+  if (body.maxBatches !== undefined && (typeof body.maxBatches !== 'number' || !Number.isFinite(body.maxBatches))) {
+    throw ApiError.badRequest('maxBatches must be a number')
+  }
+  const maxBatches = body.maxBatches === undefined
+    ? TRASH_EMPTY_DEFAULT_BATCHES
+    : Math.min(TRASH_EMPTY_MAX_BATCHES, Math.max(1, Math.trunc(body.maxBatches as number)))
   let purged = 0
   let deletionCursor: number | undefined
 
   // One statement per dependent table, over 500 ids at a time. The old shape inlined the same
   // unbounded `SELECT id FROM notes WHERE deleted_at IS NOT NULL` into 8 statements, so a 20k
-  // note trash walked 8×20k rows inside a single D1 request and hit its CPU ceiling.
+  // note trash walked 8×20k rows inside a single D1 request and hit its CPU ceiling. Each request
+  // also caps the number of batches and reports whether more trash remains, so the client can
+  // come back for the rest instead of one Worker call running out of budget halfway through.
   let cursor = ''
-  for (;;) {
+  let batches = 0
+  let exhausted = false
+  for (; batches < maxBatches; batches++) {
     const ids = await s.trashedNoteIdsAfter(cursor, TRASH_EMPTY_BATCH)
-    if (!ids.length) break
+    if (!ids.length) { exhausted = true; break }
     cursor = ids[ids.length - 1]!
     const batchResults = await s.purgeTrashed(ids, Date.now())
     purged += batchResults.at(-1)?.meta.changes ?? 0
-    if (ids.length < TRASH_EMPTY_BATCH) break
+    if (ids.length < TRASH_EMPTY_BATCH) { exhausted = true; break }
   }
+  const hasMore = !exhausted && cursor !== '' && (await s.trashedNoteIdsAfter(cursor, 1)).length > 0
   if (purged) {
     deletionCursor = await s.latestChangeSeq()
     scheduleFtsDrain(c)
   }
   await pruneOrphanTags(c.env.DB, userId)
   await broadcastCursor(c, deletionCursor)
-  return c.json({ purged })
+  return c.json({ purged, hasMore, cursor: hasMore ? cursor : null })
 })
 
 notesRoutes.get('/webhooks', async (c) => c.json({ webhooks: await listNoteWebhooks(c.env.DB, c.get('userId')) }))

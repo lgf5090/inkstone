@@ -76,6 +76,28 @@ describe('notes routes', () => {
     expect(response.status).toBe(400)
   })
 
+  it('empties a large trash in bounded batches and reports whether more remain', async () => {
+    const now = Date.now()
+    const insert = (i: number) => db.prepare(
+      `INSERT INTO notes (id, user_id, folder_id, title, content, excerpt, rev, word_count, char_count,
+         is_pinned, is_starred, is_archived, position, content_hash, created_at, updated_at, deleted_at)
+       VALUES (?1, ?2, NULL, ?3, '', '', 1, 0, 0, 0, 0, 0, ?4, 'hash', ?4, ?4, ?4)`,
+    ).bind(`trash${String(i).padStart(5, '0')}`, USER, `Trash ${i}`, now)
+    const statements = Array.from({ length: 1200 }, (_, i) => insert(i))
+    for (let i = 0; i < statements.length; i += 500) await db.batch(statements.slice(i, i + 500))
+
+    const first = await (await call('POST', '/trash/empty', { maxBatches: 1 })).json() as { purged: number; hasMore: boolean; cursor: string | null }
+    expect(first.purged).toBe(500)
+    expect(first.hasMore).toBe(true)
+    expect(first.cursor).toBeTruthy()
+
+    const rest = await (await call('POST', '/trash/empty', {})).json() as { purged: number; hasMore: boolean; cursor: string | null }
+    expect(rest.purged).toBe(700)
+    expect(rest.hasMore).toBe(false)
+    expect(rest.cursor).toBeNull()
+    expect((await call('POST', '/trash/empty', { maxBatches: 'many' })).status).toBe(400)
+  })
+
   it('refuses a body over the content ceiling', async () => {
     const response = await call('POST', '/', { title: 'Huge', content: 'x'.repeat(2_100_000) })
 
