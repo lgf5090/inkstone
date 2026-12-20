@@ -8,6 +8,10 @@
  *
  * The file is imported once from `styles/app.css`; every selector is prefixed `music-` so a utility
  * class in a feature file can never collide with it.
+ *
+ * Responsive rules step on one ladder: 767/768 (phone ↔ tablet), 1023 (narrow desktop) and 1279 (the
+ * assistant dock squeeze). The single 900px breakpoint is library-row-only: it drops the album,
+ * source and size columns before the 767px layout takes over.
  */
 
 /* ── The feature root ────────────────────────────────────────────────────────────────────────── */
@@ -623,6 +627,7 @@
   color: var(--accent);
 }
 
+/* Library-row-only breakpoint (900px): album, source and size columns go first; 767px finishes the collapse. */
 @media (max-width: 900px) {
   .music-row--library .music-row__main {
     grid-template-columns: 24px 40px minmax(0, 1fr) 52px;
