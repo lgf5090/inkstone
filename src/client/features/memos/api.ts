@@ -343,6 +343,13 @@ export const memosApi = {
       )
     },
 
+    getMany(ids: string[], signal?: AbortSignal): Promise<{ items: MemoAttachment[] }> {
+      return memoRequest<{ items: MemoAttachment[] }>(
+        `/attachments${queryString({ ids: ids.join(',') })}`,
+        { signal },
+      )
+    },
+
     upload(input: MemoAttachmentUploadInput, signal?: AbortSignal): Promise<MemoAttachment> {
       const form = new FormData()
       form.append('file', input.file)

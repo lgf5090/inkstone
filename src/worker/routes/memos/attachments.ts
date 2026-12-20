@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import {
+  MEMO_ATTACHMENT_IDS_MAX,
   MEMO_ATTACHMENT_MAX_BYTES,
   MEMO_ATTACHMENT_UPLOADS_PER_HOUR,
   MEMO_MAX_PAGE_SIZE,
@@ -25,6 +26,7 @@ import {
   deleteMemoAttachments,
   getMemoAttachment,
   listMemoAttachments,
+  listUnboundMemoAttachmentsByIds,
   pruneUnusedMemoAttachments,
   saveMemoAttachment,
   toMemoAttachmentView,
@@ -162,6 +164,19 @@ memoAttachmentRoutes.post('/', async (c) => {
 
 memoAttachmentRoutes.get('/', async (c) => {
   const userId = c.get('userId')
+  const rawIds = c.req.query('ids')
+  if (rawIds !== undefined) {
+    const ids = rawIds.split(',').map((value) => value.trim()).filter(Boolean)
+    if (
+      ids.length === 0
+      || ids.length > MEMO_ATTACHMENT_IDS_MAX
+      || !ids.every(isValidId)
+    ) {
+      throw ApiError.badRequest(`Provide between 1 and ${MEMO_ATTACHMENT_IDS_MAX} valid attachment ids`)
+    }
+    const rows = await listUnboundMemoAttachmentsByIds(c.env.DB, userId, ids)
+    return c.json({ items: rows.map(toMemoAttachmentView) })
+  }
   const rawScope = c.req.query('scope') || 'all'
   if (!MEMO_ATTACHMENT_SCOPES.includes(rawScope as MemoAttachmentScope)) {
     throw ApiError.badRequest('Invalid attachment scope')

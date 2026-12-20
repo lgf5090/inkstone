@@ -7,15 +7,15 @@ import { ApiError } from '../../../lib/api'
 import { initI18n, t } from '../../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../../lib/test-render'
 import { useUi } from '../../../store/ui'
-import { useMemos } from '../state'
-import { MemoComments } from './MemoComments'
+import { saveMemoDraft, useMemos } from '../state'
+import { MemoComments, memoCommentDraftScope } from './MemoComments'
 
 const api = vi.hoisted(() => ({
   patch: vi.fn(),
   remove: vi.fn(),
   comments: { list: vi.fn(), create: vi.fn() },
   preferences: { get: vi.fn() },
-  attachments: { upload: vi.fn(), delete: vi.fn() },
+  attachments: { getMany: vi.fn(), upload: vi.fn(), delete: vi.fn() },
 }))
 
 vi.mock('../api', () => ({ memosApi: api }))
@@ -176,6 +176,20 @@ describe('the comment composer', () => {
     })
     expect(view.container.textContent).toContain('hello')
     expect(view.container.querySelector('[data-memo-attachments]')).not.toBeNull()
+    expect(view.container.textContent).toContain('notes.txt')
+  })
+
+  it('restores saved draft attachments through the exact id query', async () => {
+    const saved = attachment()
+    api.attachments.getMany.mockResolvedValue({ items: [saved] })
+    saveMemoDraft('guest', memoCommentDraftScope('memo-1'), {
+      content: 'saved draft',
+      attachmentIds: [saved.id],
+    })
+    view = renderElement(createElement(MemoComments, { memoId: 'memo-1', initialCount: 0 }))
+    await flush()
+
+    expect(api.attachments.getMany).toHaveBeenCalledWith([saved.id], expect.any(AbortSignal))
     expect(view.container.textContent).toContain('notes.txt')
   })
 

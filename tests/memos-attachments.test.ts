@@ -759,3 +759,37 @@ describe('memo attachment storage backends', () => {
     expect(await kv.get(row.storage_key)).toBeNull()
   })
 })
+
+describe('memo attachment id lookup', () => {
+  it('returns only owned unbound attachments in requested order and rejects bad id queries', async () => {
+    insertMemo(id(70), ALICE, { title: 'Bound' })
+    const firstResponse = await upload(ALICE, pngBytes(), { filename: 'first.png' })
+    const secondResponse = await upload(ALICE, pdfBytes(), { filename: 'second.pdf', mime: 'application/pdf' })
+    const boundResponse = await upload(ALICE, pngBytes(), { filename: 'bound.png', memoId: id(70) })
+    const otherResponse = await upload(BOB, pngBytes(), { filename: 'other.png' })
+    const first = await firstResponse.json() as { id: string }
+    const second = await secondResponse.json() as { id: string }
+    const bound = await boundResponse.json() as { id: string }
+    const other = await otherResponse.json() as { id: string }
+
+    const response = await request(
+      `/api/memos/attachments?ids=${[second.id, bound.id, other.id, first.id, id(999)].join(',')}`,
+      { headers: { 'x-test-user': ALICE } },
+    )
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      items: [
+        expect.objectContaining({ id: second.id, filename: 'second.pdf' }),
+        expect.objectContaining({ id: first.id, filename: 'first.png' }),
+      ],
+    })
+
+    const tooMany = Array.from({ length: 51 }, (_, index) => id(100 + index)).join(',')
+    for (const query of ['ids=', `ids=${tooMany}`, 'ids=not-an-id']) {
+      const invalid = await request(`/api/memos/attachments?${query}`, {
+        headers: { 'x-test-user': ALICE },
+      })
+      expect(invalid.status, query).toBe(400)
+    }
+  })
+})

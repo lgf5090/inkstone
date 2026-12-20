@@ -270,6 +270,14 @@ describe('attachments', () => {
     expect(callOf(fetchMock, 0)[1].signal).toBe(controller.signal)
   })
 
+  it('fetches specific unbound attachments by id', async () => {
+    const fetchMock = stubFetch({ items: [] })
+    const controller = new AbortController()
+    await memosApi.attachments.getMany(['attachment1', 'attachment2'], controller.signal)
+    expect(callOf(fetchMock, 0)[0]).toBe('/api/memos/attachments?ids=attachment1%2Cattachment2')
+    expect(callOf(fetchMock, 0)[1].signal).toBe(controller.signal)
+  })
+
   it('uploads a file, thumbnail and media metadata as multipart', async () => {
     const fetchMock = stubFetch({ id: 'attachment1' })
     const file = new File(['image'], 'photo.png', { type: 'image/png' })

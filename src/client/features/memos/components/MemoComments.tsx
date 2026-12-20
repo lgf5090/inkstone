@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { Paperclip, Pencil, Trash2, X } from 'lucide-react'
-import { MEMO_ATTACHMENT_MAX_BYTES, MEMO_COMMENT_PAGE_SIZE, MEMO_MAX_PAGE_SIZE } from '@shared/memos/constants'
+import {
+  MEMO_ATTACHMENT_IDS_MAX,
+  MEMO_ATTACHMENT_MAX_BYTES,
+  MEMO_COMMENT_PAGE_SIZE,
+} from '@shared/memos/constants'
 import type { Memo, MemoAttachment } from '@shared/memos/types'
 import { Button, Spinner } from '../../../components/primitives'
 import { TooltipIconButton } from '../../../components/tooltip-icon-button'
@@ -106,20 +110,17 @@ function AttachmentDraftList({
 }
 
 async function restoreCommentAttachments(ids: string[], signal: AbortSignal): Promise<MemoAttachment[]> {
-  const wanted = new Set(ids)
+  const unique = [...new Set(ids)]
   const restored: MemoAttachment[] = []
-  let cursor: string | null = null
-  do {
-    const page = await memosApi.attachments.list({
-      scope: 'unused',
-      cursor,
-      limit: MEMO_MAX_PAGE_SIZE,
-    }, signal)
-    for (const attachment of page.items) {
-      if (wanted.has(attachment.id)) restored.push(attachment)
+  for (let offset = 0; offset < unique.length; offset += MEMO_ATTACHMENT_IDS_MAX) {
+    const chunk = unique.slice(offset, offset + MEMO_ATTACHMENT_IDS_MAX)
+    const { items } = await memosApi.attachments.getMany(chunk, signal)
+    const byId = new Map(items.map((attachment) => [attachment.id, attachment]))
+    for (const id of chunk) {
+      const attachment = byId.get(id)
+      if (attachment) restored.push(attachment)
     }
-    cursor = page.nextCursor
-  } while (cursor && restored.length < ids.length)
+  }
   return restored
 }
 
