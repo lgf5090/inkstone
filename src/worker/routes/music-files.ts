@@ -32,6 +32,7 @@ import {
 } from '../music/storage'
 import {
   fetchRelayableMusicSource,
+  isAllowedMusicSourceHost,
   serveMusicStream,
 } from '../music/stream'
 
@@ -214,7 +215,7 @@ musicFileRoutes.get('/provider-cover', async (c) => {
   const url = c.req.query('url') ?? ''
   if (!url || url.length > 2_048) throw ApiError.badRequest('A cover address is required')
   providerCoverBudget(c.get('userId'))
-  return proxiedProviderCoverResponse(url, c.req.raw)
+  return proxiedProviderCoverResponse(url, c.req.raw, c.env.MUSIC_COVER_HOSTS)
 })
 
 musicFileRoutes.get('/cover/:trackId', async (c) => {
@@ -229,7 +230,7 @@ musicFileRoutes.get('/cover/:trackId', async (c) => {
     )
     if (stored) return stored
   }
-  if (track.coverUrl) return proxiedProviderCoverResponse(track.coverUrl, c.req.raw)
+  if (track.coverUrl) return proxiedProviderCoverResponse(track.coverUrl, c.req.raw, c.env.MUSIC_COVER_HOSTS)
   if (track.coverKey) requireMusicStorage(c.env)
   throw ApiError.notFound('This track has no cover')
 })
@@ -346,11 +347,34 @@ function storedImageResponse(
 }
 
 /**
- * A provider or custom cover URL, proxied through the public-HTTPS guard.
- *
- * The allowlist is deliberately wider than Netease here: a playlist restored from a backup may name
- * another public image host. The response stays capped at the cover ceiling and is never shared.
+ * Whether a cover URL may be relayed: the Netease image CDN hosts, plus any bare host an operator
+ * listed in `MUSIC_COVER_HOSTS`. Without the host list this endpoint would be an open image proxy.
  */
+function isAllowedCoverHost(hostname: string, extraHosts?: string): boolean {
+  if (isAllowedMusicSourceHost(hostname)) return true
+  const host = hostname.toLowerCase().replace(/\.$/, '')
+  return (extraHosts ?? '').split(',')
+    .map((entry) => entry.trim().toLowerCase().replace(/\.$/, ''))
+    .some((entry) => entry.length > 0 && entry === host)
+}
+
+/**
+ * A provider cover URL, proxied through the public-HTTPS guard. A URL outside the cover host
+ * allowlist is refused before any fetch; the response stays capped at the cover ceiling and is
+ * never shared.
+ */
+function assertAllowedCoverUrl(raw: string, extraHosts?: string): void {
+  let parsed: URL
+  try {
+    parsed = new URL(raw)
+  } catch {
+    throw ApiError.badRequest('The cover address is not a valid URL')
+  }
+  if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || !isAllowedCoverHost(parsed.hostname, extraHosts)) {
+    throw ApiError.forbidden('This cover host is not allowed')
+  }
+}
+
 /**
  * Provider cover URLs arrive over both schemes. The browser page is HTTPS, so an HTTP cover is
  * mixed content; the relay policy also refuses it before the request. Netease's CDN answers HTTPS
@@ -371,7 +395,8 @@ function coverFetchUrl(raw: string): string {
   return url.toString()
 }
 
-async function proxiedProviderCoverResponse(url: string, request: Request): Promise<Response> {
+async function proxiedProviderCoverResponse(url: string, request: Request, extraHosts?: string): Promise<Response> {
+  assertAllowedCoverUrl(url, extraHosts)
   const upstream = await fetchRelayableMusicSource(coverFetchUrl(url), {
     headers: { Accept: 'image/*' },
     signal: AbortSignal.timeout(COVER_FETCH_TIMEOUT_MS),

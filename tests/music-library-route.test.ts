@@ -447,7 +447,7 @@ describe('music routes', () => {
         headers: { 'content-type': 'image/webp', 'etag': '"cover-1"' },
       })
     })
-    const address = `/api/music/media/provider-cover?url=${encodeURIComponent('https://cdn.example.test/a.webp')}`
+    const address = `/api/music/media/provider-cover?url=${encodeURIComponent('https://p1.music.126.net/a.webp')}`
     const first = await app.request(address, {}, env())
     expect(first.status).toBe(200)
     expect(first.headers.get('content-type')).toBe('image/webp')
@@ -457,7 +457,7 @@ describe('music routes', () => {
     expect(revalidated.status).toBe(304)
 
     const neteaseJpg = await app.request(
-      `/api/music/media/provider-cover?url=${encodeURIComponent('https://cdn.example.test/photo.jpg')}`,
+      `/api/music/media/provider-cover?url=${encodeURIComponent('https://p2.music.126.net/photo.jpg')}`,
       {},
       env(),
     )
@@ -473,7 +473,7 @@ describe('music routes', () => {
     expect(fetched).toContain('https://p4.music.126.net/Eafh.jpg?param=500y500')
 
     const markup = await app.request(
-      `/api/music/media/provider-cover?url=${encodeURIComponent('https://cdn.example.test/markup.svg')}`,
+      `/api/music/media/provider-cover?url=${encodeURIComponent('https://p1.music.126.net/markup.svg')}`,
       {},
       env(),
     )
@@ -485,8 +485,32 @@ describe('music routes', () => {
       {},
       env(),
     )
-    expect(denied.status).toBe(502)
+    expect(denied.status).toBe(403)
     expect(calls).toBe(before)
+
+    const unlisted = await app.request(
+      `/api/music/media/provider-cover?url=${encodeURIComponent('https://cdn.example.test/a.webp')}`,
+      {},
+      env(),
+    )
+    expect(unlisted.status).toBe(403)
+    expect(calls).toBe(before)
+
+    const listed = await app.request(
+      `/api/music/media/provider-cover?url=${encodeURIComponent('https://cdn.example.test/a.webp')}`,
+      {},
+      { ...env(), MUSIC_COVER_HOSTS: 'cdn.example.test, imgs.example.test' },
+    )
+    expect(listed.status).toBe(200)
+    expect(calls).toBe(before + 1)
+
+    const malformed = await app.request(
+      `/api/music/media/provider-cover?url=${encodeURIComponent('not a url')}`,
+      {},
+      env(),
+    )
+    expect(malformed.status).toBe(400)
+    expect(calls).toBe(before + 1)
   })
 
   it('serves a saved track provider cover through the same capped proxy', async () => {
@@ -495,7 +519,7 @@ describe('music routes', () => {
       headers: { 'content-type': 'image/webp', 'etag': '"track-cover"' },
     }))
     const saved = await json<{ tracks: Array<{ id: string }> }>(await send('POST', '/library/tracks', {
-      tracks: [{ ...track, coverUrl: 'https://cdn.example.test/track.webp' }],
+      tracks: [{ ...track, coverUrl: 'https://p1.music.126.net/track.webp' }],
     }))
     const address = `/api/music/media/cover/${saved.tracks[0]!.id}`
     const first = await app.request(address, {}, env())

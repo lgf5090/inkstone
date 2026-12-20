@@ -185,6 +185,13 @@ export interface Env {
   MUSIC_UPSTREAM_API?: string
 
   /**
+   * Comma-separated bare image hosts the cover proxy may relay in addition to the Netease CDN,
+   * for deployments whose saved tracks or playlists name another public cover host. Optional;
+   * blank leaves only the built-in Netease image hosts.
+   */
+  MUSIC_COVER_HOSTS?: string
+
+  /**
    * YouTube Data API v3 key, set as a secret (`wrangler secret put`). With it unset the YouTube
    * app still opens its saved library, and every upstream route answers 503.
    */

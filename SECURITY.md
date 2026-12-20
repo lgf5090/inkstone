@@ -108,6 +108,14 @@ entry here before it merges.
   typed a custom `openai-compatible` endpoint needs their deployment to add that
   host. Entries that are not a bare hostname are dropped and reported on the
   Worker log rather than pasted into the policy.
+- **Provider cover proxy (`MUSIC_COVER_HOSTS`, optional var).** The
+  `/api/music/media/provider-cover` and `/cover/:trackId` routes relay a remote
+  image server-side. They only fetch from the Netease CDN hosts the provider uses
+  (`music.126.net`, `music.127.net`, `music.163.com` and their subdomains) plus
+  any bare host listed comma-separated in `MUSIC_COVER_HOSTS`; any other host is
+  refused with 403 before a request is made, and every response is still capped
+  at the cover byte ceiling with raster-only content types. List a custom cover
+  host here only if your saved tracks or restored playlists need it.
 - **Sessions.** A session lives 90 days with sliding renewal, hard-capped at 180
   days from creation. Changing the password or the TOTP state revokes other
   sessions *and* every MCP API key and OAuth grant on the account, so rotating
