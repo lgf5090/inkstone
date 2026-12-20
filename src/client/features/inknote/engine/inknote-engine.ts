@@ -331,6 +331,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
   private curShape: { kind: InknoteShapeTool; start: Point; end: Point; layer?: string } | null = null
   private lassoPath: Point[] | null = null
   private eraseIds = new Set<string>()
+  private readonly strokeBoundsCache = new WeakMap<InknoteStroke, { points: InknoteStroke['points']; length: number; minX: number; minY: number; maxX: number; maxY: number }>()
   private erasePath: Point[] | null = null
   private erasePointer: Point | null = null
   private textTap: { startLocal: Point; world: Point; moved: boolean } | null = null
@@ -1605,6 +1606,27 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     if (!tail || Math.hypot(world.x - tail.x, world.y - tail.y) >= PIXEL_ERASE_SAMPLE_STEP) this.erasePath.push(world)
   }
 
+  private strokeContentBounds(stroke: InknoteStroke): { minX: number; minY: number; maxX: number; maxY: number } | null {
+    const first = stroke.points[0]
+    if (!first) return null
+    const cached = this.strokeBoundsCache.get(stroke)
+    if (cached && cached.points === stroke.points && cached.length === stroke.points.length) return cached
+    let minX = first.x
+    let maxX = first.x
+    let minY = first.y
+    let maxY = first.y
+    for (let index = 1; index < stroke.points.length; index++) {
+      const point = stroke.points[index]!
+      if (point.x < minX) minX = point.x
+      if (point.x > maxX) maxX = point.x
+      if (point.y < minY) minY = point.y
+      if (point.y > maxY) maxY = point.y
+    }
+    const bounds = { points: stroke.points, length: stroke.points.length, minX, minY, maxX, maxY }
+    this.strokeBoundsCache.set(stroke, bounds)
+    return bounds
+  }
+
   private hitErase(world: Point): void {
     const page = this.page
     if (!page) return
@@ -1635,18 +1657,24 @@ export class InknoteEngineImpl implements InknoteEngineApi {
         }
         continue
       }
+      const bounds = this.strokeContentBounds(stroke)
+      if (!bounds) continue
+      const padding = contentRadius + stroke.width / 2
+      if (!contentSamples.some((sample) =>
+        sample.x >= bounds.minX - padding && sample.x <= bounds.maxX + padding
+        && sample.y >= bounds.minY - padding && sample.y <= bounds.maxY + padding)) continue
       let hit = false
       for (const sample of contentSamples) {
         let previous = stroke.points[0]
         if (!previous) continue
-        if (Math.hypot(sample.x - previous.x, sample.y - previous.y) <= contentRadius + stroke.width / 2) {
+        if (Math.hypot(sample.x - previous.x, sample.y - previous.y) <= padding) {
           hit = true
           break
         }
         for (let index = 1; index < stroke.points.length; index++) {
           const current = stroke.points[index]!
           const nearest = nearestPointOnSegment(sample, previous, current)
-          if (Math.hypot(sample.x - nearest.x, sample.y - nearest.y) <= contentRadius + stroke.width / 2) {
+          if (Math.hypot(sample.x - nearest.x, sample.y - nearest.y) <= padding) {
             hit = true
             break
           }

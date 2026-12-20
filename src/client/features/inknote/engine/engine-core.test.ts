@@ -628,6 +628,18 @@ describe('pointer input, tools and gestures', () => {
     expect(page.strokes).toHaveLength(1)
   })
 
+  it('prefilters distant strokes when erasing whole strokes', () => {
+    const { engine, canvas, page, toolRef } = setup()
+    drawStroke(canvas, engine, [{ x: 100, y: 100 }, { x: 200, y: 200 }])
+    drawStroke(canvas, engine, [{ x: 600, y: 800 }, { x: 700, y: 900 }])
+    toolRef.current = toolState({ tool: 'eraser', eraserSize: 24 })
+    const target = engine.worldToScreen(150, 150)
+    canvas.dispatchEvent(pointerEvent('pointerdown', { x: target.x, y: target.y }))
+    canvas.dispatchEvent(pointerEvent('pointerup', { x: target.x, y: target.y }))
+    expect(page.strokes).toHaveLength(1)
+    expect(page.strokes[0]!.points[0]!.x).toBeGreaterThan(250)
+  })
+
   it('splits a stroke with the pixel eraser and preserves its style', () => {
     const points: Array<[number, number]> = []
     for (let x = 100; x <= 500; x += 8) points.push([x, 300])
