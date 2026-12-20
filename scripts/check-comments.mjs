@@ -34604,6 +34604,7 @@ const allowed = new Map([
     "/** Minutes a revealed sealed memo stays visible; 0 keeps it visible until the tab closes. */",
     "/** Re-mask every sealed memo as soon as the reader moves to another Memos screen. */",
     "/**\n * What a Memos access token may reach.\n *\n * `read` covers GET requests only. `memos` covers ordinary memo data. `owner` additionally reaches\n * the token ledger and the account archive, which a leaked automation credential must not be able to\n * use to renew itself or to take the whole account with it.\n */",
+    "/**\n * A reaction is currently a single-account personal marker: reads filter by the owner's user id, so\n * `count` is at most 1 and `users` holds only the owner. Shared multi-account reactions would require\n * widening that read path and adding a participant write endpoint.\n */",
   ]],
   ["src/shared/music/api.ts", [
     "/** Wire shapes for `/api/music`. The worker returns camelCase; D1 rows never leave the worker. */",

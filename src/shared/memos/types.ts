@@ -87,6 +87,11 @@ export interface MemoReactionUser {
   avatarUrl: string
 }
 
+/**
+ * A reaction is currently a single-account personal marker: reads filter by the owner's user id, so
+ * `count` is at most 1 and `users` holds only the owner. Shared multi-account reactions would require
+ * widening that read path and adding a participant write endpoint.
+ */
 export interface MemoReactionSummary {
   type: string
   count: number
