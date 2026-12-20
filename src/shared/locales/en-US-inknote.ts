@@ -379,6 +379,8 @@ export const EN_US_INKNOTE = {
   'inknote.selection.copy_text': 'Copy text',
   'inknote.selection.replace_image': 'Replace image',
   'inknote.selection.export': 'Export selection',
+  'inknote.selection.toolbar': 'Selection actions',
+  'inknote.tabs.label': 'Open notes',
   'inknote.selection.no_text': 'The selection has no text',
   'inknote.selection.copied': 'Text copied',
   'inknote.recording.no_note': 'Open a note before recording',

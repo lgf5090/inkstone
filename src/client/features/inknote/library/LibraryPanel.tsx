@@ -274,7 +274,7 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
                       <span className="truncate">{inknoteDisplayName(entry.name)}</span>
                       <span className="ml-auto text-[length:var(--text-10)] text-[var(--text-quaternary)]">{children.reduce((sum, child) => sum + notes.filter((note) => note.notebookId === child.id).length, 0)}</span>
                     </button>
-                    <IconButton label={t('inknote.rename')} size="xs" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); void subjectMenu(entry.id, entry.name, rect.right, rect.bottom) }}><MoreHorizontal size={12}/></IconButton>
+                    <IconButton label={t('inknote.more_actions')} size="xs" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); void subjectMenu(entry.id, entry.name, rect.right, rect.bottom) }}><MoreHorizontal size={12}/></IconButton>
                   </div>
                   {isOpen && children.map((item) => (
                     <div key={item.id} className={cn('group flex items-center gap-0.5 rounded-[var(--r-sm)] pl-4', item.id === notebook?.id ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'hover:bg-[var(--bg-hover)]')}>
@@ -282,7 +282,7 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
                         <span className="size-2 shrink-0 rounded-full" style={{ background: item.coverColor || 'var(--accent)' }} />
                         <span className="truncate">{item.emoji ? `${item.emoji} ` : ''}{inknoteDisplayName(item.name)}</span>
                       </button>
-                      <IconButton label={t('inknote.rename')} size="xs" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); void notebookMenu({ id: item.id, name: item.name }, rect.right, rect.bottom) }}><MoreHorizontal size={12}/></IconButton>
+                      <IconButton label={t('inknote.more_actions')} size="xs" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); void notebookMenu({ id: item.id, name: item.name }, rect.right, rect.bottom) }}><MoreHorizontal size={12}/></IconButton>
                     </div>
                   ))}
                   {isOpen && children.length === 0 && <p className="pl-6 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('inknote.no_notebooks')}</p>}

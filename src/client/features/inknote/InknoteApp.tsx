@@ -737,7 +737,7 @@ export function InknoteApp() {
       </div>
 
       {tabs.length > 0 && (
-        <div role="toolbar" aria-label={t('inknote.library')} className="flex h-[calc(2rem+env(safe-area-inset-bottom))] shrink-0 items-center gap-0.5 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-1 pb-[env(safe-area-inset-bottom)]">
+        <div role="toolbar" aria-label={t('inknote.tabs.label')} className="flex h-[calc(2rem+env(safe-area-inset-bottom))] shrink-0 items-center gap-0.5 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-1 pb-[env(safe-area-inset-bottom)]">
           <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
           {tabs.map((id) => {
             const meta = library?.notes.find((entry) => entry.id === id)

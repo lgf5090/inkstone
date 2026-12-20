@@ -379,6 +379,8 @@ export const ZH_CN_INKNOTE = {
   'inknote.selection.copy_text': '复制文字',
   'inknote.selection.replace_image': '替换图片',
   'inknote.selection.export': '导出选区',
+  'inknote.selection.toolbar': '选区操作',
+  'inknote.tabs.label': '已打开的笔记',
   'inknote.selection.no_text': '选区内没有文字',
   'inknote.selection.copied': '文字已复制',
   'inknote.recording.no_note': '先打开一篇笔记再录音',
