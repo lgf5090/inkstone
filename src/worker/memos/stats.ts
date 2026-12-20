@@ -61,6 +61,21 @@ function parseBound(value: number | undefined, field: string): number | undefine
   return value
 }
 
+const MAX_DAY_RANGE_SECONDS = 366 * 24 * 60 * 60
+
+function resolveDayRange(from: number | undefined, to: number | undefined): { from: number; to: number } {
+  if (from === undefined && to === undefined) {
+    const now = Math.floor(Date.now() / 1000)
+    return { from: now - MAX_DAY_RANGE_SECONDS, to: now }
+  }
+  if (from === undefined) return { from: Math.max(0, to! - MAX_DAY_RANGE_SECONDS), to: to! }
+  if (to === undefined) return { from, to: from + MAX_DAY_RANGE_SECONDS }
+  if (to - from > MAX_DAY_RANGE_SECONDS) {
+    throw ApiError.badRequest('from and to must span at most 366 days')
+  }
+  return { from, to }
+}
+
 function parseTimeBasis(value: MemoOrderField | undefined): MemoOrderField {
   if (value === undefined) return 'created'
   if (value !== 'created' && value !== 'updated') {
@@ -145,22 +160,19 @@ export async function getMemoStats(
         .first<BytesRow>()
 
   const dayColumn = timeBasis === 'updated' ? 'updated_at' : 'created_at'
-  const dayWhere = ['i.user_id = ?1', `i.state = 'normal'`, 'i.deleted_at IS NULL', 'i.parent_id IS NULL']
-  const dayParams: unknown[] = [userId]
-  if (spaceId !== null) {
-    dayParams.push(spaceId)
-    dayWhere.push(`i.space_id = ?${dayParams.length}`)
-  }
-  if (from !== undefined) {
-    dayParams.push(from)
-    dayWhere.push(`i.${dayColumn} >= ?${dayParams.length}`)
-  }
-  if (to !== undefined) {
-    dayParams.push(to)
-    dayWhere.push(`i.${dayColumn} < ?${dayParams.length}`)
-  }
   const dayCounts = new Map<string, number>()
   if (options.includeDays !== false) {
+    const range = resolveDayRange(from, to)
+    const dayWhere = ['i.user_id = ?1', `i.state = 'normal'`, 'i.deleted_at IS NULL', 'i.parent_id IS NULL']
+    const dayParams: unknown[] = [userId]
+    if (spaceId !== null) {
+      dayParams.push(spaceId)
+      dayWhere.push(`i.space_id = ?${dayParams.length}`)
+    }
+    dayParams.push(range.from)
+    dayWhere.push(`i.${dayColumn} >= ?${dayParams.length}`)
+    dayParams.push(range.to)
+    dayWhere.push(`i.${dayColumn} < ?${dayParams.length}`)
     const { results: dayRows } = await db
       .prepare(`SELECT i.${dayColumn} AS at FROM memos_items i WHERE ${dayWhere.join(' AND ')}`)
       .bind(...dayParams)
