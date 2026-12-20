@@ -545,6 +545,7 @@ async function loadParent(db: D1Database, userId: string, value: unknown): Promi
   if (!parent) throw ApiError.notFound('Parent memo not found')
   if (parent.parent_id) throw ApiError.badRequest('Replies are one level deep')
   if (parent.state !== 'normal') throw ApiError.badRequest('Archived memos cannot receive comments')
+  if (parent.encrypted) throw ApiError.badRequest('Encrypted memos cannot receive comments')
   return parent
 }
 

@@ -285,4 +285,13 @@ describe('the comment editor', () => {
     expect(view.container.querySelector('.cm-editor')).toBeNull()
     expect(view.container.textContent).toContain(t('memos.comments.disabled'))
   })
+
+  it('closes comments on an encrypted memo without loading them', async () => {
+    view = renderElement(createElement(MemoComments, { memoId: 'memo-1', initialCount: 2, encrypted: true }))
+    await flush()
+
+    expect(api.comments.list).not.toHaveBeenCalled()
+    expect(view.container.querySelector('.cm-editor')).toBeNull()
+    expect(view.container.textContent).toContain(t('memos.comments.encrypted_disabled'))
+  })
 })

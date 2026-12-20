@@ -261,7 +261,7 @@ export async function hydrateMemos(
     attachments: attachments.get(row.id) ?? [],
     reactions: reactions.get(row.id) ?? [],
     relations: relations.get(row.id) ?? [],
-    commentCount: commentCounts.get(row.id) ?? 0,
+    commentCount: row.encrypted ? 0 : commentCounts.get(row.id) ?? 0,
     rev: row.rev,
     source: row.source,
     wordCount: row.word_count,

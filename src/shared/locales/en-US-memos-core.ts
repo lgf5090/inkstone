@@ -262,6 +262,7 @@ export const EN_US_MEMOS_CORE = {
     "memos.comments.loading_more": "Loading comments…",
     "memos.comments.hint": "Ctrl or Cmd + Enter to post",
     "memos.comments.disabled": "Archived memos cannot be commented on.",
+    "memos.comments.encrypted_disabled": "Sealed memos do not accept comments.",
     "memos.comments.edit": "Edit comment",
     "memos.comments.edit_label": "Edit comment",
     "memos.comments.save": "Save comment",

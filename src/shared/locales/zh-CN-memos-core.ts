@@ -262,6 +262,7 @@ export const ZH_CN_MEMOS_CORE = {
     "memos.comments.loading_more": "正在加载评论…",
     "memos.comments.hint": "Ctrl 或 Cmd + Enter 发布",
     "memos.comments.disabled": "归档的 memo 不接受评论。",
+    "memos.comments.encrypted_disabled": "封存备忘录不开放评论。",
     "memos.comments.edit": "编辑评论",
     "memos.comments.edit_label": "编辑评论",
     "memos.comments.save": "保存评论",

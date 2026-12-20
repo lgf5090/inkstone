@@ -36,6 +36,7 @@ export interface MemoCommentsProps {
   memoId: string
   initialCount: number
   disabled?: boolean
+  encrypted?: boolean
   onTagPress?: (tag: string) => void
 }
 
@@ -123,6 +124,18 @@ async function restoreCommentAttachments(ids: string[], signal: AbortSignal): Pr
 }
 
 export function MemoComments(props: MemoCommentsProps): ReactElement {
+  if (props.encrypted) {
+    return (
+      <section id="memos-comments" className="border-t border-[var(--border-subtle)] pt-3">
+        <h3 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
+          {t('memos.comments.heading')}
+        </h3>
+        <p className="mt-2 text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">
+          {t('memos.comments.encrypted_disabled')}
+        </p>
+      </section>
+    )
+  }
   return <MemoCommentsThread key={props.memoId} {...props} />
 }
 

@@ -185,6 +185,35 @@ describe('memo comments', () => {
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_items WHERE deleted_at IS NOT NULL').get()).toEqual({ count: 3 })
   })
 
+  it('rejects new comments on an encrypted memo and hides its historical comments', async () => {
+    const parent = await createMemo({ content: 'parent' })
+    await createComment(parent.id, 'historical plaintext')
+    sqlite.prepare(
+      "UPDATE memos_items SET encrypted = 1, content = '', content_cipher = 'cipher' WHERE id = ?",
+    ).run(parent.id)
+
+    const rejected = await call('POST', `/api/memos/${parent.id}/comments`, { body: { content: 'late' } })
+    expect(rejected.status).toBe(400)
+    expect(await rejected.json()).toEqual({
+      error: { code: 'bad_request', message: 'Encrypted memos cannot receive comments' },
+    })
+    const page = await listComments(parent.id)
+    expect(page.items).toEqual([])
+    const inbox = await json<MemoListResponse>(await call('GET', '/api/memos?commentsOnly=1'))
+    expect(inbox.items).toEqual([])
+  })
+
+  it('publishes no comments for sealed memos and hides the editor in the detail view', async () => {
+    const parent = await createMemo({ content: 'parent' })
+    await createComment(parent.id, 'historical plaintext')
+    sqlite.prepare(
+      "UPDATE memos_items SET encrypted = 1, content = '', content_cipher = 'cipher' WHERE id = ?",
+    ).run(parent.id)
+    const detail = await json<Memo>(await call('GET', `/api/memos/${parent.id}`))
+    expect(detail.encrypted).toBe(true)
+    expect(detail.commentCount).toBe(0)
+  })
+
   it('hides parent comments from other accounts and missing parents', async () => {
     const parent = await createMemo({ content: 'parent' })
     await createComment(parent.id, 'comment')

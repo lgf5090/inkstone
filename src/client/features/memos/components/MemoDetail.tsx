@@ -332,6 +332,7 @@ export function MemoDetail({
             memoId={memo.id}
             initialCount={memo.commentCount}
             disabled={memo.state === 'archived'}
+            encrypted={memo.encrypted}
             onTagPress={onTagPress}
           />
         </div>
