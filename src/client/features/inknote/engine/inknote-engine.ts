@@ -1136,6 +1136,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
       this.viewport.offsetY += local.y - previous.y
       this.pan.x = local.x
       this.pan.y = local.y
+      this.notifyViewport()
       this.requestRender()
       return
     }
@@ -1358,11 +1359,10 @@ export class InknoteEngineImpl implements InknoteEngineApi {
       const nextScale = clamp(gesture.scale * ratio, MIN_ZOOM, MAX_ZOOM)
       const anchorX = (gesture.mid.x - gesture.offsetX) / gesture.scale
       const anchorY = (gesture.mid.y - gesture.offsetY) / gesture.scale
-      const scaleChanged = nextScale !== this.viewport.scale
       this.viewport.scale = nextScale
       this.viewport.offsetX = mid.x - anchorX * nextScale
       this.viewport.offsetY = mid.y - anchorY * nextScale
-      if (scaleChanged) this.notifyViewport()
+      this.notifyViewport()
       this.requestRender()
       return
     }
@@ -1397,6 +1397,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     if (onScroll && onScroll(dy, dx) !== false) return
     this.viewport.offsetY += dy
     this.viewport.offsetX += dx
+    this.notifyViewport()
     this.requestRender()
   }
 

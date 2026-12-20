@@ -109,6 +109,7 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
   const scrollRef = useRef<HTMLDivElement>(null)
   const engineRef = useRef<InknoteEngineApi | null>(null)
   const [zoom, setZoom] = useState(1)
+  const [, setViewportRevision] = useState(0)
   const [selection, setSelection] = useState<string[]>([])
   const [keyboardObjectIndex, setKeyboardObjectIndex] = useState(-1)
   const [keyboardSelectionLabel, setKeyboardSelectionLabel] = useState('')
@@ -182,8 +183,7 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
         color: item.color,
       },
     })
-    touchPage()
-  }, [touchPage])
+  }, [])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -233,7 +233,10 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
         scroller.scrollTop += dy
         return scroller.scrollTop !== before
       },
-      onViewportChange: (nextZoom) => setZoom(nextZoom),
+      onViewportChange: (nextZoom) => {
+        setZoom(nextZoom)
+        setViewportRevision((value) => value + 1)
+      },
       getSettings: () => ({
         fingerDraw: latest.current.settings.fingerDraw,
         autoPage: latest.current.settings.autoPage,
@@ -265,7 +268,6 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
     engine.setPage(page.content, note.paper, metrics)
     engine.setFont(cssFont(settings))
     engine.setTool(tool)
-    engine.fitView()
   }, [note.id, page.id, paperStyle, paperColor, paperSpacing, metrics, settings.fontFamily])
 
   useEffect(() => {
@@ -318,6 +320,10 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
       item.h = Math.max(0.04, size.h / latest.current.note.pageHeight)
     }
     const after = serializePageContent(latest.current.page.content)
+    if (after === current.before) {
+      engineRef.current?.invalidate()
+      return
+    }
     engineRef.current?.commitExternal(current.before, after, 'text')
     engineRef.current?.invalidate()
     void savePage()
@@ -362,13 +368,14 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
   const selectionAction = (action: 'delete' | 'copy' | 'select-all' | 'rotate' | 'clear') => {
     const engine = engineRef.current
     if (!engine) return
-    if (action === 'delete') engine.deleteSelection()
-    else if (action === 'copy') engine.copySelection()
+    let changed = false
+    if (action === 'delete') changed = engine.deleteSelection()
+    else if (action === 'copy') changed = engine.copySelection()
     else if (action === 'select-all') engine.selectAll()
-    else if (action === 'rotate') engine.rotateSelection()
+    else if (action === 'rotate') changed = engine.rotateSelection()
     else engine.clearSelection()
     engine.renderNow()
-    touchPage()
+    if (changed && (action === 'delete' || action === 'rotate')) touchPage()
   }
 
   const renderSelectionCrop = (): HTMLCanvasElement | null => {

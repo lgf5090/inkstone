@@ -582,6 +582,7 @@ export function InknoteApp() {
         <span data-save-state={saveState} aria-live="polite" className="hidden shrink-0 text-[length:var(--text-11)] text-[var(--text-tertiary)] sm:inline">
           {saveStateLabel(saveState)}
         </span>
+        <span data-save-state={saveState} role="status" aria-label={saveStateLabel(saveState)} title={saveStateLabel(saveState)} className={cn('size-1.5 shrink-0 rounded-full sm:hidden', saveState === 'saved' ? 'bg-[var(--success)]' : saveState === 'error' ? 'bg-[var(--danger)]' : 'bg-[var(--text-tertiary)]')} />
         {markup && <Button size="sm" variant="secondary" onClick={() => setMarkup(false)}>{t('inknote.action.exit_markup')}</Button>}
         {note?.sourcePdf && !note.encrypted && <IconButton label={t('inknote.pdf.source_open')} size="sm" onClick={() => window.open(note.sourcePdf!.url, '_blank', 'noopener,noreferrer')}><FileText size={15}/></IconButton>}
         {note && (!compact || note.encrypted) && <IconButton label={t(note.encrypted ? (unlockedView ? 'inknote.lock.relock' : 'inknote.lock.unlock_view') : 'inknote.lock.action')} size="sm" onClick={() => note.encrypted ? (unlockedView ? void relock() : void unlockView()) : void lockNote()} disabled={lockBusy}>{note.encrypted ? <LockKeyhole size={15}/> : <Unlock size={15}/>}</IconButton>}
