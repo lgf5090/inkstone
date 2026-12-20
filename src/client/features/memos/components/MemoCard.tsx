@@ -207,7 +207,9 @@ export function MemoCard({
           <Checkbox
             checked={selection.selected}
             onChange={selection.onToggle}
-            ariaLabel={t('memos.batch.select', { id: memo.id })}
+            ariaLabel={t('memos.batch.select', {
+              title: memo.title.trim() || memo.snippet.trim() || memo.id.slice(0, 6),
+            })}
           />
         ) : null}
         <a

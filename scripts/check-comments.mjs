@@ -129,6 +129,7 @@ const allowed = new Map([
     "// ships its own bilingual HTML shell for anonymous readers.",
     "// The English catalog is split in two so neither object literal's inferred type exceeds the",
     "// declaration-emit serialization limit (TS7056); both halves are read as one catalog here.",
+    "// Chinese interface copy uses its own word for an entry and keeps \"Memos\" only as the product name.",
   ]],
   ["scripts/e2e.mjs", [
     "// The route counts the body while it streams, under a ceiling of 25 MiB plus a 512 KiB form",

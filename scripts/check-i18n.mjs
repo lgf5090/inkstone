@@ -533,6 +533,11 @@ for (const [key, value] of english) {
     if (placeholders(value) !== placeholders(chinese.get(key) ?? ''))
         failures.push(`placeholder mismatch: ${key}`);
 }
+// Chinese interface copy uses its own word for an entry and keeps "Memos" only as the product name.
+for (const [key, value] of chinese) {
+    if (key.startsWith('memos.') && /(?<![A-Za-z])memo(?!s(?![A-Za-z]))/i.test(value))
+        failures.push(`untranslated memo term in zh-CN message: ${key}`);
+}
 const englishOnlyPaths = [
     path.resolve('src'),
     path.resolve('scripts'),
