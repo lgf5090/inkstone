@@ -48,6 +48,7 @@ export const ZH_CN_CLOUDFLARE_DASHBOARD = {
   "cloudflare.dashboard.add_account": "去添加账号",
   "cloudflare.dashboard.no_accounts_hint": "先在「账号管理」里添加一个 Cloudflare 账户；仪表盘、DNS、Workers 和存储都从它取数。",
   "cloudflare.dashboard.query": "查询",
+  "cloudflare.dashboard.quota_synced_at": "更新于 {time}",
   "cloudflare.dashboard.recent_logs": "最近操作日志",
   "cloudflare.dashboard.resources.d1": "D1",
   "cloudflare.dashboard.resources.dns": "DNS 记录",

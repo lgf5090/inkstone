@@ -19,6 +19,8 @@ interface QuotaBody {
     plan: string
     resources: Array<{ resource: string; count: number; limit: number | null }>
   }>
+  syncedAt?: number | null
+  stale?: boolean
 }
 
 const mocks = vi.hoisted(() => ({ userId: '' }))
@@ -192,5 +194,71 @@ describe('the quota sync wave', () => {
     expect((await bed.app.request('/api/cloudflare/quota', {}, bed.env)).status).toBe(200)
     await new Promise((resolve) => setTimeout(resolve, 100))
     expect(calls).toBe(first)
+  })
+
+  it('stamps the last successful sync and keeps the Workers number when only the Pages dataset fails', async () => {
+    await seedAccount(bed, TEST_USER, { id: ACCOUNT_A, name: 'Alpha', token: 'ta', accountId: 'cf-a' })
+    stubCloudflare(async (url, init) => {
+      if (url.pathname.endsWith('/graphql')) {
+        const body = String(init?.body ?? '')
+        if (body.includes('CfPagesUsage')) return new Response('pages down', { status: 500 })
+        if (body.includes('CfWorkersUsage')) {
+          return Response.json({
+            data: {
+              viewer: {
+                accounts: [{ workersInvocationsAdaptive: [{ sum: { requests: 5400, errors: 1, subrequests: 0, cpuTimeUs: 0 } }] }],
+              },
+            },
+          })
+        }
+        return Response.json({
+          data: { viewer: { accounts: [{ total: [{ sum: { totalNeurons: 7 } }], byModel: [] }] } },
+        })
+      }
+      return Response.json({ success: true, errors: [], result: [] })
+    })
+
+    const response = await bed.app.request('/api/cloudflare/quota', {}, bed.env)
+    const body = await response.json() as QuotaBody
+    const alpha = body.accounts.find((account) => account.account_id === ACCOUNT_A)
+    // A failing Pages dataset degrades to Workers only instead of zeroing the whole number.
+    expect(alpha?.resources.find((resource) => resource.resource === 'workers_requests')?.count).toBe(5400)
+    expect(body.syncedAt).toBeTypeOf('number')
+    expect(body.stale).toBe(false)
+  })
+
+  it('keeps the stored count and reports stale when the Workers query fails', async () => {
+    await seedAccount(bed, TEST_USER, { id: ACCOUNT_A, name: 'Alpha', token: 'ta', accountId: 'cf-a' })
+    await bed.env.DB.prepare(
+      `INSERT INTO cloudflare_quota_usage (user_id, account_id, resource, date, count)
+       VALUES (?, ?, 'workers_requests', ?, 4200)`,
+    )
+      .bind(TEST_USER, ACCOUNT_A, utcDay())
+      .run()
+    stubCloudflare(async (url, init) => {
+      if (url.pathname.endsWith('/graphql')) {
+        const body = String(init?.body ?? '')
+        if (body.includes('CfWorkersUsage')) return new Response('boom', { status: 500 })
+        return Response.json({
+          data: { viewer: { accounts: [{ total: [{ sum: { totalNeurons: 3 } }], byModel: [] }] } },
+        })
+      }
+      return Response.json({ success: true, errors: [], result: [] })
+    })
+
+    const response = await bed.app.request('/api/cloudflare/quota', {}, bed.env)
+    const body = await response.json() as QuotaBody
+    expect(body.stale).toBe(true)
+    expect(body.syncedAt).toBeNull()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const row = await bed.env.DB.prepare(
+      `SELECT count FROM cloudflare_quota_usage
+        WHERE user_id = ? AND account_id = ? AND resource = 'workers_requests' AND date = ?`,
+    ).bind(TEST_USER, ACCOUNT_A, utcDay()).first<{ count: number }>()
+    expect(row?.count).toBe(4200)
+    const stamp = await bed.env.DB.prepare(
+      `SELECT value FROM cloudflare_setting WHERE user_id = ? AND key = 'quota_synced_at'`,
+    ).bind(TEST_USER).first<{ value: string }>()
+    expect(stamp).toBeNull()
   })
 })

@@ -17,6 +17,7 @@ import { cfErrorText } from '../api/client'
 import { getQuota } from '../api/dashboard'
 import { navigateToAddress } from '../../../lib/app-history'
 import { cloudflareScreenPath } from '../cloudflare-address'
+import { formatClockTime } from '../lib/format'
 import { useCfT } from '../i18n'
 import {
   QUOTA_RESOURCE_ORDER,
@@ -41,6 +42,10 @@ import { SubscriptionPanel } from './dashboard/SubscriptionPanel'
 
 type AccountSort = 'name' | 'name-desc' | 'usage-desc' | 'usage-asc'
 
+/** How many times a stale quota answer is re-fetched while the background Cloudflare sync lands. */
+const QUOTA_AUTO_RETRIES = 2
+const QUOTA_RETRY_MS = 3_000
+
 function formatCompact(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
   if (value >= 1_000) return `${Math.round(value / 1_000)}K`
@@ -54,9 +59,11 @@ function maxUsage(account: AccountQuotaView): number {
 export function DashboardScreen() {
   const tcf = useCfT()
   const [quota, setQuota] = useState<AccountQuotaView[] | null>(null)
+  const [syncedAt, setSyncedAt] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
+  const [autoRetries, setAutoRetries] = useState(0)
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<AccountSort>('name')
   const [detail, setDetail] = useState<AccountQuotaView | null>(null)
@@ -76,11 +83,21 @@ export function DashboardScreen() {
 
   useEffect(() => {
     let cancelled = false
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
     setLoading(true)
     setError(null)
     void getQuota()
       .then((body) => {
-        if (!cancelled) setQuota(body.accounts)
+        if (cancelled) return
+        setQuota(body.accounts)
+        setSyncedAt(body.syncedAt)
+        // The server answers from storage while Cloudflare refreshes behind the response; ask again
+        // shortly so the numbers the sync just produced actually reach the cards.
+        if (body.stale && autoRetries < QUOTA_AUTO_RETRIES) {
+          retryTimer = setTimeout(() => {
+            if (!cancelled) setAutoRetries((count) => count + 1)
+          }, QUOTA_RETRY_MS)
+        }
       })
       .catch((failure: unknown) => {
         if (!cancelled) setError(cfErrorText(failure))
@@ -90,8 +107,14 @@ export function DashboardScreen() {
       })
     return () => {
       cancelled = true
+      if (retryTimer) clearTimeout(retryTimer)
     }
-  }, [reload])
+  }, [reload, autoRetries])
+
+  function reloadQuota(): void {
+    setAutoRetries(0)
+    setReload((value) => value + 1)
+  }
 
   const accounts = quota ?? []
   const noAccounts = !loading && !error && quota !== null && accounts.length === 0
@@ -182,7 +205,7 @@ export function DashboardScreen() {
         )}
         bodyClassName="space-y-3"
       >
-        {error ? <PanelError message={error} onRetry={() => setReload((value) => value + 1)} /> : null}
+        {error ? <PanelError message={error} onRetry={reloadQuota} /> : null}
         {loading && quota === null ? (
           <LoadingBlock />
         ) : withResources.length === 0 ? (
@@ -222,6 +245,11 @@ export function DashboardScreen() {
                 <Badge>
                   {tcf('cloudflare.compact_card.browser_render')} {tcf('cloudflare.browser_render.format_seconds', { s: formatCompact(totals.browser) })}
                 </Badge>
+              ) : null}
+              {syncedAt !== null ? (
+                <span className="ml-auto text-[length:var(--text-11)] tabular-nums text-[var(--text-tertiary)]">
+                  {tcf('cloudflare.dashboard.quota_synced_at', { time: formatClockTime(syncedAt) })}
+                </span>
               ) : null}
             </div>
 

@@ -17,7 +17,7 @@ import {
   upstreamApiError,
   type CloudflareAuth,
 } from './cf-api'
-import { utcDay, utcDayStart } from './usage'
+import { getWorkersUsageToday, utcDay } from './usage'
 
 export interface DashboardZone {
   id: string
@@ -78,12 +78,6 @@ export interface UsageQuery {
   variables: Record<string, string>
 }
 
-interface WorkersRequestsData {
-  viewer?: {
-    accounts?: Array<{ workersInvocationsAdaptive?: Array<{ sum?: { requests?: number } }> }>
-  }
-}
-
 interface KvReadsData {
   viewer?: {
     accounts?: Array<{
@@ -111,23 +105,6 @@ interface R2StorageData {
         max?: { payloadSize?: number }
       }>
     }>
-  }
-}
-
-export function workersRequestsQuery(cfAccountId: string, now = new Date()): UsageQuery {
-  return {
-    query: `query CfWorkersRequestsToday($accountTag: String!, $start: Time!, $end: Time!) {
-      viewer { accounts(filter: {accountTag: $accountTag}) {
-        workersInvocationsAdaptive(filter: { datetime_geq: $start, datetime_lt: $end }, limit: 10000) {
-          sum { requests }
-        }
-      } }
-    }`,
-    variables: {
-      accountTag: cfAccountId,
-      start: utcDayStart(now),
-      end: now.toISOString(),
-    },
   }
 }
 
@@ -173,11 +150,6 @@ export function r2StorageQuery(cfAccountId: string, now = new Date()): UsageQuer
   }
 }
 
-export function parseWorkersRequests(data: WorkersRequestsData): number {
-  return (data.viewer?.accounts?.[0]?.workersInvocationsAdaptive ?? [])
-    .reduce((sum, group) => sum + (group.sum?.requests ?? 0), 0)
-}
-
 /** Reads only count against the KV allowance; writes have their own line and are not summed here. */
 export function parseKvReads(data: KvReadsData): number {
   return (data.viewer?.accounts?.[0]?.kvOperationsAdaptiveGroups ?? [])
@@ -207,13 +179,19 @@ export function parseR2Storage(data: R2StorageData): number {
   return total
 }
 
+/**
+ * The dashboard's "requests today" number uses the same definition as the quota sync
+ * (`getWorkersUsageToday`: Workers plus Pages Functions), so the two cards can never disagree about
+ * the same account on the same day. A failed query throws so the caller's `attempt` records "no number".
+ */
 export async function fetchWorkersRequestsToday(
   auth: CloudflareAuth,
   cfAccountId: string,
   now = new Date(),
 ): Promise<number> {
-  const query = workersRequestsQuery(cfAccountId, now)
-  return parseWorkersRequests(await cfGraphQL<WorkersRequestsData>(auth, query.query, query.variables))
+  const usage = await getWorkersUsageToday(auth, cfAccountId, now)
+  if (!usage) throw new Error('Workers usage query failed')
+  return usage.requests
 }
 
 export async function fetchKvReadsToday(

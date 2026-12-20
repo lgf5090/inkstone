@@ -127,9 +127,14 @@ describe('the dashboard resources endpoint', () => {
       if (path.endsWith('/graphql')) {
         const body = graphqlBody(init)
         graphqlCalls.push(body)
-        if (body.query.includes('CfWorkersRequestsToday')) {
+        if (body.query.includes('CfWorkersUsage')) {
           return Response.json({ data: { viewer: { accounts: [{
             workersInvocationsAdaptive: [{ sum: { requests: 120 } }],
+          }] } } })
+        }
+        if (body.query.includes('CfPagesUsage')) {
+          return Response.json({ data: { viewer: { accounts: [{
+            pagesFunctionsInvocationsAdaptiveGroups: [],
           }] } } })
         }
         if (body.query.includes('CfKvReadsToday')) {
@@ -200,15 +205,16 @@ describe('the dashboard resources endpoint', () => {
     })
     expect(dnsCalls).toBe(1)
 
-    expect(graphqlCalls).toHaveLength(4)
-    const workers = graphqlCalls.find((call) => call.query.includes('CfWorkersRequestsToday'))
+    expect(graphqlCalls).toHaveLength(5)
+    const workers = graphqlCalls.find((call) => call.query.includes('CfWorkersUsage'))
     expect(workers).toBeDefined()
     expect(workers?.variables.accountTag).toBe(CF_ACCOUNT)
     expect(workers?.query).toContain('workersInvocationsAdaptive')
-    expect(workers?.query).toContain('datetime_geq: $start')
-    expect(Date.parse(workers?.variables.start ?? '')).toBeLessThanOrEqual(
-      Date.parse(workers?.variables.end ?? ''),
+    expect(workers?.query).toContain('datetime_geq: $datetimeStart')
+    expect(Date.parse(workers?.variables.datetimeStart ?? '')).toBeLessThanOrEqual(
+      Date.parse(workers?.variables.datetimeEnd ?? ''),
     )
+    expect(graphqlCalls.some((call) => call.query.includes('CfPagesUsage'))).toBe(true)
   })
 
   it('answers 404 for another reader’s account and 400 when the Cloudflare account id is missing', async () => {

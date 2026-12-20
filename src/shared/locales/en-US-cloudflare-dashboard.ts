@@ -48,6 +48,7 @@ export const EN_US_CLOUDFLARE_DASHBOARD = {
   "cloudflare.dashboard.add_account": "Add an account",
   "cloudflare.dashboard.no_accounts_hint": "Add a Cloudflare account under Accounts first — the dashboard, DNS, Workers and storage all read from it.",
   "cloudflare.dashboard.query": "Query",
+  "cloudflare.dashboard.quota_synced_at": "Updated {time}",
   "cloudflare.dashboard.recent_logs": "Recent Activity Logs",
   "cloudflare.dashboard.resources.d1": "D1",
   "cloudflare.dashboard.resources.dns": "DNS records",

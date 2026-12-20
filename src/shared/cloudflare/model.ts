@@ -74,6 +74,10 @@ export interface AccountQuotaView {
 
 export interface CloudflareQuotaResponse {
   accounts: AccountQuotaView[]
+  /** Epoch ms of the last completed Cloudflare sync today, or null when today has none. */
+  syncedAt: number | null
+  /** True when the numbers came from storage and a background refresh may still replace them. */
+  stale: boolean
 }
 
 export type AuditStatus = 'success' | 'error'

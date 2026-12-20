@@ -22,6 +22,10 @@ export interface WorkerSummary {
   accountId: string
   accountName: string
   requests: number
+  /** Workers requests alone; `requests` also counts Pages Functions. */
+  workers: number
+  /** Pages Functions requests, or null when that dataset could not be read. */
+  pages: number | null
   errors: number
   subrequests: number
   cpuTimeMs: number
@@ -33,6 +37,8 @@ export interface WorkerUsage {
   accountId: string
   accountName: string
   requests: number
+  workers: number
+  pages: number | null
   errors: number
   subrequests: number
   cpuTimeMs: number

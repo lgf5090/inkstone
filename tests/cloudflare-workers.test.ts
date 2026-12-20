@@ -44,6 +44,8 @@ interface SummaryRow {
   accountId: string
   accountName: string
   requests: number
+  workers: number
+  pages: number | null
   errors: number
   cpuTimeMs: number
   workerCount: number
@@ -183,14 +185,22 @@ describe('summary and usage', () => {
     let graphqlAccount = ''
     stubApi(({ method, path, body }) => {
       if (path === '/graphql') {
-        const payload = body as { variables?: { accountTag?: string } }
+        const payload = body as { query?: string; variables?: { accountTag?: string } }
         graphqlAccount = payload.variables?.accountTag ?? ''
+        if (payload.query?.includes('CfPagesUsage')) {
+          return Response.json({
+            data: {
+              viewer: {
+                accounts: [{ pagesFunctionsInvocationsAdaptiveGroups: [{ sum: { requests: 10, errors: 1 } }] }],
+              },
+            },
+          })
+        }
         return Response.json({
           data: {
             viewer: {
               accounts: [{
-                workers: [{ sum: { requests: 100, errors: 5, subrequests: 20, cpuTimeUs: 2000 } }],
-                pages: [{ sum: { requests: 10, errors: 1 } }],
+                workersInvocationsAdaptive: [{ sum: { requests: 100, errors: 5, subrequests: 20, cpuTimeUs: 2000 } }],
               }],
             },
           },
@@ -210,6 +220,8 @@ describe('summary and usage', () => {
       accountId: ACCOUNT_A,
       accountName: 'Alpha',
       requests: 110,
+      workers: 100,
+      pages: 10,
       errors: 6,
       subrequests: 20,
       cpuTimeMs: 2,

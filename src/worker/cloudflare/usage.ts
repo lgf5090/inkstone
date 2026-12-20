@@ -1,16 +1,21 @@
 /**
  * Today's usage, read from Cloudflare's analytics rather than guessed from request counts.
  *
- * Both queries are the reference module's own: Workers/Pagess invocations and AI neurons, filtered to
- * one Cloudflare account and the current UTC day. The screens treat a failed query as "no number",
- * which is why the workers query answers zeros on failure while the AI query throws — the AI tab has
- * somewhere to show the failure, the resource cards only have a number slot.
+ * Workers and Pages Functions are two separate datasets, so each is queried on its own: one failing
+ * must not zero the other. A failed Workers query answers `null` ("no number") rather than zero, so a
+ * stale stored counter is kept instead of being overwritten by a fake zero; the single exception is
+ * the Pages dataset, which degrades to `pages: null` because the Workers number is still valid. The
+ * AI query still throws — the AI tab has somewhere to show the failure.
  */
 import type { CloudflareAuth } from './cf-api'
 import { cfGraphQL } from './cf-api'
 
 export interface WorkersUsage {
+  /** Workers requests plus Pages Functions requests: what the shared 100k daily allowance counts. */
   requests: number
+  workers: number
+  /** Null when the Pages Functions dataset could not be read; `requests` then covers Workers only. */
+  pages: number | null
   errors: number
   subrequests: number
   cpuTimeMs: number
@@ -21,6 +26,33 @@ export interface AiUsage {
   models: Array<{ modelId: string; neurons: number; requests: number }>
 }
 
+interface WorkersRecord {
+  sum?: { requests?: number; errors?: number; subrequests?: number; cpuTimeUs?: number }
+}
+
+interface PagesRecord {
+  sum?: { requests?: number; errors?: number }
+}
+
+const WORKERS_USAGE_QUERY = `query CfWorkersUsage($accountTag: string!, $datetimeStart: Time!, $datetimeEnd: Time!) {
+  viewer {
+    accounts(filter: {accountTag: $accountTag}) {
+      workersInvocationsAdaptive(
+        filter: { datetime_geq: $datetimeStart, datetime_leq: $datetimeEnd }
+        limit: 10000
+      ) { sum { requests errors subrequests cpuTimeUs } }
+    }
+  }
+}`
+
+const PAGES_USAGE_QUERY = `query CfPagesUsage($accountTag: string!, $todayDate: Date!) {
+  viewer {
+    accounts(filter: {accountTag: $accountTag}) {
+      pagesFunctionsInvocationsAdaptiveGroups(filter: { date: $todayDate }, limit: 1) { sum { requests errors } }
+    }
+  }
+}`
+
 export function utcDayStart(now = new Date()): string {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString()
 }
@@ -29,59 +61,57 @@ export function utcDay(now = new Date()): string {
   return now.toISOString().slice(0, 10)
 }
 
-export async function getWorkersUsageToday(auth: CloudflareAuth, cfAccountId: string | null): Promise<WorkersUsage> {
-  if (!cfAccountId) return { requests: 0, errors: 0, subrequests: 0, cpuTimeMs: 0 }
-  const now = new Date()
-  try {
-    const data = await cfGraphQL<{
-      viewer?: {
-        accounts?: Array<{
-          workers?: Array<{ sum?: { requests?: number; errors?: number; subrequests?: number; cpuTimeUs?: number } }>
-          pages?: Array<{ sum?: { requests?: number; errors?: number } }>
-        }>
-      }
-    }>(
+export async function getWorkersUsageToday(
+  auth: CloudflareAuth,
+  cfAccountId: string | null,
+  now = new Date(),
+): Promise<WorkersUsage | null> {
+  if (!cfAccountId) return { requests: 0, workers: 0, pages: 0, errors: 0, subrequests: 0, cpuTimeMs: 0 }
+  const [workersResult, pagesResult] = await Promise.allSettled([
+    cfGraphQL<{ viewer?: { accounts?: Array<{ workersInvocationsAdaptive?: WorkersRecord[] }> } }>(
       auth,
-      `query CfWorkersUsage($accountTag: string!, $datetimeStart: Time!, $datetimeEnd: Time!, $todayDate: Date!) {
-        viewer {
-          accounts(filter: {accountTag: $accountTag}) {
-            workers: workersInvocationsAdaptive(
-              filter: { datetime_geq: $datetimeStart, datetime_leq: $datetimeEnd }
-              limit: 10000
-            ) { sum { requests errors subrequests cpuTimeUs } }
-            pages: pagesFunctionsInvocationsAdaptiveGroups(
-              filter: { date: $todayDate }
-              limit: 1
-            ) { sum { requests errors } }
-          }
-        }
-      }`,
-      {
-        accountTag: cfAccountId,
-        datetimeStart: utcDayStart(now),
-        datetimeEnd: now.toISOString(),
-        todayDate: utcDay(now),
-      },
-    )
-    const account = data.viewer?.accounts?.[0]
-    let requests = 0
-    let errors = 0
-    let subrequests = 0
-    let cpuUs = 0
-    for (const record of account?.workers ?? []) {
-      requests += record.sum?.requests ?? 0
-      errors += record.sum?.errors ?? 0
-      subrequests += record.sum?.subrequests ?? 0
-      cpuUs += record.sum?.cpuTimeUs ?? 0
-    }
-    for (const record of account?.pages ?? []) {
-      requests += record.sum?.requests ?? 0
+      WORKERS_USAGE_QUERY,
+      { accountTag: cfAccountId, datetimeStart: utcDayStart(now), datetimeEnd: now.toISOString() },
+    ),
+    cfGraphQL<{ viewer?: { accounts?: Array<{ pagesFunctionsInvocationsAdaptiveGroups?: PagesRecord[] }> } }>(
+      auth,
+      PAGES_USAGE_QUERY,
+      { accountTag: cfAccountId, todayDate: utcDay(now) },
+    ),
+  ])
+  if (workersResult.status === 'rejected') {
+    console.warn('[inkstone] Workers usage query failed:', (workersResult.reason as Error)?.message)
+    return null
+  }
+  let workers = 0
+  let errors = 0
+  let subrequests = 0
+  let cpuUs = 0
+  for (const record of workersResult.value.viewer?.accounts?.[0]?.workersInvocationsAdaptive ?? []) {
+    workers += record.sum?.requests ?? 0
+    errors += record.sum?.errors ?? 0
+    subrequests += record.sum?.subrequests ?? 0
+    cpuUs += record.sum?.cpuTimeUs ?? 0
+  }
+  let pages: number | null = 0
+  if (pagesResult.status === 'fulfilled') {
+    let pageRequests = 0
+    for (const record of pagesResult.value.viewer?.accounts?.[0]?.pagesFunctionsInvocationsAdaptiveGroups ?? []) {
+      pageRequests += record.sum?.requests ?? 0
       errors += record.sum?.errors ?? 0
     }
-    return { requests, errors, subrequests, cpuTimeMs: Math.round(cpuUs / 1000) }
-  } catch (error) {
-    console.warn('[inkstone] Workers usage query failed:', (error as Error)?.message)
-    return { requests: 0, errors: 0, subrequests: 0, cpuTimeMs: 0 }
+    pages = pageRequests
+  } else {
+    console.warn('[inkstone] Pages Functions usage query failed:', (pagesResult.reason as Error)?.message)
+    pages = null
+  }
+  return {
+    requests: workers + (pages ?? 0),
+    workers,
+    pages,
+    errors,
+    subrequests,
+    cpuTimeMs: Math.round(cpuUs / 1000),
   }
 }
 

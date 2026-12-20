@@ -196,9 +196,9 @@ export async function workerSummary(env: Env, userId: string): Promise<WorkerSum
       cfFetch<{ result?: unknown[] }>(auth, `/accounts/${encodeURIComponent(cfId)}/workers/scripts`),
       cfFetch<{ result?: unknown[] }>(auth, `/accounts/${encodeURIComponent(cfId)}/pages/projects`),
     ])
-    const numbers = usage.status === 'fulfilled'
+    const numbers: WorkersUsage = usage.status === 'fulfilled' && usage.value
       ? usage.value
-      : { requests: 0, errors: 0, subrequests: 0, cpuTimeMs: 0 }
+      : { requests: 0, workers: 0, pages: 0, errors: 0, subrequests: 0, cpuTimeMs: 0 }
     return {
       accountId: row.id,
       accountName: row.name,
@@ -213,14 +213,14 @@ export async function workerSummary(env: Env, userId: string): Promise<WorkerSum
 export async function workersUsage(env: Env, userId: string): Promise<WorkerUsageRow[]> {
   const accounts = (await loadActiveAccounts(env, userId))
     .filter(({ row }) => accountHasFeature(row, 'workers'))
-  const results = await Promise.allSettled(accounts.map(async ({ row, auth }) => ({
-    accountId: row.id,
-    accountName: row.name,
-    ...await getWorkersUsageToday(auth, row.cf_account_id),
-  })))
+  const results = await Promise.allSettled(accounts.map(async ({ row, auth }) => {
+    const usage = await getWorkersUsageToday(auth, row.cf_account_id)
+    return usage ? { accountId: row.id, accountName: row.name, ...usage } : null
+  }))
   return results
-    .filter((result): result is PromiseFulfilledResult<WorkerUsageRow> => result.status === 'fulfilled')
+    .filter((result): result is PromiseFulfilledResult<WorkerUsageRow | null> => result.status === 'fulfilled')
     .map((result) => result.value)
+    .filter((row): row is WorkerUsageRow => row !== null)
 }
 
 export interface MultipartPart {

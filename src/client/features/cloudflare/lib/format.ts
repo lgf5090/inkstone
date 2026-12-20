@@ -50,6 +50,12 @@ export function formatDateTime(timestamp: number | null | undefined): string {
   }).format(new Date(timestamp))
 }
 
+/** Hour and minute only, for "updated at" stamps next to live numbers. */
+export function formatClockTime(timestamp: number | null | undefined): string {
+  if (!timestamp) return '—'
+  return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date(timestamp))
+}
+
 /** Relative time for a log or a conversation; falls back to the absolute date after a week. */
 export function formatRelative(timestamp: number, now = Date.now()): string {
   const delta = now - timestamp
