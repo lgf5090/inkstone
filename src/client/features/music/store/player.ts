@@ -273,20 +273,20 @@ function fetchRadioTracks(radio: MusicRadioState, currentProviderId: string | un
   return nextFmTracks(radio.mode)
 }
 
-function readPlayerSnapshot(): PersistedPlayer | null {
+function readPlayerSnapshot(fallbackMode: MusicPlayMode): PersistedPlayer | null {
   if (typeof localStorage === 'undefined') return null
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<PersistedPlayer>
-    if (!parsed || typeof parsed !== 'object' || !Array.isArray((parsed.queue as MusicQueue | undefined)?.tracks)) {
-      return null
-    }
+    if (!parsed || typeof parsed !== 'object') return null
+    const queue = restoreQueue(parsed.queue, fallbackMode)
+    if (queue.tracks.length === 0) return null
     const radio = sanitizeRadio(parsed.radio)
     return {
       version: 1,
-      queue: parsed.queue as MusicQueue,
-      positionMs: typeof parsed.positionMs === 'number' ? parsed.positionMs : 0,
+      queue,
+      positionMs: typeof parsed.positionMs === 'number' && Number.isFinite(parsed.positionMs) ? parsed.positionMs : 0,
       ...(radio ? { radio } : {}),
     }
   } catch {
@@ -1380,7 +1380,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       musicAudioEngine.setVolume(local.volume)
       musicAudioEngine.setMuted(local.muted)
       musicAudioEngine.setRate(local.rate)
-      const snapshot = readPlayerSnapshot()
+      const snapshot = readPlayerSnapshot(local.mode)
       if (!snapshot) {
         set({
           queue: emptyQueue(local.mode),
@@ -1395,7 +1395,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         })
         return false
       }
-      const queue = restoreQueue(snapshot.queue, local.mode)
+      const queue = snapshot.queue
       const track = currentTrack(queue)
       const duration = track?.durationMs ?? 0
       const position = duration > 0 ? clamp(snapshot.positionMs, 0, duration) : Math.max(0, snapshot.positionMs)

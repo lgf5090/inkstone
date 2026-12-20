@@ -650,6 +650,39 @@ describe('music player store', () => {
     expect(engineMock.play).not.toHaveBeenCalled()
     expect(useMusicSettings.getState().local.mode).toBe('repeat')
   })
+
+  it('sanitizes a corrupted persisted snapshot instead of trusting its shape', () => {
+    localStorage.setItem(playerStorageKey, JSON.stringify({
+      version: 1,
+      queue: {
+        tracks: [tracks[0], null, 7, { id: '' }, { id: 'x' }],
+        index: 99,
+        mode: 'sideways',
+        original: 'nope',
+      },
+      positionMs: 3_000,
+    }))
+
+    expect(useMusicPlayer.getState().restore()).toBe(true)
+    const state = useMusicPlayer.getState()
+    expect(state.queue.tracks.map((entry) => entry.id)).toEqual(['a'])
+    expect(state.queue.index).toBe(0)
+    expect(state.queue.mode).toBe(useMusicSettings.getState().local.mode)
+    expect(state.queue.original).toBeNull()
+    expect(state.positionMs).toBe(3_000)
+  })
+
+  it('drops a persisted snapshot whose queue holds no readable track', () => {
+    localStorage.setItem(playerStorageKey, JSON.stringify({
+      version: 1,
+      queue: { tracks: [null, 'junk'], index: 4, mode: 'shuffle' },
+      positionMs: -50,
+    }))
+
+    expect(useMusicPlayer.getState().restore()).toBe(false)
+    expect(useMusicPlayer.getState().queue.tracks).toEqual([])
+    expect(useMusicPlayer.getState().positionMs).toBe(0)
+  })
 })
 
 describe('music settings store', () => {
