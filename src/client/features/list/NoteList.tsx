@@ -30,6 +30,7 @@ import { writeNoteDrag } from '../../lib/note-drag';
 import { isVirtualFolderId, virtualFolderLabel } from '../../lib/calendar-tree';
 import { openNoteFloatingWindow } from './note-floating-window';
 import { FolderPicker } from '../folders/FolderPicker';
+import { useLongPress } from '../workspace/context-menu/use-long-press';
 import { useLintNoteMenuItems } from '../linter/useLintMenuItems';
 import { noteLockMenuItems } from '../notes/note-lock-menu';
 import { offlineNoteMenuItems } from '../notes/offline-notes';
@@ -521,6 +522,10 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
         await publishNoteToBlog(note.id, publish);
     };
     const menu = useContextMenu();
+    const longPress = useLongPress((point) => {
+        setMenuOpen(false);
+        menu.openAt(point);
+    });
     const lintItems = useLintNoteMenuItems(note.id);
     const menuButtonRef = useRef<HTMLButtonElement>(null);
     const [menuOpen, setMenuOpen] = useState(false);
@@ -614,7 +619,7 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
                 separatorBefore: true,
                 onSelect: () => void openNote(note.id, { pane: 'secondary' }),
             } satisfies MenuItem] : []),
-            ...(breakpoint === 'mobile' ? [{
+            ...(breakpoint !== 'desktop' ? [{
                 id: 'multi-select',
                 label: t("notes.add_to_selection"),
                 icon: <CheckSquare2 size={13}/>,
@@ -626,7 +631,6 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
                 id: 'pin',
                 label: note.isPinned ? t("notes.unpin") : t("notes.pin"),
                 icon: note.isPinned ? <PinOff size={13}/> : <Pin size={13}/>,
-                separatorBefore: breakpoint !== 'desktop' && breakpoint !== 'mobile',
                 onSelect: () => void patchNote(note.id, { isPinned: !note.isPinned }),
             },
             {
@@ -703,9 +707,11 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
         ? 36
         : 40 + (!locked && note.excerpt ? 39 : 0) + (!locked && note.tags.length ? 22 : 0);
     return (<>
-      <div id={`note-option-${note.id}`} role="option" aria-selected={active || selected} aria-posinset={position} aria-setsize={total} tabIndex={-1} data-note-id={note.id} draggable style={{ contentVisibility: 'auto', containIntrinsicSize: `auto ${intrinsicHeight}px` }} onDragStart={(e) => {
+      <div id={`note-option-${note.id}`} role="option" aria-selected={active || selected} aria-posinset={position} aria-setsize={total} tabIndex={-1} data-note-id={note.id} draggable {...longPress.handlers} style={{ contentVisibility: 'auto', containIntrinsicSize: `auto ${intrinsicHeight}px` }} onDragStart={(e) => {
             writeNoteDrag(e, selectedIds.length > 1 && selectedIds.includes(note.id) ? selectedIds : [note.id]);
         }} onClick={(event) => {
+            if (longPress.justLongPressed())
+                return;
             if (event.altKey && breakpoint === 'desktop') {
                 event.preventDefault();
                 void openNote(note.id, { pane: 'secondary' });
@@ -722,9 +728,13 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
             }
             void openNote(note.id);
         }} onContextMenu={(event) => {
+            // A desktop browser answers a held touch with its own contextmenu event too; the row
+            // that already opened its menu at the finger must not be asked to open it a second time.
+            if (longPress.justLongPressed())
+                return;
             setMenuOpen(false);
             menu.onContextMenu(event);
-        }} className={cn('motion-note-row group relative cursor-default rounded-[var(--r-md)] border border-transparent px-2.5 pr-11 transition-[background-color,border-color,box-shadow,transform] duration-[var(--dur-fast)] md:pr-[68px]', density === 'compact' ? 'py-[7px]' : 'py-2.5', selectionHighlighted
+        }} className={cn('motion-note-row group relative cursor-default rounded-[var(--r-md)] border border-transparent px-2.5 transition-[background-color,border-color,box-shadow,transform] duration-[var(--dur-fast)]', breakpoint === 'desktop' ? 'pr-[68px]' : 'pr-11', density === 'compact' ? 'py-[7px]' : 'py-2.5', selectionHighlighted
             ? 'bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]/40'
             : active
                 ? 'border-[var(--border-default)] bg-[var(--bg-surface)] shadow-[var(--shadow-sm)]'
@@ -792,7 +802,7 @@ const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, pos
               </IconButton>
             </Tooltip>
           </div>)}
-        {breakpoint === 'mobile' && (<Tooltip label={t("common.more_actions")} side="left">
+        {breakpoint !== 'desktop' && (<Tooltip label={t("common.more_actions")} side="left">
             <IconButton ref={menuButtonRef} label={t("common.more_actions")} size="sm" onClick={(event) => {
                   event.stopPropagation();
                   menu.close();

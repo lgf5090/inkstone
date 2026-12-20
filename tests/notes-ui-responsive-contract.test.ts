@@ -73,4 +73,16 @@ describe('notes app responsive UI contracts', () => {
     expect(css).toContain('body:has([aria-modal="true"]) [data-hover-card]')
     expect(css).toContain('visibility: hidden')
   })
+
+  it('gives tablet and mobile note rows a visible actions trigger and a long-press menu', () => {
+    const list = read('src/client/features/list/NoteList.tsx')
+    // Desktop keeps hover quick actions; every narrower breakpoint shows the "more" button and can
+    // open the same menu with a held press, since touch tablets have neither hover nor right-click.
+    expect(list).toContain("{breakpoint !== 'desktop' && (<Tooltip label={t(\"common.more_actions\")} side=\"left\">")
+    expect(list).toContain('const longPress = useLongPress((point) => {')
+    expect(list).toContain('menu.openAt(point);')
+    expect(list).toContain('...longPress.handlers')
+    expect(list).not.toContain('md:pr-[68px]')
+    expect(list).toContain("breakpoint === 'desktop' ? 'pr-[68px]' : 'pr-11'")
+  })
 })
