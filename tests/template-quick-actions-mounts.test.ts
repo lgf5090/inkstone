@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 const ROOT = resolve(__dirname, '..')
 const NOTE_LIST = readFileSync(resolve(ROOT, 'src/client/features/list/NoteList.tsx'), 'utf8')
-const SIDEBAR = readFileSync(resolve(ROOT, 'src/client/features/sidebar/Sidebar.tsx'), 'utf8')
+const SIDEBAR = readFileSync(resolve(ROOT, 'src/client/features/sidebar/FolderSection.tsx'), 'utf8')
 const QUICK_ACTIONS = readFileSync(resolve(ROOT, 'src/client/features/templates/quick-actions.tsx'), 'utf8')
 
 function countLinesWhere(source: string, predicate: (line: string) => boolean): number {
