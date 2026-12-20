@@ -9155,6 +9155,9 @@ const allowed = new Map([
     "// The player is every app's transport, so it is also where an assistant turn's playback effect is",
     "// carried out. Mounted here rather than in MusicApp: a turn that asks for music while the reader is",
     "// reading a note has to be heard, and that frame never mounted MusicApp at all.",
+    "// The three time-driven pieces subscribe to positionMs inside themselves. Keeping that 4 Hz selector",
+    "// out of FloatingMusicPlayer means a timeupdate only repaints the ring, the two lyric lines and the",
+    "// progress slider, and nothing re-renders at all while the player is hidden on the music address.",
   ]],
   ["src/client/features/music/components/FullLyrics.tsx", [
     "// The cover tint belongs to the open layer. Closing it restores the design tokens for whatever",

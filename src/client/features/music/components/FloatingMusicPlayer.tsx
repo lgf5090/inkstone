@@ -41,7 +41,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react'
-import { findActiveLineIndex } from '@shared/music/lyrics'
+import { findActiveLineIndex, type LyricLine } from '@shared/music/lyrics'
 import { formatDuration, musicArtistNames } from '@shared/music/format'
 import { MUSIC_PLAY_MODES } from '@shared/music/model'
 import { navigateToPath, usePathname } from '../../../lib/app-history'
@@ -133,6 +133,77 @@ function clampPosition(point: Point, width: number, height: number): Point {
   }
 }
 
+// The three time-driven pieces subscribe to positionMs inside themselves. Keeping that 4 Hz selector
+// out of FloatingMusicPlayer means a timeupdate only repaints the ring, the two lyric lines and the
+// progress slider, and nothing re-renders at all while the player is hidden on the music address.
+
+function FloatingRing({ total }: { total: number }): ReactElement {
+  const positionMs = useMusicPlayer((state) => state.positionMs)
+  const progress = total > 0 ? Math.min(1, Math.max(0, positionMs / total)) : 0
+  return (
+    <svg className="music-floating__ring" viewBox="0 0 64 64" aria-hidden="true">
+      <circle cx="32" cy="32" r={RING_RADIUS} fill="none" stroke="var(--border-default)" strokeWidth="2.5" />
+      <circle
+        cx="32"
+        cy="32"
+        r={RING_RADIUS}
+        fill="none"
+        stroke="var(--accent)"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeDasharray={RING_LENGTH}
+        strokeDashoffset={RING_LENGTH * (1 - progress)}
+        transform="rotate(-90 32 32)"
+      />
+    </svg>
+  )
+}
+
+function FloatingLyrics({ lines }: { lines: readonly LyricLine[] }): ReactElement {
+  const positionMs = useMusicPlayer((state) => state.positionMs)
+  const activeIndex = Math.max(0, findActiveLineIndex(lines, positionMs))
+  const lyricLines = lines.slice(activeIndex, activeIndex + 2)
+  return (
+    <div className="music-floating__lyrics" aria-live="off">
+      {lyricLines.length > 0
+        ? lyricLines.map((line, index) => (
+            <p key={`${line.startTime}-${index}`} className={index === 0 ? 'music-floating__lyric music-floating__lyric--active' : 'music-floating__lyric'}>
+              {line.fullText}
+              {line.translation && <span className="music-floating__translation">{line.translation}</span>}
+            </p>
+          ))
+        : (
+            <p className="music-floating__lyric music-floating__lyric--muted">
+              {musicText('music.lyrics.empty')}
+            </p>
+          )}
+    </div>
+  )
+}
+
+function FloatingProgress({ total }: { total: number }): ReactElement {
+  const positionMs = useMusicPlayer((state) => state.positionMs)
+  const seek = useMusicPlayer((state) => state.seek)
+  return (
+    <div className="music-floating__progress">
+      <Slider
+        label={musicText('music.playbar.progress')}
+        value={Math.min(positionMs, Math.max(1, total))}
+        min={0}
+        max={Math.max(1, total)}
+        step={1000}
+        immediate
+        className="music-floating__slider"
+        onChange={(value) => seek(value)}
+      />
+      <div className="music-floating__times">
+        <span>{formatDuration(positionMs)}</span>
+        <span>{formatDuration(total)}</span>
+      </div>
+    </div>
+  )
+}
+
 export function FloatingMusicPlayer(): ReactElement | null {
   // The player is every app's transport, so it is also where an assistant turn's playback effect is
   // carried out. Mounted here rather than in MusicApp: a turn that asks for music while the reader is
@@ -146,7 +217,6 @@ export function FloatingMusicPlayer(): ReactElement | null {
   const status = useMusicPlayer((state) => state.status)
   const awaitingGesture = useMusicPlayer((state) => state.awaitingGesture)
   const listeningRole = useMusicListening((state) => state.role)
-  const positionMs = useMusicPlayer((state) => state.positionMs)
   const durationMs = useMusicPlayer((state) => state.durationMs)
   const volume = useMusicPlayer((state) => state.volume)
   const muted = useMusicPlayer((state) => state.muted)
@@ -234,9 +304,6 @@ export function FloatingMusicPlayer(): ReactElement | null {
   const loading = status === 'loading'
   const favorite = Boolean(favoriteEntry)
   const total = durationMs > 0 ? durationMs : current.durationMs
-  const activeIndex = findActiveLineIndex(lyric.lines, positionMs)
-  const lyricLines = lyric.lines.slice(Math.max(0, activeIndex), Math.max(0, activeIndex) + 2)
-  const progress = total > 0 ? Math.min(1, Math.max(0, positionMs / total)) : 0
   const normalizedQueueFilter = queueFilter.trim().toLowerCase()
   const filteredQueue = normalizedQueueFilter
     ? queueTracks.filter((track) => `${track.title} ${musicArtistNames(track)}`.toLowerCase().includes(normalizedQueueFilter))
@@ -306,7 +373,8 @@ export function FloatingMusicPlayer(): ReactElement | null {
   }
 
   const seekBy = (deltaMs: number): void => {
-    seek(Math.max(0, Math.min(total, positionMs + deltaMs)))
+    const currentPosition = useMusicPlayer.getState().positionMs
+    seek(Math.max(0, Math.min(total, currentPosition + deltaMs)))
   }
 
   const cycleMode = (): void => {
@@ -352,21 +420,7 @@ export function FloatingMusicPlayer(): ReactElement | null {
             onPointerDown={(event) => beginDrag(event, true)}
             {...dragHandlers}
           >
-            <svg className="music-floating__ring" viewBox="0 0 64 64" aria-hidden="true">
-              <circle cx="32" cy="32" r={RING_RADIUS} fill="none" stroke="var(--border-default)" strokeWidth="2.5" />
-              <circle
-                cx="32"
-                cy="32"
-                r={RING_RADIUS}
-                fill="none"
-                stroke="var(--accent)"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeDasharray={RING_LENGTH}
-                strokeDashoffset={RING_LENGTH * (1 - progress)}
-                transform="rotate(-90 32 32)"
-              />
-            </svg>
+            <FloatingRing total={total} />
             <Cover
               trackId={current.id}
               src={current.coverUrl || undefined}
@@ -468,37 +522,9 @@ export function FloatingMusicPlayer(): ReactElement | null {
             )}
           </div>
 
-          <div className="music-floating__lyrics" aria-live="off">
-            {lyricLines.length > 0
-              ? lyricLines.map((line, index) => (
-                  <p key={`${line.startTime}-${index}`} className={index === 0 ? 'music-floating__lyric music-floating__lyric--active' : 'music-floating__lyric'}>
-                    {line.fullText}
-                    {line.translation && <span className="music-floating__translation">{line.translation}</span>}
-                  </p>
-                ))
-              : (
-                  <p className="music-floating__lyric music-floating__lyric--muted">
-                    {musicText('music.lyrics.empty')}
-                  </p>
-                )}
-          </div>
+          <FloatingLyrics lines={lyric.lines} />
 
-          <div className="music-floating__progress">
-            <Slider
-              label={musicText('music.playbar.progress')}
-              value={Math.min(positionMs, Math.max(1, total))}
-              min={0}
-              max={Math.max(1, total)}
-              step={1000}
-              immediate
-              className="music-floating__slider"
-              onChange={(value) => seek(value)}
-            />
-            <div className="music-floating__times">
-              <span>{formatDuration(positionMs)}</span>
-              <span>{formatDuration(total)}</span>
-            </div>
-          </div>
+          <FloatingProgress total={total} />
 
           <div className="music-floating__transport">
             <IconButton
