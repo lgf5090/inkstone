@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   saveSettings: vi.fn(),
   createNote: vi.fn(),
   duplicateNote: vi.fn(),
+  deleteNote: vi.fn(),
+  deletePage: vi.fn(),
 }))
 
 vi.mock('./api', () => ({
@@ -31,6 +33,8 @@ vi.mock('./api', () => ({
     saveSettings: mocks.saveSettings,
     createNote: mocks.createNote,
     duplicateNote: mocks.duplicateNote,
+    deleteNote: mocks.deleteNote,
+    deletePage: mocks.deletePage,
   },
 }))
 
@@ -281,5 +285,26 @@ describe('page saving', () => {
     expect(store.getState().note?.id).toBe('n3')
     await store.getState().saveAll()
     expect(mocks.savePage).toHaveBeenCalledTimes(1)
+  })
+
+  it('records failed page and note actions as error state instead of rejecting', async () => {
+    const store = await loaded()
+    mocks.deletePage.mockRejectedValue(new ApiError(500, 'internal', 'Delete unavailable'))
+    const pages = store.getState().pages
+    await expect(store.getState().deletePage('p2')).resolves.toBe(false)
+    expect(store.getState().error).toBe('Delete unavailable')
+    expect(store.getState().pages).toBe(pages)
+
+    mocks.deleteNote.mockRejectedValue(new ApiError(500, 'internal', 'Trash unavailable'))
+    const library = store.getState().library
+    await expect(store.getState().deleteNote('n1')).resolves.toBe(false)
+    expect(store.getState().error).toBe('Trash unavailable')
+    expect(store.getState().library).toBe(library)
+    expect(store.getState().note?.id).toBe('n1')
+
+    mocks.duplicateNote.mockRejectedValue(new ApiError(500, 'internal', 'Copy failed'))
+    await expect(store.getState().duplicateNote('n1')).resolves.toBeNull()
+    expect(store.getState().error).toBe('Copy failed')
+    expect(store.getState().note?.id).toBe('n1')
   })
 })

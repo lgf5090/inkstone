@@ -160,18 +160,18 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
 
   async function removeNote(note: InknoteNoteMeta) {
     if (!await confirm({ title: t('inknote.delete'), description: t('inknote.confirm_delete_note'), confirmLabel: t('inknote.delete') })) return
-    await deleteNote(note.id).catch((error) => toast({ title: String(error), tone: 'danger' }))
+    if (!await deleteNote(note.id)) toast({ title: useInknoteStore.getState().error ?? t('inknote.save_failed'), tone: 'danger' })
   }
 
   async function newSubject() {
     const name = await prompt({ title: t('inknote.new_project'), placeholder: t('inknote.new_project') })
-    if (name?.trim()) await createSubject(name.trim()).catch((error) => toast({ title: String(error), tone: 'danger' }))
+    if (name?.trim() && !await createSubject(name.trim())) toast({ title: useInknoteStore.getState().error ?? t('inknote.save_failed'), tone: 'danger' })
   }
 
   async function newNotebook() {
     if (!subject) return newSubject()
     const name = await prompt({ title: t('inknote.new_notebook'), placeholder: t('inknote.new_notebook') })
-    if (name?.trim()) await createNotebook(subject.id, name.trim()).catch((error) => toast({ title: String(error), tone: 'danger' }))
+    if (name?.trim() && !await createNotebook(subject.id, name.trim())) toast({ title: useInknoteStore.getState().error ?? t('inknote.save_failed'), tone: 'danger' })
   }
 
   function openMenu(x: number, y: number, items: MenuItem[]) {
@@ -186,7 +186,7 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
       })() } },
       { id: 'delete', label: t('inknote.delete'), tone: 'danger', onSelect: () => { setMenu(null); void (async () => {
         if (!await confirm({ title: t('inknote.delete'), description: t('inknote.confirm_delete_notebook'), confirmLabel: t('inknote.delete') })) return
-        await deleteNotebook(target.id)
+        if (!await deleteNotebook(target.id)) return
         if (selectedNotebookId === target.id) {
           const next = notebooks.find((entry) => entry.id !== target.id)
           if (next) onSelectNotebook(next.id)
@@ -386,7 +386,7 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
     if (!ok) return
     let failed = 0
     for (const id of [...selected]) {
-      try { await deleteNote(id) } catch { failed += 1 }
+      if (!await deleteNote(id)) failed += 1
     }
     setSelectMode(false)
     setSelected(new Set())
@@ -406,7 +406,7 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
   }
 }
 
-function TrashDialog({ open, onClose, onRestore, onPurge }: { open: boolean; onClose: () => void; onRestore: (id: string) => Promise<void>; onPurge: (id: string) => Promise<void> }) {
+function TrashDialog({ open, onClose, onRestore, onPurge }: { open: boolean; onClose: () => void; onRestore: (id: string) => Promise<boolean>; onPurge: (id: string) => Promise<boolean> }) {
   const [notes, setNotes] = useState<InknoteNoteMeta[]>([])
   useEffect(() => {
     if (!open) return
@@ -419,8 +419,8 @@ function TrashDialog({ open, onClose, onRestore, onPurge }: { open: boolean; onC
         {notes.map((note) => (
           <div key={note.id} className="flex items-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-2 py-1.5">
             <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)]">{inknoteNoteTitle(note)}</span>
-            <Button size="sm" variant="ghost" onClick={() => void onRestore(note.id).then(() => setNotes((list) => list.filter((entry) => entry.id !== note.id)))}>{t('inknote.restore')}</Button>
-            <Button size="sm" variant="ghost" onClick={() => void confirm({ title: t('inknote.purge'), description: t('inknote.confirm_purge'), confirmLabel: t('inknote.purge') }).then((ok) => ok ? onPurge(note.id).then(() => setNotes((list) => list.filter((entry) => entry.id !== note.id))) : undefined)}>{t('inknote.purge')}</Button>
+            <Button size="sm" variant="ghost" onClick={() => void onRestore(note.id).then((ok) => { if (ok) setNotes((list) => list.filter((entry) => entry.id !== note.id)) })}>{t('inknote.restore')}</Button>
+            <Button size="sm" variant="ghost" onClick={() => void confirm({ title: t('inknote.purge'), description: t('inknote.confirm_purge'), confirmLabel: t('inknote.purge') }).then((ok) => ok ? onPurge(note.id).then((done) => { if (done) setNotes((list) => list.filter((entry) => entry.id !== note.id)) }) : undefined)}>{t('inknote.purge')}</Button>
           </div>
         ))}
       </div>
