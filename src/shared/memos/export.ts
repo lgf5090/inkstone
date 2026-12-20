@@ -4,9 +4,10 @@ export const MEMO_EXPORT_FORMAT_VERSION = '1.0'
 export const MEMO_EXPORT_MANIFEST_ENTRY = 'manifest.json'
 export const MEMO_EXPORT_GENERATOR_NAME = 'inkstone'
 export const MEMO_EXPORT_MAX_ENTRIES = 10_000
-export const MEMO_EXPORT_MAX_TOTAL_BYTES = 64 * 1024 * 1024
-export const MEMO_EXPORT_BODY_MAX_ENTRIES = 100_000
-export const MEMO_EXPORT_BODY_MAX_TOTAL_BYTES = 256 * 1024 * 1024
+export const MEMO_EXPORT_MAX_TOTAL_BYTES = 32 * 1024 * 1024
+export const MEMO_EXPORT_BODY_MAX_ENTRIES = 20_000
+export const MEMO_EXPORT_BODY_MAX_TOTAL_BYTES = 32 * 1024 * 1024
+export const MEMO_IMPORT_ARCHIVE_MAX_BYTES = 64 * 1024 * 1024
 
 export const MEMO_EXPORT_STATES = ['NORMAL', 'ARCHIVED'] as const
 export type MemoExportState = (typeof MEMO_EXPORT_STATES)[number]

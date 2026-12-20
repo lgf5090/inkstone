@@ -174,7 +174,7 @@ export const EN_US_MEMOS_DATA = {
   "memos.settings.transfer_export_hint": "Downloads a ZIP archive with every memo, its comments and tags, and every attachment.",
   "memos.settings.transfer_export_sealed_hint": "Sealed memos include their ciphertext, not their passphrase. Restoring one requires the original passphrase.",
   "memos.settings.transfer_export_mode": "Archive contents",
-  "memos.settings.transfer_export_mode_hint": "Choose the body-only archive when attachment bytes would exceed the full backup limit.",
+  "memos.settings.transfer_export_mode_hint": "Full backups include attachments and are limited to 32 MB; choose the body-only archive when your attachments exceed that limit.",
   "memos.settings.transfer_export_full": "Memos and attachments",
   "memos.settings.transfer_export_body": "Memos and metadata only",
   "memos.settings.transfer_export_button": "Download ZIP",

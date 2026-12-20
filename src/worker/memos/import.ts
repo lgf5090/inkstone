@@ -16,7 +16,7 @@ import {
 } from '@shared/memos/constants'
 import {
   MEMO_EXPORT_MANIFEST_ENTRY,
-  MEMO_EXPORT_MAX_TOTAL_BYTES,
+  MEMO_IMPORT_ARCHIVE_MAX_BYTES,
   MemoExportFormatError,
   isMemoExportEntryPath,
   isMemoExportMediaType,
@@ -60,7 +60,7 @@ import {
 import { createMemo, patchMemo } from './store/mutations'
 import { parseFlomoHtml, parseFlomoJson, type ParsedFlomoArchive } from './flomo-import'
 
-const ARCHIVE_MAX_BYTES = MEMO_EXPORT_MAX_TOTAL_BYTES
+const ARCHIVE_MAX_BYTES = MEMO_IMPORT_ARCHIVE_MAX_BYTES
 const RATIO_FLOOR_BYTES = 64 * 1024
 const MAX_ISSUES = 100
 const SESSION_ID_ATTEMPTS = 5

@@ -174,7 +174,7 @@ export const ZH_CN_MEMOS_DATA = {
   "memos.settings.transfer_export_hint": "下载包含全部备忘录、评论、标签和附件的 ZIP 归档。",
   "memos.settings.transfer_export_sealed_hint": "加密备忘录会导出密文而非口令；恢复时必须使用原来的口令。",
   "memos.settings.transfer_export_mode": "归档内容",
-  "memos.settings.transfer_export_mode_hint": "附件字节数超过完整备份上限时，可选择仅导出正文与元数据。",
+  "memos.settings.transfer_export_mode_hint": "完整备份包含附件，上限 32 MB；附件较大时可选择仅导出正文与元数据。",
   "memos.settings.transfer_export_full": "备忘录与附件",
   "memos.settings.transfer_export_body": "仅备忘录与元数据",
   "memos.settings.transfer_export_button": "下载 ZIP",
