@@ -175,6 +175,8 @@ interface NotesState {
 type SetNotesState = StoreApi<NotesState>['setState'];
 let saveTimer: number | undefined;
 const SUMMARY_DERIVE_DELAY_MS = 70;
+const SUMMARY_DERIVE_LARGE_DELAY_MS = 200;
+const SUMMARY_DERIVE_LARGE_CHARS = 64_000;
 const NOTE_SWITCH_FEEDBACK_DELAY_MS = 180;
 interface PendingSummaryDerivation {
     content: string;
@@ -1039,7 +1041,7 @@ export const useNotes = create<NotesState>((set, get) => ({
             }
             for (let attempt = 0; attempt < 4; attempt++) {
                 try {
-                    const saved = await api.notes.patch(id, { rev, ...patch });
+                    const saved = await api.notes.patch(id, { rev, ...patch }, carriesBody ? undefined : { conflictBody: 'summary' });
                     finishNoteMutation(id, mutation);
                     advanceDirtyRevision(id, rev, saved.rev, get);
                     adoptNote(saved, set, get);
@@ -1836,7 +1838,10 @@ function scheduleSummaryDerivation(id: string, content: string, updatedAt: numbe
         get,
         timer: 0,
     };
-    pending.timer = window.setTimeout(() => commitPendingSummaryDerivation(id), SUMMARY_DERIVE_DELAY_MS);
+    // Large bodies defer summary derivation longer so a burst of typing in a megabyte note does
+    // not rescan the whole text between keystrokes.
+    const delay = content.length > SUMMARY_DERIVE_LARGE_CHARS ? SUMMARY_DERIVE_LARGE_DELAY_MS : SUMMARY_DERIVE_DELAY_MS;
+    pending.timer = window.setTimeout(() => commitPendingSummaryDerivation(id), delay);
     pendingSummaryDerivations.set(id, pending);
 }
 function commitAllPendingSummaryDerivations(): void {

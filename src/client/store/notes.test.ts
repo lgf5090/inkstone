@@ -412,13 +412,15 @@ it('does not resend a body over another device after a 409, and keeps it as a co
 })
 
 it('retries a metadata patch on the server revision a 409 handed back', async () => {
-  const remote = { ...note, rev: 4, isStarred: true }
+  const { content: _content, ...remoteSummary } = { ...note, rev: 4, isStarred: true }
   mocks.patch
-    .mockRejectedValueOnce(new ApiError(409, 'conflict', 'conflict', { server: remote }))
-    .mockResolvedValueOnce({ ...remote, rev: 5, folderId: 'folder-a' })
+    .mockRejectedValueOnce(new ApiError(409, 'conflict', 'conflict', { server: remoteSummary }))
+    .mockResolvedValueOnce({ ...note, rev: 5, isStarred: true, folderId: 'folder-a' })
   await useNotes.getState().patchNote(note.id, { folderId: 'folder-a' })
-  expect(mocks.patch).toHaveBeenNthCalledWith(2, note.id, { rev: 4, folderId: 'folder-a' })
+  expect(mocks.patch).toHaveBeenNthCalledWith(1, note.id, { rev: 1, folderId: 'folder-a' }, { conflictBody: 'summary' })
+  expect(mocks.patch).toHaveBeenNthCalledWith(2, note.id, { rev: 4, folderId: 'folder-a' }, { conflictBody: 'summary' })
   expect(useNotes.getState().notes[note.id].folderId).toBe('folder-a')
+  expect(useNotes.getState().contents[note.id]).toBe('old')
 })
 
 it('forgets the inbox folder only once its deletion is confirmed', async () => {
@@ -505,6 +507,22 @@ it('derives one summary without replacing another note object', () => {
   expect(useNotes.getState().notes[other.id]).toBe(other)
   expect(Object.values(useNotes.getState().notes)).toHaveLength(2)
   expect(notifications).toBe(0)
+})
+
+it('defers summary derivation longer for a large body', () => {
+  useNotes.setState({
+    notes: { [note.id]: { ...note, tags: [] } },
+    contents: { [note.id]: 'seed' },
+    tags: [],
+  })
+  const big = `${'word '.repeat(13_000)}#bigtag`
+
+  useNotes.getState().editContent(note.id, big)
+  vi.advanceTimersByTime(100)
+  expect(useNotes.getState().notes[note.id].tags).toEqual([])
+
+  vi.advanceTimersByTime(120)
+  expect(useNotes.getState().notes[note.id].tags).toContain('bigtag')
 })
 
 it('keeps dirty tag removals reflected when a sync refreshes tag counts', () => {

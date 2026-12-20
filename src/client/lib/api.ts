@@ -1329,8 +1329,8 @@ export const api = {
     get: (id: string) => request<Note>(`/api/notes/${id}`),
     create: (body: { id?: string; content?: string; title?: string; folderId?: string | null; isStarred?: boolean; isPinned?: boolean }) =>
       request<Note>('/api/notes', { method: 'POST', body, timeoutMs: 30_000 }),
-    patch: (id: string, body: PatchNoteBody) =>
-      request<Note>(`/api/notes/${id}`, { method: 'PATCH', body, timeoutMs: 30_000 }),
+    patch: (id: string, body: PatchNoteBody, options?: { conflictBody?: 'summary' }) =>
+      request<Note>(`/api/notes/${id}${options?.conflictBody === 'summary' ? '?conflictBody=summary' : ''}`, { method: 'PATCH', body, timeoutMs: 30_000 }),
     remove: (id: string) => request<Note>(`/api/notes/${id}`, { method: 'DELETE' }),
     restore: (id: string) => request<Note>(`/api/notes/${id}/restore`, { method: 'POST' }),
     purge: (id: string) => request<{ ok: true; cursor: number }>(`/api/notes/${id}/purge`, { method: 'DELETE' }),

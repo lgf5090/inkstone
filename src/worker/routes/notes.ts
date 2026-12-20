@@ -314,7 +314,11 @@ notesRoutes.patch('/:id', async (c) => {
     throw ApiError.badRequest('rev must be a positive integer')
   }
   if (body.rev !== row.rev) {
-    throw ApiError.conflict('This note was modified elsewhere', { server: toNote(row) })
+    // A metadata patch carries no body, so the client only needs the newer revision and summary to
+    // retry. Clients ask for that with `conflictBody=summary`; anything carrying a body still gets
+    // the full server copy because the conflict flow saves it as a side-by-side copy.
+    const summaryOnly = c.req.query('conflictBody') === 'summary' && body.content === undefined
+    throw ApiError.conflict('This note was modified elsewhere', { server: summaryOnly ? toNoteSummary(row) : toNote(row) })
   }
   if (body.content !== undefined && typeof body.content !== 'string') {
     throw ApiError.badRequest('content must be a string')

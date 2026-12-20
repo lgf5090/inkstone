@@ -125,6 +125,22 @@ describe('notes routes', () => {
     expect(body.error?.details?.server?.rev).toBe(2)
   })
 
+  it('omits the server body from a stale metadata patch when asked for the summary', async () => {
+    const created = await (await call('POST', '/', { title: 'Shared', content: 'first' })).json() as { id: string }
+    await call('PATCH', `/${created.id}`, { rev: 1, content: 'second' })
+
+    const stale = await call('PATCH', `/${created.id}?conflictBody=summary`, { rev: 1, isStarred: true })
+
+    expect(stale.status).toBe(409)
+    const body = await stale.json() as { error?: { details?: { server?: { content?: string; rev?: number } } } }
+    expect(body.error?.details?.server?.rev).toBe(2)
+    expect(body.error?.details?.server).not.toHaveProperty('content')
+
+    const withBody = await call('PATCH', `/${created.id}?conflictBody=summary`, { rev: 1, content: 'third' })
+    const withBodyJson = await withBody.json() as { error?: { details?: { server?: { content?: string } } } }
+    expect(withBodyJson.error?.details?.server?.content).toBe('second')
+  })
+
   it('refuses a merge without a source', async () => {
     const created = await (await call('POST', '/', { title: 'Target', content: 'body' })).json() as { id: string }
 
