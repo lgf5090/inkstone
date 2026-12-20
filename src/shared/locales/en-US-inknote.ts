@@ -534,6 +534,7 @@ export const EN_US_INKNOTE = {
   'inknote.action.read_all': 'Read the whole note',
   'inknote.settings.tts_rate': 'Reading speed',
   'inknote.action.more': 'More',
+  'inknote.more_actions': 'More actions',
   'inknote.action.add_image': 'Insert image',
   'inknote.action.import_pdf': 'Import PDF',
   'inknote.action.attach': 'Attach file',

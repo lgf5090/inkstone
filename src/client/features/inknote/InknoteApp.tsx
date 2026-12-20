@@ -506,7 +506,11 @@ export function InknoteApp() {
   function moreItems(): MenuItem[] {
     if (!note || !settings || note.encrypted) return []
     return [
-      { id: 'image', label: t('inknote.action.add_image'), onSelect: () => { setMoreMenu(null); imageInput.current?.click() } },
+      ...(compact ? [
+        { id: 'lock', label: t('inknote.lock.action'), onSelect: () => { setMoreMenu(null); void lockNote() } },
+        { id: 'ai', label: t('inknote.action.ai'), onSelect: () => { setMoreMenu(null); toggleAssistantDock() } },
+      ] as MenuItem[] : []),
+      { id: 'image', label: t('inknote.action.add_image'), separatorBefore: compact, onSelect: () => { setMoreMenu(null); imageInput.current?.click() } },
       { id: 'camera', label: t('inknote.action.camera'), onSelect: () => { setMoreMenu(null); cameraInput.current?.click() } },
       { id: 'scan', label: t('inknote.action.scan'), onSelect: () => { setMoreMenu(null); setScanOpen(true) } },
       { id: 'pdf', label: t('inknote.action.import_pdf'), onSelect: () => { setMoreMenu(null); pdfInput.current?.click() } },
@@ -563,7 +567,7 @@ export function InknoteApp() {
 
   return (
     <div ref={appRef} className="inknote-app relative flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg-base)] pt-[env(safe-area-inset-top)]" inert={presentationOpen || undefined}>
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2">
+      <header className={cn('flex h-11 shrink-0 items-center border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2', compact ? 'gap-0.5' : 'gap-2')}>
         <IconButton label={t('inknote.library')} size="sm" active={!compact && libraryVisible} onClick={() => compact ? setLibraryOpen(true) : setLibraryVisible((value) => !value)}><Library size={16}/></IconButton>
         <input
           value={note?.encrypted && !unlockedView ? t('inknote.locked_title') : title}
@@ -580,10 +584,10 @@ export function InknoteApp() {
         </span>
         {markup && <Button size="sm" variant="secondary" onClick={() => setMarkup(false)}>{t('inknote.action.exit_markup')}</Button>}
         {note?.sourcePdf && !note.encrypted && <IconButton label={t('inknote.pdf.source_open')} size="sm" onClick={() => window.open(note.sourcePdf!.url, '_blank', 'noopener,noreferrer')}><FileText size={15}/></IconButton>}
-        {note && <IconButton label={t(note.encrypted ? (unlockedView ? 'inknote.lock.relock' : 'inknote.lock.unlock_view') : 'inknote.lock.action')} size="sm" onClick={() => note.encrypted ? (unlockedView ? void relock() : void unlockView()) : void lockNote()} disabled={lockBusy}>{note.encrypted ? <LockKeyhole size={15}/> : <Unlock size={15}/>}</IconButton>}
-        {note && !note.encrypted && <IconButton label={t('inknote.share.manage')} size="sm" onClick={() => setShareOpen(true)}><Share2 size={15}/></IconButton>}
-        {note && !note.encrypted && <IconButton label={t('inknote.study.title')} size="sm" onClick={() => setStudyOpen(true)}><BookOpen size={15}/></IconButton>}
-        {!note?.encrypted && <IconButton label={t('inknote.action.ai')} size="sm" onClick={() => toggleAssistantDock()}><Sparkles size={15}/></IconButton>}
+        {note && (!compact || note.encrypted) && <IconButton label={t(note.encrypted ? (unlockedView ? 'inknote.lock.relock' : 'inknote.lock.unlock_view') : 'inknote.lock.action')} size="sm" onClick={() => note.encrypted ? (unlockedView ? void relock() : void unlockView()) : void lockNote()} disabled={lockBusy}>{note.encrypted ? <LockKeyhole size={15}/> : <Unlock size={15}/>}</IconButton>}
+        {note && !note.encrypted && !compact && <IconButton label={t('inknote.share.manage')} size="sm" onClick={() => setShareOpen(true)}><Share2 size={15}/></IconButton>}
+        {note && !note.encrypted && !compact && <IconButton label={t('inknote.study.title')} size="sm" onClick={() => setStudyOpen(true)}><BookOpen size={15}/></IconButton>}
+        {!note?.encrypted && !compact && <IconButton label={t('inknote.action.ai')} size="sm" onClick={() => toggleAssistantDock()}><Sparkles size={15}/></IconButton>}
         {!note?.encrypted && <IconButton label={t('inknote.action.more')} size="sm" onClick={(event) => setMoreMenu({ x: event.clientX, y: event.clientY, items: moreItems() })}><MoreHorizontal size={15}/></IconButton>}
         <IconButton label={t('inknote.action.settings')} size="sm" onClick={() => setSettingsOpen(true)}><Settings size={15}/></IconButton>
         {compact && <IconButton label={t('inknote.action.pages')} size="sm" onClick={() => setPagesOpen(true)}><PanelRight size={16}/></IconButton>}

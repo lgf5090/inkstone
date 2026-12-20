@@ -325,18 +325,21 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
                 />
               )}
               {visibleNotes.slice(0, limit).map((note) => (
-                <button key={note.id} type="button" data-inknote-note-id={note.id} aria-pressed={selectMode ? selected.has(note.id) : undefined} onClick={() => {
-                  if (selectMode) { setSelected((current) => { const next = new Set(current); if (next.has(note.id)) next.delete(note.id); else next.add(note.id); return next }); return }
-                  void openFromList(note)
-                }} onContextMenu={(event) => { event.preventDefault(); if (!selectMode) openMenu(event.clientX, event.clientY, noteMenuItems(note)) }} className={cn('flex w-full items-center gap-2 rounded-[var(--r-sm)] px-1.5 py-1.5 text-left', note.id === activeNoteId ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--bg-hover)]', selectMode && selected.has(note.id) && 'ring-1 ring-[var(--accent)]')}>
-                  {selectMode && <span aria-hidden="true" className={cn('flex size-4 shrink-0 items-center justify-center rounded-[3px] border border-[var(--border-strong)]', selected.has(note.id) && 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-contrast)]')}>{selected.has(note.id) ? '✓' : ''}</span>}
-                  <NoteCover note={note} />
-                  <span className="min-w-0 flex-1">
-                    <span className={cn('block truncate text-[length:var(--text-12)]', note.pinned && 'font-semibold')}>{inknoteNoteTitle(note)}</span>
-                    <span className="block truncate text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{t('inknote.pages_count', { count: note.pageCount })}</span>
-                  </span>
-                  {note.colorTag && <span className="size-2 shrink-0 rounded-full" style={{ background: note.colorTag }} />}
-                </button>
+                <div key={note.id} onContextMenu={(event) => { event.preventDefault(); if (!selectMode) openMenu(event.clientX, event.clientY, noteMenuItems(note)) }} className={cn('flex w-full items-center gap-0.5 rounded-[var(--r-sm)]', note.id === activeNoteId ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--bg-hover)]')}>
+                  <button type="button" data-inknote-note-id={note.id} aria-pressed={selectMode ? selected.has(note.id) : undefined} onClick={() => {
+                    if (selectMode) { setSelected((current) => { const next = new Set(current); if (next.has(note.id)) next.delete(note.id); else next.add(note.id); return next }); return }
+                    void openFromList(note)
+                  }} className={cn('flex min-w-0 flex-1 items-center gap-2 rounded-[var(--r-sm)] px-1.5 py-1.5 text-left', selectMode && selected.has(note.id) && 'ring-1 ring-[var(--accent)]')}>
+                    {selectMode && <span aria-hidden="true" className={cn('flex size-4 shrink-0 items-center justify-center rounded-[3px] border border-[var(--border-strong)]', selected.has(note.id) && 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-contrast)]')}>{selected.has(note.id) ? '✓' : ''}</span>}
+                    <NoteCover note={note} />
+                    <span className="min-w-0 flex-1">
+                      <span className={cn('block truncate text-[length:var(--text-12)]', note.pinned && 'font-semibold')}>{inknoteNoteTitle(note)}</span>
+                      <span className="block truncate text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{t('inknote.pages_count', { count: note.pageCount })}</span>
+                    </span>
+                    {note.colorTag && <span className="size-2 shrink-0 rounded-full" style={{ background: note.colorTag }} />}
+                  </button>
+                  <IconButton label={t('inknote.more_actions')} size="xs" onClick={(event) => { event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); openMenu(rect.right, rect.bottom, noteMenuItems(note)) }}><MoreHorizontal size={12}/></IconButton>
+                </div>
               ))}
               {visibleNotes.length > limit && (
                 <button type="button" onClick={() => setLimit((value) => value + 100)} className="mt-1 w-full rounded-[var(--r-sm)] px-2 py-1.5 text-[length:var(--text-11)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)]">

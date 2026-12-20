@@ -534,6 +534,7 @@ export const ZH_CN_INKNOTE = {
   'inknote.action.read_all': '朗读整篇',
   'inknote.settings.tts_rate': '朗读速度',
   'inknote.action.more': '更多',
+  'inknote.more_actions': '更多操作',
   'inknote.action.add_image': '插入图片',
   'inknote.action.import_pdf': '导入 PDF',
   'inknote.action.attach': '插入附件',
