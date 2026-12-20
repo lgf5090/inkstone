@@ -56,6 +56,7 @@ export const ZH_CN_CLOUDFLARE_DASHBOARD = {
   "cloudflare.dashboard.resources.goto_console": "前往控制台",
   "cloudflare.dashboard.resources.kv": "KV",
   "cloudflare.dashboard.resources.pages": "Pages",
+  "cloudflare.dashboard.resources.partial": "部分计数仅统计了前若干项：查询达到了分页或请求上限。",
   "cloudflare.dashboard.resources.r2": "R2",
   "cloudflare.dashboard.resources.select_account": "选择账户",
   "cloudflare.dashboard.resources.storage": "存储",

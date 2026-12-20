@@ -56,6 +56,7 @@ export const EN_US_CLOUDFLARE_DASHBOARD = {
   "cloudflare.dashboard.resources.goto_console": "Console",
   "cloudflare.dashboard.resources.kv": "KV",
   "cloudflare.dashboard.resources.pages": "Pages",
+  "cloudflare.dashboard.resources.partial": "Some counts cover only the first items: the query reached its page or request limit.",
   "cloudflare.dashboard.resources.r2": "R2",
   "cloudflare.dashboard.resources.select_account": "Select account",
   "cloudflare.dashboard.resources.storage": "Storage",

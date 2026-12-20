@@ -35,6 +35,7 @@ interface ResourcesBody {
   accountId: string
   counts: Array<{ key: string; count: number | null }>
   usage: Array<{ key: string; value: number | null; limit: number; isBytes: boolean }>
+  truncated?: { dns: boolean; counts: string[] }
 }
 
 interface TrafficBody {
@@ -239,6 +240,49 @@ describe('the dashboard resources endpoint', () => {
     )
     expect(noAccountId.status).toBe(400)
     expect((await readJson<ErrorBody>(noAccountId)).error.code).toBe('cloudflare_not_configured')
+  })
+
+  it('caps the DNS count at fifteen zones and flags the total as partial', async () => {
+    const bed = await makeCloudflareBed()
+    // A distinct row id keeps this case from reading the previous test's in-isolate cache entry.
+    const { id } = await seedAccount(bed, TEST_USER, { id: 'c'.repeat(26) })
+    const zones = Array.from({ length: 20 }, (_, index) => ({
+      id: `zone-${index}`,
+      name: `zone-${index}.example`,
+      account: { id: CF_ACCOUNT },
+    }))
+    let dnsCalls = 0
+
+    stubCloudflare((url, init) => {
+      const path = url.pathname
+      if (path.endsWith('/graphql')) {
+        const body = graphqlBody(init)
+        if (body.query.includes('CfWorkersUsage')) {
+          return Response.json({ data: { viewer: { accounts: [{ workersInvocationsAdaptive: [{ sum: { requests: 1 } }] }] } } })
+        }
+        return new Response('bad query', { status: 400 })
+      }
+      if (path.endsWith('/client/v4/zones')) return cfJson(zones)
+      if (path.includes('/dns_records')) {
+        dnsCalls += 1
+        return Response.json({ success: true, errors: [], result: [], result_info: { total_count: 2 } })
+      }
+      if (path.endsWith('/r2/buckets')) {
+        return Response.json({ success: true, errors: [], result: { buckets: [] } })
+      }
+      return cfJson([])
+    })
+
+    const response = await bed.app.request(
+      `/api/cloudflare/dashboard/resources?accountId=${id}`,
+      {},
+      bed.env,
+    )
+    expect(response.status).toBe(200)
+    const body = await readJson<ResourcesBody>(response)
+    expect(dnsCalls).toBe(15)
+    expect(countsOf(body)).toMatchObject({ domains: 20, dns: 30 })
+    expect(body.truncated).toEqual({ dns: true, counts: [] })
   })
 })
 

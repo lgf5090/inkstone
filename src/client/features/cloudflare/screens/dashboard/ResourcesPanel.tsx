@@ -286,6 +286,11 @@ export function ResourcesPanel({ accounts }: { accounts: readonly AccountQuotaVi
               )}
             </div>
           </div>
+          {data.truncated && (data.truncated.dns || data.truncated.counts.length > 0) ? (
+            <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+              {tcf('cloudflare.dashboard.resources.partial')}
+            </p>
+          ) : null}
         </>
       ) : (
         <PanelEmpty>{tcf('cloudflare.dashboard.no_account_data')}</PanelEmpty>

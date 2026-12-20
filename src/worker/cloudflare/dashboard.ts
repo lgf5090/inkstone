@@ -10,11 +10,12 @@
  */
 import { ApiError } from '../lib/errors'
 import {
-  cfFetchAll,
+  cfFetchAllDetailed,
   cfFetchRaw,
   cfGraphQL,
   CloudflareApiError,
   upstreamApiError,
+  type CfListOptions,
   type CloudflareAuth,
 } from './cf-api'
 import { getWorkersUsageToday, utcDay } from './usage'
@@ -30,15 +31,32 @@ interface ZoneListRow {
   account?: { id?: string }
 }
 
+export interface AccountZonesResult {
+  zones: DashboardZone[]
+  /** True when the page cap or the subrequest budget stopped the walk before the last page. */
+  truncated: boolean
+}
+
 /** Zones the token can see, narrowed to the one Cloudflare account this notebook account names. */
+export async function listAccountZonesDetailed(
+  auth: CloudflareAuth,
+  cfAccountId: string,
+  options: CfListOptions = {},
+): Promise<AccountZonesResult> {
+  const { items, truncated } = await cfFetchAllDetailed<ZoneListRow>(auth, '/zones', 50, options)
+  return {
+    zones: items
+      .filter((row) => row.id && row.account?.id === cfAccountId)
+      .map((row) => ({ id: row.id as string, name: row.name ?? (row.id as string) })),
+    truncated,
+  }
+}
+
 export async function listAccountZones(
   auth: CloudflareAuth,
   cfAccountId: string,
 ): Promise<DashboardZone[]> {
-  const rows = await cfFetchAll<ZoneListRow>(auth, '/zones')
-  return rows
-    .filter((row) => row.id && row.account?.id === cfAccountId)
-    .map((row) => ({ id: row.id as string, name: row.name ?? (row.id as string) }))
+  return (await listAccountZonesDetailed(auth, cfAccountId)).zones
 }
 
 /**

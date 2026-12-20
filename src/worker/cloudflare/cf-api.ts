@@ -10,6 +10,7 @@
  * Cloudflare's own, and the routes never invent a status the API did not send.
  */
 import { ApiError } from '../lib/errors'
+import type { SubrequestBudget } from './budget'
 
 export const CF_API_BASE = 'https://api.cloudflare.com/client/v4'
 
@@ -151,20 +152,32 @@ export async function cfFetchRaw(
  */
 export interface CfListResult<T> {
   items: T[]
-  /** True when the page cap stopped the walk with pages left: the listing is not the whole set. */
+  /** True when the page cap or the subrequest budget stopped the walk with pages left. */
   truncated: boolean
+}
+
+export interface CfListOptions {
+  /** When given, every page fetch reserves one call; the walk stops when the budget is spent. */
+  budget?: SubrequestBudget
+  /** Tightens MAX_PAGES for this call (never raises it). */
+  maxPages?: number
 }
 
 export async function cfFetchAllDetailed<T>(
   auth: CloudflareAuth,
   path: string,
   perPage = 50,
+  options: CfListOptions = {},
 ): Promise<CfListResult<T>> {
   const all: T[] = []
   let page = 0
   let totalPages = 1
   let exhausted = false
-  for (; page < MAX_PAGES; page += 1) {
+  const pageLimit = options.maxPages === undefined
+    ? MAX_PAGES
+    : Math.max(1, Math.min(MAX_PAGES, options.maxPages))
+  for (; page < pageLimit; page += 1) {
+    if (options.budget && !options.budget.take(1)) break
     const separator = path.includes('?') ? '&' : '?'
     const body = await cfFetch<{
       result?: T[] | null
@@ -185,8 +198,9 @@ export async function cfFetchAll<T>(
   auth: CloudflareAuth,
   path: string,
   perPage = 50,
+  options: CfListOptions = {},
 ): Promise<T[]> {
-  return (await cfFetchAllDetailed<T>(auth, path, perPage)).items
+  return (await cfFetchAllDetailed<T>(auth, path, perPage, options)).items
 }
 
 /** The GraphQL door. Cloudflare reports query problems in a 200 body, so both shapes are checked. */

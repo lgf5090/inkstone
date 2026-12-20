@@ -27,10 +27,18 @@ export interface DashboardResourceUsage {
   isBytes: boolean
 }
 
+export interface DashboardResourceTruncation {
+  /** True when the DNS count covers only part of the account's zones. */
+  dns: boolean
+  /** Count keys whose listing stopped at the page cap or the subrequest budget. */
+  counts: ResourceCountKey[]
+}
+
 export interface DashboardResourcesResponse {
   accountId: string
   counts: DashboardResourceCount[]
   usage: DashboardResourceUsage[]
+  truncated?: DashboardResourceTruncation
 }
 
 export interface DashboardZone {

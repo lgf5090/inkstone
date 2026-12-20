@@ -9,7 +9,14 @@ import { Hono, type Context } from 'hono'
 import type { AppBindings } from '../../env'
 import { ApiError } from '../../lib/errors'
 import { loadAccount } from '../../cloudflare/accounts'
-import { cfFetch, cfFetchAll, cfGraphQL, type CloudflareAuth } from '../../cloudflare/cf-api'
+import { createSubrequestBudget } from '../../cloudflare/budget'
+import {
+  cfFetch,
+  cfFetchAllDetailed,
+  cfGraphQL,
+  type CfListOptions,
+  type CloudflareAuth,
+} from '../../cloudflare/cf-api'
 import {
   buildCountriesQuery,
   buildTrafficQuery,
@@ -18,6 +25,7 @@ import {
   fetchR2Storage,
   fetchWorkersRequestsToday,
   listAccountZones,
+  listAccountZonesDetailed,
   loadZoneForAccount,
   mapCountryGroups,
   mapTrafficGroups,
@@ -44,23 +52,61 @@ export interface ResourceUsage {
   isBytes: boolean
 }
 
+export interface ResourceTruncation {
+  /** True when the DNS count covers only part of the account's zones (or the zone list was cut short). */
+  dns: boolean
+  /** Count keys whose listing stopped at the page cap or the subrequest budget. */
+  counts: ResourceCountKey[]
+}
+
+/**
+ * The upstream calls one `/resources` request may spend. Cloudflare Workers on the free plan allow 50
+ * subrequests per invocation; stopping at 40 leaves headroom for the OAuth refresh and any listing
+ * page the budget still allows, instead of failing the whole read at the 51st call.
+ */
+const RESOURCE_BUDGET = 40
+
+/** Cloudflare's DNS record count needs one call per zone; past this the count covers the first zones only. */
+const MAX_DNS_ZONES = 15
+
+/**
+ * The resource panel is the most expensive read in the app (six lists plus five GraphQL queries and
+ * one DNS-count call per zone). A short in-isolate LRU cache keeps a reader switching tabs from
+ * paying for it twice; the window is deliberately short, because the counts are a glance and not a
+ * ledger. The entry cap keeps the module-level Map from growing for the isolate's whole lifetime.
+ */
+const RESOURCE_CACHE_MS = 30_000
+const RESOURCE_CACHE_MAX = 200
+const resourceCache = new Map<string, { at: number; body: unknown }>()
+
+function readResourceCache(key: string, now: number): unknown | null {
+  const entry = resourceCache.get(key)
+  if (!entry) return null
+  if (now - entry.at >= RESOURCE_CACHE_MS) {
+    resourceCache.delete(key)
+    return null
+  }
+  // Re-insert so the most recently read entry sits at the end of the Map's insertion order.
+  resourceCache.delete(key)
+  resourceCache.set(key, entry)
+  return entry.body
+}
+
+function writeResourceCache(key: string, body: unknown, now: number): void {
+  resourceCache.delete(key)
+  for (const [cachedKey, entry] of resourceCache) {
+    if (resourceCache.size < RESOURCE_CACHE_MAX && now - entry.at < RESOURCE_CACHE_MS) break
+    resourceCache.delete(cachedKey)
+  }
+  resourceCache.set(key, { at: now, body })
+}
+
 const USAGE_LIMITS: Record<UsageKey, { limit: number; isBytes: boolean }> = {
   workers_requests: { limit: 100_000, isBytes: false },
   kv_reads: { limit: 100_000, isBytes: false },
   d1_writes: { limit: 100_000, isBytes: false },
   r2_storage: { limit: 10 * 1024 * 1024 * 1024, isBytes: true },
 }
-
-/** Cloudflare's DNS record count needs one call per zone; beyond this the dashboard shows no total. */
-const MAX_DNS_ZONES = 50
-
-/**
- * The resource panel is the most expensive read in the app (six lists plus four GraphQL queries).
- * A short in-isolate cache keeps a reader switching tabs from paying for it twice; the window is
- * deliberately short, because the counts are a glance and not a ledger.
- */
-const RESOURCE_CACHE_MS = 30_000
-const resourceCache = new Map<string, { at: number; body: unknown }>()
 
 async function attempt<T>(
   label: string,
@@ -98,18 +144,12 @@ async function listR2Buckets(auth: CloudflareAuth, cfAccountId: string): Promise
   return body.result?.buckets ?? []
 }
 
+/** One call per given zone; any failure or budget shortfall leaves the whole count as "no number". */
 async function countDnsRecords(
   auth: CloudflareAuth,
   zones: readonly DashboardZone[],
   accountName: string,
 ): Promise<number | null> {
-  if (zones.length === 0) return 0
-  if (zones.length > MAX_DNS_ZONES) {
-    console.warn(
-      `[inkstone] DNS record count skipped for ${accountName}: ${zones.length} zones exceeds ${MAX_DNS_ZONES}`,
-    )
-    return null
-  }
   const counts = await Promise.all(zones.map(async (zone) => {
     try {
       const body = await cfFetch<{ result_info?: { total_count?: number } }>(
@@ -131,27 +171,58 @@ async function countDnsRecords(
 
 dashboardRouter.get('/resources', async (c) => {
   const cacheKey = `${c.get('userId')}:${(c.req.query('accountId') ?? '').trim()}`
-  const cached = resourceCache.get(cacheKey)
-  if (cached && Date.now() - cached.at < RESOURCE_CACHE_MS) return c.json(cached.body)
+  const cached = readResourceCache(cacheKey, Date.now())
+  if (cached) return c.json(cached)
   const { row, auth, cfAccountId } = await loadAccountForRequest(c)
   const now = new Date()
+  const budget = createSubrequestBudget(RESOURCE_BUDGET)
+  const listOptions: CfListOptions = { budget }
 
-  const [zones, workers, pages, r2, kv, d1] = await Promise.all([
-    attempt('zone list', row.name, () => listAccountZones(auth, cfAccountId)),
-    attempt('Worker list', row.name, () => cfFetchAll<unknown>(auth, `/accounts/${cfAccountId}/workers/scripts`)),
-    attempt('Pages list', row.name, () => cfFetchAll<unknown>(auth, `/accounts/${cfAccountId}/pages/projects`)),
-    attempt('R2 list', row.name, () => listR2Buckets(auth, cfAccountId)),
-    attempt('KV list', row.name, () => cfFetchAll<unknown>(auth, `/accounts/${cfAccountId}/storage/kv/namespaces`)),
-    attempt('D1 list', row.name, () => cfFetchAll<unknown>(auth, `/accounts/${cfAccountId}/d1/database`)),
+  const [zoneResult, workers, pages, r2, kv, d1] = await Promise.all([
+    attempt('zone list', row.name, () => listAccountZonesDetailed(auth, cfAccountId, listOptions)),
+    attempt('Worker list', row.name, () => cfFetchAllDetailed<unknown>(auth, `/accounts/${cfAccountId}/workers/scripts`, 50, listOptions)),
+    attempt('Pages list', row.name, () => cfFetchAllDetailed<unknown>(auth, `/accounts/${cfAccountId}/pages/projects`, 50, listOptions)),
+    attempt('R2 list', row.name, () => {
+      if (!budget.take(1)) throw new Error('subrequest budget exhausted')
+      return listR2Buckets(auth, cfAccountId)
+    }),
+    attempt('KV list', row.name, () => cfFetchAllDetailed<unknown>(auth, `/accounts/${cfAccountId}/storage/kv/namespaces`, 50, listOptions)),
+    attempt('D1 list', row.name, () => cfFetchAllDetailed<unknown>(auth, `/accounts/${cfAccountId}/d1/database`, 50, listOptions)),
   ])
-  const dnsCount = zones === null ? null : await countDnsRecords(auth, zones, row.name)
 
-  const [workersRequests, kvReads, d1Writes, r2Storage] = await Promise.all([
-    attempt('Workers usage', row.name, () => fetchWorkersRequestsToday(auth, cfAccountId, now)),
-    attempt('KV usage', row.name, () => fetchKvReadsToday(auth, cfAccountId, now)),
-    attempt('D1 usage', row.name, () => fetchD1WritesToday(auth, cfAccountId, now)),
-    attempt('R2 usage', row.name, () => fetchR2Storage(auth, cfAccountId, now)),
-  ])
+  // The DNS count runs after the lists: it takes what the budget has left, up to MAX_DNS_ZONES
+  // zones. Past that the count covers the first zones only, and the response says so.
+  let dnsCount: number | null = null
+  let dnsTruncated = false
+  if (zoneResult) {
+    dnsTruncated = zoneResult.truncated
+    if (zoneResult.zones.length === 0) {
+      dnsCount = 0
+    } else {
+      const dnsCap = Math.min(MAX_DNS_ZONES, budget.remaining())
+      const countedZones = zoneResult.zones.slice(0, dnsCap)
+      if (countedZones.length < zoneResult.zones.length) {
+        dnsTruncated = true
+        console.warn(
+          `[inkstone] DNS record count covers ${countedZones.length} of ${zoneResult.zones.length} zones for ${row.name}`,
+        )
+      }
+      if (countedZones.length > 0 && budget.take(countedZones.length)) {
+        dnsCount = await countDnsRecords(auth, countedZones, row.name)
+      }
+    }
+  }
+
+  // The four usage queries reserve their calls up-front; a budget spent by paginated lists leaves
+  // the usage numbers empty (null) rather than pushing the request over Cloudflare's subrequest cap.
+  const [workersRequests, kvReads, d1Writes, r2Storage] = budget.take(4)
+    ? await Promise.all([
+      attempt('Workers usage', row.name, () => fetchWorkersRequestsToday(auth, cfAccountId, now)),
+      attempt('KV usage', row.name, () => fetchKvReadsToday(auth, cfAccountId, now)),
+      attempt('D1 usage', row.name, () => fetchD1WritesToday(auth, cfAccountId, now)),
+      attempt('R2 usage', row.name, () => fetchR2Storage(auth, cfAccountId, now)),
+    ])
+    : [null, null, null, null]
   const values: Record<UsageKey, number | null> = {
     workers_requests: workersRequests,
     kv_reads: kvReads,
@@ -160,21 +231,31 @@ dashboardRouter.get('/resources', async (c) => {
   }
 
   const counts: ResourceCount[] = [
-    { key: 'domains', count: zones?.length ?? null },
-    { key: 'workers', count: workers?.length ?? null },
-    { key: 'pages', count: pages?.length ?? null },
+    { key: 'domains', count: zoneResult ? zoneResult.zones.length : null },
+    { key: 'workers', count: workers ? workers.items.length : null },
+    { key: 'pages', count: pages ? pages.items.length : null },
     { key: 'dns', count: dnsCount },
-    { key: 'r2', count: r2?.length ?? null },
-    { key: 'kv', count: kv?.length ?? null },
-    { key: 'd1', count: d1?.length ?? null },
+    { key: 'r2', count: r2 ? r2.length : null },
+    { key: 'kv', count: kv ? kv.items.length : null },
+    { key: 'd1', count: d1 ? d1.items.length : null },
   ]
+  const truncated: ResourceTruncation = {
+    dns: dnsTruncated,
+    counts: [
+      zoneResult?.truncated ? 'domains' : null,
+      workers?.truncated ? 'workers' : null,
+      pages?.truncated ? 'pages' : null,
+      kv?.truncated ? 'kv' : null,
+      d1?.truncated ? 'd1' : null,
+    ].filter((key): key is ResourceCountKey => key !== null),
+  }
   const usage: ResourceUsage[] = (Object.keys(USAGE_LIMITS) as UsageKey[]).map((key) => ({
     key,
     value: values[key],
     ...USAGE_LIMITS[key],
   }))
-  const body = { accountId: row.id, counts, usage }
-  resourceCache.set(cacheKey, { at: Date.now(), body })
+  const body = { accountId: row.id, counts, usage, truncated }
+  writeResourceCache(cacheKey, body, Date.now())
   return c.json(body)
 })
 
