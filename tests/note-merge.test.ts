@@ -5,6 +5,7 @@ import type { ExecutionContext } from 'hono'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { notesRoutes } from '../src/worker/routes/notes'
+import { NotesStore } from '../src/worker/notes/store'
 import { errorResponse } from '../src/worker/lib/errors'
 import type { AppBindings } from '../src/worker/env'
 import { makeD1 } from './doubles/d1-sqlite'
@@ -98,5 +99,57 @@ describe('note merge', () => {
     sqlite.prepare('UPDATE notes SET is_encrypted = 1 WHERE id = ?').run(SOURCE_A)
     expect((await merge({ rev: 1, sources: [{ id: SOURCE_A, rev: 1 }] })).status).toBe(409)
     expect((await merge({ rev: 1, sources: [{ id: OTHER_USER, rev: 1 }] })).status).toBe(404)
+  })
+
+  it('leaves sources, dependents and derived rows untouched when the target changes between read and batch', async () => {
+    sqlite.prepare(`INSERT INTO note_properties (user_id, note_id, key, key_key, ordinal, kind, is_array, value_text)
+      VALUES (?, ?, 'status', 'status', 0, 'text', 0, 'active')`).run(USER, SOURCE_A)
+    sqlite.prepare(`INSERT INTO ai_note_embeddings (user_id, note_id, model, vector, indexed_at)
+      VALUES (?, ?, 'model', X'00', 1)`).run(USER, SOURCE_A)
+    sqlite.prepare(`INSERT INTO rewrite_queue (user_id, kind, source_id, old_value, new_value, created_at)
+      VALUES (?, 'rename', ?, 'Old', 'New', 1)`).run(USER, SOURCE_A)
+    const store = new NotesStore(env.DB, USER, false)
+    const target = await store.noteRow(TARGET)
+    const source = await store.noteRow(SOURCE_A)
+    // A concurrent writer edits the target after the route read it but before the batch runs.
+    sqlite.prepare('UPDATE notes SET rev = 2, content = ? WHERE id = ?').run('Target edited elsewhere', TARGET)
+    const result = await store.merge({ target: target!, sources: [source!], now: Date.now() })
+    expect(result.applied).toBe(false)
+    expect(result.merged).toBe(0)
+    expect(sqlite.prepare('SELECT rev, content FROM notes WHERE id = ?').get(TARGET)).toEqual({
+      rev: 2,
+      content: 'Target edited elsewhere',
+    })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM notes WHERE id = ?').get(SOURCE_A)).toEqual({ n: 1 })
+    expect(sqlite.prepare('SELECT deleted_at FROM notes WHERE id = ?').get(SOURCE_A)).toEqual({ deleted_at: null })
+    expect(sqlite.prepare('SELECT note_id FROM attachments WHERE id = ?').get('attachment-a')).toEqual({ note_id: SOURCE_A })
+    expect(sqlite.prepare('SELECT note_id FROM note_versions WHERE id = ?').get('version-a')).toEqual({ note_id: SOURCE_A })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM note_properties WHERE note_id = ?').get(SOURCE_A)).toEqual({ n: 1 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM ai_note_embeddings WHERE note_id = ?').get(SOURCE_A)).toEqual({ n: 1 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM rewrite_queue WHERE source_id = ?').get(SOURCE_A)).toEqual({ n: 1 })
+  })
+
+  it('does not wipe a stale source’s derived rows when the batch does not apply', async () => {
+    sqlite.prepare(`INSERT INTO note_properties (user_id, note_id, key, key_key, ordinal, kind, is_array, value_text)
+      VALUES (?, ?, 'status', 'status', 0, 'text', 0, 'active')`).run(USER, SOURCE_A)
+    sqlite.prepare(`INSERT INTO ai_note_embeddings (user_id, note_id, model, vector, indexed_at)
+      VALUES (?, ?, 'model', X'00', 1)`).run(USER, SOURCE_A)
+    sqlite.prepare(`INSERT INTO rewrite_queue (user_id, kind, source_id, old_value, new_value, created_at)
+      VALUES (?, 'rename', ?, 'Old', 'New', 1)`).run(USER, SOURCE_A)
+    const store = new NotesStore(env.DB, USER, false)
+    const target = await store.noteRow(TARGET)
+    const source = await store.noteRow(SOURCE_A)
+    sqlite.prepare('UPDATE notes SET rev = 2 WHERE id = ?').run(SOURCE_A)
+    const result = await store.merge({ target: target!, sources: [source!], now: Date.now() })
+    expect(result.applied).toBe(false)
+    expect(sqlite.prepare('SELECT rev, content FROM notes WHERE id = ?').get(TARGET)).toEqual({
+      rev: 1,
+      content: '---\ntags: [target]\n---\nTarget body',
+    })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM notes WHERE id = ?').get(SOURCE_A)).toEqual({ n: 1 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM note_properties WHERE note_id = ?').get(SOURCE_A)).toEqual({ n: 1 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM ai_note_embeddings WHERE note_id = ?').get(SOURCE_A)).toEqual({ n: 1 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM rewrite_queue WHERE source_id = ?').get(SOURCE_A)).toEqual({ n: 1 })
+    expect(sqlite.prepare('SELECT note_id FROM attachments WHERE id = ?').get('attachment-a')).toEqual({ note_id: SOURCE_A })
   })
 })

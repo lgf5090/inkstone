@@ -533,16 +533,34 @@ export class NotesStore {
     const idPlaceholders = sourceIds.map(() => '?').join(', ')
     const keyPlaceholders = sourceKeys.map(() => '?').join(', ')
     const targetKey = normalizeLinkKey(target.title)
+    // A D1 batch runs every statement even when an earlier guard matched zero rows, so "all or
+    // nothing" is only true if *every* statement carries a guard tying it to the same target row:
+    //  - prefix statements run before the target UPDATE and must see the pre-image the route read
+    //    (rev + content_hash + title + updated_at), plus every source at the revision it read;
+    //  - suffix statements run after the UPDATE and must see the exact post-image `patch` wrote
+    //    (next rev + new content_hash + title + updated_at), plus the same source checks.
+    // Without these a concurrent edit to the target would fail the UPDATE (applied=false → 409)
+    // after the sources had already been trashed and their attachments and revisions moved onto it.
+    const targetChecks = `EXISTS (SELECT 1 FROM notes WHERE id = ? AND user_id = ? AND rev = ?
+      AND content_hash = ? AND title = ? AND updated_at = ? AND deleted_at IS NULL AND is_encrypted = 0)`
+    const targetValues = [target.id, this.userId, target.rev, target.content_hash, target.title, target.updated_at]
+    const preMergeGuard = `(${sourceChecks}) AND ${targetChecks}`
+    const preMergeGuardValues = [...sourceValues, ...targetValues]
+    const postTargetChecks = `EXISTS (SELECT 1 FROM notes WHERE id = ? AND user_id = ? AND rev = ?
+      AND content_hash = ? AND title = ? AND updated_at = ?)`
+    const postTargetValues = [target.id, this.userId, target.rev + 1, contentHash, target.title, now]
+    const postMergeGuard = `(${sourceChecks}) AND ${postTargetChecks}`
+    const postMergeGuardValues = [...sourceValues, ...postTargetValues]
     const guardedMove = (table: string, column: string) => this.db.prepare(
       `UPDATE ${table} SET ${column} = ? WHERE user_id = ? AND ${column} IN (${idPlaceholders})
-        AND (${sourceChecks})`,
-    ).bind(target.id, this.userId, ...sourceIds, ...sourceValues)
+        AND ${preMergeGuard}`,
+    ).bind(target.id, this.userId, ...sourceIds, ...preMergeGuardValues)
 
     const retargetLinks = this.db.prepare(
       `UPDATE links SET target_note_id = ?, target_key = ?, target_title = ?
         WHERE user_id = ? AND (target_note_id IN (${idPlaceholders}) OR target_key IN (${keyPlaceholders}))
-          AND (${sourceChecks})`,
-    ).bind(target.id, targetKey, target.title, this.userId, ...sourceIds, ...sourceKeys, ...sourceValues)
+          AND ${postMergeGuard}`,
+    ).bind(target.id, targetKey, target.title, this.userId, ...sourceIds, ...sourceKeys, ...postMergeGuardValues)
     const prefixStatements = [
       guardedMove('attachments', 'note_id'),
       guardedMove('note_versions', 'note_id'),
@@ -552,25 +570,27 @@ export class NotesStore {
       guardedMove('chat_runs', 'note_id'),
       this.db.prepare(
         `UPDATE blog_pages SET published_at = NULL WHERE user_id = ? AND note_id IN (${idPlaceholders})
-          AND (${sourceChecks})`,
-      ).bind(this.userId, ...sourceIds, ...sourceValues),
+          AND ${preMergeGuard}`,
+      ).bind(this.userId, ...sourceIds, ...preMergeGuardValues),
       this.db.prepare(
         `UPDATE blog_posts SET status = 'withdrawn' WHERE user_id = ? AND note_id IN (${idPlaceholders})
-          AND (${sourceChecks})`,
-      ).bind(this.userId, ...sourceIds, ...sourceValues),
+          AND ${preMergeGuard}`,
+      ).bind(this.userId, ...sourceIds, ...preMergeGuardValues),
     ]
     const suffixStatements = [
       retargetLinks,
       this.db.prepare(
         `UPDATE notes SET deleted_at = ?, updated_at = ?, rev = rev + 1
-          WHERE user_id = ? AND deleted_at IS NULL AND id IN (${idPlaceholders}) AND (${sourceChecks})`,
-      ).bind(now, now, this.userId, ...sourceIds, ...sourceValues),
-      this.db.prepare(`DELETE FROM note_properties WHERE user_id = ? AND note_id IN (${idPlaceholders})`)
-        .bind(this.userId, ...sourceIds),
-      this.db.prepare(`DELETE FROM ai_note_embeddings WHERE user_id = ? AND note_id IN (${idPlaceholders})`)
-        .bind(this.userId, ...sourceIds),
-      this.db.prepare(`DELETE FROM rewrite_queue WHERE user_id = ? AND source_id IN (${idPlaceholders})`)
-        .bind(this.userId, ...sourceIds),
+          WHERE user_id = ? AND deleted_at IS NULL AND id IN (${idPlaceholders}) AND ${postMergeGuard}`,
+      ).bind(now, now, this.userId, ...sourceIds, ...postMergeGuardValues),
+      this.db.prepare(`DELETE FROM note_properties WHERE user_id = ? AND note_id IN (${idPlaceholders}) AND ${postMergeGuard}`)
+        .bind(this.userId, ...sourceIds, ...postMergeGuardValues),
+      this.db.prepare(`DELETE FROM ai_note_embeddings WHERE user_id = ? AND note_id IN (${idPlaceholders}) AND ${postMergeGuard}`)
+        .bind(this.userId, ...sourceIds, ...postMergeGuardValues),
+      this.db.prepare(`DELETE FROM rewrite_queue WHERE user_id = ? AND source_id IN (${idPlaceholders}) AND ${postMergeGuard}`)
+        .bind(this.userId, ...sourceIds, ...postMergeGuardValues),
+      // Every statement below re-checks `deleted_at IS NOT NULL`, so they only fire once the
+      // guarded UPDATE above has actually trashed the sources.
       ...trashPurgeStatements(this.db, this.userId, sourceIdsJson, now, this.ftsEnabled),
     ]
     const patched = await this.patch({
@@ -591,7 +611,7 @@ export class NotesStore {
       titleChanged: false,
       derive: target.deleted_at === null,
       snapshot: { preserve: true, bigChange: true },
-      extraGuard: { sql: sourceChecks, values: sourceValues },
+      extraGuard: { sql: preMergeGuard, values: preMergeGuardValues },
       prefixStatements,
       suffixStatements,
     })
