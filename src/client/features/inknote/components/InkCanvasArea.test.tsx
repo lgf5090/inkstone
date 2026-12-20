@@ -9,6 +9,7 @@ import { initI18n, setLocaleAsync, t } from '../../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../../lib/test-render'
 import { inknoteToolState } from '../tool-state'
 import { useInknoteStore } from '../store'
+import type { InknoteState } from '../store-types'
 import { InkCanvasArea } from './InkCanvasArea'
 
 const created = vi.hoisted(() => ({ engines: [] as FakeEngine[] }))
@@ -113,8 +114,8 @@ beforeEach(async () => {
   touchPage = vi.fn()
   savePage = vi.fn(async () => true)
   useInknoteStore.setState({
-    touchPage,
-    savePage,
+    touchPage: touchPage as unknown as InknoteState['touchPage'],
+    savePage: savePage as unknown as InknoteState['savePage'],
     recordContentHistory: vi.fn(),
     createPage: vi.fn(async () => {}),
     setActivePage: vi.fn(),
