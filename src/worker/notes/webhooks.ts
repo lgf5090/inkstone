@@ -12,6 +12,8 @@ const URL_MAX = 2048
 const SECRET_BYTES = 32
 const MAX_ATTEMPTS = 5
 const DELIVERY_TIMEOUT_MS = 10_000
+/** How long a claimed delivery is leased before another drain may pick it up again. */
+const DELIVERY_LEASE_MS = 30_000
 const DELIVERY_MAX_BYTES = 4 * 1024
 const DRAIN_LIMIT = 20
 const COLUMNS = 'id, user_id, title, url, secret_ciphertext, events, enabled, created_at, updated_at'
@@ -76,6 +78,11 @@ function parseEvents(raw: string): string[] {
   }
 }
 
+function enabledOf(value: unknown): boolean {
+  if (typeof value !== 'boolean') throw ApiError.badRequest('enabled must be a boolean')
+  return value
+}
+
 function toWebhook(row: WebhookRow): NoteWebhook {
   return {
     id: row.id,
@@ -113,7 +120,7 @@ export async function createNoteWebhook(
   const title = titleOf(input.title)
   const url = urlOf(input.url)
   const events = eventsOf(input.events)
-  const enabled = input.enabled !== false
+  const enabled = input.enabled === undefined ? true : enabledOf(input.enabled)
   const now = Date.now()
   for (let attempt = 0; attempt < 5; attempt++) {
     const id = newId()
@@ -146,7 +153,7 @@ export async function updateNoteWebhook(
   const title = input.title === undefined ? current.title : titleOf(input.title)
   const url = input.url === undefined ? current.url : urlOf(input.url)
   const events = input.events === undefined ? current.events : JSON.stringify(eventsOf(input.events))
-  const enabled = input.enabled === undefined ? current.enabled : input.enabled === true ? 1 : 0
+  const enabled = input.enabled === undefined ? current.enabled : enabledOf(input.enabled) ? 1 : 0
   const row = await db.prepare(
     `UPDATE note_webhooks SET title = ?3, url = ?4, events = ?5, enabled = ?6, updated_at = MAX(?7, updated_at + 1)
       WHERE id = ?1 AND user_id = ?2 RETURNING ${COLUMNS}`,
@@ -197,6 +204,14 @@ export async function deliverNoteWebhook(env: Env, deliveryId: string, now: numb
       WHERE d.id = ?1`,
   ).bind(deliveryId).first<DeliveryRow>()
   if (!row || row.status !== 'pending') return
+  // Claim the delivery before sending: two drains that read the same pending row must not both
+  // POST it. The lease pushes next_attempt_at forward and only one conditional update wins; a
+  // delivery whose sender died simply becomes due again once the lease expires.
+  const claim = await env.DB.prepare(
+    `UPDATE note_webhook_deliveries SET next_attempt_at = ?1
+      WHERE id = ?2 AND status = 'pending' AND attempts = ?3 AND next_attempt_at <= ?4`,
+  ).bind(now + DELIVERY_LEASE_MS, deliveryId, row.attempts, now).run()
+  if (claim.meta.changes !== 1) return
   let error = ''
   if (!row.url || !row.secret_ciphertext || row.enabled !== 1) {
     error = 'Webhook is no longer active'
@@ -236,8 +251,9 @@ export async function deliverNoteWebhook(env: Env, deliveryId: string, now: numb
   const status = !error ? 'delivered' : attempts >= MAX_ATTEMPTS ? 'failed' : 'pending'
   const retryDelay = Math.min(3_600_000, 60_000 * 2 ** (attempts - 1))
   await env.DB.prepare(
-    `UPDATE note_webhook_deliveries SET attempts = ?1, status = ?2, last_error = ?3, next_attempt_at = ?4 WHERE id = ?5`,
-  ).bind(attempts, status, error.slice(0, 240), now + retryDelay, deliveryId).run()
+    `UPDATE note_webhook_deliveries SET attempts = ?1, status = ?2, last_error = ?3, next_attempt_at = ?4
+      WHERE id = ?5 AND status = 'pending' AND attempts = ?6`,
+  ).bind(attempts, status, error.slice(0, 240), now + retryDelay, deliveryId, row.attempts).run()
   if (error) console.warn('[inkstone] note webhook delivery failed:', { deliveryId, attempts, status, error })
 }
 

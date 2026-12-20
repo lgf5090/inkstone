@@ -8,7 +8,9 @@ import { fromBase64Url, toBase64, utf8 } from '../src/worker/lib/encoding'
 import {
   createNoteWebhook,
   deliverNoteWebhook,
+  drainNoteWebhookDeliveries,
   regenerateNoteWebhookSecret,
+  updateNoteWebhook,
 } from '../src/worker/notes/webhooks'
 import { testBindings, testDurableObjectNamespace } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
@@ -115,5 +117,33 @@ describe('note webhooks', () => {
   it('rejects private or non-HTTPS targets', async () => {
     await expect(createNoteWebhook(env, USER, { title: 'Bad', url: 'http://example.com/hook' })).rejects.toMatchObject({ status: 400 })
     await expect(createNoteWebhook(env, USER, { title: 'Bad', url: 'https://127.0.0.1/hook' })).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('refuses a non-boolean enabled flag instead of coercing it', async () => {
+    await expect(createNoteWebhook(env, USER, { title: 'Bad flag', url: URL, enabled: 'false' }))
+      .rejects.toMatchObject({ status: 400 })
+    const created = await createNoteWebhook(env, USER, { title: 'Receiver', url: URL })
+    await expect(updateNoteWebhook(env.DB, USER, created.webhook.id, { enabled: 'yes' }))
+      .rejects.toMatchObject({ status: 400 })
+  })
+
+  it('delivers a due event once when two drains run concurrently', async () => {
+    await createNoteWebhook(env, USER, { title: 'Receiver', url: URL })
+    insertNote()
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    fetchMock.mockImplementation(async () => {
+      await gate
+      return new Response(null, { status: 204 })
+    })
+    const now = Date.now() + 1000
+    const first = drainNoteWebhookDeliveries(env, now)
+    const second = drainNoteWebhookDeliveries(env, now)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    release()
+    await Promise.all([first, second])
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(deliveries()[0]?.status).toBe('delivered')
   })
 })
