@@ -69,6 +69,7 @@ export const ZH_CN_CLOUDFLARE_DASHBOARD = {
   "cloudflare.dashboard.resources.workers": "Workers",
   "cloudflare.dashboard.search_accounts": "搜索账户...",
   "cloudflare.dashboard.search_logs": "搜索账号/目标/详情...",
+  "cloudflare.dashboard.sort_by": "排序方式",
   "cloudflare.dashboard.sort_name_asc": "名称 A-Z",
   "cloudflare.dashboard.sort_name_desc": "名称 Z-A",
   "cloudflare.dashboard.sort_usage_asc": "使用率 低→高",

@@ -31,7 +31,7 @@ export function AlertCenterPanel({ accounts }: { accounts: readonly AccountQuota
       )}
     >
       {alerts.length === 0 ? (
-        <PanelEmpty>{t('cloudflare.dashboard.alert_center_empty')}</PanelEmpty>
+        <PanelEmpty compact>{t('cloudflare.dashboard.alert_center_empty')}</PanelEmpty>
       ) : (
         <ul className="divide-y divide-[var(--border-subtle)]">
           {alerts.map(({ account, resource, percent }) => (

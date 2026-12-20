@@ -69,6 +69,7 @@ export const EN_US_CLOUDFLARE_DASHBOARD = {
   "cloudflare.dashboard.resources.workers": "Workers",
   "cloudflare.dashboard.search_accounts": "Search accounts...",
   "cloudflare.dashboard.search_logs": "Search account / target / detail...",
+  "cloudflare.dashboard.sort_by": "Sort by",
   "cloudflare.dashboard.sort_name_asc": "Name A-Z",
   "cloudflare.dashboard.sort_name_desc": "Name Z-A",
   "cloudflare.dashboard.sort_usage_asc": "Usage Low→High",

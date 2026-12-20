@@ -27,7 +27,7 @@ export function Panel({
     <section
       aria-label={typeof title === 'string' ? title : undefined}
       className={cn(
-        'rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-raised)]',
+        'min-w-0 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-raised)]',
         className,
       )}
     >
@@ -60,8 +60,15 @@ export function PanelError({ message, detail, onRetry }: { message: string; deta
   )
 }
 
-export function PanelEmpty({ children }: { children: ReactNode }) {
+export function PanelEmpty({ children, compact = false }: { children: ReactNode; compact?: boolean }) {
   return (
-    <p className="cf-state-block flex items-center justify-center text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{children}</p>
+    <p
+      className={cn(
+        'cf-state-block flex items-center justify-center text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]',
+        compact && 'cf-state-block-compact',
+      )}
+    >
+      {children}
+    </p>
   )
 }

@@ -175,7 +175,6 @@ export function DashboardScreen() {
         <h1 className="text-[length:var(--text-18)] font-semibold text-[var(--text-primary)]">
           {tcf('cloudflare.dashboard.title')}
         </h1>
-        <Badge tone="accent">{tcf('cloudflare.dashboard.today_quota')}</Badge>
         <Button size="sm" variant="secondary" className="ml-auto" onClick={() => setGuideOpen(true)}>
           {tcf('cloudflare.dashboard.guide')}
         </Button>
@@ -186,7 +185,7 @@ export function DashboardScreen() {
         actions={(
           <div className="flex flex-wrap items-center gap-2">
             <SelectMenu
-              label={tcf('cloudflare.dashboard.sort_name_asc')}
+              label={tcf('cloudflare.dashboard.sort_by')}
               value={sort}
               options={sortOptions}
               onChange={setSort}
@@ -269,19 +268,21 @@ export function DashboardScreen() {
         )}
       </Panel>
 
-      <AlertCenterPanel accounts={accounts} />
-      <PinnedPanel
-        accounts={accounts}
-        pins={pins}
-        onUnpin={(pin) => togglePin(pin.accountId, pin.resource)}
-      />
-      <RuleDraftPanel />
       {noAccounts ? null : (
         <>
           <ResourcesPanel accounts={accounts} />
           <TrafficPanel accounts={accounts} />
         </>
       )}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <AlertCenterPanel accounts={accounts} />
+        <PinnedPanel
+          accounts={accounts}
+          pins={pins}
+          onUnpin={(pin) => togglePin(pin.accountId, pin.resource)}
+        />
+        <RuleDraftPanel />
+      </div>
       <AuditLogPanel />
       <CloudflareAuditPanel accounts={accounts} />
       <SubscriptionPanel accounts={accounts} />

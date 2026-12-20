@@ -6689,6 +6689,7 @@ const allowed = new Map([
     "/*\n * The Cloudflare app's own styles: two surfaces Tailwind utility classes cannot express cleanly.\n *\n * Everything else on these screens is utility classes over the app's tokens. What lives here is the\n * rendered-Markdown body (generated HTML, so a class is the only hook) and the code-block chrome that\n * body carries. No colour is written literally; every value is a token.\n */",
     "/* The app's Prism theme is scoped to `pre code`; these blocks are the same kind of surface. */",
     "/* Loading, empty and error share one height inside a panel, so a state change does not move the page. */",
+    "/* One-line empty hint for a low-frequency panel: keeps the state block, at a row's height. */",
   ]],
   ["src/client/features/cloudflare/components/CodeEditor.tsx", [
     "/**\n * A plain code editor for values that are code.\n *\n * CodeMirror is loaded on demand: a reader who never opens a deploy dialog should not download an\n * editor. Escape is left to the dialog that owns this surface — the editor binds no global keys —\n * and Tab keeps its default (indent) because the surface is a code box rather than a form field.\n */",
@@ -6749,6 +6750,7 @@ const allowed = new Map([
   ["src/client/features/cloudflare/lib/favorites.ts", [
     "/**\n * Template favourites, kept on this device.\n *\n * A favourite is a bookmark in the store, not data the server has any use for; keeping it in\n * localStorage means starring a template costs nothing and survives a reload. The store is small\n * (ids only), and a malformed entry is dropped rather than breaking every screen that asks.\n */",
     "// A full quota leaves the in-memory set correct for this tab; the next write may succeed.",
+    "/** Re-reads storage when the signed-in reader changed since the last call. */",
   ]],
   ["src/client/features/cloudflare/lib/format.ts", [
     "/**\n * Number, size and duration formatting for Cloudflare's screens.\n *\n * These are arithmetic, not copy: the words around them (\"requests\", \"of\") come from the catalogue.\n * A byte count uses the notebook's own `formatBytes`, so a size in this app and the same size in the\n * attachment panel cannot disagree.\n */",
@@ -6770,6 +6772,11 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/lib/sqlite-functions.ts", [
     "/**\n * The SQLite functions the D1 editor offers while typing.\n *\n * A trimmed copy of the official function list, with the signature shown beside the name. It is data\n * rather than copy: a function is called `json_extract` in every language, and the one-line note says\n * what the manual says in the shortest form that fits a completion row.\n */",
+  ]],
+  ["src/client/features/cloudflare/lib/storage-scope.ts", [
+    "/**\n * Per-reader scoping for the Cloudflare app's browser-local conveniences.\n *\n * Pins, favourites and query history are device storage, not server records, so nothing on the\n * server separates one reader's entries from another's. A shared browser can switch accounts\n * without clearing storage, so the reader's id goes into the key: the next reader starts empty\n * instead of inheriting the previous one's account ids and templates. Signed-out (demo) sessions\n * share one fixed scope.\n */",
+    "/** The signed-in reader's scope, read live so callers outside React see the current session. */",
+    "/** `base` keyed for one reader; without `userId`, the currently signed-in reader. */",
   ]],
   ["src/client/features/cloudflare/screens/AccountsScreen.tsx", [
     "/**\n * The accounts screen: the table, the filter row, and every dialog a row can open.\n *\n * The list is server-paged and server-filtered, so the screen holds the query (page, filter, search)\n * rather than a copy of every account. Sorting is local because a page is at most a hundred rows and\n * the server's order is the useful default; a search is debounced because every keystroke would\n * otherwise be a round trip.\n */",

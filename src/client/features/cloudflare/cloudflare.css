@@ -159,3 +159,8 @@
 .cf-state-block {
   min-height: 160px;
 }
+
+/* One-line empty hint for a low-frequency panel: keeps the state block, at a row's height. */
+.cf-state-block-compact {
+  min-height: 48px;
+}

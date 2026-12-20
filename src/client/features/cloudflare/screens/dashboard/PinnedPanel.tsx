@@ -5,7 +5,6 @@
  * key, and is shown only while both still exist in the quota read.
  */
 import type { AccountQuotaView } from '@shared/cloudflare/model'
-import { Empty } from '../../../../components/feedback'
 import { Button } from '../../../../components/primitives'
 import { cfT } from '../../i18n'
 import {
@@ -13,7 +12,8 @@ import {
   quotaTone,
   quotaUsedPercent,
 } from '../../lib/quota-view'
-import { Panel } from './Panel'
+import { scopedStorageKey } from '../../lib/storage-scope'
+import { Panel, PanelEmpty } from './Panel'
 
 export interface PinnedResource {
   accountId: string
@@ -24,7 +24,7 @@ const PIN_KEY = 'cloudflare:dashboard:pins'
 
 export function readPins(): PinnedResource[] {
   try {
-    const raw = localStorage.getItem(PIN_KEY)
+    const raw = localStorage.getItem(scopedStorageKey(PIN_KEY))
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -42,7 +42,7 @@ export function readPins(): PinnedResource[] {
 
 export function writePins(pins: readonly PinnedResource[]): void {
   try {
-    localStorage.setItem(PIN_KEY, JSON.stringify(pins))
+    localStorage.setItem(scopedStorageKey(PIN_KEY), JSON.stringify(pins))
   } catch (error) {
     console.warn('[inkstone] Dashboard pins could not be stored:', error)
   }
@@ -66,7 +66,7 @@ export function PinnedPanel({
   return (
     <Panel title={cfT('cloudflare.dashboard.pinned_title')} bodyClassName="space-y-2">
       {rows.length === 0 ? (
-        <Empty compact title={cfT('cloudflare.dashboard.pinned_empty')} />
+        <PanelEmpty compact>{cfT('cloudflare.dashboard.pinned_empty')}</PanelEmpty>
       ) : (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {rows.map(({ pin, account, resource }) => {

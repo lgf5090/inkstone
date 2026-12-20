@@ -181,7 +181,7 @@ export function CloudflareApp(): ReactElement {
         aria-label={t('app.tabs.navigation')}
         className={cn(
           'flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-2',
-          'no-scrollbar md:w-40 md:flex-col md:overflow-visible md:border-b-0 md:border-r md:p-2',
+          'no-scrollbar md:w-40 md:flex-col md:overflow-y-auto md:border-b-0 md:border-r md:p-2',
         )}
       >
         <div className="flex items-center gap-2 px-2 pb-1 text-[length:var(--text-12)] font-semibold text-[var(--text-primary)] max-md:hidden">
