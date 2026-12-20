@@ -210,6 +210,35 @@ it('does not put a new note into a virtual folder', async () => {
   expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ folderId: null }))
 })
 
+it('creates a pinned note pinned in both the optimistic copy and the request', async () => {
+  let seenOptimistic: boolean | undefined
+  mocks.create.mockImplementationOnce(async (input: any) => {
+    const optimistic = useNotes.getState().notes[input.id]
+    seenOptimistic = optimistic?.isPinned
+    return { ...note, ...input, id: input.id, isPinned: input.isPinned === true, rev: 1 }
+  })
+
+  const id = await useNotes.getState().createNote({ title: 'Pinned draft', content: 'top', isPinned: true, open: false })
+
+  expect(id).not.toBeNull()
+  expect(seenOptimistic).toBe(true)
+  expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ isPinned: true }))
+  expect(useNotes.getState().notes[id!].isPinned).toBe(true)
+})
+
+it('replays an offline pinned draft with isPinned', async () => {
+  mocks.create.mockRejectedValueOnce(new ApiError(0, 'offline', 'offline'))
+  const id = await useNotes.getState().createNote({ title: 'Offline pinned', content: 'top', isPinned: true, open: false })
+  await flushLocalDbWrites()
+  expect(mocks.queue.find((item) => item.entityId === id)?.payload).toMatchObject({ create: true, isPinned: true })
+
+  mocks.create.mockResolvedValueOnce({ ...note, id: id!, title: 'Offline pinned', content: 'top', isPinned: true, rev: 1 })
+  await useNotes.getState().flush({ immediate: true })
+
+  expect(mocks.create).toHaveBeenLastCalledWith(expect.objectContaining({ isPinned: true }))
+  expect(useNotes.getState().notes[id!].isPinned).toBe(true)
+})
+
 it('refuses metadata mutations offline without issuing requests', async () => {
   useNotes.setState({ online: false })
   const originalToast = useUi.getState().toast

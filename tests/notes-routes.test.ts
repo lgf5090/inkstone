@@ -60,6 +60,22 @@ describe('notes routes', () => {
     expect(note.id).toMatch(/^[0-9a-z]{26}$/)
   })
 
+  it('creates a note already pinned when asked', async () => {
+    const response = await call('POST', '/', { title: 'Pinned', content: 'top', isPinned: true })
+
+    expect(response.status).toBe(201)
+    const note = await response.json() as { id: string; isPinned: boolean }
+    expect(note.isPinned).toBe(true)
+    const fetched = await (await call('GET', `/${note.id}`)).json() as { isPinned: boolean }
+    expect(fetched.isPinned).toBe(true)
+  })
+
+  it('refuses a non-boolean isPinned on create', async () => {
+    const response = await call('POST', '/', { title: 'Bad flag', content: 'body', isPinned: 'yes' })
+
+    expect(response.status).toBe(400)
+  })
+
   it('refuses a body over the content ceiling', async () => {
     const response = await call('POST', '/', { title: 'Huge', content: 'x'.repeat(2_100_000) })
 

@@ -233,6 +233,9 @@ notesRoutes.post('/', async (c) => {
   if (body.isStarred !== undefined && typeof body.isStarred !== 'boolean') {
     throw ApiError.badRequest('isStarred must be a boolean')
   }
+  if (body.isPinned !== undefined && typeof body.isPinned !== 'boolean') {
+    throw ApiError.badRequest('isPinned must be a boolean')
+  }
   if (body.id !== undefined && !isValidId(body.id)) {
     throw ApiError.badRequest('id must be a valid note id')
   }
@@ -265,6 +268,7 @@ notesRoutes.post('/', async (c) => {
     words,
     chars,
     isStarred: Boolean(body.isStarred),
+    isPinned: Boolean(body.isPinned),
     contentHash: hash,
     now,
   })

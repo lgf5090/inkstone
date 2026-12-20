@@ -402,14 +402,15 @@ export class NotesStore {
     const insert = this.db.prepare(
       `INSERT OR IGNORE INTO notes (id, user_id, folder_id, title, content, excerpt, rev, word_count, char_count,
          is_pinned, is_starred, is_archived, position, content_hash, created_at, updated_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, 0, ?9, 0, ?10, ?11, ?12, ?12
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, 0, ?11, ?12, ?13, ?13
         WHERE ?3 IS NULL OR EXISTS (
           SELECT 1 FROM folders WHERE id = ?3 AND user_id = ?2 AND deleted_at IS NULL
         )`,
     )
       .bind(
         input.id, this.userId, input.folderId, input.title, input.content, input.excerpt,
-        input.words, input.chars, input.isStarred ? 1 : 0, input.now, input.contentHash, input.now,
+        input.words, input.chars, input.isPinned ? 1 : 0, input.isStarred ? 1 : 0,
+        input.now, input.contentHash, input.now,
       )
     const derived = buildNoteDerivedStatements({
       db: this.db,

@@ -1327,7 +1327,7 @@ export const api = {
         request<import('@shared/types').NoteWebhookCreateResult>(`/api/notes/webhooks/${id}/secret`, { method: 'POST' }),
     },
     get: (id: string) => request<Note>(`/api/notes/${id}`),
-    create: (body: { id?: string; content?: string; title?: string; folderId?: string | null; isStarred?: boolean }) =>
+    create: (body: { id?: string; content?: string; title?: string; folderId?: string | null; isStarred?: boolean; isPinned?: boolean }) =>
       request<Note>('/api/notes', { method: 'POST', body, timeoutMs: 30_000 }),
     patch: (id: string, body: PatchNoteBody) =>
       request<Note>(`/api/notes/${id}`, { method: 'PATCH', body, timeoutMs: 30_000 }),

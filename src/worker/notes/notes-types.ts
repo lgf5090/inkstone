@@ -53,6 +53,7 @@ export interface NoteCreateInput {
   words: number
   chars: number
   isStarred: boolean
+  isPinned?: boolean
   contentHash: string
   now: number
 }

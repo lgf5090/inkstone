@@ -121,6 +121,7 @@ interface NotesState {
         content?: string;
         folderId?: string | null;
         isStarred?: boolean;
+        isPinned?: boolean;
         open?: boolean;
         tags?: string[];
         /** Caret offset for an explicitly supplied `content`; ignored when the template builds it. */
@@ -244,7 +245,7 @@ const pendingNoteCreates = new Map<string, Promise<Note>>();
  * made with the network down is not a toast that evaporates: typing on, reloading and flushing
  * all end at the same first write, and the note uploads with its original id.
  */
-const offlineCreates = new Map<string, { folderId: string | null; isStarred: boolean }>();
+const offlineCreates = new Map<string, { folderId: string | null; isStarred: boolean; isPinned: boolean }>();
 const OFFLINE_CREATE_QUEUE = 'create:';
 
 interface PendingFolderMutation {
@@ -895,6 +896,7 @@ export const useNotes = create<NotesState>((set, get) => ({
         const title = (input?.title ?? '').trim().slice(0, LIMITS.titleMaxLength);
         const folderId = input?.folderId ?? currentFolderId();
         const isStarred = input?.isStarred ?? false;
+        const isPinned = input?.isPinned === true;
         let content = input?.content ?? '';
         let cursor: number | null = input?.cursor ?? null;
         if (input?.content === undefined) {
@@ -907,7 +909,11 @@ export const useNotes = create<NotesState>((set, get) => ({
         if (cursor !== null)
             rememberPendingEditorCursor(id, cursor);
         if (existing) {
-            const request = api.notes.create({ id, title, content, folderId, ...(isStarred ? { isStarred: true } : {}) });
+            const request = api.notes.create({
+                id, title, content, folderId,
+                ...(isStarred ? { isStarred: true } : {}),
+                ...(isPinned ? { isPinned: true } : {}),
+            });
             pendingNoteCreates.set(id, request);
             try {
                 const note = await request;
@@ -915,6 +921,8 @@ export const useNotes = create<NotesState>((set, get) => ({
                 notifyNoteCreated(note, input?.fromTemplateRun === true);
                 if (isStarred && !note.isStarred)
                     await get().patchNote(note.id, { isStarred: true });
+                if (isPinned && !note.isPinned)
+                    await get().patchNote(note.id, { isPinned: true });
                 return note.id;
             }
             catch (err) {
@@ -935,7 +943,7 @@ export const useNotes = create<NotesState>((set, get) => ({
             content,
             folderId,
             tags: extractTags(content),
-            isPinned: false,
+            isPinned,
             isStarred,
             isArchived: false,
             isEncrypted: false,
@@ -954,13 +962,19 @@ export const useNotes = create<NotesState>((set, get) => ({
             useUi.getState().setActiveNote(id);
             useUi.getState().setMobilePane('editor');
         }
-        const request = api.notes.create({ id, title, content, folderId, ...(isStarred ? { isStarred: true } : {}) });
+        const request = api.notes.create({
+            id, title, content, folderId,
+            ...(isStarred ? { isStarred: true } : {}),
+            ...(isPinned ? { isPinned: true } : {}),
+        });
         pendingNoteCreates.set(id, request);
         try {
             const note = await request;
             adoptNote(note, set, get);
             if (isStarred && !note.isStarred)
                 await get().patchNote(note.id, { isStarred: true });
+            if (isPinned && !note.isPinned)
+                await get().patchNote(note.id, { isPinned: true });
             return note.id;
         }
         catch (err) {
@@ -970,7 +984,7 @@ export const useNotes = create<NotesState>((set, get) => ({
             // treating it as the note it is.
             if (err instanceof ApiError && err.isOffline) {
                 const pending = dirty.get(id);
-                offlineCreates.set(id, { folderId, isStarred });
+                offlineCreates.set(id, { folderId, isStarred, isPinned });
                 stageNoteTextWrite(id, pending?.content ?? get().contents[id] ?? content, pending?.title ?? title, set, get, { create: true });
                 set({ saveStatus: 'offline' });
                 scheduleShellSave(get);
@@ -1934,7 +1948,12 @@ function stageNoteTextWrite(id: string, content: string, title: string | undefin
         contentDirty,
         rev: previousDirty?.rev ?? summary.rev,
         ...(title !== undefined ? { title } : {}),
-        ...(createMeta ? { create: true, folderId: createMeta.folderId, isStarred: createMeta.isStarred } : {}),
+        ...(createMeta ? {
+            create: true,
+            folderId: createMeta.folderId,
+            isStarred: createMeta.isStarred,
+            ...(createMeta.isPinned ? { isPinned: true } : {}),
+        } : {}),
     };
     const item: OutboxItem = {
         id: queueId,
@@ -2711,6 +2730,7 @@ async function replayOutboxNow(get: () => NotesState, set: SetNotesState): Promi
                             ? item.payload.folderId as string | null
                             : null,
                         ...(item.payload.isStarred === true ? { isStarred: true } : {}),
+                        ...(item.payload.isPinned === true ? { isPinned: true } : {}),
                     });
                     // The note exists on the server now, so an edit arriving during the settle below
                     // is a patch, not another create.

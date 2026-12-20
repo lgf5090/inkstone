@@ -1105,6 +1105,7 @@ export interface CreateNoteBody {
   content?: string
   folderId?: string | null
   isStarred?: boolean
+  isPinned?: boolean
 }
 
 export interface PatchNoteBody {
