@@ -17,6 +17,8 @@ import {
 } from '../../memos/attachments'
 import { verifyMemoFileGrant } from '../../memos/file-grants'
 import { isMemoInlineSafe } from '../../memos/media'
+import { findToken } from '../../memos/pat'
+import { memoPatFromAuthorization } from '../../memos/tokens'
 
 const FILE_GRANT_MAX_CHARS = 128
 const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
@@ -41,7 +43,7 @@ memoFileRoutes.get('/:id', async (c) => {
   const row = await memoAttachmentForFile(c.env.DB, id)
   if (!row) throw notFound()
 
-  const viewerId = c.get('userId') || null
+  const viewerId = c.get('userId') || await patViewerId(c.env.DB, c.req.header('Authorization'))
   const grantToken = c.req.query('grant')
   const access = await fileAccessForRow(c.env.DB, row, viewerId, grantToken)
   if (!access) throw notFound()
@@ -138,6 +140,13 @@ memoFileRoutes.get('/:id', async (c) => {
   if (objectSize !== null) headers.set('Content-Length', String(objectSize))
   return new Response(object.body as BodyInit, { headers })
 })
+
+async function patViewerId(db: D1Database, authorization: string | undefined): Promise<string | null> {
+  const token = memoPatFromAuthorization(authorization)
+  if (!token) return null
+  const owner = await findToken(db, token)
+  return owner?.userId ?? null
+}
 
 async function fileAccessForRow(
   db: D1Database,

@@ -6,6 +6,7 @@ import { initializeDatabase } from '../src/worker/db/schema'
 import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
 import { grantMemoFileUrl } from '../src/worker/memos/file-grants'
+import { createToken } from '../src/worker/memos/pat'
 import { memoFileRoutes } from '../src/worker/routes/memos/files'
 import { testBindings, testKVNamespace, testR2Bucket, type TestR2Bucket } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
@@ -214,6 +215,33 @@ describe('memo file access', () => {
     const otherMemoUrl = await grantMemoFileUrl(db, `/api/memos/files/${id(33)}`, ALICE, id(32), id(33))
     expect((await request(`/api/memos/files/${id(31)}?grant=${new URL(otherMemoUrl, 'http://localhost').searchParams.get('grant')}`)).status).toBe(404)
     expect((await request(`/api/memos/files/${id(31)}?grant=${'x'.repeat(300)}`)).status).toBe(404)
+  })
+
+  it('serves a private attachment through the owner personal access token only', async () => {
+    insertMemo(id(40), 'private')
+    const bytes = textBytes('pat private')
+    const key = `memo/${ALICE}/${id(41)}.bin`
+    await putR2(key, bytes, 'text/plain')
+    insertAttachment({ attachmentId: id(41), memoId: id(40), mime: 'text/plain', storageKey: key, size: bytes.byteLength })
+    const aliceToken = await createToken(db, ALICE, { scope: 'read' })
+    const bobToken = await createToken(db, BOB, { scope: 'read' })
+
+    const own = await request(`/api/memos/files/${id(41)}`, {
+      headers: { Authorization: `Bearer ${aliceToken.token}` },
+    })
+    expect(own.status).toBe(200)
+    await expectBody(own, bytes)
+    expect((await request(`/api/memos/files/${id(41)}`, {
+      headers: { Authorization: `Bearer ${bobToken.token}` },
+    })).status).toBe(404)
+    expect((await request(`/api/memos/files/${id(41)}`, {
+      headers: { Authorization: 'Bearer memo_pat_invalid' },
+    })).status).toBe(404)
+
+    sqlite.prepare('UPDATE memos_tokens SET expires_at = 0').run()
+    expect((await request(`/api/memos/files/${id(41)}`, {
+      headers: { Authorization: `Bearer ${aliceToken.token}` },
+    })).status).toBe(404)
   })
 
   it('keeps encrypted public memo attachments owner-only, including through shares', async () => {
