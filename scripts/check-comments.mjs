@@ -31710,6 +31710,18 @@ const allowed = new Map([
     "// Obsidian's own option: a failed request throws instead of answering.",
     "// The root folder is one of the loaded files, as it is in Obsidian's own list.",
   ]],
+  ["src/client/lib/templater/worker/bootstrap-prelude-core.ts", [
+    "/** 模板沙箱预置脚本：运行上下文、文件类、路径与渲染辅助。 */",
+  ]],
+  ["src/client/lib/templater/worker/bootstrap-prelude-obsidian.ts", [
+    "/** 模板沙箱预置脚本：Obsidian 平台接口、安装入口与返回句柄。 */",
+  ]],
+  ["src/client/lib/templater/worker/bootstrap-prelude-tp.ts", [
+    "/** 模板沙箱预置脚本：Templater 的 tp 文件、日期、Frontmatter 与命令接口。 */",
+  ]],
+  ["src/client/lib/templater/worker/bootstrap-prelude-vault.ts", [
+    "/** 模板沙箱预置脚本：仓库索引、元数据缓存、编辑器与 YAML 辅助。 */",
+  ]],
   ["src/client/lib/templater/worker/bootstrap.test.ts", [
     "/**\n * The namespace, tested against the interpreter rather than against a mock of it.\n *\n * Every case here is an expression evaluated *inside* QuickJS and read back as text, because what is under\n * test is which names a template can speak and what they reach — a question a fake cannot answer. The\n * fixtures use locally constructed dates, since the sandbox inherits the machine's timezone and a test that\n * compares a formatted UTC instant against a fixed string would pass on one machine and fail on another.\n *\n * The `tp.*` cases are the upstream e2e specs (`test/specs/internal-modules/*.e2e.ts`) restated against this\n * sandbox: the same calls, the same expected text, the same thrown code. Where upstream compared its output\n * with `moment()` computed in the test process, this compares with `moment(STARTED)`, because the port reads\n * the run's own instant rather than a live clock.\n */",
     "/** The instant the fixture run began; every date expectation below is measured from it. */",
