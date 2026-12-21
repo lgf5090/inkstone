@@ -1,292 +1,11 @@
-import { clear as clearStore, createStore, del, get, getMany, set, setMany, update as idbUpdate } from 'idb-keyval'
-import * as idbKeyval from 'idb-keyval'
-import type { UseStore } from 'idb-keyval'
-import type { Folder, Note, NoteSummary, NoteTemplate, NoteTemplateCategory, PublicUser, SessionInfo, SiteInfo, Tag } from '@shared/types'
+import { del, getMany, set, setMany } from 'idb-keyval'
+import type { Folder, NoteSummary, SessionInfo, Tag } from '@shared/types'
 import type { ProjectBoardBundle } from '@shared/project/model'
 import { parseQuickAddRecord } from '@shared/quickadd'
 import { parseFeedCache, type RssFeedCache } from '@shared/rss/model'
-import type { QuickAddChoice, QuickAddSettings } from '@shared/quickadd'
-import { CLIENT_DATABASE_NAME } from './runtime'
-
-const optionalIdbExport = (name: string): unknown => Object.prototype.hasOwnProperty.call(idbKeyval, name)
-  ? Reflect.get(idbKeyval, name)
-  : undefined
-const delMany = optionalIdbExport('delMany') as ((keys: IDBValidKey[], store?: UseStore) => Promise<void>) | undefined
-const entries = optionalIdbExport('entries') as (<KeyType extends IDBValidKey, ValueType = unknown>(store?: UseStore) => Promise<[KeyType, ValueType][]>) | undefined
-
-const store = createStore(CLIENT_DATABASE_NAME, 'kv')
-
-const KEY = {
-  notes: 'notes',
-  shellNoteIndex: 'shell-note-index-v2',
-  shellNote: (id: string) => `shell-note-v2:${id}`,
-  folders: 'folders',
-  tags: 'tags',
-  cursor: 'cursor',
-  todosCursor: 'todosCursor',
-  content: (id: string) => `note:${id}`,
-  omnisearchBody: (id: string) => `omnisearchBody:${id}`,
-  omnisearchCache: 'omnisearchCache',
-  omnisearchHistory: 'omnisearchHistory',
-  outbox: 'outbox',
-  outboxReplayLease: 'outboxReplayLease',
-  projectBoard: (id: string) => `projectBoard:${id}`,
-  templateLibrary: 'templateLibrary',
-  quickadd: 'quickadd',
-  rssArticles: (id: string) => `rssArticles:${id}`,
-  rssCache: 'rssCache',
-  rssAi: 'rssAi',
-  rssResults: 'rssResults',
-  userId: 'userId',
-  session: 'session',
-} as const
-
-interface ShellData {
-  notes: NoteSummary[]
-  folders: Folder[]
-  tags: Tag[]
-  cursor: number
-}
-
-/** The store slices a shell snapshot is built from; identities decide whether to re-write. */
-interface ShellSources {
-  notes: Record<string, NoteSummary>
-  folders: Folder[]
-  tags: Tag[]
-  cursor: number
-}
-
-let shellSaveTimer = 0
-let pendingShell: (() => ShellSources) | null = null
-let pendingShellUserId: string | null = null
-let lastSavedShell: ShellSources | null = null
-let shellWriteChain: Promise<boolean> = Promise.resolve(true)
-let shellNoteCache = new Map<string, NoteSummary>()
-let shellNoteIds: string[] = []
-let shellNotesKeyed = false
-let activeUserId: string | null = null
-let localWritesDisabled = false
-const supportsUserNamespaces = typeof entries === 'function' && typeof delMany === 'function'
-let forceUserNamespaces = false
-
-/** The kind of record a queued write names; replay dispatches on it. */
-export type OutboxEntity = 'note' | 'todo' | 'project'
-
-export interface OutboxItem {
-  id: string
-  clientId: string
-  writeId: string
-  dependsOnWriteId?: string
-  entity: OutboxEntity
-  /** The note or task the write names; `noteId` in queues written before the queue was shared. */
-  entityId: string
-  payload: Record<string, unknown>
-  attempts: number
-  createdAt: number
-  lastError?: string
-  failed?: boolean
-  conflict?: boolean
-  nextAttemptAt?: number
-}
-
-export interface CachedProjectBoard {
-  bundle: ProjectBoardBundle
-  loadedCursors: string[]
-  savedAt: number
-}
-
-export const OUTBOX_MAX_ATTEMPTS = 5
-export function outboxRetryDelay(attempts: number): number {
-  return Math.min(30_000, 1_000 * 2 ** Math.max(0, attempts - 1))
-}
-
-export interface CachedNoteContent {
-  content: string
-  rev: number
-  updatedAt: number
-  writeId?: string
-  pendingTitle?: string
-  contentDirty?: boolean
-}
-
-/** The whole client-side template library, persisted as one per-account record. */
-export interface TemplateLibraryData {
-  categories: NoteTemplateCategory[]
-  templates: NoteTemplate[]
-  seedVersion: number
-  /** `savedAt` of the copy the account server holds, or 0 when never synced. */
-  syncedAt: number
-  /** Local changes that have not reached the account server yet. */
-  pendingPush: boolean
-}
-
-/** The account's QuickAdd choices and options, persisted as one per-account record. */
-export interface QuickAddData {
-  settings: QuickAddSettings
-  choices: QuickAddChoice[]
-  /** `savedAt` of the copy the account server holds, or 0 when never synced. */
-  syncedAt: number
-  /** Local changes that have not reached the account server yet. */
-  pendingPush: boolean
-}
-
-/**
- * One queue row, with the pre-`entity` shape folded into the shared one.
- *
- * Queues written before tasks were queued carry `noteId` and no `entity`. They are note writes — the
- * only kind that existed — and are migrated in memory on every read: an unreadable row is dropped, as
- * before, but an old row is never dropped just for being old.
- */
-export function normalizeOutboxItem(value: unknown): OutboxItem | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const candidate = value as Partial<OutboxItem> & { noteId?: unknown }
-  if (candidate.entity !== undefined && candidate.entity !== 'note'
-      && candidate.entity !== 'todo' && candidate.entity !== 'project') return null
-  const entity: OutboxEntity = candidate.entity === 'todo' || candidate.entity === 'project'
-    ? candidate.entity : 'note'
-  const entityId = typeof candidate.entityId === 'string'
-    ? candidate.entityId
-    : typeof candidate.noteId === 'string'
-      ? candidate.noteId
-      : null
-  if (
-    typeof candidate.id !== 'string' ||
-    typeof candidate.clientId !== 'string' ||
-    typeof candidate.writeId !== 'string' ||
-    entityId === null ||
-    !candidate.payload ||
-    typeof candidate.payload !== 'object' ||
-    Array.isArray(candidate.payload) ||
-    typeof candidate.attempts !== 'number' ||
-    !Number.isInteger(candidate.attempts) ||
-    typeof candidate.createdAt !== 'number' ||
-    !Number.isFinite(candidate.createdAt)
-  ) return null
-  return {
-    id: candidate.id,
-    clientId: candidate.clientId,
-    writeId: candidate.writeId,
-    ...(typeof candidate.dependsOnWriteId === 'string' ? { dependsOnWriteId: candidate.dependsOnWriteId } : {}),
-    entity,
-    entityId,
-    payload: candidate.payload as Record<string, unknown>,
-    attempts: candidate.attempts,
-    createdAt: candidate.createdAt,
-    ...(typeof candidate.lastError === 'string' ? { lastError: candidate.lastError } : {}),
-    ...(candidate.failed === true ? { failed: true } : {}),
-    ...(candidate.conflict === true ? { conflict: true } : {}),
-    ...(typeof candidate.nextAttemptAt === 'number' && Number.isFinite(candidate.nextAttemptAt)
-      ? { nextAttemptAt: candidate.nextAttemptAt }
-      : {}),
-  }
-}
-
-function normalizeOutbox(value: unknown): OutboxItem[] {
-  if (!Array.isArray(value)) return []
-  const items: OutboxItem[] = []
-  for (const valueItem of value) {
-    const item = normalizeOutboxItem(valueItem)
-    if (item) items.push(item)
-  }
-  return items
-}
-
-async function safeGet<T>(key: string): Promise<T | undefined> {
-  try {
-    return await get<T>(key, store)
-  } catch {
-    return undefined
-  }
-}
-
-async function safeSet(key: string, value: unknown): Promise<void> {
-  if (localWritesDisabled) return
-  try {
-    await set(key, value, store)
-  } catch {
-    // A cache write is best-effort: the caller's in-memory state already holds the value, so a
-    // browser that refuses IndexedDB (private mode, a full disk) must not fail the edit behind it.
-  }
-}
-
-function update<T = any>(key: IDBValidKey, updater: (oldValue: T | undefined) => T, customStore?: UseStore): Promise<void> {
-  if (localWritesDisabled) return Promise.reject(new Error('local writes are disabled'))
-  return idbUpdate(key, updater, customStore)
-}
-
-function userScopedKey(key: string, userId = activeUserId): string {
-  return userId && (supportsUserNamespaces || forceUserNamespaces) ? `user:${userId}:${key}` : key
-}
-
-function resetShellNoteCache(): void {
-  shellNoteCache = new Map()
-  shellNoteIds = []
-  shellNotesKeyed = false
-}
-
-function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((value, index) => value === b[index])
-}
-
-function isLegacyDataKey(key: unknown): key is string {
-  return key === KEY.notes || key === KEY.folders || key === KEY.tags || key === KEY.cursor ||
-    key === KEY.outbox || key === KEY.outboxReplayLease || key === KEY.templateLibrary ||
-    (typeof key === 'string' && key.startsWith('note:'))
-}
-
-async function migrateLegacyData(userId: string): Promise<void> {
-  if (!supportsUserNamespaces) return
-  const legacy = (await entries<string, unknown>(store)).filter(([key]) => isLegacyDataKey(key))
-  if (!legacy.length) return
-  const scopedKeys = await getMany(legacy.map(([key]) => userScopedKey(key, userId)), store)
-  const writes: [string, unknown][] = []
-  for (let index = 0; index < legacy.length; index++) {
-    if (scopedKeys[index] === undefined) {
-      writes.push([userScopedKey(legacy[index]![0], userId), legacy[index]![1]])
-    }
-  }
-  if (writes.length) await setMany(writes, store)
-  await delMany(legacy.map(([key]) => key), store)
-}
-
-async function bindLocalUser(userId: string): Promise<void> {
-  if (activeUserId !== userId) {
-    resetShellNoteCache()
-    lastSavedShell = null
-  }
-  if (activeUserId === userId) {
-    if (forceUserNamespaces && !supportsUserNamespaces) {
-      await clearLocalData()
-      forceUserNamespaces = false
-      await set(KEY.userId, userId, store)
-    }
-    localWritesDisabled = false
-    return
-  }
-  if (!supportsUserNamespaces) {
-    const storedUserId = await safeGet<string>(KEY.userId)
-    if (storedUserId !== userId) {
-      try {
-        await clearLocalData()
-        forceUserNamespaces = false
-      } catch (error) {
-        activeUserId = userId
-        forceUserNamespaces = true
-        throw error
-      }
-    }
-    activeUserId = userId
-    await set(KEY.userId, userId, store)
-    localWritesDisabled = false
-    return
-  }
-  activeUserId = userId
-  const legacyUserId = await safeGet<string>(KEY.userId)
-  if (legacyUserId === userId) await migrateLegacyData(userId)
-  await set(KEY.userId, userId, store)
-  localWritesDisabled = false
-}
-
+import { KEY, OUTBOX_MAX_ATTEMPTS, bindLocalUser, delMany, normalizeOutbox, outboxRetryDelay, safeGet, safeSet, sameStringArray, store, update, userScopedKey, dbState, clearLocalData } from './db-storage'
+import { isFiniteNumber, isFolder, isNoteSummary, isNoteTemplate, isNoteTemplateCategory, isPublicUser, isRecord, isSiteInfo, isTag } from './db-validators'
+import type { CachedNoteContent, CachedProjectBoard, OutboxEntity, OutboxItem, QuickAddData, ShellData, ShellSources, TemplateLibraryData } from './db-storage'
 export const localDb = {
   async loadSession(): Promise<SessionInfo | null> {
     const value = await safeGet<unknown>(KEY.session)
@@ -302,7 +21,7 @@ export const localDb = {
   },
 
   async saveSession(info: SessionInfo): Promise<void> {
-    if (!info.user || localWritesDisabled) return
+    if (!info.user || dbState.localWritesDisabled) return
     // Mirroring a session the caller already holds in memory and the server already has in its cookie.
     // This copy only lets the next start skip a round trip, so a refused write (quota, a database that
     // closed under us) costs that fast start and nothing else.
@@ -338,9 +57,9 @@ export const localDb = {
         const values = await getMany(index.map((id) => userScopedKey(KEY.shellNote(id))), store).catch(() => null)
         if (values && values.every(isNoteSummary)) {
           const notes = values as NoteSummary[]
-          shellNoteCache = new Map(notes.map((note) => [note.id, note]))
-          shellNoteIds = [...index]
-          shellNotesKeyed = true
+          dbState.shellNoteCache = new Map(notes.map((note) => [note.id, note]))
+          dbState.shellNoteIds = [...index]
+          dbState.shellNotesKeyed = true
           return { notes, folders, tags, cursor }
         }
       }
@@ -364,9 +83,9 @@ export const localDb = {
       ) {
         return null
       }
-      shellNoteCache = new Map(notes.map((note) => [note.id, note]))
-      shellNoteIds = notes.map((note) => note.id)
-      shellNotesKeyed = false
+      dbState.shellNoteCache = new Map(notes.map((note) => [note.id, note]))
+      dbState.shellNoteIds = notes.map((note) => note.id)
+      dbState.shellNotesKeyed = false
       return {
         notes,
         folders,
@@ -378,14 +97,14 @@ export const localDb = {
     }
   },
 
-  async saveShell(data: ShellData, userId = activeUserId): Promise<boolean> {
-    if (localWritesDisabled || !userId) return false
+  async saveShell(data: ShellData, userId = dbState.activeUserId): Promise<boolean> {
+    if (dbState.localWritesDisabled || !userId) return false
     try {
       const ids = data.notes.map((note) => note.id)
-      const idsChanged = !shellNotesKeyed || !sameStringArray(shellNoteIds, ids)
+      const idsChanged = !dbState.shellNotesKeyed || !sameStringArray(dbState.shellNoteIds, ids)
       const entries: Array<[string, unknown]> = []
       for (const note of data.notes) {
-        if (!shellNotesKeyed || shellNoteCache.get(note.id) !== note) {
+        if (!dbState.shellNotesKeyed || dbState.shellNoteCache.get(note.id) !== note) {
           entries.push([userScopedKey(KEY.shellNote(note.id), userId), note])
         }
       }
@@ -396,9 +115,9 @@ export const localDb = {
         [userScopedKey(KEY.cursor, userId), data.cursor],
       )
       await setMany(entries, store)
-      shellNoteCache = new Map(data.notes.map((note) => [note.id, note]))
-      shellNoteIds = ids
-      shellNotesKeyed = true
+      dbState.shellNoteCache = new Map(data.notes.map((note) => [note.id, note]))
+      dbState.shellNoteIds = ids
+      dbState.shellNotesKeyed = true
       return true
     } catch (error) {
       console.warn('[inkstone] The local note shell could not be written:', error)
@@ -411,22 +130,22 @@ export const localDb = {
    * change used to cost ~1.9 ms even though the debounced write happens once.
    */
   scheduleShellSave(sources: () => ShellSources) {
-    pendingShell = sources
-    pendingShellUserId = activeUserId
-    window.clearTimeout(shellSaveTimer)
-    shellSaveTimer = window.setTimeout(() => {
-      const build = pendingShell
-      const userId = pendingShellUserId
-      pendingShell = null
-      pendingShellUserId = null
+    dbState.pendingShell = sources
+    dbState.pendingShellUserId = dbState.activeUserId
+    window.clearTimeout(dbState.shellSaveTimer)
+    dbState.shellSaveTimer = window.setTimeout(() => {
+      const build = dbState.pendingShell
+      const userId = dbState.pendingShellUserId
+      dbState.pendingShell = null
+      dbState.pendingShellUserId = null
       if (!build || !userId) return
       const current = build()
-      const write = shellWriteChain.then(async () => {
-        if (lastSavedShell
-          && lastSavedShell.notes === current.notes
-          && lastSavedShell.folders === current.folders
-          && lastSavedShell.tags === current.tags
-          && lastSavedShell.cursor === current.cursor) return true
+      const write = dbState.shellWriteChain.then(async () => {
+        if (dbState.lastSavedShell
+          && dbState.lastSavedShell.notes === current.notes
+          && dbState.lastSavedShell.folders === current.folders
+          && dbState.lastSavedShell.tags === current.tags
+          && dbState.lastSavedShell.cursor === current.cursor) return true
         return localDb.saveShell({
           notes: Object.values(current.notes),
           folders: current.folders,
@@ -434,9 +153,9 @@ export const localDb = {
           cursor: current.cursor,
         }, userId)
       })
-      shellWriteChain = write
+      dbState.shellWriteChain = write
       void write.then((saved) => {
-        if (saved) lastSavedShell = current
+        if (saved) dbState.lastSavedShell = current
       })
     }, 1200)
   },
@@ -594,7 +313,7 @@ export const localDb = {
     return safeGet<unknown>(userScopedKey(KEY.rssCache))
   },
   /** The RSS cache record is also the outbox for unsaved marks, so failure must reach the caller. */
-  persistRssCacheIndex: (value: unknown) => localWritesDisabled
+  persistRssCacheIndex: (value: unknown) => dbState.localWritesDisabled
     ? Promise.reject(new Error('local writes are disabled'))
     : Promise.resolve().then(() => set(userScopedKey(KEY.rssCache), value, store)),
 
@@ -853,7 +572,7 @@ export const localDb = {
   },
 
   async withOutboxReplayLock(owner: string, task: () => Promise<void>): Promise<boolean> {
-    const lockName = activeUserId ? `inkstone-outbox-replay:${activeUserId}` : 'inkstone-outbox-replay'
+    const lockName = dbState.activeUserId ? `inkstone-outbox-replay:${dbState.activeUserId}` : 'inkstone-outbox-replay'
     if (typeof navigator !== 'undefined' && navigator.locks?.request) {
       let acquired = false
       await navigator.locks.request(
@@ -940,7 +659,7 @@ export const localDb = {
   },
 
   disableWrites(): void {
-    localWritesDisabled = true
+    dbState.localWritesDisabled = true
   },
 
   async clear(): Promise<void> {
@@ -952,211 +671,26 @@ export const localDb = {
         del(KEY.userId, store),
       ])
     }
-    activeUserId = null
-    forceUserNamespaces = false
-    localWritesDisabled = true
+    dbState.activeUserId = null
+    dbState.forceUserNamespaces = false
+    dbState.localWritesDisabled = true
   },
 }
 
-async function clearLocalData(): Promise<void> {
-  localWritesDisabled = true
-  window.clearTimeout(shellSaveTimer)
-  shellSaveTimer = 0
-  pendingShell = null
-  pendingShellUserId = null
-  lastSavedShell = null
-  shellWriteChain = Promise.resolve(true)
-  resetShellNoteCache()
-  await clearStore(store)
-}
+export {
+  OUTBOX_MAX_ATTEMPTS,
+  normalizeOutboxItem,
+  outboxRetryDelay,
+  type CachedNoteContent,
+  type CachedProjectBoard,
+  type OutboxEntity,
+  type OutboxItem,
+  type QuickAddData,
+  type TemplateLibraryData,
+} from './db-storage'
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-}
-
-function isPublicUser(value: unknown): value is PublicUser {
-  if (!isRecord(value)) return false
-  return typeof value.id === 'string' &&
-    typeof value.login === 'string' &&
-    typeof value.name === 'string' &&
-    typeof value.avatarUrl === 'string' &&
-    (value.role === 'owner' || value.role === 'member') &&
-    isFiniteNumber(value.createdAt) &&
-    typeof value.username === 'string'
-}
-
-function isSiteInfo(value: unknown): value is SiteInfo {
-  if (!isRecord(value)) return false
-  return typeof value.name === 'string' &&
-    typeof value.initialized === 'boolean' &&
-    typeof value.registrationOpen === 'boolean' &&
-    typeof value.r2Enabled === 'boolean' &&
-    typeof value.kvEnabled === 'boolean' &&
-    (value.attachmentStorage === 'r2' || value.attachmentStorage === 'kv' || value.attachmentStorage === null) &&
-    typeof value.realtimeEnabled === 'boolean' &&
-    typeof value.version === 'string'
-}
-
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value)
-}
-
-function isNoteTemplateCategory(value: unknown): value is NoteTemplateCategory {
-  if (!isRecord(value)) return false
-  return typeof value.id === 'string' &&
-    typeof value.name === 'string' &&
-    typeof value.builtin === 'boolean' &&
-    isFiniteNumber(value.position) &&
-    isFiniteNumber(value.createdAt)
-}
-
-function isNoteTemplate(value: unknown): value is NoteTemplate {
-  if (!isRecord(value)) return false
-  return typeof value.id === 'string' &&
-    isNullableString(value.categoryId) &&
-    typeof value.name === 'string' &&
-    typeof value.description === 'string' &&
-    typeof value.content === 'string' &&
-    typeof value.builtin === 'boolean' &&
-    typeof value.isPinned === 'boolean' &&
-    typeof value.isStarred === 'boolean' &&
-    Array.isArray(value.tags) && value.tags.every((tag) => typeof tag === 'string') &&
-    (value.position === undefined || isFiniteNumber(value.position)) &&
-    isFiniteNumber(value.createdAt) &&
-    isFiniteNumber(value.updatedAt)
-}
-
-function isNullableString(value: unknown): value is string | null {
-  return value === null || typeof value === 'string'
-}
-
-function isNullableNumber(value: unknown): value is number | null {
-  return value === null || isFiniteNumber(value)
-}
-
-function isNoteSummary(value: unknown): value is NoteSummary {
-  if (!isRecord(value)) return false
-  return typeof value.id === 'string' &&
-    typeof value.title === 'string' &&
-    typeof value.excerpt === 'string' &&
-    isNullableString(value.folderId) &&
-    Array.isArray(value.tags) && value.tags.every((tag) => typeof tag === 'string') &&
-    typeof value.isPinned === 'boolean' &&
-    typeof value.isStarred === 'boolean' &&
-    typeof value.isArchived === 'boolean' &&
-    isFiniteNumber(value.wordCount) &&
-    isFiniteNumber(value.charCount) &&
-    Number.isSafeInteger(value.rev) && (value.rev as number) >= 1 &&
-    isFiniteNumber(value.position) &&
-    isFiniteNumber(value.createdAt) &&
-    isFiniteNumber(value.updatedAt) &&
-    isNullableNumber(value.deletedAt)
-}
-
-function isFolder(value: unknown): value is Folder {
-  if (!isRecord(value)) return false
-  return typeof value.id === 'string' &&
-    isNullableString(value.parentId) &&
-    typeof value.name === 'string' &&
-    isNullableString(value.icon) &&
-    (value.color === undefined || isNullableString(value.color)) &&
-    isFiniteNumber(value.position) &&
-    isFiniteNumber(value.createdAt) &&
-    isFiniteNumber(value.updatedAt) &&
-    (value.noteCount === undefined || isFiniteNumber(value.noteCount))
-}
-
-function isTag(value: unknown): value is Tag {
-  if (!isRecord(value)) return false
-  return typeof value.id === 'string' &&
-    typeof value.name === 'string' &&
-    isNullableString(value.color) &&
-    isFiniteNumber(value.count) &&
-    isFiniteNumber(value.createdAt)
-}
-
-export type BroadcastPayload = (
-  | { type: 'local-write'; clientId: string }
-  | { type: 'pulled'; cursor: number; clientId: string }
-  | { type: 'todos-pulled'; clientId: string; cursor: number }
-  | {
-      type: 'project-changed'
-      clientId: string
-      boardId: string
-      cursor: number
-      origin: string | null
-      entity: 'board' | 'card' | 'comment' | 'content' | 'view'
-      cardId?: string
-      commentId?: string
-    }
-  | { type: 'music-room-changed'; clientId: string; playlistId: string; revision: number; origin: string | null }
-  | { type: 'claim-leader'; clientId: string; at: number }
-  | { type: 'settings-changed'; clientId: string }
-  | { type: 'template-library-changed'; clientId: string }
-  | { type: 'quickadd-changed'; clientId: string }
-  | { type: 'profile-changed'; clientId: string }
-  | { type: 'site-changed'; clientId: string }
-  | { type: 'session-cleared'; clientId: string }
-  | {
-      type: 'outbox-base-advanced'
-      clientId: string
-      noteId: string
-      writeId: string
-      expectedRev: number
-      nextRev: number
-    }
-  | {
-      type: 'outbox-result'
-      clientId: string
-      targetClientId: string
-      noteId: string
-      writeId: string
-      outcome: 'saved' | 'recovered'
-      recoveryReason?: 'conflict' | 'deleted'
-      rev?: number
-      updatedAt?: number
-      savedTitle?: string
-      savedNote?: Note
-      copyId?: string
-    }
-) & { userId?: string }
-
-let broadcastPublisher: BroadcastChannel | null = null
-
-export function publishBroadcast(payload: BroadcastPayload): void {
-  if (typeof BroadcastChannel === 'undefined') return
-  try {
-    broadcastPublisher ??= new BroadcastChannel('inkstone')
-    broadcastPublisher.postMessage({ ...payload, userId: activeUserId })
-  } catch {
-    // Notifying the other tabs is best-effort: this tab's own state is already updated, and a
-    // browser that refuses the channel — or one without BroadcastChannel, guarded above — simply
-    // hears no echo.
-  }
-}
-
-export function createBroadcast(
-  onMessage: (payload: BroadcastPayload) => void,
-): { post: (payload: BroadcastPayload) => void; close: () => void } {
-  if (typeof BroadcastChannel === 'undefined') {
-    return { post: () => {}, close: () => {} }
-  }
-  const channel = new BroadcastChannel('inkstone')
-  channel.onmessage = (event) => {
-    const payload = event.data as BroadcastPayload
-    if (!activeUserId || payload?.userId !== activeUserId) return
-    onMessage(payload)
-  }
-  return {
-    post: (payload) => {
-      // `postMessage` throws when the channel has no port left to write to, which is the state of a tab the
-      // browser has already closed — the one case this cross-tab notice cannot deliver and the reader has no
-      // action for. Nothing awaits `post`, and the receiving tab re-reads through the sync engine anyway.
-      try {
-        channel.postMessage({ ...payload, userId: activeUserId })
-      } catch {
-      }
-    },
-    close: () => channel.close(),
-  }
-}
+export {
+  createBroadcast,
+  publishBroadcast,
+  type BroadcastPayload,
+} from './db-broadcast'
