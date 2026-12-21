@@ -208,6 +208,7 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
       const first = events[0]!.pageId
       onPage(first)
       const resolved = await resolveInknoteAssetUrl(item.audioUrl).catch(() => ({ url: item.audioUrl, release: () => {} }))
+      if (!resolved.url.startsWith('blob:')) void cacheInknoteAssetUrl(item.audioUrl).catch(() => {})
       const audio = new Audio(resolved.url)
       audioObjectUrlRef.current = resolved.url.startsWith('blob:') ? resolved.url : null
       audioRef.current = audio
@@ -242,6 +243,7 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
     stopReplay()
     audioRef.current?.pause()
     const resolved = await resolveInknoteAssetUrl(item.audioUrl).catch(() => ({ url: item.audioUrl, release: () => {} }))
+    if (!resolved.url.startsWith('blob:')) void cacheInknoteAssetUrl(item.audioUrl).catch(() => {})
     const audio = new Audio(resolved.url)
     audioObjectUrlRef.current = resolved.url.startsWith('blob:') ? resolved.url : null
     audio.playbackRate = speed

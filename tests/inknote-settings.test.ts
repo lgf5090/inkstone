@@ -111,6 +111,8 @@ describe('inknote settings', () => {
     const details = await json<{ error: { details: { current: { config: { tool: string }; updatedAt: number } } } }>(conflict)
     expect(details.error.details.current.config.tool).toBe('pen')
     expect(details.error.details.current.updatedAt).toBe(first.updatedAt)
+    const afterConflict = await json<{ config: { tool: string } }>(await send('GET', '/settings'))
+    expect(afterConflict.config.tool).toBe('pen')
 
     const accepted = await send('PUT', '/settings', {
       config: { tool: 'text' },

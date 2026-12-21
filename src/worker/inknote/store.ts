@@ -26,7 +26,7 @@ import { ApiError } from '../lib/errors'
 import { isValidId, newId } from '../lib/id'
 import { acquireLease } from '../lib/lease'
 import { selectAttachmentStorage } from '../attachments/backend'
-import { drainInknoteCleanup, inknoteAssetIsReferenced, inknoteAssetKeysByNote } from './assets'
+import { drainInknoteCleanup, inknoteAssetKeysByNote, referencedAssetIds } from './assets'
 import {
   createInknoteNoteVersion,
   deleteInknoteNoteVersion,
@@ -134,23 +134,57 @@ export class InknoteStore {
     return acquireLease(this.db, `inknote-save:${this.userId}:${noteId}`, 2 * 60 * 1000, 'This note is being saved elsewhere. Try again.')
   }
 
-  async library(): Promise<InknoteLibrary & { counts: { subjects: number; notebooks: number; notes: number } }> {
+  private static readonly LIBRARY_PAGE_MAX = 500
+
+  async library(options: { notesLimit?: number; notesCursor?: string } = {}): Promise<InknoteLibrary & { counts: { subjects: number; notebooks: number; notes: number }; notesNextCursor?: string }> {
     await ensureInknoteSeed(this.db, this.userId)
-    const [subjects, notebooks, notes, settings, templates] = await Promise.all([
+    let cursor: { pinned: number; updatedAt: number; id: string } | null = null
+    if (options.notesCursor) {
+      const match = /^([01]):(\d+):([0-9a-z]+)$/.exec(options.notesCursor)
+      if (!match || !isValidId(match[3]!)) throw ApiError.badRequest('notesCursor is invalid')
+      cursor = { pinned: Number(match[1]), updatedAt: Number(match[2]), id: match[3]! }
+    }
+    const notesLimit = options.notesLimit
+    if (notesLimit !== undefined && (!Number.isSafeInteger(notesLimit) || notesLimit < 1 || notesLimit > InknoteStore.LIBRARY_PAGE_MAX)) {
+      throw ApiError.badRequest(`notesLimit must be between 1 and ${InknoteStore.LIBRARY_PAGE_MAX}`)
+    }
+    const selectNotes = `SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND deleted_at IS NULL`
+    const orderNotes = ` ORDER BY pinned DESC, updated_at DESC, id`
+    const notesQuery = notesLimit === undefined
+      ? this.db.prepare(`${selectNotes}${orderNotes}`).bind(this.userId)
+      : cursor
+        ? this.db.prepare(`${selectNotes} AND (pinned < ?2 OR (pinned = ?2 AND (updated_at < ?3 OR (updated_at = ?3 AND id > ?4))))${orderNotes} LIMIT ?5`)
+          .bind(this.userId, cursor.pinned, cursor.updatedAt, cursor.id, notesLimit + 1)
+        : this.db.prepare(`${selectNotes}${orderNotes} LIMIT ?2`).bind(this.userId, notesLimit + 1)
+    const [subjects, notebooks, notes, settings, templates, noteTotal] = await Promise.all([
       this.db.prepare(`SELECT id, name, position FROM inknote_subjects WHERE user_id = ?1 ORDER BY position, id`).bind(this.userId).all<Row>(),
       this.db.prepare(`SELECT id, subject_id, name, cover_color, emoji, position FROM inknote_notebooks WHERE user_id = ?1 ORDER BY position, id`).bind(this.userId).all<Row>(),
-      this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY pinned DESC, updated_at DESC, id`).bind(this.userId).all<Row>(),
+      notesQuery.all<Row>(),
       this.readSettings(),
       this.db.prepare(`SELECT id, name, paper_style, paper_color, paper_spacing, bg_asset_id, texts, title, sub, title_size, sub_size, created_at FROM inknote_templates WHERE user_id = ?1 ORDER BY created_at, id`).bind(this.userId).all<Row>(),
+      notesLimit === undefined
+        ? Promise.resolve(null)
+        : this.db.prepare(`SELECT COUNT(*) AS n FROM inknote_notes WHERE user_id = ?1 AND deleted_at IS NULL`).bind(this.userId).first<{ n: number }>(),
     ])
-    const noteMetas = notes.results.map(toNoteMeta)
+    const hasMore = notesLimit !== undefined && notes.results.length > notesLimit
+    const visibleRows = hasMore ? notes.results.slice(0, notesLimit) : notes.results
+    const noteMetas = visibleRows.map(toNoteMeta)
+    const last = hasMore ? visibleRows[visibleRows.length - 1] : undefined
+    const notesNextCursor = last
+      ? `${number(last, 'pinned')}:${number(last, 'updated_at')}:${text(last, 'id')}`
+      : undefined
     return {
       subjects: subjects.results.map(toSubject),
       notebooks: notebooks.results.map(toNotebook),
       notes: noteMetas,
       settings,
       templates: templates.results.map(toTemplate),
-      counts: { subjects: subjects.results.length, notebooks: notebooks.results.length, notes: noteMetas.length },
+      counts: {
+        subjects: subjects.results.length,
+        notebooks: notebooks.results.length,
+        notes: noteTotal ? Number(noteTotal.n) : noteMetas.length,
+      },
+      ...(notesNextCursor ? { notesNextCursor } : {}),
     }
   }
 
@@ -175,14 +209,17 @@ export class InknoteStore {
   async writeSettings(raw: unknown, baseUpdatedAt?: number): Promise<{ config: InknoteSettings; updatedAt: number }> {
     const settings = sanitizeInknoteSettings(raw)
     const now = Date.now()
-    if (baseUpdatedAt !== undefined) {
-      const current = await this.db.prepare(`SELECT updated_at FROM inknote_settings WHERE user_id = ?1`).bind(this.userId).first<{ updated_at: number }>()
-      if (current && current.updated_at !== baseUpdatedAt) throw ApiError.conflict('The settings changed on another device')
-    }
-    await this.db.prepare(
-      `INSERT INTO inknote_settings (user_id, config, updated_at) VALUES (?1, ?2, ?3)
-       ON CONFLICT(user_id) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`,
-    ).bind(this.userId, JSON.stringify(settings), now).run()
+    const result = baseUpdatedAt === undefined
+      ? await this.db.prepare(
+        `INSERT INTO inknote_settings (user_id, config, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(user_id) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`,
+      ).bind(this.userId, JSON.stringify(settings), now).run()
+      : await this.db.prepare(
+        `INSERT INTO inknote_settings (user_id, config, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(user_id) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at
+         WHERE inknote_settings.updated_at = ?4`,
+      ).bind(this.userId, JSON.stringify(settings), now, baseUpdatedAt).run()
+    if (baseUpdatedAt !== undefined && !result.meta.changes) throw ApiError.conflict('The settings changed on another device')
     return { config: settings, updatedAt: now }
   }
 
@@ -652,9 +689,10 @@ export class InknoteStore {
     return toNoteMeta(restored!)
   }
 
-  async purgeNote(id: string, env: Env): Promise<void> {
-    const note = await this.db.prepare(`SELECT id FROM inknote_notes WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first()
+  async purgeNote(id: string, env: Env, options: { rollback?: boolean } = {}): Promise<void> {
+    const note = await this.db.prepare(`SELECT id, deleted_at FROM inknote_notes WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first<Row>()
     if (!note) throw ApiError.notFound('Note not found')
+    if (typeof note.deleted_at !== 'number' && !options.rollback) throw ApiError.conflict('Move the note to trash before deleting it permanently')
     const assets = await inknoteAssetKeysByNote(this.db, this.userId, id)
     const recordings = await this.db.prepare(`SELECT timeline_key FROM inknote_recordings WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id).all<{ timeline_key: string }>()
     await this.db.batch([
@@ -679,8 +717,9 @@ export class InknoteStore {
         this.db.prepare(`INSERT OR IGNORE INTO inknote_cleanup (user_id, object_key, storage, created_at) VALUES (?1, ?2, 'r2', ?3)`).bind(this.userId, row.timeline_key, now),
       )
     }
+    const referenced = assets.length ? await referencedAssetIds(env, this.userId) : new Set<string>()
     for (const asset of assets) {
-      if (await inknoteAssetIsReferenced(env, this.userId, asset.id)) continue
+      if (referenced.has(asset.id)) continue
       cleanup.push(
         this.db.prepare(`DELETE FROM inknote_assets WHERE user_id = ?1 AND id = ?2`).bind(this.userId, asset.id),
         this.db.prepare(`INSERT OR IGNORE INTO inknote_cleanup (user_id, object_key, storage, created_at) VALUES (?1, ?2, ?3, ?4)`).bind(this.userId, asset.objectKey, asset.storage, now),
@@ -1012,35 +1051,6 @@ export class InknoteStore {
     return { id, position, content: clone, rev: 1, updatedAt: now }
   }
 
-
-  async createTemplate(input: { id?: string; name: string; paper: unknown; bgAssetId?: string | null; texts?: unknown; title?: string; sub?: string }): Promise<InknoteTemplate> {
-    const count = Number((await this.db.prepare(`SELECT COUNT(*) AS n FROM inknote_templates WHERE user_id = ?1`).bind(this.userId).first<{ n: number }>())?.n ?? 0)
-    if (count >= INKNOTE_LIMITS.templatesPerUser) throw ApiError.badRequest('Too many templates')
-    const paper = sanitizePaperInput(input.paper)
-    if (input.bgAssetId) await this.assertAsset(input.bgAssetId)
-    const id = input.id ?? newId()
-    const now = Date.now()
-    const name = input.name.trim().slice(0, INKNOTE_LIMITS.nameMaxLength) || 'Template'
-    const texts = Array.isArray(input.texts) ? JSON.stringify(input.texts).slice(0, 500_000) : '[]'
-    await this.db.prepare(
-      `INSERT INTO inknote_templates (user_id, id, name, paper_style, paper_color, paper_spacing, bg_asset_id, texts, title, sub, title_size, sub_size, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 32, 15, ?11, ?11)`,
-    ).bind(this.userId, id, name, paper.style, paper.color, paper.spacing, input.bgAssetId ?? null, texts, (input.title ?? '').slice(0, 512), (input.sub ?? '').slice(0, 512), now).run()
-    const row = await this.db.prepare(`SELECT id, name, paper_style, paper_color, paper_spacing, bg_asset_id, texts, title, sub, title_size, sub_size, created_at FROM inknote_templates WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first<Row>()
-    return toTemplate(row!)
-  }
-
-  async updateTemplate(id: string, patch: { name?: string }): Promise<void> {
-    const name = (patch.name ?? '').trim().slice(0, INKNOTE_LIMITS.nameMaxLength)
-    if (!name) throw ApiError.badRequest('A template needs a name')
-    const result = await this.db.prepare(`UPDATE inknote_templates SET name = ?3, updated_at = ?4 WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id, name, Date.now()).run()
-    if (!result.meta.changes) throw ApiError.notFound('Template not found')
-  }
-
-  async deleteTemplate(id: string): Promise<void> {
-    const result = await this.db.prepare(`DELETE FROM inknote_templates WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).run()
-    if (!result.meta.changes) throw ApiError.notFound('Template not found')
-  }
 
   async assertAsset(id: string): Promise<void> {
     const asset = await this.db.prepare(`SELECT id FROM inknote_assets WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first()

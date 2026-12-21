@@ -15,6 +15,7 @@ import type {
 
 export interface InknoteLibraryResponse extends InknoteLibrary {
   counts: { subjects: number; notebooks: number; notes: number }
+  notesNextCursor?: string
 }
 
 export interface InknoteNoteResponse {

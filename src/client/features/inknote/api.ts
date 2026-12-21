@@ -34,7 +34,13 @@ import type {
 const BASE = '/api/inknote'
 
 export const inknoteApi = {
-  library: () => request<InknoteLibraryResponse>(`${BASE}/library`),
+  library: (options?: { notesLimit?: number; notesCursor?: string }) => {
+    const query = new URLSearchParams()
+    if (options?.notesLimit !== undefined) query.set('limit', String(options.notesLimit))
+    if (options?.notesCursor) query.set('cursor', options.notesCursor)
+    const search = query.toString()
+    return request<InknoteLibraryResponse>(`${BASE}/library${search ? `?${search}` : ''}`)
+  },
   trash: () => request<{ notes: InknoteNoteMeta[] }>(`${BASE}/trash`),
   note: (id: string, content: 'all' | 'none' = 'all') => request<InknoteNoteResponse>(`${BASE}/notes/${id}?content=${content}`),
 
@@ -57,7 +63,7 @@ export const inknoteApi = {
   replaceNote: (id: string, input: InknoteNoteReplaceBody) => request<InknoteNoteResponse>(`${BASE}/notes/${id}/replace`, { method: 'PUT', body: input }),
   deleteNote: (id: string) => request<{ deletedAt: number }>(`${BASE}/notes/${id}`, { method: 'DELETE' }),
   restoreNote: (id: string) => request<InknoteNoteMeta>(`${BASE}/notes/${id}/restore`, { method: 'POST' }),
-  purgeNote: (id: string) => request<{ purged: true }>(`${BASE}/notes/${id}/purge`, { method: 'DELETE' }),
+  purgeNote: (id: string, rollback = false) => request<{ purged: true }>(`${BASE}/notes/${id}/purge${rollback ? '?rollback=1' : ''}`, { method: 'DELETE' }),
   duplicateNote: (id: string, title?: string) => request<InknoteNoteResponse>(`${BASE}/notes/${id}/duplicate`, { method: 'POST', body: { title } }),
   versions: (noteId: string) => request<{ versions: InknoteNoteVersion[] }>(`${BASE}/notes/${noteId}/versions`),
   createVersion: (noteId: string, label?: string) => request<InknoteNoteVersion>(`${BASE}/notes/${noteId}/versions`, { method: 'POST', body: label ? { label } : {} }),

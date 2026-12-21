@@ -164,6 +164,15 @@ describe('user templates', () => {
     expect(count('SELECT COUNT(*) AS n FROM inknote_templates WHERE user_id = ?', ALICE)).toBe(200)
   })
 
+  it('rejects oversized template texts with 413 and stores no row', async () => {
+    const response = await send('POST', '/templates', {
+      name: 'Too big',
+      texts: [{ ...TEXT, text: 'a'.repeat(1_100_000) }],
+    })
+    expect(response.status).toBe(413)
+    expect(count('SELECT COUNT(*) AS n FROM inknote_templates WHERE user_id = ?', ALICE)).toBe(0)
+  })
+
   it('keeps a shared background when one template is deleted and drops it with the last', async () => {
     const assetId = id(44)
     insertAsset(ALICE, assetId, 'template')

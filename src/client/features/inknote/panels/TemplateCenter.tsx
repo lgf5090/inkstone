@@ -59,13 +59,14 @@ export function TemplateCenter({ open, onClose, notebookId }: Props) {
     const name = await prompt({ title: t('inknote.template.name'), defaultValue: note?.title ?? '' })
     if (!name?.trim()) return
     try {
-      await store.addTemplate({
+      const saved = await store.addTemplate({
         name: name.trim().slice(0, 60),
         paper: note?.paper,
         bgAssetId: page.content.bg?.assetId ?? null,
         texts: page.content.texts,
         title: name.trim().slice(0, 60),
       })
+      if (!saved) { toast({ title: useInknoteStore.getState().error ?? t('inknote.save_failed'), tone: 'danger' }); return }
       toast({ title: t('inknote.template.saved') })
     } catch (error) {
       toast({ title: String(error), tone: 'danger' })

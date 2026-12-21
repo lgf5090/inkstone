@@ -153,8 +153,25 @@ export function selectionBounds(
   let box: Bounds | null = null
   for (const target of resolveSelection(page, ids)) {
     if (target.kind === 'stroke') {
-      const points = target.stroke.points.map((point) => fromContentPoint(point, metrics))
-      box = mergeBounds(box, boundsOf(points))
+      const points = target.stroke.points
+      const first = points[0]
+      if (!first) continue
+      const xRatio = axisRatio(metrics.width, metrics.contentWidth)
+      const yRatio = axisRatio(metrics.height, metrics.contentHeight)
+      let minX = first.x * xRatio
+      let maxX = minX
+      let minY = first.y * yRatio
+      let maxY = minY
+      for (let index = 1; index < points.length; index++) {
+        const point = points[index]!
+        const x = point.x * xRatio
+        const y = point.y * yRatio
+        if (x < minX) minX = x
+        if (x > maxX) maxX = x
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+      }
+      box = mergeBounds(box, { x: minX, y: minY, w: maxX - minX, h: maxY - minY })
     } else if (target.kind === 'text') {
       box = mergeBounds(box, rotatedTextBounds(target.text, metrics))
     } else {

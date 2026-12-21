@@ -155,25 +155,55 @@ export function collectPageAssetIds(note: Pick<InknoteNoteMeta, 'coverAssetId' |
   return [...ids]
 }
 
+export interface CacheNoteAssetsOptions {
+  /** How many asset downloads may run at once. */
+  concurrency?: number
+  /** Stop storing assets once this many bytes were written for the note. */
+  maxBytes?: number
+}
+
+const DEFAULT_ASSET_CONCURRENCY = 3
+const DEFAULT_NOTE_ASSET_BUDGET = 60 * 1024 * 1024
+
 export async function cacheNoteAssets(
   userId: string,
   note: InknoteNoteResponse,
   assets: ReadonlyMap<string, Blob>,
   fetcher?: (assetIds: readonly string[]) => Promise<ReadonlyMap<string, Blob>>,
+  options: CacheNoteAssetsOptions = {},
 ): Promise<void> {
   const requiredIds = collectPageAssetIds(note.note, note.pages.map((page) => page.content))
   const cached = new Map(assets)
+  const missing: string[] = []
   for (const assetId of requiredIds) {
     if (cached.has(assetId)) continue
-    if (!fetcher) throw new Error(`Inknote asset cache is missing asset ${assetId}`)
-    const fetched = await fetcher([assetId])
-    const blob = fetched.get(assetId)
-    if (!blob) throw new Error(`Inknote asset cache could not fetch asset ${assetId}`)
-    cached.set(assetId, blob)
+    // Covers are replaced under the note's id, so their cached bytes can be stale; every other
+    // asset is immutable, and bytes already stored offline need no second download.
+    if (assetId !== note.note.coverAssetId) {
+      const hit = await readCachedAsset(userId, assetId)
+      if (hit) { cached.set(assetId, hit.blob); continue }
+    }
+    missing.push(assetId)
   }
-  for (const assetId of requiredIds) {
-    const blob = cached.get(assetId)
-    if (!blob) throw new Error(`Inknote asset cache is missing asset ${assetId}`)
-    await saveCachedAsset(userId, assetId, blob)
+  if (missing.length === 0) return
+  if (!fetcher) throw new Error(`Inknote asset cache is missing asset ${missing[0]}`)
+  const concurrency = Math.max(1, Math.min(options.concurrency ?? DEFAULT_ASSET_CONCURRENCY, missing.length))
+  const maxBytes = options.maxBytes ?? DEFAULT_NOTE_ASSET_BUDGET
+  const queue = [...missing]
+  let writtenBytes = 0
+  let budgetSpent = false
+  const worker = async (): Promise<void> => {
+    while (!budgetSpent) {
+      const assetId = queue.shift()
+      if (assetId === undefined) return
+      const fetched = await fetcher([assetId])
+      const blob = fetched.get(assetId)
+      if (!blob) throw new Error(`Inknote asset cache could not fetch asset ${assetId}`)
+      if (writtenBytes + blob.size > maxBytes) { budgetSpent = true; return }
+      writtenBytes += blob.size
+      cached.set(assetId, blob)
+      await saveCachedAsset(userId, assetId, blob)
+    }
   }
+  await Promise.all(Array.from({ length: concurrency }, () => worker()))
 }

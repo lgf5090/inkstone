@@ -914,6 +914,14 @@ export async function restoreInknoteSnapshot(
   try {
     const locked = await env.DB.prepare(`SELECT note_id FROM inknote_note_locks WHERE user_id = ?1 LIMIT 1`).bind(userId).first()
     if (locked) throw ApiError.conflict('Unlock all notes before restoring a snapshot')
+    const savePrefix = `inknote-save:${userId}:`
+    const saving = await env.DB.prepare(
+      `SELECT key FROM app_meta
+        WHERE key >= ?1 AND key < ?2
+          AND COALESCE(CAST(json_extract(CASE WHEN json_valid(value) THEN value ELSE '{}' END, '$.expiresAt') AS INTEGER), 0) > ?3
+        LIMIT 1`,
+    ).bind(savePrefix, `${savePrefix}\uffff`, Date.now()).first()
+    if (saving) throw ApiError.conflict('Wait for the current save to finish before restoring a snapshot')
     const preRestore = await createInknoteSnapshot(env, userId, 'pre-restore')
     try {
       await replaceLibraryFromSnapshot(env, userId, snapshot)

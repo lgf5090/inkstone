@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InknotePageContent, InknoteStroke } from '@shared/inknote/types'
-import { moveSelection, pixelErase, scaleSelection } from './document-ops'
+import { moveSelection, pixelErase, scaleSelection, scaledCornerPoint } from './document-ops'
 
 function stroke(overrides: Partial<InknoteStroke> = {}): InknoteStroke {
   return {
@@ -158,5 +158,17 @@ describe('scaleSelection', () => {
     const next = scaleSelection(content, ['s1'], box, 'se', { x: 50, y: 50 }, METRICS)
     expect(next).toEqual({ x: 0, y: 0, w: 50, h: 50 })
     expect(content.strokes[0]!.points[0]).toMatchObject({ x: 10, y: 10 })
+  })
+
+  it('scales the selection by exactly the requested factor when dragging the corner to its scaled point', () => {
+    for (const corner of ['se', 'nw', 'ne', 'sw'] as const) {
+      for (const factor of [1.1, 1 / 1.1]) {
+        const content = page([stroke({ points: [{ x: 10, y: 10, p: 1 }] })])
+        const box = { x: 20, y: 30, w: 100, h: 80 }
+        const next = scaleSelection(content, ['s1'], box, corner, scaledCornerPoint(box, corner, factor), METRICS)
+        expect(next.w).toBeCloseTo(box.w * factor, 6)
+        expect(next.h).toBeCloseTo(box.h * factor, 6)
+      }
+    }
   })
 })

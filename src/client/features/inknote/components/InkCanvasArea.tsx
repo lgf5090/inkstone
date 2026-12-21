@@ -16,6 +16,7 @@ import { Slider } from '../../../components/form'
 import { ColorWellField } from '../../../components/color-field'
 import { prompt } from '../../../components/overlay'
 import { detectInknoteText } from '../../../lib/inknote/text-detector'
+import { scaledCornerPoint } from '../../../lib/inknote/document-ops'
 import { InknoteEngineImpl, type InknoteEngineApi, type InknoteEngineHostExtras } from '../engine/inknote-engine'
 import { renderPageToCanvas } from '../engine/renderer'
 import { shareOrDownload } from '../../../lib/inknote/share'
@@ -108,6 +109,7 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
   const scrollRef = useRef<HTMLDivElement>(null)
   const engineRef = useRef<InknoteEngineApi | null>(null)
   const [zoom, setZoom] = useState(1)
+  const [, setViewportRevision] = useState(0)
   const [selection, setSelection] = useState<string[]>([])
   const [keyboardObjectIndex, setKeyboardObjectIndex] = useState(-1)
   const [keyboardSelectionLabel, setKeyboardSelectionLabel] = useState('')
@@ -181,8 +183,7 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
         color: item.color,
       },
     })
-    touchPage()
-  }, [touchPage])
+  }, [])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -232,7 +233,10 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
         scroller.scrollTop += dy
         return scroller.scrollTop !== before
       },
-      onViewportChange: (nextZoom) => setZoom(nextZoom),
+      onViewportChange: (nextZoom) => {
+        setZoom(nextZoom)
+        setViewportRevision((value) => value + 1)
+      },
       getSettings: () => ({
         fingerDraw: latest.current.settings.fingerDraw,
         autoPage: latest.current.settings.autoPage,
@@ -264,7 +268,6 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
     engine.setPage(page.content, note.paper, metrics)
     engine.setFont(cssFont(settings))
     engine.setTool(tool)
-    engine.fitView()
   }, [note.id, page.id, paperStyle, paperColor, paperSpacing, metrics, settings.fontFamily])
 
   useEffect(() => {
@@ -317,6 +320,10 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
       item.h = Math.max(0.04, size.h / latest.current.note.pageHeight)
     }
     const after = serializePageContent(latest.current.page.content)
+    if (after === current.before) {
+      engineRef.current?.invalidate()
+      return
+    }
     engineRef.current?.commitExternal(current.before, after, 'text')
     engineRef.current?.invalidate()
     void savePage()
@@ -361,13 +368,14 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
   const selectionAction = (action: 'delete' | 'copy' | 'select-all' | 'rotate' | 'clear') => {
     const engine = engineRef.current
     if (!engine) return
-    if (action === 'delete') engine.deleteSelection()
-    else if (action === 'copy') engine.copySelection()
+    let changed = false
+    if (action === 'delete') changed = engine.deleteSelection()
+    else if (action === 'copy') changed = engine.copySelection()
     else if (action === 'select-all') engine.selectAll()
-    else if (action === 'rotate') engine.rotateSelection()
+    else if (action === 'rotate') changed = engine.rotateSelection()
     else engine.clearSelection()
     engine.renderNow()
-    touchPage()
+    if (changed && (action === 'delete' || action === 'rotate')) touchPage()
   }
 
   const renderSelectionCrop = (): HTMLCanvasElement | null => {
@@ -522,9 +530,7 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
       const box = engine.selectionBox()
       if (!box) return
       const factor = key === '-' ? 1 / KEYBOARD_SCALE_FACTOR : KEYBOARD_SCALE_FACTOR
-      const width = box.w * factor
-      const height = box.h * factor
-      engine.scaleSelection('se', { x: box.x + (box.w + width) / 2, y: box.y + (box.h + height) / 2 })
+      engine.scaleSelection('se', scaledCornerPoint(box, 'se', factor))
     }
   }
 
@@ -684,7 +690,7 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
       <CropDialog open={cropImageId !== null} imageUrl={page.content.images.find((entry) => entry.id === cropImageId)?.url ?? null} onClose={() => setCropImageId(null)} onApply={applyCrop}/>
       <input ref={replaceInput} data-ink-replace-image="" type="file" accept="image/*" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void replaceSelectedImage(file) }}/>
       {selection.length > 0 && (
-        <div className="absolute bottom-12 left-1/2 flex max-w-[calc(100%-0.5rem)] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] p-1 shadow-[var(--shadow-pop)]" role="toolbar" aria-label={t('inknote.action.select_all')}>
+        <div className="absolute bottom-12 left-1/2 flex max-w-[calc(100%-0.5rem)] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] p-1 shadow-[var(--shadow-pop)]" role="toolbar" aria-label={t('inknote.selection.toolbar')}>
           <IconButton label={t('inknote.action.delete_selection')} size="sm" onClick={() => selectionAction('delete')}><Trash2 size={14}/></IconButton>
           <IconButton label={t('inknote.action.copy_selection')} size="sm" onClick={() => selectionAction('copy')}><Copy size={14}/></IconButton>
           {selectedTexts.length > 0 && <IconButton label={t('inknote.selection.copy_text')} size="sm" onClick={copySelectedText}><ClipboardCopy size={14}/></IconButton>}

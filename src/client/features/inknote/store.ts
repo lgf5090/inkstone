@@ -46,6 +46,9 @@ const SAVE_DELAY = 1_200
 const SETTINGS_SAVE_DELAY = 350
 const IMAGE_INSERT_MAX_WIDTH = 0.44
 const IMAGE_INSERT_MAX_HEIGHT = 0.3
+const OPEN_NOTE_CACHE_CONCURRENCY = 3
+/** Assets kept offline for one note; a larger note falls back to the network for the rest. */
+const OPEN_NOTE_CACHE_MAX_BYTES = 60 * 1024 * 1024
 const syncChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('inknote-tabs')
 const contentVersions = new Map<string, number>()
 let settingsTimer: number | undefined
@@ -90,6 +93,15 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     return error instanceof ApiError ? error.status === 0 : typeof navigator !== 'undefined' && !navigator.onLine
   }
 
+  async function runAction<T>(fallback: T, action: () => Promise<T>): Promise<T> {
+    try {
+      return await action()
+    } catch (error) {
+      set({ error: message(error) })
+      return fallback
+    }
+  }
+
   async function fetchAssetBlob(url: string): Promise<Blob> {
     const response = await fetch(url)
     if (!response.ok) throw new Error(`Inknote asset request failed with ${response.status}`)
@@ -111,12 +123,11 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
       const blobs = new Map<string, Blob>()
       for (const assetId of assetIds) blobs.set(assetId, await fetchAssetBlob(`/api/inknote/assets/${assetId}`))
       return blobs
-    })
+    }, { concurrency: OPEN_NOTE_CACHE_CONCURRENCY, maxBytes: OPEN_NOTE_CACHE_MAX_BYTES })
+    // Recording metadata is tiny and keeps the list readable offline; audio bytes are cached on
+    // playback (RecordingPanel) instead of downloading every recording the moment a note opens.
     const recordings = await inknoteApi.recordings(response.note.id)
     await saveCachedRecordings(userId, response.note.id, recordings.recordings)
-    for (const recording of recordings.recordings) {
-      await saveCachedAsset(userId, recording.audioAssetId, await fetchAssetBlob(recording.audioUrl))
-    }
   }
 
   async function cacheCurrentNote(): Promise<void> {
@@ -230,7 +241,10 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
   async function persistNow(noteId: string, pageId: string): Promise<boolean> {
     const { pages } = get()
     const page = pages.find((entry) => entry.id === pageId)
-    if (!page) return false
+    // Nothing left to save: the page was deleted, or the open note changed while an earlier failed
+    // save was still marked dirty (its draft already lives under the old note id). Treat this as a
+    // successful no-op instead of reporting a failure for the note that is now open.
+    if (!page) return true
     set({ saveState: 'saving', saveError: null })
     try {
       const content = serializePageContent(page.content)
@@ -723,6 +737,10 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
       const library = get().library
       const target = notebookId ?? library?.notebooks[0]?.id
       if (!target) { set({ error: 'Create a notebook first' }); return null }
+      // Open notes must land on disk before the state switches to another note: a pending debounce
+      // timer or an in-flight save would otherwise resolve against the new note id and drop the edit.
+      await get().saveAll()
+      dirtyPages.clear()
       try {
         const settings = library?.settings
         const size = settings?.defaultPageSize === 'wide' ? { pageWidth: 1056, pageHeight: 816 } : {}
@@ -741,6 +759,11 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
           tabs: [response.note.id, ...state.tabs].slice(0, 20),
           contentVersion: state.contentVersion + 1,
           saveState: 'saved',
+          saveError: null,
+          conflicts: {},
+          drafts: {},
+          undoStack: [],
+          redoStack: [],
         }))
         await Promise.all([cacheCurrentNote(), cacheCurrentLibrary()]).catch((error) => {
           console.warn('[inkstone] Could not cache the new Inknote note:', error)
@@ -806,80 +829,119 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     },
 
     async deleteNote(id) {
-      await inknoteApi.deleteNote(id)
-      set((state) => ({
-        library: state.library ? { ...state.library, notes: state.library.notes.filter((entry) => entry.id !== id) } : null,
-        tabs: state.tabs.filter((tab) => tab !== id),
-        ...(state.note?.id === id ? { note: null, pages: [], activePageId: null, activePageIndex: 0, undoStack: [], redoStack: [] } : {}),
-      }))
-      await cacheCurrentLibrary().catch((error) => {
-        console.warn('[inkstone] Could not update the offline Inknote library:', error)
-        set({ offlineCacheError: true })
+      return await runAction(false, async () => {
+        await inknoteApi.deleteNote(id)
+        set((state) => ({
+          library: state.library ? { ...state.library, notes: state.library.notes.filter((entry) => entry.id !== id) } : null,
+          tabs: state.tabs.filter((tab) => tab !== id),
+          ...(state.note?.id === id ? { note: null, pages: [], activePageId: null, activePageIndex: 0, undoStack: [], redoStack: [] } : {}),
+        }))
+        await cacheCurrentLibrary().catch((error) => {
+          console.warn('[inkstone] Could not update the offline Inknote library:', error)
+          set({ offlineCacheError: true })
+        })
+        return true
       })
     },
 
     async restoreNote(id) {
-      await inknoteApi.restoreNote(id)
-      await get().refreshLibrary()
+      return await runAction(false, async () => {
+        await inknoteApi.restoreNote(id)
+        await get().refreshLibrary()
+        return true
+      })
     },
 
     async purgeNote(id) {
-      await inknoteApi.purgeNote(id)
-      set((state) => ({
-        library: state.library ? { ...state.library, notes: state.library.notes.filter((entry) => entry.id !== id) } : null,
-        tabs: state.tabs.filter((tab) => tab !== id),
-      }))
-      const userId = cacheUserId()
-      try {
-        if (userId) await deleteCachedNote(userId, id)
-        await cacheCurrentLibrary()
-      } catch (error) {
-        console.warn('[inkstone] Could not remove the purged Inknote note from the offline copy:', error)
-        set({ offlineCacheError: true })
-      }
+      return await runAction(false, async () => {
+        await inknoteApi.purgeNote(id)
+        set((state) => ({
+          library: state.library ? { ...state.library, notes: state.library.notes.filter((entry) => entry.id !== id) } : null,
+          tabs: state.tabs.filter((tab) => tab !== id),
+        }))
+        const userId = cacheUserId()
+        try {
+          if (userId) await deleteCachedNote(userId, id)
+          await cacheCurrentLibrary()
+        } catch (error) {
+          console.warn('[inkstone] Could not remove the purged Inknote note from the offline copy:', error)
+          set({ offlineCacheError: true })
+        }
+        return true
+      })
     },
 
     async duplicateNote(id) {
-      const response = await inknoteApi.duplicateNote(id)
-      set((state) => ({
-        library: state.library ? { ...state.library, notes: [response.note, ...state.library.notes] } : state.library,
-        note: response.note,
-        pages: response.pages,
-        activePageId: response.pages[0]?.id ?? null,
-        activePageIndex: 0,
-        tabs: [response.note.id, ...state.tabs].slice(0, 20),
-        contentVersion: state.contentVersion + 1,
-      }))
-      await Promise.all([cacheCurrentNote(), cacheCurrentLibrary()]).catch((error) => {
-        console.warn('[inkstone] Could not cache the duplicated Inknote note:', error)
-        set({ offlineCacheError: true })
+      return await runAction<string | null>(null, async () => {
+        // The server copies what is stored; flushing first both preserves pending edits of the open
+        // note and guarantees the duplicate includes the very latest stroke.
+        await get().saveAll()
+        dirtyPages.clear()
+        const response = await inknoteApi.duplicateNote(id)
+        set((state) => ({
+          library: state.library ? { ...state.library, notes: [response.note, ...state.library.notes] } : state.library,
+          note: response.note,
+          pages: response.pages,
+          activePageId: response.pages[0]?.id ?? null,
+          activePageIndex: 0,
+          tabs: [response.note.id, ...state.tabs].slice(0, 20),
+          contentVersion: state.contentVersion + 1,
+          saveState: 'saved',
+          saveError: null,
+          conflicts: {},
+          drafts: {},
+          undoStack: [],
+          redoStack: [],
+        }))
+        await Promise.all([cacheCurrentNote(), cacheCurrentLibrary()]).catch((error) => {
+          console.warn('[inkstone] Could not cache the duplicated Inknote note:', error)
+          set({ offlineCacheError: true })
+        })
+        return response.note.id
       })
-      return response.note.id
     },
 
     async createSubject(name) {
-      await inknoteApi.createSubject({ name })
-      await get().refreshLibrary()
+      return await runAction(false, async () => {
+        await inknoteApi.createSubject({ name })
+        await get().refreshLibrary()
+        return true
+      })
     },
     async updateSubject(id, patch) {
-      await inknoteApi.updateSubject(id, patch)
-      await get().refreshLibrary()
+      return await runAction(false, async () => {
+        await inknoteApi.updateSubject(id, patch)
+        await get().refreshLibrary()
+        return true
+      })
     },
     async deleteSubject(id) {
-      await inknoteApi.deleteSubject(id)
-      await get().refreshLibrary()
+      return await runAction(false, async () => {
+        await inknoteApi.deleteSubject(id)
+        await get().refreshLibrary()
+        return true
+      })
     },
     async createNotebook(subjectId, name, coverColor, emoji) {
-      await inknoteApi.createNotebook({ subjectId, name, coverColor, emoji })
-      await get().refreshLibrary()
+      return await runAction(false, async () => {
+        await inknoteApi.createNotebook({ subjectId, name, coverColor, emoji })
+        await get().refreshLibrary()
+        return true
+      })
     },
     async updateNotebook(id, patch) {
-      await inknoteApi.updateNotebook(id, patch)
-      await get().refreshLibrary()
+      return await runAction(false, async () => {
+        await inknoteApi.updateNotebook(id, patch)
+        await get().refreshLibrary()
+        return true
+      })
     },
     async deleteNotebook(id) {
-      await inknoteApi.deleteNotebook(id)
-      await get().refreshLibrary()
+      return await runAction(false, async () => {
+        await inknoteApi.deleteNotebook(id)
+        await get().refreshLibrary()
+        return true
+      })
     },
 
     async createPage(afterPageId) {
@@ -942,54 +1004,63 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
 
     async duplicatePage(pageId) {
       const note = get().note
-      if (!note) return
-      const before = currentSnapshot()
-      await get().saveAll()
-      const page = await inknoteApi.duplicatePage(note.id, pageId)
-      const pages = [...get().pages, page].sort((a, b) => a.position - b.position).map((entry, position) => ({ ...entry, position }))
-      set((state) => ({
-        pages,
-        note: state.note ? { ...state.note, pageCount: pages.length } : null,
-        activePageId: page.id,
-        activePageIndex: pages.findIndex((entry) => entry.id === page.id),
-        contentVersion: state.contentVersion + 1,
-      }))
-      const after = currentSnapshot()
-      if (before && after) pushEntry({ kind: 'note', before, after, label: 'page-duplicate' })
+      if (!note) return false
+      return await runAction(false, async () => {
+        const before = currentSnapshot()
+        await get().saveAll()
+        const page = await inknoteApi.duplicatePage(note.id, pageId)
+        const pages = [...get().pages, page].sort((a, b) => a.position - b.position).map((entry, position) => ({ ...entry, position }))
+        set((state) => ({
+          pages,
+          note: state.note ? { ...state.note, pageCount: pages.length } : null,
+          activePageId: page.id,
+          activePageIndex: pages.findIndex((entry) => entry.id === page.id),
+          contentVersion: state.contentVersion + 1,
+        }))
+        const after = currentSnapshot()
+        if (before && after) pushEntry({ kind: 'note', before, after, label: 'page-duplicate' })
+        return true
+      })
     },
 
     async deletePage(pageId) {
       const note = get().note
-      if (!note) return
-      const before = currentSnapshot()
-      const removedIndex = get().pages.findIndex((page) => page.id === pageId)
-      const activeId = get().activePageId
-      await inknoteApi.deletePage(note.id, pageId)
-      dirtyPages.delete(pageId)
-      const pages = get().pages.filter((page) => page.id !== pageId).map((page, position) => ({ ...page, position }))
-      const remainingActive = pages.findIndex((page) => page.id === activeId)
-      const nextIndex = activeId === pageId
-        ? Math.max(0, Math.min(removedIndex, pages.length - 1))
-        : Math.max(0, remainingActive)
-      set((state) => ({
-        pages,
-        note: state.note ? { ...state.note, pageCount: pages.length } : null,
-        activePageId: pages[nextIndex]?.id ?? null,
-        activePageIndex: nextIndex,
-        contentVersion: state.contentVersion + 1,
-      }))
-      const after = currentSnapshot()
-      if (before && after) pushEntry({ kind: 'note', before, after, label: 'page-delete' })
+      if (!note) return false
+      return await runAction(false, async () => {
+        const before = currentSnapshot()
+        const removedIndex = get().pages.findIndex((page) => page.id === pageId)
+        const activeId = get().activePageId
+        await inknoteApi.deletePage(note.id, pageId)
+        dirtyPages.delete(pageId)
+        const pages = get().pages.filter((page) => page.id !== pageId).map((page, position) => ({ ...page, position }))
+        const remainingActive = pages.findIndex((page) => page.id === activeId)
+        const nextIndex = activeId === pageId
+          ? Math.max(0, Math.min(removedIndex, pages.length - 1))
+          : Math.max(0, remainingActive)
+        set((state) => ({
+          pages,
+          note: state.note ? { ...state.note, pageCount: pages.length } : null,
+          activePageId: pages[nextIndex]?.id ?? null,
+          activePageIndex: nextIndex,
+          contentVersion: state.contentVersion + 1,
+        }))
+        const after = currentSnapshot()
+        if (before && after) pushEntry({ kind: 'note', before, after, label: 'page-delete' })
+        return true
+      })
     },
 
     async clearPage(pageId) {
       const page = get().pages.find((entry) => entry.id === pageId)
-      if (!page) return
-      const before = serializePageContent(page.content)
-      const empty = emptyPageContent()
-      get().replacePageContent(pageId, empty)
-      await get().savePage(pageId)
-      pushEntry({ kind: 'content', pageId, before, after: serializePageContent(empty), label: 'page-clear' })
+      if (!page) return false
+      return await runAction(false, async () => {
+        const before = serializePageContent(page.content)
+        const empty = emptyPageContent()
+        get().replacePageContent(pageId, empty)
+        const saved = await get().savePage(pageId)
+        pushEntry({ kind: 'content', pageId, before, after: serializePageContent(empty), label: 'page-clear' })
+        return saved
+      })
     },
 
     async deleteBlankPages() {
@@ -998,7 +1069,7 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
       let removed = 0
       for (const page of blanks) {
         if (get().pages.length <= 1) break
-        await get().deletePage(page.id)
+        if (!await get().deletePage(page.id)) break
         removed += 1
       }
       return removed
@@ -1006,17 +1077,20 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
 
     async reorderPages(pageIds) {
       const note = get().note
-      if (!note) return
-      const before = currentSnapshot()
-      await inknoteApi.reorderPages(note.id, pageIds)
-      const byId = new Map(get().pages.map((page) => [page.id, page]))
-      const pages = pageIds.flatMap((id, position) => {
-        const page = byId.get(id)
-        return page ? [{ ...page, position }] : []
+      if (!note) return false
+      return await runAction(false, async () => {
+        const before = currentSnapshot()
+        await inknoteApi.reorderPages(note.id, pageIds)
+        const byId = new Map(get().pages.map((page) => [page.id, page]))
+        const pages = pageIds.flatMap((id, position) => {
+          const page = byId.get(id)
+          return page ? [{ ...page, position }] : []
+        })
+        set((state) => ({ pages, contentVersion: state.contentVersion + 1 }))
+        const after = currentSnapshot()
+        if (before && after && !samePageOrder(before.pages, after.pages)) pushEntry({ kind: 'note', before, after, label: 'page-order' })
+        return true
       })
-      set((state) => ({ pages, contentVersion: state.contentVersion + 1 }))
-      const after = currentSnapshot()
-      if (before && after && !samePageOrder(before.pages, after.pages)) pushEntry({ kind: 'note', before, after, label: 'page-order' })
     },
 
     async copyPageTo(targetNoteId, pageId) {
@@ -1044,18 +1118,27 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     },
 
     async refreshTemplates() {
-      const templates = await inknoteApi.templates()
-      set((state) => ({
-        library: state.library ? { ...state.library, templates: templates.templates } : state.library,
-      }))
+      return await runAction(false, async () => {
+        const templates = await inknoteApi.templates()
+        set((state) => ({
+          library: state.library ? { ...state.library, templates: templates.templates } : state.library,
+        }))
+        return true
+      })
     },
     async addTemplate(input) {
-      await inknoteApi.createTemplate(input)
-      await get().refreshTemplates()
+      return await runAction(false, async () => {
+        await inknoteApi.createTemplate(input)
+        await get().refreshTemplates()
+        return true
+      })
     },
     async removeTemplate(id) {
-      await inknoteApi.deleteTemplate(id)
-      await get().refreshTemplates()
+      return await runAction(false, async () => {
+        await inknoteApi.deleteTemplate(id)
+        await get().refreshTemplates()
+        return true
+      })
     },
 
     recordContentHistory(pageId, before, after, label) {

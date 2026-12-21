@@ -268,7 +268,7 @@ export async function insertPdf(file: File, notebookId: string, options: PdfImpo
 
 /** A cancelled or failed import leaves no half-note behind; its uploaded backgrounds go with it. */
 async function purgeImportedNote(noteId: string): Promise<void> {
-  await inknoteApi.purgeNote(noteId).catch((error) => { console.warn('[inkstone] Could not purge a failed PDF import:', error) })
+  await inknoteApi.purgeNote(noteId, true).catch((error) => { console.warn('[inkstone] Could not purge a failed PDF import:', error) })
 }
 
 export async function exportPagePng(note: InknoteNoteMeta, page: InknotePage, settings: { fontFamily: string }): Promise<void> {
@@ -634,27 +634,42 @@ export async function importNoteFile(file: File, notebookId: string, options: Im
     if (createdNotes[0]) await useInknoteStore.getState().openNote(createdNotes[0])
     return { notes: imported }
   } catch (error) {
-    for (const id of createdNotes) await inknoteApi.purgeNote(id).catch((reason) => { console.warn('[inkstone] Could not remove a half-imported note:', reason) })
+    for (const id of createdNotes) await inknoteApi.purgeNote(id, true).catch((reason) => { console.warn('[inkstone] Could not remove a half-imported note:', reason) })
     for (const id of uploadedAssets) await inknoteApi.deleteAsset(id).catch((reason) => { console.warn('[inkstone] Could not remove a half-imported asset:', reason) })
     await useInknoteStore.getState().refreshLibrary()
     throw new Error(t('inknote.error.import_rollback', { error: error instanceof Error ? error.message : String(error) }), { cause: error })
   }
 }
 
-export async function exportNotebookFile(): Promise<void> {
+export interface NotebookFileOptions {
+  onProgress?: (done: number, total: number) => void
+  isCancelled?: () => boolean
+}
+
+export async function exportNotebookFile(options: NotebookFileOptions = {}): Promise<boolean> {
   const library = await inknoteApi.library()
+  if (options.isCancelled?.()) return false
+  const total = library.notes.length
+  let done = 0
+  options.onProgress?.(done, total)
   const notes: Record<string, unknown> = {}
   for (const meta of library.notes) {
+    if (options.isCancelled?.()) return false
     const detail = await inknoteApi.note(meta.id, 'all')
+    if (options.isCancelled?.()) return false
     const pages = []
     for (const page of detail.pages) {
       const content = JSON.parse(serializePageContent(page.content)) as InknotePageContent
       for (const image of content.images) image.url = await assetDataUrl(image.url)
       if (content.bg) content.bg.url = await assetDataUrl(content.bg.url)
       pages.push(content)
+      if (options.isCancelled?.()) return false
     }
     notes[meta.id] = { id: meta.id, title: meta.title, paper: meta.paper, pageW: meta.pageWidth, pageH: meta.pageHeight, pages, createdAt: meta.createdAt, updatedAt: meta.updatedAt }
+    done += 1
+    options.onProgress?.(done, total)
   }
+  if (options.isCancelled?.()) return false
   const payload = {
     format: 'note2',
     version: 1,
@@ -678,4 +693,5 @@ export async function exportNotebookFile(): Promise<void> {
     },
   }
   downloadBlob(`inknote-library-${new Date().toISOString().slice(0, 10)}.notebook`, new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
+  return true
 }

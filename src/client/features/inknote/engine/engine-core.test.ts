@@ -401,6 +401,43 @@ describe('engine lifecycle and viewport', () => {
     expect(page.strokes).toHaveLength(1)
   })
 
+  it('keeps the shared decoded image cache when another engine is destroyed', async () => {
+    const OriginalImage = globalThis.Image
+    let constructed = 0
+    class FakeImage {
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      private source = ''
+      constructor() { constructed += 1 }
+      get src(): string { return this.source }
+      set src(value: string) {
+        this.source = value
+        queueMicrotask(() => this.onload?.())
+      }
+    }
+    globalThis.Image = FakeImage as unknown as typeof Image
+    try {
+      const image = { id: 'i1', x: 0.1, y: 0.1, w: 0.4, h: 0.4, assetId: 'a1', url: '/api/inknote/assets/a1', rot: 0 as const }
+      const first = setup({ page: blankPage({ images: [image] }) })
+      const settle = async (): Promise<void> => {
+        for (let round = 0; round < 3; round++) {
+          await new Promise((resolve) => setTimeout(resolve, 0))
+          flushFrames()
+        }
+      }
+      await settle()
+      expect(constructed).toBe(1)
+      first.engine.destroy()
+
+      const second = setup({ page: blankPage({ images: [image] }) })
+      await settle()
+      expect(constructed).toBe(1)
+      expect(second.engine.getScale()).toBeGreaterThan(0)
+    } finally {
+      globalThis.Image = OriginalImage
+    }
+  })
+
   it('reports pointer interaction until the stroke is committed or cancelled', () => {
     const { engine, canvas } = setup()
     expect(engine.isInteracting()).toBe(false)
@@ -589,6 +626,18 @@ describe('pointer input, tools and gestures', () => {
     expect(onContentChange).toHaveBeenLastCalledWith('erase')
     expect(engine.undo()).toBe(true)
     expect(page.strokes).toHaveLength(1)
+  })
+
+  it('prefilters distant strokes when erasing whole strokes', () => {
+    const { engine, canvas, page, toolRef } = setup()
+    drawStroke(canvas, engine, [{ x: 100, y: 100 }, { x: 200, y: 200 }])
+    drawStroke(canvas, engine, [{ x: 600, y: 800 }, { x: 700, y: 900 }])
+    toolRef.current = toolState({ tool: 'eraser', eraserSize: 24 })
+    const target = engine.worldToScreen(150, 150)
+    canvas.dispatchEvent(pointerEvent('pointerdown', { x: target.x, y: target.y }))
+    canvas.dispatchEvent(pointerEvent('pointerup', { x: target.x, y: target.y }))
+    expect(page.strokes).toHaveLength(1)
+    expect(page.strokes[0]!.points[0]!.x).toBeGreaterThan(250)
   })
 
   it('splits a stroke with the pixel eraser and preserves its style', () => {
@@ -822,6 +871,19 @@ describe('history and selection', () => {
     expect(engine.getViewport()).toEqual(viewport)
     expect(engine.canUndo()).toBe(false)
     expect(engine.textLayerItems()).toHaveLength(1)
+  })
+
+  it('restores layer definitions when undo and redo replay a snapshot', () => {
+    const page = blankPage({ layers: [{ id: 'base', name: 'Base', visible: true }] })
+    const { engine } = setup({ page })
+    const before = serializePageContent(page)
+    page.layers = [{ id: 'base', name: 'Base', visible: false }]
+    const after = serializePageContent(page)
+    expect(engine.commitExternal(before, after, 'layer')).toBe(true)
+    expect(engine.undo()).toBe(true)
+    expect(page.layers).toEqual([{ id: 'base', name: 'Base', visible: true }])
+    expect(engine.redo()).toBe(true)
+    expect(page.layers).toEqual([{ id: 'base', name: 'Base', visible: false }])
   })
 
   it('commits a host text edit as one undo step and ignores an identical snapshot', () => {

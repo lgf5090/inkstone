@@ -97,6 +97,7 @@ export const INKNOTE_LIMITS = {
   snapshotRetention: 10,
   snapshotAutoRetention: 5,
   snapshotCreatesPerMinute: 20,
+  snapshotRestoresPerMinute: 6,
   timelineMaxBytes: 8 * 1024 * 1024,
   recordingMaxMs: 4 * 60 * 60 * 1000,
   recordingsPerNote: 200,

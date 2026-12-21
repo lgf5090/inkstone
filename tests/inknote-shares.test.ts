@@ -136,6 +136,7 @@ describe('Inknote shares', () => {
     expect((await app.request(`/api/inknote/public/shares/${token(share)}`, {}, env)).status).toBe(404)
 
     const purgedShare = await createShare('edit')
+    expect((await app.request(`/api/inknote/notes/${NOTE}`, { method: 'DELETE' }, env)).status).toBe(200)
     expect((await app.request(`/api/inknote/notes/${NOTE}/purge`, { method: 'DELETE' }, env)).status).toBe(200)
     expect((await app.request(`/api/inknote/public/shares/${token(purgedShare)}`, {}, env)).status).toBe(404)
   })

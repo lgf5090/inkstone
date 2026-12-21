@@ -3,12 +3,13 @@ import type { InknoteNoteMeta, InknotePage, InknotePageContent } from '@shared/i
 import { emptyPageContent } from '@shared/inknote/parse'
 import { setLocale } from '../../../lib/i18n'
 import { clearImageCache } from '../engine/renderer'
-import { exportPagePng, exportPdf } from './operations'
+import { exportNotebookFile, exportPagePng, exportPdf } from './operations'
 
 const mocks = vi.hoisted(() => ({
   downloadBlob: vi.fn(),
   renderPageToCanvas: vi.fn(),
   note: vi.fn(),
+  library: vi.fn(),
 }))
 
 vi.mock('../../../lib/export-note', () => ({
@@ -17,7 +18,7 @@ vi.mock('../../../lib/export-note', () => ({
 }))
 
 vi.mock('../api', () => ({
-  inknoteApi: { note: mocks.note },
+  inknoteApi: { note: mocks.note, library: mocks.library },
 }))
 
 vi.mock('../store', () => ({
@@ -84,6 +85,7 @@ beforeEach(() => {
   mocks.renderPageToCanvas.mockReset()
   mocks.renderPageToCanvas.mockReturnValue(renderedCanvas())
   mocks.note.mockReset()
+  mocks.library.mockReset()
   ControlledImage.instances = []
   clearImageCache()
   vi.stubGlobal('Image', ControlledImage)
@@ -166,6 +168,27 @@ describe('Inknote media-safe export', () => {
 
     await expect(exportPagePng(note(), page(0), { fontFamily: 'system' }))
       .rejects.toThrow(/page 1.*image\/png encoding failed/i)
+    expect(mocks.downloadBlob).not.toHaveBeenCalled()
+  })
+
+  it('reports notebook export progress and stops before downloading once cancelled', async () => {
+    mocks.library.mockResolvedValue({
+      subjects: [],
+      notebooks: [],
+      templates: [],
+      notes: [note(), { ...note(), id: 'n2', title: 'Second' }],
+    })
+    mocks.note.mockResolvedValue({ note: note(), pages: [page(0)] })
+
+    const progress: Array<[number, number]> = []
+    await expect(exportNotebookFile({ onProgress: (done, total) => progress.push([done, total]) })).resolves.toBe(true)
+    expect(progress).toEqual([[0, 2], [1, 2], [2, 2]])
+    expect(mocks.downloadBlob).toHaveBeenCalledTimes(1)
+
+    mocks.downloadBlob.mockClear()
+    let checks = 0
+    await expect(exportNotebookFile({ isCancelled: () => ++checks > 1 })).resolves.toBe(false)
+    expect(mocks.note).toHaveBeenCalledTimes(2)
     expect(mocks.downloadBlob).not.toHaveBeenCalled()
   })
 })

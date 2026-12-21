@@ -302,4 +302,33 @@ describe('inknote library', () => {
     })
     expect(response.status).toBe(400)
   })
+
+  it('pages through library notes with a keyset cursor while keeping total counts', async () => {
+    const created: string[] = []
+    for (let index = 0; index < 5; index++) created.push((await createNote(ALICE, `Note ${index}`)).note.id)
+    sqlite.prepare('UPDATE inknote_notes SET pinned = 1 WHERE user_id = ? AND id = ?').run(ALICE, created[2]!)
+
+    const full = await library()
+    expect(full.counts.notes).toBe(5)
+    expect(full.notes[0]!.id).toBe(created[2])
+
+    const collected: string[] = []
+    let cursor: string | undefined
+    for (let page = 0; page < 5; page++) {
+      const query: string = `/library?limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`
+      const response = await send(ALICE, 'GET', query)
+      expect(response.status).toBe(200)
+      const chunk = await read<InknoteLibraryResponse>(response)
+      expect(chunk.counts.notes).toBe(5)
+      collected.push(...chunk.notes.map((entry) => entry.id))
+      cursor = chunk.notesNextCursor
+      if (!cursor) break
+    }
+    expect(cursor).toBeUndefined()
+    expect(collected).toEqual(full.notes.map((entry) => entry.id))
+
+    expect((await send(ALICE, 'GET', '/library?limit=0')).status).toBe(400)
+    expect((await send(ALICE, 'GET', '/library?cursor=bad')).status).toBe(400)
+    expect((await send(ALICE, 'GET', '/library?limit=2&cursor=bad')).status).toBe(400)
+  })
 })

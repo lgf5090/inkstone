@@ -171,6 +171,24 @@ export function scaleSelection(
   return nextBox
 }
 
+/**
+ * Pointer position that scales `box` uniformly by `factor` when dragging `corner`.
+ *
+ * The scale anchors at the corner opposite the dragged one, so the dragged corner moves along the
+ * diagonal from that anchor. Keyboard scaling uses this to get the exact requested factor instead
+ * of a fraction of it.
+ */
+export function scaledCornerPoint(box: Bounds, corner: ScaleCorner, factor: number): Point {
+  const anchorX = corner === 'se' || corner === 'ne' ? box.x : box.x + box.w
+  const anchorY = corner === 'se' || corner === 'sw' ? box.y : box.y + box.h
+  const cornerX = corner === 'se' || corner === 'ne' ? box.x + box.w : box.x
+  const cornerY = corner === 'se' || corner === 'sw' ? box.y + box.h : box.y
+  return {
+    x: anchorX + (cornerX - anchorX) * factor,
+    y: anchorY + (cornerY - anchorY) * factor,
+  }
+}
+
 function pathSegments(path: readonly Point[]): Array<readonly [Point, Point]> {
   if (path.length === 1) return [[path[0]!, path[0]!]]
   const segments: Array<readonly [Point, Point]> = []

@@ -8511,6 +8511,9 @@ const allowed = new Map([
   ["src/client/features/inknote/api.ts", [
     "/** Typed calls to /api/inknote. The worker is the only source of truth for every shape here. */",
   ]],
+  ["src/client/features/inknote/components/InkCanvasArea.test.tsx", [
+    "/** Fit, text editing and selection actions should only dirty the page when the document really changed. */",
+  ]],
   ["src/client/features/inknote/components/InkCanvasArea.tsx", [
     "/** The live page: engine mount, text overlay and the selection bar. */",
     "// The engine is mounted once; page/tool changes are handled by the effects below.",
@@ -8624,6 +8627,9 @@ const allowed = new Map([
   ["src/client/features/inknote/io/ExportPdfDialog.tsx", [
     "/** PDF export options: page range, cover page, printed header and a cancellable progress line. */",
   ]],
+  ["src/client/features/inknote/io/ExportProgressDialog.tsx", [
+    "/** Shared export progress dialog with a cancel button for the long-image and notebook-file exports. */",
+  ]],
   ["src/client/features/inknote/io/ImportNoteDialog.tsx", [
     "/** Import a .note/.notebook file with progress and cancel; a failed import rolls itself back. */",
   ]],
@@ -8647,16 +8653,35 @@ const allowed = new Map([
     "// importer read back with no pictures.",
     "/** Wait for cold media before rasterising; cancellation is the only non-error exit. */",
   ]],
+  ["src/client/features/inknote/library/LibraryPanel.test.tsx", [
+    "/** Touch has no right-click: every note row needs a visible menu button beside the open action. */",
+  ]],
   ["src/client/features/inknote/library/LibraryPanel.tsx", [
     "/** The project → notebook → note library. One panel, shared by the desktop column and mobile drawer. */",
     "/** The mobile drawer already prints the panel title. */",
-    "/** Load covers only as they scroll into view, two at a time: the list used to fetch every note's\n * full page detail the moment the panel mounted. */",
     "/** A colour swatch is data, not a name: the readable name is what a reader hears and sees on hover. */",
+  ]],
+  ["src/client/features/inknote/library/NoteCover.test.tsx", [
+    "/** The library thumbnail must prefer the server cover instead of re-fetching the note on every save. */",
+  ]],
+  ["src/client/features/inknote/library/NoteCover.tsx", [
+    "/** Note cover thumbnail: uses the server cover when present, with one lazy local render as fallback. */",
+    "/** A note without a server cover renders locally at most this often while its content keeps changing. */",
+    "/** Load covers only as they scroll into view, two at a time: the list used to fetch every note's\n * full page detail the moment the panel mounted. */",
+    "// Server cover URLs carry their own version query, so a new upload changes the URL itself.",
+    "// The local contentVersion counter used to invalidate the server cover and force a full note",
+    "// detail fetch on every autosave of the first page — keep the server cover when there is one.",
     "// An empty note has no cover yet and no ink to preview; fetching its detail only to render a blank",
     "// page was one request per new note.",
   ]],
   ["src/client/features/inknote/library/NotePickerDialog.tsx", [
     "/** A searchable list of the account's notes, used to open a tab or pick a copy target. */",
+  ]],
+  ["src/client/features/inknote/offline-library.ts", [
+    "/** How many asset downloads may run at once. */",
+    "/** Stop storing assets once this many bytes were written for the note. */",
+    "// Covers are replaced under the note's id, so their cached bytes can be stale; every other",
+    "// asset is immutable, and bytes already stored offline need no second download.",
   ]],
   ["src/client/features/inknote/panels/InkHelpDialogs.tsx", [
     "/** Welcome, shortcuts and the gesture cheat sheet. */",
@@ -8681,6 +8706,7 @@ const allowed = new Map([
   ]],
   ["src/client/features/inknote/store.save.test.ts", [
     "/** Saving must write only changed pages, and an edit made during a request must still reach the server. */",
+    "// Nothing left over from the previous note should be saved against the new note id.",
   ]],
   ["src/client/features/inknote/store.ts", [
     "/** The Inknote client store: the library, one open note, page saves and optimistic metadata. */",
@@ -8705,6 +8731,16 @@ const allowed = new Map([
     "// for it rather than learning about it after the tab has already gone. A failed save keeps its",
     "// dirty mark for the next scheduled retry instead of spinning here.",
     "// The page in this tab is still unsaved. Keep it as a draft so closing the tab cannot lose it.",
+    "/** Assets kept offline for one note; a larger note falls back to the network for the rest. */",
+    "// Recording metadata is tiny and keeps the list readable offline; audio bytes are cached on",
+    "// playback (RecordingPanel) instead of downloading every recording the moment a note opens.",
+    "// Nothing left to save: the page was deleted, or the open note changed while an earlier failed",
+    "// save was still marked dirty (its draft already lives under the old note id). Treat this as a",
+    "// successful no-op instead of reporting a failure for the note that is now open.",
+    "// Open notes must land on disk before the state switches to another note: a pending debounce",
+    "// timer or an in-flight save would otherwise resolve against the new note id and drop the edit.",
+    "// The server copies what is stored; flushing first both preserves pending edits of the open",
+    "// note and guarantees the duplicate includes the very latest stroke.",
   ]],
   ["src/client/features/inknote/tool-state.ts", [
     "/** Derives the engine's tool state from the account's remembered per-tool choices. */",
@@ -23695,6 +23731,7 @@ const allowed = new Map([
     "/**\n * Split strokes around a pixel-eraser path.\n *\n * Returns null when nothing was hit, otherwise a new stroke array. Untouched strokes keep their\n * identity; erased runs become new strokes that preserve tool, style, shape, colour and width (the\n * reference dropped style and shape), with ids from the injected factory.\n */",
     "/**\n * Translate selected items by a display-space delta.\n *\n * Stroke points are converted through the metrics so the delta lands in content units; text and image\n * boxes are normalized, so the same delta is divided by the paper size.\n */",
     "/**\n * Scale selected items around the corner opposite the dragged one.\n *\n * `box` and `point` are display coordinates; the anchor is converted into each item's own space\n * (content units for strokes, normalized units for text and images). The returned box is the new\n * selection box the engine should draw.\n */",
+    "/**\n * Pointer position that scales `box` uniformly by `factor` when dragging `corner`.\n *\n * The scale anchors at the corner opposite the dragged one, so the dragged corner moves along the\n * diagonal from that anchor. Keyboard scaling uses this to get the exact requested factor instead\n * of a fraction of it.\n */",
   ]],
   ["src/client/lib/inknote/geometry.ts", [
     "/**\n * Geometry shared by the Inknote engine and its document helpers.\n *\n * Strokes store points in content coordinates (the note's fixed content canvas), while selection boxes\n * and pointer deltas are expressed in display coordinates (the paper the engine paints). The two\n * conversion helpers below are the only place that mapping is applied; text and image boxes are stored\n * normalized and are multiplied by the same metrics.\n */",
