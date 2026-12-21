@@ -45764,12 +45764,22 @@ const allowed = new Map([
   ["src/worker/project/realtime.ts", [
     "/**\n * Board-scoped realtime fan-out (D-11). The shared sync hub is per-user, so a project write notifies\n * every member's hub individually with the board's fresh cursor and the writer's origin; a client\n * ignores notifications whose origin is its own tab and otherwise refetches the open board. Members\n * are capped at the board-member ceiling, and a hub failure is best-effort (the 30s client poll is the\n * fallback), so one unreachable member never fails the write.\n */",
   ]],
-  ["src/worker/project/routes.ts", [
+  ["src/worker/project/routes-cards.ts", [
+    "/** 项目卡片关联、评论与订阅路由注册。 */",
+    "/* best-effort: a refused mention notice must not refuse the comment */",
+  ]],
+  ["src/worker/project/routes-public.ts", [
+    "/** 项目公开路由注册与处理器。 */",
     "/** Public read-only share reader: no session, the slug (plus optional password) is the capability. */",
+    "/* no ExecutionContext in tests */",
+  ]],
+  ["src/worker/project/routes-support.ts", [
+    "/** 项目路由的令牌权限、审计、权限校验与导出辅助。 */",
+  ]],
+  ["src/worker/project/routes.ts", [
     "/**\n * After any successful board-scoped write, tell every member's sync hub so open boards refetch. The\n * board id comes from the path for /boards/:id and from a row lookup for the child entities; routes\n * that own no board (categories, subscriptions, import) fall through untouched.\n */",
     "// Best-effort: the test harness fetches without an ExecutionContext, whose getter throws.",
     "/* no ExecutionContext in tests */",
-    "/* best-effort: a refused mention notice must not refuse the comment */",
     "// The stored mime is client-controlled; only render a safe allowlist inline. Anything else",
     "// (html/svg/…) downloads as an opaque blob so it can never execute in this origin (stored XSS).",
     "/** The cheap staleness question: a poller asks this before paying for the whole bundle. */",
