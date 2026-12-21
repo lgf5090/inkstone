@@ -7897,26 +7897,48 @@ const allowed = new Map([
     "// An explicit connect supersedes any retry that was waiting: the reader has taken over.",
     "/** Sends bytes; the transcript records the frame's size, never its contents. */",
   ]],
-  ["src/client/features/development/certhub/CerthubApp.tsx", [
+  ["src/client/features/development/certhub/CerthubAccountsPage.tsx", [
+    "/** 证书中心账户页。 */",
+  ]],
+  ["src/client/features/development/certhub/CerthubApplyPage.tsx", [
+    "/** 证书申请页与域名申请行。 */",
     "/**\n * One domain line of the request form. The label lives on the `Checkbox` itself: an earlier version\n * wrapped the control in a `<label>` that also printed the same string, so every checkbox read twice.\n */",
-    "// Reject a bad domain here rather than travelling to the server for the same answer: the server still",
-    "// validates (a crafted request must not get past it), this is only the first gate.",
-    "// An event row can outlive the order it describes; a raw identifier is worse than nothing.",
-    "/**\n * An order action answers with a code the reader can act on. A missing provider is not a generic\n * failure — it names the one step left — so it gets its own sentence instead of the route's English.\n */",
     "// A provider that covers the typed domain is the one the automatic path can actually write to.",
     "// The fill only touches rows the reader has not pinned: choosing the manual option explicitly is a",
     "// decision, and a later keystroke in the name must not silently undo it.",
-    "/**\n * Reports an action's real outcome, not merely that the request answered 200.\n *\n * `advance` persists a permanent DNS refusal as `status: failed` and still answers 200 (the action\n * itself ran); a success toast on that row would say the opposite of what the order now holds.\n */",
+    "// Reject a bad domain here rather than travelling to the server for the same answer: the server still",
+    "// validates (a crafted request must not get past it), this is only the first gate.",
+  ]],
+  ["src/client/features/development/certhub/CerthubCertificatesPage.tsx", [
+    "/** 证书列表、证书详情、事件与下载辅助。 */",
     "/**\n * Downloads the issued chain without asking for a password: the list has no private key to protect,\n * and `/download?kind=fullchain` only requires the session the list already has.\n */",
     "// Only the private key and the bundles that carry it need the re-auth gate; a certificate alone",
     "// is public material and asking for a password made the \"Certificate\" button look broken.",
-    "/**\n * Turns a DNS provider refusal into the category the reader can act on, plus the upstream HTTP\n * status and Cloudflare error code. A bare \"502\" told nobody which of token, zone or network failed.\n */",
+    "// An event row can outlive the order it describes; a raw identifier is worse than nothing.",
+  ]],
+  ["src/client/features/development/certhub/CerthubDnsPage.tsx", [
+    "/** 证书中心 DNS 解析页。 */",
     "// Deletion is refused server-side while an unfinished order still points at this provider; say so",
     "// here, before asking for the label, instead of letting a typed confirmation end in a bare 409.",
     "// Replacing the secret is a decision, not a field tweak: say explicitly that the stored token",
     "// is overwritten before the PATCH runs.",
+  ]],
+  ["src/client/features/development/certhub/CerthubOverviewPage.tsx", [
+    "/** 证书中心概览页与引导卡片。 */",
+  ]],
+  ["src/client/features/development/certhub/CerthubSettingsPage.tsx", [
+    "/** 证书中心设置页。 */",
+  ]],
+  ["src/client/features/development/certhub/CerthubShared.tsx", [
+    "/** 证书中心共享面板、状态徽章、日期格式化与表单控件。 */",
+  ]],
+  ["src/client/features/development/certhub/certhub-app-support.ts", [
+    "/** 证书中心共享常量、错误提示、接口封装与路由视图辅助。 */",
+    "/**\n * An order action answers with a code the reader can act on. A missing provider is not a generic\n * failure — it names the one step left — so it gets its own sentence instead of the route's English.\n */",
+    "/**\n * Turns a DNS provider refusal into the category the reader can act on, plus the upstream HTTP\n * status and Cloudflare error code. A bare \"502\" told nobody which of token, zone or network failed.\n */",
     "// A credential refusal answers 422 now; a 401 on this page can only mean the platform session,",
     "// which needs its own sentence rather than \"the Cloudflare token is invalid\".",
+    "/**\n * Reports an action's real outcome, not merely that the request answered 200.\n *\n * `advance` persists a permanent DNS refusal as `status: failed` and still answers 200 (the action\n * itself ran); a success toast on that row would say the opposite of what the order now holds.\n */",
   ]],
   ["src/client/features/development/certhub/events.ts", [
     "// A kind the catalog does not know yet must not leak its dotted key onto the page: the event list is",
