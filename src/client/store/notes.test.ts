@@ -240,17 +240,71 @@ it('replays an offline pinned draft with isPinned', async () => {
   expect(useNotes.getState().notes[id!].isPinned).toBe(true)
 })
 
-it('refuses metadata mutations offline without issuing requests', async () => {
+it('keeps a metadata mutation offline in the outbox and replays it against the note revision', async () => {
   useNotes.setState({ online: false })
-  const originalToast = useUi.getState().toast
-  const toast = vi.fn()
-  useUi.setState({ toast })
-
   await useNotes.getState().patchNote(note.id, { isStarred: true })
 
   expect(mocks.patch).not.toHaveBeenCalled()
-  expect(toast).toHaveBeenCalledTimes(1)
-  useUi.setState({ toast: originalToast })
+  expect(useNotes.getState().notes[note.id].isStarred).toBe(true)
+  expect(useNotes.getState().pendingCount).toBeGreaterThan(0)
+  const queued = mocks.queue.find((item) => item.id.startsWith('meta:'))
+  expect(queued?.payload).toMatchObject({ meta: { isStarred: true }, rev: 1 })
+
+  mocks.patch.mockResolvedValueOnce({ ...note, rev: 2, isStarred: true })
+  useNotes.setState({ online: true })
+  await useNotes.getState().flush({ immediate: true })
+
+  expect(mocks.patch).toHaveBeenCalledWith(note.id, { rev: 1, isStarred: true }, { conflictBody: 'summary' })
+  expect(mocks.queue).toHaveLength(0)
+  expect(useNotes.getState().notes[note.id].isStarred).toBe(true)
+  expect(useNotes.getState().failedOutbox).toHaveLength(0)
+})
+
+it('merges metadata patches queued offline and retries a 409 on the server revision', async () => {
+  useNotes.setState({ online: false })
+  await useNotes.getState().patchNote(note.id, { isStarred: true })
+  await useNotes.getState().patchNote(note.id, { folderId: 'folder-a' })
+
+  const queued = mocks.queue.filter((item) => item.id.startsWith('meta:'))
+  expect(queued).toHaveLength(1)
+  expect(queued[0]?.payload).toMatchObject({ meta: { isStarred: true, folderId: 'folder-a' }, rev: 1 })
+
+  const { content: _content, ...remoteSummary } = { ...note, rev: 4 }
+  mocks.patch
+    .mockRejectedValueOnce(new ApiError(409, 'conflict', 'conflict', { server: remoteSummary }))
+    .mockResolvedValueOnce({ ...note, rev: 5, isStarred: true, folderId: 'folder-a' })
+  useNotes.setState({ online: true })
+  await useNotes.getState().flush({ immediate: true })
+
+  expect(mocks.patch).toHaveBeenNthCalledWith(1, note.id, { rev: 1, isStarred: true, folderId: 'folder-a' }, { conflictBody: 'summary' })
+  expect(mocks.patch).toHaveBeenNthCalledWith(2, note.id, { rev: 4, isStarred: true, folderId: 'folder-a' }, { conflictBody: 'summary' })
+  expect(mocks.queue).toHaveLength(0)
+  expect(useNotes.getState().notes[note.id]).toMatchObject({ rev: 5, isStarred: true, folderId: 'folder-a' })
+})
+
+it('replays a queued body before a queued metadata patch on the same note', async () => {
+  useNotes.setState({ online: false })
+  useNotes.getState().editContent(note.id, 'edited offline')
+  await useNotes.getState().patchNote(note.id, { isPinned: true })
+  await flushLocalDbWrites()
+  expect(useNotes.getState().notes[note.id].isPinned).toBe(true)
+
+  mocks.patch
+    .mockImplementationOnce(async (_id: string, body: any) => {
+      expect(body).toMatchObject({ rev: 1, content: 'edited offline' })
+      return { ...note, rev: 2, content: 'edited offline', excerpt: 'edited offline' }
+    })
+    .mockImplementationOnce(async (_id: string, body: any) => {
+      expect(body).toMatchObject({ rev: 2, isPinned: true })
+      return { ...note, rev: 3, content: 'edited offline', excerpt: 'edited offline', isPinned: true }
+    })
+  useNotes.setState({ online: true })
+  await useNotes.getState().flush({ immediate: true })
+
+  expect(mocks.patch).toHaveBeenCalledTimes(2)
+  expect(mocks.queue).toHaveLength(0)
+  expect(useNotes.getState().notes[note.id]).toMatchObject({ rev: 3, isPinned: true })
+  expect(useNotes.getState().contents[note.id]).toBe('edited offline')
 })
 
 it('keeps a note created while offline and uploads it once the network returns', async () => {

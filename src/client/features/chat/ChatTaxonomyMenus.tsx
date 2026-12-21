@@ -19,6 +19,7 @@ import { Menu, confirm, prompt, useContextMenu, type MenuItem } from '../../comp
 import { TagChip } from '../../components/TagChip'
 import { FolderColorMenu, FolderIconMenu } from '../folders/FolderAppearanceMenus'
 import { useTagMenuItems } from '../tags/useTagMenuItems'
+import { offlineGateMenuItem, useOfflineGate } from '../notes/offline-notes'
 import { useNotes } from '../../store/notes'
 import { useAssistant } from './assistant-store'
 
@@ -49,24 +50,28 @@ async function askForName(title: string, value?: string): Promise<string | null>
  */
 export function useChatFolderMenu(node: ChatFolderNode) {
   const menu = useContextMenu()
+  const { offline, reason: offlineReason } = useOfflineGate()
+  const offlineGate = offlineGateMenuItem(offline, offlineReason)
   const items: MenuItem[] = [
     {
       id: 'new-child',
       label: t('sidebar.new_subfolder'),
       icon: <FolderPlus size={13} />,
+      ...offlineGate,
       onSelect: () => void addChild(),
     },
-    { id: 'rename', label: t('sidebar.rename'), icon: <Pencil size={13} />, onSelect: () => void rename() },
+    { id: 'rename', label: t('sidebar.rename'), icon: <Pencil size={13} />, ...offlineGate, onSelect: () => void rename() },
     {
       id: 'color',
       label: t('folders.color'),
       icon: <Palette size={13} />,
       separatorBefore: true,
+      ...offlineGate,
       submenu: ({ closeMenu }) => (
         <FolderColorMenu
           color={node.color}
           onSelectColor={(color) => {
-            useNotes.getState().patchFolder(node.id, { color })
+            if (!offline) useNotes.getState().patchFolder(node.id, { color })
             refresh()
             closeMenu()
           }}
@@ -77,11 +82,12 @@ export function useChatFolderMenu(node: ChatFolderNode) {
       id: 'icon',
       label: t('folders.icon'),
       icon: <Smile size={13} />,
+      ...offlineGate,
       submenu: ({ closeMenu }) => (
         <FolderIconMenu
           icon={node.icon}
           onSelectIcon={(icon) => {
-            useNotes.getState().patchFolder(node.id, { icon })
+            if (!offline) useNotes.getState().patchFolder(node.id, { icon })
             refresh()
             closeMenu()
           }}
@@ -94,11 +100,13 @@ export function useChatFolderMenu(node: ChatFolderNode) {
       icon: <Trash2 size={13} />,
       tone: 'danger',
       separatorBefore: true,
+      ...offlineGate,
       onSelect: () => void remove(),
     },
   ]
 
   async function addChild() {
+    if (offline) return
     const name = await askForName(t('folders.new_subfolder_hint', { value0: node.name }))
     if (!name) return
     useNotes.getState().createFolder({ name, parentId: node.id })
@@ -106,6 +114,7 @@ export function useChatFolderMenu(node: ChatFolderNode) {
   }
 
   async function rename() {
+    if (offline) return
     const name = await askForName(t('sidebar.rename'), node.name)
     if (!name || name === node.name) return
     useNotes.getState().patchFolder(node.id, { name })
@@ -113,6 +122,7 @@ export function useChatFolderMenu(node: ChatFolderNode) {
   }
 
   async function remove() {
+    if (offline) return
     const children = useAssistant.getState().folderNodes.filter((entry) => entry.parentId === node.id).length
     const agreed = await confirm({
       title: t('sidebar.delete_folder_value0', { value0: node.name }),
@@ -153,6 +163,7 @@ export function ConversationTagChip({ tag, pressed, onPress }: {
   onPress: () => void
 }) {
   const contextMenu = useContextMenu()
+  const { offline } = useOfflineGate()
   const items = useTagMenuItems(tag.name, {
     onStartRename: () => void rename(),
     onCreateChild: () => void addChild(),
@@ -161,6 +172,7 @@ export function ConversationTagChip({ tag, pressed, onPress }: {
   const stored = () => useNotes.getState().tags.find((entry) => entry.id === tag.id)
 
   async function rename() {
+    if (offline) return
     const name = await askForName(t('tags.rename'), tag.name)
     if (!name || name === tag.name) return
     const current = stored()
@@ -173,6 +185,7 @@ export function ConversationTagChip({ tag, pressed, onPress }: {
   }
 
   async function addChild() {
+    if (offline) return
     const name = await askForName(t('tags.new_child'), `${tag.name}/`)
     if (!name) return
     const { createTag } = await import('../tags/tagMutations')
@@ -205,10 +218,14 @@ export function ConversationTagChip({ tag, pressed, onPress }: {
 
 /** The row above the tree that creates a folder at the root, since a tree with no rows has nothing to press. */
 export function NewRootFolderRow() {
+  const { offline, reason: offlineReason } = useOfflineGate()
   return (
     <button
       type="button"
+      disabled={offline}
+      title={offline ? offlineReason : undefined}
       onClick={() => {
+        if (offline) return
         void (async () => {
           const name = await askForName(t('folders.new_folder_hint'))
           if (!name) return
@@ -216,7 +233,7 @@ export function NewRootFolderRow() {
           refresh()
         })()
       }}
-      className="mt-0.5 flex w-full items-center gap-1.5 rounded-[var(--r-md)] px-2 py-1 text-left text-[length:var(--text-12)] text-[var(--text-quaternary)] transition-colors duration-[var(--dur-fast)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]"
+      className="mt-0.5 flex w-full items-center gap-1.5 rounded-[var(--r-md)] px-2 py-1 text-left text-[length:var(--text-12)] text-[var(--text-quaternary)] transition-colors duration-[var(--dur-fast)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] disabled:cursor-not-allowed disabled:opacity-45"
     >
       <CornerDownRight size={13} />
       {t('common.new_folder')}

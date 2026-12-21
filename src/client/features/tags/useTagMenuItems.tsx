@@ -6,6 +6,7 @@ import type { MenuItem } from '../../components/overlay';
 import type { Tag } from '@shared/types';
 import { TagColorMenu } from './TagAppearanceMenus';
 import { deleteTag, findTagPageIn, openTagPage, removeTagFromNote, searchTag, setTagColor, setTagPinned } from './tagMutations';
+import { offlineGateMenuItem, useOfflineGate } from '../notes/offline-notes';
 import { tagNamesEqual } from '@shared/markdown-utils';
 
 export interface TagMenuOptions {
@@ -30,24 +31,26 @@ export function useTagMenuItems(name: string, options: TagMenuOptions = {}): Men
     const toggleTagExclusion = useUi((state) => state.toggleTagExclusion);
     const activeNoteId = useUi((state) => state.activeNoteId);
     const carried = useNotes((state) => (activeNoteId ? state.notes[activeNoteId]?.tags.some((tag) => tagNamesEqual(tag, name)) ?? false : false));
+    const { offline, reason: offlineReason } = useOfflineGate();
+    const offlineGate = offlineGateMenuItem(offline, offlineReason);
     const tag = stored ?? { ...MISSING_TAG, name };
     const known = Boolean(stored);
     const excluded = options.excluded ?? excludedTags.some((item) => tagNamesEqual(item, name));
     const items: MenuItem[] = [];
     if (known) {
-        items.push({ id: 'pin', label: tag.isPinned ? t('tags.unpin') : t('tags.pin'), icon: <Pin size={13}/>, disabled: !known, onSelect: () => void setTagPinned(tag, !tag.isPinned) });
+        items.push({ id: 'pin', label: tag.isPinned ? t('tags.unpin') : t('tags.pin'), icon: <Pin size={13}/>, disabled: !known, ...offlineGate, onSelect: () => void setTagPinned(tag, !tag.isPinned) });
     }
     items.push({ id: 'exclude', label: excluded ? t('tags.stop_excluding') : t('tags.exclude'), icon: <EyeOff size={13}/>, onSelect: () => toggleTagExclusion(name) });
     if (carried && activeNoteId) {
-        items.push({ id: 'remove-from-note', label: t('properties.remove_tag_value0', { value0: name }), icon: <X size={13}/>, onSelect: () => void removeTagFromNote(activeNoteId, name) });
+        items.push({ id: 'remove-from-note', label: t('properties.remove_tag_value0', { value0: name }), icon: <X size={13}/>, ...offlineGate, onSelect: () => void removeTagFromNote(activeNoteId, name) });
     }
     if (options.onStartRename && known) {
-        items.push({ id: 'rename', label: t('tags.rename'), icon: <Pencil size={13}/>, disabled: !known, onSelect: options.onStartRename });
+        items.push({ id: 'rename', label: t('tags.rename'), icon: <Pencil size={13}/>, disabled: !known, ...offlineGate, onSelect: options.onStartRename });
     }
     if (options.onCreateChild && known) {
-        items.push({ id: 'child', label: t('tags.new_child'), icon: <CornerDownRight size={13}/>, disabled: !known, onSelect: () => options.onCreateChild?.(name) });
+        items.push({ id: 'child', label: t('tags.new_child'), icon: <CornerDownRight size={13}/>, disabled: !known, ...offlineGate, onSelect: () => options.onCreateChild?.(name) });
     }
-    items.push({ id: 'page', label: hasPage ? t('tags.open_page') : t('tags.create_page'), icon: <FileText size={13}/>, onSelect: () => void openTagPage(tag) });
+    items.push({ id: 'page', label: hasPage ? t('tags.open_page') : t('tags.create_page'), icon: <FileText size={13}/>, ...(hasPage ? {} : offlineGate), onSelect: () => void openTagPage(tag) });
     items.push({ id: 'search', label: t('tags.search_new_value0', { value0: name }), icon: <Search size={13}/>, onSelect: () => searchTag(tag, 'new') });
     items.push({ id: 'search-require', label: t('tags.search_require_value0', { value0: name }), icon: <SearchCheck size={13}/>, onSelect: () => searchTag(tag, 'require') });
     items.push({ id: 'search-exclude', label: t('tags.search_exclude_value0', { value0: name }), icon: <SearchX size={13}/>, onSelect: () => searchTag(tag, 'exclude') });
@@ -56,6 +59,7 @@ export function useTagMenuItems(name: string, options: TagMenuOptions = {}): Men
             id: 'color',
             label: t('tags.color'),
             icon: <Palette size={13}/>,
+            ...offlineGate,
             submenu: ({ closeMenu }) => (<TagColorMenu color={tag.color} onSelectColor={(color) => {
                     void setTagColor(tag, color);
                     closeMenu();
@@ -69,7 +73,7 @@ export function useTagMenuItems(name: string, options: TagMenuOptions = {}): Men
         items.push({ id: 'manage', label: t('tags.manage'), icon: <Settings2 size={13}/>, onSelect: options.onManage });
     }
     if (known) {
-        items.push({ id: 'delete', label: t('tags.delete'), icon: <Trash2 size={13}/>, tone: 'danger', separatorBefore: true, onSelect: () => void deleteTag(tag) });
+        items.push({ id: 'delete', label: t('tags.delete'), icon: <Trash2 size={13}/>, tone: 'danger', separatorBefore: true, ...offlineGate, onSelect: () => void deleteTag(tag) });
     }
     return items;
 }

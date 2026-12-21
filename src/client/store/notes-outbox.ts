@@ -36,6 +36,64 @@ export function outboxId(noteId: string): string {
     return `patch:${CLIENT_ID}:${noteId}`;
 }
 
+/** The summary fields a metadata patch may change without touching the note body. */
+export interface NoteMetaPatch {
+    isPinned?: boolean;
+    isStarred?: boolean;
+    isArchived?: boolean;
+    folderId?: string | null;
+}
+
+export function noteMetaOutboxId(noteId: string): string {
+    return `meta:${CLIENT_ID}:${noteId}`;
+}
+
+export function isNoteMetaOutboxItem(item: OutboxItem): boolean {
+    return item.entity === 'note' && item.payload.meta !== undefined;
+}
+
+export function compactNoteMetaPatch(patch: NoteMetaPatch): NoteMetaPatch {
+    const compact: NoteMetaPatch = {};
+    if (typeof patch.isPinned === 'boolean') compact.isPinned = patch.isPinned;
+    if (typeof patch.isStarred === 'boolean') compact.isStarred = patch.isStarred;
+    if (typeof patch.isArchived === 'boolean') compact.isArchived = patch.isArchived;
+    if (typeof patch.folderId === 'string' || patch.folderId === null) compact.folderId = patch.folderId;
+    return compact;
+}
+
+/** Validate a queued metadata payload before it is replayed. */
+export function parseNoteMetaPatch(value: unknown): NoteMetaPatch | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+        return null;
+    const source = value as Record<string, unknown>;
+    const patch = compactNoteMetaPatch({
+        isPinned: source.isPinned as boolean | undefined,
+        isStarred: source.isStarred as boolean | undefined,
+        isArchived: source.isArchived as boolean | undefined,
+        folderId: source.folderId as string | null | undefined,
+    });
+    for (const key of ['isPinned', 'isStarred', 'isArchived'] as const) {
+        if (key in source && typeof source[key] !== 'boolean')
+            return null;
+    }
+    if ('folderId' in source && typeof source.folderId !== 'string' && source.folderId !== null)
+        return null;
+    return Object.keys(patch).length ? patch : null;
+}
+
+export function noteMetaOutboxItem(noteId: string, meta: NoteMetaPatch, rev: number, writeId: string, createdAt: number): OutboxItem {
+    return {
+        id: noteMetaOutboxId(noteId),
+        clientId: CLIENT_ID,
+        writeId,
+        entity: 'note',
+        entityId: noteId,
+        payload: { meta, rev },
+        attempts: 0,
+        createdAt,
+    };
+}
+
 export function newLocalWriteId(): string {
     return randomLocalId();
 }

@@ -214,4 +214,22 @@ describe('manage folders panel', () => {
         await click(byLabel(row(scope, 'Alpha'), t('folders.unset_inbox')));
         expect(getInboxFolderId()).toBeNull();
     });
+
+    it('disables folder mutations while offline and keeps the local inbox toggle usable', async () => {
+        const patchFolder = vi.fn(() => true);
+        const deleteFolder = vi.fn(() => true);
+        useNotes.setState({ online: false, patchFolder, deleteFolder });
+        const scope = await openPanel();
+        expect(byLabel(scope, t('common.new_folder')).disabled).toBe(true);
+        expect(byLabel(scope, t('folders.clean_empty_value0', { value0: 1 })).disabled).toBe(true);
+        const alpha = row(scope, 'Alpha');
+        expect(byLabel(alpha, t('folders.color')).disabled).toBe(true);
+        expect(byLabel(alpha, t('folders.icon')).disabled).toBe(true);
+        expect(byLabel(alpha, t('sidebar.rename')).disabled).toBe(true);
+        expect(byLabel(alpha, t('sidebar.delete_folder')).disabled).toBe(true);
+        expect(byLabel(alpha, t('folders.set_as_inbox')).disabled).toBe(false);
+        await click(byLabel(alpha, t('sidebar.delete_folder')));
+        expect(deleteFolder).not.toHaveBeenCalled();
+        expect(patchFolder).not.toHaveBeenCalled();
+    });
 });

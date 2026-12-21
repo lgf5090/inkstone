@@ -42,6 +42,7 @@ import { summarizeFolder } from '../chat/folder-summary';
 import { decryptFolderFromMenu, lockFolderFromMenu, lockVaultFromMenu } from '../notes/note-lock-actions';
 import { IS_DEMO_MODE } from '../../lib/runtime';
 import { ViewItem } from './ViewItem';
+import { offlineGateMenuItem, useOfflineGate } from '../notes/offline-notes';
 
 /**
  * How long a folder keeps its "just created" mark.
@@ -60,6 +61,7 @@ function FolderTreePlaceholder({ creating, onCreate }: {
 }) {
     const hydrated = useNotes((state) => state.hydrated);
     const loadError = useNotes((state) => state.loadError);
+    const { offline, reason: offlineReason } = useOfflineGate();
     if (loadError) {
         return (<div role="alert" className="mt-1 space-y-2 rounded-[var(--r-md)] px-2 py-2">
           <p className="text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{t("sidebar.folders_unavailable")}</p>
@@ -74,7 +76,7 @@ function FolderTreePlaceholder({ creating, onCreate }: {
           </div>
         </div>);
     }
-    return (<button type="button" disabled={creating} onClick={onCreate} className="mt-0.5 flex h-10 w-full items-center gap-2 rounded-[var(--r-md)] px-2 text-[length:var(--text-12)] text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] disabled:pointer-events-none disabled:opacity-45 md:h-[30px]">
+    return (<button type="button" disabled={creating || offline} title={offline ? offlineReason : undefined} onClick={() => { if (!offline) onCreate(); }} className="mt-0.5 flex h-10 w-full items-center gap-2 rounded-[var(--r-md)] px-2 text-[length:var(--text-12)] text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] disabled:pointer-events-none disabled:opacity-45 md:h-[30px]">
         <FolderPlus size={13}/>{t("sidebar.create_first_folder")}</button>);
 }
 
@@ -133,6 +135,8 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
     const expandedFolders = useUi((s) => s.expandedFolders);
     const openPanel = useUi((s) => s.openPanel);
     const toast = useUi((s) => s.toast);
+    const { offline, reason: offlineReason } = useOfflineGate();
+    const offlineGate = offlineGateMenuItem(offline, offlineReason);
     const [creating, setCreating] = useState(false);
     const creatingRef = useRef(false);
     const createdTimerRef = useRef<number>(0);
@@ -164,7 +168,7 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
     const openView = useUi((s) => s.openView);
     useEffect(() => () => window.clearTimeout(createdTimerRef.current), []);
     const create = (parentId: string | null) => {
-        if (creatingRef.current)
+        if (offline || creatingRef.current)
             return;
         creatingRef.current = true;
         setCreating(true);
@@ -201,7 +205,7 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
         }
     };
     const move = (id: string, parentId: string | null, beforeId: string | null) => {
-        if (movingIdsRef.current.has(id))
+        if (offline || movingIdsRef.current.has(id))
             return false;
         movingIdsRef.current.add(id);
         try {
@@ -231,6 +235,8 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
             useUi.setState((state) => ({ expandedFolders: [...new Set([...state.expandedFolders, ...parentFolderIds])] }));
     };
     const sortSiblings = (ordered: FolderNode[]) => {
+        if (offline)
+            return;
         const collator = numericCollator(locale);
         const target = ordered.toSorted((a, b) => collator.compare(a.name, b.name) || a.id.localeCompare(b.id));
         if (target.every((node, index) => node.id === ordered[index]?.id))
@@ -240,6 +246,8 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
         toast({ title: t("folders.sorted_by_name"), tone: 'success' });
     };
     const dropNotes = (noteIds: string[], folderId: string | null) => {
+        if (offline)
+            return;
         void (async () => {
             const previous = await moveNotesToFolder(noteIds, folderId);
             if (previous.length === 0)
@@ -274,11 +282,11 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
         { id: 'new-drawing', label: t("common.new_drawing"), icon: <Brush size={13}/>, onSelect: () => void useNotes.getState().createExcalidrawNote() },
         { id: 'new-ink', label: t("common.new_ink"), icon: <PenLine size={13}/>, onSelect: () => void useNotes.getState().createInkNote() },
         { id: 'new-mindmap', label: t("common.new_mindmap"), icon: <Network size={13}/>, onSelect: () => void useNotes.getState().createMindmapNote() },
-        { id: 'new-folder', label: t("common.new_folder"), icon: <FolderPlus size={13}/>, separatorBefore: true, onSelect: () => void create(null) },
+        { id: 'new-folder', label: t("common.new_folder"), icon: <FolderPlus size={13}/>, separatorBefore: true, ...offlineGate, onSelect: () => void create(null) },
         { id: 'manage', label: t("folders.manage_folders"), icon: <Settings2 size={13}/>, onSelect: () => openPanel('folders') },
         ...(IS_DEMO_MODE ? [] : [{ id: 'lock-vault', label: t("notelock.vault_lock_title"), icon: <Lock size={13}/>, separatorBefore: true, onSelect: () => void lockVaultFromMenu() }]),
         { id: 'expand-all', label: allExpanded ? t("folders.collapse_all") : t("folders.expand_all"), icon: allExpanded ? <ChevronsDownUp size={13}/> : <ChevronsUpDown size={13}/>, disabled: parentFolderIds.length === 0, onSelect: toggleAllExpanded },
-        { id: 'sort', label: t("folders.sort_by_name"), icon: <SortAsc size={13}/>, disabled: tree.length < 2, onSelect: () => sortSiblings(tree) },
+        { id: 'sort', label: t("folders.sort_by_name"), icon: <SortAsc size={13}/>, disabled: tree.length < 2, ...offlineGate, onSelect: () => sortSiblings(tree) },
         {
             id: 'show-todo',
             label: t("sidebar.todo_folder"),
@@ -291,6 +299,8 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
     ];
     return (<>
       <section id="sidebar-folders" className={cn('rounded-[var(--r-md)]', rootDropping && 'ring-1 ring-[var(--accent)]')} onDragOverCapture={(event) => {
+            if (offline)
+                return;
             if (!event.dataTransfer.types.includes(FOLDER_DRAG_TYPE) && !isNoteDrag(event))
                 return;
             if ((event.target instanceof Element && event.target.closest('[data-folder-drop-target]')) || isDropBlockedTarget(event.target)) {
@@ -304,6 +314,11 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
             if (leftDropTarget(event))
                 setRootDropping(false);
         }} onDrop={(event) => {
+            if (offline) {
+                event.preventDefault();
+                setRootDropping(false);
+                return;
+            }
             const noteIds = readDraggedNoteIds(event);
             if (noteIds.length > 0) {
                 event.preventDefault();
@@ -470,6 +485,8 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
     const directNoteCount = node.directNotes;
     const [dropState, setDropState] = useDropState<'none' | 'before' | 'inside' | 'after'>('none');
     const menu = useContextMenu();
+    const { offline, reason: offlineReason } = useOfflineGate();
+    const offlineGate = offlineGateMenuItem(offline, offlineReason);
     const lintItems = useLintFolderMenuItems(node.id);
     const buttonRef = useRef<HTMLDivElement>(null);
     const removingRef = useRef(false);
@@ -488,6 +505,10 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
     const canCreateChild = node.depth + 1 < LIMITS.folderDepthMax;
     const { childrenMounted, childrenVisible } = useTreeChildrenMount(expanded, hasChildren);
     const rename = (name: string) => {
+        if (offline) {
+            onFinishRename();
+            return;
+        }
         const trimmed = name.trim();
         if (!trimmed || trimmed === node.name) {
             onFinishRename();
@@ -503,7 +524,7 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
         });
     };
     const remove = async () => {
-        if (removingRef.current)
+        if (offline || removingRef.current)
             return;
         removingRef.current = true;
         try {
@@ -542,7 +563,7 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
         void onMove(node.id, parentNode.parentId, parentSiblings[parentIndex + 1]?.id ?? null);
     };
     const menuItems: MenuItem[] = [
-        { id: 'rename', label: t("sidebar.rename"), icon: <Pencil size={13}/>, onSelect: () => onStartRename(node.id) },
+        { id: 'rename', label: t("sidebar.rename"), icon: <Pencil size={13}/>, ...offlineGate, onSelect: () => onStartRename(node.id) },
         { id: 'new-note', label: t("sidebar.create_new_note_here"), icon: <FilePlus2 size={13}/>, onSelect: () => {
             useUi.getState().openExplorer(node.id);
             useUi.getState().expandFolder(node.id);
@@ -564,24 +585,24 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
             useUi.getState().expandFolder(node.id);
             void useNotes.getState().createMindmapNote(node.id);
         } },
-        { id: 'new-child', label: t("sidebar.new_subfolder"), icon: <FolderPlus size={13}/>, disabled: !canCreateChild, onSelect: () => onCreateChild(node.id) },
-        { id: 'color', label: t("folders.color"), icon: <Palette size={13}/>, separatorBefore: true, submenu: ({ closeMenu }) => (<FolderColorMenu color={node.color} onSelectColor={(color) => {
-                patchFolder(node.id, { color });
+        { id: 'new-child', label: t("sidebar.new_subfolder"), icon: <FolderPlus size={13}/>, disabled: !canCreateChild, ...offlineGate, onSelect: () => onCreateChild(node.id) },
+        { id: 'color', label: t("folders.color"), icon: <Palette size={13}/>, separatorBefore: true, ...offlineGate, submenu: ({ closeMenu }) => (<FolderColorMenu color={node.color} onSelectColor={(color) => {
+                if (!offline) patchFolder(node.id, { color });
                 closeMenu();
             }} onManageFolders={() => {
                 closeMenu();
                 useUi.getState().openPanel('folders');
             }}/>) },
-        { id: 'icon', label: t("folders.icon"), icon: <Smile size={13}/>, submenu: ({ closeMenu }) => (<FolderIconMenu icon={node.icon} onSelectIcon={(icon) => {
-                patchFolder(node.id, { icon });
+        { id: 'icon', label: t("folders.icon"), icon: <Smile size={13}/>, ...offlineGate, submenu: ({ closeMenu }) => (<FolderIconMenu icon={node.icon} onSelectIcon={(icon) => {
+                if (!offline) patchFolder(node.id, { icon });
                 closeMenu();
             }}/>) },
         { id: 'inbox', label: isInbox ? t("folders.unset_inbox") : t("folders.set_as_inbox"), icon: <Inbox size={13}/>, onSelect: () => onToggleInbox(node) },
-        { id: 'move-to', label: t("folders.move_to"), icon: <FolderInput size={13}/>, separatorBefore: true, ...(mobile ? { onSelect: () => onChooseParent(node.id) } : { submenu: ({ closeMenu }) => (<FolderMoveMenu tree={rootTree} subject={node} currentParentId={node.parentId} excludedIds={folderMoveExclusions(folders, node.id)} inboxFolderId={inboxFolderId} onSelect={(parentId) => {
+        { id: 'move-to', label: t("folders.move_to"), icon: <FolderInput size={13}/>, separatorBefore: true, ...offlineGate, ...(mobile ? { onSelect: () => onChooseParent(node.id) } : { submenu: ({ closeMenu }) => (<FolderMoveMenu tree={rootTree} subject={node} currentParentId={node.parentId} excludedIds={folderMoveExclusions(folders, node.id)} inboxFolderId={inboxFolderId} onSelect={(parentId) => {
                     void onMove(node.id, parentId, null);
                     closeMenu();
                 }}/>) }) },
-        { id: 'arrange', label: t("folders.group_arrange"), icon: <ArrowUpDown size={13}/>, separatorBefore: true, submenu: ({ closeMenu }) => (<MenuSubmenuList label={t("folders.group_arrange")} items={[
+        { id: 'arrange', label: t("folders.group_arrange"), icon: <ArrowUpDown size={13}/>, separatorBefore: true, ...offlineGate, submenu: ({ closeMenu }) => (<MenuSubmenuList label={t("folders.group_arrange")} items={[
                 { id: 'move-earlier', label: t("sidebar.move_earlier"), icon: <ArrowUp size={13}/>, disabled: index === 0, onSelect: () => {
                     moveEarlier();
                     closeMenu();
@@ -638,10 +659,12 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
                 onSelect: () => void decryptFolderFromMenu(node.id, node.name),
             },
         ]),
-        { id: 'delete', label: t("sidebar.delete_folder"), icon: <Trash2 size={13}/>, tone: 'danger', separatorBefore: true, onSelect: () => void remove() },
+        { id: 'delete', label: t("sidebar.delete_folder"), icon: <Trash2 size={13}/>, tone: 'danger', separatorBefore: true, ...offlineGate, onSelect: () => void remove() },
     ];
     const onKeyDown = useTreeKeyboard({
         onKey: (event) => {
+            if (offline)
+                return false;
             if (event.key === 'F2') {
                 onStartRename(node.id);
                 return true;
@@ -658,7 +681,7 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
             setMenuOpen(false);
             menu.onContextMenu(event);
         }} onDragOver={(e) => {
-            if (!isNoteDrag(e) && !e.dataTransfer.types.includes(FOLDER_DRAG_TYPE))
+            if (offline || !isNoteDrag(e) && !e.dataTransfer.types.includes(FOLDER_DRAG_TYPE))
                 return;
             e.preventDefault();
             e.stopPropagation();
@@ -677,6 +700,8 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
             e.preventDefault();
             e.stopPropagation();
             setDropState('none');
+            if (offline)
+                return;
             const noteIds = readDraggedNoteIds(e);
             if (noteIds.length > 0) {
                 onDropNotes(noteIds, node.id);
@@ -696,7 +721,11 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
                 else
                     void onMove(folderId, node.id, null);
             }
-        }} draggable={!renaming} onDragStart={(e) => {
+        }} draggable={!renaming && !offline} onDragStart={(e) => {
+            if (offline) {
+                e.preventDefault();
+                return;
+            }
             e.dataTransfer.setData(FOLDER_DRAG_TYPE, node.id);
             e.dataTransfer.effectAllowed = 'move';
         }} className={cn('group relative flex h-11 items-center gap-1 rounded-[var(--r-md)] pr-1 md:h-[30px]', 'transition-colors duration-[var(--dur-fast)]', active
@@ -733,7 +762,7 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
                     useUi.getState().openExplorer(node.id);
                     toggleFolder(node.id);
                 }
-            }} onDoubleClick={() => onStartRename(node.id)} onKeyDown={onKeyDown} className="flex min-w-0 flex-1 items-center gap-1.5 truncate py-1 pl-1 text-left text-[length:var(--text-12-5)] font-medium">
+            }} onDoubleClick={() => { if (!offline) onStartRename(node.id); }} onKeyDown={onKeyDown} className="flex min-w-0 flex-1 items-center gap-1.5 truncate py-1 pl-1 text-left text-[length:var(--text-12-5)] font-medium">
               <span className="min-w-0 truncate"><FolderNameText name={node.name} search={search}/></span>
               {isInbox && (<Tooltip label={t("folders.inbox")} side="right">
                 <Inbox size={11} role="img" aria-label={t("folders.inbox")} className="shrink-0 text-[var(--accent)]"/>

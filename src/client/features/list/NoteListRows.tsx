@@ -180,7 +180,6 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
                 id: 'pin',
                 label: note.isPinned ? t("notes.unpin") : t("notes.pin"),
                 icon: note.isPinned ? <PinOff size={13}/> : <Pin size={13}/>,
-                ...offlineGate,
                 onSelect: () => void patchNote(note.id, { isPinned: !note.isPinned }),
             },
             {
@@ -188,7 +187,6 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
                 label: note.isStarred ? t("common.remove_from_favorites") : t("navigation.favorites"),
                 icon: note.isStarred ? <StarOff size={13}/> : <Star size={13}/>,
                 combo: active ? APP_SHORTCUTS.star : undefined,
-                ...offlineGate,
                 onSelect: () => void patchNote(note.id, { isStarred: !note.isStarred }),
             },
             ...(role === 'owner' ? [
@@ -224,7 +222,6 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
                 id: 'archive',
                 label: note.isArchived ? t("common.unarchive") : t("navigation.archive"),
                 icon: <Archive size={13}/>,
-                ...offlineGate,
                 onSelect: () => void patchNote(note.id, { isArchived: !note.isArchived }),
             },
             {
@@ -232,7 +229,6 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
                 label: t("notes.move_to_folder"),
                 icon: <FolderInput size={13}/>,
                 separatorBefore: true,
-                ...offlineGate,
                 onSelect: () => setMoveOpen(true),
             },
             { id: 'export-md', label: t("workspace.export_markdown"), icon: <FileText size={13}/>, separatorBefore: true, onSelect: () => void exportNote('md') },
@@ -487,13 +483,13 @@ export function BulkBar() {
     return (<div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center pb-3">
       <div className="anim-rise pointer-events-auto flex max-w-[calc(100%-1rem)] items-center gap-1 overflow-x-auto rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] p-1 pl-3 shadow-[var(--shadow-pop)]">
         <span className="mr-1 text-[length:var(--text-11-5)] whitespace-nowrap text-[var(--text-secondary)]">{t("notes.selected")}<span className="tabular font-medium">{ids.length}</span>{t("notes.notes")}</span>
-        <Tooltip label={offlineTooltip ?? (allStarred ? t("common.remove_from_favorites") : t("navigation.favorites"))}>
-          <IconButton label={t("navigation.favorites")} size="sm" disabled={busy || offline} onClick={() => void runAll(() => performAll((id) => patchNote(id, { isStarred: !allStarred }), allStarred ? t("notes.removed_from_favorites") : t("notes.added_to_favorites")))}>
+        <Tooltip label={allStarred ? t("common.remove_from_favorites") : t("navigation.favorites")}>
+          <IconButton label={t("navigation.favorites")} size="sm" disabled={busy} onClick={() => void runAll(() => performAll((id) => patchNote(id, { isStarred: !allStarred }), allStarred ? t("notes.removed_from_favorites") : t("notes.added_to_favorites")))}>
             <Star size={13} className={allStarred ? 'fill-current' : undefined}/>
           </IconButton>
         </Tooltip>
-        <Tooltip label={offlineTooltip ?? t("notes.move_to_folder")}>
-          <IconButton label={t("notes.move_to_folder")} size="sm" disabled={busy || offline} onClick={() => setFolderPickerOpen(true)}>
+        <Tooltip label={t("notes.move_to_folder")}>
+          <IconButton label={t("notes.move_to_folder")} size="sm" disabled={busy} onClick={() => setFolderPickerOpen(true)}>
             <FolderInput size={13}/>
           </IconButton>
         </Tooltip>
@@ -507,8 +503,8 @@ export function BulkBar() {
             <Merge size={13}/>
           </IconButton>
         </Tooltip>
-        <Tooltip label={offlineTooltip ?? t("navigation.archive")}>
-          <IconButton label={t("navigation.archive")} size="sm" disabled={busy || offline} onClick={() => void runAll(() => performAll((id) => patchNote(id, { isArchived: true }), t("notes.archived")))}>
+        <Tooltip label={t("navigation.archive")}>
+          <IconButton label={t("navigation.archive")} size="sm" disabled={busy} onClick={() => void runAll(() => performAll((id) => patchNote(id, { isArchived: true }), t("notes.archived")))}>
             <Archive size={13}/>
           </IconButton>
         </Tooltip>

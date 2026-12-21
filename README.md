@@ -51,6 +51,15 @@ The hosted demo at [inkstone-demo.pages.dev](https://inkstone-demo.pages.dev/) r
 | Queries | **Dataview** `dataview` / `dataviewjs` blocks with DQL and inline fields, and **Tasks** `tasks` blocks that query every checkbox in the vault, group and sort the results, and tick or edit them from the list |
 | Templates | A **Templater engine** that runs `<% … %>` inside a QuickJS sandbox, the `tp.*` modules, user scripts, dynamic `<%+ … %>` commands in preview, per-template hotkeys, folder and pattern triggers, startup templates, an in-app syntax reference, and a shared gallery with its own read-only posture |
 
+### Offline capability boundary
+
+The app shell, cached note bodies and the offline queue keep working without a network:
+
+- **Available offline:** open cached notes; create notes as local drafts; edit note bodies and titles (queued per note and replayed by revision); change pin, favorite, archive state and folder assignment for existing notes (merged into one queued metadata patch); pin notes for offline reading; switch local preferences such as the inbox folder.
+- **Requires a connection:** folder and tag creation, rename, move or deletion; note deletion, permanent deletion, restore and empty trash; version history and share links; note locking; publishing; attachments; email; search index refreshes; AI features; MCP; backups and all account settings.
+
+Queued writes replay automatically when the connection returns. If the server revision moved ahead, body edits and metadata patches are retried against the newer revision; a conflicting body edit is kept as a copy while the server version stays in place.
+
 ## Template engine
 
 A template is code. `<% … %>` runs in QuickJS WebAssembly inside a module worker under a time and memory

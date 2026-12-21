@@ -87,7 +87,9 @@ export function offlineNoteMenuItems(note: NoteSummary): MenuItem[] {
 }
 
 export function useOfflineGate(): { offline: boolean; reason: string | undefined } {
-  const offline = useNotes((state) => !state.online)
+  // Only an explicit `false` counts as offline: partial test stores and the first render before
+  // connectivity is known carry no flag, and they must not lock every online-only control.
+  const offline = useNotes((state) => state.online === false)
   return { offline, reason: offline ? t('notes.offline_action_unavailable') : undefined }
 }
 

@@ -27,7 +27,7 @@ import { exportNoteAsHtml, exportNoteAsMarkdown, exportNoteAsPdf } from '../../l
 import { Preview } from '../preview/Preview';
 import { LockedNoteView } from '../notes/LockedNoteView';
 import { noteLockMenuItems } from '../notes/note-lock-menu';
-import { offlineGateMenuItem, offlineNoteMenuItems, useOfflineGate } from '../notes/offline-notes';
+import { offlineNoteMenuItems } from '../notes/offline-notes';
 import { uploadNoteAttachment } from '../notes/note-attachments';
 import { saveUnlockedNoteEdit, updateUnlockedNoteDraft, useNoteLocks } from '../../store/note-locks';
 import { Outline } from '../preview/Outline';
@@ -94,8 +94,6 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     const tags = useNotes((s) => s.tags);
     const folders = useNotes((s) => s.folders);
     const toast = useUi((s) => s.toast);
-    const { offline, reason: offlineReason } = useOfflineGate();
-    const offlineGate = offlineGateMenuItem(offline, offlineReason);
     const setLightbox = useUi((s) => s.setLightbox);
     const locale = useLocale();
     const openPanel = useUi((s) => s.openPanel);
@@ -573,7 +571,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     const mobileItems: MenuItem[] = [
         ...(isMobile ? [
             ...(note.isEncrypted ? [] : [{ id: 'present', label: t("workspace.presentation_mode"), icon: <Presentation size={13}/>, onSelect: startPresentation }]),
-            { id: 'star', label: note.isStarred ? t("common.remove_from_favorites") : t("navigation.favorites"), checked: note.isStarred, ...offlineGate, onSelect: () => void patchNote(note.id, { isStarred: !note.isStarred }) },
+            { id: 'star', label: note.isStarred ? t("common.remove_from_favorites") : t("navigation.favorites"), checked: note.isStarred, onSelect: () => void patchNote(note.id, { isStarred: !note.isStarred }) },
             ...(note.isEncrypted ? [] : [
                 { id: 'backlinks', label: t("common.backlinks"), checked: backlinksOpen, onSelect: toggleBacklinks },
                 { id: 'local-graph', label: t("graph.local_graph"), checked: localGraphOpen, onSelect: toggleLocalGraph },
@@ -629,7 +627,6 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
             label: note.isStarred ? t("common.remove_from_favorites") : t("navigation.favorites"),
             icon: <Star size={13}/>,
             separatorBefore: true,
-            ...offlineGate,
             onSelect: () => void patchNote(note.id, { isStarred: !note.isStarred }),
         },
         ...(note.isEncrypted ? [] : [
@@ -791,8 +788,8 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
               <Presentation size={14}/>
             </IconButton>
           </Tooltip>}
-          <Tooltip label={offline ? (offlineReason ?? t("navigation.favorites")) : note.isStarred ? t("common.remove_from_favorites") : t("navigation.favorites")} combo={APP_SHORTCUTS.star}>
-            <IconButton label={note.isStarred ? t("common.remove_from_favorites") : t("navigation.favorites")} size="sm" active={note.isStarred} disabled={offline} onClick={() => void patchNote(note.id, { isStarred: !note.isStarred })}>
+          <Tooltip label={note.isStarred ? t("common.remove_from_favorites") : t("navigation.favorites")} combo={APP_SHORTCUTS.star}>
+            <IconButton label={note.isStarred ? t("common.remove_from_favorites") : t("navigation.favorites")} size="sm" active={note.isStarred} onClick={() => void patchNote(note.id, { isStarred: !note.isStarred })}>
               <Star size={14} className={note.isStarred ? 'fill-current' : undefined}/>
             </IconButton>
           </Tooltip>

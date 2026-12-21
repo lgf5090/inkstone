@@ -6,11 +6,12 @@ import { compileQuery, queryMatches } from '../../lib/query-match';
 import { treeIndent } from '../../lib/tree';
 import { FilterInput } from '../../components/FilterInput';
 import { buildTagTree, flattenTagTree, renameTagSegment } from '../../lib/tag-tree';
-import { Menu, Modal } from '../../components/overlay';
+import { Menu, Modal, Tooltip } from '../../components/overlay';
 import { TagNameHighlight, TagRenameField } from './tag-row-parts';
 import { useNotes } from '../../store/notes';
 import { t } from '../../lib/i18n';
 import { deleteTag, renameTag, setTagColor, setTagPinned } from './tagMutations';
+import { offlineGateMenuItem, useOfflineGate } from '../notes/offline-notes';
 import { TagColorMenu } from './TagAppearanceMenus';
 import { usePinyinVersion } from '../../lib/pinyin'
 
@@ -19,6 +20,9 @@ export function ManageTagsModal({ open, onClose }: {
     onClose: () => void;
 }) {
     const tags = useNotes((s) => s.tags);
+    const { offline, reason: offlineReason } = useOfflineGate();
+    const offlineGate = offlineGateMenuItem(offline, offlineReason);
+    const offlineTooltip = offline ? offlineReason : null;
     const [query, setQuery] = useState('');
     const [merging, setMerging] = useState<Tag | null>(null);
     const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -42,7 +46,7 @@ export function ManageTagsModal({ open, onClose }: {
     );
     const colorTag: Tag | null = colorFor ? tags.find((tag) => tag.id === colorFor) ?? null : null;
     const pickMergeTarget = (node: Tag) => {
-        if (!merging)
+        if (!merging || offline)
             return;
         void renameTag(merging, node.name);
         setMerging(null);
@@ -65,8 +69,10 @@ export function ManageTagsModal({ open, onClose }: {
                 {node.isPinned && <Pin size={10} className="shrink-0 text-[var(--text-quaternary)]"/>}
                 {renamingId === node.tag.id ? (<TagRenameField initial={node.name} onCancel={() => setRenamingId(null)} onCommit={(value) => {
                             setRenamingId(null);
+                            if (offline) return;
                             void renameTag(node.tag, renameTagSegment(node.fullPath, value));
-                        }}/>) : (<button type="button" onClick={() => {
+                        }}/>) : (<button type="button" disabled={offline} onClick={() => {
+                            if (offline) return;
                             if (merging) {
                                 if (!node.isVirtual)
                                     pickMergeTarget(node.tag);
@@ -74,26 +80,35 @@ export function ManageTagsModal({ open, onClose }: {
                             }
                             if (!node.isVirtual)
                                 setRenamingId(node.tag.id);
-                        }} className="min-w-0 flex-1 truncate text-left text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)] hover:text-[var(--accent)]">
+                        }} className="min-w-0 flex-1 truncate text-left text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-55">
                       <TagNameHighlight name={node.name} query={filter}/>
                     </button>)}
                 <span className="shrink-0 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)]">{node.children.length ? node.totalCount : node.count || ''}</span>
                 {!node.isVirtual && !merging && (<div className="flex shrink-0 items-center gap-px">
-                    <button type="button" aria-label={t('tags.pin')} aria-pressed={Boolean(node.tag.isPinned)} onClick={() => void setTagPinned(node.tag, !node.tag.isPinned)} className={cn('flex size-7 items-center justify-center rounded text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)]', node.tag.isPinned && 'text-[var(--accent)]')}>
-                      <Pin size={12}/>
-                    </button>
-                    <button type="button" aria-label={t('tags.color')} aria-expanded={colorFor === node.tag.id} onClick={(event) => {
+                    <Tooltip label={offlineTooltip ?? t('tags.pin')}>
+                      <button type="button" aria-label={t('tags.pin')} aria-pressed={Boolean(node.tag.isPinned)} disabled={offline} onClick={() => void setTagPinned(node.tag, !node.tag.isPinned)} className={cn('flex size-7 items-center justify-center rounded text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-45', node.tag.isPinned && 'text-[var(--accent)]')}>
+                        <Pin size={12}/>
+                      </button>
+                    </Tooltip>
+                    <Tooltip label={offlineTooltip ?? t('tags.color')}>
+                      <button type="button" aria-label={t('tags.color')} aria-expanded={colorFor === node.tag.id} disabled={offline} onClick={(event) => {
                         event.stopPropagation();
+                        if (offline) return;
                         setColorFor(colorFor === node.tag.id ? null : node.tag.id);
-                    }} className="flex size-7 items-center justify-center rounded text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)]">
-                      <Palette size={12}/>
-                    </button>
-                    <button type="button" aria-label={t('tags.merge')} onClick={() => setMerging(node.tag)} className="flex size-7 items-center justify-center rounded text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)]">
-                      <ArrowLeftRight size={12}/>
-                    </button>
-                    <button type="button" aria-label={t('tags.delete')} onClick={() => void deleteTag(node.tag)} className="flex size-7 items-center justify-center rounded text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] hover:text-[var(--danger)]">
-                      <X size={12}/>
-                    </button>
+                    }} className="flex size-7 items-center justify-center rounded text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-45">
+                        <Palette size={12}/>
+                      </button>
+                    </Tooltip>
+                    <Tooltip label={offlineTooltip ?? t('tags.merge')}>
+                      <button type="button" aria-label={t('tags.merge')} disabled={offline} onClick={() => { if (!offline) setMerging(node.tag); }} className="flex size-7 items-center justify-center rounded text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-45">
+                        <ArrowLeftRight size={12}/>
+                      </button>
+                    </Tooltip>
+                    <Tooltip label={offlineTooltip ?? t('tags.delete')}>
+                      <button type="button" aria-label={t('tags.delete')} disabled={offline} onClick={() => void deleteTag(node.tag)} className="flex size-7 items-center justify-center rounded text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] hover:text-[var(--danger)] disabled:cursor-not-allowed disabled:opacity-45">
+                        <X size={12}/>
+                      </button>
+                    </Tooltip>
                   </div>)}
               </div>))}
           </div>
@@ -101,8 +116,8 @@ export function ManageTagsModal({ open, onClose }: {
         </div>
       </Modal>
       <Menu anchor={colorAnchor} open={colorTag !== null} onClose={() => setColorFor(null)} items={[{
-            id: 'color', label: t('tags.color'), submenu: (<TagColorMenu color={colorTag?.color} onSelectColor={(color) => {
-                if (colorTag)
+            id: 'color', label: t('tags.color'), ...offlineGate, submenu: (<TagColorMenu color={colorTag?.color} onSelectColor={(color) => {
+                if (colorTag && !offline)
                     void setTagColor(colorTag, color);
                 setColorFor(null);
             }}/>),

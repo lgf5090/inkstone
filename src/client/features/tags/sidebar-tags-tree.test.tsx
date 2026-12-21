@@ -149,4 +149,16 @@ describe('the sidebar tag tree keyboard contract', () => {
         expect(document.activeElement).toBe(more);
         expect(rowStops()).toEqual([work]);
     });
+
+    it('disables tag creation and drag moves while offline', () => {
+        view?.unmount();
+        act(() => { useNotes.setState({ online: false }); });
+        view = renderElement(<SidebarTags />);
+        const plus = view.container.querySelector<HTMLButtonElement>(`[aria-label="${t('tags.new')}"]`)!;
+        expect(plus.disabled).toBe(true);
+        expect(row('personal').getAttribute('draggable')).toBe('false');
+        const open = row('personal').querySelector<HTMLButtonElement>('[data-tree-row]')!;
+        act(() => { open.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+        expect(row('personal').querySelector('input')).toBeNull();
+    });
 });

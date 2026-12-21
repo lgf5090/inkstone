@@ -17,6 +17,7 @@ import { ManageTagsModal } from './ManageTagsModal';
 import { TAG_RENAME_INPUT_CLASS, TagNameHighlight, TagRenameField } from './tag-row-parts';
 import { useTagMenuItems } from './useTagMenuItems';
 import { createTag, moveTag, renameTag, tagMoveTarget } from './tagMutations';
+import { useOfflineGate } from '../notes/offline-notes';
 import { hasTagFilter } from './tag-filter';
 import { beginTagDrag, currentTagDrag, droppedTagName, endTagDrag, findDroppedTag, isTagDrag } from './tagDrag';
 import { useLinkHoverHost } from '../preview/link-hover-host';
@@ -29,6 +30,8 @@ const ROOT_DROP = '\u0000root';
 
 export function SidebarTags({ mobile = false }: { mobile?: boolean }) {
     const tags = useNotes((s) => s.tags);
+    const { offline, reason: offlineReason } = useOfflineGate();
+    const offlineTooltip = offline ? offlineReason : null;
     const counts = useNavigationCounts();
     const view = useUi((s) => s.view);
     const listVisible = useUi((s) => !s.listCollapsed && !s.searchList);
@@ -102,11 +105,15 @@ export function SidebarTags({ mobile = false }: { mobile?: boolean }) {
         scrollRowIntoView(listRef.current, next);
     };
     const startDraft = (parent: string) => {
+        if (offline)
+            return;
         setDraftParent(parent);
         if (parent)
             setExpanded((previous) => previous.has(parent) ? previous : new Set([...previous, parent]));
     };
     const finishCreate = (value: string) => {
+        if (offline)
+            return;
         const name = draftParent ? childTagPath(draftParent, value) : value;
         setDraftParent(null);
         const id = createTag(name);
@@ -128,11 +135,11 @@ export function SidebarTags({ mobile = false }: { mobile?: boolean }) {
         const children = searching || expanded.has(node.fullPath)
             ? node.children.filter((child) => rowPositions.has(child.fullPath))
             : [];
-        return (<TagTreeRow key={node.fullPath} node={node} query={tagQuery} expanded={searching || expanded.has(node.fullPath)} active={(mobile || listVisible) && view === 'tag' && hasTagFilter(activeTags, node.fullPath)} highlighted={index === cursor} renaming={renamingId === node.tag.id} onFocus={() => setCursor(index)} onKeyDown={treeKeyDown} onToggle={() => toggleExpanded(node.fullPath)} onOpen={(event) => open(node.fullPath, event.metaKey || event.ctrlKey)} onStartRename={() => setRenamingId(node.tag.id)} onFinishRename={(value) => {
+        return (<TagTreeRow key={node.fullPath} node={node} query={tagQuery} expanded={searching || expanded.has(node.fullPath)} active={(mobile || listVisible) && view === 'tag' && hasTagFilter(activeTags, node.fullPath)} highlighted={index === cursor} renaming={renamingId === node.tag.id} offline={offline} onFocus={() => setCursor(index)} onKeyDown={treeKeyDown} onToggle={() => toggleExpanded(node.fullPath)} onOpen={(event) => open(node.fullPath, event.metaKey || event.ctrlKey)} onStartRename={() => { if (!offline) setRenamingId(node.tag.id); }} onFinishRename={(value) => {
                 setRenamingId(null);
-                void renameTag(node.tag, renameTagSegment(node.fullPath, value));
+                if (!offline) void renameTag(node.tag, renameTagSegment(node.fullPath, value));
             }} onCancelRename={() => setRenamingId(null)} excluded={hasTagFilter(excludedTags, node.fullPath)} onToggleLevel={(paths, open) => setExpandedMany(paths, open)} levelSiblings={siblingParentPaths(tree, node.fullPath)} onCreateChild={startDraft} onManage={() => setManageOpen(true)} dragging={dragPath === node.fullPath} dropTarget={dropPath === node.fullPath} dropHint={dropPath === node.fullPath ? tagMoveTarget(draggedTag(), node.fullPath) : null} onDragStart={(event) => {
-                if (node.isVirtual) return;
+                if (node.isVirtual || offline) return;
                 beginTagDrag(node.fullPath, event.dataTransfer);
                 setDragPath(node.fullPath);
             }} onDragEnd={() => {
@@ -140,7 +147,7 @@ export function SidebarTags({ mobile = false }: { mobile?: boolean }) {
                 setDragPath(null);
                 setDropPath(null);
             }} onDragOver={(event) => {
-                if (!isTagDrag(event.dataTransfer) || !tagMoveTarget(draggedTag(), node.fullPath)) return;
+                if (offline || !isTagDrag(event.dataTransfer) || !tagMoveTarget(draggedTag(), node.fullPath)) return;
                 event.preventDefault();
                 event.stopPropagation();
                 event.dataTransfer.dropEffect = 'move';
@@ -148,7 +155,7 @@ export function SidebarTags({ mobile = false }: { mobile?: boolean }) {
             }} onDragLeave={(event) => {
                 if (!event.currentTarget.contains(event.relatedTarget as Node | null) && dropPath === node.fullPath) setDropPath(null);
             }} onDrop={(event) => {
-                if (dropPath !== node.fullPath) return;
+                if (offline || dropPath !== node.fullPath) return;
                 event.preventDefault();
                 event.stopPropagation();
                 const name = droppedTagName(event.dataTransfer);
@@ -169,7 +176,7 @@ export function SidebarTags({ mobile = false }: { mobile?: boolean }) {
         data-tag-head
         className={cn('group/head flex items-center', mobile ? 'justify-between pr-1' : 'justify-center')}
         onDragOver={(event) => {
-          if (!isTagDrag(event.dataTransfer) || !tagMoveTarget(draggedTag(), null)) return;
+          if (offline || !isTagDrag(event.dataTransfer) || !tagMoveTarget(draggedTag(), null)) return;
           event.preventDefault();
           event.dataTransfer.dropEffect = 'move';
           setDropPath(ROOT_DROP);
@@ -178,6 +185,7 @@ export function SidebarTags({ mobile = false }: { mobile?: boolean }) {
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropPath(null);
         }}
         onDrop={(event) => {
+          if (offline) return;
           event.preventDefault();
           const name = droppedTagName(event.dataTransfer);
           endTagDrag();
@@ -196,8 +204,8 @@ export function SidebarTags({ mobile = false }: { mobile?: boolean }) {
                 <ChevronsUpDown size={13} className={cn('transition-transform duration-[var(--dur-fast)]', allExpanded && 'rotate-180')}/>
               </IconButton>
             </Tooltip>)}
-          <Tooltip label={t('tags.new')} side="left">
-            <IconButton label={t('tags.new')} size="sm" onClick={() => startDraft('')}>
+          <Tooltip label={offlineTooltip ?? t('tags.new')} side="left">
+            <IconButton label={t('tags.new')} size="sm" disabled={offline} onClick={() => startDraft('')}>
               <Plus size={13}/>
             </IconButton>
           </Tooltip>
@@ -237,7 +245,7 @@ export function SidebarTags({ mobile = false }: { mobile?: boolean }) {
             <span className="shrink-0 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)] transition-opacity md:group-hover:opacity-0">{counts.untagged || ''}</span>
           </button>)}
         {draftParent !== null && <TagDraftRow leaf={draftParent} onFinish={finishCreate} onCancel={() => setDraftParent(null)}/>}
-        {!tags.length && draftParent === null && <button type="button" onClick={() => startDraft('')} className="flex h-10 w-full items-center gap-2 rounded-[var(--r-md)] px-2 text-left text-[length:var(--text-11-5)] text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] md:h-[30px]">
+        {!tags.length && draftParent === null && <button type="button" disabled={offline} title={offlineTooltip ?? undefined} onClick={() => startDraft('')} className="flex h-10 w-full items-center gap-2 rounded-[var(--r-md)] px-2 text-left text-[length:var(--text-11-5)] text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] disabled:cursor-not-allowed disabled:opacity-45 md:h-[30px]">
             <Plus size={13}/>{t('tags.create_first')}
           </button>}
         {searching && !rows.length && <p className="flex items-center gap-2 px-2 py-2 text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">
@@ -316,13 +324,14 @@ function TagDraftRow({ leaf, onFinish, onCancel }: {
         }} className={TAG_RENAME_INPUT_CLASS}/>
     </div>);
 }
-function TagTreeRow({ node, query, expanded, active, highlighted, renaming, onFocus, onKeyDown, onToggle, onOpen, onStartRename, onFinishRename, onCancelRename, excluded, onToggleLevel, levelSiblings, onCreateChild, onManage, dragging, dropTarget, dropHint, onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop, children, }: {
+function TagTreeRow({ node, query, expanded, active, highlighted, renaming, offline, onFocus, onKeyDown, onToggle, onOpen, onStartRename, onFinishRename, onCancelRename, excluded, onToggleLevel, levelSiblings, onCreateChild, onManage, dragging, dropTarget, dropHint, onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop, children, }: {
     node: TagTreeNode;
     query: Query;
     expanded: boolean;
     active: boolean;
     highlighted: boolean;
     renaming: boolean;
+    offline: boolean;
     onFocus: () => void;
     onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void;
     onToggle: () => void;
@@ -366,7 +375,7 @@ function TagTreeRow({ node, query, expanded, active, highlighted, renaming, onFo
             event.stopPropagation();
             setMenuOpen(false);
             menu.onContextMenu(event);
-        }} draggable={!node.isVirtual} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+        }} draggable={!node.isVirtual && !offline} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <div ref={rowRef} className={cn('group relative flex h-11 items-center gap-1 rounded-[var(--r-md)] pr-1 text-[length:var(--text-12-5)] transition-colors duration-[var(--dur-fast)] md:h-[30px]', highlighted && 'ring-1 ring-[var(--accent-ring)]', dropTarget && 'ring-1 ring-[var(--accent)] bg-[var(--accent-soft)]', dragging && 'opacity-45', active
             ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')} style={{ paddingLeft: treeIndent(node.depth) }}>

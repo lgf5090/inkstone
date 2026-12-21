@@ -36,15 +36,20 @@ import { adjustTagCountsForNoteEdit, equalStringArrays } from './notes-view-util
 import { t } from "../lib/i18n";
 import {
     clearOversizedWarning,
+    compactNoteMetaPatch,
     completeOutboxBatchQuietly,
     completeOutboxQuietly,
+    isNoteMetaOutboxItem,
     loadReplayOutbox,
     newLocalEntityId,
     newLocalWriteId,
     newRecoveryNoteId,
     noteContentTooLarge,
+    noteMetaOutboxId,
+    noteMetaOutboxItem,
     outboxFailureOptions,
     outboxId,
+    parseNoteMetaPatch,
     pendingNoteCount,
     publishOutboxResult,
     replayAttemptKey,
@@ -52,6 +57,7 @@ import {
     settleRecoveredOutbox,
     warnOversizedContent,
     type DirtyNoteWrite,
+    type NoteMetaPatch,
     type OutboxResult,
 } from './notes-outbox';
 
@@ -999,7 +1005,6 @@ export const useNotes = create<NotesState>((set, get) => ({
         }
     },
     async patchNote(id, patch) {
-        if (!requireOnlineMutation(get)) return;
         commitPendingSummaryDerivation(id);
         const mutation = beginNoteMutation(id, compactOptimisticPatch(patch), set, get);
         if (!mutation)
@@ -1020,6 +1025,24 @@ export const useNotes = create<NotesState>((set, get) => ({
                 warnOversizedContent(id, t("notes.content_too_large"));
                 return;
             }
+            if (!get().online) {
+                if (carriesBody) {
+                    finishNoteMutation(id, mutation);
+                    rollbackNoteMutation(id, mutation, set, get);
+                    set({ saveStatus: 'offline' });
+                    return;
+                }
+                try {
+                    await queueNoteMetaPatch(id, patch as NoteMetaPatch, set, get);
+                    finishNoteMutation(id, mutation);
+                }
+                catch (error) {
+                    finishNoteMutation(id, mutation);
+                    rollbackNoteMutation(id, mutation, set, get);
+                    toastError(error, t("common.action_failed"));
+                }
+                return;
+            }
             for (let attempt = 0; attempt < 4; attempt++) {
                 try {
                     const saved = await api.notes.patch(id, { rev, ...patch }, carriesBody ? undefined : { conflictBody: 'summary' });
@@ -1029,6 +1052,19 @@ export const useNotes = create<NotesState>((set, get) => ({
                     return;
                 }
                 catch (err) {
+                    if (err instanceof ApiError && err.isOffline && !carriesBody) {
+                        set({ online: false, saveStatus: 'offline' });
+                        try {
+                            await queueNoteMetaPatch(id, patch as NoteMetaPatch, set, get);
+                            finishNoteMutation(id, mutation);
+                        }
+                        catch (queueError) {
+                            finishNoteMutation(id, mutation);
+                            rollbackNoteMutation(id, mutation, set, get);
+                            toastError(queueError, t("common.action_failed"));
+                        }
+                        return;
+                    }
                     const server = err instanceof ApiError && err.isConflict
                         ? (err.details as { server?: Note } | undefined)?.server
                         : undefined;
@@ -1748,15 +1784,28 @@ export const useNotes = create<NotesState>((set, get) => ({
         return copyId
     },
     async discardOutboxItem(id, writeId, entityId) {
+        const queued = await localDb.getOutbox();
+        const discarded = queued.find((entry) => entry.id === id && entry.writeId === writeId);
         await localDb.discardOutboxItem(id, writeId);
         const pending = dirty.get(entityId);
+        let reloaded = false;
         if (pending?.writeId === writeId) {
             dirty.delete(entityId);
             pendingOutboxWrites.delete(entityId);
             pendingContentWrites.delete(entityId);
             await localDb.dropContent(entityId);
-            if (get().online)
+            if (get().online) {
                 adoptNote(await api.notes.get(entityId), set, get);
+                reloaded = true;
+            }
+        }
+        if (!reloaded && discarded && isNoteMetaOutboxItem(discarded) && get().online && get().notes[entityId]) {
+            try {
+                adoptNote(await api.notes.get(entityId), set, get);
+            }
+            catch (error) {
+                console.warn('[notes] could not reload the note after discarding a metadata write', error);
+            }
         }
         const remaining = await localDb.getOutbox();
         set({ pendingCount: pendingNoteCount(remaining, dirty), failedOutbox: remaining.filter((item) => item.failed) });
@@ -2217,7 +2266,32 @@ function advanceDirtyRevision(id: string, expectedRev: number, nextRev: number, 
         writeId: pending.writeId,
     });
 }
-async function advanceDependentOutboxWrites(
+/**
+ * Merge a metadata change into the note's single metadata queue slot.
+ *
+ * The slot stays distinct from the body journal row so a star or move queued offline never
+ * replaces pending text; replay applies body rows first and then sends the merged patch against
+ * whatever revision the note reached.
+ */
+async function queueNoteMetaPatch(id: string, patch: NoteMetaPatch, set: SetNotesState, get: () => NotesState): Promise<void> {
+    const compact = compactNoteMetaPatch(patch);
+    if (!Object.keys(compact).length) return;
+    const summary = get().notes[id];
+    if (!summary) return;
+    const outbox = await localDb.getOutbox();
+    const existing = outbox.find((item) => item.id === noteMetaOutboxId(id));
+    const previous = existing ? parseNoteMetaPatch(existing.payload.meta) ?? {} : {};
+    const rev = Math.max(summary.rev, dirty.get(id)?.rev ?? 0);
+    const item = noteMetaOutboxItem(id, { ...previous, ...compact }, rev, newLocalWriteId(), existing?.createdAt ?? Date.now());
+    await localDb.enqueueOutbox(item);
+    const nextOutbox = [...outbox.filter((entry) => entry.id !== item.id), item];
+    set({
+        pendingCount: pendingNoteCount(nextOutbox, dirty),
+        failedOutbox: nextOutbox.filter((entry) => entry.failed),
+        saveStatus: get().online ? 'dirty' : 'offline',
+    });
+    scheduleShellSave(get);
+}async function advanceDependentOutboxWrites(
     id: string,
     sourceWriteId: string,
     expectedRev: number,
@@ -2583,8 +2657,10 @@ async function replayOutboxNow(get: () => NotesState, set: SetNotesState): Promi
         if (!batch.length)
             break;
         const completedNotes: CompletedNoteReplay[] = [];
+        const replayOrder = [...batch].sort((left, right) =>
+            Number(isNoteMetaOutboxItem(left)) - Number(isNoteMetaOutboxItem(right)));
         try {
-            for (const item of batch) {
+            for (const item of replayOrder) {
                 attempted.add(replayAttemptKey(item));
             // Project writes are handed to the module that owns their HTTP shape; the note store only
             // owns the queue's lease, the completion bookkeeping and the decision to stop when offline.
@@ -2649,6 +2725,53 @@ async function replayOutboxNow(get: () => NotesState, set: SetNotesState): Promi
             }
             if (await retryRecoveredOutbox(item))
                 continue;
+            if (isNoteMetaOutboxItem(item)) {
+                const meta = parseNoteMetaPatch(item.payload.meta);
+                const queuedRev = typeof item.payload.rev === 'number' && Number.isInteger(item.payload.rev) ? item.payload.rev : 0;
+                let metaRev = Math.max(get().notes[item.entityId]?.rev ?? 0, queuedRev);
+                if (!meta || metaRev < 1) {
+                    await localDb.markOutboxFailure(item.id, item.writeId, 'invalid offline metadata payload', { permanent: true }).catch(() => { });
+                    continue;
+                }
+                let savedMeta: Note | undefined;
+                for (let attempt = 0; attempt < 4; attempt++) {
+                    try {
+                        savedMeta = await api.notes.patch(item.entityId, { rev: metaRev, ...meta }, { conflictBody: 'summary' });
+                        break;
+                    }
+                    catch (err) {
+                        if (err instanceof ApiError && err.isOffline) {
+                            stoppedOffline = true;
+                            set({ online: false, saveStatus: 'offline' });
+                            break;
+                        }
+                        const server = err instanceof ApiError && err.isConflict
+                            ? (err.details as { server?: NoteSummary } | undefined)?.server
+                            : undefined;
+                        if (server?.id === item.entityId && server.rev > metaRev && attempt < 3) {
+                            adoptNote(server, set, get);
+                            metaRev = server.rev;
+                            continue;
+                        }
+                        if (err instanceof ApiError && err.isAuth) {
+                            location.reload();
+                            return;
+                        }
+                        await localDb.markOutboxFailure(
+                            item.id,
+                            item.writeId,
+                            err instanceof Error ? err.message : String(err),
+                            outboxFailureOptions(err),
+                        ).catch(() => { });
+                        break;
+                    }
+                }
+                if (savedMeta) {
+                    adoptNote(savedMeta, set, get);
+                    completedNotes.push({ item });
+                }
+                continue;
+            }
             const currentLocal = item.clientId === CLIENT_ID ? dirty.get(item.entityId) : undefined;
             if (currentLocal?.queueId === item.id && currentLocal.writeId !== item.writeId) {
                 await currentLocal.persisted;

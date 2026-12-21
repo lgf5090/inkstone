@@ -15,6 +15,7 @@ import { useUi } from '../../store/ui';
 import { FolderColorMenu, FolderIconMenu } from './FolderAppearanceMenus';
 import { compileQuery, queryKeeps } from '../../lib/query-match'
 import { usePinyinVersion } from '../../lib/pinyin'
+import { useOfflineGate } from '../notes/offline-notes'
 
 interface FolderChoice {
     folder: Folder;
@@ -42,6 +43,8 @@ export function ManageFoldersPanel({ onClose }: { onClose: () => void }) {
     const patchFolder = useNotes((s) => s.patchFolder);
     const deleteFolder = useNotes((s) => s.deleteFolder);
     const toast = useUi((s) => s.toast);
+    const { offline, reason: offlineReason } = useOfflineGate();
+    const offlineTooltip = offline ? offlineReason : null;
     const { inboxFolderId } = useFolderPreferences();
     const [query, setQuery] = useState('');
     const [creating, setCreating] = useState(false);
@@ -59,6 +62,8 @@ export function ManageFoldersPanel({ onClose }: { onClose: () => void }) {
         .sort((a, b) => a.path.localeCompare(b.path)), [compiled, folders, pinyinVersion]);
     const emptyFolders = useMemo(() => folders.filter((folder) => isRemovable(folder, counts, folders)), [counts, folders]);
     const submitDraft = () => {
+        if (offline)
+            return;
         const name = draftName.trim();
         setDraftName('');
         setCreating(false);
@@ -70,6 +75,8 @@ export function ManageFoldersPanel({ onClose }: { onClose: () => void }) {
     const commitRename = (folder: Folder) => {
         const name = renameValue.trim();
         setRenamingId(null);
+        if (offline)
+            return;
         if (name && name !== folder.name)
             patchFolder(folder.id, { name });
     };
@@ -83,6 +90,8 @@ export function ManageFoldersPanel({ onClose }: { onClose: () => void }) {
         toast({ title: t("folders.inbox_set_toast", { value0: folder.name }), tone: 'success' });
     };
     const remove = async (folder: Folder) => {
+        if (offline)
+            return;
         const direct = counts.get(folder.id) ?? 0;
         const children = folders.filter((child) => child.parentId === folder.id).length;
         const ok = await confirm({
@@ -97,6 +106,8 @@ export function ManageFoldersPanel({ onClose }: { onClose: () => void }) {
             deleteFolder(folder.id);
     };
     const cleanEmpty = async () => {
+        if (offline)
+            return;
         if (emptyFolders.length === 0) {
             toast({ title: t("folders.clean_empty_none"), tone: 'default' });
             return;
@@ -129,23 +140,28 @@ export function ManageFoldersPanel({ onClose }: { onClose: () => void }) {
               placeholder={t("folders.search")}
             />
           </div>
-          <Button icon={<Plus size={13}/>} onClick={() => {
+          <Tooltip label={offlineTooltip ?? t("common.new_folder")}>
+            <Button icon={<Plus size={13}/>} disabled={offline} onClick={() => {
+            if (offline) return;
             setCreating((value) => !value);
             setDraftName('');
           }}>
-            {t("common.new_folder")}
-          </Button>
-          <Button variant="ghost" icon={<Eraser size={13}/>} disabled={emptyFolders.length === 0} onClick={() => void cleanEmpty()}>
-            {t("folders.clean_empty_value0", { value0: emptyFolders.length })}
-          </Button>
+              {t("common.new_folder")}
+            </Button>
+          </Tooltip>
+          <Tooltip label={offlineTooltip ?? t("folders.clean_empty_value0", { value0: emptyFolders.length })}>
+            <Button variant="ghost" icon={<Eraser size={13}/>} disabled={emptyFolders.length === 0 || offline} onClick={() => void cleanEmpty()}>
+              {t("folders.clean_empty_value0", { value0: emptyFolders.length })}
+            </Button>
+          </Tooltip>
         </div>
         {creating && (<form className="flex items-center gap-2" onSubmit={(event) => {
             event.preventDefault();
             submitDraft();
         }}>
           <span className="sr-only">{t("common.new_folder")}</span>
-          <Input autoFocus value={draftName} onChange={(event) => setDraftName(event.target.value)} placeholder={t("common.new_folder")}/>
-          <Button type="submit" variant="primary" disabled={!draftName.trim()}>{t("common.new_folder")}</Button>
+          <Input autoFocus disabled={offline} value={draftName} onChange={(event) => setDraftName(event.target.value)} placeholder={t("common.new_folder")}/>
+          <Button type="submit" variant="primary" disabled={!draftName.trim() || offline}>{t("common.new_folder")}</Button>
           <Button variant="ghost" onClick={() => {
             setCreating(false);
             setDraftName('');
@@ -165,7 +181,7 @@ export function ManageFoldersPanel({ onClose }: { onClose: () => void }) {
                     commitRename(folder);
                 }}>
                   <span className="sr-only">{t("sidebar.rename")}</span>
-                  <Input autoFocus value={renameValue} onChange={(event) => setRenameValue(event.target.value)} onBlur={() => commitRename(folder)} onKeyDown={(event) => {
+                  <Input autoFocus disabled={offline} value={renameValue} onChange={(event) => setRenameValue(event.target.value)} onBlur={() => commitRename(folder)} onKeyDown={(event) => {
                     if (isImeComposing(event)) return;
                     if (event.key === 'Escape')
                         setRenamingId(null);
@@ -186,32 +202,32 @@ export function ManageFoldersPanel({ onClose }: { onClose: () => void }) {
                       <Inbox size={13}/>
                     </IconButton>
                   </Tooltip>
-                  <Tooltip label={t("folders.color")} side="left">
-                    <IconButton label={t("folders.color")} size="sm" active={colorPickerId === folder.id} onClick={() => {
+                  <Tooltip label={offlineTooltip ?? t("folders.color")} side="left">
+                    <IconButton label={t("folders.color")} size="sm" disabled={offline} active={colorPickerId === folder.id} onClick={() => {
                     setColorPickerId((current) => current === folder.id ? null : folder.id);
                     setIconPickerId(null);
                 }}>
                       <Palette size={13}/>
                     </IconButton>
                   </Tooltip>
-                  <Tooltip label={t("folders.icon")} side="left">
-                    <IconButton label={t("folders.icon")} size="sm" active={iconPickerId === folder.id} onClick={() => {
+                  <Tooltip label={offlineTooltip ?? t("folders.icon")} side="left">
+                    <IconButton label={t("folders.icon")} size="sm" disabled={offline} active={iconPickerId === folder.id} onClick={() => {
                     setIconPickerId((current) => current === folder.id ? null : folder.id);
                     setColorPickerId(null);
                 }}>
                       <Smile size={13}/>
                     </IconButton>
                   </Tooltip>
-                  <Tooltip label={t("sidebar.rename")} side="left">
-                    <IconButton label={t("sidebar.rename")} size="sm" onClick={() => {
+                  <Tooltip label={offlineTooltip ?? t("sidebar.rename")} side="left">
+                    <IconButton label={t("sidebar.rename")} size="sm" disabled={offline} onClick={() => {
                     setRenamingId(folder.id);
                     setRenameValue(folder.name);
                 }}>
                       <Pencil size={13}/>
                     </IconButton>
                   </Tooltip>
-                  <Tooltip label={t("sidebar.delete_folder")} side="left">
-                    <IconButton label={t("sidebar.delete_folder")} size="sm" onClick={() => void remove(folder)} className="text-[var(--danger)]">
+                  <Tooltip label={offlineTooltip ?? t("sidebar.delete_folder")} side="left">
+                    <IconButton label={t("sidebar.delete_folder")} size="sm" disabled={offline} onClick={() => void remove(folder)} className="text-[var(--danger)]">
                       <Trash2 size={13}/>
                     </IconButton>
                   </Tooltip>
@@ -219,13 +235,13 @@ export function ManageFoldersPanel({ onClose }: { onClose: () => void }) {
               </div>
               {colorPickerId === folder.id && (<div className="pt-2">
                 <FolderColorMenu color={folder.color} onSelectColor={(color) => {
-                patchFolder(folder.id, { color });
+                if (!offline) patchFolder(folder.id, { color });
                 setColorPickerId(null);
             }}/>
               </div>)}
               {iconPickerId === folder.id && (<div className="pt-2">
                 <FolderIconMenu icon={folder.icon} onSelectIcon={(icon) => {
-                patchFolder(folder.id, { icon });
+                if (!offline) patchFolder(folder.id, { icon });
                 setIconPickerId(null);
             }}/>
               </div>)}

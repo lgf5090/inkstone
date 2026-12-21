@@ -10265,6 +10265,10 @@ const allowed = new Map([
     "// The demo backend has no server-side lock state; offering the action there would store ciphertext",
     "// as ordinary text and show it back to the reader.",
   ]],
+  ["src/client/features/notes/offline-notes.tsx", [
+    "// Only an explicit `false` counts as offline: partial test stores and the first render before",
+    "// connectivity is known carry no flag, and they must not lock every online-only control.",
+  ]],
   ["src/client/features/omnisearch/OmnisearchEntry.tsx", [
     "/** Both switches have to agree: `enabled` stops the index, `ribbonButton` only hides the entry. */",
     "/**\n * The Omnisearch entry for the surfaces that have no command palette of their own: the sidebar header\n * and the phone library toolbar. It stays out of the sidebar's tab strip because the tabs own a panel\n * each, and this opens a prompt over whichever one is showing. The collapsed rail draws its own button\n * shape, so it takes {@link useOmnisearchEntryEnabled} and keeps its `RailButton` styling.\n */",
@@ -32388,6 +32392,8 @@ const allowed = new Map([
     "/**\n * Notes whose oversized body has already been announced.\n *\n * The replay pass runs on every edit, blur and poll, and each attempt re-sends the same rejected\n * body. One toast per note (cleared by the next successful save) tells the reader the write is\n * kept locally and not lost, without turning the failure into a message every few seconds.\n */",
     "// A refusal that leaves the text on one device is not a transient notice; keep it long enough",
     "// to be read (and hovered, which pauses it) rather than for the usual error flash.",
+    "/** The summary fields a metadata patch may change without touching the note body. */",
+    "/** Validate a queued metadata payload before it is replayed. */",
   ]],
   ["src/client/store/notes-selectors.ts", [
     "/** Selects visible notes, navigation counts and lookups from the notes store. */",
@@ -32544,6 +32550,7 @@ const allowed = new Map([
     "// Large bodies defer summary derivation longer so a burst of typing in a megabyte note does",
     "// not rescan the whole text between keystrokes.",
     "/**\n * Run an optimistic note write and guarantee the rollback runs when the queued task rejects\n * before reaching its own error handling — for example when flushing dirty text or reading\n * the outbox throws. Leaving it unhandled would keep the optimistic state on screen with no\n * toast and reject the caller's promise.\n */",
+    "/**\n * Merge a metadata change into the note's single metadata queue slot.\n *\n * The slot stays distinct from the body journal row so a star or move queued offline never\n * replaces pending text; replay applies body rows first and then sends the merged patch against\n * whatever revision the note reached.\n */",
   ]],
   ["src/client/store/pinned-windows.ts", [
     "/**\n * How long a pinned window is left flashing after a link jumps to it.\n *\n * This is not a taste value: it is the duration of `pinned-window-flash` in `prose.css`, and the flag\n * that carries the class has to outlive the animation that reads it — a shorter value clips the flash\n * off mid-fade, a longer one leaves a card that no longer looks targeted still claiming to be.\n */",
