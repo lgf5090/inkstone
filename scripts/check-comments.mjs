@@ -40276,8 +40276,8 @@ const allowed = new Map([
     "/**\n * The reminder shorthand, in both directions.\n *\n * A tool argument that is an array of objects would need `FieldSpec` to grow an array kind, and the model\n * would need to get three nested fields right per rule. `7d,3d,1d,on` is one string it can write from\n * what the reader said, and anything it cannot express is refused with the accepted shapes named back.\n */",
     "/** A subscription by id or by the name the reader used. Ambiguity is answered, never guessed at. */",
   ]],
-  ["src/worker/assistant/task-tools.ts", [
-    "/** Task, list, tag and habit tool definitions for the assistant. */",
+  ["src/worker/assistant/task-tools-support.ts", [
+    "/** 助手任务工具的解析、展示与提醒辅助函数。 */",
     "/**\n * A task as the model sees it.\n *\n * Everything the reader set is named, because a model that cannot see a list or a step count will\n * happily rewrite the field it cannot see. The list travels as an id: names are the reader's, and\n * `list_task_lists` is the one call that knows them.\n */",
     "// The row's own face: a tool that sets one has to be able to see it landed, and a task that wears",
     "// its list's answers null for both, which is what the columns hold.",
@@ -40291,6 +40291,9 @@ const allowed = new Map([
     "/**\n * The habit a name or id points at.\n *\n * A habit is not a task, so it has its own table and its own resolver: by id first, then by the one\n * title that matches exactly. Two habits with the same name are refused rather than resolved by order,\n * because ticking the wrong one is a silent edit the reader never asked for.\n */",
     "/**\n * How many tasks one sweep of a note may create.\n *\n * A note is a page, and a page of boxes is normally a handful; the ceiling is what keeps one call from\n * turning a long checklist into an unbounded write. Anything past it is left for a second call, which\n * is also what makes the cap honest: the boxes are named in `remaining` rather than dropped.\n */",
     "/**\n * The comparison an idempotency check uses: the same words, whatever the spacing and case.\n *\n * The title is the half of the key the reader wrote, so two spellings of one line must not become two\n * tasks. This is deliberately a comparison key and not a stored value: the task keeps the box's words.\n */",
+  ]],
+  ["src/worker/assistant/task-tools.ts", [
+    "/** Task, list, tag and habit tool definitions for the assistant. */",
     "// Where the new row sits and what it waits for are read the way every other task reference is:",
     "// words the reader would use, turned into ids here, judged by the store on the write.",
     "// The idempotency key is the note the box came from plus the box's own words. It is loaded once",
