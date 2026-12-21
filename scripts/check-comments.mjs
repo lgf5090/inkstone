@@ -48822,24 +48822,45 @@ const allowed = new Map([
     "/**\n * Checks a candidate master password against the stored verifier.\n *\n * The verifier is a bcrypt digest produced by the client when the vault was created (or last\n * reset), so the server can answer \"is this the master password\" without ever learning the key the\n * vault is encrypted with. A malformed or missing digest answers false instead of throwing, because\n * the only caller turns a negative answer into a 401 either way.\n */",
     "/**\n * Rebuilds the verifier at a different bcrypt cost from the password that just verified.\n *\n * The server does this itself rather than accepting a digest from the browser: a client-computed\n * hash of the wrong password would lock the owner out of a vault that has no recovery path, while a\n * hash made from the password the server has just verified cannot be wrong.\n */",
   ]],
-  ["src/worker/tools/prompt-optimizer/ai.ts", [
-    "/**\n * The Prompt Optimizer's model calls.\n *\n * The module owns prompt assembly and interpretation; the account's model catalogue, keys, request\n * ceiling and metering stay in the assistant store. A call here is therefore the same kind of spend as\n * a chat turn, with the same daily ceiling and the same per-model counters.\n */",
-    "/**\n * Reads a reference image and turns it into a structured image prompt.\n *\n * The reference project calls this `ImageStyleExtractor`; it is a vision call over the\n * `image-prompt-composition` / `image-prompt-migration` templates, not a text optimization.\n */",
-    "// The wire emits tool results from the assistant turn's calls, so attach the result there",
-    "// instead of degrading the tool message into a user turn.",
+  ["src/worker/tools/prompt-optimizer/ai-core.ts", [
+    "/** Prompt optimizer AI timeout, error, failure mapping and resolved call contracts. */",
+  ]],
+  ["src/worker/tools/prompt-optimizer/ai-evaluate.ts", [
+    "/** Prompt optimizer evaluation run, rewrite feedback and variable generation helpers. */",
     "// Structured compare is two-stage: one pair judge per snapshot pair, then a synthesis pass.",
     "// Both stages use their own builtin templates, so the candidate evidence actually reaches the model.",
-    "// OpenAI's wire needs the assistant turn's calls followed by one tool message per call id; the",
-    "// result's text belongs to the tool message, not to a user turn.",
     "// The UI's first group is the baseline; judge roles must follow the variant labels rather than",
     "// the array position, so the candidate becomes Target and the baseline becomes Baseline.",
-    "/**\n * Turns a vision answer into the reference project's preview: a JSON prompt object plus the variable\n * defaults it embedded.\n *\n * Models routinely wrap the JSON in a code fence, use a stringified `prompt`, or write `{name}` where\n * the template asked for `{{name}}`; all of that is normalised here. A response that cannot be parsed\n * still yields its raw text, so a reader never loses the model's answer to a strict parser.\n */",
-    "// The template's delimiter switch makes the model emit `{{name}}` literally, but models often",
-    "// fall back to single braces or quote the name with the full-width corner brackets below.",
     "/**\n * The workspace picks one of the five rewrite templates the reference project ships, each paired by\n * language; image workspaces and anything unrecognised use the generic edition.\n */",
     "// Payload labels are model-facing data, not interface copy: one English spelling keeps the rewrite",
     "// request language-neutral and still readable to a Chinese-language rewrite prompt.",
     "/**\n * The stored evaluation is the model's strict JSON answer. Rewriting consumes it when it can be read\n * and otherwise treats the stored text as a plain summary, so a rewrite never fails because an older\n * evaluation was not JSON.\n */",
+  ]],
+  ["src/worker/tools/prompt-optimizer/ai-evaluation.ts", [
+    "/** Prompt optimizer analysis, testing, evaluation snapshots and structured comparison helpers. */",
+    "// The wire emits tool results from the assistant turn's calls, so attach the result there",
+    "// instead of degrading the tool message into a user turn.",
+  ]],
+  ["src/worker/tools/prompt-optimizer/ai-image-prompt.ts", [
+    "/** Image prompt preview parsing, variable normalization and constraint helpers. */",
+    "/**\n * Turns a vision answer into the reference project's preview: a JSON prompt object plus the variable\n * defaults it embedded.\n *\n * Models routinely wrap the JSON in a code fence, use a stringified `prompt`, or write `{name}` where\n * the template asked for `{{name}}`; all of that is normalised here. A response that cannot be parsed\n * still yields its raw text, so a reader never loses the model's answer to a strict parser.\n */",
+    "// The template's delimiter switch makes the model emit `{{name}}` literally, but models often",
+    "// fall back to single braces or quote the name with the full-width corner brackets below.",
+  ]],
+  ["src/worker/tools/prompt-optimizer/ai-messages.ts", [
+    "/** Prompt optimizer message assembly, template selection and context building. */",
+  ]],
+  ["src/worker/tools/prompt-optimizer/ai-optimize.ts", [
+    "/** Prompt optimizer asset collection, optimization entry and image prompt extraction. */",
+    "/**\n * Reads a reference image and turns it into a structured image prompt.\n *\n * The reference project calls this `ImageStyleExtractor`; it is a vision call over the\n * `image-prompt-composition` / `image-prompt-migration` templates, not a text optimization.\n */",
+  ]],
+  ["src/worker/tools/prompt-optimizer/ai-wire.ts", [
+    "/** Prompt optimizer streaming, wire turns and OpenAI-compatible payload helpers. */",
+    "// OpenAI's wire needs the assistant turn's calls followed by one tool message per call id; the",
+    "// result's text belongs to the tool message, not to a user turn.",
+  ]],
+  ["src/worker/tools/prompt-optimizer/ai.ts", [
+    "/**\n * The Prompt Optimizer's model calls.\n *\n * The module owns prompt assembly and interpretation; the account's model catalogue, keys, request\n * ceiling and metering stay in the assistant store. A call here is therefore the same kind of spend as\n * a chat turn, with the same daily ceiling and the same per-model counters.\n */",
   ]],
   ["src/worker/tools/prompt-optimizer/assets.ts", [
     "/**\n * R2-backed pictures for the Prompt Optimizer.\n *\n * Uploads arrive as data URLs from the browser and are re-typed from their own bytes, not from the\n * claimed MIME. Reads go through an authenticated route keyed by `user_id`, never a raw object key.\n */",
