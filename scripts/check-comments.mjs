@@ -43758,6 +43758,28 @@ const allowed = new Map([
     "// Anything the DNS layer could not pin to a token/zone verdict is retryable unless its text is",
     "// one of the permanent refusals, preserving the old behaviour that only auth-like text was final.",
   ]],
+  ["src/worker/development/certhub/certhub-store-accounts.ts", [
+    "/** 证书中心账户、订单与域名写入方法。 */",
+  ]],
+  ["src/worker/development/certhub/certhub-store-jobs.ts", [
+    "/** 证书中心用量统计与任务队列方法。 */",
+  ]],
+  ["src/worker/development/certhub/certhub-store-listing.ts", [
+    "/** 证书中心列表查询、事件与设置方法。 */",
+  ]],
+  ["src/worker/development/certhub/certhub-store-providers.ts", [
+    "/** 证书中心服务商、令牌与管理统计方法。 */",
+    "// The pending-reference count travels with the row so the list can say, before the delete dialog,",
+    "// that an unfinished order still depends on this provider.",
+    "/** Grouped order counts, scoped to one reader or to the whole deployment for the admin overview. */",
+    "/** Orders that expire inside the window the overview counts. */",
+    "/** Failed orders touched inside the admin's rolling window. */",
+    "/** The admin order list, newest first. */",
+    "/** The account an order belongs to, for admin routes that then read it through that account. */",
+  ]],
+  ["src/worker/development/certhub/certhub-store-support.ts", [
+    "/** 证书中心存储行类型、视图映射与游标辅助。 */",
+  ]],
   ["src/worker/development/certhub/dns/cloudflare.ts", [
     "/**\n * Writes the TXT record this order owns, or returns the id of the one it already owns.\n *\n * Two orders for the same name (`example.com` and `*.example.com`) need two values at\n * `_acme-challenge.example.com`, so the write must never replace an existing record. An interrupted\n * attempt, though, can leave the record already there, and retrying would stack a duplicate value.\n * The comment carries the order id: a record with this name, value and comment is this order's own\n * record, while another order's value at the same name is left untouched.\n */",
     "/**\n * Proves the token can write DNS records, by creating and removing a temporary TXT record.\n *\n * `/user/tokens/verify` answers for a token with any scope, so a Zone:Read token passes every earlier\n * check and then fails every issuance at the first record write. The probe is the only honest test;\n * its name is unique and it is deleted immediately, so a successful probe leaves nothing behind.\n */",
@@ -43808,15 +43830,6 @@ const allowed = new Map([
     "// that would otherwise report the provider as missing.",
     "// A permanent failure is a state, not a retry: the domains carry the reason too, so the detail",
     "// page and the order row cannot disagree about why this stopped.",
-  ]],
-  ["src/worker/development/certhub/store.ts", [
-    "/** Grouped order counts, scoped to one reader or to the whole deployment for the admin overview. */",
-    "/** Orders that expire inside the window the overview counts. */",
-    "/** Failed orders touched inside the admin's rolling window. */",
-    "/** The admin order list, newest first. */",
-    "/** The account an order belongs to, for admin routes that then read it through that account. */",
-    "// The pending-reference count travels with the row so the list can say, before the delete dialog,",
-    "// that an unfinished order still depends on this provider.",
   ]],
   ["src/worker/development/certhub/worker.ts", [
     "// DELETE ... LIMIT is an SQLite extension this deployment cannot rely on, so the cap lives on a",
