@@ -9,15 +9,13 @@
  * Steps are the exception, and only for a task that already exists: adding a step is its own request
  * because the row it produces has to come back with an id the panel can tick.
  */
-
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, LayoutTemplate, Link2, ListTree, MessagesSquare, Plus, Sparkles, Star, Trash2, X } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
 import { addDaysKey } from '../../lib/time'
-import { Button, IconButton } from '../../components/primitives'
-import { Checkbox, Input, Segmented, Switch, Textarea, Field } from '../../components/form'
-import { SelectMenu } from '../../components/select-menu'
+import { Button } from '../../components/primitives'
+import { Checkbox, Input, Segmented, Textarea } from '../../components/form'
 import { TagPill } from '../../components/TagChip'
 import { renderMarkdown } from '../../lib/markdown/renderer'
 import { DatePicker } from '../../components/date-picker'
@@ -27,34 +25,14 @@ import { useUi } from '../../store/ui'
 import { useSession } from '../../store/session'
 import { useTodos, remindOffsetOf } from './store'
 import { TaskFinder } from './TaskFinder'
-import { dueValue, priorityDot, priorityLabel } from './todo-ui'
-import { EstimatePicker } from './estimate-picker'
-import { ListIcon } from './list-icons'
+import { dueValue } from './todo-ui'
 import { ColorPicker } from './OrganizerEditors'
 import { ListIconPicker } from './ListIconPicker'
 import { openConversationInChat, startChatAboutTask } from '../chat/start-chat'
 import { sendForAnswerDetailed, type AnswerResult } from '../chat/editor-ai'
 import { parseLocalTime, localDate } from '@shared/assistant-time'
-import { daysInMonth, getZonedParts } from '@shared/assistant-schedule'
-import type { MessageKey } from '@shared/locales/en-US'
-import {
-  MAX_REPEAT_COUNT,
-  MAX_REPEAT_INTERVAL,
-  MAX_REMINDERS_PER_TASK,
-  MIN_REPEAT_COUNT,
-  MIN_REPEAT_INTERVAL,
-  REPEAT_FREQUENCIES,
-  REMIND_OFFSETS,
-  nextOccurrence,
-  normalizeReminderTimes,
-  remindAtFor,
-  type RemindOffset,
-  type RepeatFrequency,
-  type RepeatMonthlyMode,
-  type RepeatRule,
-  type TaskRef,
-  type TaskStep,
-} from '@shared/todos/model'
+import { getZonedParts } from '@shared/assistant-schedule'
+import { MAX_REPEAT_INTERVAL, MAX_REMINDERS_PER_TASK, MIN_REPEAT_INTERVAL, nextOccurrence, normalizeReminderTimes, remindAtFor, type RemindOffset, type RepeatFrequency, type RepeatMonthlyMode, type RepeatRule, type TaskRef, type TaskStep } from '@shared/todos/model'
 import { isTaskDone } from '@shared/todos/status'
 import { TODO_TEMPLATE_MAX } from '@shared/constants'
 import type { TodoTemplate } from '@shared/types'
@@ -62,187 +40,11 @@ import { TaskHistory } from './TaskHistory'
 import { TaskAttachments } from './TaskAttachments'
 import { TaskTimeSection } from './TaskTimeSection'
 import { draftToTemplate, templateToDraft } from './todo-templates'
-
-const PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const
-
-/** How much of the task's note an inline question carries, the same clip the chat seed uses. */
-const ASK_CONTEXT_CHARS = 400
-/** How many steps ride along before the prompt stops growing. */
-const ASK_STEP_LIMIT = 20
-
-/**
- * The question the inline window asks, with the task put in front of the model.
- *
- * Built the way `startChatAboutTask` seeds the composer — the title, the id and a clipped note — and
- * then the steps, because "what should I do next" asked from this panel is a question about the steps
- * on screen. The reader's own words close the prompt; nothing is sent until they press Ask.
- */
-export function taskAskPrompt(
-  task: { id: string, title: string, notes: string, steps: readonly string[] },
-  question: string,
-): string {
-  const excerpt = task.notes.replace(/\s+/g, ' ').trim().slice(0, ASK_CONTEXT_CHARS)
-  const head = t('todo.chat.about_task', { title: task.title.trim() || t('todo.task.untitled'), id: task.id })
-  const steps = task.steps.map((step) => step.trim()).filter(Boolean).slice(0, ASK_STEP_LIMIT)
-  return [
-    `${head}${excerpt}`,
-    steps.length ? `${t('todo.task.steps_label')}:\n${steps.map((step) => `- ${step}`).join('\n')}` : '',
-    question.trim(),
-  ].filter(Boolean).join('\n\n')
-}
-
-/**
- * What the inline window is showing.
- *
- * The answer and the three non-answers are separate states rather than one nullable string: a turn
- * still running, a refusal, and a reply with no words in it each need their own sentence, and folding
- * them together is how "nothing came back" gets said while the assistant is still writing.
- */
-type TaskAskState =
-  | { status: 'idle' }
-  | { status: 'loading' }
-  | { status: 'answer', text: string }
-  | { status: 'failed', message: string }
-  | { status: 'empty' }
-
-/**
- * The weekday buttons, Monday first as a calendar reads. The values are the rule's own: 0 is Sunday.
- * The labels are the assistant's weekday names, which are already translated and short enough for a
- * row of seven.
- */
-const WEEKDAY_CHOICES: readonly { day: number, label: MessageKey }[] = [
-  { day: 1, label: 'assistant.weekday.1' },
-  { day: 2, label: 'assistant.weekday.2' },
-  { day: 3, label: 'assistant.weekday.3' },
-  { day: 4, label: 'assistant.weekday.4' },
-  { day: 5, label: 'assistant.weekday.5' },
-  { day: 6, label: 'assistant.weekday.6' },
-  { day: 0, label: 'assistant.weekday.7' },
-]
-
-/** The positions a monthly nth-weekday rule can name: a month holds a given weekday at most five times. */
-const NTH_CHOICES = [1, 2, 3, 4, 5] as const
-
-/** The words one of those positions reads as. */
-const NTH_LABELS: Record<(typeof NTH_CHOICES)[number], MessageKey> = {
-  1: 'todo.repeat.nth_1',
-  2: 'todo.repeat.nth_2',
-  3: 'todo.repeat.nth_3',
-  4: 'todo.repeat.nth_4',
-  5: 'todo.repeat.nth_5',
-}
-
-/** The nth weekday of a month that its `day` is, as the repeat rule counts it. */
-function nthOfMonth(day: number): number {
-  return Math.ceil(day / 7)
-}
-
-/** The day of `month` that is the nth `weekday`, falling back to the month's last one when it has four. */
-function dayOfNthWeekday(year: number, month: number, weekday: number, nth: number): number {
-  const firstWeekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay()
-  const day = 1 + (weekday - firstWeekday + 7) % 7 + (nth - 1) * 7
-  return day <= daysInMonth(year, month) ? day : day - 7
-}
-
-/**
- * The half of a rule this panel edits: the series rather than the rhythm.
- *
- * `produced` rides with them although no control shows it. The counter is what makes a bounded series
- * end where the reader said, and a save writes the rule whole, so a panel that dropped it would start
- * a series again from its first occurrence every time it edited the title.
- */
-type RepeatSeries = Pick<RepeatRule, 'untilAt' | 'count' | 'produced' | 'paused' | 'fromCompletionDate' | 'excludedDays'>
-
-const NO_SERIES: RepeatSeries = {}
-const NO_TEMPLATES: TodoTemplate[] = []
-
-function EditorIconButton(props: React.ComponentProps<typeof IconButton>) {
-  return <IconButton {...props} size="sm" className={cn('size-11 md:size-7', props.className)} />
-}
-
-/** The series a row or a quick-add draft already carries; an absent limit reads as no limit. */
-function seriesOf(rule: RepeatRule | null | undefined): RepeatSeries {
-  if (!rule) return NO_SERIES
-  return {
-    untilAt: rule.untilAt ?? null,
-    count: rule.count ?? null,
-    produced: rule.produced,
-    paused: rule.paused,
-    fromCompletionDate: rule.fromCompletionDate,
-    excludedDays: rule.excludedDays,
-  }
-}
-
-/**
- * The last instant of a day the picker names.
- *
- * The ceiling is compared against the instants the occurrences land on, so a day stored at its own
- * midnight would stop a series an occurrence the reader asked to include: "until the 31st" means the
- * report owed at nine on the 31st still comes.
- */
-function endOfLocalDay(key: string, timeZone: string): number | null {
-  if (!key) return null
-  const nextDay = parseLocalTime(addDaysKey(key, 1), timeZone)
-  return nextDay === null ? parseLocalTime(key, timeZone) : nextDay - 1
-}
-
-/** The number the occurrences box holds; empty text is the reader clearing the ceiling. */
-function countOrNull(text: string): number | null {
-  if (!text) return null
-  const value = Number(text)
-  if (!Number.isFinite(value)) return null
-  return Math.max(MIN_REPEAT_COUNT, Math.min(MAX_REPEAT_COUNT, Math.trunc(value)))
-}
-
-/**
- * The series as the row stores it: the fields that carry an answer, and only those.
- *
- * The controls hold `null` for "no ceiling" because a box needs something to show, but a rule that
- * reads `untilAt: null, count: null, paused: undefined` states five absences the reader would have to
- * decode, and every one of them is already what a missing field means to the server, to the counter
- * and to the next time this panel opens. Keeping the stored shape minimal is also what makes the rule
- * this panel writes read back as the rule it wrote.
- */
-function storedSeries(series: RepeatSeries): RepeatSeries {
-  const stored: RepeatSeries = {}
-  if (series.untilAt != null) stored.untilAt = series.untilAt
-  if (series.count != null) stored.count = series.count
-  if (series.produced != null) stored.produced = series.produced
-  if (series.paused) stored.paused = true
-  if (series.fromCompletionDate) stored.fromCompletionDate = true
-  if (series.excludedDays?.length) stored.excludedDays = series.excludedDays
-  return stored
-}
-
-/**
- * The due field's wall-clock reading, in the one shape the field and the route both take.
- *
- * The time is carried only when the date being replaced had one: a task nobody has owed at an hour
- * yet stays a day, and picking a weekday does not quietly invent a 00:00 it will remind at.
- */
-function dueKey(year: number, month: number, day: number, hour: number, minute: number, timed: boolean): string {
-  const date = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-  return timed ? `${date}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` : date
-}
-
-/**
- * What the start field opens with.
- *
- * An existing task reads its own start; a draft carries one of the two shapes `dueAt` does — an
- * instant, or a local `YYYY-MM-DD[THH:MM]` the picker wrote — and a draft that names neither opens
- * empty, exactly as the due field beside it does. The calendar's box-select seeds a draft with the
- * local shape, so a selection drawn at 09:00–10:30 arrives in the field as those two clock times.
- */
-export function seedStartText(
-  source: { startAt?: number | string | null },
-  task: { startAt?: number | null } | null | undefined,
-  timezone: string,
-): string {
-  if (task) return dueValue(task.startAt ?? null, timezone)
-  if (typeof source.startAt === 'string') return source.startAt
-  return source.startAt ? dueValue(source.startAt, timezone) : ''
-}
-
+import { EditorIconButton, NO_SERIES, NO_TEMPLATES, dayOfNthWeekday, dueKey, nthOfMonth, seedStartText, seriesOf, storedSeries, taskAskPrompt } from './task-editor-support'
+import type { RepeatSeries, TaskAskState, TodoPriority } from './task-editor-support'
+import { TaskEditorRepeatField } from './TaskEditorRepeatField'
+import { TaskEditorAskPanel } from './TaskEditorAskPanel'
+import { TaskEditorScheduleFields } from './TaskEditorScheduleFields'
 export function TaskEditor() {
   const open = useTodos((state) => state.editorOpen)
   const draft = useTodos((state) => state.draft)
@@ -1016,350 +818,55 @@ export function TaskEditor() {
           </div>
         )}
 
-        {/* The question stays in the panel: the task is the context, and the answer belongs beside the
-            fields it is about rather than in a tab the reader has to leave the edit for. */}
-        {existing && (
-          <section
-            aria-label={t('todo.task.ai_title')}
-            className="flex flex-col gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2.5 py-2"
-          >
-            <div className="flex items-center gap-1.5">
-              <Sparkles size={13} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate text-[length:var(--text-11)] font-medium text-[var(--text-secondary)]">
-                {t('todo.task.ai_title')}
-              </span>
-              {askState.status !== 'idle' && (
-                <EditorIconButton
-                  label={t('todo.task.ai_clear')}
-                  size="sm"
-                  onClick={() => { setAskState({ status: 'idle' }); setAskQuestion('') }}
-                >
-                  <X size={12} />
-                </EditorIconButton>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Input
-                value={askQuestion}
-                placeholder={t('todo.task.ai_placeholder')}
-                aria-label={t('todo.task.ai_placeholder')}
-                onChange={(event) => setAskQuestion(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void ask() }
-                }}
-                className="flex-1"
-              />
-              <Button
-                size="sm"
-                aria-label={t('todo.task.ai_send')}
-                loading={askState.status === 'loading'}
-                disabled={!askQuestion.trim()}
-                onClick={() => { void ask() }}
-              >
-                {t('todo.task.ai_send')}
-              </Button>
-            </div>
-            {askState.status === 'loading' && (
-              <p role="status" className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
-                {t('todo.task.ai_thinking')}
-              </p>
-            )}
-            {askState.status === 'failed' && (
-              <p role="alert" className="break-words text-[length:var(--text-11-5)] text-[var(--danger)]">
-                {askState.message}
-              </p>
-            )}
-            {askState.status === 'empty' && (
-              <p role="status" className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
-                {t('todo.task.ai_empty')}
-              </p>
-            )}
-            {askState.status === 'answer' && (
-              <div
-                role="region"
-                aria-label={t('todo.task.ai_answer')}
-                aria-live="polite"
-                className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-[length:var(--text-12-5)] leading-[1.65] text-[var(--text-primary)]"
-              >
-                {askState.text}
-              </div>
-            )}
-          </section>
-        )}
+        <TaskEditorAskPanel
+          existing={Boolean(existing)}
+          askQuestion={askQuestion}
+          setAskQuestion={setAskQuestion}
+          askState={askState}
+          setAskState={setAskState}
+          ask={ask}
+        />
 
         {/* One column on a phone: two date pickers across 360px leave each one too narrow to read. */}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <Field label={t('todo.task.priority_label')}>
-            <Segmented<TodoPriority>
-              value={priority}
-              onChange={setPriority}
-              label={t('todo.task.priority_label')}
-              className="w-full [&_button]:flex-1"
-              options={PRIORITIES.map((entry) => ({
-                value: entry,
-                label: (
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className={cn('size-1.5 shrink-0 rounded-full', priorityDot(entry))} aria-hidden="true" />
-                    {priorityLabel(entry)}
-                  </span>
-                ),
-              }))}
-            />
-          </Field>
-          <Field label={t('todo.task.list_label')}>
-            <SelectMenu
-              label={t('todo.task.list_label')}
-              value={listId}
-              onChange={setListId}
-              options={[
-                { value: '', label: t('todo.smart.inbox') },
-                ...lists.map((list) => ({
-                  value: list.id,
-                  label: list.name,
-                  icon: list.icon
-                    ? <ListIcon icon={list.icon} size={13} />
-                    : <span className="size-2 rounded-full" style={{ backgroundColor: list.color ?? 'var(--accent)' }} aria-hidden="true" />,
-                })),
-              ]}
-            />
-          </Field>
-          <Field label={t('todo.task.due_label')}>
-            <div className="flex flex-col gap-1.5">
-              <DatePicker label={t('todo.task.due_label')} value={dueText} withTime={!dueAllDay} onChange={setDueText} />
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('todo.task.all_day')}</span>
-                <Switch
-                  label={t('todo.task.all_day')}
-                  checked={dueAllDay}
-                  onChange={(checked) => {
-                    setDueAllDay(checked)
-                    if (checked) setDueText((value) => value.slice(0, 10))
-                  }}
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-1">
-                {quickDates.map((choice) => (
-                  <button
-                    key={choice.key}
-                    type="button"
-                    onClick={() => setDueText(dueAllDay ? choice.value.slice(0, 10) : choice.value)}
-                    className={cn(
-                      'inline-flex min-h-9 items-center rounded-full border px-2.5 text-[length:var(--text-11)] transition-colors',
-                      dueText.slice(0, 10) === choice.value
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]'
-                        : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]',
-                    )}
-                  >
-                    {choice.label}
-                  </button>
-                ))}
-                {dueText && (
-                  <button
-                    type="button"
-                    onClick={() => setDueText('')}
-                    className="inline-flex min-h-9 items-center rounded-full px-2 text-[length:var(--text-11)] text-[var(--text-tertiary)] hover:text-[var(--danger)]"
-                  >
-                    {t('todo.date.clear')}
-                  </button>
-                )}
-              </div>
-            </div>
-          </Field>
-          {/* The day the work becomes available, separate from the day it is owed. Left empty is the
-              ordinary case: a task is actionable from the moment it is filed. */}
-          <Field label={t('todo.task.start_label')}>
-            <DatePicker label={t('todo.task.start_label')} value={startText} withTime onChange={setStartText} />
-          </Field>
-          {/* How long the reader plans the work to take, on the row's own ladder and in the row's own
-              grammar: the same `EstimatePicker` the chip on the listing opens, so one screen never says
-              `90` while the other means an hour and a half. This is the other door to the plan — the one
-              a task reaches when it is being written up rather than timed. */}
-          <Field label={t('todo.time.label')}>
-            <div className="flex flex-col gap-1.5">
-              <EstimatePicker
-                key={seed}
-                estimate={estimate}
-                onChange={(edit) => {
-                  setEstimate(edit.value)
-                  setEstimateInvalid(edit.invalid)
-                }}
-              />
-            </div>
-          </Field>
-          {/* The select sits where the single-reminder field always did and adds one instant to the
-              list below; the list, not the select, is what the task saves. */}
-          <Field label={t('todo.task.reminder_preset')}>
-            <SelectMenu
-              label={t('todo.task.reminder_preset')}
-              value={remind}
-              onChange={(next) => addPreset(next as RemindOffset)}
-              options={REMIND_OFFSETS.map((entry) => ({ value: entry, label: t(`todo.remind.${entry}`) }))}
-            />
-          </Field>
-          <Field label={t('todo.task.repeat_label')}>
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center gap-1.5">
-                <SelectMenu
-                  className="flex-1"
-                  label={t('todo.task.repeat_label')}
-                  value={repeat}
-                  onChange={(next) => setRepeat(next as 'none' | RepeatFrequency)}
-                  options={[
-                    { value: 'none', label: t('todo.repeat.none') },
-                    ...REPEAT_FREQUENCIES.map((entry) => ({ value: entry, label: t(`todo.repeat.${entry}`) })),
-                  ]}
-                />
-                {repeat !== 'none' && (
-                  <Input
-                    type="number"
-                    min={MIN_REPEAT_INTERVAL}
-                    max={MAX_REPEAT_INTERVAL}
-                    value={interval}
-                    aria-label={t('todo.repeat.every', { count: interval, unit: '' })}
-                    onChange={(event) => setInterval(Number(event.target.value) || 1)}
-                    className="w-16"
-                  />
-                )}
-              </div>
-              {/* No day picked is the plain "every N weeks" rhythm; picking days narrows it to those
-                  days, which is what "every Monday, Wednesday and Friday" is. */}
-              {repeat === 'weekly' && (
-                <div role="group" aria-label={t('todo.repeat.weekdays')} className="flex flex-wrap items-center gap-1">
-                  {WEEKDAY_CHOICES.map((choice) => {
-                    const active = weekdays.includes(choice.day)
-                    return (
-                      <button
-                        key={choice.day}
-                        type="button"
-                        aria-pressed={active}
-                        aria-label={t(choice.label)}
-                        onClick={() => setWeekdays((current) => (active
-                          ? current.filter((day) => day !== choice.day)
-                          : [...current, choice.day]))}
-                        className="flex size-9 items-center justify-center rounded-[var(--r-sm)] border border-[var(--border-subtle)] text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--accent-soft)] aria-pressed:text-[var(--accent-on-soft)] md:size-7"
-                      >
-                        {t(choice.label)}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-              {repeat === 'monthly' && (
-                <SelectMenu
-                  label={t('todo.repeat.monthly_mode')}
-                  value={monthlyMode}
-                  onChange={(next) => setMonthlyMode(next as RepeatMonthlyMode)}
-                  options={[
-                    { value: 'day', label: t('todo.repeat.monthly_day') },
-                    { value: 'lastDay', label: t('todo.repeat.last_day') },
-                    { value: 'nthWeekday', label: t('todo.repeat.nth_weekday') },
-                  ]}
-                />
-              )}
-              {repeat === 'monthly' && monthlyMode === 'nthWeekday' && (
-                // The rule reads its position off the due date, so these two controls move that date
-                // rather than storing a third answer: picking "the 3rd Friday" makes the task owed on
-                // the 3rd Friday, and every month after it lands on the same one.
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <SelectMenu
-                      className="w-auto min-w-[96px]"
-                      label={t('todo.repeat.nth')}
-                      value={String(nthWeekday.nth)}
-                      onChange={(next) => pickNthWeekday(Number(next))}
-                      options={NTH_CHOICES.map((entry) => ({ value: String(entry), label: t(NTH_LABELS[entry]) }))}
-                    />
-                    <div role="group" aria-label={t('todo.repeat.weekdays')} className="flex flex-wrap items-center gap-1">
-                      {WEEKDAY_CHOICES.map((choice) => (
-                        <button
-                          key={choice.day}
-                          type="button"
-                          aria-pressed={choice.day === nthWeekday.weekday}
-                          aria-label={t(choice.label)}
-                          onClick={() => pickNthWeekday(nthWeekday.nth, choice.day)}
-                          className="flex size-9 items-center justify-center rounded-[var(--r-sm)] border border-[var(--border-subtle)] text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--accent-soft)] aria-pressed:text-[var(--accent-on-soft)] md:size-7"
-                        >
-                          {t(choice.label)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-              {repeat !== 'none' && (
-                // The series around the rhythm: how often comes from the four controls above, how long
-                // is set here. A reader who asks for "every Monday for six weeks" sets both, and the
-                // two are stored in the one rule the server replaces whole.
-                <div
-                  role="group"
-                  aria-label={t('todo.repeat.series')}
-                  className="flex flex-col gap-1.5 border-t border-[var(--border-subtle)] pt-1.5"
-                >
-                  <span className="text-[length:var(--text-11)] font-medium text-[var(--text-secondary)]">
-                    {t('todo.repeat.series')}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <DatePicker
-                      className="flex-1"
-                      label={t('todo.repeat.until')}
-                      value={series.untilAt != null ? localDate(series.untilAt, timezone) : ''}
-                      onChange={(value) => patchSeries({ untilAt: endOfLocalDay(value, timezone) })}
-                    />
-                    <Input
-                      type="number"
-                      min={MIN_REPEAT_COUNT}
-                      max={MAX_REPEAT_COUNT}
-                      value={series.count ?? ''}
-                      aria-label={t('todo.repeat.count')}
-                      onChange={(event) => patchSeries({ count: countOrNull(event.target.value) })}
-                      className="w-16"
-                    />
-                  </div>
-                  <Checkbox
-                    checked={series.fromCompletionDate === true}
-                    onChange={(next) => patchSeries({ fromCompletionDate: next })}
-                    label={t('todo.repeat.from_completion')}
-                  />
-                  <Checkbox
-                    checked={series.paused === true}
-                    onChange={(next) => patchSeries({ paused: next })}
-                    label={t('todo.repeat.paused')}
-                  />
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[length:var(--text-11)] font-medium text-[var(--text-secondary)]">
-                      {t('todo.repeat.excluded_label')}
-                    </span>
-                    {!excludedDays.length && (
-                      <span className="text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">
-                        {t('todo.repeat.excluded_none')}
-                      </span>
-                    )}
-                    {!!excludedDays.length && (
-                      <div role="group" aria-label={t('todo.repeat.excluded_label')} className="flex flex-wrap items-center gap-1">
-                        {excludedDays.map((day) => (
-                          <button
-                            key={day}
-                            type="button"
-                            aria-label={t('todo.repeat.excluded_remove', { day })}
-                            onClick={() => patchSeries({ excludedDays: excludedDays.filter((entry) => entry !== day) })}
-                            className="flex h-7 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-1.5 text-[length:var(--text-11)] tabular-nums text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-                          >
-                            {day}
-                            <X size={11} />
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    {nextOccurrenceDay && (
-                      <Button variant="ghost" size="sm" onClick={() => excludeDay(nextOccurrenceDay)}>
-                        {t('todo.repeat.skip_next')}
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          </Field>
+        <TaskEditorScheduleFields
+          priority={priority}
+          setPriority={setPriority}
+          listId={listId}
+          setListId={setListId}
+          lists={lists}
+          dueText={dueText}
+          setDueText={setDueText}
+          dueAllDay={dueAllDay}
+          setDueAllDay={setDueAllDay}
+          quickDates={quickDates}
+          startText={startText}
+          setStartText={setStartText}
+          seed={seed}
+          estimate={estimate}
+          setEstimate={setEstimate}
+          setEstimateInvalid={setEstimateInvalid}
+          remind={remind}
+          addPreset={addPreset}
+        />
+        <TaskEditorRepeatField
+          repeat={repeat}
+          setRepeat={setRepeat}
+          interval={interval}
+          setInterval={setInterval}
+          weekdays={weekdays}
+          setWeekdays={setWeekdays}
+          monthlyMode={monthlyMode}
+          setMonthlyMode={setMonthlyMode}
+          timezone={timezone}
+          nthWeekday={nthWeekday}
+          pickNthWeekday={pickNthWeekday}
+          series={series}
+          patchSeries={patchSeries}
+          excludedDays={excludedDays}
+          nextOccurrenceDay={nextOccurrenceDay}
+          excludeDay={excludeDay}
+        />
         </div>
 
         {/* The task's own face, in the two fields that set it. Neither is required: a task that names
@@ -1632,5 +1139,3 @@ export function TaskEditor() {
     </Modal>
   )
 }
-
-type TodoPriority = 'low' | 'medium' | 'high' | 'urgent'
