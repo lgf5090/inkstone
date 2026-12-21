@@ -36413,6 +36413,15 @@ const allowed = new Map([
     "/** Alternate locality name, e.g. a historical or colloquial name. */",
     "/** Full administrative name when the code is an abbreviation. */",
   ]],
+  ["src/shared/tools/address/data/us-regions-1.ts", [
+    "/** US state region data part 1 ported from the reference countryData.us. */",
+  ]],
+  ["src/shared/tools/address/data/us-regions-2.ts", [
+    "/** US state region data part 2 ported from the reference countryData.us. */",
+  ]],
+  ["src/shared/tools/address/data/us-regions-3.ts", [
+    "/** US state region data part 3 ported from the reference countryData.us. */",
+  ]],
   ["src/shared/tools/address/data/us.ts", [
     "/** Ported from the reference project's countryData.us. */",
   ]],
