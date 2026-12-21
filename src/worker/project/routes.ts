@@ -1,4 +1,5 @@
 import { registerProjectCardRoutes } from './routes-cards'
+import { projectPublicRoutes, registerProjectCategoryRoutes } from './routes-public'
 import { Hono } from 'hono'
 import { projectBoardToCsv } from '@shared/project/csv'
 import { isProjectId, PROJECT_LIMITS } from '@shared/project/limits'
@@ -292,6 +293,10 @@ projectRoutes.use('*', async (c, next) => {
       try { c.executionCtx?.waitUntil(slack) } catch { /* no ExecutionContext in tests */ }
     }
   }
+})
+
+projectRoutes.get('/boards', async (c) => {
+  return c.json({ boards: await store(c).boards() })
 })
 
 projectRoutes.get('/my-tasks', async (c) => {
@@ -1149,5 +1154,6 @@ projectRoutes.post('/cards/:id/notes', async (c) => {
   return c.json({ note }, 201)
 })
 
-export { projectPublicRoutes } from './routes-public'
+export { projectPublicRoutes }
 registerProjectCardRoutes(projectRoutes)
+registerProjectCategoryRoutes(projectRoutes)

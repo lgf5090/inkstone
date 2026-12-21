@@ -23,7 +23,6 @@ import { readPublicProjectShare, authorizePublicProjectShare } from './shares'
 import { assertPublicIntakeValues } from './intake'
 import { createProjectIntakeGrant, openProjectGuestCard, readProjectIntakeGrant, assertProjectGuestValues } from './guests'
 import { projectRelationTargets } from './relations'
-import { projectRoutes } from './routes'
 /** Public read-only share reader: no session, the slug (plus optional password) is the capability. */
 export const projectPublicRoutes = new Hono<AppBindings>()
 
@@ -249,55 +248,58 @@ projectPublicRoutes.post('/:slug/guest', async (c) => {
   }
 })
 
-projectRoutes.post('/categories', async (c) => {
-  const input = await projectBody(c, ProjectCategoryCreateSchema, JSON_BODY_LIMITS.small)
-  return c.json({ category: await createProjectCategory(c.env.DB, projectUserId(c), input, Date.now()) }, 201)
-})
-
-projectRoutes.get('/categories', async (c) => {
-  const userId = projectUserId(c)
-  const [categories, categoryBoards] = await Promise.all([
-    listProjectCategories(c.env.DB, userId),
-    listProjectCategoryBoards(c.env.DB, userId),
-  ])
-  return c.json({ categories, categoryBoards })
-})
-
-projectRoutes.put('/categories/order', async (c) => {
-  const input = await projectBody(c, ProjectCategoryOrderSchema, JSON_BODY_LIMITS.small)
-  await reorderProjectCategories(c.env.DB, projectUserId(c), input.categoryIds, Date.now())
-  return c.json({ ok: true })
-})
-
-projectRoutes.patch('/categories/:id', async (c) => {
-  const input = await projectBody(c, ProjectCategoryPatchSchema, JSON_BODY_LIMITS.small)
-  return c.json({ category: await patchProjectCategory(c.env.DB, projectUserId(c), c.req.param('id'), input, Date.now()) })
-})
-
-projectRoutes.delete('/categories/:id', async (c) => {
-  await deleteProjectCategory(c.env.DB, projectUserId(c), c.req.param('id'), Date.now())
-  return c.json({ ok: true })
-})
-
-projectRoutes.put('/categories/:id/boards/order', async (c) => {
-  const input = await projectBody(c, ProjectCategoryBoardOrderSchema, JSON_BODY_LIMITS.small)
-  const userId = projectUserId(c)
-  const visible = new Set((await new ProjectStore(c.env.DB, userId).boards()).map((board) => board.id))
-  if (input.boardIds.some((boardId) => !visible.has(boardId))) throw ApiError.notFound('Board not found')
-  await reorderCategoryBoards(c.env.DB, userId, c.req.param('id'), input.boardIds, Date.now())
-  return c.json({ ok: true })
-})
-
-projectRoutes.post('/categories/:id/boards/:boardId', async (c) => {
-  const userId = projectUserId(c)
-  await requireBoard(c, c.req.param('boardId'), 'viewer')
-  const edge = await addBoardToCategory(c.env.DB, userId, c.req.param('id'), c.req.param('boardId'), Date.now())
-  return c.json({ categoryBoard: edge }, 201)
-})
-
-projectRoutes.put('/categories/:id/boards/:boardId/hidden', async (c) => {
-  const input = await projectBody(c, ProjectCategoryBoardHiddenSchema, JSON_BODY_LIMITS.small)
-  await requireBoard(c, c.req.param('boardId'), 'viewer')
-  const edge = await setCategoryBoardHidden(c.env.DB, projectUserId(c), c.req.param('id'), c.req.param('boardId'), input.hidden, Date.now())
-  return c.json({ categoryBoard: edge })
-})
+/** 注册项目分类相关路由。 */
+export function registerProjectCategoryRoutes(projectRoutes: Hono<AppBindings>): void {
+  projectRoutes.post('/categories', async (c) => {
+    const input = await projectBody(c, ProjectCategoryCreateSchema, JSON_BODY_LIMITS.small)
+    return c.json({ category: await createProjectCategory(c.env.DB, projectUserId(c), input, Date.now()) }, 201)
+  })
+  
+  projectRoutes.get('/categories', async (c) => {
+    const userId = projectUserId(c)
+    const [categories, categoryBoards] = await Promise.all([
+      listProjectCategories(c.env.DB, userId),
+      listProjectCategoryBoards(c.env.DB, userId),
+    ])
+    return c.json({ categories, categoryBoards })
+  })
+  
+  projectRoutes.put('/categories/order', async (c) => {
+    const input = await projectBody(c, ProjectCategoryOrderSchema, JSON_BODY_LIMITS.small)
+    await reorderProjectCategories(c.env.DB, projectUserId(c), input.categoryIds, Date.now())
+    return c.json({ ok: true })
+  })
+  
+  projectRoutes.patch('/categories/:id', async (c) => {
+    const input = await projectBody(c, ProjectCategoryPatchSchema, JSON_BODY_LIMITS.small)
+    return c.json({ category: await patchProjectCategory(c.env.DB, projectUserId(c), c.req.param('id'), input, Date.now()) })
+  })
+  
+  projectRoutes.delete('/categories/:id', async (c) => {
+    await deleteProjectCategory(c.env.DB, projectUserId(c), c.req.param('id'), Date.now())
+    return c.json({ ok: true })
+  })
+  
+  projectRoutes.put('/categories/:id/boards/order', async (c) => {
+    const input = await projectBody(c, ProjectCategoryBoardOrderSchema, JSON_BODY_LIMITS.small)
+    const userId = projectUserId(c)
+    const visible = new Set((await new ProjectStore(c.env.DB, userId).boards()).map((board) => board.id))
+    if (input.boardIds.some((boardId) => !visible.has(boardId))) throw ApiError.notFound('Board not found')
+    await reorderCategoryBoards(c.env.DB, userId, c.req.param('id'), input.boardIds, Date.now())
+    return c.json({ ok: true })
+  })
+  
+  projectRoutes.post('/categories/:id/boards/:boardId', async (c) => {
+    const userId = projectUserId(c)
+    await requireBoard(c, c.req.param('boardId'), 'viewer')
+    const edge = await addBoardToCategory(c.env.DB, userId, c.req.param('id'), c.req.param('boardId'), Date.now())
+    return c.json({ categoryBoard: edge }, 201)
+  })
+  
+  projectRoutes.put('/categories/:id/boards/:boardId/hidden', async (c) => {
+    const input = await projectBody(c, ProjectCategoryBoardHiddenSchema, JSON_BODY_LIMITS.small)
+    await requireBoard(c, c.req.param('boardId'), 'viewer')
+    const edge = await setCategoryBoardHidden(c.env.DB, projectUserId(c), c.req.param('id'), c.req.param('boardId'), input.hidden, Date.now())
+    return c.json({ categoryBoard: edge })
+  })
+}

@@ -11,7 +11,6 @@ import { type ProjectWriteReceipt } from './idempotency'
 import { createProjectCardVersion } from './versions'
 import { readBoardProperties } from './boards'
 import { ProjectStore } from './store'
-import { projectRoutes } from './routes'
 export const TOKEN_SESSION_ONLY_PATH = /(?:\/tokens(?:\/|$)|\/webhooks(?:\/|$)|\/integrations(?:\/|$)|\/members(?:\/|$)|\/share$|\/save-as-template$|\/automations(?:\/|$)|\/import(?:-account)?$)/
 
 export const TOKEN_ACCOUNT_EXPORT_PATH = /^\/api\/project\/export$/
@@ -266,6 +265,3 @@ export function store(c: Context<AppBindings>): ProjectStore {
   return new ProjectStore(c.env.DB, projectUserId(c))
 }
 
-projectRoutes.get('/boards', async (c) => {
-  return c.json({ boards: await store(c).boards() })
-})

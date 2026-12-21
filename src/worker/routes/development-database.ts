@@ -1,4 +1,4 @@
-import { Hono, type Context } from 'hono'
+import { type Context } from 'hono'
 import { z } from 'zod'
 import { AgentChatSchema, AiChatSchema, DatabaseIdSchema, DatabaseSettingsSchema, ExportCreateSchema, HistoryQuerySchema, QueryBatchSchema, QuerySchema, SavedQueryCreateSchema, SavedQueryUpdateSchema, TransactionSchema } from '@shared/development/database/schemas'
 import { D1_NATIVE_IMPORT_MAX_BYTES, MAX_SAVED_QUERIES, type TursoPlatformAccessInput } from '@shared/development/database/types'
@@ -20,9 +20,13 @@ import type { ConnectionRecord } from '../development/database/store'
 import { openConnectionSecret, sealConnectionSecret } from '../development/database/credentials'
 import { assertExportSize, cleanupExpiredExports, deleteExportObject, deleteExportObjectBestEffort, EXPORT_CONTENT_TYPES, exportContentDisposition, exportFileView, putExport, readExportObject } from '../development/database/r2'
 import { AGENT_BODY_LIMIT, AI_BODY_LIMIT, BATCH_BODY_LIMIT, CONNECTION_BODY_LIMIT, D1_IMPORT_BODY_LIMIT, DAY_MS, EXPORT_BODY_LIMIT, MAX_EXPORT_FILES, QUERY_BODY_LIMIT, SAVED_QUERY_BODY_LIMIT, SETTINGS_BODY_LIMIT, TURSO_PLATFORM_BODY_LIMIT, acquireAccountLock, assertExportStorageQuota, enforceDailyExportBudget, enforceWorkBudget, parseBody, pathId, queryFailure, queueQueryHistory, recordQueryRun, requireConnection, userIdOf, withQuerySlot } from './development-database-support'
-export const developmentDatabaseRoutes = new Hono<AppBindings>()
+import { developmentDatabaseRoutes } from './development-database-router'
+import { registerDevelopmentDatabaseConnectionRoutes } from './development-database-connection-routes'
+
+export { developmentDatabaseRoutes }
 
 developmentDatabaseRoutes.use('*', requireAuth)
+registerDevelopmentDatabaseConnectionRoutes()
 
 const D1DatabaseIdSchema = z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9-]+$/, 'Invalid database id')
 
