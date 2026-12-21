@@ -41910,14 +41910,22 @@ const allowed = new Map([
     "// 0xE1 is APP1, where the `Exif\\0\\0` block lives; 0xD8/0x01 and the RST range carry no length.",
     "// The magic 42 is stored in the block's own byte order, so it has to be read in that order.",
   ]],
-  ["src/worker/clouddrive/external.ts", [
-    "/** Read-only browsing and byte reads for the external storage drivers. */",
-    "/** A driver-native item id used to read the entry without resolving its display path again. */",
+  ["src/worker/clouddrive/external-listing.ts", [
+    "/** 外部云盘缓存、列表读取、直链与代理辅助。 */",
+    "/**\n * Per-isolate listing cache and request coalescing.\n *\n * OpenList deduplicates concurrent listings of the same directory so one page view cannot fan out\n * into several upstream requests. The mount's `cache_ttl` turns that into a short-lived cache as\n * well: an external driver is queried again only after the window the reader configured. The cache\n * never crosses isolates, so it is a saving, not a consistency promise; a write clears the mount's\n * entries in the isolate that performed it.\n */",
+    "// A pathologically large listing is served but not kept: one cached page must not hold",
+    "// millions of objects for every reader in this isolate.",
     "// The browser is told to fetch this address, so it goes through the same guard as a request the",
     "// worker would make itself: a stored 127.0.0.1 would otherwise turn a share link into a probe.",
-    "/** One directory's worth of driver entries, plus whether the driver had more than the ceiling allows. */",
-    "/** True when the driver had more names than one listing may return. */",
-    "/** How many `list-type=2` pages one S3 folder may cost before the listing gives up. */",
+  ]],
+  ["src/worker/clouddrive/external-mutate.ts", [
+    "/** 外部云盘 S3 键管理、复制、删除与移动。 */",
+  ]],
+  ["src/worker/clouddrive/external-providers.ts", [
+    "/** 外部云盘 GitHub、HuggingFace、Discord、OneDrive 与 Google 读取。 */",
+  ]],
+  ["src/worker/clouddrive/external-storage.ts", [
+    "/** 外部云盘存储读取、S3 与 WebDAV 基础访问。 */",
     "// The remaining drivers hand back a whole listing in one answer, so they cannot be truncated.",
     "// `list-type=2` answers one page at a time. Reading only the first page made a bucket with more",
     "// than a thousand names look like it had lost files, so the token is followed until the listing is",
@@ -41925,9 +41933,19 @@ const allowed = new Map([
     "// A token still standing means either the entry ceiling or the page ceiling stopped the walk.",
     "// The ceiling is reported, not swallowed: a server with more names than this is telling the",
     "// reader the folder is only partly shown rather than letting it look like files went missing.",
-    "/**\n * Per-isolate listing cache and request coalescing.\n *\n * OpenList deduplicates concurrent listings of the same directory so one page view cannot fan out\n * into several upstream requests. The mount's `cache_ttl` turns that into a short-lived cache as\n * well: an external driver is queried again only after the window the reader configured. The cache\n * never crosses isolates, so it is a saving, not a consistency promise; a write clears the mount's\n * entries in the isolate that performed it.\n */",
-    "// A pathologically large listing is served but not kept: one cached page must not hold",
-    "// millions of objects for every reader in this isolate.",
+  ]],
+  ["src/worker/clouddrive/external-support.ts", [
+    "/** 外部云盘共享类型、路径与条目辅助。 */",
+    "/** A driver-native item id used to read the entry without resolving its display path again. */",
+    "/** One directory's worth of driver entries, plus whether the driver had more than the ceiling allows. */",
+    "/** True when the driver had more names than one listing may return. */",
+    "/** How many `list-type=2` pages one S3 folder may cost before the listing gives up. */",
+  ]],
+  ["src/worker/clouddrive/external-write.ts", [
+    "/** 外部云盘对象写入、创建目录与 WebDAV 写入。 */",
+  ]],
+  ["src/worker/clouddrive/external.ts", [
+    "/** Read-only browsing and byte reads for the external storage drivers. */",
   ]],
   ["src/worker/clouddrive/lib.ts", [
     "/**\n * Helpers shared by the CloudDrive file and settings routes.\n *\n * Everything that turns a path, a mount or a D1 row into the vocabulary the API speaks lives here, so\n * the routes only parse, call a store function and shape the response. D1 statements stay in the\n * store modules; this file owns the two lookups every request makes first (mount, then entry).\n */",
