@@ -1,60 +1,10 @@
 import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
-import {
-  Fragment,
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useId,
-  type ChangeEvent,
-  type CSSProperties,
-  type DragEvent as ReactDragEvent,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-  type RefObject,
-} from 'react'
-import {
-  AlertTriangle,
-  ArrowLeft,
-  ArrowUpDown,
-  ChevronRight,
-  Columns3,
-  Database,
-  FolderOpen,
-  FolderPlus,
-  FolderSearch,
-  FolderUp,
-  FilePlus,
-  GalleryHorizontal,
-  Globe,
-  LayoutGrid,
-  Link2,
-  List,
-  MoreHorizontal,
-  PanelRight,
-  Replace,
-  Search,
-  Sparkles,
-  Upload,
-  X,
-} from 'lucide-react'
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState, useId, type ChangeEvent, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { ArrowLeft, ArrowUpDown, ChevronRight, Columns3, Database, FolderPlus, FolderSearch, FolderUp, FilePlus, GalleryHorizontal, Globe, LayoutGrid, Link2, List, MoreHorizontal, PanelRight, Replace, Search, Sparkles, Upload, X } from 'lucide-react'
 import { formatBytes } from '@shared/byte-format'
 import type { AssistantPageContext } from '@shared/assistant'
-import {
-  CLOUDDRIVE_SORT_KEYS,
-  CLOUDDRIVE_LIST_COLUMNS,
-  CLOUDDRIVE_UPLOAD_CONFLICTS,
-  parentPathOf,
-  type CloudDriveEntry,
-  type CloudDriveListColumn,
-  type CloudDriveSortDirection,
-  type CloudDriveSortKey,
-  type CloudDriveUploadConflict,
-} from '@shared/clouddrive/model'
+import { CLOUDDRIVE_SORT_KEYS, CLOUDDRIVE_LIST_COLUMNS, CLOUDDRIVE_UPLOAD_CONFLICTS, parentPathOf, type CloudDriveEntry, type CloudDriveListColumn, type CloudDriveSortDirection, type CloudDriveSortKey, type CloudDriveUploadConflict } from '@shared/clouddrive/model'
 import type { MessageKey } from '@shared/locales/en-US'
 import { t } from '../../../lib/i18n'
 import { isImeComposing, isEnterKey } from '../../../lib/ime'
@@ -86,52 +36,9 @@ import { useTouchDrag } from './useTouchDrag'
 import type { FileClipboard } from './types'
 import { totalEntryBytes } from './format'
 import './files.css'
-
-/**
- * The folder note is rendered with the Markdown stack, which drags the whole note renderer in.
- * Most folders have no note at all, so the module is fetched when a note exists rather than when the
- * drive opens.
- */
-const MarkdownBody = lazy(() => import('../../preview/MarkdownBody').then((module) => ({ default: module.MarkdownBody })))
-
-/** The private `dataTransfer` type that marks an in-app move, as opposed to a file dropped from the OS. */
-const DRAG_MIME = 'application/x-inkstone-clouddrive'
-/** The chip a long-press drag carries: a name that fits, and how many more rows ride with it. */
-const DRAG_LABEL_MAX = 28
-
-export interface PreviewContext {
-  entries: CloudDriveEntry[]
-  index: number
-}
-
-export interface FilesPageProps {
-  mountId: string
-  mountName?: string
-  path: string
-  onNavigate(path: string): void
-  onNavigateMount?(mountId: string, path: string): void
-  readOnly?: boolean
-  external?: boolean
-  folderSummary?: boolean
-  /** Opens the preview/Quick Look surface. The shell owns the renderer. */
-  onPreview?(entry: CloudDriveEntry, context?: PreviewContext): void
-}
-
-type ViewMode = 'icon' | 'list' | 'gallery'
-
-type DialogState =
-  | { kind: 'mkdir' }
-  | { kind: 'createFile' }
-  | { kind: 'rename'; entry: CloudDriveEntry }
-  | { kind: 'renameBatch' }
-  | { kind: 'move'; ids: string[]; initialPath: string; entries: CloudDriveEntry[] }
-  | { kind: 'transfer'; mode: 'copy' | 'move'; ids: string[]; initialPath: string; entries: CloudDriveEntry[] }
-  | { kind: 'delete'; ids: string[]; entries: CloudDriveEntry[] }
-  | { kind: 'share'; entries: CloudDriveEntry[] }
-  | { kind: 'versions'; entry: CloudDriveEntry }
-  | { kind: 'remoteUpload' }
-  | null
-
+import { DRAG_LABEL_MAX, DRAG_MIME, EmptyState, ErrorState, LoadingSkeleton, MarkdownBody } from './files-page-support'
+import { handleInspectorShortcut, runFileEntryKeyCommand } from './files-page-keyboard'
+import type { DialogState, FilesPageProps, ViewMode } from './files-page-support'
 export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMount, readOnly = false, external = false, folderSummary = false, onPreview }: FilesPageProps) {
   const prefs = useCloudDriveStore((state) => state.prefs)
   const setPrefs = useCloudDriveStore((state) => state.setPrefs)
@@ -432,65 +339,22 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
     setMenuTarget({ entry, point: { x: event.clientX, y: event.clientY } })
   }, [selected])
 
-  const handleKeyCommand = useCallback((event: ReactKeyboardEvent<HTMLElement>, entry: CloudDriveEntry): boolean => {
-    if (isImeComposing(event)) return false
-    const target = event.target as HTMLElement
-    const onCheckbox = target instanceof HTMLInputElement && target.type === 'checkbox'
-    if (onCheckbox && (event.key === ' ' || event.key === 'Enter')) return false
-    if ((event.metaKey || event.ctrlKey) && event.key.toLocaleLowerCase() === 'a') {
-      event.preventDefault()
-      selectAll()
-      return true
-    }
-    if (event.key === 'Escape') {
-      if (selected.size > 0) {
-        event.preventDefault()
-        clearSelection()
-      }
-      return true
-    }
-    if (event.key === ' ') {
-      event.preventDefault()
-      selectEntry(entry, 'toggle')
-      return true
-    }
-    if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLocaleLowerCase() === 'p') {
-      event.preventDefault()
-      previewEntry(entry)
-      return true
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault()
-      openEntry(entry)
-      return true
-    }
-    if (event.key === 'F2') {
-      if (isMutable(entry)) {
-        event.preventDefault()
-        setDialog({ kind: 'rename', entry })
-        return true
-      }
-      return false
-    }
-    if (event.key === 'Delete') {
-      if (isMutable(entry)) {
-        event.preventDefault()
-        requestDelete(targetsFor(entry))
-        return true
-      }
-      return false
-    }
-    if (event.shiftKey && event.key === 'F10') {
-      event.preventDefault()
-      const rect = event.currentTarget.getBoundingClientRect()
-      setSelected((current) => (current.has(entry.id) ? current : new Set([entry.id])))
-      setAnchorId((current) => (selected.has(entry.id) ? current : entry.id))
-      setFocusedId(entry.id)
-      setMenuTarget({ entry, point: { x: rect.left + 8, y: rect.bottom } })
-      return true
-    }
-    return false
-  }, [clearSelection, isMutable, openEntry, previewEntry, requestDelete, selectAll, selectEntry, selected, targetsFor])
+  const handleKeyCommand = useCallback((event: ReactKeyboardEvent<HTMLElement>, entry: CloudDriveEntry): boolean => runFileEntryKeyCommand(event, entry, {
+    selected,
+    clearSelection,
+    selectAll,
+    selectEntry,
+    previewEntry,
+    openEntry,
+    isMutable,
+    setDialog,
+    requestDelete,
+    targetsFor,
+    setSelected,
+    setAnchorId,
+    setFocusedId,
+    setMenuTarget,
+  }), [clearSelection, isMutable, openEntry, previewEntry, requestDelete, selectAll, selectEntry, selected, targetsFor])
 
   const rememberClipboard = useCallback((mode: 'copy' | 'cut', ids: string[]) => {
     if (ids.length === 0) return
@@ -554,11 +418,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
   }, [actions, mountId, path])
 
   const handleRootKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (!(event.metaKey || event.ctrlKey) || event.key.toLocaleLowerCase() !== 'i') return
-    const target = event.target as HTMLElement
-    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target.isContentEditable) return
-    event.preventDefault()
-    setPrefs({ inspectorVisible: !prefs.inspectorVisible })
+    handleInspectorShortcut(event, prefs.inspectorVisible, setPrefs)
   }, [prefs.inspectorVisible, setPrefs])
 
   /** Clicking the active column flips it; clicking another starts it ascending. */
@@ -1325,63 +1185,6 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
       )}
 
       <p className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
-    </div>
-  )
-}
-
-function LoadingSkeleton() {
-  return (
-    <div role="status" aria-live="polite" className="flex flex-col gap-1 p-3">
-      <span className="sr-only">{t('clouddrive.loading')}</span>
-      {Array.from({ length: 8 }, (_, index) => (
-        <div key={index} className="flex items-center gap-3 rounded-[var(--r-sm)] px-2" style={{ height: 'var(--cd-row-height)' }}>
-          <span className="size-4 animate-pulse rounded-[var(--r-sm)] bg-[var(--bg-hover)]" />
-          <span className="h-3 w-1/3 animate-pulse rounded-full bg-[var(--bg-hover)]" />
-          <span className="ml-auto h-3 w-16 animate-pulse rounded-full bg-[var(--bg-hover)]" />
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function ErrorState({ message, onRetry }: { message: string | null; onRetry: () => void }) {
-  return (
-    <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-      <AlertTriangle size={24} className="text-[var(--danger)]" aria-hidden="true" />
-      <p className="text-[length:var(--text-13)] text-[var(--text-secondary)]">{t('clouddrive.failed')}</p>
-      {message && <p className="max-w-[420px] text-[length:var(--text-11)] text-[var(--text-tertiary)]">{message}</p>}
-      <Button variant="secondary" onClick={onRetry}>{t('clouddrive.retry')}</Button>
-    </div>
-  )
-}
-
-function EmptyState({
-  emptyRef,
-  searching,
-  writable,
-  onClearSearch,
-  onUpload,
-}: {
-  emptyRef?: RefObject<HTMLDivElement | null>
-  searching: boolean
-  writable: boolean
-  onClearSearch: () => void
-  onUpload: () => void
-}) {
-  return (
-    <div ref={emptyRef} tabIndex={-1} className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
-      <FolderOpen size={26} className="text-[var(--text-tertiary)]" aria-hidden="true" />
-      <p className="text-[length:var(--text-13)] text-[var(--text-secondary)]">
-        {searching ? t('clouddrive.empty.search') : t('clouddrive.empty.folder')}
-      </p>
-      {searching
-        ? <Button size="sm" variant="secondary" onClick={onClearSearch}>{t('clouddrive.search.clear')}</Button>
-        : writable && (
-          <>
-            <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('clouddrive.empty.upload_hint')}</p>
-            <Button size="sm" variant="secondary" icon={<Upload size={13} />} onClick={onUpload}>{t('clouddrive.toolbar.upload')}</Button>
-          </>
-        )}
     </div>
   )
 }
