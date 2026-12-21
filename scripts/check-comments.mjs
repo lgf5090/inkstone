@@ -8622,9 +8622,18 @@ const allowed = new Map([
     "// Held here rather than in the library because the dock is mounted once for the whole app, so leaving",
     "// the library must not leave its filter facts on screen.",
   ]],
+  ["src/client/features/imgbed/library/LibraryDialogs.tsx", [
+    "/** 图床资料库筛选、相册、标签、二维码与行组件对话框。 */",
+  ]],
+  ["src/client/features/imgbed/library/LibraryFileDetail.tsx", [
+    "/** 图床资料库文件详情与状态胶囊组件。 */",
+  ]],
   ["src/client/features/imgbed/library/LibraryPage.tsx", [
     "/**\n   * What the assistant is told about this screen.\n   *\n   * The dock lives one level up, so the library reports rather than owns: the label is the folder the\n   * reader is actually looking at, and the facts are the filters currently applied and what they leave.\n   * The key is a string, so a new object with the same words does not re-attach a chip the reader took off.\n   */",
     "// The key carries every value the effect reads; the object itself is rebuilt on every render.",
+  ]],
+  ["src/client/features/imgbed/library/library-page-support.ts", [
+    "/** 图床资料库的共享类型、视图存储、标签与格式化辅助。 */",
   ]],
   ["src/client/features/inknote/InknoteApp.tsx", [
     "// The page's layer list is owned by the layer dialog; switching pages is what resets the choice.",
