@@ -41124,19 +41124,38 @@ const allowed = new Map([
   ["src/worker/calendar/filename.ts", [
     "/**\n * A calendar name that can travel in a `Content-Disposition` header.\n *\n * Provider and reader names may carry separators, control characters or a trailing dot; the\n * file is downloaded, not resolved, so the only job here is to keep the header one safe token.\n */",
   ]],
+  ["src/worker/calendar/ics-event-mapping.ts", [
+    "/** ICS 事件映射与系列导入。 */",
+  ]],
+  ["src/worker/calendar/ics-fields.ts", [
+    "/** ICS 重复规则、分类、参与人与日期字段解析。 */",
+    "// URL parsing removes raw line breaks; returning the original value would write them back into ICS.",
+  ]],
   ["src/worker/calendar/ics-import.ts", [
     "/** Validate, parse and persist one uploaded iCalendar document for its owning account. */",
     "// An imported file without a usable zone is placed in the account's zone, not refused: the",
     "// calendar's own default is the meaningful answer for a missing or unrecognised `defaultTimeZone`.",
     "// The events are idempotent by (source, external id), so a retry of the same file is safe.",
   ]],
-  ["src/worker/calendar/ics.ts", [
-    "/** A stable per-calendar external id; flattened occurrences need their recurrence id in the key. */",
+  ["src/worker/calendar/ics-parser.ts", [
+    "/** ICS 日历解析与诊断辅助。 */",
+  ]],
+  ["src/worker/calendar/ics-recurrence.ts", [
+    "/** ICS 重复事件展开。 */",
     "/**\n * Expand a stored RRULE for one request range.\n *\n * The client renders non-month views from these rows; month keeps DayFlow's own expansion so a\n * series can still be edited there. Occurrence ids carry `::repeat-`, are never accepted by the API\n * as entity ids, and are skipped by the persistence queue.\n */",
+  ]],
+  ["src/worker/calendar/ics-serialize.ts", [
+    "/** ICS 时区与日历序列化。 */",
     "/**\n * The document as separate text blocks: one header, one block per event, one footer.\n *\n * The export route measures and ships these blocks, so a heavy calendar is never held as one ICAL\n * tree and one string at the same time; that pair is what used to exhaust the isolate.\n */",
     "/**\n * The encoded blocks, or `null` once they grow past `maxBytes`.\n *\n * The size question is answered while the blocks are made, so an oversized calendar costs one\n * budget of work instead of building the whole file and only then noticing it does not fit. The\n * blocks go straight into the response stream, so the document never becomes one concatenated string.\n */",
+  ]],
+  ["src/worker/calendar/ics-time.ts", [
+    "/** ICS 时区解析、时间属性与上下文辅助。 */",
+  ]],
+  ["src/worker/calendar/ics-types.ts", [
+    "/** ICS 类型、常量、错误与外部标识辅助。 */",
+    "/** A stable per-calendar external id; flattened occurrences need their recurrence id in the key. */",
     "// An unknown TZID is an expected parse outcome; callers warn or try a recognized suffix.",
-    "// URL parsing removes raw line breaks; returning the original value would write them back into ICS.",
   ]],
   ["src/worker/calendar/members.ts", [
     "/** Calendar membership rows: the invitation, the permission and the guest's own answer. */",
