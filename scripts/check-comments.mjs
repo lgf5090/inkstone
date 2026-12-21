@@ -44335,17 +44335,36 @@ const allowed = new Map([
     "/**\n * Mint a key.\n *\n * `requestedScopes` is the reader's own answer about what this key is for; omitted, the key carries the\n * note family the account has switched on. Either way it is narrowed against those allowances, so a key can\n * never carry more than the account has switched on — and reads survive every narrowing, since a key that\n * may read nothing has no use at this endpoint.\n *\n * The omitted case is why the ceiling below is `MCP_NOTE_SCOPES` rather than every scope this build happens\n * to know: a client that has never heard of the to-do tools must not mint a key that can read them. A to-do\n * scope reaches a key only by being named in `requestedScopes`.\n */",
   ]],
   ["src/worker/mcp/library.ts", [
-    "/** Matches parseFrontMatter's own 64 KiB safety limit, so scanning never truncates. */",
-    "// Results stay in request order, but the items are no longer strictly serial: each one is",
-    "// an idempotent, revision-guarded write, so a 20-item call used to pay 120–140 sequential",
-    "// D1 round trips (≈1.2–3.5 s) to flip twenty flags.",
+    "/** MCP note library entry re-exporting notes, organization, attachment and share helpers. */",
+  ]],
+  ["src/worker/mcp/mcp-library-attachments.ts", [
+    "/** MCP attachment listing, reading, uploading and deleting helpers. */",
+    "/** Numeric offsets remain accepted for callers of the original MCP tool; new pages use a sort key. */",
     "/** Chunk bounds for read_attachment, kept pure so the arithmetic is testable. */",
     "/** KV has no ranged get, so only that backend still pays for a full object read. */",
-    "/** Numeric offsets remain accepted for callers of the original MCP tool; new pages use a sort key. */",
+  ]],
+  ["src/worker/mcp/mcp-library-notes.ts", [
+    "/** MCP note duplication, versions, properties and graph exploration helpers. */",
     "// The key-leading lookup index is intentional: note_id equality otherwise makes the primary key",
     "// look cheaper, which turns a rare-key lookup into one seek per candidate.",
     "// Materialize the original newest-500 Front Matter window before filtering so an older matching",
     "// note can never enter it. Only keys are checked here; propertyMatches remains authoritative.",
+  ]],
+  ["src/worker/mcp/mcp-library-organize.ts", [
+    "/** MCP folder, tag and bulk-organization mutation helpers. */",
+    "// Results stay in request order, but the items are no longer strictly serial: each one is",
+    "// an idempotent, revision-guarded write, so a 20-item call used to pay 120–140 sequential",
+    "// D1 round trips (≈1.2–3.5 s) to flip twenty flags.",
+  ]],
+  ["src/worker/mcp/mcp-library-shares.ts", [
+    "/** MCP backup runs and share link helpers. */",
+  ]],
+  ["src/worker/mcp/mcp-library-support.ts", [
+    "/** MCP library ownership checks, loaders, validation and change notification helpers. */",
+  ]],
+  ["src/worker/mcp/mcp-library-types.ts", [
+    "/** Shared MCP library context, limits and row shapes. */",
+    "/** Matches parseFrontMatter's own 64 KiB safety limit, so scanning never truncates. */",
   ]],
   ["src/worker/mcp/oauth.ts", [
     "// Static API keys let small or generic MCP clients authenticate with a",
