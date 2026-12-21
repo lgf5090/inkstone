@@ -46848,10 +46848,11 @@ const allowed = new Map([
     "// status line instead of a half-written file. Every later page is fetched inside the stream, which",
     "// keeps one export in bounded memory however long the history has grown.",
   ]],
-  ["src/worker/routes/email.ts", [
-    "/** Read a response body, refusing to buffer more than `cap` bytes. */",
+  ["src/worker/routes/email-support.ts", [
+    "/** 邮箱路由的类型、远程抓取校验、响应转换与 EML 辅助。 */",
     "/** The remote hosts mail content may reach: neither the LAN nor a bare name may be dialled. */",
     "/** A remote https URL the worker may fetch for mail content, or null. */",
+    "/** Read a response body, refusing to buffer more than `cap` bytes. */",
     "/** A name that is safe inside a ZIP entry and unique among its siblings. */",
   ]],
   ["src/worker/routes/excalidraw-library.ts", [
