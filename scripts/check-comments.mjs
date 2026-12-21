@@ -7277,7 +7277,6 @@ const allowed = new Map([
   ["src/client/features/cloudflare/screens/workers/PagesSettingsDrawer.tsx", [
     "/**\n * A Pages project's settings: information, custom domains, environment variables, resource bindings\n * and deployment history.\n *\n * Pages keeps environment and binding configuration under `deployment_configs`, once for production\n * and once for preview. Every write here merges into the existing section rather than replacing it,\n * because a form that sends only its own fields would delete the rest of the project's configuration.\n */",
     "// The loaders read accountId/name; reopening on another project is the only reason to reload.",
-    "/**\n * Cloudflare deletes a Pages environment variable only when its key is sent as `null`.\n * Omitting the key from the PATCH keeps the old value.\n */",
   ]],
   ["src/client/features/cloudflare/screens/workers/WorkerMetricsDrawer.tsx", [
     "/**\n * One Worker's metrics over 1, 7 or 30 days, in Cloudflare's own reporting units.\n *\n * Requests, errors, subrequests and CPU quantiles come from `workersInvocationsAdaptive`; the error\n * rate is derived from those two counts and is labelled as a rate, never sent back as a Cloudflare\n * field. A failed CPU-total query hides only that card rather than blanking the rest.\n */",
@@ -7295,6 +7294,10 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/screens/workers/WorkerVersionsDialog.tsx", [
     "/**\n * Worker versions and percentage deployments.\n *\n * A deployment names one or more versions; the percentages must total 100. The dialog therefore\n * keeps the current 100% version as the remainder whenever the target is rolled out to less than\n * everything, and a rollback is just a 100% deployment of the version that was serving before.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/workers/pages-settings-support.tsx", [
+    "/** Pages 设置抽屉的共享类型、环境变量解析与弹窗外壳。 */",
+    "/**\n * Cloudflare deletes a Pages environment variable only when its key is sent as `null`.\n * Omitting the key from the PATCH keeps the old value.\n */",
   ]],
   ["src/client/features/cloudflare/screens/workers/worker-settings-support.tsx", [
     "/** Worker 设置抽屉的共享类型、格式辅助与弹窗外壳。 */",

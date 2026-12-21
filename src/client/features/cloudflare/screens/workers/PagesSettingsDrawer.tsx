@@ -6,85 +6,22 @@
  * and once for preview. Every write here merges into the existing section rather than replacing it,
  * because a form that sends only its own fields would delete the rest of the project's configuration.
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Checkbox, Field, Input, Segmented } from '../../../../components/form'
 import { LoadingBlock } from '../../../../components/feedback'
-import { Drawer, Modal, confirm } from '../../../../components/overlay'
+import { Modal, confirm } from '../../../../components/overlay'
 import { Badge, Button, IconButton } from '../../../../components/primitives'
 import { SelectMenu } from '../../../../components/select-menu'
 import { Tabs } from '../../../../components/tabs'
 import { useUi } from '../../../../store/ui'
 import { t as uiT } from '../../../../lib/i18n'
 import { cfErrorText } from '../../api/client'
-import {
-  workersApi,
-  type D1Database,
-  type KvNamespace,
-  type PagesDeployment,
-  type PagesDeploymentConfig,
-  type PagesDeploymentLog,
-  type PagesDomain,
-  type PagesEnvVar,
-  type PagesProject,
-  type R2Bucket,
-  type ZoneOption,
-} from '../../api/workers'
+import { workersApi, type D1Database, type KvNamespace, type PagesDeployment, type PagesDeploymentLog, type PagesDomain, type PagesEnvVar, type PagesProject, type R2Bucket, type ZoneOption } from '../../api/workers'
 import { TBody, Table, TableScroll, Td, THead, Th, Tr } from '../../components/Table'
 import { useCfT } from '../../i18n'
-import { formatDateTime } from '../../lib/format'
-
-type PagesTab = 'info' | 'domains' | 'env' | 'bindings' | 'deployments'
-type BindingTypeKey = 'kv_namespaces' | 'd1_databases' | 'r2_buckets' | 'ai'
-
-/**
- * Cloudflare deletes a Pages environment variable only when its key is sent as `null`.
- * Omitting the key from the PATCH keeps the old value.
- */
-export function pagesEnvDeletePatch(
-  production: PagesDeploymentConfig,
-  preview: PagesDeploymentConfig,
-  name: string,
-): Record<string, unknown> {
-  return {
-    production: { ...production, env_vars: { ...(production.env_vars ?? {}), [name]: null } },
-    preview: { ...preview, env_vars: { ...(preview.env_vars ?? {}), [name]: null } },
-  }
-}
-
-interface BindingRow {
-  typeKey: BindingTypeKey
-  typeLabel: string
-  name: string
-  value: string
-}
-
-const PAGE_SIZE = 10
-
-function dateText(value: string | null | undefined): string {
-  if (!value) return '—'
-  const ms = Date.parse(value)
-  return Number.isFinite(ms) ? formatDateTime(ms) : value
-}
-
-function parseBindings(config: PagesDeploymentConfig | undefined): BindingRow[] {
-  if (!config) return []
-  const rows: BindingRow[] = []
-  for (const [name, item] of Object.entries(config.kv_namespaces ?? {})) {
-    rows.push({ typeKey: 'kv_namespaces', typeLabel: 'KV', name, value: item?.namespace_id ?? '' })
-  }
-  for (const [name, item] of Object.entries(config.d1_databases ?? {})) {
-    rows.push({ typeKey: 'd1_databases', typeLabel: 'D1', name, value: item?.id ?? '' })
-  }
-  for (const [name, item] of Object.entries(config.r2_buckets ?? {})) {
-    rows.push({ typeKey: 'r2_buckets', typeLabel: 'R2', name, value: item?.name ?? '' })
-  }
-  for (const name of Object.keys(config.ai ?? {})) {
-    rows.push({ typeKey: 'ai', typeLabel: 'AI', name, value: '—' })
-  }
-  return rows
-}
-
+import { Dialog, DrawerShell, PAGE_SIZE, dateText, pagesEnvDeletePatch, parseBindings } from './pages-settings-support'
+import type { BindingRow, BindingTypeKey, PagesTab } from './pages-settings-support'
 export function PagesSettingsDrawer({
   open,
   onClose,
@@ -1212,45 +1149,5 @@ export function PagesSettingsDrawer({
         )}
       </Modal>
     </>
-  )
-}
-
-function DrawerShell({
-  open,
-  onClose,
-  title,
-  footer,
-  children,
-}: {
-  open: boolean
-  onClose: () => void
-  title: string
-  footer?: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <Drawer open={open} onClose={onClose} width={880} title={title} bodyClassName="p-3" footer={footer}>
-      {children}
-    </Drawer>
-  )
-}
-
-function Dialog({
-  open,
-  onClose,
-  title,
-  footer,
-  children,
-}: {
-  open: boolean
-  onClose: () => void
-  title: string
-  footer: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <Modal open={open} onClose={onClose} title={title} width={520} footer={footer}>
-      {children}
-    </Modal>
   )
 }
