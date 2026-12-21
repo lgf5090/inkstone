@@ -214,10 +214,11 @@ describe('memo stats', () => {
     insertMemo({ id: memoId(5), state: 'archived', createdAt: seconds('2026-01-02T15:30:00Z') })
     insertMemo({ id: memoId(6), userId: OTHER, createdAt: seconds('2026-01-02T15:30:00Z') })
 
-    const shanghai = await stats(`?tz=${encodeURIComponent('Asia/Shanghai')}`)
+    const range = `&from=${seconds('2025-12-31T00:00:00Z')}&to=${seconds('2026-01-04T00:00:00Z')}`
+    const shanghai = await stats(`?tz=${encodeURIComponent('Asia/Shanghai')}${range}`)
     expect(shanghai.dayCounts).toEqual({ '2026-01-01': 1, '2026-01-02': 2 })
 
-    const utc = await stats('?tz=UTC')
+    const utc = await stats(`?tz=UTC${range}`)
     expect(utc.dayCounts).toEqual({ '2026-01-01': 2, '2026-01-02': 1 })
 
     const invalid = await request('?tz=Mars/Olympus')
@@ -247,6 +248,24 @@ describe('memo stats', () => {
     expect(created.dayCounts).toEqual({ '2026-01-01': 1 })
   })
 
+  it('bounds default day buckets to the latest 366 days', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    insertMemo({ id: memoId(1), createdAt: 1000 })
+    insertMemo({ id: memoId(2), createdAt: now - 3600 })
+
+    const body = await stats('?tz=UTC')
+    expect(body.total).toBe(2)
+    expect(body.dayCounts).toEqual({ [new Date((now - 3600) * 1000).toISOString().slice(0, 10)]: 1 })
+  })
+
+  it('rejects day ranges wider than 366 days', async () => {
+    const response = await request(`?from=0&to=${367 * 24 * 60 * 60}`)
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({
+      error: { code: 'bad_request', message: 'from and to must span at most 366 days' },
+    })
+  })
+
   it('scopes every count to an owned space and sums all owned attachment bytes otherwise', async () => {
     insertSpace(SPACE_A, OWNER)
     insertSpace(SPACE_B, OWNER)
@@ -270,7 +289,7 @@ describe('memo stats', () => {
     insertAttachment('f6', memoId(5), 60)
     insertAttachment('f7', memoId(6), 70, OTHER)
 
-    const scoped = await stats(`?spaceId=${SPACE_A}`)
+    const scoped = await stats(`?spaceId=${SPACE_A}&from=0&to=100000`)
     expect(scoped).toEqual({
       total: 1,
       archived: 1,

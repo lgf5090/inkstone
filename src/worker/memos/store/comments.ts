@@ -15,7 +15,9 @@ export async function listMemoComments(
   parentId: string,
   options: { cursor?: string | null; limit?: number; tz?: string } = {},
 ): Promise<MemoListResponse | null> {
-  if (!(await loadMemoRow(db, userId, parentId))) return null
+  const parent = await loadMemoRow(db, userId, parentId)
+  if (!parent) return null
+  if (parent.encrypted) return { items: [], nextCursor: null }
   return listMemos(db, userId, {
     state: 'normal',
     parentId,

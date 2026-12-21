@@ -83,6 +83,7 @@ export function MemoReviewPage({ relatedId }: { relatedId: string | null }): Rea
                 tagRules={preferences.preferences.tagRules}
                 reactionOptions={preferences.preferences.reactions}
                 enableLinkPreview={preferences.preferences.enableLinkPreview}
+                defaultVisibility={preferences.preferences.defaultVisibility}
                 maskAutoLockMinutes={preferences.preferences.maskAutoLockMinutes}
                 onOpen={open}
                 onStartEdit={() => open(memo.id)}

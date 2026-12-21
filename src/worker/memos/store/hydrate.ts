@@ -127,74 +127,77 @@ export async function loadMemoRow(
     .first<MemoRow>()
 }
 
+export async function loadMemoRows(
+  db: D1Database,
+  userId: string,
+  ids: readonly string[],
+  includeDeleted = false,
+): Promise<MemoRow[]> {
+  if (!ids.length) return []
+  const { results } = await db
+    .prepare(
+      `SELECT ${MEMO_COLUMNS} FROM memos_items i
+        WHERE i.user_id = ?1 AND i.id IN (SELECT value FROM json_each(?2))${includeDeleted ? '' : ' AND i.deleted_at IS NULL'}`,
+    )
+    .bind(userId, JSON.stringify(ids))
+    .all<MemoRow>()
+  return results
+}
+
 export async function hydrateMemos(
   db: D1Database,
   userId: string,
   rows: readonly MemoRow[],
 ): Promise<Memo[]> {
   if (!rows.length) return []
-  const chunks = chunkValues(rows.map((row) => row.id), BATCH_ID_CHUNK)
-  const statements: D1PreparedStatement[] = []
-  for (const chunk of chunks) {
-    const tagPlaceholders = chunk.map((_, index) => `?${index + 1}`).join(', ')
-    const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')
-    statements.push(
-      db
-        .prepare(
-          `SELECT memo_id, tag FROM memos_tags
-            WHERE memo_id IN (${tagPlaceholders}) ORDER BY memo_id ASC, tag ASC`,
-        )
-        .bind(...chunk),
-      db
-        .prepare(
-          `SELECT ${ATTACHMENT_COLUMNS} FROM memos_attachments a
-            WHERE a.user_id = ?1 AND a.memo_id IN (${placeholders})
-            ORDER BY a.position ASC, a.created_at ASC, a.id ASC`,
-        )
-        .bind(userId, ...chunk),
-      db
-        .prepare(
-          `SELECT memo_id, type, COUNT(*) AS count,
-                  MAX(CASE WHEN user_id = ?1 THEN 1 ELSE 0 END) AS reacted
-             FROM memos_reactions
-            WHERE memo_id IN (${placeholders})
-            GROUP BY memo_id, type
-            ORDER BY memo_id ASC, type ASC`,
-        )
-        .bind(userId, ...chunk),
-      db
-        .prepare(
-          `SELECT r.memo_id, r.related_memo_id, r.created_at, m.snippet AS related_snippet
-             FROM memos_relations r
-             JOIN memos_items m ON m.id = r.related_memo_id AND m.user_id = ?1 AND m.deleted_at IS NULL
-            WHERE r.memo_id IN (${placeholders})
-            ORDER BY r.memo_id ASC, r.created_at ASC, r.related_memo_id ASC`,
-        )
-        .bind(userId, ...chunk),
-      db
-        .prepare(
-          `SELECT parent_id, COUNT(*) AS count FROM memos_items
-            WHERE user_id = ?1 AND state = 'normal' AND deleted_at IS NULL AND parent_id IN (${placeholders})
-            GROUP BY parent_id`,
-        )
-        .bind(userId, ...chunk),
-    )
-  }
-
-  const results = await db.batch(statements)
-  const tagRows: TagRow[] = []
-  const attachmentRows: MemoAttachmentRow[] = []
-  const reactionRows: ReactionRow[] = []
-  const relationRows: RelationRow[] = []
-  const commentCountRows: CommentCountRow[] = []
-  for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
-    const base = chunkIndex * 5
-    tagRows.push(...((results[base]?.results as TagRow[] | undefined) ?? []))
-    attachmentRows.push(...((results[base + 1]?.results as MemoAttachmentRow[] | undefined) ?? []))
-    reactionRows.push(...((results[base + 2]?.results as ReactionRow[] | undefined) ?? []))
-    relationRows.push(...((results[base + 3]?.results as RelationRow[] | undefined) ?? []))
-    commentCountRows.push(...((results[base + 4]?.results as CommentCountRow[] | undefined) ?? []))
-  }
+  const idsJson = JSON.stringify(rows.map((row) => row.id))
+  const results = await db.batch([
+    db
+      .prepare(
+        `SELECT memo_id, tag FROM memos_tags
+          WHERE memo_id IN (SELECT value FROM json_each(?1)) ORDER BY memo_id ASC, tag ASC`,
+      )
+      .bind(idsJson),
+    db
+      .prepare(
+        `SELECT ${ATTACHMENT_COLUMNS} FROM memos_attachments a
+          WHERE a.user_id = ?1 AND a.memo_id IN (SELECT value FROM json_each(?2))
+          ORDER BY a.position ASC, a.created_at ASC, a.id ASC`,
+      )
+      .bind(userId, idsJson),
+    db
+      .prepare(
+        `SELECT memo_id, type, COUNT(*) AS count,
+                MAX(CASE WHEN user_id = ?1 THEN 1 ELSE 0 END) AS reacted
+           FROM memos_reactions
+          WHERE memo_id IN (SELECT value FROM json_each(?2))
+          GROUP BY memo_id, type
+          ORDER BY memo_id ASC, type ASC`,
+      )
+      .bind(userId, idsJson),
+    db
+      .prepare(
+        `SELECT r.memo_id, r.related_memo_id, r.created_at, m.snippet AS related_snippet
+           FROM memos_relations r
+           JOIN memos_items m ON m.id = r.related_memo_id AND m.user_id = ?1 AND m.deleted_at IS NULL
+          WHERE r.memo_id IN (SELECT value FROM json_each(?2))
+          ORDER BY r.memo_id ASC, r.created_at ASC, r.related_memo_id ASC`,
+      )
+      .bind(userId, idsJson),
+    db
+      .prepare(
+        `SELECT parent_id, COUNT(*) AS count FROM memos_items
+          WHERE user_id = ?1 AND state = 'normal' AND deleted_at IS NULL
+            AND parent_id IN (SELECT value FROM json_each(?2))
+          GROUP BY parent_id`,
+      )
+      .bind(userId, idsJson),
+  ])
+  const tagRows: TagRow[] = (results[0]?.results as TagRow[] | undefined) ?? []
+  const attachmentRows: MemoAttachmentRow[] = (results[1]?.results as MemoAttachmentRow[] | undefined) ?? []
+  const reactionRows: ReactionRow[] = (results[2]?.results as ReactionRow[] | undefined) ?? []
+  const relationRows: RelationRow[] = (results[3]?.results as RelationRow[] | undefined) ?? []
+  const commentCountRows: CommentCountRow[] = (results[4]?.results as CommentCountRow[] | undefined) ?? []
 
   const tags = new Map<string, string[]>()
   for (const row of tagRows) {
@@ -258,7 +261,7 @@ export async function hydrateMemos(
     attachments: attachments.get(row.id) ?? [],
     reactions: reactions.get(row.id) ?? [],
     relations: relations.get(row.id) ?? [],
-    commentCount: commentCounts.get(row.id) ?? 0,
+    commentCount: row.encrypted ? 0 : commentCounts.get(row.id) ?? 0,
     rev: row.rev,
     source: row.source,
     wordCount: row.word_count,

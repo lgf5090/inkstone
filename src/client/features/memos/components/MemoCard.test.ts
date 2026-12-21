@@ -72,6 +72,7 @@ interface CardProps {
   reactionOptions?: readonly string[]
   enableLinkPreview?: boolean
   doubleClickEdit?: boolean
+  defaultVisibility?: Memo['visibility']
   onOpen?: (id: string) => void
   onStartEdit?: () => void
   onEndEdit?: () => void
@@ -152,6 +153,16 @@ afterEach(() => {
 })
 
 describe('the memo card', () => {
+  it('hides the default visibility badge and keeps non-default visibility visible', () => {
+    const hidden = render({ memo: memo({ visibility: 'private' }), defaultVisibility: 'private' })
+    expect(hidden.container.textContent).not.toContain(t('memos.visibility.private'))
+    act(() => hidden.unmount())
+    view = null
+    document.body.innerHTML = ''
+    const shown = render({ memo: memo({ visibility: 'protected' }), defaultVisibility: 'private' })
+    expect(shown.container.textContent).toContain(t('memos.visibility.protected'))
+  })
+
   it('renders the sanitized body, its tags and its comment count', () => {
     const item = memo({ content: '# hello\n\n<script>alert(1)</script>', tags: ['work'], commentCount: 3 })
     const rendered = render({ memo: item })

@@ -73,7 +73,7 @@ const memoEditorTheme = EditorView.theme({
     color: 'var(--text-primary)',
     fontSize: 'var(--text-13)',
   },
-  '&.cm-focused': { outline: 'none' },
+  '&.cm-focused': { outline: '2px solid var(--accent)', outlineOffset: '2px', borderRadius: 'var(--r-sm)' },
   '.cm-scroller': { fontFamily: 'inherit', lineHeight: '1.65', overflow: 'auto' },
   '.cm-content': { padding: '0', minHeight: MEMO_EDITOR_MIN_HEIGHT, caretColor: 'var(--accent)' },
   '.cm-line': { paddingInline: '0' },

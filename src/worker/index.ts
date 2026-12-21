@@ -239,6 +239,12 @@ export default {
             return 0
           })
         : Promise.resolve(0)
+      const memoRetentionTick = new Date(event.scheduledTime).getUTCMinutes() === 0
+        ? import('./memos/retention').then(({ pruneExpiredMemoOperationalData }) => pruneExpiredMemoOperationalData(env.DB, Math.floor(event.scheduledTime / 1000))).catch((error) => {
+            console.warn('[inkstone] memo operational retention failed:', (error as Error).message)
+            return { changes: 0, linkMetadata: 0 }
+          })
+        : Promise.resolve({ changes: 0, linkMetadata: 0 })
       const cloudflareTick = runDueCloudflareTasks(env, event.scheduledTime).catch((error) => {
         console.warn('[inkstone] Cloudflare scheduled tasks failed:', (error as Error).message)
         return null
@@ -267,7 +273,7 @@ export default {
         return null
       })
       if (!isDrainFire(event.scheduledTime)) {
-        await Promise.all([assistantTick, subscriptionTick, blogScheduleTick, newsletterCampaignTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, memoWebhookTick, noteWebhookTick, projectRetentionTick, memoTrashTick, memoFileGrantTick, memoImportTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, cloudflareTrashTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, compareTick, clouddriveTick])
+        await Promise.all([assistantTick, subscriptionTick, blogScheduleTick, newsletterCampaignTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, memoWebhookTick, noteWebhookTick, projectRetentionTick, memoTrashTick, memoFileGrantTick, memoImportTick, memoRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, cloudflareTrashTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, compareTick, clouddriveTick])
         return
       }
       const drains: Promise<unknown>[] = [

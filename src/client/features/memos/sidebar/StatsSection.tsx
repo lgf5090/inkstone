@@ -32,7 +32,7 @@ function routeSpaceId(route: MemoRoute): string | null {
 function StatValue({ label, value }: { label: string; value: number }): ReactElement {
   return (
     <div className="min-w-0">
-      <dt className="truncate text-[length:var(--text-9-5)] text-[var(--text-quaternary)]">{label}</dt>
+      <dt className="truncate text-[length:var(--text-11)] text-[var(--text-quaternary)]">{label}</dt>
       <dd className="mt-0.5 text-[length:var(--text-13)] font-semibold tabular text-[var(--text-primary)]">
         {value}
       </dd>
@@ -43,8 +43,8 @@ function StatValue({ label, value }: { label: string; value: number }): ReactEle
 function TypeCount({ label, value }: { label: string; value: number }): ReactElement {
   return (
     <div className="flex items-center gap-1">
-      <dt className="text-[length:var(--text-9-5)] text-[var(--text-quaternary)]">{label}</dt>
-      <dd className="text-[length:var(--text-10-5)] tabular text-[var(--text-secondary)]">{value}</dd>
+      <dt className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{label}</dt>
+      <dd className="text-[length:var(--text-11)] tabular text-[var(--text-secondary)]">{value}</dd>
     </div>
   )
 }
@@ -155,7 +155,7 @@ export function StatsSection(): ReactElement {
         <div className="mx-2 mt-1 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
           {stats.status === 'error' ? (
             <div role="alert" className="mb-1.5 flex items-center gap-1">
-              <span className="min-w-0 flex-1 text-[length:var(--text-10-5)] text-[var(--danger)]">
+              <span className="min-w-0 flex-1 text-[length:var(--text-11)] text-[var(--danger)]">
                 {t('memos.stats.error')}
               </span>
               <Button size="sm" variant="ghost" className="h-6 shrink-0 px-1" onClick={stats.reload}>
@@ -177,10 +177,10 @@ export function StatsSection(): ReactElement {
           {expanded ? (
             <div id={detailsId} className="mt-1.5 border-t border-[var(--border-subtle)] pt-1.5">
               <p className="flex items-baseline justify-between gap-2">
-                <span className="min-w-0 truncate text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">
+                <span className="min-w-0 truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                   {monthLabel}
                 </span>
-                <span className="shrink-0 text-[length:var(--text-9-5)] tabular text-[var(--text-quaternary)]">
+                <span className="shrink-0 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)]">
                   {t(monthTotal === 1 ? 'memos.stats.month_total_one' : 'memos.stats.month_total', {
                     count: monthTotal,
                   })}
@@ -224,14 +224,14 @@ export function StatsSection(): ReactElement {
                   ))}
                 </div>
               ) : (
-                <p className="mt-1 text-[length:var(--text-10-5)] leading-relaxed text-[var(--text-quaternary)]">
+                <p className="mt-1 text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">
                   {t('memos.stats.month_empty')}
                 </p>
               )}
               <a
                 href={calendarPath}
                 onClick={openCalendar}
-                className="mt-1 flex min-h-8 items-center gap-1 rounded-[var(--r-sm)] px-1 text-[length:var(--text-10-5)] text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] md:min-h-0 md:h-6"
+                className="mt-1 flex min-h-8 items-center gap-1 rounded-[var(--r-sm)] px-1 text-[length:var(--text-11)] text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] md:min-h-0 md:h-6"
               >
                 <CalendarDays size={11} aria-hidden="true" className="shrink-0" />
                 <span className="min-w-0 flex-1 truncate">{t('memos.stats.open_calendar')}</span>

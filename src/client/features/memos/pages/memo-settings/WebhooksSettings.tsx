@@ -73,7 +73,7 @@ function validateWebhook(title: string, url: string): WebhookProblem | null {
   } catch {
     return { field: 'url', message: t('memos.settings.webhooks_url_invalid') }
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+  if (parsed.protocol !== 'https:') {
     return { field: 'url', message: t('memos.settings.webhooks_url_invalid') }
   }
   return null
@@ -406,7 +406,7 @@ export function WebhooksSettings() {
                     )}
                   </p>
                   <p className="mt-0.5 break-all text-[length:var(--text-11)] text-[var(--text-quaternary)]">
-                    <code className="rounded-[var(--r-xs)] bg-[var(--bg-inset)] px-1 py-0.5 font-mono text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">
+                    <code className="rounded-[var(--r-xs)] bg-[var(--bg-inset)] px-1 py-0.5 font-mono text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                       {webhook.url}
                     </code>
                   </p>

@@ -147,7 +147,7 @@ export function MemoQuickFind({ open, query, onClose }: MemoQuickFindProps): Rea
               {failure.message}
             </p>
             {failure.position !== null ? (
-              <p className="mt-0.5 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">
+              <p className="mt-0.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                 {t('memos.views.validation_position', { position: failure.position + 1 })}
               </p>
             ) : null}

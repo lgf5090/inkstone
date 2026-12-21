@@ -76,7 +76,7 @@ function CountTile({
       : 'text-[var(--text-primary)]'
   return (
     <div data-import-count={name} className="rounded-[var(--r-sm)] bg-[var(--bg-base)] px-2 py-1.5">
-      <dt className="truncate text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{label}</dt>
+      <dt className="truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">{label}</dt>
       <dd className={`mt-0.5 text-[length:var(--text-16)] font-semibold tabular ${color}`}>{value}</dd>
     </div>
   )
@@ -101,7 +101,7 @@ function IssueList({
           <li key={`${issue.code}-${issue.path ?? ''}-${index}`} className="min-w-0">
             <span className="break-words">{issue.message}</span>
             {issue.path ? (
-              <code className="ml-1 break-all rounded-[var(--r-xs)] bg-[var(--bg-inset)] px-1 py-0.5 font-mono text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+              <code className="ml-1 break-all rounded-[var(--r-xs)] bg-[var(--bg-inset)] px-1 py-0.5 font-mono text-[length:var(--text-11)] text-[var(--text-quaternary)]">
                 {issue.path}
               </code>
             ) : null}

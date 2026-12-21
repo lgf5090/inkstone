@@ -447,6 +447,35 @@ export async function getMemoAttachment(
     .first<MemoAttachmentListRow>()
 }
 
+export async function listUnboundMemoAttachmentsByIds(
+  db: D1Database,
+  userId: string,
+  ids: readonly string[],
+): Promise<MemoAttachmentListRow[]> {
+  const unique = [...new Set(ids)]
+  if (!unique.length) return []
+  const rows: MemoAttachmentListRow[] = []
+  for (let offset = 0; offset < unique.length; offset += BATCH_ID_CHUNK) {
+    const chunk = unique.slice(offset, offset + BATCH_ID_CHUNK)
+    const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')
+    const { results } = await db.prepare(
+      `SELECT ${ATTACHMENT_LIST_COLUMNS}
+         FROM memos_attachments a
+         LEFT JOIN memos_items m ON m.id = a.memo_id AND m.user_id = a.user_id
+        WHERE a.user_id = ?1 AND a.memo_id IS NULL AND a.id IN (${placeholders})
+        ORDER BY a.created_at DESC, a.id DESC`,
+    )
+      .bind(userId, ...chunk)
+      .all<MemoAttachmentListRow>()
+    rows.push(...results)
+  }
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  return unique.flatMap((id) => {
+    const row = byId.get(id)
+    return row ? [row] : []
+  })
+}
+
 export async function deleteMemoAttachments(
   env: Env,
   userId: string,

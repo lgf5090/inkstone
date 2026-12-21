@@ -61,6 +61,7 @@ const VISIBILITY_KEYS: Record<MemoVisibility, MessageKey> = {
 
 const INBOX_DRAFT_SCOPE = 'inbox'
 const MEGABYTE = 1024 * 1024
+const ATTACHMENT_BATCH_DELETE_MAX = 100
 
 function sameLocation(first: MemoLocation | null, second: MemoLocation | null): boolean {
   if (!first || !second) return first === second
@@ -104,6 +105,16 @@ async function rollbackComposerAttachment(id: string): Promise<void> {
   }
 }
 
+async function discardComposerAttachments(ids: string[]): Promise<void> {
+  for (let offset = 0; offset < ids.length; offset += ATTACHMENT_BATCH_DELETE_MAX) {
+    try {
+      await memosApi.attachments.batchDelete(ids.slice(offset, offset + ATTACHMENT_BATCH_DELETE_MAX))
+    } catch (error) {
+      console.warn('[inkstone] Could not discard unsaved memo attachments', error)
+    }
+  }
+}
+
 export function MemoComposer({
   memo,
   initialContent,
@@ -136,6 +147,7 @@ export function MemoComposer({
   const initialAttachmentIdsRef = useRef([...initialAttachmentIds])
   const removedAttachmentIdsRef = useRef<string[]>([])
   const attachmentIdsRef = useRef<string[]>([...initialAttachmentIds])
+  const newAttachmentIdsRef = useRef<Set<string>>(new Set())
   const reasonId = useId()
   const previousSpaceProp = useRef(spaceId)
 
@@ -182,6 +194,9 @@ export function MemoComposer({
       transcribeAbort.current?.abort()
       for (const controller of uploadControllersRef.current) controller.abort()
       uploadControllersRef.current.clear()
+      const leftover = [...newAttachmentIdsRef.current]
+      newAttachmentIdsRef.current.clear()
+      if (leftover.length > 0) void discardComposerAttachments(leftover)
     }
   }, [])
 
@@ -361,7 +376,7 @@ export function MemoComposer({
         file: prepared.file,
         thumbnail: prepared.thumbnail,
         metadata: prepared.metadata,
-        memoId: memo?.id ?? null,
+        memoId: null,
         motionGroupId: motion?.groupId ?? null,
         motionRole: motion?.role ?? null,
       }, controller.signal)
@@ -371,6 +386,7 @@ export function MemoComposer({
         return false
       }
       if (motion?.role !== 'video') appendSnippet(attachmentMarkdown(uploaded))
+      newAttachmentIdsRef.current.add(uploaded.id)
       attachmentIdsRef.current = [...attachmentIdsRef.current, uploaded.id]
       setAttachmentIds((current) => [...current, uploaded.id])
       setAttachmentItems((current) => [...current, { id: uploaded.id, filename: uploaded.filename, mime: uploaded.mime }])
@@ -467,6 +483,7 @@ export function MemoComposer({
 
   const removeAttachment = (id: string): void => {
     const item = attachmentItems.find((entry) => entry.id === id)
+    const uploadedThisSession = newAttachmentIdsRef.current.delete(id)
     attachmentIdsRef.current = attachmentIdsRef.current.filter((entry) => entry !== id)
     setAttachmentIds(attachmentIdsRef.current)
     setAttachmentItems((current) => current.filter((entry) => entry.id !== id))
@@ -474,7 +491,7 @@ export function MemoComposer({
       const markdown = attachmentMarkdown({ ...item, url: `${MEMOS_API_PREFIX}/files/${encodeURIComponent(id)}` })
       setText((current) => current.split(markdown).join('').replace(/\n{3,}/g, '\n\n'))
     }
-    if (editing) {
+    if (editing && !uploadedThisSession) {
       removedAttachmentIdsRef.current = [...new Set([...removedAttachmentIdsRef.current, id])]
     } else {
       void memosApi.attachments.delete(id).catch((error: unknown) => {
@@ -487,6 +504,9 @@ export function MemoComposer({
     for (const controller of uploadControllersRef.current) controller.abort()
     uploadControllersRef.current.clear()
     if (mountedRef.current) setUploadTasks([])
+    const leftover = [...newAttachmentIdsRef.current]
+    newAttachmentIdsRef.current.clear()
+    if (leftover.length > 0) void discardComposerAttachments(leftover)
     onCancel?.()
   }
 
@@ -606,6 +626,7 @@ export function MemoComposer({
       return
     }
     revRef.current = saved.rev
+    newAttachmentIdsRef.current.clear()
     if (editing && removedAttachmentIdsRef.current.length > 0) {
       const removed = removedAttachmentIdsRef.current
       removedAttachmentIdsRef.current = []
@@ -787,7 +808,7 @@ export function MemoComposer({
               </span>
               {task.status === 'error' ? (
                 <>
-                  <span className="text-[length:var(--text-10-5)] text-[var(--danger)]">{task.error}</span>
+                  <span className="text-[length:var(--text-11)] text-[var(--danger)]">{task.error}</span>
                   <Button size="sm" variant="ghost" className="h-7 px-1.5" onClick={() => retryUpload(task)}>
                     {t('memos.common.retry')}
                   </Button>
@@ -858,7 +879,7 @@ export function MemoComposer({
             <option value={space}>{t('memos.composer.space_unknown')}</option>
           ) : null}
         </Select>
-        <span className="inline-flex min-w-0 items-center gap-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+        <span className="inline-flex min-w-0 items-center gap-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
           <time dateTime={new Date(createdAt * 1000).toISOString()} className="truncate">
             {fullTime(createdAt * 1000)}
           </time>
@@ -874,7 +895,7 @@ export function MemoComposer({
         {timeOpen ? (
           <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <span className="w-full shrink-0 text-[length:var(--text-10-5)] text-[var(--text-quaternary)] sm:w-20">
+              <span className="w-full shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)] sm:w-20">
                 {t('memos.composer.created_at')}
               </span>
               <DatePicker
@@ -892,7 +913,7 @@ export function MemoComposer({
               </span>
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <span className="w-full shrink-0 text-[length:var(--text-10-5)] text-[var(--text-quaternary)] sm:w-20">
+              <span className="w-full shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)] sm:w-20">
                 {t('memos.composer.updated_at')}
               </span>
               <DatePicker
@@ -1000,7 +1021,7 @@ export function MemoComposer({
         </div>
       </div>
       {location ? (
-        <div className="mt-1 flex min-w-0 items-center gap-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+        <div className="mt-1 flex min-w-0 items-center gap-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
           <MapPin size={11} aria-hidden="true" />
           <span className="min-w-0 truncate">{memoPlaceLabel(location)}</span>
           <TooltipIconButton label={t('memos.composer.location_clear')} size="xs" onClick={() => setLocation(null)}>
@@ -1022,11 +1043,11 @@ export function MemoComposer({
         }}
       />
       {disabledReason ? (
-        <p id={reasonId} className="mt-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+        <p id={reasonId} className="mt-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
           {disabledReason}
         </p>
       ) : (
-        <p className="mt-1 hidden text-[length:var(--text-10-5)] text-[var(--text-quaternary)] sm:block">
+        <p className="mt-1 hidden text-[length:var(--text-11)] text-[var(--text-quaternary)] sm:block">
           {t('memos.composer.hint')}
         </p>
       )}

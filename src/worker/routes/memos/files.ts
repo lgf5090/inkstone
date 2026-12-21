@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import type { AppBindings } from '../../env'
 import {
   hasAttachmentStorage,
@@ -8,6 +8,8 @@ import {
 } from '../../attachments'
 import { ApiError } from '../../lib/errors'
 import { isValidId } from '../../lib/id'
+import { requestClientIp } from '../../lib/request'
+import { assertAttemptBudget, consumeAttemptBudget } from '../../lib/throttle'
 import { isProtectedReadable, isPubliclyReadable } from '../../memos/access'
 import {
   memoAttachmentForFile,
@@ -17,8 +19,12 @@ import {
 } from '../../memos/attachments'
 import { verifyMemoFileGrant } from '../../memos/file-grants'
 import { isMemoInlineSafe } from '../../memos/media'
+import { findToken } from '../../memos/pat'
+import { memoPatFromAuthorization } from '../../memos/tokens'
 
 const FILE_GRANT_MAX_CHARS = 128
+const ANONYMOUS_FILE_IP_BUDGET = { maxAttempts: 120, windowMs: 60_000 }
+const MEMO_FILE_CSP = "default-src 'none'; sandbox"
 const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
@@ -41,10 +47,11 @@ memoFileRoutes.get('/:id', async (c) => {
   const row = await memoAttachmentForFile(c.env.DB, id)
   if (!row) throw notFound()
 
-  const viewerId = c.get('userId') || null
+  const viewerId = c.get('userId') || await patViewerId(c.env.DB, c.req.header('Authorization'))
   const grantToken = c.req.query('grant')
   const access = await fileAccessForRow(c.env.DB, row, viewerId, grantToken)
   if (!access) throw notFound()
+  if (access !== 'owner') await throttleAnonymousFileRead(c)
 
   const wantsMotion = c.req.query('motion') === '1'
   const wantsThumb = c.req.query('thumb') === '1'
@@ -86,6 +93,7 @@ memoFileRoutes.get('/:id', async (c) => {
     'Cache-Control': cacheControl,
     'ETag': etag,
     'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': MEMO_FILE_CSP,
   })
   if (variant !== 'thumb') headers.set('Accept-Ranges', 'bytes')
 
@@ -138,6 +146,21 @@ memoFileRoutes.get('/:id', async (c) => {
   if (objectSize !== null) headers.set('Content-Length', String(objectSize))
   return new Response(object.body as BodyInit, { headers })
 })
+
+async function throttleAnonymousFileRead(c: Context<AppBindings>): Promise<void> {
+  const ip = requestClientIp(c)
+  await assertAttemptBudget(() => consumeAttemptBudget(c.env.DB, [{
+    key: `memos-file:ip:${ip}`,
+    ...ANONYMOUS_FILE_IP_BUDGET,
+  }]), 'Too many memo file requests')
+}
+
+async function patViewerId(db: D1Database, authorization: string | undefined): Promise<string | null> {
+  const token = memoPatFromAuthorization(authorization)
+  if (!token) return null
+  const owner = await findToken(db, token)
+  return owner?.userId ?? null
+}
 
 async function fileAccessForRow(
   db: D1Database,

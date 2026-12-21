@@ -57,18 +57,15 @@ export function ViewsSection({ search, onNavigate }: ViewsSectionProps): ReactEl
         </div>
       ) : null}
       {views.status === 'ready' && items.length === 0 ? (
-        <div className="mx-2 mt-1 rounded-[var(--r-md)] border border-dashed border-[var(--border-default)] px-2 py-2">
-          <p className="text-[length:var(--text-11)] font-medium text-[var(--text-secondary)]">
-            {t('memos.sidebar.views_empty')}
-          </p>
-          <p className="mt-0.5 text-[length:var(--text-10-5)] leading-relaxed text-[var(--text-quaternary)]">
-            {t('memos.sidebar.views_empty_hint')}
+        <div className="mx-2 mt-1 flex items-center gap-1">
+          <p className="min-w-0 flex-1 text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">
+            {t('memos.sidebar.views_empty')} {t('memos.sidebar.views_empty_hint')}
           </p>
           <Button
             size="sm"
-            variant="secondary"
+            variant="ghost"
             icon={<Plus size={12} />}
-            className="mt-1.5 h-7 px-2"
+            className="h-7 shrink-0 px-1.5"
             onClick={() => navigateMemoUrl(VIEWS_PAGE_PATH, '')}
           >
             {t('memos.sidebar.views_create')}

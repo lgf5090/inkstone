@@ -92,6 +92,15 @@ async function flush(): Promise<void> {
   })
 }
 
+async function chooseFiles(input: HTMLInputElement, files: File[]): Promise<void> {
+  Object.defineProperty(input, 'files', { configurable: true, value: files })
+  act(() => {
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await flush()
+  await flush()
+}
+
 function buttonNamed(text: string): HTMLButtonElement {
   const found = [...document.querySelectorAll<HTMLButtonElement>('button')]
     .find((button) => button.textContent?.trim() === text)
@@ -182,6 +191,67 @@ describe('the memo composer times', () => {
     expect(actions?.classList.contains('sm:w-auto')).toBe(true)
     expect(actions?.contains(buttonNamed(t('memos.composer.save')))).toBe(true)
     expect(buttonNamed(t('memos.composer.save')).classList.contains('h-11')).toBe(true)
+  })
+
+  it('uploads edit-mode attachments unbound and discards them on cancel', async () => {
+    const existing = attachment('a'.repeat(26), 'first.txt')
+    const uploaded = attachment('c'.repeat(26), 'new.txt')
+    api.attachments.upload.mockResolvedValue(uploaded)
+    api.attachments.batchDelete.mockResolvedValue({ deleted: 1, freedBytes: 4 })
+    const onCancel = vi.fn()
+    view = renderElement(createElement(MemoComposer, { memo: memo({ attachments: [existing] }), onCancel }))
+    await flush()
+
+    const input = view.container.querySelector<HTMLInputElement>('input[type="file"]')!
+    await chooseFiles(input, [new File(['data'], 'new.txt', { type: 'text/plain' })])
+    expect(api.attachments.upload).toHaveBeenCalledWith(
+      expect.objectContaining({ memoId: null }),
+      expect.anything(),
+    )
+
+    click(buttonNamed(t('memos.composer.cancel')))
+    await flush()
+    expect(api.attachments.batchDelete).toHaveBeenCalledWith([uploaded.id])
+    expect(onCancel).toHaveBeenCalled()
+    expect(api.patch).not.toHaveBeenCalled()
+  })
+
+  it('binds edit-mode uploads on save and skips discard afterwards', async () => {
+    const existing = attachment('a'.repeat(26), 'first.txt')
+    const uploaded = attachment('c'.repeat(26), 'new.txt')
+    api.attachments.upload.mockResolvedValue(uploaded)
+    api.patch.mockResolvedValue(memo({ attachments: [existing, uploaded] }))
+    view = renderElement(createElement(MemoComposer, { memo: memo({ attachments: [existing] }) }))
+    await flush()
+
+    const input = view.container.querySelector<HTMLInputElement>('input[type="file"]')!
+    await chooseFiles(input, [new File(['data'], 'new.txt', { type: 'text/plain' })])
+    click(buttonNamed(t('memos.composer.save')))
+    await flush()
+    expect(api.patch).toHaveBeenCalledWith('memo-1', expect.objectContaining({ attachmentIds: [existing.id, uploaded.id] }))
+
+    act(() => { view?.unmount() })
+    view = null
+    await flush()
+    expect(api.attachments.batchDelete).not.toHaveBeenCalled()
+  })
+
+  it('deletes a freshly uploaded edit-mode attachment as soon as it is removed', async () => {
+    const uploaded = attachment('c'.repeat(26), 'new.txt')
+    api.attachments.upload.mockResolvedValue(uploaded)
+    view = renderElement(createElement(MemoComposer, { memo: memo() }))
+    await flush()
+
+    const input = view.container.querySelector<HTMLInputElement>('input[type="file"]')!
+    await chooseFiles(input, [new File(['data'], 'new.txt', { type: 'text/plain' })])
+    click(buttonLabelled(view.container, t('memos.composer.attachment_remove')))
+    await flush()
+    expect(api.attachments.delete).toHaveBeenCalledWith(uploaded.id)
+
+    act(() => { view?.unmount() })
+    view = null
+    await flush()
+    expect(api.attachments.batchDelete).not.toHaveBeenCalled()
   })
 
   it('uses the configured default visibility for a new memo', async () => {

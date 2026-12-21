@@ -359,7 +359,7 @@ export function MemoCalendarPage({ onOpenMemo }: MemoCalendarPageProps): ReactEl
                     <div
                       key={`${label}-${index}`}
                       role="columnheader"
-                      className="flex items-center justify-center text-[length:var(--text-9)] font-medium text-[var(--text-quaternary)]"
+                      className="flex items-center justify-center text-[length:var(--text-11)] font-medium text-[var(--text-quaternary)]"
                     >
                       {label}
                     </div>
@@ -396,7 +396,7 @@ export function MemoCalendarPage({ onOpenMemo }: MemoCalendarPageProps): ReactEl
                             title={label}
                             onClick={() => selectCell(cell)}
                             className={cn(
-                              'flex aspect-square w-full min-w-0 flex-col items-center justify-center rounded-[var(--r-sm)] text-[length:var(--text-9-5)] leading-none transition-colors',
+                              'flex aspect-square w-full min-w-0 flex-col items-center justify-center rounded-[var(--r-sm)] text-[length:var(--text-11)] leading-none transition-colors',
                               'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]',
                               cell.inMonth
                                 ? 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
@@ -409,7 +409,7 @@ export function MemoCalendarPage({ onOpenMemo }: MemoCalendarPageProps): ReactEl
                           >
                             <span className="tabular">{cell.day}</span>
                             {count > 0 ? (
-                              <span aria-hidden="true" className="text-[length:var(--text-8-5)] tabular">
+                              <span aria-hidden="true" className="text-[length:var(--text-11)] tabular">
                                 {count}
                               </span>
                             ) : null}
@@ -423,7 +423,7 @@ export function MemoCalendarPage({ onOpenMemo }: MemoCalendarPageProps): ReactEl
               </div>
               <div
                 aria-hidden="true"
-                className="mt-2 flex items-center justify-end gap-1 text-[length:var(--text-9)] text-[var(--text-quaternary)]"
+                className="mt-2 flex items-center justify-end gap-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]"
               >
                 <span>{t('memos.calendar.heat_less')}</span>
                 {[0, 1, 2, 3, 4].map((level) => (
@@ -525,7 +525,7 @@ export function MemoCalendarPage({ onOpenMemo }: MemoCalendarPageProps): ReactEl
                           <time
                             dateTime={new Date(memo.createdAt * 1000).toISOString()}
                             title={fullTime(memo.createdAt * 1000)}
-                            className="w-[var(--sp-12)] shrink-0 pt-0.5 text-[length:var(--text-10-5)] tabular text-[var(--text-quaternary)]"
+                            className="w-[var(--sp-12)] shrink-0 pt-0.5 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)]"
                           >
                             {time}
                           </time>

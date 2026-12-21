@@ -247,22 +247,49 @@ export async function getMemoPreferences(
   return defaultPreferences()
 }
 
+function normalizePreferencesPatch(patch: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const merged = mergePreferences(defaultPreferences(), patch)
+  const normalized: Record<string, unknown> = {}
+  for (const key of Object.keys(patch)) {
+    if (patch[key] === undefined) continue
+    normalized[key] = merged[key as keyof MemoPreferences]
+  }
+  return normalized
+}
+
 export async function patchMemoPreferences(
   db: D1Database,
   userId: string,
   patch: MemoPreferencesPatch,
 ): Promise<MemoPreferences> {
   if (!isRecord(patch)) throw ApiError.badRequest('Preferences must be a JSON object')
-  const current = await getMemoPreferences(db, userId)
-  const next = mergePreferences(current, patch)
+  const normalized = normalizePreferencesPatch(patch)
   const now = Math.floor(Date.now() / 1000)
-  await db
+  const defaultsJson = JSON.stringify(defaultPreferences())
+  const row = await db
     .prepare(
       `INSERT INTO memos_preferences (user_id, json, updated_at)
-       VALUES (?1, ?2, ?3)
-       ON CONFLICT(user_id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at`,
+       VALUES (?1, json_patch(?2, ?3), ?4)
+       ON CONFLICT(user_id) DO UPDATE SET
+         json = json_patch(
+           CASE
+             WHEN json_valid(memos_preferences.json) THEN
+               CASE WHEN json_type(memos_preferences.json) = 'object' THEN memos_preferences.json ELSE ?2 END
+             ELSE ?2
+           END,
+           ?3
+         ),
+         updated_at = excluded.updated_at
+       RETURNING json`,
     )
-    .bind(userId, JSON.stringify(next), now)
+    .bind(userId, defaultsJson, JSON.stringify(normalized), now)
+    .first<{ json: string }>()
+  const stored = row ? parseStoredPreferences(row.json) : null
+  if (stored) return stored
+  const fallback = mergePreferences(defaultPreferences(), normalized)
+  await db
+    .prepare('UPDATE memos_preferences SET json = ?2, updated_at = ?3 WHERE user_id = ?1')
+    .bind(userId, JSON.stringify(fallback), now)
     .run()
-  return next
+  return fallback
 }

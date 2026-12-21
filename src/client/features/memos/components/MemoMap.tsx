@@ -32,7 +32,7 @@ const MAP_CLUSTER_CLASS = [
 ].join(' ')
 const MAP_BADGE_CLASS = [
   'absolute -right-1 -top-1 inline-flex min-w-[var(--memo-pin-badge-min)] items-center justify-center rounded-full',
-  'border border-[var(--border-default)] bg-[var(--bg-surface)] px-1 text-[length:var(--text-10)]',
+  'border border-[var(--border-default)] bg-[var(--bg-surface)] px-1 text-[length:var(--text-11)]',
   'font-semibold tabular text-[var(--text-primary)] shadow-[var(--shadow-sm)]',
 ].join(' ')
 

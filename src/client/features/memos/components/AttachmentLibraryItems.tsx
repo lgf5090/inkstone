@@ -42,7 +42,7 @@ function SourceMemoLink({ attachment, onOpen }: {
       href={`${MEMOS_APP_PATH}/m/${encodeURIComponent(memo.id)}`}
       onClick={onClick}
       title={label}
-      className="inline-flex min-h-10 max-w-full min-w-0 items-center gap-1 rounded-[var(--r-xs)] text-[length:var(--text-10-5)] text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] md:min-h-0"
+      className="inline-flex min-h-10 max-w-full min-w-0 items-center gap-1 rounded-[var(--r-xs)] text-[length:var(--text-11)] text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] md:min-h-0"
     >
       <Paperclip size={10} aria-hidden="true" className="shrink-0" />
       <span className="truncate">{label}</span>
@@ -124,7 +124,7 @@ export function LibraryMediaTile({ attachment, busy, onOpenImage, onDelete, onOp
             <Trash2 size={12} />
           </TooltipIconButton>
         </div>
-        <p className="text-[length:var(--text-10-5)] tabular text-[var(--text-quaternary)]">
+        <p className="text-[length:var(--text-11)] tabular text-[var(--text-quaternary)]">
           {formatBytes(attachment.size)}
           <span aria-hidden="true"> · </span>
           <time dateTime={isoTime(attachment.createdAt)}>{formatDate(attachment.createdAt * 1000)}</time>

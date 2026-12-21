@@ -383,7 +383,7 @@ export function MemosApp(): ReactElement {
         ) : null}
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
           {outboxCount > 0 ? (
-            <span role="status" className="rounded-full bg-[var(--warning-soft)] px-2 py-0.5 text-[length:var(--text-10-5)] text-[var(--warning)]">
+            <span role="status" className="rounded-full bg-[var(--warning-soft)] px-2 py-0.5 text-[length:var(--text-11)] text-[var(--warning)]">
               {t('memos.outbox.pending', { count: outboxCount })}
             </span>
           ) : null}

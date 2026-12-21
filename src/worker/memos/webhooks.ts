@@ -417,14 +417,25 @@ export async function retryMemoWebhookDelivery(
   return meta.changes > 0
 }
 
-/** Deliver one memo activity to every webhook the account owns. */
-export async function dispatchMemoWebhookEvent(
+export interface MemoWebhookEvent {
+  activityType: MemoWebhookActivityType
+  memo: Memo
+}
+
+// A batch route can emit dozens of activities at once. Draining every delivery inline would spend
+// three D1 queries per delivery and hit the request budget, so only a few are attempted here and the
+// scheduled drain picks up the rest.
+const MEMO_WEBHOOK_INLINE_DRAIN_LIMIT = 4
+const MEMO_WEBHOOK_INSERT_CHUNK = 80
+
+/** Deliver memo activities to every webhook the account owns in as few D1 queries as possible. */
+export async function dispatchMemoWebhookEvents(
   env: Env,
   userId: string,
-  activityType: MemoWebhookActivityType,
-  memo: Memo,
+  events: readonly MemoWebhookEvent[],
   origin: string,
 ): Promise<void> {
+  if (!events.length) return
   try {
     const rows = await listWebhookRows(env.DB, userId)
     if (!rows.length) return
@@ -433,26 +444,58 @@ export async function dispatchMemoWebhookEvent(
       console.warn(`[inkstone] Memo webhooks for user ${userId} were skipped: the account is gone`)
       return
     }
-    const payload: MemoWebhookPayload = {
-      url: memoPageUrl(origin, memo.id),
-      activityType,
-      creator: publicUser(user),
-      memo,
-    }
-    const body = JSON.stringify(payload)
+    const creator = publicUser(user)
     const now = nowSeconds()
-    const statements = rows.map((row) => {
-      const id = newId()
-      return env.DB.prepare(
-        `INSERT INTO memos_webhook_deliveries
-           (id, user_id, webhook_id, activity_type, payload, message_id, attempts,
-            next_attempt_at, status, last_error, claim_token, lease_until, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, 'pending', '', '', 0, ?7)`,
-      ).bind(id, userId, row.id, activityType, body, `msg_${toBase64Url(crypto.getRandomValues(new Uint8Array(MESSAGE_ID_BYTES)))}`, now)
-    })
-    await env.DB.batch(statements)
-    await drainMemoWebhookDeliveries(env.DB, env, now, rows.length)
+    const statements: D1PreparedStatement[] = []
+    for (const event of events) {
+      const payload: MemoWebhookPayload = {
+        url: memoPageUrl(origin, event.memo.id),
+        activityType: event.activityType,
+        creator,
+        memo: event.memo,
+      }
+      const body = JSON.stringify(payload)
+      for (const row of rows) {
+        statements.push(
+          env.DB.prepare(
+            `INSERT INTO memos_webhook_deliveries
+               (id, user_id, webhook_id, activity_type, payload, message_id, attempts,
+                next_attempt_at, status, last_error, claim_token, lease_until, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, 'pending', '', '', 0, ?7)`,
+          ).bind(
+            newId(),
+            userId,
+            row.id,
+            event.activityType,
+            body,
+            `msg_${toBase64Url(crypto.getRandomValues(new Uint8Array(MESSAGE_ID_BYTES)))}`,
+            now,
+          ),
+        )
+      }
+    }
+    for (let offset = 0; offset < statements.length; offset += MEMO_WEBHOOK_INSERT_CHUNK) {
+      await env.DB.batch(statements.slice(offset, offset + MEMO_WEBHOOK_INSERT_CHUNK))
+    }
+    const deliveryCount = rows.length * events.length
+    await drainMemoWebhookDeliveries(
+      env.DB,
+      env,
+      now,
+      Math.min(deliveryCount, MEMO_WEBHOOK_INLINE_DRAIN_LIMIT),
+    )
   } catch (error) {
     console.warn(`[inkstone] Memo webhooks for user ${userId} could not be dispatched:`, error)
   }
+}
+
+/** Deliver one memo activity to every webhook the account owns. */
+export async function dispatchMemoWebhookEvent(
+  env: Env,
+  userId: string,
+  activityType: MemoWebhookActivityType,
+  memo: Memo,
+  origin: string,
+): Promise<void> {
+  await dispatchMemoWebhookEvents(env, userId, [{ activityType, memo }], origin)
 }

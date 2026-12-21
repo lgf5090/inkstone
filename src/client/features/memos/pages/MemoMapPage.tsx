@@ -78,7 +78,7 @@ function MemoMapEntry({ memo, onOpen }: MemoMapEntryProps): ReactElement | null 
           </span>
         </span>
         <span className="truncate text-[length:var(--text-11-5)] text-[var(--text-secondary)]">{title}</span>
-        <span className="tabular text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+        <span className="tabular text-[length:var(--text-11)] text-[var(--text-quaternary)]">
           <span className="sr-only">{t('memos.map.coordinates_label')}: </span>
           {coordinateLabel(location.latitude, location.longitude)}
         </span>
@@ -282,7 +282,7 @@ export function MemoMapPage({ onOpenMemo }: MemoMapPageProps): ReactElement {
                     <h3 className="text-[length:var(--text-12)] font-semibold text-[var(--text-primary)]">
                       {t('memos.map.selected_location')}
                     </h3>
-                    <p className="tabular text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+                    <p className="tabular text-[length:var(--text-11)] text-[var(--text-quaternary)]">
                       {coordinateLabel(selection.latitude, selection.longitude)}
                     </p>
                   </div>

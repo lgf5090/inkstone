@@ -86,10 +86,6 @@ export class MemoD1Budget {
         this.chargeQuery()
         return inner.exec(sql)
       },
-      withSession: (constraintOrBookmark?: string | D1SessionConstraint) => {
-        this.chargeQuery()
-        return inner.withSession(constraintOrBookmark)
-      },
       dump: async () => {
         this.chargeQuery()
         return inner.dump()

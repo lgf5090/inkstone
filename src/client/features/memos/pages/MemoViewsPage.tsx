@@ -265,7 +265,7 @@ function ViewHelp({ onPick }: { onPick: (filter: string) => void }): ReactElemen
         <div className="mt-2.5 space-y-3">
           {FILTER_EXAMPLE_GROUPS.map((group) => (
             <div key={group.key}>
-              <p className="text-[length:var(--text-10-5)] font-semibold uppercase tracking-[0.06em] text-[var(--text-quaternary)]">
+              <p className="text-[length:var(--text-11)] font-semibold uppercase tracking-[0.06em] text-[var(--text-quaternary)]">
                 {t(group.key)}
               </p>
               <ul className="mt-1 space-y-1">
@@ -277,7 +277,7 @@ function ViewHelp({ onPick }: { onPick: (filter: string) => void }): ReactElemen
                       onClick={() => onPick(expression)}
                       className={cn(
                         'block w-full rounded-[var(--r-sm)] bg-[var(--bg-inset)] px-2 py-1 text-left',
-                        'font-mono text-[length:var(--text-10-5)] leading-relaxed text-[var(--text-secondary)]',
+                        'font-mono text-[length:var(--text-11)] leading-relaxed text-[var(--text-secondary)]',
                         'transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)]',
                         'hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
                         'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
@@ -295,10 +295,10 @@ function ViewHelp({ onPick }: { onPick: (filter: string) => void }): ReactElemen
           <summary className="cursor-pointer text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)]">
             {t('memos.views.fields_title')}
           </summary>
-          <p className="mt-1.5 text-[length:var(--text-10-5)] leading-relaxed text-[var(--text-quaternary)]">
+          <p className="mt-1.5 text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">
             {t('memos.views.fields_description')}
           </p>
-          <p className="mt-1.5 text-[length:var(--text-10-5)] leading-relaxed text-[var(--text-quaternary)]">
+          <p className="mt-1.5 text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">
             {t('memos.views.functions_description')}
           </p>
         </details>
@@ -482,10 +482,10 @@ function ViewEditor({ view, initialFilter, onClose }: ViewEditorProps): ReactEle
             </p>
             {validation.position !== null ? (
               <>
-                <p className="mt-0.5 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">
+                <p className="mt-0.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                   {t('memos.views.validation_position', { position: validation.position + 1 })}
                 </p>
-                <pre aria-hidden="true" className="mt-1 overflow-x-auto font-mono text-[length:var(--text-10-5)] leading-relaxed text-[var(--text-secondary)]">
+                <pre aria-hidden="true" className="mt-1 overflow-x-auto font-mono text-[length:var(--text-11)] leading-relaxed text-[var(--text-secondary)]">
                   {caretPreview(filter, validation.position)}
                 </pre>
               </>

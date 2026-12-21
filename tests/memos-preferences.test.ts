@@ -116,6 +116,32 @@ describe('memo preferences store', () => {
     expect(patched.reactions).toEqual(['🔥'])
   })
 
+  it('keeps concurrent partial patches instead of losing one', async () => {
+    await Promise.all([
+      patchMemoPreferences(db, OWNER, { defaultVisibility: 'public' }),
+      patchMemoPreferences(db, OWNER, { reactions: ['🔥'], relockOnNavigate: true }),
+    ])
+    await expect(getMemoPreferences(db, OWNER)).resolves.toEqual({
+      ...MEMO_PREFERENCES_DEFAULTS,
+      defaultVisibility: 'public',
+      reactions: ['🔥'],
+      relockOnNavigate: true,
+    })
+  })
+
+  it('heals corrupt stored JSON and invalid stored fields while applying a patch', async () => {
+    insertStoredPreferences('{not json')
+    await expect(patchMemoPreferences(db, OWNER, { defaultVisibility: 'public' })).resolves.toEqual({
+      ...MEMO_PREFERENCES_DEFAULTS,
+      defaultVisibility: 'public',
+    })
+    sqlite.prepare('UPDATE memos_preferences SET json = ? WHERE user_id = ?')
+      .run(JSON.stringify({ defaultVisibility: 'everyone' }), OWNER)
+    const patched = await patchMemoPreferences(db, OWNER, { reactions: ['🔥'] })
+    expect(patched).toEqual({ ...MEMO_PREFERENCES_DEFAULTS, reactions: ['🔥'] })
+    expect(JSON.parse(storedPreferences()!.json)).toEqual(patched)
+  })
+
   it('round-trips tag rules', async () => {
     const tagRules: MemoTagRule[] = [
       rule({ pattern: 'work', backgroundColor: '#abc', blurContent: true }),

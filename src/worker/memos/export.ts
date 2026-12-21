@@ -96,7 +96,7 @@ interface SpaceRow {
 }
 
 const MEMO_COLUMNS = `id, space_id, parent_id, content, content_cipher, visibility, state, pinned, has_location,
-  location_placeholder, latitude, longitude, encrypted, content_cipher, source, word_count, created_at, updated_at`
+  location_placeholder, latitude, longitude, encrypted, source, word_count, created_at, updated_at`
 
 const ATTACHMENT_COLUMNS = `a.id, a.user_id, a.memo_id, a.filename, a.mime, a.size, a.storage,
   a.storage_key, a.width, a.height, a.thumbnail_key, a.media_metadata, a.motion_group_id,
@@ -390,6 +390,7 @@ export async function buildMemoExport(
     stream: new ReadableStream<Uint8Array>({
       start(controller) {
         for (const chunk of chunks) controller.enqueue(chunk)
+        chunks.length = 0
         controller.close()
       },
     }),

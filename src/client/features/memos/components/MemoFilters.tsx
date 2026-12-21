@@ -181,7 +181,6 @@ export function MemoFilters({
           label={t('memos.feed.quick_find')}
           tooltipSide="bottom"
           size="sm"
-          className="size-9 md:size-7"
           aria-haspopup="dialog"
           aria-expanded={quickFindOpen}
           onClick={() => setQuickFindOpen(true)}

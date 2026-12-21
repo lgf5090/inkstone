@@ -47,7 +47,7 @@ export function SidebarLink({
       <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center opacity-85">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {count !== null && count !== undefined ? (
-        <span className="shrink-0 text-[length:var(--text-10-5)] tabular text-[var(--text-quaternary)]">{count}</span>
+        <span className="shrink-0 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)]">{count}</span>
       ) : null}
     </a>
   )

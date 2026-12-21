@@ -337,8 +337,10 @@ export async function listMemos(
     where.push('i.space_id = ?')
   }
   if (options.parentId === undefined) {
-    if (options.commentsOnly) where.push('i.parent_id IS NOT NULL')
-    else where.push('i.parent_id IS NULL')
+    if (options.commentsOnly) {
+      where.push('i.parent_id IS NOT NULL')
+      where.push('NOT EXISTS (SELECT 1 FROM memos_items p WHERE p.id = i.parent_id AND p.encrypted = 1)')
+    } else where.push('i.parent_id IS NULL')
   } else {
     params.push(options.parentId)
     where.push('i.parent_id = ?')

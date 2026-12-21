@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { CheckSquare } from 'lucide-react'
 import type { Memo, MemoDisplayPreferences, MemoOrderDirection, MemoOrderField } from '@shared/memos/types'
 import { Button } from '../../../components/primitives'
 import { Input, Select } from '../../../components/form'
@@ -202,8 +203,14 @@ export function MemoFeedPage({
             />
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <Button size="sm" variant={selecting ? 'primary' : 'ghost'} onClick={() => { setSelecting((value) => !value); setSelected(new Set()); setBatchError(null) }}>
-              {t(selecting ? 'memos.batch.done_selecting' : 'memos.batch.select')}
+            <Button
+              size="sm"
+              variant={selecting ? 'primary' : 'secondary'}
+              icon={<CheckSquare size={13} />}
+              aria-pressed={selecting}
+              onClick={() => { setSelecting((value) => !value); setSelected(new Set()); setBatchError(null) }}
+            >
+              {t(selecting ? 'memos.batch.done_selecting' : 'memos.batch.select_button')}
             </Button>
             {selecting ? (
               <span role="status" className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
@@ -340,6 +347,7 @@ export function MemoFeedPage({
                     && preferences.preferences.enableLinkPreview
                   }
                   doubleClickEdit={preferences.preferences.enableDoubleClickEdit}
+                  defaultVisibility={preferences.preferences.defaultVisibility}
                   highlight={highlightWords}
                   maskAutoLockMinutes={preferences.preferences.maskAutoLockMinutes}
                   selection={selecting ? { selected: selected.has(memo.id), onToggle: () => toggleSelected(memo.id) } : undefined}

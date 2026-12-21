@@ -438,7 +438,7 @@ export const MEMOS_TOOLS: ToolDefinition[] = [
         await dispatchMemoWebhookEvent(ctx.env, ctx.store.userId, 'memos.memo.deleted', memo, ctx.origin)
       }
       if (!deleted) throw new ToolError('Those memos no longer exist.')
-      if (objects.length) await deleteMemoObjects(ctx.env, objects)
+      if (objects.length) await deleteMemoObjects(ctx.env, objects, ctx.store.userId)
       return { deleted, ids }
     },
   },

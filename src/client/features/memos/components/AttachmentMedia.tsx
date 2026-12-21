@@ -110,7 +110,7 @@ export function AttachmentUnavailable({ attachment, message, className }: {
       <ImageOff size={14} aria-hidden="true" className="shrink-0 text-[var(--text-quaternary)]" />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[var(--text-secondary)]" title={attachment.filename}>{attachment.filename}</p>
-        <p className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{message}</p>
+        <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{message}</p>
       </div>
       <a
         href={attachment.url}
@@ -145,7 +145,7 @@ export function AttachmentImagePending({ className }: {
 
 export function AttachmentMotionBadge(): ReactElement {
   return (
-    <span className="pointer-events-none absolute bottom-1 left-1 inline-flex items-center gap-1 rounded-full bg-[var(--media-scrim)] px-1.5 py-0.5 text-[length:var(--text-10)] text-[var(--media-text-strong)]">
+    <span className="pointer-events-none absolute bottom-1 left-1 inline-flex items-center gap-1 rounded-full bg-[var(--media-scrim)] px-1.5 py-0.5 text-[length:var(--text-11)] text-[var(--media-text-strong)]">
       <Play size={9} aria-hidden="true" />
       {t('memos.media.live_photo')}
     </span>
@@ -426,13 +426,13 @@ export function AttachmentAudio({ attachment, action, caption, className }: {
       <div className="flex min-h-10 items-center gap-2 text-[length:var(--text-11-5)] text-[var(--text-secondary)] md:min-h-0">
         <Music size={13} aria-hidden="true" className="shrink-0 text-[var(--text-quaternary)]" />
         <span className="min-w-0 flex-1 truncate" title={attachment.filename}>{attachment.filename}</span>
-        <span className="shrink-0 text-[length:var(--text-10-5)] tabular text-[var(--text-quaternary)]">
+        <span className="shrink-0 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)]">
           {formatBytes(attachment.size)}
         </span>
         {action}
       </div>
       {caption ? (
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
           {caption}
         </div>
       ) : null}
@@ -511,7 +511,7 @@ export function AttachmentAudio({ attachment, action, caption, className }: {
             >
               {SKIP_SECONDS}
             </Button>
-            <span className="px-1 text-[length:var(--text-10-5)] tabular text-[var(--text-quaternary)]">
+            <span className="px-1 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)]">
               {currentLabel} / {durationLabel}
             </span>
             <Button
@@ -584,12 +584,12 @@ export function AttachmentDocument({ attachment, action, caption, className }: {
           {attachment.filename}
         </a>
         {caption ? (
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
             {caption}
           </div>
         ) : null}
       </div>
-      <span className="shrink-0 text-[length:var(--text-10-5)] tabular text-[var(--text-quaternary)]">
+      <span className="shrink-0 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)]">
         {formatBytes(attachment.size)}
       </span>
       <a

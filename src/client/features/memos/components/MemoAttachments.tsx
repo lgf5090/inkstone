@@ -104,7 +104,7 @@ function GalleryImage({ attachment, index, compact, multiple, onOpen }: {
       {caption.length > 0 ? (
         <figcaption
           title={caption.join(' · ')}
-          className="mt-1 truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]"
+          className="mt-1 truncate text-[length:var(--text-11)] text-[var(--text-quaternary)]"
         >
           {caption.join(' · ')}
         </figcaption>
@@ -126,7 +126,7 @@ function GalleryVideo({ attachment, compact, multiple }: {
         className={cn(multiple ? 'aspect-square object-contain' : compact ? 'max-h-56 object-contain' : 'max-h-[var(--memo-media-max-height)] object-contain')}
       />
       {caption.length > 0 ? (
-        <p title={caption.join(' · ')} className="mt-1 truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+        <p title={caption.join(' · ')} className="mt-1 truncate text-[length:var(--text-11)] text-[var(--text-quaternary)]">
           {caption.join(' · ')}
         </p>
       ) : null}
@@ -179,7 +179,7 @@ export function MemoAttachments({ attachments, compact = false, className }: Mem
       {audios.map((attachment) => <AttachmentAudio key={attachment.id} attachment={attachment} />)}
       {files.map((attachment) => <AttachmentDocument key={attachment.id} attachment={attachment} />)}
       {remaining > 0 ? (
-        <p className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+        <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">
           {t('memos.attachments.more', { count: remaining })}
         </p>
       ) : null}

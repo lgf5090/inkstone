@@ -1,6 +1,6 @@
 import { CLIENT_HEADER } from '@shared/constants'
 import { MEMOS_API_PREFIX } from '@shared/memos/constants'
-import { MEMO_EXPORT_MAX_TOTAL_BYTES } from '@shared/memos/export'
+import { MEMO_IMPORT_ARCHIVE_MAX_BYTES as SHARED_IMPORT_ARCHIVE_MAX_BYTES } from '@shared/memos/export'
 import type {
   MemoImportChunkResult,
   MemoImportCommitReport,
@@ -13,7 +13,7 @@ import { ApiError, CLIENT_ID, routeApiError } from '../../lib/api'
 import { getLocale, t } from '../../lib/i18n'
 import { memoRequest } from './api'
 
-export const MEMO_IMPORT_ARCHIVE_MAX_BYTES = MEMO_EXPORT_MAX_TOTAL_BYTES
+export const MEMO_IMPORT_ARCHIVE_MAX_BYTES = SHARED_IMPORT_ARCHIVE_MAX_BYTES
 
 const EXPORT_FALLBACK_FILENAME = 'memos-export.zip'
 

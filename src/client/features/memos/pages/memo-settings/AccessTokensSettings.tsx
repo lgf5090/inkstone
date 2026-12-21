@@ -240,7 +240,7 @@ export function AccessTokensSettings() {
                     </p>
                     <p className="mt-0.5 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
                       <span className="sr-only">{t('memos.settings.tokens_prefix')} </span>
-                      <code className="rounded-[var(--r-xs)] bg-[var(--bg-inset)] px-1 py-0.5 font-mono text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">
+                      <code className="rounded-[var(--r-xs)] bg-[var(--bg-inset)] px-1 py-0.5 font-mono text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                         {token.prefix}…
                       </code>
                     </p>
@@ -311,7 +311,7 @@ export function AccessTokensSettings() {
               <p className="text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)]">
                 {t('memos.settings.tokens_curl_hint')}
               </p>
-              <pre className="mt-1 overflow-x-auto rounded-[var(--r-sm)] bg-[var(--bg-inset)] p-2 font-mono text-[length:var(--text-10-5)] leading-relaxed text-[var(--text-secondary)]">
+              <pre className="mt-1 overflow-x-auto rounded-[var(--r-sm)] bg-[var(--bg-inset)] p-2 font-mono text-[length:var(--text-11)] leading-relaxed text-[var(--text-secondary)]">
                 <code>{curlExample}</code>
               </pre>
             </div>

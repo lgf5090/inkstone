@@ -264,6 +264,12 @@ describe('the webhook settings section', () => {
     await flush()
     expect(host.textContent).toContain(t('memos.settings.webhooks_url_invalid'))
     expect(client.create).not.toHaveBeenCalled()
+
+    setValue(labeledControl<HTMLInputElement>(t('memos.settings.webhooks_url_label')), 'http://example.com/hook')
+    submit(buttonNamed(t('memos.settings.webhooks_create')).closest('form')!)
+    await flush()
+    expect(host.textContent).toContain(t('memos.settings.webhooks_url_invalid'))
+    expect(client.create).not.toHaveBeenCalled()
   })
 
   it('surfaces the server reason when a webhook is refused', async () => {

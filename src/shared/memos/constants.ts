@@ -79,6 +79,7 @@ export const MEMO_AI_TRANSCRIBE_PER_HOUR = 20
 export const MEMO_TAG_RULE_MAX_LENGTH = 256
 export const MEMO_TAG_RULE_MAX_COUNT = 100
 export const MEMO_REACTIONS_MAX = 32
+export const MEMO_ATTACHMENT_IDS_MAX = 50
 
 export const MEMO_DISPLAY_DEFAULTS: MemoDisplayPreferences = {
   columns: 'auto',

@@ -8,13 +8,14 @@ import {
   createSpace,
   deleteSpace,
   listSpaces,
-  listSpaceRootMemoIds,
+  loadSpaceRootRows,
   patchSpace,
   type MemoSpaceDeleteMode,
   type MemoSpaceFields,
 } from '../../memos/spaces'
-import { MemosStore } from '../../memos/store'
-import { dispatchMemoWebhookEvent } from '../../memos/webhooks'
+import { hydrateMemos } from '../../memos/store/hydrate'
+import type { MemoWebhookEvent } from '../../memos/webhooks'
+import { scheduleMemoWebhookEvents } from './webhook-dispatch'
 
 function parseSpaceDeleteMode(value: string | undefined): MemoSpaceDeleteMode {
   if (value === undefined || value === '') return 'unfile'
@@ -47,24 +48,17 @@ memoSpaceRoutes.patch('/:id', async (c) => {
 memoSpaceRoutes.delete('/:id', async (c) => {
   const mode = parseSpaceDeleteMode(c.req.query('mode'))
   const userId = c.get('userId')
-  const store = new MemosStore(c.env.DB, userId)
-  const memoIds = await listSpaceRootMemoIds(c.env.DB, userId, c.req.param('id'))
-  const before = await Promise.all(memoIds.map((id) => store.get(id)))
-  const result = await deleteSpace(c.env.DB, userId, c.req.param('id'), mode)
+  const spaceId = c.req.param('id')
+  const now = Math.floor(Date.now() / 1000)
+  const rootRows = await loadSpaceRootRows(c.env.DB, userId, spaceId)
+  const before = await hydrateMemos(c.env.DB, userId, rootRows)
+  const result = await deleteSpace(c.env.DB, userId, spaceId, mode, now)
   if (!result.deleted) throw ApiError.notFound('Space not found')
   if (result.attachmentObjects.length) scheduleMemoObjectCleanup(c, result.attachmentObjects)
   const origin = new URL(c.req.url).origin
-  for (const [index, memo] of before.entries()) {
-    const current = mode === 'delete' ? memo : await store.get(memoIds[index]!)
-    if (!current) continue
-    const delivery = dispatchMemoWebhookEvent(
-      c.env,
-      userId,
-      mode === 'delete' ? 'memos.memo.deleted' : 'memos.memo.updated',
-      current,
-      origin,
-    )
-    try { c.executionCtx.waitUntil(delivery) } catch (error) { console.warn('[inkstone] Memo space webhook has no execution context', error); void delivery }
-  }
+  const events: MemoWebhookEvent[] = before.map((memo) => mode === 'delete'
+    ? { activityType: 'memos.memo.deleted', memo }
+    : { activityType: 'memos.memo.updated', memo: { ...memo, spaceId: null, updatedAt: Math.max(now, memo.updatedAt + 1) } })
+  scheduleMemoWebhookEvents(c, userId, events, origin)
   return c.json({ ok: true })
 })

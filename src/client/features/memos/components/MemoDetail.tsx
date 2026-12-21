@@ -205,7 +205,7 @@ export function MemoDetail({
           <Badge tone={VISIBILITY_TONES[memo.visibility]}>{t(VISIBILITY_KEYS[memo.visibility])}</Badge>
           {memo.source ? <Badge>{t(SOURCE_LABEL_KEYS[memo.source])}</Badge> : null}
           {!memo.encrypted && (memo.wordCount ?? 0) > 0 ? (
-            <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+            <span className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">
               {t('memos.card.word_count', { count: memo.wordCount })}
             </span>
           ) : null}
@@ -214,7 +214,7 @@ export function MemoDetail({
           ) : null}
           {spaceName ? <Badge>{spaceName}</Badge> : null}
           {memo.location ? (
-            <span className="inline-flex min-w-0 items-center gap-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+            <span className="inline-flex min-w-0 items-center gap-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
               <MapPin size={10} aria-hidden="true" />
               <span className="max-w-60 truncate">{memoPlaceLabel(memo.location)}</span>
             </span>
@@ -228,7 +228,7 @@ export function MemoDetail({
           </div>
         </header>
         {updatedMs !== createdMs ? (
-          <p className="mt-0.5 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+          <p className="mt-0.5 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
             {t('memos.card.updated_at', { time: fullTime(updatedMs) })}
           </p>
         ) : null}
@@ -332,6 +332,7 @@ export function MemoDetail({
             memoId={memo.id}
             initialCount={memo.commentCount}
             disabled={memo.state === 'archived'}
+            encrypted={memo.encrypted}
             onTagPress={onTagPress}
           />
         </div>

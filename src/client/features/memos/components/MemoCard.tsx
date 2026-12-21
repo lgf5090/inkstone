@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo, useRef, type MouseEvent, type ReactElement } from 'react'
 import { ExternalLink, Lock, MessageCircle, MapPin, Pin } from 'lucide-react'
-import { MEMOS_APP_PATH } from '@shared/memos/constants'
+import { MEMO_DEFAULT_VISIBILITY, MEMOS_APP_PATH } from '@shared/memos/constants'
 import { scanMemoTags } from '@shared/memos/markdown'
 import type { Memo, MemoOrderField, MemoSource, MemoTagRule, MemoVisibility } from '@shared/memos/types'
 import { Badge } from '../../../components/primitives'
@@ -57,6 +57,7 @@ export interface MemoCardProps {
   reactionOptions?: readonly string[]
   enableLinkPreview?: boolean
   doubleClickEdit?: boolean
+  defaultVisibility?: MemoVisibility
   highlight?: readonly string[]
   maskAutoLockMinutes?: number
   selection?: { selected: boolean; onToggle: () => void }
@@ -77,6 +78,7 @@ export function MemoCard({
   reactionOptions,
   enableLinkPreview = true,
   doubleClickEdit = false,
+  defaultVisibility = MEMO_DEFAULT_VISIBILITY,
   highlight,
   maskAutoLockMinutes = 30,
   selection,
@@ -207,7 +209,9 @@ export function MemoCard({
           <Checkbox
             checked={selection.selected}
             onChange={selection.onToggle}
-            ariaLabel={t('memos.batch.select', { id: memo.id })}
+            ariaLabel={t('memos.batch.select', {
+              title: memo.title.trim() || memo.snippet.trim() || memo.id.slice(0, 6),
+            })}
           />
         ) : null}
         <a
@@ -225,7 +229,9 @@ export function MemoCard({
           </span>
         ) : null}
         {isNew ? <Badge tone="accent">{t('memos.card.new')}</Badge> : null}
-        <Badge tone={VISIBILITY_TONES[memo.visibility]}>{t(VISIBILITY_KEYS[memo.visibility])}</Badge>
+        {memo.visibility !== defaultVisibility ? (
+          <Badge tone={VISIBILITY_TONES[memo.visibility]}>{t(VISIBILITY_KEYS[memo.visibility])}</Badge>
+        ) : null}
         {memo.source && memo.source !== 'web' ? <Badge>{t(SOURCE_LABEL_KEYS[memo.source])}</Badge> : null}
         {memo.encrypted ? (
           <Badge tone="warning">
@@ -237,7 +243,7 @@ export function MemoCard({
         ) : null}
         {spaceName ? <Badge>{spaceName}</Badge> : null}
         {memo.location ? (
-          <span className="inline-flex min-w-0 items-center gap-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+          <span className="inline-flex min-w-0 items-center gap-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
             <MapPin size={10} aria-hidden="true" />
             <span className="max-w-40 truncate">{memoPlaceLabel(memo.location)}</span>
           </span>

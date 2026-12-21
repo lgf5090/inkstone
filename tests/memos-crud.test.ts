@@ -461,6 +461,18 @@ describe('memo review', () => {
     expect((await call('GET', '/api/memos/review?mode=invalid')).status).toBe(400)
   })
 
+  it('keeps todayCount beyond the requested page limit', async () => {
+    const dayStart = Math.floor(Date.now() / 86_400_000) * 86_400
+    const first = await createMemo({ content: 'first today', createdAt: dayStart + 3600 })
+    await createMemo({ content: 'second today', createdAt: dayStart + 7200 })
+    const response = await call('GET', '/api/memos/review?mode=daily&tz=UTC&limit=1')
+    expect(response.status).toBe(200)
+    const body = await json<{ items: Memo[]; todayCount: number }>(response)
+    expect(body.items).toHaveLength(1)
+    expect(body.items[0]?.id).toBe(first.id)
+    expect(body.todayCount).toBe(2)
+  })
+
   it('finds related memos through shared tags and direct relations only', async () => {
     const source = await createMemo({ content: 'source #work' })
     const shared = await createMemo({ content: 'shared #work/child' })

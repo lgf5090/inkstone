@@ -112,7 +112,7 @@ export function MemoCommentPreview({
       ) : current.items.length === 0 ? null : (
         <>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[length:var(--text-10-5)] font-semibold tracking-[0.06em] uppercase text-[var(--text-quaternary)]">
+            <span className="text-[length:var(--text-11)] font-semibold tracking-[0.06em] uppercase text-[var(--text-quaternary)]">
               {t('memos.card.comments_preview_title')}
             </span>
             <a
