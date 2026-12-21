@@ -22,7 +22,7 @@ import { AttachmentStrip } from './ChatAttachments'
 import chatViewSource from './ChatComposer?raw'
 import { TurnPinRow } from './ComposerTriggers'
 import { SelectionTick } from './SelectionBar'
-import assistantBubbleSource from './MessageParts?raw'
+import messageAnswerPartsSource from './message-answer-parts?raw'
 import { AssistantBubble } from './MessageParts'
 import type { PendingAttachment } from './assistant-store'
 
@@ -308,7 +308,7 @@ describe('the context chip drawn over the composer', () => {
   })
 
   it('reads a padded control when one is written, so the check above cannot pass on a blind read', () => {
-    expect(writtenButton(assistantBubbleSource, 'MessageParts.tsx', 'assistant.chat.previous')).toMatch(/\bink-tap-pad\b/)
+    expect(writtenButton(messageAnswerPartsSource, 'message-answer-parts.tsx', 'assistant.chat.previous')).toMatch(/\bink-tap-pad\b/)
   })
 })
 
@@ -317,7 +317,7 @@ describe('the dense control no fixture here reaches', () => {
     // Paged back to an older answer is the one state the walk above does not mount, and its "use this one"
     // is written with the same dense padding as everywhere else. Reading it out of the source keeps it on
     // the list of sites this finding still owes: pad it, and this line has to be moved to the walk.
-    const restore = writtenButton(assistantBubbleSource, 'MessageParts.tsx', 'onClick={onRestore}')
+    const restore = writtenButton(messageAnswerPartsSource, 'message-answer-parts.tsx', 'onClick={onRestore}')
     expect(restore).toMatch(/className="[^"]*\bpy-0\.5\b/)
     expect(restore).not.toMatch(/className="[^"]*\bink-tap-pad\b/)
   })
