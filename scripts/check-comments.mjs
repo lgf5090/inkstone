@@ -49101,13 +49101,31 @@ const allowed = new Map([
     "/**\n * R2 snapshot files for the Prompt Optimizer.\n *\n * A backup is the module's own export JSON under `tools/PromptOptimizer/backup/{userId}/{id}.json`,\n * and a download is the same document under `txt/` or `json/`. Files are read back through the store\n * row, never by a key the browser supplies.\n */",
     "// Older backups stored chains; keep rendering them rather than dropping the section.",
   ]],
-  ["src/worker/tools/prompt-optimizer/schema.ts", [
-    "/**\n * D1 statements and invariants for the Prompt Optimizer (`tools_PromptOptimizer_*`).\n *\n * Every table carries `user_id` and every query in the store binds it. Rows that a reader edits are\n * keyed by `(user_id, id)`, so an id from another account can never address this account's row.\n */",
+  ["src/worker/tools/prompt-optimizer/prompt-optimizer-store-base.ts", [
+    "/** 提示词优化存储共享状态与领域方法契约。 */",
   ]],
-  ["src/worker/tools/prompt-optimizer/store.ts", [
-    "/**\n * D1 persistence for the Prompt Optimizer, scoped by `user_id` on every statement.\n *\n * The store owns SQL and row shapes; deciding what an optimization means belongs in `ai.ts`, and\n * HTTP shapes belong in the route. Nothing here reads a model or calls a provider.\n */",
+  ["src/worker/tools/prompt-optimizer/prompt-optimizer-store-favorites.ts", [
+    "/** 收藏、版本与统计方法。 */",
+  ]],
+  ["src/worker/tools/prompt-optimizer/prompt-optimizer-store-settings.ts", [
+    "/** 设置、历史链与记录方法。 */",
+  ]],
+  ["src/worker/tools/prompt-optimizer/prompt-optimizer-store-support.ts", [
+    "/** 共享类型、常量与辅助函数。 */",
+  ]],
+  ["src/worker/tools/prompt-optimizer/prompt-optimizer-store-templates.ts", [
+    "/** 模板、分类与标签方法。 */",
+  ]],
+  ["src/worker/tools/prompt-optimizer/prompt-optimizer-store-transfer.ts", [
+    "/** 统计、导出、清理与导入方法。 */",
     "// One D1 batch is one transaction: a rejected row rolls the whole restore back instead of leaving",
     "// a half-imported account behind.",
+  ]],
+  ["src/worker/tools/prompt-optimizer/prompt-optimizer-store-workspace.ts", [
+    "/** 变量、上下文、会话、竞技场与素材方法。 */",
+  ]],
+  ["src/worker/tools/prompt-optimizer/schema.ts", [
+    "/**\n * D1 statements and invariants for the Prompt Optimizer (`tools_PromptOptimizer_*`).\n *\n * Every table carries `user_id` and every query in the store binds it. Rows that a reader edits are\n * keyed by `(user_id, id)`, so an id from another account can never address this account's row.\n */",
   ]],
   ["src/worker/tools/shortlinks/analytics.ts", [
     "/**\n * Time series analytics, bucket filling, delta computation, and statistics helpers.\n */",
