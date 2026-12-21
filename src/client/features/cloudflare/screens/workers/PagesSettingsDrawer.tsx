@@ -21,6 +21,7 @@ import { workersApi, type D1Database, type KvNamespace, type PagesDeployment, ty
 import { TBody, Table, TableScroll, Td, THead, Th, Tr } from '../../components/Table'
 import { useCfT } from '../../i18n'
 import { Dialog, DrawerShell, PAGE_SIZE, dateText, pagesEnvDeletePatch, parseBindings } from './pages-settings-support'
+export { pagesEnvDeletePatch } from './pages-settings-support'
 import type { BindingRow, BindingTypeKey, PagesTab } from './pages-settings-support'
 export function PagesSettingsDrawer({
   open,
