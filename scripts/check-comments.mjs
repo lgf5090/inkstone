@@ -34126,8 +34126,17 @@ const allowed = new Map([
     "// A stored row may predate validation or be hand-edited; an unknown name would make every",
     "// formatter throw, so it falls back to the default zone instead of failing the whole read.",
   ]],
-  ["src/shared/clouddrive/drivers.ts", [
+  ["src/shared/clouddrive/clouddrive-driver-definitions.ts", [
+    "/** 各云盘驱动元数据注册表。 */",
+  ]],
+  ["src/shared/clouddrive/clouddrive-driver-fields.ts", [
+    "/** 各云盘驱动的配置字段定义。 */",
+    "/** Batch A schemas. Secrets live in the credential vault, never in `config`. */",
+  ]],
+  ["src/shared/clouddrive/clouddrive-driver-types.ts", [
+    "/** 云盘驱动分组、能力与字段构造定义。 */",
     "/**\n * The single declaration of every storage driver the CloudDrive can mount.\n *\n * The admin UI and the worker read this table, so a driver cannot appear as an option without a\n * definition and a configuration schema. `implemented` gates the dropdown: the 70 drivers that are\n * still to be ported are listed in the roadmap view with the reason instead of becoming dead options.\n *\n * Field labels and driver names are i18n keys. A driver's `fields` describe where each value lives:\n * `config` is returned to the client, `credentials` is encrypted in the vault and never echoed.\n */",
+    "/**\n * The drivers that complete authorization through the shared OAuth callback. The list is duplicated\n * from the worker provider table on purpose: the client only needs to know which buttons to show and\n * which callback path to print, never a client secret or a token endpoint.\n */",
     "/** `clouddrive.driver.field.<key>` */",
     "/** A secret is stored through the credential vault and never returned to the client. */",
     "/** `clouddrive.driver.field.<key>_hint` */",
@@ -34137,8 +34146,9 @@ const allowed = new Map([
     "/** The credential combinations that satisfy authentication; empty means no authentication. */",
     "/** `clouddrive.driver.reason.<id>` when an implemented driver has a platform limit. */",
     "/** `directLink` is the one capability whose id is not already a message-key segment. */",
-    "/**\n * The drivers that complete authorization through the shared OAuth callback. The list is duplicated\n * from the worker provider table on purpose: the client only needs to know which buttons to show and\n * which callback path to print, never a client secret or a token endpoint.\n */",
-    "/** Batch A schemas. Secrets live in the credential vault, never in `config`. */",
+  ]],
+  ["src/shared/clouddrive/drivers.ts", [
+    "/**\n * The single declaration of every storage driver the CloudDrive can mount.\n *\n * The admin UI and the worker read this table, so a driver cannot appear as an option without a\n * definition and a configuration schema. `implemented` gates the dropdown: the 70 drivers that are\n * still to be ported are listed in the roadmap view with the reason instead of becoming dead options.\n *\n * Field labels and driver names are i18n keys. A driver's `fields` describe where each value lives:\n * `config` is returned to the client, `credentials` is encrypted in the vault and never echoed.\n */",
   ]],
   ["src/shared/clouddrive/model.test.ts", [
     "// The transport decoded the value once: `%25` in a URL is `%` here. Decoding again would either",
