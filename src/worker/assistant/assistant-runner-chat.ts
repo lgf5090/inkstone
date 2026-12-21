@@ -1,8 +1,8 @@
 /** Main chat turn loop, steps and attempt failover. */
-import { MAX_MESSAGE_CHARS, SEARCH_NATIVE_PROTOCOLS, WEB_SEARCH_TOOL_NAME, looksLikeSearchTool, toolModeFor, toolPayloadText, webSearchConfigured } from '@shared/assistant'
-import type { AssistantMessage, AssistantProtocol, AssistantSource, ChatStreamEvent, ToolActivity } from '@shared/assistant'
+import { SEARCH_NATIVE_PROTOCOLS, WEB_SEARCH_TOOL_NAME, looksLikeSearchTool, toolModeFor, toolPayloadText, webSearchConfigured } from '@shared/assistant'
+import type { AssistantMessage, ChatStreamEvent, ToolActivity } from '@shared/assistant'
 import { renderAssistantPageContext } from '@shared/assistant'
-import { contextBudgetFor, customParamBody, MAX_CHAT_ATTACHMENTS, MAX_TURN_SCOPES, MAX_TURN_TOOLS, estimateTokens, titleFromMessage } from '@shared/assistant'
+import { contextBudgetFor, customParamBody, MAX_TURN_SCOPES, MAX_TURN_TOOLS, estimateTokens } from '@shared/assistant'
 import { memoryTokenBudget } from '@shared/assistant-memory'
 import { loadExternalTools, type ExternalToolsResult } from './mcp-tools'
 import { buildPromptParts } from '@shared/assistant-prompt'
@@ -10,14 +10,16 @@ import { describeLocalTime } from '@shared/assistant-time'
 import { ApiError } from '../lib/errors'
 import { newId, isValidId } from '../lib/id'
 import { parametersSchema, ToolExecutor } from './tools'
-import { AbortError, fetchOnce, streamUpstream, type ModelTurn, type ToolCallRecord, type ToolSchema, type UpstreamRequest, type UpstreamStopReason } from './upstream'
+import { AbortError, type ModelTurn, type ToolCallRecord, type ToolSchema } from './upstream'
 import { modelEndpoint } from './model-config'
-import { LEASE_RENEW_INTERVAL_MS, LEASE_RENEW_MIN_CHARS, MAX_SOURCE_URL_CHARS, MAX_TOOL_SIGNATURE_CHARS, MAX_TURN_SOURCES, RAISE_ACCOUNT_OUTPUT_CAP, RAISE_OUTPUT_CAP, SUMMARIZE_THRESHOLD, SUMMARY_UNAVAILABLE, TURN_FILTERED, TURN_REFUSED, collectAllowedUrls } from './assistant-runner-config'
-import { buildContextWindow, describeUpstreamFailure, errorCode, worthAnotherModel } from './assistant-runner-helpers'
+import { LEASE_RENEW_INTERVAL_MS, LEASE_RENEW_MIN_CHARS, RAISE_ACCOUNT_OUTPUT_CAP, RAISE_OUTPUT_CAP, SUMMARIZE_THRESHOLD, SUMMARY_UNAVAILABLE, TURN_FILTERED, TURN_REFUSED, collectAllowedUrls } from './assistant-runner-config'
+import { buildContextWindow, describeUpstreamFailure, errorCode } from './assistant-runner-helpers'
 import { estimateTurnUsage, historyBudgetFor } from './assistant-runner-types'
 import type { ResolvedCall, TurnInput } from './assistant-runner-types'
-import { AssistantRunnerBase } from './assistant-runner-base'
-export abstract class AssistantRunnerChat extends AssistantRunnerBase {
+
+import { AssistantRunnerChatSteps } from './assistant-runner-chat-steps'
+
+export abstract class AssistantRunnerChat extends AssistantRunnerChatSteps {
 
   async *chat(input: TurnInput): AsyncGenerator<ChatStreamEvent> {
     const message = input.message.trim()
@@ -77,116 +79,10 @@ export abstract class AssistantRunnerChat extends AssistantRunnerBase {
     // so the reader can page back to it.
     // The row this turn writes into. A retry always lands on the turn's own row — including when the
     // attempt it replaces had failed — because that row is what the displaced answers are filed under.
-    let reuseId: string | null = null
-    // Whether this turn is the one that made the conversation. The naming pass only runs for a thread it
-    // just created: a later turn cannot rename it (the reader may have titled it themselves by then), and a
-    // retry that reuses a row is answering inside an already-named thread, so `complete` on its own is not
-    // enough to decide "this is the first answer of a fresh conversation".
-    let wasNewConversation = false
-    // The caller's claim, when it made one; a turn that creates its own conversation claims below.
-    this.runToken = this.deps.runToken ?? null
-    if (input.retry) {
-      if (!conversation) throw ApiError.badRequest('There is nothing to retry without a conversation.')
-      if (input.retryFromMessageId) {
-        // A turn picked out of the middle of the thread. Everything after it was written on top of the
-        // answer being replaced, so it goes with that answer. The old answer is filed first and the live
-        // row is replaced only when the new answer is ready.
-        const target = await this.store.getMessage(input.retryFromMessageId)
-        if (!target || target.conversationId !== conversation.id) throw ApiError.notFound('Message not found')
-        if (target.role !== 'assistant') throw ApiError.badRequest('Only an answer can be asked again.')
-        // Read from the anchor rather than from a page: a thread longer than one page has rows that no
-        // page containing the newest turn will ever return.
-        const later = await this.store.messagesAfter(conversation.id, target.id)
-        reuseId = target.id
-        await this.store.archiveAnswerVersion({
-          messageId: target.id,
-          conversationId: conversation.id,
-          content: target.content,
-          reasoning: target.reasoning,
-          tools: target.tools,
-          sources: target.sources,
-          attachments: target.attachments,
-          suggestions: target.suggestions,
-          modelLabel: target.modelLabel ?? '',
-          usage: target.usage,
-          durationMs: target.durationMs,
-          createdAt: target.createdAt,
-        })
-        for (const entry of later) await this.store.deleteMessage(entry.id)
-        // The rollup described rows that no longer stand as they were.
-        await this.store.clearSummary(conversation.id)
-      } else {
-        // Drop the failed reply, then answer the reader's own last message again.
-        const last = await this.store.lastMessage(conversation.id)
-        if (last && last.role === 'assistant' && last.status === 'complete') {
-          reuseId = last.id
-          await this.store.archiveAnswerVersion({
-            messageId: last.id,
-            conversationId: conversation.id,
-            content: last.content,
-            reasoning: last.reasoning,
-            tools: last.tools,
-            sources: last.sources,
-            attachments: last.attachments,
-            suggestions: last.suggestions,
-            modelLabel: last.modelLabel ?? '',
-            usage: last.usage,
-            durationMs: last.durationMs,
-            createdAt: last.createdAt,
-          })
-        } else if (last && last.role === 'assistant') {
-          reuseId = last.id
-        }
-      }
-      const previous = await this.store.lastUserMessage(conversation.id)
-      if (!previous) throw ApiError.conflict('Nothing to retry.')
-      if (previous.source === 'import') {
-        throw ApiError.conflict('A message restored from a backup cannot be retried. Send a new one instead.')
-      }
-      collectAllowedUrls(this.turnAllowedUrls, previous.content)
-    } else if (input.continueTurn) {
-      if (!conversation) throw ApiError.badRequest('There is nothing to continue without a conversation.')
-      const last = await this.store.lastMessage(conversation.id)
-      if (!last || last.role !== 'assistant') throw ApiError.conflict('There is no answer to continue.')
-      // The status is not the question a continuation has to answer. A cut-off reply is filed as an error
-      // because the model ran out of output room, and the unfinished sentence above that notice is exactly
-      // what the reader wants finished; only a row with no words of its own has nothing to go on from. The
-      // reason a turn failed lives in `error` and never in the content, so an empty row is a failure
-      // rather than a fragment, and asking again is the only thing it can be turned into.
-      if (!last.content.trim()) throw ApiError.conflict('That answer has nothing to continue from; ask it again instead.')
-      if (last.source === 'import') throw ApiError.conflict('A message restored from a backup cannot be continued.')
-      this.continueFrom = last
-      reuseId = last.id
-    } else {
-      if (!message) throw ApiError.badRequest('Write something first.')
-      if (message.length > MAX_MESSAGE_CHARS) throw ApiError.badRequest('That message is too long for one turn.')
-      // A thread started beside a note remembers which one; a later turn does not re-label it.
-      if (conversation && !conversation.noteId && this.originNoteId) await this.store.setConversationNote(conversation.id, this.originNoteId)
-      if (!conversation) {
-        conversation = await this.store.createConversation(titleFromMessage(message), null, input.ephemeral === true, null, this.originNoteId, input.origin ?? 'chat')
-        wasNewConversation = true
-        // The route had no id to claim yet, so the lease is taken here: without it a second tab could
-        // open a parallel turn on the conversation this one has just made.
-        this.runToken = await this.store.claimRun(conversation.id)
-        if (this.runToken === null) {
-          throw ApiError.conflict('A reply is already being generated in this conversation.')
-        }
-        yield { type: 'title', conversationId: conversation.id, title: conversation.title }
-      }
-      const attached = (input.attachments ?? []).slice(0, MAX_CHAT_ATTACHMENTS)
-      // Only the reader's own words are stored. What a file contributes is worked out on every turn,
-      // against the model that is actually being used, so a row never claims a picture was shown to a
-      // model that cannot see one — and switching models changes what is sent, not what was said.
-      await this.store.addMessage({
-        conversationId: conversation.id,
-        role: 'user',
-        content: message,
-        attachments: attached,
-        // The pins are part of the question, not a setting: stored with it so the transcript can say
-        // what this turn was allowed to read after the chips are long gone.
-        ...(this.turnScopes.length ? { scopes: this.turnScopes } : {}),
-      })
-    }
+    const prepared = await this.prepareConversation(input, conversation, message)
+    conversation = prepared.conversation
+    const { reuseId, wasNewConversation, titleEvent, continueFrom } = prepared
+    if (titleEvent) yield titleEvent
     const conversationId = conversation.id
     this.logConversationId = conversationId
     // The thread's own overrides are read before the model resolves, so a model named here beats the
@@ -223,7 +119,7 @@ export abstract class AssistantRunnerChat extends AssistantRunnerBase {
     let text = ''
     // A continued answer starts from what the reader could already see: the model writes the rest, and
     // the row is filed with both halves.
-    const initialAnswer = this.continueFrom?.content ?? ''
+    const initialAnswer = continueFrom?.content ?? ''
     let answer = initialAnswer
     // Seeded before the first event so a turn killed before it wrote a token still has the reader's words
     // available to the lease renewal.
@@ -390,12 +286,12 @@ export abstract class AssistantRunnerChat extends AssistantRunnerBase {
         : history
       // The row being resumed was taken out of the table so it can be written back whole; its words are
       // still what the model needs to go on from, so they are put back as the newest turn.
-      if (this.continueFrom) {
+      if (continueFrom) {
         history.push({
           role: 'assistant',
-          content: this.continueFrom.content,
-          createdAt: this.continueFrom.createdAt,
-          id: this.continueFrom.id,
+          content: continueFrom.content,
+          createdAt: continueFrom.createdAt,
+          id: continueFrom.id,
         })
       }
       // A threshold the reader chose is checked before the window is built, not after it overflows: the
@@ -450,7 +346,7 @@ export abstract class AssistantRunnerChat extends AssistantRunnerBase {
         artifact: this.artifactPromptContext(),
         project: projectInstructions ? { name: project?.name ?? '', instructions: projectInstructions } : null,
         skills: projectSkills,
-        continuing: this.continueFrom !== null,
+        continuing: continueFrom !== null,
         // A thread's instruction is the reader's voice too, appended after the account's standing
         // rules. It rides in the same field rather than becoming a second system message that would
         // change the prompt shape for every other thread.
@@ -816,220 +712,5 @@ export abstract class AssistantRunnerChat extends AssistantRunnerBase {
       yield { type: 'error', code: errorCode(error), message: reason }
       yield { type: 'done', finalMessage: await finish('error', reason, spent) }
     }
-  }
-
-  /**
-   * File one page this turn leaned on, first-found first-kept.
-   *
-   * Neither the number of citations nor the length of one is the runner's choice — a vendor names what it
-   * names, and some name a chunk per paragraph — while the list is written onto the answer row and carried
-   * every time the thread opens. So it is bounded where it is collected, at the same bounds the row is read
-   * back under, and the pages that came first are the ones the answer was actually built on.
-   */
-  collectSource(source: AssistantSource): void {
-    if (this.turnSources.size >= MAX_TURN_SOURCES) return
-    const url = source.url.slice(0, MAX_SOURCE_URL_CHARS)
-    if (!url || this.turnSources.has(url)) return
-    this.turnSources.set(url, { ...source, url })
-  }
-
-  /**
-   * One model call.
-   *
-   * Text and reasoning are yielded straight through so the reader watches the answer arrive, while the
-   * calls are collected into the array the caller inspects afterwards — a tool call cannot be run in
-   * the middle of its own stream, because the arguments are still arriving.
-   */
-  async *step(
-    protocol: AssistantProtocol,
-    request: UpstreamRequest,
-    calls: ToolCallRecord[],
-    usage: { inputTokens: number, outputTokens: number, cachedInputTokens: number },
-  ): AsyncGenerator<ChatStreamEvent> {
-    for await (const event of streamUpstream(protocol, request)) {
-      if (event.type === 'text') {
-        yield { type: 'text', delta: event.delta }
-        continue
-      }
-      if (event.type === 'reasoning') {
-        yield { type: 'reasoning', delta: event.delta }
-        continue
-      }
-      if (event.type === 'usage') {
-        // A provider reports the running total for the message it is talking about, and plenty of relays
-        // repeat that total on every chunk: added up, one step would be charged once per frame. The pair
-        // this step last claimed is what it spent, and the turn's total stays a sum — every step sends its
-        // own prompt again, and each of those is real spend.
-        usage.inputTokens = Math.max(usage.inputTokens, event.inputTokens)
-        usage.outputTokens = Math.max(usage.outputTokens, event.outputTokens)
-        usage.cachedInputTokens = Math.max(usage.cachedInputTokens, event.cachedInputTokens ?? 0)
-        continue
-      }
-      // The cap signal is the runner's own business: the client has no event for it, and what the
-      // reader needs to know arrives as the notice on the stored turn.
-      if (event.type === 'truncated') {
-        this.turnTruncated = true
-        continue
-      }
-      // The same for a stop the provider chose: the wire names it, the stored row says why.
-      if (event.type === 'stop-reason') {
-        this.turnBlocked = event.reason
-        continue
-      }
-      // What a search found. Collected as it arrives rather than at the end because the vendor reports
-      // it beside the text it feeds; Gemini repeats its whole list on every frame, so the same page
-      // would otherwise be listed a dozen times.
-      if (event.type === 'sources') {
-        for (const source of event.sources) this.collectSource(source)
-        continue
-      }
-      calls.push({
-        id: event.id,
-        name: event.name,
-        args: event.args,
-        result: '',
-        error: false,
-        ...(event.signature ? { signature: event.signature.slice(0, MAX_TOOL_SIGNATURE_CHARS) } : {}),
-      })
-    }
-  }
-
-  /**
-   * One step, walked down the chain until a model answers it.
-   *
-   * A model that cannot be reached at all — the vendor has retired it, the service is down, the account's
-   * keys are all spent — is the case the reader's fallback exists for, and the next candidate is tried. The
-   * two things that stop that are the ones that would make it dishonest: a failure *after* words have been
-   * streamed, which cannot be taken back, and a failure that is about the request itself, which the next
-   * model would refuse just as flatly.
-   *
-   * What a failed attempt produced is rolled back with it. A trace, a set of search results, a truncation
-   * flag or a stop reason left behind by an attempt that never answered would be attributed to the model
-   * that did, and the turn would report a cap it was never cut off at.
-   */
-  async *stepWithFailover(
-    candidates: readonly ResolvedCall[],
-    served: { current: ResolvedCall },
-    requestFor: (entry: ResolvedCall, apiKey: string, signal: AbortSignal) => UpstreamRequest,
-    calls: ToolCallRecord[],
-    usage: { inputTokens: number, outputTokens: number, cachedInputTokens: number },
-    preferOnce = false,
-  ): AsyncGenerator<ChatStreamEvent> {
-    let failure: unknown = null
-    for (const entry of candidates) {
-      const sourcesBefore = new Set(this.turnSources.keys())
-      const truncatedBefore = this.turnTruncated
-      const blockedBefore = this.turnBlocked
-      let spoke = false
-      // One recovery attempt per entry, and only before a word has been streamed: a failed request that
-      // already showed text cannot be taken back, so the reader is not shown two versions of the same
-      // answer. The retry is still a stream; only a third failure after both streams timed out falls
-      // back to the wire's non-streaming shape, if the reader allowed recovery.
-      for (let attempt = 1; attempt <= (this.settings.autoRecover ? 2 : 1); attempt++) {
-        // Per-attempt, not per-entry: a retry must not inherit the calls or tokens a timed-out attempt
-        // had already collected before it failed.
-        const attemptCalls: ToolCallRecord[] = []
-        const attemptUsage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 }
-        const timed = this.attemptSignal()
-        try {
-          const apiKey = await this.signKey(entry.provider, entry.model.model)
-          // An Agent that turned streaming off answers a tool-less step in one request. A step with tools
-          // stays streamed: the non-streaming door returns words, not the calls the loop exists to run.
-          if (preferOnce) {
-            const once = await fetchOnce(entry.call.protocol, requestFor(entry, apiKey, timed.signal))
-            if (once.text.trim()) {
-              usage.inputTokens += once.inputTokens
-              usage.outputTokens += once.outputTokens
-              usage.cachedInputTokens += once.cachedInputTokens ?? 0
-              served.current = entry
-              yield { type: 'text', delta: once.text }
-              if (once.inputTokens || once.outputTokens) {
-                yield { type: 'usage', usage: once.cachedInputTokens ? { inputTokens: once.inputTokens, outputTokens: once.outputTokens, cachedInputTokens: once.cachedInputTokens } : { inputTokens: once.inputTokens, outputTokens: once.outputTokens } }
-              }
-              return
-            }
-          }
-          for await (const event of this.step(entry.call.protocol, requestFor(entry, apiKey, timed.signal), attemptCalls, attemptUsage)) {
-            spoke = true
-            yield event
-          }
-          // Only a call that got through is charged, and only its calls and counters are kept.
-          usage.inputTokens += attemptUsage.inputTokens
-          usage.outputTokens += attemptUsage.outputTokens
-          usage.cachedInputTokens += attemptUsage.cachedInputTokens ?? 0
-          calls.push(...attemptCalls)
-          served.current = entry
-          return
-        } catch (error) {
-          failure = error
-          // A reader's stop is not a failure to retry; neither is a failure after words were shown.
-          if (this.turnSignal?.aborted || spoke) throw error
-          if (attempt === 2 && timed.timedOut() && this.settings.autoRecover) {
-            this.rollbackAttempt(sourcesBefore, truncatedBefore, blockedBefore)
-            try {
-              const apiKey = await this.signKey(entry.provider, entry.model.model)
-              const once = await fetchOnce(entry.call.protocol, requestFor(entry, apiKey, this.turnSignal ?? new AbortController().signal))
-              if (once.text.trim()) {
-                usage.inputTokens += once.inputTokens
-                usage.outputTokens += once.outputTokens
-                usage.cachedInputTokens += once.cachedInputTokens ?? 0
-                served.current = entry
-                yield { type: 'text', delta: once.text }
-                if (once.inputTokens || once.outputTokens) {
-                  yield { type: 'usage', usage: once.cachedInputTokens ? { inputTokens: once.inputTokens, outputTokens: once.outputTokens, cachedInputTokens: once.cachedInputTokens } : { inputTokens: once.inputTokens, outputTokens: once.outputTokens } }
-                }
-                return
-              }
-            } catch {
-              // The non-streaming door failed too; the model's own failure is reported below.
-            }
-          }
-          if (attempt === 1 && timed.timedOut() && this.settings.autoRecover) {
-            // The recovery attempt is the next loop iteration; the rollback happens before it so a
-            // trace or source list from the timed-out attempt cannot be attributed to the retry.
-            this.rollbackAttempt(sourcesBefore, truncatedBefore, blockedBefore)
-            continue
-          }
-          if (!worthAnotherModel(error)) throw error
-          this.rollbackAttempt(sourcesBefore, truncatedBefore, blockedBefore)
-          break
-        } finally {
-          timed.clear()
-        }
-      }
-    }
-    throw failure ?? new Error('No model in the fallback chain could answer.')
-  }
-
-  /**
-   * One attempt's cancellation: the reader's own stop, plus the configured request timeout.
-   *
-   * The two are combined by hand rather than with `AbortSignal.any` because the timeout has to be
-   * distinguishable from a stop: a stop is final, a timeout may be retried once.
-   */
-  attemptSignal(): { signal: AbortSignal, clear: () => void, timedOut: () => boolean } {
-    const controller = new AbortController()
-    let timedOut = false
-    const onAbort = () => controller.abort(this.turnSignal?.reason)
-    if (this.turnSignal?.aborted) onAbort()
-    else this.turnSignal?.addEventListener('abort', onAbort, { once: true })
-    const timer = setTimeout(() => {
-      timedOut = true
-      controller.abort(new Error('The request timed out.'))
-    }, this.settings.requestTimeoutMs)
-    return {
-      signal: controller.signal,
-      clear: () => {
-        clearTimeout(timer)
-        this.turnSignal?.removeEventListener('abort', onAbort)
-      },
-      timedOut: () => timedOut,
-    }
-  }
-
-  rollbackAttempt(sourcesBefore: Set<string>, truncatedBefore: boolean, blockedBefore: UpstreamStopReason | null): void {
-    for (const url of this.turnSources.keys()) if (!sourcesBefore.has(url)) this.turnSources.delete(url)
-    this.turnTruncated = truncatedBefore
-    this.turnBlocked = blockedBefore
   }
 }
