@@ -46765,6 +46765,11 @@ const allowed = new Map([
     "/**\n * `/api/cloudflare/tunnels` — tunnels, their ingress, the origin wizard, and zone rulesets.\n *\n * Everything is addressed through an account the reader owns, and the account's Cloudflare id is the\n * only thing sent upstream. Tunnel ids are validated before they reach a path. The rules endpoints\n * live here under `/accounts/:id/zones/:zoneId/rules/:phase` because this file cannot mount a second\n * router at `/dns`; the aggregate router does not expose that DNS-shaped address yet.\n */",
     "/* -------------------------------------------------------------------------------------------------\n * Rulesets, addressable without the DNS screen\n * ---------------------------------------------------------------------------------------------- */",
   ]],
+  ["src/worker/routes/cloudflare/workers-support.ts", [
+    "/** Workers 路由的类型、请求解析、配置绑定与目标解析辅助。 */",
+    "/** A listing route whose path carries no worker name: only the notebook account is needed. */",
+    "/** A deployment is a set of version ids whose percentages must add up to exactly 100. */",
+  ]],
   ["src/worker/routes/cloudflare/workers.ts", [
     "/**\n * `/api/cloudflare/workers` — Workers and Pages, their settings, deployments and batch operations.\n *\n * Every account-addressed route starts by loading the row under the reader's own id, so an account\n * that belongs to somebody else is a 404 rather than a request made with their credential. Names that\n * end up in upstream paths are validated here before a URL is built.\n *\n * Static addresses (`/summary`, `/usage`, `/batch-deploy`, `/batch-deploy-pages`, `/env-sync/*`) are\n * registered before the `/:accountId` arm. Hono answers in registration order, and a `summary`\n * swallowed as an account id would make the screen's first request a 404.\n */",
     "// ---------------------------------------------------------------------------------------------",
@@ -46772,11 +46777,9 @@ const allowed = new Map([
     "// Worker detail and settings.",
     "// Resources used by the deploy dialog.",
     "// Pages.",
-    "/** A listing route whose path carries no worker name: only the notebook account is needed. */",
     "/**\n * A live tail: create Cloudflare's tail session, open the upstream WebSocket from this Worker and\n * bridge it to the browser's socket.\n *\n * The upstream is fetched as an HTTP upgrade (not a `wss://` URL), which is how the Worker runtime\n * connects to a WebSocket server. The tail URL already carries Cloudflare's one-time token; the\n * reader's own credential is only used to create and delete the session.\n */",
     "/* already closed */",
     "/* the tail stream is read-only */",
-    "/** A deployment is a set of version ids whose percentages must add up to exactly 100. */",
   ]],
   ["src/worker/routes/cloudflare/zero-trust.ts", [
     "/**\n * `/api/cloudflare/zero-trust` — Access applications, groups, service tokens, IdPs, the organization\n * and the device inventory.\n *\n * Writes are limited to applications, groups and service tokens; IdPs, the organization and device\n * policies are read-only because the account already has them configured and this panel has no\n * business rewriting them.\n */",
