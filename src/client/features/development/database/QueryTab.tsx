@@ -1,31 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import {
-  Bookmark,
-  Blocks,
-  Eraser,
-  FolderPen,
-  History,
-  Loader2,
-  MoreHorizontal,
-  Play,
-  Save,
-  Search,
-  Settings,
-  Sparkles,
-  Square,
-  Star,
-  Trash2,
-  BarChart3,
-  Camera,
-  Code2,
-  Download,
-  FileUp,
-  Table2,
-  Upload,
-  Wand2,
-  X,
-} from 'lucide-react'
-import type { DatabaseCapabilities, QueryHistoryEntry, QueryResult, SavedQuery, SchemaModel } from '@shared/development/database/types'
+import { Bookmark, Blocks, Eraser, History, Loader2, MoreHorizontal, Play, Save, Search, Sparkles, Square, BarChart3, Camera, Code2, FileUp, Table2, Wand2, X } from 'lucide-react'
+import type { QueryHistoryEntry, QueryResult, SavedQuery } from '@shared/development/database/types'
 import { HISTORY_LIMIT_MAX, MAX_SAVED_QUERIES, MAX_SAVED_SQL_LENGTH, MAX_TRANSACTION_STATEMENTS } from '@shared/development/database/types'
 import { utf8ByteLength } from '@shared/text-utils'
 import { splitSqlStatements, isWriteSql, isDestructiveSql, isSchemaChangeSql } from '@shared/development/database/sql-utils'
@@ -34,11 +9,10 @@ import { useUi } from '../../../store/ui'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
-import { Input, Field, Segmented } from '../../../components/form'
-import { Drawer, Menu, Modal, confirm } from '../../../components/overlay'
+import { Input, Segmented } from '../../../components/form'
+import { Drawer, Menu, confirm } from '../../../components/overlay'
 import { useMediaQuery } from '../../../lib/hooks'
 import { ApiError } from '../../../lib/api'
-import { ToolbarPanel } from './ToolbarPanel'
 import { SqlEditor } from './SqlEditor'
 import { ResultGrid } from './ResultGrid'
 import { RowDetailPanel } from './RowDetailPanel'
@@ -53,240 +27,19 @@ import { AggregatePanel } from './AggregatePanel'
 import { ExplainPlanView, isExplainPlanResult, toExplainPlanRows } from './ExplainPlanView'
 import { AiSqlPanel } from './AiSqlPanel'
 import { AgentPanel } from './AgentPanel'
-import { getDatabaseCapabilities, isAbortError, type StudioDriver } from './drivers'
+import { getDatabaseCapabilities, isAbortError } from './drivers'
 import { databaseCapabilityReason } from './capability-text'
 import { useQueryExecution } from './use-query-execution'
 import { buildQueryInsights } from './query-insights'
 import { readJsonPreference, writeJsonPreference } from './preferences'
 import { bindPlaceholders, bindSqlStatements, findPlaceholders, type PlaceholderValues } from './placeholders'
 import { formatSql } from './format-sql'
-import { SQL_SNIPPETS } from './snippets'
-import {
-  clearHistory,
-  createSavedQuery,
-  deleteSavedQuery,
-  describeError,
-  listHistory,
-  listSavedQueries,
-  runBatch,
-  updateSavedQuery,
-  getSettings,
-  updateSettings,
-  MAX_BATCH_STATEMENTS,
-} from './api'
-
-const LOCAL_HISTORY_PREFIX = 'inkstone.development.database.history.'
-const LOCAL_SAVED_PREFIX = 'inkstone.development.database.saved.'
-const LOCAL_SAVED_METADATA_PREFIX = 'inkstone.development.database.saved-metadata.'
-
-/** Drops the local history and saved-query metadata of a connection that no longer exists. */
-export function clearLocalQueryStorage(connectionId: string): void {
-  for (const prefix of [LOCAL_HISTORY_PREFIX, LOCAL_SAVED_PREFIX, LOCAL_SAVED_METADATA_PREFIX]) {
-    try {
-      localStorage.removeItem(`${prefix}${connectionId}`)
-    } catch (error) {
-      console.warn('[inkstone] Local query storage could not be removed', prefix, error)
-    }
-  }
-}
-const SAVED_QUERY_NAME_MAX_CHARS = 100
-const SAVED_QUERY_NAMESPACE_MAX_CHARS = 50
-const SAVED_QUERY_PARAMETER_MAX_CHARS = 4_096
-const SAVED_QUERY_ID_MAX_CHARS = 200
-const SAVED_QUERY_IMPORT_MAX_BYTES = MAX_SAVED_SQL_LENGTH * MAX_SAVED_QUERIES * 2 + 64 * 1024
-
-type SavedParameterTemplate = Record<string, string>
-
-interface SavedQueryMetadata {
-  parameters?: SavedParameterTemplate
-  isFavorite?: boolean
-}
-
-type SavedQueryMetadataMap = Record<string, SavedQueryMetadata>
-
-interface ImportedSavedQuery {
-  name: string
-  sql: string
-  namespace: string
-  parameters: SavedParameterTemplate
-  isFavorite: boolean
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function savedText(value: unknown, max: number): string {
-  return typeof value === 'string' ? value.trim().slice(0, max) : ''
-}
-
-function parameterTemplate(value: unknown, sql: string): SavedParameterTemplate {
-  if (!isRecord(value)) return {}
-  const template: SavedParameterTemplate = Object.create(null) as SavedParameterTemplate
-  for (const name of findPlaceholders(sql)) {
-    const parameter = value[name]
-    if (typeof parameter === 'string') template[name] = parameter.slice(0, SAVED_QUERY_PARAMETER_MAX_CHARS)
-  }
-  return template
-}
-
-function savedQueryEntry(value: unknown, connectionId: string): SavedQuery | null {
-  if (!isRecord(value)) return null
-  const id = savedText(value.id, SAVED_QUERY_ID_MAX_CHARS)
-  const name = savedText(value.name, SAVED_QUERY_NAME_MAX_CHARS)
-  const sql = typeof value.sql === 'string' ? value.sql : ''
-  if (!id || !name || !sql.trim() || sql.length > MAX_SAVED_SQL_LENGTH) return null
-  const parameters = parameterTemplate(value.parameters, sql)
-  return {
-    id,
-    connectionId,
-    name,
-    sql,
-    namespace: savedText(value.namespace, SAVED_QUERY_NAMESPACE_MAX_CHARS) || 'default',
-    updatedAt: typeof value.updatedAt === 'number' && Number.isFinite(value.updatedAt) ? Math.max(0, value.updatedAt) : 0,
-    ...(Object.keys(parameters).length > 0 ? { parameters } : {}),
-    ...(value.isFavorite === true ? { isFavorite: true } : {}),
-  }
-}
-
-function readSavedQueryMetadata(connectionId: string): SavedQueryMetadataMap {
-  const value = readJsonPreference<unknown>(`${LOCAL_SAVED_METADATA_PREFIX}${connectionId}`, {})
-  if (!isRecord(value)) return {}
-  const metadata: SavedQueryMetadataMap = Object.create(null) as SavedQueryMetadataMap
-  for (const [id, entry] of Object.entries(value)) {
-    if (!id || id.length > SAVED_QUERY_ID_MAX_CHARS || !isRecord(entry)) continue
-    const parameters: SavedParameterTemplate = Object.create(null) as SavedParameterTemplate
-    if (isRecord(entry.parameters)) {
-      for (const [name, parameter] of Object.entries(entry.parameters)) {
-        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && typeof parameter === 'string') {
-          parameters[name] = parameter.slice(0, SAVED_QUERY_PARAMETER_MAX_CHARS)
-        }
-      }
-    }
-    metadata[id] = {
-      ...(Object.keys(parameters).length > 0 ? { parameters } : {}),
-      ...(entry.isFavorite === true ? { isFavorite: true } : {}),
-    }
-  }
-  return metadata
-}
-
-function savedQueryMetadata(entries: SavedQuery[]): SavedQueryMetadataMap {
-  const metadata: SavedQueryMetadataMap = Object.create(null) as SavedQueryMetadataMap
-  for (const entry of entries) {
-    const parameters = parameterTemplate(entry.parameters, entry.sql)
-    metadata[entry.id] = {
-      ...(Object.keys(parameters).length > 0 ? { parameters } : {}),
-      ...(entry.isFavorite ? { isFavorite: true } : {}),
-    }
-  }
-  return metadata
-}
-
-function mergeSavedQueryMetadata(entries: SavedQuery[], metadata: SavedQueryMetadataMap): SavedQuery[] {
-  return entries.map((entry) => {
-    const preferences = metadata[entry.id]
-    const parameters = parameterTemplate(preferences?.parameters, entry.sql)
-    return {
-      ...entry,
-      ...(Object.keys(parameters).length > 0 ? { parameters } : {}),
-      ...(preferences?.isFavorite ? { isFavorite: true } : {}),
-    }
-  })
-}
-
-function withSavedQueryMetadata(entry: SavedQuery, parameters: SavedParameterTemplate, isFavorite = false): SavedQuery {
-  const template = parameterTemplate(parameters, entry.sql)
-  const next = { ...entry }
-  if (Object.keys(template).length > 0) next.parameters = template
-  else delete next.parameters
-  if (isFavorite) next.isFavorite = true
-  else delete next.isFavorite
-  return next
-}
-
-function savedQueryKey(name: string, namespace: string): string {
-  return `${namespace.trim().toLowerCase()}\u0000${name.trim().toLowerCase()}`
-}
-
-function historyEntry(value: unknown): QueryHistoryEntry {
-  if (typeof value === 'string') {
-    return { id: `local-${value.length}`, connectionId: 'local', query: value, executedAt: 0, durationMs: 0, error: null }
-  }
-  const entry = value as Partial<QueryHistoryEntry>
-  return {
-    id: entry.id ?? `local-${entry.executedAt ?? 0}`,
-    connectionId: entry.connectionId ?? 'local',
-    query: entry.query ?? '',
-    executedAt: entry.executedAt ?? 0,
-    durationMs: entry.durationMs ?? 0,
-    error: entry.error ?? null,
-  }
-}
-
-function resultTableName(sql: string): string | null {
-  const match = sql.match(/\bfrom\s+("(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|[A-Za-z_][A-Za-z0-9_$]*)/i)
-  if (!match?.[1]) return null
-  return match[1].replace(/^"|"$/g, '').replace(/^`|`$/g, '').replace(/^\[|\]$/g, '')
-}
-
-function metaCount(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
-}
-
-function formatByteLimit(bytes: number): string {
-  return bytes % 1024 === 0 ? `${bytes / 1024} KB` : `${bytes.toLocaleString()} bytes`
-}
-
-function queryLimitReason(
-  capabilities: DatabaseCapabilities,
-  label: string,
-  maxSqlBytes: number,
-  maxParameters: number,
-): string | null {
-  if (maxSqlBytes > capabilities.maxSqlBytes) {
-    return `${label} SQL exceeds the ${formatByteLimit(capabilities.maxSqlBytes)} per-statement limit (${maxSqlBytes.toLocaleString()} bytes).`
-  }
-  if (maxParameters > capabilities.maxParameters) {
-    return `${label} SQL exceeds the ${capabilities.maxParameters.toLocaleString()} parameter per-statement limit (${maxParameters.toLocaleString()} parameters).`
-  }
-  return null
-}
-
-export interface QueryDraftState {
-  sql: string
-  dirty: boolean
-  revision: number
-}
-
-function queryCancellationMessage(cause: unknown, canCancel: boolean, unavailableReason?: string): string {
-  const cancelled = t('tasks.edit_cancelled')
-  if (canCancel) return cancelled
-  const reason = isAbortError(cause) && cause.message.includes('main-thread')
-    ? t('development.database.capability.cancel_sqlite')
-    : unavailableReason
-  return reason ? `${cancelled} — ${reason}` : cancelled
-}
-
-export interface QueryTabProps {
-  driver: StudioDriver
-  connectionId: string
-  connectionType: 'd1' | 'turso' | 'sqlite'
-  schemaModel: SchemaModel
-  initialSql?: string
-  initialDirty?: boolean
-  active?: boolean
-  writesBlocked?: boolean
-  /** Masks password/token columns in the result grid and exports when on. */
-  maskSensitive?: boolean
-  onDraftChange?: (sql: string) => void
-  onDraftStateChange?: (state: QueryDraftState) => void
-  onSchemaChanged?: () => void
-  ensureWritable?: () => Promise<boolean>
-  onOpenSql?: (sql: string) => void
-  onSqlChange?: (sql: string) => void
-  onError: (message: string) => void
-}
+import { createSavedQuery, deleteSavedQuery, describeError, listHistory, listSavedQueries, runBatch, updateSavedQuery, getSettings, updateSettings, MAX_BATCH_STATEMENTS } from './api'
+import { LOCAL_HISTORY_PREFIX, LOCAL_SAVED_METADATA_PREFIX, LOCAL_SAVED_PREFIX, SAVED_QUERY_IMPORT_MAX_BYTES, SAVED_QUERY_NAMESPACE_MAX_CHARS, SAVED_QUERY_NAME_MAX_CHARS, historyEntry, isRecord, mergeSavedQueryMetadata, metaCount, parameterTemplate, queryCancellationMessage, queryLimitReason, readSavedQueryMetadata, resultTableName, savedQueryEntry, savedQueryKey, savedQueryMetadata, savedText, withSavedQueryMetadata } from './query-tab-support'
+import { QueryHistoryPanel, QueryLibraryDialogs, QuerySavedQueriesPanel, QuerySnippetsDialog } from './QueryTabPanels'
+import type { ImportedSavedQuery, QueryTabProps, SavedParameterTemplate } from './query-tab-support'
+export { clearLocalQueryStorage } from './query-tab-support'
+export type { QueryDraftState } from './query-tab-support'
 
 export function QueryTab({
   driver,
@@ -1297,34 +1050,15 @@ export function QueryTab({
                 </div>
               )}
             </div>
-            <Modal
+            <QuerySnippetsDialog
               open={snippetsOpen}
               onClose={() => setSnippetsOpen(false)}
-              title={t('development.database.snippets.title')}
-              description={t('development.database.snippets.description')}
-              width={560}
-            >
-              <ul className="space-y-1">
-                {SQL_SNIPPETS.map((snippet) => (
-                  <li key={snippet.id}>
-                    <button
-                      type="button"
-                      data-snippet-id={snippet.id}
-                      onClick={() => {
-                        snippetSeq.current += 1
-                        setInsertRequest({ text: snippet.sql, nonce: snippetSeq.current })
-                        setSnippetsOpen(false)
-                      }}
-                      className="w-full rounded-[var(--r-md)] border border-[var(--border-subtle)] px-2.5 py-2 text-left hover:bg-[var(--bg-hover)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
-                    >
-                      <span className="block text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t(snippet.labelKey)}</span>
-                      <span className="block text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t(snippet.descriptionKey)}</span>
-                      <pre className="mt-1 overflow-hidden font-mono text-[length:var(--text-10)] leading-relaxed text-[var(--text-quaternary)]">{snippet.sql}</pre>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Modal>
+              onPick={(text) => {
+                snippetSeq.current += 1
+                setInsertRequest({ text, nonce: snippetSeq.current })
+                setSnippetsOpen(false)
+              }}
+            />
             <StructurePeekDialog open={peekOpen} tables={schemaModel.tables} onClose={() => setPeekOpen(false)} onOpenSql={(text) => { if (onOpenSql) onOpenSql(text); else setSql(text) }} />
             {detail !== null && detailRow !== null && (
               <div className="absolute inset-y-0 right-0 z-20 w-[85vw] max-w-sm">
@@ -1358,172 +1092,63 @@ export function QueryTab({
         {sidePanelContent}
       </Drawer>
 
-      <ToolbarPanel open={historyOpen} onClose={() => setHistoryOpen(false)} anchor={moreAnchor} label={t('development.database.query.history')} width={340} suspended={settingsOpen}>
-        <div className="mb-2 flex items-center gap-1.5">
-          <Input value={historySearch} onChange={(event) => setHistorySearch(event.target.value)} placeholder={t('development.database.query.search_history')} className="h-8 text-[length:var(--text-11)]" />
-          <IconButton label={t('development.database.query.history_settings')} size="sm" onClick={() => { setHistoryOpen(false); setSettingsOpen(true) }}>
-            <Settings size={13} />
-          </IconButton>
-        </div>
-        <div className="max-h-64 overflow-y-auto">
-          {filteredHistory.length === 0 ? (
-            <div className="px-1 py-3 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.query.no_history')}</div>
-          ) : filteredHistory.map((entry, index) => (
-            <button
-              key={`${entry.id}-${index}`}
-              type="button"
-              onClick={() => { setSql(entry.query); setHistoryOpen(false) }}
-              className="flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left hover:bg-[var(--bg-hover)]"
-            >
-              <span className={cn('min-w-0 flex-1 truncate font-mono text-[length:var(--text-11)]', entry.error ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)]')}>
-                {entry.query}
-              </span>
-              {entry.error && (
-                <span className="shrink-0 rounded bg-[var(--danger-soft)] px-1 text-[length:var(--text-11)] text-[var(--danger)]" title={entry.error}>
-                  {t('development.database.query.history_failed')}
-                </span>
-              )}
-              <span className="shrink-0 tabular-nums text-[length:var(--text-11)] text-[var(--text-quaternary)]">
-                {entry.durationMs}{t('development.database.query.ms')}
-              </span>
-            </button>
-          ))}
-        </div>
-        {history.length > 0 && (
-          <Button variant="ghost" size="sm" className="mt-2 w-full justify-start text-[var(--danger)]" onClick={() => { void (async () => {
-            const ok = await confirm({
-              title: t('development.database.query.clear_history_title'),
-              description: t('development.database.query.clear_history_description'),
-              confirmLabel: t('development.database.query.clear_history'),
-              tone: 'danger',
-            })
-            if (!ok) return
-            if (!isLocal) await clearHistory(connectionId)
-            setHistory([])
-            if (isLocal) writeJsonPreference(`${LOCAL_HISTORY_PREFIX}${connectionId}`, [])
-          })().catch((cause) => onError(cause instanceof Error ? cause.message : String(cause))) }}>
-            <Trash2 size={13} />
-            {t('development.database.query.clear_history')}
-          </Button>
-        )}
-      </ToolbarPanel>
+      <QueryHistoryPanel
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        anchor={moreAnchor}
+        suspended={settingsOpen}
+        historySearch={historySearch}
+        setHistorySearch={setHistorySearch}
+        history={history}
+        filteredHistory={filteredHistory}
+        isLocal={isLocal}
+        connectionId={connectionId}
+        onError={onError}
+        setHistory={setHistory}
+        setSql={setSql}
+        onOpenSettings={() => { setHistoryOpen(false); setSettingsOpen(true) }}
+      />
 
-      <ToolbarPanel open={savedOpen} onClose={() => setSavedOpen(false)} anchor={moreAnchor} label={t('development.database.query.saved_queries')} width={360} suspended={saveOpen || renameNamespace !== null || groupConfirm}>
-        {groups.length === 0 ? (
-          <div className="px-1 py-3 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.query.no_saved')}</div>
-        ) : groups.map(([group, items]) => (
-          <div key={group} className="mb-2">
-            <div className="flex items-center gap-1 px-1 py-1">
-              <span data-saved-namespace={group} className="min-w-0 flex-1 truncate text-[length:var(--text-11)] font-semibold text-[var(--text-tertiary)]">{group} ({items.length})</span>
-              <IconButton label={t('development.database.query.rename_group')} size="xs" onClick={() => setRenameNamespace({ old: group, value: group })}>
-                <FolderPen size={12} />
-              </IconButton>
-              <IconButton label={t('development.database.query.delete_group')} size="xs" onClick={() => void deleteGroup(group)}>
-                <Trash2 size={12} />
-              </IconButton>
-            </div>
-            {items.map((item) => (
-              <div key={item.id} className="flex items-center gap-1">
-                <button type="button" data-saved-query-name={item.name} onClick={() => openSavedQuery(item)} className="min-w-0 flex-1 truncate rounded px-1.5 py-1 text-left text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]">
-                  {item.name}
-                </button>
-                <IconButton
-                  label={item.isFavorite ? t('development.database.app.unfavorite') : t('development.database.app.favorite')}
-                  size="xs"
-                  onClick={() => toggleSavedFavorite(item)}
-                  className={item.isFavorite ? 'text-[var(--warning)]' : undefined}
-                >
-                  <Star size={12} />
-                </IconButton>
-                <IconButton label={t('development.database.query.update_saved')} size="xs" onClick={() => openSaveQuery(item)}>
-                  <Bookmark size={12} />
-                </IconButton>
-                <IconButton label={t('development.database.query.delete_saved')} size="xs" onClick={() => void removeSaved(item)}>
-                  <Trash2 size={12} />
-                </IconButton>
-              </div>
-            ))}
-          </div>
-        ))}
-        <div className="mt-2 flex gap-1.5 border-t border-[var(--border-subtle)] pt-2">
-          <Button variant="ghost" size="sm" disabled={saved.length === 0} onClick={exportLibrary}>
-            <Download size={13} />
-            {t('development.database.query.library_export')}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => libraryInput.current?.click()}>
-            <Upload size={13} />
-            {t('development.database.query.library_import')}
-          </Button>
-          <input ref={libraryInput} type="file" accept=".json" aria-label={t('development.database.query.library_import')} className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importLibrary(file) }} />
-        </div>
-      </ToolbarPanel>
+      <QuerySavedQueriesPanel
+        open={savedOpen}
+        onClose={() => setSavedOpen(false)}
+        anchor={moreAnchor}
+        suspended={saveOpen || renameNamespace !== null || groupConfirm}
+        groups={groups}
+        saved={saved}
+        libraryInput={libraryInput}
+        onRenameGroup={(group) => setRenameNamespace({ old: group, value: group })}
+        onDeleteGroup={(group) => void deleteGroup(group)}
+        onOpenQuery={openSavedQuery}
+        onToggleFavorite={toggleSavedFavorite}
+        onEditSaved={openSaveQuery}
+        onRemoveSaved={(item) => void removeSaved(item)}
+        onExport={exportLibrary}
+        onImportFile={(file) => void importLibrary(file)}
+      />
 
-      <Modal
-        open={saveOpen}
-        onClose={() => setSaveOpen(false)}
-        title={editingSaved ? t('development.database.query.update_saved') : t('development.database.query.save_query')}
-        width={420}
-        footer={
-          <>
-            <Button variant="ghost" size="sm" onClick={() => setSaveOpen(false)}>{t('development.database.common.cancel')}</Button>
-            <Button size="sm" onClick={() => void saveQuery()} disabled={!saveName.trim() || !sql.trim()}>{t('development.database.common.save')}</Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          <Field label={t('development.database.query.name')} required>
-            <Input value={saveName} onChange={(event) => setSaveName(event.target.value)} maxLength={SAVED_QUERY_NAME_MAX_CHARS} placeholder={t('development.database.query.name_placeholder')} />
-          </Field>
-          <Field label={t('development.database.query.namespace')}>
-            <Input value={saveNamespace} onChange={(event) => setSaveNamespace(event.target.value)} maxLength={SAVED_QUERY_NAMESPACE_MAX_CHARS} placeholder="default" />
-          </Field>
-          {placeholders.map((name) => (
-            <label key={name} className="flex items-center gap-2">
-              <span className="w-20 shrink-0 truncate font-mono text-[length:var(--text-11)] text-[var(--accent)]">:{name}</span>
-              <Input
-                aria-label={`:${name}`}
-                value={saveParameters[name] ?? ''}
-                onChange={(event) => setSaveParameters((current) => ({ ...current, [name]: event.target.value }))}
-                maxLength={SAVED_QUERY_PARAMETER_MAX_CHARS}
-                placeholder={t('development.database.query.placeholder_value')}
-                className="h-8 text-[length:var(--text-11)]"
-              />
-            </label>
-          ))}
-        </div>
-      </Modal>
-
-      <Modal
-        open={renameNamespace !== null}
-        onClose={() => setRenameNamespace(null)}
-        title={t('development.database.query.rename_group_title', { name: renameNamespace?.old ?? '' })}
-        width={360}
-        footer={
-          <>
-            <Button variant="ghost" size="sm" onClick={() => setRenameNamespace(null)}>{t('development.database.common.cancel')}</Button>
-            <Button size="sm" onClick={() => { if (renameNamespace) void renameGroup(renameNamespace.old, renameNamespace.value) }}>{t('development.database.query.rename')}</Button>
-          </>
-        }
-      >
-        <Input value={renameNamespace?.value ?? ''} onChange={(event) => setRenameNamespace((current) => current ? { ...current, value: event.target.value } : current)} />
-      </Modal>
-
-      <Modal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        title={t('development.database.query.history_settings')}
-        width={360}
-        footer={
-          <>
-            <Button variant="ghost" size="sm" onClick={() => setSettingsOpen(false)}>{t('development.database.common.cancel')}</Button>
-            <Button size="sm" onClick={() => void saveHistoryLimit()}>{t('development.database.common.save')}</Button>
-          </>
-        }
-      >
-        <Field label={t('development.database.query.history_limit')} hint={t('development.database.query.history_limit_hint')}>
-          <Input type="number" min={5} max={500} value={String(historyLimited)} onChange={(event) => setHistoryLimited(Number(event.target.value))} />
-        </Field>
-      </Modal>
+      <QueryLibraryDialogs
+        saveOpen={saveOpen}
+        setSaveOpen={setSaveOpen}
+        editingSaved={editingSaved}
+        saveName={saveName}
+        setSaveName={setSaveName}
+        saveNamespace={saveNamespace}
+        setSaveNamespace={setSaveNamespace}
+        saveParameters={saveParameters}
+        setSaveParameters={setSaveParameters}
+        placeholders={placeholders}
+        sql={sql}
+        saveQuery={saveQuery}
+        renameNamespace={renameNamespace}
+        setRenameNamespace={setRenameNamespace}
+        renameGroup={renameGroup}
+        settingsOpen={settingsOpen}
+        setSettingsOpen={setSettingsOpen}
+        historyLimited={historyLimited}
+        setHistoryLimited={setHistoryLimited}
+        saveHistoryLimit={saveHistoryLimit}
+      />
 
       <DatabaseDumpDialog
         open={restoreOpen}

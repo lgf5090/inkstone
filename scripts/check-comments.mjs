@@ -7960,11 +7960,12 @@ const allowed = new Map([
     "// The scope preference is shared with the query result panel, which has no whole-table reader.",
   ]],
   ["src/client/features/development/database/QueryTab.tsx", [
-    "/** Drops the local history and saved-query metadata of a connection that no longer exists. */",
-    "/** Masks password/token columns in the result grid and exports when on. */",
     "// A multi-statement script that writes must not silently commit chunk by chunk: D1/libSQL",
     "// batches are atomic only inside one request, and the local driver can run the whole script in",
     "// one transaction up to the same 500-statement ceiling.",
+  ]],
+  ["src/client/features/development/database/QueryTabPanels.tsx", [
+    "/** SQL 查询标签页的片段弹窗、历史记录与收藏查询面板。 */",
   ]],
   ["src/client/features/development/database/ResultGrid.tsx", [
     "/** Stable key (connection + table) used to persist column widths and pinned columns. */",
@@ -8014,6 +8015,11 @@ const allowed = new Map([
   ["src/client/features/development/database/grid-layout.ts", [
     "/** Layouts are keyed by column name so a schema change or column reorder keeps the widths. */",
     "/** Hidden columns are stored by name for the same reason as widths. */",
+  ]],
+  ["src/client/features/development/database/query-tab-support.ts", [
+    "/** SQL 查询标签页的历史、收藏查询与限制错误辅助。 */",
+    "/** Drops the local history and saved-query metadata of a connection that no longer exists. */",
+    "/** Masks password/token columns in the result grid and exports when on. */",
   ]],
   ["src/client/features/development/database/row-ops.ts", [
     "// Remote transactions commit before their per-statement metadata reaches the client. This companion",
