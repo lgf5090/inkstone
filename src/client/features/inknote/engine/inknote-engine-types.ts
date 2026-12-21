@@ -5,13 +5,7 @@
  * stack, saving and history. Everything crossing this boundary is synchronous and already in display
  * or content units as documented below. This module contains types only.
  */
-import type {
-  InknotePageContent,
-  InknotePaper,
-  InknotePenStyle,
-  InknoteShapeTool,
-  InknoteTool,
-} from '@shared/inknote/types'
+import type { InknotePageContent, InknotePaper, InknotePenStyle, InknoteShapeTool, InknoteTool } from '@shared/inknote/types'
 
 export interface InknoteViewport {
   scale: number
