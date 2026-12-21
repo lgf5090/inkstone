@@ -7952,18 +7952,11 @@ const allowed = new Map([
     "/** Inserts text at the caret whenever `nonce` changes; used by the snippet library. */",
   ]],
   ["src/client/features/development/database/StudioApp.tsx", [
-    "// The page can disappear without an in-app exit, so the pending draft is flushed here. Raising the",
-    "// browser's leave-page dialog is not an option: native prompts are banned across the app.",
     "// Session-scoped write lock: it protects against accidental edits in a shared screen recording",
     "// session, but the server-side connection guard remains the real boundary.",
-    "// The tab strip and the close guard only read `dirty`; the SQL text and revision stay in the ref.",
-    "// Updating state on every keystroke used to re-render the sidebar and every mounted tab.",
     "// Only a user switching the active database may rebuild the driver. Save As updates the file",
     "// name and storage pointers in place; it must not clear tabs or query drafts.",
     "// selectionKey encodes the database identity; selection name changes must not rebuild the driver.",
-    "// The in-memory database stays the live source; only its persistence pointers change. The",
-    "// driver is rebound instead of recreated, so tabs, drafts and scroll state survive Save As.",
-    "// Save As changes the persistence identity, so the next visit must find the session there.",
   ]],
   ["src/client/features/development/database/column-profile.ts", [
     "/**\n * One aggregate plus one GROUP BY keeps the profile cheap: both statements use the column\n * index when one exists and never load the table into the client.\n */",
@@ -8031,6 +8024,9 @@ const allowed = new Map([
     "// The step loop stopped at the result cap, so getRowsModified() may not cover every row",
     "// a RETURNING statement would have changed.",
   ]],
+  ["src/client/features/development/database/studio-app-support.tsx", [
+    "/** 数据库工作室应用的类型、标签与排序辅助。 */",
+  ]],
   ["src/client/features/development/database/table-export.ts", [
     "/** True when the export stopped at `maxRows` or the server truncated a page. */",
     "/**\n * Reads a table page by page instead of through the 2000-row result cap. Keyset pagination is used\n * whenever the table has a usable key so the cost per page stays flat; tables without one fall back\n * to LIMIT/OFFSET and accept the deeper-page cost.\n */",
@@ -8038,6 +8034,31 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/database/table-view-state.ts", [
     "/** Restores the table view (filters, search, sort, page size) of one connection + table pair. */",
+  ]],
+  ["src/client/features/development/database/useStudioConnectionActions.ts", [
+    "/** 数据库工作室连接收藏、置顶与排序动作。 */",
+  ]],
+  ["src/client/features/development/database/useStudioDiscardConfirm.ts", [
+    "/** 数据库工作室切换、关闭、丢弃未保存内容时的确认流程。 */",
+  ]],
+  ["src/client/features/development/database/useStudioDrafts.ts", [
+    "/** 数据库工作室查询草稿、标签页会话与持久化状态。 */",
+    "// The tab strip and the close guard only read `dirty`; the SQL text and revision stay in the ref.",
+    "// Updating state on every keystroke used to re-render the sidebar and every mounted tab.",
+    "// The page can disappear without an in-app exit, so the pending draft is flushed here. Raising the",
+    "// browser's leave-page dialog is not an option: native prompts are banned across the app.",
+  ]],
+  ["src/client/features/development/database/useStudioGuards.ts", [
+    "/** 数据库工作室连接读写守卫与解锁状态。 */",
+  ]],
+  ["src/client/features/development/database/useStudioLocalFiles.ts", [
+    "/** 数据库工作室本地数据库文件状态与打开、保存、下载动作。 */",
+    "// The in-memory database stays the live source; only its persistence pointers change. The",
+    "// driver is rebound instead of recreated, so tabs, drafts and scroll state survive Save As.",
+    "// Save As changes the persistence identity, so the next visit must find the session there.",
+  ]],
+  ["src/client/features/development/database/useStudioTabActions.ts", [
+    "/** 数据库工作室标签页打开、切换与关闭动作。 */",
   ]],
   ["src/client/features/development/icons/IconsApp.tsx", [
     "// The tuple below is the exact filter surface; the browse object also carries view settings that",

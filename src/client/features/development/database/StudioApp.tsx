@@ -1,25 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import {
-  Bot,
-  Code2,
-  Database,
-  Eye,
-  EyeOff,
-  FileCode2,
-  ArrowRightLeft,
-  GitBranch,
-  GitCompare,
-  Keyboard,
-  Loader2,
-  Lock,
-  Menu as MenuIcon,
-  Pencil,
-  Plus,
-  Table2,
-  Trash2,
-  Unlock,
-  X,
-} from 'lucide-react'
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Bot, Code2, Database, Eye, EyeOff, FileCode2, ArrowRightLeft, GitBranch, GitCompare, Keyboard, Loader2, Lock, Menu as MenuIcon, Pencil, Plus, Table2, Trash2, Unlock, X } from 'lucide-react'
 import type { DatabaseConnectionView, SchemaModel } from '@shared/development/database/types'
 import { useBreakpoint } from '../../../lib/hooks'
 import { isImeComposing } from '../../../lib/ime'
@@ -40,86 +20,38 @@ import { Resizer } from '../../shell/Resizer'
 import { ConnectionDialog } from './ConnectionDialog'
 import { StudioSidebar, type ConnectionFilter } from './StudioSidebar'
 import { forgetConnectionMetadata } from './connection-metadata'
-import { QueryTab, clearLocalQueryStorage, type QueryDraftState } from './QueryTab'
+import { QueryTab, clearLocalQueryStorage } from './QueryTab'
 import { DataTable } from './DataTable'
 import { SchemaEditor } from './SchemaEditor'
 import { MassDropPanel } from './MassDropPanel'
 import { LocalMaintenancePanel } from './LocalMaintenancePanel'
-import {
-  createDriver,
-  createLocalSqliteFile,
-  listRecentLocalSqliteFiles,
-  openLocalSqliteFile,
-  openRecentLocalSqliteFile,
-  pickLocalSqliteSaveHandle,
-  removeRecentLocalSqliteFile,
-  type LocalSqliteOpenFile,
-  type LocalSqliteRecent,
-  type LocalSqliteSaveResult,
-  type StudioDriver,
-} from './drivers'
-import { deleteConnection, listConnections, saveConnectionOrder, unlockConnection, updateConnectionFlags } from './api'
+import { createDriver, type StudioDriver } from './drivers'
+import { deleteConnection, listConnections } from './api'
 import { loadSchema } from './schema-utils'
 import { useStudioRequest } from './use-studio-request'
+import { useStudioLocalFiles } from './useStudioLocalFiles'
+import { useStudioDrafts } from './useStudioDrafts'
+import { useStudioGuards } from './useStudioGuards'
+import { useStudioConnectionActions } from './useStudioConnectionActions'
+import { useStudioTabActions } from './useStudioTabActions'
+import { useStudioDiscardConfirm } from './useStudioDiscardConfirm'
 import { quoteIdent } from '@shared/development/database/sql-utils'
-import { downloadBlob, downloadTextFile, toSchemaSql } from './export-utils'
+import { downloadTextFile, toSchemaSql } from './export-utils'
 import { schemaToMarkdown } from './export-doc'
 import { documentLabels } from './export-doc-labels'
-import { loadStudioLayout, saveStudioLayout, DRAFT_MAX_CHARS, STUDIO_SIDEBAR_WIDTH } from './layout'
-import { clearStudioSession, loadStudioSession, saveStudioSession } from './session'
+import { loadStudioLayout, saveStudioLayout, STUDIO_SIDEBAR_WIDTH } from './layout'
+import { clearStudioSession, loadStudioSession } from './session'
 import { readMaskPreference, writeMaskPreference } from './sensitive-columns'
-import { DEFAULT_GUARD, loadGuards, saveGuards, type ConnectionGuard } from './guards'
+import { saveGuards } from './guards'
 import { StudioCommandPalette } from './StudioCommandPalette'
 import { ShortcutHelpDialog } from './ShortcutHelpDialog'
 import { DatabaseSearchPanel } from './DatabaseSearchPanel'
 import { DatabaseDumpDialog } from './DatabaseDumpDialog'
 import { DataTransferDialog } from './DataTransferDialog'
 import { CompareDialog } from './CompareDialog'
-import type { StudioSelection, StudioTab, StudioTabKind } from './types'
-
-const EMPTY_SCHEMA: SchemaModel = { tables: [], views: [], triggers: [], indexes: [] }
-const ErdView = lazy(() => import('./ErdView').then((module) => ({ default: module.ErdView })))
-
-const NEW_LOCAL_NAME = 'untitled.sqlite'
-const DRAFT_DEBOUNCE_MS = 400
-
-type StudioTabState = StudioTab & { initialDirty?: boolean }
-
-let tabSeq = 0
-function nextTabId(): string {
-  tabSeq += 1
-  return `db-${Date.now()}-${tabSeq}`
-}
-
-function queryTab(initialSql?: string, initialDirty = Boolean(initialSql)): StudioTabState {
-  return { id: nextTabId(), kind: 'query', initialSql, initialDirty }
-}
-
-function sortConnections(list: DatabaseConnectionView[]): DatabaseConnectionView[] {
-  return list.toSorted((left, right) => {
-    if (left.isPinned !== right.isPinned) return left.isPinned ? -1 : 1
-    if (left.isFavorite !== right.isFavorite) return left.isFavorite ? -1 : 1
-    if (left.sort !== right.sort) return left.sort - right.sort
-    return left.id.localeCompare(right.id)
-  })
-}
-
-function moveItem<T>(items: T[], from: number, to: number): T[] {
-  if (from === to || from < 0 || to < 0 || from >= items.length || to >= items.length) return items
-  const next = [...items]
-  const [item] = next.splice(from, 1)
-  next.splice(to, 0, item!)
-  return next
-}
-
-function tabKindIcon(kind: StudioTabKind) {
-  if (kind === 'data') return <Table2 size={13} />
-  if (kind === 'schema') return <Pencil size={13} />
-  if (kind === 'tools') return <Trash2 size={13} />
-  if (kind === 'erd') return <GitBranch size={13} />
-  return <FileCode2 size={13} />
-}
-
+import type { StudioSelection, StudioTab } from './types'
+import { EMPTY_SCHEMA, ErdView, nextTabId, queryTab, sortConnections, tabKindIcon } from './studio-app-support'
+import type { StudioTabState } from './studio-app-support'
 export function StudioApp() {
   const studioId = useId()
   const breakpoint = useBreakpoint()
@@ -129,22 +61,10 @@ export function StudioApp() {
   const [connectionsLoading, setConnectionsLoading] = useState(true)
   const [connectionsError, setConnectionsError] = useState<string | null>(null)
   const [selection, setSelection] = useState<StudioSelection | null>(null)
-  const [localFile, setLocalFile] = useState<LocalSqliteOpenFile | null>(null)
-  const [localEpoch, setLocalEpoch] = useState(0)
-  const [recentLocalFiles, setRecentLocalFiles] = useState<LocalSqliteRecent[]>([])
-  const [recentLocalLoading, setRecentLocalLoading] = useState(true)
-  const [recentLocalError, setRecentLocalError] = useState<string | null>(null)
-  const [localSaving, setLocalSaving] = useState(false)
   const [schema, setSchema] = useState<SchemaModel | null>(null)
   const [schemaError, setSchemaError] = useState<string | null>(null)
   const [schemaLoading, setSchemaLoading] = useState(false)
-  const [guards, setGuards] = useState<Record<string, ConnectionGuard>>(loadGuards)
-  const [unlocks, setUnlocks] = useState<Record<string, number>>({})
-  const [localDirty, setLocalDirty] = useState(false)
   const [diagramDirty, setDiagramDirty] = useState(false)
-  const [dirtyTabs, setDirtyTabs] = useState<Record<string, boolean>>({})
-  const [queryDrafts, setQueryDrafts] = useState<Record<string, QueryDraftState>>({})
-  const [unlockAsk, setUnlockAsk] = useState<{ resolve: (ok: boolean) => void } | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -153,8 +73,6 @@ export function StudioApp() {
   const [compareOpen, setCompareOpen] = useState(false)
   const [contextSql, setContextSql] = useState('')
   const [driver, setDriver] = useState<StudioDriver | null>(null)
-  const [tabs, setTabs] = useState<StudioTabState[]>(() => [queryTab()])
-  const [activeTabId, setActiveTabId] = useState('')
   // Session-scoped write lock: it protects against accidental edits in a shared screen recording
   // session, but the server-side connection guard remains the real boundary.
   const [sessionReadOnly, setSessionReadOnly] = useState(false)
@@ -168,124 +86,10 @@ export function StudioApp() {
   const autoWidth = useRef(initialLayout.sidebarWidth === undefined)
   const restoredSession = useRef(false)
   const restoredDraft = useRef('')
-  const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const draftPending = useRef<{ tabId: string; connectionId: string; text: string } | null>(null)
-  const draftHandlers = useRef(new Map<string, (text: string) => void>())
-  const queryStateHandlers = useRef(new Map<string, (state: QueryDraftState) => void>())
-  const queryDraftsRef = useRef(queryDrafts)
-  const localFileRef = useRef<LocalSqliteOpenFile | null>(null)
-  const activeTabIdRef = useRef('')
-  const tabsRef = useRef(tabs)
-  const sessionKeyRef = useRef<string | null>(null)
-  const sessionRestoredRef = useRef<string | null>(null)
-  const selectionRef = useRef<StudioSelection | null>(null)
   const { start: startSchemaRequest, cancel: cancelSchemaRequest } = useStudioRequest()
-  const recentRequestSeq = useRef(0)
-  const localOpenSeq = useRef(0)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(Boolean(initialLayout.sidebarCollapsed))
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [editingConnection, setEditingConnection] = useState<DatabaseConnectionView | null>(null)
-  const [sqlViewOpen, setSqlViewOpen] = useState<{ kind: 'view' | 'trigger'; name: string; sql: string } | null>(null)
-  const [sqlDraft, setSqlDraft] = useState('')
-  const [definitionSaving, setDefinitionSaving] = useState(false)
-  const menuAnchor = useRef<HTMLButtonElement>(null)
-  const [menuOpen, setMenuOpen] = useState(false)
-  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null
-  selectionRef.current = selection
-  activeTabIdRef.current = activeTabId
-  tabsRef.current = tabs
-
-  const setTabDirty = useCallback((id: string, dirty: boolean) => {
-    setDirtyTabs((current) => {
-      if (Boolean(current[id]) === dirty) return current
-      const next = { ...current }
-      if (dirty) next[id] = true
-      else delete next[id]
-      return next
-    })
-  }, [])
-
-  const setQueryDraftState = useCallback((id: string, state: QueryDraftState) => {
-    const previous = queryDraftsRef.current[id]
-    const next = { ...queryDraftsRef.current, [id]: state }
-    queryDraftsRef.current = next
-    // The tab strip and the close guard only read `dirty`; the SQL text and revision stay in the ref.
-    // Updating state on every keystroke used to re-render the sidebar and every mounted tab.
-    if (previous && previous.dirty === state.dirty) return
-    setQueryDrafts(next)
-    setTabDirty(id, state.dirty)
-  }, [setTabDirty])
-
-  const clearQueryDraft = useCallback((id: string) => {
-    const next = { ...queryDraftsRef.current }
-    delete next[id]
-    queryDraftsRef.current = next
-    setQueryDrafts(next)
-    setTabDirty(id, false)
-    draftHandlers.current.delete(id)
-    queryStateHandlers.current.delete(id)
-  }, [setTabDirty])
-
-  const cancelPendingDraft = useCallback((tabId?: string) => {
-    if (tabId && draftPending.current?.tabId !== tabId) return
-    if (draftTimer.current) clearTimeout(draftTimer.current)
-    draftTimer.current = null
-    draftPending.current = null
-  }, [])
-
-  const persistSession = useCallback(() => {
-    const key = sessionKeyRef.current
-    if (!key || sessionRestoredRef.current !== key) return
-    const currentTabs = tabsRef.current
-    saveStudioSession(key, {
-      tabs: currentTabs.map((tab) => ({
-        kind: tab.kind,
-        ...(tab.table ? { table: tab.table } : {}),
-        ...(tab.kind === 'query' ? { sql: queryDraftsRef.current[tab.id]?.sql ?? tab.initialSql ?? '' } : {}),
-      })),
-      activeIndex: Math.max(0, currentTabs.findIndex((tab) => tab.id === activeTabIdRef.current)),
-    })
-  }, [])
-
-  const persistDraft = useCallback((tabId: string, connectionId: string, text: string) => {
-    const selection = selectionRef.current
-    if (selection?.kind !== 'saved' || selection.id !== connectionId || activeTabIdRef.current !== tabId) return
-    if (draftTimer.current) clearTimeout(draftTimer.current)
-    draftPending.current = { tabId, connectionId, text }
-    draftTimer.current = setTimeout(() => {
-      const pending = draftPending.current
-      draftPending.current = null
-      draftTimer.current = null
-      if (pending) saveStudioLayout({ activeConnectionId: pending.connectionId, draft: pending.text.slice(0, DRAFT_MAX_CHARS) })
-      persistSession()
-    }, DRAFT_DEBOUNCE_MS)
-  }, [persistSession])
-
-  const draftHandlerFor = (tabId: string, connectionId: string): ((text: string) => void) => {
-    const existing = draftHandlers.current.get(tabId)
-    if (existing) return existing
-    const handler = (text: string) => persistDraft(tabId, connectionId, text)
-    draftHandlers.current.set(tabId, handler)
-    return handler
-  }
-
-  const queryStateHandlerFor = (tabId: string): ((state: QueryDraftState) => void) => {
-    const existing = queryStateHandlers.current.get(tabId)
-    if (existing) return existing
-    const handler = (state: QueryDraftState) => setQueryDraftState(tabId, state)
-    queryStateHandlers.current.set(tabId, handler)
-    return handler
-  }
-
-  useEffect(() => () => {
-    if (draftTimer.current) clearTimeout(draftTimer.current)
-    draftTimer.current = null
-    const pending = draftPending.current
-    draftPending.current = null
-    if (pending) saveStudioLayout({ activeConnectionId: pending.connectionId, draft: pending.text.slice(0, DRAFT_MAX_CHARS) })
-  }, [])
-
   const notify = useCallback((title: string, description?: string, tone: 'default' | 'success' | 'warning' | 'danger' = 'danger') => {
     useUi.getState().toast({ title, description, tone })
   }, [])
@@ -294,50 +98,67 @@ export function StudioApp() {
     notify(t('development.database.error.title'), message, 'danger')
   }, [notify])
 
-  useEffect(() => {
-    if (!localDirty) return
-    // The page can disappear without an in-app exit, so the pending draft is flushed here. Raising the
-    // browser's leave-page dialog is not an option: native prompts are banned across the app.
-    const flushStudioDraftOnUnload = () => {
-      const pending = draftPending.current
-      if (!pending) return
-      draftPending.current = null
-      if (draftTimer.current) clearTimeout(draftTimer.current)
-      draftTimer.current = null
-      saveStudioLayout({
-        activeConnectionId: pending.connectionId,
-        draft: pending.text.slice(0, DRAFT_MAX_CHARS),
-      })
-    }
-    window.addEventListener('beforeunload', flushStudioDraftOnUnload)
-    window.addEventListener('pagehide', flushStudioDraftOnUnload)
-    return () => {
-      window.removeEventListener('beforeunload', flushStudioDraftOnUnload)
-      window.removeEventListener('pagehide', flushStudioDraftOnUnload)
-    }
-  }, [localDirty])
+  const sessionKeyRef = useRef<string | null>(null)
+  const sessionRestoredRef = useRef<string | null>(null)
 
-  const refreshRecentLocal = useCallback(async () => {
-    const request = ++recentRequestSeq.current
-    setRecentLocalLoading(true)
-    try {
-      const recent = await listRecentLocalSqliteFiles()
-      if (request !== recentRequestSeq.current) return
-      setRecentLocalFiles(recent)
-      setRecentLocalError(null)
-    } catch (error) {
-      if (request !== recentRequestSeq.current) return
-      const message = error instanceof Error ? error.message : String(error)
-      setRecentLocalFiles([])
-      setRecentLocalError(message)
-    } finally {
-      if (request === recentRequestSeq.current) setRecentLocalLoading(false)
-    }
-  }, [])
+  const {
+    localFile,
+    localEpoch,
+    recentLocalFiles,
+    recentLocalLoading,
+    recentLocalError,
+    localSaving,
+    localDirty,
+    setLocalDirty,
+    localFileRef,
+    refreshRecentLocal,
+    handleLocalFile,
+    handleNewLocal,
+    handleRecentLocal,
+    handleRemoveRecentLocal,
+    handleSaveLocal,
+    handleDownloadLocal,
+  } = useStudioLocalFiles({
+    selection,
+    driver,
+    setSelection,
+    setMobileSidebarOpen,
+    setDialogOpen,
+    notify,
+    notifyError,
+    confirmDiscardLocal: () => confirmDiscardLocal(),
+    sessionKeyRef,
+    sessionRestoredRef,
+  })
 
-  useEffect(() => {
-    void refreshRecentLocal()
-  }, [refreshRecentLocal])
+  const {
+    tabs,
+    setTabs,
+    activeTabId,
+    setActiveTabId,
+    dirtyTabs,
+    setDirtyTabs,
+    queryDrafts,
+    setQueryDrafts,
+    queryDraftsRef,
+    draftHandlers,
+    queryStateHandlers,
+    setTabDirty,
+    clearQueryDraft,
+    cancelPendingDraft,
+    draftHandlerFor,
+    queryStateHandlerFor,
+    visitedTabIds,
+  } = useStudioDrafts({ selection, localDirty, sessionKeyRef, sessionRestoredRef })
+  const [editingConnection, setEditingConnection] = useState<DatabaseConnectionView | null>(null)
+  const [sqlViewOpen, setSqlViewOpen] = useState<{ kind: 'view' | 'trigger'; name: string; sql: string } | null>(null)
+  const [sqlDraft, setSqlDraft] = useState('')
+  const [definitionSaving, setDefinitionSaving] = useState(false)
+  const menuAnchor = useRef<HTMLButtonElement>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null
+
+
 
   const refreshConnections = useCallback(async () => {
     setConnectionsLoading(true)
@@ -370,25 +191,6 @@ export function StudioApp() {
     void refreshConnections()
   }, [refreshConnections])
 
-  useEffect(() => {
-    if (!activeTabId && tabs.length > 0) setActiveTabId(tabs[0]!.id)
-  }, [activeTabId, tabs])
-
-  useEffect(() => {
-    const timer = setTimeout(persistSession, 400)
-    return () => clearTimeout(timer)
-  }, [tabs, activeTabId, persistSession])
-
-  const [visitedTabIds, setVisitedTabIds] = useState<ReadonlySet<string>>(() => new Set())
-  useEffect(() => {
-    if (!activeTabId) return
-    setVisitedTabIds((current) => {
-      if (current.has(activeTabId)) return current
-      const next = new Set(current)
-      next.add(activeTabId)
-      return next
-    })
-  }, [activeTabId])
 
   useEffect(() => {
     saveStudioLayout({ sidebarWidth, sidebarCollapsed })
@@ -414,37 +216,28 @@ export function StudioApp() {
     ? connections.find((connection) => connection.id === selection.id) ?? null
     : null
 
-  const guardKey = selection?.kind === 'saved'
-    ? `saved:${selection.id}`
-    : selection?.kind === 'local' ? `local:${localFile?.opfsId ?? selection.name}` : null
-  const localGuard = guardKey ? guards[guardKey] : undefined
-  const guard = selection?.kind === 'saved'
-    ? {
-        readOnly: activeSaved?.readOnly ?? false,
-        production: activeSaved?.production ?? false,
-      }
-    : localGuard ?? DEFAULT_GUARD
-  const unlockedUntil = selection?.kind === 'saved'
-    ? activeSaved?.unlockedUntil
-    : guardKey ? unlocks[guardKey] : undefined
-  const unlocked = Boolean(unlockedUntil && unlockedUntil > Date.now())
+  const {
+    guards,
+    setGuards,
+    guard,
+    unlockedUntil,
+    unlocked,
+    unlockAsk,
+    updateGuard,
+    lockNow,
+    ensureWritable,
+    finishUnlock,
+  } = useStudioGuards({
+    selection,
+    localFile,
+    activeSaved,
+    setConnections,
+    refreshConnections,
+    sessionReadOnly,
+    notify,
+    notifyError,
+  })
 
-  useEffect(() => {
-    if (!guardKey || !unlockedUntil || unlockedUntil <= Date.now()) return
-    const timeout = setTimeout(() => {
-      if (selection?.kind === 'saved') {
-        void refreshConnections()
-        return
-      }
-      setUnlocks((current) => {
-        if (!(guardKey in current)) return current
-        const next = { ...current }
-        delete next[guardKey]
-        return next
-      })
-    }, unlockedUntil - Date.now())
-    return () => clearTimeout(timeout)
-  }, [guardKey, unlockedUntil, selection?.kind, refreshConnections])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -458,90 +251,6 @@ export function StudioApp() {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
 
-  const updateGuard = (patch: Partial<ConnectionGuard>) => {
-    if (!guardKey) return
-    if (selection?.kind === 'saved' && activeSaved) {
-      const next = { ...activeSaved, ...patch }
-      setConnections((current) => current.map((entry) => entry.id === activeSaved.id ? next : entry))
-      void updateConnectionFlags(activeSaved.id, patch)
-        .then((saved) => setConnections((current) => current.map((entry) => entry.id === saved.id ? saved : entry)))
-        .catch((error) => notifyError(error instanceof Error ? error.message : String(error)))
-      return
-    }
-    const next = { ...guards, [guardKey]: { ...guard, ...patch } }
-    setGuards(next)
-    saveGuards(next)
-    if (patch.readOnly === true) {
-      setUnlocks((current) => {
-        if (!(guardKey in current)) return current
-        const copy = { ...current }
-        delete copy[guardKey]
-        return copy
-      })
-    }
-  }
-
-  const lockNow = () => {
-    if (!guardKey) return
-    if (selection?.kind === 'saved' && activeSaved) {
-      void unlockConnection(activeSaved.id, 0)
-        .then((saved) => setConnections((current) => current.map((entry) => entry.id === saved.id ? saved : entry)))
-        .catch((error) => notifyError(error instanceof Error ? error.message : String(error)))
-      return
-    }
-    setUnlocks((current) => {
-      const next = { ...current }
-      delete next[guardKey]
-      return next
-    })
-  }
-
-  const ensureWritable = async (): Promise<boolean> => {
-    if (sessionReadOnly) {
-      notify(t('development.database.app.read_only_blocked'), undefined, 'warning')
-      return false
-    }
-    if (guard.readOnly && !unlocked) {
-      const ok = await new Promise<boolean>((resolve) => setUnlockAsk({ resolve }))
-      if (!ok) {
-        notify(t('development.database.guard.cancelled'), undefined, 'warning')
-        return false
-      }
-    }
-    if (guard.production) {
-      return await confirm({
-        title: t('development.database.guard.prod_title', { name: activeSaved?.name ?? localFile?.name ?? '' }),
-        description: t('development.database.guard.prod_description'),
-        confirmLabel: t('development.database.guard.prod_confirm'),
-        tone: 'danger',
-      })
-    }
-    return true
-  }
-
-  const finishUnlock = (minutes: number | null) => {
-    const ask = unlockAsk
-    setUnlockAsk(null)
-    if (!ask) return
-    if (minutes === null) {
-      ask.resolve(false)
-      return
-    }
-    if (selection?.kind === 'saved' && activeSaved) {
-      void unlockConnection(activeSaved.id, minutes)
-        .then((saved) => {
-          setConnections((current) => current.map((entry) => entry.id === saved.id ? saved : entry))
-          ask.resolve(true)
-        })
-        .catch((error) => {
-          notifyError(error instanceof Error ? error.message : String(error))
-          ask.resolve(false)
-        })
-      return
-    }
-    if (guardKey) setUnlocks((current) => ({ ...current, [guardKey]: Date.now() + minutes * 60_000 }))
-    ask.resolve(true)
-  }
 
   const reloadSchema = useCallback(async (target: StudioDriver) => {
     const request = startSchemaRequest()
@@ -660,49 +369,16 @@ export function StudioApp() {
     // selectionKey encodes the database identity; selection name changes must not rebuild the driver.
   }, [selectionKey, activeSaved?.type, notifyError, reloadSchema, initialLayout, cancelPendingDraft, cancelSchemaRequest])
 
-  const confirmDiagramDiscard = async (): Promise<boolean> => {
-    if (!diagramDirty) return true
-    return await confirm({
-      title: t('development.database.diagram.discard_title'),
-      description: t('development.database.diagram.discard_description'),
-      confirmLabel: t('development.database.diagram.exit'),
-      tone: 'danger',
-    })
-  }
 
-  const confirmDiscardTab = async (id?: string): Promise<boolean> => {
-    const pending = tabs.filter((tab) => (
-      (dirtyTabs[tab.id] || (tab.kind === 'query' && queryDraftsRef.current[tab.id]?.dirty))
-      && (id === undefined || tab.id === id)
-    ))
-    if (pending.length === 0) return true
-    const hasData = pending.some((tab) => tab.kind === 'data')
-    const hasQuery = pending.some((tab) => tab.kind === 'query')
-    const title = hasData
-      ? t('development.database.table.uncommitted')
-      : hasQuery ? t('shell.unsaved_changes') : t('development.database.diagram.discard_title')
-    const description = hasData
-      ? t('development.database.table.refresh_blocked')
-      : hasQuery ? undefined : t('development.database.diagram.discard_description')
-    return await confirm({
-      title,
-      ...(description ? { description } : {}),
-      confirmLabel: t(hasData || hasQuery ? 'development.database.table.discard' : 'development.database.diagram.exit'),
-      tone: 'danger',
-    })
-  }
+  const { confirmDiagramDiscard, confirmDiscardTab, confirmDiscardLocal } = useStudioDiscardConfirm({
+    diagramDirty,
+    tabs,
+    dirtyTabs,
+    queryDraftsRef,
+    selection,
+    localDirty,
+  })
 
-  const confirmDiscardLocal = async (): Promise<boolean> => {
-    if (!(await confirmDiscardTab())) return false
-    if (!(await confirmDiagramDiscard())) return false
-    if (selection?.kind !== 'local' || !localDirty) return true
-    return await confirm({
-      title: t('development.database.app.local_discard_title'),
-      description: t('development.database.app.local_discard_description'),
-      confirmLabel: t('development.database.app.local_discard'),
-      tone: 'danger',
-    })
-  }
 
   const handleSaved = (connection: DatabaseConnectionView) => {
     void (async () => {
@@ -718,75 +394,6 @@ export function StudioApp() {
         return current
       })
       setMobileSidebarOpen(false)
-    })()
-  }
-
-  const activateLocalFile = (opened: LocalSqliteOpenFile) => {
-    localFileRef.current = opened
-    setLocalFile(opened)
-    setSelection({ kind: 'local', name: opened.name, ...(opened.file ? { file: opened.file } : {}) })
-    setLocalEpoch((epoch) => epoch + 1)
-    setMobileSidebarOpen(false)
-    setDialogOpen(false)
-    if (opened.notice) notify(opened.name, opened.notice, 'warning')
-    void refreshRecentLocal()
-  }
-
-  const handleRemoveRecentLocal = (id: string) => {
-    void (async () => {
-      const name = recentLocalFiles.find((entry) => entry.id === id)?.name ?? id
-      const ok = await confirm({
-        title: t('development.database.local.remove_recent_title', { name }),
-        description: t('development.database.local.remove_recent_description'),
-        confirmLabel: t('development.database.local.remove_recent'),
-        tone: 'danger',
-      })
-      if (!ok) return
-      try {
-        await removeRecentLocalSqliteFile(id)
-        await refreshRecentLocal()
-        notify(t('development.database.local.remove_recent_done'), undefined, 'success')
-      } catch (error) {
-        notifyError(error instanceof Error ? error.message : String(error))
-      }
-    })()
-  }
-
-  const handleLocalFile = (file: File, handle?: FileSystemFileHandle) => {    void (async () => {
-      const request = ++localOpenSeq.current
-      if (!(await confirmDiscardLocal())) return
-      try {
-        const opened = await openLocalSqliteFile(file, handle)
-        if (request === localOpenSeq.current) activateLocalFile(opened)
-      } catch (error) {
-        if (request === localOpenSeq.current) notifyError(error instanceof Error ? error.message : String(error))
-      }
-    })()
-  }
-
-  const handleNewLocal = () => {
-    void (async () => {
-      const request = ++localOpenSeq.current
-      if (!(await confirmDiscardLocal())) return
-      try {
-        const opened = await createLocalSqliteFile(NEW_LOCAL_NAME)
-        if (request === localOpenSeq.current) activateLocalFile(opened)
-      } catch (error) {
-        if (request === localOpenSeq.current) notifyError(error instanceof Error ? error.message : String(error))
-      }
-    })()
-  }
-
-  const handleRecentLocal = (id: string) => {
-    void (async () => {
-      const request = ++localOpenSeq.current
-      if (!(await confirmDiscardLocal())) return
-      try {
-        const opened = await openRecentLocalSqliteFile(id)
-        if (request === localOpenSeq.current) activateLocalFile(opened)
-      } catch (error) {
-        if (request === localOpenSeq.current) notifyError(error instanceof Error ? error.message : String(error))
-      }
     })()
   }
 
@@ -849,102 +456,6 @@ export function StudioApp() {
     notify(t('development.database.doc.export_done'), undefined, 'success')
   }
 
-  const applyLocalSave = (result: LocalSqliteSaveResult) => {
-    const current = localFileRef.current
-    const changed = current !== null && result.dirty !== true && (
-      current.name !== result.name
-      || current.opfsId !== result.opfsId
-      || current.handle !== result.handle
-    )
-    if (changed) {
-      // The in-memory database stays the live source; only its persistence pointers change. The
-      // driver is rebound instead of recreated, so tabs, drafts and scroll state survive Save As.
-      const next: LocalSqliteOpenFile = {
-        name: result.name,
-        ...(result.opfsId ? { opfsId: result.opfsId } : {}),
-        ...(result.handle ? { handle: result.handle } : {}),
-        recent: result,
-      }
-      localFileRef.current = next
-      setLocalFile(next)
-      driver?.rebindStorage?.({
-        ...(result.opfsId ? { opfsId: result.opfsId } : {}),
-        ...(result.handle ? { handle: result.handle } : {}),
-      })
-      setSelection((active) => (active?.kind === 'local' ? { ...active, name: next.name } : active))
-      // Save As changes the persistence identity, so the next visit must find the session there.
-      const nextSessionKey = `local:${result.opfsId ?? next.name}`
-      sessionKeyRef.current = nextSessionKey
-      sessionRestoredRef.current = nextSessionKey
-    }
-    const recent: LocalSqliteRecent = {
-      id: result.id,
-      name: result.name,
-      size: result.size,
-      updatedAt: result.updatedAt,
-      storage: result.storage,
-    }
-    setRecentLocalFiles((entries) => [recent, ...entries.filter((entry) => entry.id !== recent.id)])
-    setLocalDirty(result.dirty ?? false)
-    void refreshRecentLocal()
-  }
-
-  const handleSaveLocal = async () => {
-    if (selection?.kind !== 'local' || !driver?.save) return
-    setLocalSaving(true)
-    try {
-      const result = await driver.save()
-      applyLocalSave(result)
-      notify(t('common.save'), undefined, 'success')
-    } catch (error) {
-      notifyError(error instanceof Error ? error.message : String(error))
-    } finally {
-      setLocalSaving(false)
-    }
-  }
-
-  const downloadLocalFile = async () => {
-    if (!driver?.exportFile) throw new Error('The local database could not be exported.')
-    const bytes = await driver.exportFile()
-    const source = localFile?.name ?? 'database.sqlite'
-    const filename = /\.(?:sqlite3?|db3?)$/i.test(source) ? source : `${source}.sqlite`
-    downloadBlob(filename, new Blob([new Uint8Array(bytes)], { type: 'application/x-sqlite3' }))
-    notify(t('development.database.app.download_sqlite_done'), undefined, 'success')
-  }
-
-  const handleDownloadLocal = async () => {
-    if (selection?.kind !== 'local' || !driver?.exportFile) return
-    setLocalSaving(true)
-    try {
-      if (!driver.save) {
-        await downloadLocalFile()
-        return
-      }
-      const picked = await pickLocalSqliteSaveHandle(localFile?.name ?? selection.name)
-      if (picked.kind === 'cancelled') return
-      if (picked.kind === 'unavailable') {
-        const detail = picked.error
-          ? `File System Access picker failed (${picked.error instanceof Error ? picked.error.message : String(picked.error)}); downloading instead.`
-          : 'File System Access is unavailable; downloading instead.'
-        notify(t('development.database.app.download_sqlite'), detail, 'warning')
-        await downloadLocalFile()
-        return
-      }
-      try {
-        const result = await driver.save({ handle: picked.handle, saveAs: true })
-        applyLocalSave(result)
-        notify(t('development.database.app.download_sqlite_done'), undefined, 'success')
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        notify(t('development.database.app.download_sqlite'), `Direct save failed (${message}); downloading instead.`, 'warning')
-        await downloadLocalFile()
-      }
-    } catch (error) {
-      notifyError(error instanceof Error ? error.message : String(error))
-    } finally {
-      setLocalSaving(false)
-    }
-  }
 
   const saveDefinition = async () => {
     if (!sqlViewOpen || !driver) return
@@ -1033,123 +544,29 @@ export function StudioApp() {
     return () => window.removeEventListener('inkstone:assistant-tool', onChange)
   }, [driver, reloadSchema])
 
-  const handleFlags = async (connection: DatabaseConnectionView, flags: { isFavorite?: boolean; isPinned?: boolean }) => {
-    const next = { ...connection, ...flags }
-    setConnections((current) => sortConnections(current.map((entry) => entry.id === connection.id ? next : entry)))
-    try {
-      const saved = await updateConnectionFlags(connection.id, flags)
-      setConnections((current) => sortConnections(current.map((entry) => entry.id === saved.id ? saved : entry)))
-    } catch (error) {
-      setConnections((current) => sortConnections(current.map((entry) => entry.id === connection.id ? connection : entry)))
-      notifyError(error instanceof Error ? error.message : String(error))
-    }
-  }
 
-  const saveOrder = async (next: DatabaseConnectionView[]) => {
-    const previous = connections
-    setConnections(next)
-    try {
-      await saveConnectionOrder(next.map((connection) => connection.id))
-    } catch (error) {
-      setConnections(previous)
-      notifyError(error instanceof Error ? error.message : String(error))
-    }
-  }
 
-  const handleReorder = (sourceId: string, targetId: string) => {
-    const from = connections.findIndex((connection) => connection.id === sourceId)
-    const to = connections.findIndex((connection) => connection.id === targetId)
-    if (from < 0 || to < 0) return
-    void saveOrder(moveItem(connections, from, to))
-  }
+  const { handleFlags, handleReorder, handleMove } = useStudioConnectionActions({
+    connections,
+    setConnections,
+    notifyError,
+  })
 
-  const handleMove = (id: string, direction: 'up' | 'down') => {
-    const index = connections.findIndex((connection) => connection.id === id)
-    if (index < 0) return
-    const target = direction === 'up' ? index - 1 : index + 1
-    if (target < 0 || target >= connections.length) return
-    void saveOrder(moveItem(connections, index, target))
-  }
+  const { openDataTab, openSchemaTab, openQueryTab, openToolsTab, openErdTab, closeTab, tabTitle, openTab, focusTab } = useStudioTabActions({
+    tabs,
+    activeTabId,
+    setTabs,
+    setActiveTabId,
+    isSmall,
+    setMobileSidebarOpen,
+    setMenuOpen,
+    cancelPendingDraft,
+    clearQueryDraft,
+    setTabDirty,
+    confirmDiagramDiscard,
+    confirmDiscardTab,
+  })
 
-  const openTab = (tab: StudioTabState) => {
-    const existing = tabs.find((entry) => entry.kind === tab.kind && entry.table === tab.table && tab.kind !== 'query')
-    if (existing) {
-      setActiveTabId(existing.id)
-      if (isSmall) setMobileSidebarOpen(false)
-      return
-    }
-    setTabs((current) => [...current, tab])
-    setActiveTabId(tab.id)
-    if (isSmall) setMobileSidebarOpen(false)
-  }
-
-  const openDataTab = (table: string) => {
-    openTab({ id: nextTabId(), kind: 'data', table })
-  }
-
-  const openSchemaTab = (table: string) => {
-    openTab({ id: nextTabId(), kind: 'schema', table })
-  }
-
-  const openQueryTab = (initialSql?: string) => {
-    const tab = queryTab(initialSql)
-    setTabs((current) => [...current, tab])
-    setActiveTabId(tab.id)
-    setMenuOpen(false)
-  }
-
-  const openToolsTab = () => {
-    openTab({ id: nextTabId(), kind: 'tools' })
-    setMenuOpen(false)
-  }
-
-  const openErdTab = () => {
-    openTab({ id: nextTabId(), kind: 'erd' })
-    setMenuOpen(false)
-  }
-
-  const focusTab = (id: string) => {
-    requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>(`[data-tab-id="${id}"]`)?.focus({ preventScroll: true })
-    })
-  }
-
-  const closeTab = (id: string) => {
-    void (async () => {
-      const target = tabs.find((tab) => tab.id === id)
-      if (!target) return
-      if (target.kind === 'erd' && !(await confirmDiagramDiscard())) return
-      if (target && !(await confirmDiscardTab(id))) return
-      const index = tabs.findIndex((tab) => tab.id === id)
-      if (index < 0) return
-      cancelPendingDraft(id)
-      if (target.kind === 'query') clearQueryDraft(id)
-      else setTabDirty(id, false)
-      const next = tabs.filter((tab) => tab.id !== id)
-      if (next.length === 0) {
-        const replacement = queryTab()
-        setTabs([replacement])
-        setActiveTabId(replacement.id)
-        focusTab(replacement.id)
-        return
-      }
-      const adjacent = next[Math.min(index, next.length - 1)]!
-      if (activeTabId === id) setActiveTabId(adjacent.id)
-      setTabs(next)
-      focusTab(adjacent.id)
-    })()
-  }
-
-  const tabTitle = (tab: StudioTab) => {
-    if (tab.kind === 'query') return t('development.database.app.query')
-    if (tab.kind === 'tools') return t('development.database.app.mass_ops')
-    if (tab.kind === 'erd') return t('development.database.app.erd')
-    if (tab.table) return t('development.database.app.tab_with_table', {
-      title: tab.kind === 'data' ? t('development.database.app.data') : t('development.database.app.schema'),
-      table: tab.table,
-    })
-    return t('development.database.app.query')
-  }
 
   const tableForTab = (tab: StudioTab) => tab.table ? schema?.tables.find((table) => table.name === tab.table) ?? null : null
   const renderTabContent = (tab: StudioTabState, active: boolean) => {
