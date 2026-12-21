@@ -41369,23 +41369,6 @@ const allowed = new Map([
     "// A URL without the params wrapper is already the real address.",
     "// Login once before the first call; the reference driver does this in init().",
   ]],
-  ["src/worker/clouddrive/drivers/139.ts", [
-    "/**\n * China Mobile Cloud (139) account driver.\n *\n * Ported from `OpenList-Worker/src/backend/drivers/139`: the signed request envelope,\n * the routed personal cloud host, the four storage flavours (personal_new / personal /\n * family / group), the cursor pagination of the new personal cloud and the SHA256\n * multipart upload contract follow the reference. The reference's mail sign-in fallback is\n * reproduced here with WebCrypto/BigInt primitives only; when 139 Mail raises a slider or\n * SMS challenge the driver stops and asks for a browser Authorization token.\n */",
-    "/** The `mcloud-sign` value: CRC-free MD5 of the URI-encoded, sorted body. */",
-    "// A failed refresh is only fatal when there is no password to fall back on; the probe below",
-    "// decides that.",
-    "/** Refreshes a near-expiry PC token when the vault has the matching userDomainId. */",
-    "/** Signs and sends one request without raising business-level errors. */",
-    "/** A signed API call with route-candidate fallback and the wrong-listing self check. */",
-    "// ---- Listing ---------------------------------------------------------------------------",
-    "/** The new personal cloud is cursor based; page N walks cursors N-1 times. */",
-    "// ---- Reading ---------------------------------------------------------------------------",
-    "// ---- Mutations -------------------------------------------------------------------------",
-    "// ---- Upload -----------------------------------------------------------------------------",
-    "/** personal_new plus the group/family `/dynamic/file` upload API. */",
-    "// ---- Mail/password sign-in ----------------------------------------------------------------",
-    "/** 139 Mail password sign-in; the result is the `pc:<account>:<token>` Authorization value. */",
-  ]],
   ["src/worker/clouddrive/drivers/189-tv.ts", [
     "/**\n * China Telecom Cloud TV / family-cloud driver.\n *\n * Ported from the reference implementation at `OpenList-Worker/src/backend/drivers/189_tv`:\n * the TV client signs every request with the session key it obtains from the access token, and the\n * family variant uses a separate family session. The access token is issued out of band, so this\n * driver never runs a refresh flow; a rejected token marks the storage for re-authorization instead.\n */",
     "// The API returns int64 ids as bare numbers; JSON.parse would round them past 2^53.",
@@ -41886,6 +41869,31 @@ const allowed = new Map([
   ]],
   ["src/worker/clouddrive/drivers/yandex.ts", [
     "/**\n * Yandex Disk driver.\n *\n * Paths are absolute (`/photos`). Listing is offset based; downloads and uploads are two-step: ask\n * `resources/download|upload` for a short-lived href, then stream against that href. The temporary\n * download href is what `directLink` returns.\n */",
+  ]],
+  ["src/worker/clouddrive/drivers/yun139-driver-listing.ts", [
+    "// ---- Listing ---------------------------------------------------------------------------",
+    "/** The new personal cloud is cursor based; page N walks cursors N-1 times. */",
+    "// ---- Reading ---------------------------------------------------------------------------",
+  ]],
+  ["src/worker/clouddrive/drivers/yun139-driver-login.ts", [
+    "// A failed refresh is only fatal when there is no password to fall back on; the probe below",
+    "// decides that.",
+    "/** Refreshes a near-expiry PC token when the vault has the matching userDomainId. */",
+    "/** Signs and sends one request without raising business-level errors. */",
+    "/** A signed API call with route-candidate fallback and the wrong-listing self check. */",
+  ]],
+  ["src/worker/clouddrive/drivers/yun139-driver-mutations.ts", [
+    "// ---- Mutations -------------------------------------------------------------------------",
+  ]],
+  ["src/worker/clouddrive/drivers/yun139-driver-support.ts", [
+    "/** 共享类型、常量与辅助函数。 */",
+  ]],
+  ["src/worker/clouddrive/drivers/yun139-driver-upload.ts", [
+    "/** 文件上传与连通性测试方法。 */",
+    "// ---- Upload -----------------------------------------------------------------------------",
+    "/** personal_new plus the group/family `/dynamic/file` upload API. */",
+    "// ---- Mail/password sign-in ----------------------------------------------------------------",
+    "/** 139 Mail password sign-in; the result is the `pc:<account>:<token>` Authorization value. */",
   ]],
   ["src/worker/clouddrive/exif.test.ts", [
     "/**\n * Assembles a JPEG whose APP1 holds a real (if minimal) TIFF: one IFD0 and, when asked, one ExifSubIFD\n * reachable through tag 0x8769. ASCII values longer than four bytes go after the IFDs, which is what a\n * camera does, so the reader has to follow the pointer rather than read the field inline.\n */",
