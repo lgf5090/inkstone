@@ -8146,6 +8146,9 @@ const allowed = new Map([
   ["src/client/features/email/email-shortcuts.ts", [
     "/** False when the account's settings switch the mailbox shortcuts off. */",
   ]],
+  ["src/client/features/email/email-store-support.ts", [
+    "/** 邮箱状态存储的共享类型、初始状态、请求序列、轮询与变更辅助。 */",
+  ]],
   ["src/client/features/email/store.ts", [
     "// The route refuses more than EMAIL_BATCH_MAX_MESSAGES ids, so a cross-page selection travels",
     "// as several requests; a failure part-way leaves the chunks already applied in place.",
