@@ -23696,6 +23696,30 @@ const allowed = new Map([
     "// before reaching here, so the picker on screen is changed whether or not this write lands. What a",
     "// refused write costs is the choice surviving to the next load — the same default the first load used.",
   ]],
+  ["src/client/lib/emoji-unicode-data-activity.ts", [
+    "/** Unicode 15 表情数据分组：activity。 */",
+  ]],
+  ["src/client/lib/emoji-unicode-data-flags.ts", [
+    "/** Unicode 15 表情数据分组：flags。 */",
+  ]],
+  ["src/client/lib/emoji-unicode-data-foods.ts", [
+    "/** Unicode 15 表情数据分组：foods。 */",
+  ]],
+  ["src/client/lib/emoji-unicode-data-nature.ts", [
+    "/** Unicode 15 表情数据分组：nature。 */",
+  ]],
+  ["src/client/lib/emoji-unicode-data-objects.ts", [
+    "/** Unicode 15 表情数据分组：objects。 */",
+  ]],
+  ["src/client/lib/emoji-unicode-data-people.ts", [
+    "/** Unicode 15 表情数据分组：people。 */",
+  ]],
+  ["src/client/lib/emoji-unicode-data-places.ts", [
+    "/** Unicode 15 表情数据分组：places。 */",
+  ]],
+  ["src/client/lib/emoji-unicode-data-symbols.ts", [
+    "/** Unicode 15 表情数据分组：symbols。 */",
+  ]],
   ["src/client/lib/emoji-unicode-data.ts", [
     "/**\n * The Unicode 15 emoji set: every glyph the picker can offer, with the words that find it.\n *\n * Generated once from `@emoji-mart/data` 1.2.1 (`sets/15/native.json`, MIT (c) Missive, which\n * derives it from the Unicode CLDR and emojilib), with the Han keywords merged in from this\n * repo's own curated icon catalog. Do not hand-edit: `keywords` holds only ASCII search words,\n * never the code, the aliases or the glyphs themselves.\n */",
   ]],
