@@ -7983,6 +7983,9 @@ const allowed = new Map([
     "// name and storage pointers in place; it must not clear tabs or query drafts.",
     "// selectionKey encodes the database identity; selection name changes must not rebuild the driver.",
   ]],
+  ["src/client/features/development/database/TursoPlatformPanel.tsx", [
+    "/** Turso 平台数据库令牌与数据库实例面板。 */",
+  ]],
   ["src/client/features/development/database/column-profile.ts", [
     "/**\n * One aggregate plus one GROUP BY keeps the profile cheap: both statements use the column\n * index when one exists and never load the table into the client.\n */",
   ]],
