@@ -7938,6 +7938,9 @@ const allowed = new Map([
     "// Committing the rest would leave the grid half-saved and hide which rows were skipped.",
     "// The preview is advisory: a refused PRAGMA must not block the delete the user asked for.",
   ]],
+  ["src/client/features/development/database/DataTableDialogs.tsx", [
+    "/** 数据库数据表的外键引用行与筛选条件对话框。 */",
+  ]],
   ["src/client/features/development/database/DataTransferDialog.tsx", [
     "// The temporary local driver must be closed when the file is replaced, the dialog closes or the",
     "// component unmounts: an OPFS-backed handle would otherwise stay open for the whole session.",
@@ -7989,6 +7992,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/database/connection-policy.ts", [
     "/**\n * A read-only connection is writable again while its timed unlock is in the future. The server\n * applies the same rule, so migration and compare targets must not be stricter than the API.\n */",
+  ]],
+  ["src/client/features/development/database/data-table-context-menu.tsx", [
+    "/** 数据表单元格右键菜单项构建。 */",
   ]],
   ["src/client/features/development/database/drivers.ts", [
     "// sql.js runs synchronously inside the Worker, so the message cannot preempt the active call;",

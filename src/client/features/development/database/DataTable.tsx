@@ -1,25 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import {
-  Camera,
-  ChevronLeft,
-  ChevronRight,
-  Code2,
-  Columns3,
-  FileJson,
-  FileText,
-  Filter,
-  Link2,
-  Loader2,
-  Plus,
-  RefreshCw,
-  Save,
-  Search,
-  Trash2,
-  Undo2,
-  Upload,
-  Wand2,
-  X,
-} from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Camera, ChevronLeft, ChevronRight, Code2, Columns3, Filter, Loader2, Plus, RefreshCw, Save, Search, Trash2, Undo2, Upload, Wand2, X } from 'lucide-react'
 import type { ParsedTable, QueryResult, TableSortRule } from '@shared/development/database/types'
 import { MAX_QUERY_BYTES, MAX_QUERY_ROWS } from '@shared/development/database/types'
 import { quoteIdent } from '@shared/development/database/sql-utils'
@@ -28,7 +8,7 @@ import { t, type MessageKey } from '../../../lib/i18n'
 import { copyText } from '../../../lib/clipboard'
 import { useUi } from '../../../store/ui'
 import { Button, IconButton } from '../../../components/primitives'
-import { Checkbox, Field, Input } from '../../../components/form'
+import { Checkbox, Input } from '../../../components/form'
 import { Drawer, Menu, Modal, confirm, prompt } from '../../../components/overlay'
 import { SelectMenu } from '../../../components/select-menu'
 import { searchableColumns } from './data-search'
@@ -45,23 +25,9 @@ import { ToolbarPanel } from './ToolbarPanel'
 import type { StudioDriver, StudioStatement } from './drivers'
 import { availableRowidAlias, buildCountSql, buildTableDataSql, internalRowidAlias, safePrimaryKeyColumns } from './schema-utils'
 import { buildWhere } from './filter-ops'
-import {
-  asRowMutationConflict,
-  buildDelete,
-  buildRowsAffectedAssertion,
-  buildUpdate,
-  duplicatePrimaryKeyRows,
-  fromTemporalInput,
-  loadForeignKeyReferenceRows,
-  rowKeyOf,
-  summarizeChildReferences,
-  temporalKind,
-  toTemporalInput,
-  type ForeignKeyReferenceRows,
-  type RowMutationStatement,
-} from './row-ops'
+import { asRowMutationConflict, buildDelete, buildRowsAffectedAssertion, buildUpdate, duplicatePrimaryKeyRows, fromTemporalInput, loadForeignKeyReferenceRows, rowKeyOf, summarizeChildReferences, temporalKind, toTemporalInput, type RowMutationStatement } from './row-ops'
 import { insertRowsInChunks } from './transfer-ops'
-import { downloadBlob, projectColumns, sqlLiteral, toMarkdown, toUpdateSql } from './export-utils'
+import { downloadBlob, projectColumns } from './export-utils'
 import { ColumnProfileDialog, type ColumnProfileTarget } from './ColumnProfileDialog'
 import { loadHiddenColumns, saveHiddenColumns } from './grid-layout'
 import { loadTableViewState, saveTableViewState } from './table-view-state'
@@ -70,22 +36,11 @@ import { isSensitiveColumn, maskValue } from './sensitive-columns'
 import type { FilterCondition, FilterOperator } from './types'
 import { useStudioRequest } from './use-studio-request'
 import { useDataTableDirtyGuard } from './use-data-table-dirty-guard'
-
+import { FilterDialog, ReferenceRowsDialog, TooltipIcon } from './DataTableDialogs'
+import { buildDataTableContextMenu } from './data-table-context-menu'
+import { OPERATORS, type ReferenceRequest } from './DataTableDialogs'
 const PAGE_SIZES = [50, 100, 200] as const
 
-const OPERATORS: Array<{ value: FilterOperator; labelKey: string }> = [
-  { value: 'equals', labelKey: 'development.database.table.op_equals' },
-  { value: 'notEquals', labelKey: 'development.database.table.op_not_equals' },
-  { value: 'contains', labelKey: 'development.database.table.op_contains' },
-  { value: 'startsWith', labelKey: 'development.database.table.op_starts_with' },
-  { value: 'endsWith', labelKey: 'development.database.table.op_ends_with' },
-  { value: 'gt', labelKey: 'development.database.table.op_gt' },
-  { value: 'gte', labelKey: 'development.database.table.op_gte' },
-  { value: 'lt', labelKey: 'development.database.table.op_lt' },
-  { value: 'lte', labelKey: 'development.database.table.op_lte' },
-  { value: 'isNull', labelKey: 'development.database.table.op_is_null' },
-  { value: 'notNull', labelKey: 'development.database.table.op_not_null' },
-]
 
 export interface DataTableProps {
   ensureWritable?: () => Promise<boolean>
@@ -99,11 +54,6 @@ export interface DataTableProps {
   /** Masks password/token columns in the grid, exports and snapshots when on. */
   maskSensitive?: boolean
   onError: (message: string) => void
-}
-
-interface ReferenceRequest {
-  column: string
-  row: number | null
 }
 
 function isBlobValue(value: unknown): boolean {
@@ -774,230 +724,30 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     setProfileColumn({ column, type })
   }
 
-  const contextItems = contextMenu ? [
-    {
-      id: 'references',
-      label: t('development.database.doc.references'),
-      icon: <Link2 size={13} />,
-      onSelect: () => {
-        const column = columns[contextMenu.col]
-        if (column) setReferenceRequest({ column, row: contextMenu.row })
-        setContextMenu(null)
-      },
-    },
-    {
-      id: 'null',
-      label: t('development.database.table.set_null'),
-      onSelect: () => { setCellDirty(contextMenu.row, contextMenu.col, null); setContextMenu(null) },
-    },
-    {
-      id: 'empty',
-      label: t('development.database.table.set_empty_string'),
-      onSelect: () => { setCellDirty(contextMenu.row, contextMenu.col, ''); setContextMenu(null) },
-    },
-    {
-      id: 'default',
-      label: t('development.database.table.restore_default'),
-      onSelect: () => { clearCellDirty(contextMenu.row, contextMenu.col); setContextMenu(null) },
-    },
-    {
-      id: 'timestamp',
-      label: t('development.database.table.unix_timestamp'),
-      onSelect: () => { setCellDirty(contextMenu.row, contextMenu.col, Math.floor(Date.now() / 1000).toString()); setContextMenu(null) },
-    },
-    {
-      id: 'uuid',
-      label: 'UUID',
-      onSelect: () => { setCellDirty(contextMenu.row, contextMenu.col, crypto.randomUUID()); setContextMenu(null) },
-    },
-    {
-      id: 'text',
-      label: t('development.database.table.text_editor'),
-      icon: <FileText size={13} />,
-      separatorBefore: true,
-      onSelect: () => {
-        setCellEditor({ row: contextMenu.row, col: contextMenu.col, value: String(rows[contextMenu.row]?.[contextMenu.col] ?? ''), format: 'text' })
-        setContextMenu(null)
-      },
-    },
-    {
-      id: 'json',
-      label: t('development.database.table.json_editor'),
-      icon: <FileJson size={13} />,
-      onSelect: () => {
-        setCellEditor({ row: contextMenu.row, col: contextMenu.col, value: String(rows[contextMenu.row]?.[contextMenu.col] ?? ''), format: 'json' })
-        setContextMenu(null)
-      },
-    },
-    {
-      id: 'transform',
-      label: t('development.database.grid.transform_open'),
-      icon: <Wand2 size={13} />,
-      onSelect: () => {
-        setTransformCell({ row: contextMenu.row, col: contextMenu.col })
-        setContextMenu(null)
-      },
-    },
-    {
-      id: 'copy-cell',
-      label: t('development.database.table.copy_cell'),
-      onSelect: () => {
-        const value = rows[contextMenu.row]?.[contextMenu.col]
-        void copy(value === null || value === undefined ? '' : String(value))
-        setContextMenu(null)
-      },
-    },
-    {
-      id: 'copy-columns',
-      label: t('development.database.table.copy_columns'),
-      onSelect: () => {
-        void copy(columns.join(', '))
-        setContextMenu(null)
-      },
-    },
-    {
-      id: 'paste',
-      label: t('development.database.table.paste'),
-      onSelect: () => {
-        void (async () => {
-          try {
-            const text = await navigator.clipboard.readText()
-            const lines = text.split(/\r?\n/)
-            for (let rowOffset = 0; rowOffset < lines.length; rowOffset++) {
-              const targetRow = contextMenu.row + rowOffset
-              if (targetRow >= rows.length) break
-              const cells = lines[rowOffset]!.split('\t')
-              for (let columnOffset = 0; columnOffset < cells.length; columnOffset++) {
-                const targetColumn = contextMenu.col + columnOffset
-                if (targetColumn >= columns.length) break
-                updateCellDirty(targetRow, targetColumn, cells[columnOffset]!)
-              }
-            }
-          } catch (cause) {
-            onError(cause instanceof Error ? cause.message : String(cause))
-          }
-          setContextMenu(null)
-        })()
-      },
-    },
-    {
-      id: 'filter-equals',
-      label: t('development.database.table.filter_equals'),
-      icon: <Filter size={13} />,
-      separatorBefore: true,
-      onSelect: () => {
-        const value = rows[contextMenu.row]?.[contextMenu.col]
-        addQuickFilter(columns[contextMenu.col] ?? '', 'equals', value === null || value === undefined ? '' : String(value))
-        setContextMenu(null)
-      },
-    },
-    {
-      id: 'filter-contains',
-      label: t('development.database.table.filter_contains'),
-      onSelect: () => {
-        const value = rows[contextMenu.row]?.[contextMenu.col]
-        addQuickFilter(columns[contextMenu.col] ?? '', 'contains', value === null || value === undefined ? '' : String(value))
-        setContextMenu(null)
-      },
-    },
-    {
-      id: 'filter-null',
-      label: t('development.database.table.filter_is_null'),
-      onSelect: () => { addQuickFilter(columns[contextMenu.col] ?? '', 'isNull', ''); setContextMenu(null) },
-    },
-    {
-      id: 'copy-row-tsv',
-      label: t('development.database.table.copy_row_tsv'),
-      separatorBefore: true,
-      onSelect: () => {
-        const row = rows[contextMenu.row] ?? []
-        void copy(`${columns.join('\t')}\n${columns.map((_, index) => String(row[index] ?? '')).join('\t')}`)
-        setContextMenu(null)
-      },
-    },
-    {
-      id: 'copy-row-json',
-      label: t('development.database.table.copy_row_json'),
-      onSelect: () => {
-        const row = rows[contextMenu.row] ?? []
-        void copy(JSON.stringify(Object.fromEntries(columns.map((column, index) => [column, row[index] ?? null])), null, 2))
-        setContextMenu(null)
-      },
-    },
-    {
-      id: 'copy-row-sql',
-      label: t('development.database.table.copy_row_sql'),
-      onSelect: () => {
-        const row = rows[contextMenu.row] ?? []
-        void copy(`INSERT INTO ${quoteIdent(table.name)} (${columns.map(quoteIdent).join(', ')}) VALUES (${columns.map((_, index) => sqlLiteral(row[index])).join(', ')});`)
-        setContextMenu(null)
-      },
-    },
-    {
-      id: 'copy-row-update',
-      label: t('development.database.table.copy_row_update'),
-      onSelect: () => {
-        const rowIndex = contextMenu.row
-        const row = rows[rowIndex] ?? []
-        const keyIndexes = pkColumns.map((name) => columns.indexOf(name)).filter((index) => index >= 0)
-        const keys: Array<{ column: string; value: unknown }> = keyIndexes.length > 0
-          ? keyIndexes.map((index) => ({ column: columns[index]!, value: row[index] }))
-          : rowidAlias !== null && rowids[rowIndex] !== undefined
-            ? [{ column: rowidAlias, value: rowids[rowIndex] }]
-            : []
-        const statement = toUpdateSql(table.name, columns, row, keys)
-        if (statement) void copy(statement)
-        else useUi.getState().toast({ title: t('development.database.table.copy_update_no_key'), tone: 'warning' })
-        setContextMenu(null)
-      },
-    },
-    {
-      id: 'copy-row-markdown',
-      label: t('development.database.table.copy_row_markdown'),
-      onSelect: () => {
-        void copy(toMarkdown(columns, [rows[contextMenu.row] ?? []]))
-        setContextMenu(null)
-      },
-    },
-    {
-      id: 'insert',
-      label: t('development.database.table.insert_row'),
-      icon: <Plus size={13} />,
-      separatorBefore: true,
-      onSelect: () => { openInsert(); setContextMenu(null) },
-    },
-    {
-      id: 'duplicate',
-      label: t('development.database.table.duplicate_no_pk'),
-      onSelect: () => { duplicateRow(contextMenu.row, false); setContextMenu(null) },
-    },
-    {
-      id: 'duplicate-pk',
-      label: t('development.database.table.duplicate_with_pk'),
-      onSelect: () => { duplicateRow(contextMenu.row, true); setContextMenu(null) },
-    },
-    ...(selectedRows.size > 1 ? [{
-      id: 'bulk-set',
-      label: t('development.database.table.bulk_set', { count: selectedRows.size }),
-      separatorBefore: true,
-      onSelect: () => {
-        const column = columns[contextMenu.col]
-        setContextMenu(null)
-        if (column) void bulkSet(column)
-      },
-    }] : []),
-    {
-      id: 'delete',
-      label: t('development.database.table.delete_selected'),
-      tone: 'danger' as const,
-      separatorBefore: true,
-      onSelect: () => {
-        const targets = selectedRows.size > 0 ? selectedRows : new Set([contextMenu.row])
-        setContextMenu(null)
-        void deleteRows(targets)
-      },
-    },
-  ] : []
+  const contextItems = contextMenu ? buildDataTableContextMenu({
+    contextMenu,
+    setContextMenu,
+    columns,
+    rows,
+    pkColumns,
+    rowidAlias,
+    rowids,
+    table,
+    setReferenceRequest,
+    setCellDirty,
+    clearCellDirty,
+    updateCellDirty,
+    setCellEditor,
+    setTransformCell,
+    copy,
+    onError: (message) => useUi.getState().toast({ title: message, tone: 'danger' }),
+    addQuickFilter,
+    openInsert,
+    duplicateRow,
+    bulkSet,
+    deleteRows,
+    selectedRows,
+  }) : []
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -1431,166 +1181,5 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
         onChange={(next) => { void applyFilters(next) }}
       />
     </div>
-  )
-}
-
-function ReferenceRowsDialog({
-  driver,
-  table,
-  columns,
-  request,
-  row,
-  onClose,
-}: {
-  driver: StudioDriver
-  table: string
-  columns: string[]
-  request: ReferenceRequest | null
-  row: readonly unknown[] | null
-  onClose: () => void
-}) {
-  const [state, setState] = useState<{ loading: boolean; error: string | null; references: ForeignKeyReferenceRows[] | null }>({
-    loading: false,
-    error: null,
-    references: null,
-  })
-
-  useEffect(() => {
-    if (!request) {
-      setState({ loading: false, error: null, references: null })
-      return
-    }
-    let cancelled = false
-    setState({ loading: true, error: null, references: null })
-    void loadForeignKeyReferenceRows(driver, { table, column: request.column, columns, row })
-      .then((references) => {
-        if (!cancelled) setState({ loading: false, error: null, references })
-      })
-      .catch((cause: unknown) => {
-        if (!cancelled) setState({ loading: false, error: cause instanceof Error ? cause.message : String(cause), references: null })
-      })
-    return () => { cancelled = true }
-  }, [driver, table, columns, request, row])
-
-  return (
-    <Modal
-      open={request !== null}
-      onClose={onClose}
-      title={request ? `${t('development.database.doc.references')} · ${table}.${request.column}` : t('development.database.doc.references')}
-      description={t('development.database.query.read_only')}
-      width={760}
-      footer={<Button variant="ghost" size="sm" onClick={onClose}>{t('common.close')}</Button>}
-    >
-      <div className="max-h-[60vh] min-h-40 space-y-3 overflow-auto">
-        {state.loading ? (
-          <div role="status" className="flex items-center justify-center gap-2 py-8 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
-            <Loader2 size={14} className="animate-spin" />
-            {t('development.database.export.loading')}
-          </div>
-        ) : state.error ? (
-          <p role="alert" className="rounded-[var(--r-md)] border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-2 text-[length:var(--text-11)] text-[var(--danger)]">{state.error}</p>
-        ) : state.references?.length === 0 ? (
-          <p className="py-8 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('development.database.grid.no_data')}</p>
-        ) : state.references?.map((reference, index) => (
-          <section key={`${reference.direction}-${reference.table}-${index}`} aria-label={reference.table}>
-            <div className="mb-1 flex items-center gap-2 px-1">
-              <h3 className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{reference.table}</h3>
-              <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.search.row_count', { count: reference.rows.length })}</span>
-            </div>
-            <div className="h-56 overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)]">
-              <ResultGrid columns={reference.columns} rows={reference.rows} />
-            </div>
-          </section>
-        ))}
-      </div>
-    </Modal>
-  )
-}
-
-function TooltipIcon({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
-  return (
-    <IconButton label={label} size="sm" onClick={onClick} disabled={disabled}>
-      {children}
-    </IconButton>
-  )
-}
-
-function FilterDialog({
-  open,
-  onClose,
-  columns,
-  filters,
-  onChange,
-}: {
-  open: boolean
-  onClose: () => void
-  columns: string[]
-  filters: FilterCondition[]
-  onChange: (filters: FilterCondition[]) => void
-}) {
-  const [column, setColumn] = useState(columns[0] ?? '')
-  const [op, setOp] = useState<FilterOperator>('contains')
-  const [value, setValue] = useState('')
-
-  useEffect(() => {
-    if (open) {
-      setColumn(columns[0] ?? '')
-      setOp('contains')
-      setValue('')
-    }
-  }, [open, columns])
-
-  const add = () => {
-    if (!column) return
-    onChange([...filters, {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      column,
-      op,
-      value: op === 'isNull' || op === 'notNull' ? '' : value,
-    }])
-    setValue('')
-  }
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={t('development.database.table.filter_conditions')}
-      width={460}
-      footer={
-        <>
-          <Button variant="ghost" size="sm" onClick={onClose}>{t('development.database.common.cancel')}</Button>
-          <Button size="sm" onClick={add} disabled={!column}>{t('development.database.table.add_condition')}</Button>
-        </>
-      }
-    >
-      <div className="space-y-3">
-        <div className="grid grid-cols-2 gap-2">
-          <Field label={t('development.database.table.column')}>
-            <SelectMenu label={t('development.database.table.column')} value={column} options={columns.map((name) => ({ value: name, label: name }))} onChange={setColumn} />
-          </Field>
-          <Field label={t('development.database.table.condition')}>
-            <SelectMenu label={t('development.database.table.condition')} value={op} options={OPERATORS.map((entry) => ({ value: entry.value, label: t(entry.labelKey as MessageKey) }))} onChange={setOp} />
-          </Field>
-        </div>
-        {op !== 'isNull' && op !== 'notNull' && (
-          <Field label={t('development.database.table.value')}>
-            <Input value={value} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) add() }} />
-          </Field>
-        )}
-        {filters.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            {filters.map((filter) => (
-              <span key={filter.id} className="flex items-center gap-1 rounded bg-[var(--bg-inset)] px-1.5 py-0.5 text-[length:var(--text-11)]">
-                {filter.column} {t(OPERATORS.find((entry) => entry.value === filter.op)?.labelKey as MessageKey)} {filter.value}
-                <button type="button" onClick={() => onChange(filters.filter((entry) => entry.id !== filter.id))} aria-label={t('development.database.table.remove_filter')}>
-                  <X size={10} />
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
-    </Modal>
   )
 }
