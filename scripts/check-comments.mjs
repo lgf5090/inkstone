@@ -44663,6 +44663,9 @@ const allowed = new Map([
     "/**\n * Resolves a bearer token to an account. Returns null for unknown, revoked,\n * or malformed keys so the OAuth provider can answer with 401 invalid_token.\n */",
     "/**\n * Mint a key.\n *\n * `requestedScopes` is the reader's own answer about what this key is for; omitted, the key carries the\n * note family the account has switched on. Either way it is narrowed against those allowances, so a key can\n * never carry more than the account has switched on — and reads survive every narrowing, since a key that\n * may read nothing has no use at this endpoint.\n *\n * The omitted case is why the ceiling below is `MCP_NOTE_SCOPES` rather than every scope this build happens\n * to know: a client that has never heard of the to-do tools must not mint a key that can read them. A to-do\n * scope reaches a key only by being named in `requestedScopes`.\n */",
   ]],
+  ["src/worker/mcp/email-tools.ts", [
+    "/** MCP 邮箱列表、读取、草稿、发送与移动工具注册。 */",
+  ]],
   ["src/worker/mcp/library.ts", [
     "/** MCP note library entry re-exporting notes, organization, attachment and share helpers. */",
   ]],
@@ -44694,6 +44697,12 @@ const allowed = new Map([
   ["src/worker/mcp/mcp-library-types.ts", [
     "/** Shared MCP library context, limits and row shapes. */",
     "/** Matches parseFrontMatter's own 64 KiB safety limit, so scanning never truncates. */",
+  ]],
+  ["src/worker/mcp/note-tools.ts", [
+    "/** MCP 笔记、文件夹、标签、附件与分享工具注册。 */",
+    "// The two state fields go out with the page: a client that cannot see which half answered has to",
+    "// guess from `mode` alone, and `mode: 'lexical'` looks identical whether the index refused or was",
+    "// never asked.",
   ]],
   ["src/worker/mcp/oauth.ts", [
     "// Static API keys let small or generic MCP clients authenticate with a",
@@ -44736,25 +44745,26 @@ const allowed = new Map([
     "/**\n * The meaning half's answer, keeping the two ways it can be missing apart.\n *\n * `hits: null` on its own says only \"no vector page\", which is true both of an index that declined to be\n * asked and of a call that went out and came back broken. The reader's next move differs — one is a setting\n * they hold, the other an outage they wait out — so the distinction is carried from the promise that made\n * it down to the sentence that reports it, instead of being rebuilt from a log line nobody reads.\n */",
     "/** The reader's own semantic depth and floor, when the caller has settings to offer. */",
   ]],
-  ["src/worker/mcp/server.ts", [
+  ["src/worker/mcp/rss-tools.ts", [
+    "/** MCP RSS 订阅、搜索与文章读取工具注册。 */",
+  ]],
+  ["src/worker/mcp/server-support.ts", [
+    "/** MCP 服务的选项类型、共享工具 Schema 与注册辅助。 */",
     "/**\n   * The tools the reader has switched off, by registration name.\n   *\n   * They are never registered, so they are absent from `tools/list` as well as from `tools/call`: a tool\n   * the model can see but never use is one it keeps choosing.\n   */",
     "/** Filled in as tools register, when the caller wants to know what this server can publish. */",
-    "/**\n * Every tool this server can publish, in registration order.\n *\n * Read by building a throwaway server: construction does no I/O and no handler runs, so neither the account\n * in the placeholder grant nor the execution context is ever consulted. The context is stubbed here rather\n * than taken as an argument because a settings route's own context is a different type, and widening one to\n * the other at each call site would say the two are interchangeable when only this no-op is.\n */",
-    "// The two state fields go out with the page: a client that cannot see which half answered has to",
-    "// guess from `mode` alone, and `mode: 'lexical'` looks identical whether the index refused or was",
-    "// never asked.",
     "/** A task carries the same 26-character id shape as everything else in the account, and no more. */",
     "/**\n * A wall-clock reading in the reader's own zone, sized like the chat's own date fields.\n *\n * A date with no time means the end of that day, which is what the HTTP route and `parseLocalTime` give;\n * the to-do tools parse with that one function rather than a second reading of the same text.\n */",
+    "/**\n * The prompt optimizer's three tools, the same three names the reference MCP server publishes.\n */",
     "/**\n * The server, with the reader's switched-off tools never registered.\n *\n * Not registering is the stronger of the two ways to hide a tool: `disable()` also keeps it out of\n * `tools/list`, but a tool that was never registered has no handler to reach through any other path either.\n * The proxy exists so that the registrations below read exactly as the SDK's own examples do, and so\n * that the catalog the settings screen shows is recorded from those same calls rather than kept in a second\n * list of names that would drift from the first.\n */",
+    "/**\n * Every tool this server can publish, in registration order.\n *\n * Read by building a throwaway server: construction does no I/O and no handler runs, so neither the account\n * in the placeholder grant nor the execution context is ever consulted. The context is stubbed here rather\n * than taken as an argument because a settings route's own context is a different type, and widening one to\n * the other at each call site would say the two are interchangeable when only this no-op is.\n */",
     "/**\n * A read under a named scope.\n *\n * The note tools and the to-do tools are one shape — check the grant, run the read, wrap the answer — but\n * two different grants: a key that may read notes must not read tasks through the same door. `customTool`\n * keeps its own name because that is what the note registrations already read as.\n */",
+    "// The to-do read switch withholds the scope itself rather than inventing a second refusal: a key",
+    "// minted before the switch, or before the account turned it off, is answered exactly as a key that",
+    "// never carried `todos:read`. Notes keep their own premise — reads are what that endpoint is for.",
     "// The two account switches answer for their whole family: a reader who has MCP writes switched off has",
     "// not allowed an agent to change their tasks either, and the same for anything that removes rows.",
     "/**\n * The scopes a call is answered under.\n *\n * The grant rides the request when the OAuth provider attached one and the server's own options otherwise,\n * which is the API-key path. The scope check and the to-do tools' reference check both need this answer, so\n * it is taken once here rather than derived twice in two shapes.\n */",
     "/** The to-do tools' context: whose account, and what this call may name. */",
-    "// The to-do read switch withholds the scope itself rather than inventing a second refusal: a key",
-    "// minted before the switch, or before the account turned it off, is answered exactly as a key that",
-    "// never carried `todos:read`. Notes keep their own premise — reads are what that endpoint is for.",
-    "/**\n * The prompt optimizer's three tools, the same three names the reference MCP server publishes.\n */",
   ]],
   ["src/worker/mcp/settings.ts", [
     "/**\n * Every MCP HTTP request needs the switch, and the endpoint is hit once per tool call, so the\n * single-key read is memoized per isolate. Flipping the switch in this isolate drops the entry\n * immediately; another isolate converges within the window.\n */",
@@ -44771,6 +44781,9 @@ const allowed = new Map([
     "// not allowed an agent to change their tasks either, and the same for permanent deletion. Reads are a",
     "// second data domain rather than the endpoint's own premise, so they have a switch too — named and on by",
     "// default, but a key cannot carry the scope past it.",
+  ]],
+  ["src/worker/mcp/todo-tools.ts", [
+    "/** MCP 待办、步骤、清单与标签工具注册。 */",
   ]],
   ["src/worker/mcp/todos.ts", [
     "/** The scopes this call is answered under, which decide what a task may be pointed at. */",
