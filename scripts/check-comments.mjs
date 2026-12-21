@@ -28754,8 +28754,6 @@ const allowed = new Map([
   ]],
   ["src/client/lib/markdown/renderer-config.ts", [
     "/** Builds the sanitized Markdown rendering pipeline and its Inkstone-specific syntax extensions. */",
-    "// From the body module, not the kanban index: the index re-exports the React board, and a fence that",
-    "// only needs the language list and the mode must not pull the whole UI into the markdown chunk.",
     "// The panel header is tested last: `::: tabs` is a tab set, not a layout block, and the two",
     "// vocabularies must never disagree about which one a line opens.",
     "// Like an unclosed ``` fence, an unclosed container claims the rest of its own context",
@@ -28824,7 +28822,6 @@ const allowed = new Map([
     "// block tokens, and with a footnote anywhere in the environment `footnote_tail` gives it some —",
     "// so without this guard it would reset the headings the document pass had just collected.",
     "/** One property value rendered as inline Markdown through the document's own whitelist. */",
-    "/**\n * How one stored colour travels into the markup.\n *\n * The document pipeline bans `style` outright and exempts exactly one declaration of one plain hex on\n * a text-bearing tag, so a hex goes inline and the accent token goes as a hook the stylesheet paints\n * (`.pp-text-token`, `.pp-pill[data-pp-token]`). Both resolve to the same colour the reading pane's\n * panel sets through the CSSOM, where no sanitizer is involved. Anything else paints nothing here and\n * nothing there either.\n */",
     "// The escapers live in `./data-attr` so a fence module can build markup without importing this file",
     "// back; they are re-exported here because every existing caller reaches for them on the renderer.",
   ]],
@@ -28847,6 +28844,10 @@ const allowed = new Map([
     "// A line with neither marker cannot change state, so rebuild-by-character is pure",
     "// overhead. The inComment test must stay: inside an open %% block the loop below",
     "// blanks the line instead of copying it.",
+  ]],
+  ["src/client/lib/markdown/renderer-helpers.ts", [
+    "/** Markdown 渲染的 Frontmatter、属性面板、Callout 与块引用辅助。 */",
+    "/**\n * How one stored colour travels into the markup.\n *\n * The document pipeline bans `style` outright and exempts exactly one declaration of one plain hex on\n * a text-bearing tag, so a hex goes inline and the accent token goes as a hook the stylesheet paints\n * (`.pp-text-token`, `.pp-pill[data-pp-token]`). Both resolve to the same colour the reading pane's\n * panel sets through the CSSOM, where no sanitizer is involved. Anything else paints nothing here and\n * nothing there either.\n */",
   ]],
   ["src/client/lib/markdown/renderer-mindmap.test.ts", [
     "// The nested render numbers its own maps, and the outer document resumes after it.",

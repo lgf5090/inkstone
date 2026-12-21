@@ -1,95 +1,50 @@
 /** Builds the sanitized Markdown rendering pipeline and its Inkstone-specific syntax extensions. */
-import MarkdownIt from 'markdown-it';
-import type Token from 'markdown-it/lib/token.mjs';
-import taskLists from 'markdown-it-task-lists';
-import footnote from 'markdown-it-footnote';
-import anchor from 'markdown-it-anchor';
-import mark from 'markdown-it-mark';
-import { sanitizeDocument } from './sanitizer';
+import MarkdownIt from 'markdown-it'
+import type Token from 'markdown-it/lib/token.mjs'
+import taskLists from 'markdown-it-task-lists'
+import footnote from 'markdown-it-footnote'
+import anchor from 'markdown-it-anchor'
+import mark from 'markdown-it-mark'
+import { sanitizeDocument } from './sanitizer'
+import { emptyEnvironment, parseWikiTarget, renderEnv, stripObsidianComments } from './renderer-environment'
+import { renderTabsContainer, renderTimelineContainer, sourceLineAttribute, stripBracketTitle } from './renderer-containers'
+import { parseFrontMatter, slugifyHeading } from '@shared/markdown-utils'
+import { isSubscriptionMention, subscriptionMentionName } from '@shared/subscriptions/mention'
+import { t, type MessageKey } from '../i18n'
+import { parseEmbedSize, splitAltSize } from './attachments'
+import { blockLine, findColonFenceEnd } from './colon-fence'
+import { effectiveTabsPosition, isVerticalTabsPosition, matchPanelHeader } from './panel-options'
+import type { TabsOptions } from './panel-options'
+import { renderAlignContainer, renderColsContainer } from './panels'
+import { crossrefAnchor, crossrefLabel, lookupCrossref, nameCrossrefBlocks, readCrossrefName, splitCrossrefTail } from './crossref'
+import type { CrossrefKind, CrossrefTokenMeta } from './crossref'
+import { mediaBlockAttributes, mediaCellAttributes, mediaCellCaption, mediaRowAttributes, renderMediaContainer } from './media-block'
+import type { MediaCellToken, MediaRowToken } from './media-block'
+import type { MediaBlockOptions } from './media-layout'
+import { encodeDataValue, escapeAttr, escapeHtml } from './data-attr'
+import { parseFenceInfo } from './fence-info'
+import { readCodeOptions } from './code-options'
+import { takeFenceIndex } from './fence-bodies'
+import { detectKanbanMode, KANBAN_LANGUAGES } from './kanban/body'
+import { isJsonViewLanguage } from './json-view/languages'
+import { EXAMPLE_SPLIT_DEFAULTS, exampleRatioLabel, parseExampleSplit, type ExampleFamily } from './example-split'
+import { isTimelineDateTime } from './timeline-options'
+import type { TimelineItem, TimelineOptions, TimelineStatus } from './timeline-options'
+import { readFenceStyle } from './chart/style'
+import { CHART_LANGUAGES } from './chart/body'
+import { detectMindmapMode, MINDMAP_LANGUAGES } from './mindmap/body'
+import { EXCALIDRAW_LANGUAGES } from './excalidraw/body'
+import { dataviewHostMarkup, dataviewModeOf } from '../dataview/body'
+import { MINDMAP_THEME_ATTR, readFenceAnnotation } from './mindmap/theme'
+import { emojiCharForCode, emojiUnicodeIsLoaded, requestEmojiUnicode } from '../emoji-unicode'
+import { PP_COLUMN, PP_COUNT, PP_HEADER, PP_HEADER_BUTTON, PP_ICON_ROW, PP_KEY, PP_KEY_CELL, PP_KIND, PP_LAYOUT, PP_MARKDOWN, PP_NOTE, PP_OBJECT, PP_PILLS, PP_ROW, PP_ROW_HIDDEN, PP_ROWS, PP_SCALAR, PP_SHELL, PP_SHELL_QUIET, PP_TITLE, PP_VALUE, PP_VALUE_INNER, propertyKindGlyph, propertyRowCount } from '../property-markup'
+import { resolveProperties, type PropertyResolveContext, type ResolvedProperty } from '@shared/property-style'
+import { coverWidthFor, readNoteDecorations } from '@shared/property-decorations'
+import type { PropertyRenderOptions } from './renderer-environment'
+import { prettyImageMarkup, prettyPaint, prettyPill, prettyProgress, prettySwitch } from './renderer-helpers'
+import { appendTokenClass, calloutDefaultTitle, expandBlockReferences, findOpeningToken, localizeFrontMatterError, matchingClose, normalizeCalloutType, plainInline, renderFrontMatterValue, reparseInline, setTokenAttribute } from './renderer-helpers'
 export { PURIFY_CONFIG, sanitizeRenderedHtml } from './sanitizer';
-import {
-    emptyEnvironment,
-    parseWikiTarget,
-    renderEnv,
-    stripObsidianComments,
-    type PropertyRenderOptions,
-} from './renderer-environment';
-import {
-    renderTabsContainer,
-    renderTimelineContainer,
-    sourceLineAttribute,
-    stripBracketTitle,
-} from './renderer-containers';
-import { parseFrontMatter, slugifyHeading } from '@shared/markdown-utils';
-import { isSubscriptionMention, subscriptionMentionName } from '@shared/subscriptions/mention';
-import { coverWidthFor, readNoteDecorations } from '@shared/property-decorations';
-import type { PropertyImageValue } from '@shared/property-decorations';
-import { ACCENT_COLOR_TOKEN, propertyColorCss, propertyPillCss, resolveProperties } from '@shared/property-style';
-import type { PropertyResolveContext, ResolvedProperty, ResolvedPropertyItem } from '@shared/property-style';
-import {
-    PP_COLUMN,
-    PP_COUNT,
-    PP_HEADER,
-    PP_HEADER_BUTTON,
-    PP_ICON_ROW,
-    PP_KEY,
-    PP_KEY_CELL,
-    PP_KIND,
-    PP_LAYOUT,
-    PP_MARKDOWN,
-    PP_NOTE,
-    PP_OBJECT,
-    PP_PILL,
-    PP_PILLS,
-    PP_PILL_HASH,
-    PP_PILL_TEXT,
-    PP_PILL_THEME,
-    PP_ROW,
-    PP_ROW_HIDDEN,
-    PP_ROWS,
-    PP_SCALAR,
-    PP_SHELL,
-    PP_SHELL_QUIET,
-    PP_SWITCH,
-    PP_SWITCH_KNOB,
-    PP_SWITCH_KNOB_OFF,
-    PP_SWITCH_KNOB_ON,
-    PP_SWITCH_OFF,
-    PP_SWITCH_ON,
-    PP_TITLE,
-    PP_VALUE,
-    PP_VALUE_INNER,
-    propertyKindGlyph,
-    propertyRowCount,
-} from '../property-markup';
-import { getLocale, t, type MessageKey } from '../i18n';
-import { parseEmbedSize, splitAltSize } from './attachments';
-import { blockLine, findColonFenceEnd } from './colon-fence';
-import { effectiveTabsPosition, isVerticalTabsPosition, matchPanelHeader } from './panel-options';
-import type { TabsOptions } from './panel-options';
-import { renderAlignContainer, renderColsContainer } from './panels';
-import { crossrefAnchor, crossrefLabel, lookupCrossref, nameCrossrefBlocks, readCrossrefName, splitCrossrefTail } from './crossref';
-import type { CrossrefKind, CrossrefTokenMeta } from './crossref';
-import { mediaBlockAttributes, mediaCellAttributes, mediaCellCaption, mediaRowAttributes, renderMediaContainer } from './media-block';
-import type { MediaCellToken, MediaRowToken } from './media-block';
-import type { MediaBlockOptions } from './media-layout';
-import { encodeDataValue, escapeAttr, escapeHtml } from './data-attr';import { parseFenceInfo } from './fence-info';
-import { readCodeOptions } from './code-options';
-import { takeFenceIndex } from './fence-bodies';
-// From the body module, not the kanban index: the index re-exports the React board, and a fence that
-// only needs the language list and the mode must not pull the whole UI into the markdown chunk.
-import { detectKanbanMode, KANBAN_LANGUAGES } from './kanban/body';
-import { isJsonViewLanguage } from './json-view/languages';
-import { EXAMPLE_SPLIT_DEFAULTS, exampleRatioLabel, parseExampleSplit, type ExampleFamily } from './example-split';
-import { isTimelineDateTime } from './timeline-options';
-import type { TimelineItem, TimelineOptions, TimelineStatus } from './timeline-options';
-import { readFenceStyle } from './chart/style';
-import { CHART_LANGUAGES } from './chart/body';
-import { detectMindmapMode, MINDMAP_LANGUAGES } from './mindmap/body';
-import { EXCALIDRAW_LANGUAGES } from './excalidraw/body';
-import { dataviewHostMarkup, dataviewModeOf } from '../dataview/body';
-import { MINDMAP_THEME_ATTR, readFenceAnnotation } from './mindmap/theme';
-import { emojiCharForCode, emojiUnicodeIsLoaded, requestEmojiUnicode } from '../emoji-unicode';
+
 export const md = new MarkdownIt({
     html: true,
     linkify: true,
@@ -97,6 +52,7 @@ export const md = new MarkdownIt({
     typographer: false,
     langPrefix: 'language-',
 });
+
 md.use(taskLists, { enabled: true, label: false })
     .use(footnote)
     .use(mark)
@@ -129,6 +85,7 @@ md.block.ruler.before('hr', 'front_matter', (state, startLine, _endLine, silent)
     state.line = parsed.lineOffset;
     return true;
 });
+
 md.renderer.rules.front_matter = (tokens, index, _options, env) => {
     const meta = tokens[index]!.meta as {
         data: Record<string, unknown>;
@@ -149,9 +106,13 @@ md.renderer.rules.front_matter = (tokens, index, _options, env) => {
         .join('');
     return `<details class="frontmatter-properties" data-line="0"><summary>${escapeHtml(t("markdown.properties"))}</summary><dl>${rows}</dl></details>`;
 };
+
 const COLON_CONTAINER_OPEN = /^(:{3,})[ \t]*(details|tabs|t|timeline)\b(?:[ \t]+(.*))?$/;
+
 const COLON_DIRECTIVE_TABS = /^(:{3,})[ \t]*\{(tab-set)\}[ \t]*(.*)$/;
+
 const INTERRUPTS_CONTAINER_CHAIN = { alt: ['paragraph', 'reference', 'blockquote', 'list'] };
+
 md.block.ruler.before('fence', 'modern_container', (state, startLine, endLine, silent) => {
     const source = blockLine(state, startLine);
     const legacyMatch = COLON_CONTAINER_OPEN.exec(source);
@@ -202,6 +163,7 @@ md.block.ruler.before('fence', 'modern_container', (state, startLine, endLine, s
     state.line = nextLine;
     return true;
 }, INTERRUPTS_CONTAINER_CHAIN);
+
 md.renderer.rules.details_open = (tokens, index) => {
     const sourceLine = tokens[index]!.map?.[0];
     const open = Boolean((tokens[index]!.meta as {
@@ -209,8 +171,11 @@ md.renderer.rules.details_open = (tokens, index) => {
     })?.open);
     return `<details class="markdown-details"${sourceLine === undefined ? '' : ` data-line="${sourceLine}"`}${open ? ' open' : ''}>`;
 };
+
 md.renderer.rules.details_summary = (tokens, index, _options, env) => `<summary>${md.renderInline(tokens[index]!.content, env)}</summary>`;
+
 md.renderer.rules.details_close = () => '</details>';
+
 md.renderer.rules.tabs_open = (tokens, index) => {
     const sourceLine = tokens[index]!.map?.[0];
     const { id, titles, selectedIndex, options } = tokens[index]!.meta as {
@@ -234,7 +199,9 @@ md.renderer.rules.tabs_open = (tokens, index) => {
     // from one level up.
     return `<div class="markdown-tabs-outer"><div class="markdown-tabs" data-tabs${styleAttr}${variantAttr}${alignAttr}${positionAttr}${syncAttr}${sourceLine === undefined ? '' : ` data-line="${sourceLine}"`}><div class="tab-list" role="tablist" aria-label="${escapeAttr(t("common.tabs"))}">${buttons}</div>`;
 };
+
 md.renderer.rules.tabs_close = () => '</div></div>';
+
 md.renderer.rules.tab_panel_open = (tokens, index) => {
     const { id, tabIndex, selected } = tokens[index]!.meta as {
         id: string;
@@ -243,7 +210,9 @@ md.renderer.rules.tab_panel_open = (tokens, index) => {
     };
     return `<section class="tab-panel" role="tabpanel" id="${id}-panel-${tabIndex}" aria-labelledby="${id}-tab-${tabIndex}" data-tab-panel="${tabIndex}"${selected ? '' : ' hidden'}>`;
 };
+
 md.renderer.rules.tab_panel_close = () => '</section>';
+
 md.renderer.rules.panel_align_open = (tokens, index) => {
     const sourceLine = tokens[index]!.map?.[0];
     const { align } = tokens[index]!.meta as {
@@ -251,7 +220,9 @@ md.renderer.rules.panel_align_open = (tokens, index) => {
     };
     return `<div class="markdown-align" data-align="${escapeAttr(align)}"${sourceLine === undefined ? '' : ` data-line="${sourceLine}"`}>`;
 };
+
 md.renderer.rules.panel_align_close = () => '</div>';
+
 md.renderer.rules.panel_cols_open = (tokens, index) => {
     const sourceLine = tokens[index]!.map?.[0];
     const { options, count, tracks } = tokens[index]!.meta as {
@@ -268,11 +239,15 @@ md.renderer.rules.panel_cols_open = (tokens, index) => {
     ].join('');
     return `<div class="markdown-cols"${attrs}${sourceLine === undefined ? '' : ` data-line="${sourceLine}"`}>`;
 };
+
 md.renderer.rules.panel_cols_close = () => '</div>';
+
 md.renderer.rules.panel_col_open = (tokens, index) => `<div class="markdown-col" data-col="${(tokens[index]!.meta as {
     index: number;
 }).index}">`;
+
 md.renderer.rules.panel_col_close = () => '</div>';
+
 /**
  * The `::: media` layout block: one grid per source line, one cell per picture.
  *
@@ -282,6 +257,7 @@ md.renderer.rules.panel_col_close = () => '</div>';
 function mediaFigureLabel(figure: number): string {
     return `${t("markdown.figure")} ${figure}`;
 }
+
 md.renderer.rules.media_open = (tokens, index) => {
     const meta = tokens[index]!.meta as {
         options: MediaBlockOptions;
@@ -291,15 +267,21 @@ md.renderer.rules.media_open = (tokens, index) => {
     const line = tokens[index]!.map?.[0];
     return `<div ${mediaBlockAttributes(meta, escapeAttr)}${line === undefined ? '' : ` data-line="${line}"`}>`;
 };
+
 md.renderer.rules.media_close = () => '</div>';
+
 md.renderer.rules.media_row_open = (tokens, index) => `<div ${mediaRowAttributes(tokens[index]!.meta as MediaRowToken, escapeAttr)}>`;
+
 md.renderer.rules.media_row_close = () => '</div>';
+
 md.renderer.rules.media_cell_open = (tokens, index) => `<div ${mediaCellAttributes(tokens[index]!.meta as MediaCellToken, escapeAttr)}>`;
+
 md.renderer.rules.media_cell_close = (tokens, index) => {
     const meta = tokens[index]!.meta as MediaCellToken;
     const label = meta.figure === null ? null : mediaFigureLabel(meta.figure);
     return `${mediaCellCaption(meta, label, escapeHtml)}</div>`;
 };
+
 md.renderer.rules.crossref_ref = (tokens, index, _options, env) => {
     const { kind, name } = tokens[index]!.meta as CrossrefRefToken;
     const entry = lookupCrossref(renderEnv(env).crossrefs, kind, name);
@@ -310,6 +292,7 @@ md.renderer.rules.crossref_ref = (tokens, index, _options, env) => {
     const anchor = crossrefAnchor(kind, name);
     return `<a class="figure-reference" data-block-ref="${escapeAttr(anchor)}" href="#%5E${escapeAttr(anchor)}">${escapeHtml(crossrefLabel(entry))}</a>`;
 };
+
 const TIMELINE_STATUS_KEYS: Record<TimelineStatus, MessageKey> = {
     todo: 'markdown.todo',
     doing: 'markdown.timeline_doing',
@@ -317,6 +300,7 @@ const TIMELINE_STATUS_KEYS: Record<TimelineStatus, MessageKey> = {
     milestone: 'markdown.timeline_milestone',
     error: 'markdown.timeline_error',
 };
+
 md.renderer.rules.timeline_open = (tokens, index, _options, env) => {
     const token = tokens[index]!;
     const { title, options } = token.meta as { title: string, options: TimelineOptions };
@@ -329,7 +313,9 @@ md.renderer.rules.timeline_open = (tokens, index, _options, env) => {
     const caption = title ? `<div class="markdown-timeline-caption">${md.renderInline(title, env)}</div>` : '';
     return `<div class="markdown-timeline-block"${attrs}>${caption}`;
 };
+
 md.renderer.rules.timeline_close = () => '</div>';
+
 md.renderer.rules.timeline_item_open = (tokens, index, _options, env) => {
     const { item, sourceLine } = tokens[index]!.meta as { item: TimelineItem, sourceLine: number };
     const datetime = isTimelineDateTime(item.time) ? ` data-datetime="${escapeAttr(item.time)}"` : '';
@@ -338,8 +324,11 @@ md.renderer.rules.timeline_item_open = (tokens, index, _options, env) => {
     const status = `<span class="markdown-timeline-status">${escapeHtml(t(TIMELINE_STATUS_KEYS[item.status]))}</span>`;
     return `<li class="markdown-timeline-item" data-status="${escapeAttr(item.status)}"${sourceLineAttribute(sourceLine)}><span class="markdown-timeline-node" aria-hidden="true"></span><div class="markdown-timeline-body"><div class="markdown-timeline-head">${time}${title}${status}</div>`;
 };
+
 md.renderer.rules.timeline_item_close = () => '</div></li>';
+
 const MATH_INLINE = /^\$(?!\s)((?:[^$\\]|\\.)+?)(?<!\s)\$/;
+
 md.inline.ruler.before('escape', 'math_inline', (state, silent) => {
     if (state.src[state.pos] !== '$')
         return false;
@@ -355,6 +344,7 @@ md.inline.ruler.before('escape', 'math_inline', (state, silent) => {
     state.pos += match[0].length;
     return true;
 });
+
 md.block.ruler.before('fence', 'math_block', (state, startLine, endLine, silent) => {
     // A name written after the closing `$$` is taken off the line before the fence is looked for, or the
     // block would not be recognised at all and the author would read their own equation as a paragraph.
@@ -399,7 +389,9 @@ md.block.ruler.before('fence', 'math_block', (state, startLine, endLine, silent)
     state.line = next + 1;
     return true;
 }, INTERRUPTS_CONTAINER_CHAIN);
+
 md.renderer.rules.math_inline = (tokens, index) => `<span class="math-inline" data-math="${escapeAttr(encodeDataValue(tokens[index]!.content))}"></span>`;
+
 md.renderer.rules.math_block = (tokens, index) => {
     const token = tokens[index]!;
     const line = token.map ? ` data-line="${token.map[0]}"` : '';
@@ -412,16 +404,24 @@ md.renderer.rules.math_block = (tokens, index) => {
     const anchor = crossrefAnchor('eq', entry.name);
     return `<div class="math-equation" id="${escapeAttr(`^${anchor}`)}" data-block-id="${escapeAttr(anchor)}" data-crossref="${escapeAttr(entry.kind)}">${body}<span class="math-equation-number">${escapeHtml(crossrefLabel(entry))}</span></div>`;
 };
+
 const WIKI_RE = /^\[\[([^\[\]\n]{1,400})\]\]/;
+
 const EMBED_RE = /^!\[\[([^\[\]\n]{1,400})\]\]/;
+
 const BLOCK_REF_RE = /^\(\(([A-Za-z0-9][A-Za-z0-9_-]{0,63})\)\)/;
+
 const CROSSREF_REF_RE = /^@(fig|eq|tbl):([A-Za-z0-9][A-Za-z0-9_-]{0,63})/;
+
 interface CrossrefRefToken {
     kind: CrossrefKind;
     name: string;
 }
+
 const TAG_RE = /^#([\p{L}\p{N}_\-/·]{1,60})(?![\p{L}\p{N}_\-/·])/u;
+
 const EMOJI_CODE_RE = /^:([A-Za-z0-9_+-]{2,30}):/;
+
 md.inline.ruler.before('image', 'note_embed', (state, silent) => {
     if (!state.src.startsWith('![[', state.pos))
         return false;
@@ -438,6 +438,7 @@ md.inline.ruler.before('image', 'note_embed', (state, silent) => {
     state.pos += match[0].length;
     return true;
 });
+
 md.inline.ruler.before('link', 'wikilink', (state, silent) => {
     if (!state.src.startsWith('[[', state.pos))
         return false;
@@ -451,6 +452,7 @@ md.inline.ruler.before('link', 'wikilink', (state, silent) => {
     state.pos += match[0].length;
     return true;
 });
+
 md.inline.ruler.before('text', 'block_reference', (state, silent) => {
     if (!state.src.startsWith('((', state.pos))
         return false;
@@ -464,6 +466,7 @@ md.inline.ruler.before('text', 'block_reference', (state, silent) => {
     state.pos += match[0].length;
     return true;
 });
+
 // A cross-reference names the block it points at — a figure, an equation, a table — the way
 // pandoc-crossref spells it, so the `:` is what tells `@fig:beach` from an at-handle somebody typed. The
 // guard keeps it out of the middle of a word and out of an e-mail, where a reference would be a surprise
@@ -485,6 +488,7 @@ md.inline.ruler.before('text', 'crossref_ref', (state, silent) => {
     state.pos += match[0].length;
     return true;
 });
+
 md.inline.ruler.before('text', 'inline_tag', (state, silent) => {
     if (state.src[state.pos] !== '#')
         return false;
@@ -501,6 +505,7 @@ md.inline.ruler.before('text', 'inline_tag', (state, silent) => {
     state.pos += match[0].length;
     return true;
 });
+
 md.inline.ruler.before('text', 'emoji_shortcode', (state, silent) => {
     if (state.src[state.pos] !== ':')
         return false;
@@ -532,6 +537,7 @@ md.inline.ruler.before('text', 'emoji_shortcode', (state, silent) => {
     state.pos += match[0].length;
     return true;
 });
+
 md.renderer.rules.note_embed = (tokens, index) => {
     const source = tokens[index]!.content.trim();
     // The whole target goes into the attribute, alias included: an attachment embed reads its
@@ -541,6 +547,7 @@ md.renderer.rules.note_embed = (tokens, index) => {
     const label = parsed.alias && parseEmbedSize(parsed.alias) ? parsed.noteTitle || parsed.raw : parsed.alias || parsed.raw;
     return `<div class="note-embed loading" data-embed-target="${escapeAttr(encodeDataValue(source))}"><span class="note-embed-head">${escapeHtml(label)}</span><div class="note-embed-body" aria-busy="true">${escapeHtml(t("common.loading"))}</div></div>`;
 };
+
 md.renderer.rules.wikilink = (tokens, index) => {
     const parsed = parseWikiTarget(tokens[index]!.content);
     // `sub:` is syntax, not part of the reader's name for the plan, so it is dropped from the label the
@@ -548,11 +555,14 @@ md.renderer.rules.wikilink = (tokens, index) => {
     const label = parsed.alias || (isSubscriptionMention(parsed.raw) ? subscriptionMentionName(parsed.raw) : parsed.raw);
     return `<a class="wikilink" data-wikilink="${escapeAttr(encodeDataValue(parsed.raw))}" href="#">${escapeHtml(label)}</a>`;
 };
+
 md.renderer.rules.block_reference = (tokens, index) => {
     const id = tokens[index]!.content;
     return `<a class="block-reference" data-block-ref="${escapeAttr(id)}" href="#%5E${escapeAttr(id)}">((${escapeHtml(id)}))</a>`;
 };
+
 md.renderer.rules.inline_tag = (tokens, index) => `<span class="inline-tag" data-tag="${escapeAttr(encodeDataValue(tokens[index]!.content))}" role="link" tabindex="0" draggable="true">#${escapeHtml(tokens[index]!.content)}</span>`;
+
 // Equations and tables name themselves here, after every block rule has had its turn and before a single
 // inline token is parsed: a `{#tbl:x}` line below a table is a paragraph until this takes it away, and a
 // reference above the thing it points at has to be able to resolve.
@@ -560,6 +570,7 @@ md.core.ruler.before('inline', 'crossref_anchors', (state) => {
     nameCrossrefBlocks(state.tokens, renderEnv(state.env).crossrefs);
     return true;
 });
+
 md.core.ruler.before('github-task-lists', 'obsidian_blocks', (state) => {
     const seenBlockIds = new Set<string>();
     for (let index = 0; index < state.tokens.length; index++) {
@@ -588,6 +599,7 @@ md.core.ruler.before('github-task-lists', 'obsidian_blocks', (state) => {
     }
     return true;
 });
+
 md.core.ruler.after('github-task-lists', 'obsidian_callouts', (state) => {
     for (let index = 0; index < state.tokens.length; index++) {
         const open = state.tokens[index]!;
@@ -627,6 +639,7 @@ md.core.ruler.after('github-task-lists', 'obsidian_callouts', (state) => {
     }
     return true;
 });
+
 md.renderer.rules.callout_open = (tokens, index, _options, env) => {
     const sourceLine = tokens[index]!.map?.[0];
     const line = sourceLine === undefined ? '' : ` data-line="${sourceLine}"`;
@@ -641,9 +654,11 @@ md.renderer.rules.callout_open = (tokens, index, _options, env) => {
     }
     return `<aside class="callout callout-${escapeAttr(type)}" data-callout="${escapeAttr(type)}"${line}><div class="callout-title">${heading}</div><div class="callout-content">`;
 };
+
 md.renderer.rules.callout_close = (tokens, index) => `</div>${(tokens[index]!.meta as {
     fold: string;
 }).fold ? '</details>' : '</aside>'}`;
+
 md.core.ruler.after('github-task-lists', 'trusted_task_placeholders', (state) => {
     const env = renderEnv(state.env);
     for (let index = 2; index < state.tokens.length; index++) {
@@ -705,6 +720,7 @@ md.core.ruler.after('github-task-lists', 'trusted_task_placeholders', (state) =>
     }
     return true;
 });
+
 md.core.ruler.after('trusted_task_placeholders', 'block_note_embeds', (state) => {
     for (let index = 1; index < state.tokens.length - 1; index++) {
         const inline = state.tokens[index]!;
@@ -722,6 +738,7 @@ md.core.ruler.after('trusted_task_placeholders', 'block_note_embeds', (state) =>
     }
     return true;
 });
+
 function exampleSplitAttrs(family: ExampleFamily, info: string): string {
     const split = parseExampleSplit(info, EXAMPLE_SPLIT_DEFAULTS[family]);
     return ` data-example-layout="${escapeAttr(split.layout)}" data-example-ratio="${escapeAttr(exampleRatioLabel(split.ratio))}"`;
@@ -759,6 +776,7 @@ function renderJavaScriptExample(title: string, line: string, info: string, body
         `</section>`,
     ].join('');
 }
+
 md.renderer.rules.fence = (tokens, index, _options, rendererEnv) => {
     const token = tokens[index]!;
     const info = parseFenceInfo(token.info);
@@ -876,6 +894,7 @@ md.renderer.rules.fence = (tokens, index, _options, rendererEnv) => {
         `</div>`,
     ].join('');
 };
+
 /**
  * The ```mindmap placeholder. Only the block and its drawing area are emitted here: the head a reader
  * acts on — the format switch, the source panel, the palette, fit and full screen — is built by the
@@ -894,6 +913,7 @@ function renderMindmapBlock(token: Token, line: string, rendererEnv: unknown): s
         `</div>`,
     ].join('');
 }
+
 function renderExcalidrawBlock(token: Token, line: string, rendererEnv: unknown): string {
     const env = renderEnv(rendererEnv);
     // The scene travels in the render's fence set, not in an attribute: a busy drawing is hundreds of
@@ -906,6 +926,7 @@ function renderExcalidrawBlock(token: Token, line: string, rendererEnv: unknown)
         `</div>`,
     ].join('');
 }
+
 md.renderer.rules.table_open = (tokens, index) => {
     const token = tokens[index]!;
     const line = token.map ? ` data-line="${token.map[0]}"` : '';
@@ -917,8 +938,11 @@ md.renderer.rules.table_open = (tokens, index) => {
     const anchor = crossrefAnchor('tbl', entry.name);
     return `<div class="table-wrap"${line} id="${escapeAttr(`^${anchor}`)}" data-block-id="${escapeAttr(anchor)}" data-crossref="${escapeAttr(entry.kind)}"><table><caption class="markdown-table-caption">${escapeHtml(crossrefLabel(entry))}</caption>`;
 };
+
 md.renderer.rules.table_close = () => '</table></div>';
+
 const CELL_ALIGNMENTS = new Set(['left', 'center', 'right']);
+
 /**
  * Turn a table cell's alignment into a class.
  *
@@ -943,7 +967,9 @@ for (const rule of ['th_open', 'td_open'] as const) {
         return html;
     };
 }
+
 const defaultImage = md.renderer.rules.image;
+
 md.renderer.rules.image = (tokens, index, options, env, self) => {
     const token = tokens[index]!;
     token.attrSet('loading', 'lazy');
@@ -968,7 +994,9 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
         : self.renderToken(tokens, index, options);
     return title ? `<figure>${rendered}<figcaption>${escapeHtml(title)}</figcaption></figure>` : rendered;
 };
+
 const defaultLink = md.renderer.rules.link_open;
+
 md.renderer.rules.link_open = (tokens, index, options, env, self) => {
     const href = tokens[index]!.attrGet('href') ?? '';
     if (/^https?:/i.test(href)) {
@@ -979,6 +1007,7 @@ md.renderer.rules.link_open = (tokens, index, options, env, self) => {
         ? defaultLink(tokens, index, options, env, self)
         : self.renderToken(tokens, index, options);
 };
+
 md.core.ruler.push('source_lines', (state) => {
     for (const token of state.tokens) {
         if (token.map && token.type.endsWith('_open') && token.level === 0) {
@@ -987,6 +1016,7 @@ md.core.ruler.push('source_lines', (state) => {
     }
     return true;
 });
+
 md.core.ruler.push('collect_headings', (state) => {
     const env = renderEnv(state.env);
     // `md.renderInline` runs the core chain too (a callout title, a tab label). That pass has no
@@ -1010,75 +1040,8 @@ md.core.ruler.push('collect_headings', (state) => {
     return true;
 });
 
-
 /** One property value rendered as inline Markdown through the document's own whitelist. */
-export function renderInlineProperty(source: string, emojiShortcodes = true): string {
-    const env = emptyEnvironment();
-    env.emojiShortcodes = emojiShortcodes;
-    return sanitizeDocument(md.renderInline(stripObsidianComments(source), env));
-}
-
-
-const HEX_ONLY = /^#[0-9a-f]{6}$/i;
-
-interface Paint {
-    style: string;
-    extraClass: string;
-    extraAttr: string;
-}
-
-const NO_PAINT: Paint = { style: '', extraClass: '', extraAttr: '' };
-
-/**
- * How one stored colour travels into the markup.
- *
- * The document pipeline bans `style` outright and exempts exactly one declaration of one plain hex on
- * a text-bearing tag, so a hex goes inline and the accent token goes as a hook the stylesheet paints
- * (`.pp-text-token`, `.pp-pill[data-pp-token]`). Both resolve to the same colour the reading pane's
- * panel sets through the CSSOM, where no sanitizer is involved. Anything else paints nothing here and
- * nothing there either.
- */
-function prettyPaint(role: 'color' | 'background-color', stored: string | null | undefined): Paint {
-    if (!stored)
-        return NO_PAINT;
-    if (stored === ACCENT_COLOR_TOKEN)
-        return role === 'color'
-            ? { style: '', extraClass: ' pp-text-token', extraAttr: '' }
-            : { style: '', extraClass: '', extraAttr: ' data-pp-token="accent"' };
-    if (!HEX_ONLY.test(stored))
-        return NO_PAINT;
-    const css = role === 'color' ? propertyColorCss(stored) : propertyPillCss(stored);
-    return { style: ` style="${escapeAttr(`${role}:${css}`)}"`, extraClass: '', extraAttr: '' };
-}
-
-function prettySwitch(row: ResolvedProperty): string {
-    const on = Boolean(row.value);
-    return `<span aria-hidden="true" class="${PP_SWITCH} ${on ? PP_SWITCH_ON : PP_SWITCH_OFF}"><span class="${PP_SWITCH_KNOB} ${on ? PP_SWITCH_KNOB_ON : PP_SWITCH_KNOB_OFF}"></span></span>`;
-}
-
-function prettyProgress(row: ResolvedProperty): string {
-    const progress = row.progress;
-    if (!progress)
-        return '';
-    const label = escapeAttr(`${row.items[0]?.raw ?? ''} / ${progress.max} · ${progress.percent}%`);
-    if (progress.variant === 'circle')
-        return `<span class="pp-progress-circle" role="img" data-pp-percent="${progress.percent}%" aria-label="${label}"></span>`;
-    return `<progress class="pp-progress" max="${escapeAttr(String(progress.max))}" value="${escapeAttr(String(progress.value))}" aria-label="${label}" title="${progress.percent}%"></progress>`;
-}
-
-function prettyPill(item: ResolvedPropertyItem, row: ResolvedProperty): string {
-    const background = prettyPaint('background-color', item.pillSlot === 'color' ? item.pill : null);
-    const colour = prettyPaint('color', item.textSlot === 'color' ? item.textColor : null);
-    const themed = item.pillSlot === 'theme' ? ` ${PP_PILL_THEME}` : '';
-    const wrapper = ` class="${PP_PILL}${background.extraClass}${item.pillSlot === 'transparent' ? ' pp-pill-transparent' : ''}"${background.style}${background.extraAttr}`;
-    const label = row.kind === 'tags' ? item.raw : item.display;
-    const inner = row.kind === 'tags'
-        ? `<span${wrapper}><span class="${PP_PILL_TEXT}${themed}" data-property-pill-value="${escapeAttr(item.raw)}"><span class="${PP_PILL_HASH}">#</span><span${colour.extraClass ? ` class="${colour.extraClass.trim()}"` : ''}${colour.style}>${escapeHtml(label)}</span></span></span>`
-        : `<span${wrapper}><span class="${PP_PILL_TEXT}${themed}${colour.extraClass}"${colour.style}>${escapeHtml(label)}</span></span>`;
-    return inner;
-}
-
-function prettyValueCell(row: ResolvedProperty): string {
+export function prettyValueCell(row: ResolvedProperty): string {
     if (row.kind === 'boolean')
         return prettySwitch(row);
     if (row.kind === 'tags' || row.kind === 'array')
@@ -1100,20 +1063,15 @@ function prettyValueCell(row: ResolvedProperty): string {
     return `<div class="${PP_VALUE_INNER}">${prettyProgress(row)}<span class="${PP_SCALAR}${background.extraClass}"${background.style}${background.extraAttr}${stamp}>${text}</span></div>`;
 }
 
-function prettyRow(row: ResolvedProperty): string {
+
+export function prettyRow(row: ResolvedProperty): string {
     const cls = `${PP_ROW}${row.hidden ? ` ${PP_ROW_HIDDEN}` : ''}`;
     const hidden = row.hidden ? ' data-property-hidden="true"' : '';
     return `<div class="${cls}"${hidden} data-property-key="${escapeAttr(row.key)}"><div class="${PP_KEY_CELL}"><span aria-hidden="true" class="${PP_KIND}">${propertyKindGlyph(row)}</span><span class="${PP_KEY}">${escapeHtml(row.key)}</span></div><div class="${PP_VALUE}">${prettyValueCell(row)}</div></div>`;
 }
 
-function prettyImageMarkup(image: PropertyImageValue, className: string): string {
-    const alt = escapeAttr(image.alt);
-    if (image.source.kind === 'url')
-        return `<img class="${className}" src="${escapeAttr(image.source.url)}" alt="${alt}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
-    return `<div class="note-embed loading" data-embed-target="${escapeAttr(encodeDataValue(image.source.name))}"><span class="note-embed-head">${escapeHtml(image.source.name)}</span><div class="note-embed-body" aria-busy="true">${escapeHtml(t('common.loading'))}</div></div>`;
-}
 
-function prettyFrontMatter(data: Record<string, unknown>, options: PropertyRenderOptions): string {
+export function prettyFrontMatter(data: Record<string, unknown>, options: PropertyRenderOptions): string {
     const context: PropertyResolveContext = {
         locale: options.locale,
         now: options.now ?? Date.now(),
@@ -1142,141 +1100,16 @@ function prettyFrontMatter(data: Record<string, unknown>, options: PropertyRende
     return `<section class="${PP_SHELL}${quiet ? ` ${PP_SHELL_QUIET}` : ''}" data-note-properties data-line="0">${banner}${quiet ? '' : layout}</section>`;
 }
 
-function renderFrontMatterValue(value: unknown): string {
-    if (value == null)
-        return '<span class="frontmatter-empty">—</span>';
-    if (Array.isArray(value)) {
-        return value.map((item) => `<span class="frontmatter-chip">${escapeHtml(formatScalar(item))}</span>`).join('');
-    }
-    if (typeof value === 'object')
-        return `<code>${escapeHtml(JSON.stringify(value))}</code>`;
-    return escapeHtml(formatScalar(value));
+
+export function renderInlineProperty(source: string, emojiShortcodes = true): string {
+    const env = emptyEnvironment();
+    env.emojiShortcodes = emojiShortcodes;
+    return sanitizeDocument(md.renderInline(stripObsidianComments(source), env));
 }
-function formatScalar(value: unknown): string {
-    if (value instanceof Date)
-        return value.toISOString();
-    return String(value);
-}
-function matchingClose(tokens: Token[], start: number, openType: string, closeType: string): number {
-    let depth = 0;
-    for (let index = start; index < tokens.length; index++) {
-        if (tokens[index]!.type === openType)
-            depth++;
-        else if (tokens[index]!.type === closeType && --depth === 0)
-            return index;
-    }
-    return -1;
-}
-function normalizeCalloutType(value: string): string {
-    const type = value.toLowerCase();
-    const aliases: Record<string, string> = {
-        summary: 'abstract',
-        tldr: 'abstract',
-        hint: 'tip',
-        important: 'tip',
-        check: 'success',
-        done: 'success',
-        help: 'question',
-        faq: 'question',
-        caution: 'warning',
-        attention: 'warning',
-        fail: 'failure',
-        missing: 'failure',
-        error: 'danger',
-        bug: 'danger',
-        cite: 'quote',
-    };
-    return (aliases[type] ?? type.replace(/[^a-z0-9_-]/g, '')) || 'note';
-}
-function calloutDefaultTitle(type: string): string {
-    const names: Record<string, string> = {
-        note: t("markdown.note"),
-        abstract: t("markdown.abstract"),
-        info: t("markdown.info"),
-        todo: t("markdown.todo"),
-        tip: t("markdown.tip"),
-        success: t("markdown.success"),
-        question: t("markdown.question"),
-        warning: t("markdown.warning"),
-        failure: t("markdown.failure"),
-        danger: t("markdown.danger"),
-        example: t("markdown.example"),
-        quote: t("common.quote"),
-    };
-    return names[type] ?? type;
-}
-function findOpeningToken(tokens: Token[], inlineIndex: number): Token | null {
-    const previous = tokens[inlineIndex - 1];
-    if (previous && ['paragraph_open', 'heading_open'].includes(previous.type))
-        return previous;
-    return null;
-}
-function expandBlockReferences(inline: Token, TokenConstructor: new (type: string, tag: string, nesting: -1 | 0 | 1) => Token): void {
-    if (!inline.children)
-        return;
-    const expanded: Token[] = [];
-    for (const child of inline.children) {
-        if (child.type !== 'text' || !child.content.includes('((')) {
-            expanded.push(child);
-            continue;
-        }
-        let cursor = 0;
-        const pattern = /\(\(([A-Za-z0-9][A-Za-z0-9_-]{0,63})\)\)/g;
-        for (const match of child.content.matchAll(pattern)) {
-            if (match.index! > cursor) {
-                const textToken = new TokenConstructor('text', '', 0);
-                textToken.content = child.content.slice(cursor, match.index);
-                expanded.push(textToken);
-            }
-            const reference = new TokenConstructor('block_reference', 'a', 0);
-            reference.content = match[1]!;
-            expanded.push(reference);
-            cursor = match.index! + match[0].length;
-        }
-        if (cursor < child.content.length) {
-            const textToken = new TokenConstructor('text', '', 0);
-            textToken.content = child.content.slice(cursor);
-            expanded.push(textToken);
-        }
-    }
-    inline.children = expanded;
-}
-function reparseInline(token: Token, content: string, markdown: MarkdownIt, env: unknown): void {
-    const children: Token[] = [];
-    markdown.inline.parse(content, markdown, env, children);
-    token.content = content;
-    token.children = children;
-}
-function setTokenAttribute(token: Token, name: string, value: string): void {
-    if (name === 'class') {
-        value.split(/\s+/).filter(Boolean).forEach((className) => appendTokenClass(token, className));
-    }
-    else {
-        token.attrSet(name, value);
-    }
-}
-function appendTokenClass(token: Token, className: string): void {
-    const current = token.attrGet('class')?.split(/\s+/).filter(Boolean) ?? [];
-    if (!current.includes(className))
-        current.push(className);
-    token.attrSet('class', current.join(' '));
-}
-function localizeFrontMatterError(error: string): string {
-    if (error === 'Front Matter exceeds the 64 KiB safety limit')
-        return t("markdown.front_matter_exceeds_the_64_kib_safety_limit");
-    if (error === 'Front Matter root must be a YAML mapping')
-        return t("markdown.the_front_matter_root_must_be_a_yaml_mapping");
-    return getLocale() === 'zh-CN' ? t("markdown.invalid_yaml_check_indentation_quotes_and_duplicate_keys") : error;
-}
-function plainInline(token: Token): string {
-    if (token.type !== 'inline' || !token.children)
-        return token.content;
-    return token.children
-        .filter((child) => ['text', 'code_inline', 'inline_tag', 'wikilink', 'block_reference'].includes(child.type))
-        .map((child) => child.content)
-        .join('')
-        .trim();
-}
+
 // The escapers live in `./data-attr` so a fence module can build markup without importing this file
 // back; they are re-exported here because every existing caller reaches for them on the renderer.
 export { escapeAttr, escapeHtml };
+
+
+
