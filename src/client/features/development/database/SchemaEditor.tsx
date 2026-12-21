@@ -1,165 +1,27 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Loader2, Pencil, Plus, Save, Table2, Trash2, Undo2 } from 'lucide-react'
-import type { ParsedTable, SchemaModel } from '@shared/development/database/types'
+import type { SchemaModel } from '@shared/development/database/types'
 import { quoteIdent } from '@shared/development/database/sql-utils'
 import { t } from '../../../lib/i18n'
 import { isImeComposing, isEnterKey } from '../../../lib/ime'
 import { cn } from '../../../lib/cn'
-import { useUi } from '../../../store/ui'
 import { Button, IconButton } from '../../../components/primitives'
 import { Checkbox, Input, Textarea } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
 import { SelectMenu } from '../../../components/select-menu'
-import {
-  createDiagramTable,
-  parsedTableToDiagramTable,
-  schemaToDiagram,
-  syncRelationships,
-  tableContentSignature,
-  type DiagramColumn,
-  type DiagramDraft,
-  type DiagramIndex,
-  type DiagramTable,
-} from './diagram'
-import { makeDiagramId, type DiagramConstraint, type RefAction } from './constraints'
+import { createDiagramTable, parsedTableToDiagramTable, schemaToDiagram, syncRelationships, type DiagramColumn, type DiagramDraft, type DiagramIndex, type DiagramTable } from './diagram'
+import { makeDiagramId, type DiagramConstraint } from './constraints'
 import { buildDiagramDdl, type DiagramDdlPlan } from './diagram-ddl'
-import type { StudioDriver } from './drivers'
 import { databaseCapabilityReason, databaseCapabilitySummary } from './capability-text'
 import { TableCreateDialog, COMMON_COLUMN_TYPES, type CreateTableColumn, type CreateTableOptions } from './TableCreateDialog'
 import { IndexDialog } from './IndexDialog'
 import { ConstraintDialog } from './ConstraintDialog'
 import { RelationshipDialog, type RelationshipInput } from './RelationshipDialog'
 import { DdlPreviewDialog } from './DdlPreviewDialog'
-import { extractSqlTableReferences, parseCreateIndex, parseSchemaDefinition } from './schema-parse'
-
-type EditorTab = 'fields' | 'indexes' | 'foreignKeys' | 'constraints' | 'sql'
-
-const TABS: EditorTab[] = ['fields', 'indexes', 'foreignKeys', 'constraints', 'sql']
-
-export interface SchemaEditorProps {
-  ensureWritable?: () => Promise<boolean>
-  driver: StudioDriver
-  table: ParsedTable | null
-  schemaModel?: SchemaModel
-  onSchemaChanged?: () => void
-  onDirtyChange?: (dirty: boolean) => void
-  onError: (message: string) => void
-  onTableCreated?: (name: string) => void
-}
-
-function editorSignature(table: DiagramTable): string {
-  return JSON.stringify([table.name, tableContentSignature(table)])
-}
-
-function indexesForSchema(schema: SchemaModel, tableName: string): DiagramIndex[] {
-  return schema.indexes
-    .filter((index) => index.table === tableName)
-    .map((index) => ({
-      id: makeDiagramId('index'),
-      name: index.name,
-      unique: index.unique,
-      columns: [...index.columns],
-      raw: index.sql,
-      ...(index.sql && parseCreateIndex(index.sql)?.preserveRaw ? { preserveRaw: true, readOnly: true } : {}),
-    }))
-}
-
-function notify(message: string, tone: 'success' | 'danger' | 'warning'): void {
-  useUi.getState().toast({ title: message, tone })
-}
-
-function manualWarning(plan: DiagramDdlPlan): string {
-  const reason = plan.manualReasons[0]
-  if (!reason) return t('development.database.diagram.no_changes')
-  if (reason.code === 'incomplete_schema') return t('development.database.app.schema_truncated')
-  if (reason.code === 'remote_inbound_foreign_keys' || reason.code === 'foreign_keys_required') {
-    return `${t('development.database.diagram.remote_warning')} ${reason.target}`
-  }
-  if (reason.code === 'unsupported_dependency') {
-    return t('development.database.ddl.warning_dependents', {
-      target: reason.target,
-      columns: (reason.columns ?? []).join(', '),
-    })
-  }
-  return t('development.database.ddl.warning_unknown_constraint', { target: reason.target })
-}
-
-interface SqlObjectDraft {
-  views: SchemaModel['views']
-  triggers: SchemaModel['triggers']
-}
-
-function cloneSqlObjects(schema: Pick<SchemaModel, 'views' | 'triggers'>): SqlObjectDraft {
-  return {
-    views: schema.views.map((view) => ({ ...view })),
-    triggers: schema.triggers.map((trigger) => ({ ...trigger })),
-  }
-}
-
-function sqlObjectSignature(draft: SqlObjectDraft): string {
-  return JSON.stringify([draft.views, draft.triggers])
-}
-
-function withSemicolon(sql: string): string {
-  return `${sql.trim().replace(/;+$/, '')};`
-}
-
-function buildSqlObjectPlan(baseline: SqlObjectDraft, draft: SqlObjectDraft): DiagramDdlPlan {
-  const statements: string[] = []
-  const manualReasons: DiagramDdlPlan['manualReasons'] = []
-  const baselineViews = new Map(baseline.views.map((view) => [view.name.toLowerCase(), view]))
-  const baselineTriggers = new Map(baseline.triggers.map((trigger) => [trigger.name.toLowerCase(), trigger]))
-  const draftViews = new Map(draft.views.map((view) => [view.name.toLowerCase(), view]))
-  const draftTriggers = new Map(draft.triggers.map((trigger) => [trigger.name.toLowerCase(), trigger]))
-
-  for (const view of baseline.views) {
-    if (draftViews.has(view.name.toLowerCase())) continue
-    const dependents = draft.views.filter((entry) => (
-      entry.name.toLowerCase() !== view.name.toLowerCase()
-      && extractSqlTableReferences(entry.sql, 'view').some((name) => name.toLowerCase() === view.name.toLowerCase())
-    ))
-    if (dependents.length > 0) {
-      manualReasons.push({ code: 'unsupported_dependency', target: view.name, columns: dependents.map((entry) => entry.name) })
-    } else {
-      statements.push(`DROP VIEW ${quoteIdent(view.name)};`)
-    }
-  }
-  for (const trigger of baseline.triggers) {
-    if (!draftTriggers.has(trigger.name.toLowerCase())) statements.push(`DROP TRIGGER ${quoteIdent(trigger.name)};`)
-  }
-  for (const view of draft.views) {
-    const parsed = parseSchemaDefinition(view.sql)
-    const existing = baselineViews.get(view.name.toLowerCase())
-    if (!parsed || parsed.kind !== 'view' || parsed.name.toLowerCase() !== view.name.toLowerCase()) {
-      manualReasons.push({ code: 'unsupported_definition', target: view.name })
-      continue
-    }
-    if (!existing || existing.sql.trim() !== view.sql.trim()) {
-      if (existing) statements.push(`DROP VIEW ${quoteIdent(existing.name)};`)
-      statements.push(withSemicolon(view.sql))
-    }
-  }
-  for (const trigger of draft.triggers) {
-    const parsed = parseSchemaDefinition(trigger.sql)
-    const existing = baselineTriggers.get(trigger.name.toLowerCase())
-    if (!parsed || parsed.kind !== 'trigger' || parsed.name.toLowerCase() !== trigger.name.toLowerCase()) {
-      manualReasons.push({ code: 'unsupported_definition', target: trigger.name })
-      continue
-    }
-    if (!existing || existing.sql.trim() !== trigger.sql.trim()) {
-      if (existing) statements.push(`DROP TRIGGER ${quoteIdent(existing.name)};`)
-      statements.push(withSemicolon(trigger.sql))
-    }
-  }
-  return {
-    statements,
-    warnings: [],
-    summary: { createdTables: 0, rebuiltTables: 0, droppedTables: 0, createdIndexes: 0, droppedIndexes: 0 },
-    status: manualReasons.length > 0 ? 'manual' : 'ready',
-    manualReasons,
-  }
-}
-
+import { extractSqlTableReferences, parseSchemaDefinition } from './schema-parse'
+import { TABS, buildSqlObjectPlan, cloneSqlObjects, describeActions, editorSignature, indexesForSchema, manualWarning, notify, sqlObjectSignature } from './schema-editor-support'
+import type { EditorTab, SchemaEditorProps, SqlObjectDraft } from './schema-editor-support'
+export type { SchemaEditorProps } from './schema-editor-support'
 export function SchemaEditor({
   driver,
   table,
@@ -1206,12 +1068,4 @@ export function SchemaEditor({
       {dialogs}
     </div>
   )
-}
-
-function describeActions(onUpdate: RefAction | undefined, onDelete: RefAction | undefined): string {
-  const parts = [
-    onUpdate && onUpdate !== 'NO ACTION' ? `ON UPDATE ${onUpdate}` : '',
-    onDelete && onDelete !== 'NO ACTION' ? `ON DELETE ${onDelete}` : '',
-  ].filter(Boolean)
-  return parts.join(' · ')
 }

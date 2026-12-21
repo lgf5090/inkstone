@@ -8066,6 +8066,9 @@ const allowed = new Map([
     "// statement turns SQLite's CHANGES() result into an in-transaction error, preserving server-side rollback.",
     "/** Collapses the reference query into the child tables a delete is about to touch. */",
   ]],
+  ["src/client/features/development/database/schema-editor-support.ts", [
+    "/** 模式编辑器辅助：标签、签名、索引与 SQL 对象计划。 */",
+  ]],
   ["src/client/features/development/database/schema-tokens.ts", [
     "/** SQL 模式解析的 Token 类型、关键字与分词辅助。 */",
   ]],
