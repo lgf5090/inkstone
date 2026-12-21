@@ -235,6 +235,7 @@ Existing databases are upgraded automatically on startup with idempotent schema 
 | `npm run test:unit` | Run the Vitest unit test suite |
 | `npm run i18n:check` | Verify parity between the English and Chinese locale resources |
 | `npm run comments:check` | Enforce the source-comment policy |
+| `npm run file-size:check` | Enforce the source-file size budget and hard line ceiling |
 | `npm run build` | Type-check and create a production build |
 | `npm run deploy:kv` | Build and deploy with `wrangler.kv.toml` |
 | `npm run deploy:demo` | Build and deploy the static browser-only demo |
@@ -242,6 +243,12 @@ Existing databases are upgraded automatically on startup with idempotent schema 
 | `npm run fixture:blog-e2e -- ...` | Repair the public-blog e2e fixture's missing render snapshot |
 
 The end-to-end script creates, changes, and deletes data at `http://localhost:7712`. Run it only against a fresh local state dedicated to testing.
+
+### Source file size budget
+
+Hand-written TypeScript and TSX files under `src/` use an **800-line soft budget** and a **1,200-line hard ceiling**. `npm run file-size:check` (part of `npm run gates`) fails when a checked file exceeds 1,200 lines. Tests (`*.test.*`, `*.spec.*`, `__tests__`), locale dictionaries (`src/shared/locales/**`) and declaration files (`*.d.ts`) are exempt because their size follows test cases, translation data or generated types rather than module responsibility.
+
+New or refactored modules should stay under 600 lines where practical. Once a file approaches 800 lines, review it for splitting along responsibility or domain boundaries; never evade the ceiling by compressing formatting, combining statements or moving comments. When splitting a file, keep its public entry exports compatible and commit one module per atomic commit. See rule 16 in `AGENTS.md`.
 
 ### Public blog e2e fixture
 

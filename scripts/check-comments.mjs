@@ -27,6 +27,12 @@ const allowed = new Map([
     "// cannot be reached by a plain flag; the summary makes the diff reviewable afterwards.",
     "/**\n * The character class `check-i18n.mjs` rejects, taken unchanged so this cannot be looser or tighter\n * than the gate it protects. This script holds its allowlist as string literals and `check-i18n`\n * scans this file, so a Chinese character that was only ever a comment somewhere else arrives here as\n * text in an allowlisted entry and fails there — reported against this script, with no hint of which\n * source comment carried it. Reading the same class here names both, at the gate that writes it.\n */",
   ]],
+  ["scripts/check-file-size.mjs", [
+    "// Enforces the source-file size ceiling in AGENTS.md.",
+    "// Hand-written TS/TSX files under src have an 800-line soft budget and a 1200-line hard cap.",
+    "// Tests, locale dictionaries and declaration files are exempt because their size follows",
+    "// case count, translation data or generated types rather than module responsibility.",
+  ]],
   ["scripts/check-hooks.mjs", [
     "/**\n * Files still carrying an unreviewed bare `useEffect`.\n *\n * Registered per file, the same way `check-i18n.mjs` registers its Chinese exemptions: the point is to\n * stop the number growing, not to adjudicate nineteen other features in the change that introduced the\n * gate. Removing an entry means that file has been looked through.\n */",
     "/**\n * `useEffect` has to say when it re-runs.\n *\n * `tsc -b` checks types and ESLint checks hook call order, but neither requires an effect to declare\n * when it re-runs. Before this guard, one navigation shortcut registered and removed its global\n * `keydown` listener on every render (round 2, C2-01) and stayed green through every existing check.\n *\n * A missing second argument is not always wrong — running after every render is a real technique — so the\n * exemptions below are per file and per line, and a new bare `useEffect` fails until someone says so\n * deliberately.\n */",
@@ -179,6 +185,11 @@ const allowed = new Map([
     "// Arguments separate on whitespace, on commas, or on both at once: `rgb(0,0,0)` is a legal literal and",
     "// `rgb(0, 0, 0)` is what a computed value reads like. Splitting on whitespace alone collapsed the first",
     "// into a single channel, and a reader downstream then compared `undefined` as if it were a colour.",
+  ]],
+  ["scripts/lib/file-size-policy.mjs", [
+    "// Source-file size policy shared by the gate and its regression test.",
+    "/** Soft budget for hand-written source modules; split before a file reaches the hard cap. */",
+    "/** Hard ceiling enforced by `npm run file-size:check` for hand-written source modules. */",
   ]],
   ["scripts/lib/scratch-files.mjs", [
     "// One definition of what a scratch probe is, so a measurement in flight is invisible",

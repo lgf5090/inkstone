@@ -210,12 +210,19 @@ hide edit button
 | `npm run test:unit` | 运行 Vitest 单元测试 |
 | `npm run i18n:check` | 检查中英文资源键是否完整一致 |
 | `npm run comments:check` | 检查源码注释规范 |
+| `npm run file-size:check` | 检查源文件规模预算与硬行数上限 |
 | `npm run build` | 类型检查并生成生产构建 |
 | `npm run deploy:kv` | 使用 `wrangler.kv.toml` 构建并部署 |
 | `npm run deploy:demo` | 构建并部署纯静态体验版 |
 | `npm run test:e2e` | 对正在运行的临时本地实例执行 API 端到端测试 |
 
 端到端脚本会在 `http://localhost:7712` 创建、修改并删除数据，只能对专门用于测试的全新本地状态运行。
+
+### 源文件规模预算
+
+`src/` 下手写的 TypeScript 与 TSX 文件执行 **800 行软预算** 和 **1200 行硬上限**。`npm run file-size:check`（已纳入 `npm run gates`）会在受检文件超过 1200 行时失败。测试文件（`*.test.*`、`*.spec.*`、`__tests__`）、语言资源（`src/shared/locales/**`）和声明文件（`*.d.ts`）豁免，因为它们的体积由测试用例、翻译数据或生成类型决定，而不是模块职责。
+
+新增或重构的模块在可行时应控制在 600 行以内。文件接近 800 行时就需要评估按职责或领域边界拆分；不得通过压缩格式、合并语句或搬移注释来规避上限。拆分文件时须保持公共入口导出兼容，并按模块原子提交。详见 `AGENTS.md` 第 16 条。
 
 ## 目录结构
 

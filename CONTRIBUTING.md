@@ -59,6 +59,7 @@ Run the relevant focused tests while developing, then run the complete release g
 npm run typecheck
 npm run i18n:check
 npm run comments:check
+npm run file-size:check
 npm run test:unit
 npm run build
 ```
