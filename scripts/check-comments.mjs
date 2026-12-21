@@ -41761,7 +41761,9 @@ const allowed = new Map([
     "// The MD5 chain the PikPak web client uses to sign its captcha request.",
     "// HttpOptions has no PATCH; this one call does its own status mapping.",
   ]],
-  ["src/worker/clouddrive/drivers/proton_drive.ts", [
+  ["src/worker/clouddrive/drivers/proton-drive-crypto.ts", [
+    "/** Proton Drive 加密、PGP 解析与 SRP 辅助。 */",
+    "/** Node-key creation is the only place that needs the full OpenPGP encoder; keep it off the boot path. */",
     "// ---------- SRP-6a (Proton variant) ----------",
     "/** The printable bcrypt digest Proton uses as the OpenPGP key passphrase. */",
     "// ---------- base32 / TOTP ----------",
@@ -41774,6 +41776,8 @@ const allowed = new Map([
     "// Try the next compatibility variant.",
     "// A different key in the ring can still decrypt the packet.",
     "// Keep looking for a literal packet.",
+  ]],
+  ["src/worker/clouddrive/drivers/proton_drive.ts", [
     "// ---------- driver ----------",
     "// Proton answers bad credentials with a 4xx status other than 401, which the HTTP base",
     "// class reports as `upstream`; for the auth endpoints that means \"authorize again\".",
@@ -41783,7 +41787,6 @@ const allowed = new Map([
     "// Proton Drive has no unauthenticated direct download URL; content always requires the",
     "// account session and client-side block decryption.",
     "/**\n * Proton Drive account driver.\n *\n * Ported from `OpenList-Worker/src/backend/drivers/proton_drive`, but without the `openpgp`\n * dependency: Proton's trust chain is implemented with WebCrypto and the pure-JS primitives that\n * this application already ships (`@noble/ciphers`, `@noble/hashes`, `bcryptjs`).\n *\n * Trust chain:\n *   user private key  <- bcrypt(password, KeySalt) passphrase\n *     -> address private keys (Token is an OpenPGP message encrypted to the user keys)\n *       -> share private key (Passphrase is an OpenPGP message encrypted to the address keys)\n *         -> root node key (NodePassphrase encrypted to the share keys)\n *           -> child node keys (NodePassphrase encrypted to the parent node keys)\n *             -> file name / ContentKeyPacket / block payloads\n *\n * Supported: SRP-6a sign-in, 2FA, reusable credential + refresh-token rotation, listing, stat,\n * decrypted downloads, trashing, and the reference implementation's OpenPGP-encrypted mkdir/rename.\n * Move, copy and upload stay unsupported because the reference driver does not implement them.\n */",
-    "/** Node-key creation is the only place that needs the full OpenPGP encoder; keep it off the boot path. */",
   ]],
   ["src/worker/clouddrive/drivers/provisioning.ts", [
     "/**\n * Provisioning actions a driver performs before it has usable credentials. Today only the phone\n * verification handshake needs one; the route reads this table by storage type so it never names a\n * driver itself.\n */",
