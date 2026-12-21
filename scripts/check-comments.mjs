@@ -36578,6 +36578,24 @@ const allowed = new Map([
   ["src/shared/tools/calculator/engine/bigmath.ts", [
     "/**\n * Fixed-point arithmetic at 40 decimal places. The calculator displays at most 32 significant digits,\n * so carrying 40 keeps the last displayed digit stable through a chain of transcendental operations.\n */",
   ]],
+  ["src/shared/tools/calculator/engine/calc-engine-format.ts", [
+    "/** 计算器显示文本与状态格式化方法。 */",
+  ]],
+  ["src/shared/tools/calculator/engine/calc-engine-input.ts", [
+    "/** 计算器命令输入、模式分发与重置方法。 */",
+  ]],
+  ["src/shared/tools/calculator/engine/calc-engine-programmer.ts", [
+    "/** 程序员模式进制、位运算与字长方法。 */",
+  ]],
+  ["src/shared/tools/calculator/engine/calc-engine-scientific.ts", [
+    "/** 科学计算表达式解析与求值方法。 */",
+  ]],
+  ["src/shared/tools/calculator/engine/calc-engine-session.ts", [
+    "/** 计算器历史、内存与快照持久化方法。 */",
+  ]],
+  ["src/shared/tools/calculator/engine/calc-engine-support.ts", [
+    "/** 计算器引擎共享类型与格式化辅助。 */",
+  ]],
   ["src/shared/tools/calculator/engine/paste.ts", [
     "// Programmer pastes are parsed as an integer in the current radix.",
   ]],
