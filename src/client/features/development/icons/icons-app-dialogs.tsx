@@ -1,0 +1,198 @@
+/** 图标应用的统计、失败记录、导出与格式转换对话框。 */
+import { useState } from 'react'
+import { Download, Images, Loader2 } from 'lucide-react'
+import type { IconCollection, IconCollectionStats, IconImportItem } from '@shared/development/icons/types'
+import { ICON_ICO_PRESETS, ICON_PNG_PRESETS } from '@shared/development/icons/limits'
+import { t } from '../../../lib/i18n'
+import { Button } from '../../../components/primitives'
+import { Checkbox, Slider } from '../../../components/form'
+import { SelectMenu } from '../../../components/select-menu'
+import { Modal } from '../../../components/overlay'
+import { createExport } from './api'
+export function CollectionStatsDialog({ collection, stats, busy, onClose, onFull, onMissing }: {
+  collection: IconCollection | null
+  stats: IconCollectionStats | null
+  busy: boolean
+  onClose: () => void
+  onFull: () => void
+  onMissing: () => void
+}) {
+  return (
+    <Modal open={Boolean(collection)} onClose={onClose} title={t('development.icons.collection.stats')} width={480}>
+      {collection && (
+        <div className="space-y-3 text-[length:var(--text-12)]">
+          <div className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">{collection.name}</div>
+          {busy || !stats ? (
+            <div className="flex items-center gap-2 py-6 text-[var(--text-tertiary)]"><Loader2 size={16} className="animate-spin" />{t('development.icons.grid.loading')}</div>
+          ) : (
+            <>
+              <div className="grid grid-cols-3 gap-2">
+                <div className="rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2">
+                  <div className="text-[length:var(--text-10)] text-[var(--text-tertiary)]">{t('development.icons.stats.total')}</div>
+                  <div className="tabular-nums text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">{stats.total}</div>
+                </div>
+                <div className="rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2">
+                  <div className="text-[length:var(--text-10)] text-[var(--text-tertiary)]">{t('development.icons.stats.imported')}</div>
+                  <div className="tabular-nums text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">{stats.imported}</div>
+                </div>
+                <div className="rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2">
+                  <div className="text-[length:var(--text-10)] text-[var(--text-tertiary)]">{t('development.icons.stats.missing')}</div>
+                  <div className="tabular-nums text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">{stats.missing}</div>
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                <span>{t('development.icons.stats.last')}</span>
+                <span className="text-[var(--text-tertiary)]">{stats.lastImportedAt ? new Date(stats.lastImportedAt).toLocaleString() : t('development.icons.stats.never')}</span>
+              </div>
+              <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                <span>{t('development.icons.stats.status')}</span>
+                <span className="text-[var(--text-tertiary)]">{stats.status}{stats.failedItems ? ` · ${stats.failedItems} ${t('development.icons.import.failures')}` : ''}</span>
+              </div>
+              {stats.duplicates > 0 && (
+                <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                  <span>{t('development.icons.stats.duplicates')}</span>
+                  <span className="tabular-nums text-[var(--text-tertiary)]">{stats.duplicates}</span>
+                </div>
+              )}
+              {stats.total > 0 && (
+                <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-hover)]">
+                  <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${Math.min(100, Math.round((stats.imported / stats.total) * 100))}%` }} />
+                </div>
+              )}
+            </>
+          )}
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Button size="sm" variant="secondary" onClick={onClose}>{t('development.icons.common.cancel')}</Button>
+            <Button size="sm" variant="secondary" onClick={onMissing} disabled={busy || (stats?.missing ?? 0) === 0}><Download size={13} />{t('development.icons.stats.fill_missing')}</Button>
+            <Button size="sm" onClick={onFull} disabled={busy}><Images size={13} />{t('development.icons.stats.import_all')}</Button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  )
+}
+
+export function FailuresDialog({ open, onClose, failures }: {
+  open: boolean
+  onClose: () => void
+  failures: IconImportItem[]
+}) {
+  return (
+    <Modal open={open} onClose={onClose} title={t('development.icons.import.failures_title')} width={560}>
+      <div className="max-h-[55vh] space-y-1 overflow-y-auto">
+        {failures.length === 0 && <p className="py-4 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('development.icons.import.no_failures')}</p>}
+        {failures.map((item) => (
+          <div key={item.itemKey} className="rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-2 py-1">
+            <div className="font-mono text-[length:var(--text-11)] text-[var(--text-primary)]">{item.itemKey}</div>
+            <div className="text-[length:var(--text-10)] text-[var(--danger)]">{item.error}</div>
+          </div>
+        ))}
+      </div>
+    </Modal>
+  )
+}
+
+export function IconExportDialog({ open, onClose, onDone, assetIds }: {
+  open: boolean
+  onClose: () => void
+  onDone: (exported: { downloadUrl: string }) => Promise<void>
+  assetIds: string[]
+}) {
+  const [format, setFormat] = useState<'svg' | 'png' | 'ico' | 'zip' | 'sprite_svg' | 'sprite_png'>('zip')
+  const [sizes, setSizes] = useState<number[]>([...ICON_PNG_PRESETS])
+  const [busy, setBusy] = useState(false)
+  const toggle = (size: number) => setSizes((current) => current.includes(size) ? current.filter((value) => value !== size) : [...current, size].sort((a, b) => a - b))
+  const start = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      const options = format === 'png'
+        ? { kind: 'png', sizes }
+        : format === 'ico'
+          ? { kind: 'ico', sizes: ICON_ICO_PRESETS.filter((size) => sizes.includes(size)) }
+          : format === 'sprite_png'
+            ? { kind: 'sprite_png', padding: 2, scales: [1], scss: false }
+            : format === 'sprite_svg'
+              ? { kind: 'sprite_svg', padding: 2 }
+              : undefined
+      const exported = await createExport(format, assetIds, options)
+      await onDone(exported)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal open={open} onClose={onClose} title={t('development.icons.export.title')} width={460}>
+      <div className="space-y-3">
+        <SelectMenu label={t('development.icons.export.format')} value={format} onChange={(value) => { setFormat(value as typeof format); setSizes(value === 'ico' ? [...ICON_ICO_PRESETS] : [...ICON_PNG_PRESETS]) }} options={[
+          { value: 'zip', label: 'ZIP' },
+          { value: 'svg', label: 'SVG' },
+          { value: 'png', label: 'PNG' },
+          { value: 'ico', label: 'ICO' },
+          { value: 'sprite_svg', label: 'SVG sprite' },
+          { value: 'sprite_png', label: 'PNG sprite' },
+        ]} />
+        {format === 'png' && (
+          <div className="flex flex-wrap gap-2">
+            {ICON_PNG_PRESETS.map((size) => <label key={size} className="flex items-center gap-1 text-[length:var(--text-12)]"><Checkbox checked={sizes.includes(size)} onChange={() => toggle(size)} label="" />{size}</label>)}
+          </div>
+        )}
+        {format === 'ico' && (
+          <div className="flex flex-wrap gap-2">
+            {ICON_ICO_PRESETS.map((size) => <label key={size} className="flex items-center gap-1 text-[length:var(--text-12)]"><Checkbox checked={sizes.includes(size)} onChange={() => toggle(size)} label="" />{size}</label>)}
+          </div>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>{t('development.icons.common.cancel')}</Button>
+          <Button disabled={busy || !assetIds.length} onClick={() => void start()}>{busy ? <Loader2 size={14} className="animate-spin" /> : null}{t('development.icons.export.start')}</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+export function ConvertDialog({ open, onClose, onStart }: {
+  open: boolean
+  onClose: () => void
+  onStart: (kind: 'png' | 'ico' | 'sprite_svg' | 'sprite_png', sizes: number[], padding?: number, scales?: number[], scss?: boolean) => Promise<void>
+}) {
+  const [kind, setKind] = useState<'png' | 'ico' | 'sprite_svg' | 'sprite_png'>('png')
+  const [sizes, setSizes] = useState<number[]>([...ICON_PNG_PRESETS])
+  const [padding, setPadding] = useState(2)
+  const [scales, setScales] = useState<number[]>([1])
+  const [scss, setScss] = useState(false)
+  const toggle = (size: number) => setSizes((current) => current.includes(size) ? current.filter((value) => value !== size) : [...current, size].sort((a, b) => a - b))
+  const toggleScale = (scale: number) => setScales((current) => current.includes(scale) ? current.filter((value) => value !== scale) : [...current, scale].sort((a, b) => a - b))
+  return (
+    <Modal open={open} onClose={onClose} title={t('development.icons.convert.title')} width={440}>
+      <div className="space-y-3">
+        <SelectMenu label={t('development.icons.convert.kind')} value={kind} onChange={(value) => { setKind(value as typeof kind); setSizes(value === 'ico' ? [...ICON_ICO_PRESETS] : [...ICON_PNG_PRESETS]) }} options={[
+          { value: 'png', label: t('development.icons.convert.png') },
+          { value: 'ico', label: t('development.icons.convert.ico') },
+          { value: 'sprite_svg', label: t('development.icons.convert.sprite_svg') },
+          { value: 'sprite_png', label: t('development.icons.convert.sprite_png') },
+        ]} />
+        {(kind === 'png' || kind === 'ico') && (
+          <div className="flex flex-wrap gap-2">
+            {(kind === 'png' ? ICON_PNG_PRESETS : ICON_ICO_PRESETS).map((size) => (
+              <label key={size} className="flex items-center gap-1 text-[length:var(--text-12)]"><Checkbox checked={sizes.includes(size)} onChange={() => toggle(size)} label="" />{size}</label>
+            ))}
+          </div>
+        )}
+        {(kind === 'sprite_svg' || kind === 'sprite_png') && <Slider value={padding} min={0} max={32} onChange={setPadding} label={t('development.icons.convert.padding')} suffix="px" />}
+        {kind === 'sprite_png' && (
+          <>
+            <div className="flex items-center gap-2 text-[length:var(--text-12)] text-[var(--text-secondary)]">
+              <span>{t('development.icons.convert.scale')}</span>
+              {[1, 2].map((scale) => <label key={scale} className="flex items-center gap-1"><Checkbox checked={scales.includes(scale)} onChange={() => toggleScale(scale)} label="" />{`${scale}x`}</label>)}
+            </div>
+            <label className="flex items-center gap-2 text-[length:var(--text-12)] text-[var(--text-secondary)]"><Checkbox checked={scss} onChange={setScss} label="" />{t('development.icons.convert.scss')}</label>
+          </>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>{t('development.icons.common.cancel')}</Button>
+          <Button disabled={!sizes.length || (kind === 'sprite_png' && !scales.length)} onClick={() => void onStart(kind, sizes, padding, scales, scss)}>{t('development.icons.convert.start')}</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}

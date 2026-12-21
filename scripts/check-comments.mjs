@@ -8103,7 +8103,6 @@ const allowed = new Map([
     "// A failed poll leaves the last known list on screen.",
     "// A failed look-up leaves the page usable; the banner appears on the next visit.",
     "// Resume once per mount; the import id guard inside driveImport prevents a second loop.",
-    "// The library's declared total remains the fallback.",
     "// Several collections can be queued at once during a first-run seed; each is resumed in turn so a",
     "// closed tab never leaves a collection half-imported without anyone noticing.",
     "/**\n   * The first-run seed, driven from the browser through the resumable bulk import.\n   *\n   * It used to run in `waitUntil` with a per-icon importer capped at 140 icons; the platform killed it\n   * partway and the remaining rows were treated as complete, which is how a library ended up with 85\n   * icons forever. Now every seed is a small import job with a cursor: it is announced in the banner,\n   * it survives a reload, and the collection's own numbers always match D1.\n   */",
@@ -8135,6 +8134,16 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/icons/components/Toolbar.tsx", [
     "/**\n * Two rows, like a file browser: the first is how you find things, the second is what you do with\n * them. Keeping the verbs off the search row is what stops the toolbar from becoming a strip of\n * unlabeled glyphs at 1440px.\n */",
+  ]],
+  ["src/client/features/development/icons/icons-app-collections.tsx", [
+    "/** 图标应用的导入上传、设置、合集与标签管理及任务条组件。 */",
+    "// The library's declared total remains the fallback.",
+  ]],
+  ["src/client/features/development/icons/icons-app-dialogs.tsx", [
+    "/** 图标应用的统计、失败记录、导出与格式转换对话框。 */",
+  ]],
+  ["src/client/features/development/icons/icons-app-support.tsx", [
+    "/** 图标应用共享常量、字节格式化与网格骨架屏。 */",
   ]],
   ["src/client/features/development/icons/lib/browse.ts", [
     "// Private modes can refuse storage; the URL still carries the same selection.",
