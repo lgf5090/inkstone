@@ -44054,12 +44054,24 @@ const allowed = new Map([
     "/** Only the optional edge address is eligible; sender-supplied forwarding and Received headers are not. */",
     "/** Release a claim after a failed attempt so Email Routing can retry the same Message-ID. */",
   ]],
-  ["src/worker/email/mailbox-store.ts", [
-    "/** What one draft save did: the row it wrote, or why it wrote nothing. */",
-    "/**\n   * Save a draft, optionally refusing to overwrite a newer write.\n   *\n   * The comparison happens inside the mailbox's own synchronous store, so there is no window between\n   * reading `updated_at` and the write it guards: two tabs editing the same draft cannot both pass the\n   * check. Without `expectedUpdatedAt` the save is the unconditional one the agent and import paths use.\n   */",
-    "/** The columns free text and `-word` exclusions look at, in the order their bindings are pushed. */",
+  ["src/worker/email/mailbox-store-folders.ts", [
+    "/** Folder management, mailbox listing and backup import methods. */",
+  ]],
+  ["src/worker/email/mailbox-store-helpers.ts", [
+    "/** Mailbox filter parsing, matching and SQL clause helpers. */",
     "/**\n * Escapes a search term for `LIKE`, stopping at the byte ceiling the mailbox's SQLite enforces on a\n * pattern (`%term%`), so a pasted paragraph searches its prefix instead of failing the query.\n */",
     "/**\n * A snoozed message is hidden from every ordinary view until its wake time.\n *\n * `snoozed: true` turns that around: it lists exactly the messages the wake cron\n * has not reached yet, which is what the Snoozed view reads.\n */",
+  ]],
+  ["src/worker/email/mailbox-store-organize.ts", [
+    "/** Tags, filters, templates, saved searches and blocked sender methods. */",
+  ]],
+  ["src/worker/email/mailbox-store-search.ts", [
+    "/**\n   * Save a draft, optionally refusing to overwrite a newer write.\n   *\n   * The comparison happens inside the mailbox's own synchronous store, so there is no window between\n   * reading `updated_at` and the write it guards: two tabs editing the same draft cannot both pass the\n   * check. Without `expectedUpdatedAt` the save is the unconditional one the agent and import paths use.\n   */",
+  ]],
+  ["src/worker/email/mailbox-store-types.ts", [
+    "/** Mailbox rows, write inputs, filters and restore contracts. */",
+    "/** What one draft save did: the row it wrote, or why it wrote nothing. */",
+    "/** The columns free text and `-word` exclusions look at, in the order their bindings are pushed. */",
   ]],
   ["src/worker/email/scheduled-send.ts", [
     "// The mailbox store owns both D1 and KV counters. Waiting a full reported window from this refusal",
