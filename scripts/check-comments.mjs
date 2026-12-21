@@ -46801,14 +46801,17 @@ const allowed = new Map([
     "// The zone read inside this helper accepts both user tokens and account API tokens (`cfat_`);",
     "// `/user/tokens/verify` is only consulted for the former, as an extra diagnostic.",
   ]],
-  ["src/worker/routes/development-database.ts", [
-    "// The lock has a short TTL, so a failed release must not replace the query/export result. The stale",
-    "// row is reclaimed by the next acquisition once that TTL passes.",
+  ["src/worker/routes/development-database-support.ts", [
+    "/** 开发数据库路由的常量、预算、锁与请求解析辅助。 */",
     "// A Worker killed mid-query never reaches its finally block. Queries time out at 30 s, so a 90 s",
     "// lease is long enough for a slow-but-alive request and short enough that a leaked slot does not",
     "// lock the user out for ten minutes.",
+    "// The lock has a short TTL, so a failed release must not replace the query/export result. The stale",
+    "// row is reclaimed by the next acquisition once that TTL passes.",
     "/**\n * History is auxiliary: in a real Worker it runs after the response via waitUntil, while tests and\n * other contexts without an ExecutionContext still await it so the next request sees the row.\n */",
     "// Connection tests are user-initiated and must not hang until the Worker is killed.",
+  ]],
+  ["src/worker/routes/development-database.ts", [
     "// Platform restore/import/delete have the same data-loss risk as an unqualified SQL DELETE. Each",
     "// request carries its own false-by-default confirmation field (confirmDelete/confirmDestructive/",
     "// confirmImport), and that field satisfies the production guard; read-only still requires the",
