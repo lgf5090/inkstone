@@ -42,6 +42,8 @@ import type { Heading } from '../lib/markdown/renderer';
 import { t } from "../lib/i18n";
 
 const externalValueUpdate = Annotation.define<boolean>();
+const LARGE_DOC_EMIT_CHARS = 64_000;
+const LARGE_DOC_EMIT_DELAY_MS = 80;
 export interface EditorSelectionInfo {
     from: number;
     to: number;
@@ -109,6 +111,7 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
     tagMenuRef.current = setTagMenu;
     const viewRef = useRef<EditorView | null>(null);
     const emittedRef = useRef<string | null>(null);
+    const pendingEmitRef = useRef<{ view: EditorView; timer: number } | null>(null);
 
     const cbRef = useRef({ onChange, onScroll, onCursorLine, onSelectionChange, sources, handlers, onHeadings, noteTitle, onRequestContextMenu, quickAskTrigger, onQuickAskTrigger, templaterHighlight, templaterIntellisenseRender, templaterUserScripts });
     cbRef.current = { onChange, onScroll, onCursorLine, onSelectionChange, sources, handlers, onHeadings, noteTitle, onRequestContextMenu, quickAskTrigger, onQuickAskTrigger, templaterHighlight, templaterIntellisenseRender, templaterUserScripts };
@@ -195,6 +198,40 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
         const host = hostRef.current;
         if (!host)
             return;
+        const emitDocument = (target: EditorView) => {
+            const next = target.state.doc.toString();
+            emittedRef.current = next;
+            cbRef.current.onChange(next);
+        };
+        const flushPendingEmit = (target?: EditorView) => {
+            const pending = pendingEmitRef.current;
+            if (!pending) return;
+            window.clearTimeout(pending.timer);
+            pendingEmitRef.current = null;
+            emitDocument(target ?? pending.view);
+        };
+        const scheduleDocumentEmit = (target: EditorView) => {
+            if (target.state.doc.length <= LARGE_DOC_EMIT_CHARS) {
+                const pending = pendingEmitRef.current;
+                if (pending) {
+                    window.clearTimeout(pending.timer);
+                    pendingEmitRef.current = null;
+                }
+                emitDocument(target);
+                return;
+            }
+            const pending = pendingEmitRef.current;
+            if (pending) {
+                pending.view = target;
+                return;
+            }
+            const timer = window.setTimeout(() => {
+                const current = pendingEmitRef.current;
+                pendingEmitRef.current = null;
+                if (current) emitDocument(current.view);
+            }, LARGE_DOC_EMIT_DELAY_MS);
+            pendingEmitRef.current = { view: target, timer };
+        };
         const extensions: Extension[] = [
             history(),
             drawSelection(),
@@ -262,9 +299,6 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
             EditorView.updateListener.of((update) => {
                 const external = update.transactions.some((transaction) => transaction.annotation(externalValueUpdate));
                 if (update.docChanged && !external) {
-                    const next = update.state.doc.toString();
-                    emittedRef.current = next;
-                    cbRef.current.onChange(next);
                     // The old range no longer describes the same words. Hiding the bar is more honest than
                     // moving it over text the reader did not select.
                     cbRef.current.onSelectionChange?.(null);
@@ -286,6 +320,7 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
                             });
                         }
                     }
+                    scheduleDocumentEmit(update.view);
                 }
                 if (update.selectionSet) {
                     if (cbRef.current.onCursorLine) {
@@ -324,7 +359,8 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
                     cbRef.current.onSelectionChange?.(null);
                     cbRef.current.onScroll?.(view);
                 },
-                blur() {
+                blur(_event, view) {
+                    flushPendingEmit(view);
                     cbRef.current.onSelectionChange?.(null);
                 },
                 contextmenu(event, view) {
@@ -417,7 +453,11 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
             });
         }
         onReady?.(view);
+        const flushOnPageHide = () => { flushPendingEmit(view); };
+        window.addEventListener('pagehide', flushOnPageHide);
         return () => {
+            window.removeEventListener('pagehide', flushOnPageHide);
+            flushPendingEmit(view);
             view.contentDOM.removeEventListener('beforeinput', onTriggerInput, true)
             view.contentDOM.removeEventListener('blur', clearTriggerPrefix)
             onReady?.(null);

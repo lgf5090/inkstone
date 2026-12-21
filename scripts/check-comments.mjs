@@ -1048,6 +1048,10 @@ const allowed = new Map([
     "// The block owns its clicks: one of them moves the caret to the source line it was rendered",
     "// from, and it prevents the default for that. Only `contextmenu` is the menu's business.",
   ]],
+  ["src/client/editor/live-preview-sections.ts", [
+    "/**\n * Split a document into independently renderable sections anchored on headings and horizontal rules.\n *\n * The ranges are half-open line ranges. Protected lines (front matter, fenced code, colon containers,\n * multi-line Obsidian comments) never become boundaries, so a section slice is always a complete\n * Markdown block group for the common constructs those boundaries keep together.\n */",
+    "/**\n * Render a large document one section at a time and reuse cached section output by exact source.\n *\n * Documents that rely on document-wide markdown features (reference definitions, footnotes or\n * cross-references) return null so the caller falls back to the full parser and keeps their numbering.\n */",
+  ]],
   ["src/client/editor/live-preview.ts", [
     "// Preserve the source line under the pointer, including rows inside tables/lists.",
     "/** Decorations change presentation only; all editing, undo, search and saving use Markdown. */",

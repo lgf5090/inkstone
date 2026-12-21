@@ -2,6 +2,7 @@ import { Facet, StateEffect, StateField, type EditorState, type Extension, type 
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view';
 import { foldedRanges, syntaxTree } from '@codemirror/language';
 import { parseWikiTarget, renderMarkdownBlocks, type Heading, type MarkdownBlock } from '../lib/markdown/renderer';
+import { renderMarkdownSectionsIncremental, type LiveRenderBlock, type SectionCacheEntry } from './live-preview-sections';
 import { subscribeEmojiUnicode } from '../lib/emoji-unicode';
 import { registerFenceBodies, sameFenceBodies, type FenceBodies } from '../lib/markdown/fence-bodies';
 import { enhancePreview, renderPendingCharts, renderPendingMermaid, toggleCodeBlockCollapse } from '../lib/markdown/enhance';
@@ -355,7 +356,7 @@ function getSharedBlockResizeObserver(): ResizeObserver {
 }
 
 interface LiveState {
-    blocks: MarkdownBlock[];
+    blocks: LiveRenderBlock[];
     headings: Heading[];
     /** The fence bodies `blocks` were rendered from; a block's host is registered with this set. */
     fences: FenceBodies;
@@ -401,7 +402,7 @@ function decorate(state: EditorState, live: LiveState, title: string): Decoratio
         const active = state.selection.ranges.some((range) =>
             (live.focused || !range.empty) && range.from <= to && range.to >= from);
         if (active || from === to || foldsBetween(folds, from, to)) continue;
-        ranges.push(Decoration.replace({ block: true, widget: new RenderedBlock(block, source, live.revision, title, live.fences) }).range(from, to));
+        ranges.push(Decoration.replace({ block: true, widget: new RenderedBlock(block, source, live.revision, title, block.fences ?? live.fences) }).range(from, to));
     }
     return Decoration.set(ranges, true);
 }
@@ -425,10 +426,32 @@ function blockOptions(): { emojiShortcodes: boolean, properties: ReturnType<type
 
 /** Decorations change presentation only; all editing, undo, search and saving use Markdown. */
 export function livePreview(onHeadings: (headings: Heading[]) => void, getTitle: () => string = () => ''): Extension {
+    const sectionCache = new Map<string, SectionCacheEntry>();
+    const renderBlocks = (state: EditorState, forceFull: boolean) => {
+        const options = blockOptions();
+        if (!forceFull && (state.doc.length > MEDIUM_DOCUMENT_CHARS || state.doc.lines > 5000)) {
+            const incremental = renderMarkdownSectionsIncremental(state.doc, options, sectionCache);
+            if (incremental) return incremental;
+        }
+        sectionCache.clear();
+        const result = renderMarkdownBlocks(docSource(state), options);
+        return {
+            blocks: result.blocks.map((block) => ({ ...block, fences: result.fences })),
+            headings: result.headings,
+            fences: result.fences,
+        };
+    };
     const field = StateField.define<LiveState>({
         create(state) {
-            const result = renderMarkdownBlocks(docSource(state), blockOptions());
-            const value: LiveState = { ...result, decorations: Decoration.none, focused: false, revision: 0 };
+            const result = renderBlocks(state, false);
+            const value: LiveState = {
+                blocks: result.blocks,
+                headings: result.headings,
+                fences: result.fences,
+                decorations: Decoration.none,
+                focused: false,
+                revision: 0,
+            };
             value.decorations = decorate(state, value, getTitle());
             return value;
         },
@@ -449,7 +472,9 @@ export function livePreview(onHeadings: (headings: Heading[]) => void, getTitle:
                     html: delta ? block.html.replace(/(data-(?:task-)?line=")(\d+)(")/g, (_, before, line, after) => `${before}${Number(line) + delta}${after}`) : block.html,
                     endLine: tr.state.doc.lineAt(tr.changes.mapPos(to, -1)).number }];
             }) : value.blocks;
-            const next = { ...value, blocks: mapped, ...(refreshed ? renderMarkdownBlocks(docSource(tr.state), blockOptions()) : {}),
+            const refreshedResult = refreshed ? renderBlocks(tr.state, refreshed.value) : null;
+            const next = { ...value, blocks: refreshedResult ? refreshedResult.blocks : mapped,
+                ...(refreshedResult ? { headings: refreshedResult.headings, fences: refreshedResult.fences } : {}),
                 focused: focused ? focused.value : value.focused, revision: value.revision + (refreshed?.value ? 1 : 0) };
             next.decorations = decorate(tr.state, next, getTitle());
             return next;
