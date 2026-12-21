@@ -46895,15 +46895,21 @@ const allowed = new Map([
     "// Both strategies answer the same way: a batch that matched no folder row is a folder that moved or",
     "// was edited underneath, and the route reports that instead of half-emptying the tree.",
   ]],
-  ["src/worker/routes/gateway.ts", [
-    "/**\n * The public face of the self-hosted gateway.\n *\n * Two OpenAI formats share one canonical messages array, one reservation, one upstream call, and one\n * usage/neuron calculation. The router itself is unauthenticated; a `gw_` bearer key is the only\n * credential, and every response error is rewritten to OpenAI's `{error:{message,type,code}}` shape so\n * an Inkstone internal error can never leak to an external caller.\n */",
+  ["src/worker/routes/gateway-protocol-support.ts", [
+    "/** OpenAI 兼容网关的错误、鉴权、上游调用与流式协议转换辅助。 */",
     "/* ignore a malformed deployment URL */",
-    "/** Cloudflare's OpenAI-compatible endpoint reports the billed neurons alongside the token counts. */",
     "/* not Cloudflare's JSON error envelope */",
     "// Cloudflare also answers 403 for a model capability the account's token cannot change",
     "// (\"This model doesn't support JSON Schema\"). That is a client error, not a broken credential.",
     "// The account is healthy; the request was not something the model can serve. Do not cool the",
     "// account down for a client error.",
+    "/** Cloudflare's OpenAI-compatible endpoint reports the billed neurons alongside the token counts. */",
+  ]],
+  ["src/worker/routes/gateway-support.ts", [
+    "/** 网关路由的上游请求、协议转换与流式响应辅助。 */",
+  ]],
+  ["src/worker/routes/gateway.ts", [
+    "/**\n * The public face of the self-hosted gateway.\n *\n * Two OpenAI formats share one canonical messages array, one reservation, one upstream call, and one\n * usage/neuron calculation. The router itself is unauthenticated; a `gw_` bearer key is the only\n * credential, and every response error is rewritten to OpenAI's `{error:{message,type,code}}` shape so\n * an Inkstone internal error can never leak to an external caller.\n */",
   ]],
   ["src/worker/routes/inknote-assets.ts", [
     "/** HTTP surface for Inknote assets: upload, owner-only reads with Range, delete and prune. */",
