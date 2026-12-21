@@ -46818,6 +46818,9 @@ const allowed = new Map([
     "// existing timed unlock.",
     "// The caller marks its own destructive confirmation; the server no longer assumes it.",
   ]],
+  ["src/worker/routes/development-github-support.ts", [
+    "/** GitHub 路由的预算、校验 Schema 与请求解析辅助。 */",
+  ]],
   ["src/worker/routes/development-icons.ts", [
     "/** A brake on a client that spams the conversion endpoint; it is per isolate, like the other budgets. */",
     "/**\n * The browser fallback's upload door.\n *\n * The client rasterizes with Canvas, then posts the produced files here. The bytes are re-checked\n * (PNG signature, ICO directory) and stored under content-addressed keys, so a job only reaches\n * `done` when a real artifact exists — never merely because a status column changed.\n */",
