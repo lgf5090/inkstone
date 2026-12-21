@@ -8098,6 +8098,9 @@ const allowed = new Map([
   ["src/client/features/development/database/studio-app-support.tsx", [
     "/** 数据库工作室应用的类型、标签与排序辅助。 */",
   ]],
+  ["src/client/features/development/database/studio-sidebar-support.tsx", [
+    "/** 数据库工作室侧栏类型、连接/文件条目与模式分组组件。 */",
+  ]],
   ["src/client/features/development/database/table-export.ts", [
     "/** True when the export stopped at `maxRows` or the server truncated a page. */",
     "/**\n * Reads a table page by page instead of through the 2000-row result cap. Keyset pagination is used\n * whenever the table has a usable key so the cost per page stays flat; tables without one fall back\n * to LIMIT/OFFSET and accept the deeper-page cost.\n */",
