@@ -44475,6 +44475,24 @@ const allowed = new Map([
     "// Resolve the credential first: a delegating call that only reports its refusal afterwards cannot",
     "// catch the scope it just learned, and the route would already have run.",
   ]],
+  ["src/worker/memos/import.ts", [
+    "/** Memo import pipeline entry re-exporting session, archive, commit and value helpers. */",
+  ]],
+  ["src/worker/memos/memo-import-archive.ts", [
+    "/** Memo archive unpacking, manifest checks and record parsing. */",
+  ]],
+  ["src/worker/memos/memo-import-commit.ts", [
+    "/** Memo import commit, attachment materialization and parent resolution. */",
+  ]],
+  ["src/worker/memos/memo-import-sessions.ts", [
+    "/** Memo import session creation, chunk upload and lifecycle cleanup. */",
+  ]],
+  ["src/worker/memos/memo-import-types.ts", [
+    "/** Memo import session records, error types and issue logging. */",
+  ]],
+  ["src/worker/memos/memo-import-values.ts", [
+    "/** Memo import JSON field readers and small value helpers. */",
+  ]],
   ["src/worker/memos/pat.ts", [
     "/** A token's reach, named explicitly; anything else would silently become a session. */",
     "/**\n * Revokes one token and every token it minted.\n *\n * A token can create children (an owner-scope token does, when it manages the ledger), and a child\n * outliving its parent would be exactly the \"revoked but still works\" hole the scope split exists to\n * close. The recursive CTE walks that parent chain in one statement.\n */",
