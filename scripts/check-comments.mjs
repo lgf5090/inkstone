@@ -10329,7 +10329,6 @@ const allowed = new Map([
     "/* Named for what it actually switches: which search Enter submits to. Filtering the list is\n                always on, so the old pair read as a scope filter over the bookmarks themselves. */",
     "// The toggle belongs to the account whose session is loaded, so an account switch reads that account's",
     "// own value instead of inheriting the one left on the screen.",
-    "// A reader who deliberately tabbed elsewhere during the write keeps their new focus.",
   ]],
   ["src/client/features/nav/NavBackupPanel.tsx", [
     "/**\n * The storage layer answers in English whatever the interface language is, and the shared catalogue\n * already keys those sentences by their exact text. Re-deriving a navigation-only list of regular\n * expressions here meant two tables to keep in step — and the panel's own \"last failure\" line bypassed\n * both and printed the raw English.\n */",
@@ -10392,6 +10391,10 @@ const allowed = new Map([
     "/**\n * The same failure as a toast payload, with the route's own sentence kept.\n *\n * A mapped code answers one line for every kind of mistake it covers — `nav_webdav_failed` says only\n * \"WebDAV request failed\" — while the route usually names what it could not reach. Dropping that made\n * the backup panel undiagnosable, so it rides along as the toast's description instead of replacing the\n * localised title.\n */",
     "/**\n * The same failure as one line, for the surfaces that carry a status strip instead of a toast.\n *\n * The backup panel reports inside the dialog, where there is no second line to put the route's\n * sentence on — and without it, every rejected address reads as the same one generic \"bad request\"\n * line, and the reader cannot tell that HTTPS was the problem.\n */",
     "/**\n * Codes whose localised line already says everything the route said.\n *\n * `nav_webdav_failed` rides along with the server's sentence because it names the path that refused. The\n * limit answer restates a number the reader's own line already carries, so printing both turned a Chinese\n * interface back into a bilingual one — the thing U2-02 was about. The text stays on the wire for the\n * status strip and the console, where the numbers are the point.\n */",
+  ]],
+  ["src/client/features/nav/nav-app-support.tsx", [
+    "/** 导航应用共享常量、搜索匹配与侧栏行组件。 */",
+    "// A reader who deliberately tabbed elsewhere during the write keeps their new focus.",
   ]],
   ["src/client/features/nav/nav-store.ts", [
     "// The store is a module singleton, so this listener is intentionally never removed; a page is the",
