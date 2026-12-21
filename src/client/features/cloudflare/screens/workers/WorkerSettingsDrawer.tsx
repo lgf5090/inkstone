@@ -6,67 +6,27 @@
  * a redeploy (Cloudflare has no variable-only endpoint); a secret goes through the secrets endpoint.
  * The drawer keeps the two paths distinct so a secret is never written as plain text.
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, Plus, RefreshCw, Trash2, X } from 'lucide-react'
-import { Field, Input, Segmented, Switch, Textarea } from '../../../../components/form'
+import { Field, Input, Switch } from '../../../../components/form'
 import { LoadingBlock } from '../../../../components/feedback'
-import { Drawer, Modal, confirm } from '../../../../components/overlay'
+import { Drawer, confirm } from '../../../../components/overlay'
 import { Badge, Button, IconButton } from '../../../../components/primitives'
 import { SelectMenu } from '../../../../components/select-menu'
 import { Tabs } from '../../../../components/tabs'
 import { useUi } from '../../../../store/ui'
 import { t as uiT } from '../../../../lib/i18n'
 import { cfErrorText } from '../../api/client'
-import {
-  workersApi,
-  type DeployVarInput,
-  type WorkerCronSchedule,
-  type WorkerDeployment,
-  type WorkerDomain,
-  type WorkerRoute,
-  type WorkerSecret,
-  type WorkerSettings,
-  type WorkerSubdomain,
-  type ZoneOption,
-} from '../../api/workers'
+import { workersApi, type DeployVarInput, type WorkerCronSchedule, type WorkerDeployment, type WorkerDomain, type WorkerRoute, type WorkerSecret, type WorkerSettings, type WorkerSubdomain, type ZoneOption } from '../../api/workers'
 import { CopyButton } from '../../components/CopyButton'
 import { CodeEditor } from '../../components/CodeEditor'
 import { TBody, Table, TableScroll, Td, THead, Th, Tr } from '../../components/Table'
 import { useCfT } from '../../i18n'
-import { formatDateTime, stringifyOrPretty } from '../../lib/format'
+import { stringifyOrPretty } from '../../lib/format'
 import { EnvSyncDialog } from './EnvSyncDialog'
-
-type SettingsTab = 'secrets' | 'schedules' | 'domains' | 'subdomain' | 'settings' | 'routes' | 'source' | 'deployments'
-
-interface SecretRow {
-  name: string
-  type: 'plain_text' | 'secret_text'
-  value: string
-}
-
-const CRON_PRESETS = [
-  { key: 'cloudflare.worker_settings.cron_presets.every_minute', value: '* * * * *' },
-  { key: 'cloudflare.worker_settings.cron_presets.every5_min', value: '*/5 * * * *' },
-  { key: 'cloudflare.worker_settings.cron_presets.every15_min', value: '*/15 * * * *' },
-  { key: 'cloudflare.worker_settings.cron_presets.every30_min', value: '*/30 * * * *' },
-  { key: 'cloudflare.worker_settings.cron_presets.every_hour', value: '0 * * * *' },
-  { key: 'cloudflare.worker_settings.cron_presets.every2_hour', value: '0 */2 * * *' },
-  { key: 'cloudflare.worker_settings.cron_presets.daily0', value: '0 0 * * *' },
-  { key: 'cloudflare.worker_settings.cron_presets.weekly0', value: '0 0 * * 0' },
-  { key: 'cloudflare.worker_settings.cron_presets.monthly1', value: '0 0 1 * *' },
-] as const
-
-function dateText(value: string | null | undefined): string {
-  if (!value) return '—'
-  const ms = Date.parse(value)
-  return Number.isFinite(ms) ? formatDateTime(ms) : value
-}
-
-function deploymentList(value: WorkerDeployment[] | { deployments?: WorkerDeployment[]; items?: WorkerDeployment[] }): WorkerDeployment[] {
-  if (Array.isArray(value)) return value
-  return value.deployments ?? value.items ?? []
-}
-
+import { CRON_PRESETS, dateText, deploymentList } from './worker-settings-support'
+import { WorkerBulkSecretModal, WorkerDomainModal, WorkerRouteModal, WorkerSecretModal } from './WorkerSettingsDialogs'
+import type { SecretRow, SettingsTab } from './worker-settings-support'
 export function WorkerSettingsDrawer({
   open,
   onClose,
@@ -1167,186 +1127,49 @@ export function WorkerSettingsDrawer({
         )}
       </Drawer>
 
-      <ModalShell
+      <WorkerSecretModal
         open={secretModal}
-        title={secretEditing ? t('cloudflare.worker_settings.edit_var') : t('cloudflare.worker_settings.add_var')}
+        editing={secretEditing}
+        form={secretForm}
+        saving={saving}
+        onChange={setSecretForm}
         onClose={() => setSecretModal(false)}
-        footer={(
-          <>
-            <Button variant="secondary" onClick={() => setSecretModal(false)} disabled={saving}>
-              {uiT('common.cancel')}
-            </Button>
-            <Button variant="primary" loading={saving} onClick={() => void saveSecret()}>
-              {uiT('common.save')}
-            </Button>
-          </>
-        )}
-      >
-        <div className="space-y-3">
-          <Field label={t('cloudflare.worker_settings.secret_name')} required>
-            <Input
-              value={secretForm.name}
-              disabled={secretEditing}
-              placeholder={t('cloudflare.worker_settings.secret_name_placeholder')}
-              onChange={(event) => setSecretForm((form) => ({ ...form, name: event.target.value }))}
-            />
-          </Field>
-          <Field label={t('cloudflare.worker_settings.secret_type')}>
-            <Segmented
-              value={secretForm.type}
-              options={[
-                { value: 'plain_text', label: t('cloudflare.workers.env_vars.plain_label') },
-                { value: 'secret_text', label: t('cloudflare.worker_settings.secret_text_label') },
-              ]}
-              onChange={(next) => setSecretForm((form) => ({ ...form, type: next }))}
-              disabled={secretEditing}
-              label={t('cloudflare.worker_settings.secret_type')}
-            />
-          </Field>
-          <Field label={t('cloudflare.worker_settings.var_value_label')}>
-            <Input
-              value={secretForm.value}
-              type={secretForm.type === 'secret_text' ? 'password' : 'text'}
-              placeholder={t('cloudflare.worker_settings.var_value_placeholder')}
-              onChange={(event) => setSecretForm((form) => ({ ...form, value: event.target.value }))}
-            />
-          </Field>
-        </div>
-      </ModalShell>
+        onSave={() => void saveSecret()}
+      />
 
-      <ModalShell
+      <WorkerBulkSecretModal
         open={bulkOpen}
-        title={t('cloudflare.worker_settings.bulk_import')}
+        text={bulkText}
+        saving={saving}
         onClose={() => setBulkOpen(false)}
-        footer={(
-          <>
-            <Button variant="secondary" onClick={() => setBulkOpen(false)} disabled={saving}>
-              {uiT('common.cancel')}
-            </Button>
-            <Button variant="primary" loading={saving} onClick={() => void saveBulkSecrets()}>
-              {t('cloudflare.worker_settings.bulk_import_submit')}
-            </Button>
-          </>
-        )}
-      >
-        <div className="space-y-3">
-          <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
-            {t('cloudflare.worker_settings.bulk_import_hint')}
-          </p>
-          <Field label={t('cloudflare.worker_settings.bulk_import')}>
-            <Textarea
-              rows={10}
-              value={bulkText}
-              placeholder={t('cloudflare.worker_settings.bulk_import_placeholder')}
-              onChange={(event) => setBulkText(event.target.value)}
-            />
-          </Field>
-        </div>
-      </ModalShell>
+        onSubmit={() => void saveBulkSecrets()}
+        onTextChange={setBulkText}
+      />
 
-      <ModalShell
+      <WorkerDomainModal
         open={domainModal}
-        title={t('cloudflare.worker_settings.domain_modal_title')}
+        zone={domainZone}
+        sub={domainSub}
+        environment={domainEnvironment}
+        zoneOptions={zoneOptions}
+        saving={saving}
         onClose={() => setDomainModal(false)}
-        footer={(
-          <>
-            <Button variant="secondary" onClick={() => setDomainModal(false)} disabled={saving}>
-              {uiT('common.cancel')}
-            </Button>
-            <Button variant="primary" loading={saving} onClick={() => void addDomain()}>
-              {uiT('common.save')}
-            </Button>
-          </>
-        )}
-      >
-        <div className="space-y-3">
-          <Field label={t('cloudflare.worker_settings.domain')} required>
-            <div>
-              <SelectMenu
-                label={t('cloudflare.worker_settings.domain')}
-                value={domainZone}
-                options={zoneOptions}
-                onChange={setDomainZone}
-                placeholder={t('cloudflare.worker_settings.domain_placeholder')}
-                width={360}
-              />
-            </div>
-          </Field>
-          {domainZone && (
-            <Field label={t('cloudflare.worker_settings.domain_subdomain')}>
-              <div className="flex gap-2">
-                <Input
-                  value={domainSub}
-                  placeholder={t('cloudflare.worker_settings.domain_subdomain_placeholder')}
-                  onChange={(event) => setDomainSub(event.target.value)}
-                />
-                <Input value={`.${domainZone}`} disabled className="w-2/5" />
-              </div>
-            </Field>
-          )}
-          {domainZone && (
-            <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
-              {t('cloudflare.worker_settings.preview')}: <Badge tone="accent" className="font-mono">{domainSub.trim() ? `${domainSub.trim()}.${domainZone}` : domainZone}</Badge>
-            </p>
-          )}
-          <Field label={t('cloudflare.worker_settings.environment')}>
-            <Segmented
-              value={domainEnvironment}
-              options={[
-                { value: 'production', label: 'production' },
-                { value: 'staging', label: 'staging' },
-              ]}
-              onChange={setDomainEnvironment}
-              label={t('cloudflare.worker_settings.environment')}
-            />
-          </Field>
-        </div>
-      </ModalShell>
+        onSave={() => void addDomain()}
+        onZoneChange={setDomainZone}
+        onSubChange={setDomainSub}
+        onEnvironmentChange={setDomainEnvironment}
+      />
 
-      <ModalShell
+      <WorkerRouteModal
         open={routeModal}
-        title={t('cloudflare.worker_settings.route_modal_title')}
+        form={routeForm}
+        zones={zones}
+        zoneOptions={zoneOptions}
+        saving={saving}
         onClose={() => setRouteModal(false)}
-        footer={(
-          <>
-            <Button variant="secondary" onClick={() => setRouteModal(false)} disabled={saving}>
-              {uiT('common.cancel')}
-            </Button>
-            <Button variant="primary" loading={saving} onClick={() => void addRoute()}>
-              {uiT('common.save')}
-            </Button>
-          </>
-        )}
-      >
-        <div className="space-y-3">
-          <Field label={t('cloudflare.worker_settings.select_zone')} required>
-            <div>
-              <SelectMenu
-                label={t('cloudflare.worker_settings.select_zone')}
-                value={routeForm.zoneId}
-                options={zoneOptions}
-                onChange={(value) => setRouteForm((form) => {
-                  const zone = zones.find((item) => item.id === value)
-                  return {
-                    ...form,
-                    zoneId: value,
-                    pattern: form.pattern || (zone ? `${zone.name}/*` : ''),
-                  }
-                })}
-                placeholder={t('cloudflare.worker_settings.select_zone')}
-                width={360}
-              />
-            </div>
-          </Field>
-          <Field label={t('cloudflare.worker_settings.pattern')} required>
-            <Input
-              value={routeForm.pattern}
-              placeholder={t('cloudflare.worker_settings.pattern')}
-              onChange={(event) => setRouteForm((form) => ({ ...form, pattern: event.target.value }))}
-            />
-          </Field>
-        </div>
-      </ModalShell>
+        onSave={() => void addRoute()}
+        onFormChange={setRouteForm}
+      />
 
       <EnvSyncDialog
         open={envSyncOpen}
@@ -1360,22 +1183,3 @@ export function WorkerSettingsDrawer({
   )
 }
 
-function ModalShell({
-  open,
-  title,
-  onClose,
-  footer,
-  children,
-}: {
-  open: boolean
-  title: string
-  onClose: () => void
-  footer: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <Modal open={open} onClose={onClose} title={title} width={520} footer={footer}>
-      {children}
-    </Modal>
-  )
-}

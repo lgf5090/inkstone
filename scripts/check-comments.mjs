@@ -7279,6 +7279,9 @@ const allowed = new Map([
   ["src/client/features/cloudflare/screens/workers/WorkerMetricsDrawer.tsx", [
     "/**\n * One Worker's metrics over 1, 7 or 30 days, in Cloudflare's own reporting units.\n *\n * Requests, errors, subrequests and CPU quantiles come from `workersInvocationsAdaptive`; the error\n * rate is derived from those two counts and is labelled as a rate, never sent back as a Cloudflare\n * field. A failed CPU-total query hides only that card rather than blanking the rest.\n */",
   ]],
+  ["src/client/features/cloudflare/screens/workers/WorkerSettingsDialogs.tsx", [
+    "/** Worker 设置抽屉的变量、批量导入、域名与路由弹窗。 */",
+  ]],
   ["src/client/features/cloudflare/screens/workers/WorkerSettingsDrawer.tsx", [
     "/**\n * A Worker's settings: variables and secrets, cron triggers, custom domains, workers.dev, script\n * settings, routes, source and deployment history.\n *\n * Each tab loads its own slice of Cloudflare's API when the drawer opens. Saving a plain variable is\n * a redeploy (Cloudflare has no variable-only endpoint); a secret goes through the secrets endpoint.\n * The drawer keeps the two paths distinct so a secret is never written as plain text.\n */",
     "// The loaders are intentionally re-run only when the drawer opens on another worker.",
@@ -7289,6 +7292,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/cloudflare/screens/workers/WorkerVersionsDialog.tsx", [
     "/**\n * Worker versions and percentage deployments.\n *\n * A deployment names one or more versions; the percentages must total 100. The dialog therefore\n * keeps the current 100% version as the remainder whenever the target is rolled out to less than\n * everything, and a rollback is just a 100% deployment of the version that was serving before.\n */",
+  ]],
+  ["src/client/features/cloudflare/screens/workers/worker-settings-support.tsx", [
+    "/** Worker 设置抽屉的共享类型、格式辅助与弹窗外壳。 */",
   ]],
   ["src/client/features/cloudflare/screens/zero-trust/GatewayListsPanel.tsx", [
     "/**\n * Zero Trust Gateway lists: reusable value sets referenced by Gateway rules.\n *\n * The panel treats the list as a name, a type, a description and one value per line. Item\n * descriptions are not editable here and travel through the server untouched when the list is\n * rewritten, so a dashboard-authored description is not lost by an edit from this screen.\n */",
