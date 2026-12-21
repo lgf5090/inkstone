@@ -7996,6 +7996,9 @@ const allowed = new Map([
     "// statement turns SQLite's CHANGES() result into an in-transaction error, preserving server-side rollback.",
     "/** Collapses the reference query into the child tables a delete is about to touch. */",
   ]],
+  ["src/client/features/development/database/schema-tokens.ts", [
+    "/** SQL 模式解析的 Token 类型、关键字与分词辅助。 */",
+  ]],
   ["src/client/features/development/database/schema-utils.ts", [
     "// Virtual tables and `CREATE TABLE ... AS SELECT` have no column list for the DDL parser.",
     "// SQLite itself can describe them, so read the columns through pragmas instead of failing the",
