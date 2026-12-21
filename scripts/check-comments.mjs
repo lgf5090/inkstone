@@ -43841,6 +43841,9 @@ const allowed = new Map([
   ["src/worker/durable/shared-limiter.ts", [
     "/** True on the request that crossed the limit, so callers can audit a block once. */",
   ]],
+  ["src/worker/email/agent.ts", [
+    "/** Email agent entry re-exporting its view, inspect, organize, message, send, manage and settings modules. */",
+  ]],
   ["src/worker/email/auto-draft.ts", [
     "// The thread is untrusted mail. Even with the injection scan in front of it, the prompt keeps",
     "// the address and the body of a stranger, so this run is given no tool at all: a draft is text",
@@ -43849,6 +43852,30 @@ const allowed = new Map([
   ["src/worker/email/backup.ts", [
     "/** Narrow the export to one folder, so a large mailbox leaves in restorable volumes. */",
     "/** Narrow the export to one calendar year (UTC) for the same reason. */",
+  ]],
+  ["src/worker/email/email-agent-inspect.ts", [
+    "/** Email agent filter token parsing and mailbox inspection. */",
+  ]],
+  ["src/worker/email/email-agent-manage.ts", [
+    "/** Email agent rule, template, signature, search and contact management actions. */",
+  ]],
+  ["src/worker/email/email-agent-messages.ts", [
+    "/** Email agent message update, batch and draft actions. */",
+  ]],
+  ["src/worker/email/email-agent-organize.ts", [
+    "/** Email agent folder, tag and message tagging actions. */",
+  ]],
+  ["src/worker/email/email-agent-send.ts", [
+    "/** Email agent draft, send and schedule preparation actions. */",
+  ]],
+  ["src/worker/email/email-agent-settings.ts", [
+    "/** Email agent settings update and deletion actions. */",
+  ]],
+  ["src/worker/email/email-agent-types.ts", [
+    "/** Email agent section enum, mutation payloads and reserved folder names. */",
+  ]],
+  ["src/worker/email/email-agent-views.ts", [
+    "/** Email agent view models and small formatting helpers. */",
   ]],
   ["src/worker/email/inbound.ts", [
     "/**\n * Email-to-task: the inbound half.\n *\n * A Cloudflare Email Worker hands this module one delivered message. The recipient address is the\n * capability — `u+<token>@<MAIL_DOMAIN>` — so the token's entropy is the whole authentication and\n * there is no sender allowlist to keep in step with anything. A recipient that does not name a live\n * token is dropped without a reply: a bounce would tell a scanner which guesses were wrong, and the\n * sender of a mistyped address has no way to fix it through us anyway.\n *\n * Only a plain-text body is read. HTML and attachments are deliberately out of scope this round: a\n * task note is text, and rendering a mail author's markup into a Markdown note would be a second\n * injection surface. The envelope sender is recorded on the note's first line, marked \"via email\",\n * because the visible `From:` header is forgeable while the envelope is what the receiving server\n * authenticated.\n *\n * Idempotency is the Message-ID: delivery is at least once, so a claim row is written before the task\n * and a repeated delivery finds the claim and stops. A message without a Message-ID falls back to a\n * digest of its raw bytes, which is stable across a retry of the same delivery.\n */",
