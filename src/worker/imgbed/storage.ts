@@ -17,6 +17,14 @@ export async function getWholeFile(
 ): Promise<Response | null> {
   if ((channel.type as string) === 'external') return null
   const key = file.objectKey || file.id
+  if (file.isChunked && (channel.type === 'telegram' || channel.type === 'discord')) {
+    const stream = chunkedSourceStream(channel, file)
+    if (!stream) return null
+    const headers = new Headers()
+    const total = (file.parts ?? []).reduce((sum, part) => sum + Number(part.size ?? 0), 0)
+    headers.set('Content-Length', String(total))
+    return new Response(stream, { status: 200, headers })
+  }
   switch (channel.type) {
     case 'cfr2': {
       if (!env.FILES) throw new StorageError('R2 storage is not configured', 503)
@@ -62,6 +70,46 @@ export async function getWholeFile(
     }
     default: throw new StorageError('Unsupported channel')
   }
+}
+
+async function* readChunkedParts(channel: ResolvedChannel, parts: ImgbedFile['parts']): AsyncGenerator<Uint8Array> {
+  for (const part of [...(parts ?? [])].sort((left, right) => left.index - right.index)) {
+    const response = channel.type === 'telegram' && part.fileId
+      ? await getTelegramContent(channel, part.fileId)
+      : channel.type === 'discord' && part.messageId
+        ? await fetch(await getDiscordAttachmentUrl(channel, part.messageId))
+        : null
+    if (!response?.ok || !response.body) throw new StorageError('Chunked part unavailable', 502)
+    const reader = response.body.getReader()
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (value.byteLength) yield value
+      }
+    } finally {
+      await reader.cancel().catch(() => {})
+    }
+  }
+}
+
+function chunkedSourceStream(channel: ResolvedChannel, file: ImgbedFile): ReadableStream<Uint8Array> | null {
+  if (!file.parts?.length) return null
+  const iterator = readChunkedParts(channel, file.parts)
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await iterator.next()
+        if (next.done) controller.close()
+        else controller.enqueue(next.value)
+      } catch (error) {
+        controller.error(error)
+      }
+    },
+    async cancel() {
+      await iterator.return(undefined).catch(() => {})
+    },
+  })
 }
 
 function parseRange(value: string): R2Range {
@@ -181,7 +229,7 @@ export async function copyWholeFile(
     }
     return { objectKey: newKey, metadata: { S3FileKey: newKey } }
   }
-  if (channel.type === 'webdav') {
+  if (channel.type === 'webdav' && !file.isChunked) {
     if (channelConfig(channel, 'createDirectory', true) === true) {
       let prefix = ''
       for (const folder of newId.split('/').slice(0, -1)) {
@@ -288,6 +336,24 @@ export async function moveWholeFile(
       return { objectKey: newKey, metadata: { S3FileKey: newKey } }
     }
     case 'webdav': {
+      if (file.isChunked) {
+        const response = await getWholeFile(env, channel, file)
+        if (!response) throw new StorageError('Source object not found', 404)
+        const bytes = await readStreamWithinLimit(response.body, 100 * 1024 * 1024)
+        if (!bytes) throw new StorageError('Source object is too large to move', 413)
+        const copied = await putWholeFile(env, channel, { id: newId, fileName: file.fileName, fileType: newFileType, bytes })
+        try { await commit(copied.objectKey) }
+        catch (error) {
+          await deleteWholeFile(env, channel, { ...file, id: newId, objectKey: copied.objectKey, parts: null, isChunked: false }).catch((cleanupError) => {
+            imgbedMetric('warn', 'maintenance.failure', { stage: 'webdav-move-rollback', error: (cleanupError as Error).message })
+          })
+          throw error
+        }
+        await deleteWholeFile(env, channel, file).catch((cleanupError) => {
+          imgbedMetric('warn', 'maintenance.failure', { stage: 'webdav-move-cleanup', error: (cleanupError as Error).message })
+        })
+        return { objectKey: copied.objectKey, metadata: copied.metadata as Record<string, string> }
+      }
       if (channelConfig(channel, 'createDirectory', true) === true) {
         const folders = newId.split('/').slice(0, -1)
         let prefix = ''
