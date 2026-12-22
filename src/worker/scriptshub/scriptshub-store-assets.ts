@@ -117,7 +117,7 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
     }
     const { results: snippets } = await this.db.prepare(
       `SELECT s.id, s.title, s.description, s.language, s.rev, s.row_version
-         FROM scriptshub_snippets s WHERE s.user_id = ? ORDER BY s.created_at, s.id`,
+         FROM scriptshub_snippets s WHERE s.user_id = ? AND s.deleted_at IS NULL ORDER BY s.created_at, s.id`,
     ).bind(this.user).all<{
       id: string; title: string; description: string; language: string; rev: number; row_version: number
     }>()
