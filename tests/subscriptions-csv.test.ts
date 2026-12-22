@@ -1,7 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { CSV_BOM, csvFilename, parseCsv, rowToInput, toCsv } from '../src/client/features/subscriptions/csv'
+import type { CsvRow } from '../src/client/features/subscriptions/csv'
 import type { SubscriptionItem } from '../src/shared/subscriptions/model'
+
+function convert(row: CsvRow): Record<string, unknown> {
+  const result = rowToInput(row)
+  if ('error' in result) throw new Error(result.error)
+  return result.input
+}
 
 /**
  * The reader's own spreadsheet, treated as an untrusted input.
@@ -73,12 +80,13 @@ describe('export', () => {
 
   it('round-trips plan metadata without losing dates or prices', () => {
     const csv = toCsv([item({ paymentMethod: 'Card', managementUrl: 'https://example.com/manage', pausedUntil: '2026-06-10T00:00:00.000Z', fixedTerm: true, introPrice: 9 })], 'UTC')
-    const input = rowToInput(parseCsv(csv)[0]!)
+    const input = convert(parseCsv(csv)[0]!)
     expect(input).toMatchObject({ paymentMethod: 'Card', managementUrl: 'https://example.com/manage', pausedUntil: '2026-06-10', fixedTerm: true, introPrice: 9 })
   })
 
-  it('names the file by the day it was taken', () => {
+  it('names the file by the local day it was taken', () => {
     expect(csvFilename(new Date(Date.UTC(2026, 4, 24)))).toBe('subscriptions-2026-05-24.csv')
+    expect(csvFilename(new Date('2026-05-24T23:30:00Z'), 'Asia/Shanghai')).toBe('subscriptions-2026-05-25.csv')
   })
 })
 
@@ -87,7 +95,7 @@ describe('import', () => {
     const rows = parseCsv('name,amount\nNetflix,60')
     expect(rows[0]).toEqual({ name: 'Netflix', amount: '60' })
     const reordered = parseCsv('amount,name\n60,Netflix')
-    expect(rowToInput(reordered[0])).toMatchObject({ name: 'Netflix', amount: 60 })
+    expect(convert(reordered[0])).toMatchObject({ name: 'Netflix', amount: 60 })
   })
 
   it('drops a column the reader renamed instead of shifting the rest', () => {
@@ -117,18 +125,39 @@ describe('import', () => {
   })
 
   it('reads the booleans a spreadsheet actually produces', () => {
-    expect(rowToInput({ useLunar: 'TRUE' }).useLunar).toBe(true)
-    expect(rowToInput({ useLunar: '是' }).useLunar).toBe(true)
-    expect(rowToInput({ useLunar: '1' }).useLunar).toBe(true)
+    expect(convert({ useLunar: 'TRUE' }).useLunar).toBe(true)
+    expect(convert({ useLunar: '是' }).useLunar).toBe(true)
+    expect(convert({ useLunar: '1' }).useLunar).toBe(true)
     // Anything else is a no: a column of blanks must not switch a hundred plans onto lunar cycles.
-    expect(rowToInput({ autoRenew: '' }).autoRenew).toBe(false)
-    expect(rowToInput({ autoRenew: 'maybe' }).autoRenew).toBe(false)
-    expect(rowToInput({}).autoRenew).toBe(false)
+    expect(convert({ autoRenew: '' }).autoRenew).toBe(false)
+    expect(convert({ autoRenew: 'maybe' }).autoRenew).toBe(false)
+    expect(convert({}).autoRenew).toBe(false)
+  })
+
+  it('treats a missing or blank isActive as active and only explicit negatives as off', () => {
+    expect(convert({}).isActive).toBe(true)
+    expect(convert({ isActive: '' }).isActive).toBe(true)
+    expect(convert({ isActive: 'maybe' }).isActive).toBe(true)
+    for (const value of ['false', 'FALSE', 'no', '0', '否']) {
+      expect(convert({ isActive: value }).isActive).toBe(false)
+    }
+  })
+
+  it('rejects malformed money, periods and reminder rules as row errors', () => {
+    for (const amount of ['abc', '-5', '1.234', '1000000001']) {
+      expect(rowToInput({ amount })).toEqual({ error: 'invalid_amount' })
+    }
+    for (const periodValue of ['0', '1.5', '121', 'abc']) {
+      expect(rowToInput({ periodValue })).toEqual({ error: 'invalid_period_value' })
+    }
+    expect(rowToInput({ introPrice: '1.234' })).toEqual({ error: 'invalid_intro_price' })
+    expect(rowToInput({ reminderRules: '{not-json' })).toEqual({ error: 'invalid_reminder_rules' })
+    expect(rowToInput({ reminderRules: '{}' })).toEqual({ error: 'invalid_reminder_rules' })
   })
 
   it('leaves an absent amount as no price and a written zero as a free plan', () => {
-    expect(rowToInput({ amount: '' }).amount).toBeNull()
-    expect(rowToInput({ amount: '0' }).amount).toBe(0)
+    expect(convert({ amount: '' }).amount).toBeNull()
+    expect(convert({ amount: '0' }).amount).toBe(0)
   })
 
   it('round-trips what the exporter wrote', () => {
@@ -138,7 +167,7 @@ describe('import', () => {
       reminderRules: [{ id: 'r1', type: 'before_expiry', value: 3, unit: 'days', repeatInterval: null, repeatUntil: 'renewed', acknowledgedAt: null, isEnabled: true, createdAt: '2026-01-01T00:00:00.000Z' }],
     })
     const [row] = parseCsv(toCsv([original]))
-    const input = rowToInput(row)
+    const input = convert(row)
     expect(input).toMatchObject({
       name: 'A, B',
       notes: 'he said "hi"\nand left',

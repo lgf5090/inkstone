@@ -11,7 +11,10 @@
  * comma, at which point the import splits one column into two and the reader loses a category.
  */
 import type { SubscriptionItem } from '@shared/subscriptions/model'
+import { AMOUNT_MAX } from '@shared/subscriptions/model'
 import { formatLocalDate } from '@shared/subscriptions/time'
+
+export const PERIOD_VALUE_MAX = 120
 
 export const CSV_COLUMNS = [
   'name', 'customType', 'category', 'amount', 'currency',
@@ -143,36 +146,72 @@ export function parseCsv(text: string): CsvRow[] {
  * Booleans are the reader's problem to spell: anything that is not an obvious yes is a no, because a
  * column of blanks should not switch a hundred subscriptions onto auto-renew.
  */
-function parseReminderRules(value: string | undefined): unknown {
-  if (!value) return undefined
-  const parsed: unknown = JSON.parse(value)
-  if (!Array.isArray(parsed)) throw new Error('reminderRules must be a JSON array')
-  return parsed
+export type RowInputError = 'invalid_amount' | 'invalid_intro_price' | 'invalid_period_value' | 'invalid_reminder_rules'
+
+export type RowInputResult = { input: Record<string, unknown> } | { error: RowInputError }
+
+function parseReminderRules(value: string | undefined): { rules?: unknown } | { error: RowInputError } {
+  if (!value) return {}
+  try {
+    const parsed: unknown = JSON.parse(value)
+    if (!Array.isArray(parsed)) return { error: 'invalid_reminder_rules' }
+    return { rules: parsed }
+  } catch {
+    return { error: 'invalid_reminder_rules' }
+  }
 }
 
-export function rowToInput(row: CsvRow): Record<string, unknown> {
+function parseMoney(value: string | undefined, empty: null | number, error: RowInputError): { amount?: number | null } | { error: RowInputError } {
+  const text = (value ?? '').trim()
+  if (!text) return { amount: empty }
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) return { error }
+  const numeric = Number(text)
+  if (!Number.isFinite(numeric) || numeric > AMOUNT_MAX) return { error }
+  return { amount: numeric }
+}
+
+function parsePeriodValue(value: string | undefined): { periodValue?: number } | { error: RowInputError } {
+  const text = (value ?? '').trim()
+  if (!text) return { periodValue: 1 }
+  if (!/^\d+$/.test(text)) return { error: 'invalid_period_value' }
+  const numeric = Number(text)
+  if (!Number.isInteger(numeric) || numeric < 1 || numeric > PERIOD_VALUE_MAX) return { error: 'invalid_period_value' }
+  return { periodValue: numeric }
+}
+
+export function rowToInput(row: CsvRow): RowInputResult {
+  const amount = parseMoney(row.amount, null, 'invalid_amount')
+  if ('error' in amount) return { error: amount.error }
+  const introPrice = parseMoney(row.introPrice, null, 'invalid_intro_price')
+  if ('error' in introPrice) return { error: introPrice.error }
+  const periodValue = parsePeriodValue(row.periodValue)
+  if ('error' in periodValue) return { error: periodValue.error }
+  const reminderRules = parseReminderRules(row.reminderRules)
+  if ('error' in reminderRules) return { error: reminderRules.error }
   return {
-    name: row.name ?? '',
-    customType: row.customType ?? '',
-    category: row.category ?? '',
-    amount: row.amount ? Number(row.amount) : null,
-    currency: row.currency || 'CNY',
-    startDate: row.startDate || null,
-    expiryDate: row.expiryDate ?? '',
-    periodValue: row.periodValue ? Number(row.periodValue) : 1,
-    periodUnit: row.periodUnit || 'month',
-    subscriptionMode: row.subscriptionMode || 'cycle',
-    useLunar: isYes(row.useLunar),
-    autoRenew: isYes(row.autoRenew),
-    isActive: isYes(row.isActive),
-    trialEndsAt: row.trialEndsAt || null,
-    paymentMethod: row.paymentMethod ?? '',
-    managementUrl: row.managementUrl ?? '',
-    pausedUntil: row.pausedUntil || null,
-    fixedTerm: isYes(row.fixedTerm),
-    introPrice: row.introPrice ? Number(row.introPrice) : null,
-    reminderRules: parseReminderRules(row.reminderRules),
-    notes: row.notes ?? '',
+    input: {
+      name: row.name ?? '',
+      customType: row.customType ?? '',
+      category: row.category ?? '',
+      amount: amount.amount,
+      currency: row.currency || 'CNY',
+      startDate: row.startDate || null,
+      expiryDate: row.expiryDate ?? '',
+      periodValue: periodValue.periodValue,
+      periodUnit: row.periodUnit || 'month',
+      subscriptionMode: row.subscriptionMode || 'cycle',
+      useLunar: isYes(row.useLunar),
+      autoRenew: isYes(row.autoRenew),
+      isActive: isActiveCell(row.isActive),
+      trialEndsAt: row.trialEndsAt || null,
+      paymentMethod: row.paymentMethod ?? '',
+      managementUrl: row.managementUrl ?? '',
+      pausedUntil: row.pausedUntil || null,
+      fixedTerm: isYes(row.fixedTerm),
+      introPrice: introPrice.amount,
+      reminderRules: reminderRules.rules,
+      notes: row.notes ?? '',
+    },
   }
 }
 
@@ -185,12 +224,18 @@ export function rowToInput(row: CsvRow): Record<string, unknown> {
  * read back with it in Chinese still has to work.
  */
 const CSV_YES_WORDS = ['true', '1', 'yes', 'y', '是']
+const CSV_NO_WORDS = ['false', '0', 'no', 'n', '\u5426']
 
 function isYes(value: string | undefined): boolean {
   return CSV_YES_WORDS.includes((value ?? '').trim().toLocaleLowerCase())
 }
 
+function isActiveCell(value: string | undefined): boolean {
+  const text = (value ?? '').trim().toLocaleLowerCase()
+  return !CSV_NO_WORDS.includes(text)
+}
+
 /** A filename that says when the file was taken, so two exports do not overwrite each other silently. */
-export function csvFilename(now = new Date()): string {
-  return `subscriptions-${now.toISOString().slice(0, 10)}.csv`
+export function csvFilename(now = new Date(), timezone = 'UTC'): string {
+  return `subscriptions-${formatLocalDate(now, timezone, 'date')}.csv`
 }

@@ -101,6 +101,10 @@ export type BulkAction = (typeof BULK_ACTIONS)[number]
 
 export const BULK_LIMIT = 200
 
+export const IMPORT_LIMIT = 500
+
+export const IMPORT_MAX_BYTES = 512 * 1024
+
 export const PAYMENT_LIMIT_MIN = 10
 
 export const PAYMENT_LIMIT_MAX = 1000

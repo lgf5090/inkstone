@@ -102,7 +102,45 @@ describe('the bulk bar', () => {
     await settle()
     expect(importRows).not.toHaveBeenCalled()
     expect(useUi.getState().toasts[0]).toMatchObject({ title: t('subscriptions.action_failed'), tone: 'danger' })
+    expect(useUi.getState().toasts[0]!.description).toContain(t('subscriptions.import.bad_reminder_rules'))
     expect(document.body.textContent).toContain('bad.csv')
+  })
+
+  it('refuses files over the size limit or the row limit before staging them', async () => {
+    useSubscriptions.setState({ selection: [], settings: null })
+    await show()
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const huge = new File(['x'.repeat(512 * 1024 + 1)], 'huge.csv', { type: 'text/csv' })
+    Object.defineProperty(fileInput, 'files', { value: [huge], configurable: true })
+    await act(async () => { fileInput.dispatchEvent(new Event('change', { bubbles: true })) })
+    await settle()
+    expect(useUi.getState().toasts[0]).toMatchObject({ title: t('subscriptions.import.too_large'), tone: 'danger' })
+    expect(document.body.textContent).not.toContain('huge.csv')
+
+    const lines = ['name,expiryDate', ...Array.from({ length: 501 }, (_, index) => `Plan ${index},2026-12-31`)]
+    const tooMany = new File([lines.join('\r\n')], 'many.csv', { type: 'text/csv' })
+    Object.defineProperty(fileInput, 'files', { value: [tooMany], configurable: true })
+    useUi.setState({ toasts: [] })
+    await act(async () => { fileInput.dispatchEvent(new Event('change', { bubbles: true })) })
+    await settle()
+    expect(useUi.getState().toasts[0]).toMatchObject({ title: t('subscriptions.import.too_many_rows', { limit: 500 }), tone: 'danger' })
+    expect(document.body.textContent).not.toContain('many.csv')
+  })
+
+  it('lists the skipped rows and why after an import finishes', async () => {
+    const importRows = vi.fn(async () => ({ created: 1, skipped: [{ row: 2, reason: 'Amount is wrong' }] }))
+    useSubscriptions.setState({ selection: [], importRows, settings: null })
+    await show()
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const file = new File(['name,expiryDate\r\nNetflix,2026-12-31'], 'ok.csv', { type: 'text/csv' })
+    Object.defineProperty(fileInput, 'files', { value: [file], configurable: true })
+    await act(async () => { fileInput.dispatchEvent(new Event('change', { bubbles: true })) })
+    await settle()
+    await act(async () => { buttonByText(t('subscriptions.import.go'))!.click() })
+    await settle()
+    expect(importRows).toHaveBeenCalledTimes(1)
+    expect(document.body.textContent).toContain(t('subscriptions.import.skipped_heading', { count: 1 }))
+    expect(document.body.textContent).toContain(t('subscriptions.import.bad_row', { row: 2, reason: 'Amount is wrong' }))
   })
 
   it('exports with the default account timezone before settings have loaded', async () => {

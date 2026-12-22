@@ -17,10 +17,19 @@ import { confirm } from '../../components/overlay'
 import { useUi } from '../../store/ui'
 import { isImeComposing, isEnterKey } from '../../lib/ime'
 import type { SubscriptionItem } from '@shared/subscriptions/model'
-import { DEFAULT_TIMEZONE } from '@shared/subscriptions/model'
-import { CSV_BOM, csvFilename, parseCsv, rowToInput, toCsv } from './csv'
+import { DEFAULT_TIMEZONE, IMPORT_LIMIT, IMPORT_MAX_BYTES } from '@shared/subscriptions/model'
+import { CSV_BOM, csvFilename, parseCsv, rowToInput, toCsv, type RowInputError } from './csv'
 import { downloadTextFile } from '../../lib/export-note'
 import { useSubscriptions } from './store'
+
+function rowErrorMessage(error: RowInputError): string {
+  switch (error) {
+    case 'invalid_amount': return t('subscriptions.import.bad_amount')
+    case 'invalid_intro_price': return t('subscriptions.import.bad_intro_price')
+    case 'invalid_period_value': return t('subscriptions.import.bad_period_value')
+    case 'invalid_reminder_rules': return t('subscriptions.import.bad_reminder_rules')
+  }
+}
 
 export function BulkBar({ items }: { items: readonly SubscriptionItem[] }): ReactElement | null {
   const selection = useSubscriptions((state) => state.selection)
@@ -31,6 +40,7 @@ export function BulkBar({ items }: { items: readonly SubscriptionItem[] }): Reac
   const fileRef = useRef<HTMLInputElement>(null)
   const [categoryDraft, setCategoryDraft] = useState<string | null>(null)
   const [pending, setPending] = useState<{ rows: ReturnType<typeof parseCsv>; filename: string } | null>(null)
+  const [skipped, setSkipped] = useState<{ total: number; rows: Array<{ row: number; reason: string }> } | null>(null)
   const [working, setWorking] = useState(false)
   const workingRef = useRef(false)
 
@@ -85,14 +95,24 @@ export function BulkBar({ items }: { items: readonly SubscriptionItem[] }): Reac
   const exportCsv = (): void => {
     // Excel reads a UTF-8 file in the local codepage unless the document opens with a byte-order mark,
     // which is how a plan named in Chinese comes back as mojibake; the importer strips the same mark.
-    downloadTextFile(csvFilename(), `${CSV_BOM}${toCsv(items, timezone)}`, 'text/csv;charset=utf-8')
+    downloadTextFile(csvFilename(new Date(), timezone), `${CSV_BOM}${toCsv(items, timezone)}`, 'text/csv;charset=utf-8')
   }
 
   const pickFile = async (file: File | undefined): Promise<void> => {
     if (!file) return
+    if (file.size > IMPORT_MAX_BYTES) {
+      useUi.getState().toast({ title: t('subscriptions.import.too_large'), tone: 'danger' })
+      return
+    }
     try {
       const text = await file.text()
-      setPending({ rows: parseCsv(text), filename: file.name })
+      const rows = parseCsv(text)
+      if (rows.length > IMPORT_LIMIT) {
+        useUi.getState().toast({ title: t('subscriptions.import.too_many_rows', { limit: IMPORT_LIMIT }), tone: 'danger' })
+        return
+      }
+      setSkipped(null)
+      setPending({ rows, filename: file.name })
     } catch (error) {
       // A file the browser would not hand over is not an empty spreadsheet. Saying "0 rows" here would
       // send the reader back to check the file rather than the disk, the selection or the permission.
@@ -107,9 +127,23 @@ export function BulkBar({ items }: { items: readonly SubscriptionItem[] }): Reac
   const confirmImport = async (): Promise<void> => {
     if (!pending) return
     await run(async () => {
-      const result = await importRows(pending.rows.map(rowToInput))
+      const parsed = pending.rows.map(rowToInput)
+      const badIndex = parsed.findIndex((entry) => 'error' in entry)
+      if (badIndex >= 0) {
+        const bad = parsed[badIndex]
+        const reason = 'error' in bad! ? rowErrorMessage(bad.error) : ''
+        useUi.getState().toast({
+          title: t('subscriptions.action_failed'),
+          description: t('subscriptions.import.bad_row', { row: badIndex + 1, reason }),
+          tone: 'danger',
+        })
+        return
+      }
+      const inputs = parsed.map((entry) => ('input' in entry ? entry.input : {}))
+      const result = await importRows(inputs)
       setPending(null)
       if (!result) return
+      setSkipped(result.skipped.length ? { total: result.skipped.length, rows: result.skipped.slice(0, 50) } : null)
       useUi.getState().toast({
         title: t('subscriptions.import.done'),
         description: t('subscriptions.import.done_detail', { created: result.created, skipped: result.skipped.length }),
@@ -187,6 +221,20 @@ export function BulkBar({ items }: { items: readonly SubscriptionItem[] }): Reac
           <Button size="sm" variant="ghost" disabled={working} onClick={() => setPending(null)}>{t('subscriptions.cancel')}</Button>
           <Button size="sm" variant="primary" loading={working} onClick={() => void confirmImport()}>{t('subscriptions.import.go')}</Button>
         </div>
+      )}
+      {skipped && (
+        <details className="w-full rounded-[var(--r-md)] border border-[var(--border-subtle)] px-2 py-1.5 text-[length:var(--text-11-5)]">
+          <summary className="cursor-pointer text-[var(--text-secondary)]">
+            {t('subscriptions.import.skipped_heading', { count: skipped.total })}
+          </summary>
+          <ul className="mt-1 max-h-36 space-y-0.5 overflow-y-auto text-[var(--text-tertiary)]">
+            {skipped.rows.map((entry, index) => (
+              <li key={`${entry.row}-${index}`} className="break-words">
+                {t('subscriptions.import.bad_row', { row: entry.row, reason: entry.reason })}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </div>
   )

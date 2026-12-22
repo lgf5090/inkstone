@@ -22,6 +22,8 @@ import {
   BULK_ACTIONS,
   BULK_LIMIT,
   defaultPresetRules,
+  IMPORT_LIMIT,
+  IMPORT_MAX_BYTES,
   isChannelKind,
   isCurrencyCode,
   isLabelKind,
@@ -67,8 +69,6 @@ import {
 import { SubscriptionsStore, storeContext, SUBSCRIPTION_EXPIRY_LIMIT, type StoreContext } from '../subscriptions/store'
 
 const BODY_LIMIT = 32 * 1024
-/** Rows one import may carry. Above this a reader is syncing, not migrating, and needs a real tool. */
-const IMPORT_LIMIT = 500
 const TEN_MINUTES = 10 * 60 * 1000
 const HOUR = 60 * 60 * 1000
 const WORK_BUDGETS = {
@@ -440,7 +440,7 @@ subscriptionRoutes.post('/bulk', async (c) => {
  */
 subscriptionRoutes.post('/import', async (c) => {
   await enforceWorkBudget(c, 'import')
-  const raw = await readJson<{ rows?: unknown }>(c, 512 * 1024)
+  const raw = await readJson<{ rows?: unknown }>(c, IMPORT_MAX_BYTES)
   if (!Array.isArray(raw.rows)) throw ApiError.badRequest('rows must be a list')
   if (raw.rows.length > IMPORT_LIMIT) throw ApiError.badRequest(`A single import is limited to ${IMPORT_LIMIT} rows`)
   const store = storeOf(c)
