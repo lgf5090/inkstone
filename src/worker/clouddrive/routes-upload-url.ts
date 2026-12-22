@@ -34,7 +34,7 @@ import {
   uniqueName,
   usedPrimaryBytes,
 } from './upload-finalize'
-import { failRemoteTask, probeRemote, runRemoteUploadTask, type RemoteTaskRow } from './remote'
+import { REMOTE_TRANSFER_TIMEOUT_MS, failRemoteTask, probeRemote, runRemoteUploadTask, type RemoteTaskRow } from './remote'
 
 export const clouddriveUploadUrlRoutes = new Hono<AppBindings>()
 
@@ -42,7 +42,7 @@ const JSON_MAX_BYTES = 64 * 1024
 const MAX_URL_LENGTH = 4096
 const MIME_MAX_LENGTH = 255
 /** A task owns its lock while the request that started it is still working. */
-const TASK_LOCK_MS = 120_000
+const TASK_LOCK_MS = REMOTE_TRANSFER_TIMEOUT_MS + 30_000
 /** Bound outbound probe/transfer work per account before any remote request is made. */
 const URL_UPLOAD_RATE_MAX = 5
 const URL_UPLOAD_RATE_WINDOW_MS = 60 * 60 * 1000
