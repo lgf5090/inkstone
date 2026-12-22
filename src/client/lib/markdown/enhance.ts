@@ -18,7 +18,8 @@ import { highlightWithPrism } from './prism';
 import { insertSanitizedHtml } from '../sanitized-dom'
 import { showChartSource } from './enhance-charts'
 export * from './enhance-charts'
-export const OPTIONAL_RENDERER_LOAD_TIMEOUT_MS = 15000;
+import { OPTIONAL_RENDERER_LOAD_TIMEOUT_MS, shortHash, withTimeout } from './renderer-utils'
+export { OPTIONAL_RENDERER_LOAD_TIMEOUT_MS, shortHash, withTimeout } from './renderer-utils'
 
 function directElementChild(parent: HTMLElement, tagName: string): HTMLElement | null {
     for (let node = parent.firstElementChild; node; node = node.nextElementSibling) {
@@ -670,24 +671,3 @@ function remember<K, V>(cache: Map<K, V>, key: K, value: V, limit: number): void
     }
 }
 
-export function shortHash(value: string): string {
-    let hash = 2166136261;
-    for (let index = 0; index < value.length; index++) {
-        hash ^= value.charCodeAt(index);
-        hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0).toString(36);
-}
-
-export function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-        const timer = window.setTimeout(() => reject(new Error(message)), timeoutMs);
-        promise.then((value) => {
-            window.clearTimeout(timer);
-            resolve(value);
-        }, (err) => {
-            window.clearTimeout(timer);
-            reject(err);
-        });
-    });
-}

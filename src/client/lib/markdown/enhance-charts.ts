@@ -1,4 +1,4 @@
-import { OPTIONAL_RENDERER_LOAD_TIMEOUT_MS, shortHash, withTimeout } from './enhance'
+import { OPTIONAL_RENDERER_LOAD_TIMEOUT_MS, shortHash, withTimeout } from './renderer-utils'
 
 
 import { decodeDataValue } from './data-attr';
