@@ -161,6 +161,7 @@ async function readPartObject(
   mountId: string,
   key: string,
   range: string | null,
+  signal?: AbortSignal,
 ): Promise<Response | null> {
   if (mountId === 'primary') {
     if (!env.FILES) throw new ApiError(503, 'clouddrive_mount_unavailable', 'Object storage is not bound')
@@ -171,7 +172,7 @@ async function readPartObject(
     })
   }
   const mount = await mountFor(db, userId, mountId)
-  return await readExternalObject(env, db, mount, key, range)
+  return await readExternalObject(env, db, mount, key, range, signal)
 }
 
 function headerRange(value: string): { offset: number; length: number } | undefined {
@@ -198,34 +199,63 @@ export async function distributedStream(
   start = 0,
   length = Infinity,
 ): Promise<ReadableStream> {
-  return new ReadableStream({
-    async start(controller) {
-      let offset = 0
-      const end = start + length
+  let partIndex = 0
+  let offset = 0
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
+  let cancelled = false
+  const abort = new AbortController()
+  const end = start + length
+  const nextReader = async (): Promise<ReadableStreamDefaultReader<Uint8Array> | null> => {
+    while (partIndex < parts.length) {
+      const part = parts[partIndex++]!
+      const partStart = offset
+      const partEnd = offset + part.size
+      offset = partEnd
+      if (partEnd <= start || partStart >= end) continue
+      const from = Math.max(start, partStart) - partStart
+      const to = Math.min(end, partEnd) - partStart - 1
+      const range = from === 0 && to === part.size - 1 ? null : `bytes=${from}-${to}`
+      const response = await readPartObject(env, db, userId, part.mount_id, part.storage_key, range, abort.signal)
+      if (!response?.body) throw new Error(`Distributed part ${part.part_number} is missing`)
+      return response.body.getReader()
+    }
+    return null
+  }
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
       try {
-        for (const part of parts) {
-          const partStart = offset
-          const partEnd = offset + part.size
-          offset = partEnd
-          if (partEnd <= start || partStart >= end) continue
-          const from = Math.max(start, partStart) - partStart
-          const to = Math.min(end, partEnd) - partStart - 1
-          const range = from === 0 && to === part.size - 1 ? null : `bytes=${from}-${to}`
-          const response = await readPartObject(env, db, userId, part.mount_id, part.storage_key, range)
-          if (!response?.body) throw new Error(`Distributed part ${part.part_number} is missing`)
-          const reader = response.body.getReader()
-          for (;;) {
-            const { done, value } = await reader.read()
-            if (done) break
-            if (value) controller.enqueue(value)
+        for (;;) {
+          if (!reader) {
+            reader = await nextReader()
+            if (!reader) {
+              controller.close()
+              return
+            }
           }
+          const current = reader
+          const { done, value } = await current.read()
+          if (done) {
+            reader = null
+            continue
+          }
+          if (value) controller.enqueue(value)
+          return
         }
-        controller.close()
       } catch (error) {
+        reader = null
+        if (cancelled) return
+        abort.abort()
         controller.error(error)
       }
     },
-  })
+    async cancel() {
+      cancelled = true
+      abort.abort()
+      const current = reader
+      reader = null
+      if (current) await current.cancel()
+    },
+  }, { highWaterMark: 2 })
 }
 
 export async function deletePartObject(

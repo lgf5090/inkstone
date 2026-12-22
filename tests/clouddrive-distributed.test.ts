@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/worker/app'
 import { hashToken } from '../src/worker/lib/session-store'
-import { assignParts, type PartMount } from '../src/worker/clouddrive/distributed'
+import { assignParts, distributedStream, type FilePartRow, type PartMount } from '../src/worker/clouddrive/distributed'
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings, testR2Bucket, type TestR2Bucket } from './doubles/bindings'
 import type { Env } from '../src/worker/env'
@@ -218,4 +218,37 @@ describe('distributed upload and read', () => {
     expect(h.s3Objects.size).toBe(0)
     expect(h.bucket.objects.size).toBe(0)
   }, 60_000)
+})
+
+describe('distributed read backpressure', () => {
+  it('reads parts lazily and cancels the active part stream', async () => {
+    let pulls = 0
+    let cancelled = false
+    const get = vi.fn(async () => ({
+      body: new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulls += 1
+          controller.enqueue(new Uint8Array(1024).fill(1))
+        },
+        cancel() {
+          cancelled = true
+        },
+      }),
+      size: 100 * 1024,
+      httpMetadata: { contentType: 'application/octet-stream' },
+    }))
+    const parts: FilePartRow[] = [
+      { part_number: 1, mount_id: 'primary', storage_key: 'part/1', size: 100 * 1024, etag: null },
+      { part_number: 2, mount_id: 'primary', storage_key: 'part/2', size: 100 * 1024, etag: null },
+    ]
+    const env = { ...h.env, FILES: { get } as unknown as Env['FILES'] }
+    const reader = (await distributedStream(env, h.env.DB, USER, parts)).getReader()
+    const first = await reader.read()
+    expect(first.done).toBe(false)
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(pulls).toBeLessThanOrEqual(4)
+    await reader.cancel()
+    expect(cancelled).toBe(true)
+    expect(get).toHaveBeenCalledTimes(1)
+  })
 })

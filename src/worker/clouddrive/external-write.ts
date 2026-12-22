@@ -69,11 +69,12 @@ export async function readExternalObject(
   mount: CloudDriveMountInfo,
   key: string,
   range: string | null,
+  signal?: AbortSignal,
 ): Promise<Response | null> {
   const { aws, url } = await s3ObjectRequest(env, db, mount, key)
   const headers: Record<string, string> = {}
   if (range) headers.Range = range
-  const response = await aws.fetch(url, { method: 'GET', headers, redirect: 'manual' })
+  const response = await aws.fetch(url, { method: 'GET', headers, redirect: 'manual', signal })
   if (response.status === 404) { await discard(response); return null }
   if (!response.ok && response.status !== 206) {
     await discard(response)
