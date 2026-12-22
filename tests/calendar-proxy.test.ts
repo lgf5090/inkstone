@@ -24,6 +24,14 @@ const USER = 'c'.repeat(26)
 const OTHER = 'd'.repeat(26)
 
 const mocks = vi.hoisted(() => ({ userId: 'c'.repeat(26) }))
+const hostGuard = vi.hoisted(() => ({
+  resolvePublicHost: vi.fn(async (_hostname: string): Promise<'ok' | 'blocked' | 'unresolved' | 'failed'> => 'ok'),
+}))
+
+vi.mock('../src/worker/lib/host-guard', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/worker/lib/host-guard')>()
+  return { ...actual, resolvePublicHost: hostGuard.resolvePublicHost }
+})
 
 vi.mock('../src/worker/middleware/auth', () => ({
   requireAuth: async (
@@ -69,6 +77,8 @@ app.route('/api/calendar', calendarSyncRoutes)
 
 beforeEach(() => {
   vi.unstubAllGlobals()
+  hostGuard.resolvePublicHost.mockReset()
+  hostGuard.resolvePublicHost.mockResolvedValue('ok')
   sqlite = new DatabaseSync(':memory:')
   for (const statement of CALENDAR_SCHEMA_STATEMENTS) sqlite.exec(statement)
   db = makeD1(sqlite)
@@ -343,6 +353,15 @@ describe('proxy route', () => {
       const response = await request(`/connections/${id}/proxy`, json({ method: 'GET', path: '/v1.0/me/calendars' }))
       expect(response.status).toBe(500)
     }
+    expect(calls).toHaveLength(0)
+  })
+
+  it('refuses a proxy target whose host resolves to a private address before fetching', async () => {
+    const id = await seedBasic()
+    const calls = stubFetch(() => Response.json({}))
+    hostGuard.resolvePublicHost.mockResolvedValueOnce('blocked')
+    const response = await request(`/connections/${id}/proxy`, json({ method: 'PROPFIND', path: 'work/' }))
+    expect(response.status).toBe(502)
     expect(calls).toHaveLength(0)
   })
 

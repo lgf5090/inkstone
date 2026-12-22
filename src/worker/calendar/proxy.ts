@@ -12,11 +12,13 @@
  * quota; both exist so a broken adapter or a dead server cannot turn one reader's retry loop into an
  * unbounded fan-out or hold every request open.
  */
+import { isBlockedTarget } from '@shared/ai-proxy-guard'
 import { utf8ByteLength } from '@shared/text-utils'
 import type { CalendarConnectionKind } from '@shared/calendar/model'
 import type { Env } from '../env'
 import { decryptCalendarCredential } from '../lib/crypto'
 import { ApiError } from '../lib/errors'
+import { resolvePublicHost } from '../lib/host-guard'
 import { NO_REDIRECT, isRedirectResponse } from '../lib/no-redirect'
 import { createMinuteBudget } from '../lib/rate-limit'
 import { readStreamTextWithinLimit } from '../lib/request'
@@ -88,6 +90,13 @@ const breakers = new Map<string, BreakerState>()
  * Ownership is checked by the store query, so another account's id is a 404 before any credential is
  * read, before any budget is spent, and before any network call is made.
  */
+async function assertReachableOrigin(target: URL): Promise<void> {
+  const hostname = target.hostname.endsWith('.') ? target.hostname.slice(0, -1) : target.hostname
+  if (!hostname || isBlockedTarget(hostname) || await resolvePublicHost(hostname) !== 'ok') {
+    throw new ApiError(502, 'internal', 'The calendar server address is not reachable from this deployment')
+  }
+}
+
 export async function proxyCalendarRequest(
   env: Env,
   userId: string,
@@ -114,6 +123,7 @@ export async function proxyCalendarRequest(
   }
 
   const key = `${userId}:${connectionId}`
+  await assertReachableOrigin(target)
   spendBudget(key)
   assertBreakerOpen(key)
 
