@@ -63,7 +63,7 @@ export function useReaderShortcuts({
   }
   useEffect(() => {
     keyHandlerRef.current = onKey
-  })
+  }, [onKey])
   useEffect(() => {
     const listener = (event: KeyboardEvent) => keyHandlerRef.current(event)
     window.addEventListener('keydown', listener)
