@@ -10,6 +10,10 @@ import { testR2Bucket } from './doubles/bindings'
 import { newId } from '../src/worker/lib/id'
 import { WebsshSessionRecorder } from '../src/worker/webssh/recording/recorder'
 import { parseCastLine } from '../src/worker/webssh/recording/cast'
+import {
+  WEBSSH_RECORDING_MAX_BUFFER_BYTES,
+  WEBSSH_RECORDING_PART_BYTES,
+} from '../src/worker/webssh/constants'
 
 let sqlite: DatabaseSync
 let db: D1Database
@@ -179,6 +183,44 @@ describe('WebsshSessionRecorder', () => {
     const object = bucket.objects.get(recorder!.r2Key)
     expect(object).toBeDefined()
     expect(castOutput(object!)).toBe(expected)
+    const row = sqlite.prepare('SELECT status, size_bytes FROM webssh_recordings WHERE id = ?').get(recorder!.recordingId) as Record<string, unknown>
+    expect(row).toMatchObject({ status: 'ready', size_bytes: object!.byteLength })
+  })
+
+  it('uses default bounds that let a long recording switch to multipart instead of hitting the quota', async () => {
+    let multipartCalls = 0
+    const realCreate = bucket.createMultipartUpload.bind(bucket)
+    bucket.createMultipartUpload = (async (key: string, options?: R2MultipartOptions) => {
+      multipartCalls += 1
+      return realCreate(key, options)
+    }) as typeof bucket.createMultipartUpload
+
+    const failures: string[] = []
+    const recorder = await WebsshSessionRecorder.start({
+      db,
+      bucket,
+      userId,
+      sessionId,
+      hostId,
+      cols: 80,
+      rows: 24,
+      term: 'xterm',
+      now: 1_000,
+      onFailure: (message) => failures.push(message),
+    })
+    expect(recorder).not.toBeNull()
+    expect(WEBSSH_RECORDING_MAX_BUFFER_BYTES).toBeGreaterThanOrEqual(WEBSSH_RECORDING_PART_BYTES)
+
+    const chunk = new TextEncoder().encode('y'.repeat(4_096))
+    const chunks = 1_500
+    for (let index = 0; index < chunks; index += 1) recorder!.tapOutput(chunk)
+    await recorder!.finish(2_000)
+
+    expect(failures).toEqual([])
+    expect(multipartCalls).toBe(1)
+    const object = bucket.objects.get(recorder!.r2Key)
+    expect(object).toBeDefined()
+    expect(castOutput(object!)).toBe('y'.repeat(4_096 * chunks))
     const row = sqlite.prepare('SELECT status, size_bytes FROM webssh_recordings WHERE id = ?').get(recorder!.recordingId) as Record<string, unknown>
     expect(row).toMatchObject({ status: 'ready', size_bytes: object!.byteLength })
   })

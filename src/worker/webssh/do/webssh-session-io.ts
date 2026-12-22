@@ -3,7 +3,7 @@ import type { WebsshEgressFailure } from '@shared/webssh/types'
 import { toEgressFailure } from '../egress-error'
 import { nextRegionCandidate, parseHostEgress, resolveEgressPlan } from '../egress'
 import { rememberRegionFailure } from '../egress-memory'
-import { WEBSSH_PRE_READY_OUTPUT_LIMIT, WEBSSH_RECORDING_MAX_BUFFER_BYTES } from '../constants'
+import { WEBSSH_PRE_READY_OUTPUT_LIMIT, WEBSSH_RECORDING_PENDING_LIMIT } from '../constants'
 import { readWebsshSettings } from '../settings'
 import { WebsshSessionFailure, OUTPUT_ACK_TIMEOUT_MS, failureCode, failureMessage, isEgressFailure, isRetryableEgressCode } from './webssh-session-support'
 import { WebsshSessionForward } from './webssh-session-forward'
@@ -13,7 +13,7 @@ export abstract class WebsshSessionIo extends WebsshSessionForward {
     this.bytesOut += data.length
     if (this.recorder) this.recorder.tapOutput(data)
     else if (this.recordingRequested) {
-      if (this.recordingPendingBytes + data.length <= WEBSSH_RECORDING_MAX_BUFFER_BYTES) {
+      if (this.recordingPendingBytes + data.length <= WEBSSH_RECORDING_PENDING_LIMIT) {
         this.recordingPending.push(data)
         this.recordingPendingBytes += data.length
       } else {

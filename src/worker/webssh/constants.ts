@@ -57,11 +57,15 @@ export const WEBSSH_RECORDING_EVENT_CHARS = 4096
 
 /**
  * R2 multipart parts must be at least 5 MiB except the last one. The recorder only switches from a
- * single `put` to multipart once the buffered cast crosses this bound.
+ * single `put` to multipart once the buffered cast crosses this bound — so the buffer ceiling must
+ * leave room above it for output that keeps arriving while a part uploads.
  */
 export const WEBSSH_RECORDING_PART_BYTES = 5 * 1024 * 1024
-export const WEBSSH_RECORDING_MAX_BUFFER_BYTES = 1024 * 1024
+export const WEBSSH_RECORDING_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 export const WEBSSH_RECORDING_MAX_TOTAL_BYTES = 64 * 1024 * 1024
+
+/** Output held while the recorder is still starting (before the start promise resolves). */
+export const WEBSSH_RECORDING_PENDING_LIMIT = 1024 * 1024
 
 /** Replay slices are byte-addressed and bounded so one request never reads a whole recording. */
 export const WEBSSH_RECORDING_SLICE_DEFAULT_BYTES = 64 * 1024

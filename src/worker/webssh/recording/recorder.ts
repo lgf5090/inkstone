@@ -93,7 +93,12 @@ export class WebsshSessionRecorder {
     this.cols = input.cols
     this.rows = input.rows
     this.partBytes = Math.max(1, input.partBytes ?? WEBSSH_RECORDING_PART_BYTES)
-    this.maxBufferBytes = Math.max(1, input.maxBufferBytes ?? WEBSSH_RECORDING_MAX_BUFFER_BYTES)
+    // Default ceiling always leaves room above the part floor; an explicit override (a test bound)
+    // is respected as given so quota behaviour stays directly testable.
+    this.maxBufferBytes = Math.max(
+      1,
+      input.maxBufferBytes ?? Math.max(this.partBytes, WEBSSH_RECORDING_MAX_BUFFER_BYTES),
+    )
     this.maxTotalBytes = Math.max(1, input.maxTotalBytes ?? WEBSSH_RECORDING_MAX_TOTAL_BYTES)
     this.onFailure = input.onFailure
     this.recordingId = recordingId
