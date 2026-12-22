@@ -296,9 +296,9 @@ scriptshubRoutes.post('/publications/:id/token', async (c) => {
     await disableScriptsHubShortlink(c.env, c.get('userId'), result.publication.shortSlug).then(() => s.setShortSlug(id, null)).catch((error: unknown) => {
       console.warn('[inkstone] scriptshub shortlink disable failed:', error instanceof Error ? error.message : error)
     })
+    result.publication.shortSlug = null
+    result.publication.shortlinkActive = false
   }
-  result.publication.shortSlug = null
-  result.publication.shortlinkActive = false
   const absolute = new URL(publicationUrlPath(result.publication.path), c.req.url).toString()
   return c.json({ ...result, tokenUrl: `${absolute}?token=${encodeURIComponent(result.token)}` })
 })
