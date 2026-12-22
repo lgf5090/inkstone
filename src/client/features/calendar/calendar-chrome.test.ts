@@ -137,6 +137,38 @@ describe('calendar chrome bridge', () => {
     cleanup()
   })
 
+  it('keeps a single roving tab stop across events and follows arrow focus', () => {
+    const { root, event } = mount()
+    const second = document.createElement('div')
+    second.className = 'df-event'
+    second.dataset.eventId = 'event-2'
+    second.innerHTML = '<div class="df-event-title">Second</div><div class="df-event-time">11:00</div>'
+    root.append(second)
+    const cleanup = attachCalendarChrome({
+      root,
+      app: fakeApp(),
+      locale: 'en-US',
+      weekStart: 0,
+      detailTrigger: 'dbClick',
+      addLabel: 'New event',
+      untitledLabel: 'Untitled',
+      allDayLabel: 'All day',
+      interceptEvents: true,
+      onAdd: vi.fn(),
+      onRecurring: vi.fn(),
+      onSelect: vi.fn(),
+      onOpenDetail: vi.fn(),
+    })
+    expect(event.tabIndex).toBe(0)
+    expect(second.tabIndex).toBe(-1)
+    event.focus()
+    event.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    expect(document.activeElement).toBe(second)
+    expect(event.tabIndex).toBe(-1)
+    expect(second.tabIndex).toBe(0)
+    cleanup()
+  })
+
   it('refuses a recurrence occurrence instead of selecting a row that does not exist', () => {
     const { root, event } = mount()
     event.setAttribute('data-event-id', 'master::repeat-0')

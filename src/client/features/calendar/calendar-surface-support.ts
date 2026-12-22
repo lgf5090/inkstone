@@ -158,13 +158,12 @@ export function singleInstanceKeyboardPlugin(
       if (typeof previous === 'function') previous()
       const cleanup = plugin.install(app)
       const shortcuts = plugin.api as KeyboardShortcutsService | undefined
-      const sync = (event?: KeyboardEvent): void => {
+      const sync = (): void => {
         const blocked = calendarShortcutsBlocked(document.activeElement, calendarOverlayOpen())
         if (blocked) shortcuts?.disable()
         else shortcuts?.enable()
-        if (event?.key === 'Tab' && !blocked) event.stopImmediatePropagation()
       }
-      const onKeyDown = (event: KeyboardEvent): void => sync(event)
+      const onKeyDown = (): void => sync()
       const onFocus = (): void => sync()
       window.addEventListener('keydown', onKeyDown, true)
       document.addEventListener('focusin', onFocus, true)
