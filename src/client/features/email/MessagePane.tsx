@@ -103,7 +103,7 @@ function printDocument(messages: readonly EmailMessage[], remoteImages?: EmailRe
     '<head>',
     '<meta charset="utf-8">',
     '<meta name="referrer" content="no-referrer">',
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${EMAIL_DOCUMENT_IMAGE_SOURCES}; style-src 'unsafe-inline'">`,
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${EMAIL_DOCUMENT_IMAGE_SOURCES}; style-src 'unsafe-inline'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">`,
     `<title>${escapeEmailHtml(title)}</title>`,
     `<style>${PRINT_STYLE}</style>`,
     '</head>',

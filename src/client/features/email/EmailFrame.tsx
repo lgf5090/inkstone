@@ -11,8 +11,9 @@ import { rewriteEmailCidSources } from './format'
 const MIN_HEIGHT = 96
 const MAX_HEIGHT = 20_000
 const HTML_TAG = /<[a-z][\s\S]*>/i
-const REMOTE_IMAGE_SRC_RE = /<img\b[^>]*\bsrc\s*=\s*["'](?:https?:)?\/\//i
-const REMOTE_IMG_TAG_RE = /(<img\b[^>]*?\bsrc\s*=\s*)(["'])((?:(?:https?:)?\/\/)[^"']+)\2/gi
+const REMOTE_IMAGE_URL_RE = /^(?:https?:)?\/\//i
+const REMOTE_SRCSET_URL_RE = /(^|,)\s*((?:https?:)?\/\/[^\s,]+)(\s+[^,]*)?/i
+const REMOTE_SRCSET_REWRITE_RE = /(^|,)(\s*)((?:https?:)?\/\/[^\s,]+)(\s+[^,]+)?/gi
 const IMAGE_PROXY_PATH = '/api/email/images?url='
 const BLOCKED_IMAGE_SRC = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
 /** Same-origin proxy and local data only: printing never loads a sender's URL directly. */
@@ -58,21 +59,65 @@ export function foldEmailQuote(html: string): string {
   return template.innerHTML
 }
 
+function parseEmailHtml(html: string): Document | null {
+  if (typeof DOMParser === 'undefined') return null
+  return new DOMParser().parseFromString(html, 'text/html')
+}
+
+function remoteImageTarget(url: string): string {
+  const trimmed = url.trim()
+  return trimmed.startsWith('//') ? `https:${trimmed}` : trimmed
+}
+
+function proxyImageUrl(url: string): string {
+  return `${IMAGE_PROXY_PATH}${encodeURIComponent(remoteImageTarget(url))}`
+}
+
+function hasRemoteSrcset(srcset: string): boolean {
+  return REMOTE_SRCSET_URL_RE.test(srcset)
+}
+
+function rewriteRemoteSrcset(srcset: string): string {
+  return srcset.replace(
+    REMOTE_SRCSET_REWRITE_RE,
+    (_match, lead: string, gap: string, url: string, descriptor = '') =>
+      `${lead}${gap}${proxyImageUrl(url)}${descriptor}`,
+  )
+}
+
+/** True when the message contains a remote image in `src` or `srcset`, regardless of quoting or case. */
+export function emailHasRemoteImages(html: string): boolean {
+  const doc = parseEmailHtml(html)
+  if (!doc) {
+    return /<img\b[^>]*(?:\bsrc\s*=\s*["']?\s*(?:https?:)?\/\/|\bsrcset\s*=\s*["'][^"']*(?:https?:)?\/\/)/i.test(html)
+  }
+  for (const image of doc.querySelectorAll('img')) {
+    const src = image.getAttribute('src')
+    if (src && REMOTE_IMAGE_URL_RE.test(src.trim())) return true
+    const srcset = image.getAttribute('srcset')
+    if (srcset && hasRemoteSrcset(srcset)) return true
+  }
+  return false
+}
+
 /** Apply the reader's policy: proxy authorized images, replace blocked remote images locally. */
 export function applyEmailRemoteImagePolicy(html: string, loadRemoteImages: boolean): string {
-  if (loadRemoteImages) {
-    return html.replace(
-      REMOTE_IMG_TAG_RE,
-      (_match, prefix: string, quote: string, url: string) => {
-        const target = url.startsWith('//') ? `https:${url}` : url
-        return `${prefix}${quote}${IMAGE_PROXY_PATH}${encodeURIComponent(target)}${quote}`
-      },
-    )
+  const doc = parseEmailHtml(html)
+  if (!doc) return html
+  for (const image of doc.querySelectorAll('img')) {
+    const src = image.getAttribute('src')
+    if (src && REMOTE_IMAGE_URL_RE.test(src.trim())) {
+      image.setAttribute('src', loadRemoteImages ? proxyImageUrl(src) : BLOCKED_IMAGE_SRC)
+    }
+    const srcset = image.getAttribute('srcset')
+    if (!srcset) continue
+    if (!loadRemoteImages) {
+      image.removeAttribute('srcset')
+    } else if (hasRemoteSrcset(srcset)) {
+      image.setAttribute('srcset', rewriteRemoteSrcset(srcset))
+    }
   }
-  return html.replace(
-    REMOTE_IMG_TAG_RE,
-    (_match, prefix: string, quote: string) => `${prefix}${quote}${BLOCKED_IMAGE_SRC}${quote}`,
-  )
+  return doc.body.innerHTML
 }
 
 export interface EmailReadingTheme {
@@ -193,7 +238,7 @@ export function buildEmailDocument(
   return [
     '<!doctype html><html><head><meta charset="utf-8">',
     '<meta name="referrer" content="no-referrer">',
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${imageSources}; style-src 'unsafe-inline'; script-src 'none'; font-src data:; media-src * data: blob:">`,
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${imageSources}; style-src 'unsafe-inline'; script-src 'none'; font-src data:; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">`,
     `<title>${escapeHtml(subject)}</title>`,
     `<style>${readingStyle(theme)}</style>`,
     `</head><body><div class="email-reading">${content}</div></body></html>`,
@@ -221,7 +266,7 @@ export function EmailFrame({ body, attachments, subject, trustRemoteImages = fal
   const dark = useThemeDark()
   const appearance = useSession((state) => state.settings.appearance)
   const hasRemoteImages = useMemo(
-    () => REMOTE_IMAGE_SRC_RE.test(rewriteEmailCidSources(body, attachments)),
+    () => emailHasRemoteImages(rewriteEmailCidSources(body, attachments)),
     [attachments, body],
   )
   const document = useMemo(
