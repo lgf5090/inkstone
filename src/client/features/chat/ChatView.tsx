@@ -8,7 +8,7 @@
  * 42vh tail padding, which turns a one-line reply into a screen of whitespace. `ink-chat-prose` in
  * `styles/chat.css` keeps the typography and drops the page furniture.
  */
-import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AudioLines, Ghost, History, Link2Off, ListTree, MoreHorizontal, NotebookPen, PanelRight, Plus, Search, Settings2 } from 'lucide-react'
 import { EPHEMERAL_CONVERSATION_RETENTION_DAYS, RUN_PARTIAL_MAX_CHARS } from '@shared/assistant'
 import { t } from '../../lib/i18n'
@@ -16,7 +16,7 @@ import { LoadFailure } from './assistant-settings-shared'
 import { isImeComposing } from '../../lib/ime'
 import { useMediaQuery } from '../../lib/hooks'
 import { Button, IconButton, Spinner } from '../../components/primitives'
-import { Menu, Modal, Tooltip, confirm, hasOpenLayer, type MenuItem } from '../../components/overlay'
+import { Menu, Modal, Tooltip, confirm, type MenuItem } from '../../components/overlay'
 import { ContextUsageRing } from './ContextUsageMeter'
 import { DEFAULT_LAYOUT, PANEL_WIDTHS, useUi } from '../../store/ui'
 import { Resizer } from '../shell/Resizer'
@@ -32,17 +32,17 @@ import { VoiceMode } from './VoiceMode'
 import { ConversationSettingsDialog } from './ConversationSettingsDialog'
 import { AskUserQuestionPanel } from './AskUserQuestionPanel'
 import { openNote } from './note-links'
-import { SelectionBar, selectedMessages } from './SelectionBar'
+import { SelectionBar } from './SelectionBar'
 import { ConversationSharePanel } from '../share/ConversationSharePanel'
 import { ThreadFinder } from './ThreadFinder'
 import { BranchBar } from './BranchBar'
 import { ChatOutline } from './ChatOutline'
 import { CHAT_SHORTCUTS, isChatShortcut } from './chat-shortcuts'
-import { useChatIntent } from './chat-intents'
-import { useEditorAi } from './editor-ai'
+
 import { ChatComposer, EmptyChat } from './ChatComposer'
 import { ConversationList } from './ChatConversationList'
-import { canContinueAnswer } from './ChatMessageRow'
+
+import { useChatViewEscapeStop, useChatViewLifecycle, useChatViewScrollPin, useChatViewSelection, useChatViewTurnState } from './chat-view-hooks'
 import { CHAT_RAIL_QUERY, LiveTurnBubble, MessageTranscript } from './ChatViewSupport'
 export { canContinueAnswer, canAskNextAnswer, MessageRow, UserBubble, transcriptRevision } from './ChatMessageRow'
 export { ConversationList } from './ChatConversationList'
@@ -81,29 +81,7 @@ export function ChatView() {
   // panel has to be able to raise one the reader closed in between, and a flag would already read true.
   const [modelPickerRequest, setModelPickerRequest] = useState(0)
   const [searchFocusRequest, setSearchFocusRequest] = useState(0)
-  // Selection is a mode, not a modifier: a checkbox on every message all the time is furniture nobody
-  // asked for in a conversation, so the ticks exist only while the reader is picking. `null` is "not
-  // picking"; an empty set is "picking with nothing chosen yet", which the bar has words for.
-  const [selected, setSelected] = useState<ReadonlySet<string> | null>(null)
-  const picked = useMemo(
-    () => (selected ? selectedMessages(messages, selected) : []),
-    [messages, selected],
-  )
-  // These three are handed to every message row, so they keep one identity for the life of the view:
-  // a row that is memoised cannot skip its render if a new callback arrives on every token.
-  const togglePicked = useCallback((id: string) => setSelected((current) => {
-    if (!current) return current
-    const next = new Set(current)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    return next
-  }), [])
-  const startPicking = useCallback((id: string) => setSelected(new Set([id])), [])
-  const shareMessage = useCallback((id: string) => setShareScope([id]), [])
-  // The turns the share panel is open for: `null` while it is closed. One entry is "share this message"
-  // from a turn's own menu, several is the picking bar's — the panel and the link are the same either
-  // way, and only the scope differs.
-  const [shareScope, setShareScope] = useState<string[] | null>(null)
+  const { selected, setSelected, picked, togglePicked, startPicking, shareMessage, shareScope, setShareScope } = useChatViewSelection(messages)
 
   const title = activeId
     ? conversations.find((conversation) => conversation.id === activeId)?.title || t('assistant.chat.untitled')
@@ -157,60 +135,9 @@ export function ChatView() {
   // carry its own `role="log"`, which gave a long transcript dozens of live regions — and because the
   // streaming turn is a different component that is replaced once the row is saved, the region only
   // existed after the text had already changed, so the finished answer was the one thing never announced.
-  const [answerAnnouncement, setAnswerAnnouncement] = useState('')
-  const wasStreaming = useRef(false)
-
-  useEffect(() => {
-    if (wasStreaming.current && !streaming) setAnswerAnnouncement(t('assistant.chat.answer_ready'))
-    wasStreaming.current = streaming
-  }, [streaming])
+  const answerAnnouncement = useChatViewLifecycle({ activeId, streaming, loadMcpServers, stickToBottom, setFinding, setSelected, setShareScope, setListOpen, setSearchFocusRequest, setModelPickerRequest })
   // Days are named in the assistant's own zone, the same one the bubbles print their times in.
   const timezone = useAssistant((state) => state.settings?.timezone)
-
-  useEffect(() => {
-    stickToBottom.current = true
-    // A conversation switch is a different thread, so nothing that described the one being left may
-    // survive it: a picker over rows that are not here, a share scope of another thread's message ids,
-    // a find panel marking a transcript that is gone. This is view state, so it is dropped at the view.
-    setFinding(false)
-    setSelected(null)
-    setShareScope(null)
-  }, [activeId])
-
-  // The server rows name whose call each third-party chip was, so the transcript reads `Context7 ·
-  // query-docs` instead of the namespaced name the model was offered. One read of the reader's own rows,
-  // asked once per mount, and `loadMcpServers` says out loud why it is allowed to fail.
-  useEffect(() => {
-    void loadMcpServers()
-  }, [loadMcpServers])
-
-  // The ask the palette left for this view, taken once the view is standing. Where the ask came from — the
-  // notebook, a note's menu, the chat itself — cannot matter, so the handover is the whole contract.
-  const chatIntent = useChatIntent((state) => state.intent)
-  const clearChatIntent = useChatIntent((state) => state.clear)
-  useEffect(() => {
-    if (!chatIntent) return
-    if (chatIntent === 'find') setFinding(true)
-    if (chatIntent === 'conversation-search') {
-      // On a wide screen the rail is already drawn, so only the phone needs its drawer; the box is the
-      // one thing both presentations have to be asked of.
-      setListOpen(true)
-      setSearchFocusRequest((current) => current + 1)
-    }
-    if (chatIntent === 'model') setModelPickerRequest((current) => current + 1)
-    clearChatIntent()
-  }, [chatIntent, clearChatIntent])
-
-  // The reader is following the thread, so every part of a turn that is still arriving keeps it pinned to
-  // the bottom — the reasoning trace included. Left out of the deps, a long think grew off-screen and the
-  // reader had to scroll to find the answer. An approval card grows the same turn without adding a tool,
-  // so its arrival is counted separately: otherwise its buttons render under the composer, out of reach
-  // until the reader scrolls for a control they were already looking at.
-  const approvalCount = (turnHere?.tools ?? []).filter((tool) => tool.approval).length
-  useLayoutEffect(() => {
-    const el = scrollRef.current
-    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight
-  }, [messages.length, turnHere?.text, turnHere?.reasoning, turnHere?.tools.length, turnHere?.error, approvalCount])
 
   // Older turns are a page away rather than part of the transcript, so the control that fetches them
   // belongs at the top of the list and the scroll position is kept where the reader left it: the new
@@ -228,30 +155,7 @@ export function ChatView() {
   // control it explains — a disabled button is skipped by the tab order, and a reason nobody is pointed
   // at is a reason the reader finds by scrolling rather than by asking.
   const earlierCappedId = useId()
-  const loadEarlier = useCallback(async () => {
-    const el = scrollRef.current
-    const height = el?.scrollHeight ?? 0
-    const top = el?.scrollTop ?? 0
-    stickToBottom.current = false
-    await loadEarlierMessages()
-    if (!el) return
-    requestAnimationFrame(() => {
-      el.scrollTop = el.scrollHeight - height + top
-    })
-  }, [loadEarlierMessages])
-
-  // A search hit opens the thread around its own turn; this is what puts that turn in the middle of the
-  // screen instead of leaving the reader at the end of a page they did not ask for.
-  useEffect(() => {
-    if (!messagesReady || !focusMessageId) return
-    const nodes = scrollRef.current?.querySelectorAll<HTMLElement>('[data-chat-anchor]')
-    const target = nodes ? Array.from(nodes).find((node) => node.dataset.chatAnchor === focusMessageId) : undefined
-    if (target) {
-      stickToBottom.current = false
-      target.scrollIntoView({ block: 'center' })
-    }
-    clearFocusMessage()
-  }, [messagesReady, focusMessageId, clearFocusMessage])
+  const { loadEarlier } = useChatViewScrollPin({ scrollRef, stickToBottom, messages, turnHere, messagesReady, focusMessageId, clearFocusMessage, loadEarlierMessages })
 
   // A reader with no model configured cannot ask anything real; the settings tab is the way out.
   const blocked = useAssistant((state) => !state.settings?.activeModelId && !state.settings?.offlineMode)
@@ -269,26 +173,7 @@ export function ChatView() {
   const [resourcesOpen, setResourcesOpen] = useState(false)
   const [conversationSettingsOpen, setConversationSettingsOpen] = useState(false)
   const activeConversation = activeId ? conversations.find((entry) => entry.id === activeId) ?? null : null
-  // One Escape for the whole surface: a dialog or menu keeps its own key first, then a running reply
-  // stops, then an editor request that is still waiting is cleared. The composer's own handler stays
-  // for the case where focus is in the box and nothing else is layered above it.
-  useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || hasOpenLayer()) return
-      const state = useAssistant.getState()
-      if (state.turn && !state.turn.done) {
-        event.preventDefault()
-        state.stop()
-        return
-      }
-      if (useEditorAi.getState().request) {
-        event.preventDefault()
-        useEditorAi.getState().clear()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  useChatViewEscapeStop()
   const navigatorRef = useRef<HTMLButtonElement>(null)
   const [navigatorOpen, setNavigatorOpen] = useState(false)
   const headerMenuRef = useRef<HTMLButtonElement>(null)
@@ -302,33 +187,7 @@ export function ChatView() {
   const ephemeral = useAssistant((state) => state.ephemeral)
   const startTemporaryConversation = useAssistant((state) => state.startTemporaryConversation)
 
-  // Retry re-answers the reader's last message and drops the reply that followed it, so it belongs to
-  // the newest answer only — offered on an older one it would silently rewrite a different turn.
-  const lastAnswer = useMemo(() => {
-    const last = messages.at(-1)
-    return last && last.role === 'assistant' ? last : null
-  }, [messages])
-  /**
-   * Whether the answer this turn wrote is on the screen as a row the thread offers to carry on.
-   *
-   * The one question a broken stream's sentence asks before it names the continue control, and it is
-   * answered by the same `canContinueAnswer` that draws the control on the row — never by a second reading
-   * of the flags. A turn whose half answer has not been filed yet has no row, so it has no control, and the
-   * line written beside it may not point at one; see `streamInterruptedLine`.
-   *
-   * A row with a history is left out too, and deliberately: `MessageParts.tsx` hides that control while the
-   * reader is stepping through the older answers, and which page they are on is state this view cannot see.
-   * A sentence that named the control would then be pointing at a button the reader had already scrolled
-   * away from, so the promise stays with the rows that cannot be hidden.
-   */
-  const turnAnswerCanBePickedUp = useMemo(() => {
-    const answerId = turnHere?.assistantId
-    if (!answerId || !lastAnswer) return false
-    const filed = messages.find((message) => message.id === answerId)
-    return filed !== undefined
-      && (filed.versionCount ?? 0) === 0
-      && canContinueAnswer(filed, streaming, lastAnswer.id)
-  }, [turnHere?.assistantId, messages, streaming, lastAnswer])
+  const { lastAnswer, turnAnswerCanBePickedUp } = useChatViewTurnState(messages, turnHere, streaming)
   // What the turn's own bubble prints as its failure. Everything the route refused says itself; a stream
   // whose bytes gave out says the one sentence the thread is currently able to stand behind.
   const turnError = turnHere === null ? null
