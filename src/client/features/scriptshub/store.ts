@@ -59,7 +59,10 @@ export interface ScriptsHubState {
   deleteTag: (id: string) => Promise<void>
   publish: (snippetId: string, input: ScriptPublicationInput) => Promise<ScriptPublicationCreated>
   updatePublication: (id: string, input: ScriptPublicationPatch) => Promise<ScriptPublicationCreated>
+  rotatePublicationToken: (id: string) => Promise<string>
   deletePublication: (id: string) => Promise<void>
+  /** Plaintext access tokens returned by this session; the server only ever shows them once. */
+  publicationTokens: Record<string, string>
 }
 
 const DEFAULT_QUERY: ScriptListQuery = {
@@ -170,6 +173,7 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
   detail: null,
   detailLoading: false,
   detailError: null,
+  publicationTokens: {},
 
   async bootstrap() {
     await Promise.all([get().refreshOverview(), get().loadList()])
@@ -423,6 +427,9 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
 
   async publish(snippetId, input) {
     const publication = await scriptshubApi.createPublication(snippetId, input)
+    if (publication.token) {
+      set((state) => ({ publicationTokens: { ...state.publicationTokens, [publication.id]: publication.token! } }))
+    }
     await Promise.all([get().refreshOverview(), get().loadList()])
     if (get().selectedId === snippetId) await get().select(snippetId)
     return publication
@@ -430,13 +437,28 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
 
   async updatePublication(id, input) {
     const publication = await scriptshubApi.updatePublication(id, input)
+    if (publication.token) {
+      set((state) => ({ publicationTokens: { ...state.publicationTokens, [publication.id]: publication.token! } }))
+    }
     if (get().selectedId) await get().select(get().selectedId)
     await Promise.all([get().loadList(), get().refreshOverview()])
     return publication
   },
 
+  async rotatePublicationToken(id) {
+    const result = await scriptshubApi.rotateToken(id)
+    set((state) => ({ publicationTokens: { ...state.publicationTokens, [id]: result.token } }))
+    if (get().selectedId) await get().select(get().selectedId)
+    await Promise.all([get().refreshOverview(), get().loadList()])
+    return result.token
+  },
+
   async deletePublication(id) {
     await scriptshubApi.deletePublication(id)
+    set((state) => {
+      const { [id]: _removed, ...publicationTokens } = state.publicationTokens
+      return { publicationTokens }
+    })
     if (get().selectedId) await get().select(get().selectedId)
     await Promise.all([get().refreshOverview(), get().loadList()])
   },

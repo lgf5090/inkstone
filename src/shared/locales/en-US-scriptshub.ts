@@ -249,6 +249,7 @@ export const EN_US_SCRIPTSHUB = {
   "scriptshub.publish.rotate_body": "The old token stops working immediately. Whoever holds it must be given the new one.",
   "scriptshub.publish.rotated": "A new token was minted",
   "scriptshub.publish.token_once": "Copy this token now. It is never shown again.",
+  "scriptshub.publish.token_missing": "Access tokens are shown only once; rotate the token before copying",
   "scriptshub.publish.copy_token": "Copy the gate token",
   "scriptshub.publish.copy_short": "Copy the short link",
   "scriptshub.publish.unpublish": "Unpublish",

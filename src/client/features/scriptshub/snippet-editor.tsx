@@ -12,8 +12,6 @@ import {
   Save, Star, Trash2, Upload, Wand2,
 } from 'lucide-react'
 import type { ScriptFolder, ScriptSnippetDetail, ScriptTag } from '@shared/scriptshub/types'
-import { publicationUrlPath } from '@shared/scriptshub/path'
-import { scriptInstallCommand } from '@shared/scriptshub/command'
 import { SCRIPT_LANGUAGES, languageFor, languageFromFileName, type ScriptLanguageId } from '@shared/scriptshub/languages'
 import { cn } from '../../lib/cn'
 import { useMediaQuery } from '../../lib/hooks'
@@ -38,6 +36,7 @@ import { scriptshubApi, assetUrl } from './api'
 import type { ScriptAsset } from '@shared/scriptshub/types'
 
 import { clearStoredDraft, confirmScriptsHubDraftDiscard, draftFromDetail, fileNameFor, lineCount, localFileKey, readStoredDraft, type Draft, type DraftFile } from './snippet-editor-draft'
+import { commandFor, publicationUrl, tokenCopyBlocked } from './snippet-list-support'
 export { clearStoredDraft, confirmScriptsHubDraftDiscard }
 import { FileDialog } from './SnippetEditorFeedback'
 export { EditorError, EditorLoading, EditorPlaceholder } from './SnippetEditorFeedback'
@@ -70,6 +69,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
   const restore = useScriptsHub((state) => state.restore)
   const patch = useScriptsHub((state) => state.patchSnippet)
   const createTag = useScriptsHub((state) => state.createTag)
+  const publicationTokens = useScriptsHub((state) => state.publicationTokens)
   const [initialDraft] = useState(() => readStoredDraft(detail))
   const [draft, setDraft] = useState<Draft>(() => initialDraft?.draft ?? draftFromDetail(detail))
   const [activeKey, setActiveKey] = useState(initialDraft?.draft.files[0]?.key ?? detail.files[0]?.id ?? '')
@@ -322,6 +322,15 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
     toast({ title: ok ? t('scriptshub.publish.command_copied') : t('scriptshub.common.copy_failed'), tone: ok ? 'success' : 'danger' })
   }
 
+  const publishedTokenOf = (publication: ScriptSnippetDetail['publications'][number]): string | undefined | null => {
+    const token = publicationTokens[publication.id]
+    if (tokenCopyBlocked(publication, token)) {
+      toast({ title: t('scriptshub.publish.token_missing'), tone: 'warning' })
+      return null
+    }
+    return token
+  }
+
   const fileActions = (file: DraftFile): MenuItem[] => {
     const publication = detail.publications.find((entry) => entry.fileId === file.id) ?? null
     return [
@@ -336,11 +345,16 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
       { id: 'download-file', label: t('scriptshub.menu.download_file'), icon: <Download size={13} aria-hidden="true" />, onSelect: () => downloadFile(file) },
       { id: 'publish-file', label: t('scriptshub.menu.publish'), icon: <Upload size={13} aria-hidden="true" />, separatorBefore: true, onSelect: () => publishRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }) },
       { id: 'copy-path', label: t('scriptshub.menu.copy_path'), icon: <FileCode2 size={13} aria-hidden="true" />, disabled: !publication, reason: publication ? undefined : t('scriptshub.menu.reason_no_publication'), onSelect: () => {
-        if (publication) void copyPublished(`${window.location.origin}${publicationUrlPath(publication.path)}`)
+        if (!publication) return
+        const token = publishedTokenOf(publication)
+        if (token === null) return
+        void copyPublished(publicationUrl(publication, token))
       } },
       { id: 'copy-curl', label: t('scriptshub.menu.copy_curl'), icon: <Download size={13} aria-hidden="true" />, disabled: !publication, reason: publication ? undefined : t('scriptshub.menu.reason_no_publication'), onSelect: () => {
         if (!publication) return
-        void copyPublished(scriptInstallCommand({ origin: window.location.origin, path: publication.path, fileName: file.name, language: file.language }))
+        const token = publishedTokenOf(publication)
+        if (token === null) return
+        void copyPublished(commandFor(publication.path, file.name, file.language, token))
       } },
       { id: 'delete-file', label: t('scriptshub.common.delete'), icon: <Trash2 size={13} aria-hidden="true" />, tone: 'danger', separatorBefore: true, onSelect: () => void deleteFile(file.key) },
     ]

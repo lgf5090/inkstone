@@ -1,8 +1,11 @@
 import { scriptInstallCommand } from '@shared/scriptshub/command'
+import { publicationUrlPath } from '@shared/scriptshub/path'
+import type { ScriptPublicationSummary } from '@shared/scriptshub/types'
 
 export type Density = 'comfortable' | 'compact'
 export type Layout = 'list' | 'grid'
 export type PanelKind = 'history' | 'publish'
+
 export function downloadJson(text: string, fileName: string): void {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }))
   const anchor = document.createElement('a')
@@ -14,6 +17,17 @@ export function downloadJson(text: string, fileName: string): void {
   URL.revokeObjectURL(url)
 }
 
-export function commandFor(path: string, fileName: string, language: string): string {
-  return scriptInstallCommand({ origin: window.location.origin, path, fileName, language })
+export function commandFor(path: string, fileName: string, language: string, token?: string): string {
+  return scriptInstallCommand({ origin: window.location.origin, path, fileName, language, token })
+}
+
+/** The public address of a publication, carrying its access token when this session still holds it. */
+export function publicationUrl(publication: Pick<ScriptPublicationSummary, 'path'>, token?: string): string {
+  const base = `${window.location.origin}${publicationUrlPath(publication.path)}`
+  return token ? `${base}?token=${encodeURIComponent(token)}` : base
+}
+
+/** A token-gated publication cannot be copied correctly without plaintext token still in memory. */
+export function tokenCopyBlocked(publication: Pick<ScriptPublicationSummary, 'visibility'>, token?: string): boolean {
+  return publication.visibility === 'token' && !token
 }

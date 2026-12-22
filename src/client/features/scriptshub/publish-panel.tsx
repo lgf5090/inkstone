@@ -8,7 +8,6 @@
 import { useState } from 'react'
 import { Copy, ExternalLink, KeyRound, Link2, Pencil, Radio, Trash2, Upload } from 'lucide-react'
 import { publicationDetailPath, publicationUrlPath, publicationPathProblem } from '@shared/scriptshub/path'
-import { scriptInstallCommand } from '@shared/scriptshub/command'
 import { t } from '../../lib/i18n'
 import { copyText } from '../../lib/clipboard'
 import { Badge, Button, IconButton } from '../../components/primitives'
@@ -19,8 +18,8 @@ import { Modal, Tooltip, confirm } from '../../components/overlay'
 import { CopyButton } from '../../components/copy-button'
 import { useUi } from '../../store/ui'
 import { useScriptsHub } from './store'
-import { scriptshubApi } from './api'
 import { LanguageIcon } from './language-icon'
+import { commandFor, publicationUrl, tokenCopyBlocked } from './snippet-list-support'
 import type { ScriptSnippetDetail } from '@shared/scriptshub/types'
 
 function slugify(text: string): string {
@@ -52,10 +51,6 @@ function defaultPath(detail: ScriptSnippetDetail, folders: Array<{ id: string; n
   return `${folderPath}/${snippetSlug}-${slugify(file.name.replace(/\.[^.]+$/, ''))}.${extension}`
 }
 
-function commandFor(path: string, fileName: string, language: string, token?: string): string {
-  return scriptInstallCommand({ origin: window.location.origin, path, fileName, language, token })
-}
-
 export function PublishPanel({ detail, activeFileId }: {
   detail: ScriptSnippetDetail
   activeFileId?: string | null
@@ -74,7 +69,7 @@ export function PublishPanel({ detail, activeFileId }: {
   const [shortlink, setShortlink] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [minted, setMinted] = useState<Record<string, string>>({})
+  const publicationTokens = useScriptsHub((state) => state.publicationTokens)
   const editing = detail.publications.find((entry) => entry.fileId === fileId)
 
   const openCreate = (target: string) => {
@@ -121,8 +116,8 @@ export function PublishPanel({ detail, activeFileId }: {
           return
         }
         const updated = await updatePublication(editing.id, patch)
-        if (updated.token) setMinted((current) => ({ ...current, [editing.id]: updated.token! }))
-        toast({ title: t('scriptshub.publish.updated'), tone: 'success' })
+        if (updated.token) toast({ title: t('scriptshub.publish.updated'), description: t('scriptshub.publish.token_once'), tone: 'success' })
+        else toast({ title: t('scriptshub.publish.updated'), tone: 'success' })
       } else {
         const created = await publish(detail.id, {
           fileId,
@@ -132,8 +127,8 @@ export function PublishPanel({ detail, activeFileId }: {
           expiresAt: expiresOn ? Date.parse(`${expiresOn}T23:59:59`) : null,
           createShortlink: visibility === 'public' && shortlink,
         })
-        if (created.token) setMinted((current) => ({ ...current, [created.id]: created.token! }))
-        toast({ title: t('scriptshub.publish.created'), tone: 'success' })
+        if (created.token) toast({ title: t('scriptshub.publish.created'), description: t('scriptshub.publish.token_once'), tone: 'success' })
+        else toast({ title: t('scriptshub.publish.created'), tone: 'success' })
       }
       setOpen(false)
     } catch (publishError) {
@@ -144,8 +139,23 @@ export function PublishPanel({ detail, activeFileId }: {
   }
 
   const copyCommand = async (publication: NonNullable<ScriptSnippetDetail['publications'][number]>) => {
+    const token = publicationTokens[publication.id]
+    if (tokenCopyBlocked(publication, token)) {
+      toast({ title: t('scriptshub.publish.token_missing'), tone: 'warning' })
+      return
+    }
     const file = detail.files.find((entry) => entry.id === publication.fileId)
-    const ok = await copyText(commandFor(publication.path, file?.name ?? 'script', file?.language ?? detail.language, minted[publication.id]))
+    const ok = await copyText(commandFor(publication.path, file?.name ?? 'script', file?.language ?? detail.language, token))
+    toast({ title: ok ? t('scriptshub.publish.command_copied') : t('scriptshub.common.copy_failed'), tone: ok ? 'success' : 'danger' })
+  }
+
+  const copyUrl = async (publication: NonNullable<ScriptSnippetDetail['publications'][number]>) => {
+    const token = publicationTokens[publication.id]
+    if (tokenCopyBlocked(publication, token)) {
+      toast({ title: t('scriptshub.publish.token_missing'), tone: 'warning' })
+      return
+    }
+    const ok = await copyText(publicationUrl(publication, token))
     toast({ title: ok ? t('scriptshub.publish.command_copied') : t('scriptshub.common.copy_failed'), tone: ok ? 'success' : 'danger' })
   }
 
@@ -165,9 +175,7 @@ export function PublishPanel({ detail, activeFileId }: {
     })
     if (!agreed) return
     try {
-      const result = await scriptshubApi.rotateToken(publication.id)
-      await useScriptsHub.getState().select(detail.id)
-      setMinted((current) => ({ ...current, [publication.id]: result.token }))
+      await useScriptsHub.getState().rotatePublicationToken(publication.id)
       toast({ title: t('scriptshub.publish.rotated'), tone: 'success' })
     } catch (rotateError) {
       toast({ title: t('scriptshub.publish.failed'), description: rotateError instanceof Error ? rotateError.message : String(rotateError), tone: 'danger' })
@@ -205,7 +213,7 @@ export function PublishPanel({ detail, activeFileId }: {
         <div className="mt-2.5 space-y-2">
           {detail.files.map((file) => {
             const publication = detail.publications.find((entry) => entry.fileId === file.id)
-            const fileMinted = publication ? minted[publication.id] : undefined
+            const fileMinted = publication ? publicationTokens[publication.id] : undefined
             return (
               <div
                 key={file.id}
@@ -259,11 +267,7 @@ export function PublishPanel({ detail, activeFileId }: {
                       <Button size="sm" variant="ghost" icon={<Copy size={11} aria-hidden="true" />} onClick={() => void copyCommand(publication)}>
                         {t('scriptshub.publish.copy_command')}
                       </Button>
-                      <IconButton label={t('scriptshub.publish.copy_url')} size="sm" onClick={() => {
-                        void copyText(`${window.location.origin}${publicationUrlPath(publication.path)}`).then((ok) => {
-                          toast({ title: ok ? t('scriptshub.publish.command_copied') : t('scriptshub.common.copy_failed'), tone: ok ? 'success' : 'danger' })
-                        })
-                      }}>
+                      <IconButton label={t('scriptshub.publish.copy_url')} size="sm" onClick={() => void copyUrl(publication)}>
                         <Link2 size={11} aria-hidden="true" />
                       </IconButton>
                       <IconButton label={t('scriptshub.publish.open_page')} size="sm" onClick={() => window.open(publicationDetailPath(publication.id), '_blank', 'noopener')}>

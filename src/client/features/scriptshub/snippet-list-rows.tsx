@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, CopyPlus, Download, FileCode2, FilePlus2, FolderInput, Image as ImageIcon, Info, Pencil, Pin, Radio, RotateCcw, Star, Tag as TagIcon, Trash2, Upload, Wand2 } from 'lucide-react'
-import { publicationUrlPath } from '@shared/scriptshub/path'
 
 import { serializeScriptExport } from '@shared/scriptshub/import'
 import { cn } from '../../lib/cn'
@@ -24,7 +23,7 @@ import { TagPills } from './tag-pill'
 import { exportCodeCard } from './code-image'
 import type { ScriptFolder, ScriptSnippetSummary, ScriptTag } from '@shared/scriptshub/types'
 import type { Density, Layout, PanelKind } from './snippet-list-support'
-import { downloadJson, commandFor } from './snippet-list-support'
+import { downloadJson, commandFor, publicationUrl, tokenCopyBlocked } from './snippet-list-support'
 
 export function SnippetRows({ snippets, layout, density, chosen, selectedId, onDuplicate, folders, tags, onOpen, onToggle, onOpenPanel, onListChanged }: {
   snippets: ScriptSnippetSummary[]
@@ -108,6 +107,7 @@ export function SnippetRow({ snippet, layout, density, on, active, onDuplicate, 
     }))
   }
   const duplicate = useScriptsHub((state) => state.duplicate)
+  const publicationTokens = useScriptsHub((state) => state.publicationTokens)
   const [renaming, setRenaming] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
   const [tagOpen, setTagOpen] = useState(false)
@@ -164,14 +164,24 @@ export function SnippetRow({ snippet, layout, density, on, active, onDuplicate, 
   }
 
   const copyPath = async (publication: ScriptSnippetSummary['publications'][number]) => {
-    await copyValue(`${window.location.origin}${publicationUrlPath(publication.path)}`)
+    const token = publicationTokens[publication.id]
+    if (tokenCopyBlocked(publication, token)) {
+      toast({ title: t('scriptshub.publish.token_missing'), tone: 'warning' })
+      return
+    }
+    await copyValue(publicationUrl(publication, token))
   }
 
   const copyCurl = async (publication: ScriptSnippetSummary['publications'][number]) => {
+    const token = publicationTokens[publication.id]
+    if (tokenCopyBlocked(publication, token)) {
+      toast({ title: t('scriptshub.publish.token_missing'), tone: 'warning' })
+      return
+    }
     try {
       const files = (await scriptshubApi.getSnippet(snippet.id)).files
       const file = files.find((entry) => entry.id === publication.fileId)
-      await copyValue(commandFor(publication.path, file?.name ?? snippet.title, file?.language ?? snippet.language))
+      await copyValue(commandFor(publication.path, file?.name ?? snippet.title, file?.language ?? snippet.language, token))
     } catch (error) {
       reportError(error)
     }
