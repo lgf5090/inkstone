@@ -122,7 +122,7 @@ interface SubscriptionsState {
   deletePayment: (id: string, paymentId: string) => Promise<SubscriptionDetail | null>
 
   saveSettings: (patch: SettingsPatch) => Promise<boolean>
-  saveChannel: (kind: ChannelKind, input: { enabled?: boolean; config: Record<string, unknown>; clearFields?: string[] }) => Promise<boolean>
+  saveChannel: (kind: ChannelKind, input: { enabled?: boolean; config: Record<string, unknown>; clearFields?: string[] }) => Promise<ChannelState | null>
   clearChannel: (kind: ChannelKind) => Promise<boolean>
   testChannel: (kind: ChannelKind) => Promise<void>
   rotateInboundToken: () => Promise<{ token: string; hint: string } | null>
@@ -553,10 +553,10 @@ export const useSubscriptions = create<SubscriptionsState>()((set, get) => ({
     try {
       const { channel } = await api.subscriptions.saveChannel(kind, input)
       set({ channels: get().channels.map((entry) => (entry.kind === kind ? channel : entry)) })
-      return true
+      return channel
     } catch (error) {
       report(error, 'subscriptions.error.save')
-      return false
+      return null
     }
   },
 

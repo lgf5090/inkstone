@@ -13,7 +13,7 @@ import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import { Button, IconButton, SectionLabel } from '../../components/primitives'
 import { Field, Input, Segmented, Select, Switch, Textarea, CommitNumberInput } from '../../components/form'
-import { CHANNEL_DEFINITIONS, channelLabelKey, INBOUND_HOOK_PATH, type ChannelDefinition, type ChannelField } from '@shared/subscriptions/channels'
+import { CHANNEL_DEFINITIONS, channelLabelKey, INBOUND_HOOK_PATH, secretFields, type ChannelDefinition, type ChannelField } from '@shared/subscriptions/channels'
 import { copyText } from '../../lib/clipboard'
 import { useUi } from '../../store/ui'
 import { FALLBACK_RATES } from '@shared/subscriptions/currency'
@@ -61,7 +61,7 @@ export function SubscriptionSettings({
   categories: readonly string[]
   onClose: () => void
   onSaveSettings: (patch: Record<string, unknown>) => Promise<boolean>
-  onSaveChannel: (kind: ChannelKind, input: { enabled?: boolean; config: Record<string, unknown> }) => Promise<boolean>
+  onSaveChannel: (kind: ChannelKind, input: { enabled?: boolean; config: Record<string, unknown> }) => Promise<ChannelState | null>
   onClearChannel: (kind: ChannelKind) => Promise<boolean>
   onTestChannel: (kind: ChannelKind) => Promise<void>
   onRotateToken: () => Promise<{ token: string; hint: string } | null>
@@ -454,7 +454,7 @@ function ChannelPanel({
   definition: ChannelDefinition
   state: ChannelState | undefined
   timezone: string
-  onSave: (kind: ChannelKind, input: { enabled?: boolean; config: Record<string, unknown>; clearFields?: string[] }) => Promise<boolean>
+  onSave: (kind: ChannelKind, input: { enabled?: boolean; config: Record<string, unknown>; clearFields?: string[] }) => Promise<ChannelState | null>
   onClear: (kind: ChannelKind) => Promise<boolean>
   onTest: (kind: ChannelKind) => Promise<void>
 }): ReactElement {
@@ -479,10 +479,18 @@ function ChannelPanel({
   const save = async (): Promise<void> => {
     setBusy(true)
     try {
-      const ok = await onSave(kind, { enabled, config, clearFields })
-      if (ok) {
-        setConfig({})
+      const saved = await onSave(kind, { enabled, config, clearFields })
+      if (saved) {
+        const secret = new Set(secretFields(kind))
+        const next: Record<string, unknown> = {}
+        for (const field of fields) {
+          if (secret.has(field.key)) continue
+          const value = saved.config[field.key]
+          if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') next[field.key] = value
+        }
+        setConfig(next)
         setClearFields([])
+        setEnabled(saved.enabled)
       }
     } finally {
       setBusy(false)
@@ -492,8 +500,8 @@ function ChannelPanel({
   const toggle = async (next: boolean): Promise<void> => {
     setToggling(true)
     setEnabled(next)
-    const ok = await onSave(kind, { enabled: next, config: {}, clearFields: [] })
-    if (!ok) setEnabled(!next)
+    const saved = await onSave(kind, { enabled: next, config: {}, clearFields: [] })
+    if (!saved) setEnabled(!next)
     setToggling(false)
   }
 

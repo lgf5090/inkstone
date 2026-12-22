@@ -44,7 +44,7 @@ async function show(options: {
       categories: options.categories ?? [],
       onClose: () => {},
       onSaveSettings: options.onSaveSettings ?? (async () => true),
-      onSaveChannel: async () => true,
+      onSaveChannel: async () => null,
       onClearChannel: async () => true,
       onTestChannel: async () => {},
       onRotateToken: options.onRotateToken ?? (async () => null),

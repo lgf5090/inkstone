@@ -31,7 +31,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-async function show(onSaveChannel = vi.fn(async () => true)): Promise<void> {
+async function show(onSaveChannel = vi.fn(async () => telegram as ChannelState | null)): Promise<void> {
   await act(async () => {
     root.render(createElement(SubscriptionSettings, {
       settings: DEFAULT_SETTINGS,
@@ -69,7 +69,7 @@ describe('channel configuration', () => {
   })
 
   it('marks a sensitive field for clearing and submits that intent', async () => {
-    const onSave = vi.fn(async () => true)
+    const onSave = vi.fn(async () => telegram)
     await show(onSave)
     await act(async () => {
       [...document.querySelectorAll<HTMLButtonElement>('button')]
@@ -87,5 +87,64 @@ describe('channel configuration', () => {
         .click()
     })
     expect(onSave).toHaveBeenCalledWith('telegram', expect.objectContaining({ clearFields: ['botToken'] }))
+  })
+
+  const openTelegram = async (): Promise<void> => {
+    await act(async () => {
+      [...document.querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent?.includes(t('subscriptions.channel.telegram')))!
+        .click()
+    })
+  }
+
+  const type = async (input: HTMLInputElement, text: string): Promise<void> => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => {
+      setter.call(input, text)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
+  const clickSave = async (): Promise<void> => {
+    await act(async () => {
+      [...document.querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent === t('subscriptions.channel.save'))!
+        .click()
+    })
+  }
+
+  it('refills non-secret fields from the saved channel and keeps secrets blank', async () => {
+    const saved: ChannelState = {
+      ...telegram,
+      enabled: true,
+      config: { chatId: '99', botToken: '' },
+      configuredFields: ['botToken'],
+    }
+    const onSave = vi.fn(async () => saved)
+    await show(onSave)
+    await openTelegram()
+    const chat = [...document.querySelectorAll<HTMLInputElement>('input')].find((input) => input.value === '42')!
+    const secret = [...document.querySelectorAll<HTMLInputElement>('input')].find((input) => input.type === 'password')!
+    await type(chat, '99')
+    await type(secret, 'new-token')
+    await clickSave()
+    expect(onSave).toHaveBeenCalledWith('telegram', expect.objectContaining({
+      config: { chatId: '99', botToken: 'new-token' },
+    }))
+    const inputs = [...document.querySelectorAll<HTMLInputElement>('input')]
+    expect(inputs.some((input) => input.value === '99')).toBe(true)
+    expect(inputs.find((input) => input.type === 'password')?.value).toBe('')
+    expect(document.body.textContent).toContain(t('subscriptions.channel.secret_configured'))
+  })
+
+  it('keeps the draft in the boxes when saving fails', async () => {
+    const onSave = vi.fn(async () => null)
+    await show(onSave)
+    await openTelegram()
+    const chat = [...document.querySelectorAll<HTMLInputElement>('input')].find((input) => input.value === '42')!
+    await type(chat, '77')
+    await clickSave()
+    expect(onSave).toHaveBeenCalledTimes(1)
+    expect([...document.querySelectorAll<HTMLInputElement>('input')].some((input) => input.value === '77')).toBe(true)
   })
 })
