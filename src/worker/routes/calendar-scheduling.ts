@@ -231,7 +231,12 @@ async function busyFor(
 ): Promise<Array<{ startMs: number; endMs: number }>> {
   const store = new CalendarStore(c.env.DB, row.user_id)
   const preferences = await store.preferences()
-  const result = await store.listEvents(fromMs, toMs, [row.calendar_id])
+  const calendars = await store.listCalendars()
+  const calendarIds = [...new Set([
+    row.calendar_id,
+    ...calendars.filter(calendar => !calendar.readOnly).map(calendar => calendar.id),
+  ])]
+  const result = await store.listEvents(fromMs, toMs, calendarIds)
   const expansion = expandRecurringEvents(result.events, fromMs, toMs, preferences.timeZone)
   if (result.truncated || expansion.truncated) {
     throw new ApiError(503, 'storage_unavailable', 'Calendar availability cannot be read completely')

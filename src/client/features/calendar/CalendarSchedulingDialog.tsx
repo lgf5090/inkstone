@@ -12,7 +12,8 @@ import * as api from './api'
 
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0] as const
 const DURATIONS = [15, 30, 45, 60, 90] as const
-const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
+const HOURS_START = Array.from({ length: 24 }, (_, hour) => hour)
+const HOURS_END = Array.from({ length: 24 }, (_, hour) => hour + 1)
 
 function weekdayLabel(day: number): string {
   switch (day) {
@@ -71,7 +72,7 @@ export function CalendarSchedulingDialog({
   }
 
   const create = async (): Promise<void> => {
-    if (!title.trim() || !calendarId || days.length === 0 || endHour <= startHour) {
+    if (!title.trim() || !calendarId || days.length === 0 || endHour <= startHour || endHour > 24 || startHour < 0) {
       setError(t('calendar.scheduling.invalid'))
       return
     }
@@ -188,12 +189,12 @@ export function CalendarSchedulingDialog({
           <div className="grid grid-cols-2 gap-2">
             <Field label={t('calendar.scheduling.from_hour')}>
               <Select value={String(startHour)} onChange={(event) => setStartHour(Number(event.target.value))}>
-                {HOURS.map(hour => <option key={hour} value={hour}>{`${String(hour).padStart(2, '0')}:00`}</option>)}
+                {HOURS_START.map(hour => <option key={hour} value={hour}>{`${String(hour).padStart(2, '0')}:00`}</option>)}
               </Select>
             </Field>
             <Field label={t('calendar.scheduling.to_hour')}>
               <Select value={String(endHour)} onChange={(event) => setEndHour(Number(event.target.value))}>
-                {HOURS.map(hour => <option key={hour} value={hour}>{`${String(hour).padStart(2, '0')}:00`}</option>)}
+                {HOURS_END.map(hour => <option key={hour} value={hour}>{`${String(hour).padStart(2, '0')}:00`}</option>)}
               </Select>
             </Field>
           </div>

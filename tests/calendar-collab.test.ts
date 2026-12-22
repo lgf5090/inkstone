@@ -690,19 +690,21 @@ describe('resources, booking links and snoozes', () => {
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM calendar_event_attendees').get()).toEqual({ count: 1 })
   })
 
-  it('exposes only linked-calendar busy time, excluding private and shared calendars', async () => {
+  it('uses all writable owner calendars for busy time and excludes read-only shared calendars', async () => {
     const calendar = await defaultCalendar()
     const link = await bookingLink(calendar.id)
     const privateCalendar = await json<{ calendar: CalendarDto }>(await call('POST', '/api/calendar/calendars', { name: 'Private' }))
     const linkedStart = alignedStart(2 * 86_400_000)
     const bookedStart = alignedStart(3 * 86_400_000)
+    const sharedStart = alignedStart(4 * 86_400_000)
+    const freeStart = alignedStart(5 * 86_400_000)
     await json(await call('POST', '/api/calendar/events', timedEvent(calendar.id, linkedStart)))
     await json(await call('POST', '/api/calendar/events', timedEvent(calendar.id, linkedStart + 30 * 60_000)))
     await json(await call('POST', '/api/calendar/events', timedEvent(privateCalendar.calendar.id, bookedStart)))
 
     user = BOB
     const bobCalendar = await defaultCalendar()
-    await json(await call('POST', '/api/calendar/events', timedEvent(bobCalendar.id, bookedStart)))
+    await json(await call('POST', '/api/calendar/events', timedEvent(bobCalendar.id, sharedStart)))
     await invite(bobCalendar.id, 'alice', 'reader')
     user = ALICE
     await accept(BOB, bobCalendar.id)
@@ -710,12 +712,21 @@ describe('resources, booking links and snoozes', () => {
     const publicRead = await json<{ busy: Array<{ startMs: number; endMs: number }> }>(
       await call('GET', `/api/public/calendar/scheduling/${link.slug}`),
     )
-    expect(publicRead.busy).toEqual([{ startMs: linkedStart, endMs: linkedStart + 90 * 60_000 }])
+    expect(publicRead.busy).toEqual([
+      { startMs: linkedStart, endMs: linkedStart + 90 * 60_000 },
+      { startMs: bookedStart, endMs: bookedStart + 60 * 60_000 },
+    ])
     const readKeys = sqlite.prepare('SELECT key FROM login_attempts').all() as Array<{ key: string }>
     expect(readKeys.some(row => row.key === `calendar-booking:owner:${ALICE}:day`)).toBe(false)
     expect(readKeys.some(row => row.key.includes(':read:ip:'))).toBe(true)
-    const booked = await call('POST', `/api/public/calendar/scheduling/${link.slug}/book`, {
+    const blocked = await call('POST', `/api/public/calendar/scheduling/${link.slug}/book`, {
       startMs: bookedStart,
+      name: 'Dana',
+      email: 'dana@example.com',
+    })
+    expect(blocked.status).toBe(409)
+    const booked = await call('POST', `/api/public/calendar/scheduling/${link.slug}/book`, {
+      startMs: freeStart,
       name: 'Dana',
       email: 'dana@example.com',
     })
