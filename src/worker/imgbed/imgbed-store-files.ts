@@ -2,6 +2,7 @@
 import { categoryFor } from '@shared/imgbed/model'
 import type { ImgbedFile, ImgbedPart } from '@shared/imgbed/model'
 import { rowToFile } from './imgbed-store-support'
+export { getFileTags } from './imgbed-store-support'
 import type { FileRow, FileScope } from './imgbed-store-support'
 export interface InsertFileInput {
   id: string
@@ -146,11 +147,6 @@ export async function recordFileAccess(db: D1Database, id: string, views: number
   ).bind(id, views, bandwidthBytes, createdAt).run()
 }
 
-export async function getFileTags(db: D1Database, id: string): Promise<string[]> {
-  const { results } = await db.prepare('SELECT tag FROM imgbed_file_tags WHERE file_id = ?1 ORDER BY tag')
-    .bind(id).all<{ tag: string }>()
-  return results.map((row) => row.tag)
-}
 
 export async function setFileTags(db: D1Database, id: string, tags: string[]): Promise<void> {
   const now = Date.now()

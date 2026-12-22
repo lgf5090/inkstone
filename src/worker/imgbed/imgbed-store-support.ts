@@ -1,7 +1,6 @@
 /** Shared image bed rows, settings and lookup helpers. */
 import { IMGBED_SETTINGS_DEFAULTS, type ImgbedSettingsMap } from '@shared/imgbed/settings'
 import type { ImgbedFile, ImgbedPart } from '@shared/imgbed/model'
-import { getFileTags } from './imgbed-store-files'
 export interface FileScope {
   userId?: string
 }
@@ -208,4 +207,10 @@ export async function listFilesForBackup(
     : await db.prepare('SELECT * FROM imgbed_files ORDER BY created_at DESC, id DESC LIMIT ?1').bind(count).all<FileRow>()
   const tags = await tagsByFile(db, (rows.results ?? []).map((row) => row.id))
   return (rows.results ?? []).map((row) => rowToFile(row, tags.get(row.id) ?? []))
+}
+
+export async function getFileTags(db: D1Database, id: string): Promise<string[]> {
+  const { results } = await db.prepare('SELECT tag FROM imgbed_file_tags WHERE file_id = ?1 ORDER BY tag')
+    .bind(id).all<{ tag: string }>()
+  return results.map((row) => row.tag)
 }
