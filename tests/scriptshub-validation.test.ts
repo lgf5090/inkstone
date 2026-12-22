@@ -275,7 +275,7 @@ describe('ScriptsHub valid request compatibility', () => {
     const response = await post('/folders', { name: 'Ops', parentId: null, color: '#112233' })
     expect(response.status).toBe(201)
     expect(await response.json()).toEqual(folder)
-    expect(mocks.methods.createFolder).toHaveBeenCalledWith({ name: 'Ops', parentId: null, icon: undefined, color: '#112233' })
+    expect(mocks.methods.createFolder).toHaveBeenCalledWith({ name: 'Ops', parentId: null, color: '#112233' })
   })
 
   it('keeps snippet list defaults and numeric pagination', async () => {

@@ -90,12 +90,7 @@ scriptshubRoutes.get('/folders', async (c) => c.json({ folders: await store(c).l
 
 scriptshubRoutes.post('/folders', async (c) => {
   const input = await body(c, folderCreateSchema, JSON_BODY_LIMITS.small)
-  const folder = await store(c).createFolder({
-    name: input.name,
-    parentId: input.parentId ?? null,
-    icon: input.icon,
-    color: input.color,
-  })
+  const folder = await store(c).createFolder(input)
   return c.json(folder, 201)
 })
 
