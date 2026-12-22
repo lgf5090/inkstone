@@ -669,16 +669,33 @@ describe('calendar merge and delete semantics', () => {
     expect(shared?.calendarIds).toEqual([second.id])
   })
 
+  it('moves external scope onto the merge target', async () => {
+    const second = await store.createCalendar({ name: 'Second' })
+    const remote = await store.createEvent(eventInput({
+      title: 'Synced',
+      externalId: 'provider-event-1',
+      source: 'google',
+    }))
+
+    await store.deleteCalendar(calendar.id, { mode: 'merge', targetId: second.id })
+    const row = sqlite.prepare('SELECT external_scope FROM calendar_events WHERE id = ?').get(remote.id) as { external_scope: string }
+    expect(row.external_scope).toBe(second.id)
+  })
+
   it('deletes only the events the removed calendar alone held', async () => {
     const second = await store.createCalendar({ name: 'Second' })
     const onlyFirst = await store.createEvent(eventInput({ title: 'Only first' }))
     const both = await store.createEvent(eventInput({ title: 'Both', calendarIds: [calendar.id, second.id] }))
+    await store.snoozeEvent(onlyFirst.id, 5)
+    await store.snoozeEvent(both.id, 5)
 
     await store.deleteCalendar(calendar.id, { mode: 'delete' })
     expect(await store.getEvent(onlyFirst.id)).toBeNull()
     const shared = await store.getEvent(both.id)
     expect(shared?.calendarIds).toEqual([second.id])
     expect((await store.listCalendars())[0]?.isDefault).toBe(true)
+    expect(sqlite.prepare('SELECT event_id FROM calendar_reminder_snoozes').all())
+      .toEqual([{ event_id: both.id }])
   })
 })
 

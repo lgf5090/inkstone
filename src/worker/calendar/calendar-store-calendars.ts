@@ -314,6 +314,15 @@ export abstract class CalendarStoreCalendars extends CalendarStoreBase {
         ? 'AND EXISTS (SELECT 1 FROM calendar_calendars c WHERE c.user_id = ?1 AND c.id = ?2 AND c.rev = ?4)'
         : ''
       statements.push(this.db.prepare(
+        `UPDATE calendar_events
+            SET external_scope = ?3
+          WHERE user_id = ?1 AND external_id IS NOT NULL AND external_scope = ?2
+            AND id IN (
+              SELECT event_id FROM calendar_event_calendars
+               WHERE user_id = ?1 AND calendar_id = ?2 ${mergeGuard}
+            )`,
+      ).bind(this.userId, id, targetId, ...revisionValues))
+      statements.push(this.db.prepare(
         `INSERT OR IGNORE INTO calendar_event_calendars (user_id, event_id, calendar_id, position)
          SELECT user_id, event_id, ?3, position
            FROM calendar_event_calendars
@@ -361,6 +370,10 @@ export abstract class CalendarStoreCalendars extends CalendarStoreBase {
       ).bind(this.userId, id, ...revisionValues))
       statements.push(this.db.prepare(
         `DELETE FROM calendar_event_reminders
+          WHERE user_id = ?1 AND event_id IN (${doomedEvents})`,
+      ).bind(this.userId, id, ...revisionValues))
+      statements.push(this.db.prepare(
+        `DELETE FROM calendar_reminder_snoozes
           WHERE user_id = ?1 AND event_id IN (${doomedEvents})`,
       ).bind(this.userId, id, ...revisionValues))
       statements.push(this.db.prepare(
