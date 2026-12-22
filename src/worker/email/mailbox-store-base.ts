@@ -36,8 +36,8 @@ export abstract class MailboxStoreBase {
   abstract countThreadedEmails(folder: string): number;
   abstract findMatchingListIds(options: ListOptions, grouped: boolean, limit: number): EmailMatchResult;
   abstract findMatchingSearchIds(options: SearchOptions, limit: number): EmailMatchResult;
-  abstract getEmail(id: string): EmailRow | null;
-  abstract getThreadEmails(threadId: string, limit?: number): EmailRow[];
+  abstract getEmail(id: string, options?: { includeDeleted?: boolean }): EmailRow | null;
+  abstract getThreadEmails(threadId: string, limit?: number, options?: { includeDeleted?: boolean }): EmailRow[];
   abstract hasThread(threadId: string): boolean;
   abstract hasSenderHistory(address: string): boolean;
   abstract updateEmail(id: string, patch: { read?: boolean; starred?: boolean; important?: boolean; muted?: boolean; focused?: boolean }): EmailRow | null;

@@ -17,7 +17,7 @@ export async function updateEmailMessageAgent(
 ): Promise<EmailSummary> {
   const account = await resolveEmailAccount(env, userId, input.accountId)
   const mailbox = emailMailbox(env, account.id)
-  const current = await mailbox.getEmail(input.emailId)
+  const current = await mailbox.getEmail(input.emailId, { includeDeleted: input.restore === true })
   if (!current) throw new ApiError(404, 'email_message_not_found', 'Email not found')
   let changed = false
   if (input.read !== undefined || input.starred !== undefined || input.important !== undefined) {

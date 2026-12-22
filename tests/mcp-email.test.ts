@@ -259,6 +259,46 @@ describe('email tools answer under email scopes', () => {
     expect(refused).toMatchObject({ code: 'not_found', status: 404 })
   })
 
+  it('lists and reads trashed mail, keeps search clean, and reflects restore', async () => {
+    await switchPreferences({ email: true, write: true })
+    const messageId = newId()
+    seedMessage(messageId, 'inbox', { subject: 'Trash me', threadId: 'thread-trash-mcp' })
+    const trashed = await callTool(owner(EMAIL_WRITE), 'email_delete', {
+      account_id: ownerAccountId,
+      email_id: messageId,
+    })
+    expect(trashed.ok).toBe(true)
+
+    const listed = await callTool(owner(EMAIL_READ), 'email_list', { account_id: ownerAccountId, folder: 'trash' })
+    expect(listed.ok).toBe(true)
+    expect(listed.body as { emails: { id: string; deletedAt?: string }[] }).toMatchObject({
+      emails: [{ id: messageId, deletedAt: expect.any(String) }],
+    })
+    const inbox = await callTool(owner(EMAIL_READ), 'email_list', { account_id: ownerAccountId })
+    expect((inbox.body as { emails: { id: string }[] }).emails).toEqual([])
+
+    const read = await callTool(owner(EMAIL_READ), 'email_get', { account_id: ownerAccountId, email_id: messageId })
+    expect(read.ok).toBe(true)
+    expect(read.body).toMatchObject({ email: { id: messageId, deletedAt: expect.any(String) } })
+    const thread = await callTool(owner(EMAIL_READ), 'email_thread', {
+      account_id: ownerAccountId,
+      thread_id: 'thread-trash-mcp',
+    })
+    expect(thread.ok).toBe(true)
+    expect((thread.body as { messages: { id: string }[] }).messages.map((message) => message.id)).toEqual([messageId])
+
+    const searched = await callTool(owner(EMAIL_READ), 'email_search', {
+      account_id: ownerAccountId,
+      query: 'Trash me',
+    })
+    expect((searched.body as { emails: { id: string }[] }).emails).toEqual([])
+
+    expect(store.restoreEmail(messageId)).toBe(true)
+    const restored = await callTool(owner(EMAIL_READ), 'email_get', { account_id: ownerAccountId, email_id: messageId })
+    expect(restored.body).toMatchObject({ email: { id: messageId, folderId: 'inbox', deletedAt: null } })
+    expect(store.getEmail(messageId)?.folder_id).toBe('inbox')
+  })
+
   it('refuses a member even when the grant carries the scopes', async () => {
     await putMcpPreferences(env.DB, MEMBER, {
       writeEnabled: true,

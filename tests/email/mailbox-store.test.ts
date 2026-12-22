@@ -107,6 +107,24 @@ describe('mailbox store', () => {
     expect(store.countSearchResults({ dateStart: 1000, dateEnd: 2000 })).toBe(1)
   })
 
+  it('lists trash explicitly, reads deleted rows by id, and restores them to the source folder', () => {
+    store.createEmail('archive', message('m-trash', { threadId: 'thread-trash' }))
+    expect(store.trashEmail('m-trash')).toBe('archive')
+    expect(store.getEmails({ folder: 'trash' }).map((row) => row.id)).toEqual([])
+    expect(store.countEmails({ folder: 'trash' })).toBe(0)
+    expect(store.getEmails({ folder: 'trash', deletedOnly: true }).map((row) => row.id)).toEqual(['m-trash'])
+    expect(store.countEmails({ folder: 'trash', deletedOnly: true })).toBe(1)
+    expect(store.searchEmails({ folder: 'trash' })).toEqual([])
+    expect(store.getEmail('m-trash')).toBeNull()
+    expect(store.getEmail('m-trash', { includeDeleted: true })).toMatchObject({ id: 'm-trash', folder_id: 'trash' })
+    expect(store.getThreadEmails('thread-trash')).toEqual([])
+    expect(store.getThreadEmails('thread-trash', undefined, { includeDeleted: true }).map((row) => row.id))
+      .toEqual(['m-trash'])
+    expect(store.restoreEmail('m-trash')).toBe(true)
+    expect(store.getEmail('m-trash')).toMatchObject({ id: 'm-trash', folder_id: 'archive', deleted_at: null })
+    expect(store.getEmails({ folder: 'trash', deletedOnly: true })).toEqual([])
+  })
+
   it.each(['query', 'from', 'to', 'subject'] as const)(
     'truncates an over-long %s LIKE term instead of returning nothing',
     (field) => {

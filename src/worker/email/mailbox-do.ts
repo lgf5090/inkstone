@@ -94,8 +94,10 @@ export class EmailMailbox extends DurableObject<Env> {
   findMatchingSearchIds(options: SearchOptions, limit: number) {
     return this.store.findMatchingSearchIds(options, limit)
   }
-  getEmail(id: string) { return this.store.getEmail(id) }
-  getThreadEmails(threadId: string) { return this.store.getThreadEmails(threadId) }
+  getEmail(id: string, options: { includeDeleted?: boolean } = {}) { return this.store.getEmail(id, options) }
+  getThreadEmails(threadId: string, limit?: number, options: { includeDeleted?: boolean } = {}) {
+    return this.store.getThreadEmails(threadId, limit, options)
+  }
   hasThread(threadId: string) { return this.store.hasThread(threadId) }
   hasSenderHistory(address: string) { return this.store.hasSenderHistory(address) }
   updateEmail(id: string, patch: { read?: boolean; starred?: boolean; important?: boolean; muted?: boolean; focused?: boolean }) {

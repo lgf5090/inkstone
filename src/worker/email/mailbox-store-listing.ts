@@ -17,7 +17,7 @@ export abstract class MailboxStoreListing extends MailboxStoreFolders {
     const limit = Math.min(Math.max(Math.trunc(options.limit ?? EMAIL_PAGE_SIZE), 1), EMAIL_MAX_PAGE_SIZE)
     const sortColumn = SORT_COLUMNS[options.sortColumn ?? 'date'] ?? 'date'
     const direction = options.sortDirection === 'ASC' ? 'ASC' : 'DESC'
-    const clauses = ['deleted_at IS NULL']
+    const clauses = [options.deletedOnly ? 'deleted_at IS NOT NULL' : options.includeDeleted ? '1 = 1' : 'deleted_at IS NULL']
     const bindings: unknown[] = []
     pushSnoozeFilter(clauses, bindings, options.snoozed)
     if (options.folder) {
@@ -44,7 +44,7 @@ export abstract class MailboxStoreListing extends MailboxStoreFolders {
   }
 
   countEmails(options: ListOptions = {}): number {
-    const clauses = ['deleted_at IS NULL']
+    const clauses = [options.deletedOnly ? 'deleted_at IS NOT NULL' : options.includeDeleted ? '1 = 1' : 'deleted_at IS NULL']
     const bindings: unknown[] = []
     pushSnoozeFilter(clauses, bindings, options.snoozed)
     if (options.folder) {
@@ -261,16 +261,19 @@ export abstract class MailboxStoreListing extends MailboxStoreFolders {
     return Number(row?.total ?? 0)
   }
 
-  getEmail(id: string): EmailRow | null {
-    return this.one<EmailRow>(`SELECT * FROM email_messages WHERE id = ?1 AND deleted_at IS NULL`, id)
+  getEmail(id: string, options: { includeDeleted?: boolean } = {}): EmailRow | null {
+    return options.includeDeleted
+      ? this.one<EmailRow>(`SELECT * FROM email_messages WHERE id = ?1`, id)
+      : this.one<EmailRow>(`SELECT * FROM email_messages WHERE id = ?1 AND deleted_at IS NULL`, id)
   }
 
-  getThreadEmails(threadId: string, limit = EMAIL_THREAD_MAX_MESSAGES): EmailRow[] {
+  getThreadEmails(threadId: string, limit = EMAIL_THREAD_MAX_MESSAGES, options: { includeDeleted?: boolean } = {}): EmailRow[] {
     const capped = Math.max(1, Math.min(Math.trunc(limit) || EMAIL_THREAD_MAX_MESSAGES, EMAIL_MAX_PAGE_SIZE * 2))
+    const deletedClause = options.includeDeleted ? '' : ' AND deleted_at IS NULL'
     return this.rows<EmailRow>(
       `SELECT * FROM (
          SELECT * FROM email_messages
-          WHERE thread_id = ?1 AND deleted_at IS NULL
+          WHERE thread_id = ?1${deletedClause}
           ORDER BY date DESC, id DESC LIMIT ?2
        ) ORDER BY date ASC, id ASC`,
       threadId,

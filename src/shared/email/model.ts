@@ -441,6 +441,8 @@ export interface EmailSummary {
   hasAttachment?: boolean
   snippet?: string | null
   deliveryStatus?: EmailDeliveryStatus | null
+  /** Set when the message is parked in Trash. */
+  deletedAt?: string | null
 }
 
 export interface EmailMessage extends EmailSummary {
@@ -455,7 +457,6 @@ export interface EmailMessage extends EmailSummary {
   attachments: EmailAttachment[]
   deliveryError?: string | null
   attachmentsSkipped?: boolean
-  deletedAt?: string | null
 }
 
 export interface EmailListResponse {
