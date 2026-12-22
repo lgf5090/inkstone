@@ -1,45 +1,7 @@
-/**
- * The page's answer to a template's note, folder and library-template calls.
- *
- * This is the half of the host that touches real data: a `HostCall` arrives, one small function per method
- * resolves its path against the run's own index, asks the app's data layer for the work, and hands back
- * either a plain value or one code from `../errors.ts`. Three of the methods are not data at all and are
- * answered here through seams the page injects: `note.renderInclude` starts a nested run (the support for
- * that is `./nested-render.ts`), `note.open` shows a note in the editor, and `cursor.append` writes into the
- * CodeMirror view on screen — both editor ones go through the {@link PageHostDeps.editor} port so this file
- * never imports the editor and stays testable without one. What it deliberately is not: a dialog (the prompt
- * and suggester methods belong to the page's prompt host) or a proxy (the `web.*` methods belong to whoever
- * holds the reader's web setting, which is a setting and therefore a page-side fact). Those names are
- * answered by {@link deferred} — one labelled boundary, no fake.
- *
- * Three rules this file holds itself to, because each is the way a template host goes wrong:
- *
- * - **the capability is re-checked on every call.** `../worker/protocol.ts` gates the same table before a
- *   message is posted, and that gate is not a licence for this side: the run's profile is decided by the
- *   page, the reader's settings live on the page, and a host that skips its own check is a host whose
- *   safety depends on its caller. A call that arrives without a right is refused here, whatever reached it.
- * - **a path is validated before it is resolved, and never repaired.** `validateNotePath` owns the reasons
- *   a path cannot name a place in this tree; anything it refuses becomes `path-invalid` and no read, write
- *   or create is attempted with it. A traversal that was *normalised away* instead of refused would file
- *   the reader's note somewhere they never pointed at.
- * - **failures carry a code and a measurement, never a sentence.** The reader's interface may be Chinese,
- *   so `detail` is a path, a name, an argument position or a limit — and the one place an English message
- *   could leak in (an exception thrown by a store function) becomes the method's name plus a log line for
- *   the developer.
- *
- * How the run's context reaches this side is the one thing the frozen contract left open: `HostCall`
- * carries a `runId` and nothing else, and `renderTemplate` does not notify the host. So the page registers
- * the context it starts a run with (`beginRun`) and releases it when the outcome arrives (`endRun`), and a
- * call naming a run that was never registered is refused rather than answered under somebody else's
- * rights. The index the calls resolve against is built lazily, on the first lookup a run actually makes, and
- * then taken from the page's index cache (`./note-index-cache.ts`) rather than rebuilt per run when the page
- * has given this host one: building it is linear in the library's rows, which is a price a batch of templates
- * should pay once and not once per note it writes.
- */
 import type { Folder, Note, NoteTemplate } from '@shared/types'
 import { LIMITS } from '@shared/constants'
-import { folderIndexEntry, noteIndexEntry, templatesFolderEntry, virtualBasename, virtualNoteName, TEMPLATES_FOLDER_ID, TEMPLATES_FOLDER_NAME } from '../context/file-wrapper'
-import { stripMarkdownExtension, type NoteIndex } from '../context/note-index'
+import { folderIndexEntry, noteIndexEntry, templatesFolderEntry, virtualBasename, TEMPLATES_FOLDER_ID, TEMPLATES_FOLDER_NAME } from '../context/file-wrapper'
+import { type NoteIndex } from '../context/note-index'
 import { folderPathsOf, noteIndexFor } from '../context/snapshot'
 import { createTemplateRunId } from '../run-id'
 import { compileTemplate } from '../engine/program'
@@ -49,42 +11,28 @@ import { isTemplaterErrorCode, type TemplaterErrorCode } from '../errors'
 import { runIndexRows, runProjectionIds, type NoteIndexCache } from './note-index-cache'
 import { buildChildContext, NestedRunRegistry, parseRenderIncludeRequest, sliceIncludeSubpath } from './nested-render'
 import { validateNotePath } from './write'
+import { deferred, pathAt, stringAt, asRecord, argChars, parentOf, titleOf, joinParent, folderPathIndex, applied, succeed, fail } from './page-host-helpers'
+export * from './page-host-helpers'
 
-/** What the page's answer carries when the call succeeded. */
-type Success = { ok: true; value: unknown }
-/** What it carries when the call did not: a code the interface translates, and a measurement. */
-type Refusal = { ok: false; code: TemplaterErrorCode; detail: string }
-type Outcome = Success | Refusal
+export type Success = { ok: true; value: unknown }
 
-/** Why a write did not happen, as the data layer reports it. `failed` is the app's own refusal, not the template's. */
+export type Refusal = { ok: false; code: TemplaterErrorCode; detail: string }
+
+export type Outcome = Success | Refusal
+
 export type PageHostFailure = 'not-found' | 'conflict' | 'failed'
+
 export type PageHostWrite = { ok: true; note: Note } | { ok: false; reason: PageHostFailure }
 
-/** What `notes.update` may change: a title, a folder, or the pair a move needs. */
 export interface PageHostChanges {
   title?: string
   folderId?: string | null
 }
 
-/**
- * The outcome of one nested render, as the door in `../index.ts` reports it.
- *
- * Structurally `TemplaterRunOutcome`; spelled again because that name lives in the worker half and this
- * file may not import it — the wiring hands `renderTemplate` itself to the port below, and if the two
- * shapes ever drift, the assignment stops compiling rather than guessing.
- */
 export type NestedRenderOutcome =
   | { ok: true; output: string; durationMs: number }
   | { ok: false; code: string; detail: string }
 
-/**
- * The seams this module reads and writes through.
- *
- * Every one of them has a real implementation in `./store-port.ts`; they are named here rather than
- * imported because the alternative is a host that can only be tested against a browser, a server and an
- * IndexedDB cache at once. The shapes are the app's own rows (`Note`, `Folder`, `NoteTemplate`) so a fake
- * cannot drift into a shape the product never returns.
- */
 export interface PageHostDeps {
   notes: {
     /** The note with its body, or `null` when nothing readable carries that id. */
@@ -149,15 +97,6 @@ export interface PageHostDeps {
   indexCache?: NoteIndexCache
 }
 
-/**
- * The methods this module answers; every other name on the allowlist goes to {@link deferred}.
- *
- * `folder.list` and `template.read` are answered inside the worker today, from the snapshot the run arrived
- * with (`worker/protocol.ts`'s `methodIsSnapshotLocal`), so a run started through `renderTemplate` never
- * posts them here. They are implemented anyway: they are on the frozen list, the page holds the live folder
- * tree and the library where the snapshot holds a copy, and a host that left a named method unanswered
- * would answer it with `not-supported` to any caller that is not the worker.
- */
 export const OWNED_METHODS: readonly HostMethod[] = [
   'note.read',
   'note.write',
@@ -174,7 +113,6 @@ export const OWNED_METHODS: readonly HostMethod[] = [
   'cursor.append',
 ]
 
-/** One run the page is answering for: its context, and the writes this run has already made. */
 interface LiveRun {
   context: TemplateRunContext
   /** The index this run resolves through: asked for on the first lookup, then kept for the rest of the run. */
@@ -194,12 +132,10 @@ interface LiveRun {
   createdFolders: Map<string, string>
 }
 
-/** Where a note that is about to be created is going to live, as the tree answers it. */
 export type CreateTarget =
   | { ok: true; title: string; folderId: string | null }
   | { ok: false; code: TemplaterErrorCode; detail: string }
 
-/** A callable host: `configureTemplater` takes it as its `onHostCall` directly. */
 export interface PageHost {
   (call: HostCall): Promise<HostResult>
   /** Record the context one run started with, before posting its program. */
@@ -226,23 +162,8 @@ export interface PageHost {
   createTarget: (context: TemplateRunContext, path: string) => Promise<CreateTarget>
 }
 
-/**
- * How many runs the page may hold contexts for at once.
- *
- * A registered run keeps its context, and a rebuilt index over a large vault is the expensive half of that.
- * The page is supposed to release each run when its outcome arrives; a batch that started more runs than
- * this without releasing any is a page that has lost an `endRun`, and the alternative to a bound is holding
- * every one of them until the tab is closed. The oldest registration goes, and its next call is refused
- * loudly rather than answered under a context nobody meant to keep.
- */
 export const MAX_TRACKED_RUNS = 32
 
-/**
- * Which names the frozen allowlist carries, taken from the contract rather than from the worker's copy.
- *
- * `protocol.ts` forbids the two halves importing each other's modules; `HOST_METHODS` is the list both
- * sides may read, so membership is tested against it here.
- */
 function asHostMethod(value: unknown): HostMethod | null {
   return typeof value === 'string' && (HOST_METHODS as readonly string[]).includes(value)
     ? value as HostMethod
@@ -738,122 +659,4 @@ export function createPageHost(deps: PageHostDeps): PageHost {
   }
 
   return Object.assign(onHostCall, { beginRun, endRun, liveRuns: () => runs.size, createTarget })
-}
-
-/**
- * The one door for the host methods this card does not cover.
- *
- * Answered rather than thrown, with the method's own name as the measurement: `not-supported` is the
- * honest state of a capability the page has not been wired to yet, and a template holding the token can be
- * told which one. `extra` is only ever a machine-readable tag naming the shape of the refusal, never prose.
- */
-function deferred(method: HostMethod, extra?: string): Refusal {
-  return fail('not-supported', extra === undefined ? method : `${method}:${extra}`)
-}
-
-/** A path argument, normalised and validated, or the refusal that names its position. */
-function pathAt(args: unknown[], index: number): { ok: true; value: string } | { ok: false; failure: Refusal } {
-  const value = args[index]
-  if (typeof value !== 'string') return { ok: false, failure: fail('path-invalid', `arg:${index}:type`) }
-  if (value.trim() === '') return { ok: false, failure: fail('path-invalid', `arg:${index}:empty`) }
-  const checked = validateNotePath(value)
-  if (!checked.ok) return { ok: false, failure: fail('path-invalid', checked.reason) }
-  return { ok: true, value: checked.path }
-}
-
-/** A string argument that is not a path — a body, a new name, or a template name. */
-function stringAt(args: unknown[], index: number, method: HostMethod): { ok: true; value: string } | { ok: false; failure: Refusal } {
-  const value = args[index]
-  if (typeof value !== 'string') return { ok: false, failure: fail('render-failed', `${method}:arg:${index}:type`) }
-  return { ok: true, value }
-}
-
-/** A plain object argument, read without trusting it: an array is not a record here either. */
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null
-}
-
-/**
- * How deep one argument's object nesting is walked while measuring it.
- *
- * The arguments cross a structured clone, which carries a cycle rather than flattening it, so measuring is
- * bounded by depth and not by hope: anything past this is reported as too large for the budget, which is
- * the same answer the worker gives for a value it cannot put on the wire. No template needs an argument
- * nested like this, and one that has it is not asking to write a note.
- */
-const MAX_ARG_NESTING = 8
-
-/** How much the string halves of one call's arguments weigh, measured the way the worker measures them. */
-function argChars(args: unknown[], depth = 0): number {
-  let total = 0
-  for (const arg of args) {
-    if (typeof arg === 'string') total += arg.length
-    else if (arg !== null && typeof arg === 'object') {
-      if (depth >= MAX_ARG_NESTING) return Number.POSITIVE_INFINITY
-      total += argChars(Object.values(arg), depth + 1)
-    }
-  }
-  return total
-}
-
-/** The folder half of a virtual path, or `''` for a note at the root. */
-function parentOf(path: string): string {
-  const cut = path.lastIndexOf('/')
-  return cut === -1 ? '' : path.slice(0, cut)
-}
-
-/** The title a note at that path carries: the last segment, extension dropped. */
-function titleOf(path: string): string | null {
-  const title = stripMarkdownExtension(lastSegment(path))
-  if (title.length === 0) return null
-  // The app cuts a longer title to its own ceiling, and the note would not be where the path said.
-  // Refusing is the honest answer, and `LIMITS` is the number the store applies, read rather than repeated.
-  return title.length > LIMITS.titleMaxLength ? null : title
-}
-
-function lastSegment(path: string): string {
-  const cut = path.lastIndexOf('/')
-  return cut === -1 ? path : path.slice(cut + 1)
-}
-
-/** The path a renamed note takes, inside the folder it is already in. */
-function joinParent(fromPath: string, name: string): string {
-  const parent = parentOf(fromPath)
-  const next = virtualNoteName(name)
-  return parent ? `${parent}/${next}` : next
-}
-
-/** Every folder's first path wins: two rows at one path is the ambiguity `note-index.ts` reports. */
-function folderPathIndex(folders: Folder[]): Map<string, string> {
-  const paths = folderPathsOf(folders)
-  const byPath = new Map<string, string>()
-  for (const folder of folders) {
-    const path = paths.get(folder.id)
-    if (path !== undefined && !byPath.has(path)) byPath.set(path, folder.id)
-  }
-  return byPath
-}
-
-/**
- * The data layer's outcome, turned into the answer a template sees.
- *
- * `action` names the operation in the one case that has no code of its own — the app refused, for a reason
- * the store reported to the reader rather than to this host — so the detail says which write stopped
- * instead of leaving a path on its own.
- */
-function applied(result: PageHostWrite, action: 'write' | 'create' | 'update' | 'delete', path: string): Outcome {
-  if (result.ok) return succeed(noteIndexEntry(result.note, path))
-  if (result.reason === 'not-found') return fail('note-not-found', path)
-  if (result.reason === 'conflict') return fail('note-conflict', path)
-  return fail('render-failed', `${action}:${path}`)
-}
-
-function succeed(value: unknown): Success {
-  return { ok: true, value }
-}
-
-function fail(code: TemplaterErrorCode, detail: string): Refusal {
-  return { ok: false, code, detail }
 }
