@@ -38,21 +38,21 @@ import { KanbanView, TableView, GalleryView, CalendarView, ListView, TimelineVie
 interface BoardViewsProps {
   bundle: ProjectBoardBundle
   canEdit: boolean
-  onDeleteCard: (id: string) => void
-  onCreateView: (type: ProjectViewType) => void
   onOpenCard: (id: string) => void
-  onPatchView: (viewId: string, patch: ProjectViewPatch) => Promise<void>
-  onDeleteView: (id: string) => void
-  onDuplicateView: (id: string) => void
-  onActiveViewChange: (id: string) => void
-  onPatchCard: (id: string, patch: Record<string, unknown>) => Promise<void>
+  onDeleteCard?: (id: string) => void
+  onCreateView?: (type: ProjectViewType) => void
+  onPatchView?: (viewId: string, patch: ProjectViewPatch) => Promise<void>
+  onDeleteView?: (id: string) => void
+  onDuplicateView?: (id: string) => void
+  onActiveViewChange?: (id: string) => void
+  onPatchCard?: (id: string, patch: Record<string, unknown>) => Promise<void>
   onPatchCardsBatch?: (patches: { id: string, patch: Record<string, unknown> }[]) => Promise<void>
   onDragCards?: (patches: { id: string, patch: Record<string, unknown> }[], cardOrder: string[]) => Promise<void>
-  onAddGroupOption: (propertyId: string, value: string) => Promise<void>
-  onRenameGroupOption: (propertyId: string, optionId: string, value: string) => Promise<void>
-  onSetGroupOptionColor: (propertyId: string, optionId: string, color: string) => Promise<void>
-  onCardCreated: (card: ProjectCard) => void
-  onRefresh: () => Promise<void>
+  onAddGroupOption?: (propertyId: string, value: string) => Promise<void>
+  onRenameGroupOption?: (propertyId: string, optionId: string, value: string) => Promise<void>
+  onSetGroupOptionColor?: (propertyId: string, optionId: string, color: string) => Promise<void>
+  onCardCreated?: (card: ProjectCard) => void
+  onRefresh?: () => Promise<void>
   /** A public reader has no session: the member-only reads and exports would answer 401, so they are not offered. */
   publicView?: boolean
   embedded?: boolean
@@ -79,10 +79,25 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
       .catch(() => { /* best-effort: the local last view keeps working offline */ })
     return () => controller.abort()
   }, [bundle.board.id, publicView])
+  const refresh = useEvent(async (): Promise<void> => { await onRefresh?.() })
+  const patchCard = useEvent(async (id: string, patch: Record<string, unknown>): Promise<void> => {
+    if (onPatchCard) await onPatchCard(id, patch)
+  })
+  const deleteCard = useEvent((id: string): void => { onDeleteCard?.(id) })
+  const addGroupOption = useEvent(async (propertyId: string, value: string): Promise<void> => {
+    if (onAddGroupOption) await onAddGroupOption(propertyId, value)
+  })
+  const renameGroupOption = useEvent(async (propertyId: string, optionId: string, value: string): Promise<void> => {
+    if (onRenameGroupOption) await onRenameGroupOption(propertyId, optionId, value)
+  })
+  const setGroupOptionColor = useEvent(async (propertyId: string, optionId: string, color: string): Promise<void> => {
+    if (onSetGroupOptionColor) await onSetGroupOptionColor(propertyId, optionId, color)
+  })
   const selectView = (id: string): void => {
     userPickedView.current = true
     setActiveId(id)
     writeLastViewId(bundle.board.id, id)
+    document.getElementById(`project-view-tab-${id}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     if (publicView) return
     defaultViewQueue.current = defaultViewQueue.current
       .then(() => saveBoardDefaultView(bundle.board.id, id))
@@ -151,6 +166,7 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
   const personalFields = publicView ? undefined : storedPersonalFields
   const fields = useMemo(() => ({ ...(active?.fields ?? emptyProjectViewFields()), ...personalFields }), [active?.fields, personalFields])
   const effectiveView = active ? { ...active, fields } : null
+  const hasPersonalFields = Boolean(personalFields && Object.keys(personalFields).length > 0)
   const viewType = active?.viewType ?? 'table'
 
   // Only the two dependency-drawing views read links, and a saved dependency must refresh with the
@@ -168,12 +184,14 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
       .catch(() => { if (!controller.signal.aborted) setLinksStatus('error') })
     return () => controller.abort()
   }, [bundle.board.id, bundle.cursor, publicView, viewType, linksAttempt])
-  useEffect(() => { onActiveViewChange(active?.id ?? '') }, [active?.id, onActiveViewChange])
+  useEffect(() => { onActiveViewChange?.(active?.id ?? '') }, [active?.id, onActiveViewChange])
 
   const viewPatchQueue = useRef<Promise<void>>(Promise.resolve())
   const enqueueViewPatch = useEvent((viewId: string, patch: ProjectViewPatch): Promise<boolean> => {
+    const patchView = onPatchView
+    if (!patchView) return Promise.resolve(false)
     const task = viewPatchQueue.current
-      .then(() => onPatchView(viewId, patch))
+      .then(() => patchView(viewId, patch))
       .then(() => true)
       .catch((error: unknown) => {
         useUi.getState().toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })
@@ -278,7 +296,7 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
   const descriptionFor = useCallback((cardId: string): string => descriptionByCard.get(cardId) ?? '', [descriptionByCard])
   const patchCardsValues = useEvent(async (ids: readonly string[], values: Record<string, string | null>): Promise<void> => {
     await batchPatchProjectBoard(bundle.board.id, { cards: ids.map((id) => ({ id, patch: { values } })) })
-    await onRefresh()
+    await refresh()
   })
   const dragCards = useEvent(async (patches: { id: string, patch: Record<string, unknown> }[], cardOrder: string[]): Promise<void> => {
     if (!active) return
@@ -291,7 +309,7 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
         cards: patches,
         views: [{ id: active.id, patch: { fields: { cardOrder } } }],
       })
-      await onRefresh()
+      await refresh()
     } catch (error) {
       useUi.getState().toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })
     }
@@ -316,21 +334,23 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
       await onPatchCardsBatch(patches)
       return
     }
-    await onPatchCard(patches[0]!.id, patches[0]!.patch)
-    for (const entry of patches.slice(1)) await onPatchCard(entry.id, entry.patch)
+    await patchCard(patches[0]!.id, patches[0]!.patch)
+    for (const entry of patches.slice(1)) await patchCard(entry.id, entry.patch)
   })
 
   const handleAddSubtask = useEvent(async (parentCardId: string): Promise<void> => {
     const name = await prompt({ title: t('project.card.add_subtask'), confirmLabel: t('project.card.add_subtask') })
     if (name === null || !name.trim()) return
     const card = await createProjectCard(bundle.board.id, { title: name.trim(), parentId: parentCardId })
-    onCardCreated(card)
+    if (onCardCreated) onCardCreated(card)
+    else await refresh()
   })
 
   const addCardInColumn = useEvent(async (title: string, optionId: string): Promise<void> => {
     const values = fields.groupById && optionId ? { [fields.groupById]: optionId } : {}
     const card = await createProjectCard(bundle.board.id, { title, values })
-    onCardCreated(card)
+    if (onCardCreated) onCardCreated(card)
+    else await refresh()
   })
 
   const handleCopyLink = useEvent(async (cardId: string): Promise<void> => {
@@ -353,18 +373,18 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
     starred: starredCards.includes(card.id),
     pinned: pinnedCards.includes(card.id),
     onOpen: onOpenCard,
-    onPatchCard,
+    onPatchCard: patchCard,
     onAddSubtask: handleAddSubtask,
-    onDuplicate: (id) => { void duplicateProjectCard(id).then(onRefresh) },
+    onDuplicate: (id) => { void duplicateProjectCard(id).then(() => refresh()) },
     onCopyLink: (id) => { void handleCopyLink(id) },
-    onDelete: onDeleteCard,
+    onDelete: deleteCard,
     onToggleDone: toggleCardDone,
     onToggleStar: (id) => toggleCardFlag('star', id),
     onTogglePin: (id) => toggleCardFlag('pin', id),
     moveTargets: boards.filter((board) => board.id !== bundle.board.id && (board.role === 'editor' || board.role === 'admin')).map((board) => ({ id: board.id, title: board.title })),
     onMove: (id, targetBoardId) => {
       void moveProjectCard(id, targetBoardId)
-        .then(() => { useUi.getState().toast({ title: t('project.card.moved') }); onRefresh() })
+        .then(() => { useUi.getState().toast({ title: t('project.card.moved') }); void refresh() })
         .catch((reason: unknown) => { useUi.getState().toast({ title: reason instanceof Error ? reason.message : String(reason), tone: 'danger' }) })
     },
   }))
@@ -398,7 +418,7 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
     try {
       await action()
       setSelected([])
-      await onRefresh()
+      await refresh()
       return true
     } catch (reason) {
       useUi.getState().toast({ title: reason instanceof Error ? reason.message : String(reason), tone: 'danger' })
@@ -462,9 +482,9 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
   })
   const viewMenu: MenuItem[] = active ? [
     { id: 'rename', label: t('project.view.rename'), icon: <Pencil size={15} />, disabled: !canEdit, onSelect: renameView },
-    { id: 'duplicate', label: t('project.view.duplicate'), icon: <Copy size={15} />, disabled: !canEdit, onSelect: () => onDuplicateView(active.id) },
-    { id: 'delete', label: t('project.view.delete'), icon: <Trash2 size={15} />, tone: 'danger', disabled: !canEdit || bundle.views.length <= 1, onSelect: () => onDeleteView(active.id) },
-    ...(personalFields && Object.keys(personalFields).length > 0 ? [{ id: 'reset-personal', label: t('project.view.reset_personal'), icon: <RotateCcw size={15} />, separatorBefore: true, onSelect: resetPersonalFields }] : []),
+    { id: 'duplicate', label: t('project.view.duplicate'), icon: <Copy size={15} />, disabled: !canEdit || !onDuplicateView, onSelect: () => onDuplicateView?.(active.id) },
+    { id: 'delete', label: t('project.view.delete'), icon: <Trash2 size={15} />, tone: 'danger', disabled: !canEdit || bundle.views.length <= 1 || !onDeleteView, onSelect: () => onDeleteView?.(active.id) },
+    ...(hasPersonalFields ? [{ id: 'reset-personal', label: t('project.view.reset_personal'), icon: <RotateCcw size={15} />, separatorBefore: true, onSelect: resetPersonalFields }] : []),
     ...(fields.cardOrder.length > 0 ? [{ id: 'reset-order', label: t('project.view.reset_order'), icon: <RotateCcw size={15} />, disabled: !canEdit, onSelect: () => { if (active) void enqueueViewPatch(active.id, { fields: { cardOrder: [] } }) } }] : []),
     { id: 'export-csv', label: t('project.view.export_csv'), icon: <Download size={15} />, separatorBefore: true, onSelect: () => { window.open(projectBoardExportUrl(bundle.board.id, 'csv'), '_blank') } },
     { id: 'export-archive', label: t('project.view.export_archive'), icon: <Download size={15} />, onSelect: () => { window.open(projectBoardExportUrl(bundle.board.id, 'archive'), '_blank') } },
@@ -480,15 +500,15 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
     selected,
     onSelectClick: selectClick,
     onOpenCard,
-    onDeleteCard,
-    onPatchCard,
+    onDeleteCard: deleteCard,
+    onPatchCard: patchCard,
     onPatchCards: patchCardsValues,
     onDragCards: dragCards,
     onPatchFields: patchFields,
     onAddCard: addCardInColumn,
-    onAddGroupOption,
-    onRenameGroupOption,
-    onSetGroupOptionColor,
+    onAddGroupOption: addGroupOption,
+    onRenameGroupOption: renameGroupOption,
+    onSetGroupOptionColor: setGroupOptionColor,
     onCardContextMenu,
     onToggleCardDone: toggleCardDone,
     onAddSubtask: handleAddSubtask,
@@ -521,8 +541,8 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
             canEdit={canEdit}
             canPersonalize={!publicView}
             onOpenCard={onOpenCard}
-            onPatchCard={onPatchCard}
-            onRefresh={onRefresh}
+            onPatchCard={patchCard}
+            onRefresh={refresh}
             descriptionFor={descriptionFor}
             subtasksByParent={subtasksByParent}
           />
@@ -530,11 +550,11 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
       case 'timeline':
         return <TimelineView cards={cards} properties={bundle.properties} links={links} fields={fields} subtasksByParent={subtasksByParent} canEdit={canEdit} onOpenCard={onOpenCard} onPatchFields={patchFields} />
       case 'gantt':
-        return <GanttView cards={cards} boardId={bundle.board.id} properties={bundle.properties} links={links} fields={fields} subtasksByParent={subtasksByParent} canEdit={canEdit} canPersonalize={!publicView} onOpenCard={onOpenCard} onPatchCard={onPatchCard} onPatchFields={patchFields} onRefresh={onRefresh} />
+        return <GanttView cards={cards} boardId={bundle.board.id} properties={bundle.properties} links={links} fields={fields} subtasksByParent={subtasksByParent} canEdit={canEdit} canPersonalize={!publicView} onOpenCard={onOpenCard} onPatchCard={patchCard} onPatchFields={patchFields} onRefresh={refresh} />
       case 'gallery':
         return <GalleryView cards={cards} properties={bundle.properties} chipProperties={columns} fields={fields} badgesFor={badgesFor} coverFor={coverFor} canEdit={canEdit} canPersonalize={!publicView} onOpenCard={onOpenCard} onCardContextMenu={onCardContextMenu} onPatchFields={patchFields} onAddCard={addCardInColumn} />
       case 'list':
-        return <ListView cards={cards} properties={bundle.properties} fields={fields} canEdit={canEdit} canMarkDone={projectCanMarkDone(bundle.properties)} badgesFor={badgesFor} onOpenCard={onOpenCard} onCardContextMenu={onCardContextMenu} onAddSubtask={handleAddSubtask} onToggleCardDone={toggleCardDone} onDeleteCard={onDeleteCard} onPatchCard={onPatchCard} onPatchFields={patchFields} onDragCards={dragCards} onAddCard={addCardInColumn} />
+        return <ListView cards={cards} properties={bundle.properties} fields={fields} canEdit={canEdit} canMarkDone={projectCanMarkDone(bundle.properties)} badgesFor={badgesFor} onOpenCard={onOpenCard} onCardContextMenu={onCardContextMenu} onAddSubtask={handleAddSubtask} onToggleCardDone={toggleCardDone} onDeleteCard={deleteCard} onPatchCard={patchCard} onPatchFields={patchFields} onDragCards={dragCards} onAddCard={addCardInColumn} />
       case 'board':
         return fields.swimlaneBy
           ? <Swimlanes cards={cards} properties={bundle.properties} fields={fields} kanbanProps={kanbanProps} />
@@ -553,8 +573,8 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
             subtasksByParent={subtasksByParent}
             badgesFor={badgesFor}
             onSelectClick={selectClick}
-            onDeleteCard={onDeleteCard}
-            onPatchCard={onPatchCard}
+            onDeleteCard={deleteCard}
+            onPatchCard={patchCard}
             onPatchFields={patchFields}
             onAddCard={addCardInColumn}
             onCardContextMenu={onCardContextMenu}
@@ -593,7 +613,7 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
               role="tab"
               id={`project-view-tab-${view.id}`}
               aria-selected={active?.id === view.id}
-              aria-controls={active?.id === view.id ? `project-view-panel-${view.id}` : undefined}
+              aria-controls="project-view-panel"
               tabIndex={active?.id === view.id ? 0 : -1}
               className={`shrink-0 whitespace-nowrap rounded-[var(--r-sm)] px-2 py-1 text-[length:var(--text-12)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${active?.id === view.id ? 'bg-[var(--bg-hover)] font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'}`}
               onClick={() => selectView(view.id)}
@@ -607,7 +627,7 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
         })}
         {canEdit && (
           <>
-            <IconButton ref={addAnchor} label={t('project.view.add')} size="sm" onClick={() => setAddOpen(true)}>
+            <IconButton ref={addAnchor} label={t('project.view.add')} size="sm" disabled={!onCreateView} onClick={() => setAddOpen(true)}>
               <Plus size={15} />
             </IconButton>
             <Menu
@@ -619,7 +639,7 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
                 id: type,
                 label: t(VIEW_LABEL[type]!),
                 icon: (() => { const Icon = VIEW_ICON[type] ?? Table; return <Icon size={14} /> })(),
-                onSelect: () => onCreateView(type),
+                onSelect: () => onCreateView?.(type),
               }))}
             />
           </>
@@ -635,9 +655,9 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
       </div>
       )}
       {active && !embedded && (
-        <div ref={searchRef} className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] px-3 py-1.5">
+        <div ref={searchRef} className="grid shrink-0 grid-cols-2 items-center gap-2 border-b border-[var(--border-subtle)] px-3 py-1.5 sm:flex sm:flex-wrap">
           <Input
-            className="w-44 min-w-0"
+            className="col-span-2 w-full min-w-0 sm:col-auto sm:w-44"
             value={search}
             placeholder={t('project.view.search')}
             aria-label={t('project.view.search')}
@@ -645,7 +665,7 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
           />
           {showsDateDisplay && (
             <SelectMenu
-              className="w-40"
+              className="w-full sm:w-40"
               size="sm"
               value={fields.dateDisplayPropertyId ?? ''}
               label={t('project.view.display_by')}
@@ -656,7 +676,7 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
           )}
           {showsGroupBy && (
             <SelectMenu
-              className="w-40"
+              className="w-full sm:w-40"
               size="sm"
               value={fields.groupById ?? ''}
               label={t('project.view.group_by')}
@@ -679,7 +699,7 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
           )}
           {viewType === 'board' && (
             <SelectMenu
-              className="w-36"
+              className="w-full sm:w-36"
               size="sm"
               value={fields.swimlaneBy ?? ''}
               label={t('project.view.swimlane')}
@@ -688,9 +708,9 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
               options={[{ value: '', label: t('project.view.swimlane') }, ...groupable.map((property) => ({ value: property.id, label: property.name }))]}
             />
           )}
-          <span className="ml-auto flex items-center gap-1">
+          <span className="col-span-2 flex flex-wrap items-center gap-1 sm:ml-auto">
             <SelectMenu
-              className="w-28"
+              className="w-full sm:w-28"
               size="sm"
               value={density}
               label={t('project.view.density')}
@@ -755,7 +775,7 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
           <div
             className="flex min-h-0 flex-1 flex-col"
             role="tabpanel"
-            id={active ? `project-view-panel-${active.id}` : undefined}
+            id="project-view-panel"
             aria-labelledby={active ? `project-view-tab-${active.id}` : undefined}
           >
             <ProjectPeopleProvider people={bundle.people}>
@@ -763,9 +783,9 @@ export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpen
             </ProjectPeopleProvider>
           </div>
         )}
-      {effectiveView && settings === 'sort' && <SortModal view={effectiveView} properties={bundle.properties} onClose={() => setSettings(null)} onPatch={patchFields} />}
-      {effectiveView && settings === 'filter' && <FilterModal view={effectiveView} properties={bundle.properties} members={bundle.members} people={bundle.people} canEdit onClose={() => setSettings(null)} onPatch={patchFields} />}
-      {effectiveView && settings === 'properties' && <PropertiesModal view={effectiveView} properties={bundle.properties} canEdit={canEdit} onClose={() => setSettings(null)} onPatch={patchFields} />}
+      {effectiveView && settings === 'sort' && <SortModal view={effectiveView} properties={bundle.properties} onClose={() => setSettings(null)} onPatch={patchFields} onResetPersonal={hasPersonalFields ? resetPersonalFields : undefined} />}
+      {effectiveView && settings === 'filter' && <FilterModal view={effectiveView} properties={bundle.properties} members={bundle.members} people={bundle.people} canEdit onClose={() => setSettings(null)} onPatch={patchFields} onResetPersonal={hasPersonalFields ? resetPersonalFields : undefined} />}
+      {effectiveView && settings === 'properties' && <PropertiesModal view={effectiveView} properties={bundle.properties} canEdit={canEdit} onClose={() => setSettings(null)} onPatch={patchFields} onResetPersonal={hasPersonalFields ? resetPersonalFields : undefined} />}
       {contextPoint && <Menu anchor={contextPoint} open onClose={() => setContextPoint(null)} items={contextItems} label={t('project.card.menu')} />}
       {batchOpen && (
         <BatchEditDialog

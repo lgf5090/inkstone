@@ -19,6 +19,7 @@ interface FilterModalProps {
   canEdit: boolean
   onClose: () => void
   onPatch: (fields: Partial<ProjectViewFields>) => Promise<boolean>
+  onResetPersonal?: () => void
 }
 
 function cloneGroup(group: ProjectFilterGroup): ProjectFilterGroup {
@@ -187,7 +188,7 @@ function GroupEditor({ group, properties, members, people, canEdit, depth, onCha
   )
 }
 
-export function FilterModal({ view, properties, members, people, canEdit, onClose, onPatch }: FilterModalProps): ReactElement {
+export function FilterModal({ view, properties, members, people, canEdit, onClose, onPatch, onResetPersonal }: FilterModalProps): ReactElement {
   const [draft, setDraft] = useState<ProjectFilterGroup>(() => cloneGroup(view.fields.filter))
   const [saving, setSaving] = useState(false)
   const save = async () => {
@@ -213,6 +214,12 @@ export function FilterModal({ view, properties, members, people, canEdit, onClos
         <Button variant="primary" disabled={saving || !canEdit} onClick={() => void save()}>{t('common.save')}</Button>
       </>}
     >
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-sm)] bg-[var(--bg-sunken)] px-2.5 py-1.5">
+        <p className="min-w-0 flex-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('project.view.personal_hint')}</p>
+        {onResetPersonal && (
+          <Button size="sm" variant="ghost" onClick={() => { onResetPersonal(); onClose() }}>{t('project.view.reset_shared')}</Button>
+        )}
+      </div>
       <GroupEditor group={draft} properties={properties} members={members} people={people} canEdit={canEdit} depth={0} onChange={setDraft} />
     </Modal>
   )

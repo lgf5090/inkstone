@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import { AlertTriangle, ArrowLeft, Bell, CloudOff, FileDown, History, PanelLeft, Plus, Settings2, Share2, Sparkles, SquareKanban, Trash2, Users } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Bell, CloudOff, FileDown, History, MoreHorizontal, PanelLeft, Plus, Settings2, Share2, Sparkles, SquareKanban, Trash2, Users } from 'lucide-react'
 import type { ProjectActivityEntry, ProjectProperty, ProjectViewPatch, ProjectViewType } from '@shared/project/model'
 import { projectRoleAtLeast, emptyProjectViewFields, projectPersonLabel } from '@shared/project/model'
 import { projectFilterPrefill } from '@shared/project/view-eval'
@@ -18,7 +18,7 @@ import { Button, IconButton, Avatar } from '../../components/primitives'
 import { Input } from '../../components/form'
 import { SelectMenu } from '../../components/select-menu'
 import { Empty, LoadingBlock } from '../../components/feedback'
-import { confirm, Drawer } from '../../components/overlay'
+import { confirm, Drawer, Menu, type MenuItem } from '../../components/overlay'
 import { batchPatchProjectBoard, createCardFromTemplate, createProjectCard, createProjectView, deleteProjectCard, deleteProjectView, duplicateProjectCard, duplicateProjectView, fetchBoardActivity, fetchBoardCursor, patchProjectBoard, patchProjectCard, patchProjectView, undeleteProjectCard, undeleteProjectView } from './api'
 import { createUndoStack } from './undo'
 import { useBoardSession } from './use-board-session'
@@ -91,6 +91,8 @@ export function BoardPage({ boardId }: { boardId: string }): ReactElement {
   const [showShare, setShowShare] = useState(false)
   const [showMembers, setShowMembers] = useState(false)
   const [showTrash, setShowTrash] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreAnchor = useRef<HTMLButtonElement>(null)
   const boardWatch = useProjectWatch('board', boardId)
   const onlineUserIds = useBoardPresence(boardId, status === 'ready' && !usingCachedBundle)
   useEffect(() => {
@@ -110,6 +112,7 @@ export function BoardPage({ boardId }: { boardId: string }): ReactElement {
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(readSidebarOpenPref)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const mobile = useMediaQuery('(max-width: 767px)')
+  const narrow = useMediaQuery('(max-width: 639px)')
   const sidebarOpen = mobile ? mobileSidebarOpen : desktopSidebarOpen
   const [activity, setActivity] = useState<ProjectActivityEntry[]>([])
   const [activityStatus, setActivityStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
@@ -558,6 +561,23 @@ export function BoardPage({ boardId }: { boardId: string }): ReactElement {
   const canEdit = !usingCachedBundle && projectRoleAtLeast(bundle.role, 'editor')
   const isOwner = bundle.board.ownerId === currentUserId
   const openCard = bundle.cards.find((card) => card.id === openCardId) ?? null
+  const headerMenuItems: MenuItem[] = []
+  if (canEdit) headerMenuItems.push({ id: 'props', label: t('project.props.title'), icon: <Settings2 size={15} />, onSelect: () => setShowProps(true) })
+  if (bundle.role === 'admin') headerMenuItems.push({ id: 'members', label: t('project.members.title'), icon: <Users size={15} />, onSelect: () => setShowMembers(true) })
+  if (isOwner) headerMenuItems.push({ id: 'share', label: t('project.share.title'), icon: <Share2 size={15} />, onSelect: () => setShowShare(true) })
+  headerMenuItems.push({
+    id: 'watch',
+    label: boardWatch.watching ? t('project.watch.off') : t('project.watch.on'),
+    icon: <Bell size={15} />,
+    disabled: boardWatch.status !== 'ready',
+    onSelect: () => { void boardWatch.toggle() },
+  })
+  if (bundle.role === 'admin') headerMenuItems.push({ id: 'trash', label: t('project.trash.title'), icon: <Trash2 size={15} />, onSelect: () => setShowTrash(true) })
+  headerMenuItems.push(
+    { id: 'activity', label: t('project.board.activity'), icon: <History size={15} />, onSelect: openActivity },
+    { id: 'export', label: t('project.board.export_md'), icon: <FileDown size={15} />, onSelect: exportMarkdown },
+    { id: 'assistant', label: t('assistant.dock.toggle'), icon: <Sparkles size={15} />, onSelect: () => useUi.getState().toggleAssistantDock() },
+  )
 
   return (
     <div className="flex h-full w-full min-w-0 bg-[var(--bg-base)]" data-project-board-page={boardId}>
@@ -577,107 +597,156 @@ export function BoardPage({ boardId }: { boardId: string }): ReactElement {
             <Button size="sm" variant="ghost" onClick={retryBoard}>{t('project.common.retry')}</Button>
           </div>
         )}
-        <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
-          <IconButton label={t('project.board.back')} size="sm" onClick={() => navigateToPath('/project')}>
-            <ArrowLeft size={16} />
-          </IconButton>
-          <IconButton
-            label={t('project.board.toggle_sidebar')}
-            size="sm"
-            active={sidebarOpen}
-            onClick={() => {
-              if (mobile) setMobileSidebarOpen((v) => !v)
-              else setDesktopSidebarOpen((v) => { writeSidebarOpenPref(!v); return !v })
-            }}
-          >
-            <PanelLeft size={16} />
-          </IconButton>
-          <button type="button" aria-label={t('project.board.change_icon')} disabled={!canEdit} className="flex size-7 items-center justify-center rounded-[var(--r-md)] bg-[var(--accent-soft)] text-[length:var(--text-14)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-50" onClick={() => setIconOpen(true)}>
-            {headerIcon || <SquareKanban size={16} className="text-[var(--accent-on-soft)]" />}
-          </button>
-          <h1 className="min-w-0 truncate text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
-            {headerTitle}
-          </h1>
-          {onlineUserIds.length > 0 && (
-            <div
-              className="flex shrink-0 items-center -space-x-2"
-              role="status"
-              aria-label={t('project.presence.label', { count: onlineUserIds.length })}
+        <header className={`flex shrink-0 gap-2 border-b border-[var(--border-subtle)] px-3 py-2 ${narrow ? 'flex-col' : 'flex-wrap items-center'}`}>
+          <div className={narrow ? 'flex min-w-0 items-center gap-2' : 'contents'}>
+            <IconButton label={t('project.board.back')} size="sm" onClick={() => navigateToPath('/project')}>
+              <ArrowLeft size={16} />
+            </IconButton>
+            <IconButton
+              label={t('project.board.toggle_sidebar')}
+              size="sm"
+              active={sidebarOpen}
+              onClick={() => {
+                if (mobile) setMobileSidebarOpen((v) => !v)
+                else setDesktopSidebarOpen((v) => { writeSidebarOpenPref(!v); return !v })
+              }}
             >
-              {onlineUserIds.slice(0, 4).map((userId) => (
-                <span key={userId} title={projectPersonLabel(bundle.people, userId)} className="rounded-full ring-2 ring-[var(--bg-elevated)]">
-                  <Avatar src={bundle.people[userId]?.avatarUrl} name={projectPersonLabel(bundle.people, userId)} size={22} />
-                </span>
-              ))}
-              {onlineUserIds.length > 4 && (
-                <span className="flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-[var(--bg-sunken)] px-1 text-[length:var(--text-10)] text-[var(--text-secondary)] ring-2 ring-[var(--bg-elevated)]">
-                  +{onlineUserIds.length - 4}
+              <PanelLeft size={16} />
+            </IconButton>
+            <button type="button" aria-label={t('project.board.change_icon')} disabled={!canEdit} className="flex size-7 shrink-0 items-center justify-center rounded-[var(--r-md)] bg-[var(--accent-soft)] text-[length:var(--text-14)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-50" onClick={() => setIconOpen(true)}>
+              {headerIcon || <SquareKanban size={16} className="text-[var(--accent-on-soft)]" />}
+            </button>
+            <h1 className={`min-w-0 truncate text-[length:var(--text-13)] font-semibold text-[var(--text-primary)] ${narrow ? 'flex-1' : ''}`}>
+              {headerTitle}
+            </h1>
+          </div>
+          {!narrow && (
+            <>
+              {onlineUserIds.length > 0 && (
+                <div
+                  className="flex shrink-0 items-center -space-x-2"
+                  role="status"
+                  aria-label={t('project.presence.label', { count: onlineUserIds.length })}
+                >
+                  {onlineUserIds.slice(0, 4).map((userId) => (
+                    <span key={userId} title={projectPersonLabel(bundle.people, userId)} className="rounded-full ring-2 ring-[var(--bg-elevated)]">
+                      <Avatar src={bundle.people[userId]?.avatarUrl} name={projectPersonLabel(bundle.people, userId)} size={22} />
+                    </span>
+                  ))}
+                  {onlineUserIds.length > 4 && (
+                    <span className="flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-[var(--bg-sunken)] px-1 text-[length:var(--text-10)] text-[var(--text-secondary)] ring-2 ring-[var(--bg-elevated)]">
+                      +{onlineUserIds.length - 4}
+                    </span>
+                  )}
+                </div>
+              )}
+              {pendingWrites > 0 && (
+                <span role="status" className="shrink-0 rounded-[var(--r-sm)] bg-[var(--accent-soft)] px-2 py-1 text-[length:var(--text-11)] text-[var(--text-secondary)]">
+                  {t('project.offline.pending', { count: pendingWrites })}
                 </span>
               )}
+              {conflicts.length > 0 && (
+                <Button size="sm" variant="ghost" onClick={() => setShowConflicts(true)}>
+                  <AlertTriangle size={14} className="text-[var(--danger)]" aria-hidden="true" />
+                  {t('project.offline.conflicts_badge', { count: conflicts.length })}
+                </Button>
+              )}
+              <span className="ml-auto shrink-0 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+                {bundle.cardsHasMore
+                  ? t('project.board.cards_loaded', { loaded: bundle.cards.length, total: bundle.cardCount ?? bundle.cards.length })
+                  : t('project.board.cards_count', { count: bundle.cardCount ?? bundle.cards.length })}
+              </span>
+              {bundle.cardsHasMore && (
+                <Button size="sm" variant="ghost" disabled={loadingMore} onClick={() => void loadMoreCards()}>
+                  {loadingMore ? t('common.loading') : t('project.board.load_more')}
+                </Button>
+              )}
+              {cardsError && (
+                <span role="alert" className="flex shrink-0 items-center gap-1 text-[length:var(--text-11)] text-[var(--danger)]">
+                  {t('project.common.load_failed')}
+                  <Button size="sm" variant="ghost" onClick={() => void loadMoreCards()}>{t('project.common.retry')}</Button>
+                </span>
+              )}
+              {canEdit && (
+                <IconButton label={t('project.props.title')} size="sm" onClick={() => setShowProps(true)}>
+                  <Settings2 size={16} />
+                </IconButton>
+              )}
+              {bundle.role === 'admin' && (
+                <IconButton label={t('project.members.title')} size="sm" onClick={() => setShowMembers(true)}>
+                  <Users size={16} />
+                </IconButton>
+              )}
+              {isOwner && (
+                <IconButton label={t('project.share.title')} size="sm" onClick={() => setShowShare(true)}>
+                  <Share2 size={16} />
+                </IconButton>
+              )}
+              {boardWatch.status === 'error' && !usingCachedBundle && (
+                <span role="alert" className="flex items-center gap-1">
+                  <span className="sr-only text-[length:var(--text-11)] text-[var(--danger)] xl:not-sr-only">{t('project.common.load_failed')}</span>
+                  <Button size="sm" variant="ghost" onClick={boardWatch.retry}>{t('project.common.retry')}</Button>
+                </span>
+              )}
+              <IconButton label={boardWatch.watching ? t('project.watch.off') : t('project.watch.on')} size="sm" active={boardWatch.watching} disabled={boardWatch.status !== 'ready'} onClick={() => { void boardWatch.toggle() }}><Bell size={16} /></IconButton>
+              {bundle.role === 'admin' && (
+                <IconButton label={t('project.trash.title')} size="sm" onClick={() => setShowTrash(true)}><Trash2 size={16} /></IconButton>
+              )}
+              <IconButton label={t('project.board.activity')} size="sm" onClick={openActivity}><History size={16} /></IconButton>
+              <IconButton label={t('project.board.export_md')} size="sm" onClick={exportMarkdown}><FileDown size={16} /></IconButton>
+              <IconButton
+                label={t('assistant.dock.toggle')}
+                size="sm"
+                active={assistantDockOpen}
+                onClick={() => useUi.getState().toggleAssistantDock()}
+              >
+                <Sparkles size={16} />
+              </IconButton>
+            </>
+          )}
+          {narrow && (
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {pendingWrites > 0 && (
+                <span role="status" className="shrink-0 rounded-[var(--r-sm)] bg-[var(--accent-soft)] px-2 py-1 text-[length:var(--text-11)] text-[var(--text-secondary)]">
+                  {t('project.offline.pending', { count: pendingWrites })}
+                </span>
+              )}
+              {conflicts.length > 0 && (
+                <Button size="sm" variant="ghost" onClick={() => setShowConflicts(true)}>
+                  <AlertTriangle size={14} className="text-[var(--danger)]" aria-hidden="true" />
+                  {t('project.offline.conflicts_badge', { count: conflicts.length })}
+                </Button>
+              )}
+              <span className="shrink-0 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+                {bundle.cardsHasMore
+                  ? t('project.board.cards_loaded', { loaded: bundle.cards.length, total: bundle.cardCount ?? bundle.cards.length })
+                  : t('project.board.cards_count', { count: bundle.cardCount ?? bundle.cards.length })}
+              </span>
+              {bundle.cardsHasMore && (
+                <Button size="sm" variant="ghost" disabled={loadingMore} onClick={() => void loadMoreCards()}>
+                  {loadingMore ? t('common.loading') : t('project.board.load_more')}
+                </Button>
+              )}
+              {cardsError && (
+                <span role="alert" className="flex shrink-0 items-center gap-1 text-[length:var(--text-11)] text-[var(--danger)]">
+                  {t('project.common.load_failed')}
+                  <Button size="sm" variant="ghost" onClick={() => void loadMoreCards()}>{t('project.common.retry')}</Button>
+                </span>
+              )}
+              {boardWatch.status === 'error' && !usingCachedBundle && (
+                <span role="alert" className="flex items-center gap-1">
+                  <span className="sr-only text-[length:var(--text-11)] text-[var(--danger)]">{t('project.common.load_failed')}</span>
+                  <Button size="sm" variant="ghost" onClick={boardWatch.retry}>{t('project.common.retry')}</Button>
+                </span>
+              )}
+              <span className="ml-auto flex shrink-0 items-center">
+                <IconButton ref={moreAnchor} label={t('project.board.more')} size="sm" onClick={() => setMoreOpen(true)}>
+                  <MoreHorizontal size={16} />
+                </IconButton>
+                <Menu anchor={moreAnchor} open={moreOpen} onClose={() => setMoreOpen(false)} items={headerMenuItems} align="end" label={t('project.board.more')} />
+              </span>
             </div>
           )}
-          {pendingWrites > 0 && (
-            <span role="status" className="shrink-0 rounded-[var(--r-sm)] bg-[var(--accent-soft)] px-2 py-1 text-[length:var(--text-11)] text-[var(--text-secondary)]">
-              {t('project.offline.pending', { count: pendingWrites })}
-            </span>
-          )}
-          {conflicts.length > 0 && (
-            <Button size="sm" variant="ghost" onClick={() => setShowConflicts(true)}>
-              <AlertTriangle size={14} className="text-[var(--danger)]" aria-hidden="true" />
-              {t('project.offline.conflicts_badge', { count: conflicts.length })}
-            </Button>
-          )}
-          <span className="ml-auto shrink-0 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
-            {bundle.cardsHasMore
-              ? t('project.board.cards_loaded', { loaded: bundle.cards.length, total: bundle.cardCount ?? bundle.cards.length })
-              : t('project.board.cards_count', { count: bundle.cardCount ?? bundle.cards.length })}
-          </span>
-          {bundle.cardsHasMore && (
-            <Button size="sm" variant="ghost" disabled={loadingMore} onClick={() => void loadMoreCards()}>
-              {loadingMore ? t('common.loading') : t('project.board.load_more')}
-            </Button>
-          )}
-          {cardsError && (
-            <span role="alert" className="flex shrink-0 items-center gap-1 text-[length:var(--text-11)] text-[var(--danger)]">
-              {t('project.common.load_failed')}
-              <Button size="sm" variant="ghost" onClick={() => void loadMoreCards()}>{t('project.common.retry')}</Button>
-            </span>
-          )}
-          {canEdit && (
-            <IconButton label={t('project.props.title')} size="sm" onClick={() => setShowProps(true)}>
-              <Settings2 size={16} />
-            </IconButton>
-          )}
-          {bundle.role === 'admin' && (
-            <IconButton label={t('project.members.title')} size="sm" onClick={() => setShowMembers(true)}>
-              <Users size={16} />
-            </IconButton>
-          )}
-          {isOwner && (
-            <IconButton label={t('project.share.title')} size="sm" onClick={() => setShowShare(true)}>
-              <Share2 size={16} />
-            </IconButton>
-          )}
-          {boardWatch.status === 'error' && !usingCachedBundle && (
-            <span role="alert" className="flex items-center gap-1">
-              <span className="sr-only text-[length:var(--text-11)] text-[var(--danger)] xl:not-sr-only">{t('project.common.load_failed')}</span>
-              <Button size="sm" variant="ghost" onClick={boardWatch.retry}>{t('project.common.retry')}</Button>
-            </span>
-          )}
-          <IconButton label={boardWatch.watching ? t('project.watch.off') : t('project.watch.on')} size="sm" active={boardWatch.watching} disabled={boardWatch.status !== 'ready'} onClick={() => { void boardWatch.toggle() }}><Bell size={16} /></IconButton>
-          {bundle.role === 'admin' && (
-            <IconButton label={t('project.trash.title')} size="sm" onClick={() => setShowTrash(true)}><Trash2 size={16} /></IconButton>
-          )}
-          <IconButton label={t('project.board.activity')} size="sm" onClick={openActivity}><History size={16} /></IconButton>
-          <IconButton label={t('project.board.export_md')} size="sm" onClick={exportMarkdown}><FileDown size={16} /></IconButton>
-          <IconButton
-            label={t('assistant.dock.toggle')}
-            size="sm"
-            active={assistantDockOpen}
-            onClick={() => useUi.getState().toggleAssistantDock()}
-          >
-            <Sparkles size={16} />
-          </IconButton>
         </header>
       {canEdit && (
         <form

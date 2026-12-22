@@ -158,7 +158,7 @@ export function ShareDialog({ boardId, properties = [], onClose }: { boardId: st
                     </>
                   )}
                 </section>
-                <div className="flex justify-center rounded-[var(--r-md)] bg-[var(--plate-lightest)] p-3"><QRCodeSVG value={link} size={120} /></div>
+                <div className="flex justify-center rounded-[var(--r-md)] bg-[var(--plate-lightest)] p-3"><QRCodeSVG value={link} size={120} role="img" aria-label={t('project.share.qr_alt')} /></div>
                 {!share.hasPassword && (
                   <Button
                     size="sm"
