@@ -5,9 +5,13 @@ import { spendingByYear, type SpendingInput } from '@shared/subscriptions/curren
 import { getNextFireTime, soonestFire } from '@shared/subscriptions/reminder-engine'
 import { calendarDayBounds } from '@shared/calendar/day-bounds'
 import { newId } from '../lib/id'
+import { errorLogContext } from '../lib/errors'
 import { DEFAULT_EXPIRY_LIMIT, ITEM_COLUMNS, PAYMENT_COLUMNS, PURGE_CHUNK, RULE_COLUMNS, SUBSCRIPTION_EXPIRY_LIMIT, encodeExpiryCursor, expiryCursor, toIso, toMs, toPayment, toRule } from './subscriptions-store-support'
-import type { ItemRow, PaidTotals, RuleRow, StoreContext } from './subscriptions-store-support'
+import type { CreateManyFailure, CreateManyOutcome, ItemRow, PaidTotals, RuleRow, StoreContext } from './subscriptions-store-support'
 import { SubscriptionsStoreBase } from './subscriptions-store-base'
+
+const IMPORT_BATCH_STATEMENTS = 90
+
 export abstract class SubscriptionsStoreItems extends SubscriptionsStoreBase {
 
   /**
@@ -140,9 +144,7 @@ export abstract class SubscriptionsStoreItems extends SubscriptionsStoreBase {
     }
   }
 
-  async create(input: SubscriptionInput, context: StoreContext): Promise<SubscriptionDetail> {
-    const now = context.now ?? Date.now()
-    const id = newId()
+  createStatementsFor(id: string, input: SubscriptionInput, context: StoreContext, now: number): D1PreparedStatement[] {
     const expiry = this.resolveExpiry(input, context, now)
     const amount = input.amount === undefined || input.amount === null ? null : roundMoney(input.amount)
     const currency = input.currency ?? 'CNY'
@@ -211,11 +213,70 @@ export abstract class SubscriptionsStoreItems extends SubscriptionsStoreBase {
             normalizeRule({ type: 'before_trial_end', value: 3, unit: 'days' }, newId, now),
           ]
     for (const rule of rules) statements.push(this.insertRuleStatement(id, rule))
+    return statements
+  }
 
-    await this.db.batch(statements)
+  async create(input: SubscriptionInput, context: StoreContext): Promise<SubscriptionDetail> {
+    const now = context.now ?? Date.now()
+    const id = newId()
+    await this.db.batch(this.createStatementsFor(id, input, context, now))
     await this.registerLabels('type', input.customType)
     await this.registerLabels('category', input.category)
     return (await this.get(id, context))!
+  }
+
+  async createMany(inputs: readonly SubscriptionInput[], context: StoreContext): Promise<CreateManyOutcome> {
+    const now = context.now ?? Date.now()
+    const failures: CreateManyFailure[] = []
+    const built: Array<{ index: number; input: SubscriptionInput; statements: D1PreparedStatement[] }> = []
+    inputs.forEach((input, index) => {
+      try {
+        built.push({ index, input, statements: this.createStatementsFor(newId(), input, context, now) })
+      } catch (error) {
+        failures.push({ index, kind: 'invalid', error })
+      }
+    })
+
+    const chunks: Array<typeof built> = []
+    let current: typeof built = []
+    let statementsInChunk = 0
+    for (const entry of built) {
+      if (current.length > 0 && statementsInChunk + entry.statements.length > IMPORT_BATCH_STATEMENTS) {
+        chunks.push(current)
+        current = []
+        statementsInChunk = 0
+      }
+      current.push(entry)
+      statementsInChunk += entry.statements.length
+    }
+    if (current.length > 0) chunks.push(current)
+
+    let created = 0
+    const types: Array<string | null | undefined> = []
+    const categories: Array<string | null | undefined> = []
+    for (const chunk of chunks) {
+      try {
+        await this.db.batch(chunk.flatMap((entry) => entry.statements))
+        created += chunk.length
+        for (const entry of chunk) {
+          types.push(entry.input.customType)
+          categories.push(entry.input.category)
+        }
+      } catch (error) {
+        console.error('[inkstone] Subscription import chunk failed:', chunk[0]!.index + 1, errorLogContext(error))
+        for (const entry of chunk) failures.push({ index: entry.index, kind: 'storage' })
+      }
+    }
+
+    const labelStatements = [
+      ...this.labelInsertStatements('type', types, now),
+      ...this.labelInsertStatements('category', categories, now),
+    ]
+    for (let offset = 0; offset < labelStatements.length; offset += IMPORT_BATCH_STATEMENTS) {
+      await this.db.batch(labelStatements.slice(offset, offset + IMPORT_BATCH_STATEMENTS))
+    }
+    failures.sort((left, right) => left.index - right.index)
+    return { created, failures }
   }
 
   async update(id: string, input: SubscriptionInput, context: StoreContext): Promise<SubscriptionDetail | null> {

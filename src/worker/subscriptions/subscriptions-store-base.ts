@@ -1,7 +1,7 @@
 /** Shared D1 state and domain contracts for SubscriptionsStore. */
 import type { LabelEntry, LabelKind, SubscriptionDetail, SubscriptionExpiryPage, SubscriptionItem, SubscriptionInput, ReminderRule, ReminderRuleInput, RenewOptions } from '@shared/subscriptions/model'
 import { type BulkAction } from '@shared/subscriptions/model'
-import type { ItemRow, PaidTotals, PaymentRow, RuleRow, StoreContext } from './subscriptions-store-support'
+import type { CreateManyOutcome, ItemRow, PaidTotals, PaymentRow, RuleRow, StoreContext } from './subscriptions-store-support'
 export abstract class SubscriptionsStoreBase {
 
   protected static labelTable(kind: LabelKind): 'sub_type' | 'sub_category' {
@@ -16,6 +16,8 @@ export abstract class SubscriptionsStoreBase {
   abstract listExpiring(context: StoreContext, day: string, limit?: number, cursor?: string): Promise<SubscriptionExpiryPage>;
   abstract get(id: string, context: StoreContext): Promise<SubscriptionDetail | null>;
   abstract create(input: SubscriptionInput, context: StoreContext): Promise<SubscriptionDetail>;
+  abstract createMany(inputs: readonly SubscriptionInput[], context: StoreContext): Promise<CreateManyOutcome>;
+  abstract createStatementsFor(id: string, input: SubscriptionInput, context: StoreContext, now: number): D1PreparedStatement[];
   abstract update(id: string, input: SubscriptionInput, context: StoreContext): Promise<SubscriptionDetail | null>;
   abstract trash(id: string, context: StoreContext): Promise<boolean>;
   abstract restore(id: string, context: StoreContext): Promise<SubscriptionDetail | null>;
@@ -38,6 +40,7 @@ export abstract class SubscriptionsStoreBase {
   abstract deleteRule(id: string, ruleId: string): Promise<boolean>;
   abstract listLabels(kind: LabelKind): Promise<LabelEntry[]>;
   abstract registerLabels(kind: LabelKind, raw: string | null | undefined): Promise<void>;
+  abstract labelInsertStatements(kind: LabelKind, raws: ReadonlyArray<string | null | undefined>, now: number): D1PreparedStatement[];
   abstract renameLabel(kind: LabelKind, from: string, to: string): Promise<boolean>;
   abstract setLabelStyle(kind: LabelKind, name: string, style: { icon?: string | null; color?: string | null }): Promise<LabelEntry | null>;
   abstract removeLabel(kind: LabelKind, name: string): Promise<boolean>;

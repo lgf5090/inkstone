@@ -214,6 +214,21 @@ function inputOf(raw: Record<string, unknown>): SubscriptionInput {
   }
 }
 
+function rowFailureReason(error: unknown, row: number): string {
+  // One bad line should not cost the reader the other two hundred. Only the store's explicit
+  // validation codes become row copy; an unexpected database or upstream error stays in the
+  // sanitized server log rather than being reflected into the import result.
+  try {
+    fail(error)
+  } catch (rejection) {
+    if (rejection === error) {
+      console.error('[inkstone] Subscription import row failed:', row, errorLogContext(error))
+      return 'The row could not be saved'
+    }
+    return rejection instanceof Error ? rejection.message.slice(0, 200) : 'The row could not be saved'
+  }
+}
+
 subscriptionRoutes.get('/', async (c) => {
   const { store, context, settings } = await contextOf(c)
   const [items, types, categories, channels, overview, trashCount] = await Promise.all([
@@ -391,35 +406,37 @@ subscriptionRoutes.post('/import', async (c) => {
   if (raw.rows.length > IMPORT_LIMIT) throw ApiError.badRequest(`A single import is limited to ${IMPORT_LIMIT} rows`)
   const store = storeOf(c)
   const { context } = await contextOf(c)
+  const valid: Array<{ row: number; input: SubscriptionInput }> = []
   const skipped: Array<{ row: number; reason: string }> = []
-  let created = 0
-  for (const [index, entry] of raw.rows.entries()) {
+  raw.rows.forEach((entry, index) => {
     if (!entry || typeof entry !== 'object') {
       skipped.push({ row: index + 1, reason: 'Not a row' })
-      continue
+      return
     }
     try {
-      await store.create(inputOf(entry as Record<string, unknown>), context)
-      created++
+      valid.push({ row: index + 1, input: inputOf(entry as Record<string, unknown>) })
     } catch (error) {
-      // One bad line should not cost the reader the other two hundred. Only the store's explicit
-      // validation codes become row copy; an unexpected database or upstream error stays in the
-      // sanitized server log rather than being reflected into the import result.
-      try {
-        fail(error)
-      } catch (rejection) {
-        if (rejection === error) {
-          console.error('[inkstone] Subscription import row failed:', index + 1, errorLogContext(error))
-          skipped.push({ row: index + 1, reason: 'The row could not be saved' })
-        } else {
-          skipped.push({
-            row: index + 1,
-            reason: rejection instanceof Error ? rejection.message.slice(0, 200) : 'The row could not be saved',
-          })
-        }
-      }
+      skipped.push({
+        row: index + 1,
+        reason: error instanceof ApiError ? error.message.slice(0, 200) : rowFailureReason(error, index + 1),
+      })
     }
+  })
+  const { created, failures } = await store.createMany(valid.map((entry) => entry.input), context)
+  for (const failure of failures) {
+    const row = valid[failure.index]!.row
+    if (failure.kind === 'storage') {
+      skipped.push({ row, reason: 'The row could not be saved' })
+      continue
+    }
+    skipped.push({
+      row,
+      reason: failure.error instanceof ApiError
+        ? failure.error.message.slice(0, 200)
+        : rowFailureReason(failure.error, row),
+    })
   }
+  skipped.sort((left, right) => left.row - right.row)
   return c.json({ created, skipped })
 })
 

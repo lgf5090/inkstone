@@ -7,7 +7,7 @@ import { errorResponse, errorLogContext } from '../src/worker/lib/errors'
 import type { AppBindings } from '../src/worker/env'
 import { subscriptionRoutes } from '../src/worker/routes/subscriptions'
 import { enabledChannels } from '../src/worker/subscriptions/settings'
-import { BULK_LIMIT, TREND_MONTHS } from '../src/shared/subscriptions/model'
+import { BULK_LIMIT, NAME_MAX, TREND_MONTHS } from '../src/shared/subscriptions/model'
 import { makeD1 } from './doubles/d1-sqlite'
 
 const ALICE = 'user-alice'
@@ -68,6 +68,51 @@ async function send(method: string, path: string, body?: unknown, headers: Recor
 
 async function json<T>(response: Response): Promise<T> {
   return await response.json() as T
+}
+
+function instrumentDb(inner: D1Database) {
+  const stats = { queries: 0, batches: 0 }
+  let inBatch = false
+  const wrap = (statement: D1PreparedStatement): D1PreparedStatement => new Proxy(statement, {
+    get(target, prop) {
+      if (prop === 'bind') {
+        return (...args: unknown[]) => {
+          const bound = (target as { bind: (...values: unknown[]) => D1PreparedStatement }).bind(...args)
+          return wrap(bound)
+        }
+      }
+      if (prop === 'first' || prop === 'all' || prop === 'run' || prop === 'raw') {
+        return (...args: unknown[]) => {
+          if (!inBatch) stats.queries++
+          const method = (target as unknown as Record<string, (...values: unknown[]) => unknown>)[prop as string]!
+          return method.apply(target, args)
+        }
+      }
+      const value = Reflect.get(target, prop, target)
+      return typeof value === 'function' ? (value as (...values: unknown[]) => unknown).bind(target) : value
+    },
+  })
+  const database = new Proxy(inner, {
+    get(target, prop) {
+      if (prop === 'prepare') {
+        return (sql: string) => wrap(target.prepare(sql))
+      }
+      if (prop === 'batch') {
+        return async (statements: D1PreparedStatement[]) => {
+          stats.batches++
+          inBatch = true
+          try {
+            return await target.batch(statements)
+          } finally {
+            inBatch = false
+          }
+        }
+      }
+      const value = Reflect.get(target, prop, target)
+      return typeof value === 'function' ? (value as (...values: unknown[]) => unknown).bind(target) : value
+    },
+  })
+  return { db: database, stats }
 }
 
 const DAY = 86_400_000
@@ -561,6 +606,82 @@ describe('bulk actions', () => {
     const response = await send('POST', '/bulk', { action: 'deactivate', ids })
     expect(response.status).toBe(400)
     expect((await json<any>(response)).error.message).toContain(String(BULK_LIMIT))
+  })
+})
+
+describe('importing rows', () => {
+  it('stores fifty rows with a handful of D1 round trips and full receipts and rules', async () => {
+    const instrumented = instrumentDb(db)
+    db = instrumented.db
+    const rows = Array.from({ length: 50 }, (_, index) => ({
+      name: `Plan ${index + 1}`,
+      customType: index % 2 === 0 ? '流媒体' : '工具',
+      category: `分类${index % 3}`,
+      amount: 10 + index,
+      currency: 'CNY',
+      expiryDate: inDays(10 + index),
+      periodValue: 1,
+      periodUnit: 'month',
+    }))
+    const response = await send('POST', '/import', { rows }, { 'CF-Connecting-IP': '203.0.113.9' })
+    expect(response.status).toBe(200)
+    const result = await json<{ created: number; skipped: unknown[] }>(response)
+    expect(result).toEqual({ created: 50, skipped: [] })
+    expect(instrumented.stats.batches).toBeLessThanOrEqual(6)
+    expect(instrumented.stats.queries).toBeLessThanOrEqual(8)
+
+    const bundle = await json<any>(await send('GET', '/'))
+    expect(bundle.items).toHaveLength(50)
+    expect(bundle.items.every((item: any) => item.paymentCount === 1 && item.reminderRules.length === 4)).toBe(true)
+    expect(bundle.types.map((label: any) => label.name).sort()).toEqual(['工具', '流媒体'])
+    expect(bundle.categories.map((label: any) => label.name).sort()).toEqual(['分类0', '分类1', '分类2'])
+  })
+
+  it('keeps the good rows of a mixed file and names each rejected line', async () => {
+    const rows: unknown[] = [
+      { name: 'Good one', amount: 10, currency: 'CNY', expiryDate: inDays(10) },
+      { name: '', amount: 10, currency: 'CNY', expiryDate: inDays(10) },
+      'not a row',
+      { name: 'Good two', amount: 20, currency: 'CNY', expiryDate: inDays(12), customType: 'AI', category: '工具' },
+      { name: 'Bad date', amount: 5, currency: 'CNY', expiryDate: '2026-13-45' },
+      { name: 'x'.repeat(200), amount: 5, currency: 'CNY', expiryDate: inDays(5) },
+      { name: 'Good three', amount: 30, currency: 'CNY', expiryDate: inDays(14), useLunar: true, category: '娱乐' },
+    ]
+    const response = await send('POST', '/import', { rows }, { 'CF-Connecting-IP': '203.0.113.10' })
+    expect(response.status).toBe(200)
+    const result = await json<any>(response)
+    expect(result.created).toBe(3)
+    expect(result.skipped).toEqual([
+      { row: 2, reason: 'A name is required' },
+      { row: 3, reason: 'Not a row' },
+      { row: 5, reason: 'Expiry date is not a date' },
+      { row: 6, reason: `Name is longer than ${NAME_MAX} characters` },
+    ])
+    const bundle = await json<any>(await send('GET', '/'))
+    expect(bundle.items.map((item: any) => item.name).sort()).toEqual(['Good one', 'Good three', 'Good two'])
+    expect(bundle.items.every((item: any) => item.paymentCount === 1 && item.reminderRules.length === 4)).toBe(true)
+  })
+
+  it('rolls back a failed chunk, reports its lines, and still writes later chunks', async () => {
+    sqlite.exec(`CREATE TRIGGER fail_one BEFORE INSERT ON sub_item WHEN NEW.name = 'Boom' BEGIN SELECT RAISE(ABORT, 'boom'); END`)
+    const rows = Array.from({ length: 22 }, (_, index) => ({
+      name: index === 4 ? 'Boom' : `Plan ${index + 1}`,
+      amount: 10,
+      currency: 'CNY',
+      expiryDate: inDays(10),
+      periodValue: 1,
+      periodUnit: 'month',
+    }))
+    const response = await send('POST', '/import', { rows }, { 'CF-Connecting-IP': '203.0.113.11' })
+    expect(response.status).toBe(200)
+    const result = await json<any>(response)
+    expect(result.created).toBe(7)
+    expect(result.skipped.map((entry: any) => entry.row)).toEqual(Array.from({ length: 15 }, (_, index) => index + 1))
+    expect(result.skipped.every((entry: any) => entry.reason === 'The row could not be saved')).toBe(true)
+    const bundle = await json<any>(await send('GET', '/'))
+    expect(bundle.items.map((item: any) => item.name).sort()).toEqual(
+      Array.from({ length: 7 }, (_, index) => `Plan ${index + 16}`).sort(),
+    )
   })
 })
 

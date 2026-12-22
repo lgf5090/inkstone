@@ -350,14 +350,21 @@ export abstract class SubscriptionsStorePayments extends SubscriptionsStoreItems
    * decorated must keep its face when another subscription starts using it.
    */
   async registerLabels(kind: LabelKind, raw: string | null | undefined): Promise<void> {
-    const names = labelNamesOf(raw, kind)
-    if (!names.length) return
+    const statements = this.labelInsertStatements(kind, [raw], Date.now())
+    if (statements.length) await this.db.batch(statements)
+  }
+
+  labelInsertStatements(kind: LabelKind, raws: ReadonlyArray<string | null | undefined>, now: number): D1PreparedStatement[] {
+    const names = new Set<string>()
+    for (const raw of raws) {
+      for (const name of labelNamesOf(raw, kind)) names.add(name.slice(0, LABEL_MAX))
+    }
+    if (!names.size) return []
     const table = SubscriptionsStorePayments.labelTable(kind)
-    const statements = names.map((name) => this.db.prepare(
+    return [...names].map((name) => this.db.prepare(
       `INSERT INTO ${table} (user_id, name, icon, color, created_at) VALUES (?1, ?2, '', '', ?3)
        ON CONFLICT DO NOTHING`,
-    ).bind(this.userId, name.slice(0, LABEL_MAX), Date.now()))
-    await this.db.batch(statements)
+    ).bind(this.userId, name, now))
   }
 
   /**
