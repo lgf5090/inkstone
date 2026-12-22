@@ -6,6 +6,7 @@ import { initI18n, t } from '../src/client/lib/i18n'
 import { ImportDialog } from '../src/client/features/scriptshub/import-dialog'
 import { RevisionsPanel } from '../src/client/features/scriptshub/revisions-panel'
 import { SnippetList } from '../src/client/features/scriptshub/snippet-list'
+import { SnippetRow } from '../src/client/features/scriptshub/snippet-list-rows'
 import { useScriptsHub } from '../src/client/features/scriptshub/store'
 import type { ScriptSnippetDetail, ScriptSnippetSummary } from '../src/shared/scriptshub/types'
 
@@ -214,5 +215,30 @@ describe('ScriptsHub list selection', () => {
     expect(row.getAttribute('data-active')).toBe('true')
     expect(row.getAttribute('aria-current')).toBe('true')
     expect(row.querySelector('input[type="checkbox"]')?.getAttribute('aria-checked')).not.toBe('true')
+  })
+
+  it('opens a row from a real button and keeps right-click from changing the selection', async () => {
+    const snippet = {
+      id: 'b'.repeat(26), title: 'Row snippet', description: '', folderId: null, language: 'shell',
+      isFavorite: false, isPinned: false, isDeprecated: false, copyCount: 0, downloadCount: 0,
+      fileCount: 1, preview: 'echo ok', charCount: 7, tags: [], publications: [],
+      createdAt: 1, updatedAt: 1, lastUsedAt: null, deletedAt: null,
+    } as ScriptSnippetSummary
+    const onOpen = vi.fn()
+    const onToggle = vi.fn()
+    view = renderElement(createElement(SnippetRow, {
+      snippet, layout: 'list', density: 'comfortable', on: false, active: false,
+      folders: [], tags: [], onOpen, onToggle, onListChanged: vi.fn(),
+    }))
+    const row = document.querySelector('[role="listitem"]')!
+    expect(row.getAttribute('tabindex')).toBeNull()
+    const open = row.querySelector<HTMLButtonElement>('button[aria-labelledby]')!
+    expect(document.getElementById(open.getAttribute('aria-labelledby')!)?.textContent).toBe('Row snippet')
+    await act(async () => { open.click() })
+    expect(onOpen).toHaveBeenCalledTimes(1)
+    await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })) })
+    expect(onToggle).not.toHaveBeenCalled()
+    await act(async () => { open.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true })) })
+    expect(row.querySelector('input:not([type="checkbox"])')).toBeTruthy()
   })
 })

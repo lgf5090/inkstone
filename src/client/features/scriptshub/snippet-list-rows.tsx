@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Copy, CopyPlus, Download, FileCode2, FilePlus2, FolderInput, Image as ImageIcon, Info, Pencil, Pin, Radio, RotateCcw, Star, Tag as TagIcon, Trash2, Upload, Wand2 } from 'lucide-react'
 
 import { serializeScriptExport } from '@shared/scriptshub/import'
@@ -97,6 +97,7 @@ export function SnippetRow({ snippet, layout, density, on, active, onDuplicate, 
   onListChanged: () => void
 }) {
   const menu = useContextMenu()
+  const titleId = useId()
   const toast = useUi((state) => state.toast)
   const patchSnippet = useScriptsHub((state) => state.patchSnippet)
   const patch = (id: string, input: Parameters<typeof patchSnippet>[1]) => {
@@ -379,9 +380,17 @@ export function SnippetRow({ snippet, layout, density, on, active, onDuplicate, 
   const onContext = (event: React.MouseEvent) => {
     event.preventDefault()
     event.stopPropagation()
-    if (!on) onToggle(snippet.id)
+    // Right-clicking opens the menu for this row without silently changing the bulk selection.
     menu.close()
     menu.onContextMenu(event)
+  }
+
+  const onRowKeyDown = (event: React.KeyboardEvent) => {
+    if (isImeComposing(event)) return
+    if (event.key === 'F2') {
+      event.preventDefault()
+      startRename()
+    }
   }
 
   const clearLongPress = () => {
@@ -445,10 +454,11 @@ export function SnippetRow({ snippet, layout, density, on, active, onDuplicate, 
           setRenaming(false)
         }
       }}
-      className="min-w-0 flex-1 font-medium"
+      className="relative z-10 min-w-0 flex-1 font-medium"
     />
   ) : (
     <span
+      id={titleId}
       className={cn(
         'min-w-0 truncate font-medium text-[var(--text-primary)]',
         layout === 'grid' ? 'text-[length:var(--text-12)]' : 'text-[length:var(--text-13)] leading-snug',
@@ -456,6 +466,19 @@ export function SnippetRow({ snippet, layout, density, on, active, onDuplicate, 
     >
       {snippet.title}
     </span>
+  )
+
+  const openButton = !renaming && (
+    <button
+      type="button"
+      aria-labelledby={titleId}
+      onClick={openRow}
+      onKeyDown={onRowKeyDown}
+      className={cn(
+        'absolute inset-0 z-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]',
+        layout === 'grid' ? 'rounded-[var(--r-lg)]' : 'rounded-[var(--r-sm)]',
+      )}
+    />
   )
 
   const overlays = (
@@ -517,7 +540,6 @@ export function SnippetRow({ snippet, layout, density, on, active, onDuplicate, 
       <>
         <div
           role="listitem"
-          tabIndex={0}
           aria-current={active ? 'true' : undefined}
           data-active={active ? 'true' : undefined}
           data-scriptshub-snippet-drag
@@ -526,28 +548,16 @@ export function SnippetRow({ snippet, layout, density, on, active, onDuplicate, 
             event.dataTransfer.setData(SNIPPET_DRAG, snippet.id)
             event.dataTransfer.effectAllowed = 'move'
           }}
-          onClick={openRow}
           onContextMenu={onContext}
           onTouchStart={beginLongPress}
           onTouchEnd={clearLongPress}
           onTouchMove={clearLongPress}
-          onKeyDown={(event) => {
-            if (isImeComposing(event)) return
-            if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault()
-              openRow()
-            }
-            if (event.key === 'F2') {
-              event.preventDefault()
-              startRename()
-            }
-          }}
           className={cn(
-            'group flex min-h-[104px] cursor-default flex-col gap-1.5 rounded-[var(--r-lg)] border p-2.5 transition-colors duration-[var(--dur-fast)]',
-            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
+            'group relative flex min-h-[104px] cursor-default flex-col gap-1.5 rounded-[var(--r-lg)] border p-2.5 transition-colors duration-[var(--dur-fast)]',
             on ? 'border-[var(--accent)]/40 bg-[var(--accent-soft)]/45' : active ? 'border-[var(--accent)]/30 bg-[var(--accent-soft)]/25' : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]',
           )}
         >
+          {openButton}
           <div className="flex min-w-0 items-center gap-1.5">
             <LanguageIcon id={snippet.language} size={14} className="shrink-0" />
             {title}
@@ -576,7 +586,6 @@ export function SnippetRow({ snippet, layout, density, on, active, onDuplicate, 
     <>
       <div
         role="listitem"
-        tabIndex={0}
         aria-current={active ? 'true' : undefined}
         data-active={active ? 'true' : undefined}
         data-scriptshub-row
@@ -586,41 +595,27 @@ export function SnippetRow({ snippet, layout, density, on, active, onDuplicate, 
           event.dataTransfer.setData(SNIPPET_DRAG, snippet.id)
           event.dataTransfer.effectAllowed = 'move'
         }}
-        onClick={openRow}
         onContextMenu={onContext}
         onTouchStart={beginLongPress}
         onTouchEnd={clearLongPress}
         onTouchMove={clearLongPress}
-        onKeyDown={(event) => {
-          if (isImeComposing(event)) return
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault()
-            openRow()
-          }
-          if (event.key === 'F2') {
-            event.preventDefault()
-            startRename()
-          }
-        }}
         className={cn(
           'group relative flex cursor-default items-start gap-2 border-b border-[var(--border-subtle)] px-3 transition-colors duration-[var(--dur-fast)]',
           density === 'compact' ? 'py-1.5' : 'py-2.5',
-          'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
           on ? 'bg-[var(--accent-soft)]/35' : active ? 'bg-[var(--accent-soft)]/20' : 'hover:bg-[var(--bg-hover)]',
         )}
       >
-        <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
-          <Checkbox
-            checked={on}
-            ariaLabel={t('scriptshub.list.select_one', { title: snippet.title })}
-            onChange={() => onToggle(snippet.id)}
-            className="mt-0.5"
-          />
-        </span>
+        {openButton}
+        <Checkbox
+          checked={on}
+          ariaLabel={t('scriptshub.list.select_one', { title: snippet.title })}
+          onChange={() => onToggle(snippet.id)}
+          className="relative z-10 mt-0.5"
+        />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-1.5">
             <LanguageIcon id={snippet.language} size={15} className="shrink-0" />
-            <span className="min-w-0 flex-1" onDoubleClick={startRename}>{title}</span>
+            <span className="min-w-0 flex-1">{title}</span>
             {publishedCount > 0 && (
               <Tooltip label={publications.map((entry) => entry.path).join(' · ')} side="bottom">
                 <span className="inline-flex shrink-0 items-center gap-0.5 rounded-[var(--r-full)] border border-[var(--success)]/40 bg-[color-mix(in_oklab,var(--success)_12%,transparent)] px-1.5 text-[length:var(--text-10)] text-[var(--success)]">
@@ -639,11 +634,13 @@ export function SnippetRow({ snippet, layout, density, on, active, onDuplicate, 
             </p>
           )}
           {tagList.length > 0 && density === 'comfortable' && (
-            <TagPills
-              tags={tagList}
-              max={3}
-              onFilter={(tagId) => void useScriptsHub.getState().loadList({ tagId, folderId: null, quick: 'all', offset: 0 })}
-            />
+            <div className="relative z-10">
+              <TagPills
+                tags={tagList}
+                max={3}
+                onFilter={(tagId) => void useScriptsHub.getState().loadList({ tagId, folderId: null, quick: 'all', offset: 0 })}
+              />
+            </div>
           )}
           {density === 'comfortable' ? meta : (
             <div className="mt-0.5 truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
