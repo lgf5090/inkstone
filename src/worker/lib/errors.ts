@@ -30,6 +30,9 @@ export class ApiError extends Error {
   static tooLarge(message: string) {
     return new ApiError(413, 'payload_too_large', message)
   }
+  static tooManyRequests(message: string) {
+    return new ApiError(429, 'too_many_attempts', message)
+  }
 }
 
 /** A bounded, credential-free description for logs; never pass the original Error to the console. */

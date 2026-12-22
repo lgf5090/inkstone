@@ -75,6 +75,7 @@ import {
   sliceOffset,
 } from '../todos/json-import-slice'
 import { isStatsDay } from '../todos/stats'
+import { todoD1Budget } from './todo-d1-budget'
 
 /** A bounded write unit: large exports are refused rather than partially walked without saying so. */
 export const MAX_TODO_JSON_IMPORT_TASKS = 500
@@ -690,6 +691,7 @@ async function importDocument(
 export const todoImportJsonRoutes = new Hono<AppBindings>()
 
 todoImportJsonRoutes.use('*', requireAuth)
+todoImportJsonRoutes.use('*', todoD1Budget)
 todoImportJsonRoutes.use('*', async (c, next) => {
   takeBudget(c.get('userId'))
   await next()

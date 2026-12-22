@@ -28,6 +28,7 @@ import { ApiError } from '../lib/errors'
 import { createMinuteBudget } from '../lib/rate-limit'
 import { readFormDataWithinLimit } from '../lib/request'
 import { requireAuth } from '../middleware/auth'
+import { todoD1Budget } from './todo-d1-budget'
 import {
   DEFAULT_TODO_CSV_SLICE,
   MAX_TODO_CSV_BYTES,
@@ -183,6 +184,7 @@ function sameImportedFields(
 export const todoImportRoutes = new Hono<AppBindings>()
 
 todoImportRoutes.use('*', requireAuth)
+todoImportRoutes.use('*', todoD1Budget)
 todoImportRoutes.use('*', async (c, next) => {
   takeBudget(c.get('userId'))
   await next()
