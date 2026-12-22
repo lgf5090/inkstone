@@ -79,8 +79,8 @@ function envWith(overrides: Partial<Env> = {}): Env {
   return testBindings(db, overrides)
 }
 
-async function get(path: string, env: Env): Promise<Response> {
-  return await app.request(`/api/youtube/media${path}`, { method: 'GET' }, env, ctx)
+async function get(path: string, env: Env, headers: Record<string, string> = {}): Promise<Response> {
+  return await app.request(`/api/youtube/media${path}`, { method: 'GET', headers }, env, ctx)
 }
 
 async function readError(response: Response): Promise<{ error: { code: string; message: string } }> {
@@ -99,6 +99,26 @@ async function seedChannel(userId: string, id: string, thumbnailUrl: string): Pr
 }
 
 describe('youtube thumbnail media', () => {
+  it('answers 304 for a matching cached ETag without refetching', async () => {
+    const bucket = testR2Bucket()
+    stubFetch(() => imageResponse())
+    const env = envWith({ FILES: bucket })
+    const first = await get(`/thumbnail/${VIDEO_ID}`, env)
+    const etag = first.headers.get('ETag')
+    expect(etag).toBeTruthy()
+    expect(calls).toHaveLength(1)
+
+    const cached = await get(`/thumbnail/${VIDEO_ID}`, env, { 'If-None-Match': etag! })
+    expect(cached.status).toBe(304)
+    expect(cached.headers.get('ETag')).toBe(etag)
+    expect(await cached.text()).toBe('')
+    expect(calls).toHaveLength(1)
+
+    const different = await get(`/thumbnail/${VIDEO_ID}`, env, { 'If-None-Match': '"other"' })
+    expect(different.status).toBe(200)
+    expect(await different.arrayBuffer()).toHaveProperty('byteLength', JPEG.byteLength)
+  })
+
   it('fetches, validates and writes the thumbnail under the exact key', async () => {
     const bucket = testR2Bucket()
     stubFetch((url) => {

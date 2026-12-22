@@ -87,8 +87,9 @@ only the exact source reuses an entry.
 | Comment avatar | `YouTube/images/avatars/<sha256(canonicalUrl)>.jpg` |
 | Preview / fallback image | `YouTube/images/previews/<sha256(canonicalUrl)>.jpg` |
 
-Images are size-capped at 2 MB and must be JPEG/PNG/WebP/GIF; cached entries carry an `ETag`.
-Without R2 the image is still proxied but not persisted.
+Images are size-capped at 2 MB and must be JPEG/PNG/WebP/GIF; cached entries carry an `ETag` and
+answer a matching `If-None-Match` with `304 Not Modified`. Without R2 the image is still proxied but
+not persisted.
 
 ## Tables
 

@@ -150,6 +150,23 @@ function imageHeaders(contentType: string, maxAgeSeconds: number, etag: string |
   return headers
 }
 
+function matchesIfNoneMatch(header: string | null | undefined, etag: string | null): boolean {
+  if (!header || !etag) return false
+  const trim = (value: string) => value.trim().replace(/^W\//, '')
+  if (header.trim() === '*') return true
+  const target = trim(etag)
+  return header.split(',').some((candidate) => trim(candidate) === target)
+}
+
+function notModifiedResponse(headers: Headers): Response {
+  const conditional = new Headers()
+  const etag = headers.get('ETag')
+  const cacheControl = headers.get('Cache-Control')
+  if (etag) conditional.set('ETag', etag)
+  if (cacheControl) conditional.set('Cache-Control', cacheControl)
+  return new Response(null, { status: 304, headers: conditional })
+}
+
 function usableCachedImage(
   cached: R2ObjectBody,
   source: string,
@@ -247,18 +264,24 @@ async function storeImage(
  * A zero-byte object is treated as a miss, because an interrupted write leaves a key that exists but
  * cannot be shown. Without an R2 binding nothing is written and the cache header is the short one.
  */
-export async function serveYouTubeImage(env: Env, key: string, source: string): Promise<Response> {
+export async function serveYouTubeImage(
+  env: Env,
+  key: string,
+  source: string,
+  ifNoneMatch?: string | null,
+): Promise<Response> {
   const bucket = env.FILES
   if (bucket) {
     const cached = await bucket.get(key)
     if (cached) {
       const usable = usableCachedImage(cached, source)
       if (usable) {
-        const headers = imageHeaders(
-          usable.contentType,
-          usable.maxAgeSeconds,
-          cached.httpEtag,
-        )
+        const etag = cached.httpEtag || `"${cached.etag}"`
+        const headers = imageHeaders(usable.contentType, usable.maxAgeSeconds, etag)
+        if (matchesIfNoneMatch(ifNoneMatch, etag)) {
+          await discardCachedImage(cached)
+          return notModifiedResponse(headers)
+        }
         headers.set('Content-Length', String(cached.size))
         return new Response(cached.body as BodyInit, { headers })
       }
@@ -294,6 +317,9 @@ export async function serveYouTubeImage(env: Env, key: string, source: string): 
     })
   }
   const etag = await storeImage(bucket, key, bytes, contentType, source)
+  if (matchesIfNoneMatch(ifNoneMatch, etag)) {
+    return notModifiedResponse(imageHeaders(contentType, CACHED_MAX_AGE_SECONDS, etag))
+  }
   return new Response(bytes as BodyInit, {
     headers: imageHeaders(contentType, CACHED_MAX_AGE_SECONDS, etag),
   })
