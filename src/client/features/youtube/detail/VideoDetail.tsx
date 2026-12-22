@@ -27,6 +27,7 @@ import { useYoutubeStore } from '../store'
 import { MetadataRefreshButton } from '../MetadataRefreshButton'
 import { YOUTUBE_MAX_NOTES_LENGTH } from '@shared/youtube/validate'
 import { CommentList } from './CommentList'
+import { clearNoteDraft, readNoteDraft, registerNoteLeaveGuard, writeNoteDraft } from './notes-draft'
 import { Player } from './Player'
 import { Description } from './Description'
 
@@ -229,12 +230,14 @@ function NotesEditor({ video }: { video: YouTubeVideo }) {
   const saved = useYoutubeStore((state) => state.library.videos.find((entry) => entry.id === video.id))
   const saveVideo = useYoutubeStore((state) => state.saveVideo)
   const savedNotes = saved?.notes ?? ''
-  const [draft, setDraft] = useState(savedNotes)
-  const [dirty, setDirty] = useState(false)
+  const [restoredDraft] = useState(() => readNoteDraft(video.id, savedNotes))
+  const [draft, setDraft] = useState(restoredDraft ?? savedNotes)
+  const [dirty, setDirty] = useState(restoredDraft !== null)
+  const [restored, setRestored] = useState(restoredDraft !== null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const draftRef = useRef(draft)
-  const dirtyRef = useRef(false)
+  const draftRef = useRef(restoredDraft ?? savedNotes)
+  const dirtyRef = useRef(restoredDraft !== null)
   const errorId = `youtube-notes-error-${video.id}`
 
   useEffect(() => {
@@ -242,6 +245,18 @@ function NotesEditor({ video }: { video: YouTubeVideo }) {
     draftRef.current = savedNotes
     setDraft(savedNotes)
   }, [savedNotes])
+
+  useEffect(() => registerNoteLeaveGuard(dirty), [dirty])
+
+  const discardDraft = () => {
+    clearNoteDraft(video.id)
+    draftRef.current = savedNotes
+    dirtyRef.current = false
+    setDraft(savedNotes)
+    setDirty(false)
+    setRestored(false)
+    setError(null)
+  }
 
   const submit = async () => {
     if (saving || !dirtyRef.current) return
@@ -253,6 +268,8 @@ function NotesEditor({ video }: { video: YouTubeVideo }) {
       if (draftRef.current === submitted) {
         dirtyRef.current = false
         setDirty(false)
+        setRestored(false)
+        clearNoteDraft(video.id)
       }
     } catch (cause) {
       const message = cause instanceof Error && cause.message ? cause.message : String(cause)
@@ -284,20 +301,37 @@ function NotesEditor({ video }: { video: YouTubeVideo }) {
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
           onChange={(event) => {
-            draftRef.current = event.target.value
-            dirtyRef.current = true
-            setDraft(event.target.value)
-            setDirty(true)
+            const value = event.target.value
+            const nextDirty = value !== savedNotes
+            draftRef.current = value
+            dirtyRef.current = nextDirty
+            setDraft(value)
+            setDirty(nextDirty)
             setError(null)
+            if (nextDirty) writeNoteDraft(video.id, value, savedNotes)
+            else {
+              clearNoteDraft(video.id)
+              setRestored(false)
+            }
           }}
         />
       </Field>
+      {restored && dirty && (
+        <p role="status" className="mt-[var(--sp-2)] text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+          {t('youtube.detail.notes_restored')}
+        </p>
+      )}
       {error && (
         <p id={errorId} role="alert" className="mt-[var(--sp-2)] text-[length:var(--text-11-5)] text-[var(--danger)]">
           {t('youtube.detail.notes_save_failed')}
         </p>
       )}
-      <div className="mt-[var(--sp-2)] flex justify-end">
+      <div className="mt-[var(--sp-2)] flex justify-end gap-[var(--sp-2)]">
+        {dirty && (
+          <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={discardDraft}>
+            {t('youtube.detail.notes_discard')}
+          </Button>
+        )}
         <Button type="submit" variant="primary" size="sm" loading={saving} disabled={!dirty || saving}>
           {saving ? t('youtube.detail.notes_saving') : t('youtube.detail.notes_save')}
         </Button>

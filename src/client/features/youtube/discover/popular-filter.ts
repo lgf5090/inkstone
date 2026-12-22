@@ -5,7 +5,6 @@ import {
   type YouTubeVideo,
 } from '@shared/youtube/model'
 
-/** Whether a video matches a lowercased, trimmed keyword over its title, channel and description. */
 export function matchesVideoQuery(video: YouTubeVideo, needle: string): boolean {
   if (!needle) return true
   return `${video.title}\n${video.channelTitle}\n${video.description}`.toLowerCase().includes(needle)

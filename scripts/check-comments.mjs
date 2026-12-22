@@ -22986,6 +22986,14 @@ const allowed = new Map([
     "/**\n * Sanitized comment markup. Fails closed when there is no DOM to sanitize against, because handing\n * the raw string back would be worse than showing nothing.\n */",
     "/**\n * The body to draw, or `null` when the sanitized markup carries no readable text — an empty\n * comment, a `<br>`-only body or one that was nothing but a stripped tag. The caller then falls\n * back to `textOriginal` as a plain text node.\n */",
   ]],
+  ["src/client/features/youtube/detail/notes-draft.ts", [
+    "/**\n * `beforeunload` is the sanctioned forced-API exception to the no-native-dialog rule; this wrapper\n * keeps the listener encapsulated so callers never touch `window.confirm`.\n */",
+    "// Storage access can throw in privacy mode; callers fall back to memory.",
+    "// Malformed JSON is treated as no draft.",
+    "// Quota or privacy mode: keep the text in memory for this session.",
+    "// Nothing to clear when storage is unavailable.",
+    "// Unavailable storage cannot hold a draft.",
+  ]],
   ["src/client/features/youtube/library/AddChannelDialog.tsx", [
     "/**\n * Looks a channel up by ID, handle or URL and offers it for subscription.\n *\n * The lookup is the only network work here; adding writes the same `YouTubeChannel` the worker\n * answered with, through the store's optimistic `saveChannel`. A duplicate stays visible instead of\n * erroring, because the reader may have arrived from a stale sidebar.\n */",
     "// A response that belongs to a lookup the reader has already replaced must not paint.",

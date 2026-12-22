@@ -6,10 +6,6 @@ import { t } from '../../lib/i18n'
 import { useYoutubeStore, type MetadataRefreshState } from './store'
 import { errorSummary, metadataRefreshMessage } from './MetadataRefreshButton'
 
-/**
- * Library-wide refresh lives beside the library list instead of the video detail panel: it can spend
- * one API unit per saved item, so the reader sees the exact counts first and confirms the batch.
- */
 export function LibraryMetadataRefreshButton() {
   const videoCount = useYoutubeStore((state) => state.library.videos.length)
   const channelCount = useYoutubeStore((state) => state.library.channels.length)

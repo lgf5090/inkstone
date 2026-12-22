@@ -12,6 +12,7 @@ import { renderElement, type RenderedElement } from '../../../lib/test-render'
 import { useUi } from '../../../store/ui'
 import { useYoutubeStore } from '../store'
 import { VideoDetail } from './VideoDetail'
+import { hasNoteDraft, noteDraftKey, readNoteDraft, writeNoteDraft } from './notes-draft'
 
 const api = vi.hoisted(() => ({
   createTag: vi.fn(),
@@ -133,6 +134,7 @@ beforeEach(async () => {
     },
   })
   useUi.setState({ toasts: [] })
+  localStorage.clear()
 })
 
 afterEach(() => {
@@ -367,6 +369,91 @@ describe('VideoDetail', () => {
       tone: 'danger',
     })
     expect(saveNotesButton().disabled).toBe(false)
+  })
+
+  it('restores an unsaved local draft and guards leaving until saved', async () => {
+    const subject = video()
+    useYoutubeStore.setState({
+      library: {
+        tags: [],
+        videos: [savedVideo(subject, 'Original note')],
+        channels: [],
+        playlists: [],
+        truncated: false,
+      },
+    })
+    writeNoteDraft(subject.id, 'Recovered draft', 'Original note')
+    view = renderElement(createElement(VideoDetail, { video: subject, showComments: false }))
+    await flush()
+
+    expect(notesInput().value).toBe('Recovered draft')
+    expect(view.container.textContent).toContain(t('youtube.detail.notes_restored'))
+    expect(saveNotesButton().disabled).toBe(false)
+    const guarded = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(guarded)
+    expect(guarded.defaultPrevented).toBe(true)
+
+    act(() => {
+      saveNotesButton().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    await flush()
+    expect(api.putVideo).toHaveBeenCalledWith(expect.objectContaining({ notes: 'Recovered draft' }))
+    expect(localStorage.getItem(noteDraftKey(subject.id))).toBeNull()
+    expect(saveNotesButton().disabled).toBe(true)
+    const clean = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(clean)
+    expect(clean.defaultPrevented).toBe(false)
+  })
+
+  it('discards an unsaved draft explicitly without changing the saved note', async () => {
+    const subject = video()
+    useYoutubeStore.setState({
+      library: {
+        tags: [],
+        videos: [savedVideo(subject, 'Original note')],
+        channels: [],
+        playlists: [],
+        truncated: false,
+      },
+    })
+    view = renderElement(createElement(VideoDetail, { video: subject, showComments: false }))
+    await flush()
+
+    changeNotes('Temporary thought')
+    expect(readNoteDraft(subject.id, 'Original note')).toBe('Temporary thought')
+    const discard = Array.from(view.container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === t('youtube.detail.notes_discard'),
+    )
+    expect(discard).toBeDefined()
+    act(() => {
+      discard?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    expect(notesInput().value).toBe('Original note')
+    expect(hasNoteDraft(subject.id)).toBe(false)
+    expect(saveNotesButton().disabled).toBe(true)
+    expect(api.putVideo).not.toHaveBeenCalled()
+  })
+
+  it('keeps drafts isolated per video when switching videos', async () => {
+    const first = video()
+    const second = video({ id: 'def456', title: 'Second video' })
+    useYoutubeStore.setState({
+      library: {
+        tags: [],
+        videos: [savedVideo(first, 'First saved'), savedVideo(second, 'Second saved')],
+        channels: [],
+        playlists: [],
+        truncated: false,
+      },
+    })
+    view = renderElement(createElement(VideoDetail, { video: first, showComments: false }))
+    await flush()
+    changeNotes('First unsaved draft')
+    view.rerender(createElement(VideoDetail, { video: second, showComments: false }))
+    await flush()
+    expect(notesInput().value).toBe('Second saved')
+    expect(readNoteDraft(first.id, 'First saved')).toBe('First unsaved draft')
+    expect(hasNoteDraft(second.id)).toBe(false)
   })
 
   it('restores notes when the saved library refreshes', async () => {
