@@ -690,15 +690,10 @@ export const useSubscriptions = create<SubscriptionsState>()((set, get) => ({
   async bulk(action, category) {
     const ids = get().selection
     if (!ids.length) return 0
-    try {
-      const { changed } = await api.subscriptions.bulk(ids, action, category)
-      set({ selection: [] })
-      await get().refresh()
-      return changed
-    } catch (error) {
-      report(error, 'subscriptions.error.save')
-      throw error
-    }
+    const { changed } = await api.subscriptions.bulk(ids, action, category)
+    set({ selection: [] })
+    await get().refresh()
+    return changed
   },
 
   async importRows(rows) {

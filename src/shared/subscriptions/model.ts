@@ -87,8 +87,10 @@ export function roundMoney(value: number): number {
   return Math.round(value * 100) / 100
 }
 
+export const DEFAULT_TIMEZONE = 'Asia/Shanghai'
+
 export const DEFAULT_SETTINGS: SubscriptionSettings = {
-  timezone: 'Asia/Shanghai',
+  timezone: DEFAULT_TIMEZONE,
   notificationHours: [],
   digest: 'off',
   digestHour: DIGEST_HOUR_DEFAULT,

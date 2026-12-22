@@ -24,7 +24,7 @@ import { Input } from '../../components/form'
 import { SelectMenu } from '../../components/select-menu'
 import { formatAmount } from '@shared/subscriptions/format'
 import { FALLBACK_RATES } from '@shared/subscriptions/currency'
-import { NEW_RULE_DRAFT, hourIsOpen } from '@shared/subscriptions/model'
+import { DEFAULT_TIMEZONE, NEW_RULE_DRAFT, hourIsOpen } from '@shared/subscriptions/model'
 import { formatLocalDate, getNowInTimezone } from '@shared/subscriptions/time'
 import { LIST_SORTS } from '@shared/subscriptions/sort'
 import { useSubscriptions } from './store'
@@ -367,7 +367,7 @@ export function SubscriptionsApp(): ReactElement {
     <SubscriptionDetail
       detail={detail}
       loading={detailLoading}
-      timezone={settings?.timezone ?? 'Asia/Shanghai'}
+      timezone={settings?.timezone ?? DEFAULT_TIMEZONE}
       onClose={() => { void useSubscriptions.getState().closeDetail() }}
       callbacks={{
         onEdit: () => setFormOpen(true),
@@ -441,14 +441,14 @@ export function SubscriptionsApp(): ReactElement {
           )}
           {view === 'calendar' && (
             <Suspense fallback={<LoadingBlock />}>
-              <SubscriptionCalendar items={items} timezone={settings?.timezone ?? 'Asia/Shanghai'} onOpenItem={openDetail} />
+              <SubscriptionCalendar items={items} timezone={settings?.timezone ?? DEFAULT_TIMEZONE} onOpenItem={openDetail} />
             </Suspense>
           )}
           {view === 'list' && (
             <SubscriptionList
               items={visible}
               sort={filter.sort}
-              timezone={settings?.timezone ?? 'Asia/Shanghai'}
+              timezone={settings?.timezone ?? DEFAULT_TIMEZONE}
               showLunar={settings?.showLunar ?? false}
               selectedId={selectedId}
               loading={status === 'loading'}
@@ -463,7 +463,7 @@ export function SubscriptionsApp(): ReactElement {
           {view === 'grid' && (
             <SubscriptionGrid
               items={visible}
-              timezone={settings?.timezone ?? 'Asia/Shanghai'}
+              timezone={settings?.timezone ?? DEFAULT_TIMEZONE}
               showLunar={settings?.showLunar ?? false}
               selectedId={selectedId}
               loading={status === 'loading'}
@@ -477,7 +477,7 @@ export function SubscriptionsApp(): ReactElement {
             <Suspense fallback={<LoadingBlock />}>
               <TrashView
                 items={trashItems}
-                timezone={settings?.timezone ?? 'Asia/Shanghai'}
+                timezone={settings?.timezone ?? DEFAULT_TIMEZONE}
                 onRestore={(item) => void useSubscriptions.getState().restore(item.id)}
                 onPurge={(item) => void onPurge(item)}
                 onEmpty={() => void onEmptyTrash()}
@@ -486,7 +486,7 @@ export function SubscriptionsApp(): ReactElement {
           )}
           {view === 'logs' && (
             <Suspense fallback={<LoadingBlock />}>
-              <LogsView logs={logs} items={items} timezone={settings?.timezone ?? 'Asia/Shanghai'} onLoad={loadLogs} />
+              <LogsView logs={logs} items={items} timezone={settings?.timezone ?? DEFAULT_TIMEZONE} onLoad={loadLogs} />
             </Suspense>
           )}
         </main>
@@ -549,7 +549,7 @@ export function SubscriptionsApp(): ReactElement {
             key={detail?.item.id ?? 'new'}
             open
             detail={detail}
-            timezone={settings?.timezone ?? 'Asia/Shanghai'}
+            timezone={settings?.timezone ?? DEFAULT_TIMEZONE}
             categories={categorySuggestions}
             types={typeSuggestions}
             saving={saving}
@@ -570,7 +570,7 @@ export function SubscriptionsApp(): ReactElement {
           <RenewDialog
             open
             detail={renewTarget}
-            timezone={settings?.timezone ?? 'Asia/Shanghai'}
+            timezone={settings?.timezone ?? DEFAULT_TIMEZONE}
             saving={saving}
             onClose={() => setRenewTarget(null)}
             onSubmit={async (options) => {
@@ -585,7 +585,7 @@ export function SubscriptionsApp(): ReactElement {
         <Suspense fallback={<LoadingBlock />}>
           <PaymentDialog
             payment={paymentTarget}
-            timezone={settings?.timezone ?? 'Asia/Shanghai'}
+            timezone={settings?.timezone ?? DEFAULT_TIMEZONE}
             saving={saving}
             onClose={() => setPaymentTarget(null)}
             onSubmit={async (patch) => {
@@ -601,7 +601,7 @@ export function SubscriptionsApp(): ReactElement {
           <PaymentDialog
             payment={null}
             refund
-            timezone={settings?.timezone ?? 'Asia/Shanghai'}
+            timezone={settings?.timezone ?? DEFAULT_TIMEZONE}
             saving={saving}
             onClose={() => setRefundTarget(null)}
             onSubmit={async (patch) => {
@@ -682,7 +682,7 @@ export function SubscriptionsApp(): ReactElement {
 function DiagnosticsDialog({ onClose }: { onClose: () => void }): ReactElement {
   const settings = useSubscriptions((state) => state.settings)
   const detail = useSubscriptions((state) => state.detail)
-  const timezone = settings?.timezone ?? 'Asia/Shanghai'
+  const timezone = settings?.timezone ?? DEFAULT_TIMEZONE
   const now = new Date()
   const clock = getNowInTimezone(timezone, now)
   const open = hourIsOpen(settings?.notificationHours ?? [], clock.hourString)

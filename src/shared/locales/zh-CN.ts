@@ -10302,6 +10302,7 @@ console.log(\`Hello, \${name}!\`)
     "subscriptions.bulk.trash_confirm": "把 {count} 个订阅移入回收站？支付记录会保留，并且可以还原。",
     "subscriptions.bulk.done": "已完成",
     "subscriptions.bulk.done_detail": "{action}：{count} 个订阅",
+    "subscriptions.action_failed": "操作失败",
     "subscriptions.detail.trial_ends": "试用截止",
     "subscriptions.settings.budget": "月度预算",
     "subscriptions.settings.budget_hint": "支出超过这个数后，仪表盘会把当月标红。留空表示不设上限。",

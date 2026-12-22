@@ -10313,6 +10313,7 @@ const CORE_MESSAGES_TAIL_B = {
     "subscriptions.bulk.trash_confirm": "Move {count} subscriptions to the trash? Their payment history stays and they can be restored.",
     "subscriptions.bulk.done": "Done",
     "subscriptions.bulk.done_detail": "{action} — {count} subscriptions",
+    "subscriptions.action_failed": "That did not work",
     "subscriptions.detail.trial_ends": "Trial ends",
     "subscriptions.settings.budget": "Monthly budget",
     "subscriptions.settings.budget_hint": "The dashboard marks the month red once spending passes this. Empty means no limit.",

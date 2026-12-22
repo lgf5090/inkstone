@@ -17,6 +17,7 @@ import { confirm } from '../../components/overlay'
 import { useUi } from '../../store/ui'
 import { isImeComposing, isEnterKey } from '../../lib/ime'
 import type { SubscriptionItem } from '@shared/subscriptions/model'
+import { DEFAULT_TIMEZONE } from '@shared/subscriptions/model'
 import { CSV_BOM, csvFilename, parseCsv, rowToInput, toCsv } from './csv'
 import { downloadTextFile } from '../../lib/export-note'
 import { useSubscriptions } from './store'
@@ -26,7 +27,7 @@ export function BulkBar({ items }: { items: readonly SubscriptionItem[] }): Reac
   const clearSelection = useSubscriptions((state) => state.clearSelection)
   const bulk = useSubscriptions((state) => state.bulk)
   const importRows = useSubscriptions((state) => state.importRows)
-  const timezone = useSubscriptions((state) => state.settings?.timezone ?? 'UTC')
+  const timezone = useSubscriptions((state) => state.settings?.timezone ?? DEFAULT_TIMEZONE)
   const fileRef = useRef<HTMLInputElement>(null)
   const [categoryDraft, setCategoryDraft] = useState<string | null>(null)
   const [pending, setPending] = useState<{ rows: ReturnType<typeof parseCsv>; filename: string } | null>(null)
@@ -39,6 +40,12 @@ export function BulkBar({ items }: { items: readonly SubscriptionItem[] }): Reac
     setWorking(true)
     try {
       await action()
+    } catch (error) {
+      useUi.getState().toast({
+        title: t('subscriptions.action_failed'),
+        description: error instanceof Error ? error.message : undefined,
+        tone: 'danger',
+      })
     } finally {
       workingRef.current = false
       setWorking(false)
