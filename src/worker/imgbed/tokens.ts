@@ -82,7 +82,10 @@ export async function createToken(
   const id = newId()
   const prefix = token.slice(0, 8)
   const scopes = SCOPES.filter((scope) => input.scopes.includes(scope))
-  if (!scopes.length) throw new Error('token_scope_required')
+  if (!scopes.length) throw ApiError.badRequest('At least one token scope is required')
+  if (input.expiresAt !== null && (!Number.isFinite(input.expiresAt) || input.expiresAt <= now)) {
+    throw ApiError.badRequest('Token expiry must be in the future')
+  }
   await db.prepare(
     `INSERT INTO imgbed_api_tokens
        (id, name, token_hash, token_prefix, scopes, expires_at, auto_delete, created_by, created_at)
@@ -121,8 +124,19 @@ export async function updateToken(
   const sets: string[] = []
   const binds: unknown[] = [id]
   let index = 2
-  if (patch.scopes) { sets.push(`scopes = ?${index++}`); binds.push(SCOPES.filter((scope) => patch.scopes!.includes(scope)).join(' ')) }
-  if (patch.expiresAt !== undefined) { sets.push(`expires_at = ?${index++}`); binds.push(patch.expiresAt) }
+  if (patch.scopes) {
+    const scopes = SCOPES.filter((scope) => patch.scopes!.includes(scope))
+    if (!scopes.length) throw ApiError.badRequest('At least one token scope is required')
+    sets.push(`scopes = ?${index++}`)
+    binds.push(scopes.join(' '))
+  }
+  if (patch.expiresAt !== undefined) {
+    if (patch.expiresAt !== null && (!Number.isFinite(patch.expiresAt) || patch.expiresAt <= Date.now())) {
+      throw ApiError.badRequest('Token expiry must be in the future')
+    }
+    sets.push(`expires_at = ?${index++}`)
+    binds.push(patch.expiresAt)
+  }
   if (patch.autoDelete !== undefined) { sets.push(`auto_delete = ?${index++}`); binds.push(patch.autoDelete ? 1 : 0) }
   if (!sets.length) return true
   await db.prepare(`UPDATE imgbed_api_tokens SET ${sets.join(', ')} WHERE id = ?1`)

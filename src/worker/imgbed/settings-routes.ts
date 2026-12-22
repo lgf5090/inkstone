@@ -32,8 +32,11 @@ import {
 } from './channels'
 import { createToken, listTokens, revokeToken, tokenScopes, updateToken } from './tokens'
 import { testChannel } from './storage'
+import { imgbedNoStoreMiddleware } from './response-headers'
 
 export const imgbedSettingsRoutes = new Hono<AppBindings>()
+
+imgbedSettingsRoutes.use('*', imgbedNoStoreMiddleware)
 
 function settingsError(error: unknown): never {
   if (error instanceof ImgbedSettingsError) throw new ApiError(400, error.code, error.message)
@@ -228,6 +231,7 @@ imgbedSettingsRoutes.post('/tokens', async (c) => {
   const scopes = tokenScopes(body?.scopes)
   if (!name || !scopes.length) throw ApiError.badRequest('A name and at least one scope are required')
   const expiresAt = typeof body?.expiresAt === 'number' && Number.isFinite(body.expiresAt) ? body.expiresAt : null
+  if (expiresAt !== null && expiresAt <= Date.now()) throw ApiError.badRequest('Token expiry must be in the future')
   const result = await createToken(c.env.DB, {
     name, scopes: scopes as ImgbedTokenScope[], expiresAt, autoDelete: body?.autoDelete === true,
     createdBy: actor!.userId,
@@ -238,8 +242,18 @@ imgbedSettingsRoutes.post('/tokens', async (c) => {
 imgbedSettingsRoutes.put('/tokens/:id', async (c) => {
   await requireImgbedActor(c, 'manage')
   const body = await c.req.json().catch(() => null) as { scopes?: string[]; expiresAt?: number | null; autoDelete?: boolean } | null
+  let scopes: ImgbedTokenScope[] | undefined
+  if (body?.scopes !== undefined) {
+    scopes = tokenScopes(body.scopes)
+    if (!scopes.length) throw ApiError.badRequest('At least one valid token scope is required')
+  }
+  if (body?.expiresAt !== undefined && body.expiresAt !== null) {
+    if (typeof body.expiresAt !== 'number' || !Number.isFinite(body.expiresAt) || body.expiresAt <= Date.now()) {
+      throw ApiError.badRequest('Token expiry must be in the future')
+    }
+  }
   const ok = await updateToken(c.env.DB, c.req.param('id'), {
-    scopes: body?.scopes ? tokenScopes(body.scopes) : undefined,
+    scopes,
     expiresAt: body?.expiresAt,
     autoDelete: body?.autoDelete,
   })
