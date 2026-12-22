@@ -12,8 +12,11 @@ import { emailSearchParams, parseEmailSearchQuery, parseEmailSearchTerms } from 
 import {
   buildEmailQuoteMarkdown,
   emailSnippet,
+  formatEmailAddress,
+  formatEmailAddressList,
   formatEmailQuotedDate,
   isValidEmailAddress,
+  parseEmailAddresses,
   splitEmailList,
   stripEmailHtmlToText,
 } from './format'
@@ -120,6 +123,26 @@ describe('email formatting', () => {
     expect(isValidEmailAddress('a@example.com')).toBe(true)
     expect(isValidEmailAddress('not-an-address')).toBe(false)
     expect(splitEmailList('a@x.com, b@y.com; c@z.com')).toEqual(['a@x.com', 'b@y.com', 'c@z.com'])
+  })
+
+  it('quotes and escapes display names and parses address lists without splitting inside quotes', () => {
+    expect(formatEmailAddress('Doe, John', 'john@example.com')).toBe('"Doe, John" <john@example.com>')
+    expect(formatEmailAddress('Semi; Colon', 'a@b.com')).toBe('"Semi; Colon" <a@b.com>')
+    expect(formatEmailAddress('He said "Hi" \\ ok', 'a@b.com')).toBe('"He said \\"Hi\\" \\\\ ok" <a@b.com>')
+    expect(formatEmailAddress('张三', 'z@example.com')).toBe('张三 <z@example.com>')
+    expect(formatEmailAddressList([
+      { name: 'Doe, John', address: 'john@example.com' },
+      { name: 'Group', group: [{ name: 'Semi; Colon', address: 'semi@example.com' }] },
+    ])).toBe('"Doe, John" <john@example.com>, "Semi; Colon" <semi@example.com>')
+
+    const list = '"Doe, John" <john@example.com>, "Semi; Colon" <semi@example.com>; 张三 <z@example.com>'
+    expect(parseEmailAddresses(list)).toEqual(['john@example.com', 'semi@example.com', 'z@example.com'])
+    expect(splitEmailList(list)).toEqual([
+      '"Doe, John" <john@example.com>',
+      '"Semi; Colon" <semi@example.com>',
+      '张三 <z@example.com>',
+    ])
+    expect(parseEmailAddresses('Doe, John <john@example.com>')).toEqual(['john@example.com'])
   })
 })
 

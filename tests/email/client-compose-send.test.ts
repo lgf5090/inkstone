@@ -359,6 +359,27 @@ describe('the compose panel undo send window', () => {
     view.unmount()
   })
 
+  it('sends bare recipients extracted from display names with commas and semicolons', async () => {
+    vi.useFakeTimers()
+    const saveDraft = vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1' })
+    const view = panel()
+    const to = inputFor(t('email.compose.to'))
+    const event = new Event('paste', { bubbles: true })
+    Object.defineProperty(event, 'clipboardData', {
+      value: { getData: () => '"Doe, John" <john@example.com>; "Semi; Colon" <semi@example.com>' },
+    })
+    act(() => { to.dispatchEvent(event) })
+    await act(async () => { button(t('email.compose.send')).click() })
+    await flush()
+
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    expect(saveDraft.mock.calls[0]![1]).toMatchObject({
+      to: 'john@example.com, semi@example.com',
+    })
+    saveDraft.mockRestore()
+    view.unmount()
+  })
+
   it('shows a failed send after the window instead of closing the panel', async () => {
     vi.useFakeTimers()
     const saveDraft = vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1' })

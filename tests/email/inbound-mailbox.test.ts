@@ -11,6 +11,7 @@ import { loadEmailAttachments } from '../../src/worker/email/attachments'
 import {
   clampInboundDate,
   extractInboundMessageIds,
+  formatAddressList,
   handleMailboxInbound,
   MAX_MAILBOX_INBOUND_BYTES,
   normalizeEnvelopeAddress,
@@ -978,6 +979,15 @@ describe('the inbound parsing helpers', () => {
       'b@example.com',
     ])
     expect(extractInboundMessageIds(undefined)).toEqual([])
+  })
+
+  it('formats display names with commas, semicolons, quotes and non-ASCII text for replies', () => {
+    expect(formatAddressList([
+      { name: 'Doe, John', address: 'john@example.com' },
+      { name: 'Semi; Colon', address: 'semi@example.com' },
+      { name: 'He said "Hi" \\ ok', address: 'quote@example.com' },
+      { name: '张三', address: 'zhang@example.com' },
+    ])).toBe('"Doe, John" <john@example.com>, "Semi; Colon" <semi@example.com>, "He said \\"Hi\\" \\\\ ok" <quote@example.com>, 张三 <zhang@example.com>')
   })
 
   it('accepts a parseable past date and rejects a future one', () => {

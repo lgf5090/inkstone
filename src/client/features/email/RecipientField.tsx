@@ -3,7 +3,7 @@ import { Mail, User, Users, X } from 'lucide-react'
 import type { EmailContact, EmailGroupWithMembers } from '@shared/email/contacts'
 import { EMAIL_CONTACT_EMAIL_MAX_CHARS, EMAIL_CONTACT_QUERY_MAX_CHARS } from '@shared/email/contacts'
 import { EMAIL_RECIPIENTS_MAX } from '@shared/email/model'
-import { isValidEmailAddress, normalizeEmailAddress, splitEmailList } from '@shared/email/format'
+import { isValidEmailAddress, normalizeEmailAddress, parseEmailAddressList, splitEmailList } from '@shared/email/format'
 import { TagChip } from '../../components/TagChip'
 import { Spinner } from '../../components/primitives'
 import { cn } from '../../lib/cn'
@@ -33,13 +33,50 @@ type RecipientOption =
   | { id: string; kind: 'group'; group: EmailGroupWithMembers }
 
 function parseRecipientEntry(raw: string): RecipientEntry | null {
-  const value = raw.trim()
-  if (!value) return null
-  const named = /^(.*?)<([^<>]+)>$/.exec(value)
-  const address = (named?.[2] ?? value).trim()
+  const parsed = parseEmailAddressList(raw)[0]
+  if (!parsed) return null
+  const address = parsed.address.trim()
   if (!isValidEmailAddress(address)) return null
-  const name = named?.[1]?.trim().replace(/^"|"$/g, '') ?? ''
+  const name = parsed.name.trim()
   return { email: normalizeEmailAddress(address), label: name || address }
+}
+
+function splitTypedRecipients(value: string): { parts: string[]; tail: string } {
+  const parts: string[] = []
+  let start = 0
+  let quoted = false
+  let comment = 0
+  let angled = 0
+  let escaped = false
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index]!
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (char === '\\') {
+      escaped = true
+      continue
+    }
+    if (quoted) {
+      if (char === '"') quoted = false
+      continue
+    }
+    if (comment > 0) {
+      if (char === '(') comment += 1
+      else if (char === ')') comment -= 1
+      continue
+    }
+    if (char === '"') quoted = true
+    else if (char === '(') comment += 1
+    else if (char === '<') angled += 1
+    else if (char === '>' && angled > 0) angled -= 1
+    else if (angled === 0 && (char === ',' || char === ';')) {
+      parts.push(value.slice(start, index))
+      start = index + 1
+    }
+  }
+  return { parts, tail: value.slice(start) }
 }
 
 function parseRecipientValue(value: string): RecipientEntry[] {
@@ -249,7 +286,7 @@ export function RecipientField({
   }
 
   const pick = (option: RecipientOption) => {
-    if (option.kind === 'address') commit([{ email: option.email, label: option.email }])
+    if (option.kind === 'address') commit([{ email: option.email, label: option.label }])
     else if (option.kind === 'contact') commit([{ email: option.email, label: option.label }])
     else chooseGroup(option.group)
   }
@@ -312,9 +349,8 @@ export function RecipientField({
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const next = event.target.value
     setMessage(null)
-    if (/[,;]/.test(next)) {
-      const parts = next.split(/[,;]/)
-      const tail = parts.pop() ?? ''
+    const { parts, tail } = splitTypedRecipients(next)
+    if (parts.length > 0) {
       const adds: RecipientEntry[] = []
       const invalid: string[] = []
       for (const part of parts) {

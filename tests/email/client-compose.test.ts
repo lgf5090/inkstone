@@ -185,12 +185,13 @@ function panel(
   mode: 'new' | 'reply' | 'reply-all' | 'forward',
   draftId: string | null = null,
   accountOverride: EmailAccount = account,
+  originalOverride: EmailMessage = original,
 ): RenderedElement {
   return renderElement(createElement(ComposePanel, {
     account: accountOverride,
     mode,
     draftId,
-    original: mode === 'new' ? null : original,
+    original: mode === 'new' ? null : originalOverride,
     onClose: vi.fn(),
     onSent: vi.fn(),
   }))
@@ -329,6 +330,24 @@ describe('the compose panel', () => {
     const view = panel('reply-all')
     expect(recipientChip('grace@example.com').textContent).toContain('Grace Hopper')
     expect(recipientChip('team@example.com')).toBeTruthy()
+    view.unmount()
+  })
+
+  it('replying to all keeps display names containing commas and semicolons intact', () => {
+    const tricky: EmailMessage = {
+      ...original,
+      sender: '"Doe, Jane" <jane@example.com>',
+      recipient: 'ada@example.com',
+      cc: '"Semi; Colon" <semi@example.com>, Doe, Jane <jane@example.com>, "Quote \\"Q\\"" <quote@example.com>',
+    }
+    const view = panel('reply-all', null, account, tricky)
+    const chipTexts = [...document.querySelectorAll<HTMLButtonElement>('button')]
+      .map((node) => node.textContent?.trim() ?? '')
+      .filter(Boolean)
+    expect(chipTexts).toContain('Doe, Jane')
+    expect(chipTexts).toContain('Semi; Colon')
+    expect(chipTexts).toContain('Quote "Q"')
+    expect(chipTexts.filter((text) => text === 'Doe, Jane')).toHaveLength(1)
     view.unmount()
   })
 
