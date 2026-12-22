@@ -7,92 +7,18 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
-  type ReactNode,
 } from 'react'
-import { Download, Maximize2, Minus, Plus } from 'lucide-react'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import { IconButton, Spinner } from '../../../components/primitives'
-import { Tooltip } from '../../../components/overlay'
-import type { FlowEdgeDef, FlowNodeLayout } from './flow-layout'
-import { downloadFlowPng, edgeGeometry, FLOW_FONT_FAMILY, type FlowExportNode } from './flow-export'
+import { FIT_MAX_ZOOM, FIT_MIN_ZOOM, FIT_PADDING, MAX_ZOOM, MINIMAP_MAX_HEIGHT, MINIMAP_MIN_HEIGHT, MINIMAP_WIDTH, MIN_ZOOM, NODE_NUDGE, NODE_NUDGE_FINE, NODE_VIEW_PADDING, PAN_STEP, ZOOM_STEP, clamp, type DragState, type MarqueeState, type SvgFlowProps, type Viewport } from './svg-flow-types'
+import { SvgFlowEdges } from './SvgFlowEdges'
+import { SvgFlowChrome } from './SvgFlowChrome'
+import { downloadFlowPng } from './flow-export'
 
 export type { FlowEdgeDef, FlowNodeLayout } from './flow-layout'
 export type { FlowExportNode } from './flow-export'
-
-export interface SvgFlowProps {
-  nodes: FlowNodeLayout[]
-  edges: FlowEdgeDef[]
-  renderNode: (id: string) => ReactNode
-  nodeLabel?: (id: string) => string
-  selectedId?: string | null
-  onSelect?: (id: string | null) => void
-  onNodesChange?: (id: string, x: number, y: number) => void
-  onNodeContextMenu?: (id: string, point: { x: number; y: number }) => void
-  exportNode?: (id: string) => FlowExportNode | null
-  exportName?: string
-  onError?: (message: string) => void
-  className?: string
-  selectionMode?: 'pan' | 'marquee'
-  selectedIds?: ReadonlySet<string>
-  onSelectionChange?: (ids: Set<string>) => void
-  selectedEdgeId?: string | null
-  onEdgeSelect?: (edgeId: string | null) => void
-  edgeLabel?: (edge: FlowEdgeDef) => string
-  onEdgeEdit?: (edgeId: string) => void
-  onEdgeDelete?: (edgeId: string) => void
-  onDeleteSelection?: () => void
-  snapGrid?: number
-  viewport?: Viewport
-  onViewportChange?: (viewport: Viewport) => void
-  renderOverlay?: (viewport: Viewport) => ReactNode
-  onNodeDoubleClick?: (id: string) => void
-}
-
-export interface Viewport {
-  x: number
-  y: number
-  zoom: number
-}
-
-interface MarqueeState {
-  startX: number
-  startY: number
-  currentX: number
-  currentY: number
-  additive: boolean
-  moved: boolean
-}
-
-interface DragState {
-  mode: 'pan' | 'node'
-  startX: number
-  startY: number
-  origin: Viewport
-  nodeId?: string
-  nodeStart?: { x: number; y: number }
-}
-
-const MIN_ZOOM = 0.02
-const MAX_ZOOM = 2.5
-const ZOOM_STEP = 1.2
-const FIT_PADDING = 40
-const FIT_MAX_ZOOM = 1.2
-const FIT_MIN_ZOOM = 0.02
-const NODE_NUDGE = 12
-const NODE_NUDGE_FINE = 1
-const PAN_STEP = 40
-const NODE_VIEW_PADDING = 24
-const MINIMAP_WIDTH = 120
-const MINIMAP_MIN_HEIGHT = 40
-const MINIMAP_MAX_HEIGHT = 160
-const MINIMAP_MIN_NODE_PX = 2
-const ARROW_MARKER_ID = 'arrow'
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max)
-}
+export type { SvgFlowProps, Viewport } from './svg-flow-types'
 
 export function SvgFlow({
   nodes,
@@ -724,92 +650,22 @@ export function SvgFlow({
       onPointerCancel={onPointerUp}
       onKeyDown={onCanvasKeyDown}
     >
-      <svg className="pointer-events-none absolute inset-0 size-full" aria-hidden={onEdgeSelect ? undefined : true}>
-        <defs>
-          <marker
-            id={ARROW_MARKER_ID}
-            markerWidth={8}
-            markerHeight={8}
-            refX={7}
-            refY={4}
-            orient="auto"
-          >
-            <path d="M0,0 L8,4 L0,8 Z" fill="var(--accent)" />
-          </marker>
-        </defs>
-        <g transform={`translate(${viewport.x},${viewport.y}) scale(${viewport.zoom})`}>
-          {visibleEdges.map((edge) => {
-            const source = nodeById.get(edge.source)
-            const target = nodeById.get(edge.target)
-            if (!source || !target) return null
-            const geometry = edgeGeometry(source, target)
-            const isSelectedEdge = activeEdge === edge.id
-            const isFocusedEdge = focusedEdgeId === edge.id
-            const interactive = Boolean(onEdgeSelect)
-            const shortcuts = [
-              'Enter Space',
-              onEdgeEdit ? 'F2' : null,
-              onEdgeDelete || onDeleteSelection ? 'Delete' : null,
-            ].filter(Boolean).join(' ')
-            return (
-              <g
-                key={edge.id}
-                data-flow-edge={edge.id}
-                data-flow-edge-selected={isSelectedEdge ? 'true' : undefined}
-                data-flow-edge-focused={isFocusedEdge ? 'true' : undefined}
-                role={interactive ? 'button' : undefined}
-                tabIndex={interactive ? 0 : undefined}
-                aria-label={interactive ? (edgeLabel?.(edge) ?? edge.label ?? edge.id) : undefined}
-                aria-pressed={interactive ? isSelectedEdge : undefined}
-                aria-keyshortcuts={interactive ? shortcuts : undefined}
-                className="outline-none"
-                onFocus={() => {
-                  setFocusedEdgeId(edge.id)
-                  revealEdge(edge.id)
-                }}
-                onBlur={() => setFocusedEdgeId((current) => current === edge.id ? null : current)}
-                onKeyDown={(event) => onEdgeKeyDown(event, edge.id)}
-              >
-                {interactive && (
-                  <path
-                    d={geometry.d}
-                    fill="none"
-                    stroke="transparent"
-                    strokeWidth={12}
-                    style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
-                    onPointerDown={(event) => {
-                      event.stopPropagation()
-                      selectEdge(edge.id)
-                    }}
-                  />
-                )}
-                <path
-                  d={geometry.d}
-                  fill="none"
-                  stroke="var(--accent)"
-                  strokeWidth={isSelectedEdge || isFocusedEdge ? 2.2 : 1.2}
-                  strokeOpacity={isSelectedEdge || isFocusedEdge ? 1 : 0.65}
-                  markerEnd={`url(#${ARROW_MARKER_ID})`}
-                  style={interactive ? { pointerEvents: 'stroke', cursor: 'pointer' } : undefined}
-                />
-                {edge.label && (
-                  <text
-                    x={geometry.labelX}
-                    y={geometry.labelY}
-                    fontSize={9}
-                    fontFamily={FLOW_FONT_FAMILY}
-                    fill="var(--text-tertiary)"
-                    textAnchor="middle"
-                    style={{ pointerEvents: 'none' }}
-                  >
-                    {edge.label}
-                  </text>
-                )}
-              </g>
-            )
-          })}
-        </g>
-      </svg>
+      <SvgFlowEdges
+        viewport={viewport}
+        visibleEdges={visibleEdges}
+        nodeById={nodeById}
+        activeEdge={activeEdge}
+        focusedEdgeId={focusedEdgeId}
+        onEdgeSelect={onEdgeSelect}
+        onEdgeEdit={onEdgeEdit}
+        onEdgeDelete={onEdgeDelete}
+        onDeleteSelection={onDeleteSelection}
+        edgeLabel={edgeLabel}
+        setFocusedEdgeId={setFocusedEdgeId}
+        revealEdge={revealEdge}
+        onEdgeKeyDown={onEdgeKeyDown}
+        selectEdge={selectEdge}
+      />
 
       {renderOverlay && (
         <div className="pointer-events-none absolute inset-0" data-flow-overlay="true">
@@ -874,93 +730,16 @@ export function SvgFlow({
         />
       )}
 
-      <div
-        data-flow-controls="true"
-        className="absolute right-3 bottom-3 flex flex-col gap-1"
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        <Tooltip label={t('development.database.flow.zoom_in')} side="left">
-          <IconButton
-            label={t('development.database.flow.zoom_in')}
-            size="md"
-            variant="secondary"
-            className="bg-[var(--bg-overlay)] shadow-[var(--shadow-sm)]"
-            onClick={() => zoomBy(ZOOM_STEP, size.width / 2, size.height / 2)}
-          >
-            <Plus size={14} />
-          </IconButton>
-        </Tooltip>
-        <Tooltip label={t('development.database.flow.zoom_out')} side="left">
-          <IconButton
-            label={t('development.database.flow.zoom_out')}
-            size="md"
-            variant="secondary"
-            className="bg-[var(--bg-overlay)] shadow-[var(--shadow-sm)]"
-            onClick={() => zoomBy(1 / ZOOM_STEP, size.width / 2, size.height / 2)}
-          >
-            <Minus size={14} />
-          </IconButton>
-        </Tooltip>
-        <Tooltip label={t('development.database.flow.fit_view')} side="left">
-          <IconButton
-            label={t('development.database.flow.fit_view')}
-            size="md"
-            variant="secondary"
-            className="bg-[var(--bg-overlay)] shadow-[var(--shadow-sm)]"
-            onClick={fitView}
-          >
-            <Maximize2 size={14} />
-          </IconButton>
-        </Tooltip>
-        {exportNode && (
-          <Tooltip label={t('development.database.flow.export_png')} side="left">
-            <IconButton
-              label={t('development.database.flow.export_png')}
-              size="md"
-              variant="secondary"
-              className="bg-[var(--bg-overlay)] shadow-[var(--shadow-sm)]"
-              onClick={() => void downloadPng()}
-              disabled={exporting}
-            >
-              {exporting ? <Spinner size={13} /> : <Download size={14} />}
-            </IconButton>
-          </Tooltip>
-        )}
-      </div>
-
-      {minimap && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute bottom-3 left-3 overflow-hidden rounded-[var(--r-md)] border border-[var(--border-default)] bg-[var(--bg-overlay)] p-1 shadow-[var(--shadow-sm)]"
-        >
-          <svg width={minimap.width} height={minimap.height} className="block">
-            <rect width={minimap.width} height={minimap.height} fill="var(--bg-inset)" />
-            {nodes.map((node) => (
-              <rect
-                key={node.id}
-                x={(node.x - minimap.minX) * minimap.scaleX}
-                y={(node.y - minimap.minY) * minimap.scaleY}
-                width={Math.max(MINIMAP_MIN_NODE_PX, node.width * minimap.scaleX)}
-                height={Math.max(MINIMAP_MIN_NODE_PX, node.height * minimap.scaleY)}
-                rx={1.5}
-                fill="var(--accent)"
-                opacity={0.55}
-              />
-            ))}
-            <rect
-              x={minimap.viewRect.x}
-              y={minimap.viewRect.y}
-              width={minimap.viewRect.width}
-              height={minimap.viewRect.height}
-              fill="none"
-              stroke="var(--text-secondary)"
-              strokeWidth={1}
-              strokeDasharray="3 2"
-              opacity={0.6}
-            />
-          </svg>
-        </div>
-      )}
+      <SvgFlowChrome
+        minimap={minimap}
+        nodes={nodes}
+        viewportSize={size}
+        zoomBy={zoomBy}
+        fitView={fitView}
+        exportNode={exportNode}
+        exporting={exporting}
+        downloadPng={downloadPng}
+      />
     </div>
   )
 }
