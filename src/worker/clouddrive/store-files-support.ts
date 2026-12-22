@@ -187,6 +187,10 @@ export function dependentPathUpdates(
         WHERE user_id = ?4 AND target_mount = ?5 AND ${scope('target_path')}`,
     ).bind(...common, mountId),
     db.prepare(
+      `UPDATE CloudDrive_shares SET ${next('path')}
+        WHERE user_id = ?4 AND mount_id = ?5 AND ${scope('path')}`,
+    ).bind(...common, mountId),
+    db.prepare(
       `UPDATE CloudDrive_sync_targets SET ${next('remote_path')}, updated_at = ?6
         WHERE user_id = ?4 AND mount_id = ?5 AND ${scope('remote_path')}`,
     ).bind(...common, mountId, now),

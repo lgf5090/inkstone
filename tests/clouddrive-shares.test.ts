@@ -106,6 +106,7 @@ describe('cloud drive shares', () => {
       targetKind: 'file', fileId: id, path: '/notes.txt', allowDownload: true,
     })).body.share.slug as string
     expect((await call('PATCH', `/api/clouddrive/files/${id}`, { name: 'renamed.txt' })).status).toBe(200)
+    expect((await db.prepare('SELECT path FROM CloudDrive_shares WHERE slug = ?').bind(slug).first() as { path: string }).path).toBe('/renamed.txt')
     const folder = newId()
     const now = Date.now()
     await db.prepare(
@@ -113,6 +114,7 @@ describe('cloud drive shares', () => {
        VALUES (?1,?2,'primary','','folder','docs',?3,'','/docs','other','application/octet-stream',0,NULL,NULL,'r2',NULL,'{}','',NULL,NULL,NULL,NULL,?4,?4,?4,?4)`,
     ).bind(folder, USER, foldedName('docs'), now).run()
     expect((await call('POST', '/api/clouddrive/files/move', { ids: [id], toPath: '/docs' })).status).toBe(200)
+    expect((await db.prepare('SELECT path FROM CloudDrive_shares WHERE slug = ?').bind(slug).first() as { path: string }).path).toBe('/docs/renamed.txt')
     await file() // A different object now occupies the link's former path.
 
     const metadata = await call('GET', `/api/public/clouddrive/shares/${slug}`)
@@ -142,6 +144,7 @@ describe('cloud drive shares', () => {
        VALUES (?1,?2,'primary','','folder','target',?3,'','/target','other','application/octet-stream',0,NULL,NULL,'r2',NULL,'{}','',NULL,NULL,NULL,NULL,?4,?4,?4,?4)`,
     ).bind(destination, USER, foldedName('target'), now).run()
     expect((await call('POST', '/api/clouddrive/files/move', { ids: [folder], toPath: '/target' })).status).toBe(200)
+    expect((await db.prepare('SELECT path FROM CloudDrive_shares WHERE slug = ?').bind(slug).first() as { path: string }).path).toBe('/target/archive')
     await call('POST', '/api/clouddrive/folders', { parentPath: '/', name: 'docs' })
 
     const listed = await call('GET', `/api/public/clouddrive/shares/${slug}/list`)
