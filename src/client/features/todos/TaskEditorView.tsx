@@ -32,6 +32,9 @@ export interface TaskEditorViewProps {
   open: boolean;
   requestClose: () => void;
   submitting: boolean;
+  pendingDraft: boolean;
+  restoreDraft: () => void;
+  dismissDraft: () => void;
   existing: TodoTask | null;
   remove: () => Promise<void>;
   templates: TodoTemplate[];
@@ -132,6 +135,9 @@ export function TaskEditorView({
   open,
   requestClose,
   submitting,
+  pendingDraft,
+  restoreDraft,
+  dismissDraft,
   existing,
   remove,
   templates,
@@ -274,6 +280,13 @@ export function TaskEditorView({
       )}
     >
       <div className="flex flex-col gap-3">
+        {pendingDraft && (
+          <div role="status" className="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-3 py-2 text-[length:var(--text-12)] text-[var(--text-secondary)]">
+            <span className="min-w-[12rem] flex-1">{t('todo.task.unsaved_found')}</span>
+            <Button size="sm" className="min-h-11 md:min-h-7" disabled={submitting} onClick={restoreDraft}>{t('todo.task.restore_draft')}</Button>
+            <Button variant="ghost" size="sm" className="min-h-11 md:min-h-7" disabled={submitting} onClick={dismissDraft}>{t('todo.task.dismiss_draft')}</Button>
+          </div>
+        )}
         <div className="flex items-start gap-2">
           <EditorIconButton
             label={starred ? t('todo.task.unstar') : t('todo.task.star')}

@@ -30,6 +30,8 @@ import { NO_SERIES, NO_TEMPLATES, dayOfNthWeekday, dueKey, nthOfMonth, seedStart
 export { seedStartText } from './task-editor-support'
 import type { RepeatSeries, TaskAskState, TodoPriority } from './task-editor-support'
 import { TaskEditorView } from './TaskEditorView'
+import { clearEditorDraft, editorDraftKey, readEditorDraft, useUnsavedGuard } from './use-unsaved-guard'
+import { parseEditorDraft, type EditorDraftSnapshot } from './task-editor-draft'
 export function TaskEditor() {
   const open = useTodos((state) => state.editorOpen)
   const draft = useTodos((state) => state.draft)
@@ -163,6 +165,7 @@ export function TaskEditor() {
   const [submitting, setSubmitting] = useState(false)
   const submittingRef = useRef(false)
   const [baseline, setBaseline] = useState('')
+  const [pendingDraft, setPendingDraft] = useState<EditorDraftSnapshot | null>(null)
   const [askQuestion, setAskQuestion] = useState('')
   const [askState, setAskState] = useState<TaskAskState>({ status: 'idle' })
   /** The turn outlives the panel's re-renders; a write after unmount is the one thing it must not do. */
@@ -279,6 +282,7 @@ export function TaskEditor() {
     setTagMenuOpen(false)
     setAskQuestion('')
     setAskState({ status: 'idle' })
+    setPendingDraft(parseEditorDraft(readEditorDraft(editorDraftKey(source.id))))
   }, [open, draft?.id])
 
   /**
@@ -415,7 +419,60 @@ export function TaskEditor() {
     askQuestion,
     steps: existing ? [] : steps.map((step) => step.text),
   })
-  const dirty = baseline !== '' && formSnapshot !== baseline
+  const draftKey = editorDraftKey(draft?.id)
+  const active = open && baseline !== ''
+  const dirty = active && formSnapshot !== baseline
+  const draftSnapshot: EditorDraftSnapshot = {
+    title, notes, priority, starred, dueText, dueAllDay, startText, estimate, listId, icon, color,
+    repeat, interval, weekdays, monthlyMode, series, reminders, tagNames, dependsOn, parentId,
+    stepInput, tagInput, askQuestion, steps: existing ? [] : steps.map((step) => step.text),
+  }
+  // The stored snapshot stays intact while the restore prompt is up; only an explicit restore or
+  // dismiss ends the prompt, and saving/discarding clears the key.
+  useUnsavedGuard(active && pendingDraft === null, dirty, draftKey, draftSnapshot)
+
+  const restoreDraft = (): void => {
+    const saved = pendingDraft
+    if (!saved) return
+    setTitle(saved.title)
+    setNotes(saved.notes)
+    setNotesMode('edit')
+    setPriority(saved.priority)
+    setStarred(saved.starred)
+    setDueText(saved.dueText)
+    setDueAllDay(saved.dueAllDay)
+    setStartText(saved.startText)
+    setEstimate(saved.estimate)
+    setEstimateInvalid(false)
+    setListId(saved.listId)
+    setIcon(saved.icon)
+    setColor(saved.color)
+    setRepeat(saved.repeat)
+    setInterval(saved.interval)
+    setWeekdays(saved.weekdays)
+    setMonthlyMode(saved.monthlyMode)
+    setSeries(saved.series)
+    setReminders(saved.reminders)
+    setTagNames(saved.tagNames)
+    setDependsOn(saved.dependsOn)
+    setParentId(saved.parentId)
+    setParentUnreadable(false)
+    setStepInput(saved.stepInput)
+    setTagInput(saved.tagInput)
+    setAskQuestion(saved.askQuestion)
+    setAskState({ status: 'idle' })
+    if (!existing) {
+      setSteps(saved.steps.map((text, index) => ({
+        id: `draft-${index}`, taskId: '', text, done: false, position: index, createdAt: Date.now(),
+      })))
+    }
+    setPendingDraft(null)
+  }
+
+  const dismissDraft = (): void => {
+    clearEditorDraft(draftKey)
+    setPendingDraft(null)
+  }
 
   const leaveEditor = async (after: () => void): Promise<void> => {
     if (submittingRef.current) return
@@ -427,6 +484,7 @@ export function TaskEditor() {
         tone: 'danger',
       })
       if (!discard) return
+      clearEditorDraft(draftKey)
     }
     after()
   }
@@ -480,6 +538,7 @@ export function TaskEditor() {
       // A refused write has already said so through the store's toast. Closing here would take the
       // draft with it, so the panel stays open on exactly what the reader typed.
       if (!saved) return
+      clearEditorDraft(draftKey)
       close()
     } finally {
       submittingRef.current = false
@@ -498,7 +557,10 @@ export function TaskEditor() {
     if (!existing) return
     // A delete that did not land leaves the row on screen; closing the panel would hide that it is
     // still there, so only a confirmed removal takes the panel away.
-    if (await removeTask(existing.id)) close()
+    if (await removeTask(existing.id)) {
+      clearEditorDraft(draftKey)
+      close()
+    }
   }
 
   /**
@@ -682,5 +744,6 @@ export function TaskEditor() {
     useUi.getState().toast({ title: t('todo.template.saved'), tone: 'success' })
   }
 
-  return <TaskEditorView open={open} requestClose={requestClose} submitting={submitting} existing={existing} remove={remove} templates={templates} templateRef={templateRef} templateMenuOpen={templateMenuOpen} setTemplateMenuOpen={setTemplateMenuOpen} saveAsTemplate={saveAsTemplate} title={title} estimateInvalid={estimateInvalid} save={save} applyTemplate={applyTemplate} starred={starred} setStarred={setStarred} setTitle={setTitle} notesMode={notesMode} setNotesMode={setNotesMode} notes={notes} setNotes={setNotes} notesHtml={notesHtml} leaveEditor={leaveEditor} close={close} Boolean={Boolean} askQuestion={askQuestion} setAskQuestion={setAskQuestion} askState={askState} setAskState={setAskState} ask={ask} priority={priority} setPriority={setPriority} listId={listId} setListId={setListId} lists={lists} dueText={dueText} setDueText={setDueText} dueAllDay={dueAllDay} setDueAllDay={setDueAllDay} quickDates={quickDates} startText={startText} setStartText={setStartText} seed={seed} estimate={estimate} setEstimate={setEstimate} setEstimateInvalid={setEstimateInvalid} remind={remind} addPreset={addPreset} repeat={repeat} setRepeat={setRepeat} interval={interval} setInterval={setInterval} weekdays={weekdays} setWeekdays={setWeekdays} monthlyMode={monthlyMode} setMonthlyMode={setMonthlyMode} timezone={timezone} nthWeekday={nthWeekday} pickNthWeekday={pickNthWeekday} series={series} patchSeries={patchSeries} excludedDays={excludedDays} nextOccurrenceDay={nextOccurrenceDay} excludeDay={excludeDay} color={color} setColor={setColor} icon={icon} setIcon={setIcon} reminders={reminders} setReminders={setReminders} tagNames={tagNames} tags={tags} setTagNames={setTagNames} tagRef={tagRef} tagInput={tagInput} tagMenuOpen={tagMenuOpen} tagSuggestions={tagSuggestions} setTagInput={setTagInput} setTagMenuOpen={setTagMenuOpen} addTag={addTag} parentId={parentId} parentUnreadable={parentUnreadable} parentTitle={parentTitle} setParentId={setParentId} setParentTitle={setParentTitle} setParentUnreadable={setParentUnreadable} dependsOn={dependsOn} setDependsOn={setDependsOn} steps={steps} setSteps={setSteps} updateStep={updateStep} ordering={ordering} moveStep={moveStep} removeStep={removeStep} stepInput={stepInput} setStepInput={setStepInput} commitStep={commitStep} />;
+  return <TaskEditorView open={open} requestClose={requestClose} submitting={submitting} existing={existing}
+    pendingDraft={pendingDraft !== null} restoreDraft={restoreDraft} dismissDraft={dismissDraft} remove={remove} templates={templates} templateRef={templateRef} templateMenuOpen={templateMenuOpen} setTemplateMenuOpen={setTemplateMenuOpen} saveAsTemplate={saveAsTemplate} title={title} estimateInvalid={estimateInvalid} save={save} applyTemplate={applyTemplate} starred={starred} setStarred={setStarred} setTitle={setTitle} notesMode={notesMode} setNotesMode={setNotesMode} notes={notes} setNotes={setNotes} notesHtml={notesHtml} leaveEditor={leaveEditor} close={close} Boolean={Boolean} askQuestion={askQuestion} setAskQuestion={setAskQuestion} askState={askState} setAskState={setAskState} ask={ask} priority={priority} setPriority={setPriority} listId={listId} setListId={setListId} lists={lists} dueText={dueText} setDueText={setDueText} dueAllDay={dueAllDay} setDueAllDay={setDueAllDay} quickDates={quickDates} startText={startText} setStartText={setStartText} seed={seed} estimate={estimate} setEstimate={setEstimate} setEstimateInvalid={setEstimateInvalid} remind={remind} addPreset={addPreset} repeat={repeat} setRepeat={setRepeat} interval={interval} setInterval={setInterval} weekdays={weekdays} setWeekdays={setWeekdays} monthlyMode={monthlyMode} setMonthlyMode={setMonthlyMode} timezone={timezone} nthWeekday={nthWeekday} pickNthWeekday={pickNthWeekday} series={series} patchSeries={patchSeries} excludedDays={excludedDays} nextOccurrenceDay={nextOccurrenceDay} excludeDay={excludeDay} color={color} setColor={setColor} icon={icon} setIcon={setIcon} reminders={reminders} setReminders={setReminders} tagNames={tagNames} tags={tags} setTagNames={setTagNames} tagRef={tagRef} tagInput={tagInput} tagMenuOpen={tagMenuOpen} tagSuggestions={tagSuggestions} setTagInput={setTagInput} setTagMenuOpen={setTagMenuOpen} addTag={addTag} parentId={parentId} parentUnreadable={parentUnreadable} parentTitle={parentTitle} setParentId={setParentId} setParentTitle={setParentTitle} setParentUnreadable={setParentUnreadable} dependsOn={dependsOn} setDependsOn={setDependsOn} steps={steps} setSteps={setSteps} updateStep={updateStep} ordering={ordering} moveStep={moveStep} removeStep={removeStep} stepInput={stepInput} setStepInput={setStepInput} commitStep={commitStep} />;
 }
