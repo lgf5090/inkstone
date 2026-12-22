@@ -704,4 +704,14 @@ describe('the groupings on the shelf', () => {
     const listed = await (await send('GET', '/library')).json() as { library: any }
     expect(listed.library.groups).toEqual([])
   })
+
+  it('degrades a stored row with unparseable toc or metadata instead of failing the whole shelf', async () => {
+    await send('PUT', '/library', { library: library() })
+    sqlite.prepare("UPDATE reader_books SET toc = '{bad', metadata = 'nope' WHERE id = 'book-1'").run()
+    const response = await send('GET', '/library')
+    expect(response.status).toBe(200)
+    const listed = await response.json() as { library: any }
+    expect(listed.library.books[0].toc).toEqual([])
+    expect(listed.library.books[0].metadata).toEqual({})
+  })
 })

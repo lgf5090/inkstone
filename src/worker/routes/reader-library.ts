@@ -96,6 +96,27 @@ type LibraryDeletions = Record<Exclude<ReaderSyncEntity, 'vocabulary'>, LibraryT
   vocabulary: { deleted: true; updatedAt: number } | null
 }
 
+/** A stored JSON column that no longer parses degrades to its empty shape rather than failing the shelf read. */
+function storedJsonArray(raw: string, what: string): unknown[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (Array.isArray(parsed)) return parsed
+  } catch (error) {
+    console.warn('[reading] stored reader JSON is invalid', what, error)
+  }
+  return []
+}
+
+function storedJsonObject(raw: string, what: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>
+  } catch (error) {
+    console.warn('[reading] stored reader JSON is invalid', what, error)
+  }
+  return {}
+}
+
 /** One account's whole shelf, in the shape the local store holds it. */
 async function loadLibrary(c: Context<AppBindings>, userId: string) {
   const rows = await store(c, userId).shelf()
@@ -146,9 +167,9 @@ async function loadLibrary(c: Context<AppBindings>, userId: string) {
       hasBlob: row.has_blob === 1,
       // A path, not a secret: the route resolves it against the authenticated account.
       coverUrl: row.cover_key ? `/api/reader/books/${encodeURIComponent(row.id)}/cover` : null,
-      toc: JSON.parse(row.toc || '[]') as unknown[],
+      toc: storedJsonArray(row.toc, `toc ${row.id}`),
       contentHash: row.content_hash,
-      metadata: JSON.parse(row.metadata || '{}') as Record<string, unknown>,
+      metadata: storedJsonObject(row.metadata, `metadata ${row.id}`),
     })),
     progress: Object.fromEntries(rows.progress.map((row) => [row.book_id, {
       bookId: row.book_id,
@@ -179,7 +200,7 @@ async function loadLibrary(c: Context<AppBindings>, userId: string) {
     groups: rows.groups.map((row) => ({
       id: row.id,
       name: row.name,
-      bookIds: JSON.parse(row.book_ids || '[]') as string[],
+      bookIds: storedJsonArray(row.book_ids, `group ${row.id}`).filter((one): one is string => typeof one === 'string'),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     })),
