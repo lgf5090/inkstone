@@ -72,7 +72,7 @@ interface CacheEntry {
 }
 
 /** A persisted unlock, with the expiry the server answered with so a stale entry can be dropped on read. */
-interface StoredUnlock {
+export interface StoredUnlock {
   token: string
   expiresAt: number
 }
