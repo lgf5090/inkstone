@@ -26,6 +26,20 @@ interface UseCalendarPersistenceOptions {
   onHistoryChange: () => void
 }
 
+type PersistenceCallbacks = Pick<
+  UseCalendarPersistenceOptions,
+  | 'timeZone'
+  | 'fallbackTitle'
+  | 'onServerState'
+  | 'onConflict'
+  | 'onRecurringEdit'
+  | 'onRecurrenceOccurrence'
+  | 'onReadOnlyEdit'
+  | 'onCommitted'
+  | 'onDeleted'
+  | 'onHistoryChange'
+>
+
 export function useCalendarPersistence({
   app,
   userId,
@@ -45,19 +59,44 @@ export function useCalendarPersistence({
 }: UseCalendarPersistenceOptions): void {
   const accountRef = useRef<string | null>(null)
   accountRef.current = userId ?? null
+  const callbacksRef = useRef<PersistenceCallbacks>({
+    timeZone,
+    fallbackTitle,
+    onServerState,
+    onConflict,
+    onRecurringEdit,
+    onRecurrenceOccurrence,
+    onReadOnlyEdit,
+    onCommitted,
+    onDeleted,
+    onHistoryChange,
+  })
+  callbacksRef.current = {
+    timeZone,
+    fallbackTitle,
+    onServerState,
+    onConflict,
+    onRecurringEdit,
+    onRecurrenceOccurrence,
+    onReadOnlyEdit,
+    onCommitted,
+    onDeleted,
+    onHistoryChange,
+  }
 
   useEffect(() => {
+    const callbacks = (): PersistenceCallbacks => callbacksRef.current
     const persistence = new EventPersistence({
       app,
       revs,
       history,
-      timeZone,
-      fallbackTitle,
-      onServerState,
+      timeZone: () => callbacks().timeZone(),
+      fallbackTitle: () => callbacks().fallbackTitle(),
+      onServerState: (eventId, status) => callbacks().onServerState(eventId, status),
       onError: error => toastFailure(t('calendar.error.save_failed'), error),
-      onConflict: request => { void onConflict(request) },
-      onRecurringEdit,
-      onRecurrenceOccurrence,
+      onConflict: request => { void callbacks().onConflict(request) },
+      onRecurringEdit: () => callbacks().onRecurringEdit(),
+      onRecurrenceOccurrence: request => callbacks().onRecurrenceOccurrence(request),
       onOffline: async (entry) => {
         const account = accountRef.current
         if (!account) {
@@ -82,38 +121,23 @@ export function useCalendarPersistence({
         useUi.getState().toast({ title: t('calendar.offline.queued'), tone: 'warning' })
         return true
       },
-      onReadOnlyEdit,
+      onReadOnlyEdit: () => callbacks().onReadOnlyEdit(),
       onCommitted: (id, recurring) => {
-        onHistoryChange()
-        onCommitted(id, recurring)
+        callbacks().onHistoryChange()
+        callbacks().onCommitted(id, recurring)
       },
       onDeleted: (id, title) => {
-        onHistoryChange()
-        onDeleted(id, title)
+        callbacks().onHistoryChange()
+        callbacks().onDeleted(id, title)
       },
     })
     persistenceRef.current = persistence
     const dispose = persistence.start()
     return () => {
       dispose()
-      persistenceRef.current = null
+      if (persistenceRef.current === persistence) persistenceRef.current = null
     }
-  }, [
-    app,
-    fallbackTitle,
-    history,
-    onCommitted,
-    onConflict,
-    onDeleted,
-    onHistoryChange,
-    onReadOnlyEdit,
-    onRecurrenceOccurrence,
-    onRecurringEdit,
-    onServerState,
-    persistenceRef,
-    revs,
-    timeZone,
-  ])
+  }, [app, history, persistenceRef, revs, userId])
 
   useEffect(() => {
     if (!userId) return
@@ -122,8 +146,10 @@ export function useCalendarPersistence({
       try {
         const result = await flushOutbox(userId, {
           onConflict: request => {
-            persistenceRef.current?.acceptConflict(request)
-            void onConflict(request)
+            const current = persistenceRef.current
+            if (!current) return
+            current.acceptConflict(request)
+            void callbacksRef.current.onConflict(request)
           },
         })
         if (cancelled) return
@@ -133,7 +159,7 @@ export function useCalendarPersistence({
             tone: 'danger',
           })
         }
-        if (result.flushed > 0 || result.dropped > 0) await onServerState()
+        if (result.flushed > 0 || result.dropped > 0) await callbacksRef.current.onServerState()
       } catch (error) {
         if (!cancelled) toastFailure(t('calendar.error.save_failed'), error)
       }
@@ -145,5 +171,5 @@ export function useCalendarPersistence({
       cancelled = true
       window.removeEventListener('online', online)
     }
-  }, [onConflict, onServerState, persistenceRef, userId])
+  }, [persistenceRef, userId])
 }

@@ -284,6 +284,89 @@ describe('event persistence rollback', () => {
     expect(api.updateEvent).toHaveBeenCalledWith(sharedId, expect.anything(), 4)
     persistence.dispose()
   })
+
+  it('does not flush pending edits on a plain dispose', async () => {
+    const fake = fakeApp()
+    const persistence = new EventPersistence({
+      app: fake.app,
+      revs: new Map([['evt-1', 1]]),
+      history: fakeHistory(),
+      timeZone: () => 'UTC',
+      fallbackTitle: () => 'Untitled',
+      onServerState: vi.fn(),
+      onError: vi.fn(),
+      onConflict: vi.fn(),
+      onRecurringEdit: vi.fn(),
+      onReadOnlyEdit: vi.fn(),
+    })
+    persistence.start()
+    vi.mocked(api.updateEvent).mockResolvedValue({ rev: 2 } as never)
+    fake.emit({ type: 'update', before: event('Original'), after: event('Edited'), source: 'local' })
+
+    persistence.dispose()
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(api.updateEvent).not.toHaveBeenCalled()
+  })
+
+  it('flushes pending edits detached on dispose without UI callbacks or errors', async () => {
+    const fake = fakeApp()
+    const onCommitted = vi.fn()
+    const onError = vi.fn()
+    const onServerState = vi.fn()
+    const persistence = new EventPersistence({
+      app: fake.app,
+      revs: new Map([['evt-1', 1]]),
+      history: fakeHistory(),
+      timeZone: () => 'UTC',
+      fallbackTitle: () => 'Untitled',
+      onServerState,
+      onError,
+      onConflict: vi.fn(),
+      onRecurringEdit: vi.fn(),
+      onReadOnlyEdit: vi.fn(),
+      onCommitted,
+    })
+    persistence.start()
+    vi.mocked(api.updateEvent).mockResolvedValue({ rev: 2 } as never)
+    fake.emit({ type: 'update', before: event('Original'), after: event('Edited'), source: 'local' })
+
+    persistence.dispose(true)
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(api.updateEvent).toHaveBeenCalledTimes(1)
+    expect(onCommitted).not.toHaveBeenCalled()
+    expect(onServerState).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  it('swallows write failures from a detached flush instead of reporting them', async () => {
+    const fake = fakeApp()
+    const onError = vi.fn()
+    const onConflict = vi.fn()
+    const persistence = new EventPersistence({
+      app: fake.app,
+      revs: new Map([['evt-1', 1]]),
+      history: fakeHistory(),
+      timeZone: () => 'UTC',
+      fallbackTitle: () => 'Untitled',
+      onServerState: vi.fn(),
+      onError,
+      onConflict,
+      onRecurringEdit: vi.fn(),
+      onReadOnlyEdit: vi.fn(),
+    })
+    persistence.start()
+    vi.mocked(api.updateEvent).mockRejectedValue(new ApiError(500, 'internal', 'failed'))
+    fake.emit({ type: 'update', before: event('Original'), after: event('Edited'), source: 'local' })
+
+    persistence.dispose(true)
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(api.updateEvent).toHaveBeenCalledTimes(2)
+    expect(onError).not.toHaveBeenCalled()
+    expect(onConflict).not.toHaveBeenCalled()
+  })
 })
 
 describe('write conflicts', () => {
