@@ -1,4 +1,4 @@
-/** 助手回答朗读与语音分段辅助。 */
+/** Assistant answer read-aloud and speech segmentation helpers. */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Volume2, VolumeX } from 'lucide-react'
 import { toPlainText } from '@shared/markdown-utils'
@@ -175,7 +175,7 @@ export function ReadAloudButton({ text }: { text: string }) {
     if (lastConversation.current === conversationId) return
     lastConversation.current = conversationId
     stop()
-  })
+  }, [conversationId, stop])
 
   if (!pieces.length) return null
 
