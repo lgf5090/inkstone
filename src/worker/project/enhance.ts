@@ -9,7 +9,7 @@ import { projectPropertyEditableBy, projectPropertyVisibleTo } from '@shared/pro
 import { newProjectId, PROJECT_LIMITS } from '@shared/project/limits'
 import { ApiError } from '../lib/errors'
 import type { AppBindings } from '../env'
-import { cardValueStatements, createProjectCard, getProjectCard, spawnRecurringCard } from './cards'
+import { cardValueStatements, getProjectCard, spawnRecurringCard } from './cards'
 import { notifyProjectAssignment } from './notify'
 import { assertProjectRelationValues, projectRelationTargets } from './relations'
 import { readBoardProperties } from './boards'
