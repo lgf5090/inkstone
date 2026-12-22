@@ -42,24 +42,24 @@ export function drawCodeCard({ title, fileLabel, content }: { title: string; fil
 
   context.fillStyle = token('--text-primary', '#2d2824')
   context.font = '600 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-  context.fillText(title.slice(0, 64), 36, 44)
+  context.fillText(title.slice(0, 64), 36, 44, width - 72)
   context.fillStyle = token('--text-quaternary', '#776b62')
   context.font = '15px ui-monospace, SFMono-Regular, Menlo, monospace'
-  context.fillText(fileLabel.slice(0, 80), 36, 74)
+  context.fillText(fileLabel.slice(0, 80), 36, 74, width - 72)
 
   context.font = '15px ui-monospace, SFMono-Regular, Menlo, monospace'
   shown.forEach((line, index) => {
     const y = header + 30 + index * lineHeight
-    context.fillStyle = token('--text-quaternary', '#8a7d72')
+    context.fillStyle = token('--text-quaternary', '#776b62')
     context.fillText(String(index + 1).padStart(3, ' '), 24, y)
     context.fillStyle = token('--text-primary', '#2d2824')
-    context.fillText(line.replace(/\t/g, '  ').slice(0, 110), 78, y)
+    context.fillText(line.replace(/\t/g, '  ').slice(0, 110), 78, y, width - 102)
   })
 
   context.fillStyle = token('--text-quaternary', '#776b62')
   context.font = '13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
   const suffix = lines.length > MAX_LINES ? ` · ${lines.length - MAX_LINES} more lines` : ''
-  context.fillText(`${lines.length} lines${suffix}`, 24, height - 16)
+  context.fillText(`${lines.length} lines${suffix}`, 24, height - 16, width - 48)
   return canvas
 }
 
@@ -74,5 +74,6 @@ export async function exportCodeCard(input: { title: string; fileLabel: string; 
   document.body.append(anchor)
   anchor.click()
   anchor.remove()
-  URL.revokeObjectURL(url)
+  // Firefox and Safari can cancel a download whose blob URL is revoked in the same task.
+  setTimeout(() => URL.revokeObjectURL(url), 0)
 }
