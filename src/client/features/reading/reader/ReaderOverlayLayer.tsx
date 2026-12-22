@@ -8,7 +8,7 @@ import { Z_INDEX } from '../../../lib/z-index'
 import { t } from '../../../lib/i18n'
 import type { ReaderTheme } from '../themes'
 import type { BookPosition } from '../position'
-import type { BookRecord, Highlight } from '../types'
+import type { BookRecord, Highlight, HighlightColor } from '../types'
 import type { ReaderSettings } from '../store/reader-settings'
 import { useLibrary } from '../store/library'
 import type { EpubHandle } from './useEpubHandle'
@@ -62,7 +62,7 @@ export interface ReaderOverlayLayerProps {
   search: (term: string) => Promise<PanelHit[]>
   start: BookPosition | null
   selection: StageSelection | null
-  onSelectionHighlight: () => void
+  onSelectionHighlight: (color: HighlightColor) => void
   onSelectionComment: () => void
   onSelectionCopy: () => void
   onSelectionTranslate: () => void

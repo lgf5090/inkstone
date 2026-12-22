@@ -5,7 +5,8 @@ import { Images, LayoutGrid, List, Sparkles } from 'lucide-react'
 import { Segmented } from '../../components/form'
 import { FilterInput } from '../../components/FilterInput'
 import { t } from '../../lib/i18n'
-import type { QueryNode } from '../../lib/query-match'
+import type { Query as QueryNode } from '../../lib/query-match'
+import type { ShelfFilter, ShelfSort } from './page-context'
 import type { ShelfViewMode } from './shelf-view'
 
 /** The four shelf layouts, in the order the toolbar offers them. */
@@ -20,12 +21,12 @@ export interface ShelfToolbarProps {
   query: string
   onQuery: (value: string) => void
   bookQuery: QueryNode
-  filter: string
-  onFilter: (value: string) => void
+  filter: ShelfFilter
+  onFilter: (value: ShelfFilter) => void
   shelfView: ShelfViewMode
   onShelfView: (mode: ShelfViewMode) => void
-  sort: string
-  onSort: (value: string) => void
+  sort: ShelfSort
+  onSort: (value: ShelfSort) => void
 }
 
 export function ShelfToolbar({ query, onQuery, bookQuery, filter, onFilter, shelfView, onShelfView, sort, onSort }: ShelfToolbarProps) {

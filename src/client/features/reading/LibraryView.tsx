@@ -9,7 +9,6 @@
 import { Z_INDEX } from '../../lib/z-index'
 import { useMemo, useRef, useState, type DragEvent } from 'react'
 import { CheckSquare, Download, FolderInput, Globe, Maximize2, MessageSquareQuote, Pencil, Star, Trash2, Upload } from 'lucide-react'
-import { Button } from '../../components/primitives'
 import { Menu, confirm, prompt, submenuFor, useContextMenu, type MenuItem } from '../../components/overlay'
 import { t } from '../../lib/i18n'
 import { navigateToPath } from '../../lib/app-history'
