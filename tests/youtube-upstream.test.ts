@@ -332,9 +332,27 @@ describe('youtube discover', () => {
 
   it('rejects an invalid popular category before spending a request', async () => {
     stubFetch(() => json({ items: [] }))
-    const response = await get('/discover?videoCategoryId=invalid')
-    expect(response.status).toBe(400)
+    const invalid = await get('/discover?videoCategoryId=invalid')
+    expect(invalid.status).toBe(400)
+    const unlisted = await get('/discover?videoCategoryId=12')
+    expect(unlisted.status).toBe(400)
     expect(calls).toHaveLength(0)
+  })
+
+  it('rejects the 121st upstream request for one account before reserving quota', async () => {
+    stubFetch(() => json({ items: [videoItem('vid00000001')] }))
+    await db.prepare(
+      'INSERT INTO login_attempts (key, fails, last_fail_at, locked_until) VALUES (?, ?, ?, NULL)',
+    )
+      .bind(`youtube-api:${USER_ID}`, 120, Date.now())
+      .run()
+
+    const response = await get('/videos/vid00000001')
+    expect(response.status).toBe(429)
+    const body = await read<ApiErrorBody>(response)
+    expect(body.error.code).toBe('too_many_attempts')
+    expect(calls).toHaveLength(0)
+    expect(await usageRow('videos')).toBeNull()
   })
 
   it('uses the client-provided published-after boundary for search', async () => {
