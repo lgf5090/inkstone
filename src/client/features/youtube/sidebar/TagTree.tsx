@@ -380,15 +380,15 @@ function TagRow({
         style={{ paddingLeft: treeIndent(depth) }}
       >
       {hasChildren ? (
-        <button
-          type="button"
+        <IconButton
+          label={`${expanded ? t('tags.collapse_children') : t('tags.expand_children')}: ${tag.name}`}
+          size="xs"
           data-tree-toggle
-          aria-label={`${expanded ? t('tags.collapse_children') : t('tags.expand_children')}: ${tag.name}`}
           onClick={() => onToggle(tag.id)}
-          className="flex size-5 shrink-0 items-center justify-center rounded text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]"
+          className="size-5 shrink-0 rounded text-[var(--text-quaternary)] md:size-5"
         >
-          <ChevronRight size={12} className={cn('transition-transform duration-[var(--dur-fast)]', expanded && 'rotate-90')} />
-        </button>
+          <ChevronRight size={12} aria-hidden="true" className={cn('transition-transform duration-[var(--dur-fast)]', expanded && 'rotate-90')} />
+        </IconButton>
       ) : (
         <span className="size-5 shrink-0" />
       )}

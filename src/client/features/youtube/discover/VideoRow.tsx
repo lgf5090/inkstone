@@ -153,12 +153,11 @@ export function VideoRow({
           selected ? 'bg-[var(--youtube-brand)]' : 'bg-transparent',
         )}
       />
-      <button
-        type="button"
-        aria-label={t('youtube.video.select', { title: video.title })}
+      <IconButton
+        label={t('youtube.video.select', { title: video.title })}
         aria-current={selected ? 'true' : undefined}
         onClick={() => onSelect(video)}
-        className="absolute inset-0 z-0 rounded-[var(--r-sm)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+        className="absolute inset-0 z-0 size-full rounded-[var(--r-sm)] p-0 hover:bg-transparent active:scale-100 md:size-full"
       />
       <div className="pointer-events-none relative z-10 flex min-w-0 flex-1 gap-3">
         <div className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-[var(--r-sm)] bg-[var(--bg-hover)] @xl:w-32">

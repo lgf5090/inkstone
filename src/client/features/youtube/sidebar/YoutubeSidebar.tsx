@@ -617,9 +617,14 @@ export function YoutubeSidebar({
           {searchedTagRows && searchedTagRows.length === 0 && (
             <div className="flex items-center gap-2 px-2 py-1 text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">
               <span>{t('tags.no_match')}</span>
-              <button type="button" onClick={() => setTagFilterText('')} className="text-[var(--accent)] hover:underline">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setTagFilterText('')}
+                className="h-auto px-0 py-0 text-[length:var(--text-11-5)] text-[var(--accent)] hover:bg-transparent hover:text-[var(--accent-hover)]"
+              >
                 {t('common.clear')}
-              </button>
+              </Button>
             </div>
           )}
           {library.tags.length === 0 ? (
