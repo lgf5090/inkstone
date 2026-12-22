@@ -1,7 +1,7 @@
 /** Category and link mutation methods for NavStore. */
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
-import { normalizeNavTags, type NavCategory, type NavLink, type NavTrashEntry } from '@shared/nav/model'
+import { NAV_LIMITS, normalizeNavTags, type NavCategory, type NavLink, type NavTrashEntry, type NavVisit } from '@shared/nav/model'
 import { rowToCategory } from './access'
 import { rowToLink, type NavLinkRow } from './selectors'
 import { MAX_BATCH_STATEMENTS, inChunks, isConstraintFailure, sameSet } from './nav-store-support'
@@ -130,6 +130,9 @@ export abstract class NavStoreLinks extends NavStoreRead {
   }
 
   async createLink(input: NavLinkInput): Promise<NavLink> {
+    if (await this.countLinks() >= NAV_LIMITS.importMaxLinks) {
+      throw new ApiError(413, 'nav_import_limit', `This account already holds the limit of ${NAV_LIMITS.importMaxLinks} bookmarks`)
+    }
     const category = await this.category(input.categoryId)
     if (!category) throw ApiError.badRequest('Category not found')
     const id = input.id ?? newId()
@@ -193,7 +196,7 @@ export abstract class NavStoreLinks extends NavStoreRead {
       } else if (!patch.pinned) push('pinned_order', 0)
     }
     if (!fields.length && patch.tags === undefined) {
-      const tags = (await this.linkTagRows()).filter((row) => row.link_id === id).map((row) => row.tag)
+      const tags = await this.linkTagsForLink(id)
       return { ...rowToLink(existing), tags }
     }
     if (fields.length || patch.tags !== undefined) {
@@ -203,7 +206,7 @@ export abstract class NavStoreLinks extends NavStoreRead {
         .run()
     }
     const tags = patch.tags === undefined
-      ? (await this.linkTagRows()).filter((row) => row.link_id === id).map((row) => row.tag)
+      ? await this.linkTagsForLink(id)
       : normalizeNavTags(patch.tags)
     if (patch.tags !== undefined) await this.setLinkTags(id, tags)
     if (patch.url !== undefined) {
@@ -326,12 +329,33 @@ export abstract class NavStoreLinks extends NavStoreRead {
     for (const chunk of inChunks(statements, MAX_BATCH_STATEMENTS)) await this.db.batch(chunk)
   }
 
+  /** Tags of one bookmark, read by key instead of scanning the tenant's tag table. */
+  async linkTagsForLink(id: string): Promise<string[]> {
+    const { results } = await this.db
+      .prepare('SELECT tag FROM nav_link_tags WHERE user_id = ?1 AND link_id = ?2 ORDER BY tag ASC')
+      .bind(this.userId, id)
+      .all<{ tag: string }>()
+    return results.map((row) => row.tag)
+  }
+
   async deleteLinks(ids: readonly string[]): Promise<{ deleted: number; failed: string[] }> {
     const ownedRows = await this.linksByIds(ids)
     const owned = new Set(ownedRows.map((row) => row.id))
     const valid = ids.filter((id) => owned.has(id))
     if (valid.length) {
-      const [tagRows, visits] = await Promise.all([this.linkTagRows(), this.visits()])
+      const tagRows: Array<{ link_id: string; tag: string }> = []
+      const visits: Record<string, NavVisit> = {}
+      for (const chunk of inChunks([...new Set(valid)], 90)) {
+        const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')
+        const [tagResult, visitResult] = await Promise.all([
+          this.db.prepare(`SELECT link_id, tag FROM nav_link_tags WHERE user_id = ?1 AND link_id IN (${placeholders}) ORDER BY tag ASC`)
+            .bind(this.userId, ...chunk).all<{ link_id: string; tag: string }>(),
+          this.db.prepare(`SELECT link_id, last_visited_at, visit_count FROM nav_link_visits WHERE user_id = ?1 AND link_id IN (${placeholders})`)
+            .bind(this.userId, ...chunk).all<{ link_id: string; last_visited_at: number; visit_count: number }>(),
+        ])
+        tagRows.push(...tagResult.results)
+        for (const row of visitResult.results) visits[row.link_id] = { lastVisitedAt: row.last_visited_at, visitCount: row.visit_count }
+      }
       const tagsByLink = new Map<string, string[]>()
       for (const row of tagRows) {
         const tags = tagsByLink.get(row.link_id) ?? []

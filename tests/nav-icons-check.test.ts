@@ -352,7 +352,7 @@ describe('icon delivery', () => {
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('image/png')
     expect(response.headers.get('x-content-type-options')).toBe('nosniff')
-    expect(response.headers.get('cache-control')).toBe('private, no-cache')
+    expect(response.headers.get('cache-control')).toBe('private, max-age=31536000, immutable')
     expect(response.headers.get('content-length')).toBe(String(bytes.byteLength))
     const etag = response.headers.get('etag')
     expect(etag).not.toBeNull()
@@ -363,7 +363,23 @@ describe('icon delivery', () => {
       headers: { 'if-none-match': etag! },
     })
     expect(notModified.status).toBe(304)
-    expect(notModified.headers.get('etag')).toBeNull()
+    expect(notModified.headers.get('etag')).toBe(etag)
+    expect(notModified.headers.get('cache-control')).toBe('private, max-age=31536000, immutable')
+  })
+
+  it('caches resolved favicons briefly and stops caching misses', async () => {
+    const saved = await call('POST', '/api/nav/favicon', {
+      body: { domain: 'cached.example', icon: 'https://cached.example/favicon.ico' },
+    })
+    expect(saved.status).toBe(200)
+    const hit = await call('GET', '/api/nav/favicon?domain=cached.example')
+    expect(hit.status).toBe(200)
+    expect(await hit.json()).toEqual({ icon: 'https://cached.example/favicon.ico' })
+    expect(hit.headers.get('cache-control')).toBe('private, max-age=600')
+    const miss = await call('GET', '/api/nav/favicon?domain=missing.example')
+    expect(miss.status).toBe(200)
+    expect(await miss.json()).toEqual({ icon: null })
+    expect(miss.headers.get('cache-control')).toBe('no-store')
   })
 
   it('answers 404 for another user, an unknown id and a malformed id', async () => {

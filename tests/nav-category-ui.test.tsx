@@ -96,6 +96,7 @@ function installSpies() {
     }),
     remove: vi.spyOn(navApi, 'deleteCategory').mockResolvedValue({ ok: true }),
     order: vi.spyOn(navApi, 'orderCategories').mockResolvedValue({ ok: true }),
+    orderGroups: vi.spyOn(navApi, 'orderCategoryGroups').mockResolvedValue({ ok: true }),
     unlock: vi.spyOn(navApi, 'unlockCategory').mockResolvedValue({
       token: 'unlock-token',
       expiresAt: Date.now() + 60_000,
@@ -353,8 +354,12 @@ describe('CategoryManagerModal', () => {
     click(buttonByText(t('nav.category.sort_name')))
     await flush()
 
-    expect(spies.order).toHaveBeenCalledWith(null, [alpha2.id, zeta.id], [])
-    expect(spies.order).toHaveBeenCalledWith(zeta.id, [able.id, zulu.id], [])
+    expect(spies.order).not.toHaveBeenCalled()
+    expect(spies.orderGroups).toHaveBeenCalledTimes(1)
+    expect(spies.orderGroups).toHaveBeenCalledWith([
+      { parentId: null, orderedIds: [alpha2.id, zeta.id] },
+      { parentId: zeta.id, orderedIds: [able.id, zulu.id] },
+    ], [])
   })
 
   it('opens the delete panel for a category named by the caller', () => {

@@ -33,6 +33,6 @@ describe('navigation layout conventions', () => {
     expect(readFileSync('src/shared/nav/validation.ts', 'utf8')).not.toContain('NavWebdavSettingsSchema')
     expect(readFileSync('src/worker/nav/ai.ts', 'utf8')).toContain("from '../assistant'")
     expect(readFileSync('src/worker/nav/backup.ts', 'utf8')).toContain("from '../backup'")
-    expect(readFileSync('src/client/features/nav/NavApp.tsx', 'utf8')).toContain("from '../chat'")
+    expect(readFileSync('src/client/features/nav/useNavAppController.tsx', 'utf8')).toContain("from '../chat'")
   })
 })

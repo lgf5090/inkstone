@@ -4,6 +4,7 @@ import { newId } from '../lib/id'
 import { hasExpectedImageSignature, readImageSize } from '../lib/image'
 import { NAV_ICON_PATH_PREFIX, NAV_LIMITS, navIconPath, type NavBackupIcon } from '@shared/nav/model'
 import { deleteNavObject, navIconObjectKey, putNavObject, selectNavStorage } from './storage'
+import { MAX_BATCH_STATEMENTS, inChunks } from './nav-store-support'
 
 export const NAV_ICON_QUOTA = {
   maxIcons: 500,
@@ -91,10 +92,17 @@ export async function assertNavIconQuota(env: AppBindings['Bindings'], user: str
   }
 }
 
+export async function queueNavObjectDeletions(db: D1Database, user: string, objectKeys: readonly string[]): Promise<void> {
+  const keys = [...new Set(objectKeys)]
+  if (!keys.length) return
+  const now = Date.now()
+  const statements = keys.map((key) => db.prepare(`INSERT INTO nav_icon_deletions (user_id, object_key, created_at, attempts)
+    VALUES (?1, ?2, ?3, 0) ON CONFLICT(user_id, object_key) DO NOTHING`).bind(user, key, now))
+  for (const chunk of inChunks(statements, MAX_BATCH_STATEMENTS)) await db.batch(chunk)
+}
+
 async function queueNavIconDeletion(env: AppBindings['Bindings'], user: string, objectKey: string): Promise<void> {
-  await env.DB.prepare(`INSERT INTO nav_icon_deletions (user_id, object_key, created_at, attempts)
-    VALUES (?1, ?2, ?3, 0) ON CONFLICT(user_id, object_key) DO NOTHING`)
-    .bind(user, objectKey, Date.now()).run()
+  await queueNavObjectDeletions(env.DB, user, [objectKey])
 }
 
 async function removeNavIconObject(env: AppBindings['Bindings'], user: string, objectKey: string): Promise<void> {
@@ -200,7 +208,19 @@ export async function deleteNavIcon(env: AppBindings['Bindings'], user: string, 
   await removeNavIconObject(env, user, row.object_key)
 }
 
+/** Positive favicon lookups are cached per isolate; changed favicons drop their entry on save. */
+const FAVICON_CACHE_TTL_MS = 60 * 60_000
+const FAVICON_CACHE_LIMIT = 500
+const faviconCache = new Map<string, { icon: string; expiresAt: number }>()
+
+function faviconCacheKey(user: string, domain: string): string {
+  return `${user}\n${domain}`
+}
+
 export async function getNavFavicon(env: AppBindings['Bindings'], user: string, domain: string): Promise<string | null> {
+  const cacheKey = faviconCacheKey(user, domain)
+  const cached = faviconCache.get(cacheKey)
+  if (cached && cached.expiresAt > Date.now()) return cached.icon
   const row = await env.DB.prepare('SELECT icon FROM nav_favicons WHERE user_id = ?1 AND domain = ?2').bind(user, domain).first<{ icon: string }>()
   if (!row) return null
   if (row.icon.startsWith(NAV_ICON_PATH_PREFIX)) {
@@ -211,6 +231,11 @@ export async function getNavFavicon(env: AppBindings['Bindings'], user: string, 
       return null
     }
   }
+  if (faviconCache.size >= FAVICON_CACHE_LIMIT) {
+    const oldest = faviconCache.keys().next().value
+    if (oldest !== undefined) faviconCache.delete(oldest)
+  }
+  faviconCache.set(cacheKey, { icon: row.icon, expiresAt: Date.now() + FAVICON_CACHE_TTL_MS })
   return row.icon
 }
 
@@ -218,6 +243,7 @@ export async function saveNavFavicon(env: AppBindings['Bindings'], user: string,
   await env.DB.prepare(`INSERT INTO nav_favicons (user_id, domain, icon, updated_at) VALUES (?1, ?2, ?3, ?4)
     ON CONFLICT(user_id, domain) DO UPDATE SET icon = excluded.icon, updated_at = excluded.updated_at`)
     .bind(user, domain, icon, Date.now()).run()
+  faviconCache.delete(faviconCacheKey(user, domain))
 }
 
 export async function pruneOrphanIcons(env: AppBindings['Bindings']): Promise<number> {

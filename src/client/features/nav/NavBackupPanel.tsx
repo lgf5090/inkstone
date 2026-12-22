@@ -92,11 +92,11 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
     }
   }
 
-  async function refreshVersions(config?: { url: string; username: string; password: string }): Promise<void> {
+  async function refreshVersions(): Promise<void> {
     setVersionsLoading(true)
     setVersionsError(null)
     try {
-      const result = await navApi.webdavBackups(config)
+      const result = await navApi.webdavBackups()
       setVersions(result.versions)
       setSelectedFilename((current) => result.versions.some((version) => version.filename === current) ? current : '')
     } catch (error) {
@@ -149,6 +149,7 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
       setPassword('')
       setEditing(false)
       setStatus({ kind: 'success', text: t('nav.backup.saved') })
+      if (next.url && next.username && next.hasPassword) await refreshVersions()
     } catch (error) {
       setStatus({ kind: 'error', text: navErrorLine(error) })
     } finally {
@@ -200,7 +201,6 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
     try {
       const result = await navApi.webdavRestore({
         ...(selectedFilename ? { filename: selectedFilename } : {}),
-        ...(!configured ? { url: url.trim(), username: username.trim(), password } : {}),
       }, requestTokens(useNavStore.getState().unlocks))
       await useNavStore.getState().load(true)
       const navState = useNavStore.getState()
@@ -414,24 +414,7 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
 
             <section className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-3">
               {!configured && (
-                <div className="flex flex-col gap-2">
-                  <h3 className="text-[length:var(--text-11)] font-semibold text-[var(--text-secondary)]">{t('nav.backup.recovery')}</h3>
-                  <p className="text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">{t('nav.backup.recovery_hint')}</p>
-                  <div className="flex flex-wrap items-end gap-2">
-                    <Field label={t('nav.backup.url')}>
-                      <Input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://dav.example.com/root" />
-                    </Field>
-                    <Field label={t('nav.backup.username')}>
-                      <Input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" />
-                    </Field>
-                    <Field label={t('nav.backup.password')}>
-                      <Input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" />
-                    </Field>
-                    <Button size="sm" variant="secondary" disabled={busy || versionsLoading || !url.trim() || !username.trim() || !password} onClick={() => void refreshVersions({ url: url.trim(), username: username.trim(), password })}>
-                      {t('nav.backup.list_versions')}
-                    </Button>
-                  </div>
-                </div>
+                <p className="text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">{t('nav.backup.recovery_hint')}</p>
               )}
               <div className="flex flex-wrap items-end justify-between gap-2">
                   <Field label={t('nav.backup.restore_hint')}>
@@ -440,7 +423,7 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
                         aria-label={t('nav.backup.restore_hint')}
                         className="min-w-72 flex-1"
                         value={selectedFilename}
-                        disabled={busy || editing || versionsLoading}
+                        disabled={busy || editing || versionsLoading || !configured}
                         onChange={(event) => setSelectedFilename(event.target.value)}
                       >
                         <option value="">{t('nav.backup.restore')}</option>
@@ -448,12 +431,12 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
                           <option key={version.filename} value={version.filename}>{version.filename}</option>
                         ))}
                       </Select>
-                      <IconButton label={t('nav.refresh')} onClick={() => void refreshVersions(configured ? undefined : { url: url.trim(), username: username.trim(), password })} disabled={busy || editing || versionsLoading || (!configured && (!url.trim() || !username.trim() || !password))}>
+                      <IconButton label={t('nav.refresh')} onClick={() => void refreshVersions()} disabled={busy || editing || versionsLoading || !configured}>
                         <RefreshCw size={13} className={versionsLoading ? 'animate-spin' : undefined} />
                       </IconButton>
                     </div>
                   </Field>
-                  <Button size="sm" variant="secondary" icon={<RefreshCw size={13} />} disabled={busy || editing || versionsLoading || (!configured && (!url.trim() || !username.trim() || !password))} onClick={() => void restoreSelected()}>
+                  <Button size="sm" variant="secondary" icon={<RefreshCw size={13} />} disabled={busy || editing || versionsLoading || !configured} onClick={() => void restoreSelected()}>
                     {t('nav.backup.restore')}
                   </Button>
                 </div>
@@ -465,7 +448,7 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
                   <div role="alert" className="flex items-center gap-2 text-[length:var(--text-11)] text-[var(--danger)]">
                     <AlertCircle size={13} />
                     <span className="min-w-0 flex-1">{versionsError}</span>
-                    <Button size="sm" variant="ghost" onClick={() => void refreshVersions(configured ? undefined : { url: url.trim(), username: username.trim(), password })} disabled={busy}>{t('nav.retry')}</Button>
+                    <Button size="sm" variant="ghost" onClick={() => void refreshVersions()} disabled={busy || !configured}>{t('nav.retry')}</Button>
                   </div>
                 )}
                 <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('nav.backup.hidden_hint')}</p>

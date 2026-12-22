@@ -552,6 +552,36 @@ describe('navigation focus and accessible names', () => {
     expect((document.activeElement as HTMLElement).closest('[role="dialog"]')).not.toBeNull()
   })
 
+  it('asks the server before adding a duplicate link outside the loaded pages', async () => {
+    vi.spyOn(navApi, 'aiModels').mockResolvedValue({ models: [], selected: '', available: false, reason: 'no_model' })
+    const duplicate = vi.spyOn(navApi, 'findDuplicateLink').mockResolvedValue({
+      link: { id: 'remote-duplicate', title: 'Remote duplicate', url: 'https://example.com/existing' },
+    })
+    const create = vi.spyOn(navApi, 'createLink').mockResolvedValue({
+      link: { ...LINK, id: 'new-link', title: 'New link', url: 'https://example.com/existing' },
+    })
+    rendered = renderElement(
+      <>
+        <NavLinkEditor open link={null} initial={{ title: 'New link', url: 'https://example.com/existing' }} onClose={() => {}} />
+        <ConfirmHost />
+      </>,
+    )
+    await flush()
+    await flush()
+
+    click(buttonByText(t('nav.save'), document))
+    await flush()
+    await flush()
+    expect(duplicate).toHaveBeenCalledWith('https://example.com/existing')
+    expect(document.body.textContent).toContain('Remote duplicate')
+    expect(create).not.toHaveBeenCalled()
+
+    click(buttonByText(t('nav.add'), document))
+    await flush()
+    await flush()
+    expect(create).toHaveBeenCalled()
+  })
+
   it('leaves the typed icon alone when the preview cannot load', async () => {
     rendered = renderElement(
       <>

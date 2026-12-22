@@ -22,6 +22,8 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
   onEditLink: (link: NavLink) => void
 }) {
   const links = useNavStore((state) => state.links)
+  const countsTotal = useNavStore((state) => state.counts.total)
+  const nextOffset = useNavStore((state) => state.nextOffset)
   const categories = useNavStore((state) => state.categories)
   const batch = useNavStore((state) => state.batch)
   const deleteLink = useNavStore((state) => state.deleteLink)
@@ -36,6 +38,7 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
   const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null)
   const [renderPage, setRenderPage] = useState({ key: 'all', limit: CHECK_RENDER_PAGE })
   const [busy, setBusy] = useState(false)
+  const [loadingAll, setLoadingAll] = useState(false)
   const [moveTarget, setMoveTarget] = useState('')
   const [batchReport, setBatchReport] = useState<BatchReport | null>(null)
   const isDesktop = useIsDesktop()
@@ -82,6 +85,7 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     setSelected(new Set())
     setProgress({ checked: 0, total: 0 })
     setBusy(false)
+    setLoadingAll(false)
     setMoveTarget('')
     setBatchReport(null)
     setRenderPage({ key: 'all', limit: CHECK_RENDER_PAGE })
@@ -158,6 +162,28 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
   }, [filter])
 
   const hasResults = lastCheckedAt !== null || Object.keys(results).length > 0
+  const partial = nextOffset !== null || links.length < countsTotal
+
+  async function loadAllAndScan(force = false): Promise<void> {
+    if (loadingAll || phase === 'scanning') return
+    setLoadingAll(true)
+    try {
+      while (useNavStore.getState().nextOffset !== null) {
+        const before = useNavStore.getState().nextOffset
+        await useNavStore.getState().loadMore()
+        const state = useNavStore.getState()
+        if (state.loadMoreError) throw new Error(state.loadMoreError)
+        if (state.nextOffset === before) break
+      }
+      const state = useNavStore.getState()
+      if (state.links.length < state.counts.total) throw new Error(t('nav.checker.load_all_failed'))
+      await startScan(state.links, force)
+    } catch (error) {
+      toast({ title: error instanceof Error && error.message ? error.message : t('nav.checker.load_all_failed'), tone: 'danger' })
+    } finally {
+      setLoadingAll(false)
+    }
+  }
   const percent = progress.total > 0 ? Math.round((progress.checked / progress.total) * 100) : 0
   const moveOptions = useMemo(() => categoryOptions(categories), [categories])
 
@@ -542,13 +568,14 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
               <Button
                 variant="primary"
                 icon={<RefreshCw size={13} />}
-                disabled={busy}
-                onClick={() => void startScan(links)}
+                disabled={busy || loadingAll}
+                loading={loadingAll}
+                onClick={() => void (partial ? loadAllAndScan() : startScan(links))}
               >
                 {hasResults ? t('nav.checker.scan_stale') : t('nav.checker.start')}
               </Button>
               {hasResults && (
-                <Button variant="ghost" disabled={busy} onClick={() => void startScan(links, true)}>
+                <Button variant="ghost" disabled={busy || loadingAll} onClick={() => void (partial ? loadAllAndScan(true) : startScan(links, true))}>
                   {t('nav.checker.restart')}
                 </Button>
               )}
@@ -563,6 +590,14 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
         </p>
       ) : (
         <>
+          {partial && (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-2 text-[length:var(--text-11-5)] text-[var(--text-secondary)]">
+              <span>{t('nav.checker.partial_notice', { loaded: links.length, total: countsTotal })}</span>
+              <Button size="sm" variant="secondary" loading={loadingAll} disabled={busy || loadingAll || phase === 'scanning'} onClick={() => void loadAllAndScan()}>
+                {t('nav.checker.load_all_scan')}
+              </Button>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             {phase !== 'scanning' && brokenLinks.length > 0 && (
               <Button

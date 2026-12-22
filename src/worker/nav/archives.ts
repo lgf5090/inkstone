@@ -3,7 +3,7 @@ import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 import { NAV_LIMITS, type NavArchive, type NavHighlight, type NavLink } from '@shared/nav/model'
-import { putNavObject, selectNavStorage } from './storage'
+import { deleteNavObject, putNavObject, selectNavStorage } from './storage'
 import { guardedFetch, readGuardedBytes } from './safe-fetch'
 
 const ARCHIVE_HTML_BYTES = 2 * 1024 * 1024
@@ -104,4 +104,31 @@ export async function archiveSearchMatches(db: D1Database, userId: string, query
   if (!tokens.length) return new Set()
   const { results } = await db.prepare('SELECT link_id FROM nav_archive_fts WHERE nav_archive_fts MATCH ? AND user_id = ?').bind(tokens.join(' AND '), userId).all<{ link_id: string }>()
   return new Set(results.map((row) => row.link_id))
+}
+
+const ARCHIVE_ORPHAN_RETENTION_MS = 24 * 60 * 60 * 1000
+const ARCHIVE_ORPHAN_SCAN_LIMIT = 200
+const ARCHIVE_ORPHAN_SCAN_PAGES = 5
+
+export async function pruneOrphanNavArchiveObjects(env: Env): Promise<number> {
+  if (!env.FILES) return 0
+  const cutoff = Date.now() - ARCHIVE_ORPHAN_RETENTION_MS
+  let cursor: string | undefined
+  let removed = 0
+  for (let page = 0; page < ARCHIVE_ORPHAN_SCAN_PAGES; page += 1) {
+    const listed = await env.FILES.list({ prefix: 'nav/archives/', cursor, limit: ARCHIVE_ORPHAN_SCAN_LIMIT })
+    for (const object of listed.objects) {
+      if (object.uploaded.getTime() >= cutoff) continue
+      const match = /^nav\/archives\/([^/]+)\/([^/]+)\.txt$/.exec(object.key)
+      if (!match) continue
+      const row = await env.DB.prepare('SELECT 1 FROM nav_archives WHERE user_id = ?1 AND link_id = ?2')
+        .bind(match[1], match[2]).first()
+      if (row) continue
+      await deleteNavObject(env, 'r2', object.key)
+      removed += 1
+    }
+    if (!listed.truncated || !listed.cursor) break
+    cursor = listed.cursor
+  }
+  return removed
 }

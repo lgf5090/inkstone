@@ -23,7 +23,7 @@ describe('navigation grid windowing', () => {
   it('uses one column in list layout even when four columns are configured', async () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
-    const links: NavLink[] = Array.from({ length: 100 }, (_, index) => ({
+    const links: NavLink[] = Array.from({ length: 160 }, (_, index) => ({
       id: String(index).padStart(26, '0'), title: `Link ${index}`, url: `https://example.com/${index}`,
       icon: null, description: null, categoryId: 'a'.repeat(26), tags: [], pinned: false, pinnedOrder: 0,
       sortOrder: index, createdAt: index + 1, updatedAt: index + 1,
@@ -37,6 +37,27 @@ describe('navigation grid windowing', () => {
     const firstRow = rendered.container.querySelector<HTMLElement>('[data-nav-grid-row="0"]')!
     expect(firstRow.children).toHaveLength(1)
     expect(firstRow.style.gridTemplateColumns).toBe('repeat(1, minmax(0, 1fr))')
+  })
+
+  it('keeps 150 links in the plain grid and virtualizes only beyond the threshold', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+    const link = (index: number): NavLink => ({
+      id: String(index).padStart(26, '0'), title: `Link ${index}`, url: `https://example.com/${index}`,
+      icon: null, description: null, categoryId: 'a'.repeat(26), tags: [], pinned: false, pinnedOrder: 0,
+      sortOrder: index, createdAt: index + 1, updatedAt: index + 1,
+    })
+    function Harness({ count }: { count: number }) {
+      const root = useRef<HTMLElement>(null)
+      return <main ref={root}><NavLinkGrid links={Array.from({ length: count }, (_, index) => link(index))} detailed sorting={false} layout="grid" columns={4} resetKey={`n-${count}`} scrollRootRef={root} renderLink={(item) => <article key={item.id}>{item.title}</article>} /></main>
+    }
+    rendered = renderElement(<Harness count={150} />)
+    await act(async () => {})
+    expect(rendered.container.querySelector('[role="grid"]')).toBeNull()
+    expect(rendered.container.querySelectorAll('article')).toHaveLength(150)
+    rendered.rerender(<Harness count={151} />)
+    await act(async () => {})
+    expect(rendered.container.querySelector('[role="grid"]')?.getAttribute('aria-rowcount')).toBeTruthy()
   })
 
   it('keeps only nearby cards in the DOM for a 20k library and advances on scroll', async () => {
@@ -78,6 +99,12 @@ describe('navigation grid windowing', () => {
     const root = rendered.container.querySelector<HTMLElement>('[data-testid="scroll-root"]')!
     expect(root.clientHeight).toBe(600)
     const grid = rendered.container.querySelector<HTMLElement>('.relative.w-full')!
+    expect(grid.getAttribute('role')).toBe('grid')
+    expect(grid.getAttribute('aria-rowcount')).toBe(String(Math.ceil(20_000 / 4)))
+    const firstRow = grid.querySelector<HTMLElement>('[data-nav-grid-row]')!
+    expect(firstRow.getAttribute('role')).toBe('row')
+    expect(firstRow.getAttribute('aria-rowindex')).toBe('1')
+    expect(firstRow.firstElementChild?.getAttribute('role')).toBe('gridcell')
     const firstCount = rendered.container.querySelectorAll('[data-link-id]').length
     expect(firstCount).toBeGreaterThan(0)
     expect(firstCount).toBeLessThan(100)
@@ -86,6 +113,7 @@ describe('navigation grid windowing', () => {
     await act(async () => { lastButton.focus() })
     expect(lastButton.isConnected).toBe(true)
     expect(Number([...grid.querySelectorAll<HTMLElement>('[data-nav-grid-row]')].at(-1)!.dataset.navGridRow)).toBeGreaterThan(Number(lastRow.dataset.navGridRow))
+    expect(root.scrollTop).toBe(86)
 
     Object.defineProperty(grid, 'getBoundingClientRect', { configurable: true, value: () => ({ top: -5000 }) })
     root.scrollTop = 5000

@@ -3,6 +3,7 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { requireAuth } from '../middleware/auth'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
+import { exportBookmarkHtml } from '@shared/nav/bookmark'
 import { decryptNavSecret, encryptNavSecret } from '../lib/crypto'
 import { NavBackupConfigSchema, NavBackupSchema, NavWebdavRequestSchema } from '@shared/nav/validation'
 import { NAV_LIMITS, type NavBackup } from '@shared/nav/model'
@@ -220,6 +221,18 @@ navBackupRoutes.get('/backup', async (c) => {
   const user = userId(c)
   const backup = await withNavWriteLeaseForUser(c.env.DB, user, () => buildBackup(new NavStore(c.env.DB, user), c.env))
   return c.json(backup, 200, { 'Cache-Control': 'no-store' })
+})
+
+navBackupRoutes.get('/export/bookmark-html', async (c) => {
+  await assertAllCategoriesUnlocked(c)
+  const nav = new NavStore(c.env.DB, userId(c))
+  const [categories, links] = await Promise.all([nav.categories(), nav.links()])
+  const html = exportBookmarkHtml(links, categories, { origin: new URL(c.req.url).origin })
+  return c.body(html, 200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Disposition': 'attachment; filename="bookmarks.html"',
+    'Cache-Control': 'no-store',
+  })
 })
 
 navBackupRoutes.post('/backup/restore', async (c) => {

@@ -8,11 +8,15 @@ import type {
   NavWebdavSettings,
 } from './model'
 
+export type NavApiTokenScope = 'read' | 'read_write'
+
 export interface NavApiToken {
   id: string
   name: string
   createdAt: number
   lastUsedAt: number | null
+  scope: NavApiTokenScope
+  expiresAt: number | null
 }
 
 export interface NavApiTokenCreated {
@@ -30,6 +34,10 @@ export interface NavCategoryResponse {
 
 export interface NavLinkResponse {
   link: NavLink
+}
+
+export interface NavLinkDuplicateResponse {
+  link: { id: string; title: string; url: string } | null
 }
 
 export interface NavIconsResponse {

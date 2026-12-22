@@ -13,6 +13,7 @@ import {
   NavLinkCreateSchema,
   NavLinkPatchSchema,
   NavOrderSchema,
+  NavCategoryOrderBatchSchema,
   NavTrashRestoreSchema,
   NavUnlockSchema,
   NavVisitsSchema,
@@ -161,6 +162,13 @@ navDataRoutes.get('/duplicates', async (c) => {
   return c.json({ groups: await navDuplicateGroups(store(c), await unlocked(c)) }, 200, { 'Cache-Control': 'no-store' })
 })
 
+navDataRoutes.get('/links/duplicate', async (c) => {
+  const nav = store(c)
+  const url = normalizeLinkUrl(c.req.query('url') ?? '')
+  if (!url) throw ApiError.badRequest('Unsupported url')
+  return c.json({ link: await nav.findDuplicateLink(url, await hiddenFor(c, nav)) }, 200, { 'Cache-Control': 'no-store' })
+})
+
 navDataRoutes.get('/trash', async (c) => {
   const nav = store(c)
   const hidden = await hiddenFor(c, nav)
@@ -255,6 +263,14 @@ navDataRoutes.post('/categories/order', async (c) => {
   return c.json({ ok: true })
 })
 
+navDataRoutes.post('/categories/order-batch', async (c) => {
+  const nav = store(c)
+  const input = await body(c, zod(NavCategoryOrderBatchSchema))
+  const hidden = await hiddenFor(c, nav)
+  for (const group of input.groups) await nav.reorderCategories(group.parentId ?? null, group.orderedIds, hidden)
+  return c.json({ ok: true })
+})
+
 navDataRoutes.post('/categories/:id/unlock', async (c) => {
   const nav = store(c)
   const id = c.req.param('id')
@@ -288,9 +304,6 @@ navDataRoutes.post('/links', async (c) => {
   const nav = store(c)
   const input = await body(c, zod(NavLinkCreateSchema))
   if ((await hiddenFor(c, nav)).has(input.categoryId)) throw ApiError.notFound('Category not found')
-  if (await nav.countLinks() >= NAV_LIMITS.importMaxLinks) {
-    throw new ApiError(413, 'nav_import_limit', `This account already holds the limit of ${NAV_LIMITS.importMaxLinks} bookmarks`)
-  }
   const url = normalizeLinkUrl(input.url)
   if (!url) throw ApiError.badRequest('Unsupported url')
   const link = await nav.createLink({

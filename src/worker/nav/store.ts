@@ -1,8 +1,8 @@
 import { ApiError } from '../lib/errors'
-import { acquireLease } from '../lib/lease'
 import { newId } from '../lib/id'
 import { normalizeLinkUrl, normalizeNavTags, semanticUrlKey, type NavBackup, type NavImportCategory, type NavImportLink, type NavLink, type NavTrashEntry } from '@shared/nav/model'
-import { navWriteLeaseKey } from './lease'
+import { acquireNavWriteLease } from './lease'
+import { deleteAllNavArtifacts, deleteNavLinkArtifacts } from './artifact-cleanup'
 import { type NavLinkRow } from './selectors'
 import { MAX_BATCH_STATEMENTS, inChunks } from './nav-store-support'
 
@@ -56,6 +56,7 @@ export class NavStore extends NavStoreLinks {
 
   async purgeTrash(id: string): Promise<void> {
     await this.db.prepare('DELETE FROM nav_trash WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id).run()
+    await deleteNavLinkArtifacts(this.db, this.userId, [id])
   }
 
   async moveLinks(ids: readonly string[], categoryId: string): Promise<{ moved: number; failed: string[] }> {
@@ -77,12 +78,40 @@ export class NavStore extends NavStoreLinks {
     const owned = new Set((await this.linksByIds(ids)).map((row) => row.id))
     const valid = ids.filter((id) => owned.has(id))
     const normalized = normalizeNavTags(tags)
+    const target = new Set(normalized)
+    const existing = new Map<string, Set<string>>()
+    for (const chunk of inChunks([...new Set(valid)], 90)) {
+      const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')
+      const { results } = await this.db
+        .prepare(`SELECT link_id, tag FROM nav_link_tags WHERE user_id = ?1 AND link_id IN (${placeholders})`)
+        .bind(this.userId, ...chunk)
+        .all<{ link_id: string; tag: string }>()
+      for (const row of results) {
+        const set = existing.get(row.link_id) ?? new Set<string>()
+        set.add(row.tag)
+        existing.set(row.link_id, set)
+      }
+    }
     const now = Date.now()
     const statements: D1PreparedStatement[] = []
     for (const id of valid) {
-      statements.push(this.db.prepare('DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id))
+      const current = existing.get(id) ?? new Set<string>()
+      const added = normalized.filter((tag) => !current.has(tag))
+      const removed = [...current].filter((tag) => !target.has(tag))
+      if (!added.length && !removed.length) continue
       statements.push(this.db.prepare('UPDATE nav_links SET updated_at = ?1 WHERE user_id = ?2 AND id = ?3').bind(now, this.userId, id))
-      for (const tag of normalized) statements.push(this.db.prepare('INSERT INTO nav_link_tags (user_id, link_id, tag) VALUES (?1, ?2, ?3)').bind(this.userId, id, tag))
+      for (const chunk of inChunks(removed, 80)) {
+        const placeholders = chunk.map((_, index) => `?${index + 3}`).join(', ')
+        statements.push(this.db
+          .prepare(`DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id = ?2 AND tag IN (${placeholders})`)
+          .bind(this.userId, id, ...chunk))
+      }
+      for (const chunk of inChunks(added, 30)) {
+        const values = chunk.map((_, index) => `(?${index * 3 + 1}, ?${index * 3 + 2}, ?${index * 3 + 3})`).join(', ')
+        statements.push(this.db
+          .prepare(`INSERT INTO nav_link_tags (user_id, link_id, tag) VALUES ${values}`)
+          .bind(...chunk.flatMap((tag) => [this.userId, id, tag])))
+      }
     }
     for (const chunk of inChunks(statements, MAX_BATCH_STATEMENTS)) await this.db.batch(chunk)
     return { tagged: valid, failed: ids.filter((id) => !owned.has(id)) }
@@ -92,7 +121,7 @@ export class NavStore extends NavStoreLinks {
     const rows = new Map((await this.linksByIds(ids)).map((row) => [row.id, row]))
     const updated: { id: string; url: string }[] = []
     const failed: { id: string; error: string }[] = []
-    const statements: D1PreparedStatement[] = []
+    const planned = new Map<string, string>()
     const now = Date.now()
     for (const id of ids) {
       const row = rows.get(id)
@@ -119,15 +148,34 @@ export class NavStore extends NavStoreLinks {
         failed.push({ id, error: 'invalid_url' })
         continue
       }
-      // One await per link would turn a 500-link rewrite into 500 round trips; the statements are
-      // collected here and shipped in bounded batches below.
-      statements.push(this.db
-        .prepare('UPDATE nav_links SET url = ?1, updated_at = ?2 WHERE user_id = ?3 AND id = ?4')
-        .bind(normalized, now, this.userId, id))
+      planned.set(id, normalized)
       updated.push({ id, url: normalized })
     }
-    for (const chunk of inChunks(statements, MAX_BATCH_STATEMENTS)) await this.db.batch(chunk)
+    const entries = [...planned.entries()]
+    for (const chunk of inChunks(entries, 30)) {
+      const cases = chunk.map((_, index) => `WHEN ?${index * 2 + 1} THEN ?${index * 2 + 2}`).join(' ')
+      const idOffset = chunk.length * 2 + 2
+      const ids = chunk.map((_, index) => `?${idOffset + index + 1}`).join(', ')
+      await this.db
+        .prepare(`UPDATE nav_links SET url = CASE id ${cases} ELSE url END, updated_at = ?${chunk.length * 2 + 1} WHERE user_id = ?${chunk.length * 2 + 2} AND id IN (${ids}) RETURNING id, url`)
+        .bind(...chunk.flatMap(([id, url]) => [id, url]), now, this.userId, ...chunk.map(([id]) => id))
+        .all<{ id: string; url: string }>()
+    }
     return { updated, failed }
+  }
+
+  async findDuplicateLink(rawUrl: string, hiddenCategoryIds?: ReadonlySet<string>): Promise<{ id: string; title: string; url: string } | null> {
+    const key = semanticUrlKey(rawUrl)
+    if (!key) return null
+    const { results } = await this.db
+      .prepare('SELECT id, title, url, category_id FROM nav_links WHERE user_id = ?1 ORDER BY created_at ASC, id ASC')
+      .bind(this.userId)
+      .all<{ id: string; title: string; url: string; category_id: string }>()
+    for (const row of results) {
+      if (hiddenCategoryIds?.has(row.category_id)) continue
+      if ((semanticUrlKey(row.url) ?? row.url) === key) return { id: row.id, title: row.title, url: row.url }
+    }
+    return null
   }
 
   /**
@@ -245,9 +293,8 @@ export class NavStore extends NavStoreLinks {
       await this.db.batch([
         this.db.prepare(`DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id IN (${placeholders})`).bind(this.userId, ...chunk),
         this.db.prepare(`DELETE FROM nav_link_health WHERE user_id = ?1 AND link_id IN (${placeholders})`).bind(this.userId, ...chunk),
-        this.db.prepare(`DELETE FROM nav_archives WHERE user_id = ?1 AND link_id IN (${placeholders})`).bind(this.userId, ...chunk),
-        this.db.prepare(`DELETE FROM nav_archive_fts WHERE user_id = ?1 AND link_id IN (${placeholders})`).bind(this.userId, ...chunk),
       ])
+      await deleteNavLinkArtifacts(this.db, this.userId, chunk)
     }
     const tagStatements = keep.flatMap((link) => normalizeNavTags(link.tags ?? []).map((tag) =>
       this.db.prepare('INSERT INTO nav_link_tags (user_id, link_id, tag) VALUES (?1, ?2, ?3)').bind(this.userId, link.id, tag)))
@@ -288,10 +335,9 @@ export class NavStore extends NavStoreLinks {
    * on the entry point that writes.
    */
   async restore(backup: NavBackup): Promise<{ restoredLinks: number; restoredCategories: number; restoredVisits: number; unlockedCategoryNames: string[] }> {
-    const release = await acquireLease(
+    const release = await acquireNavWriteLease(
       this.db,
-      navWriteLeaseKey(this.userId),
-      30 * 60_000,
+      this.userId,
       'A navigation restore is already running',
     )
     try {
@@ -336,9 +382,7 @@ export class NavStore extends NavStoreLinks {
     await this.db.prepare('DELETE FROM nav_link_visits WHERE user_id = ?1').bind(this.userId).run()
     await this.db.prepare('DELETE FROM nav_trash WHERE user_id = ?1').bind(this.userId).run()
     await this.db.prepare('DELETE FROM nav_link_health WHERE user_id = ?1').bind(this.userId).run()
-    await this.db.prepare('DELETE FROM nav_highlights WHERE user_id = ?1').bind(this.userId).run()
-    await this.db.prepare('DELETE FROM nav_archives WHERE user_id = ?1').bind(this.userId).run()
-    await this.db.prepare('DELETE FROM nav_archive_fts WHERE user_id = ?1').bind(this.userId).run()
+    await deleteAllNavArtifacts(this.db, this.userId)
     const visits = Object.entries(backup.visits ?? {})
       .map(([id, visit]) => [written.linkIdMap[id] ?? id, visit] as const)
       .filter(([id]) => linkIds.has(id))

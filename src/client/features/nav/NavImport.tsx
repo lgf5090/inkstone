@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Download, FileJson, FileUp } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
-import { exportBookmarkHtml, parseBookmarkHtml } from '@shared/nav/bookmark'
+import { parseBookmarkHtml } from '@shared/nav/bookmark'
 import { parseCloudNavBackup, type CloudNavParseResult } from '@shared/nav/cloudnav'
 import { NavBackupSchema } from '@shared/nav/validation'
 import { NAV_LIMITS, NAV_UNCATEGORIZED, type NavBackup } from '@shared/nav/model'
@@ -50,14 +50,14 @@ function absoluteUrl(raw: string): string {
 }
 
 export function ImportExportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const links = useNavStore((state) => state.links)
   const categories = useNavStore((state) => state.categories)
   const toast = useUi((state) => state.toast)
   const fileRef = useRef<HTMLInputElement>(null)
   const jsonRef = useRef<HTMLInputElement>(null)
   const [skipExisting, setSkipExisting] = useState(true)
-  const [skipExistingJson, setSkipExistingJson] = useState(false)
   const [semanticDedup, setSemanticDedup] = useState(true)
+  const [skipExistingJson, setSkipExistingJson] = useState(false)
+  const [semanticDedupJson, setSemanticDedupJson] = useState(true)
   const [importPreset, setImportPreset] = useState<'browser' | 'cloudnav' | 'custom'>('browser')
   const [status, setStatus] = useState<ImportStatus>('idle')
   const [htmlError, setHtmlError] = useState<string | null>(null)
@@ -72,6 +72,7 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
   const [jsonCounts, setJsonCounts] = useState<ImportCounts>({ imported: 0, skipped: 0, remapped: 0 })
   const [jsonPlan, setJsonPlan] = useState<ChunkedImportPlan | null>(null)
   const [jsonOffset, setJsonOffset] = useState(0)
+  const [exporting, setExporting] = useState(false)
   const [dragging, setDragging] = useState(false)
 
   useEffect(() => {
@@ -346,7 +347,7 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
       links: parsed.links,
       categories: parsed.categories,
       skipExisting: skipExistingJson,
-      semanticDedup,
+      semanticDedup: semanticDedupJson,
     }
     const initialCounts = { imported: 0, skipped: parsed.stats.skippedLinks, remapped: 0 }
     setJsonPlan(plan)
@@ -374,16 +375,17 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
     else toast({ title: t('nav.error.bad_request'), tone: 'danger' })
   }
 
-  function exportAll(): void {
+  async function exportAll(): Promise<void> {
+    if (exporting) return
+    setExporting(true)
     try {
-      const html = exportBookmarkHtml(links, categories, {
-        origin: window.location.origin,
-        uncategorizedName: NAV_UNCATEGORIZED,
-      })
+      const html = await navApi.exportBookmarkHtml(requestTokens(useNavStore.getState().unlocks))
       downloadTextFile('bookmarks.html', html, 'text/html;charset=utf-8')
       toast({ title: t('nav.export.done'), tone: 'success' })
     } catch (error) {
       toast({ ...navErrorToast(error), tone: 'danger' })
+    } finally {
+      setExporting(false)
     }
   }
 
@@ -494,8 +496,8 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
                     disabled={busy}
                   />
                   <Checkbox
-                    checked={semanticDedup}
-                    onChange={setSemanticDedup}
+                    checked={semanticDedupJson}
+                    onChange={setSemanticDedupJson}
                     label={t('nav.import.semantic_dedupe')}
                     disabled={busy}
                   />
@@ -550,7 +552,7 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
                   setSemanticDedup(true)
                 } else if (preset === 'cloudnav') {
                   setSkipExistingJson(false)
-                  setSemanticDedup(false)
+                  setSemanticDedupJson(false)
                 }
               }}
             >
@@ -612,7 +614,7 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
         </section>
 
         <section className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-3">
-          <Button icon={<Download size={13} />} disabled={busy} onClick={exportAll}>
+          <Button icon={<Download size={13} />} loading={exporting} disabled={busy || exporting} onClick={() => void exportAll()}>
             {t('nav.export')}
           </Button>
           {lockedCount > 0 && (

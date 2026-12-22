@@ -2553,6 +2553,44 @@ describe('navigation pagination and server search', () => {
     expect(result.groups[0]?.links.map((link) => link.title)).toEqual(['First', 'Second'])
   })
 
+  it('batches link rewrites and tag writes into bounded statements', async () => {
+    const category = await createCategory(USER_A, 'Batching')
+    const ids: string[] = []
+    for (let index = 0; index < 35; index += 1) {
+      const link = await createLink(USER_A, category.id, `Link ${index}`, { url: `https://batch.example/${index}` })
+      ids.push(link.id)
+    }
+    const prepare = vi.spyOn(sqlite, 'prepare')
+    const rewrite = await call('POST', '/api/nav/links/batch', { body: { action: 'rewrite', ids, template: 'https://new.example/{path}' } })
+    expect(rewrite.status).toBe(200)
+    const rewriteStatements = prepare.mock.calls.map(([sql]) => String(sql)).filter((sql) => sql.includes('UPDATE nav_links SET url = CASE'))
+    expect(rewriteStatements).toHaveLength(2)
+    expect(rewriteStatements.every((sql) => !sql.includes('UPDATE nav_links SET url = ?'))).toBe(true)
+
+    prepare.mockClear()
+    const tagTargets = ids.slice(0, 4)
+    const tagged = await call('POST', '/api/nav/links/batch', { body: { action: 'tags', ids: tagTargets, tags: ['one', 'two', 'three'] } })
+    expect(tagged.status).toBe(200)
+    const tagInserts = prepare.mock.calls.map(([sql]) => String(sql)).filter((sql) => sql.startsWith('INSERT INTO nav_link_tags'))
+    expect(tagInserts).toHaveLength(4)
+    expect(tagInserts.every((sql) => (sql.match(/\(\?\d+, \?\d+, \?\d+\)/g) ?? []).length === 3)).toBe(true)
+  })
+
+  it('checks duplicate URLs on the server across the whole library and hides locked matches', async () => {
+    const open = await createCategory(USER_A, 'Open')
+    const locked = await createCategory(USER_A, 'Locked', { passwordMode: 'custom', password: '12345678' })
+    const headers = await seedUnlock(USER_A, locked.id, '12345678')
+    const visible = await createLink(USER_A, open.id, 'Visible', { url: 'https://example.com/path?utm_source=a' })
+    const secret = await createLink(USER_A, locked.id, 'Secret', { url: 'https://private.example.com/page' }, headers)
+
+    const found = await json<{ link: { id: string } | null }>(await call('GET', '/api/nav/links/duplicate?url=http%3A%2F%2Fexample.com%2Fpath'))
+    expect(found.link?.id).toBe(visible.id)
+    const hidden = await json<{ link: { id: string } | null }>(await call('GET', '/api/nav/links/duplicate?url=https%3A%2F%2Fprivate.example.com%2Fpage'))
+    expect(hidden.link).toBeNull()
+    const unlocked = await json<{ link: { id: string } | null }>(await call('GET', '/api/nav/links/duplicate?url=https%3A%2F%2Fprivate.example.com%2Fpage', { headers }))
+    expect(unlocked.link?.id).toBe(secret.id)
+  })
+
   it('ranks exact and prefix title matches ahead of description matches', async () => {
     const category = await createCategory(USER_A, 'Relevance')
     await createLink(USER_A, category.id, 'Alpha target', { description: 'target' })
@@ -2571,11 +2609,32 @@ describe('navigation pagination and server search', () => {
 
 describe('navigation write lease', () => {
   it('rejects an ordinary write while another navigation write holds the tenant lease', async () => {
-    const release = await acquireLease(env.DB, navWriteLeaseKey(USER_A), 30_000, 'held')
+    const release = await acquireLease(env.DB, navWriteLeaseKey(USER_A), 30_000, 'held', 'nav_lease_busy')
     const blocked = await call('POST', '/api/nav/categories', { body: { name: 'Blocked', icon: 'folder' } })
     expect(blocked.status).toBe(409)
+    expect(await blocked.json()).toMatchObject({ error: { code: 'nav_lease_busy' } })
     await release()
     const accepted = await call('POST', '/api/nav/categories', { body: { name: 'Accepted', icon: 'folder' } })
     expect(accepted.status).toBe(200)
+  })
+
+  it('serves reads without waiting for a held write lease', async () => {
+    const release = await acquireLease(env.DB, navWriteLeaseKey(USER_A), 30_000, 'held', 'nav_lease_busy')
+    try {
+      expect((await call('GET', '/api/nav')).status).toBe(200)
+      expect((await call('GET', '/api/nav/trash')).status).toBe(200)
+      expect((await call('GET', '/api/nav/settings')).status).toBe(200)
+    } finally {
+      await release()
+    }
+  })
+
+  it('serves concurrent reads while a write is still running', async () => {
+    const results = await Promise.all([
+      call('GET', '/api/nav'),
+      call('GET', '/api/nav/trash'),
+      call('GET', '/api/nav/settings'),
+    ])
+    expect(results.map((response) => response.status)).toEqual([200, 200, 200])
   })
 })

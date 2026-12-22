@@ -83,6 +83,13 @@ export const NavOrderSchema = z.object({
   orderedIds: z.array(navId).min(1).max(10_000),
 })
 
+export const NavCategoryOrderBatchSchema = z.object({
+  groups: z.array(z.object({
+    parentId: navId.nullable().optional(),
+    orderedIds: z.array(navId).min(1).max(10_000),
+  })).min(1).max(100),
+})
+
 export const NavVisitsSchema = z.object({
   batchId: z.string().min(1).max(64),
   visits: z.array(z.object({ linkId: navId, count: z.number().int().min(1).max(1000) })).max(NAV_LIMITS.visitsPerRequest),

@@ -2,7 +2,7 @@ import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 import { isNavId, type NavCollection, type NavLink } from '@shared/nav/model'
 import { NavStore } from './store'
-import { hiddenCategories, visibleLinks } from './selectors'
+import { hiddenCategories } from './selectors'
 
 interface CollectionRow {
   user_id: string
@@ -55,6 +55,6 @@ export async function findPublicNavCollection(db: D1Database, slug: string): Pro
   const categories = await nav.categories()
   const hidden = hiddenCategories(categories, new Set())
   if (hidden.has(collection.categoryId)) return null
-  const links = visibleLinks(await nav.links(), categories, new Set()).filter((link) => link.categoryId === collection.categoryId)
+  const links = await nav.linksByCategory(collection.categoryId)
   return { collection, links }
 }

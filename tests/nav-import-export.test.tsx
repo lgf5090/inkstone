@@ -417,6 +417,51 @@ describe('JSON backup import', () => {
     expect(useUi.getState().toasts.at(-1)?.description).toBe(t('nav.import.progress', { imported: 1, skipped: 1 }))
   })
 
+  it('keeps CloudNav and HTML bookmark options independent', async () => {
+    const importSpy = vi.spyOn(navApi, 'importBookmarks').mockImplementation(async (body) => ({
+      imported: body.links.length,
+      skipped: 0,
+      remapped: 0,
+    }))
+    rendered = renderElement(<ImportExportModal open onClose={vi.fn()} />)
+    const checkboxStates = () => [...document.querySelectorAll<HTMLElement>('[role="checkbox"]')].map((node) => node.getAttribute('aria-checked'))
+    const select = document.querySelector<HTMLSelectElement>('select')!
+    const choosePreset = (value: string): void => {
+      act(() => {
+        select.value = value
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+    }
+    expect(checkboxStates()).toEqual(['true', 'true'])
+    choosePreset('cloudnav')
+    expect(checkboxStates()).toEqual(['true', 'true'])
+
+    await feed(jsonInput(), 'cloudnav_backup.json', {
+      categories: [{ id: '1', name: 'Root', icon: 'Star', password: null, parentId: null, sortOrder: 0, createdAt: 1_700_000_000 }],
+      links: [
+        { id: '10', title: 'One', url: 'https://one.example.com/', icon: null, description: null, categoryId: '1', pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1_700_000_000 },
+      ],
+    })
+    await flush()
+    expect(checkboxStates()).toEqual(['false', 'false', 'true', 'true'])
+
+    const htmlCheckboxes = [...document.querySelectorAll<HTMLElement>('[role="checkbox"]')]
+    act(() => htmlCheckboxes[3]!.click())
+    expect(checkboxStates()).toEqual(['false', 'false', 'true', 'false'])
+    choosePreset('browser')
+    expect(checkboxStates()).toEqual(['false', 'false', 'true', 'true'])
+    choosePreset('cloudnav')
+    expect(checkboxStates()).toEqual(['false', 'false', 'true', 'true'])
+
+    const merge = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === t('nav.json.merge'))
+    if (!merge) throw new Error('No merge button')
+    act(() => merge.click())
+    await flush()
+    await flush()
+    expect(importSpy).toHaveBeenCalledTimes(1)
+    expect(importSpy.mock.calls[0]?.[0]).toMatchObject({ skipExisting: false, semanticDedup: false })
+  })
+
   it('says where strays went when the server had to re-file them', async () => {
     // The parsers each resolve their own folders, so a payload that leaves links without one is something
     // only the server can see. It reports the count; this is the promise that the reader hears it.
