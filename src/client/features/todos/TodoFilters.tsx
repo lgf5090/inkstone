@@ -51,7 +51,6 @@ export function SortSelect() {
 }
 
 export function TodoFilters() {
-  const view = useTodos((state) => state.view)
   const timezone = useTodos((state) => state.timezone)
   const dueFrom = useTodos((state) => state.dueFrom)
   const dueTo = useTodos((state) => state.dueTo)
