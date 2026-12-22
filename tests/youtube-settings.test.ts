@@ -168,13 +168,12 @@ describe('youtube settings', () => {
   it('reports the actual fallback source and error when the vault cannot open a saved key', async () => {
     sqlite.prepare('INSERT INTO youtube_settings (id, api_key_ciphertext, region_code, daily_quota, updated_at) VALUES (?, ?, ?, ?, ?)')
       .run('instance', 'unreadable-ciphertext', 'US', 5000, 1)
-    const failingVault = testDurableObjectNamespace(async () => new Response('', { status: 500 }))
+    const failingVault = testDurableObjectNamespace(async () => new Response('internal-vault-details', { status: 500 }))
     const response = await request('/settings', 'GET', undefined, envWith({ CREDENTIAL_VAULT: failingVault }))
     expect(response.status).toBe(200)
     const body = await response.json() as { api: { source: string; configured: boolean; error: string | null } }
     expect(body.api).toMatchObject({ source: 'env', configured: true })
-    expect(body.api.error).toContain('could not be decrypted')
-    expect(body.api.error).toContain('Worker secret')
+    expect(body.api.error).toBe('The saved YouTube API key could not be decrypted; using the Worker secret instead.')
   })
 
   it('refuses writes from a member and bad values', async () => {
