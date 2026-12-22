@@ -56896,6 +56896,10 @@ const allowed = new Map([
   ["src/client/features/project/use-board-commands.ts", [
     "// Renaming a column renames the option, so every card wearing it and every other view of it agree.",
   ]],
+  ["src/worker/project/write-target.ts", [
+    "// Time entries ride their own endpoints and never enter the bundle; bumping the board cursor for a",
+    "// timer start/stop makes every open tab refetch the whole board for data it already does not show.",
+  ]],
 ])
 const found = new Map()
 const foundAll = new Map()

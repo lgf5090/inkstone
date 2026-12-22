@@ -131,6 +131,28 @@ export function useBoardCommands(options: UseBoardCommandsOptions) {
       views: [{ id: view.id, patch: { fields: { cardOrder } } }],
     })
     if (refreshBoard.current !== boardId || boardEpoch.current !== epoch) return
+    const updatedAt = Date.now()
+    setBundle((current) => {
+      if (!current) return current
+      const patchValues = new Map(patches.map((entry) => [entry.id, entry.patch.values as Record<string, string | null> | undefined]))
+      return {
+        ...current,
+        cursor: Math.max(current.cursor, updatedAt),
+        cards: current.cards.map((card) => {
+          const values = patchValues.get(card.id)
+          if (!values) return card
+          const merged = { ...card.values }
+          for (const [key, value] of Object.entries(values)) {
+            if (value === null) delete merged[key]
+            else merged[key] = value
+          }
+          return { ...card, values: merged, updateAt: updatedAt }
+        }),
+        views: current.views.map((entry) => (entry.id === view.id
+          ? { ...entry, fields: { ...entry.fields, cardOrder }, updateAt: updatedAt }
+          : entry)),
+      }
+    })
     undoStack.push({
       undo: async () => {
         await batchPatchProjectBoard(boardId, {
@@ -150,8 +172,7 @@ export function useBoardCommands(options: UseBoardCommandsOptions) {
         await refreshAfterCommand()
       },
     })
-    await refreshAfterCommand()
-  }, [bundle, boardId, activeViewId, undoStack, refreshAfterCommand])
+  }, [bundle, boardId, activeViewId, undoStack, setBundle, refreshAfterCommand])
 
   const applyProperties = useCallback(async (properties: ProjectProperty[], deletedIds: string[] = []) => {
     if (!bundle) return

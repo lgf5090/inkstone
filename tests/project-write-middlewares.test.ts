@@ -42,6 +42,8 @@ describe('project write target resolution', () => {
     await expect(resolveProjectWriteTarget(writeContext('PUT', '/api/project/boards/b1/default-view'))).resolves.toBeNull()
     await expect(resolveProjectWriteTarget(writeContext('POST', '/api/project/boards/import'))).resolves.toBeNull()
     await expect(resolveProjectWriteTarget(writeContext('POST', '/api/project/boards/b1/presence'))).resolves.toBeNull()
+    await expect(resolveProjectWriteTarget(writeContext('POST', '/api/project/cards/c1/time/start'))).resolves.toBeNull()
+    await expect(resolveProjectWriteTarget(writeContext('POST', '/api/project/cards/c1/time/stop'))).resolves.toBeNull()
   })
 
   it('reads and updates target ids from the cached JSON response', async () => {

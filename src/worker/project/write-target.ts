@@ -38,6 +38,10 @@ export async function resolveProjectWriteTarget(c: Context<AppBindings>): Promis
   }
   if (!boardId) return null
   if (/\/presence$/.test(path) || /\/(default-view|card-marks)$/.test(path)) return null
+  // Time entries ride their own endpoints and never enter the bundle; bumping the board cursor for a
+  // timer start/stop makes every open tab refetch the whole board for data it already does not show.
+  if (/\/time(?:\/|$)/.test(path)) return null
+
   const cardMatch = /^\/api\/project\/cards\/([^/]+)/.exec(path)
   if (cardMatch) cardId = cardMatch[1]
   if (path.includes('/comments')) entity = 'comment'
