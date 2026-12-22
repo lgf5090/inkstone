@@ -117,6 +117,8 @@ describe('the pure formatting rules', () => {
     expect(parseDuration('PT1H2M3S')).toBe('1:02:03')
     expect(parseDuration('PT12M3S')).toBe('12:03')
     expect(parseDuration('PT45S')).toBe('0:45')
+    expect(parseDuration('P1DT2H3M4S')).toBe('26:03:04')
+    expect(parseDuration('P2D')).toBe('48:00:00')
     expect(parseDuration('')).toBe('')
     expect(parseDuration('1:02:03')).toBe('')
   })

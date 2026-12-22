@@ -342,13 +342,13 @@ export function isShortVideo(video: YouTubeVideo): boolean {
   return /(?:^|\s)#shorts(?:\s|$)/i.test(video.description)
 }
 
-/** Parses an ISO 8601 duration (`PT1H2M3S`) into `1:02:03`. */
+/** Parses an ISO 8601 duration (`PT1H2M3S` or `P1DT2H`) into `1:02:03`. */
 export function parseDuration(iso: string): string {
-  const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso)
+  const match = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(iso)
   if (!match) return ''
-  const hours = Number(match[1] ?? 0)
-  const minutes = Number(match[2] ?? 0)
-  const seconds = Number(match[3] ?? 0)
+  const hours = Number(match[1] ?? 0) * 24 + Number(match[2] ?? 0)
+  const minutes = Number(match[3] ?? 0)
+  const seconds = Number(match[4] ?? 0)
   const pad = (value: number) => value.toString().padStart(2, '0')
   if (hours > 0) return `${hours}:${pad(minutes)}:${pad(seconds)}`
   return `${minutes}:${pad(seconds)}`

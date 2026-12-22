@@ -37782,7 +37782,7 @@ const allowed = new Map([
     "/** The tab's address. Any child path the router does not name falls back to the discover view. */",
     "/** The discover query string, without a leading `?`. Empty when every value is the default. */",
     "/** The compact count the reference uses: 1.2K, 3.4M, 1.1B, with a trailing `.0` removed. */",
-    "/** Parses an ISO 8601 duration (`PT1H2M3S`) into `1:02:03`. */",
+    "/** Parses an ISO 8601 duration (`PT1H2M3S` or `P1DT2H`) into `1:02:03`. */",
     "/**\n * A published timestamp as the reader reads it: relative inside the first week, then an absolute\n * date. The locale decides the wording; nothing here is hard-coded copy.\n */",
     "/** Start of `today` in the reader's own timezone, as epoch milliseconds. */",
     "/** The cutoff a time-range chip means. `all` has none. */",
