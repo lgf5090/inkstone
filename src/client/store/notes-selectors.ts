@@ -13,7 +13,7 @@ import { useUi, type WorkspacePane } from './ui';
 import { buildFolderTree, dayWindow, inDayWindow, type FolderNode } from './notes-view-utils';
 import { matchesView, viewContext } from './notes-view-filter';
 import { compare, compareTrash } from './notes-helpers';
-import { getLocale, useLocale } from '../lib/i18n';
+import { useLocale } from '../lib/i18n';
 import { isBlogPublished, useBlogNoteStatus } from '../features/blog/status';
 import { useNotes } from './notes-store';
 
