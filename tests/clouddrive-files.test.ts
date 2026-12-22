@@ -535,6 +535,21 @@ describe('clouddrive file API', () => {
     expect(stillGone.body.folders).toEqual([])
   })
 
+  it('refuses to restore a trashed child whose ancestor row is gone', async () => {
+    const folderId = await insertEntry({ path: '/Gone', name: 'Gone', kind: 'folder' })
+    const childId = await insertEntry({ parentId: folderId, path: '/Gone/child.txt', name: 'child.txt' })
+    await db.prepare('UPDATE CloudDrive_files SET deleted_at = ? WHERE id IN (?, ?)').bind(Date.now(), folderId, childId).run()
+    await db.prepare('DELETE FROM CloudDrive_files WHERE id = ?').bind(folderId).run()
+
+    const restored = await call<{ results: { id: string; ok: boolean; error?: string }[] }>(
+      USER, 'POST', '/api/clouddrive/files/restore', { ids: [childId] },
+    )
+    expect(restored.status).toBe(207)
+    expect(restored.body.results[0]).toMatchObject({ id: childId, ok: false, error: 'parent_missing' })
+    const row = await db.prepare('SELECT deleted_at FROM CloudDrive_files WHERE id = ?').bind(childId).first() as { deleted_at: number | null }
+    expect(row.deleted_at).not.toBeNull()
+  })
+
   it('restores under a free name when the original path was taken', async () => {
     const original = await insertEntry({ path: '/x.txt', name: 'x.txt' })
     await call(USER, 'DELETE', '/api/clouddrive/files', { ids: [original] })
