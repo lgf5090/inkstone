@@ -2,240 +2,26 @@
  * Password Manager API routes (`/api/tools/password/*`).
  */
 
-import { Hono, type Context } from 'hono'
-import { z } from 'zod'
-import {
-  BatchDeleteAccountsSchema,
-  BatchImportAccountsSchema,
-  BatchMoveAccountsSchema,
-  CreateAccountSchema,
-  CreateGroupSchema,
-  InitVaultSchema,
-  ReauthSchema,
-  ReorderAccountsSchema,
-  ResetMasterPasswordSchema,
-  SaveSettingsSchema,
-  SetVerifierCostSchema,
-  UnlockVaultSchema,
-  UpdateAccountSchema,
-  UpdateGroupSchema,
-  WipeVaultSchema,
-} from '@shared/tools/password/schemas'
+import { Hono } from 'hono'
+
+import { BatchDeleteAccountsSchema, BatchImportAccountsSchema, BatchMoveAccountsSchema, CreateAccountSchema, CreateGroupSchema, InitVaultSchema, ReauthSchema, ReorderAccountsSchema, ResetMasterPasswordSchema, SaveSettingsSchema, SetVerifierCostSchema, UnlockVaultSchema, UpdateAccountSchema, UpdateGroupSchema, WipeVaultSchema } from '@shared/tools/password/schemas'
 import type { PasswordBackupData } from '@shared/tools/password/types'
-import {
-  DEFAULT_VERIFIER_COST,
-  isVerifierTierCost,
-  verifierCostFromHash,
-} from '@shared/tools/password/types'
+import { DEFAULT_VERIFIER_COST, isVerifierTierCost, verifierCostFromHash } from '@shared/tools/password/types'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
-import {
-  assertAttemptBudget,
-  clearLoginFailures,
-  consumeAttemptBudget,
-} from '../lib/throttle'
+import { clearLoginFailures } from '../lib/throttle'
 import { requireAuth } from '../middleware/auth'
-import {
-  deleteFromR2,
-  readBackupFromR2,
-  uploadBackupToR2,
-} from '../tools/password/r2'
-import { PasswordStore } from '../tools/password/store'
+import { deleteFromR2, readBackupFromR2, uploadBackupToR2 } from '../tools/password/r2'
+
 import { verifyMasterHash } from '../tools/password/verify'
-import {
-  CONFIRM_TOKEN_TTL_MS,
-  issueConfirmToken,
-  verifyConfirmToken,
-} from '../tools/password/confirm'
+import { CONFIRM_TOKEN_TTL_MS, issueConfirmToken } from '../tools/password/confirm'
 import { fetchFavicon, parseFaviconDomain } from '../tools/password/favicon'
 import { fetchBreachRange } from '../tools/password/breach'
+import { MAX_BACKUP_BYTES, getUserId, getStore, afterResponse, parseBody, requireDangerousConfirm, spendBackupBudget, spendFaviconBudget, spendBreachBudget, spendUnlockBudget, wrongMasterPassword, assertBackupMetadata, assertBackupMatchesVault, audit } from './tools-password-support'
 
 export const toolsPasswordRoutes = new Hono<AppBindings>()
 
 toolsPasswordRoutes.use('*', requireAuth)
-
-function getUserId(c: Context<AppBindings>): string {
-  const user = c.get('user')
-  const userId = user?.id || c.get('userId')
-  if (!userId) {
-    throw ApiError.unauthenticated()
-  }
-  return userId
-}
-
-function getStore(c: Context<AppBindings>): PasswordStore {
-  return new PasswordStore(c.env.DB, getUserId(c))
-}
-
-/**
- * Runs work after the response has gone out. The platform hands every real request an execution
- * context, but a bare Hono instance in a test does not; there the work still runs rather than
- * turning a successful request into a 500.
- */
-function afterResponse(c: Context<AppBindings>, task: Promise<unknown>): void {
-  try {
-    c.executionCtx.waitUntil(task)
-  } catch {
-    void task
-  }
-}
-
-async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Promise<T> {
-  let raw: unknown
-  try {
-    raw = await c.req.json()
-  } catch {
-    throw ApiError.badRequest('Invalid JSON body')
-  }
-  const result = schema.safeParse(raw)
-  if (!result.success) {
-    const issue = result.error.issues[0]
-    const message = issue ? `${issue.path.join('.')}: ${issue.message}` : 'Validation failed'
-    throw ApiError.badRequest(message)
-  }
-  return result.data
-}
-
-/**
- * Destructive routes require a token minted by `/vault/re-auth` seconds earlier. A session alone is
- * not enough: it lasts for months and would otherwise let a borrowed browser wipe or replace a vault
- * without knowing the master password.
- */
-async function requireDangerousConfirm(c: Context<AppBindings>): Promise<void> {
-  const vault = await getStore(c).getVault()
-  if (!vault) {
-    throw ApiError.badRequest('Vault is not initialized')
-  }
-  try {
-    await verifyConfirmToken(
-      vault.masterHash,
-      getUserId(c),
-      c.req.header('X-Inkstone-Confirm'),
-    )
-  } catch (error) {
-    await audit(c, 'confirm_rejected', { path: new URL(c.req.url).pathname })
-    throw error
-  }
-}
-
-// ---------------------------------------------------------------- Vault
-/**
- * Master-password guesses are spent from one budget per user, the same ladder login uses. Before
- * this existed the check lived in the browser: a 6-character password was verified by whether a
- * CBC padding check happened to pass, with no rate limit and nothing to log.
- */
-const UNLOCK_WINDOW_MS = 10 * 60 * 1000
-const MAX_BACKUP_BYTES = 25 * 1024 * 1024
-const BACKUP_BUDGET = { maxAttempts: 30, windowMs: 10 * 60 * 1000, lockMs: 10 * 60 * 1000 }
-
-async function spendBackupBudget(c: Context<AppBindings>, action: string): Promise<void> {
-  const key = `password-backup:${getUserId(c)}:${action}`
-  await assertAttemptBudget(
-    () =>
-      consumeAttemptBudget(c.env.DB, [
-        { key, ...BACKUP_BUDGET },
-      ]),
-    'Too many backup operations',
-  )
-}
-
-async function spendFaviconBudget(c: Context<AppBindings>): Promise<void> {
-  const key = `password-favicon:${getUserId(c)}`
-  await assertAttemptBudget(
-    () =>
-      consumeAttemptBudget(c.env.DB, [
-        { key, maxAttempts: 120, windowMs: UNLOCK_WINDOW_MS, lockMs: UNLOCK_WINDOW_MS },
-      ]),
-    'Too many favicon requests',
-  )
-}
-
-/**
- * Breach lookups are cheap for us but not for HIBP, and one account walking a 10,000-row vault would
- * send one request per distinct prefix. The key deliberately holds only the account id; the prefix is
- * never part of anything written down.
- */
-async function spendBreachBudget(c: Context<AppBindings>): Promise<void> {
-  const key = `password-hibp:${getUserId(c)}`
-  await assertAttemptBudget(
-    () =>
-      consumeAttemptBudget(c.env.DB, [
-        { key, maxAttempts: 60, windowMs: UNLOCK_WINDOW_MS, lockMs: UNLOCK_WINDOW_MS },
-      ]),
-    'Too many breach lookups',
-  )
-}
-
-async function spendUnlockBudget(c: Context<AppBindings>): Promise<string> {
-  const key = `password-unlock:${getUserId(c)}`
-  await assertAttemptBudget(
-    () =>
-      consumeAttemptBudget(c.env.DB, [
-        { key, maxAttempts: 10, windowMs: UNLOCK_WINDOW_MS, lockMs: UNLOCK_WINDOW_MS },
-      ]),
-    'Too many master password attempts',
-  )
-  return key
-}
-
-function wrongMasterPassword(): ApiError {
-  return new ApiError(401, 'wrong_password', 'Master password is incorrect')
-}
-
-/**
- * A backup is a foreign document even when this server wrote it. The envelope names the format and
- * its major version; a file from an unknown format is refused before a single row is replaced.
- */
-const BACKUP_FORMATS = new Set(['inkstone_password_backup', 'upassword_backup'])
-
-function assertBackupMetadata(backup: PasswordBackupData): void {
-  const info = backup._backup_info
-  if (!info || typeof info !== 'object' || typeof info.type !== 'string') {
-    throw ApiError.badRequest('Backup is missing its format information')
-  }
-  if (!BACKUP_FORMATS.has(info.type)) {
-    throw ApiError.badRequest(`Unsupported backup format: ${info.type}`)
-  }
-  if (typeof info.version !== 'string' || !/^1\./.test(info.version)) {
-    throw new ApiError(400, 'unsupported_backup_version', `Unsupported backup version: ${String(info.version)}`)
-  }
-}
-
-/**
- * Refuses a snapshot written under a different master key.
- *
- * A snapshot is only ciphertext: restoring one taken before a password change replaces every row
- * with values the current key cannot open. The salt is not a secret and older snapshots do not carry
- * it, so the check only fires when the snapshot says which key it belongs to.
- */
-function assertBackupMatchesVault(backup: PasswordBackupData, vaultKdfSalt: string): void {
-  const backupSalt = backup._backup_info?.kdfSalt
-  if (!backupSalt || !vaultKdfSalt || backupSalt === vaultKdfSalt) return
-  throw new ApiError(
-    409,
-    'backup_key_mismatch',
-    'This backup was sealed with a different master password and cannot be opened by the current one',
-  )
-}
-
-/**
- * Records one sensitive operation twice: a structured console line for the deployment log and a row
- * the reader can query from the UI. Only ids, counts and outcomes — never a password, a secret or a
- * ciphertext body. A failed insert must not fail the operation it describes, so it is best effort.
- */
-async function audit(
-  c: Context<AppBindings>,
-  action: string,
-  detail: Record<string, unknown> = {},
-): Promise<void> {
-  const userId = getUserId(c)
-  console.log(JSON.stringify({ scope: 'password-audit', action, userId, at: Date.now(), ...detail }))
-  try {
-    await getStore(c).recordAudit(action, detail)
-  } catch (error) {
-    console.warn('password: audit row not written', action, error)
-  }
-}
 
 toolsPasswordRoutes.get('/vault', async (c) => {
   const store = getStore(c)
