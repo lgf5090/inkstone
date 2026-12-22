@@ -44,6 +44,8 @@ interface UseCalendarRangeSyncOptions {
   onVisibleRange: (from: number, to: number) => void
 }
 
+const MAX_FRESH_EXCEPTION_MASTERS = 50
+
 /** Only a complete, fingerprinted answer is safe to replay after a reload. */
 function rememberRange(userId: string, from: number, to: number, page: api.EventRangeResponse): void {
   if (!page.revision || page.truncated || page.recurrenceTruncated) return
@@ -185,11 +187,19 @@ export function useCalendarRangeSync({
     for (const [id, rev] of plan.revisions) revs.set(id, rev)
     if (plan.add.length > 0 || plan.update.length > 0) {
       persistenceRef.current?.skip(plan.fetched)
-      app.applyEventsChanges({ add: plan.add, update: plan.update }, false, 'remote')
+      try {
+        app.applyEventsChanges({ add: plan.add, update: plan.update }, false, 'remote')
+      } finally {
+        persistenceRef.current?.clearSkipped(plan.fetched)
+      }
     }
     if (plan.stale.length > 0) {
       persistenceRef.current?.skip(plan.stale)
-      app.applyEventsChanges({ delete: plan.stale }, false, 'remote')
+      try {
+        app.applyEventsChanges({ delete: plan.stale }, false, 'remote')
+      } finally {
+        persistenceRef.current?.clearSkipped(plan.stale)
+      }
       for (const id of plan.stale) revs.delete(id)
     }
     return plan.fetched
@@ -212,6 +222,7 @@ export function useCalendarRangeSync({
       ...(month && exceptionMasters.length > 0 ? { occurrenceMasters: exceptionMasters } : {}),
     })
     if (requestId !== undefined && requestId !== latestRangeRequest.current) return new Set()
+    if (month) freshExceptionMasters.current.clear()
     const fetched = applySnapshot(page.events, { from, to }, page.truncated)
     updateOccurrences(page.occurrences, { from, to })
     setRangeTruncated(page.truncated || page.recurrenceTruncated)
@@ -251,7 +262,11 @@ export function useCalendarRangeSync({
       if (eventId && status && (status === 400 || status === 404) && !fetched.has(eventId)) {
         revs.delete(eventId)
         persistenceRef.current?.skip([eventId])
-        app.applyEventsChanges({ delete: [eventId] }, false, 'remote')
+        try {
+          app.applyEventsChanges({ delete: [eventId] }, false, 'remote')
+        } finally {
+          persistenceRef.current?.clearSkipped([eventId])
+        }
         lastRange.current = range
       }
     } catch (error) {
@@ -315,7 +330,12 @@ export function useCalendarRangeSync({
   }, [dropOccurrencesForMaster])
 
   const markExceptionMaster = useCallback((masterId: string): void => {
-    freshExceptionMasters.current.add(masterId)
+    const masters = freshExceptionMasters.current
+    if (!masters.has(masterId) && masters.size >= MAX_FRESH_EXCEPTION_MASTERS) {
+      const oldest = masters.values().next().value
+      if (oldest !== undefined) masters.delete(oldest)
+    }
+    masters.add(masterId)
   }, [])
 
   useEffect(() => {

@@ -96,6 +96,20 @@ describe('CalendarEventExtras loading', () => {
     expect(host.querySelector('a')?.className).toContain('text-[var(--accent-on-soft)]')
   })
 
+  it('groups secondary header actions in a more menu', async () => {
+    vi.mocked(api.getEventExtras).mockResolvedValue({ event, reminders: [], attendees: [], attachments: [] })
+    renderExtras()
+    await act(async () => {})
+    expect(host.querySelectorAll('button[aria-label]').length).toBeGreaterThanOrEqual(2)
+    const trigger = host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')
+    expect(trigger).not.toBeNull()
+    act(() => { trigger?.click() })
+    const menu = document.body.querySelector('[role="menu"]')
+    expect(menu).not.toBeNull()
+    expect(menu?.textContent).toContain('calendar.event.duplicate')
+    expect(menu?.textContent).toContain('calendar.event.export_ics')
+  })
+
   it('shows a visible error instead of disabled empty controls when loading fails', async () => {
     vi.mocked(api.getEventExtras).mockRejectedValue(new Error('Network unavailable'))
     renderExtras()

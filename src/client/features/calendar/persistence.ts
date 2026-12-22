@@ -13,7 +13,7 @@ import type { CalendarEventInput, CalendarEventDto } from '@shared/calendar/mode
 import { ApiError } from '../../lib/api'
 import * as api from './api'
 import type { CalendarEditHistory } from './history'
-import { isRecurrenceOccurrence, toDayFlowEvent, toEventInput, toEventUpdates, eventCalendarIds } from './model'
+import { canMutateEvent, isRecurrenceOccurrence, toDayFlowEvent, toEventInput, toEventUpdates, eventCalendarIds } from './model'
 
 const DEBOUNCE_MS = 150
 const RETRY_DELAY_MS = 400
@@ -92,6 +92,7 @@ export class EventPersistence {
   private readonly pending = new Map<string, Intent>()
   private readonly drafts = new Map<string, Draft>()
   private readonly skipped = new Set<string>()
+  private readonly suppressed = new Set<string>()
   private readonly inFlight = new Set<string>()
   private readonly conflicts = new Map<string, ConflictRequest>()
   private unsubscribe: (() => void) | null = null
@@ -99,6 +100,9 @@ export class EventPersistence {
   private recurringTimer: number | undefined
   private flushing = false
   private notifiedRecurring = false
+  private disposed = false
+  private detached = false
+  private drainPending = false
 
   constructor(options: EventPersistenceOptions) {
     this.options = options
@@ -108,7 +112,7 @@ export class EventPersistence {
     this.unsubscribe = this.options.app.subscribeEventChanges(changes => {
       for (const change of changes) this.accept(change)
     })
-    return () => this.dispose()
+    return () => this.dispose(true)
   }
 
   /** Server state about to be re-applied: its echo must not be written back. */
@@ -116,9 +120,18 @@ export class EventPersistence {
     for (const id of ids) this.skipped.add(id)
   }
 
+  /** Drop any skip token the synchronous remote apply did not consume. */
+  clearSkipped(ids: Iterable<string>): void {
+    for (const id of ids) this.skipped.delete(id)
+  }
+
   /** True while a write for this event is queued, on the wire, or awaiting a conflict decision. */
   hasPending(id: string): boolean {
     return this.pending.has(id) || this.inFlight.has(id) || this.conflicts.has(id)
+  }
+
+  conflictFor(id: string): ConflictRequest | undefined {
+    return this.conflicts.get(id)
   }
 
   /** Adopt a stale durable-queue write so the existing dialog can resolve it like an online 409. */
@@ -134,10 +147,11 @@ export class EventPersistence {
    */
   async resolveConflict(id: string, resolution: ConflictResolution): Promise<void> {
     if (!this.conflicts.delete(id)) return
+    this.pending.delete(id)
     if (resolution.action === 'server') {
       this.options.history.failReplay(id)
       this.drafts.delete(id)
-      await this.options.onServerState(id)
+      if (!this.detached) await this.options.onServerState(id)
       return
     }
     try {
@@ -146,35 +160,45 @@ export class EventPersistence {
         await api.deleteEvent(id, resolution.rev)
         this.options.revs.delete(id)
         this.commitDraft(id)
-        this.options.onDeleted?.(id, title)
+        if (!this.detached) this.options.onDeleted?.(id, title)
         return
       }
       const updated = await api.updateEvent(id, resolution.input, resolution.rev)
       this.options.revs.set(id, updated.rev)
       this.commitDraft(id, toDayFlowEvent(updated, this.options.timeZone()))
-      await this.options.onServerState(id)
+      if (!this.detached) await this.options.onServerState(id)
     } catch (error) {
       this.options.history.failReplay(id)
       this.drafts.delete(id)
-      this.options.onError(error)
-      await this.options.onServerState(id)
+      if (!this.detached) {
+        this.options.onError(error)
+        await this.options.onServerState(id)
+      }
     }
   }
 
-  dispose(): void {
+  dispose(flushPending = false): void {
+    if (this.disposed) return
     this.unsubscribe?.()
     this.unsubscribe = null
     window.clearTimeout(this.timer)
     window.clearTimeout(this.recurringTimer)
     this.timer = undefined
-    if (this.pending.size > 0) void this.flush()
+    this.disposed = true
+    this.detached = true
+    if (flushPending && this.pending.size > 0) {
+      this.drainPending = true
+      void this.flush()
+    }
   }
 
   private accept(change: EventChange): void {
+    if (this.disposed) return
     const event = changeEvent(change)
     const id = event.id
 
-    if (this.skipped.delete(id)) return
+    if (this.suppressed.delete(id)) return
+    if (change.source === 'remote' && this.skipped.delete(id)) return
 
     // Generated recurrence occurrences are a view of their series. A remote recalculation is normal;
     // a local edit of one cannot be mapped back to the master with the current API, so it is refused
@@ -204,7 +228,7 @@ export class EventPersistence {
     const calendarIds = eventCalendarIds(event)
     if (change.source !== 'remote'
       && calendarIds.length > 0
-      && !calendarIds.some(id => this.options.app.canMutateFromUI(id))) {
+      && !canMutateEvent(calendarIds, id => this.options.app.canMutateFromUI(id))) {
       this.revert(change)
       this.options.onReadOnlyEdit()
       return
@@ -230,7 +254,7 @@ export class EventPersistence {
   }
 
   private schedule(delay = DEBOUNCE_MS): void {
-    if (this.timer !== undefined || this.flushing) return
+    if (this.disposed || this.timer !== undefined || this.flushing) return
     this.timer = window.setTimeout(() => {
       this.timer = undefined
       void this.flush()
@@ -240,6 +264,7 @@ export class EventPersistence {
   private async flush(): Promise<void> {
     if (this.flushing) return
     this.flushing = true
+    this.drainPending = false
     try {
       const entries = [...this.pending.entries()]
       this.pending.clear()
@@ -253,7 +278,10 @@ export class EventPersistence {
       }
     } finally {
       this.flushing = false
-      if (this.pending.size > 0) this.schedule(0)
+      if (this.pending.size > 0) {
+        if (!this.disposed) this.schedule(0)
+        else if (this.drainPending) void this.flush()
+      }
     }
   }
 
@@ -267,14 +295,16 @@ export class EventPersistence {
       if (isPermanent(error) && error instanceof ApiError && RELOAD_STATUSES.has(error.status)) {
         this.options.history.failReplay(id)
         this.drafts.delete(id)
-        this.options.onError(error)
-        await this.options.onServerState(id, error.status)
+        if (!this.detached) {
+          this.options.onError(error)
+          await this.options.onServerState(id, error.status)
+        }
         return
       }
       if (isPermanent(error)) {
         this.options.history.failReplay(id)
         this.revertDraft(id)
-        this.options.onError(error)
+        if (!this.detached) this.options.onError(error)
         return
       }
       // A transport failure or a 5xx may be transient: one retry, then the reader is told.
@@ -289,20 +319,20 @@ export class EventPersistence {
         }
         this.options.history.failReplay(id)
         this.revertDraft(id)
-        this.options.onError(retryError)
+        if (!this.detached) this.options.onError(retryError)
       }
     }
   }
 
   private parkConflict(id: string, intent: Intent, error: unknown): boolean {
-    if (!(error instanceof ApiError) || error.isOffline || error.status !== 409 || this.conflicts.has(id)) return false
+    if (!(error instanceof ApiError) || error.isOffline || error.status !== 409) return false
     const request: ConflictRequest = {
       id,
       intent: intent.kind,
       mine: this.mineFor(id, intent),
     }
     this.conflicts.set(id, request)
-    this.options.onConflict(request)
+    if (!this.detached) this.options.onConflict(request)
     return true
   }
 
@@ -318,7 +348,7 @@ export class EventPersistence {
       }
       // A null revision also cancels a queued save for a row created only on this device.
       this.drafts.delete(id)
-      this.options.onDeleted?.(id, title)
+      if (!this.detached) this.options.onDeleted?.(id, title)
       return
     }
     const input = this.mineFor(id, intent)
@@ -362,7 +392,7 @@ export class EventPersistence {
           const title = this.drafts.get(id)?.before?.title
           this.drafts.delete(id)
           this.options.history.finishReplay(id)
-          this.options.onDeleted?.(id, title)
+          if (!this.detached) this.options.onDeleted?.(id, title)
         }
         return
       }
@@ -370,7 +400,7 @@ export class EventPersistence {
       await api.deleteEvent(id, rev)
       this.options.revs.delete(id)
       this.commitDraft(id)
-      this.options.onDeleted?.(id, title)
+      if (!this.detached) this.options.onDeleted?.(id, title)
       return
     }
 
@@ -429,13 +459,25 @@ export class EventPersistence {
       this.conflicts.delete(id)
       this.conflicts.set(created.id, { ...conflict, id: created.id })
     }
-    this.skipped.add(id)
-    this.skipped.add(created.id)
-    this.options.app.applyEventsChanges(
-      { delete: [id], add: [toDayFlowEvent(created, this.options.timeZone())] },
-      false,
-      'remote',
-    )
+    if (!this.detached) {
+      this.applySilently([id, created.id], () => {
+        this.options.app.applyEventsChanges(
+          { delete: [id], add: [toDayFlowEvent(created, this.options.timeZone())] },
+          false,
+          'remote',
+        )
+      })
+    }
+  }
+
+  /** Run one synchronous DayFlow repaint whose change echoes belong to this queue, not the reader. */
+  private applySilently(ids: readonly string[], apply: () => void): void {
+    for (const id of ids) this.suppressed.add(id)
+    try {
+      apply()
+    } finally {
+      for (const id of ids) this.suppressed.delete(id)
+    }
   }
 
   private commitDraft(id: string, after?: Event, offline = false): void {
@@ -450,7 +492,7 @@ export class EventPersistence {
     )
     this.drafts.delete(id)
     this.options.history.record({ id, before: draft.before, after: committed })
-    if (!offline) this.options.onCommitted?.(id, recurring)
+    if (!offline && !this.detached) this.options.onCommitted?.(id, recurring)
   }
 
   /** Restore the last server-confirmed shape after a write that will not be retried. */
@@ -458,36 +500,39 @@ export class EventPersistence {
     const draft = this.drafts.get(id)
     if (!draft) return
     this.drafts.delete(id)
-    this.skipped.add(id)
-    if (!draft.after) {
-      if (draft.before) this.options.app.applyEventsChanges({ add: [draft.before] }, false, 'local')
-    } else if (!draft.before) {
-      this.options.app.applyEventsChanges({ delete: [id] }, false, 'local')
-    } else {
-      this.options.app.applyEventsChanges(
-        { update: [{ id, updates: toEventUpdates(draft.before) }] },
-        false,
-        'local',
-      )
-    }
+    if (this.detached) return
+    this.applySilently([id], () => {
+      if (!draft.after) {
+        if (draft.before) this.options.app.applyEventsChanges({ add: [draft.before] }, false, 'local')
+      } else if (!draft.before) {
+        this.options.app.applyEventsChanges({ delete: [id] }, false, 'local')
+      } else {
+        this.options.app.applyEventsChanges(
+          { update: [{ id, updates: toEventUpdates(draft.before) }] },
+          false,
+          'local',
+        )
+      }
+    })
   }
 
-  /** Put an optimistic change back; the skip entry keeps its echo out of the write queue. */
+  /** Put an optimistic change back; the silence window keeps its echo out of the write queue. */
   private revert(change: EventChange): void {
     const event = changeEvent(change)
     this.drafts.delete(event.id)
-    this.skipped.add(event.id)
-    if (change.type === 'create') {
-      this.options.app.applyEventsChanges({ delete: [event.id] }, false, 'local')
-    } else if (change.type === 'delete') {
-      this.options.app.applyEventsChanges({ add: [change.event] }, false, 'local')
-    } else {
-      this.options.app.applyEventsChanges(
-        { update: [{ id: event.id, updates: toEventUpdates(change.before) }] },
-        false,
-        'local',
-      )
-    }
+    this.applySilently([event.id], () => {
+      if (change.type === 'create') {
+        this.options.app.applyEventsChanges({ delete: [event.id] }, false, 'local')
+      } else if (change.type === 'delete') {
+        this.options.app.applyEventsChanges({ add: [change.event] }, false, 'local')
+      } else {
+        this.options.app.applyEventsChanges(
+          { update: [{ id: event.id, updates: toEventUpdates(change.before) }] },
+          false,
+          'local',
+        )
+      }
+    })
   }
 
   private reportRecurring(): void {

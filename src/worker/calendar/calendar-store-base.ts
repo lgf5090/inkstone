@@ -41,6 +41,7 @@ export abstract class CalendarStoreBase {
   abstract calendarAccess(ids: readonly string[]): Promise<Array<{ id: string; read_only: number }>>;
   abstract assertCalendarsForWrite(ids: readonly string[], allowReadOnly: boolean): Promise<void>;
   abstract assertEventWritable(eventId: string): Promise<void>;
+  abstract assertEventsWritable(eventIds: readonly string[]): Promise<void>;
   abstract fillTimeline(inputs: readonly CalendarEventWriteInput[]): Promise<TimelineEventWrite[]>;
   abstract createEvent(incoming: CalendarEventWriteInput): Promise<CalendarEventDto>;
   abstract createEvents(inputs: readonly CalendarEventWriteInput[], mode: 'create' | 'upsert', options?: { allowReadOnly?: boolean; requireRevision?: boolean; preserveAttendees?: boolean }): Promise<CalendarEventDto[]>;

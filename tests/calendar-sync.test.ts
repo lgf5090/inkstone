@@ -49,6 +49,14 @@ const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/calendar'
 const GOOGLE_READ_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly'
 
 const mocks = vi.hoisted(() => ({ userId: 'a'.repeat(26), projectSync: vi.fn() }))
+const hostGuard = vi.hoisted(() => ({
+  resolvePublicHost: vi.fn(async (_hostname: string): Promise<'ok' | 'blocked' | 'unresolved' | 'failed'> => 'ok'),
+}))
+
+vi.mock('../src/worker/lib/host-guard', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/worker/lib/host-guard')>()
+  return { ...actual, resolvePublicHost: hostGuard.resolvePublicHost }
+})
 
 vi.mock('../src/worker/project/project-calendar', () => ({
   syncProjectCardForCalendarEvent: mocks.projectSync,
@@ -158,6 +166,8 @@ beforeEach(() => {
   mocks.userId = USER
   mocks.projectSync.mockReset()
   mocks.projectSync.mockResolvedValue(undefined)
+  hostGuard.resolvePublicHost.mockReset()
+  hostGuard.resolvePublicHost.mockResolvedValue('ok')
 })
 
 async function request(path: string, init?: RequestInit, bindings: Env = env): Promise<Response> {
@@ -292,6 +302,19 @@ describe('CalDAV discovery', () => {
     })
     expect(result.calendarHomeUrl).toBe('https://cloud.example.com/remote.php/dav/calendars/alice/')
     expect(calls).toEqual([result.calendarHomeUrl])
+  })
+
+  it('refuses a discovery host that resolves to a private address before fetching', async () => {
+    const calls: string[] = []
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      calls.push(String(input))
+      return new Response('', { status: 207 })
+    })
+    hostGuard.resolvePublicHost.mockResolvedValueOnce('blocked')
+    await expect(discoverCalendarConnection({
+      preset: 'nextcloud', serverUrl: 'https://internal.example.com/', username: 'alice', password: 'secret-password', writable: false,
+    })).rejects.toMatchObject({ status: 400 })
+    expect(calls).toEqual([])
   })
 
   it('rejects a preset endpoint that does not answer with a DAV multistatus', async () => {

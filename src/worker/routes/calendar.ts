@@ -17,8 +17,10 @@ import { CalendarStore, type CalendarEventWriteInput } from '../calendar/store'
 import {
   assertSharedBatchUpsertWritable,
   calendarPathId,
+  canReadSharedExtras,
   prepareSharedWrite,
   sharedEventDto,
+  sharedEventDtosFor,
   sharedEventTarget,
   type SharedWriterTarget,
 } from '../calendar/shared-access'
@@ -261,7 +263,7 @@ calendarRoutes.post('/events/batch', async (c) => {
   const events = await (shared
     ? shared.store.createEvents(inputs, body.mode, { requireRevision: body.mode === 'upsert' })
     : s.createEvents(inputs, body.mode, { requireRevision: body.mode === 'upsert' }))
-  return c.json({ events: shared ? events.map(event => sharedEventDto(shared!.ownerId, event)) : events })
+  return c.json({ events: shared ? await sharedEventDtosFor(c, shared.ownerId, events) : events })
 })
 
 calendarRoutes.post('/events', async (c) => {
@@ -272,7 +274,7 @@ calendarRoutes.post('/events', async (c) => {
   const input = publicEventInput(prepared.body, timeZone)
   if (prepared.target) {
     const event = await prepared.target.store.createEvent(input)
-    return c.json({ event: sharedEventDto(prepared.target.ownerId, event) })
+    return c.json({ event: await sharedEventDto(c, prepared.target.ownerId, event) })
   }
   return c.json({ event: await s.createEvent(input) })
 })
@@ -316,7 +318,7 @@ calendarRoutes.patch('/events/:id', async (c) => {
     await syncProjectCardForCalendarEvent(c.env.DB, target.ownerId, target.eventId).catch((error: unknown) => {
       console.warn('[inkstone] calendar-to-project sync failed:', error instanceof Error ? error.message : error)
     })
-    return c.json({ event: sharedEventDto(target.ownerId, event) })
+    return c.json({ event: await sharedEventDto(c, target.ownerId, event) })
   }
   const event = await s.updateEvent(id, patch)
   await syncProjectCardForCalendarEvent(c.env.DB, c.get('userId'), id).catch((error: unknown) => {
@@ -376,6 +378,9 @@ calendarRoutes.get('/events/:id/extras', async (c) => {
   const s = store(c)
   const shared = await s.sharedEvent(id)
   if (shared) {
+    if (!(await canReadSharedExtras(c, shared.ownerId, shared.eventId))) {
+      return c.json({ event: shared.event, reminders: [], attendees: [], attachments: [] })
+    }
     const owner = new CalendarStore(c.env.DB, shared.ownerId)
     const [reminders, attendees, attachments] = await Promise.all([
       owner.eventReminders([shared.eventId]),
@@ -422,6 +427,7 @@ calendarRoutes.get('/events/:id/reminders', async (c) => {
   const s = store(c)
   const shared = await s.sharedEvent(id)
   if (shared) {
+    if (!(await canReadSharedExtras(c, shared.ownerId, shared.eventId))) return c.json({ minutes: [] })
     const owner = new CalendarStore(c.env.DB, shared.ownerId)
     return c.json({ minutes: (await owner.eventReminders([shared.eventId])).get(shared.eventId) ?? [] })
   }
@@ -436,7 +442,7 @@ calendarRoutes.put('/events/:id/reminders', async (c) => {
   const answer = target
     ? await target.store.setEventReminders(target.eventId, body.minutes, body.rev)
     : await store(c).setEventReminders(id, body.minutes, body.rev)
-  return c.json(target ? { ...answer, event: sharedEventDto(target.ownerId, answer.event) } : answer)
+  return c.json(target ? { ...answer, event: await sharedEventDto(c, target.ownerId, answer.event) } : answer)
 })
 
 calendarRoutes.get('/events/:id/attendees', async (c) => {
@@ -445,6 +451,7 @@ calendarRoutes.get('/events/:id/attendees', async (c) => {
   const s = store(c)
   const shared = await s.sharedEvent(id)
   if (shared) {
+    if (!(await canReadSharedExtras(c, shared.ownerId, shared.eventId))) return c.json({ attendees: [] })
     const owner = new CalendarStore(c.env.DB, shared.ownerId)
     return c.json({ attendees: await owner.eventAttendees(shared.eventId) })
   }
@@ -459,7 +466,7 @@ calendarRoutes.put('/events/:id/attendees', async (c) => {
   const answer = target
     ? await target.store.setEventAttendees(target.eventId, body.attendees, body.rev)
     : await store(c).setEventAttendees(id, body.attendees, body.rev)
-  return c.json(target ? { ...answer, event: sharedEventDto(target.ownerId, answer.event) } : answer)
+  return c.json(target ? { ...answer, event: await sharedEventDto(c, target.ownerId, answer.event) } : answer)
 })
 
 // ------------------------------------------------------------- calendars

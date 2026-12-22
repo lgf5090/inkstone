@@ -16,7 +16,7 @@ import { useUi } from '../../store/ui'
 import { calendarOverlayOpen, calendarShortcutsBlocked } from './keyboard-scope'
 import { CalendarEditHistory } from './history'
 import { calendarViewType } from './useCalendarNavigation'
-import { MONTH_EVENT_HEIGHT, eventCalendarIds, FULL_DAY_HOURS, toCalendarType, toDayFlowEvent } from './model'
+import { MONTH_EVENT_HEIGHT, canMutateEvent, eventCalendarIds, FULL_DAY_HOURS, toCalendarType, toDayFlowEvent } from './model'
 import { toastFailure } from './calendar-notifications'
 export const COLLAPSED_STORAGE_KEY = 'inkstone:calendar:sidebar-collapsed'
 
@@ -158,13 +158,12 @@ export function singleInstanceKeyboardPlugin(
       if (typeof previous === 'function') previous()
       const cleanup = plugin.install(app)
       const shortcuts = plugin.api as KeyboardShortcutsService | undefined
-      const sync = (event?: KeyboardEvent): void => {
+      const sync = (): void => {
         const blocked = calendarShortcutsBlocked(document.activeElement, calendarOverlayOpen())
         if (blocked) shortcuts?.disable()
         else shortcuts?.enable()
-        if (event?.key === 'Tab' && !blocked) event.stopImmediatePropagation()
       }
-      const onKeyDown = (event: KeyboardEvent): void => sync(event)
+      const onKeyDown = (): void => sync()
       const onFocus = (): void => sync()
       window.addEventListener('keydown', onKeyDown, true)
       document.addEventListener('focusin', onFocus, true)
@@ -220,7 +219,7 @@ export function buildConfig(input: {
           delete: async (app, event) => {
             if (!event) return
             const calendarIds = eventCalendarIds(event)
-            if (calendarIds.length > 0 && !calendarIds.some(id => app.canMutateFromUI(id))) {
+            if (calendarIds.length > 0 && !canMutateEvent(calendarIds, id => app.canMutateFromUI(id))) {
               useUi.getState().toast({ title: t('calendar.event.delete_read_only'), tone: 'warning' })
               return
             }

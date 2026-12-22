@@ -22,6 +22,7 @@ import {
   parseTemporalValue,
   temporalToEpochMs,
   toTemporalValue,
+  type CalendarAttendeeDto,
   type CalendarEventDto,
   type CalendarEventInput,
   type CalendarSearchResultDto,
@@ -30,6 +31,7 @@ import {
   type CalendarSource,
   type TemporalValue,
 } from '@shared/calendar/model'
+import { shiftTemporalValue } from './timezone'
 
 /** How far around today the first fetch reaches. Navigation fetches more, padded by the same idea. */
 export const INITIAL_RANGE_DAYS = 14
@@ -90,6 +92,46 @@ export function stripRenderOnlyMeta(meta: Record<string, unknown> | undefined): 
     if (!RENDER_ONLY_META_KEYS.has(key)) out[key] = value
   }
   return out
+}
+
+/**
+ * Meta for a duplicated event: no DayFlow render keys and no trace of the source series, so a copy
+ * of a recurring occurrence becomes one standalone row instead of another series or an exception.
+ */
+export function duplicateEventMeta(meta: Record<string, unknown> | undefined): Record<string, unknown> {
+  const out = stripRenderOnlyMeta(meta)
+  delete out.recurrenceRule
+  delete out.exdates
+  delete out.rdates
+  delete out.recurrenceId
+  return out
+}
+
+/** One event copied a day later as a create payload; guests come back awaiting a fresh reply. */
+export function duplicateEventInput(
+  event: CalendarEventDto,
+  attendees: readonly CalendarAttendeeDto[],
+  id: string,
+  fallbackTitle: string,
+): CalendarEventInput {
+  return {
+    id,
+    title: event.title.trim() || fallbackTitle,
+    description: event.description,
+    kind: event.kind,
+    task: event.task,
+    conference: event.conference,
+    start: shiftTemporalValue(event.start, 1),
+    end: shiftTemporalValue(event.end, 1),
+    allDay: event.allDay,
+    calendarId: event.calendarId,
+    calendarIds: event.calendarIds,
+    meta: duplicateEventMeta(event.meta),
+    attendees: attendees.map(guest => ({ ...guest, status: 'needs-action' as const })),
+    icon: event.icon,
+    color: event.color,
+    recurrenceRule: null,
+  }
 }
 
 function conferenceFromDto(input: NonNullable<CalendarEventDto['conference']>): EventConference | undefined {
@@ -228,6 +270,14 @@ export function planEventSnapshot(input: {
 export function eventCalendarIds(event: Pick<Event, 'calendarId' | 'calendarIds'>): string[] {
   const ids = [...(event.calendarId ? [event.calendarId] : []), ...(event.calendarIds ?? [])]
   return ids.filter((id, index) => id.length > 0 && ids.indexOf(id) === index)
+}
+
+/** An event is editable only when every calendar that owns it is writable, matching the server. */
+export function canMutateEvent(
+  calendarIds: readonly string[],
+  canMutate: (calendarId: string) => boolean,
+): boolean {
+  return calendarIds.every(id => canMutate(id))
 }
 
 /** One API event as DayFlow draws it. */

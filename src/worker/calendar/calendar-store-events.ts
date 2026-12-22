@@ -376,10 +376,22 @@ export abstract class CalendarStoreEvents extends CalendarStoreEventsWrite {
 
   /** Whether this event can be written at all: every calendar it is in must be writable. */
   async assertEventWritable(eventId: string): Promise<void> {
-    const ids = (await this.membershipsFor([eventId])).get(eventId) ?? []
-    if (ids.length === 0) throw ApiError.notFound('Event calendar membership is missing')
-    const rows = await this.calendarAccess(ids)
-    if (rows.length !== ids.length) throw ApiError.notFound('Calendar not found')
+    await this.assertEventsWritable([eventId])
+  }
+
+  /** Batch form of {@link assertEventWritable}: none of the events may sit in a read-only calendar. */
+  async assertEventsWritable(eventIds: readonly string[]): Promise<void> {
+    if (eventIds.length === 0) return
+    const memberships = await this.membershipsFor(eventIds)
+    const calendarIds = new Set<string>()
+    for (const eventId of eventIds) {
+      const ids = memberships.get(eventId) ?? []
+      if (ids.length === 0) throw ApiError.notFound('Event calendar membership is missing')
+      for (const id of ids) calendarIds.add(id)
+    }
+    const wanted = [...calendarIds]
+    const rows = await this.calendarAccess(wanted)
+    if (rows.length !== wanted.length) throw ApiError.notFound('Calendar not found')
     if (rows.some((row) => row.read_only === 1)) {
       throw ApiError.forbidden('The event belongs to a read-only calendar')
     }
@@ -442,7 +454,7 @@ export abstract class CalendarStoreEvents extends CalendarStoreEventsWrite {
         attendees,
         icon: input.icon ?? null,
         color: input.color ?? null,
-        recurrenceRule: input.recurrenceRule ?? metaRule,
+        recurrenceRule: input.recurrenceRule === undefined ? metaRule : input.recurrenceRule,
         recurrenceParentId: input.recurrenceParentId ?? null,
         recurrenceId: input.recurrenceId ?? null,
         recurrenceCancelled: input.recurrenceCancelled === true,

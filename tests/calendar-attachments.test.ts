@@ -126,7 +126,7 @@ describe('shared event attachments', () => {
     const sharedId = sharedCalendarId(ALICE, event.id)
 
     const listed = await json<{ attachments: CalendarAttachmentDto[] }>(await call('GET', `/events/${sharedId}/attachments`, undefined, BOB))
-    expect(listed.attachments.map(item => item.id)).toEqual([attachment.id])
+    expect(listed.attachments).toEqual([])
     const downloaded = await download(attachment.id, BOB)
     expect(downloaded.status).toBe(200)
     expect(downloaded.headers.get('cache-control')).toBe('private, no-store')
@@ -138,6 +138,8 @@ describe('shared event attachments', () => {
     const written = await json<{ attachment: CalendarAttachmentDto }>(await upload(sharedId, 'writer.txt', 'text/plain', [119], BOB))
     expect(written.attachment.id).toBeTruthy()
     expect(count('SELECT COUNT(*) AS n FROM attachments WHERE id = ? AND user_id = ?', written.attachment.id, ALICE)).toBe(1)
+    const writerListed = await json<{ attachments: CalendarAttachmentDto[] }>(await call('GET', `/events/${sharedId}/attachments`, undefined, BOB))
+    expect(writerListed.attachments.map(item => item.id)).toEqual(expect.arrayContaining([attachment.id, written.attachment.id]))
     expect((await call('DELETE', `/events/${sharedId}/attachments/${attachment.id}`, undefined, BOB)).status).toBe(204)
     expect(count('SELECT COUNT(*) AS n FROM attachments WHERE id = ?', attachment.id)).toBe(0)
     expect((await download(attachment.id, BOB)).status).toBe(404)

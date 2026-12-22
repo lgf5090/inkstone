@@ -295,6 +295,7 @@ export interface CalendarEventInput {
   calendarId?: string
   calendarIds?: string[]
   meta?: Record<string, unknown>
+  attendees?: readonly CalendarAttendeeDto[]
   icon?: boolean | null
   color?: string | null
   recurrenceRule?: string | null
@@ -318,6 +319,7 @@ export interface CalendarEventPatch {
   calendarId?: string
   calendarIds?: string[]
   meta?: Record<string, unknown>
+  attendees?: readonly CalendarAttendeeDto[]
   icon?: boolean | null
   color?: string | null
   recurrenceRule?: string | null

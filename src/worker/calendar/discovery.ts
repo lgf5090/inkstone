@@ -15,6 +15,7 @@ import { Parser } from 'htmlparser2'
 import { isBlockedTarget } from '@shared/ai-proxy-guard'
 import { toBase64, utf8 } from '../lib/encoding'
 import { ApiError } from '../lib/errors'
+import { resolvePublicHost } from '../lib/host-guard'
 import { NO_REDIRECT, isRedirectResponse } from '../lib/no-redirect'
 import { readStreamTextWithinLimit } from '../lib/request'
 
@@ -256,7 +257,15 @@ export async function discoverCalendarHome(
   return { calendarHomeUrl: collectionUrl(homeUrl), username }
 }
 
+async function assertReachableHost(url: URL): Promise<void> {
+  const hostname = url.hostname.endsWith('.') ? url.hostname.slice(0, -1) : url.hostname
+  if (!hostname || isBlockedTarget(hostname) || await resolvePublicHost(hostname) !== 'ok') {
+    throw ApiError.badRequest('That calendar server address is not reachable from this deployment')
+  }
+}
+
 async function propfind(url: URL, body: string, authorization: string): Promise<string> {
+  await assertReachableHost(url)
   let response: Response
   try {
     response = await fetch(url.toString(), {

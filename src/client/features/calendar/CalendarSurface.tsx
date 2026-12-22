@@ -40,7 +40,7 @@ import { attachCalendarProviders } from './providers'
 import { readCalendarRouteState } from './view-state'
 import { useCalendarNavigation } from './useCalendarNavigation'
 import * as api from './api'
-import { eventCalendarIds, isRecurrenceOccurrence, toSearchEvent } from './model'
+import { canMutateEvent, eventCalendarIds, isRecurrenceOccurrence, toSearchEvent } from './model'
 import { toastFailure } from './calendar-notifications'
 import { useCalendarPersistence } from './useCalendarPersistence'
 import { useCalendarRangeSync } from './useCalendarRangeSync'
@@ -134,7 +134,7 @@ export function CalendarSurface({ meta, initialEvents, initialOccurrences, initi
     setSelectedEventIds(next.selected)
     if (modifiers) return
     const event = app.getEvents().find(item => item.id === id)
-    setExtrasReadOnly(event ? eventCalendarIds(event).some(calendarId => !app.canMutateFromUI(calendarId)) : false)
+    setExtrasReadOnly(event ? !canMutateEvent(eventCalendarIds(event), id => app.canMutateFromUI(id)) : false)
     dismissedRef.current = null
     shownRef.current = id
     setExtrasEventId(id)
@@ -279,6 +279,7 @@ export function CalendarSurface({ meta, initialEvents, initialOccurrences, initi
       await persistenceRef.current?.resolveConflict(request.id, { action: 'server' })
       return
     }
+    if (persistenceRef.current?.conflictFor(request.id) !== request) return
     if (request.intent === 'delete' || !request.mine) {
       closeEventSurfaces()
       const drop = await confirm({
@@ -287,6 +288,7 @@ export function CalendarSurface({ meta, initialEvents, initialOccurrences, initi
         confirmLabel: t('calendar.conflict.delete_anyway'),
         cancelLabel: t('calendar.conflict.keep_server'),
       })
+      if (persistenceRef.current?.conflictFor(request.id) !== request) return
       void persistenceRef.current?.resolveConflict(request.id, drop
         ? { action: 'delete', rev: theirs.rev }
         : { action: 'server' })
@@ -504,7 +506,7 @@ export function CalendarSurface({ meta, initialEvents, initialOccurrences, initi
     if (selected === dismissedRef.current) return
     shownRef.current = selected
     const event = app.getEvents().find(item => item.id === selected)
-    setExtrasReadOnly(event ? eventCalendarIds(event).some(id => !app.canMutateFromUI(id)) : false)
+    setExtrasReadOnly(event ? !canMutateEvent(eventCalendarIds(event), id => app.canMutateFromUI(id)) : false)
     setExtrasEventId(selected)
     if (!wide) setDrawerOpen(true)
     else if (collapsed) {

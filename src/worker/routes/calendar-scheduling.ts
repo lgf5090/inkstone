@@ -12,7 +12,7 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 import { createMinuteBudget } from '../lib/rate-limit'
-import { readJson, requestClientIp } from '../lib/request'
+import { readFormDataWithinLimit, readJson, readUrlEncodedFormWithinLimit, requestClientIp } from '../lib/request'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { requireAuth } from '../middleware/auth'
 import { CalendarStore } from '../calendar/store'
@@ -30,6 +30,9 @@ import {
 } from '../calendar/scheduling'
 import { expandRecurringEvents } from '../calendar/ics'
 import { temporalValueToEpochMs } from '@shared/calendar/model'
+import { readEmailDeployment, envEmailDomains } from '../email/deployment'
+import { sendViaProvider } from '../email/outbound'
+import { toBase64, utf8 } from '../lib/encoding'
 
 const writeBudget = createMinuteBudget(60, 'Too many calendar changes. Try again in a minute.')
 const readBudget = createMinuteBudget(240, 'Too many calendar reads. Try again in a minute.')
@@ -38,6 +41,70 @@ const MAX_PUBLIC_RANGE_MS = 14 * 24 * 60 * 60 * 1000
 const SLOT_INTERVAL_MINUTES = 15
 const SLOT_INTERVAL_MS = SLOT_INTERVAL_MINUTES * 60 * 1000
 const OWNER_BOOKING_DAILY_LIMIT = 300
+const PUBLIC_READ_LIMIT = 60
+const PUBLIC_THROTTLE_WINDOW_MS = 10 * 60 * 1000
+
+type BookingLocale = 'zh-CN' | 'en-US'
+interface BookingCopy {
+  minutes: string
+  empty: string
+  name: string
+  email: string
+  company: string
+  submit: string
+  genericError: string
+  conflictError: string
+  invalidError: string
+  saveFailed: string
+  success: (when: string) => string
+  successMeta: string
+  emailSubject: (title: string) => string
+  emailBody: (title: string, when: string) => string
+}
+const BOOKING_COPY: Record<BookingLocale, BookingCopy> = {
+  'en-US': {
+    minutes: 'min',
+    empty: 'No open slots in the next two weeks.',
+    name: 'Your name',
+    email: 'Email (optional)',
+    company: 'Company',
+    submit: 'Book this time',
+    genericError: 'Could not book that time.',
+    conflictError: 'That slot was just booked. Pick another time.',
+    invalidError: 'That time cannot be booked. Pick another time.',
+    saveFailed: 'The booking could not be saved.',
+    success: when => `Booked for ${when}.`,
+    successMeta: "A calendar event was added to the owner's calendar.",
+    emailSubject: title => `Booking confirmed: ${title}`,
+    emailBody: (title, when) => `Your booking for ${title} is confirmed for ${when}.`,
+  },
+  'zh-CN': {
+    minutes: '分钟',
+    empty: '未来两周暂无可预约时段。',
+    name: '您的姓名',
+    email: '邮箱（可选）',
+    company: '公司',
+    submit: '预约此时间',
+    genericError: '无法预约该时间。',
+    conflictError: '该时段刚被预约，请选择其他时间。',
+    invalidError: '该时间无法预约，请选择其他时间。',
+    saveFailed: '预约保存失败。',
+    success: when => `已预约：${when}。`,
+    successMeta: '已将日历事件添加到主办人的日历。',
+    emailSubject: title => `预约确认：${title}`,
+    emailBody: (title, when) => `您已成功预约 ${title}，时间为 ${when}。`,
+  },
+}
+
+function bookingLocale(c: Context<AppBindings>): BookingLocale {
+  return (c.req.header('accept-language') ?? '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
+}
+
+function formatBookingWhen(atMs: number, timeZone: string, locale: BookingLocale): string {
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: 'full', timeStyle: 'short', timeZone,
+  }).format(new Date(atMs))
+}
 
 function parseDays(raw: unknown): number[] {
   if (!Array.isArray(raw) || raw.length === 0) throw ApiError.badRequest('days must name weekdays')
@@ -177,14 +244,48 @@ async function publicLink(c: Context<AppBindings>): Promise<{ row: SchedulingLin
   return { row, userId: row.user_id }
 }
 
-async function throttle(c: Context<AppBindings>, slug: string, userId: string): Promise<void> {
+/** Opening a link or refreshing its slots only spends the caller-address read budget, never the owner's daily bookings. */
+async function readThrottle(c: Context<AppBindings>, slug: string): Promise<void> {
   const ip = requestClientIp(c)
   await assertAttemptBudget(async () => {
     await consumeAttemptBudget(c.env.DB, [
-      { key: `calendar-booking:${slug}:ip:${ip}`, maxAttempts: 30, windowMs: 10 * 60 * 1000 },
+      {
+        key: `calendar-booking:${slug}:read:ip:${ip}`,
+        maxAttempts: PUBLIC_READ_LIMIT,
+        windowMs: PUBLIC_THROTTLE_WINDOW_MS,
+      },
+    ])
+  }, 'Too many booking page reads')
+}
+
+/** Spending an actual booking attempt charges both the caller address and the owner's daily quota. */
+async function bookingThrottle(
+  c: Context<AppBindings>,
+  slug: string,
+  userId: string,
+): Promise<void> {
+  const ip = requestClientIp(c)
+  await assertAttemptBudget(async () => {
+    await consumeAttemptBudget(c.env.DB, [
+      { key: `calendar-booking:${slug}:ip:${ip}`, maxAttempts: 30, windowMs: PUBLIC_THROTTLE_WINDOW_MS },
       { key: `calendar-booking:owner:${userId}:day`, maxAttempts: OWNER_BOOKING_DAILY_LIMIT, windowMs: 24 * 60 * 60 * 1000 },
     ])
   })
+}
+
+async function readBookingForm(c: Context<AppBindings>): Promise<Record<string, string>> {
+  const contentType = c.req.header('content-type') ?? ''
+  const fields: Record<string, string> = {}
+  if (/^multipart\/form-data(?:\s*;|$)/i.test(contentType)) {
+    const form = await readFormDataWithinLimit(c.req, BODY_LIMIT)
+    for (const [key, value] of form.entries()) {
+      if (typeof value === 'string') fields[key] = value
+    }
+    return fields
+  }
+  const params = await readUrlEncodedFormWithinLimit(c.req, BODY_LIMIT)
+  for (const [key, value] of params) fields[key] = value
+  return fields
 }
 
 async function busyFor(
@@ -195,7 +296,12 @@ async function busyFor(
 ): Promise<Array<{ startMs: number; endMs: number }>> {
   const store = new CalendarStore(c.env.DB, row.user_id)
   const preferences = await store.preferences()
-  const result = await store.listEvents(fromMs, toMs, [row.calendar_id])
+  const calendars = await store.listCalendars()
+  const calendarIds = [...new Set([
+    row.calendar_id,
+    ...calendars.filter(calendar => !calendar.readOnly).map(calendar => calendar.id),
+  ])]
+  const result = await store.listEvents(fromMs, toMs, calendarIds)
   const expansion = expandRecurringEvents(result.events, fromMs, toMs, preferences.timeZone)
   if (result.truncated || expansion.truncated) {
     throw new ApiError(503, 'storage_unavailable', 'Calendar availability cannot be read completely')
@@ -219,7 +325,7 @@ async function busyFor(
 
 calendarBookingRoutes.get('/scheduling/:slug', async (c) => {
   const { row, userId } = await publicLink(c)
-  await throttle(c, row.slug, userId)
+  await readThrottle(c, row.slug)
   const preferences = await new CalendarStore(c.env.DB, userId).preferences()
   const now = Date.now()
   const busy = await busyFor(c, row, now, now + MAX_PUBLIC_RANGE_MS)
@@ -231,6 +337,70 @@ calendarBookingRoutes.get('/scheduling/:slug', async (c) => {
     busy,
   })
 })
+
+function icsText(value: string): string {
+  return value.replaceAll('\\', '\\\\').replaceAll(';', '\\;').replaceAll(',', '\\,').replace(/\r?\n/g, '\\n')
+}
+
+function bookingIcs(
+  row: SchedulingLinkRow,
+  guestName: string,
+  startMs: number,
+  endMs: number,
+  zone: string,
+): string {
+  const stamp = (ms: number): string => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Inkstone//Calendar//EN',
+    'BEGIN:VEVENT',
+    `UID:booking-${row.slug}-${startMs}@inkstone`,
+    `DTSTAMP:${stamp(Date.now())}`,
+    `DTSTART:${stamp(startMs)}`,
+    `DTEND:${stamp(endMs)}`,
+    `SUMMARY:${icsText(`${row.title} · ${guestName}`)}`,
+    `DESCRIPTION:${icsText(`Time zone: ${zone}`)}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n')
+}
+
+async function sendBookingConfirmation(
+  c: Context<AppBindings>,
+  row: SchedulingLinkRow,
+  userId: string,
+  guestName: string,
+  email: string,
+  startMs: number,
+  endMs: number,
+  zone: string,
+  locale: BookingLocale,
+): Promise<void> {
+  if (!email) return
+  try {
+    const deployment = await readEmailDeployment(c.env.DB).catch(() => null)
+    const domains = [...new Set([...envEmailDomains(c.env), ...(deployment?.domains ?? [])])]
+    const from = deployment?.resendFrom.trim() || (domains[0] ? `calendar@${domains[0]}` : null)
+    if (!from) return
+    const copy = BOOKING_COPY[locale]
+    const when = formatBookingWhen(startMs, zone, locale)
+    await sendViaProvider(c.env, userId, {
+      to: email,
+      from,
+      subject: copy.emailSubject(row.title),
+      text: copy.emailBody(row.title, when),
+      attachments: [{
+        content: toBase64(utf8(bookingIcs(row, guestName, startMs, endMs, zone))),
+        filename: 'booking.ics',
+        type: 'text/calendar',
+        disposition: 'attachment',
+      }],
+    })
+  } catch (error) {
+    console.warn('[inkstone] booking confirmation email failed:', error instanceof Error ? error.message : error)
+  }
+}
 
 async function reserve(
   c: Context<AppBindings>,
@@ -288,12 +458,12 @@ async function reserve(
     // pass the busy read, but only one event/membership batch can commit this identity.
     externalId: `inkstone-booking:${row.calendar_id}:${startMs}`,
   })
+  await sendBookingConfirmation(c, row, userId, guestName, email, startMs, end.epochMilliseconds, zone, bookingLocale(c))
   return { startMs, endMs: end.epochMilliseconds }
 }
 
 calendarBookingRoutes.post('/scheduling/:slug/book', async (c) => {
   const { row, userId } = await publicLink(c)
-  await throttle(c, row.slug, userId)
   const body = await readJson<Record<string, unknown>>(c, BODY_LIMIT)
   const startMs = body.startMs
   if (typeof startMs !== 'number') throw ApiError.badRequest('startMs is required')
@@ -301,6 +471,7 @@ calendarBookingRoutes.post('/scheduling/:slug/book', async (c) => {
   if (typeof body.company === 'string' && body.company.trim()) throw ApiError.badRequest('That time cannot be booked')
   const guestName = typeof body.name === 'string' ? body.name.trim() : ''
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+  await bookingThrottle(c, row.slug, userId)
   return c.json(await reserve(c, row, userId, startMs, guestName, email))
 })
 
@@ -385,7 +556,8 @@ ${body}
 </html>`
 }
 
-function bookingForm(row: SchedulingLinkRow, slots: OfferedSlot[], slug: string, error: string | null): string {
+function bookingForm(row: SchedulingLinkRow, slots: OfferedSlot[], slug: string, error: string | null, locale: BookingLocale): string {
+  const copy = BOOKING_COPY[locale]
   const grouped = new Map<string, OfferedSlot[]>()
   for (const slot of slots) {
     const list = grouped.get(slot.dayLabel) ?? []
@@ -405,31 +577,31 @@ function bookingForm(row: SchedulingLinkRow, slots: OfferedSlot[], slug: string,
     </section>`).join('')
   return `
   <h1>${escapeHtml(row.title)}</h1>
-  <p class="booking-meta">${escapeHtml(String(row.duration_minutes))} min</p>
+  <p class="booking-meta">${escapeHtml(String(row.duration_minutes))} ${escapeHtml(copy.minutes)}</p>
   ${error ? `<p class="booking-error" role="alert">${escapeHtml(error)}</p>` : ''}
   ${slots.length === 0
-    ? '<p class="booking-empty">No open slots in the next two weeks.</p>'
+    ? `<p class="booking-empty">${escapeHtml(copy.empty)}</p>`
     : `<form method="post" action="/schedule/${escapeHtml(slug)}/book">
         ${days}
         <div class="booking-fields">
-          <label>Your name<input name="name" required maxlength="120" autocomplete="name"></label>
-          <label>Email (optional)<input name="email" type="email" maxlength="200" autocomplete="email"></label>
-          <label class="booking-honeypot" aria-hidden="true">Company<input name="company" tabindex="-1" autocomplete="off"></label>
+          <label>${escapeHtml(copy.name)}<input name="name" required maxlength="120" autocomplete="name"></label>
+          <label>${escapeHtml(copy.email)}<input name="email" type="email" maxlength="200" autocomplete="email"></label>
+          <label class="booking-honeypot" aria-hidden="true">${escapeHtml(copy.company)}<input name="company" tabindex="-1" autocomplete="off"></label>
         </div>
-        <button type="submit">Book this time</button>
+        <button type="submit">${escapeHtml(copy.submit)}</button>
       </form>`}`
 }
 
 calendarBookingPageRoutes.get('/:slug', async (c) => {
   const slug = publicSlug(c)
   const { row, userId } = await publicLink(c)
-  await throttle(c, slug, userId)
+  await readThrottle(c, slug)
   const preferences = await new CalendarStore(c.env.DB, userId).preferences()
   const now = Date.now()
   const busy = await busyFor(c, row, now, now + MAX_PUBLIC_RANGE_MS)
-  const locale = (c.req.header('accept-language') ?? '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
+  const locale = bookingLocale(c)
   const slots = offeredSlots(row, preferences.timeZone, busy, locale)
-  return c.html(pageShell(row.title, bookingForm(row, slots, slug, null), locale), 200, {
+  return c.html(pageShell(row.title, bookingForm(row, slots, slug, null, locale), locale), 200, {
     'Cache-Control': 'no-store',
     'X-Robots-Tag': 'noindex',
   })
@@ -438,33 +610,36 @@ calendarBookingPageRoutes.get('/:slug', async (c) => {
 calendarBookingPageRoutes.post('/:slug/book', async (c) => {
   const slug = publicSlug(c)
   const { row, userId } = await publicLink(c)
-  await throttle(c, slug, userId)
-  const body = await c.req.parseBody()
+  const body = await readBookingForm(c)
   const value = (field: string): string => typeof body[field] === 'string' ? String(body[field]).trim() : ''
-  const locale = (c.req.header('accept-language') ?? '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
+  const locale = bookingLocale(c)
+  const copy = BOOKING_COPY[locale]
   if (value('company')) {
-    return c.html(pageShell(row.title, '<p class="booking-error" role="alert">Could not book that time.</p>', locale), 400, {
+    return c.html(pageShell(row.title, `<p class="booking-error" role="alert">${escapeHtml(copy.genericError)}</p>`, locale), 400, {
       'Cache-Control': 'no-store',
       'X-Robots-Tag': 'noindex',
     })
   }
   const startMs = Number(value('startMs'))
   try {
+    await bookingThrottle(c, slug, userId)
     const booked = await reserve(c, row, userId, startMs, value('name'), value('email').toLowerCase())
-    const when = new Intl.DateTimeFormat(locale, {
-      dateStyle: 'full', timeStyle: 'short', timeZone: (await new CalendarStore(c.env.DB, userId).preferences()).timeZone,
-    }).format(new Date(booked.startMs))
+    const when = formatBookingWhen(
+      booked.startMs,
+      (await new CalendarStore(c.env.DB, userId).preferences()).timeZone,
+      locale,
+    )
     const body = `
       <h1>${escapeHtml(row.title)}</h1>
-      <p class="booking-success">Booked for ${escapeHtml(when)}.</p>
-      <p class="booking-meta">A calendar event was added to the owner's calendar.</p>`
+      <p class="booking-success">${escapeHtml(copy.success(when))}</p>
+      <p class="booking-meta">${escapeHtml(copy.successMeta)}</p>`
     return c.html(pageShell(row.title, body, locale), 200, { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' })
   } catch (error) {
     const message = error instanceof ApiError
       ? error.status === 409
-        ? 'That slot was just booked. Pick another time.'
-        : 'That time cannot be booked. Pick another time.'
-      : 'The booking could not be saved.'
+        ? copy.conflictError
+        : copy.invalidError
+      : copy.saveFailed
     if (!(error instanceof ApiError)) {
       console.error('[inkstone] public booking failed:', error instanceof Error ? error.message : error)
     }
@@ -472,7 +647,7 @@ calendarBookingPageRoutes.post('/:slug/book', async (c) => {
     const now = Date.now()
     const busy = await busyFor(c, row, now, now + MAX_PUBLIC_RANGE_MS)
     const slots = offeredSlots(row, preferences.timeZone, busy, locale)
-    return c.html(pageShell(row.title, bookingForm(row, slots, slug, message), locale), error instanceof ApiError ? error.status : 500, {
+    return c.html(pageShell(row.title, bookingForm(row, slots, slug, message, locale), locale), error instanceof ApiError ? error.status : 500, {
       'Cache-Control': 'no-store',
       'X-Robots-Tag': 'noindex',
     })

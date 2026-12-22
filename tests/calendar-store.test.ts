@@ -534,6 +534,22 @@ describe('batch writes', () => {
     })
   })
 
+  it('clears a mirrored recurrence rule when an input sends null explicitly', async () => {
+    const legacy = eventInput({ title: 'Legacy', meta: { recurrenceRule: 'FREQ=DAILY' } })
+    expect(legacy.recurrenceRule).toBe('FREQ=DAILY')
+
+    const copy = eventInput({
+      title: 'Standalone copy',
+      recurrenceRule: null,
+      meta: { recurrenceRule: 'FREQ=WEEKLY', exdates: ['2026-11-02T09:00:00'] },
+    })
+    expect(copy.recurrenceRule).toBeNull()
+    expect(copy.meta.recurrenceRule).toBeUndefined()
+    const saved = await store.createEvent(copy)
+    expect(saved.recurrenceRule).toBeNull()
+    expect(saved.meta.recurrenceRule).toBeUndefined()
+  })
+
   it('upserts by id and by external id', async () => {
     const created = await store.createEvent(eventInput({ id: 'remote-1', externalId: 'remote-1', source: 'caldav' }))
     const byId = await store.createEvents([eventInput({ id: created.id, title: 'By id' })], 'upsert')
@@ -581,6 +597,42 @@ describe('batch writes', () => {
     })
   })
 
+  it('refuses a client upsert that overwrites an event held by a read-only calendar', async () => {
+    const readOnly = await store.createCalendar({ name: 'Provider feed', readOnly: true })
+    const synced = await store.createEvents([eventInput({
+      calendarId: readOnly.id,
+      source: 'caldav',
+      externalId: 'remote-locked',
+      title: 'Synced',
+    })], 'create')
+    const event = synced[0]!
+    await expect(store.createEvents([eventInput({
+      id: event.id,
+      title: 'Hijacked',
+      calendarIds: [calendar.id],
+      rev: event.rev,
+    })], 'upsert')).rejects.toMatchObject({ status: 403 })
+    expect(await store.getEvent(event.id)).toMatchObject({
+      title: 'Synced', calendarIds: [readOnly.id], rev: event.rev,
+    })
+
+    const mixed = await store.createEvents([eventInput({
+      calendarIds: [calendar.id, readOnly.id],
+      source: 'caldav',
+      externalId: 'remote-mixed',
+      title: 'Mixed',
+    })], 'create')
+    await expect(store.createEvents([eventInput({
+      id: mixed[0]!.id,
+      title: 'Hijacked mixed',
+      calendarIds: [calendar.id],
+      rev: mixed[0]!.rev,
+    })], 'upsert')).rejects.toMatchObject({ status: 403 })
+    expect(await store.getEvent(mixed[0]!.id)).toMatchObject({
+      title: 'Mixed', calendarIds: [calendar.id, readOnly.id], rev: mixed[0]!.rev,
+    })
+  })
+
   it('scopes an external id to its calendar so two accounts cannot overwrite each other', async () => {
     const second = await store.createCalendar({ name: 'Second Google' })
     const firstEvent = await store.createEvent(eventInput({
@@ -617,16 +669,33 @@ describe('calendar merge and delete semantics', () => {
     expect(shared?.calendarIds).toEqual([second.id])
   })
 
+  it('moves external scope onto the merge target', async () => {
+    const second = await store.createCalendar({ name: 'Second' })
+    const remote = await store.createEvent(eventInput({
+      title: 'Synced',
+      externalId: 'provider-event-1',
+      source: 'google',
+    }))
+
+    await store.deleteCalendar(calendar.id, { mode: 'merge', targetId: second.id })
+    const row = sqlite.prepare('SELECT external_scope FROM calendar_events WHERE id = ?').get(remote.id) as { external_scope: string }
+    expect(row.external_scope).toBe(second.id)
+  })
+
   it('deletes only the events the removed calendar alone held', async () => {
     const second = await store.createCalendar({ name: 'Second' })
     const onlyFirst = await store.createEvent(eventInput({ title: 'Only first' }))
     const both = await store.createEvent(eventInput({ title: 'Both', calendarIds: [calendar.id, second.id] }))
+    await store.snoozeEvent(onlyFirst.id, 5)
+    await store.snoozeEvent(both.id, 5)
 
     await store.deleteCalendar(calendar.id, { mode: 'delete' })
     expect(await store.getEvent(onlyFirst.id)).toBeNull()
     const shared = await store.getEvent(both.id)
     expect(shared?.calendarIds).toEqual([second.id])
     expect((await store.listCalendars())[0]?.isDefault).toBe(true)
+    expect(sqlite.prepare('SELECT event_id FROM calendar_reminder_snoozes').all())
+      .toEqual([{ event_id: both.id }])
   })
 })
 

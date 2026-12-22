@@ -185,6 +185,7 @@ export const EN_US_CALENDAR = {
   'calendar.event.exported': 'Event exported',
   'calendar.event.export_failed': 'Could not export the event',
   'calendar.event.move_to': 'Move to another calendar',
+  'calendar.event.more_actions': 'More actions',
   'calendar.event.copy': 'Copy',
   'calendar.event.move': 'Move',
   'calendar.event.copied': 'Event copied',

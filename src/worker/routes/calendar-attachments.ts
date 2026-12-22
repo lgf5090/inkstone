@@ -23,6 +23,7 @@ import { FORM_BODY_LIMITS, readFormDataWithinLimit } from '../lib/request'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { requireAuth } from '../middleware/auth'
 import { CalendarStore } from '../calendar/store'
+import { canReadSharedExtras } from '../calendar/shared-access'
 import {
   calendarAttachmentDto,
   countEventAttachments,
@@ -105,6 +106,7 @@ calendarAttachmentRoutes.get('/events/:id/attachments', async (c) => {
   const store = new CalendarStore(c.env.DB, userId)
   const shared = await store.sharedEvent(id)
   if (shared) {
+    if (!(await canReadSharedExtras(c, shared.ownerId, shared.eventId))) return c.json({ attachments: [] })
     return c.json({ attachments: await listEventAttachments(c.env.DB, shared.ownerId, shared.eventId) })
   }
   if (!(await store.getEvent(id))) throw ApiError.notFound('Event not found')

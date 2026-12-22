@@ -69,6 +69,17 @@ export function eventAccessibleName(element: HTMLElement, untitledLabel: string,
 export function attachCalendarChrome(options: CalendarChromeOptions): () => void {
   let frame = 0
   let disposed = false
+  let rovingId: string | null = null
+  let observedContent: HTMLElement | null = null
+
+  const syncRovingTabIndex = (events: readonly HTMLElement[]): void => {
+    const active = (rovingId && events.find(element => element.getAttribute('data-event-id') === rovingId))
+      ?? events[0]
+    for (const element of events) {
+      const next = element === active ? 0 : -1
+      if (element.tabIndex !== next) element.tabIndex = next
+    }
+  }
 
   const paintEvent = (element: HTMLElement, hex: string): void => {
     if (hex) {
@@ -192,8 +203,9 @@ export function attachCalendarChrome(options: CalendarChromeOptions): () => void
 
     // One map per pass: looking each event up in the app array made a dense month quadratic.
     const byId = new Map(options.app.getEvents().map(event => [event.id, event]))
-    options.root.querySelectorAll<HTMLElement>(EVENT_SELECTOR).forEach((element) => {
-      if (element.tabIndex !== 0) element.tabIndex = 0
+    const events = [...options.root.querySelectorAll<HTMLElement>(EVENT_SELECTOR)]
+    syncRovingTabIndex(events)
+    events.forEach((element) => {
       // DayFlow renders events as divs and exposes no semantic event slot. This bridge supplies the
       // equivalent button role, focus stop and keyboard activation because the app intercepts selection.
       if (element.getAttribute('role') !== 'button') element.setAttribute('role', 'button')
@@ -218,7 +230,20 @@ export function attachCalendarChrome(options: CalendarChromeOptions): () => void
         paintEvent(element, hex)
       }
     })
+    if (observedContent !== null && !options.root.contains(observedContent)) {
+      observedContent = null
+      layoutObserver.disconnect()
+    }
+    const content = nextLayoutContent()
+    if (content !== observedContent) {
+      observedContent = content
+      layoutObserver.disconnect()
+      if (content) layoutObserver.observe(content, { attributes: true, attributeFilter: ['style'] })
+    }
   }
+
+  const nextLayoutContent = (): HTMLElement | null =>
+    options.root.querySelector<HTMLElement>('.df-week-time-grid-content')
 
   const schedule = (): void => {
     if (disposed || frame !== 0) return
@@ -249,6 +274,8 @@ export function attachCalendarChrome(options: CalendarChromeOptions): () => void
     if (!options.interceptEvents) return
     const id = eventIdOf(target)
     if (!id) return
+    rovingId = id
+    syncRovingTabIndex([...options.root.querySelectorAll<HTMLElement>(EVENT_SELECTOR)])
     nativeEvent.preventDefault()
     nativeEvent.stopImmediatePropagation()
     if (id.includes(REPEAT_MARKER)) {
@@ -284,7 +311,9 @@ export function attachCalendarChrome(options: CalendarChromeOptions): () => void
     if (!element) return
     const id = element.getAttribute('data-event-id')
     if (!id) return
+    rovingId = id
     if (nativeEvent.key === 'Enter' || nativeEvent.key === ' ') {
+      syncRovingTabIndex([...options.root.querySelectorAll<HTMLElement>(EVENT_SELECTOR)])
       nativeEvent.preventDefault()
       nativeEvent.stopImmediatePropagation()
       if (id.includes(REPEAT_MARKER)) {
@@ -310,9 +339,18 @@ export function attachCalendarChrome(options: CalendarChromeOptions): () => void
     const delta = nativeEvent.key === 'ArrowDown' || nativeEvent.key === 'ArrowRight' ? 1 : -1
     const next = events[index + delta]
     if (!next) return
+    rovingId = next.getAttribute('data-event-id')
+    syncRovingTabIndex(events)
     nativeEvent.preventDefault()
     nativeEvent.stopImmediatePropagation()
     next.focus({ preventScroll: true })
+  }
+
+  const onFocusIn = (nativeEvent: FocusEvent): void => {
+    const id = eventIdOf(nativeEvent.target)
+    if (!id || id === rovingId) return
+    rovingId = id
+    syncRovingTabIndex([...options.root.querySelectorAll<HTMLElement>(EVENT_SELECTOR)])
   }
 
   const observer = new MutationObserver(schedule)
@@ -331,26 +369,32 @@ export function attachCalendarChrome(options: CalendarChromeOptions): () => void
       && record.target.classList.contains('df-week-time-grid-content'))
     if (moved) schedule()
   })
-  layoutObserver.observe(options.root, { attributes: true, subtree: true, attributeFilter: ['style'] })
   const onResize = (): void => {
     const header = options.root.querySelector<HTMLElement>('.df-compact-header')
     if (header) delete header.dataset.inkstoneHeader
     schedule()
   }
-  window.addEventListener('resize', onResize)
+  const resizeObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(onResize)
+    : null
+  resizeObserver?.observe(options.root)
+  if (!resizeObserver) window.addEventListener('resize', onResize)
   options.root.addEventListener('click', onClick, true)
   options.root.addEventListener('dblclick', onDoubleClick, true)
   options.root.addEventListener('keydown', onKeyDown, true)
+  options.root.addEventListener('focusin', onFocusIn, true)
   decorate()
 
   return () => {
     disposed = true
     observer.disconnect()
     layoutObserver.disconnect()
-    window.removeEventListener('resize', onResize)
+    resizeObserver?.disconnect()
+    if (!resizeObserver) window.removeEventListener('resize', onResize)
     options.root.removeEventListener('click', onClick, true)
     options.root.removeEventListener('dblclick', onDoubleClick, true)
     options.root.removeEventListener('keydown', onKeyDown, true)
+    options.root.removeEventListener('focusin', onFocusIn, true)
     if (frame !== 0) window.cancelAnimationFrame(frame)
   }
 }

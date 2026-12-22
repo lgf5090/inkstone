@@ -217,7 +217,7 @@ export function CalendarEventDialog({
           />
         </Field>
         <Checkbox checked={allDay} onChange={setAllDay} label={t('calendar.event.all_day')} />
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label={t('calendar.event.start')}>
             <DatePicker label={t('calendar.event.start')} value={date} onChange={setDate} />
           </Field>

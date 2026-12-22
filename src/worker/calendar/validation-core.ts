@@ -314,11 +314,11 @@ export function recurringRuleFrom(
   record: Record<string, unknown>,
   meta: Record<string, unknown>,
 ): string | null {
-  const explicit = record.recurrenceRule === undefined
-    ? null
+  // An explicit null/empty value clears the rule even when meta still carries a mirrored copy; only
+  // an omitted field falls back to meta so older payloads keep working.
+  const rule = record.recurrenceRule === undefined
+    ? normalizeRecurrence(meta.recurrenceRule, 'meta.recurrenceRule')
     : normalizeRecurrence(record.recurrenceRule, 'recurrenceRule')
-  const fromMeta = normalizeRecurrence(meta.recurrenceRule, 'meta.recurrenceRule')
-  const rule = explicit ?? fromMeta
   applyRecurrenceMeta(meta, rule)
   return rule
 }

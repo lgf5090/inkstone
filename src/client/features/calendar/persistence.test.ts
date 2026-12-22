@@ -27,7 +27,7 @@ function event(title: string): Event {
   }
 }
 
-function fakeApp(): { app: ICalendarApp; emit: (change: EventChange) => void; applied: Array<{ changes: unknown; source?: string }> } {
+function fakeApp(canMutate: (calendarId: string) => boolean = () => true): { app: ICalendarApp; emit: (change: EventChange) => void; applied: Array<{ changes: unknown; source?: string }> } {
   const listeners = new Set<(changes: EventChange[]) => void>()
   const applied: Array<{ changes: unknown; source?: string }> = []
   const app = {
@@ -35,7 +35,7 @@ function fakeApp(): { app: ICalendarApp; emit: (change: EventChange) => void; ap
       listeners.add(callback)
       return () => listeners.delete(callback)
     },
-    canMutateFromUI: () => true,
+    canMutateFromUI: canMutate,
     applyEventsChanges: (changes: unknown, _snapshot: boolean, source?: string) => {
       applied.push({ changes, source })
     },
@@ -135,6 +135,36 @@ describe('event persistence rollback', () => {
     persistence.dispose()
   })
 
+  it('rejects a local edit when any owning calendar is read-only', async () => {
+    const fake = fakeApp(calendarId => calendarId !== 'readonly')
+    const onReadOnlyEdit = vi.fn()
+    const persistence = new EventPersistence({
+      app: fake.app,
+      revs: new Map([['evt-1', 1]]),
+      history: fakeHistory(),
+      timeZone: () => 'UTC',
+      fallbackTitle: () => 'Untitled',
+      onServerState: vi.fn(),
+      onError: vi.fn(),
+      onConflict: vi.fn(),
+      onRecurringEdit: vi.fn(),
+      onReadOnlyEdit,
+    })
+    persistence.start()
+    const before = { ...event('Original'), calendarId: 'writable', calendarIds: ['writable', 'readonly'] }
+    const after = { ...before, title: 'Edited' }
+
+    fake.emit({ type: 'update', before, after, source: 'local' })
+    await vi.advanceTimersByTimeAsync(300)
+
+    expect(onReadOnlyEdit).toHaveBeenCalledTimes(1)
+    expect(api.updateEvent).not.toHaveBeenCalled()
+    expect(fake.applied[0]?.changes).toMatchObject({
+      update: [{ id: 'evt-1', updates: { title: 'Original' } }],
+    })
+    persistence.dispose()
+  })
+
   it('announces a committed edit to a recurring series', async () => {
     const fake = fakeApp()
     const onCommitted = vi.fn()
@@ -190,6 +220,32 @@ describe('event persistence rollback', () => {
     persistence.dispose()
   })
 
+  it('does not let a skipped read swallow the next local edit', async () => {
+    const fake = fakeApp()
+    const persistence = new EventPersistence({
+      app: fake.app,
+      revs: new Map([['evt-1', 1]]),
+      history: fakeHistory(),
+      timeZone: () => 'UTC',
+      fallbackTitle: () => 'Untitled',
+      onServerState: vi.fn(),
+      onError: vi.fn(),
+      onConflict: vi.fn(),
+      onRecurringEdit: vi.fn(),
+      onReadOnlyEdit: vi.fn(),
+    })
+    persistence.start()
+    vi.mocked(api.updateEvent).mockResolvedValue({ rev: 2 } as never)
+
+    persistence.skip(['evt-1'])
+    fake.emit({ type: 'update', before: event('Original'), after: event('Edited'), source: 'local' })
+    await vi.advanceTimersByTimeAsync(300)
+
+    expect(api.updateEvent).toHaveBeenCalledTimes(1)
+    expect(api.updateEvent).toHaveBeenCalledWith('evt-1', expect.objectContaining({ title: 'Edited' }), 1)
+    persistence.dispose()
+  })
+
   it('adopts the id a shared calendar answers with, so the next edit reaches that row', async () => {
     const fake = fakeApp()
     const revs = new Map<string, number>()
@@ -217,10 +273,6 @@ describe('event persistence rollback', () => {
     expect(revs.get(sharedId)).toBe(4)
     expect(fake.applied[0]?.changes).toMatchObject({ delete: ['evt-1'], add: [{ id: sharedId }] })
 
-    // The app echoes the repaint it was handed; the skip entries eat those two, not the reader's edit.
-    fake.emit({ type: 'delete', event: { ...event('New'), id: 'evt-1' }, source: 'remote' })
-    fake.emit({ type: 'create', event: { ...event('New'), id: sharedId }, source: 'remote' })
-
     fake.emit({
       type: 'update',
       before: { ...event('New'), id: sharedId },
@@ -231,6 +283,89 @@ describe('event persistence rollback', () => {
 
     expect(api.updateEvent).toHaveBeenCalledWith(sharedId, expect.anything(), 4)
     persistence.dispose()
+  })
+
+  it('does not flush pending edits on a plain dispose', async () => {
+    const fake = fakeApp()
+    const persistence = new EventPersistence({
+      app: fake.app,
+      revs: new Map([['evt-1', 1]]),
+      history: fakeHistory(),
+      timeZone: () => 'UTC',
+      fallbackTitle: () => 'Untitled',
+      onServerState: vi.fn(),
+      onError: vi.fn(),
+      onConflict: vi.fn(),
+      onRecurringEdit: vi.fn(),
+      onReadOnlyEdit: vi.fn(),
+    })
+    persistence.start()
+    vi.mocked(api.updateEvent).mockResolvedValue({ rev: 2 } as never)
+    fake.emit({ type: 'update', before: event('Original'), after: event('Edited'), source: 'local' })
+
+    persistence.dispose()
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(api.updateEvent).not.toHaveBeenCalled()
+  })
+
+  it('flushes pending edits detached on dispose without UI callbacks or errors', async () => {
+    const fake = fakeApp()
+    const onCommitted = vi.fn()
+    const onError = vi.fn()
+    const onServerState = vi.fn()
+    const persistence = new EventPersistence({
+      app: fake.app,
+      revs: new Map([['evt-1', 1]]),
+      history: fakeHistory(),
+      timeZone: () => 'UTC',
+      fallbackTitle: () => 'Untitled',
+      onServerState,
+      onError,
+      onConflict: vi.fn(),
+      onRecurringEdit: vi.fn(),
+      onReadOnlyEdit: vi.fn(),
+      onCommitted,
+    })
+    persistence.start()
+    vi.mocked(api.updateEvent).mockResolvedValue({ rev: 2 } as never)
+    fake.emit({ type: 'update', before: event('Original'), after: event('Edited'), source: 'local' })
+
+    persistence.dispose(true)
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(api.updateEvent).toHaveBeenCalledTimes(1)
+    expect(onCommitted).not.toHaveBeenCalled()
+    expect(onServerState).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  it('swallows write failures from a detached flush instead of reporting them', async () => {
+    const fake = fakeApp()
+    const onError = vi.fn()
+    const onConflict = vi.fn()
+    const persistence = new EventPersistence({
+      app: fake.app,
+      revs: new Map([['evt-1', 1]]),
+      history: fakeHistory(),
+      timeZone: () => 'UTC',
+      fallbackTitle: () => 'Untitled',
+      onServerState: vi.fn(),
+      onError,
+      onConflict,
+      onRecurringEdit: vi.fn(),
+      onReadOnlyEdit: vi.fn(),
+    })
+    persistence.start()
+    vi.mocked(api.updateEvent).mockRejectedValue(new ApiError(500, 'internal', 'failed'))
+    fake.emit({ type: 'update', before: event('Original'), after: event('Edited'), source: 'local' })
+
+    persistence.dispose(true)
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(api.updateEvent).toHaveBeenCalledTimes(2)
+    expect(onError).not.toHaveBeenCalled()
+    expect(onConflict).not.toHaveBeenCalled()
   })
 })
 
@@ -322,6 +457,27 @@ describe('write conflicts', () => {
     expect(context.onServerState).not.toHaveBeenCalled()
     expect(context.fake.applied).toHaveLength(0)
     expect(context.persistence.hasPending('evt-1')).toBe(true)
+    context.persistence.dispose()
+  })
+
+  it('keeps the latest draft when a second conflict arrives before the first is resolved', async () => {
+    const context = setup()
+    await conflictWhileSavingEdit(context)
+    vi.mocked(api.updateEvent).mockRejectedValueOnce(new ApiError(409, 'conflict', 'still stale'))
+    context.fake.emit({ type: 'update', before: event('Edited'), after: event('Edited again'), source: 'local' })
+    await vi.advanceTimersByTimeAsync(200)
+
+    expect(context.onError).not.toHaveBeenCalled()
+    expect(context.history.failReplay).not.toHaveBeenCalled()
+    expect(context.fake.applied).toHaveLength(0)
+    expect(context.onConflict).toHaveBeenCalledTimes(2)
+    const latest = context.onConflict.mock.calls.at(-1)![0]
+    expect(latest.mine.title).toBe('Edited again')
+
+    await context.persistence.resolveConflict('evt-1', { action: 'save', input: latest.mine, rev: 4 })
+    expect(api.updateEvent).toHaveBeenLastCalledWith('evt-1', latest.mine, 4)
+    expect(context.onServerState).toHaveBeenCalledWith('evt-1')
+    expect(context.persistence.hasPending('evt-1')).toBe(false)
     context.persistence.dispose()
   })
 

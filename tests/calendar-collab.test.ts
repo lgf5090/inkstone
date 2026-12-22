@@ -201,16 +201,21 @@ describe('account sharing', () => {
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM calendar_reminder_snoozes WHERE user_id = ? AND event_id = ?')
       .get(ALICE, rawId)).toEqual({ n: 1 })
 
+    const writerExtras = await json<{ reminders: number[]; attendees: unknown[]; attachments: unknown[] }>(
+      await call('GET', `/api/calendar/events/${id}/extras`),
+    )
+    expect(writerExtras.reminders).toEqual([15])
+    expect(writerExtras.attendees).toHaveLength(1)
+    expect(writerExtras.attachments).toEqual([])
+
     user = CAROL
     await accept(ALICE, calendar.id)
-    expect((await call('GET', `/api/calendar/events/${id}/reminders`)).status).toBe(200)
-    expect(await (await call('GET', `/api/calendar/events/${id}/reminders`)).json()).toEqual({ minutes: [15] })
-    expect(await (await call('GET', `/api/calendar/events/${id}/attendees`)).json()).toEqual({
-      attendees: [{ email: 'guest@example.com', name: 'Guest', status: 'accepted' }],
-    })
-    const extras = await json<{ reminders: number[]; attendees: unknown[] }>(await call('GET', `/api/calendar/events/${id}/extras`))
-    expect(extras.reminders).toEqual([15])
-    expect(extras.attendees).toHaveLength(1)
+    expect(await (await call('GET', `/api/calendar/events/${id}/reminders`)).json()).toEqual({ minutes: [] })
+    expect(await (await call('GET', `/api/calendar/events/${id}/attendees`)).json()).toEqual({ attendees: [] })
+    const readerExtras = await json<{ reminders: number[]; attendees: unknown[]; attachments: unknown[] }>(
+      await call('GET', `/api/calendar/events/${id}/extras`),
+    )
+    expect(readerExtras).toMatchObject({ reminders: [], attendees: [], attachments: [] })
     expect((await call('POST', `/api/calendar/events/${id}/snooze`, { minutes: 5 })).status).toBe(403)
 
     user = BOB
@@ -270,6 +275,50 @@ describe('account sharing', () => {
       patch: { title: 'Should not land' },
     })
     expect(answer.status).toBe(403)
+  })
+
+  it('answers shared writes with only the shared calendars visible to the guest', async () => {
+    const calendar = await defaultCalendar()
+    const privateCal = await json<{ calendar: CalendarDto }>(await call('POST', '/api/calendar/calendars', { name: 'Private' }))
+    await invite(calendar.id, 'bob', 'writer')
+    const created = await json<{ event: CalendarEventDto }>(await call('POST', '/api/calendar/events', eventBody(calendar.id, {
+      title: 'Shared with a private sibling',
+    })))
+    const widened = await json<{ event: CalendarEventDto }>(await call('PATCH', `/api/calendar/events/${created.event.id}`, {
+      rev: created.event.rev,
+      calendarIds: [calendar.id, privateCal.calendar.id],
+    }))
+
+    user = BOB
+    await accept(ALICE, calendar.id)
+    const sharedEventId = sharedCalendarId(ALICE, created.event.id)
+    const seen = await json<{ event: CalendarEventDto }>(await call('GET', `/api/calendar/events/${encodeURIComponent(sharedEventId)}`))
+    expect(seen.event.calendarIds).toEqual([sharedCalendarId(ALICE, calendar.id)])
+    const refused = await call('PATCH', `/api/calendar/events/${encodeURIComponent(sharedEventId)}`, {
+      rev: widened.event.rev,
+      title: 'Guest cannot widen',
+    })
+    expect(refused.status).toBe(403)
+
+    const own = await json<{ event: CalendarEventDto }>(await call('POST', '/api/calendar/events', eventBody(sharedCalendarId(ALICE, calendar.id), {
+      title: 'Guest event',
+    })))
+    const patched = await json<{ event: CalendarEventDto }>(await call('PATCH', `/api/calendar/events/${encodeURIComponent(own.event.id)}`, {
+      rev: own.event.rev,
+      title: 'Guest event edited',
+    }))
+    expect(patched.event.calendarIds).toEqual([sharedCalendarId(ALICE, calendar.id)])
+    expect(patched.event.calendarId).toBe(sharedCalendarId(ALICE, calendar.id))
+    const reminders = await json<{ event: CalendarEventDto }>(await call('PUT', `/api/calendar/events/${encodeURIComponent(own.event.id)}/reminders`, {
+      minutes: [10],
+      rev: patched.event.rev,
+    }))
+    expect(reminders.event.calendarIds).toEqual([sharedCalendarId(ALICE, calendar.id)])
+    const attendees = await json<{ event: CalendarEventDto }>(await call('PUT', `/api/calendar/events/${encodeURIComponent(own.event.id)}/attendees`, {
+      attendees: [{ email: 'guest@example.com', name: 'Guest', status: 'accepted' }],
+      rev: reminders.event.rev,
+    }))
+    expect(attendees.event.calendarIds).toEqual([sharedCalendarId(ALICE, calendar.id)])
   })
 
   it('refuses a writer moving a shared event into an owner-only calendar', async () => {
@@ -646,19 +695,21 @@ describe('resources, booking links and snoozes', () => {
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM calendar_event_attendees').get()).toEqual({ count: 1 })
   })
 
-  it('exposes only linked-calendar busy time, excluding private and shared calendars', async () => {
+  it('uses all writable owner calendars for busy time and excludes read-only shared calendars', async () => {
     const calendar = await defaultCalendar()
     const link = await bookingLink(calendar.id)
     const privateCalendar = await json<{ calendar: CalendarDto }>(await call('POST', '/api/calendar/calendars', { name: 'Private' }))
     const linkedStart = alignedStart(2 * 86_400_000)
     const bookedStart = alignedStart(3 * 86_400_000)
+    const sharedStart = alignedStart(4 * 86_400_000)
+    const freeStart = alignedStart(5 * 86_400_000)
     await json(await call('POST', '/api/calendar/events', timedEvent(calendar.id, linkedStart)))
     await json(await call('POST', '/api/calendar/events', timedEvent(calendar.id, linkedStart + 30 * 60_000)))
     await json(await call('POST', '/api/calendar/events', timedEvent(privateCalendar.calendar.id, bookedStart)))
 
     user = BOB
     const bobCalendar = await defaultCalendar()
-    await json(await call('POST', '/api/calendar/events', timedEvent(bobCalendar.id, bookedStart)))
+    await json(await call('POST', '/api/calendar/events', timedEvent(bobCalendar.id, sharedStart)))
     await invite(bobCalendar.id, 'alice', 'reader')
     user = ALICE
     await accept(BOB, bobCalendar.id)
@@ -666,15 +717,27 @@ describe('resources, booking links and snoozes', () => {
     const publicRead = await json<{ busy: Array<{ startMs: number; endMs: number }> }>(
       await call('GET', `/api/public/calendar/scheduling/${link.slug}`),
     )
-    expect(publicRead.busy).toEqual([{ startMs: linkedStart, endMs: linkedStart + 90 * 60_000 }])
-    const throttleKeys = sqlite.prepare('SELECT key FROM login_attempts').all() as Array<{ key: string }>
-    expect(throttleKeys.some(row => row.key === `calendar-booking:owner:${ALICE}:day`)).toBe(true)
-    const booked = await call('POST', `/api/public/calendar/scheduling/${link.slug}/book`, {
+    expect(publicRead.busy).toEqual([
+      { startMs: linkedStart, endMs: linkedStart + 90 * 60_000 },
+      { startMs: bookedStart, endMs: bookedStart + 60 * 60_000 },
+    ])
+    const readKeys = sqlite.prepare('SELECT key FROM login_attempts').all() as Array<{ key: string }>
+    expect(readKeys.some(row => row.key === `calendar-booking:owner:${ALICE}:day`)).toBe(false)
+    expect(readKeys.some(row => row.key.includes(':read:ip:'))).toBe(true)
+    const blocked = await call('POST', `/api/public/calendar/scheduling/${link.slug}/book`, {
       startMs: bookedStart,
       name: 'Dana',
       email: 'dana@example.com',
     })
+    expect(blocked.status).toBe(409)
+    const booked = await call('POST', `/api/public/calendar/scheduling/${link.slug}/book`, {
+      startMs: freeStart,
+      name: 'Dana',
+      email: 'dana@example.com',
+    })
     expect(booked.status).toBe(200)
+    const bookingKeys = sqlite.prepare('SELECT key FROM login_attempts').all() as Array<{ key: string }>
+    expect(bookingKeys.some(row => row.key === `calendar-booking:owner:${ALICE}:day`)).toBe(true)
   })
 
   it('allows only one concurrent booking for the same slot', async () => {

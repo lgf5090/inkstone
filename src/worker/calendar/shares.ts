@@ -171,7 +171,8 @@ export async function sharedCalendarChunks(
   userId: string,
   calendarId: string,
   maxBytes: number,
-): Promise<{ chunks: Uint8Array[] | null; name: string }> {  const store = new CalendarStore(db, userId)
+): Promise<{ chunks: Uint8Array[] | null; name: string }> {
+  const store = new CalendarStore(db, userId)
   const calendar = (await store.listCalendars()).find(entry => entry.id === calendarId)
   if (!calendar) throw ApiError.notFound('Calendar not found')
   const size = await store.exportSizeFor(calendarId)
