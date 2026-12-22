@@ -391,7 +391,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
     const resolved = await createFolderTree(clouddriveApi, mountId, path, plan, (directory, error) => {
       useUi.getState().toast({
         title: t('clouddrive.transfers.folder_failed', { value0: directory }),
-        description: error instanceof Error ? error.message : String(error),
+        description: t(cloudDriveErrorKey(error) as MessageKey),
         tone: 'danger',
       })
     })

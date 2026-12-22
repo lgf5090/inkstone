@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import type { CloudDriveEntry } from '@shared/clouddrive/model'
-import { contentUrlFor } from './api'
+import { cloudDriveErrorKey, contentUrlFor } from './api'
 import {
   Activity,
   ArchiveRestore,
@@ -148,7 +148,7 @@ export function ClouddriveApp() {
     } catch (caught) {
       useUi.getState().toast({
         title: t('clouddrive.failed'),
-        description: caught instanceof Error ? caught.message : String(caught),
+        description: t(cloudDriveErrorKey(caught) as MessageKey),
         tone: 'danger',
       })
     } finally {
