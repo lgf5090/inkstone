@@ -275,7 +275,7 @@ export async function importTodoBackup(
 export async function importNotificationAutomationBackup(
   store: AssistantStore,
   data: Record<string, unknown>,
-  summary: ImportSummary,
+  summary: AssistantImportSummary,
   skipped: string[],
 ): Promise<void> {
   skipped.push('calendar feed links and the mail inbox address are not part of a backup — regenerate them in Settings')
