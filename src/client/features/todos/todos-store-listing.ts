@@ -189,6 +189,21 @@ export function matchesListingParams(task: TodoTask, state: TodosState, params: 
 }
 
 /**
+ * Whether a row belongs on the listing currently on screen.
+ *
+ * The same gate stream deltas pass, reused by the store's own writes so a created task, the next
+ * occurrence of a repeating one, or a row that was just edited joins the page only when it satisfies
+ * the listing's own parameters. The completed view holds finished rows only, a view that reads its own
+ * rows holds none of the listing's, and a client-only `-tag:` exclusion hides its rows from the page too.
+ */
+export function belongsToCurrentListing(task: TodoTask, state: TodosState): boolean {
+  if (readsOwnRows(state.view)) return false
+  const params = listingParams(state)
+  if (!matchesListingParams(task, state, params)) return false
+  return withoutExcludedTags([task], parseTodoFilter(state.query).excludedTags).length > 0
+}
+
+/**
  * Whether the line names a list or tag that only a directory read can turn into an id.
  *
  * Asked once per store, not once per keystroke: after the first read the listing keeps the directory

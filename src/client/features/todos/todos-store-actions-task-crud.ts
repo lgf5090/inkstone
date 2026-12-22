@@ -7,7 +7,7 @@ import { toggledStatus } from '@shared/todos/model'
 import { isTaskDone, isTaskOpen } from '@shared/todos/status'
 import { pushTodoTaskAddress, readTodoAddress, replaceTodoTaskAddress } from './todo-address'
 import type { TodosState } from './todos-store-types'
-import { BATCH_TOAST_KEYS, applyTodoPatch, cachedDependPartners, dependsIds, inFinishedPage, isRevisionConflict, logTimeSpan, newLocalTodoId, offerUndo, offlineNow, optimisticTask, queuedTodoItem, refreshServerRows, removeServerTask, resolveRevisionConflict, storeOptimisticTask, storeServerTask, toastError, isUndoing, viewSelection } from './todos-store-support'
+import { BATCH_TOAST_KEYS, applyTodoPatch, belongsToCurrentListing, cachedDependPartners, dependsIds, inFinishedPage, isCompletedPage, isRevisionConflict, logTimeSpan, newLocalTodoId, offerUndo, offlineNow, optimisticTask, queuedTodoItem, readsOwnRows, refreshServerRows, removeServerTask, resolveRevisionConflict, storeOptimisticTask, storeServerTask, toastError, isUndoing, viewSelection } from './todos-store-support'
 import type { TodoStoreGet, TodoStoreSet } from './todos-store-action-context'
 
 export function createTodoTaskCrudActions(set: TodoStoreSet, get: TodoStoreGet): Pick<TodosState, 'openTask' | 'createTask' | 'updateTask' | 'toggleTask' | 'toggleTaskCollapsed' | 'removeTask' | 'restoreTask' | 'batchTasks'> {
@@ -73,7 +73,17 @@ export function createTodoTaskCrudActions(set: TodoStoreSet, get: TodoStoreGet):
       }
       try {
         const { task } = await api.todos.create(body as Record<string, unknown>)
-        set((state) => ({ tasks: [...state.tasks, task], saving: false }))
+        const state = get()
+        set({ saving: false })
+        if (!readsOwnRows(state.view)) {
+          if (state.status === 'ready' && belongsToCurrentListing(task, state)) {
+            set({ tasks: [...state.tasks, task], total: state.total + 1, fetched: state.fetched + 1 })
+          } else {
+            // The row does not satisfy the listing on screen (a search, list, tag or date filter hides
+            // it), or the screen has no page yet: ask the server again rather than pasting it in.
+            void get().load()
+          }
+        }
         void get().refreshCounts()
         // Each row this one starts waiting on now carries a fact of its own — somebody waits on it.
         await refreshServerRows(cachedDependPartners(dependsIds(body.dependsOn)))
@@ -112,19 +122,63 @@ export function createTodoTaskCrudActions(set: TodoStoreSet, get: TodoStoreGet):
       set({ saving: true })
       try {
         const { task, next } = await api.todos.update(id, patch, expectedRev)
-        set((state) => ({
-          // The next occurrence of a repeating task arrives with the completion, so the reader who ticked
-          // the box sees the following one on the list instead of finding out about it on the next reload.
-          tasks: [
-            ...state.tasks.filter((entry) => entry.id !== id && entry.id !== next?.id),
-            ...(inFinishedPage(task.status) ? [] : [task]),
-            ...(next ? [next] : []),
-          ],
-          completed: inFinishedPage(task.status)
-            ? [task, ...state.completed.filter((entry) => entry.id !== id)]
-            : state.completed.filter((entry) => entry.id !== id),
-          saving: false,
-        }))
+        const state = get()
+        if (readsOwnRows(state.view)) {
+          // A screen that reads its own rows (the end-of-day pass, the calendar) keeps its rows in its
+          // own state and never shows the plate's listing; only the cached copies move here.
+          set({
+            tasks: [
+              ...state.tasks.filter((entry) => entry.id !== id && entry.id !== next?.id),
+              ...(inFinishedPage(task.status) ? [] : [task]),
+              ...(next ? [next] : []),
+            ],
+            completed: inFinishedPage(task.status)
+              ? [task, ...state.completed.filter((entry) => entry.id !== id)]
+              : state.completed.filter((entry) => entry.id !== id),
+            saving: false,
+          })
+        } else if (isCompletedPage(state.view)) {
+          // The finished page keeps rows that still satisfy its own listing (the collection and the
+          // completion window). A row that moved out — reopened, or edited out of the window — leaves
+          // the page with the footer's count moved along and is never pasted into the hidden open list.
+          const listed = state.completed.some((entry) => entry.id === id)
+          const stays = belongsToCurrentListing(task, state)
+          const completed = stays
+            ? (listed ? state.completed.map((entry) => (entry.id === id ? task : entry)) : [task, ...state.completed])
+            : state.completed.filter((entry) => entry.id !== id)
+          const delta = (stays && !listed ? 1 : 0) - (!stays && listed ? 1 : 0)
+          set({
+            completed,
+            tasks: state.tasks.filter((entry) => entry.id !== id && entry.id !== next?.id),
+            saving: false,
+            ...(delta !== 0
+              ? { completedTotal: Math.max(0, state.completedTotal + delta), fetched: Math.max(0, state.fetched + delta) }
+              : {}),
+          })
+        } else {
+          // A row joins or leaves the open page by the same gate stream deltas pass: an edit that
+          // carries it out of a search, list, tag, date or status filter removes it, the next
+          // occurrence of a repeating task joins only when it belongs here, and the totals and the
+          // page offset move with every membership change so the footer and the next page agree.
+          const wasListed = state.tasks.some((entry) => entry.id === id)
+          const wasNextListed = next ? state.tasks.some((entry) => entry.id === next.id) : false
+          const stays = belongsToCurrentListing(task, state)
+          const nextStays = next ? belongsToCurrentListing(next, state) : false
+          const tasks = state.tasks.filter((entry) => entry.id !== id && entry.id !== next?.id)
+          if (stays) tasks.push(task)
+          if (next && nextStays) tasks.push(next)
+          const delta = ((stays ? 1 : 0) - (wasListed ? 1 : 0)) + ((nextStays ? 1 : 0) - (wasNextListed ? 1 : 0))
+          set({
+            tasks,
+            completed: inFinishedPage(task.status)
+              ? [task, ...state.completed.filter((entry) => entry.id !== id)]
+              : state.completed.filter((entry) => entry.id !== id),
+            saving: false,
+            ...(delta !== 0
+              ? { total: Math.max(0, state.total + delta), fetched: Math.max(0, state.fetched + delta) }
+              : {}),
+          })
+        }
         // A tick is the one write whose answer carries a second row, so its inverse owns both: the
         // occurrence the server filed goes back first, and only then does the original reopen.
         if (!isUndoing() && before && !isTaskDone(before.status) && isTaskDone(patch.status)) {
