@@ -14,6 +14,7 @@
  * batch, which is how they run today: a batch would serialize reads that have nothing to do with each
  * other.
  */
+import { LIMITS } from '@shared/constants'
 import { ApiError } from '../lib/errors'
 
 /**
@@ -305,6 +306,12 @@ function* chunks<T>(items: readonly T[], size: number): Generator<T[]> {
   for (let at = 0; at < items.length; at += size) yield items.slice(at, at + size)
 }
 
+function latestTimestamp(versions: ReadonlyMap<string, ReaderSyncVersionRow>): number {
+  let newest = 0
+  for (const row of versions.values()) newest = Math.max(newest, row.updated_at)
+  return newest
+}
+
 export class ReaderLibraryStore {
   constructor(
     private readonly db: D1Database,
@@ -341,6 +348,23 @@ export class ReaderLibraryStore {
   }
 
   /** The whole shelf's reading state, rows only; the route decides the shape the device gets back. */
+  /**
+   * Forget deletions older than the retention window.
+   *
+   * A deletion record is only there to beat a stale copy on some device; after the window no device is
+   * expected to still carry the deleted row, and keeping it forever makes every shelf read and every
+   * push grow without bound. The window is measured from the newer of this shelf's clock and its own
+   * newest version, so a device with a lagging clock cannot cause records to be pruned early — and a
+   * shelf whose versions are dated in the past is not pruned at all.
+   */
+  async pruneTombstones(newestVersionAt: number): Promise<void> {
+    const cutoff = Math.min(Date.now(), newestVersionAt) - LIMITS.readerTombstoneRetentionMs
+    if (cutoff <= 0) return
+    await this.db.prepare(
+      'DELETE FROM reader_sync_versions WHERE user_id = ?1 AND deleted = 1 AND updated_at < ?2',
+    ).bind(this.userId, cutoff).run()
+  }
+
   async shelf(): Promise<ReaderShelfRows> {
     const [books, progress, highlights, marks, stats, notes, meta, groups, syncVersions] = await Promise.all([
       this.db.prepare(
@@ -679,6 +703,11 @@ export class ReaderLibraryStore {
       throw ApiError.tooLarge('This shelf change needs more writes than one sync allows; split it and send again')
     }
     if (statements.length) await this.db.batch(statements)
+    if (input.deleted.books.items.length || input.deleted.progress.items.length || input.deleted.highlights.items.length
+      || input.deleted.marks.items.length || input.deleted.stats.items.length || input.deleted.notes.items.length
+      || input.deleted.groups.items.length || input.deleted.vocabulary?.deleted) {
+      await this.pruneTombstones(latestTimestamp(versions))
+    }
     return { missingBlobs, missingCovers }
   }
 

@@ -5,7 +5,13 @@ import type { Env } from '../env'
 import { isPosition } from '../routes/reader-library-support'
 
 const VERSION = 1
-const MAX_ROWS = 5000
+/**
+ * A heavy reader's shelf legitimately holds more than a few thousand version rows (one per highlight,
+ * mark and progress row), so the cap matches what an export can hold rather than the other way around.
+ */
+const MAX_ROWS = 50_000
+/** Statements per D1 batch; a whole heavy backup in one batch would exceed the platform's cap. */
+const BATCH_STATEMENTS = 500
 
 interface ReaderBackupObject {
   key: string
@@ -32,10 +38,17 @@ function record(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
-function rows(value: unknown): Record<string, unknown>[] {
+function rows(value: unknown, what: string): Record<string, unknown>[] {
   if (value === undefined || value === null) return []
-  if (!Array.isArray(value) || value.length > MAX_ROWS || !value.every(record)) throw new ApiError(400, 'bad_request', 'Invalid reader backup rows')
+  if (!Array.isArray(value) || !value.every(record)) throw new ApiError(400, 'bad_request', `Invalid reader backup ${what} rows`)
+  if (value.length > MAX_ROWS) throw new ApiError(400, 'bad_request', `Reader backup ${what} has ${value.length} rows; at most ${MAX_ROWS} can be restored`)
   return value
+}
+
+async function runBatched(db: D1Database, statements: readonly D1PreparedStatement[]): Promise<void> {
+  for (let at = 0; at < statements.length; at += BATCH_STATEMENTS) {
+    await db.batch(statements.slice(at, at + BATCH_STATEMENTS))
+  }
 }
 
 function id(value: unknown): string {
@@ -123,15 +136,15 @@ export async function applyBackupReader(env: Env, userId: string, text: string):
   let value: unknown
   try { value = JSON.parse(text) as unknown } catch { throw new ApiError(400, 'bad_request', 'The reader backup is not valid JSON') }
   if (!record(value) || value.version !== VERSION) throw new ApiError(400, 'bad_request', 'Unsupported reader backup version')
-  const books = rows(value.books)
-  const progress = rows(value.progress)
-  const highlights = rows(value.highlights)
-  const marks = rows(value.marks)
-  const stats = rows(value.stats)
-  const notes = rows(value.notes)
-  const groups = rows(value.groups)
-  const versions = rows(value.versions)
-  const objects = rows(value.objects) as unknown as ReaderBackupObject[]
+  const books = rows(value.books, 'books')
+  const progress = rows(value.progress, 'progress')
+  const highlights = rows(value.highlights, 'highlights')
+  const marks = rows(value.marks, 'marks')
+  const stats = rows(value.stats, 'stats')
+  const notes = rows(value.notes, 'notes')
+  const groups = rows(value.groups, 'groups')
+  const versions = rows(value.versions, 'versions')
+  const objects = rows(value.objects, 'objects') as unknown as ReaderBackupObject[]
   const entities = new Set(['books', 'progress', 'highlights', 'marks', 'stats', 'notes', 'groups', 'vocabulary'])
   for (const object of objects) {
     if (!['book', 'cover'].includes(object.kind)) throw new ApiError(400, 'bad_request', 'Invalid reader backup object kind')
@@ -166,7 +179,7 @@ export async function applyBackupReader(env: Env, userId: string, text: string):
     statements.push(env.DB.prepare('INSERT OR IGNORE INTO reader_sync_versions (user_id, entity, entity_id, book_id, updated_at, deleted) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
     .bind(userId, str(row.entity), id(row.entity_id), str(row.book_id), num(row.updated_at), row.deleted === 1 ? 1 : 0))
   }
-  if (statements.length) await env.DB.batch(statements)
+  await runBatched(env.DB, statements)
 
   let missingObjects = 0
   for (const object of objects) {

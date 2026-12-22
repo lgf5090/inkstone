@@ -106,7 +106,32 @@ describe('mergeRemoteLibrary', () => {
     expect(libraryFingerprint(timed)).not.toBe(libraryFingerprint(base))
   })
 
-  it('sends each tombstone with its own timestamp, keeping the legacy summary for older servers', () => {
+  it('forgets tombstones older than the retention window once the shelf has moved far past them', () => {
+    const day = 86_400_000
+    const local: LibraryData = {
+      books: [], progress: {}, highlights: {}, marks: {}, stats: {},
+      notes: { byBook: {}, updatedAt: {}, vocabulary: null, vocabularyUpdatedAt: null },
+      groups: [],
+      deleted: { ...emptyDeletions(), highlights: [
+        { id: 'ancient', bookId: 'b1', updatedAt: 1 },
+        { id: 'recent', bookId: 'b1', updatedAt: 100 * day + 10 },
+      ] },
+    }
+    const remote: LibraryData = {
+      books: [],
+      progress: {},
+      highlights: { b1: [{ id: 'fresh', bookId: 'b1', chapter: 0, startOffset: 0, endOffset: 1, quote: 'x', prefix: '', suffix: '', color: 'yellow', comment: '', createdAt: 80 * day, updatedAt: 80 * day } as never] },
+      marks: {},
+      stats: {},
+      notes: { byBook: {}, updatedAt: {}, vocabulary: null, vocabularyUpdatedAt: null },
+      groups: [],
+      deleted: emptyDeletions(),
+    }
+    const merged = mergeRemoteLibrary(local, remote)
+    expect(merged.deleted.highlights.map((one) => one.id)).toEqual(['recent'])
+  })
+
+it('sends each tombstone with its own timestamp, keeping the legacy summary for older servers', () => {
     const deleted = emptyDeletions()
     deleted.highlights = [
       { id: 'h1', bookId: 'b1', updatedAt: 10 },

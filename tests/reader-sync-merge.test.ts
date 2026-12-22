@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { LIMITS } from '../src/shared/constants'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import {
   ReaderLibraryStore,
@@ -217,7 +218,18 @@ describe('reader snapshot merging', () => {
     expect((await store.shelf()).highlights).toEqual([])
   })
 
-  it('preserves server blob facts for the same format and clears them when the format changes', async () => {
+  it('prunes only deletion records older than the retention window and leaves live versions alone', async () => {
+    const now = Date.now()
+    const ancient = now - LIMITS.readerTombstoneRetentionMs - 1000
+    sqlite.prepare(`INSERT INTO reader_sync_versions (user_id, entity, entity_id, book_id, updated_at, deleted) VALUES (?, 'books', 'old-deleted', '', ?, 1)`).run(USER, ancient)
+    sqlite.prepare(`INSERT INTO reader_sync_versions (user_id, entity, entity_id, book_id, updated_at, deleted) VALUES (?, 'books', 'recent-deleted', '', ?, 1)`).run(USER, now - 1000)
+    sqlite.prepare(`INSERT INTO reader_sync_versions (user_id, entity, entity_id, book_id, updated_at, deleted) VALUES (?, 'books', 'old-live', '', ?, 0)`).run(USER, ancient)
+    await store.pruneTombstones(now)
+    const ids = sqlite.prepare('SELECT entity_id FROM reader_sync_versions ORDER BY entity_id').all().map((row) => (row as { entity_id: string }).entity_id)
+    expect(ids).toEqual(['old-live', 'recent-deleted'])
+  })
+
+it('preserves server blob facts for the same format and clears them when the format changes', async () => {
     await store.merge(snapshot({ books: [book({ wantsCover: true })] }))
     sqlite.prepare("UPDATE reader_books SET r2_key = ?, has_blob = 1, cover_key = ?, cover_size = 99 WHERE id = 'book-1'")
       .run(`reader/${USER}/book-1.epub`, `reader/${USER}/book-1.cover.png`)

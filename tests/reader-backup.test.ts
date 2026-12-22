@@ -78,6 +78,30 @@ describe('reader backup', () => {
     await expect(applyBackupReader(env(), USER, JSON.stringify(document))).rejects.toThrow(/toc/)
   })
 
+  it('restores a heavy shelf with more than five thousand version rows', async () => {
+    const versions = Array.from({ length: 5200 }, (_, index) => ({
+      entity: 'highlights', entity_id: `h-${index}`, book_id: 'b1', updated_at: 10 + index, deleted: 0,
+    }))
+    const document = JSON.stringify({
+      version: 1, exportedAt: new Date(0).toISOString(),
+      books: [], progress: [], highlights: [], marks: [], stats: [], notes: [], groups: [], versions, objects: [],
+    })
+    const result = await applyBackupReader(env(), USER, document)
+    expect(result).toEqual({ books: 0, missingObjects: 0 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM reader_sync_versions').get()).toEqual({ count: 5200 })
+  })
+
+  it('names the oversized entity when a backup is beyond the row cap', async () => {
+    const versions = Array.from({ length: 50_001 }, (_, index) => ({
+      entity: 'highlights', entity_id: `h-${index}`, book_id: 'b1', updated_at: 1, deleted: 0,
+    }))
+    const document = JSON.stringify({
+      version: 1, exportedAt: new Date(0).toISOString(),
+      books: [], progress: [], highlights: [], marks: [], stats: [], notes: [], groups: [], versions, objects: [],
+    })
+    await expect(applyBackupReader(env(), USER, document)).rejects.toThrow(/versions/)
+  })
+
   it('refuses an object key outside the restoring account', async () => {
     await db.prepare(`INSERT INTO reader_books (id,user_id,title,author,format,filename,language,publisher,size,unit_count,r2_key,has_cover,toc,added_at,updated_at,has_blob) VALUES ('b1',?,'Book','','epub','b.epub','','',10,1,?,0,'[]',1,1,1)`).bind(USER, `reader/${USER}/b1.epub`).run()
     const text = await readBackupReader(db, USER)

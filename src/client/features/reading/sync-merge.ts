@@ -1,3 +1,4 @@
+import { LIMITS } from '@shared/constants'
 import type { BookGroup } from './book-groups'
 import type {
   BookRecord,
@@ -277,7 +278,7 @@ export function mergeRemoteLibrary(local: LibraryData, remote: LibraryData): Lib
       if (kept.length) liveMarks[bookId] = kept
     }
 
-    return {
+    return pruneAgedTombstones({
       books: [...books.values()],
       progress,
       highlights: liveHighlights,
@@ -293,10 +294,10 @@ export function mergeRemoteLibrary(local: LibraryData, remote: LibraryData): Lib
       settings: settingsSource.settings,
       settingsUpdatedAt,
       deleted,
-    }
+    })
   }
 
-  return {
+  return pruneAgedTombstones({
     books: [...books.values()],
     progress,
     highlights,
@@ -312,6 +313,47 @@ export function mergeRemoteLibrary(local: LibraryData, remote: LibraryData): Lib
     settings: settingsSource.settings,
     settingsUpdatedAt,
     deleted,
+  })
+}
+
+/**
+ * Forget tombstones that are older than the retention window relative to the newest thing in the shelf.
+ *
+ * Tombstones exist only to beat a stale copy still held offline; past the window no device is expected
+ * to carry the deleted row, and keeping them forever makes every push and every pull grow. The window is
+ * measured from the shelf's own newest timestamp rather than the wall clock, so a device whose clock is
+ * behind prunes nothing.
+ */
+function pruneAgedTombstones(result: LibraryData): LibraryData {
+  let newest = 0
+  const note = (value: number | null | undefined): void => { newest = Math.max(newest, timestamp(value)) }
+  for (const book of result.books) note(book.updatedAt)
+  for (const one of Object.values(result.progress)) note(one.updatedAt)
+  for (const rows of Object.values(result.highlights)) for (const one of rows) note(one.updatedAt ?? one.createdAt)
+  for (const rows of Object.values(result.marks)) for (const one of rows) note(one.updatedAt ?? one.createdAt)
+  for (const one of Object.values(result.stats)) note(one.updatedAt)
+  for (const value of Object.values(result.notes.updatedAt)) note(value)
+  note(result.notes.vocabularyUpdatedAt)
+  for (const group of result.groups) note(group.updatedAt)
+  const deleted = result.deleted
+  for (const entity of LIBRARY_DELETION_ENTITIES) for (const one of deleted[entity]) note(one.updatedAt)
+  if (deleted.vocabulary) note(deleted.vocabulary.updatedAt)
+
+  const horizon = newest - LIMITS.readerTombstoneRetentionMs
+  if (horizon <= 0) return result
+  const keep = (rows: LibraryTombstone[]): LibraryTombstone[] => rows.filter((one) => one.updatedAt > horizon)
+  return {
+    ...result,
+    deleted: {
+      books: keep(deleted.books),
+      progress: keep(deleted.progress),
+      highlights: keep(deleted.highlights),
+      marks: keep(deleted.marks),
+      stats: keep(deleted.stats),
+      notes: keep(deleted.notes),
+      groups: keep(deleted.groups),
+      vocabulary: deleted.vocabulary && deleted.vocabulary.updatedAt > horizon ? deleted.vocabulary : null,
+    },
   }
 }
 

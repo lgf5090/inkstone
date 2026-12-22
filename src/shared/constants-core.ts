@@ -125,6 +125,12 @@ export const LIMITS = {
    * a sliced id would come back on the next import as a different book, orphaning its highlights.
    */
   readerIdMaxChars: 200,
+  /**
+   * How long a deletion record is kept before both ends may forget it. It has to outlast any device
+   * that might come back online still holding the deleted row, or that device would re-upload it; a
+   * quarter of a year is the compromise between that and an ever-growing sync payload.
+   */
+  readerTombstoneRetentionMs: 90 * 24 * 60 * 60 * 1000,
   importFilesMax: 500,
   importUploadMaxBytes: 64 * 1024 * 1024,
   importBundleMaxBytes: 32 * 1024 * 1024,
