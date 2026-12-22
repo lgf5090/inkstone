@@ -355,6 +355,27 @@ describe('write conflicts', () => {
     context.persistence.dispose()
   })
 
+  it('keeps the latest draft when a second conflict arrives before the first is resolved', async () => {
+    const context = setup()
+    await conflictWhileSavingEdit(context)
+    vi.mocked(api.updateEvent).mockRejectedValueOnce(new ApiError(409, 'conflict', 'still stale'))
+    context.fake.emit({ type: 'update', before: event('Edited'), after: event('Edited again'), source: 'local' })
+    await vi.advanceTimersByTimeAsync(200)
+
+    expect(context.onError).not.toHaveBeenCalled()
+    expect(context.history.failReplay).not.toHaveBeenCalled()
+    expect(context.fake.applied).toHaveLength(0)
+    expect(context.onConflict).toHaveBeenCalledTimes(2)
+    const latest = context.onConflict.mock.calls.at(-1)![0]
+    expect(latest.mine.title).toBe('Edited again')
+
+    await context.persistence.resolveConflict('evt-1', { action: 'save', input: latest.mine, rev: 4 })
+    expect(api.updateEvent).toHaveBeenLastCalledWith('evt-1', latest.mine, 4)
+    expect(context.onServerState).toHaveBeenCalledWith('evt-1')
+    expect(context.persistence.hasPending('evt-1')).toBe(false)
+    context.persistence.dispose()
+  })
+
   it('writes the merged event with the revision the server reported', async () => {
     const context = setup()
     await conflictWhileSavingEdit(context)

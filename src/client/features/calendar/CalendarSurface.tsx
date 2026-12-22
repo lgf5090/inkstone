@@ -279,6 +279,7 @@ export function CalendarSurface({ meta, initialEvents, initialOccurrences, initi
       await persistenceRef.current?.resolveConflict(request.id, { action: 'server' })
       return
     }
+    if (persistenceRef.current?.conflictFor(request.id) !== request) return
     if (request.intent === 'delete' || !request.mine) {
       closeEventSurfaces()
       const drop = await confirm({
@@ -287,6 +288,7 @@ export function CalendarSurface({ meta, initialEvents, initialOccurrences, initi
         confirmLabel: t('calendar.conflict.delete_anyway'),
         cancelLabel: t('calendar.conflict.keep_server'),
       })
+      if (persistenceRef.current?.conflictFor(request.id) !== request) return
       void persistenceRef.current?.resolveConflict(request.id, drop
         ? { action: 'delete', rev: theirs.rev }
         : { action: 'server' })

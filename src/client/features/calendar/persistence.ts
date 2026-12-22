@@ -121,6 +121,10 @@ export class EventPersistence {
     return this.pending.has(id) || this.inFlight.has(id) || this.conflicts.has(id)
   }
 
+  conflictFor(id: string): ConflictRequest | undefined {
+    return this.conflicts.get(id)
+  }
+
   /** Adopt a stale durable-queue write so the existing dialog can resolve it like an online 409. */
   acceptConflict(request: ConflictRequest): void {
     if (!this.conflicts.has(request.id)) this.conflicts.set(request.id, request)
@@ -134,6 +138,7 @@ export class EventPersistence {
    */
   async resolveConflict(id: string, resolution: ConflictResolution): Promise<void> {
     if (!this.conflicts.delete(id)) return
+    this.pending.delete(id)
     if (resolution.action === 'server') {
       this.options.history.failReplay(id)
       this.drafts.delete(id)
@@ -295,7 +300,7 @@ export class EventPersistence {
   }
 
   private parkConflict(id: string, intent: Intent, error: unknown): boolean {
-    if (!(error instanceof ApiError) || error.isOffline || error.status !== 409 || this.conflicts.has(id)) return false
+    if (!(error instanceof ApiError) || error.isOffline || error.status !== 409) return false
     const request: ConflictRequest = {
       id,
       intent: intent.kind,
