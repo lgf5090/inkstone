@@ -1,0 +1,46 @@
+import type { EditorLayout, Folder, NoteSummary } from '@shared/types'
+import { exportNoteAsHtml, exportNoteAsMarkdown, exportNoteAsPdf } from '../../lib/export-note'
+
+export function folderChainFor(folderId: string | null | undefined, folders: readonly Folder[]): Folder[] {
+  const chain: Folder[] = []
+  const seen = new Set<string>()
+  let cursor = folderId
+  while (cursor && !seen.has(cursor)) {
+    seen.add(cursor)
+    const folder = folders.find((entry) => entry.id === cursor)
+    if (!folder) break
+    chain.unshift(folder)
+    cursor = folder.parentId ?? null
+  }
+  return chain
+}
+
+export async function exportWorkspaceNote({
+  format,
+  note,
+  content,
+  locale,
+  toast,
+}: {
+  format: 'md' | 'html' | 'pdf'
+  note: NoteSummary
+  content: string
+  locale: string
+  toast: (input: { title: string; description?: string; tone?: 'danger' | 'warning' | 'success' }) => void
+}): Promise<void> {
+  const payload = { title: note.title, content }
+  if (format === 'md') {
+    exportNoteAsMarkdown(payload)
+    return
+  }
+  try {
+    if (format === 'html') await exportNoteAsHtml(payload, locale as Parameters<typeof exportNoteAsHtml>[1], note.isEncrypted ? note.id : undefined)
+    else await exportNoteAsPdf(payload, locale as Parameters<typeof exportNoteAsPdf>[1], note.isEncrypted ? note.id : undefined)
+  } catch (err) {
+    toast({
+      title: err instanceof Error ? err.message : String(err),
+      tone: 'danger',
+    })
+  }
+}
+export type { EditorLayout }

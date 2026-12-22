@@ -1,7 +1,7 @@
 import { APP_SHORTCUTS } from '../../lib/shortcuts';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { EditorView } from '@codemirror/view';
-import { ArrowLeft, ChevronRight, Columns2, Download, Eye, FileCode, FileDown, FileText, FolderClosed, Globe, Hash, History, Link as LinkIcon, ListTree, MoreHorizontal, PanelRightClose, Paperclip, Pencil, Plus, Presentation, Share2, Sparkles, Star, Waypoints, X, } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Columns2, Download, Eye, FolderClosed, Globe, Hash, History, Link as LinkIcon, ListTree, MoreHorizontal, PanelRightClose, Paperclip, Pencil, Presentation, Share2, Sparkles, Star, Waypoints, X } from 'lucide-react'
 import { cn } from '../../lib/cn';
 import { insertRenderedTemplate, insertText } from '../../editor/commands';
 import { countText, readingMinutes } from '@shared/markdown-utils';
@@ -9,15 +9,15 @@ import { LIMITS } from '@shared/constants';
 import type { EditorLayout } from '@shared/types';
 import { fullTime } from '../../lib/time';
 import { useBreakpoint, useRelativeTime } from '../../lib/hooks';
-import { prettyCombo } from '../../lib/hotkeys';
+
 import { isImeComposing } from '../../lib/ime';
 import { templaterUserScripts } from '../templater/script-completion';
 import { Button, IconButton } from '../../components/primitives';
-import { Drawer, Menu, Tooltip, type MenuItem } from '../../components/overlay';
+import { Drawer, Menu, Tooltip } from '../../components/overlay'
 import { EditorContextMenu } from './context-menu/EditorContextMenu';
 import type { ContextMenuHost, EditorContext } from './context-menu/types';
 import { Segmented } from '../../components/form';
-import { EditorSkeleton, Empty } from '../../components/feedback';
+import { EditorSkeleton } from '../../components/feedback'
 import { DeferredCodeEditor, type EditorSelectionInfo } from '../../editor/CodeEditor';
 import { EditorSelectionBar } from './EditorSelectionBar';
 import { useLinterDrives } from '../../lib/linter/idle-drive';
@@ -26,8 +26,7 @@ import { optimizeImageFile } from '../../lib/image';
 import { exportNoteAsHtml, exportNoteAsMarkdown, exportNoteAsPdf } from '../../lib/export-note';
 import { Preview } from '../preview/Preview';
 import { LockedNoteView } from '../notes/LockedNoteView';
-import { noteLockMenuItems } from '../notes/note-lock-menu';
-import { offlineNoteMenuItems } from '../notes/offline-notes';
+
 import { uploadNoteAttachment } from '../notes/note-attachments';
 import { saveUnlockedNoteEdit, updateUnlockedNoteDraft, useNoteLocks } from '../../store/note-locks';
 import { Outline } from '../preview/Outline';
@@ -51,12 +50,11 @@ import { useSyncScroll } from './sync-scroll';
 import { captureReadingPosition, readReadingPosition, readingPositionKey, restoreReadingPosition, writeReadingPosition } from './reading-position';
 import { getLocale, t, useLocale } from "../../lib/i18n";
 import { preferredScrollBehavior } from '../../lib/motion';
-import { ExcalidrawStandaloneEditor } from '../excalidraw/ExcalidrawStandaloneEditor';
-import { MindmapStandaloneEditor } from '../mindmap/MindmapStandaloneEditor';
-import { isMindmapDocumentTitle } from '../../lib/markdown/mindmap/document';
-import { isInkNoteTitle } from '../../lib/inkpad/document';
+import { standaloneNoteKind, WorkspaceStandaloneNote } from './workspace-standalone-note';
+import { exportWorkspaceNote, folderChainFor } from './workspace-helpers';
+import { buildWorkspaceMenus } from './workspace-menus';
+import { NoNoteSelected } from './workspace-parts';
 const LocalGraphPanel = lazy(() => import('../graph/LocalGraphPanel').then((m) => ({ default: m.LocalGraphPanel })));
-const InkNoteEditor = lazy(() => import('../inkpad/InkNoteEditor').then((m) => ({ default: m.InkNoteEditor })));
 const SPLIT_HANDLE_WIDTH = 1;
 const PREVIEW_BORDER_WIDTH = 1;
 const OUTLINE_WIDTH = 168;
@@ -514,47 +512,16 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     }
     // The status bar used to show the whole path behind one button, which truncates somewhere in the
     // middle of a deep tree and gives no way back to a parent. Each ancestor is its own stop instead.
-    const noteFolderChain = (() => {
-        const chain: typeof folders = [];
-        const seen = new Set<string>();
-        let cursor = note.folderId;
-        while (cursor && !seen.has(cursor)) {
-            seen.add(cursor);
-            const folder = folders.find((entry) => entry.id === cursor);
-            if (!folder)
-                break;
-            chain.unshift(folder);
-            cursor = folder.parentId ?? null;
-        }
-        return chain;
-    })();
+    const noteFolderChain = folderChainFor(note.folderId, folders);
     // A fully locked note never reaches the editor or preview. Once unlocked, the same surfaces below
     // receive only the session draft/plaintext; notes.contents continues to hold ciphertext.
     if (note.isEncrypted && !unlockedNote) {
         return <LockedNoteView note={note} onMobileBack={onMobileBack}/>;
     }
-    const exportNote = async (format: 'md' | 'html' | 'pdf') => {
+    const exportNote = (format: 'md' | 'html' | 'pdf') => {
         setExportMenuOpen(false);
-        if (!note)
-            return;
-        const payload = { title: note.title, content };
-        if (format === 'md') {
-            exportNoteAsMarkdown(payload);
-            return;
-        }
-        try {
-            if (format === 'html')
-                await exportNoteAsHtml(payload, locale, note.isEncrypted ? note.id : undefined);
-            else
-                await exportNoteAsPdf(payload, locale, note.isEncrypted ? note.id : undefined);
-        }
-        catch (err) {
-            toast({
-                title: t("workspace.export_failed"),
-                description: err instanceof Error ? err.message : String(err),
-                tone: 'danger',
-            });
-        }
+        if (note)
+            void exportWorkspaceNote({ format, note, content, locale, toast });
     };
     // Not a `useCallback`: this sits below the "no note selected" early return above, so a hook here
     // would be called on some renders and skipped on others, and React aborts the tree over that.
@@ -563,105 +530,26 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     const startPresentation = () => {
         void import('../presentation').then((module) => module.startPresentationFromNote(note.id));
     };
-    const exportMenuItems: MenuItem[] = [
-        { id: 'md', label: t("workspace.export_markdown"), icon: <FileText size={13}/>, onSelect: () => void exportNote('md') },
-        { id: 'html', label: t("workspace.export_html"), icon: <FileCode size={13}/>, onSelect: () => void exportNote('html') },
-        { id: 'pdf', label: t("workspace.export_pdf"), icon: <FileDown size={13}/>, onSelect: () => void exportNote('pdf') },
-    ];
-    const mobileItems: MenuItem[] = [
-        ...(isMobile ? [
-            ...(note.isEncrypted ? [] : [{ id: 'present', label: t("workspace.presentation_mode"), icon: <Presentation size={13}/>, onSelect: startPresentation }]),
-            { id: 'star', label: note.isStarred ? t("common.remove_from_favorites") : t("navigation.favorites"), checked: note.isStarred, onSelect: () => void patchNote(note.id, { isStarred: !note.isStarred }) },
-            ...(note.isEncrypted ? [] : [
-                { id: 'backlinks', label: t("common.backlinks"), checked: backlinksOpen, onSelect: toggleBacklinks },
-                { id: 'local-graph', label: t("graph.local_graph"), checked: localGraphOpen, onSelect: toggleLocalGraph },
-            ]),
-        ] : []),
-        ...(note.isEncrypted ? [] : [{
-            id: 'versions',
-            label: t("common.version_history"),
-            icon: <History size={13}/>,
-            onSelect: () => openPanel('versions'),
-        }]),
-        ...(note.isEncrypted ? [] : [
-            {
-                id: 'share',
-                label: t("workspace.share"),
-                icon: <Share2 size={13}/>,
-                onSelect: () => openPanel('share'),
-            },
-            {
-                id: 'share-hub',
-                label: t("share.hub_title"),
-                icon: <Globe size={13}/>,
-                onSelect: () => openPanel('share-hub'),
-            },
-        ]),
-        {
-            id: 'export-md',
-            label: t("workspace.export_markdown"),
-            icon: <FileText size={13}/>,
-            onSelect: () => void exportNote('md'),
-        },
-        {
-            id: 'export-html',
-            label: t("workspace.export_html"),
-            icon: <FileCode size={13}/>,
-            onSelect: () => void exportNote('html'),
-        },
-        {
-            id: 'export-pdf',
-            label: t("workspace.export_pdf"),
-            icon: <FileDown size={13}/>,
-            onSelect: () => void exportNote('pdf'),
-        },
-        ...noteLockMenuItems(note, Boolean(unlockedNote)),
-        ...offlineNoteMenuItems(note),
-    ];
-    const groupedItems: MenuItem[] = [
-        { id: 'layout-live', label: t("workspace.editing_mode"), checked: layout === 'live', onSelect: () => setEditorLayout('live') },
-        { id: 'layout-split', label: t("workspace.split_view"), checked: layout === 'split', onSelect: () => setEditorLayout('split') },
-        { id: 'layout-preview', label: t("workspace.reading_mode"), checked: layout === 'preview', onSelect: () => setEditorLayout('preview') },
-        {
-            id: 'star',
-            label: note.isStarred ? t("common.remove_from_favorites") : t("navigation.favorites"),
-            icon: <Star size={13}/>,
-            separatorBefore: true,
-            onSelect: () => void patchNote(note.id, { isStarred: !note.isStarred }),
-        },
-        ...(note.isEncrypted ? [] : [
-            {
-                id: 'backlinks',
-                label: t("common.backlinks"),
-                icon: <LinkIcon size={13}/>,
-                checked: backlinksOpen && paneActive,
-                onSelect: toggleBacklinks,
-            },
-            {
-                id: 'local-graph',
-                label: t("graph.local_graph"),
-                icon: <Waypoints size={13}/>,
-                checked: localGraphOpen && paneActive,
-                onSelect: toggleLocalGraph,
-            },
-        ]),
-        {
-            id: 'outline',
-            label: t("common.outline"),
-            icon: <ListTree size={13}/>,
-            checked: outlineOpen && paneActive,
-            onSelect: toggleOutline,
-        },
-        ...mobileItems,
-    ];
+    const { exportMenuItems, mobileItems, groupedItems } = buildWorkspaceMenus({
+        note, layout, paneActive, isMobile, unlocked: Boolean(unlockedNote), backlinksOpen, outlineOpen, localGraphOpen,
+        onExport: (format) => void exportNote(format),
+        onStartPresentation: startPresentation,
+        onToggleStar: () => void patchNote(note.id, { isStarred: !note.isStarred }),
+        onOpenPanel: openPanel,
+        onToggleBacklinks: toggleBacklinks,
+        onToggleLocalGraph: toggleLocalGraph,
+        onToggleOutline: toggleOutline,
+        onSetEditorLayout: setEditorLayout,
+    });
     const activatePane = () => {
         if (grouped && pane !== 'active' && !paneActive)
             activateWorkspacePane(pane);
     };
-    if (note.title.endsWith('.excalidraw')) {
+    const standaloneKind = standaloneNoteKind(note.title);
+    if (standaloneKind) {
         return (
-            <ExcalidrawStandaloneEditor
-                key={note.id}
+            <WorkspaceStandaloneNote
+                kind={standaloneKind}
                 note={note}
                 content={content}
                 onChange={(next) => editContent(note.id, next)}
@@ -669,33 +557,6 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
                 onMobileBack={onMobileBack}
                 pane={pane}
                 grouped={grouped}
-            />
-        );
-    }
-    if (isInkNoteTitle(note.title)) {
-        return (<Suspense fallback={null}>
-          <InkNoteEditor
-            key={note.id}
-            note={note}
-            content={content}
-            onChange={(next) => editContent(note.id, next)}
-            onTitleChange={(nextTitle) => editTitle(note.id, nextTitle)}
-            onMobileBack={onMobileBack}
-            pane={pane}
-            grouped={grouped}
-          />
-        </Suspense>);
-    }
-    if (isMindmapDocumentTitle(note.title)) {
-        return (
-            <MindmapStandaloneEditor
-                key={note.id}
-                note={note}
-                content={content}
-                onChange={(next) => editContent(note.id, next)}
-                onTitleChange={(nextTitle) => editTitle(note.id, nextTitle)}
-                onMobileBack={onMobileBack}
-                pane={pane}
             />
         );
     }
@@ -928,13 +789,5 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
           {...contextMenu}
         />
       )}
-    </div>);
-}
-function NoNoteSelected({ onCreate }: {
-    onCreate: () => void;
-}) {
-    return (<div className="flex h-full items-center justify-center bg-[var(--bg-editor)]">
-      <Empty art="select" title={t("workspace.choose_a_note_or_write_a_new_one")} description={t("workspace.open_a_note_from_the_list_or_press_shortcut_to_create_one", { shortcut: prettyCombo(APP_SHORTCUTS.newNote).join('+') })} action={<button type="button" onClick={onCreate} className="inline-flex h-8 items-center gap-1.5 rounded-[var(--r-md)] bg-[var(--accent)] px-3.5 text-[length:var(--text-12-5)] font-medium text-[var(--accent-contrast)] transition-transform active:translate-y-px">
-            <Plus size={14}/>{t("common.new_note")}</button>}/>
     </div>);
 }
