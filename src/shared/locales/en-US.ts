@@ -10208,6 +10208,7 @@ const CORE_MESSAGES_TAIL_B = {
     "subscriptions.channel.save": "Save channel",
     "subscriptions.channel.test": "Send a test",
     "subscriptions.channel.test_failed": "Test failed: {error}",
+    "subscriptions.channel.test_failed_count": "{count} channel(s) failed their last test",
     "subscriptions.channel.test_ok": "The test message was sent",
     "subscriptions.delete": "Delete",
     "subscriptions.demo_notice": "The subscription app is not part of the demo.",

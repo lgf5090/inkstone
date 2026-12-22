@@ -10197,6 +10197,7 @@ console.log(\`Hello, \${name}!\`)
     "subscriptions.channel.save": "保存渠道",
     "subscriptions.channel.test": "测试发送",
     "subscriptions.channel.test_failed": "测试失败：{error}",
+    "subscriptions.channel.test_failed_count": "有 {count} 个渠道测试失败",
     "subscriptions.channel.test_ok": "测试通知已发送",
     "subscriptions.delete": "删除",
     "subscriptions.demo_notice": "演示模式不包含订阅 app。",
