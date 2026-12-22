@@ -5,6 +5,7 @@ import { isNumeric } from './strings';
 import { parse, stringify } from 'yaml'
 
 import { NormalArrayFormats, SpecialArrayFormats, TagSpecificArrayFormats } from '@shared/linter';
+export { NormalArrayFormats, SpecialArrayFormats, TagSpecificArrayFormats };
 
 export type QuoteCharacter = '\'' | '"';
 
