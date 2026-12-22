@@ -1,0 +1,38 @@
+
+
+import type { MessageKey } from '@shared/locales/en-US'
+
+export const FORMAT_TOKEN_HELP: readonly { token: string; descriptionKey: MessageKey }[] = [
+  { token: '{{VALUE}}', descriptionKey: 'quickadd.help_value' },
+  { token: '{{VALUE:label}}', descriptionKey: 'quickadd.help_value_named' },
+  { token: '{{VALUE:a,b,c}}', descriptionKey: 'quickadd.help_value_list' },
+  { token: '{{VALUE:x|type:multiline}}', descriptionKey: 'quickadd.help_value_type' },
+  { token: '{{VALUE:x|default:y|optional|trim}}', descriptionKey: 'quickadd.help_value_default' },
+  { token: '{{VALUE:x|case:title}}', descriptionKey: 'quickadd.help_value_case' },
+  { token: '{{VALUE:a,b|multi|format:yaml}}', descriptionKey: 'quickadd.help_value_multi' },
+  { token: '{{DATE}}', descriptionKey: 'quickadd.help_date' },
+  { token: '{{DATE:YYYY-MM-DD}}', descriptionKey: 'quickadd.help_date_pattern' },
+  { token: '{{DATE+7}}', descriptionKey: 'quickadd.help_date_offset' },
+  { token: '{{DATE|startof:week}}', descriptionKey: 'quickadd.help_date_snap' },
+  { token: '{{DATE|case:upper}}', descriptionKey: 'quickadd.help_date_case' },
+  { token: '{{TIME:HH:mm}}', descriptionKey: 'quickadd.help_time' },
+  { token: '{{VDATE:due, YYYY-MM-DD|optional}}', descriptionKey: 'quickadd.help_vdate' },
+  { token: '{{TITLE}}', descriptionKey: 'quickadd.help_title' },
+  { token: '{{LINKCURRENT}}', descriptionKey: 'quickadd.help_linkcurrent' },
+  { token: '{{LINKSECTION}}', descriptionKey: 'quickadd.help_linksection' },
+  { token: '{{FILENAMECURRENT}}', descriptionKey: 'quickadd.help_filenamecurrent' },
+  { token: '{{FOLDER}}', descriptionKey: 'quickadd.help_folder' },
+  { token: '{{FOLDERCURRENT}}', descriptionKey: 'quickadd.help_foldercurrent' },
+  { token: '{{SELECTED}}', descriptionKey: 'quickadd.help_selected' },
+  { token: '{{CLIPBOARD}}', descriptionKey: 'quickadd.help_clipboard' },
+  { token: '{{RANDOM:8}}', descriptionKey: 'quickadd.help_random' },
+  { token: '{{MVALUE}}', descriptionKey: 'quickadd.help_mvalue' },
+  { token: '{{FIELD:status|folder:Work}}', descriptionKey: 'quickadd.help_field' },
+  { token: '{{FILE:Journal|link}}', descriptionKey: 'quickadd.help_file' },
+  { token: '{{TEMPLATE:Daily}}', descriptionKey: 'quickadd.help_template' },
+  { token: '{{MACRO:Cleanup}}', descriptionKey: 'quickadd.help_macro' },
+  { token: '{{GLOBAL_VAR:name}}', descriptionKey: 'quickadd.help_global_var' },
+  { token: '{{DAILY}}', descriptionKey: 'quickadd.help_periodic' },
+  { token: '{{PROPERTY}}', descriptionKey: 'quickadd.help_property' },
+  { token: '{{cursor}}', descriptionKey: 'quickadd.help_cursor' },
+]

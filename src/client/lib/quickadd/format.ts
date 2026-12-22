@@ -1,31 +1,4 @@
-/**
- * The QuickAdd format engine: one `{{ token }}` pass at a time, in the order the language promises.
- *
- * Two rules shape everything below. First, a stage replaces its own tokens and copies the rest of
- * the text verbatim, so an answer that happens to look like a token cannot be expanded a second
- * time — the failure the reference plugin hit when a note was literally named `{{value}}`. Second,
- * the stages run in a fixed order (globals → escapes → macros → includes → dates → prompts → data →
- * current-file tokens), so text injected by an earlier stage *can* be expanded by a later one,
- * which is what makes a global snippet or an included template useful.
- */
-import {
-  parseDateToken,
-  parseFieldToken,
-  parseFileToken,
-  parsePeriodicToken,
-  parseValueToken,
-  parseVDateToken,
-  randomLengthOf,
-  randomString,
-  applyCaseStyle,
-  bodyOf,
-  namedReference,
-  scanTokens,
-  type ParsedFieldToken,
-  type ParsedFileToken,
-  type ParsedValueToken,
-  type TokenSpan,
-} from './token-grammar'
+import { parseDateToken, parseFieldToken, parseFileToken, parsePeriodicToken, parseValueToken, parseVDateToken, randomLengthOf, randomString, applyCaseStyle, bodyOf, namedReference, scanTokens, type ParsedFileToken, type TokenSpan } from './token-grammar'
 import { formatDatePattern } from './date-pattern'
 import { weekStartFor } from '../time'
 import { escapeIntoScalar, frontMatterRange, quotedScalarAt, unquoteTypedScalars } from './yaml-quotes'
@@ -33,79 +6,11 @@ import { evaluateMathExpression, formatMathValue } from './math'
 import { t } from '../../lib/i18n'
 import type { QuickAddPeriod } from '@shared/quickadd'
 import type { MessageKey } from '@shared/locales/en-US'
+import type { PromptKind, PromptAnswer, PromptRequest, FormatRuntime } from './format-types'
 
-export type PromptKind =
-  | 'text' | 'multiline' | 'number' | 'slider' | 'checkbox' | 'date' | 'suggester' | 'confirm' | 'math'
+export * from './format-types'
+export { FORMAT_TOKEN_HELP } from './format-token-help'
 
-export type PromptAnswer = string | string[] | null
-
-export interface PromptRequest {
-  kind: PromptKind
-  /** The variable the answer is stored under, so a second occurrence reuses it. */
-  key: string
-  label: string
-  defaultValue: string
-  options: string[]
-  displayOptions: string[] | null
-  allowCustom: boolean
-  multiSelect: boolean
-  multiFormat: ParsedValueToken['multiFormat']
-  optional: boolean
-  trim: boolean
-  caseStyle: string | null
-  numeric: ParsedValueToken['numeric']
-  /** Only for kind `date`: the pattern the answer is rendered with. */
-  dateFormat: string | null
-  /** Only for kind `date`: the answer may carry a time of day. */
-  withTime: boolean
-  /**
-   * What the empty field says about itself. A token writes its default into the field *and* shows it
-   * while the field is blank, which is the behaviour every caller here has always had; a caller with
-   * hint text of its own — a template's `placeholder` argument — names it here instead.
-   */
-  placeholder?: string
-  /** Only for kind `suggester`: how many rows the list shows. Absent shows every row. */
-  limit?: number
-  /** Only for a multi-select: the options already ticked when the dialog opens. */
-  defaultPicks?: string[]
-  /**
-   * Only for a typed answer: the default is selected when the field takes focus, so the first keystroke
-   * replaces it instead of appending to it.
-   */
-  selectDefaultValue?: boolean
-}
-
-export interface FormatRuntime {
-  variables: Map<string, PromptAnswer>
-  globalVars: ReadonlyMap<string, string>
-  locale: string
-  /** `now` is the clock; `date` is the calendar day every date token is measured from. */
-  clock: { now: Date; date: Date }
-  defaults: { dateFormat: string; timeFormat: string }
-  title: string | null
-  folderPath: string | null
-  activeTitle: string | null
-  activeFolderPath: string | null
-  selection: string
-  clipboard: () => Promise<string>
-  linkToActive: (subpath: string | null) => string | null
-  cursorHeadingPath: () => string | null
-  prompt: (request: PromptRequest) => Promise<PromptAnswer>
-  templateBody: (name: string) => Promise<string | null>
-  runMacroByName: (name: string, label: string | null) => Promise<string>
-  fieldValues: (token: ParsedFieldToken) => Promise<string[]>
-  pickFile: (token: ParsedFileToken) => Promise<PromptAnswer>
-  periodicPath: (period: QuickAddPeriod, offset: number, link: boolean) => string
-  /** A message the surface can show without aborting the run: a misspelled snap unit, say. */
-  warn: (message: string) => void
-}
-
-/**
- * A runtime where a macro or an included template expands once per run, no matter how many times the
- * text is formatted. `{{MVALUE}}` asks once and gives every line the same answer, and a macro with a
- * side effect does not repeat it for each line of a one-entry-per-line capture — but a `{{DATE}}` or
- * `{{RANDOM:}}` in that same text still resolves afresh, which is what each line is asking for.
- */
 export function memoizeStructure(runtime: FormatRuntime): FormatRuntime {
   const macros = new Map<string, string>()
   const templates = new Map<string, string | null>()
@@ -166,7 +71,6 @@ async function mapTokens(
   return `${out}${text.slice(at)}`
 }
 
-/** Case-insensitive variable lookup: exact first, then a unique match, the reference's rule. */
 export function readVariable(
   variables: ReadonlyMap<string, PromptAnswer>,
   key: string,
@@ -238,11 +142,6 @@ function valueRequest(span: TokenSpan, runtime: FormatRuntime, scopeHintKey: Mes
   }
 }
 
-/**
- * The inputs a format will ask for, in the order they appear. The one-page form and the settings
- * preview both read this, so the form can never promise a prompt the engine then skips (or miss one
- * it asks for): the discovery and the run go through the same parser and the same variable keys.
- */
 export function collectRequirements(text: string, runtime: FormatRuntime): PromptRequest[] {
   const found: PromptRequest[] = []
   const seen = new Set<string>()
@@ -381,11 +280,6 @@ function mapTokensSync(text: string, replace: (span: TokenSpan) => string | null
   return `${out}${text.slice(at)}`
 }
 
-/**
- * Expand `\n` and `\\` outside tokens. A token's interior keeps its backslashes, because a Moment
- * format writes a literal with `[...]` and an author's `\n` inside a `{{VALUE:…}}` label means
- * exactly what they typed.
- */
 export function expandEscapes(text: string): string {
   const spans = scanTokens(text)
   let out = ''
@@ -465,7 +359,6 @@ function dateForOffset(origin: Date, now: Date, offset: number): Date {
   return value
 }
 
-/** A token pass that cannot ask anything: the settings preview and the error-free hint line. */
 export function inertFormat(text: string, runtime: FormatRuntime): string {
   let output = expandGlobalsForDiscovery(text, runtime)
   output = expandEscapes(output)
@@ -798,11 +691,6 @@ function renderFileAnswer(value: PromptAnswer, token: ParsedFileToken): string {
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/
 
-/**
- * A `{{VDATE:}}` answer is stored as the text the author gave and rendered through the token's own
- * format, so an ISO date is reformatted while anything the parser cannot read is copied through —
- * the reference's back-compat branch, which keeps a script-set value working.
- */
 function renderStoredDate(stored: string, format: string, parsed: { snap: { boundary: 'start' | 'end'; unit: string } | null }, runtime: FormatRuntime): string {
   const iso = ISO_DATE_RE.exec(stored.trim())
   if (!iso) return stored
@@ -840,39 +728,3 @@ async function includeTemplates(text: string, runtime: FormatRuntime): Promise<s
   }
   return output
 }
-
-/** The token list a settings surface can render as a cheat sheet or an autocomplete source. */
-export const FORMAT_TOKEN_HELP: readonly { token: string; descriptionKey: MessageKey }[] = [
-  { token: '{{VALUE}}', descriptionKey: 'quickadd.help_value' },
-  { token: '{{VALUE:label}}', descriptionKey: 'quickadd.help_value_named' },
-  { token: '{{VALUE:a,b,c}}', descriptionKey: 'quickadd.help_value_list' },
-  { token: '{{VALUE:x|type:multiline}}', descriptionKey: 'quickadd.help_value_type' },
-  { token: '{{VALUE:x|default:y|optional|trim}}', descriptionKey: 'quickadd.help_value_default' },
-  { token: '{{VALUE:x|case:title}}', descriptionKey: 'quickadd.help_value_case' },
-  { token: '{{VALUE:a,b|multi|format:yaml}}', descriptionKey: 'quickadd.help_value_multi' },
-  { token: '{{DATE}}', descriptionKey: 'quickadd.help_date' },
-  { token: '{{DATE:YYYY-MM-DD}}', descriptionKey: 'quickadd.help_date_pattern' },
-  { token: '{{DATE+7}}', descriptionKey: 'quickadd.help_date_offset' },
-  { token: '{{DATE|startof:week}}', descriptionKey: 'quickadd.help_date_snap' },
-  { token: '{{DATE|case:upper}}', descriptionKey: 'quickadd.help_date_case' },
-  { token: '{{TIME:HH:mm}}', descriptionKey: 'quickadd.help_time' },
-  { token: '{{VDATE:due, YYYY-MM-DD|optional}}', descriptionKey: 'quickadd.help_vdate' },
-  { token: '{{TITLE}}', descriptionKey: 'quickadd.help_title' },
-  { token: '{{LINKCURRENT}}', descriptionKey: 'quickadd.help_linkcurrent' },
-  { token: '{{LINKSECTION}}', descriptionKey: 'quickadd.help_linksection' },
-  { token: '{{FILENAMECURRENT}}', descriptionKey: 'quickadd.help_filenamecurrent' },
-  { token: '{{FOLDER}}', descriptionKey: 'quickadd.help_folder' },
-  { token: '{{FOLDERCURRENT}}', descriptionKey: 'quickadd.help_foldercurrent' },
-  { token: '{{SELECTED}}', descriptionKey: 'quickadd.help_selected' },
-  { token: '{{CLIPBOARD}}', descriptionKey: 'quickadd.help_clipboard' },
-  { token: '{{RANDOM:8}}', descriptionKey: 'quickadd.help_random' },
-  { token: '{{MVALUE}}', descriptionKey: 'quickadd.help_mvalue' },
-  { token: '{{FIELD:status|folder:Work}}', descriptionKey: 'quickadd.help_field' },
-  { token: '{{FILE:Journal|link}}', descriptionKey: 'quickadd.help_file' },
-  { token: '{{TEMPLATE:Daily}}', descriptionKey: 'quickadd.help_template' },
-  { token: '{{MACRO:Cleanup}}', descriptionKey: 'quickadd.help_macro' },
-  { token: '{{GLOBAL_VAR:name}}', descriptionKey: 'quickadd.help_global_var' },
-  { token: '{{DAILY}}', descriptionKey: 'quickadd.help_periodic' },
-  { token: '{{PROPERTY}}', descriptionKey: 'quickadd.help_property' },
-  { token: '{{cursor}}', descriptionKey: 'quickadd.help_cursor' },
-]
