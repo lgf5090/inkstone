@@ -2553,6 +2553,29 @@ describe('navigation pagination and server search', () => {
     expect(result.groups[0]?.links.map((link) => link.title)).toEqual(['First', 'Second'])
   })
 
+  it('batches link rewrites and tag writes into bounded statements', async () => {
+    const category = await createCategory(USER_A, 'Batching')
+    const ids: string[] = []
+    for (let index = 0; index < 35; index += 1) {
+      const link = await createLink(USER_A, category.id, `Link ${index}`, { url: `https://batch.example/${index}` })
+      ids.push(link.id)
+    }
+    const prepare = vi.spyOn(sqlite, 'prepare')
+    const rewrite = await call('POST', '/api/nav/links/batch', { body: { action: 'rewrite', ids, template: 'https://new.example/{path}' } })
+    expect(rewrite.status).toBe(200)
+    const rewriteStatements = prepare.mock.calls.map(([sql]) => String(sql)).filter((sql) => sql.includes('UPDATE nav_links SET url = CASE'))
+    expect(rewriteStatements).toHaveLength(2)
+    expect(rewriteStatements.every((sql) => !sql.includes('UPDATE nav_links SET url = ?'))).toBe(true)
+
+    prepare.mockClear()
+    const tagTargets = ids.slice(0, 4)
+    const tagged = await call('POST', '/api/nav/links/batch', { body: { action: 'tags', ids: tagTargets, tags: ['one', 'two', 'three'] } })
+    expect(tagged.status).toBe(200)
+    const tagInserts = prepare.mock.calls.map(([sql]) => String(sql)).filter((sql) => sql.startsWith('INSERT INTO nav_link_tags'))
+    expect(tagInserts).toHaveLength(4)
+    expect(tagInserts.every((sql) => (sql.match(/\(\?\d+, \?\d+, \?\d+\)/g) ?? []).length === 3)).toBe(true)
+  })
+
   it('checks duplicate URLs on the server across the whole library and hides locked matches', async () => {
     const open = await createCategory(USER_A, 'Open')
     const locked = await createCategory(USER_A, 'Locked', { passwordMode: 'custom', password: '12345678' })
