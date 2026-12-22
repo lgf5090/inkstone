@@ -3,9 +3,36 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { SavedYouTubeVideo, YouTubeAddress, YouTubeVideo } from '@shared/youtube/model'
 import { initI18n, t } from '../../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../../lib/test-render'
+import { useUi } from '../../../store/ui'
 import { useYoutubeStore } from '../store'
 import { fetchChannelVideos, fetchDiscover, fetchPlaylistVideos } from '../api'
 import { VideoList } from './VideoList'
+
+const overlay = vi.hoisted(() => ({ confirm: vi.fn(async () => true) }))
+
+vi.mock('../../../components/overlay', () => ({
+  confirm: overlay.confirm,
+  Menu: ({ open, items, onClose }: {
+    open: boolean
+    items: Array<{ id: string; label: string; checked?: boolean; mixed?: boolean; disabled?: boolean; onSelect?: () => void }>
+    onClose: () => void
+  }) => open
+    ? <div role="menu">
+      {items.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          role="menuitemcheckbox"
+          aria-checked={item.mixed ? 'mixed' : Boolean(item.checked)}
+          disabled={item.disabled}
+          onClick={() => { item.onSelect?.(); onClose() }}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+    : null,
+}))
 
 vi.mock('../api', () => ({
   fetchDiscover: vi.fn(),
@@ -47,7 +74,7 @@ const popular = [
   video('vid00000002', 'Newer popular', 50, '2026-11-28T00:00:00Z'),
 ]
 
-function saved(entry: YouTubeVideo): SavedYouTubeVideo {
+function saved(entry: YouTubeVideo, tagIds: string[] = []): SavedYouTubeVideo {
   return {
     id: entry.id,
     title: entry.title,
@@ -55,7 +82,7 @@ function saved(entry: YouTubeVideo): SavedYouTubeVideo {
     channelId: entry.channelId,
     channelTitle: entry.channelTitle,
     data: entry,
-    tagIds: [],
+    tagIds,
     pinned: false,
     favorited: false,
     notes: '',
@@ -76,6 +103,31 @@ function address(overrides: Partial<YouTubeAddress> = {}): YouTubeAddress {
 }
 
 let rendered: RenderedElement | null = null
+const defaultSaveVideo = useYoutubeStore.getState().saveVideo
+
+const tag = (id: string, name: string) => ({
+  id,
+  name,
+  color: '#e11d48',
+  parentId: null,
+  sortOrder: 0,
+  pinned: false,
+  createdAt: 1,
+})
+
+function buttonByText(container: HTMLElement, text: string): HTMLButtonElement {
+  const button = [...container.querySelectorAll('button')].find((entry) => entry.textContent?.trim() === text)
+  expect(button).toBeDefined()
+  return button as HTMLButtonElement
+}
+
+async function openTagMenu(container: HTMLElement): Promise<void> {
+  act(() => { buttonByText(container, t('youtube.batch.tag')).click() })
+}
+
+function menuItems(container: HTMLElement): HTMLButtonElement[] {
+  return [...container.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitemcheckbox"]')]
+}
 
 beforeAll(async () => {
   await initI18n()
@@ -86,7 +138,11 @@ beforeEach(() => {
     library: { tags: [], videos: [], channels: [], playlists: [], truncated: false },
     libraryStatus: 'ready',
     libraryError: null,
+    saveVideo: defaultSaveVideo,
   })
+  useUi.setState({ toasts: [] })
+  overlay.confirm.mockReset()
+  overlay.confirm.mockResolvedValue(true)
   vi.mocked(fetchDiscover).mockReset()
   vi.mocked(fetchChannelVideos).mockReset()
   vi.mocked(fetchPlaylistVideos).mockReset()
@@ -309,5 +365,124 @@ describe('VideoList request keys', () => {
     expect(checkboxes).toHaveLength(2)
     act(() => { checkboxes[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
     expect(rendered.container.textContent).toContain(t('youtube.batch.selected', { count: 1 }))
+  })
+
+  it('runs batch tagging with bounded concurrency and keeps only failed rows selected', async () => {
+    const videos = Array.from({ length: 6 }, (_, index) =>
+      saved(video(`vid0000000${index + 1}`, `Video ${index + 1}`, 10, '2026-11-01T00:00:00Z')),
+    )
+    let active = 0
+    let maxActive = 0
+    const saveVideo = vi.fn(async (entry: YouTubeVideo) => {
+      active += 1
+      maxActive = Math.max(maxActive, active)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      active -= 1
+      if (entry.id === 'vid00000002') throw new Error('network down')
+    })
+    useYoutubeStore.setState({
+      library: { tags: [tag('t1', 'Tag A')], videos, channels: [], playlists: [], truncated: false },
+      libraryStatus: 'ready',
+      libraryError: null,
+      saveVideo,
+    })
+    rendered = renderElement(list(address({ view: { kind: 'library', filter: 'all' } })))
+    await settle()
+    act(() => { buttonByText(rendered!.container, t('youtube.batch.select_action')).click() })
+    for (const checkbox of rendered.container.querySelectorAll('[role="checkbox"]')) {
+      act(() => { checkbox.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    }
+    await openTagMenu(rendered.container)
+    const entry = menuItems(rendered.container).find((item) => item.textContent === 'Tag A')
+    expect(entry).toBeDefined()
+    act(() => { entry!.click() })
+
+    expect(rendered.container.textContent).toContain(t('youtube.batch.progress', { completed: 0, total: 6 }))
+    expect(buttonByText(rendered.container, t('youtube.batch.tag')).disabled).toBe(true)
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)) })
+
+    expect(saveVideo).toHaveBeenCalledTimes(6)
+    expect(maxActive).toBeLessThanOrEqual(5)
+    expect(maxActive).toBeGreaterThan(1)
+    expect(rendered.container.textContent).toContain(t('youtube.batch.selected', { count: 1 }))
+    expect(rendered.container.querySelector('[data-video-id="vid00000002"] [role="checkbox"]')?.getAttribute('aria-checked')).toBe('true')
+    expect(rendered.container.querySelector('[data-video-id="vid00000001"] [role="checkbox"]')?.getAttribute('aria-checked')).toBe('false')
+    expect(useUi.getState().toasts.at(-1)).toMatchObject({ tone: 'warning' })
+    expect(useUi.getState().toasts.at(-1)?.description).toContain('vid00000002')
+  })
+
+  it('removes a fully applied tag and reports mixed state for partial selections', async () => {
+    const videos = [
+      saved(video('vid00000001', 'Video 1', 10, '2026-11-01T00:00:00Z'), ['t1']),
+      saved(video('vid00000002', 'Video 2', 10, '2026-11-01T00:00:00Z')),
+    ]
+    const saveVideo = vi.fn(async () => {})
+    useYoutubeStore.setState({
+      library: { tags: [tag('t1', 'Tag A')], videos, channels: [], playlists: [], truncated: false },
+      libraryStatus: 'ready',
+      libraryError: null,
+      saveVideo,
+    })
+    rendered = renderElement(list(address({ view: { kind: 'library', filter: 'all' } })))
+    await settle()
+    act(() => { buttonByText(rendered!.container, t('youtube.batch.select_action')).click() })
+    for (const checkbox of rendered.container.querySelectorAll('[role="checkbox"]')) {
+      act(() => { checkbox.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    }
+    await openTagMenu(rendered.container)
+    expect(menuItems(rendered!.container).find((item) => item.textContent === 'Tag A')?.getAttribute('aria-checked')).toBe('mixed')
+    act(() => { menuItems(rendered!.container).find((item) => item.textContent === 'Tag A')!.click() })
+    await settle()
+    expect(saveVideo).toHaveBeenCalledTimes(2)
+    expect(saveVideo.mock.calls.map((call) => (call[1] as { tagIds: string[] }).tagIds)).toEqual([['t1'], ['t1']])
+
+    saveVideo.mockClear()
+    useYoutubeStore.setState({
+      library: {
+        tags: [tag('t1', 'Tag A')],
+        videos: videos.map((entry) => ({ ...entry, tagIds: ['t1'] })),
+        channels: [],
+        playlists: [],
+        truncated: false,
+      },
+    })
+    await settle()
+    act(() => { buttonByText(rendered!.container, t('youtube.batch.select_action')).click() })
+    for (const checkbox of rendered.container.querySelectorAll('[role="checkbox"]')) {
+      act(() => { checkbox.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    }
+    await openTagMenu(rendered.container)
+    expect(menuItems(rendered!.container).find((item) => item.textContent === 'Tag A')?.getAttribute('aria-checked')).toBe('true')
+    act(() => { menuItems(rendered!.container).find((item) => item.textContent === 'Tag A')!.click() })
+    await settle()
+    expect(saveVideo.mock.calls.map((call) => (call[1] as { tagIds: string[] }).tagIds)).toEqual([[], []])
+  })
+
+  it('clears all tags from the selected videos', async () => {
+    const videos = [
+      saved(video('vid00000001', 'Video 1', 10, '2026-11-01T00:00:00Z'), ['t1']),
+      saved(video('vid00000002', 'Video 2', 10, '2026-11-01T00:00:00Z'), ['t2']),
+    ]
+    const saveVideo = vi.fn(async () => {})
+    useYoutubeStore.setState({
+      library: { tags: [tag('t1', 'Tag A'), tag('t2', 'Tag B')], videos, channels: [], playlists: [], truncated: false },
+      libraryStatus: 'ready',
+      libraryError: null,
+      saveVideo,
+    })
+    rendered = renderElement(list(address({ view: { kind: 'library', filter: 'all' } })))
+    await settle()
+    act(() => { buttonByText(rendered!.container, t('youtube.batch.select_action')).click() })
+    for (const checkbox of rendered.container.querySelectorAll('[role="checkbox"]')) {
+      act(() => { checkbox.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    }
+    await openTagMenu(rendered.container)
+    const clear = menuItems(rendered!.container).find((item) => item.textContent === t('youtube.batch.clear_tags'))
+    expect(clear).toBeDefined()
+    act(() => { clear!.click() })
+    await settle()
+    expect(saveVideo).toHaveBeenCalledTimes(2)
+    expect(saveVideo.mock.calls.map((call) => (call[1] as { tagIds: string[] }).tagIds)).toEqual([[], []])
+    expect(useUi.getState().toasts.at(-1)?.title).toBe(t('youtube.batch.cleared', { count: 2 }))
   })
 })

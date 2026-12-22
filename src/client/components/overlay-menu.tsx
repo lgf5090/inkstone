@@ -1,7 +1,7 @@
 /** Menu, submenu, context menu, and nested menu panel components. */
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronRight, Search, X } from 'lucide-react'
+import { Check, ChevronRight, Minus, Search, X } from 'lucide-react'
 import { cn } from '../lib/cn'
 
 import { Z_INDEX } from '../lib/z-index'
@@ -410,6 +410,7 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
               </span>)}
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
             {item.checked && <Check size={13} aria-hidden="true" className="shrink-0 text-[var(--accent)]"/>}
+            {item.mixed && <Minus size={13} aria-hidden="true" className="shrink-0 text-[var(--accent)]"/>}
             {item.submenu && <ChevronRight size={13} aria-hidden="true" className="shrink-0 text-[var(--text-quaternary)]"/>}
             {item.combo && <Kbd combo={item.combo}/>}
           </>);
@@ -422,7 +423,7 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
                 onClose();
             }} className={rowClass}>
             {content}
-          </a>) : (<button type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked === undefined ? undefined : item.checked} aria-haspopup={item.submenu ? 'menu' : undefined} aria-expanded={item.submenu ? submenu?.id === item.id : undefined} tabIndex={index === cursor ? 0 : -1} data-menu-index={index} disabled={item.disabled} onMouseEnter={enter} onClick={activate} className={rowClass}>
+          </a>) : (<button type="button" role={item.checked === undefined && item.mixed === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.mixed ? 'mixed' : item.checked} aria-haspopup={item.submenu ? 'menu' : undefined} aria-expanded={item.submenu ? submenu?.id === item.id : undefined} tabIndex={index === cursor ? 0 : -1} data-menu-index={index} disabled={item.disabled} onMouseEnter={enter} onClick={activate} className={rowClass}>
             {content}
           </button>);
           return (<div key={item.id}>
@@ -484,6 +485,7 @@ export function MenuSubmenuList({ label, items, width = 178, zIndex = Z_INDEX.su
                 </span>)}
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
               {item.checked && <Check size={13} aria-hidden="true" className="shrink-0 text-[var(--accent)]"/>}
+              {item.mixed && <Minus size={13} aria-hidden="true" className="shrink-0 text-[var(--accent)]"/>}
               {item.combo && <Kbd combo={item.combo}/>}
             </button>);
             // A disabled row that carries a reason stays hoverable: the span is what the tooltip listens
@@ -690,7 +692,7 @@ export function SubmenuRow({ item, openRow, setOpenRow, closeMenu, listRef }: {
     const panelId = useId();
     return (<div>
       {item.separatorBefore && <div role="separator" className="my-1 h-px bg-[var(--border-subtle)]"/>}
-      <button type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked === undefined ? undefined : item.checked} aria-haspopup={item.submenu ? 'menu' : undefined} aria-expanded={item.submenu ? open : undefined} {...(open && item.submenu ? { 'aria-controls': panelId } : {})} data-submenu-row={item.id} disabled={item.disabled} onMouseEnter={() => setOpenRow(item.submenu ? { id: item.id, focus: false } : null)} onKeyDown={(event) => rowKeyDown(event, {
+      <button type="button" role={item.checked === undefined && item.mixed === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.mixed ? 'mixed' : item.checked} aria-haspopup={item.submenu ? 'menu' : undefined} aria-expanded={item.submenu ? open : undefined} {...(open && item.submenu ? { 'aria-controls': panelId } : {})} data-submenu-row={item.id} disabled={item.disabled} onMouseEnter={() => setOpenRow(item.submenu ? { id: item.id, focus: false } : null)} onKeyDown={(event) => rowKeyDown(event, {
         item,
         list: listRef.current,
         openPanel: (focus) => setOpenRow(item.submenu ? { id: item.id, focus } : null),
