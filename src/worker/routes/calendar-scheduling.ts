@@ -12,7 +12,7 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 import { createMinuteBudget } from '../lib/rate-limit'
-import { readJson, requestClientIp } from '../lib/request'
+import { readFormDataWithinLimit, readJson, readUrlEncodedFormWithinLimit, requestClientIp } from '../lib/request'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { requireAuth } from '../middleware/auth'
 import { CalendarStore } from '../calendar/store'
@@ -38,6 +38,8 @@ const MAX_PUBLIC_RANGE_MS = 14 * 24 * 60 * 60 * 1000
 const SLOT_INTERVAL_MINUTES = 15
 const SLOT_INTERVAL_MS = SLOT_INTERVAL_MINUTES * 60 * 1000
 const OWNER_BOOKING_DAILY_LIMIT = 300
+const PUBLIC_READ_LIMIT = 60
+const PUBLIC_THROTTLE_WINDOW_MS = 10 * 60 * 1000
 
 function parseDays(raw: unknown): number[] {
   if (!Array.isArray(raw) || raw.length === 0) throw ApiError.badRequest('days must name weekdays')
@@ -177,14 +179,48 @@ async function publicLink(c: Context<AppBindings>): Promise<{ row: SchedulingLin
   return { row, userId: row.user_id }
 }
 
-async function throttle(c: Context<AppBindings>, slug: string, userId: string): Promise<void> {
+/** Opening a link or refreshing its slots only spends the caller-address read budget, never the owner's daily bookings. */
+async function readThrottle(c: Context<AppBindings>, slug: string): Promise<void> {
   const ip = requestClientIp(c)
   await assertAttemptBudget(async () => {
     await consumeAttemptBudget(c.env.DB, [
-      { key: `calendar-booking:${slug}:ip:${ip}`, maxAttempts: 30, windowMs: 10 * 60 * 1000 },
+      {
+        key: `calendar-booking:${slug}:read:ip:${ip}`,
+        maxAttempts: PUBLIC_READ_LIMIT,
+        windowMs: PUBLIC_THROTTLE_WINDOW_MS,
+      },
+    ])
+  }, 'Too many booking page reads')
+}
+
+/** Spending an actual booking attempt charges both the caller address and the owner's daily quota. */
+async function bookingThrottle(
+  c: Context<AppBindings>,
+  slug: string,
+  userId: string,
+): Promise<void> {
+  const ip = requestClientIp(c)
+  await assertAttemptBudget(async () => {
+    await consumeAttemptBudget(c.env.DB, [
+      { key: `calendar-booking:${slug}:ip:${ip}`, maxAttempts: 30, windowMs: PUBLIC_THROTTLE_WINDOW_MS },
       { key: `calendar-booking:owner:${userId}:day`, maxAttempts: OWNER_BOOKING_DAILY_LIMIT, windowMs: 24 * 60 * 60 * 1000 },
     ])
   })
+}
+
+async function readBookingForm(c: Context<AppBindings>): Promise<Record<string, string>> {
+  const contentType = c.req.header('content-type') ?? ''
+  const fields: Record<string, string> = {}
+  if (/^multipart\/form-data(?:\s*;|$)/i.test(contentType)) {
+    const form = await readFormDataWithinLimit(c.req, BODY_LIMIT)
+    for (const [key, value] of form.entries()) {
+      if (typeof value === 'string') fields[key] = value
+    }
+    return fields
+  }
+  const params = await readUrlEncodedFormWithinLimit(c.req, BODY_LIMIT)
+  for (const [key, value] of params) fields[key] = value
+  return fields
 }
 
 async function busyFor(
@@ -219,7 +255,7 @@ async function busyFor(
 
 calendarBookingRoutes.get('/scheduling/:slug', async (c) => {
   const { row, userId } = await publicLink(c)
-  await throttle(c, row.slug, userId)
+  await readThrottle(c, row.slug)
   const preferences = await new CalendarStore(c.env.DB, userId).preferences()
   const now = Date.now()
   const busy = await busyFor(c, row, now, now + MAX_PUBLIC_RANGE_MS)
@@ -293,7 +329,6 @@ async function reserve(
 
 calendarBookingRoutes.post('/scheduling/:slug/book', async (c) => {
   const { row, userId } = await publicLink(c)
-  await throttle(c, row.slug, userId)
   const body = await readJson<Record<string, unknown>>(c, BODY_LIMIT)
   const startMs = body.startMs
   if (typeof startMs !== 'number') throw ApiError.badRequest('startMs is required')
@@ -301,6 +336,7 @@ calendarBookingRoutes.post('/scheduling/:slug/book', async (c) => {
   if (typeof body.company === 'string' && body.company.trim()) throw ApiError.badRequest('That time cannot be booked')
   const guestName = typeof body.name === 'string' ? body.name.trim() : ''
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+  await bookingThrottle(c, row.slug, userId)
   return c.json(await reserve(c, row, userId, startMs, guestName, email))
 })
 
@@ -423,7 +459,7 @@ function bookingForm(row: SchedulingLinkRow, slots: OfferedSlot[], slug: string,
 calendarBookingPageRoutes.get('/:slug', async (c) => {
   const slug = publicSlug(c)
   const { row, userId } = await publicLink(c)
-  await throttle(c, slug, userId)
+  await readThrottle(c, slug)
   const preferences = await new CalendarStore(c.env.DB, userId).preferences()
   const now = Date.now()
   const busy = await busyFor(c, row, now, now + MAX_PUBLIC_RANGE_MS)
@@ -438,8 +474,7 @@ calendarBookingPageRoutes.get('/:slug', async (c) => {
 calendarBookingPageRoutes.post('/:slug/book', async (c) => {
   const slug = publicSlug(c)
   const { row, userId } = await publicLink(c)
-  await throttle(c, slug, userId)
-  const body = await c.req.parseBody()
+  const body = await readBookingForm(c)
   const value = (field: string): string => typeof body[field] === 'string' ? String(body[field]).trim() : ''
   const locale = (c.req.header('accept-language') ?? '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
   if (value('company')) {
@@ -450,6 +485,7 @@ calendarBookingPageRoutes.post('/:slug/book', async (c) => {
   }
   const startMs = Number(value('startMs'))
   try {
+    await bookingThrottle(c, slug, userId)
     const booked = await reserve(c, row, userId, startMs, value('name'), value('email').toLowerCase())
     const when = new Intl.DateTimeFormat(locale, {
       dateStyle: 'full', timeStyle: 'short', timeZone: (await new CalendarStore(c.env.DB, userId).preferences()).timeZone,
