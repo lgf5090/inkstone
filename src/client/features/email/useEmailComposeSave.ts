@@ -7,7 +7,7 @@ import { ApiError, composeService } from './compose-service'
 import type { ComposeAttachment, ComposeFields, DraftConflict } from './compose-fields'
 import { AUTO_SAVE_DELAY_MS, isOfflineFailure, recipientAddresses } from './compose-fields'
 import { emailMarkdownToHtml } from './email-markdown'
-import { removeEmailOfflineDraft, saveEmailOfflineDraft } from './offline-outbox'
+import { removeEmailOfflineDraft, saveEmailOfflineDraft, type EmailOfflineDraft } from './offline-outbox'
 
 export type ComposeSaveState = 'idle' | 'saving' | 'saved' | 'offline' | 'error'
 
@@ -27,6 +27,7 @@ interface ComposeSaveOptions {
   fields: ComposeFields
   initialFields: ComposeFields
   baseInitialFields: ComposeFields
+  offlineDraft: EmailOfflineDraft | null
   attachmentKey: string
   sending: boolean
   scheduling: boolean
@@ -65,6 +66,7 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
     fields,
     initialFields,
     baseInitialFields,
+    offlineDraft,
     attachmentKey,
     sending,
     scheduling,
@@ -103,6 +105,8 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
   const saveFailed = useRef(false)
   const autoSaveTimer = useRef<number | null>(null)
   const initialFieldsRef = useRef(initialFields)
+  const baseInitialFieldsRef = useRef(baseInitialFields)
+  const offlineDraftRef = useRef(offlineDraft)
   const latestFields = useRef(fields)
   latestFields.current = fields
   /** The draft write this save is typed on; a mismatch means another device saved after it. */
@@ -132,14 +136,58 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
         body: message.bodySource ?? message.body,
       }
       const initial = initialFieldsRef.current
+      const savedOffline = offlineDraftRef.current
+      let conflict = false
       for (const key of Object.keys(loaded) as (keyof typeof loaded)[]) {
+        const current = latestFields.current[key]
+        if (savedOffline) {
+          const localBase = savedOffline.base ?? baseInitialFieldsRef.current
+          const localChanged = initial[key] !== localBase[key]
+          const remoteChanged = loaded[key] !== localBase[key]
+          const untouchedSinceOpen = current === initial[key]
+          if (!untouchedSinceOpen) {
+            // Typed after opening: keep the reader's edit, and flag a conflict when the server also moved.
+            if (remoteChanged) conflict = true
+            continue
+          }
+          if (localChanged) {
+            // An offline edit outranks the server copy. When the server also moved this field, keep the
+            // local text and let the conflict dialog decide which side wins instead of overwriting it.
+            if (remoteChanged && loaded[key] !== initial[key]) conflict = true
+            continue
+          }
+          if (!savedOffline.base) {
+            // Legacy offline records have no base. Keep their text unless the server copy is identical.
+            if (loaded[key] !== initial[key]) conflict = true
+            continue
+          }
+          if (!remoteChanged) continue
+          // Local field matched the saved base and only the server changed it: safe three-way merge.
+          setField[key](loaded[key])
+          continue
+        }
         // The reader can type while the draft is in flight. Only untouched fields may be replaced by
         // the late response; the server copy still becomes the baseline for the next save.
-        if (latestFields.current[key] === initial[key]) setField[key](loaded[key])
+        if (current === initial[key]) setField[key](loaded[key])
       }
       setBaseline(loaded)
       setDraftLoadState('ready')
       draftUpdatedAt.current = typeof message.updatedAt === 'number' ? message.updatedAt : null
+      if (conflict && typeof message.updatedAt === 'number') {
+        conflictOpen.current = true
+        saveFailed.current = true
+        setDraftConflict({
+          subject: loaded.subject,
+          recipient: loaded.to,
+          cc: loaded.cc || null,
+          bcc: loaded.bcc || null,
+          body: message.body,
+          bodySource: message.bodySource,
+          updatedAt: message.updatedAt,
+        })
+        setSaveState('error')
+        setSaveError(t('email.compose.draft_conflict_title'))
+      }
       setShowCc((current) => current || Boolean(message.cc || message.bcc))
       setThreading({ inReplyTo: message.inReplyTo, threadId: message.threadId })
       setAttachments(message.attachments.map((entry) => ({
@@ -179,7 +227,7 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
     if (!hasContent) return true
     if (!changed && !draftRef.current) return true
     try {
-      saveEmailOfflineDraft(offlineKey.current, latest, threadingRef.current)
+      saveEmailOfflineDraft(offlineKey.current, latest, threadingRef.current, base, draftUpdatedAt.current)
       return true
     } catch (error) {
       console.error('[inkstone] Email draft could not be kept on this device', error)
@@ -233,7 +281,7 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
     } catch (reason) {
       if (isOfflineFailure(reason)) {
         try {
-          saveEmailOfflineDraft(offlineKey.current, snapshot, threading)
+          saveEmailOfflineDraft(offlineKey.current, snapshot, threading, baselineRef.current, draftUpdatedAt.current)
           saveFailed.current = false
           setSaveState('offline')
           setSaveError(null)

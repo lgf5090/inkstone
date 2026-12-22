@@ -129,6 +129,7 @@ export function ComposePanel({
     fields,
     initialFields: { to: initial.to, cc: initial.cc, bcc: initial.bcc, subject: initial.subject, body: initial.body },
     baseInitialFields: baseInitial,
+    offlineDraft,
     attachmentKey,
     sending,
     scheduling,

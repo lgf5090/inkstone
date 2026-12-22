@@ -16,6 +16,9 @@ export interface EmailOfflineDraft {
   fields: EmailOfflineDraftFields
   threading: { inReplyTo: string | null, threadId: string | null }
   savedAt: number
+  /** The server copy these local fields were edited from, for a three-way merge after reconnecting. */
+  base?: EmailOfflineDraftFields
+  baseUpdatedAt?: number | null
 }
 
 function storageKey(key: string): string {
@@ -47,6 +50,10 @@ export function readEmailOfflineDraft(key: string): EmailOfflineDraft | null {
         threadId: typeof threading.threadId === 'string' ? threading.threadId : null,
       },
       savedAt: draft.savedAt,
+      ...(draft.base && isFields(draft.base) ? { base: draft.base } : {}),
+      ...(typeof draft.baseUpdatedAt === 'number' || draft.baseUpdatedAt === null
+        ? { baseUpdatedAt: draft.baseUpdatedAt }
+        : {}),
     }
   } catch (error) {
     console.warn('[inkstone] Email offline draft could not be read:', error instanceof Error ? error.message : error)
@@ -54,9 +61,22 @@ export function readEmailOfflineDraft(key: string): EmailOfflineDraft | null {
   }
 }
 
-export function saveEmailOfflineDraft(key: string, fields: EmailOfflineDraftFields, threading: EmailOfflineDraft['threading']): void {
+export function saveEmailOfflineDraft(
+  key: string,
+  fields: EmailOfflineDraftFields,
+  threading: EmailOfflineDraft['threading'],
+  base?: EmailOfflineDraftFields,
+  baseUpdatedAt?: number | null,
+): void {
   if (utf8ByteLength(fields.body) > EMAIL_BODY_MAX_BYTES) throw new Error('email_offline_draft_too_large')
-  const draft: EmailOfflineDraft = { key, fields, threading, savedAt: Date.now() }
+  const draft: EmailOfflineDraft = {
+    key,
+    fields,
+    threading,
+    savedAt: Date.now(),
+    ...(base ? { base } : {}),
+    ...(baseUpdatedAt !== undefined ? { baseUpdatedAt } : {}),
+  }
   try {
     localStorage.setItem(storageKey(key), JSON.stringify(draft))
   } catch (error) {

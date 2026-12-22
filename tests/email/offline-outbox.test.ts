@@ -23,6 +23,12 @@ describe('email offline drafts', () => {
     expect(readEmailOfflineDraft('draft:a1:d1')).toBeNull()
   })
 
+  it('round-trips the server base used for a three-way draft merge', () => {
+    const base = { to: 'ada@example.com', cc: '', bcc: '', subject: 'Server', body: 'Draft body' }
+    saveEmailOfflineDraft('draft:a1:d1', fields, threading, base, 123)
+    expect(readEmailOfflineDraft('draft:a1:d1')).toMatchObject({ fields, base, baseUpdatedAt: 123 })
+  })
+
   it('clears every email draft without touching other local data', () => {
     saveEmailOfflineDraft('draft:a1:d1', fields, threading)
     saveEmailOfflineDraft('new:a1:new:none', fields, threading)

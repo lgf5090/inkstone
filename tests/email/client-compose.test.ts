@@ -10,7 +10,7 @@ import { renderElement, stubWideShow, type RenderedElement } from '../../src/cli
 import { t } from '../../src/client/lib/i18n'
 import { useUi } from '../../src/client/store/ui'
 import { ComposePanel } from '../../src/client/features/email/ComposePanel'
-import { readEmailOfflineDraft, removeEmailOfflineDraft } from '../../src/client/features/email/offline-outbox'
+import { readEmailOfflineDraft, removeEmailOfflineDraft, saveEmailOfflineDraft } from '../../src/client/features/email/offline-outbox'
 import { ConfirmHost } from '../../src/client/components/overlay'
 import { MessagePane } from '../../src/client/features/email/MessagePane'
 import { MailboxPage } from '../../src/client/features/email/MailboxPage'
@@ -718,6 +718,127 @@ describe('the compose panel', () => {
     expect(editorText()).toContain('Ada at home')
     expect(occurrences(editorText(), 'Ada at home')).toBe(1)
     expect(editorText()).toContain('Hello there')
+    view.unmount()
+  })
+
+  it('keeps an offline draft edit when the server still holds the copy it was based on', async () => {
+    vi.useFakeTimers()
+    const serverDraft = {
+      ...original,
+      id: 'd1',
+      folderId: 'draft',
+      subject: 'Hello',
+      recipient: 'grace@example.com',
+      cc: null,
+      bcc: null,
+      body: 'Hello there',
+      bodySource: 'Hello there',
+      inReplyTo: null,
+      threadId: null,
+      updatedAt: 100,
+    }
+    vi.spyOn(api.email, 'getEmail').mockResolvedValue(serverDraft)
+    const saveDraft = vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1', updatedAt: 300 })
+    saveEmailOfflineDraft('draft:a1:d1', {
+      to: 'grace@example.com',
+      cc: '',
+      bcc: '',
+      subject: 'Offline edit',
+      body: 'Hello there, edited offline',
+    }, { inReplyTo: null, threadId: null }, {
+      to: 'grace@example.com',
+      cc: '',
+      bcc: '',
+      subject: 'Hello',
+      body: 'Hello there',
+    }, 100)
+
+    const view = panel('new', 'd1')
+    await flush()
+    expect(inputFor(t('email.compose.subject')).value).toBe('Offline edit')
+    expect(editorText()).toContain('edited offline')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    await settle(2000)
+
+    expect(saveDraft).toHaveBeenCalledWith('a1', expect.objectContaining({
+      draftId: 'd1',
+      subject: 'Offline edit',
+      body: 'Hello there, edited offline',
+      expectedUpdatedAt: 100,
+    }))
+    view.unmount()
+  })
+
+  it('merges server changes made to fields the offline edit left alone', async () => {
+    vi.spyOn(api.email, 'getEmail').mockResolvedValue({
+      ...original,
+      id: 'd1',
+      folderId: 'draft',
+      subject: 'Hello',
+      recipient: 'grace@example.com',
+      cc: null,
+      bcc: null,
+      body: 'Server moved the body',
+      bodySource: 'Server moved the body',
+      inReplyTo: null,
+      threadId: null,
+      updatedAt: 200,
+    })
+    saveEmailOfflineDraft('draft:a1:d1', {
+      to: 'grace@example.com',
+      cc: '',
+      bcc: '',
+      subject: 'Offline subject',
+      body: 'Hello there',
+    }, { inReplyTo: null, threadId: null }, {
+      to: 'grace@example.com',
+      cc: '',
+      bcc: '',
+      subject: 'Hello',
+      body: 'Hello there',
+    }, 100)
+
+    const view = panel('new', 'd1')
+    await flush()
+    expect(inputFor(t('email.compose.subject')).value).toBe('Offline subject')
+    expect(editorText()).toContain('Server moved the body')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    view.unmount()
+  })
+
+  it('opens the conflict dialog and keeps the offline edit when the server changed the same field', async () => {
+    vi.spyOn(api.email, 'getEmail').mockResolvedValue({
+      ...original,
+      id: 'd1',
+      folderId: 'draft',
+      subject: 'Server subject',
+      recipient: 'grace@example.com',
+      cc: null,
+      bcc: null,
+      body: 'Hello there',
+      bodySource: 'Hello there',
+      inReplyTo: null,
+      threadId: null,
+      updatedAt: 200,
+    })
+    saveEmailOfflineDraft('draft:a1:d1', {
+      to: 'grace@example.com',
+      cc: '',
+      bcc: '',
+      subject: 'Offline subject',
+      body: 'Hello there',
+    }, { inReplyTo: null, threadId: null }, {
+      to: 'grace@example.com',
+      cc: '',
+      bcc: '',
+      subject: 'Hello',
+      body: 'Hello there',
+    }, 100)
+
+    const view = panel('new', 'd1')
+    await flush()
+    expect(inputFor(t('email.compose.subject')).value).toBe('Offline subject')
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(t('email.compose.draft_conflict_title'))
     view.unmount()
   })
 
