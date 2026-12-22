@@ -7,10 +7,14 @@ import type { CloudDriveMountInfo } from './lib'
 import { s3RequestUrl } from './storage-urls'
 import { createStorageDriver } from './drivers/factory'
 import { rethrowDriver } from './drivers/errors'
-import { configOf, credentialsOf, joinPath, storageFor, xmlText } from './external-storage'
+import { encodeKey } from './external-encoding'
+import { bucketName, s3AbsoluteClient } from './external-s3'
+import { configOf, credentialsOf, joinPath, storageFor, xmlText } from './external-config'
 import { MAX_DRIVER_ENTRIES, discard, driverMountContext } from './external-support'
 import { resolveExternalWritePath, webdavHeaders, webdavUrl, webdavWriteRequest } from './external-write'
 import type { StorageRow } from './external-support'
+export { base64Url, base64UrlDecode, encodeKey } from './external-encoding'
+export { bucketName, putS3Key, s3AbsoluteClient } from './external-s3'
 export async function listS3Keys(env: Env, storage: StorageRow, prefix: string): Promise<string[]> {
   const config = configOf(storage)
   const target = checkTarget(String(config.endpoint ?? ''))
@@ -58,47 +62,6 @@ export async function copyS3Object(env: Env, db: D1Database, mount: CloudDriveMo
   })
   await discard(response)
   if (!response.ok) throw new ApiError(502, 'clouddrive_mount_unavailable', `S3 copy failed (${response.status})`)
-}
-
-export function bucketName(config: Record<string, unknown>): string {
-  return String(config.bucketName ?? '')
-}
-
-export async function s3AbsoluteClient(
-  env: Env,
-  db: D1Database,
-  mount: CloudDriveMountInfo,
-): Promise<{ aws: AwsClient; config: Record<string, unknown>; endpoint: URL }> {
-  const storage = await storageFor(db, mount.id, mount.storageId)
-  if (!storage || storage.type !== 's3') throw new ApiError(502, 'clouddrive_mount_unavailable', 'The mount configuration is missing')
-  const config = configOf(storage)
-  const target = checkTarget(String(config.endpoint ?? ''))
-  if (!target.url) throw new ApiError(502, 'clouddrive_mount_unavailable', target.error)
-  const credentials = await credentialsOf(env, storage)
-  return {
-    config,
-    endpoint: target.url,
-    aws: new AwsClient({
-      accessKeyId: credentials.accessKeyId ?? '', secretAccessKey: credentials.secretAccessKey ?? '',
-      region: String(config.region ?? 'auto'), service: 's3', retries: 1,
-    }),
-  }
-}
-
-export async function putS3Key(
-  env: Env,
-  db: D1Database,
-  mount: CloudDriveMountInfo,
-  key: string,
-  bytes: Uint8Array,
-  contentType: string,
-): Promise<void> {
-  const { aws, config, endpoint } = await s3AbsoluteClient(env, db, mount)
-  const response = await aws.fetch(s3RequestUrl(endpoint, config, key).toString(), {
-    method: 'PUT', headers: { 'Content-Type': contentType }, body: bytes.slice().buffer,
-  })
-  await discard(response)
-  if (!response.ok) throw new ApiError(502, 'clouddrive_mount_unavailable', `S3 write failed (${response.status})`)
 }
 
 export async function deleteS3Key(env: Env, db: D1Database, mount: CloudDriveMountInfo, key: string): Promise<void> {
@@ -206,20 +169,4 @@ export async function moveExternalPath(
     return
   }
   throw new ApiError(403, 'clouddrive_read_only', 'This storage type does not support moves')
-}
-
-export function encodeKey(key: string): string {
-  return key.split('/').map(encodeURIComponent).join('/')
-}
-
-export function base64Url(bytes: Uint8Array): string {
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-}
-
-export function base64UrlDecode(value: string): Uint8Array {
-  const padded = value.replace(/-/g, '+').replace(/_/g, '/')
-  const binary = atob(padded)
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0))
 }

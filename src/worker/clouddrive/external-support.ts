@@ -1,7 +1,7 @@
 /** External cloud drive shared types, path, and entry helpers. */
 import { type CloudDriveEntry } from '@shared/clouddrive/model'
 import type { CloudDriveMountInfo } from './lib'
-import { base64Url, base64UrlDecode } from './external-mutate'
+import { base64Url, base64UrlDecode } from './external-encoding'
 export function driverMountContext(mount: CloudDriveMountInfo): { id: string; mountPath: string; signExpires?: number } {
   return {
     id: mount.id,
