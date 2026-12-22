@@ -14,6 +14,7 @@ import { t } from '../../lib/i18n'
 import { Button } from '../../components/primitives'
 import { Input, commitOnEnter } from '../../components/form'
 import { Modal } from '../../components/overlay'
+import { useUi } from '../../store/ui'
 import { tagPathOf } from './store'
 
 export function TagPickerDialog({
@@ -33,6 +34,7 @@ export function TagPickerDialog({
   onConfirm: (ids: string[]) => Promise<void> | void
   onCreate?: (name: string) => Promise<ScriptTag>
 }) {
+  const toast = useUi((state) => state.toast)
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(selected))
   const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
@@ -60,6 +62,20 @@ export function TagPickerDialog({
       const tag = await onCreate(name)
       setChosen((current) => new Set([...current, tag.id]))
       setDraft('')
+    } catch (error) {
+      toast({ title: t('scriptshub.toast.tag_create_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const confirmSelection = async () => {
+    setSaving(true)
+    try {
+      await onConfirm([...chosen])
+      onClose()
+    } catch (error) {
+      toast({ title: t('scriptshub.toast.action_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
     } finally {
       setSaving(false)
     }
@@ -77,13 +93,7 @@ export function TagPickerDialog({
           <Button
             variant="primary"
             loading={saving}
-            onClick={() => {
-              setSaving(true)
-              void Promise.resolve(onConfirm([...chosen])).finally(() => {
-                setSaving(false)
-                onClose()
-              })
-            }}
+            onClick={() => void confirmSelection()}
           >
             {t('scriptshub.common.apply')}
           </Button>

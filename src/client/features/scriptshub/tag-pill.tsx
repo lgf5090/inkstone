@@ -88,7 +88,12 @@ export function TagPill({ tag, onFilter }: { tag: ScriptTag; onFilter: (tagId: s
       confirmLabel: t('scriptshub.common.delete'),
       tone: 'danger',
     })
-    if (agreed) await deleteTag(tag.id)
+    if (!agreed) return
+    try {
+      await deleteTag(tag.id)
+    } catch (error) {
+      toast({ title: t('scriptshub.toast.tag_delete_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    }
   }
 
   const items: MenuItem[] = [

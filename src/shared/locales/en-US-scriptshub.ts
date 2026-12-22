@@ -207,6 +207,8 @@ export const EN_US_SCRIPTSHUB = {
   "scriptshub.tag.color_custom_hint": "Or type #rrggbb; a colour too close to the panel is refused",
   "scriptshub.toast.tag_rename_failed": "Could not rename the tag",
   "scriptshub.toast.tag_color_failed": "Could not change the tag colour",
+  "scriptshub.toast.tag_create_failed": "Could not create the tag",
+  "scriptshub.toast.tag_delete_failed": "Could not delete the tag",
   "scriptshub.properties.title": "Snippet properties",
   "scriptshub.properties.files": "Files",
   "scriptshub.properties.lines": "Lines",

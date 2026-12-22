@@ -207,6 +207,8 @@ export const ZH_CN_SCRIPTSHUB = {
   "scriptshub.tag.color_custom_hint": "也可以填 #rrggbb，太接近背景色会被拒绝",
   "scriptshub.toast.tag_rename_failed": "标签重命名失败",
   "scriptshub.toast.tag_color_failed": "标签颜色修改失败",
+  "scriptshub.toast.tag_create_failed": "创建标签失败",
+  "scriptshub.toast.tag_delete_failed": "删除标签失败",
   "scriptshub.properties.title": "片段属性",
   "scriptshub.properties.files": "文件数",
   "scriptshub.properties.lines": "行数",
