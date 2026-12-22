@@ -56,14 +56,9 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
     const sets: string[] = []
     const binds: Array<string | number | null> = []
     const parentId = input.parentId !== undefined ? input.parentId : existing.parent_id
-    if (input.name !== undefined) {
-      const name = cleanFolderName(input.name)
-      if (await this.siblingFolderNamed(parentId, name, id)) {
-        throw ApiError.conflict('A folder with this name already exists here')
-      }
-      sets.push('name = ?')
-      binds.push(name)
-    }
+    const name = input.name !== undefined ? cleanFolderName(input.name) : existing.name
+    // Moving a folder changes which sibling set its name has to be unique in, so the check runs for
+    // every rename and every move, not only when `name` is in the patch.
     if (input.parentId !== undefined) {
       if (parentId === id) throw ApiError.badRequest('A folder cannot sit inside itself')
       if (parentId) {
@@ -71,6 +66,17 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
         const descendants = await this.folderDescendants(id)
         if (descendants.includes(parentId)) throw ApiError.badRequest('A folder cannot move into its own subtree')
       }
+    }
+    if (input.name !== undefined || input.parentId !== undefined) {
+      if (await this.siblingFolderNamed(parentId, name, id)) {
+        throw ApiError.conflict('A folder with this name already exists here')
+      }
+    }
+    if (input.name !== undefined) {
+      sets.push('name = ?')
+      binds.push(name)
+    }
+    if (input.parentId !== undefined) {
       sets.push('parent_id = ?')
       binds.push(parentId)
     }
@@ -161,9 +167,9 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
     await this.db.batch(statements)
   }
 
-  async folderState(id: string): Promise<{ parent_id: string | null; position: number } | null> {
-    return this.db.prepare('SELECT parent_id, position FROM scriptshub_folders WHERE user_id = ? AND id = ?')
-      .bind(this.user, id).first<{ parent_id: string | null; position: number }>()
+  async folderState(id: string): Promise<{ parent_id: string | null; position: number; name: string } | null> {
+    return this.db.prepare('SELECT parent_id, position, name FROM scriptshub_folders WHERE user_id = ? AND id = ?')
+      .bind(this.user, id).first<{ parent_id: string | null; position: number; name: string }>()
   }
 
   async assertFolder(id: string): Promise<void> {
@@ -230,24 +236,27 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
   }
 
   async updateTag(id: string, input: Partial<ScriptTagInput>): Promise<ScriptTag> {
-    const existing = await this.db.prepare('SELECT parent_id FROM scriptshub_tags WHERE user_id = ? AND id = ?')
-      .bind(this.user, id).first<{ parent_id: string | null }>()
+    const existing = await this.db.prepare('SELECT parent_id, name FROM scriptshub_tags WHERE user_id = ? AND id = ?')
+      .bind(this.user, id).first<{ parent_id: string | null; name: string }>()
     if (!existing) throw ApiError.notFound('Tag not found')
     const sets: string[] = []
     const binds: Array<string | number | null> = []
-    if (input.name !== undefined) {
-      const name = cleanTagName(input.name)
-      const parentId = input.parentId !== undefined ? input.parentId : existing.parent_id
-      if (await this.siblingTagNamed(parentId, name, id)) throw ApiError.conflict('A tag with this name already exists here')
-      sets.push('name = ?')
-      binds.push(name)
-    }
+    const parentId = input.parentId !== undefined ? input.parentId : existing.parent_id
+    const name = input.name !== undefined ? cleanTagName(input.name) : existing.name
     if (input.parentId !== undefined) {
-      const parentId = input.parentId
       if (parentId === id) throw ApiError.badRequest('A tag cannot sit inside itself')
       if (parentId) await this.assertTag(parentId)
       const descendants = await this.tagDescendants(id)
       if (parentId && descendants.includes(parentId)) throw ApiError.badRequest('A tag cannot move into its own subtree')
+    }
+    if (input.name !== undefined || input.parentId !== undefined) {
+      if (await this.siblingTagNamed(parentId, name, id)) throw ApiError.conflict('A tag with this name already exists here')
+    }
+    if (input.name !== undefined) {
+      sets.push('name = ?')
+      binds.push(name)
+    }
+    if (input.parentId !== undefined) {
       sets.push('parent_id = ?')
       binds.push(parentId)
     }
@@ -270,12 +279,30 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
     const existing = await this.db.prepare('SELECT parent_id FROM scriptshub_tags WHERE user_id = ? AND id = ?')
       .bind(this.user, id).first<{ parent_id: string | null }>()
     if (!existing) throw ApiError.notFound('Tag not found')
-    await this.db.batch([
-      this.db.prepare('UPDATE scriptshub_tags SET parent_id = ? WHERE user_id = ? AND parent_id = ?')
-        .bind(existing.parent_id, this.user, id),
+    const [{ results: children }, { results: siblings }] = await Promise.all([
+      this.db.prepare('SELECT id, name FROM scriptshub_tags WHERE user_id = ? AND parent_id = ? ORDER BY name COLLATE NOCASE')
+        .bind(this.user, id).all<{ id: string; name: string }>(),
+      this.db.prepare('SELECT name FROM scriptshub_tags WHERE user_id = ? AND parent_id IS ? AND id <> ?')
+        .bind(this.user, existing.parent_id, id).all<{ name: string }>(),
+    ])
+    const usedNames = new Set(siblings.map((entry) => entry.name.toLowerCase()))
+    const now = Date.now()
+    const statements: D1PreparedStatement[] = []
+    for (const child of children) {
+      // Children move up to the deleted tag's parent; a name already used there gets the same
+      // numbered suffix folder deletion uses so the sibling set stays unambiguous.
+      let name = child.name
+      for (let index = 2; usedNames.has(name.toLowerCase()); index++) name = `${child.name} (${index})`
+      usedNames.add(name.toLowerCase())
+      statements.push(this.db.prepare(
+        'UPDATE scriptshub_tags SET parent_id = ?, name = ?, updated_at = ? WHERE user_id = ? AND id = ?',
+      ).bind(existing.parent_id, name, now, this.user, child.id))
+    }
+    statements.push(
       this.db.prepare('DELETE FROM scriptshub_snippet_tags WHERE user_id = ? AND tag_id = ?').bind(this.user, id),
       this.db.prepare('DELETE FROM scriptshub_tags WHERE user_id = ? AND id = ?').bind(this.user, id),
-    ])
+    )
+    await this.db.batch(statements)
   }
 
   async assertTag(id: string): Promise<void> {
