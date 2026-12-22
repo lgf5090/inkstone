@@ -202,6 +202,45 @@ describe('youtube thumbnail media', () => {
   })
 })
 
+describe('youtube comment avatar media', () => {
+  it('proxies an allowlisted avatar and reuses the R2 cache', async () => {
+    const bucket = testR2Bucket()
+    const avatar = 'https://yt3.googleusercontent.com/ytc/avatar=s32'
+    stubFetch((url) => {
+      expect(url.href).toBe(avatar)
+      return imageResponse()
+    })
+    const env = envWith({ FILES: bucket })
+    const path = `/avatar?url=${encodeURIComponent(avatar)}`
+
+    const first = await get(path, env)
+    expect(first.status).toBe(200)
+    expect(calls).toHaveLength(1)
+    const keys = Array.from(bucket.objects.keys())
+    expect(keys).toHaveLength(1)
+    expect(keys[0]).toMatch(/^YouTube\/images\/avatars\/[0-9a-f]{64}\.jpg$/)
+
+    const second = await get(path, env)
+    expect(second.status).toBe(200)
+    expect(calls).toHaveLength(1)
+    expect(new Uint8Array(await second.arrayBuffer())).toEqual(JPEG)
+  })
+
+  it('refuses avatar hosts outside the allowlist before any fetch', async () => {
+    stubFetch(() => imageResponse())
+    const response = await get(`/avatar?url=${encodeURIComponent('https://evil.example/avatar.jpg')}`, envWith())
+    expect(response.status).toBe(400)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('refuses a missing or malformed avatar address', async () => {
+    stubFetch(() => imageResponse())
+    expect((await get('/avatar', envWith())).status).toBe(400)
+    expect((await get('/avatar?url=not-a-url', envWith())).status).toBe(400)
+    expect(calls).toHaveLength(0)
+  })
+})
+
 describe('youtube channel icon media', () => {
   it('reads the saved icon address and caches it under the channel key', async () => {
     const bucket = testR2Bucket()

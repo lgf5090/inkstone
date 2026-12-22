@@ -14,6 +14,8 @@ import { requestClientIp } from '../lib/request'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { ApiError } from '../lib/errors'
 import {
+  avatarCacheKey,
+  avatarSource,
   channelIconKey,
   channelIconSource,
   serveYouTubeImage,
@@ -46,6 +48,12 @@ youtubeMediaRoutes.get('/thumbnail/:id', async (c) => {
   await guardMedia(c)
   const videoId = idParam(c.req.param('id'), 'video')
   return await serveYouTubeImage(c.env, thumbnailKey(videoId), thumbnailSource(videoId, youtubeImageBase(c.env)))
+})
+
+youtubeMediaRoutes.get('/avatar', async (c) => {
+  await guardMedia(c)
+  const source = avatarSource(c.req.query('url'))
+  return await serveYouTubeImage(c.env, await avatarCacheKey(source), source)
 })
 
 youtubeMediaRoutes.get('/channel/:id', async (c) => {

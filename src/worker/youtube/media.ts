@@ -1,11 +1,11 @@
 /**
  * The image cache behind the YouTube rows.
  *
- * A list of fifty rows would otherwise ask Google for fifty pictures on every render. Thumbnails
- * and channel icons are fetched once, validated, and kept in R2 under the fixed `YouTube/` prefix;
- * a deployment without R2 still gets the picture, but with a short-lived cache header and no write.
- * Video thumbnails are public and shared; channel icons are validated against the requesting saved
- * source before a shared cache entry is reused.
+ * A list of fifty rows would otherwise ask Google for fifty pictures on every render. Thumbnails,
+ * channel icons and comment avatars are fetched once, validated, and kept in R2 under the fixed
+ * `YouTube/` prefix; a deployment without R2 still gets the picture, but with a short-lived cache
+ * header and no write. Video thumbnails are public and shared; channel icons are validated against
+ * the requesting saved source before a shared cache entry is reused.
  */
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
@@ -21,6 +21,7 @@ const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif
 
 export const THUMBNAIL_PREFIX = 'YouTube/images/thumbnails/'
 export const CHANNEL_ICON_PREFIX = 'YouTube/icons/channels/'
+export const AVATAR_PREFIX = 'YouTube/images/avatars/'
 export const THUMBNAIL_SOURCE_BASE = 'https://i.ytimg.com/vi'
 export const CHANNEL_ICON_HOSTS = new Set(['yt3.googleusercontent.com', 'yt3.ggpht.com'])
 
@@ -60,6 +61,12 @@ export function channelIconKey(channelId: string): string {
   return `${CHANNEL_ICON_PREFIX}${channelId}.jpg`
 }
 
+export async function avatarCacheKey(source: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source))
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `${AVATAR_PREFIX}${hex}.jpg`
+}
+
 export async function deleteChannelIconCache(env: Env, channelId: string): Promise<void> {
   if (!env.FILES) return
   const key = channelIconKey(channelId)
@@ -82,12 +89,23 @@ export function channelIconSource(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) {
     throw new ApiError(404, 'youtube_not_found', 'The saved channel has no icon')
   }
+  return allowedImageSource(value, 'The saved channel icon address')
+}
+
+export function avatarSource(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new ApiError(400, 'bad_request', 'The avatar address is not valid')
+  }
+  return allowedImageSource(value, 'The avatar address')
+}
+
+function allowedImageSource(value: string, label: string): string {
   let url: URL
   try {
     url = new URL(value)
   }
   catch {
-    throw new ApiError(400, 'bad_request', 'The saved channel icon address is not valid')
+    throw new ApiError(400, 'bad_request', `${label} is not valid`)
   }
   if (
     url.protocol !== 'https:'
@@ -95,7 +113,7 @@ export function channelIconSource(value: unknown): string {
     || Boolean(url.password)
     || !CHANNEL_ICON_HOSTS.has(url.hostname.toLowerCase())
   ) {
-    throw new ApiError(400, 'bad_request', 'The saved channel icon address is not allowed')
+    throw new ApiError(400, 'bad_request', `${label} is not allowed`)
   }
   return url.href
 }

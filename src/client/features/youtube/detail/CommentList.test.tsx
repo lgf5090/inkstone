@@ -7,7 +7,10 @@ import { initI18n, t } from '../../../lib/i18n'
 import { renderElement } from '../../../lib/test-render'
 import { CommentList } from './CommentList'
 
-const api = vi.hoisted(() => ({ fetchComments: vi.fn() }))
+const api = vi.hoisted(() => ({
+  fetchComments: vi.fn(),
+  commentAvatarUrl: (url: string) => `/api/youtube/media/avatar?url=${encodeURIComponent(url)}`,
+}))
 vi.mock('../api', () => api)
 
 function comment(id: string, overrides: Partial<YouTubeComment> = {}): YouTubeComment {
@@ -76,6 +79,17 @@ describe('CommentList', () => {
     expect(rendered.container.textContent).toContain('newest')
     expect(rendered.container.textContent).not.toContain('popular')
     expect(button(rendered.container, t('youtube.sort.date'))?.getAttribute('aria-pressed')).toBe('true')
+    rendered.unmount()
+  })
+
+  it('proxies author avatars through the same-origin media endpoint', async () => {
+    const avatar = 'https://yt3.googleusercontent.com/ytc/avatar=s32'
+    api.fetchComments.mockResolvedValue(page([comment('author', { authorProfileImageUrl: avatar })]))
+    const rendered = renderElement(<CommentList videoId="video-a" commentCount={1} />)
+    await settle()
+
+    const image = rendered.container.querySelector('img')
+    expect(image?.getAttribute('src')).toBe(`/api/youtube/media/avatar?url=${encodeURIComponent(avatar)}`)
     rendered.unmount()
   })
 
