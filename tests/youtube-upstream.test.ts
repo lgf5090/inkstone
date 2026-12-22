@@ -641,6 +641,17 @@ describe('youtube channel lookup', () => {
     expect(calls).toHaveLength(1)
   })
 
+  it('does not fall back to search when a UC id or channel URL misses', async () => {
+    stubFetch(() => json({ items: [] }))
+
+    const raw = await get(`/channels/${CHANNEL_ID}`)
+    expect(raw.status).toBe(404)
+    const address = await get(`/channels/${encodeURIComponent(`https://www.youtube.com/channel/${CHANNEL_ID}`)}`)
+    expect(address.status).toBe(404)
+    expect(calls).toHaveLength(2)
+    expect(calls.every((url) => url.pathname.endsWith('/channels'))).toBe(true)
+  })
+
   it('uses forHandle for an @handle and never searches when the handle misses', async () => {
     stubFetch(() => json({ items: [] }))
 

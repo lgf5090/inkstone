@@ -304,7 +304,7 @@ function decodedSegment(value: string): string {
  * handle it holds, and everything else is a legacy username.
  */
 function parseChannelLookup(input: string): ChannelLookup {
-  if (CHANNEL_ID_PATTERN.test(input)) return { param: 'id', value: input, searchable: true }
+  if (CHANNEL_ID_PATTERN.test(input)) return { param: 'id', value: input, searchable: false }
 
   const handle = HANDLE_PATTERN.exec(input)
   if (handle) return { param: 'forHandle', value: handle[1]!, searchable: false }
@@ -315,7 +315,7 @@ function parseChannelLookup(input: string): ChannelLookup {
   const url = parseYouTubeUrl(input)
   if (url) {
     const byId = CHANNEL_URL_ID_PATTERN.exec(url.pathname)
-    if (byId) return { param: 'id', value: byId[1]!, searchable: true }
+    if (byId) return { param: 'id', value: byId[1]!, searchable: false }
     const byHandle = CHANNEL_URL_HANDLE_PATTERN.exec(url.pathname)
     if (byHandle) return { param: 'forHandle', value: byHandle[1]!, searchable: false }
     const legacy = CHANNEL_URL_USER_PATTERN.exec(url.pathname) ?? CHANNEL_URL_CUSTOM_PATTERN.exec(url.pathname)
