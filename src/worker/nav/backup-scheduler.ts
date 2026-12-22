@@ -39,6 +39,8 @@ function connectionOf(raw: unknown): { url: string; username: string } | null {
 }
 
 export async function runScheduledNavBackups(env: Env, now = Date.now()): Promise<void> {
+  const startedAt = Date.now()
+  let processed = 0
   let afterUserId = ''
   for (;;) {
     const { results } = await env.DB.prepare(
@@ -54,6 +56,7 @@ export async function runScheduledNavBackups(env: Env, now = Date.now()): Promis
       const state = parseNavBackupState(parseJson(row.state))
       if (!isNavBackupDue(state, now)) return
       if (!connectionOf(parseJson(row.webdav))) return
+      processed += 1
       try {
         const result = await performNavBackup(env, row.user_id, { timestamped: true })
         console.log(`[inkstone] Scheduled navigation backup ${row.user_id}: ${result.filename}`)
@@ -67,4 +70,5 @@ export async function runScheduledNavBackups(env: Env, now = Date.now()): Promis
     afterUserId = results[results.length - 1]!.user_id
     if (results.length < USER_PAGE_SIZE) break
   }
+  console.log('[inkstone] Scheduled navigation backups', { processed, durationMs: Date.now() - startedAt })
 }

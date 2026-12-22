@@ -13,6 +13,7 @@ import {
   NavLinkCreateSchema,
   NavLinkPatchSchema,
   NavOrderSchema,
+  NavCategoryOrderBatchSchema,
   NavTrashRestoreSchema,
   NavUnlockSchema,
   NavVisitsSchema,
@@ -252,6 +253,14 @@ navDataRoutes.post('/categories/order', async (c) => {
   const nav = store(c)
   const input = await body(c, zod(NavOrderSchema))
   await nav.reorderCategories(input.parentId ?? null, input.orderedIds, await hiddenFor(c, nav))
+  return c.json({ ok: true })
+})
+
+navDataRoutes.post('/categories/order-batch', async (c) => {
+  const nav = store(c)
+  const input = await body(c, zod(NavCategoryOrderBatchSchema))
+  const hidden = await hiddenFor(c, nav)
+  for (const group of input.groups) await nav.reorderCategories(group.parentId ?? null, group.orderedIds, hidden)
   return c.json({ ok: true })
 })
 
