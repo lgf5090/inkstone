@@ -471,7 +471,7 @@ export function buildMenuItems(
         id: 'new-child',
         label: t('rss.new_subfolder'),
         icon: <FolderPlus size={13} />,
-        disabled: siblings.length > 0 && depthOf(library, group.id) + 1 >= RSS_LIMITS.groupDepthMax,
+        disabled: depthOf(library, group.id) + 1 >= RSS_LIMITS.groupDepthMax,
         onSelect: () => void newFolder(state, group.id),
       },
       {

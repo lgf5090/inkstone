@@ -13,9 +13,10 @@ import { act, createElement } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initI18n, t } from '../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../lib/test-render'
-import { emptyLibrary, newFeed, newGroup } from '@shared/rss/model'
+import { emptyLibrary, newFeed, newGroup, RSS_LIMITS } from '@shared/rss/model'
 import { useRss } from './store'
 import { RssChannelRail } from './RssChannelRail'
+import { buildMenuItems, type RssRailState } from './rss-channel-rail-parts'
 
 const GROUP = newGroup('folder-work', 'Work', 0)
 const FEED = { ...newFeed('feed-example', 'https://example.com/feed.xml', 'Example', 0), groupId: GROUP.id }
@@ -259,6 +260,15 @@ describe('RssChannelRail tree', () => {
 
     press(go, 'ArrowLeft')
     expect(collapsedState()).toBe(true)
+  })
+
+  it('disables new subfolders at the depth ceiling even without siblings', () => {
+    const groups = Array.from({ length: RSS_LIMITS.groupDepthMax }, (_, index) =>
+      newGroup(`g${index}`, `Folder ${index}`, index, index === 0 ? null : `g${index - 1}`))
+    const last = groups.at(-1)!
+    const library = { ...emptyLibrary(), groups, feeds: [] }
+    const items = buildMenuItems({ kind: 'group', id: last.id }, {} as RssRailState, library)
+    expect(items.find(item => item.id === 'new-child')?.disabled).toBe(true)
   })
 
   it('keeps Home and End inside the tree', () => {
