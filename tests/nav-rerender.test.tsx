@@ -77,7 +77,7 @@ beforeEach(() => {
   window.localStorage.clear()
   window.sessionStorage.clear()
   useSession.setState({ user: USER })
-  useUi.setState({ toasts: [], chatDockOpen: false, assistantDockOpen: false })
+  useUi.setState({ toasts: [], assistantDockOpen: false })
   vi.spyOn(navApi, 'aiModels').mockResolvedValue({ models: [], selected: '', available: false, reason: 'no_model' })
   vi.spyOn(navApi, 'listApiTokens').mockResolvedValue({ tokens: [] })
   vi.spyOn(navApi, 'listCollections').mockResolvedValue({ collections: [] })

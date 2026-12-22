@@ -425,7 +425,8 @@ describe('JSON backup import', () => {
     }))
     rendered = renderElement(<ImportExportModal open onClose={vi.fn()} />)
     const checkboxStates = () => [...document.querySelectorAll<HTMLElement>('[role="checkbox"]')].map((node) => node.getAttribute('aria-checked'))
-    const select = document.querySelector<HTMLSelectElement>('select')!
+    const select = document.querySelector('select') as unknown as HTMLSelectElement
+    if (!select) throw new Error('expected a select element')
     const choosePreset = (value: string): void => {
       act(() => {
         select.value = value
