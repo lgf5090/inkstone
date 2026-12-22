@@ -17,8 +17,6 @@ import { createNotesFolderSlice } from './notes-folder-slice';
 export { flushLocalDbWrites } from './notes-cache';
 export { adjustTagCountsForNoteEdit, buildFolderTree, dayWindow, inDayWindow } from './notes-view-utils';
 export type { DayWindow, FolderNode } from './notes-view-utils';
-export { useTodoNoteCount, useNavigationCounts, pickInitialNoteId, useFolderTree, useActiveNote, noteById, useVisibleNotes, findNoteByTitle } from './notes-selectors';
-export type { NoteGroup, NavigationCounts } from './notes-selectors';
 export type { SaveStatus } from './notes-types';
 export { subscribeNoteCreated } from './notes-runtime-state';
 export type { NoteCreatedListener } from './notes-runtime-state';

@@ -40,7 +40,7 @@ import {
 } from '../../lib/markdown/enhance'
 import { registerFenceBodies } from '../../lib/markdown/fence-bodies'
 import { parseWikiTarget, renderMarkdown, sanitizeRenderedHtml } from '../../lib/markdown/renderer'
-import { findNoteByTitle } from '../../store/notes'
+import { findNoteByTitle } from '../../store/notes-selectors'
 import { useUi } from '../../store/ui'
 import { moveMarkdownTabFocus, selectMarkdownTab } from './markdown-tabs'
 import { useLinkHoverHost } from './link-hover-host'

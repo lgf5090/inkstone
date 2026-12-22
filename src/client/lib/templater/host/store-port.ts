@@ -23,7 +23,8 @@
  */
 import type { Folder, Note, NoteTemplate, PatchNoteBody } from '@shared/types'
 import { api, ApiError } from '../../../lib/api'
-import { findNoteByTitle, noteById, useNotes } from '../../../store/notes'
+import { useNotes } from '../../../store/notes'
+import { findNoteByTitle, noteById } from '../../../store/notes-selectors'
 import { useUi } from '../../../store/ui'
 import { useNoteTemplates } from '../../../store/note-templates'
 import { syncTitleIntoFrontMatter } from '../../../store/new-note'

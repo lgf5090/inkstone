@@ -47,7 +47,8 @@ vi.mock('../lib/api', async () => {
   const actual = await vi.importActual<any>('../lib/api')
   return { ...actual, api: { ...actual.api, notes: { get: mocks.get, patch: mocks.patch, create: mocks.create, merge: mocks.merge, linkMention: mocks.linkMention, emptyTrash: mocks.emptyTrash } } }
 })
-import { findNoteByTitle, flushLocalDbWrites, useNotes } from './notes'
+import { flushLocalDbWrites, useNotes } from './notes'
+import { findNoteByTitle } from './notes-selectors'
 import { api } from '../lib/api'
 import { getInboxFolderId, setInboxFolderId } from '../lib/folder-prefs'
 import { ApiError } from '../lib/api'

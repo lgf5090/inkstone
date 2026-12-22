@@ -3,7 +3,7 @@ import type { EditorView } from '@codemirror/view';
 import type { EditorSettings } from '@shared/types';
 import { t } from '../lib/i18n';
 import { isImageTarget, isWikiSafeTarget, wikiLink } from '../features/links/link-syntax';
-import { noteById } from '../store/notes';
+import { noteById } from '../store/notes-selectors';
 import { useSession } from '../store/session';
 import { useUi } from '../store/ui';
 

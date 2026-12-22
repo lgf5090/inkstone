@@ -17,7 +17,8 @@ import { Menu, Tooltip, confirm, type MenuItem } from '../../components/overlay'
 import { Empty, NoteListSkeleton } from '../../components/feedback';
 import { useUi } from '../../store/ui';
 import { useQuickAdd } from '../../store/quickadd';
-import { createContextualNote, useNotes, useVisibleNotes } from '../../store/notes';
+import { createContextualNote, useNotes } from '../../store/notes';
+import { useVisibleNotes } from '../../store/notes-selectors';
 import { useNoteLocks } from '../../store/note-locks';
 import { folderPathLabel } from '../../lib/folders';
 import { isVirtualFolderId, virtualFolderLabel } from '../../lib/calendar-tree';

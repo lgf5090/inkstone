@@ -1,7 +1,7 @@
 import { CaseUpper, CheckSquare, Copy, ExternalLink, FileText, Heading, Images, List, Maximize2, Network, Pencil, Plus, Sigma, SquarePen, Trash2 } from 'lucide-react'
 import { submenuFor, type MenuItem } from '../../../components/overlay'
 import { t } from '../../../lib/i18n'
-import { findNoteByTitle } from '../../../store/notes'
+import { findNoteByTitle } from '../../../store/notes-selectors'
 import { formatMenuItems } from '../../../editor/editorMenus'
 import { editLinkFromMenu } from '../../links/use-link-editor'
 import { buildNoteTaskMenuItem } from '../../chat/note-task-link'

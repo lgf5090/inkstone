@@ -11,7 +11,8 @@ import { getInboxFolderId, loadFolderPrefs, saveFolderPrefs, setInboxFolderId } 
 import { EMOJI_ICON_ENTRIES } from '../../lib/emoji-catalog-data';
 import { loadCalendarPrefs, saveCalendarPrefs } from '../../lib/calendar-prefs';
 import { NOTE_DRAG_TYPE } from '../../lib/note-drag';
-import { useNotes, useVisibleNotes } from '../../store/notes';
+import { useNotes } from '../../store/notes';
+import { useVisibleNotes } from '../../store/notes-selectors';
 import { useBlogNoteStatus } from '../blog/status';
 import { useSession } from '../../store/session';
 import { useUi } from '../../store/ui';

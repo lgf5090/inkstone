@@ -13,7 +13,8 @@
  */
 import { LIMITS } from '@shared/constants'
 import type { RssEntry, RssFeed, RssLibrary } from '@shared/rss/model'
-import { findNoteByTitle, useNotes } from '../../store/notes'
+import { useNotes } from '../../store/notes'
+import { findNoteByTitle } from '../../store/notes-selectors'
 import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
 import { navigateToPath } from '../../lib/app-history'

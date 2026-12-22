@@ -52,7 +52,8 @@ import {
     type MindmapDocumentPalette,
     type MindmapNodeMenuItem,
 } from '../../lib/markdown/mindmap';
-import { findNoteByTitle, useNotes } from '../../store/notes';
+import { useNotes } from '../../store/notes';
+import { findNoteByTitle } from '../../store/notes-selectors';
 import { useUi, type WorkspacePane } from '../../store/ui';
 import { WikiLinkHoverCard } from '../preview/wiki-link-hover-card';
 import { useLinkHoverHost } from '../preview/link-hover-host';
