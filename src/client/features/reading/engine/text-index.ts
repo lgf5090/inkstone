@@ -77,15 +77,3 @@ export function pointForOffset(index: TextIndex, offset: number): TextPoint | nu
   return { node, offset: Math.min(within, (node.nodeValue ?? '').length) }
 }
 
-export function sliceText(index: TextIndex, from: number, to: number): string {
-  return index.text.slice(Math.max(0, from), Math.max(0, to))
-}
-
-/** The element a point sits in, which is what a page turn has to scroll to. */
-export function elementForOffset(index: TextIndex, offset: number): Element | null {
-  const point = pointForOffset(index, offset)
-  if (!point) return null
-  const parent = point.node.parentElement
-  if (!parent) return null
-  return parent.closest('[id]') ?? parent
-}

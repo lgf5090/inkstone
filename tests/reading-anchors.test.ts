@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { buildTextIndex, offsetForPoint, pointForOffset, sliceText, elementForOffset } from '../src/client/features/reading/engine/text-index'
+import { buildTextIndex, offsetForPoint, pointForOffset } from '../src/client/features/reading/engine/text-index'
 import { anchorFrom, paintHighlights, resolveAnchor } from '../src/client/features/reading/engine/highlight-anchor'
 import type { Highlight } from '../src/client/features/reading/engine/../types'
 
@@ -62,13 +62,7 @@ describe('buildTextIndex', () => {
     expect(offsetForPoint(index, document.createElement('i'), 0)).toBe(-1)
   })
 
-  it('finds the nearest identified element for a jump target', () => {
-    const root = chapter('<p>one</p><h2 id="scene">two</h2><p>three</p>')
-    const index = buildTextIndex(root)
-    expect(elementForOffset(index, 1)?.tagName).toBe('P')
-    expect(elementForOffset(index, 4)?.id).toBe('scene')
   })
-})
 
 describe('resolveAnchor', () => {
   it('trusts the offsets when the words still agree', () => {
@@ -84,7 +78,7 @@ describe('resolveAnchor', () => {
     const reissued = buildTextIndex(chapter('<p>新版前言更长一些。这里是一句被划线的话。</p>'))
     const resolved = resolveAnchor(reissued, highlight({ start: 5, end: 14, ...made }))
     expect(resolved.state).toBe('drifted')
-    expect(sliceText(reissued, resolved.start, resolved.end)).toBe(made.quote)
+    expect(reissued.text.slice(resolved.start, resolved.end)).toBe(made.quote)
   })
 
   it('prefers the candidate whose neighbours match', () => {
