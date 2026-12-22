@@ -1,5 +1,5 @@
 /** Mailbox rows, write inputs, filters and restore contracts. */
-import type { EmailFolderPatch, EmailMailboxStats, EmailTagPatch } from '@shared/email/model'
+import type { EmailFolderPatch, EmailMailboxStats, EmailMatchResult, EmailTagPatch } from '@shared/email/model'
 import { type EmailFilterAction, type EmailFilterCondition, type EmailFilterMatchMode } from '@shared/email/rules'
 export interface EmailData {
   id: string

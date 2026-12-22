@@ -1,7 +1,7 @@
 import type { StoreApi } from 'zustand'
 import { emailStore } from './email-store-ref'
 /** 邮箱状态存储的共享类型、初始状态、请求序列、轮询与变更辅助。 */
-import type { EmailAccount, EmailAccountSettings, EmailBatchAction, EmailConfig, EmailFolder, EmailMailboxStats, EmailMessage, EmailScheduledSend, EmailSummary, EmailTag } from '@shared/email/model'
+import type { EmailAccount, EmailAccountSettings, EmailBatchAction, EmailConfig, EmailFolder, EmailMailboxStats, EmailMatchResult, EmailMessage, EmailScheduledSend, EmailSummary, EmailTag } from '@shared/email/model'
 import type { EmailSavedSearch } from '@shared/email/searches'
 import type { EmailContact, EmailGroupWithMembers } from '@shared/email/contacts'
 export type EmailLoadStatus = 'idle' | 'loading' | 'ready' | 'error'
@@ -178,11 +178,7 @@ export interface EmailState {
   batchEmails: (accountId: string, action: EmailBatchAction, folderId?: string, ids?: readonly string[]) => Promise<boolean>
   tagEmails: (accountId: string, ids: readonly string[], tagId: string) => Promise<boolean>
   setEmailsImportant: (accountId: string, ids: readonly string[], important: boolean) => Promise<boolean>
-  collectMatchingIds: (
-    accountId: string,
-    target: { folderId?: string | null; query?: string },
-    limit: number,
-  ) => Promise<{ ids: string[]; capped: boolean }>
+  collectMatchingIds: (accountId: string, limit: number) => Promise<EmailMatchResult>
   markThreadRead: (accountId: string, message: EmailMessage) => Promise<boolean>
   setRead: (accountId: string, messageId: string, read: boolean) => Promise<boolean>
   toggleStar: (accountId: string, messageId: string) => Promise<boolean>

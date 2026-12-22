@@ -5,7 +5,7 @@ import { getLocale, t } from './i18n'
 import { CLIENT_HEADER } from '@shared/constants'
 import type { EmailContact, EmailContactInput, EmailContactPatch, EmailGroup, EmailGroupInput, EmailGroupPatch, EmailGroupWithMembers } from '@shared/email/contacts'
 import type { EmailDeploymentPatch, EmailDeploymentSettings } from '@shared/email/deployment'
-import type { EmailAccount, EmailBatchInput, EmailBatchResult, EmailConfig, EmailDraftInput, EmailFolder, EmailListResponse, EmailMailboxStats, EmailMessage, EmailMessageTagInput, EmailScheduledSend, EmailScheduledSendInput, EmailSendInput, EmailSendResult, EmailSnoozeResult, EmailTag, EmailTagInput, EmailTagPatch } from '@shared/email/model'
+import type { EmailAccount, EmailBatchInput, EmailBatchResult, EmailConfig, EmailDraftInput, EmailFolder, EmailListResponse, EmailMailboxStats, EmailMatchInput, EmailMatchResult, EmailMessage, EmailMessageTagInput, EmailScheduledSend, EmailScheduledSendInput, EmailSendInput, EmailSendResult, EmailSnoozeResult, EmailTag, EmailTagInput, EmailTagPatch } from '@shared/email/model'
 import type { EmailBlockSenderResult, EmailBlockedSender, EmailFilter, EmailFilterInput, EmailFilterPatch } from '@shared/email/rules'
 import type { EmailSavedSearch, EmailSavedSearchInput, EmailSavedSearchPatch } from '@shared/email/searches'
 import type { EmailTemplate, EmailTemplateInput, EmailTemplatePatch } from '@shared/email/templates'
@@ -130,6 +130,8 @@ export const emailApi = {
       }),
     batchEmails: (id: string, input: EmailBatchInput) =>
       request<EmailBatchResult>(`/api/email/accounts/${id}/emails/batch`, { method: 'POST', body: input }),
+    matchEmails: (id: string, input: EmailMatchInput) =>
+      request<EmailMatchResult>(`/api/email/accounts/${id}/emails/match`, { method: 'POST', body: input }),
     deleteEmail: (id: string, messageId: string, permanent = false) =>
       request<void>(`/api/email/accounts/${id}/emails/${messageId}${permanent ? '?permanent=true' : ''}`, { method: 'DELETE' }),
     moveEmail: (id: string, messageId: string, folderId: string) =>

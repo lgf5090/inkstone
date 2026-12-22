@@ -1,7 +1,7 @@
 /** 邮件文件夹、标签、列表与消息操作路由注册。 */
 import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
-import { EMAIL_BATCH_MAX_MESSAGES, EmailBatchResult, EmailListResponse, EmailMailboxStats, EmailSnoozeResult } from '@shared/email/model'
+import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_MATCH_MAX_MESSAGES, EmailBatchResult, EmailListResponse, EmailMailboxStats, EmailMatchResult, EmailSnoozeResult } from '@shared/email/model'
 import { emailFolderDepthAllowed, emailFolderNameTaken, emailFolderSubtreeHeight, emailFolderWouldCycle } from '@shared/email/folders'
 import { emailUnsubscribeAction } from '@shared/email/unsubscribe'
 import { ApiError } from '../lib/errors'
@@ -10,6 +10,7 @@ import { JSON_BODY_LIMITS, readJson } from '../lib/request'
 import { deleteEmailAttachmentsForMessages, loadEmailAttachments, sumEmailAttachmentBytes } from '../email/attachments'
 import { FolderPatch, TagPatch, TagRow } from '../email/mailbox-store'
 import { emailMailbox } from '../email/mailbox-stub'
+import { folderMatchOptions, readEmailMatchScope, searchMatchOptions } from '../email/match-options'
 import { UNSUBSCRIBE_MAX_RESPONSE_BYTES, UNSUBSCRIBE_TIMEOUT_MS, booleanQuery, dateQuery, folderNotFound, folderRefs, followUpAt, matchFolder, messageAttachments, messageIdParam, messageNotFound, pageParams, parseHeaders, publicRemoteHttpsUrl, rawMimeResponse, readBatchAction, readCapped, readColor, readFolderName, readSortOrder, readTagPath, removeRawMimes, requireAccount, resolveFolder, snoozeUntil, tagIdParam, tagNotFound, tagQuery, toFolder, toMessage, toSummary, toTag, SummaryRow } from './email-support'
 
 /** 邮件文件夹、标签、列表与消息操作路由注册。 */
@@ -394,6 +395,26 @@ emailRoutes.post('/accounts/:id/emails/:messageId/move', async (c) => {
   const moved = folder.id === 'trash' ? (await mailbox.trashEmail(id)) !== null : await mailbox.moveEmail(id, folder.id)
   if (!moved) throw messageNotFound()
   return c.body(null, 204)
+})
+
+emailRoutes.post('/accounts/:id/emails/match', async (c) => {
+  const row = await requireAccount(c, c.req.param('id') ?? '')
+  const body = await readJson<{ scope?: unknown; limit?: unknown }>(c, JSON_BODY_LIMITS.small)
+  const scope = readEmailMatchScope(body.scope)
+  let limit = EMAIL_MATCH_MAX_MESSAGES
+  if (body.limit !== undefined) {
+    if (typeof body.limit !== 'number' || !Number.isInteger(body.limit) || body.limit < 1 || body.limit > EMAIL_MATCH_MAX_MESSAGES) {
+      throw ApiError.badRequest(`The selection limit must be between 1 and ${EMAIL_MATCH_MAX_MESSAGES}`)
+    }
+    limit = body.limit
+  }
+  const mailbox = emailMailbox(c.env, row.id)
+  if (scope.mode === 'search') {
+    return c.json(mailbox.findMatchingSearchIds(searchMatchOptions(scope), limit) satisfies EmailMatchResult)
+  }
+  const folder = await resolveFolder(mailbox, scope.folderId ?? '')
+  const { options, grouped } = folderMatchOptions(scope, folder.id)
+  return c.json(mailbox.findMatchingListIds(options, grouped, limit) satisfies EmailMatchResult)
 })
 
 emailRoutes.post('/accounts/:id/emails/batch', async (c) => {

@@ -61,6 +61,10 @@ export function fakeEmailMailboxNamespace(store: MailboxStore): DurableObjectNam
     countEmails: (options = {}) => store.countEmails(options),
     getThreadedEmails: (options = {}) => store.getThreadedEmails(options),
     countThreadedEmails: (folder: string) => store.countThreadedEmails(folder),
+    findMatchingListIds: (options: Parameters<MailboxStore['findMatchingListIds']>[0], grouped: boolean, limit: number) =>
+      store.findMatchingListIds(options, grouped, limit),
+    findMatchingSearchIds: (options: Parameters<MailboxStore['findMatchingSearchIds']>[0], limit: number) =>
+      store.findMatchingSearchIds(options, limit),
     getEmail: (id: string) => store.getEmail(id),
     getThreadEmails: (threadId: string) => store.getThreadEmails(threadId),
     hasThread: (threadId: string) => store.hasThread(threadId),

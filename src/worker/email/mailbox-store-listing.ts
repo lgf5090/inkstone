@@ -1,6 +1,6 @@
 
 import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_FOLLOW_UP_MAX_MS, EMAIL_FOLLOW_UP_WAKE_BATCH, EMAIL_PAGE_SIZE, EMAIL_MAX_PAGE_SIZE, EMAIL_SNOOZE_MAX_MS, EMAIL_SNOOZE_WAKE_BATCH, EMAIL_THREAD_MAX_MESSAGES } from '@shared/email/model'
-import type { EmailBatchAction } from '@shared/email/model'
+import type { EmailBatchAction, EmailMatchResult } from '@shared/email/model'
 import { chunkIds, pushFlagFilters, pushSnoozeFilter } from './mailbox-store-helpers'
 import { EMAIL_LIST_COLUMNS, NORMALIZED_SUBJECT_SQL, SORT_COLUMNS } from './mailbox-store-types'
 import type { EmailRow, ListOptions } from './mailbox-store-types'
@@ -174,6 +174,48 @@ export abstract class MailboxStoreListing extends MailboxStoreFolders {
       offset,
       Date.now(),
     )
+  }
+
+  findMatchingListIds(options: ListOptions, grouped: boolean, limit: number): EmailMatchResult {
+    return this.collectMatchingIds(
+      limit,
+      grouped ? this.countThreadedEmails(options.folder ?? '') : this.countEmails(options),
+      (page, pageSize) => (grouped
+        ? this.getThreadedEmails({ ...options, page, limit: pageSize })
+        : this.getEmails({ ...options, page, limit: pageSize }))
+        .map((entry) => String(entry.id)),
+    )
+  }
+
+  findMatchingSearchIds(options: SearchOptions, limit: number): EmailMatchResult {
+    return this.collectMatchingIds(
+      limit,
+      this.countSearchResults(options),
+      (page, pageSize) => this.searchEmails({ ...options, page, limit: pageSize }).map((entry) => entry.id),
+    )
+  }
+
+  private collectMatchingIds(
+    limit: number,
+    totalCount: number,
+    pageIds: (page: number, pageSize: number) => string[],
+  ): EmailMatchResult {
+    const cap = Math.max(1, Math.min(Math.trunc(limit), EMAIL_MAX_PAGE_SIZE * 10))
+    const ids: string[] = []
+    for (let page = 1; ids.length < cap; page += 1) {
+      const rows = pageIds(page, EMAIL_MAX_PAGE_SIZE)
+      const before = ids.length
+      for (const id of rows) {
+        if (!ids.includes(id)) ids.push(id)
+      }
+      if (rows.length < EMAIL_MAX_PAGE_SIZE || ids.length === before) break
+      if (ids.length >= totalCount) break
+    }
+    return {
+      ids: ids.slice(0, cap),
+      totalCount,
+      capped: totalCount > cap || ids.length > cap,
+    }
   }
 
   countThreadedEmails(folder: string): number {

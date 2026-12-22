@@ -4,7 +4,7 @@ import { unzipSync } from 'fflate'
 import { Hono } from 'hono'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EMAIL_ATTACHMENT_TOTAL_MAX_BYTES, EMAIL_BODY_MAX_BYTES, EMAIL_FOLLOW_UP_MAX_MS, EMAIL_LEGACY_SIGNATURE_ID, EMAIL_SIGNATURES_MAX, EMAIL_SIGNATURE_NAME_MAX_CHARS, EMAIL_SIGNATURE_TEXT_MAX_CHARS, EMAIL_SNOOZE_MAX_MS, EMAIL_SUBJECT_MAX_CHARS, EMAIL_THREAD_MAX_MESSAGES, EMAIL_TRASH_RETENTION_MAX_DAYS, EMAIL_TRASH_RETENTION_MIN_DAYS, EMAIL_UNDO_SECONDS_MAX, EMAIL_VACATION_BODY_MAX_CHARS, EMAIL_VACATION_SUBJECT_MAX_CHARS } from '../../src/shared/email/model'
-import type { EmailAccount, EmailFolder, EmailListResponse, EmailMailboxStats, EmailMessage, EmailTag } from '../../src/shared/email/model'
+import type { EmailAccount, EmailFolder, EmailListResponse, EmailMailboxStats, EmailMatchResult, EmailMessage, EmailTag } from '../../src/shared/email/model'
 import type { EmailFilter } from '../../src/shared/email/rules'
 import { SCHEMA_STATEMENTS } from '../../src/worker/db/schema'
 import { CredentialVault } from '../../src/worker/durable/credential-vault'
@@ -1292,6 +1292,85 @@ describe('email batch actions', () => {
     expect(response.status).toBe(404)
     expect((await errorOf(response)).code).toBe('email_account_not_found')
     expect(store.getEmail(messageId)?.read).toBe(0)
+  })
+})
+
+describe('email selection matching', () => {
+  it('resolves folder selections with the same filters and thread rules as the visible list', async () => {
+    const unreadFocused = newId()
+    const readFocused = newId()
+    const unreadOther = newId()
+    const threadFirst = newId()
+    const threadSecond = newId()
+    seedMessage(unreadFocused, { subject: 'Alpha', read: false, focused: true, date: 4_000 })
+    seedMessage(readFocused, { subject: 'Beta', read: true, focused: true, date: 3_000 })
+    seedMessage(unreadOther, { subject: 'Gamma', read: false, focused: false, date: 2_000 })
+    seedMessage(threadFirst, { subject: 'Delta', read: true, focused: true, threadId: 'conversation-a', date: 1_000 })
+    seedMessage(threadSecond, { subject: 'Delta', read: true, focused: true, threadId: 'conversation-a', date: 1_500 })
+
+    const unread = await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'folder', folderId: 'inbox', readFilter: 'unread', focusFilter: 'all', threaded: true },
+    })
+    expect(unread.status).toBe(200)
+    const unreadResult = await json<EmailMatchResult>(unread)
+    expect(new Set(unreadResult.ids)).toEqual(new Set([unreadFocused, unreadOther]))
+    expect(unreadResult.totalCount).toBe(2)
+    expect(unreadResult.capped).toBe(false)
+
+    const focused = await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'folder', folderId: 'inbox', readFilter: 'read', focusFilter: 'focused', threaded: false },
+    })
+    const focusedResult = await json<EmailMatchResult>(focused)
+    expect(new Set(focusedResult.ids)).toEqual(new Set([readFocused, threadFirst, threadSecond]))
+
+    const threaded = await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'folder', folderId: 'inbox', readFilter: 'all', focusFilter: 'all', threaded: true },
+    })
+    const threadedResult = await json<EmailMatchResult>(threaded)
+    expect(threadedResult.ids).toHaveLength(4)
+    expect(new Set(threadedResult.ids)).toEqual(new Set([unreadFocused, readFocused, unreadOther, threadSecond]))
+    expect(threadedResult.totalCount).toBe(4)
+
+    const capped = await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'folder', folderId: 'inbox', readFilter: 'all', focusFilter: 'all', threaded: false },
+      limit: 2,
+    })
+    const cappedResult = await json<EmailMatchResult>(capped)
+    expect(cappedResult.ids).toHaveLength(2)
+    expect(cappedResult.totalCount).toBe(5)
+    expect(cappedResult.capped).toBe(true)
+  })
+
+  it('resolves search scopes and validates the selection request', async () => {
+    const invoice = newId()
+    const other = newId()
+    const readInvoice = newId()
+    seedMessage(invoice, { subject: 'Invoice March', read: false, date: 2_000 })
+    seedMessage(other, { subject: 'Lunch plans', read: false, date: 1_000 })
+    seedMessage(readInvoice, { subject: 'Invoice Paid', read: true, date: 3_000 })
+
+    const matched = await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'search', query: 'Invoice is:unread' },
+    })
+    expect(matched.status).toBe(200)
+    expect(await json<EmailMatchResult>(matched)).toEqual({
+      ids: [invoice],
+      totalCount: 1,
+      capped: false,
+    })
+
+    expect((await call('POST', `/accounts/${accountId}/emails/match`, { scope: { mode: 'search', query: 42 } })).status).toBe(400)
+    expect((await call('POST', `/accounts/${accountId}/emails/match`, { scope: { mode: 'folder' } })).status).toBe(400)
+    expect((await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'folder', folderId: 'inbox', readFilter: 'spam' },
+    })).status).toBe(400)
+    expect((await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'folder', folderId: 'missing' },
+    })).status).toBe(404)
+    expect((await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'folder', folderId: 'inbox' },
+      limit: 0,
+    })).status).toBe(400)
   })
 })
 

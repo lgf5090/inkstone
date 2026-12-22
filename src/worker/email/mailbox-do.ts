@@ -88,6 +88,12 @@ export class EmailMailbox extends DurableObject<Env> {
   countEmails(options: ListOptions = {}) { return this.store.countEmails(options) }
   getThreadedEmails(options: ListOptions = {}) { return this.store.getThreadedEmails(options) }
   countThreadedEmails(folder: string) { return this.store.countThreadedEmails(folder) }
+  findMatchingListIds(options: ListOptions, grouped: boolean, limit: number) {
+    return this.store.findMatchingListIds(options, grouped, limit)
+  }
+  findMatchingSearchIds(options: SearchOptions, limit: number) {
+    return this.store.findMatchingSearchIds(options, limit)
+  }
   getEmail(id: string) { return this.store.getEmail(id) }
   getThreadEmails(threadId: string) { return this.store.getThreadEmails(threadId) }
   hasThread(threadId: string) { return this.store.hasThread(threadId) }

@@ -1,5 +1,5 @@
 
-import type { EmailBatchAction } from '@shared/email/model'
+import type { EmailBatchAction, EmailMatchResult } from '@shared/email/model'
 import { type EmailFolderLike } from '@shared/email/folders'
 import { type EmailFilterInput, type EmailFilterPatch } from '@shared/email/rules'
 import { type EmailSavedSearchInput, type EmailSavedSearchPatch } from '@shared/email/searches'
@@ -34,6 +34,8 @@ export abstract class MailboxStoreBase {
   abstract countEmails(options?: ListOptions): number;
   abstract getThreadedEmails(options?: ListOptions): Record<string, unknown>[];
   abstract countThreadedEmails(folder: string): number;
+  abstract findMatchingListIds(options: ListOptions, grouped: boolean, limit: number): EmailMatchResult;
+  abstract findMatchingSearchIds(options: SearchOptions, limit: number): EmailMatchResult;
   abstract getEmail(id: string): EmailRow | null;
   abstract getThreadEmails(threadId: string, limit?: number): EmailRow[];
   abstract hasThread(threadId: string): boolean;

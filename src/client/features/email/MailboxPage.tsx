@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EmailAccount, EmailSummary, EmailTag } from '@shared/email/model'
-import { normalizeEmailInbox } from '@shared/email/model'
+import { EMAIL_MATCH_MAX_MESSAGES, normalizeEmailInbox } from '@shared/email/model'
 import type { EmailContact } from '@shared/email/contacts'
 import { MAX_EMAIL_CONTEXT_SNIPPET, type EmailAssistantContext } from '@shared/email/assistant-context'
 import { parseEmailSearchQuery } from '@shared/email/search'
@@ -57,9 +57,6 @@ const EMAIL_WRITE_TOOLS = new Set([
   'email_update_settings',
   'email_delete',
 ])
-
-/** The ceiling a cross-page selection may reach, so one "select all" cannot fan out unbounded. */
-const CROSS_PAGE_SELECT_MAX = 500
 
 export function MailboxPage({ address, account, panel = null }: { address: MailboxAddress; account: EmailAccount; panel?: EmailWorkspacePanel | null }) {
   const breakpoint = useBreakpoint()
@@ -396,11 +393,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   const selectAllMatching = async (): Promise<void> => {
     let result: { ids: string[]; capped: boolean }
     try {
-      result = await collectMatchingIds(
-        account.id,
-        searchMode ? { query } : { folderId },
-        CROSS_PAGE_SELECT_MAX,
-      )
+      result = await collectMatchingIds(account.id, EMAIL_MATCH_MAX_MESSAGES)
     } catch (error) {
       reportEmailFailure(error)
       return
@@ -408,7 +401,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     selectAll(result.ids, true)
     if (result.capped) {
       useUi.getState().toast({
-        title: t('email.list.select_all_capped', { count: CROSS_PAGE_SELECT_MAX }),
+        title: t('email.list.select_all_capped', { count: EMAIL_MATCH_MAX_MESSAGES }),
         tone: 'danger',
       })
     }

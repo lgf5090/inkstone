@@ -134,6 +134,9 @@ loadList: async (accountId, folderId, page = 1, options) => {
     if (state.folderId) await get().loadList(state.accountId, state.folderId, page)
   },
 
-  setFocusFilter: (filter) => set({ focusFilter: filter }),
+  setFocusFilter: (filter) => set((state) => ({
+    focusFilter: filter,
+    ...(filter === state.focusFilter ? {} : { selectedIds: new Set<string>(), selectionAnchorId: null }),
+  })),
   }
 }

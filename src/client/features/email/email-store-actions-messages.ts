@@ -1,7 +1,7 @@
 
 import type { EmailSummary } from '@shared/email/model'
-import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_MAX_PAGE_SIZE, normalizeEmailInbox } from '@shared/email/model'
-import { emailSearchParams, parseEmailSearchQuery } from '@shared/email/search'
+import { EMAIL_BATCH_MAX_MESSAGES, normalizeEmailInbox } from '@shared/email/model'
+import { parseEmailSearchQuery } from '@shared/email/search'
 import { api } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { emailErrorText } from './errors'
@@ -166,25 +166,21 @@ openMessage: async (accountId, messageId) => {
     }
   },
 
-  collectMatchingIds: async (accountId, target, limit) => {
-    const collected: string[] = []
-    for (let current = 1; collected.length < limit; current += 1) {
-      const result = target.query !== undefined
-        ? await api.email.search(accountId, {
-            ...emailSearchParams(parseEmailSearchQuery(target.query)),
-            page: current,
-            limit: EMAIL_MAX_PAGE_SIZE,
-          })
-        : await api.email.listEmails(accountId, {
-            folder: target.folderId ?? 'inbox',
-            page: current,
-            limit: EMAIL_MAX_PAGE_SIZE,
-            threaded: 'false',
-          })
-      collected.push(...result.emails.map((entry) => entry.id))
-      if (result.emails.length < EMAIL_MAX_PAGE_SIZE || collected.length >= result.totalCount) break
+  collectMatchingIds: async (accountId, limit) => {
+    const state = get()
+    if (state.accountId !== accountId) {
+      throw new Error('The selection changed while resolving matching messages')
     }
-    return { ids: [...new Set(collected)].slice(0, limit), capped: collected.length > limit }
+    const scope = state.listMode === 'search'
+      ? { mode: 'search' as const, query: state.searchQuery }
+      : {
+          mode: 'folder' as const,
+          folderId: state.folderId ?? 'inbox',
+          readFilter: state.readFilter,
+          focusFilter: state.focusFilter,
+          threaded: normalizeEmailInbox(state.accounts.find((entry) => entry.id === accountId)?.settings).threadView,
+        }
+    return api.email.matchEmails(accountId, { scope, limit })
   },
 
   markThreadRead: async (accountId, message) => {

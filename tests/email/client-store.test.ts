@@ -349,6 +349,56 @@ describe('the mailbox store', () => {
     expect(useEmailStore.getState().messages.every((row) => row.read)).toBe(true)
   })
 
+  it('resolves a cross-page selection with the active list filters', async () => {
+    const account: EmailAccount = {
+      id: 'a1',
+      address: 'owner@example.com',
+      displayName: 'Owner',
+      settings: { inbox: { threadView: true, readOnOpen: 'thread', undoSeconds: 9, trashRetentionDays: 30, shortcuts: true } },
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }
+    useEmailStore.setState({
+      accountId: 'a1',
+      accounts: [account],
+      listMode: 'folder',
+      folderId: 'inbox',
+      searchQuery: '',
+      readFilter: 'unread',
+      focusFilter: 'focused',
+      selectedIds: new Set(['m1']),
+      selectionAnchorId: 'm1',
+    })
+    const match = vi.spyOn(api.email, 'matchEmails').mockResolvedValue({ ids: ['m2', 'm3'], totalCount: 4, capped: true })
+    await expect(useEmailStore.getState().collectMatchingIds('a1', 500)).resolves.toEqual({ ids: ['m2', 'm3'], totalCount: 4, capped: true })
+    expect(match).toHaveBeenCalledWith('a1', {
+      scope: {
+        mode: 'folder',
+        folderId: 'inbox',
+        readFilter: 'unread',
+        focusFilter: 'focused',
+        threaded: true,
+      },
+      limit: 500,
+    })
+
+    useEmailStore.setState({ listMode: 'search', searchQuery: 'Invoice is:unread' })
+    await useEmailStore.getState().collectMatchingIds('a1', 100)
+    expect(match).toHaveBeenLastCalledWith('a1', {
+      scope: { mode: 'search', query: 'Invoice is:unread' },
+      limit: 100,
+    })
+  })
+
+  it('clears the batch selection when the visible filters change', () => {
+    useEmailStore.setState({ selectedIds: new Set(['m1']), selectionAnchorId: 'm1', readFilter: 'all', focusFilter: 'all' })
+    useEmailStore.getState().setReadFilter('unread')
+    expect(useEmailStore.getState().selectedIds.size).toBe(0)
+    useEmailStore.setState({ selectedIds: new Set(['m2']), selectionAnchorId: 'm2' })
+    useEmailStore.getState().setFocusFilter('focused')
+    expect(useEmailStore.getState().selectedIds.size).toBe(0)
+  })
+
   it('keeps the batch selection and reports a failed batch action', async () => {
     const rows = [message({ id: 'm1' })]
     useEmailStore.setState({

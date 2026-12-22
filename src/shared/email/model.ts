@@ -23,6 +23,7 @@ export const EMAIL_THREAD_MAX_MESSAGES = 50
 export const EMAIL_SQLITE_MAX_IDS_PER_QUERY = 90
 export const EMAIL_SEARCH_LIKE_MAX_BYTES = 50
 export const EMAIL_BATCH_MAX_MESSAGES = 100
+export const EMAIL_MATCH_MAX_MESSAGES = 500
 export const EMAIL_SNOOZE_MAX_MS = 365 * 24 * 60 * 60 * 1000
 export const EMAIL_SNOOZE_WAKE_BATCH = 200
 export const EMAIL_FOLLOW_UP_MAX_MS = 365 * 24 * 60 * 60 * 1000
@@ -64,6 +65,30 @@ export interface EmailBatchInput {
 
 export interface EmailBatchResult {
   updated: number
+}
+
+export type EmailMatchReadFilter = 'all' | 'unread' | 'read'
+export type EmailMatchFocusFilter = 'all' | 'focused' | 'other'
+
+/** The exact list query a cross-page selection resolves against; it mirrors the visible list filters. */
+export interface EmailMatchScope {
+  mode: 'folder' | 'search'
+  folderId?: string | null
+  query?: string
+  readFilter?: EmailMatchReadFilter
+  focusFilter?: EmailMatchFocusFilter
+  threaded?: boolean
+}
+
+export interface EmailMatchInput {
+  scope: EmailMatchScope
+  limit?: number
+}
+
+export interface EmailMatchResult {
+  ids: string[]
+  totalCount: number
+  capped: boolean
 }
 
 export interface EmailSnoozeResult {
