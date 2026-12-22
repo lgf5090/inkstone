@@ -100,8 +100,18 @@ export class NavStore extends NavStoreLinks {
       const removed = [...current].filter((tag) => !target.has(tag))
       if (!added.length && !removed.length) continue
       statements.push(this.db.prepare('UPDATE nav_links SET updated_at = ?1 WHERE user_id = ?2 AND id = ?3').bind(now, this.userId, id))
-      for (const tag of removed) statements.push(this.db.prepare('DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id = ?2 AND tag = ?3').bind(this.userId, id, tag))
-      for (const tag of added) statements.push(this.db.prepare('INSERT INTO nav_link_tags (user_id, link_id, tag) VALUES (?1, ?2, ?3)').bind(this.userId, id, tag))
+      for (const chunk of inChunks(removed, 80)) {
+        const placeholders = chunk.map((_, index) => `?${index + 3}`).join(', ')
+        statements.push(this.db
+          .prepare(`DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id = ?2 AND tag IN (${placeholders})`)
+          .bind(this.userId, id, ...chunk))
+      }
+      for (const chunk of inChunks(added, 30)) {
+        const values = chunk.map((_, index) => `(?${index * 3 + 1}, ?${index * 3 + 2}, ?${index * 3 + 3})`).join(', ')
+        statements.push(this.db
+          .prepare(`INSERT INTO nav_link_tags (user_id, link_id, tag) VALUES ${values}`)
+          .bind(...chunk.flatMap((tag) => [this.userId, id, tag])))
+      }
     }
     for (const chunk of inChunks(statements, MAX_BATCH_STATEMENTS)) await this.db.batch(chunk)
     return { tagged: valid, failed: ids.filter((id) => !owned.has(id)) }
@@ -111,7 +121,7 @@ export class NavStore extends NavStoreLinks {
     const rows = new Map((await this.linksByIds(ids)).map((row) => [row.id, row]))
     const updated: { id: string; url: string }[] = []
     const failed: { id: string; error: string }[] = []
-    const statements: D1PreparedStatement[] = []
+    const planned = new Map<string, string>()
     const now = Date.now()
     for (const id of ids) {
       const row = rows.get(id)
@@ -138,15 +148,34 @@ export class NavStore extends NavStoreLinks {
         failed.push({ id, error: 'invalid_url' })
         continue
       }
-      // One await per link would turn a 500-link rewrite into 500 round trips; the statements are
-      // collected here and shipped in bounded batches below.
-      statements.push(this.db
-        .prepare('UPDATE nav_links SET url = ?1, updated_at = ?2 WHERE user_id = ?3 AND id = ?4')
-        .bind(normalized, now, this.userId, id))
+      planned.set(id, normalized)
       updated.push({ id, url: normalized })
     }
-    for (const chunk of inChunks(statements, MAX_BATCH_STATEMENTS)) await this.db.batch(chunk)
+    const entries = [...planned.entries()]
+    for (const chunk of inChunks(entries, 30)) {
+      const cases = chunk.map((_, index) => `WHEN ?${index * 2 + 1} THEN ?${index * 2 + 2}`).join(' ')
+      const idOffset = chunk.length * 2 + 2
+      const ids = chunk.map((_, index) => `?${idOffset + index + 1}`).join(', ')
+      await this.db
+        .prepare(`UPDATE nav_links SET url = CASE id ${cases} ELSE url END, updated_at = ?${chunk.length * 2 + 1} WHERE user_id = ?${chunk.length * 2 + 2} AND id IN (${ids}) RETURNING id, url`)
+        .bind(...chunk.flatMap(([id, url]) => [id, url]), now, this.userId, ...chunk.map(([id]) => id))
+        .all<{ id: string; url: string }>()
+    }
     return { updated, failed }
+  }
+
+  async findDuplicateLink(rawUrl: string, hiddenCategoryIds?: ReadonlySet<string>): Promise<{ id: string; title: string; url: string } | null> {
+    const key = semanticUrlKey(rawUrl)
+    if (!key) return null
+    const { results } = await this.db
+      .prepare('SELECT id, title, url, category_id FROM nav_links WHERE user_id = ?1 ORDER BY created_at ASC, id ASC')
+      .bind(this.userId)
+      .all<{ id: string; title: string; url: string; category_id: string }>()
+    for (const row of results) {
+      if (hiddenCategoryIds?.has(row.category_id)) continue
+      if ((semanticUrlKey(row.url) ?? row.url) === key) return { id: row.id, title: row.title, url: row.url }
+    }
+    return null
   }
 
   /**
