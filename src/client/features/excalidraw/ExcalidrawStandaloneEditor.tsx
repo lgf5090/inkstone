@@ -47,6 +47,7 @@ import { TextToDiagramModal } from './TextToDiagramModal';
 import { reparentMainMenuIntoFooter } from './chrome';
 import { toggleElementFullscreen } from './fullscreen';
 import { autoSaveDelayMs, useExcalidrawSettingsStore } from './excalidraw-settings-store';
+import { useExcalidrawSceneSync } from './use-excalidraw-scene-sync'
 import { extractCodeBlock, streamChatCompletion, type AIMessage } from '../../lib/ai';
 
 interface ExcalidrawStandaloneEditorProps {
@@ -110,76 +111,7 @@ export const ExcalidrawStandaloneEditor: React.FC<ExcalidrawStandaloneEditorProp
 
     const excalidrawSettings = useExcalidrawSettingsStore();
 
-    useEffect(() => {
-        if (!excalidrawSettings.matchTheme) return;
-        const syncCurrentTheme = () => {
-            const currentTheme = (document.documentElement.dataset.theme as 'light' | 'dark') ?? 'dark';
-            setTheme(currentTheme);
-            if (api) {
-                api.updateScene({ appState: { theme: currentTheme } });
-            }
-        };
-        syncCurrentTheme();
-        const observer = new MutationObserver(syncCurrentTheme);
-        observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-        return () => observer.disconnect();
-    }, [api, excalidrawSettings.matchTheme]);
-
-    useEffect(() => {
-        if (!api) return;
-        api.updateScene({
-            appState: {
-                gridSize: excalidrawSettings.gridModeEnabled ? excalidrawSettings.gridSize : null,
-            },
-        });
-    }, [api, excalidrawSettings.gridModeEnabled, excalidrawSettings.gridSize]);
-
-    useEffect(() => {
-        if (!api) return;
-        api.updateScene({
-            appState: {
-                zenModeEnabled: excalidrawSettings.zenModeEnabled || excalidrawSettings.defaultMode === 'zen',
-            },
-        });
-    }, [api, excalidrawSettings.zenModeEnabled, excalidrawSettings.defaultMode]);
-
-    useEffect(() => {
-        if (!api) return;
-        api.updateScene({
-            appState: {
-                viewModeEnabled: excalidrawSettings.viewModeEnabled || excalidrawSettings.defaultMode === 'view',
-            },
-        });
-    }, [api, excalidrawSettings.viewModeEnabled, excalidrawSettings.defaultMode]);
-
-    useEffect(() => {
-        if (!api) return;
-        api.updateScene({
-            appState: {
-                linkOpacity: excalidrawSettings.linkIndicatorOpacity,
-            },
-        });
-    }, [api, excalidrawSettings.linkIndicatorOpacity]);
-
-    useEffect(() => {
-        if (!api) return;
-        api.updateScene({
-            appState: {
-                currentItemFontFamily: excalidrawSettings.defaultFontFamily,
-                currentItemFontSize: excalidrawSettings.defaultFontSize,
-                currentItemStrokeWidth: excalidrawSettings.defaultStrokeWidth,
-                currentItemFillStyle: excalidrawSettings.defaultFillStyle,
-                currentItemRoughness: excalidrawSettings.defaultRoughness,
-            },
-        });
-    }, [
-        api,
-        excalidrawSettings.defaultFontFamily,
-        excalidrawSettings.defaultFontSize,
-        excalidrawSettings.defaultStrokeWidth,
-        excalidrawSettings.defaultFillStyle,
-        excalidrawSettings.defaultRoughness,
-    ]);
+    useExcalidrawSceneSync(api, excalidrawSettings, setTheme)
 
     useEffect(() => {
         let mounted = true;
@@ -834,3 +766,4 @@ export const ExcalidrawStandaloneEditor: React.FC<ExcalidrawStandaloneEditorProp
         </div>
     );
 };
+
