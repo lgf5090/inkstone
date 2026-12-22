@@ -618,7 +618,7 @@ cloudDriveFilesRoutes.get('/search', async (c) => {
       q,
       files: await entriesOf(c.env.DB, userId, mount, files),
       cursor: result.cursor,
-      total: result.total === null ? null : Math.max(0, result.total - (result.files.length - files.length)),
+      total: result.total === null || files.length !== result.files.length ? null : result.total,
     })
   }
 
@@ -645,7 +645,7 @@ cloudDriveFilesRoutes.get('/search', async (c) => {
       return entry ? [entry] : []
     }),
     cursor: result.cursor,
-    total: result.total === null ? null : Math.max(0, result.total - hidden),
+    total: result.total === null || hidden > 0 ? null : result.total,
     indexedMountIds: mounts.filter((mount) => mount.storageId === 'primary' && mount.enabled).map((mount) => mount.id),
     skippedMounts: mounts.filter((mount) => mount.storageId !== 'primary' && mount.enabled).map((mount) => mount.name),
   })
@@ -662,6 +662,8 @@ cloudDriveFilesRoutes.post('/files/:id/view', async (c) => {
   const row = await getFileById(c.env.DB, userId, id)
   if (!row || row.kind !== 'file') throw ApiError.notFound('File not found')
   await assertMetaAccess(c, userId, row.mount_id, parentPathOf(row.path))
+  const visible = await filterMetaVisible(c, userId, row.mount_id, [{ name: row.name, path: row.path }])
+  if (visible.length === 0) throw ApiError.notFound('File not found')
   await markViewed(c.env.DB, userId, id, Date.now())
   return c.json({ ok: true })
 })
