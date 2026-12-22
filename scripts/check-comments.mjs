@@ -17208,6 +17208,9 @@ const allowed = new Map([
     "// jsdom carries no `data-theme`, which is the same reading `useThemeDark` makes of it, and it hands",
     "// back an inline colour as `rgb()` rather than as the hex the component was given.",
   ]],
+  ["src/client/features/subscriptions/share-doughnut.test.ts", [
+    "/**\n * The share ring's tooltip, when the shares list carries a zero or negative amount.\n *\n * The ring plots only positive shares, but its tooltip and signature used to index the unfiltered list —\n * so a zero category first in the list made the ring name that category for a slice that belongs to\n * another one, and a later index pointed at a face that did not exist. These assert the tooltip names\n * the slice actually drawn.\n */",
+  ]],
   ["src/client/features/subscriptions/store.ts", [
     "/**\n * The subscription app's state, and the only place it is written.\n *\n * Two rules shape it. A mutation never guesses what the server did — every write answers with the\n * subscription it produced, and that answer replaces the row in place, so a screen and a database\n * cannot disagree about a date the server rolled forward. And a write that moves money reloads the\n * bundle instead of patching the overview by hand: the dashboard's totals are a year of receipts\n * aggregated in the account's time zone, and a second implementation of that arithmetic in the browser\n * is a second answer waiting to be wrong.\n */",
     "/** Replace one row in the list, keeping the list's own order. */",
