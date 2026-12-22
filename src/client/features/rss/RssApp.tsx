@@ -10,7 +10,7 @@
  * Loading is deliberately on mount rather than at boot. A reader who never opens this tab should not
  * pay for a library they will not read, and the Worker should not answer for it either.
  */
-import { useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { CircleHelp, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Rss, Search, Settings, Sparkles } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
@@ -57,6 +57,8 @@ export function RssApp(): ReactElement {
   const keyboardShortcuts = useSession(state => state.settings.rss.keyboardShortcuts)
   const listWidth = useSession(state => state.settings.rss.listWidth)
   const [pane, setPane] = useState<Pane>('list')
+  const railPanelRef = useRef<HTMLDivElement>(null)
+  const railTriggerRef = useRef<HTMLButtonElement>(null)
   const [railHidden, setRailHidden] = useState(false)
   const [center, setCenter] = useState<'manage' | 'add' | 'discover' | null>(null)
   const [addUrl, setAddUrl] = useState('')
@@ -121,6 +123,24 @@ export function RssApp(): ReactElement {
   const [keys, setKeys] = useState(false)
   const boundedListWidth = Math.min(MAX_LIST_WIDTH, Math.max(MIN_LIST_WIDTH, listWidth))
   const railWidth = wide && !railHidden && !focus ? RAIL_WIDTH : 0
+  const railOverlay = !wide && dockable && pane === 'rail' && !railHidden && !focus
+  const closeRailOverlay = (): void => {
+    setPane('list')
+    railTriggerRef.current?.focus()
+  }
+
+  useEffect(() => {
+    if (!railOverlay) return
+    railPanelRef.current?.focus()
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented || hasOpenLayer()) return
+      event.preventDefault()
+      setPane('list')
+      railTriggerRef.current?.focus()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [railOverlay])
   const dockWidth = assistantDockOpen && dockable ? assistantDockWidth : 0
   const listHiddenForDock = assistantDockOpen && dockable && !focus
     && viewportWidth - railWidth - boundedListWidth - dockWidth < MIN_READER_WIDTH
@@ -243,6 +263,7 @@ export function RssApp(): ReactElement {
       <header data-print="hide" className="rss-tap-target flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3">
         <Tooltip label={railOpen ? t('rss.collapse') : t('rss.expand')}>
           <IconButton
+            ref={railTriggerRef}
             label={railOpen ? t('rss.collapse') : t('rss.expand')}
             size="sm"
             onClick={toggleRail}
@@ -328,16 +349,36 @@ export function RssApp(): ReactElement {
           )
         : (
             <div className="relative flex min-h-0 flex-1">
+              {railOverlay && (
+                <button
+                  type="button"
+                  aria-label={t('rss.collapse')}
+                  tabIndex={-1}
+                  onClick={closeRailOverlay}
+                  className="absolute inset-0 z-30 cursor-default bg-[var(--scrim)] lg:hidden"
+                />
+              )}
               {!railHidden && !focus && (
-                <div data-print="hide" className={cn(
-                  'min-h-0',
-                  pane === 'rail'
-                    // A phone gets the rail as its one pane; a tablet gets it laid over the list it
-                    // is already showing, because 768px is wide enough for two and not for three.
-                    ? 'z-40 block w-full md:absolute md:inset-y-0 md:left-0 md:w-60 md:shadow-[var(--shadow-pop)] lg:static lg:w-auto lg:shadow-none'
-                    : 'hidden lg:block',
-                )}>
-                  <RssChannelRail onPick={() => setPane('list')} />
+                <div
+                  ref={railPanelRef}
+                  data-print="hide"
+                  role={railOverlay ? 'dialog' : undefined}
+                  aria-modal={railOverlay ? true : undefined}
+                  aria-label={railOverlay ? t('rss.subscriptions') : undefined}
+                  tabIndex={railOverlay ? -1 : undefined}
+                  className={cn(
+                    'min-h-0 outline-none',
+                    pane === 'rail'
+                      // A phone gets the rail as its one pane; a tablet gets it laid over the list it
+                      // is already showing, because 768px is wide enough for two and not for three.
+                      ? 'z-40 block w-full md:absolute md:inset-y-0 md:left-0 md:w-60 md:shadow-[var(--shadow-pop)] lg:static lg:w-auto lg:shadow-none'
+                      : 'hidden lg:block',
+                  )}
+                >
+                  <RssChannelRail onPick={() => {
+                    setPane('list')
+                    if (railOverlay) railTriggerRef.current?.focus()
+                  }} />
                 </div>
               )}
               {!focus && !listHiddenForDock && (

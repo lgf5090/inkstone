@@ -99,4 +99,11 @@ describe('RSS responsive layout contract', () => {
     expect(reader).toContain('entry.content.length >= RSS_LIMITS.contentChars')
   })
 
+  it('treats the tablet rail as a modal overlay with scrim, Escape and focus return', () => {
+    expect(app).toContain("role={railOverlay ? 'dialog' : undefined}")
+    expect(app).toContain("aria-modal={railOverlay ? true : undefined}")
+    expect(app).toContain('bg-[var(--scrim)]')
+    expect(app).toContain("event.key !== 'Escape'")
+    expect(app).toContain('railTriggerRef.current?.focus()')
   })
+})
