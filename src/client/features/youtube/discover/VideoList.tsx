@@ -11,7 +11,7 @@ import { useUi } from '../../../store/ui'
 import { fetchChannelVideos, fetchDiscover, fetchPlaylistVideos } from '../api'
 import { messageOf } from '../errors'
 import { useYoutubeStore } from '../store'
-import { filterPopular } from './popular-filter'
+import { filterPopular, matchesVideoQuery } from './popular-filter'
 import { VideoRow } from './VideoRow'
 
 type ListMode = 'popular' | 'search' | 'channel' | 'playlist' | 'library' | 'feed'
@@ -194,7 +194,7 @@ export function VideoList({
         if (filter === 'favorites' && !row.favorited) return false
         if (tagId && !row.tagIds.includes(tagId)) return false
         if (!needle) return true
-        return matches(row.data, needle)
+        return matchesVideoQuery(row.data, needle)
       })
       rows.sort((left, right) => right.updatedAt - left.updatedAt)
       return rows.map((row) => row.data)
@@ -203,7 +203,7 @@ export function VideoList({
     if (mode === 'search') return remote
     const needle = address.q.trim().toLowerCase()
     if (!needle) return remote
-    return remote.filter((video) => matches(video, needle))
+    return remote.filter((video) => matchesVideoQuery(video, needle))
   }, [mode, view, address.q, library.videos, remote, range, rangeNow, sort])
 
   const sourceVideos = useMemo(
@@ -478,10 +478,6 @@ export function VideoList({
       </div>
     </div>
   )
-}
-
-function matches(video: YouTubeVideo, needle: string): boolean {
-  return `${video.title}\n${video.channelTitle}\n${video.description}`.toLowerCase().includes(needle)
 }
 
 function emptyCopy(mode: ListMode): MessageKey {

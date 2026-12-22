@@ -9,14 +9,17 @@ import { fetchSubscriptionFeed } from '../api'
 import { messageOf } from '../errors'
 import { useYoutubeStore } from '../store'
 import { VideoRow } from './VideoRow'
+import { matchesVideoQuery } from './popular-filter'
 
 export function SubscriptionFeed({
+  query = '',
   refreshKey,
   selectedId,
   onSelect,
   onSummary,
   onBusyChange,
 }: {
+  query?: string
   refreshKey: number
   selectedId: string | null
   onSelect: (video: YouTubeVideo) => void
@@ -59,11 +62,16 @@ export function SubscriptionFeed({
     rows.sort((left, right) => Date.parse(right.video.publishedAt) - Date.parse(left.video.publishedAt))
     return rows
   }, [feed])
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    if (!needle) return videos
+    return videos.filter(({ video }) => matchesVideoQuery(video, needle))
+  }, [query, videos])
   const savedById = useMemo(() => new Map(library.videos.map((row) => [row.id, row])), [library.videos])
 
   useEffect(() => {
-    onSummary(videos.length, videos.length)
-  }, [onSummary, videos.length])
+    onSummary(visible.length, videos.length)
+  }, [onSummary, visible.length, videos.length])
 
   if (status === 'loading') return <LoadingBlock />
   if (status === 'error') {
@@ -81,6 +89,18 @@ export function SubscriptionFeed({
   if (!videos.length && !channelErrors.length) {
     return <Empty art="subscriptions" title={t('youtube.feed.empty')} compact />
   }
+  if (!visible.length) {
+    return (
+      <div className="flex h-full min-h-0 flex-col overflow-y-auto">
+        {channelErrors.map((channel) => (
+          <div key={channel.channelId} role="status" className="border-b border-[var(--border-subtle)] px-3 py-2 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+            {t('youtube.feed.channel_error', { channel: channel.title, message: channel.error?.message ?? '' })}
+          </div>
+        ))}
+        <Empty art="search" title={t('youtube.empty.search')} compact />
+      </div>
+    )
+  }
 
   return (
     <div className="h-full min-h-0 overflow-y-auto">
@@ -95,7 +115,7 @@ export function SubscriptionFeed({
         </div>
       ))}
       <ul role="list" className="divide-y divide-[var(--border-subtle)]">
-        {videos.map(({ channel, video }) => (
+        {visible.map(({ channel, video }) => (
           <VideoRow
             key={`${channel.channelId}:${video.id}`}
             video={video}

@@ -291,6 +291,7 @@ export function YoutubeApp() {
         {view.kind === 'feed' ? (
           <SubscriptionFeed
             key={viewKey}
+            query={address.q}
             refreshKey={refreshKey}
             selectedId={address.videoId}
             onSelect={selectVideo}
