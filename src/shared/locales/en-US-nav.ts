@@ -45,6 +45,7 @@ export const EN_US_NAV = {
   'nav.card_simple': 'Simple',
   'nav.card_switch_simple': 'Switch to simple',
   'nav.card_switch_detailed': 'Switch to detailed',
+  'nav.card_switch_detailed_hint': 'Switch to detailed cards (uses comfortable density)',
   'nav.card_style': 'Card style',
   'nav.locked': 'Locked',
   'nav.empty.title': 'No links yet',

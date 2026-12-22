@@ -13,7 +13,7 @@ import { confirm, hasOpenLayer, useContextMenu, useClickOutside, type MenuItem }
 import { useUi } from '../../store/ui'
 import { useSession } from '../../store/session'
 import { useAssistantToolRefresh } from '../chat'
-import { buildSearchUrl, isHttpUrl, linkMatchesQuery, normalizeNavTags, type NavCategory, type NavLink, type NavBatchResult } from '@shared/nav/model'
+import { buildSearchUrl, isHttpUrl, linkMatchesQuery, normalizeNavTags, type NavCategory, type NavLink, type NavBatchResult, type NavSettings } from '@shared/nav/model'
 import type { NavAssistantContext } from '@shared/nav/assistant-context'
 import { categoryDisplayName, navApi } from './api'
 import { navErrorMessage, navErrorToast } from './errors'
@@ -642,7 +642,10 @@ function NavAppContent() {
   }
 
   function toggleCardStyle(): void {
-    void saveDisplay({ ...settings.display, cardStyle: detailed ? 'simple' : 'detailed' }).catch((reason) => toast({ ...navErrorToast(reason) , tone: 'danger' }))
+    const next: NavSettings['display'] = detailed
+      ? { ...settings.display, cardStyle: 'simple' }
+      : { ...settings.display, cardStyle: 'detailed', density: 'comfortable' }
+    void saveDisplay(next).catch((reason) => toast({ ...navErrorToast(reason) , tone: 'danger' }))
   }
 
   const menuItems: MenuItem[] = menuLink ? [

@@ -45,6 +45,7 @@ export const ZH_CN_NAV = {
   'nav.card_simple': '简约',
   'nav.card_switch_simple': '切换简约',
   'nav.card_switch_detailed': '切换详情',
+  'nav.card_switch_detailed_hint': '切换为详情卡片（将改用舒适密度）',
   'nav.card_style': '卡片样式',
   'nav.locked': '已锁定',
   'nav.empty.title': '还没有链接',
