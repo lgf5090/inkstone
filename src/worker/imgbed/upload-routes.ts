@@ -230,7 +230,6 @@ imgbedUploadRoutes.post('/uploads/init', async (c) => {
     const partSizeMB = boundedPartSizeMB(Number(upload.partSizeMB), channel.type)
     const partSize = partSizeMB * 1024 * 1024
     const totalParts = Math.ceil(size / partSize)
-    if (upload.stripMetadata && totalParts > 1) throw new StorageError('Metadata stripping requires a single-part upload', 400, 'unsupported_metadata_strip')
     if (totalParts > 10_000) throw new StorageError('Too many parts', 413, 'too_many_parts')
     let multipart: MultipartSession | null = null
     if (channel.type === 'cfr2' || channel.type === 's3') {
@@ -303,7 +302,7 @@ imgbedUploadRoutes.put('/uploads/:id/parts/:index', async (c) => {
       if (upload.stripMetadata) {
         const expectedSize = row.total_parts === 1 ? row.declared_size : row.part_size
         if (bytes.byteLength !== expectedSize) throw new StorageError('Uploaded size does not match the declared size', 400, 'size_mismatch')
-        bytes = stripImageMetadata(bytes, detected)
+        bytes = stripImageMetadata(bytes, detected, row.total_parts > 1)
       }
       if (detected !== row.file_type) {
         row.file_type = detected

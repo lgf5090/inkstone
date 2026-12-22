@@ -40,19 +40,32 @@ function stripJpeg(bytes: Uint8Array): Uint8Array {
   invalidMetadata()
 }
 
-function stripPng(bytes: Uint8Array): Uint8Array {
+function stripPng(bytes: Uint8Array, allowTruncated: boolean): Uint8Array {
   const chunks: Uint8Array[] = [bytes.subarray(0, PNG_SIGNATURE.length)]
   let cursor = PNG_SIGNATURE.length
   while (cursor < bytes.length) {
-    if (cursor + 12 > bytes.length) invalidMetadata()
+    if (cursor + 12 > bytes.length) {
+      if (allowTruncated) {
+        chunks.push(bytes.subarray(cursor))
+        return concat(chunks)
+      }
+      invalidMetadata()
+    }
     const length = (bytes[cursor]! * 0x1000000) + (bytes[cursor + 1]! << 16) + (bytes[cursor + 2]! << 8) + bytes[cursor + 3]!
     const type = String.fromCharCode(...bytes.subarray(cursor + 4, cursor + 8))
     const end = cursor + 12 + length
-    if (end > bytes.length) invalidMetadata()
+    if (end > bytes.length) {
+      if (allowTruncated) {
+        chunks.push(bytes.subarray(cursor))
+        return concat(chunks)
+      }
+      invalidMetadata()
+    }
     if (!['eXIf', 'tEXt', 'zTXt', 'iTXt'].includes(type)) chunks.push(bytes.subarray(cursor, end))
     cursor = end
     if (type === 'IEND') return concat(chunks)
   }
+  if (allowTruncated) return concat(chunks)
   invalidMetadata()
 }
 
@@ -67,14 +80,14 @@ function concat(chunks: readonly Uint8Array[]): Uint8Array {
   return output
 }
 
-export function stripImageMetadata(bytes: Uint8Array, fileType: string): Uint8Array {
+export function stripImageMetadata(bytes: Uint8Array, fileType: string, allowTruncated = false): Uint8Array {
   if (fileType === 'image/jpeg') {
     if (!startsWith(bytes, JPEG_SIGNATURE)) invalidMetadata()
     return stripJpeg(bytes)
   }
   if (fileType === 'image/png') {
     if (!startsWith(bytes, PNG_SIGNATURE)) invalidMetadata()
-    return stripPng(bytes)
+    return stripPng(bytes, allowTruncated)
   }
   return bytes
 }
