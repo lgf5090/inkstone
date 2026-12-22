@@ -33,7 +33,7 @@ import {
   type PaymentSample,
   type RateTable,
 } from '@shared/subscriptions/currency'
-import { SOON_DAYS, TREND_MONTHS, type SubscriptionOverview, type SubscriptionSettings } from '@shared/subscriptions/model'
+import { isPausedAt, SOON_DAYS, TREND_MONTHS, type SubscriptionOverview, type SubscriptionSettings } from '@shared/subscriptions/model'
 import { recentScheduleLogs } from './logs'
 import { SubscriptionsStore } from './store'
 
@@ -195,7 +195,7 @@ export async function buildOverview(
     active: {
       active: active.length,
       total: items.length,
-      expiringSoon: active.filter((item) => item.daysRemaining >= 0 && item.daysRemaining <= SOON_DAYS).length,
+      expiringSoon: active.filter((item) => !isPausedAt(item, now) && item.daysRemaining >= 0 && item.daysRemaining <= SOON_DAYS).length,
     },
     recentPayments: getRecentPayments(items, samples, settings.timezone, at),
     upcoming: getUpcomingRenewals(items, settings.timezone, at),
@@ -214,7 +214,7 @@ export async function buildOverview(
       over: settings.budgetMonthly !== null && settings.budgetMonthly > 0 && monthly.amount > settings.budgetMonthly,
     },
     yearlyBudget: yearlyBudgetOf(yearly, settings.budgetYearly, settings.timezone, at),
-    committedYearly: annualisedCost(items, rates),
+    committedYearly: annualisedCost(items, rates, now),
     trials: trialsEnding(items, settings.timezone, at),
     priceChanges: findPriceChanges(items, samples),
     rates: {

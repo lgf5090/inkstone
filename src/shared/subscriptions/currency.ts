@@ -10,7 +10,7 @@
  * per-currency amount stays beside each row for the reader who wants it.
  */
 import { MS_PER_DAY, formatLocalDate, getDaysBetween, getNowInTimezone, getTimezoneDateParts } from './time'
-import { HEAT_WEEKS, labelNamesOf, roundMoney, type CategoryBudget, type CategoryBudgets, type CurrencyCode, type DayExpense, type ExpenseShare, type MonthExpense, type PriceChange, type RateOverrides, type SubscriptionItem, type TrialEnding, type UpcomingRenewal, type YearSpend } from './model'
+import { HEAT_WEEKS, isPausedAt, labelNamesOf, roundMoney, type CategoryBudget, type CategoryBudgets, type CurrencyCode, type DayExpense, type ExpenseShare, type MonthExpense, type PriceChange, type RateOverrides, type SubscriptionItem, type TrialEnding, type UpcomingRenewal, type YearSpend } from './model'
 
 /**
  * `1 unit of the currency = N CNY`, with CNY itself as the base. Used when the rate service is down.
@@ -234,7 +234,7 @@ export function getUpcomingRenewals(
   const nowMs = now.getTime()
   const limit = nowMs + days * MS_PER_DAY
   return items
-    .filter((item) => item.isActive)
+    .filter((item) => item.isActive && !isPausedAt(item, nowMs))
     .map((item) => ({ item, expiry: Date.parse(item.expiryDate) }))
     .filter((entry) => Number.isFinite(entry.expiry) && entry.expiry >= nowMs && entry.expiry <= limit)
     .map((entry) => ({
@@ -476,10 +476,11 @@ export function monthlyEquivalent(
 export function annualisedCost(
   items: readonly SubscriptionItem[],
   rates: RateTable,
+  now = Date.now(),
 ): number {
   let total = 0
   for (const item of items) {
-    if (!item.isActive || item.amount === null || item.amount <= 0) continue
+    if (!item.isActive || isPausedAt(item, now) || item.amount === null || item.amount <= 0) continue
     total += convertToBase(item.amount * renewalsPerYear(item), item.currency, rates)
   }
   return roundMoney(total)
