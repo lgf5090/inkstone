@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Library, LayoutTemplate, MoreHorizontal, PanelRight, Plus, Settings, Sparkles, Upload, X, FileText, Share2, LockKeyhole, Unlock, BookOpen } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { isImeComposing, isEnterKey } from '../../lib/ime'
@@ -6,7 +6,7 @@ import { cn } from '../../lib/cn'
 import { useBreakpoint, useResizeObserver } from '../../lib/hooks'
 import { navigateToPath, replaceAddress } from '../../lib/app-history'
 import { Button, IconButton } from '../../components/primitives'
-import { ConfirmHost, Drawer, Menu, Modal, PromptHost, confirm, prompt, type MenuItem } from '../../components/overlay'
+import { ConfirmHost, Drawer, Menu, PromptHost, confirm, prompt, type MenuItem } from '../../components/overlay'
 import { Empty, LoadingBlock } from '../../components/feedback'
 import { useUi } from '../../store/ui'
 import { IS_DEMO_MODE } from '../../lib/runtime'
@@ -18,11 +18,13 @@ import { INKNOTE_ASSISTANT_NOTE_TEXT_MAX } from '@shared/inknote/assistant-conte
 import { answerTextBoxes } from '../../lib/inknote/assistant-answer'
 import { randomLocalId } from '../../lib/random-id'
 import type { InknoteFavorite, InknoteSettings } from '@shared/inknote/types'
-import { useInknoteStore, type InknoteSaveState } from './store'
+import { useInknoteStore } from './store'
+import { useInknoteAppSync } from './use-inknote-app-sync'
+import { SnapshotsDialog, saveStateLabel } from './InknoteSnapshotsDialog'
 import { inknoteDisplayName, inknoteNoteTitle } from './names'
 import { InkCanvasArea } from './components/InkCanvasArea'
 import { InknoteLockedView } from './InknoteLockedView'
-import { clearInknoteSession, hasInknoteSession, inknoteAssetIds, openInknotePayload, retainInknoteSession, sealInknotePayload } from './note-lock'
+import { clearInknoteSession, inknoteAssetIds, openInknotePayload, retainInknoteSession, sealInknotePayload } from './note-lock'
 import { NoteLockSession } from '@shared/crypto'
 import { InkPagesPanel } from './components/InkPagesPanel'
 import { InkToolbar } from './components/InkToolbar'
@@ -76,7 +78,6 @@ export function InknoteApp() {
   const drafts = useInknoteStore((state) => state.drafts)
   const restoreDrafts = useInknoteStore((state) => state.restoreDrafts)
   const discardDrafts = useInknoteStore((state) => state.discardDrafts)
-  const replayOfflineDrafts = useInknoteStore((state) => state.replayOfflineDrafts)
   const bootstrap = useInknoteStore((state) => state.bootstrap)
   const openNote = useInknoteStore((state) => state.openNote)
   const closeTab = useInknoteStore((state) => state.closeTab)
@@ -163,67 +164,7 @@ export function InknoteApp() {
     ...(settings?.aiPrompt ? { rolePrompt: settings.aiPrompt } : {}),
   } : null
 
-  useEffect(() => { void bootstrap() }, [bootstrap])
-  useEffect(() => { if (note) setTitle(note.title) }, [note?.id, note?.title])
-  useEffect(() => {
-    setUnlockedView(Boolean(note?.id && hasInknoteSession(note.id)))
-  }, [note?.id, note?.encrypted])
-  useEffect(() => {
-    const id = note?.id
-    return () => { if (id) clearInknoteSession(id) }
-  }, [note?.id])
-  useEffect(() => {
-    const visible = activePage?.content.layers?.filter((layer) => layer.visible)
-    setActiveLayerId((previous) => previous && visible?.some((layer) => layer.id === previous)
-      ? previous
-      : visible?.length ? visible[visible.length - 1]!.id : null)
-    // The page's layer list is owned by the layer dialog; switching pages is what resets the choice.
-
-  }, [activePage?.id, activePage?.content.layers])
-  useEffect(() => {
-    if (note) replaceAddress(`/inknote/note/${note.id}`)
-  }, [initialized, note?.id])
-  useEffect(() => {
-    if (!initialized || note) return
-    const match = /^\/inknote\/note\/([0-9a-hjkmnp-tv-z]{26})(?:\/page\/(\d+))?\/?$/.exec(window.location.pathname)
-    if (!match) return
-    void openNote(match[1]!, match[2] ? Number(match[2]) : 0)
-  }, [initialized, note, openNote])
-
-  useEffect(() => {
-    if (!initialized || !settings) return
-    const same = tabs.length === settings.openTabs.length && tabs.every((id, index) => id === settings.openTabs[index])
-    if (same) return
-    const timer = window.setTimeout(() => { void updateSettings({ openTabs: tabs }) }, 500)
-    return () => window.clearTimeout(timer)
-  }, [initialized, settings, tabs, updateSettings])
-
-
-  useEffect(() => {
-    if (typeof BroadcastChannel === 'undefined') return
-    const channel = new BroadcastChannel('inknote-tabs')
-    const onMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; noteId?: string; pageId?: string; rev?: number } | null
-      if (data?.type !== 'page-saved' || !data.noteId || !data.pageId || typeof data.rev !== 'number') return
-      const state = useInknoteStore.getState()
-      if (state.note?.id !== data.noteId || state.saveState !== 'saved') return
-      if (engineRef.current?.isInteracting()) return
-      const page = state.pages.find((entry) => entry.id === data.pageId)
-      if (!page || page.rev >= data.rev) return
-      void state.openNote(data.noteId, state.activePageIndex)
-    }
-    channel.addEventListener('message', onMessage)
-    return () => { channel.removeEventListener('message', onMessage); channel.close() }
-  }, [])
-
-  useEffect(() => {
-    const handler = () => { void saveAll() }
-    const online = () => { void saveAll(); void replayOfflineDrafts() }
-    window.addEventListener('pagehide', handler)
-    window.addEventListener('online', online)
-    document.addEventListener('visibilitychange', handler)
-    return () => { window.removeEventListener('pagehide', handler); window.removeEventListener('online', online); document.removeEventListener('visibilitychange', handler) }
-  }, [saveAll, replayOfflineDrafts])
+  useInknoteAppSync({ engineRef, setTitle, setUnlockedView, setActiveLayerId })
 
   const persistTitle = () => {
     if (!note || note.encrypted) return
@@ -816,73 +757,3 @@ export function InknoteApp() {
   )
 }
 
-function saveStateLabel(state: InknoteSaveState): string {
-  if (state === 'saving') return t('inknote.saving')
-  if (state === 'pending') return t('inknote.save')
-  if (state === 'offline') return t('inknote.offline')
-  if (state === 'error') return t('inknote.save_failed')
-  if (state === 'conflict') return t('inknote.conflict')
-  if (state === 'idle') return t('inknote.not_saved')
-  return t('inknote.saved')
-}
-
-function snapSize(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
-
-function SnapshotsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const toast = useUi((state) => state.toast)
-  const [items, setItems] = useState<{ id: string; label: string; noteCount: number; size: number; createdAt: number }[]>([])
-  const [busy, setBusy] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [loadError, setLoadError] = useState(false)
-  const load = useCallback(() => {
-    if (!open) return
-    setLoading(true)
-    setLoadError(false)
-    void inknoteApi.snapshots().then((response) => {
-      setItems(response.snapshots)
-      setLoading(false)
-    }).catch(() => {
-      setLoadError(true)
-      setLoading(false)
-    })
-  }, [open])
-  useEffect(() => { void load() }, [load])
-  return (
-    <Modal open={open} onClose={onClose} title={t('inknote.settings.snapshots')} width={520}>
-      <div className="space-y-1">
-        <div className="mb-2 flex items-center gap-2">
-          <Button size="sm" variant="primary" loading={busy} onClick={() => { setBusy(true); void inknoteApi.createSnapshot('manual').then(load).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })).finally(() => setBusy(false)) }}>{t('inknote.settings.snapshots')}</Button>
-          <span className="text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{t('inknote.snapshots.retention')}</span>
-        </div>
-        {loading && <LoadingBlock />}
-        {loadError && (
-          <div role="alert" className="py-4 text-center">
-            <p className="text-[length:var(--text-12)] text-[var(--danger)]">{t('inknote.load_failed')}</p>
-            <Button size="sm" variant="secondary" className="mt-2" onClick={load}>{t('inknote.retry')}</Button>
-          </div>
-        )}
-        {!loading && !loadError && items.length === 0 && <p className="py-4 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('inknote.snapshots.empty')}</p>}
-        {!loading && !loadError && items.map((item) => (
-          <div key={item.id} className="flex items-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-2 py-1.5">
-            <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)]">{new Date(item.createdAt).toLocaleString()} · {t('inknote.snapshots.notes', { count: String(item.noteCount) })} · {snapSize(item.size)}{item.label !== 'manual' ? ` · ${item.label}` : ''}</span>
-            <button type="button" className="text-[length:var(--text-11)] underline" onClick={() => void (async () => {
-              const ok = await confirm({ title: t('inknote.restore'), description: t('inknote.snapshots.restore_confirm'), confirmLabel: t('inknote.restore') })
-              if (!ok) return
-              try {
-                await inknoteApi.restoreSnapshot(item.id)
-                onClose()
-                void useInknoteStore.getState().bootstrap()
-              } catch (error) {
-                toast({ title: String(error), tone: 'danger' })
-              }
-            })()}>{t('inknote.restore')}</button>
-            <button type="button" className="text-[length:var(--text-11)] text-[var(--danger)]" onClick={() => void inknoteApi.deleteSnapshot(item.id).then(load).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))}>{t('inknote.delete')}</button>
-          </div>
-        ))}
-      </div>
-    </Modal>
-  )
-}
