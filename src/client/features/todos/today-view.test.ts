@@ -15,7 +15,7 @@ import { localDate } from '@shared/assistant-time'
 import { initI18n, t } from '../../lib/i18n'
 import { renderElement, stubBreakpoint, type RenderedElement } from '../../lib/test-render'
 import type { TaskCounts, TodoTask } from '@shared/todos/model'
-import { MAX_TASK_QUERY_CHARS } from '@shared/todos/model'
+import { MAX_BATCH_TASKS, MAX_TASK_QUERY_CHARS } from '@shared/todos/model'
 
 // This checkout's `node_modules` is a junction outside the Vite root, so the KaTeX stylesheet that
 // the note export helpers inline is refused before a test can run. Nothing here exports a note.
@@ -350,9 +350,9 @@ describe('the today screen', () => {
     expect(service.batches).toEqual([{ ids: ['late-1', 'late-2'], op: 'due' }])
   })
 
-  it('sends a long overdue shelf in batches of a hundred', async () => {
+  it('sends a long overdue shelf in batches of the route ceiling', async () => {
     stubBreakpoint(true)
-    service.overdueRows = Array.from({ length: 101 }, (_, index) =>
+    service.overdueRows = Array.from({ length: MAX_BATCH_TASKS * 2 + 1 }, (_, index) =>
       row(`late-${index}`, `Late ${index}`, { dueAt: Date.now() - 60_000 }))
     service.pageRows = [service.overdueRows[0]!]
 
@@ -366,8 +366,8 @@ describe('the today screen', () => {
     })
     await settle()
 
-    // The batch route names at most a hundred rows; the second chunk carries the rest.
-    expect(service.batches.map((batch) => batch.ids.length)).toEqual([100, 1])
+    // The batch route names at most MAX_BATCH_TASKS rows; the trailing chunks carry the rest.
+    expect(service.batches.map((batch) => batch.ids.length)).toEqual([MAX_BATCH_TASKS, MAX_BATCH_TASKS, 1])
     expect(service.batches.every((batch) => batch.op === 'due')).toBe(true)
   })
 

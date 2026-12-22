@@ -26,8 +26,9 @@ import {
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings } from './doubles/bindings'
 
-const USER = '0123456789abcdefghjkmnpqrs'
+let USER = '0123456789abcdefghjkmnpqrs'
 const OTHER = '0123456789abcdefghjkmnpqrt'
+let account = 0
 
 const mocks = vi.hoisted(() => ({ userId: '', settingsRaw: '{}' }))
 
@@ -109,6 +110,9 @@ async function create(body: Record<string, unknown>): Promise<TodoTask> {
 }
 
 beforeEach(() => {
+  account += 1
+  // Every case gets its own account so spent writes in the isolate-wide budget stay with this case.
+  USER = `routeuser${String(account).padStart(17, '0')}`
   mocks.userId = USER
   mocks.settingsRaw = '{}'
   sqlite = new DatabaseSync(':memory:')

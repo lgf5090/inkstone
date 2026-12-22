@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initI18n } from '../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../lib/test-render'
 import type { TodoTask } from '@shared/todos/model'
+import { MAX_BATCH_TASKS } from '@shared/todos/model'
 
 const service = vi.hoisted(() => ({ list: vi.fn(), batch: vi.fn() }))
 vi.mock('../../lib/api', () => ({ api: { todos: service } }))
@@ -73,7 +74,7 @@ describe('overdue shift', () => {
     view = renderElement(createElement(OverdueShift, { className: '' }))
     const button = view.container.querySelector('button')!
     await act(async () => { button.click(); await Promise.resolve() })
-    await vi.waitFor(() => expect(service.batch).toHaveBeenCalledTimes(12))
+    await vi.waitFor(() => expect(service.batch).toHaveBeenCalledTimes(Math.ceil(1200 / MAX_BATCH_TASKS)))
 
     expect(service.list.mock.calls.map(([params]) => params.offset)).toEqual([0, 500, 1000])
     expect(service.batch.mock.calls.flatMap(([body]) => body.ids)).toHaveLength(1200)
