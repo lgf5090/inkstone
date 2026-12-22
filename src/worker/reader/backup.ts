@@ -2,7 +2,7 @@ import { LIMITS } from '@shared/constants'
 import { ApiError } from '../lib/errors'
 import { readerBookKey, readerCoverKey } from '../db/reader-schema'
 import type { Env } from '../env'
-import { isPosition } from '../routes/reader-library-support'
+import { isPosition, requireId } from '../routes/reader-library-support'
 
 const VERSION = 1
 /**
@@ -52,10 +52,8 @@ async function runBatched(db: D1Database, statements: readonly D1PreparedStateme
 }
 
 function id(value: unknown): string {
-  if (typeof value !== 'string' || !value || value.length > LIMITS.readerIdMaxChars || value.includes('..') || /[\\/"\u0000-\u001f]/.test(value)) {
-    throw new ApiError(400, 'bad_request', 'Invalid reader backup id')
-  }
-  return value
+  if (typeof value !== 'string') throw ApiError.badRequest('Invalid reader backup id')
+  return requireId(value, 'Reader backup id')
 }
 
 function num(value: unknown, fallback = 0): number {
