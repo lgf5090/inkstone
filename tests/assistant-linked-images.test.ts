@@ -74,4 +74,40 @@ describe('a picture named by an attached Markdown file', () => {
     expect(init).toMatchObject({ redirect: 'error' })
     expect(payload.images).toHaveLength(0)
   })
+
+  it('stops reading a linked picture that runs past the size ceiling', async () => {
+    let pulls = 0
+    let cancelled = false
+    const chunk = new Uint8Array(1024 * 1024).fill(1)
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1
+        controller.enqueue(chunk)
+      },
+      cancel() {
+        cancelled = true
+      },
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200, headers: { 'content-type': 'image/png' } })))
+    const { store, env } = harness()
+    const payload = await expandChatAttachments(store, env, ['a1'], true, [], true, 'gemini', true)
+    expect(payload.images).toHaveLength(0)
+    expect(pulls, 'the linked picture was read far past the five-megabyte ceiling').toBeLessThanOrEqual(9)
+    expect(cancelled, 'the oversized picture stream was left open').toBe(true)
+  })
+
+  it('skips a linked picture that declares more bytes than the ceiling without reading it', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(PNG)
+      },
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, {
+      status: 200,
+      headers: { 'content-type': 'image/png', 'content-length': String(6 * 1024 * 1024) },
+    })))
+    const { store, env } = harness()
+    const payload = await expandChatAttachments(store, env, ['a1'], true, [], true, 'gemini', true)
+    expect(payload.images).toHaveLength(0)
+  })
 })

@@ -39541,6 +39541,9 @@ const allowed = new Map([
     "/**\n * Images a Markdown file links to, fetched under the same rules as any other outbound request.\n *\n * Only http(s), no redirects, a five-second clock, an image content type and a small size ceiling. Four at\n * most, because this is context the reader did not attach by hand and the turn still has a budget.\n */",
     "// A broken link is simply not added; the file's words are still there and the model can cite those.",
     "/** Whether images linked from a text/Markdown file may be fetched into this turn. */",
+    "/** How large a picture linked from a Markdown file may be before it is left out of the turn. */",
+    "// A declared length over the ceiling is refused before a byte of it is read; a body that lies about",
+    "// its length is cut off by the capped reader, which cancels the stream as soon as the ceiling passes.",
   ]],
   ["src/worker/assistant/automation-tools.ts", [
     "/** Reminder and automation tool definitions for the assistant. */",
@@ -39867,6 +39870,9 @@ const allowed = new Map([
     "// A client this app already registered here is reused rather than registered again. A reader who presses",
     "// Authorize a second time means \"log in again\", not \"install the app twice\" — and a second registration",
     "// would quietly abandon the first one, which nobody would then be able to withdraw.",
+    "/**\n * Reads a metadata or token reply, stopping once its body passes `MAX_METADATA_BYTES`.\n *\n * The ceiling is enforced while the stream is read rather than after: a body is only ever `slice`d after\n * being read in full, and by then a hostile issuer has already made the worker hold all of it. A body that\n * went over the limit answers as empty, which every caller already treats as \"no usable JSON\".\n */",
+    "// An issuer that is not a URL is the server's malformed metadata, not an internal failure: answer 400",
+    "// with the reason instead of letting the native TypeError surface as a 500.",
   ]],
   ["src/worker/assistant/mcp-tools.ts", [
     "/** How many remote tools one turn may offer at all: their schemas travel with every request. */",
@@ -51132,6 +51138,10 @@ const allowed = new Map([
     "// so the context here carries them rather than only the two fields this case happens to be about.",
     "// Imported at the top so the cold transform of the tool registry is paid once while this file loads,",
     "// not inside one test that then races the per-test timeout.",
+  ]],
+  ["tests/assistant-mcp-oauth-bounds.test.ts", [
+    "/**\n * Bounds on what an OAuth authorization server can make this worker read.\n *\n * Every metadata, registration and token reply comes from an address some remote document named, so the\n * size ceiling is enforced while the stream is read rather than after it: a body that never ends pins the\n * event loop here if the reader has no ceiling, and this file's streams rely on exactly that.\n */",
+    "/** A reply body that never ends, so a reader without a ceiling can only hang on it. */",
   ]],
   ["tests/assistant-mcp-oauth.test.ts", [
     "/**\n * The assistant as an OAuth client, toward a third party's MCP server.\n *\n * The MCP authorization spec leaves the whole login to the client: the server only says 401 and names a\n * document. What is pinned here is the part a reader cannot see and only feels later — that a token is\n * never sent to an address a remote document chose, that a callback reply is this app's own round trip and\n * nobody else's, that an expired token is exchanged rather than sent, and that the settings listing which\n * says \"authorized\" carries no credential in it.\n */",

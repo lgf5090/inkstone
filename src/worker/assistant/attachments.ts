@@ -38,7 +38,11 @@ import {
 import type { ChatAudioPart } from './upstream'
 import type { Env } from '../env'
 import { assertRelayableEndpoint } from '@shared/ai-proxy-guard'
+import { readStreamWithinLimit } from '../lib/request'
 import type { AssistantStore } from './store'
+
+/** How large a picture linked from a Markdown file may be before it is left out of the turn. */
+const LINKED_IMAGE_MAX_BYTES = 5 * 1024 * 1024
 
 /**
  * The token each attachment line starts with.
@@ -134,8 +138,12 @@ async function linkedImages(markdown: string, room: number): Promise<{ mime: str
       const response = await fetch(target, { signal, redirect: 'error' })
       const type = response.headers.get('content-type') ?? ''
       if (!response.ok || !type.startsWith('image/')) continue
-      const bytes = new Uint8Array(await response.arrayBuffer())
-      if (bytes.byteLength > 5 * 1024 * 1024) continue
+      // A declared length over the ceiling is refused before a byte of it is read; a body that lies about
+      // its length is cut off by the capped reader, which cancels the stream as soon as the ceiling passes.
+      const declared = Number(response.headers.get('content-length') ?? '')
+      if (Number.isFinite(declared) && declared > LINKED_IMAGE_MAX_BYTES) continue
+      const bytes = await readStreamWithinLimit(response.body, LINKED_IMAGE_MAX_BYTES)
+      if (!bytes) continue
       const mime = type.split(';')[0]!
       out.push({ mime, dataUrl: `data:${mime};base64,${base64FromBytes(bytes)}` })
     } catch {
