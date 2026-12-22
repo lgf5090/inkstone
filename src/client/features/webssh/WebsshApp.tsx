@@ -83,6 +83,7 @@ export function WebsshApp() {
   const [pinnedHost, setPinnedHost] = useState<WebsshHost | null>(null)
   const [workspaceHost, setWorkspaceHost] = useState<WebsshHost | null>(null)
   const [workspaceOpen, setWorkspaceOpen] = useState(false)
+  const [workspaceEpoch, setWorkspaceEpoch] = useState(0)
   const [newTabToken, setNewTabToken] = useState(0)
   const [hostDialog, setHostDialog] = useState<{ open: boolean; host: WebsshHost | null; groupId?: string }>({ open: false, host: null })
   const [credentialsOpen, setCredentialsOpen] = useState(false)
@@ -262,8 +263,12 @@ export function WebsshApp() {
       })
       if (!approved) return false
     }
+    // Closing is a teardown, not a hide: unmounting the workspace disposes every pane transport,
+    // which sends the close frame and ends the SSH sessions and any active recording.
     setWorkspaceOpen(false)
     setActiveSession(null)
+    setWorkspaceHost(null)
+    setWorkspaceEpoch((value) => value + 1)
     return true
   }
 
@@ -436,7 +441,7 @@ export function WebsshApp() {
         </span>
       </div>
       <TerminalWorkspace
-        key={workspaceHost.id}
+        key={`${workspaceHost.id}:${workspaceEpoch}`}
         host={workspaceHost}
         active={workspaceOpen}
         newTabToken={newTabToken}
