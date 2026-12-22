@@ -98,7 +98,7 @@ todoRoutes.post('/batch', async (c) => {
           // the completion does not read it a second time, and the revision the caller named still
           // rides along — a row that moved between the read above and this press is refused per row
           // rather than finished over whoever changed it.
-          const finished = await s.completeTask(id, settings.timezone, expectedRev, existing)
+          const finished = await s.completeTaskForBatch(id, settings.timezone, expectedRev, existing)
           if (!finished) {
             failed.push({ id, reason: 'not found' })
             continue

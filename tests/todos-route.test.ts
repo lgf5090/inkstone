@@ -779,7 +779,7 @@ describe('a batch of tasks', () => {
     expect((await json<{ task: TodoTask }>(await send('GET', `/${theirs.id}`))).task.priority).toBe('medium')
   })
 
-  it('refuses more than a hundred ids, an empty list and an operation it does not know', async () => {
+  it('refuses more than the batch ceiling, an empty list and an operation it does not know', async () => {
     const tooMany = Array.from({ length: MAX_BATCH_TASKS + 1 }, (_, index) => `batch-task-${index}`)
     expect((await send('POST', '/batch', { ids: tooMany, op: 'complete' })).status).toBe(400)
     expect((await send('POST', '/batch', { ids: [], op: 'complete' })).status).toBe(400)

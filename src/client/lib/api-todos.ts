@@ -1,7 +1,7 @@
 /** To-do API methods. */
 import { TODO_CSV_IMPORT_SLICE, TODO_JSON_IMPORT_SLICE, request, toQuery, withReminderList } from './api-core'
 import type { TaskListEntry, TodoCsvImportResult, TodoCsvImportSlice, TodoFeedInfo, TodoJsonImportResult, TodoJsonImportSlice } from './api-core'
-import type { CounterKind, CounterReadings, CounterStop, CounterTick, FinishDay, TaskBatchRequestOp, TaskBatchResult, TaskCounts, TaskEvent, TaskPage, TaskStatsBucket, TaskStep, TaskTag, TaskTrashPage, TodoCounter, TodoExportDocument, TodoFocusRun, TodoFocusStats, TodoStats, TodoTask, TodoTimeEntry, Worklog } from '@shared/todos/model'
+import { MAX_BATCH_TASKS, type CounterKind, type CounterReadings, type CounterStop, type CounterTick, type FinishDay, type TaskBatchDone, type TaskBatchFailure, type TaskBatchRequestOp, type TaskBatchResult, type TaskCounts, type TaskEvent, type TaskPage, type TaskStatsBucket, type TaskStep, type TaskTag, type TaskTrashPage, type TodoCounter, type TodoExportDocument, type TodoFocusRun, type TodoFocusStats, type TodoStats, type TodoTask, type TodoTimeEntry, type Worklog } from '@shared/todos/model'
 import type { Attachment } from '@shared/types'
 
 export const todosApi = {
@@ -177,9 +177,27 @@ export const todosApi = {
      * The answer is always 200 and names both halves: the ids that changed and the ids that did not,
      * with the reason. A row from another account is `not found`, exactly as it would be on its own
      * route, so a partial answer never tells the caller which ids exist elsewhere.
+     *
+     * A selection larger than `MAX_BATCH_TASKS` is walked in slices of that ceiling, in order, and
+     * answered as one result: the server refuses a larger batch so one request stays inside its D1
+     * budget, and the caller does not have to know that ceiling exists.
      */
-    batch: (body: { ids: string[], op: TaskBatchRequestOp, value?: string | string[] | null }) =>
-      request<TaskBatchResult>('/api/todos/batch', { method: 'POST', body }),
+    batch: async (body: { ids: string[], op: TaskBatchRequestOp, value?: string | string[] | null }) => {
+      if (body.ids.length <= MAX_BATCH_TASKS) {
+        return await request<TaskBatchResult>('/api/todos/batch', { method: 'POST', body })
+      }
+      const done: TaskBatchDone[] = []
+      const failed: TaskBatchFailure[] = []
+      for (let start = 0; start < body.ids.length; start += MAX_BATCH_TASKS) {
+        const slice = await request<TaskBatchResult>('/api/todos/batch', {
+          method: 'POST',
+          body: { ...body, ids: body.ids.slice(start, start + MAX_BATCH_TASKS) },
+        })
+        done.push(...slice.done)
+        failed.push(...slice.failed)
+      }
+      return { done, failed }
+    },
 
     /**
      * One range of the account's statistics.

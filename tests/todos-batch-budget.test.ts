@@ -7,6 +7,7 @@ import { errorResponse } from '../src/worker/lib/errors'
 import type { AppBindings, Env } from '../src/worker/env'
 import { todoRoutes } from '../src/worker/routes/todos'
 import { AssistantStore } from '../src/worker/assistant/store'
+import { MAX_BATCH_TASKS } from '../src/shared/todos/model'
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings } from './doubles/bindings'
 
@@ -103,36 +104,63 @@ beforeEach(() => {
 })
 
 describe('what one batch costs', () => {
-  it('reads a hundred rows once and sets their priority in a bounded number of statements', async () => {
-    const ids = await seed(100)
+  it('reads a full batch once and sets their priority in a bounded number of statements', async () => {
+    const ids = await seed(MAX_BATCH_TASKS)
     const { response, count } = await batchCounted(ids, { op: 'priority', value: 'urgent' })
 
     expect(response.status).toBe(200)
     const body = await response.json() as { done: { id: string }[], failed: unknown[] }
-    expect(body.done).toHaveLength(100)
+    expect(body.done).toHaveLength(MAX_BATCH_TASKS)
     expect(body.failed).toEqual([])
-    // The hundred rows are read in chunked statements — two pages of rows and four of their details —
-    // and each write is one guarded update, with no read-back: the batch already holds the rows it is
-    // changing. The old path spent three statements per row before the first write, about a thousand
-    // for this gesture.
+    // The rows are read in chunked statements — two pages of rows and four of their details — and each
+    // write is one guarded update, with no read-back: the batch already holds the rows it is changing.
+    // The old path spent three statements per row before the first write, about a thousand for this gesture.
     expect(count()).toBeLessThanOrEqual(150)
     const rows = await new AssistantStore(env.DB, USER, env).getTasks(ids)
     for (const task of rows.values()) expect(task.priority).toBe('urgent')
   })
 
-  it('finishes a hundred rows without a round trip per row', async () => {
-    const ids = await seed(100)
+  it('finishes a full batch without a round trip per row', async () => {
+    const ids = await seed(MAX_BATCH_TASKS)
     const { response, count } = await batchCounted(ids, { op: 'complete' })
 
     expect(response.status).toBe(200)
     const body = await response.json() as { done: { id: string, next: unknown }[], failed: unknown[] }
-    expect(body.done).toHaveLength(100)
+    expect(body.done).toHaveLength(MAX_BATCH_TASKS)
     expect(body.failed).toEqual([])
-    // Every completion still goes through `completeTask`, the one door that files a repeating task's
-    // next occurrence, and that door reads its row back so the answer carries the finished row.
-    expect(count()).toBeLessThanOrEqual(800)
+    // Every completion still goes through the same completion write, the one door that files a
+    // repeating task's next occurrence. The batch already read the rows it names, and it answers only
+    // with the occurrence a completion files, so the finished row is not read back per row.
+    expect(count()).toBeLessThanOrEqual(250)
     const store = new AssistantStore(env.DB, USER, env)
     for (const id of ids) expect((await store.getTask(id))?.status).toBe('done')
+  })
+
+  it('finishes a full batch of repeating tasks with steps, tags and reminders inside the request budget', async () => {
+    const store = new AssistantStore(env.DB, USER, env)
+    const due = Date.now() + 2 * 24 * 60 * 60 * 1000
+    const ids: string[] = []
+    for (let index = 0; index < MAX_BATCH_TASKS; index += 1) {
+      const task = await store.createTask({
+        title: `Repeating ${index}`,
+        dueAt: due,
+        repeat: { freq: 'weekly', interval: 1 },
+        reminders: [due - 600_000],
+        tags: ['alpha', 'beta'],
+        steps: ['one', 'two', 'three'],
+      }, 'UTC')
+      ids.push(task.id)
+    }
+    const { response, count } = await batchCounted(ids, { op: 'complete' })
+
+    expect(response.status).toBe(200)
+    const body = await response.json() as { done: { id: string, next: { id: string } | null }[], failed: unknown[] }
+    expect(body.done).toHaveLength(MAX_BATCH_TASKS)
+    expect(body.failed).toEqual([])
+    for (const entry of body.done) expect(entry.next).not.toBeNull()
+    // The heaviest legal batch: every row repeats and carries detail. One request stays under
+    // TODO_D1_MAX_QUERIES (see todo-d1-budget.ts), which itself sits under D1's 1,000-query ceiling.
+    expect(count()).toBeLessThanOrEqual(850)
   })
 
   it('keeps answering per row for the rows a batch cannot reach', async () => {

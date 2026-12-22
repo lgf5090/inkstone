@@ -113,12 +113,12 @@ export const TODO_TRASH_RETENTION_DAYS = 30
 /**
  * The most tasks one batch may name.
  *
- * A batch is a gesture over a selection a person made on screen, and a hundred rows is more than one
- * screen holds. The ceiling is also what keeps the request body inside the route's usual limit and the
- * work behind one press bounded: a client that needs to change more than this is scripting, and a
- * script can send two batches.
+ * A batch is a gesture over a selection a person made on screen. Fifty rows is what one request can
+ * finish inside the per-invocation D1 budget even when every row is a repeating task carrying steps,
+ * tags and a reminder; a larger selection is split into several requests by the client, and a script
+ * can send two batches.
  */
-export const MAX_BATCH_TASKS = 100
+export const MAX_BATCH_TASKS = 50
 
 /**
  * The changes a batch request can make. One operation for the whole batch, so a mixed request has no
