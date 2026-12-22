@@ -338,8 +338,45 @@ describe('YouTube backup validation and compatibility', () => {
       return video
     })
     const summary = await applyBackupYouTube(db, CHARLIE, source)
-    expect(summary).toEqual({ tags: 1, videos: 17, channels: 1, playlists: 1 })
+    expect(summary).toEqual({ tags: 1, videos: 17, channels: 1, playlists: 1, complete: true })
     expect(one('SELECT COUNT(*) AS count FROM youtube_videos WHERE user_id = ?', CHARLIE)).toEqual({ count: 17 })
+  })
+
+  it('preserves liveBroadcastContent through export and restore and rejects unknown values', async () => {
+    const source = JSON.parse((await readBackupYouTube(db, ALICE))!)
+    source.videos[0].data.liveBroadcastContent = 'upcoming'
+    const summary = await applyBackupYouTube(db, CHARLIE, source)
+    expect(summary.complete).toBe(true)
+    const exported = JSON.parse((await readBackupYouTube(db, CHARLIE))!)
+    expect(exported.videos[0].data.liveBroadcastContent).toBe('upcoming')
+
+    const invalid = structuredClone(source)
+    invalid.videos[0].data.liveBroadcastContent = 'premiere'
+    await expect(applyBackupYouTube(db, BOB, invalid)).rejects.toThrow(/live broadcast/)
+  })
+
+  it('reports a partial restore when a later insert batch fails', async () => {
+    const source = JSON.parse((await readBackupYouTube(db, ALICE))!)
+    source.videos = Array.from({ length: 1_281 }, (_, index) => {
+      const video = structuredClone(source.videos[0])
+      video.id = `video-${String(index + 2).padStart(6, '0')}`
+      video.data.id = video.id
+      return video
+    })
+    const originalBatch = db.batch.bind(db)
+    let batches = 0
+    const partialDb = {
+      ...db,
+      batch: async (statements: Parameters<D1Database['batch']>[0]) => {
+        batches += 1
+        if (batches === 2) throw new Error('simulated failure')
+        return originalBatch(statements)
+      },
+    } as D1Database
+
+    const summary = await applyBackupYouTube(partialDb, CHARLIE, source)
+    expect(summary).toEqual({ tags: 1, videos: 1_264, channels: 0, playlists: 0, complete: false })
+    expect(one('SELECT COUNT(*) AS count FROM youtube_videos WHERE user_id = ?', CHARLIE)).toEqual({ count: 1_264 })
   })
 
   it('rejects cyclic tag hierarchies', async () => {

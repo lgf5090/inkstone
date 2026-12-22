@@ -19,6 +19,7 @@ import {
   YOUTUBE_TAG_ID_RE,
 } from '@shared/youtube/validate'
 import { ApiError } from '../lib/errors'
+import { MAX_BATCH_STATEMENTS } from '../db/writes'
 import {
   YOUTUBE_MAX_LIBRARY_CHANNELS,
   YOUTUBE_MAX_LIBRARY_PLAYLISTS,
@@ -51,6 +52,7 @@ export interface YouTubeBackupSummary {
   videos: number
   channels: number
   playlists: number
+  complete: boolean
 }
 
 interface TagRow {
@@ -124,9 +126,9 @@ export async function readBackupYouTube(db: D1Database, userId: string): Promise
   if (!tags.results.length && !videos.results.length && !channels.results.length && !playlists.results.length) {
     return null
   }
-  const document: YouTubeBackupDocument = {
-    app: 'inkstone',
-    kind: 'youtube-library',
+  const candidate = {
+    app: 'inkstone' as const,
+    kind: 'youtube-library' as const,
     version: YOUTUBE_BACKUP_VERSION,
     exportedAt: new Date().toISOString(),
     tags: tags.results.map((row) => ({
@@ -144,7 +146,7 @@ export async function readBackupYouTube(db: D1Database, userId: string): Promise
       thumbnailUrl: row.thumbnail_url,
       channelId: row.channel_id,
       channelTitle: row.channel_title,
-      data: parseStoredData<YouTubeVideo>(row.data_json),
+      data: parseStoredData(row.data_json),
       tagIds: parseStoredTagIds(row.tag_ids),
       pinned: row.pinned === 1,
       favorited: row.favorited === 1,
@@ -154,7 +156,7 @@ export async function readBackupYouTube(db: D1Database, userId: string): Promise
     })),
     channels: channels.results.map((row) => ({
       id: row.id,
-      data: parseStoredData<YouTubeChannel>(row.data_json),
+      data: parseStoredData(row.data_json),
       tagIds: parseStoredTagIds(row.tag_ids),
       pinned: row.pinned === 1,
       sortOrder: row.sort_order,
@@ -164,7 +166,7 @@ export async function readBackupYouTube(db: D1Database, userId: string): Promise
     })),
     playlists: playlists.results.map((row) => ({
       id: row.id,
-      data: parseStoredData<YouTubePlaylist>(row.data_json),
+      data: parseStoredData(row.data_json),
       tagIds: parseStoredTagIds(row.tag_ids),
       pinned: row.pinned === 1,
       favorited: row.favorited === 1,
@@ -174,7 +176,7 @@ export async function readBackupYouTube(db: D1Database, userId: string): Promise
       updatedAt: row.updated_at,
     })),
   }
-  validateYouTubeBackup(document)
+  const document = validateYouTubeBackup(candidate)
   return JSON.stringify(document)
 }
 
@@ -299,12 +301,23 @@ export async function applyBackupYouTube(
          FROM json_each(?2)`,
     ).bind(userId, JSON.stringify(chunk))),
   ]
-  const summary: YouTubeBackupSummary = { tags: 0, videos: 0, channels: 0, playlists: 0 }
+  const summary: YouTubeBackupSummary = { tags: 0, videos: 0, channels: 0, playlists: 0, complete: true }
   const keys = ['tags', 'videos', 'channels', 'playlists'] as const
-  for (const [groupIndex, statements] of statementGroups.entries()) {
-    for (let index = 0; index < statements.length; index += 80) {
-      const outcomes = await db.batch(statements.slice(index, index + 80))
-      summary[keys[groupIndex]!] += outcomes.reduce((sum, result) => sum + (result.meta.changes ?? 0), 0)
+  const entries = statementGroups.flatMap((statements, groupIndex) => statements.map((statement) => ({
+    key: keys[groupIndex]!,
+    statement,
+  })))
+  for (let index = 0; index < entries.length; index += MAX_BATCH_STATEMENTS) {
+    const batch = entries.slice(index, index + MAX_BATCH_STATEMENTS)
+    let outcomes: D1Result[]
+    try {
+      outcomes = await db.batch(batch.map((entry) => entry.statement))
+    } catch (error) {
+      console.warn('[youtube] backup restore interrupted', error)
+      return { ...summary, complete: false }
+    }
+    for (const [outcomeIndex, result] of outcomes.entries()) {
+      summary[batch[outcomeIndex]!.key] += result.meta.changes ?? 0
     }
   }
   return summary
@@ -420,6 +433,11 @@ function parseVideoData(value: unknown, id: string): YouTubeVideo {
   const raw = record(value)
   if (raw.id !== id) throw ApiError.badRequest('The YouTube backup contains mismatched video data')
   const tags = stringArray(raw.tags, UPSTREAM_TAGS_MAX, 200, 'video tags')
+  const liveBroadcastContent = raw.liveBroadcastContent
+  if (liveBroadcastContent !== undefined && liveBroadcastContent !== 'none'
+    && liveBroadcastContent !== 'live' && liveBroadcastContent !== 'upcoming') {
+    throw ApiError.badRequest('The YouTube backup contains an invalid live broadcast state')
+  }
   return {
     id,
     title: text(raw.title, YOUTUBE_MAX_TITLE_LENGTH, 'video data title'),
@@ -436,6 +454,7 @@ function parseVideoData(value: unknown, id: string): YouTubeVideo {
     tags,
     categoryId: text(raw.categoryId, CATEGORY_MAX, 'video category'),
     isLive: boolean(raw.isLive, 'video live state'),
+    ...(liveBroadcastContent ? { liveBroadcastContent } : {}),
   }
 }
 
@@ -495,9 +514,9 @@ function parsePlaylist(value: unknown, tagIds: (value: unknown) => string[]): Sa
   }
 }
 
-function parseStoredData<T>(value: string): T {
+function parseStoredData(value: string): unknown {
   try {
-    return JSON.parse(value) as T
+    return JSON.parse(value) as unknown
   } catch {
     throw ApiError.badRequest('The YouTube library contains invalid snapshot JSON')
   }
