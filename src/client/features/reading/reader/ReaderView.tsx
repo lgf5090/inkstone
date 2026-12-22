@@ -22,7 +22,7 @@ import { resolveReaderTheme, type ReaderThemeName } from '../themes'
 import type { BookPosition } from '../position'
 import { formatReadingSeconds } from '../format-time'
 import { formatPercent } from '../position'
-import type { BookRecord, Highlight } from '../types'
+import type { BookRecord } from '../types'
 import { useEpubHandle } from './useEpubHandle'
 import { FixedStage, type FixedStageHandle } from './FixedStage'
 import { searchBook } from '../engine/book-search'
@@ -50,14 +50,10 @@ import { useReadAloud } from './use-read-aloud'
 import { useDeepLinkPosition } from './use-deep-link-position'
 import { useHudAutoHide } from './use-hud-auto-hide'
 import { StatsPanel } from './StatsPanel'
-import { lookupSelection, vocabularyEntry, hasLegacyLocalAiKey, type LookupOutcome } from '../lookup'
-import { ensureVocabularyNote } from '../vocabulary'
+
 import { useReadingPage } from '../page-context'
-
-type PanelName = 'toc' | 'search' | 'marks' | 'highlights' | 'appearance' | 'shortcuts' | 'stats' | 'speech' | null
-
-/** Once per session: the migration is news, not a modal that follows the reader around. */
-let legacyAiKeyNoticeShown = false
+import { formatPercentNumber, panelTitle, shortTitle, useMedia, type PanelName } from './reader-view-helpers'
+import { useReaderLookupActions, useReaderSelectionActions, type ReaderLookupState } from './reader-view-hooks'
 
 export function ReaderView({ book }: { book: BookRecord }) {
   const settings = useReaderSettings()
@@ -99,7 +95,7 @@ export function ReaderView({ book }: { book: BookRecord }) {
   const [selection, setSelection] = useState<StageSelection | null>(null)
   const [footnote, setFootnote] = useState<FootnotePreview | null>(null)
   const [comment, setComment] = useState<{ ids: string[]; rect: DOMRect } | null>(null)
-  const [lookup, setLookup] = useState<{ rect: DOMRect; pending: boolean; outcome: LookupOutcome | null; error: string | null; collected: boolean } | null>(null)
+  const [lookup, setLookup] = useState<ReaderLookupState | null>(null)
   const sync = useLibrary((state) => state.sync)
   const downloading = sync.phase === 'downloading' && sync.bookId === book.id
   const syncPercent = downloading && sync.total > 0 ? Math.min(1, sync.sent / sync.total) : 0
@@ -319,6 +315,8 @@ export function ReaderView({ book }: { book: BookRecord }) {
     else stage.current?.prev()
   }
 
+  const { mark, addMark, copySelection, commentOnSelection } = useReaderSelectionActions({ selection, setSelection, setComment, bookId: book.id, chapter, addHighlight, refreshAutoNote, toast, defaultHighlightColor: settings.defaultHighlightColor, getPosition: () => activeStage.current?.current() ?? null })
+
   /**
    * Keys the reader can use without looking for a button.
    *
@@ -367,117 +365,7 @@ export function ReaderView({ book }: { book: BookRecord }) {
     // time, and a stale one would turn a page in a chapter the reader has already left.
   })
 
-  /**
-   * Mark the current selection.
-   *
-   * The quote and its neighbours are captured from the stage's own text index, so what is stored is the
-   * text the reader saw rather than whatever the markup happens to say.
-   */
-  function mark(color: Highlight['color']): void {
-    if (!selection) return
-    addHighlight({
-      bookId: book.id,
-      chapter: selection.chapter ?? chapter,
-      start: selection.start,
-      end: selection.end,
-      color,
-      quote: selection.text,
-      prefix: selection.prefix ?? '',
-      suffix: selection.suffix ?? '',
-      comment: '',
-    })
-    setSelection(null)
-    window.getSelection()?.removeAllRanges()
-    toast({ title: t('reading.highlight_saved'), tone: 'success' })
-    refreshAutoNote()
-  }
-
-  async function addMark(): Promise<void> {
-    const position = activeStage.current?.current()
-    if (!position) return
-    const { prompt } = await import('../../../components/overlay')
-    const label = await prompt({
-      title: t('reading.new_location_mark'),
-      defaultValue: t('reading.mark_default_label_value0', { value0: position.kind === 'fixed' ? position.page : position.chapter + 1 }),
-      confirmLabel: t('common.save'),
-    })
-    if (!label?.trim()) return
-    useLibrary.getState().addMark({ bookId: book.id, label: label.trim().slice(0, 80), position })
-    toast({ title: t('reading.mark_added'), tone: 'success' })
-  }
-
-  function copySelection(): void {
-    if (!selection) return
-    void navigator.clipboard?.writeText(selection.text).then(() => {
-      toast({ title: t('reading.copied'), tone: 'success' })
-    }, () => {
-      toast({ title: t('reading.copy_failed'), tone: 'danger' })
-    })
-    setSelection(null)
-  }
-
-  function commentOnSelection(): void {
-    if (!selection) return
-    const created = addHighlight({
-      bookId: book.id,
-      chapter: selection.chapter ?? chapter,
-      start: selection.start,
-      end: selection.end,
-      color: settings.defaultHighlightColor,
-      quote: selection.text,
-      prefix: selection.prefix ?? '',
-      suffix: selection.suffix ?? '',
-      comment: '',
-    })
-    setSelection(null)
-    setComment({ ids: [created.id], rect: selection.rect })
-    refreshAutoNote()
-  }
-
-  const translateSelection = useCallback(async () => {
-    if (!selection) return
-    const rect = selection.rect
-    const sentence = selection.text.length > 60 ? selection.text : ''
-    setSelection(null)
-    setLookup({ rect, pending: true, outcome: null, error: null, collected: false })
-    if (!legacyAiKeyNoticeShown && hasLegacyLocalAiKey()) {
-      legacyAiKeyNoticeShown = true
-      toast({
-        title: t('reading.ai_key_migration_title'),
-        description: t('reading.ai_key_migration_body'),
-        tone: 'warning',
-      })
-    }
-    try {
-      const outcome = await lookupSelection(selection.text, {
-        to: settings.translateTo,
-        engine: settings.translateEngine,
-        bookTitle: book.title,
-        sentence,
-      })
-      setLookup({ rect, pending: false, outcome, error: null, collected: false })
-    } catch (err) {
-      setLookup({ rect, pending: false, outcome: null, error: err instanceof Error ? err.message : String(err), collected: false })
-    }
-  }, [book.title, selection, settings.translateEngine, settings.translateTo, toast])
-
-  const collectWord = useCallback(async (outcome: LookupOutcome) => {
-    if (outcome.kind !== 'word') return
-    const entry = vocabularyEntry({
-      word: outcome.source,
-      translation: [outcome.target, outcome.notes].filter(Boolean).join('\n'),
-      sentence: selection?.text ?? outcome.source,
-      bookTitle: book.title,
-      link: `/reading/${encodeURIComponent(book.id)}`,
-    })
-    const id = await ensureVocabularyNote(entry)
-    if (id) {
-      setLookup((current) => (current ? { ...current, collected: true } : current))
-      toast({ title: t('reading.word_collected'), tone: 'success' })
-    } else {
-      toast({ title: t('reading.vocabulary_failed'), tone: 'danger' })
-    }
-  }, [book.id, book.title, selection?.text, toast])
+  const { translateSelection, collectWord } = useReaderLookupActions({ selection, setSelection, setLookup, bookId: book.id, bookTitle: book.title, translateTo: settings.translateTo, translateEngine: settings.translateEngine, toast })
 
   const timer = useReadingTimer(book.id, settings.timerEnabled, settings.dailyGoalMinutes)
 
@@ -888,39 +776,4 @@ export function ReaderView({ book }: { book: BookRecord }) {
       ) : null}
     </div>
   )
-}
-
-/** What the narrow bar's single menu holds: the same actions, one tap deeper. */
-function useMedia(query: string): boolean {
-  const [matches, setMatches] = useState(() => window.matchMedia?.(query).matches ?? false)
-  useEffect(() => {
-    const list = window.matchMedia?.(query)
-    if (!list) return
-    const onChange = () => setMatches(list.matches)
-    onChange()
-    list.addEventListener('change', onChange)
-    return () => list.removeEventListener('change', onChange)
-  }, [query])
-  return matches
-}
-
-/** A title that fits the bar without hiding the controls that share it. */
-function shortTitle(title: string): string {
-  const characters = Array.from(title)
-  return characters.length > 18 ? `${characters.slice(0, 18).join('')}…` : title
-}
-
-function panelTitle(panel: PanelName): string {
-  if (panel === 'toc') return t('reading.contents')
-  if (panel === 'search') return t('reading.search_book')
-  if (panel === 'highlights') return t('reading.highlights')
-  if (panel === 'marks') return t('reading.location_marks')
-  if (panel === 'shortcuts') return t('reading.shortcuts')
-  if (panel === 'stats') return t('reading.stats_title')
-  if (panel === 'speech') return t('reading.speech_title')
-  return t('reading.reading_settings')
-}
-
-function formatPercentNumber(fraction: number): number {
-  return Math.round(Math.min(1, Math.max(0, fraction)) * 100)
 }
