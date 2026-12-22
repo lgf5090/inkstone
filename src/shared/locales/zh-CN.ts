@@ -1199,6 +1199,7 @@ const ZH_CORE_MESSAGES = {
     "email.compose.schedule_next_week": "下周 08:00",
     "email.compose.schedule_sent": "已安排在 {time} 发送",
     "email.compose.schedule_failed": "无法安排定时发送。",
+    "email.compose.schedule_invalidated": "草稿已被编辑，原定时发送已取消。请准备好后重新定时。",
     "email.compose.schedule_save_failed": "草稿未能保存，邮件没有安排发送。",
     "email.compose.discard": "丢弃",
     "email.compose.unsaved_title": "丢弃这封邮件？",

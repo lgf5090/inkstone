@@ -160,7 +160,7 @@ export const emailApi = {
     forward: (id: string, messageId: string, body: EmailSendInput) =>
       request<EmailSendResult>(`/api/email/accounts/${id}/emails/${messageId}/forward`, { method: 'POST', body }),
     saveDraft: (id: string, draft: EmailDraftInput) =>
-      request<{ draftId: string; updatedAt?: number }>(`/api/email/accounts/${id}/drafts`, { method: 'POST', body: draft }),
+      request<{ draftId: string; updatedAt?: number; scheduledInvalidated?: boolean }>(`/api/email/accounts/${id}/drafts`, { method: 'POST', body: draft }),
     sendDraft: (id: string, draftId: string, body: EmailSendInput) =>
       request<EmailSendResult>(`/api/email/accounts/${id}/drafts/${draftId}/send`, { method: 'POST', body }),
     scheduleDraftSend: (id: string, draftId: string, body: EmailScheduledSendInput) =>
@@ -184,12 +184,12 @@ export const emailApi = {
       attachmentId: string,
       options: { inline?: boolean; contentId?: string } = {},
     ) =>
-      request<{ attachmentId: string; contentId: string | null; disposition: string | null }>(
+      request<{ attachmentId: string; contentId: string | null; disposition: string | null; scheduledInvalidated?: boolean }>(
         `/api/email/accounts/${id}/drafts/${draftId}/attachments`,
         { method: 'POST', body: { attachmentId, ...options } },
       ),
     unlinkAttachment: (id: string, draftId: string, attachmentId: string) =>
-      request<void>(`/api/email/accounts/${id}/drafts/${draftId}/attachments/${attachmentId}`, { method: 'DELETE' }),
+      request<{ scheduledInvalidated?: boolean }>(`/api/email/accounts/${id}/drafts/${draftId}/attachments/${attachmentId}`, { method: 'DELETE' }),
     search: (id: string, params: Record<string, string | number | undefined>, signal?: AbortSignal) =>
       request<EmailListResponse>(`/api/email/accounts/${id}/search${toQuery(params)}`, { signal }),
     attachmentUrl: (attachmentId: string) => `/api/email/files/${attachmentId}`,

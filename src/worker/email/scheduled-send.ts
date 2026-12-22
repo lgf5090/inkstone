@@ -87,7 +87,14 @@ function validateSendAt(sendAt: number, now = Date.now()): void {
   }
 }
 
-function scheduledSnapshot(draft: EmailRow, attachmentIds: string[], operationId: string): EmailSendInput {
+type ScheduledSnapshot = EmailSendInput & { draftUpdatedAt?: number }
+
+export interface ScheduledDraftMutation {
+  cancelled: number
+  sending: boolean
+}
+
+function scheduledSnapshot(draft: EmailRow, attachmentIds: string[], operationId: string): ScheduledSnapshot {
   if (!draft) throw ApiError.notFound('Draft not found')
   return {
     to: draft.recipient,
@@ -100,19 +107,54 @@ function scheduledSnapshot(draft: EmailRow, attachmentIds: string[], operationId
     threadId: draft.thread_id ?? undefined,
     attachmentIds,
     operationId,
+    draftUpdatedAt: draft.updated_at,
   }
 }
 
-function parseScheduledSnapshot(value: string | null): EmailSendInput | null {
+function parseScheduledSnapshot(value: string | null): ScheduledSnapshot | null {
   if (!value) return null
   try {
     const parsed: unknown = JSON.parse(value)
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
     const row = parsed as Record<string, unknown>
     if (typeof row.to !== 'string' || typeof row.subject !== 'string' || typeof row.body !== 'string' || typeof row.operationId !== 'string') return null
-    return parsed as EmailSendInput
+    return parsed as ScheduledSnapshot
   } catch {
     return null
+  }
+}
+
+function scheduledSnapshotIsStale(snapshot: ScheduledSnapshot, row: EmailRow): boolean {
+  if (typeof snapshot.draftUpdatedAt === 'number' && row.updated_at !== snapshot.draftUpdatedAt) return true
+  if (row.subject !== snapshot.subject || row.recipient !== snapshot.to) return true
+  if (snapshot.bodyHtml !== undefined && row.body !== snapshot.bodyHtml) return true
+  return false
+}
+
+/**
+ * A draft with an active schedule may still be edited, but the queued snapshot must not later send
+ * stale content. Cancel queued jobs first; reject the edit if a job is already being delivered.
+ */
+export async function invalidateScheduledSendsForDraft(
+  db: D1Database,
+  userId: string,
+  accountId: string,
+  draftId: string,
+): Promise<ScheduledDraftMutation> {
+  const now = Date.now()
+  const cancelled = await db.prepare(
+    `UPDATE email_scheduled_sends
+        SET status = 'cancelled', claimed_at = NULL, last_error = 'draft_changed', updated_at = ?1
+      WHERE user_id = ?2 AND account_id = ?3 AND draft_id = ?4 AND status = 'queued'`,
+  ).bind(now, userId, accountId, draftId).run()
+  const running = await db.prepare(
+    `SELECT id FROM email_scheduled_sends
+      WHERE user_id = ?1 AND account_id = ?2 AND draft_id = ?3 AND status = 'running'
+      LIMIT 1`,
+  ).bind(userId, accountId, draftId).first<{ id: string }>()
+  return {
+    cancelled: Number(cancelled.meta.changes ?? 0),
+    sending: Boolean(running),
   }
 }
 
@@ -494,6 +536,11 @@ export async function runScheduledSends(
       }
       const snapshot = parseScheduledSnapshot(job.snapshot_json)
       if (job.snapshot_json && !snapshot) throw new Error('The scheduled send snapshot is invalid')
+      if (snapshot && scheduledSnapshotIsStale(snapshot, row)) {
+        await failScheduledSend(env, job, 'draft_changed', now)
+        result.failed++
+        continue
+      }
       const input: EmailSendInput = snapshot ?? {
         to: row.recipient,
         cc: row.cc ?? undefined,

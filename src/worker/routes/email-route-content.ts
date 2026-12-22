@@ -11,6 +11,7 @@ import { JSON_BODY_LIMITS, readJson } from '../lib/request'
 import { countEmailAttachments, deleteEmailAttachmentObject, getEmailAttachmentFileRow, getEmailAttachmentRow, linkEmailAttachment, unlinkEmailAttachment } from '../email/attachments'
 import { EmailRow } from '../email/mailbox-store'
 import { emailMailbox } from '../email/mailbox-stub'
+import { invalidateScheduledSendsForDraft } from '../email/scheduled-send'
 import { REMOTE_IMAGE_MAX_BYTES, REMOTE_IMAGE_MAX_REDIRECTS, REMOTE_IMAGE_TIMEOUT_MS, REMOTE_IMAGE_TYPES, archiveEntryName, attachmentETag, attachmentIdParam, attachmentNotFound, contentIdParam, draftInvalid, encodeContentDispositionFilename, matchesETag, messageAttachments, messageIdParam, messageNotFound, parseByteRange, publicRemoteHttpsUrl, readCapped, requireAccount } from './email-support'
 
 /** 邮件草稿、附件、图片与文件路由注册。 */
@@ -65,6 +66,14 @@ emailRoutes.post('/accounts/:id/drafts', async (c) => {
     threadId = original?.thread_id ?? inReplyTo
   }
   const id = draftId ?? newId()
+  let scheduledInvalidated = false
+  if (draftId) {
+    const mutation = await invalidateScheduledSendsForDraft(c.env.DB, c.get('userId'), row.id, draftId)
+    if (mutation.sending) {
+      throw new ApiError(409, 'email_scheduled_sending', 'The scheduled send is already being delivered')
+    }
+    scheduledInvalidated = mutation.cancelled > 0
+  }
   const saved = await mailbox.saveDraftChecked(draftId, {
     id,
     subject: body.subject,
@@ -98,7 +107,7 @@ emailRoutes.post('/accounts/:id/drafts', async (c) => {
     }
     throw draftInvalid('The draft could not be saved')
   }
-  return c.json({ draftId: saved.id, updatedAt: saved.updatedAt }, draftId ? 200 : 201)
+  return c.json({ draftId: saved.id, updatedAt: saved.updatedAt, ...(scheduledInvalidated ? { scheduledInvalidated: true } : {}) }, draftId ? 200 : 201)
 })
 
 emailRoutes.post('/accounts/:id/drafts/:draftId/attachments', async (c) => {
@@ -135,6 +144,10 @@ emailRoutes.post('/accounts/:id/drafts/:draftId/attachments', async (c) => {
   if (inline && !isInlineSafe(attachment.mime)) {
     throw new ApiError(400, 'bad_request', 'Only image attachments can be inline')
   }
+  const mutation = await invalidateScheduledSendsForDraft(c.env.DB, c.get('userId'), row.id, draftId)
+  if (mutation.sending) {
+    throw new ApiError(409, 'email_scheduled_sending', 'The scheduled send is already being delivered')
+  }
   const linked = await linkEmailAttachment(
     c.env.DB,
     c.get('userId'),
@@ -153,6 +166,7 @@ emailRoutes.post('/accounts/:id/drafts/:draftId/attachments', async (c) => {
     attachmentId,
     contentId: inline ? contentId : attachment.content_id,
     disposition: inline ? 'inline' : attachment.disposition ?? 'attachment',
+    ...(mutation.cancelled > 0 ? { scheduledInvalidated: true } : {}),
   })
 })
 
@@ -163,13 +177,17 @@ emailRoutes.delete('/accounts/:id/drafts/:draftId/attachments/:attachmentId', as
   const attachment = await getEmailAttachmentRow(c.env.DB, c.get('userId'), attachmentId)
   if (!attachment || attachment.email_id !== draftId) throw attachmentNotFound()
   if (attachment.locked) throw new ApiError(409, 'email_attachment_locked', 'The attachment can no longer be changed')
+  const mutation = await invalidateScheduledSendsForDraft(c.env.DB, c.get('userId'), row.id, draftId)
+  if (mutation.sending) {
+    throw new ApiError(409, 'email_scheduled_sending', 'The scheduled send is already being delivered')
+  }
   const objectKey = await unlinkEmailAttachment(c.env.DB, c.get('userId'), attachmentId, draftId)
   if (!objectKey) throw attachmentNotFound()
   const pending = await deleteEmailAttachmentObject(c.env, c.get('userId'), objectKey)
   if (pending) console.warn('[inkstone] Email attachment cleanup is pending for an unlinked draft attachment')
   const remaining = await countEmailAttachments(c.env.DB, c.get('userId'), draftId)
   await emailMailbox(c.env, row.id).setHasAttachment(draftId, remaining > 0)
-  return c.body(null, 204)
+  return c.json({ scheduledInvalidated: mutation.cancelled > 0 })
 })
 
 emailRoutes.get('/images', async (c) => {

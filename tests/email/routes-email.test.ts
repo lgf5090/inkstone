@@ -1714,10 +1714,61 @@ describe('email drafts and attachments', () => {
     expect(store.getEmail(draftId)?.has_attachment).toBe(1)
 
     const detached = await call('DELETE', `/accounts/${accountId}/drafts/${draftId}/attachments/${attachmentId}`)
-    expect(detached.status).toBe(204)
+    expect(detached.status).toBe(200)
+    expect(await json(detached)).toEqual({ scheduledInvalidated: false })
     expect(count('SELECT COUNT(*) AS n FROM email_attachments WHERE id = ?', attachmentId)).toBe(0)
     expect(bucket.objects.has(key)).toBe(false)
     expect(store.getEmail(draftId)?.has_attachment).toBe(0)
+  })
+
+  it('invalidates a scheduled send when the draft is edited or an attachment changes', async () => {
+    const { draftId } = await json<{ draftId: string }>(await call('POST', `/accounts/${accountId}/drafts`, {
+      to: 'bob@example.com',
+      subject: 'Scheduled',
+      body: 'Hello',
+      bodyHtml: '<p>Hello</p>',
+    }))
+    const insertJob = (id: string, status: string): void => {
+      sqlite.prepare(
+        `INSERT INTO email_scheduled_sends (
+           id, user_id, account_id, draft_id, operation_id, send_at, snapshot_json, status, attempts, claimed_at, last_error, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 0, NULL, NULL, ?, ?)`,
+      ).run(id, userId, accountId, draftId, newId(), Date.now() + 60_000, status, Date.now(), Date.now())
+    }
+    const jobId = newId()
+    insertJob(jobId, 'queued')
+    const saved = await call('POST', `/accounts/${accountId}/drafts`, {
+      draftId,
+      to: 'bob@example.com',
+      subject: 'Edited',
+      body: 'New body',
+      bodyHtml: '<p>New body</p>',
+    })
+    expect(saved.status).toBe(200)
+    expect(await json(saved)).toMatchObject({ draftId, scheduledInvalidated: true })
+    expect(sqlite.prepare('SELECT status, last_error FROM email_scheduled_sends WHERE id = ?').get(jobId))
+      .toEqual({ status: 'cancelled', last_error: 'draft_changed' })
+
+    const attachmentId = await seedAttachment({ emailId: draftId, account: accountId })
+    const secondJob = newId()
+    insertJob(secondJob, 'queued')
+    const detached = await call('DELETE', `/accounts/${accountId}/drafts/${draftId}/attachments/${attachmentId}`)
+    expect(await json(detached)).toEqual({ scheduledInvalidated: true })
+    expect(sqlite.prepare('SELECT status, last_error FROM email_scheduled_sends WHERE id = ?').get(secondJob))
+      .toEqual({ status: 'cancelled', last_error: 'draft_changed' })
+
+    const runningJob = newId()
+    insertJob(runningJob, 'running')
+    const refused = await call('POST', `/accounts/${accountId}/drafts`, {
+      draftId,
+      to: 'bob@example.com',
+      subject: 'Too late',
+      body: 'Should not save',
+      bodyHtml: '<p>Should not save</p>',
+    })
+    expect(refused.status).toBe(409)
+    expect((await errorOf(refused)).code).toBe('email_scheduled_sending')
+    expect(store.getEmail(draftId)?.subject).toBe('Edited')
   })
 
   it('refuses to link a locked attachment or one from another draft', async () => {

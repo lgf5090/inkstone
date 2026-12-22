@@ -276,7 +276,9 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
       if (typeof saved.updatedAt === 'number') draftUpdatedAt.current = saved.updatedAt
       setBaseline(snapshot)
       setSaveState('saved')
-      if (!silent) toast(t('email.compose.draft_saved'))
+      if (saved.scheduledInvalidated) {
+        toast(t('email.compose.schedule_invalidated'), 'danger')
+      } else if (!silent) toast(t('email.compose.draft_saved'))
       return saved.draftId
     } catch (reason) {
       if (isOfflineFailure(reason)) {

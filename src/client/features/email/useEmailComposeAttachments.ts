@@ -69,6 +69,7 @@ export function useEmailComposeAttachments(options: ComposeAttachmentsOptions): 
           contentId: linked.contentId,
           disposition: linked.disposition,
         }])
+        if (linked.scheduledInvalidated) toast(t('email.compose.schedule_invalidated'), 'danger')
       } catch (reason) {
         toast((reason as Error).message, 'danger')
       }
@@ -127,6 +128,7 @@ export function useEmailComposeAttachments(options: ComposeAttachmentsOptions): 
         contentId: linked.contentId,
         disposition: linked.disposition,
       }])
+      if (linked.scheduledInvalidated) toast(t('email.compose.schedule_invalidated'), 'danger')
     } catch (reason) {
       toast((reason as Error).message, 'danger')
     }
@@ -135,8 +137,9 @@ export function useEmailComposeAttachments(options: ComposeAttachmentsOptions): 
   const removeAttachment = async (attachment: ComposeAttachment): Promise<void> => {
     if (!draft) return
     try {
-      await composeService.unlinkAttachment(account.id, draft, attachment.id)
+      const unlinked = await composeService.unlinkAttachment(account.id, draft, attachment.id)
       setAttachments((current) => current.filter((entry) => entry.id !== attachment.id))
+      if (unlinked?.scheduledInvalidated) toast(t('email.compose.schedule_invalidated'), 'danger')
     } catch (reason) {
       toast((reason as Error).message, 'danger')
     }

@@ -1206,6 +1206,7 @@ const CORE_MESSAGES = {
     "email.compose.schedule_next_week": "Next week at 08:00",
     "email.compose.schedule_sent": "Scheduled for {time}",
     "email.compose.schedule_failed": "The message could not be scheduled.",
+    "email.compose.schedule_invalidated": "This draft was edited, so its scheduled send was cancelled. Schedule it again when ready.",
     "email.compose.schedule_save_failed": "The draft could not be saved, so the message was not scheduled.",
     "email.compose.discard": "Discard",
     "email.compose.unsaved_title": "Discard this message?",
