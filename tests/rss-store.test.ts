@@ -11,7 +11,7 @@ import {
 } from '../src/shared/rss/model'
 import { SCHEMA_MIGRATIONS, SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { diffLibrary } from '../src/shared/rss/patch'
-import { loadRssLibrary, loadServerRssArticles, queryServerRssArticles, rssFeedExists, rssMarkPatchFits, saveServerRssArticles, storeRssLibrary, storeRssPatch } from '../src/worker/lib/rss-store'
+import { loadRssLibrary, loadServerRssArticles, queryServerRssArticles, rssFeedExists, rssMarkPatchFits, saveServerRssArticles, storeRssLibrary, storeRssPatch, type RssRowPatch } from '../src/worker/lib/rss-store'
 import { makeD1 } from './doubles/d1-sqlite'
 
 const USER = 'user-store'
@@ -176,6 +176,20 @@ describe('the row store', () => {
     expect(count('rss_group')).toBe(1)
     const got = (await loadRssLibrary(db, USER)).library!
     expect(got.feeds.map(feed => feed.id)).toEqual(['f2'])
+  })
+
+  it('clears tag rows when a patch removes a feed without listing its tags', async () => {
+    await storeRssLibrary(db, USER, library(), 1)
+    const patch: RssRowPatch = {
+      groups: { upsert: [], remove: [] },
+      feeds: { upsert: [], remove: ['f1'] },
+      tags: { upsert: [], remove: [] },
+      marks: { upsert: [], remove: [] },
+      state: null,
+    }
+    await storeRssPatch(db, USER, patch, 2)
+    expect(count('rss_feed')).toBe(1)
+    expect(count('rss_feed_tag')).toBe(0)
   })
 
   it('loses a saved-note key that names no note kind', async () => {
