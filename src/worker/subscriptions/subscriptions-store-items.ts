@@ -367,7 +367,7 @@ export abstract class SubscriptionsStoreItems extends SubscriptionsStoreBase {
   /** Erase a subscription and everything under it. This is the one that cannot be undone. */
   async purge(id: string): Promise<boolean> {
     const existing = await this.itemRow(id)
-    if (!existing) return false
+    if (!existing || existing.deleted_at === null) return false
     await this.db.batch([
       this.db.prepare(`DELETE FROM sub_payment WHERE user_id = ?1 AND subscription_id = ?2`).bind(this.userId, id),
       this.db.prepare(`DELETE FROM sub_reminder_rule WHERE user_id = ?1 AND subscription_id = ?2`).bind(this.userId, id),

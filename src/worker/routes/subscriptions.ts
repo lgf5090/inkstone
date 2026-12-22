@@ -567,7 +567,7 @@ subscriptionRoutes.post('/:id/restore', async (c) => {
 
 subscriptionRoutes.delete('/:id/purge', async (c) => {
   const { store } = await contextOf(c)
-  if (!await store.purge(c.req.param('id'))) throw ApiError.notFound('That subscription does not exist')
+  if (!await store.purge(c.req.param('id'))) throw ApiError.notFound('Only trashed subscriptions can be purged')
   return c.json({ ok: true })
 })
 

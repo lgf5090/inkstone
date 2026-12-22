@@ -997,6 +997,16 @@ describe('the trash', () => {
     expect((await send('GET', `/${created.item.id}`)).status).toBe(404)
   })
 
+  it('refuses to purge a live subscription and leaves it alone', async () => {
+    const created = await create({ name: 'Still live' })
+    const refused = await send('DELETE', `/${created.item.id}/purge`)
+    expect(refused.status).toBe(404)
+    expect((await json<any>(refused)).error.message).toBe('Only trashed subscriptions can be purged')
+    expect((await send('GET', `/${created.item.id}`)).status).toBe(200)
+    const bundle = await json<any>(await send('GET', '/'))
+    expect(bundle.items.map((item: any) => item.name)).toContain('Still live')
+  })
+
   it('empties the trash in one go', async () => {
     const first = await create({ name: 'One' })
     const second = await create({ name: 'Two' })

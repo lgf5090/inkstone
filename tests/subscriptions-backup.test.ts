@@ -157,7 +157,10 @@ describe('restore', () => {
     const text = await readBackupSubscriptions(env.DB, USER)!
 
     // Wipe through the public path so the restore is not measured against a database it half-wrote.
-    for (const id of before.items.map((row) => String(row.id))) await store.purge(id)
+    for (const id of before.items.map((row) => String(row.id))) {
+      await store.trash(id, context)
+      await store.purge(id)
+    }
     expect(rows('sub_item')).toHaveLength(0)
 
     const summary = await applyBackupSubscriptions(env.DB, USER, text)
