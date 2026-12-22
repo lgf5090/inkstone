@@ -14074,7 +14074,6 @@ const allowed = new Map([
   ]],
   ["src/client/features/project/BoardViews.tsx", [
     "// C-23: tabs read alphabetically; the default view stays the board's first by position.",
-    "/** A public reader has no session: the member-only reads and exports would answer 401, so they are not offered. */",
     "/**\n * The board shell: the tab strip, the controls every view shares, and the one view that is active.\n *\n * Filtering, sorting and searching happen here once, so every view receives the same cards and a\n * reader who switches tabs is looking at the same set. What a view does with them — columns, cells,\n * bars, tiles — is the view's own business.\n */",
     "// The board and the list are manual surfaces: a card the reader dropped stays where it was dropped.",
     "/** Swimlanes stack one board per option of a second property, each with its own columns. */",
@@ -56824,6 +56823,7 @@ const allowed = new Map([
     "// 10 s default even though no individual test is near its own timeout.",
   ]],
   ["src/client/features/project/board-views-support.tsx", [
+    "/** A public reader has no session: the member-only reads and exports would answer 401, so they are not offered. */",
     "// Templates ship canonical English titles; treat them as defaults so a zh UI localizes them",
     "// instead of mixing languages. A title the user actually typed is kept verbatim.",
     "// These surfaces carry their own \"add the first card\" affordance, so an empty board must still draw",

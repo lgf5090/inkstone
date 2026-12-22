@@ -7,7 +7,7 @@
  */
 import { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement } from 'react'
 import { ArrowUpDown, Copy, Download, Eye, Filter, MoreHorizontal, Pencil, Plus, RotateCcw, Table, Trash2 } from 'lucide-react'
-import type { ProjectBoardBundle, ProjectCard, ProjectCardLink, ProjectProperty, ProjectViewFields, ProjectViewPatch, ProjectViewType } from '@shared/project/model'
+import type { ProjectCard, ProjectCardLink, ProjectProperty, ProjectViewFields, ProjectViewPatch, ProjectViewType } from '@shared/project/model'
 import { emptyProjectViewFields, projectCanMarkDone, projectDonePatch, projectViewPropertyId, PROJECT_PROPERTY_CAPABILITIES } from '@shared/project/model'
 import { projectParentDonePatches } from '@shared/project/hierarchy'
 import { projectCardBadges, type ProjectCardBadges } from '@shared/project/badges'
@@ -33,31 +33,9 @@ import { LoadingBlock } from '../../components/feedback'
 import { ViewEmpty } from './views/shell'
 import { BatchEditDialog } from './BatchEditDialog'
 
-import { KanbanView, TableView, GalleryView, CalendarView, ListView, TimelineView, GanttView, ChartView, DashboardView, CollectionView, SprintView, VIEW_LABEL, VIEW_ICON, viewTabLabel, EMPTY_CAPABLE_VIEWS, EMPTY_BADGES, readLastViewId, writeLastViewId, Swimlanes } from './board-views-support'
+import { KanbanView, TableView, GalleryView, CalendarView, ListView, TimelineView, GanttView, ChartView, DashboardView, CollectionView, SprintView, VIEW_LABEL, VIEW_ICON, viewTabLabel, EMPTY_CAPABLE_VIEWS, EMPTY_BADGES, readLastViewId, writeLastViewId, Swimlanes, type BoardViewsProps } from './board-views-support'
 
-interface BoardViewsProps {
-  bundle: ProjectBoardBundle
-  canEdit: boolean
-  onOpenCard: (id: string) => void
-  onDeleteCard?: (id: string) => void
-  onCreateView?: (type: ProjectViewType) => void
-  onPatchView?: (viewId: string, patch: ProjectViewPatch) => Promise<void>
-  onDeleteView?: (id: string) => void
-  onDuplicateView?: (id: string) => void
-  onActiveViewChange?: (id: string) => void
-  onPatchCard?: (id: string, patch: Record<string, unknown>) => Promise<void>
-  onPatchCardsBatch?: (patches: { id: string, patch: Record<string, unknown> }[]) => Promise<void>
-  onDragCards?: (patches: { id: string, patch: Record<string, unknown> }[], cardOrder: string[]) => Promise<void>
-  onAddGroupOption?: (propertyId: string, value: string) => Promise<void>
-  onRenameGroupOption?: (propertyId: string, optionId: string, value: string) => Promise<void>
-  onSetGroupOptionColor?: (propertyId: string, optionId: string, color: string) => Promise<void>
-  onCardCreated?: (card: ProjectCard) => void
-  onRefresh?: () => Promise<void>
-  /** A public reader has no session: the member-only reads and exports would answer 401, so they are not offered. */
-  publicView?: boolean
-  embedded?: boolean
-  forcedViewId?: string
-}
+export type { BoardViewsProps } from './board-views-support'
 
 export function BoardViews({ bundle, canEdit, onDeleteCard, onCreateView, onOpenCard, onPatchView, onDeleteView, onDuplicateView, onActiveViewChange, onPatchCard, onPatchCardsBatch, onDragCards, onAddGroupOption, onRenameGroupOption, onSetGroupOptionColor, onCardCreated, onRefresh, publicView = false, embedded = false, forcedViewId }: BoardViewsProps): ReactElement {
   const [activeId, setActiveId] = useState<string | null>(() => readLastViewId(bundle.board.id))
