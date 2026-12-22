@@ -1,10 +1,22 @@
 /** Session finalization, frame handling, heartbeat, and audit methods. */
 import type { WebsshServerFrame, WebsshSessionStatus } from '@shared/webssh/types'
 import { normalizeTerminalSize } from '../ssh/types'
-import { WEBSSH_ACTIVITY_PERSIST_MS, WEBSSH_IDLE_TIMEOUT_MS, WEBSSH_MAX_FRAME_BYTES, WEBSSH_MAX_SESSION_LIFETIME_MS } from '../constants'
+import { WEBSSH_ACTIVITY_PERSIST_MS, WEBSSH_IDLE_TIMEOUT_MS, WEBSSH_MAX_FRAME_BYTES, WEBSSH_MAX_SESSION_LIFETIME_MS, WEBSSH_RECONNECT_GRACE_MS } from '../constants'
 import { recordAudit } from '../audit'
 import { AUTH_CHALLENGE_MAX_RESPONSE_LENGTH, failureCode, failureMessage } from './webssh-session-support'
 import { WebsshSessionIo } from './webssh-session-io'
+
+/** Persisted between sockets: a detached browser may reattach until `deadline`. */
+interface DetachGraceState {
+  sessionId: string
+  userId: string
+  reason: string
+  errorCode: string
+  deadline: number
+}
+
+const DETACH_GRACE_KEY = 'webssh:detach-grace'
+
 export abstract class WebsshSessionLifecycle extends WebsshSessionIo {
 
   finalize(
@@ -16,6 +28,9 @@ export abstract class WebsshSessionLifecycle extends WebsshSessionIo {
   ): void {
     if (this.finalized) return
     this.finalized = true
+    void this.ctx.storage.delete(DETACH_GRACE_KEY).catch((error) => {
+      console.warn('[inkstone] WebSSH detach grace cleanup failed:', failureMessage(error))
+    })
     this.settleHostKeyDecision(false)
     this.settleAuthChallenge(null)
     this.settleOutputAck(null)
@@ -68,20 +83,75 @@ export abstract class WebsshSessionLifecycle extends WebsshSessionIo {
     this.ws = null
   }
 
+  /**
+   * The browser socket went away. The shell is kept for the reconnect grace window instead of being
+   * torn down right away: the browser's retry ladder can mint a new ticket and reattach to the same
+   * DO and SSH session. An alarm persisted with the deadline finalizes the session if nobody returns.
+   */
   onSocketClosed(reason: string, errorCode = ''): void {
     if (this.finalized) return
-    const session = this.session
-    this.session = null
-    try {
-      session?.close()
-    } catch {
-      // Same idempotent close as finalize.
+    this.ws = null
+    this.settleOutputAck(null)
+    this.settleHostKeyDecision(false)
+    this.settleAuthChallenge(null)
+    const now = this.touch(true)
+    const state: DetachGraceState = {
+      sessionId: this.sessionId,
+      userId: this.userId,
+      reason,
+      errorCode,
+      deadline: now + WEBSSH_RECONNECT_GRACE_MS,
     }
-    if (errorCode) {
-      this.finalize('error', reason, errorCode, undefined, 1011)
+    void this.ctx.storage.put(DETACH_GRACE_KEY, state)
+      .then(() => this.ctx.storage.setAlarm(state.deadline))
+      .catch((error) => {
+        console.warn('[inkstone] WebSSH detach grace could not be scheduled:', failureMessage(error))
+        this.finalize(
+          errorCode ? 'error' : 'closed',
+          reason,
+          errorCode || 'reconnect_timeout',
+          undefined,
+          errorCode ? 1011 : 1000,
+        )
+      })
+  }
+
+  async cancelDetachGrace(): Promise<void> {
+    try {
+      await this.ctx.storage.delete(DETACH_GRACE_KEY)
+      await this.ctx.storage.deleteAlarm()
+    } catch (error) {
+      console.warn('[inkstone] WebSSH detach grace could not be cleared:', failureMessage(error))
+    }
+  }
+
+  /** The reconnect window elapsed without an attach: close the shell and settle the row. */
+  async alarm(): Promise<void> {
+    const state = await this.ctx.storage.get<DetachGraceState>(DETACH_GRACE_KEY)
+    if (!state) return
+    await this.ctx.storage.delete(DETACH_GRACE_KEY)
+    if (this.finalized) return
+    if (this.ws && this.sessionId === state.sessionId) return
+    if (this.sessionId === state.sessionId) {
+      this.finalize(
+        state.errorCode ? 'error' : 'closed',
+        state.reason,
+        state.errorCode || 'reconnect_timeout',
+        'The browser did not reconnect in time',
+        state.errorCode ? 1011 : 1000,
+      )
       return
     }
-    this.finalize('closed', reason, '', undefined, 1000)
+    // The object was evicted while detached; the D1 row is the only state left to settle.
+    await this.env.DB.prepare(
+      `UPDATE webssh_sessions
+          SET status = 'closed', ended_at = ?3, last_activity_at = ?3,
+              close_reason = ?4, error_code = 'reconnect_timeout'
+        WHERE id = ?1 AND user_id = ?2 AND ended_at IS NULL`,
+    )
+      .bind(state.sessionId, state.userId, Date.now(), state.reason)
+      .run()
+      .catch((error) => console.warn('[inkstone] WebSSH detach grace finalize failed:', failureMessage(error)))
   }
 
   onMessage(event: MessageEvent): void {
@@ -121,6 +191,12 @@ export abstract class WebsshSessionLifecycle extends WebsshSessionIo {
     if (this.finalized) return
     if (frame.type === 'ping') {
       this.sendFrame({ type: 'pong' })
+      return
+    }
+    if (frame.type === 'close') {
+      // Deliberate teardown: the browser is leaving for good, so the shell ends now rather than
+      // waiting out the reconnect grace a dropped socket gets.
+      this.finalize('closed', 'client_closed', '', undefined, 1000)
       return
     }
     if (frame.type === 'host-key-result') {

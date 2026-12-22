@@ -21,6 +21,7 @@ import {
   WEBSSH_MAX_ACTIVE_SESSIONS_PER_USER,
   WEBSSH_MAX_SESSION_LIFETIME_MS,
   WEBSSH_PENDING_TTL_MS,
+  WEBSSH_RECONNECT_GRACE_MS,
   WEBSSH_SESSION_CREATE_RATE_PER_MINUTE,
 } from './constants'
 import {
@@ -172,10 +173,16 @@ websshSessionRoutes.post('/sessions/:id/ticket', async (c) => {
     throw ApiError.forbidden('The WebSocket origin is not trusted')
   }
   const row = await loadSession(c, userId, sessionId)
-  if (row.status !== 'pending') throw ApiError.conflict('This session has already been attached')
+  const resumable = row.status === 'connecting' || row.status === 'active'
+  if (row.ended_at !== null || (row.status !== 'pending' && !resumable)) {
+    throw ApiError.conflict('This session has already ended')
+  }
+  if (resumable && Number(row.last_activity_at) < Date.now() - WEBSSH_RECONNECT_GRACE_MS) {
+    throw ApiError.conflict('The reconnect window for this session has expired')
+  }
 
   const ticket = await issueTicket(c.env.DB, { userId, sessionId, origin })
-  audit(c, { eventType: 'ticket_issue', sessionId, metadata: { expiresAt: ticket.expiresAt } })
+  audit(c, { eventType: 'ticket_issue', sessionId, metadata: { expiresAt: ticket.expiresAt, resume: resumable } })
   return c.json<WebsshSessionTicket>({
     ticket: ticket.token,
     url: `${WEBSSH_API_PREFIX}/sessions/${sessionId}/ws?ticket=${encodeURIComponent(ticket.token)}`,
@@ -239,7 +246,13 @@ websshSessionRoutes.get('/sessions/:id/ws', async (c) => {
 
   const row = await new WebsshRepository(c.env.DB, userId).pendingSession(sessionId)
   if (!row) return upgradeError(c, 404, 'not_found', 'That session does not exist')
-  if (row.status !== 'pending') return upgradeError(c, 409, 'conflict', 'This session has already been attached')
+  const resumable = row.status === 'connecting' || row.status === 'active'
+  if (row.ended_at !== null || (row.status !== 'pending' && !resumable)) {
+    return upgradeError(c, 409, 'conflict', 'This session has already ended')
+  }
+  if (resumable && Number(row.last_activity_at) < Date.now() - WEBSSH_RECONNECT_GRACE_MS) {
+    return upgradeError(c, 409, 'conflict', 'The reconnect window for this session has expired')
+  }
 
   const consumed = await consumeTicket(c.env.DB, { userId, sessionId, token: ticket, origin })
   if (consumed !== 'ok') {

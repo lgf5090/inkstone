@@ -357,13 +357,45 @@ describe('tickets and origin binding', () => {
     expect(response.status).toBe(403)
   })
 
-  it('refuses a ticket once the session is no longer pending', async () => {
+  it('mints a resume ticket for an active session inside the reconnect window and reaches the DO', async () => {
     const sessionId = insertSession(userId, 'active', Date.now())
-    const response = await app.request(`https://notes.example.com/api/webssh/sessions/${sessionId}/ticket`, {
+    const ticketResponse = await app.request(`https://notes.example.com/api/webssh/sessions/${sessionId}/ticket`, {
       method: 'POST',
       headers: { origin: ORIGIN },
     }, env)
-    expect(response.status).toBe(409)
+    expect(ticketResponse.status).toBe(200)
+    const ticket = await ticketResponse.json() as { ticket: string }
+    const upgrade = await app.request(
+      `https://notes.example.com/api/webssh/sessions/${sessionId}/ws?ticket=${encodeURIComponent(ticket.ticket)}`,
+      { headers: { origin: ORIGIN, upgrade: 'websocket' } },
+      env,
+    )
+    expect(upgrade.status).toBe(200)
+    expect(doGets.at(-1)?.id).toContain(sessionId)
+  })
+
+  it('refuses a ticket once the session has ended or its reconnect window elapsed', async () => {
+    const endedId = insertSession(userId, 'closed', Date.now())
+    sqlite.prepare('UPDATE webssh_sessions SET ended_at = ? WHERE id = ?').run(Date.now(), endedId)
+    const ended = await app.request(`https://notes.example.com/api/webssh/sessions/${endedId}/ticket`, {
+      method: 'POST',
+      headers: { origin: ORIGIN },
+    }, env)
+    expect(ended.status).toBe(409)
+
+    const expiredId = insertSession(userId, 'active', Date.now() - 3 * 60_000)
+    const expired = await app.request(`https://notes.example.com/api/webssh/sessions/${expiredId}/ticket`, {
+      method: 'POST',
+      headers: { origin: ORIGIN },
+    }, env)
+    expect(expired.status).toBe(409)
+
+    const upgrade = await app.request(
+      `https://notes.example.com/api/webssh/sessions/${expiredId}/ws?ticket=not-a-ticket`,
+      { headers: { upgrade: 'websocket', origin: ORIGIN } },
+      env,
+    )
+    expect(upgrade.status).toBe(409)
   })
 })
 

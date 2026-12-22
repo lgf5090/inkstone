@@ -5,7 +5,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MAX_RECONNECT_ATTEMPTS, nextRetryDecision } from './session-retry'
-import type { TerminalTransport, TerminalTransportFactory, TerminalAuthChallenge, TerminalHostKeyRequest, TerminalTransportHandlers } from './transport/types'
+import { appendPendingInput } from './transport/pending-input'
+import type { TerminalTransport, TerminalTransportFactory, TerminalAuthChallenge, TerminalHostKeyRequest } from './transport/types'
 
 export type TerminalSessionPhase = 'connecting' | 'open' | 'reconnecting' | 'closed' | 'failed'
 
@@ -40,7 +41,11 @@ const RETRY_NOTE = (attempt: number, reason?: string) =>
   `\r\n\x1b[33m[inkstone] Connection lost${reason ? ` (${reason})` : ''}. ` +
   `Reconnecting (attempt ${attempt}/${MAX_RECONNECT_ATTEMPTS})…\x1b[0m\r\n`
 
-const RECONNECTED_NOTE = '\r\n\x1b[32m[inkstone] Reconnected.\x1b[0m\r\n'
+const RECONNECTED_NOTE = '\r\n\x1b[32m[inkstone] Reconnected (session preserved).\x1b[0m\r\n'
+
+const RECONNECTED_NEW_SESSION_NOTE = '\r\n\x1b[33m[inkstone] Reconnected with a new session.\x1b[0m\r\n'
+
+const INPUT_OVERFLOW_NOTE = '\r\n\x1b[33m[inkstone] Reconnect input buffer is full; extra keystrokes were dropped.\x1b[0m\r\n'
 
 const FAILED_NOTE = '\r\n\x1b[31m[inkstone] Connection failed after the final retry.\x1b[0m\r\n'
 
@@ -56,6 +61,12 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
   const transportRef = useRef<TerminalTransport | null>(null)
   const generationRef = useRef(0)
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const sessionIdRef = useRef<string | null>(null)
+  const regionRetryUsedRef = useRef(false)
+  const attemptRef = useRef(0)
+  const pendingInputRef = useRef('')
+  const inputOverflowNotifiedRef = useRef(false)
+  const phaseRef = useRef<TerminalSessionPhase>('connecting')
   const viewRef = useRef(view)
   viewRef.current = view
   const dimensionsRef = useRef(dimensions)
@@ -68,17 +79,30 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
     }
   }, [])
 
+  const clearPendingInput = useCallback(() => {
+    pendingInputRef.current = ''
+    inputOverflowNotifiedRef.current = false
+  }, [])
+
   const connect = useCallback((attempt: number) => {
     const generation = ++generationRef.current
+    attemptRef.current = attempt
     transportRef.current?.dispose()
     const size = dimensionsRef.current
     const transport = optionsRef.current.createTransport({
       onPhase: (event) => {
         if (generation !== generationRef.current) return
         if (event.phase === 'open') {
+          attemptRef.current = 0
+          phaseRef.current = 'open'
           setView({ phase: 'open', attempt: 0, error: null, manual: false })
           transport.resize(dimensionsRef.current.cols, dimensionsRef.current.rows)
-          if (attempt > 0) optionsRef.current.onOutput(RECONNECTED_NOTE, () => {})
+          if (attempt > 0) {
+            optionsRef.current.onOutput(event.resumed ? RECONNECTED_NOTE : RECONNECTED_NEW_SESSION_NOTE, () => {})
+          }
+          const queued = pendingInputRef.current
+          clearPendingInput()
+          if (queued) transport.send(queued)
           return
         }
         if (event.phase === 'error') {
@@ -101,13 +125,21 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
       },
       onSession: (sessionId) => {
         if (generation !== generationRef.current) return
+        sessionIdRef.current = sessionId
         optionsRef.current.onSessionId?.(sessionId)
       },
       onHostKey: (request) => optionsRef.current.onHostKey?.(request) ?? false,
       onAuthChallenge: (challenge) => optionsRef.current.onAuthChallenge?.(challenge) ?? [],
-    } satisfies TerminalTransportHandlers)
+      onRegionRetry: () => {
+        regionRetryUsedRef.current = true
+      },
+    }, {
+      ...(attempt > 0 && sessionIdRef.current ? { resumeSessionId: sessionIdRef.current } : {}),
+      regionRetryUsed: regionRetryUsedRef.current,
+    })
     transportRef.current = transport
-    setView({ phase: attempt > 0 ? 'reconnecting' : 'connecting', attempt, error: null, manual: false })
+    phaseRef.current = attempt > 0 ? 'reconnecting' : 'connecting'
+    setView({ phase: phaseRef.current, attempt, error: null, manual: false })
     transport.connect(size)
 
     function scheduleFailure(reason: string | undefined, terminal = false, phase: 'failed' | 'closed' = 'failed'): void {
@@ -116,6 +148,10 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
         const current = transportRef.current
         transportRef.current = null
         current?.dispose()
+        sessionIdRef.current = null
+        regionRetryUsedRef.current = false
+        clearPendingInput()
+        phaseRef.current = phase
         setView({ phase, attempt: 0, error: reason ?? null, manual: false })
         if (phase === 'failed') optionsRef.current.onOutput(FAILED_NOTE, () => {})
         return
@@ -124,12 +160,18 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
       const current = transportRef.current
       transportRef.current = null
       current?.dispose()
-      const decision = nextRetryDecision(viewRef.current.attempt + 1)
+      const decision = nextRetryDecision(attemptRef.current + 1)
       if (decision.action === 'exhausted') {
+        sessionIdRef.current = null
+        regionRetryUsedRef.current = false
+        clearPendingInput()
+        phaseRef.current = 'failed'
         setView({ phase: 'failed', attempt: MAX_RECONNECT_ATTEMPTS, error: reason ?? null, manual: false })
         optionsRef.current.onOutput(FAILED_NOTE, () => {})
         return
       }
+      attemptRef.current = decision.attempt
+      phaseRef.current = 'reconnecting'
       setView({ phase: 'reconnecting', attempt: decision.attempt, error: reason ?? null, manual: false })
       optionsRef.current.onOutput(RETRY_NOTE(decision.attempt, reason), () => {})
       retryTimerRef.current = setTimeout(() => {
@@ -137,20 +179,34 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
         connect(decision.attempt)
       }, decision.delayMs)
     }
-  }, [clearRetryTimer])
+  }, [clearPendingInput, clearRetryTimer])
 
   useEffect(() => {
     connect(0)
     return () => {
       generationRef.current += 1
       clearRetryTimer()
-      transportRef.current?.dispose()
+      const transport = transportRef.current
       transportRef.current = null
+      transport?.close()
+      transport?.dispose()
+      clearPendingInput()
     }
-  }, [connect, clearRetryTimer])
+  }, [clearPendingInput, clearRetryTimer, connect])
 
   const send = useCallback((data: string) => {
-    transportRef.current?.send(data)
+    const phase = phaseRef.current
+    if (phase === 'open') {
+      transportRef.current?.send(data)
+      return
+    }
+    if (phase !== 'connecting' && phase !== 'reconnecting') return
+    const next = appendPendingInput(pendingInputRef.current, data)
+    pendingInputRef.current = next.pending
+    if (next.overflow && !inputOverflowNotifiedRef.current) {
+      inputOverflowNotifiedRef.current = true
+      optionsRef.current.onOutput(INPUT_OVERFLOW_NOTE, () => {})
+    }
   }, [])
 
   const resize = useCallback((cols: number, rows: number) => {
@@ -160,20 +216,32 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
   }, [])
 
   const reconnectNow = useCallback(() => {
-    if (viewRef.current.phase === 'open' || viewRef.current.phase === 'connecting') return
+    const phase = viewRef.current.phase
+    if (phase === 'open' || phase === 'connecting') return
     clearRetryTimer()
-    connect(1)
-  }, [clearRetryTimer, connect])
+    let nextAttempt = Math.min(attemptRef.current + 1, MAX_RECONNECT_ATTEMPTS)
+    if (phase === 'failed' || phase === 'closed') {
+      nextAttempt = 1
+      sessionIdRef.current = null
+      regionRetryUsedRef.current = false
+      clearPendingInput()
+    }
+    connect(nextAttempt)
+  }, [clearPendingInput, clearRetryTimer, connect])
 
   const disconnect = useCallback(() => {
     clearRetryTimer()
     generationRef.current += 1
+    sessionIdRef.current = null
+    regionRetryUsedRef.current = false
+    clearPendingInput()
     const transport = transportRef.current
     transportRef.current = null
     transport?.close()
     transport?.dispose()
+    phaseRef.current = 'closed'
     setView({ phase: 'closed', attempt: 0, error: null, manual: true })
-  }, [clearRetryTimer])
+  }, [clearPendingInput, clearRetryTimer])
 
   const simulateDrop = useCallback(() => {
     transportRef.current?.simulateDrop?.()

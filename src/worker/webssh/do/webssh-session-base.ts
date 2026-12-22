@@ -175,6 +175,8 @@ export abstract class WebsshSessionBase {
   abstract recordConnectError(error: unknown, failure?: WebsshEgressFailure): void;
   abstract finalize(status: WebsshSessionStatus, closeReason: string, errorCode: string, errorMessage: string | undefined, closeCode: number): void;
   abstract onSocketClosed(reason: string, errorCode?: string): void;
+  abstract cancelDetachGrace(): Promise<void>;
+  abstract alarm(): Promise<void>;
   abstract onMessage(event: MessageEvent): void;
   abstract handleFrame(frame: Record<string, unknown>): Promise<void>;
   abstract sendFrame(frame: WebsshServerFrame): void;

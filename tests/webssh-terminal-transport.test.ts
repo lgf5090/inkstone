@@ -4,6 +4,7 @@ import { FakeTerminalTransport } from '../src/client/features/webssh/transport/f
 import { WebSocketTerminalTransport } from '../src/client/features/webssh/transport/websocket-transport'
 import { websshApi } from '../src/client/features/webssh/api'
 import type { TransportPhaseEvent } from '../src/client/features/webssh/transport/types'
+import { ApiError } from '../src/client/lib/api'
 
 vi.mock('../src/client/lib/i18n', () => ({ t: (key: string) => key }))
 
@@ -74,6 +75,92 @@ describe('the WebSocket transport', () => {
     expect(phases.at(-1)).toMatchObject({ phase: 'error', reason: 'host_blocked', terminal: true })
     expect(websshApi.createSession).toHaveBeenCalledTimes(1)
     transport.dispose()
+  })
+
+  function stubSockets(): Array<{ url: string; send: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; readyState: number; onopen: (() => void) | null; onmessage: ((event: { data: string }) => void) | null }> {
+    const sockets: Array<{ url: string; send: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; readyState: number; onopen: (() => void) | null; onmessage: ((event: { data: string }) => void) | null }> = []
+    class MockWebSocket {
+      static OPEN = 1
+      readyState = 1
+      onopen: (() => void) | null = null
+      onmessage: ((event: { data: string }) => void) | null = null
+      onerror: (() => void) | null = null
+      onclose: ((event: { reason: string }) => void) | null = null
+      send = vi.fn()
+      close = vi.fn()
+      constructor(readonly url: string) { sockets.push(this) }
+    }
+    vi.stubGlobal('window', { location: { origin: 'https://notes.example.com' } })
+    vi.stubGlobal('WebSocket', MockWebSocket)
+    return sockets
+  }
+
+  async function flushAsync(rounds = 8): Promise<void> {
+    for (let index = 0; index < rounds; index += 1) await Promise.resolve()
+  }
+
+  it('reattaches to the previous session on reconnect and reports it as resumed', async () => {
+    const sockets = stubSockets()
+    const issue = vi.spyOn(websshApi, 'issueTicket').mockResolvedValue({ ticket: 'resume', url: '/api/webssh/sessions/session-old/ws?ticket=resume', expiresAt: 1 })
+    const create = vi.spyOn(websshApi, 'createSession')
+    const phases: TransportPhaseEvent[] = []
+    const transport = new WebSocketTerminalTransport({ onPhase: (event) => phases.push(event), onOutput: () => {} }, {
+      hostId: 'host-1', cols: 80, rows: 24, resumeSessionId: 'session-old',
+    })
+    transport.connect({ cols: 80, rows: 24 })
+    await flushAsync()
+
+    expect(issue).toHaveBeenCalledWith('session-old')
+    expect(create).not.toHaveBeenCalled()
+    expect(sockets).toHaveLength(1)
+    sockets[0]!.onmessage?.({ data: JSON.stringify({ type: 'ready', cols: 80, rows: 24 }) })
+    expect(phases.at(-1)).toMatchObject({ phase: 'open', resumed: true })
+    transport.dispose()
+  })
+
+  it('falls back to a fresh session when the server no longer keeps the old one', async () => {
+    const sockets = stubSockets()
+    const issue = vi.spyOn(websshApi, 'issueTicket')
+      .mockRejectedValueOnce(new ApiError(409, 'conflict', 'This session has already ended'))
+      .mockResolvedValueOnce({ ticket: 'fresh', url: '/api/webssh/sessions/session-new/ws?ticket=fresh', expiresAt: 1 })
+    const create = vi.spyOn(websshApi, 'createSession').mockResolvedValue({ sessionId: 'session-new', status: 'pending', region: '' })
+    const phases: TransportPhaseEvent[] = []
+    const onSession = vi.fn()
+    const transport = new WebSocketTerminalTransport({
+      onPhase: (event) => phases.push(event), onOutput: () => {}, onSession,
+    }, { hostId: 'host-1', cols: 80, rows: 24, resumeSessionId: 'session-old' })
+    transport.connect({ cols: 80, rows: 24 })
+    await flushAsync(12)
+
+    expect(issue).toHaveBeenNthCalledWith(1, 'session-old')
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(onSession).toHaveBeenCalledWith('session-new')
+    expect(issue).toHaveBeenNthCalledWith(2, 'session-new')
+    sockets[0]!.onmessage?.({ data: JSON.stringify({ type: 'ready', cols: 80, rows: 24 }) })
+    expect(phases.at(-1)).toMatchObject({ phase: 'open', resumed: false })
+    transport.dispose()
+  })
+
+  it('sends a close frame on deliberate close but not on a local dispose', async () => {
+    const sockets = stubSockets()
+    vi.spyOn(websshApi, 'createSession').mockResolvedValue({ sessionId: 'session-1', status: 'pending', region: '' })
+    vi.spyOn(websshApi, 'issueTicket').mockResolvedValue({ ticket: 't', url: '/ws', expiresAt: 1 })
+    const first = new WebSocketTerminalTransport({ onPhase: () => {}, onOutput: () => {} }, { hostId: 'host-1', cols: 80, rows: 24 })
+    first.connect({ cols: 80, rows: 24 })
+    await flushAsync()
+    const firstSocket = sockets[0]!
+    first.close()
+    expect(firstSocket.send).toHaveBeenCalledWith(JSON.stringify({ type: 'close' }))
+    expect(firstSocket.close).toHaveBeenCalled()
+
+    const second = new WebSocketTerminalTransport({ onPhase: () => {}, onOutput: () => {} }, { hostId: 'host-1', cols: 80, rows: 24 })
+    second.connect({ cols: 80, rows: 24 })
+    await flushAsync()
+    const secondSocket = sockets[1]!
+    secondSocket.send.mockClear()
+    second.dispose()
+    expect(secondSocket.send).not.toHaveBeenCalledWith(JSON.stringify({ type: 'close' }))
+    expect(secondSocket.close).toHaveBeenCalled()
   })
 })
 

@@ -261,8 +261,14 @@ export function TerminalWorkspace({
   }, [])
 
   const homePath = host.username === 'root' ? '/root' : `/home/${host.username}`
-  const factoryFor = (): TerminalTransportFactory => (handlers) =>
-    new WebSocketTerminalTransport(handlers, { hostId: host.id, cols: 80, rows: 24 })
+  const factoryFor = (): TerminalTransportFactory => (handlers, context) =>
+    new WebSocketTerminalTransport(handlers, {
+      hostId: host.id,
+      cols: 80,
+      rows: 24,
+      ...(context.resumeSessionId ? { resumeSessionId: context.resumeSessionId } : {}),
+      ...(context.regionRetryUsed ? { regionRetryUsed: context.regionRetryUsed } : {}),
+    })
   const activeConnected = activeId ? statuses[activeId] === 'open' : false
   const connectedCount = tabs.filter((tab) => statuses[tab.id] === 'open').length
 

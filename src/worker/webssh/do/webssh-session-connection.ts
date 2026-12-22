@@ -62,15 +62,20 @@ export abstract class WebsshSessionConnection extends WebsshSessionBase {
       }
       const now = Date.now()
       resuming = row.status === 'connecting' || row.status === 'active'
-      if (row.ended_at !== null || (resuming && row.last_activity_at < now - WEBSSH_RECONNECT_GRACE_MS)) return
+      if (row.status !== 'pending' && !resuming) return
+      if (row.ended_at !== null) return
+      // A detached session may only be reclaimed inside its grace window; the socket teardown
+      // persisted `last_activity_at` when the browser went away.
+      if (resuming && row.last_activity_at < now - WEBSSH_RECONNECT_GRACE_MS) return
       this.egressRegion = row.region || ''
+      const nextStatus = row.status === 'pending' ? 'connecting' : row.status
       const claimed = await this.env.DB.prepare(
         `UPDATE webssh_sessions
-            SET status = 'connecting', last_activity_at = ?3
+            SET status = ?5, last_activity_at = ?3
           WHERE id = ?1 AND user_id = ?2 AND status = ?4 AND ended_at IS NULL
           RETURNING id`,
       )
-        .bind(sessionId, userId, now, row.status)
+        .bind(sessionId, userId, now, row.status, nextStatus)
         .first<{ id: string }>()
       if (!claimed) return
       this.sessionId = sessionId
@@ -78,6 +83,7 @@ export abstract class WebsshSessionConnection extends WebsshSessionBase {
       this.hostId = row.host_id
       this.sessionStartedAt = Number(row.started_at)
       this.lastPersistedAt = now
+      await this.cancelDetachGrace()
       attached = true
     })
     if (!attached) {
@@ -89,9 +95,10 @@ export abstract class WebsshSessionConnection extends WebsshSessionBase {
     const server = pair[1]
     server.accept()
     this.ws = server
-    server.addEventListener('message', (event) => this.onMessage(event))
-    server.addEventListener('close', () => { this.onSocketClosed('client_closed') })
-    server.addEventListener('error', () => { this.onSocketClosed('socket_error', 'WebSocket error') })
+    // Listeners ignore events from a socket that has already been replaced by a resume attach.
+    server.addEventListener('message', (event) => { if (this.ws === server) this.onMessage(event) })
+    server.addEventListener('close', () => { if (this.ws === server) this.onSocketClosed('client_closed') })
+    server.addEventListener('error', () => { if (this.ws === server) this.onSocketClosed('socket_error', 'socket_error') })
     this.touch()
     this.armIdle()
     this.armLifetime()
