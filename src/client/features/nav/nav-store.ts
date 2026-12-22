@@ -240,6 +240,75 @@ export const useNavStore = create<NavState>((set, get) => {
     set({ sync: 'error' })
   }
 
+  const sortCategories = (categories: NavCategory[]): NavCategory[] =>
+    [...categories].sort((left, right) =>
+      Number(Boolean(left.parentId)) - Number(Boolean(right.parentId))
+      || left.sortOrder - right.sortOrder
+      || left.createdAt - right.createdAt)
+
+  const applyCategoryUpsert = (category: NavCategory): void => {
+    const state = get()
+    const exists = state.categories.some((item) => item.id === category.id)
+    const categories = exists
+      ? state.categories.map((item) => item.id === category.id ? category : item)
+      : sortCategories([...state.categories, category])
+    set({ categories })
+  }
+
+  const adjustTotals = (state: NavState, pinnedBefore: boolean | null, pinnedAfter: boolean | null): Pick<NavState, 'pinnedTotal' | 'normalTotal'> => {
+    const { pinnedTotal, normalTotal } = state
+    let nextPinned = pinnedTotal
+    let nextNormal = normalTotal
+    if (pinnedBefore !== null && pinnedTotal !== null && normalTotal !== null) {
+      if (pinnedBefore) nextPinned = Math.max(0, pinnedTotal - 1)
+      else nextNormal = Math.max(0, normalTotal - 1)
+    }
+    if (pinnedAfter !== null && nextPinned !== null && nextNormal !== null) {
+      if (pinnedAfter) nextPinned += 1
+      else nextNormal += 1
+    }
+    return { pinnedTotal: nextPinned, normalTotal: nextNormal }
+  }
+
+  const applyLinkUpsert = (link: NavLink): void => {
+    const state = get()
+    const existing = state.links.find((item) => item.id === link.id)
+    const links = existing
+      ? state.links.map((item) => item.id === link.id ? link : item)
+      : [...state.links, link]
+    const byCategory = { ...state.counts.byCategory }
+    let total = state.counts.total
+    if (!existing) {
+      total += 1
+      byCategory[link.categoryId] = (byCategory[link.categoryId] ?? 0) + 1
+    } else if (existing.categoryId !== link.categoryId) {
+      byCategory[existing.categoryId] = Math.max(0, (byCategory[existing.categoryId] ?? 1) - 1)
+      byCategory[link.categoryId] = (byCategory[link.categoryId] ?? 0) + 1
+    }
+    const tags = [...new Set([...state.tags, ...link.tags])].sort((left, right) => left.localeCompare(right))
+    const totals = existing && Boolean(existing.pinned) !== link.pinned
+      ? adjustTotals(state, existing.pinned, link.pinned)
+      : adjustTotals(state, null, existing ? null : link.pinned)
+    set({ links, counts: { total, byCategory }, tags, ...totals })
+  }
+
+  const applyLinkRemoved = (id: string, existing: NavLink | undefined): void => {
+    const state = get()
+    const removed = existing ?? state.links.find((item) => item.id === id)
+    if (!removed) return
+    const byCategory = {
+      ...state.counts.byCategory,
+      [removed.categoryId]: Math.max(0, (state.counts.byCategory[removed.categoryId] ?? 1) - 1),
+    }
+    const totals = adjustTotals(state, removed.pinned, null)
+    set({
+      links: state.links.filter((item) => item.id !== id),
+      counts: { total: Math.max(0, state.counts.total - 1), byCategory },
+      ...totals,
+      ...(state.nextOffset !== null ? { nextOffset: Math.max(0, state.nextOffset - 1) } : {}),
+    })
+  }
+
   const refresh = async (): Promise<void> => {
     const user = currentUserId()
     const epoch = ++loadEpoch
@@ -369,27 +438,46 @@ export const useNavStore = create<NavState>((set, get) => {
 
     async createCategory(body) {
       const { category } = await run(() => navApi.createCategory(body, requestTokens(get().unlocks)))
-      await refresh()
+      applyCategoryUpsert(category)
       return category
     },
 
     async updateCategory(id, body) {
       const { category } = await run(() => navApi.updateCategory(id, body, requestTokens(get().unlocks)))
-      await refresh()
+      applyCategoryUpsert(category)
       return category
     },
 
     async deleteCategory(id, fallbackCategoryId) {
       await run(() => navApi.deleteCategory(id, fallbackCategoryId, requestTokens(get().unlocks)))
-      if (get().selectedCategory === id || get().selectedSubcategory === id) {
-        set({ selectedCategory: null, selectedSubcategory: null })
+      const state = get()
+      const removedIds = new Set(state.categories.filter((category) => category.id === id || category.parentId === id).map((category) => category.id))
+      const byCategory = { ...state.counts.byCategory }
+      for (const removedId of removedIds) {
+        byCategory[fallbackCategoryId] = (byCategory[fallbackCategoryId] ?? 0) + (byCategory[removedId] ?? 0)
+        delete byCategory[removedId]
       }
-      await refresh()
+      const links = state.links.map((link) => removedIds.has(link.categoryId) ? { ...link, categoryId: fallbackCategoryId } : link)
+      const selectionCleared = state.selectedCategory !== null && removedIds.has(state.selectedCategory)
+        || state.selectedSubcategory !== null && removedIds.has(state.selectedSubcategory)
+      set({
+        categories: state.categories.filter((category) => !removedIds.has(category.id)),
+        links,
+        counts: { ...state.counts, byCategory },
+        ...(selectionCleared ? { selectedCategory: null, selectedSubcategory: null } : {}),
+      })
     },
 
     async reorderCategories(parentId, orderedIds) {
       await run(() => navApi.orderCategories(parentId, orderedIds, requestTokens(get().unlocks)))
-      await refresh()
+      const order = new Map(orderedIds.map((id, index) => [id, index]))
+      set({
+        categories: sortCategories(get().categories.map((category) => {
+          if ((category.parentId ?? null) !== (parentId ?? null)) return category
+          const orderIndex = order.get(category.id)
+          return orderIndex === undefined ? category : { ...category, sortOrder: orderIndex }
+        })),
+      })
     },
 
     async reorderCategoryGroups(groups) {
@@ -397,7 +485,16 @@ export const useNavStore = create<NavState>((set, get) => {
       await run(async () => {
         for (const group of groups) await navApi.orderCategories(group.parentId, group.orderedIds, unlocks)
       })
-      await refresh()
+      const next = new Map(get().categories.map((category) => [category.id, category]))
+      for (const group of groups) {
+        const order = new Map(group.orderedIds.map((id, index) => [id, index]))
+        for (const category of [...next.values()]) {
+          if ((category.parentId ?? null) !== (group.parentId ?? null)) continue
+          const orderIndex = order.get(category.id)
+          if (orderIndex !== undefined) next.set(category.id, { ...category, sortOrder: orderIndex })
+        }
+      }
+      set({ categories: sortCategories([...next.values()]) })
     },
 
     async createLink(body) {
@@ -435,7 +532,7 @@ export const useNavStore = create<NavState>((set, get) => {
         queueOffline(user, { kind: 'create', body: { ...data, id: link.id, title, url, tags: link.tags } })
         return link
       }
-      await refresh()
+      applyLinkUpsert(link)
       return link
     },
 
@@ -479,33 +576,37 @@ export const useNavStore = create<NavState>((set, get) => {
         queueOffline(user, { kind: 'update', id, body: patch })
         return link
       }
-      await refresh()
+      applyLinkUpsert(link)
       return link
     },
 
     async deleteLink(id) {
       const user = currentUserId()
       if (!user) throw new Error('unauthenticated')
+      const existing = get().links.find((item) => item.id === id)
       try {
         await run(() => navApi.deleteLink(id, requestTokens(get().unlocks)))
       } catch (error) {
         if (!get().settings.display.offlineLibrary || !isOfflineFailure(error)) throw error
-        const existing = get().links.find((item) => item.id === id)
         if (!existing) throw error
-        const state = get()
-        set({
-          links: state.links.filter((item) => item.id !== id),
-          counts: { total: Math.max(0, state.counts.total - 1), byCategory: { ...state.counts.byCategory, [existing.categoryId]: Math.max(0, (state.counts.byCategory[existing.categoryId] ?? 1) - 1) } },
-        })
+        applyLinkRemoved(id, existing)
         queueOffline(user, { kind: 'delete', id })
         return
       }
-      await refresh()
+      applyLinkRemoved(id, existing)
     },
 
     async reorderLinks(scope, orderedIds, categoryId) {
       await run(() => navApi.orderLinks({ scope, categoryId, orderedIds }, requestTokens(get().unlocks)))
-      await refresh()
+      const order = new Map(orderedIds.map((id, index) => [id, index]))
+      set({
+        links: get().links.map((link) => {
+          const index = order.get(link.id)
+          if (index === undefined) return link
+          if (scope === 'pinned') return link.pinned ? { ...link, pinnedOrder: index } : link
+          return link.categoryId === categoryId && !link.pinned ? { ...link, sortOrder: index } : link
+        }),
+      })
     },
 
     async batch(body) {

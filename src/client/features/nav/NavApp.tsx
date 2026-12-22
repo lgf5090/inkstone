@@ -160,6 +160,14 @@ function NavAppContent() {
     setSortingNormal(false)
     setSelectedLinks(new Set())
   }, [pageKey])
+  useEffect(() => {
+    setSelectedLinks((previous) => {
+      if (!previous.size) return previous
+      const present = new Set(links.map((link) => link.id))
+      const next = new Set([...previous].filter((id) => present.has(id)))
+      return next.size === previous.size ? previous : next
+    })
+  }, [links])
   useEffect(() => { setRootScope('all') }, [selectedCategory])
   // The handler closes over `openEditor`, which is rebuilt every render, so the latest one is parked in a
   // ref and the listener itself is registered exactly once. It used to be re-added on every render, which
