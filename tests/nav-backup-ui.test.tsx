@@ -29,14 +29,6 @@ async function flush(): Promise<void> {
   })
 }
 
-function inputValue(element: HTMLInputElement, value: string): void {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
-  act(() => {
-    setter?.call(element, value)
-    element.dispatchEvent(new Event('input', { bubbles: true }))
-  })
-}
-
 function selectValue(element: HTMLSelectElement, value: string): void {
   const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set
   act(() => {
@@ -172,25 +164,22 @@ describe('NavBackupModal', () => {
     expect(document.querySelector('[role="alert"]')).toBeNull()
   })
 
-  it('lists remote versions with temporary credentials when no target is stored', async () => {
+  it('renders a single credential form when no target is stored', async () => {
     vi.spyOn(navApi, 'backupConfig').mockResolvedValue({ ...DEFAULT_NAV_BACKUP_STATE, url: '', username: '', hasPassword: false })
-    const list = vi.spyOn(navApi, 'webdavBackups').mockResolvedValue({ versions: [{ filename: CONFIGURED.lastFilename!, createdAt: 1 }] })
+    const list = vi.spyOn(navApi, 'webdavBackups').mockResolvedValue({ versions: [] })
     rendered = renderElement(<NavBackupModal open onClose={vi.fn()} />)
     await flush()
 
-    const url = document.querySelector<HTMLInputElement>('input[placeholder="https://dav.example.com/root"]')!
-    const username = document.querySelector<HTMLInputElement>('input[autocomplete="username"]')!
-    const password = document.querySelector<HTMLInputElement>('input[autocomplete="current-password"]')!
-    inputValue(url, 'https://dav.example.com/root')
-    inputValue(username, 'alice')
-    inputValue(password, 'one-time-password')
-    const listButton = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === t('nav.backup.list_versions'))
-    if (!listButton) throw new Error('No list versions button')
-    act(() => listButton.click())
-    await flush()
-
-    expect(list).toHaveBeenCalledWith({ url: 'https://dav.example.com/root', username: 'alice', password: 'one-time-password' })
-    expect((document.querySelector(`select[aria-label="${t('nav.backup.restore_hint')}"]`) as HTMLSelectElement | null)?.value).toBe('')
+    expect(document.querySelectorAll('input[placeholder="https://dav.example.com/"]')).toHaveLength(1)
+    expect(document.querySelectorAll('input[autocomplete="username"]')).toHaveLength(1)
+    expect(document.querySelectorAll('input[type="password"]')).toHaveLength(1)
+    expect(document.querySelector('input[placeholder="https://dav.example.com/root"]')).toBeNull()
+    expect(document.body.textContent).toContain(t('nav.backup.recovery_hint'))
+    const refresh = document.querySelector<HTMLButtonElement>(`button[aria-label="${t('nav.refresh')}"]`)
+    expect(refresh?.disabled).toBe(true)
+    const restore = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === t('nav.backup.restore'))
+    expect(restore?.disabled).toBe(true)
+    expect(list).not.toHaveBeenCalled()
   })
 
   it('starts with a setup form when no target exists', async () => {
@@ -221,5 +210,6 @@ describe('NavBackupModal', () => {
       username: 'alice',
       password: 'dav-password',
     })
+    expect(navApi.webdavBackups).toHaveBeenCalledTimes(1)
   })
 })
