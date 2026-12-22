@@ -6,7 +6,7 @@
  * text box happened to be focused. The right column holds the facts that are not code — source,
  * notes, publication, assets and history — and it is the same column on a phone, below the editor.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft, Copy, Download, FileCode2, Image as ImageIcon, MoreHorizontal, Paperclip, Pin, Plus,
   Save, Star, Trash2, Upload, Wand2,
@@ -14,18 +14,16 @@ import {
 import type { ScriptFolder, ScriptSnippetDetail, ScriptTag } from '@shared/scriptshub/types'
 import { publicationUrlPath } from '@shared/scriptshub/path'
 import { scriptInstallCommand } from '@shared/scriptshub/command'
-import {
-  SCRIPT_LANGUAGES, defaultFileNames, languageFor, languageFromFileName, type ScriptLanguageId,
-} from '@shared/scriptshub/languages'
+import { SCRIPT_LANGUAGES, languageFor, languageFromFileName, type ScriptLanguageId } from '@shared/scriptshub/languages'
 import { cn } from '../../lib/cn'
 import { useMediaQuery } from '../../lib/hooks'
 import { t } from '../../lib/i18n'
 import { relativeTime } from '../../lib/time'
 import { copyText } from '../../lib/clipboard'
 import { Badge, Button, IconButton, Spinner } from '../../components/primitives'
-import { Input, Switch, Textarea, commitOnEnter } from '../../components/form'
-import { Empty } from '../../components/feedback'
-import { Menu, Modal, Tooltip, confirm, hasOpenLayer, useContextMenu, type MenuItem } from '../../components/overlay'
+import { Input, Switch, Textarea } from '../../components/form'
+
+import { Menu, Tooltip, confirm, useContextMenu, type MenuItem } from '../../components/overlay'
 import { SelectMenu } from '../../components/select-menu'
 import { FolderPicker } from '../folders/FolderPicker'
 import { useUi } from '../../store/ui'
@@ -39,111 +37,11 @@ import { RevisionsPanel } from './revisions-panel'
 import { scriptshubApi, assetUrl } from './api'
 import type { ScriptAsset } from '@shared/scriptshub/types'
 
-interface DraftFile {
-  key: string
-  id?: string
-  name: string
-  language: ScriptLanguageId
-  content: string
-}
-
-interface Draft {
-  title: string
-  description: string
-  folderId: string | null
-  sourceUrl: string
-  notes: string
-  tags: string[]
-  files: DraftFile[]
-}
-
-interface StoredDraft {
-  draft: Draft
-  baseRev: number
-  baseRowVersion: number
-  savedAt: number
-  stale?: boolean
-}
-
-const DRAFT_KEY_PREFIX = 'scriptshub:draft:'
-
-function draftKey(id: string): string {
-  return `${DRAFT_KEY_PREFIX}${id}`
-}
-
-function readStoredDraft(detail: ScriptSnippetDetail): StoredDraft | null {
-  try {
-    const raw = window.sessionStorage.getItem(draftKey(detail.id))
-    if (!raw) return null
-    const value = JSON.parse(raw) as Partial<StoredDraft>
-    if (!value.draft || typeof value.draft.title !== 'string' || !Array.isArray(value.draft.files)) {
-      window.sessionStorage.removeItem(draftKey(detail.id))
-      console.warn('[inkstone] scriptshub draft was invalid and has been removed')
-      return null
-    }
-    if (value.baseRev !== detail.rev || value.baseRowVersion !== detail.rowVersion) {
-      console.warn('[inkstone] scriptshub draft belonged to an older revision and has been kept for conflict review')
-      return { ...(value as StoredDraft), stale: true }
-    }
-    return value as StoredDraft
-  } catch (error) {
-    console.warn('[inkstone] scriptshub draft could not be read:', error instanceof Error ? error.message : error)
-    return null
-  }
-}
-
-export function clearStoredDraft(id: string): void {
-  try {
-    window.sessionStorage.removeItem(draftKey(id))
-  } catch (error) {
-    console.warn('[inkstone] scriptshub draft could not be cleared:', error instanceof Error ? error.message : error)
-  }
-}
-
-export async function confirmScriptsHubDraftDiscard(): Promise<boolean> {
-  return confirm({
-    title: t('scriptshub.editor.discard_title'),
-    description: t('scriptshub.editor.discard_body'),
-    confirmLabel: t('scriptshub.editor.discard_confirm'),
-    tone: 'danger',
-  })
-}
-
-function draftFromDetail(detail: ScriptSnippetDetail): Draft {
-  return {
-    title: detail.title,
-    description: detail.description,
-    folderId: detail.folderId,
-    sourceUrl: detail.sourceUrl,
-    notes: detail.notes,
-    tags: detail.tags.map((tag) => tag.id),
-    files: detail.files.map((file) => ({
-      key: file.id,
-      id: file.id,
-      name: file.name,
-      language: file.language,
-      content: file.content,
-    })),
-  }
-}
-
-function localFileKey(): string {
-  return `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-}
-
-function fileNameFor(language: ScriptLanguageId, existing: readonly DraftFile[]): string {
-  let name = defaultFileNames(language)[0]!
-  if (!existing.some((file) => file.name.toLowerCase() === name.toLowerCase())) return name
-  for (let index = 2; index < 100; index++) {
-    const candidate = `part-${index}.${languageFor(language).defaultExtension}`
-    if (!existing.some((file) => file.name.toLowerCase() === candidate.toLowerCase())) return candidate
-  }
-  return `${Date.now()}.${languageFor(language).defaultExtension}`
-}
-
-function lineCount(text: string): number {
-  return text ? text.split('\n').length : 1
-}
+import { clearStoredDraft, confirmScriptsHubDraftDiscard, draftFromDetail, fileNameFor, lineCount, localFileKey, readStoredDraft, type Draft, type DraftFile } from './snippet-editor-draft'
+import { FileDialog } from './SnippetEditorFeedback'
+import { useSnippetDraftSync } from './use-snippet-draft-sync'
+import { useSnippetAssets } from './use-snippet-assets'
+import { useSnippetSaveShortcut } from './use-snippet-save-shortcut'
 
 export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPanelHandled, onBack, onDirtyChange }: {
   detail: ScriptSnippetDetail
@@ -186,11 +84,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
   const fileMenu = useContextMenu()
   const [fileMenuKey, setFileMenuKey] = useState<string | null>(null)
   const publishRef = useRef<HTMLDivElement>(null)
-  const [assets, setAssets] = useState<ScriptAsset[]>([])
-  const [assetsLoading, setAssetsLoading] = useState(false)
-  const [assetsError, setAssetsError] = useState<string | null>(null)
-  const [assetReload, setAssetReload] = useState(0)
-  const [assetBusy, setAssetBusy] = useState(false)
+  const { assets, setAssets, loading: assetsLoading, error: assetsError, busy: assetBusy, setBusy: setAssetBusy, reload: reloadAssets } = useSnippetAssets(detail.id)
   const [moreOpen, setMoreOpen] = useState(false)
   const moreAnchor = useRef<HTMLButtonElement>(null)
   const uploadRef = useRef<HTMLInputElement>(null)
@@ -205,57 +99,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
   const activeFile = draft.files.find((file) => file.key === activeKey) ?? draft.files[0]
   const trashed = detail.deletedAt !== null
 
-  useEffect(() => {
-    const token = `${detail.id}:${detail.rev}:${detail.rowVersion}`
-    const previous = syncedDetailRef.current
-    if (previous === token) return
-    syncedDetailRef.current = token
-    const sameSnippet = previous.startsWith(`${detail.id}:`)
-    if (sameSnippet && dirty) {
-      setConflict(true)
-      return
-    }
-    skipDraftPersistRef.current = true
-    const stored = sameSnippet ? null : readStoredDraft(detail)
-    if (sameSnippet) clearStoredDraft(detail.id)
-    const next = stored?.draft ?? draftFromDetail(detail)
-    draftBaseRef.current = {
-      rev: stored?.baseRev ?? detail.rev,
-      rowVersion: stored?.baseRowVersion ?? detail.rowVersion,
-    }
-    setDraft(next)
-    setActiveKey((current) => (next.files.some((file) => file.key === current) ? current : next.files[0]?.key ?? ''))
-    setDirty(Boolean(stored))
-    setConflict(false)
-  }, [detail.id, detail.rev, detail.rowVersion])
-
-  useEffect(() => {
-    onDirtyChange?.(dirty)
-  }, [dirty, onDirtyChange])
-
-  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
-
-  useEffect(() => {
-    if (skipDraftPersistRef.current) {
-      skipDraftPersistRef.current = false
-      return
-    }
-    if (!dirty) {
-      clearStoredDraft(detail.id)
-      return
-    }
-    try {
-      const stored: StoredDraft = {
-        draft,
-        baseRev: draftBaseRef.current.rev,
-        baseRowVersion: draftBaseRef.current.rowVersion,
-        savedAt: Date.now(),
-      }
-      window.sessionStorage.setItem(draftKey(detail.id), JSON.stringify(stored))
-    } catch (error) {
-      console.warn('[inkstone] scriptshub draft could not be stored:', error instanceof Error ? error.message : error)
-    }
-  }, [detail.id, detail.rev, detail.rowVersion, draft, dirty])
+  useSnippetDraftSync({ detail, draft, dirty, onDirtyChange, setDraft, setActiveKey, setDirty, setConflict, syncedDetailRef, draftBaseRef, skipDraftPersistRef })
 
   // A row's "version history" or "publication" menu item selects the snippet and asks the editor to
   // open that surface; it is handled once and then cleared so a later selection starts on the code.
@@ -267,25 +111,6 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
     }
     onPanelHandled?.()
   }, [onPanelHandled, openPanel])
-
-  useEffect(() => {
-    let alive = true
-    setAssetsLoading(true)
-    setAssetsError(null)
-    void scriptshubApi.assets(detail.id).then((response) => {
-      if (!alive) return
-      setAssets(response.assets)
-    }).catch((error: unknown) => {
-      if (!alive) return
-      setAssets([])
-      setAssetsError(error instanceof Error ? error.message : String(error))
-    }).finally(() => {
-      if (alive) setAssetsLoading(false)
-    })
-    return () => {
-      alive = false
-    }
-  }, [assetReload, detail.id])
 
   const modify = (change: (current: Draft) => Draft) => {
     if (saving || trashed) return
@@ -361,16 +186,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
     return confirmScriptsHubDraftDiscard()
   }
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 's') return
-      if (hasOpenLayer()) return
-      event.preventDefault()
-      saveRef.current()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  useSnippetSaveShortcut(saveRef)
 
   const deleteSnippet = async () => {
     const agreed = await confirm({
@@ -904,7 +720,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
               ) : assetsError ? (
                 <div role="alert" className="mt-2 space-y-1 text-[length:var(--text-10-5)] text-[var(--danger)]">
                   <p>{t('scriptshub.assets.load_failed')}</p>
-                  <Button size="sm" variant="ghost" onClick={() => setAssetReload((value) => value + 1)}>{t('scriptshub.common.retry')}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => reloadAssets()}>{t('scriptshub.common.retry')}</Button>
                 </div>
               ) : assets.length === 0 ? (
                 <p className="mt-2 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('scriptshub.assets.empty')}</p>
@@ -966,78 +782,5 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
         </div>
       )}
     </>
-  )
-}
-
-function FileDialog({ state, onChange, onClose, onSubmit }: {
-  state: { mode: 'add' | 'rename'; key?: string; name: string; language: ScriptLanguageId } | null
-  onChange: (state: { mode: 'add' | 'rename'; key?: string; name: string; language: ScriptLanguageId } | null) => void
-  onClose: () => void
-  onSubmit: () => void
-}) {
-  return (
-    <Modal
-      open={state !== null}
-      onClose={onClose}
-      title={state?.mode === 'add' ? t('scriptshub.editor.add_file') : t('scriptshub.editor.rename_file')}
-      width={420}
-      footer={(
-        <>
-          <Button variant="ghost" onClick={onClose}>{t('scriptshub.common.cancel')}</Button>
-          <Button variant="primary" disabled={!state?.name.trim()} onClick={onSubmit}>{t('scriptshub.common.save')}</Button>
-        </>
-      )}
-    >
-      {state && (
-        <div className="space-y-3">
-          <label className="block space-y-1.5">
-            <span className="text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)]">{t('scriptshub.editor.file_name')}</span>
-            <Input
-              autoFocus
-              value={state.name}
-              onChange={(event) => onChange({ ...state, name: event.target.value })}
-              onKeyDown={(event) => commitOnEnter(event, onSubmit)}
-              placeholder={t('scriptshub.editor.file_name_placeholder')}
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)]">{t('scriptshub.editor.file_language')}</span>
-            <SelectMenu
-              label={t('scriptshub.editor.file_language')}
-              value={state.language}
-              options={SCRIPT_LANGUAGES.map((language) => ({
-                value: language.id,
-                label: t(language.labelKey),
-                icon: <LanguageIcon id={language.icon} size={13} />,
-              }))}
-              onChange={(language) => onChange({ ...state, language })}
-              width={220}
-            />
-          </label>
-        </div>
-      )}
-    </Modal>
-  )
-}
-
-export function EditorPlaceholder({ art, title, description, action }: {
-  art?: 'folder' | 'search' | 'notes'
-  title: string
-  description?: string
-  action?: ReactNode
-}) {
-  return <Empty art={art} title={title} description={description} action={action} />
-}
-
-export function EditorLoading() {
-  return <div className="flex h-full items-center justify-center"><Spinner size={20} /></div>
-}
-
-export function EditorError({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-      <p className="text-[length:var(--text-12-5)] text-[var(--danger)]">{message}</p>
-      <Button size="sm" variant="secondary" onClick={onRetry}>{t('scriptshub.common.retry')}</Button>
-    </div>
   )
 }
