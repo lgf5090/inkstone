@@ -1,9 +1,9 @@
 /** 项目路由的令牌权限、审计、权限校验与导出辅助。 */
 import { type Context } from 'hono'
-import { PROJECT_LIMITS } from '@shared/project/limits'
 import type { ProjectRole } from '@shared/project/model'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
+import { JSON_BODY_LIMITS, readStreamTextWithinLimit } from '../lib/request'
 import { projectUserId, requireBoard, requireCard, requireComment, requireContent, requireView } from './auth'
 import type { ProjectActivityChange } from '@shared/project/model'
 import { createProjectAuditChanges, diffProjectAuditSnapshot, type ProjectAuditEntity, type ProjectAuditSnapshot } from './audit'
@@ -30,9 +30,10 @@ export function projectTokenValueMaps(value: unknown): Record<string, unknown>[]
 }
 
 export async function assertProjectTokenBodyScope(c: Context<AppBindings>, boardId: string): Promise<void> {
-  if (!(c.req.header('Content-Type') ?? '').includes('application/json')) return
+  const raw = await readStreamTextWithinLimit(c.req.raw.clone().body, JSON_BODY_LIMITS.project)
+  if (!raw) return
   let body: unknown
-  try { body = await c.req.raw.clone().json() } catch { return }
+  try { body = JSON.parse(raw) as unknown } catch { return }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return
   const record = body as Record<string, unknown>
   if (typeof record.targetBoardId === 'string' && record.targetBoardId !== boardId) {
@@ -96,23 +97,17 @@ export function projectAuditTargets(path: string, method: string, input: unknown
   const board = /^\/api\/project\/boards\/([^/]+)$/.exec(path)?.[1]
   if (board && (method === 'PATCH' || method === 'DELETE')) add('board', board)
   if (/^\/api\/project\/boards\/[^/]+\/batch$/.test(path) && isAuditRecord(input)) {
-    const operationCount = ['cards', 'contents', 'views'].reduce((count, key) => count + (Array.isArray(input[key]) ? input[key].length : 0), 0)
-    if (operationCount <= PROJECT_LIMITS.batchOperations) {
-      for (const [key, entity] of [['cards', 'card'], ['contents', 'content'], ['views', 'view']] as const) {
-        const rows = input[key]
-        if (!Array.isArray(rows)) continue
-        for (const row of rows) if (isAuditRecord(row) && typeof row.id === 'string') add(entity, row.id)
-      }
+    for (const [key, entity] of [['cards', 'card'], ['contents', 'content'], ['views', 'view']] as const) {
+      const rows = input[key]
+      if (!Array.isArray(rows)) continue
+      for (const row of rows) if (isAuditRecord(row) && typeof row.id === 'string') add(entity, row.id)
     }
   }
   if (/^\/api\/project\/boards\/[^/]+\/batch-delete$/.test(path) && isAuditRecord(input)) {
-    const operationCount = ['cardIds', 'contentIds', 'viewIds'].reduce((count, key) => count + (Array.isArray(input[key]) ? input[key].length : 0), 0)
-    if (operationCount <= PROJECT_LIMITS.batchOperations) {
-      for (const [key, entity] of [['cardIds', 'card'], ['contentIds', 'content'], ['viewIds', 'view']] as const) {
-        const ids = input[key]
-        if (!Array.isArray(ids)) continue
-        for (const id of ids) if (typeof id === 'string') add(entity, id)
-      }
+    for (const [key, entity] of [['cardIds', 'card'], ['contentIds', 'content'], ['viewIds', 'view']] as const) {
+      const ids = input[key]
+      if (!Array.isArray(ids)) continue
+      for (const id of ids) if (typeof id === 'string') add(entity, id)
     }
   }
   if (method === 'PATCH' || method === 'DELETE') {

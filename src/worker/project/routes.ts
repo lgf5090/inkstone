@@ -143,7 +143,7 @@ projectRoutes.use('*', async (c, next) => {
 
 projectRoutes.use('*', async (c, next) => {
   const method = c.req.method.toUpperCase()
-  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || !(c.req.header('content-type') ?? '').includes('application/json')) {
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || /^\/api\/project\/(boards\/import(?:-account)?$|boards\/[^/]+\/files$)/.test(c.req.path)) {
     await next()
     return
   }

@@ -24,14 +24,34 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
+function serializeAuditValue(value: unknown): string | undefined {
+  if (value === undefined) return undefined
+  return JSON.stringify(value) ?? 'null'
+}
+
 function auditValue(value: unknown): string | null {
-  if (value === undefined) return null
-  const serialized = JSON.stringify(value)
-  return serialized.length > MAX_AUDIT_VALUE_CHARS ? `${serialized.slice(0, MAX_AUDIT_VALUE_CHARS)}…` : serialized
+  const serialized = serializeAuditValue(value)
+  if (serialized === undefined) return null
+  if (serialized.length <= MAX_AUDIT_VALUE_CHARS) return serialized
+  return JSON.stringify({
+    truncated: true,
+    length: serialized.length,
+    preview: serialized.slice(0, MAX_AUDIT_VALUE_CHARS),
+  })
 }
 
 function sameValue(left: unknown, right: unknown): boolean {
-  return auditValue(left) === auditValue(right)
+  return serializeAuditValue(left) === serializeAuditValue(right)
+}
+
+function parseAuditValue(raw: string | null): { value?: unknown } {
+  if (raw === null) return {}
+  try {
+    return { value: JSON.parse(raw) as unknown }
+  } catch {
+    // Rows written before truncation produced legal JSON end with an ellipsis; return that text instead of failing the page.
+    return { value: raw }
+  }
 }
 
 function pushChange(changes: ProjectActivityChange[], change: ProjectActivityChange): void {
@@ -152,12 +172,14 @@ export async function listProjectActivityChanges(
     }>()
     for (const row of results) {
       const list = grouped.get(row.activity_id) ?? []
+      const oldValue = parseAuditValue(row.old_value)
+      const newValue = parseAuditValue(row.new_value)
       list.push({
         entity: row.entity_type,
         entityId: row.entity_id,
         field: row.field_key,
-        ...(row.old_value === null ? {} : { oldValue: JSON.parse(row.old_value) as unknown }),
-        ...(row.new_value === null ? {} : { newValue: JSON.parse(row.new_value) as unknown }),
+        ...('value' in oldValue ? { oldValue: oldValue.value } : {}),
+        ...('value' in newValue ? { newValue: newValue.value } : {}),
       })
       grouped.set(row.activity_id, list)
     }
