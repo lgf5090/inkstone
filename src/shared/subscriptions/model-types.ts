@@ -119,6 +119,8 @@ export const PERIOD_MULTIPLIER_MAX = 120
 
 export const PAYMENT_NOTE_MAX = 200
 
+export const AMOUNT_MAX = 1_000_000_000
+
 export const RULE_VALUE_MAX = 3650
 
 export const REPEAT_INTERVAL_MAX = 720

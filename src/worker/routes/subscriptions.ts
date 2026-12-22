@@ -18,6 +18,7 @@ import { consumeCallerBudget } from '../lib/throttle'
 import { newId } from '../lib/id'
 import { requireAuth } from '../middleware/auth'
 import {
+  AMOUNT_MAX,
   BULK_ACTIONS,
   BULK_LIMIT,
   defaultPresetRules,
@@ -156,7 +157,7 @@ function amountOf(value: unknown): number | null | undefined {
   if (value === undefined) return undefined
   if (value === null || value === '') return null
   const numeric = Number(value)
-  if (!Number.isFinite(numeric) || numeric < 0 || numeric > 1_000_000_000) {
+  if (!Number.isFinite(numeric) || numeric < 0 || numeric > AMOUNT_MAX) {
     throw ApiError.badRequest('The amount must be a positive number')
   }
   return Math.round(numeric * 100) / 100

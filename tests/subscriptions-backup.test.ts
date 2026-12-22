@@ -299,7 +299,27 @@ describe('restore', () => {
         subscription_mode: 'whatever',
         expiry_date: NOW,
         notes: 'n'.repeat(9000),
+        amount: 9_999_999_999,
+        intro_price: -50,
       }],
+      payments: [{
+        id: 'pay-hostile',
+        subscription_id: 'x'.repeat(200),
+        paid_at: NOW,
+        amount: 9_999_999_999,
+        currency: 'CNY',
+      }],
+      rules: [{
+        id: 'rule-hostile',
+        subscription_id: 'x'.repeat(200),
+        kind: 'after_expiry',
+        value: 99_999,
+        unit: 'days',
+        repeat_interval: 99_999,
+      }],
+      categories: [{ name: 'Bad face', icon: 'lucide:NotARealIcon', color: '#ffffff' }],
+      types: [{ name: 'Bad type', icon: 'not-an-icon', color: 'red' }],
+      settings: { timezone: 'Mars/Olympus', notification_hours: '["08"]' },
     })
     await applyBackupSubscriptions(env.DB, USER, text)
     const [row] = rows('sub_item')
@@ -309,5 +329,18 @@ describe('restore', () => {
     expect(row.currency).toBe('CNY')
     expect(row.period_unit).toBe('month')
     expect(row.subscription_mode).toBe('cycle')
+    expect(row.amount).toBe(1_000_000_000)
+    expect(row.intro_price).toBe(0)
+    const [payment] = rows('sub_payment')
+    expect(payment.amount).toBe(1_000_000_000)
+    const [rule] = rows('sub_reminder_rule')
+    expect(rule.value).toBe(3650)
+    expect(rule.repeat_interval).toBe(720)
+    for (const label of [...rows('sub_category'), ...rows('sub_type')]) {
+      expect(label.icon).toBe('')
+      expect(label.color).toBe('')
+    }
+    const [settings] = rows('sub_settings')
+    expect(settings.timezone).toBe('Asia/Shanghai')
   })
 })
