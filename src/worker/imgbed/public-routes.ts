@@ -55,11 +55,15 @@ imgbedPublicRoutes.get('/public/upload-config', async (c) => {
   ])
   const claim = await readGuestClaimCookie(c)
   const hasGuestCookie = Boolean(getCookie(c, GUEST_CLAIM_COOKIE))
+  const enabled = claim ? true : !hasGuestCookie && upload.guestUpload.enabled
+  if (!enabled) {
+    return c.json({ enabled: false, claimInvalid: hasGuestCookie && !claim }, 200, { 'Cache-Control': 'private, no-store' })
+  }
   return c.json({
-    enabled: claim ? true : !hasGuestCookie && upload.guestUpload.enabled,
+    enabled: true,
     folder: claim?.folder ?? upload.guestUpload.folder,
     guestClaim: claim ? { folder: claim.folder, quotaBytes: claim.quotaBytes, expiresAt: claim.expiresAt } : null,
-    claimInvalid: hasGuestCookie && !claim,
+    claimInvalid: false,
     maxFileSizeMB: upload.maxFileSizeMB,
     chunkThresholdMB: upload.chunkThresholdMB,
     allowedFileTypes: upload.allowedFileTypes,
