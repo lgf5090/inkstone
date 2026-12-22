@@ -160,6 +160,7 @@ export function ReaderView({ book }: { book: BookRecord }) {
 
   const busy = Boolean(panel || selection || comment) || hudPinned
   const hudHidden = useHudAutoHide(settings.immersive, busy, hudPinned)
+  const bottomHudHidden = hudHidden && settings.readMode === 'paged'
 
   useEffect(() => () => indexAbort.current?.abort(), [])
 
@@ -531,7 +532,7 @@ export function ReaderView({ book }: { book: BookRecord }) {
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {t('reading.reader_position_value0_value1', { value0: page.page, value1: page.pages })}
       </div>
-      <div className="reader-hud" data-edge="top" data-hidden={hudHidden ? 'true' : 'false'}>
+      <div className="reader-hud" data-edge="top" data-hidden={hudHidden ? 'true' : 'false'} inert={hudHidden}>
         <IconButton label={t('reading.back_to_shelf')} size="sm" onClick={() => navigateToPath('/reading')}>
           <ArrowLeft size={15} />
         </IconButton>
@@ -633,7 +634,7 @@ export function ReaderView({ book }: { book: BookRecord }) {
         </div>
       </div>
 
-      <div className="reader-hud" data-edge="bottom" data-hidden={hudHidden && settings.readMode === 'paged' ? 'true' : 'false'}>
+      <div className="reader-hud" data-edge="bottom" data-hidden={bottomHudHidden ? 'true' : 'false'} inert={bottomHudHidden}>
         <IconButton label={t('reading.previous_page')} size="sm" onClick={() => turn(-1)}>
           <ArrowLeft size={15} />
         </IconButton>
