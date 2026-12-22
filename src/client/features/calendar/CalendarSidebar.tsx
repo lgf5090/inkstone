@@ -19,6 +19,7 @@ import { Menu, Tooltip, confirm, type MenuItem, submenuFor } from '../../compone
 import { Checkbox } from '../../components/form'
 import { MiniMonth } from './MiniMonth'
 import { readCalendarSidebarSnapshot, sameCalendarSidebarSnapshot } from './sidebar-snapshot'
+import { dropCalendarIndexes, moveCalendarIndexes } from './calendar-sidebar-order'
 import { downloadCalendarText } from './calendar-download'
 import {
   CalendarFormDialog,
@@ -90,11 +91,13 @@ export function CalendarSidebar({
     })
   }, [app])
 
+  const isOwnedCalendar = (calendar: CalendarType): boolean => parseSharedCalendarId(calendar.id) === null
   const calendars = app.getCalendars()
   const currentDate = app.getCurrentDate()
   const groups = meta.groups.toSorted((left, right) => left.position - right.position)
   const metaById = new Map(meta.calendars.map(calendar => [calendar.id, calendar]))
-  const groupOf = (calendar: CalendarType): string | null => metaById.get(calendar.id)?.groupId ?? null
+  const groupOf = (calendar: CalendarType): string | null =>
+    isOwnedCalendar(calendar) ? metaById.get(calendar.id)?.groupId ?? null : null
   const calendarColor = (calendar: CalendarType): string =>
     app.getCalendarRegistry().resolveColors(calendar.id, dark ? 'dark' : 'light').eventColor
 
@@ -185,14 +188,11 @@ export function CalendarSidebar({
   }
 
   const moveCalendar = (calendarId: string, delta: -1 | 1): void => {
+    const indexes = moveCalendarIndexes(app.getCalendars(), groupOf, calendarId, delta)
+    if (!indexes) return
     const calendar = app.getCalendars().find(item => item.id === calendarId)
     if (!calendar) return
-    const family = app.getCalendars().filter(item => groupOf(item) === groupOf(calendar))
-    const local = family.findIndex(item => item.id === calendarId)
-    const neighbour = family[local + delta]
-    if (!neighbour) return
-    const ids = app.getCalendars().map(item => item.id)
-    app.reorderCalendars(ids.indexOf(calendarId), ids.indexOf(neighbour.id))
+    app.reorderCalendars(indexes[0], indexes[1])
     setAnnouncement(t('calendar.sidebar.reordered', { name: calendar.name }))
   }
 
@@ -200,17 +200,13 @@ export function CalendarSidebar({
     const sourceId = dragId
     setDragId(null)
     setDropId(null)
-    if (!sourceId || sourceId === targetId) return
+    const indexes = dropCalendarIndexes(app.getCalendars(), groupOf, sourceId ?? '', targetId)
+    if (!indexes) return
     const source = app.getCalendars().find(item => item.id === sourceId)
-    const target = app.getCalendars().find(item => item.id === targetId)
+    if (!source) return
     // Dragging across a group boundary would reorder a calendar that stays in the other group; the
     // "Move to group" menu is the explicit way to change membership.
-    if (!source || !target || groupOf(source) !== groupOf(target)) return
-    const ids = app.getCalendars().map(item => item.id)
-    const from = ids.indexOf(sourceId)
-    const to = ids.indexOf(targetId)
-    if (from < 0 || to < 0) return
-    app.reorderCalendars(from, to)
+    app.reorderCalendars(indexes[0], indexes[1])
     setAnnouncement(t('calendar.sidebar.reordered', { name: source.name }))
   }
 
@@ -294,6 +290,8 @@ export function CalendarSidebar({
     }
   }
 
+  const groupFamily = (calendar: CalendarType): CalendarType[] =>
+    app.getCalendars().filter(item => isOwnedCalendar(item) && groupOf(item) === groupOf(calendar))
   const calendarMenu = (calendar: CalendarType): MenuItem[] => {
     const dto = metaById.get(calendar.id)
     if (parseSharedCalendarId(calendar.id)) {
@@ -346,7 +344,7 @@ export function CalendarSidebar({
         id: 'move-up',
         label: t('calendar.sidebar.move_up'),
         disabled: !dto || (() => {
-          const family = app.getCalendars().filter(item => groupOf(item) === groupOf(calendar))
+          const family = groupFamily(calendar)
           return family.findIndex(item => item.id === calendar.id) <= 0
         })(),
         onSelect: () => moveCalendar(calendar.id, -1),
@@ -355,7 +353,7 @@ export function CalendarSidebar({
         id: 'move-down',
         label: t('calendar.sidebar.move_down'),
         disabled: !dto || (() => {
-          const family = app.getCalendars().filter(item => groupOf(item) === groupOf(calendar))
+          const family = groupFamily(calendar)
           const index = family.findIndex(item => item.id === calendar.id)
           return index < 0 || index >= family.length - 1
         })(),
@@ -543,11 +541,12 @@ export function CalendarSidebar({
             )
           })}
 
-          {calendars.some(calendar => groupOf(calendar) === null) && (
+          {(calendars.some(calendar => isOwnedCalendar(calendar) && groupOf(calendar) === null) || calendars.some(calendar => !isOwnedCalendar(calendar))) && (
             <section aria-label={t('calendar.sidebar.ungrouped')} className="mb-1">
               {groups.length > 0 && <SectionLabel>{t('calendar.sidebar.ungrouped')}</SectionLabel>}
               <ul className="space-y-0.5">
-                {calendars.filter(calendar => groupOf(calendar) === null).map(calendar => renderCalendar(calendar))}
+                {calendars.filter(calendar => isOwnedCalendar(calendar) && groupOf(calendar) === null).map(calendar => renderCalendar(calendar))}
+                {calendars.filter(calendar => !isOwnedCalendar(calendar)).map(calendar => renderCalendar(calendar))}
               </ul>
             </section>
           )}
