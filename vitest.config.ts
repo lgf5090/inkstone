@@ -95,7 +95,11 @@ export default defineConfig({
     // 12 s, where the five-second default this replaces left it red. Files whose work is far above
     // the line still state their own budget (kanban render, calendar vault); this is the net under
     // the rest, so a heavy test says so out loud instead of racing a stopwatch it cannot win.
-    testTimeout: 30_000,
+    // The last thirty seconds are for the files whose first import in a fresh worker transforms a
+    // large module graph — `assistant-mcp-client.test.ts` pulls in the whole tool registry, whose
+    // cold transform alone measured 26 s — and for the handful of suites that time out only when the
+    // whole unit run is competing for the CPU, never when they run alone.
+    testTimeout: 60_000,
     // The API tester is the one module whose coverage is held to a floor. It shipped with several
     // request paths that no test touched, and the gates cannot see that in a green run. The scope is
     // the module's own files, so a number that moves means this code changed, not the rest of the app.
@@ -127,7 +131,7 @@ export default defineConfig({
     // Hooks get the same 30 s budget as tests. The first `initI18n()` in a jsdom worker loads and
     // transforms every locale chunk; under a full parallel run that shared step can exceed the
     // 10 s default even though no individual test is near its own timeout.
-    hookTimeout: 30_000,
+    hookTimeout: 60_000,
     projects: [
       {
         extends: true,

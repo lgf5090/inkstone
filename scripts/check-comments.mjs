@@ -51130,6 +51130,8 @@ const allowed = new Map([
     "// be the one that decides what the worker fetches.",
     "// The reader's policy and the deployment's bindings are both part of the context the executor reads,",
     "// so the context here carries them rather than only the two fields this case happens to be about.",
+    "// Imported at the top so the cold transform of the tool registry is paid once while this file loads,",
+    "// not inside one test that then races the per-test timeout.",
   ]],
   ["tests/assistant-mcp-oauth.test.ts", [
     "/**\n * The assistant as an OAuth client, toward a third party's MCP server.\n *\n * The MCP authorization spec leaves the whole login to the client: the server only says 401 and names a\n * document. What is pinned here is the part a reader cannot see and only feels later — that a token is\n * never sent to an address a remote document chose, that a callback reply is this app's own round trip and\n * nobody else's, that an expired token is exchanged rather than sent, and that the settings listing which\n * says \"authorized\" carries no credential in it.\n */",
@@ -51293,7 +51295,6 @@ const allowed = new Map([
     "// The ceiling itself is a minimum of one, so the day is spent first and then set to that one.",
   ]],
   ["tests/assistant-optional-field-validators.test.ts", [
-    "/**\n * A field the reader may leave out must not be validated by the validator that refuses an empty string.\n *\n * Five PATCH sites in `src/worker/routes/assistant.ts` read an optional, legitimately-empty body field\n * through `text()` — `instructions`, `priceCurrency`, and the three the model editor posts on every save.\n * `text()` throws `This cannot be empty.`, so the whole request 400'd and every other field travelling with\n * it was lost: the editor's own dialog took the failure as success (the client half is\n * `tests/client-save-await-discipline.test.ts`), so a reader who cleared a currency or a brief saw their\n * model come back unchanged with no reason given. The fix is the validator family that answers `''` for\n * absent and null — `optionalTextAllowEmpty`, `currencyValue`, `optionalSkillText`.\n *\n * The rule is about the shape, not about those five lines: a body field is read only when it is present\n * (`body.subtitle !== undefined ? …`, `typeof body.apiKey === 'string'`) or it is read inside a PATCH\n * handler, and either way the field is optional on the wire, so a validator that refuses the empty string\n * refuses the save. Both spellings are covered, which is what makes a sixth field of the same kind fail\n * here instead of failing in production.\n *\n * The whitelist is the other half of the rule: a field that has to hold something — a task title, a model\n * label, the one line of a memory — is answered by `text()` on purpose, in a PATCH as much as in a POST.\n * Refusing an empty title is not the bug; refusing an empty currency is. Each entry names the route, the\n * field, and why the empty string is not a value there, and an entry whose site has gone fails the same way\n * a new site does.\n */",
     "/** A call to this validator is what the rule forbids for an optional field. */",
     "/** Optional body fields that are read through `text()` on purpose, each with the reason. */",
     "// The MCP create and update both read these two, and the update's own route is what the rule looks at.",
@@ -51304,11 +51305,15 @@ const allowed = new Map([
     "/** `PATCH /mcp/:id` for a registration call, or `module` when the path is not a literal. */",
     "/** Whether this branch only runs when the field was sent — the test that makes it optional. */",
     "/** Every `text(body.field…)` read the rule covers in this source. */",
-    "// A guard whose target moved would report a clean tree forever.",
     "// Positive control: the rule was written after the five sites, so a scan that could not see a sixth",
     "// would be reporting the tree it wishes for. The planted handler is the shape that 400'd.",
     "// The same handler answered by the optional family is not a site, so a fix clears the guard here.",
     "// And a field read unconditionally inside a PATCH is covered too — that is the message-content shape.",
+    "/**\n * A field the reader may leave out must not be validated by the validator that refuses an empty string.\n *\n * Optional, legitimately-empty body fields across the assistant route modules (`assistant-*-routes.ts`)\n * were read through `text()` — `instructions`, `priceCurrency`, and the three the model editor posts on\n * every save.\n * `text()` throws `This cannot be empty.`, so the whole request 400'd and every other field travelling with\n * it was lost: the editor's own dialog took the failure as success (the client half is\n * `tests/client-save-await-discipline.test.ts`), so a reader who cleared a currency or a brief saw their\n * model come back unchanged with no reason given. The fix is the validator family that answers `''` for\n * absent and null — `optionalTextAllowEmpty`, `currencyValue`, `optionalSkillText`.\n *\n * The rule is about the shape, not about those five lines: a body field is read only when it is present\n * (`body.subtitle !== undefined ? …`, `typeof body.apiKey === 'string'`) or it is read inside a PATCH\n * handler, and either way the field is optional on the wire, so a validator that refuses the empty string\n * refuses the save. Both spellings are covered, which is what makes a sixth field of the same kind fail\n * here instead of failing in production.\n *\n * The whitelist is the other half of the rule: a field that has to hold something — a task title, a model\n * label, the one line of a memory — is answered by `text()` on purpose, in a PATCH as much as in a POST.\n * Refusing an empty title is not the bug; refusing an empty currency is. Each entry names the route, the\n * field, and why the empty string is not a value there, and an entry whose site has gone fails the same way\n * a new site does.\n */",
+    "/**\n * Every module that can register an assistant route: the split `assistant-*-routes.ts` files and the\n * `assistant.ts` entry that mounts them. A route added back into the entry is scanned too, so no handler\n * can sit outside the rule by choosing the other file.\n */",
+    "/** The module that defines the validators themselves; the rule points at it rather than at a route file. */",
+    "// A guard whose target moved would report a clean tree forever. The count is the sentinel: splitting or",
+    "// merging an assistant route module has to be acknowledged here instead of quietly shrinking the scan.",
   ]],
   ["tests/assistant-page-context.test.ts", [
     "/**\n * The generic page the reader is on.\n *\n * Every app page can open the assistant dock, but only some of them had a context type of their own. This\n * pins the fallback: a surface slug, one label, and a handful of bounded facts — validated by the route,\n * rendered into the system prompt by the runner, and sent by the dock on every surface except the notebook,\n * whose note pointer is the more precise answer and whose behaviour must not move.\n */",
@@ -52697,6 +52702,7 @@ const allowed = new Map([
     "// place that can disagree with the panel.",
     "// A whole turn record rather than a cast: the command reads several fields off it, and an object",
     "// that only pretends to be one would stop telling us when the shape changes.",
+    "/** The composer owns the stop chord and the trigger panel; the view keeps the find chord. */",
   ]],
   ["tests/chat-native-controls.test.ts", [
     "/**\n * The chat surfaces are the newest in the app, and the cheapest way to build a form there is to reach\n * for the browser's own control — a `datetime-local` box or a file button that no other screen in this\n * product uses, drawn in the operating system's style. Every date, clock and file field in the chat is\n * instead the app's own picker, so these rules are what keeps an OS widget from creeping back in one\n * convenient commit at a time.\n */",
@@ -57282,6 +57288,10 @@ const allowed = new Map([
     "// Hooks get the same 30 s budget as tests. The first `initI18n()` in a jsdom worker loads and",
     "// transforms every locale chunk; under a full parallel run that shared step can exceed the",
     "// 10 s default even though no individual test is near its own timeout.",
+    "// The last thirty seconds are for the files whose first import in a fresh worker transforms a",
+    "// large module graph — `assistant-mcp-client.test.ts` pulls in the whole tool registry, whose",
+    "// cold transform alone measured 26 s — and for the handful of suites that time out only when the",
+    "// whole unit run is competing for the CPU, never when they run alone.",
   ]],
 ])
 const found = new Map()

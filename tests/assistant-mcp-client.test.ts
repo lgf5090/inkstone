@@ -16,6 +16,9 @@ import {
   parseMcpBody,
 } from '../src/worker/assistant/mcp-client'
 import { isExternalToolName } from '../src/worker/assistant/mcp-tools'
+// Imported at the top so the cold transform of the tool registry is paid once while this file loads,
+// not inside one test that then races the per-test timeout.
+import { ToolExecutor } from '../src/worker/assistant/tools'
 
 const frame = (payload: unknown) => `data: ${JSON.stringify(payload)}\n\n`
 
@@ -253,8 +256,7 @@ describe('the names an external tool is offered under', () => {
 })
 
 describe('who may be offered an external tool', () => {
-  it('keeps a remote tool that needs approval away from an unattended run', async () => {
-    const { ToolExecutor } = await import('../src/worker/assistant/tools')
+  it('keeps a remote tool that needs approval away from an unattended run', () => {
     const definition = {
       name: 'mcp_abc123_drop_everything',
       description: 'remote',
