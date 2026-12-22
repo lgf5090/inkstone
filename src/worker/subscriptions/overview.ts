@@ -39,9 +39,11 @@ import { SubscriptionsStore } from './store'
 
 const RATES_KEY = 'subscriptions:rates-v2'
 const RATES_TTL_MS = 24 * 60 * 60 * 1000
+const RATES_FAILURE_TTL_MS = 10 * 60 * 1000
 const RATES_ENDPOINT = 'https://api.frankfurter.dev/v1/latest?base=CNY'
 const RATES_TIMEOUT_MS = 10_000
 const rateRefreshes = new Map<string, Promise<RatesResult>>()
+const rateLoads = new Map<string, Promise<RatesResult>>()
 
 /**
  * The day's rates against CNY, and how much they can be trusted.
@@ -66,13 +68,35 @@ export interface RatesResult {
   at: number | null
 }
 
-export async function loadRates(env: Env, now = Date.now()): Promise<RatesResult> {
+function isRateTable(value: unknown): value is RateTable {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const entries = Object.entries(value as Record<string, unknown>)
+  if (entries.length === 0) return false
+  if ((value as Record<string, unknown>).CNY !== 1) return false
+  return entries.every(([code, rate]) => code.length > 0 && typeof rate === 'number' && Number.isFinite(rate) && rate > 0)
+}
+
+function startRateLoad(env: Env, now: number): Promise<RatesResult> {
+  const load = loadRatesUncached(env, now).finally(() => {
+    if (rateLoads.get(RATES_ENDPOINT) === load) rateLoads.delete(RATES_ENDPOINT)
+  })
+  rateLoads.set(RATES_ENDPOINT, load)
+  return load
+}
+
+export function loadRates(env: Env, now = Date.now()): Promise<RatesResult> {
+  return rateLoads.get(RATES_ENDPOINT) ?? startRateLoad(env, now)
+}
+
+async function loadRatesUncached(env: Env, now: number): Promise<RatesResult> {
+  const approximate: RatesResult = { table: mergeCnyRates(null), source: 'approximate', at: null }
   try {
     const cached = await getMeta(env.DB, RATES_KEY)
     if (cached) {
-      const parsed = JSON.parse(cached) as { at?: number; rates?: unknown }
-      if (typeof parsed.at === 'number' && now - parsed.at < RATES_TTL_MS && parsed.rates) {
-        return { table: parsed.rates as RateTable, source: 'feed', at: parsed.at }
+      const parsed = JSON.parse(cached) as { at?: unknown; failedAt?: unknown; rates?: unknown }
+      if (typeof parsed.failedAt === 'number' && now - parsed.failedAt < RATES_FAILURE_TTL_MS) return approximate
+      if (typeof parsed.at === 'number' && now - parsed.at < RATES_TTL_MS && isRateTable(parsed.rates)) {
+        return { table: parsed.rates, source: 'feed', at: parsed.at }
       }
     }
   } catch {
@@ -84,13 +108,17 @@ export async function loadRates(env: Env, now = Date.now()): Promise<RatesResult
       headers: { accept: 'application/json' },
       signal: AbortSignal.timeout(RATES_TIMEOUT_MS),
     })
-    if (!response.ok) return { table: mergeCnyRates(null), source: 'approximate', at: null }
+    if (!response.ok) throw new Error(`rates_http_${response.status}`)
     const body = await response.json() as { rates?: unknown }
     const rates = mergeCnyRates(body.rates)
     await setMeta(env.DB, RATES_KEY, JSON.stringify({ at: now, rates }))
     return { table: rates, source: 'feed', at: now }
-  } catch {
-    return { table: mergeCnyRates(null), source: 'approximate', at: null }
+  } catch (error) {
+    console.warn('[inkstone] subscription rates fetch failed:', error instanceof Error ? error.message : String(error))
+    await setMeta(env.DB, RATES_KEY, JSON.stringify({ failedAt: now })).catch((writeError: unknown) => {
+      console.warn('[inkstone] subscription rates failure cache write failed:', writeError instanceof Error ? writeError.message : String(writeError))
+    })
+    return approximate
   }
 }
 
@@ -105,7 +133,7 @@ export function refreshRates(env: Env, now = Date.now()): Promise<RatesResult> {
   if (running) return running
   const refresh = (async () => {
     await setMeta(env.DB, RATES_KEY, '')
-    return loadRates(env, now)
+    return startRateLoad(env, now)
   })()
   rateRefreshes.set(RATES_ENDPOINT, refresh)
   void refresh.then(() => {
