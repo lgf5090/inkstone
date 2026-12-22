@@ -8,17 +8,17 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Copy, Download, FileCode2, Plus, Trash2, Upload, Wand2,
+  Copy, Download, FileCode2, Plus, Save, Trash2, Upload, Wand2,
 } from 'lucide-react'
 import type { ScriptFolder, ScriptSnippetDetail, ScriptTag } from '@shared/scriptshub/types'
-import { SCRIPT_LANGUAGES, languageFor, languageFromFileName, type ScriptLanguageId } from '@shared/scriptshub/languages'
+import { SCRIPT_LANGUAGES, languageFor, languageFromFileName } from '@shared/scriptshub/languages'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import { copyText } from '../../lib/clipboard'
 import { Button, IconButton } from '../../components/primitives'
 import { Input } from '../../components/form'
 
-import { Tooltip, confirm, useContextMenu, type MenuItem } from '../../components/overlay'
+import { Menu, Tooltip, confirm, useContextMenu, type MenuItem } from '../../components/overlay'
 import { SelectMenu } from '../../components/select-menu'
 import { FolderPicker } from '../folders/FolderPicker'
 import { useUi } from '../../store/ui'
