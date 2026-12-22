@@ -27,6 +27,25 @@ const rowText = (row: HTMLElement) => row.querySelector('label')?.textContent ??
 const boxFor = (code: string): HTMLInputElement | undefined =>
   rows().find((row) => rowText(row).includes(code))?.querySelector('input[type="number"]') ?? undefined
 
+async function renderPanel(value: SubscriptionSettings, onSaveSettings: (patch: Record<string, unknown>) => Promise<boolean> = async () => true): Promise<void> {
+  await act(async () => {
+    root.render(createElement(Panel, {
+      settings: value,
+      channels: NO_CHANNELS,
+      currencies: [],
+      categories: [],
+      onClose: () => {},
+      onSaveSettings,
+      onSaveChannel: async () => null,
+      onClearChannel: async () => true,
+      onTestChannel: async () => {},
+      onRotateToken: async () => null,
+      onRotateCalendarToken: async () => null,
+      onDiagnostics: () => {},
+    }))
+  })
+}
+
 async function show(options: {
   settings?: Partial<SubscriptionSettings>
   currencies?: string[]
@@ -264,5 +283,37 @@ describe('the category ceilings', () => {
     expect(document.body.textContent ?? '').toContain(t('subscriptions.settings.category_budgets_none'))
     expect([...document.querySelectorAll<HTMLSelectElement>('select')]
       .some((node) => (node.textContent ?? '').includes(t('subscriptions.settings.category_budget_add_placeholder')))).toBe(false)
+  })
+})
+
+describe('settings draft sync', () => {
+  const hoursInput = (): HTMLInputElement | null => {
+    const label = [...document.querySelectorAll<HTMLLabelElement>('label')]
+      .find((node) => (node.textContent ?? '').includes(t('subscriptions.settings.hours')))
+    return label?.htmlFor ? document.getElementById(label.htmlFor) as HTMLInputElement | null : null
+  }
+
+  it('follows refreshed settings when the boxes are not being edited', async () => {
+    await renderPanel({ ...DEFAULT_SETTINGS, notificationHours: ['08'], rateOverrides: { USD: 7 } })
+    expect(hoursInput()!.value).toBe('08')
+    expect(boxFor('USD')!.value).toBe('7')
+    await renderPanel({ ...DEFAULT_SETTINGS, notificationHours: ['09'], rateOverrides: { USD: 8 } })
+    expect(hoursInput()!.value).toBe('09')
+    expect(boxFor('USD')!.value).toBe('8')
+  })
+
+  it('keeps an unsaved draft until blur and then shows the normalised saved value', async () => {
+    const onSaveSettings = vi.fn(async () => true)
+    await renderPanel({ ...DEFAULT_SETTINGS, notificationHours: ['08'] }, onSaveSettings)
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => {
+      setter.call(hoursInput(), '8')
+      hoursInput()!.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await renderPanel({ ...DEFAULT_SETTINGS, notificationHours: ['08'] }, onSaveSettings)
+    expect(hoursInput()!.value).toBe('8')
+    await act(async () => { hoursInput()!.dispatchEvent(new FocusEvent('focusout', { bubbles: true })) })
+    expect(onSaveSettings).toHaveBeenCalledWith({ notificationHours: '8' })
+    expect(hoursInput()!.value).toBe('08')
   })
 })

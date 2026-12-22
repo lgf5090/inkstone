@@ -31,11 +31,11 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-async function show(onSaveChannel = vi.fn(async () => telegram as ChannelState | null)): Promise<void> {
+async function show(onSaveChannel = vi.fn(async () => telegram as ChannelState | null), channels: ChannelState[] = [telegram]): Promise<void> {
   await act(async () => {
     root.render(createElement(SubscriptionSettings, {
       settings: DEFAULT_SETTINGS,
-      channels: [telegram],
+      channels,
       currencies: [],
       categories: [],
       onClose: () => {},
@@ -146,5 +146,17 @@ describe('channel configuration', () => {
     await clickSave()
     expect(onSave).toHaveBeenCalledTimes(1)
     expect([...document.querySelectorAll<HTMLInputElement>('input')].some((input) => input.value === '77')).toBe(true)
+  })
+
+  it('follows the refreshed channel enabled state from the parent', async () => {
+    const telegramToggle = (): HTMLElement => {
+      const trigger = [...document.querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent?.includes(t('subscriptions.channel.telegram')))
+      return trigger!.parentElement!.querySelector<HTMLElement>('[role="switch"]')!
+    }
+    await show(undefined, [{ ...telegram, enabled: false }])
+    expect(telegramToggle().getAttribute('aria-checked')).toBe('false')
+    await show(undefined, [{ ...telegram, enabled: true }])
+    expect(telegramToggle().getAttribute('aria-checked')).toBe('true')
   })
 })
