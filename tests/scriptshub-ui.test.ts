@@ -8,7 +8,11 @@ import { RevisionsPanel } from '../src/client/features/scriptshub/revisions-pane
 import { SnippetList } from '../src/client/features/scriptshub/snippet-list'
 import { SnippetRow } from '../src/client/features/scriptshub/snippet-list-rows'
 import { SnippetEditor } from '../src/client/features/scriptshub/snippet-editor'
+import { PublishPanel } from '../src/client/features/scriptshub/publish-panel'
+import { TagPickerDialog } from '../src/client/features/scriptshub/tag-picker'
+import { localDateInput, parseLocalDayEnd } from '../src/client/features/scriptshub/snippet-list-support'
 import { useScriptsHub } from '../src/client/features/scriptshub/store'
+import { useUi } from '../src/client/store/ui'
 import type { ScriptSnippetDetail, ScriptSnippetSummary } from '../src/shared/scriptshub/types'
 
 const mocks = vi.hoisted(() => ({
@@ -273,5 +277,75 @@ describe('ScriptsHub editor file tabs', () => {
     const second = tabs[1] as HTMLButtonElement
     await act(async () => { second.click() })
     expect(second.getAttribute('aria-selected')).toBe('true')
+  })
+})
+
+describe('ScriptsHub publish panel and tag picker', () => {
+  it('requests a shortlink when a token publication is switched to public', async () => {
+    const publication = {
+      id: 'p'.repeat(26), path: 'ops/run.sh', isEnabled: true, visibility: 'token' as const,
+      allowVersions: false, hasToken: true, expiresAt: null, shortSlug: null, shortlinkActive: false,
+      fileId: 'file-a', createdAt: 1, updatedAt: 1, lastServedAt: null,
+    }
+    const panelDetail = {
+      ...detail,
+      files: [{ id: 'file-a', name: 'run.sh', language: 'shell', content: 'echo ok', position: 0, updatedAt: 1 }],
+      publications: [publication],
+    } as ScriptSnippetDetail
+    const updatePublication = vi.fn(async () => ({ ...publication, visibility: 'public' as const, hasToken: false, shortSlug: 'abc', shortlinkActive: true }))
+    const original = useScriptsHub.getState().updatePublication
+    useScriptsHub.setState({ updatePublication })
+    try {
+      view = renderElement(createElement(PublishPanel, { detail: panelDetail, activeFileId: 'file-a' }))
+      const edit = document.querySelector<HTMLButtonElement>(`button[aria-label="${t('scriptshub.publish.edit')}"]`)!
+      await act(async () => { edit.click() })
+      const visibility = document.querySelector<HTMLButtonElement>(`button[aria-label="${t('scriptshub.publish.visibility')}"]`)!
+      await act(async () => { visibility.click() })
+      const publicOption = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"], [role="menuitemcheckbox"]')]
+        .find((node) => node.textContent?.trim() === t('scriptshub.publish.public'))!
+      await act(async () => { publicOption.click() })
+      const shortlink = [...document.querySelectorAll<HTMLButtonElement>('button[role="switch"]')]
+        .find((node) => node.getAttribute('aria-label') === t('scriptshub.publish.shortlink'))!
+      expect(shortlink.getAttribute('aria-checked')).toBe('false')
+      await act(async () => { shortlink.click() })
+      await act(async () => { button(t('scriptshub.common.save')).click() })
+      await vi.waitFor(() => expect(updatePublication).toHaveBeenCalledWith(publication.id, expect.objectContaining({
+        visibility: 'public',
+        createShortlink: true,
+      })))
+    } finally {
+      useScriptsHub.setState({ updatePublication: original })
+    }
+  })
+
+  it('reports tag creation and selection failures without closing the dialog', async () => {
+    const onClose = vi.fn()
+    const onConfirm = vi.fn(async () => { throw new Error('apply failed') })
+    const onCreate = vi.fn(async () => { throw new Error('create failed') })
+    view = renderElement(createElement(TagPickerDialog, {
+      open: true, tags: [], selected: [], title: 'Tags', onClose, onConfirm, onCreate,
+    }))
+    const input = document.querySelector<HTMLInputElement>(`input[aria-label="${t('scriptshub.dialog.new_tag')}"]`)!
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => {
+      setter.call(input, 'ops')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => { button(t('scriptshub.common.add')).click() })
+    await vi.waitFor(() => expect(useUi.getState().toasts.at(-1)?.title).toBe(t('scriptshub.toast.tag_create_failed')))
+    expect(input.value).toBe('ops')
+    expect(onClose).not.toHaveBeenCalled()
+
+    await act(async () => { button(t('scriptshub.common.apply')).click() })
+    await vi.waitFor(() => expect(useUi.getState().toasts.at(-1)?.title).toBe(t('scriptshub.toast.action_failed')))
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('round-trips a local expiry day through the end-of-day timestamp', () => {
+    const expiresAt = parseLocalDayEnd('2026-12-31')!
+    const local = new Date(expiresAt)
+    expect([local.getFullYear(), local.getMonth() + 1, local.getDate(), local.getHours(), local.getMinutes(), local.getSeconds()])
+      .toEqual([2026, 12, 31, 23, 59, 59])
+    expect(localDateInput(expiresAt)).toBe('2026-12-31')
   })
 })
