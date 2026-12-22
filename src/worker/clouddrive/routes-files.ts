@@ -12,6 +12,7 @@ import { organizerColorOrNull } from '@shared/organizer-colors'
 
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
+import { readBoundedBytes } from '../lib/body-stream'
 import { deleteExternalPath, externalCapacityBytes, externalFolderSize, invalidateExternalListing, listExternal, mkdirExternal, moveExternalPath, parseExternalEntryId, writeExternalFile } from './external'
 import { isValidId, newId } from '../lib/id'
 import { readJson } from '../lib/request'
@@ -118,8 +119,10 @@ cloudDriveFilesRoutes.post('/external/:mountId/upload', async (c) => {
     if (!Number.isSafeInteger(length) || length < 0) throw ApiError.badRequest('Content-Length is not a byte count')
     if (length > EXTERNAL_UPLOAD_MAX_BYTES) throw ApiError.tooLarge('The file is larger than the external upload limit')
   }
-  const bytes = new Uint8Array(await c.req.arrayBuffer())
-  if (bytes.byteLength > EXTERNAL_UPLOAD_MAX_BYTES) throw ApiError.tooLarge('The file is larger than the external upload limit')
+  const bytes = await readBoundedBytes(c.req.raw.body, {
+    maxBytes: EXTERNAL_UPLOAD_MAX_BYTES,
+    tooLarge: () => ApiError.tooLarge('The file is larger than the external upload limit'),
+  })
   const capacity = await externalCapacityBytes(c.env.DB, mount)
   // Adding the mount up folder by folder is a background job's work: in front of every write it costs
   // a hundred driver round trips and times a large store out. What one upload can overshoot is the

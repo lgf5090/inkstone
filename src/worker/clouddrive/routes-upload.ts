@@ -24,7 +24,7 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 import { supportsThumbnail } from '../lib/image'
-import { readJson } from '../lib/request'
+import { readJson, readOptionalJson } from '../lib/request'
 import { knownLengthByteStream, readBoundedBytes } from '../lib/body-stream'
 import { assertMetaAccess } from './routes-meta'
 import { recordActivity } from './activity'
@@ -73,26 +73,6 @@ function requireUserId(c: Context<AppBindings>): string {
 
 function invalidPath(message: string): ApiError {
   return new ApiError(400, 'clouddrive_path_invalid', message)
-}
-
-async function readOptionalJson(c: Context<AppBindings>): Promise<Record<string, unknown>> {
-  const declared = c.req.header('content-length')
-  if (declared !== undefined && Number(declared) > COMPLETE_JSON_MAX_BYTES) {
-    throw ApiError.tooLarge('The completion payload is too large')
-  }
-  const text = await c.req.text()
-  if (text.length > COMPLETE_JSON_MAX_BYTES) throw ApiError.tooLarge('The completion payload is too large')
-  if (text.trim() === '') return {}
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch {
-    throw ApiError.badRequest('The request body is not valid JSON')
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw ApiError.badRequest('The request body must be a JSON object')
-  }
-  return parsed as Record<string, unknown>
 }
 
 async function sessionById(
@@ -468,7 +448,7 @@ clouddriveUploadRoutes.put('/uploads/:id/parts/:n', async (c) => {
 clouddriveUploadRoutes.post('/uploads/:id/complete', async (c) => {
   const userId = requireUserId(c)
   const session = await activeSession(c, userId, c.req.param('id'))
-  const body = await readOptionalJson(c)
+  const body = await readOptionalJson<Record<string, unknown>>(c, COMPLETE_JSON_MAX_BYTES, {})
   const conflict = body.conflict === undefined
     ? decodeSessionConflict(session.error)
     : parseUploadConflict(body.conflict)

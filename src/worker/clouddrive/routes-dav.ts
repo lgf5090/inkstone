@@ -18,6 +18,7 @@ import { ApiError } from '../lib/errors'
 import { contentDisposition } from '../lib/http-range'
 import { knownLengthByteStream, readBoundedBytes } from '../lib/body-stream'
 import { newId } from '../lib/id'
+import { readStreamTextWithinLimit } from '../lib/request'
 import { assertWritable, deleteObjectQuietly, initialsOf, parseName, resolveEntry, type CloudDriveFileRow } from './lib'
 import { cloudDriveUsage } from './store'
 import { headResponse, planContentResponse } from './content-response'
@@ -28,6 +29,7 @@ import { pruneVersions } from './upload-finalize'
 import { activeLocks, createLock, isLockRequest, parseLockDepth, parseLockOwner, parseLockScope, parseLockTimeoutSeconds, refreshLock, releaseLock, sweepExpiredLocks, type DavLock } from './dav-locks'
 import { deleteExternalPath, externalCapacityBytes, externalDirectUrl, externalProxyLocation, listExternal, mkdirExternal, moveExternalPath, readExternal, writeExternalFile } from './external'
 import { ALLOW, MAX_BUFFERED_EXTERNAL_WRITE, MAX_COPY_ROWS, assertPrefix, assertTransferable, authenticateDav, childRows, copyStatement, davContainer, davError, davExternalMounts, davFolderMeta, davLockBlocked, davPathOf, davTarget, davTokens, destinationPath, ensureFolderPath, externalEntry, externalMountProperty, externalProperty, lockResponse, metaCache, mimeOf, optionalEntry, overwriteRequested, propertyResponse, requireBucket, virtualPath, xmlResponse } from './routes-dav-support'
+const DAV_LOCK_BODY_MAX_BYTES = 64 * 1024
 export const clouddriveDavRoutes = new Hono<AppBindings>()
 
 clouddriveDavRoutes.on(['OPTIONS'], '*', () => new Response(null, {
@@ -633,7 +635,8 @@ clouddriveDavRoutes.on(['LOCK'], '*', async (c) => {
   if (target.mount.readOnly) throw new ApiError(403, 'clouddrive_read_only', 'This mount is read-only')
   const now = Date.now()
   const tokens = davTokens(c)
-  const xml = await c.req.text()
+  const xml = await readStreamTextWithinLimit(c.req.raw.body, DAV_LOCK_BODY_MAX_BYTES)
+  if (xml === null) throw ApiError.tooLarge('The lock body is too large')
   const seconds = parseLockTimeoutSeconds(c.req.header('timeout'))
   await sweepExpiredLocks(c.env.DB, auth.actor.userId, target.mount.id, now)
 

@@ -2,6 +2,7 @@
 import type { Context } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
+import { readJson as readBoundedJson } from '../lib/request'
 import { checkTarget } from '../lib/outbound'
 import { findCloudDriveDriver } from '@shared/clouddrive/drivers'
 
@@ -174,8 +175,8 @@ export function clampInt(value: unknown, min: number, max: number, fallback: num
   const number = Number(value)
   return Number.isSafeInteger(number) && number >= min && number <= max ? number : fallback
 }
+const MOUNT_JSON_MAX_BYTES = 64 * 1024
+
 export async function readJson(c: Context<AppBindings>): Promise<Record<string, unknown>> {
-  const body = await c.req.json().catch(() => null)
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw ApiError.badRequest('A JSON object is required')
-  return body as Record<string, unknown>
+  return await readBoundedJson<Record<string, unknown>>(c, MOUNT_JSON_MAX_BYTES)
 }

@@ -506,4 +506,11 @@ describe('cloud drive mounts', () => {
     const rejected = await raw('POST', `/api/clouddrive/external/${mountId}/move`, JSON.stringify({ from: '/b.txt', to: '/c.txt', conflict: 'replace' }))
     expect(rejected.status).toBe(400)
   })
+
+  it('refuses oversized JSON bodies on mount routes', async () => {
+    const huge = JSON.stringify({ name: 'x'.repeat(70 * 1024) })
+    const response = await raw('POST', '/api/clouddrive/mounts', huge, { 'content-type': 'application/json' })
+    expect(response.status).toBe(413)
+    expect(await response.json()).toMatchObject({ error: { code: 'payload_too_large' } })
+  })
 })
