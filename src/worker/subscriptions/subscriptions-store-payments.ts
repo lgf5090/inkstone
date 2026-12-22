@@ -147,22 +147,8 @@ export abstract class SubscriptionsStorePayments extends SubscriptionsStoreItems
       this.clearAcknowledgementsStatement(id),
     ])
     if ((results[1]?.meta.changes ?? 0) === 0) return null
-    const detail = await this.get(id, context)
-    return detail?.item ?? null
-  }
-
-  /** Every rule the account owns, grouped by subscription, for a sweep that must not query per item. */
-  async allRules(): Promise<Map<string, ReminderRule[]>> {
-    const { results } = await this.db.prepare(
-      `SELECT ${RULE_COLUMNS} FROM sub_reminder_rule WHERE user_id = ?1 ORDER BY value DESC`,
-    ).bind(this.userId).all<RuleRow>()
-    const grouped = new Map<string, ReminderRule[]>()
-    for (const row of results) {
-      const list = grouped.get(row.subscription_id) ?? []
-      list.push(toRule(row))
-      grouped.set(row.subscription_id, list)
-    }
-    return grouped
+    const updated: ItemRow = { ...existing, start_date: lastStart, expiry_date: expiry, last_payment_date: now, paused_until: null, updated_at: now }
+    return this.toItem(updated, context, now, undefined, [])
   }
 
   async addRefund(id: string, input: { date: string; amount: number; currency?: string; note: string }, context: StoreContext): Promise<SubscriptionDetail | null> {

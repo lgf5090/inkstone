@@ -226,6 +226,15 @@ describe('the sweep', () => {
     expect(calls).toHaveLength(2)
   })
 
+  it('does not pick up a plan long past every reminder window', async () => {
+    const created = await seed('u1', { days: -10 })
+    sqlite.prepare(`UPDATE sub_item SET expiry_date = ?, auto_renew = 0 WHERE id = ?`).run(NOW - 10 * DAY, created.item.id)
+    await enableGotify('u1')
+    const result = await sweepSubscriptions(env(), NOW)
+    expect(result.accounts).toBe(0)
+    expect(schedules('u1')).toEqual([])
+  })
+
   it('keeps two accounts apart', async () => {
     await seed('u1', { name: 'Alice plan', days: 7 })
     await seed('u2', { name: 'Bob plan', days: 7 })

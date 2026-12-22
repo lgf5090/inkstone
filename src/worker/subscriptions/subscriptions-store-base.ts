@@ -28,8 +28,7 @@ export abstract class SubscriptionsStoreBase {
   abstract setActive(id: string, isActive: boolean, context: StoreContext): Promise<SubscriptionDetail | null>;
   abstract renew(id: string, options: RenewOptions, context: StoreContext): Promise<SubscriptionDetail | null>;
   abstract autoRenew(id: string, context: StoreContext): Promise<SubscriptionItem | null>;
-  abstract allRules(): Promise<Map<string, ReminderRule[]>>;
-  abstract addRefund(id: string, input: { date: string; amount: number; currency?: string; note: string }, context: StoreContext): Promise<SubscriptionDetail | null>;
+    abstract addRefund(id: string, input: { date: string; amount: number; currency?: string; note: string }, context: StoreContext): Promise<SubscriptionDetail | null>;
   abstract updatePayment(id: string, paymentId: string, patch: { date?: string; amount?: number; currency?: string; note?: string }, context: StoreContext): Promise<SubscriptionDetail | null>;
   abstract deletePayment(id: string, paymentId: string, context: StoreContext): Promise<SubscriptionDetail | null>;
   abstract replaceRules(id: string, rules: readonly ReminderRuleInput[]): Promise<ReminderRule[] | null>;

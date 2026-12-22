@@ -39,6 +39,8 @@ interface Candidate {
   targetDate: string
 }
 
+const CANDIDATE_GRACE_MS = 2 * 86_400_000
+
 export async function sweepSubscriptions(env: Env, now = Date.now()): Promise<SweepResult> {
   const result: SweepResult = { accounts: 0, renewed: 0, matched: 0, deduped: 0, sent: 0, failed: 0, digested: 0 }
   const [due, digestUsers] = await Promise.all([
@@ -60,18 +62,18 @@ export async function sweepSubscriptions(env: Env, now = Date.now()): Promise<Sw
             WHERE r.user_id = i.user_id AND r.subscription_id = i.id AND r.enabled = 1
               AND (
                 (r.kind = 'after_expiry' AND i.expiry_date <= ?1)
-                OR (r.kind = 'before_trial_end' AND i.trial_ends_at <= ?1 + CASE r.unit WHEN 'hours' THEN r.value * 3600000 ELSE r.value * 86400000 END + 86400000
+                OR (r.kind = 'before_trial_end' AND i.trial_ends_at > ?2 AND i.trial_ends_at <= ?1 + CASE r.unit WHEN 'hours' THEN r.value * 3600000 ELSE r.value * 86400000 END + 86400000
                   AND NOT EXISTS (
                     SELECT 1 FROM sub_payment p
                      WHERE p.user_id = i.user_id AND p.subscription_id = i.id
                        AND p.id = 'trial:' || i.id || ':' || i.trial_ends_at
                   ))
-                OR (r.kind = 'on_expiry' AND i.expiry_date <= ?1 + 86400000)
-                OR (r.kind = 'before_expiry' AND i.expiry_date <= ?1 + CASE r.unit WHEN 'hours' THEN r.value * 3600000 ELSE r.value * 86400000 END + 86400000)
+                OR (r.kind = 'on_expiry' AND i.expiry_date > ?2 AND i.expiry_date <= ?1 + 86400000)
+                OR (r.kind = 'before_expiry' AND i.expiry_date > ?2 AND i.expiry_date <= ?1 + CASE r.unit WHEN 'hours' THEN r.value * 3600000 ELSE r.value * 86400000 END + 86400000)
               )
            )
          )
-  `).bind(now).all<{ user_id: string }>(),
+  `).bind(now, now - CANDIDATE_GRACE_MS).all<{ user_id: string }>(),
     dueDigestAccounts(env.DB, now),
   ])
   const userIds = [...new Set([...due.results.map((row) => row.user_id), ...digestUsers])]
@@ -121,7 +123,7 @@ async function sweepAccount(env: Env, userId: string, now: number, digestDue: bo
   const store = new SubscriptionsStore(env.DB, userId)
   const context: StoreContext = { timezone: settings.timezone, notificationHours: settings.notificationHours, paymentLimit: settings.paymentHistoryLimit, now }
 
-  const items = await store.list(context)
+  const items = await store.list(context, 'live', { paymentTotals: false })
   let renewed = 0
   const current: SubscriptionItem[] = []
   for (const item of items) {
@@ -136,7 +138,6 @@ async function sweepAccount(env: Env, userId: string, now: number, digestDue: bo
     current.push(item)
   }
 
-  const rules = await store.allRules()
   const lastFires = await recentFireTimes(env.DB, userId)
   const nowDate = new Date(now)
   const nowIso = nowDate.toISOString()
@@ -159,7 +160,7 @@ async function sweepAccount(env: Env, userId: string, now: number, digestDue: bo
     const trialEnd = item.trialEndsAt === null ? null : Date.parse(item.trialEndsAt)
     const trialDaysDiff = trialEnd === null || !Number.isFinite(trialEnd) ? undefined : getDaysBetween(now, trialEnd, settings.timezone)
     const trialHoursDiff = trialEnd === null || !Number.isFinite(trialEnd) ? undefined : (trialEnd - now) / MS_PER_HOUR
-    for (const rule of rules.get(item.id) ?? []) {
+    for (const rule of item.reminderRules ?? []) {
       const lastFireAt = lastFires.get(`${item.id}:${rule.id}`)
       const decision = shouldFire(rule, {
         daysDiff,
