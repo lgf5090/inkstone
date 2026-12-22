@@ -12,7 +12,7 @@ vi.mock('../src/client/features/clouddrive/files/FileIcon', () => ({ FileIcon: (
 
 const entry: CloudDriveEntry = {
   id: 'file-1', kind: 'file', name: 'notes.txt', path: '/notes.txt', mountId: 'm1', mountName: 'Primary',
-  category: 'document', mime: 'text/plain', size: 12, uploadedAt: 1, modifiedAt: 1, starredAt: null,
+  category: 'documents', mime: 'text/plain', size: 12, uploadedAt: 1, modifiedAt: 1, starredAt: null,
   readOnly: false, hasThumbnail: false, storage: 'r2', storageKind: 'r2', color: null, tags: [],
 }
 
@@ -41,11 +41,11 @@ afterEach(() => {
 
 describe('cloud drive files page keyboard handling', () => {
   it('forwards Space from a file row to the page instead of previewing locally', () => {
-    const onKeyCommand = vi.fn(() => true)
+    const onKeyCommand = vi.fn<(event: ReactKeyboardEvent<HTMLElement>, entry: CloudDriveEntry) => boolean>(() => true)
     rendered = renderElement(createElement(FileList, {
       entries: [entry], selected: new Set<string>(), focusedId: entry.id, showCheckboxes: true,
-      indicators: { sharedIds: new Set(), offlineIds: new Set(), versionCounts: {} }, readOnly: false,
-      sortKey: 'name', sortDir: 'asc', columns: ['name', 'size'],
+      indicators: { sharedIds: new Set<string>(), offlineIds: new Set<string>(), versionCounts: {} }, readOnly: false,
+      sortKey: 'name', sortDir: 'asc', columns: ['size'],
       onFocusEntry: vi.fn(), onSelect: vi.fn(), onOpen: vi.fn(),
       onSelectAll: vi.fn(), onClearSelection: vi.fn(), onContextMenu: vi.fn(), onKeyCommand,
     }))
