@@ -738,6 +738,17 @@ export interface TodoJsonImportResult {
   warnings: Array<{ row: number, sourceId: string, reason: string }>
 }
 
+/** How many task rows one JSON import request writes; the route's own default, named here so the loop is explicit. */
+export const TODO_JSON_IMPORT_SLICE = 50
+
+/** One slice of a JSON import, as the route answers it. */
+export interface TodoJsonImportSlice extends TodoJsonImportResult {
+  /** Where the next slice starts, or null when this one finished the document. */
+  nextOffset: number | null
+  /** Every source id handled so far mapped to the task it became (null when the row failed); echoed back on the next slice. */
+  resolved: Record<string, string | null>
+}
+
 
 /**
  * Which turns a share link covers, as the query the worker reads it back from.

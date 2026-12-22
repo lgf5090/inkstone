@@ -20,6 +20,17 @@
  * A row failure is reported in `errors` with its one-based row number. If failure happens after the task
  * row was created (for example while applying dependencies), `taskId` says so explicitly. Earlier rows
  * stay committed: this endpoint has partial-success semantics, not an all-or-nothing transaction.
+ *
+ * A document of the ceiling cannot finish inside one Worker invocation: every row costs several D1
+ * statements, and D1 bounds how many statements one call may run. The caller therefore walks the
+ * document in slices: `offset` and `limit` name the rows this request writes, in the order parents and
+ * dependencies come before the tasks that name them, and `nextOffset` says where the next call starts
+ * (`null` when the document is done). A row whose parent or dependency was written by an earlier slice
+ * is linked through the `resolved` map: the answer carries every source id handled so far mapped to the
+ * task it became (or `null` when the row failed and left no task), and the next call echoes that map
+ * back in the document's top-level `resolved` field. Without the echo the server cannot know which task
+ * an earlier slice created for a source id, so a reference that crosses a slice fails as unresolvable.
+ * Document-level validation errors travel with the first slice only, and every row is answered once.
  */
 
 import { Hono } from 'hono'
@@ -61,6 +72,19 @@ import { isStatsDay } from '../todos/stats'
 
 /** A bounded write unit: large exports are refused rather than partially walked without saying so. */
 export const MAX_TODO_JSON_IMPORT_TASKS = 500
+
+/**
+ * How many rows one request writes when the caller names no `limit`.
+ *
+ * A row costs several D1 statements (about eight for a task carrying tags, steps and a reminder), so a
+ * whole document of the ceiling cannot finish inside one Worker invocation. The route validates the
+ * document whole and writes only this many rows; the caller walks it in slices until `nextOffset` is
+ * `null`, the same contract the CSV door uses.
+ */
+export const DEFAULT_TODO_JSON_IMPORT_SLICE = 50
+
+/** The most rows one request may write, so a slice stays inside one invocation's statement budget. */
+export const MAX_TODO_JSON_IMPORT_SLICE = 100
 
 /** Room for the same compact JSON export at the task ceiling, including escaped text and metadata. */
 export const MAX_TODO_JSON_IMPORT_BYTES = 16 * 1024 * 1024
@@ -112,6 +136,21 @@ interface ImportResult {
   imported: Array<{ row: number, sourceId: string, taskId: string }>
   errors: ImportError[]
   warnings: ImportWarning[]
+  /** Where the next slice starts in creation order, or `null` when this call handled the last row. */
+  nextOffset: number | null
+  /**
+   * Every document source id handled so far, mapped to the task it became. `null` means the row was
+   * handled without leaving a task (its parent failed, or its own write did). The next slice echoes
+   * this map back as the document's `resolved` field.
+   */
+  resolved: Record<string, string | null>
+}
+
+interface ImportSlice {
+  offset: number
+  limit: number
+  /** Source ids handled by earlier slices, echoed back by the caller. */
+  resolved: Map<string, string | null>
 }
 
 function record(value: unknown, label: string): RawRecord {
@@ -434,22 +473,85 @@ function cycleNodes(rows: ImportRow[], valid: Set<number>, edges: (row: ImportRo
   return cycles
 }
 
-function parentCreationOrder(rows: ImportRow[], pending: Set<number>): number[] {
+/**
+ * The order the pending rows are written in: a parent before its children, and a task before everything
+ * that waits on it. Sorting dependencies first as well as parents is what lets a slice hand a later slice
+ * every id it will need through `resolved`: a row's document references always point at rows that are
+ * either in the same slice or already written. Cycles were rejected before this runs, and the visit
+ * state still guards the walk so a defect there can never recurse forever.
+ */
+function creationOrder(rows: ImportRow[], pending: Set<number>): number[] {
   const bySource = new Map(rows.map((row) => [row.sourceId, row]))
   const byIndex = new Map(rows.map((row) => [row.index, row]))
   const state = new Map<number, 0 | 1 | 2>()
   const order: number[] = []
   const visit = (index: number): void => {
-    if (!pending.has(index) || state.get(index) === 2) return
+    if (!pending.has(index) || state.get(index) !== undefined) return
     state.set(index, 1)
-    const parentId = byIndex.get(index)!.input.parentId
-    const parent = parentId ? bySource.get(parentId) : undefined
-    if (parent && pending.has(parent.index)) visit(parent.index)
+    const row = byIndex.get(index)!
+    const first: number[] = []
+    const parent = row.input.parentId ? bySource.get(row.input.parentId) : undefined
+    if (parent && pending.has(parent.index)) first.push(parent.index)
+    for (const id of row.dependsOn) {
+      const dependency = bySource.get(id)
+      if (dependency && pending.has(dependency.index) && !first.includes(dependency.index)) first.push(dependency.index)
+    }
+    for (const prerequisite of first) visit(prerequisite)
     state.set(index, 2)
     order.push(index)
   }
   for (const row of rows) visit(row.index)
   return order
+}
+
+/** Where this request starts in the creation order. The first slice names nothing and gets zero. */
+function sliceOffset(value: string | undefined): number {
+  if (value === undefined || value === '') return 0
+  const offset = Number(value)
+  if (!Number.isInteger(offset) || offset < 0) {
+    throw ApiError.badRequest('offset must be a non-negative integer')
+  }
+  return offset
+}
+
+/** How many rows this request writes. A larger ask is trimmed to the ceiling rather than refused. */
+function sliceLimit(value: string | undefined): number {
+  if (value === undefined || value === '') return DEFAULT_TODO_JSON_IMPORT_SLICE
+  const limit = Number(value)
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw ApiError.badRequest('limit must be a positive integer')
+  }
+  return Math.min(limit, MAX_TODO_JSON_IMPORT_SLICE)
+}
+
+/**
+ * The source-to-task map an earlier slice's answer carried, echoed back in the document's `resolved`
+ * field. Only ids the document actually names are kept, so a caller cannot grow the map past the
+ * document, and a malformed entry is a 400 rather than a silent drop. A target is never trusted on its
+ * own: the store checks ownership and liveness of every parent and dependency it is handed.
+ */
+function resolvedTargets(document: RawRecord, tasks: readonly RawRecord[]): Map<string, string | null> {
+  const carried = new Map<string, string | null>()
+  const raw = document.resolved
+  if (raw === undefined || raw === null) return carried
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw ApiError.badRequest('resolved must map source ids to task ids or null')
+  }
+  const sources = new Set<string>()
+  for (const task of tasks) {
+    if (task && typeof task === 'object' && !Array.isArray(task) && isValidId(task.id)) sources.add(task.id)
+  }
+  for (const [sourceId, targetId] of Object.entries(raw as RawRecord)) {
+    if (!isValidId(sourceId)) throw ApiError.badRequest('resolved must map source ids to task ids or null')
+    if (!sources.has(sourceId)) continue
+    if (targetId === null) {
+      carried.set(sourceId, null)
+      continue
+    }
+    if (!isValidId(targetId)) throw ApiError.badRequest('resolved must map source ids to task ids or null')
+    carried.set(sourceId, targetId)
+  }
+  return carried
 }
 
 function errorReason(error: unknown): string {
@@ -460,6 +562,7 @@ async function importDocument(
   store: AssistantStore,
   tasks: RawRecord[],
   conflict: Conflict,
+  slice: ImportSlice,
 ): Promise<ImportResult> {
   const rows: ImportRow[] = []
   const errors: ImportError[] = []
@@ -566,11 +669,25 @@ async function importDocument(
     }
   }
 
+  // Everything rejected so far describes the document as a whole. It is answered by the first slice
+  // (offset 0) only: a later slice reports the rows it writes and nothing that was already answered.
+  if (slice.offset !== 0) errors.length = 0
+
+  // `resolved` carries what earlier slices handled: the source ids still missing from it are the ones
+  // this document still owes. `null` marks a row handled without a task (it failed), so a later slice
+  // does not try it again and a child naming it fails as unresolvable.
+  const resolved = new Map<string, string | null>(slice.resolved)
   const existing = conflict === 'skip' ? await existingByFingerprint(store) : new Map<string, string>()
-  const sourceToTarget = new Map<string, string>()
-  const pending = new Set<number>()
-  for (const row of rows) {
-    if (!valid.has(row.index)) continue
+  let created = 0
+  let skipped = 0
+  const imported: ImportResult['imported'] = []
+  const order = creationOrder(rows, valid)
+  const sliceIndexes = order.slice(slice.offset, slice.offset + slice.limit)
+  const settings = await store.getSettings()
+  const createdRows: ImportRow[] = []
+  for (const index of sliceIndexes) {
+    const row = byIndex.get(index)!
+    if (resolved.has(row.sourceId)) continue
     if (row.steps === null && row.stepTotal > 0) {
       warnings.push({
         row: row.index + 1,
@@ -580,30 +697,24 @@ async function importDocument(
     }
     const match = conflict === 'skip' ? existing.get(taskFingerprint(row.input)) : undefined
     if (match) {
-      sourceToTarget.set(row.sourceId, match)
-    } else {
-      pending.add(row.index)
+      resolved.set(row.sourceId, match)
+      skipped++
+      continue
     }
-  }
-
-  let created = 0
-  let skipped = 0
-  const imported: ImportResult['imported'] = []
-  const settings = await store.getSettings()
-  const createdRows: ImportRow[] = []
-  for (const index of parentCreationOrder(rows, pending)) {
-    const row = byIndex.get(index)!
+    const mappedParent = row.input.parentId ? resolved.get(row.input.parentId) : undefined
     const parentId = row.input.parentId
-      ? sourceToTarget.get(row.input.parentId!)
-        ?? (bySource.has(row.input.parentId!) ? null : row.input.parentId!)
+      ? typeof mappedParent === 'string'
+        ? mappedParent
+        : bySource.has(row.input.parentId) ? null : row.input.parentId
       : null
-    if (row.input.parentId && bySource.has(row.input.parentId!) && parentId === null) {
+    if (row.input.parentId && bySource.has(row.input.parentId) && parentId === null) {
       fail(row, row.index, row.sourceId, 'The parent task could not be imported')
+      resolved.set(row.sourceId, null)
       continue
     }
     try {
       const task = await store.createTask({ ...row.input, parentId }, settings.timezone)
-      sourceToTarget.set(row.sourceId, task.id)
+      resolved.set(row.sourceId, task.id)
       createdRows.push(row)
       if (row.steps?.some((step) => step.done)) {
         const steps = await store.listSteps(task.id)
@@ -617,21 +728,23 @@ async function importDocument(
       created++
       imported.push({ row: row.index + 1, sourceId: row.sourceId, taskId: task.id })
     } catch (error) {
-      const taskId = sourceToTarget.get(row.sourceId)
-      fail(row, row.index, row.sourceId, errorReason(error), taskId)
-      // A failed post-create step must not leave a supposedly usable parent/dependency target behind.
-      sourceToTarget.delete(row.sourceId)
+      const written = resolved.get(row.sourceId)
+      fail(row, row.index, row.sourceId, errorReason(error), typeof written === 'string' ? written : undefined)
+      // A failed post-create step must not leave a supposedly usable parent/dependency target behind:
+      // the row is remembered as handled, with no task for later rows to link to.
+      resolved.set(row.sourceId, null)
       console.error('[inkstone] JSON todo import row failed:', row.index + 1, error)
     }
   }
 
   for (const row of createdRows) {
     if (failed.has(row.index)) continue
-    const taskId = sourceToTarget.get(row.sourceId)!
+    const taskId = resolved.get(row.sourceId)
+    if (!taskId) continue
     try {
       const dependsOn = row.dependsOn.map((id) => {
-        const mapped = sourceToTarget.get(id)
-        if (mapped) return mapped
+        const mapped = resolved.get(id)
+        if (typeof mapped === 'string') return mapped
         if (bySource.has(id)) throw new Error('A dependency task could not be imported')
         return id
       })
@@ -644,10 +757,9 @@ async function importDocument(
       console.error('[inkstone] JSON todo dependency import failed:', row.index + 1, error)
     }
   }
-  for (const row of rows) {
-    if (valid.has(row.index) && !pending.has(row.index)) skipped++
-  }
 
+  const end = slice.offset + sliceIndexes.length
+  const nextOffset = end < order.length ? end : null
   errors.sort((a, b) => a.row - b.row)
   return {
     total: tasks.length,
@@ -658,6 +770,8 @@ async function importDocument(
     imported,
     errors,
     warnings,
+    nextOffset,
+    resolved: Object.fromEntries(resolved),
   }
 }
 
@@ -673,17 +787,21 @@ todoImportJsonRoutes.post('/', async (c) => {
   const document = await readJson<RawRecord>(c, MAX_TODO_JSON_IMPORT_BYTES)
   const tasks = validateDocument(document)
   const conflict = conflictValue(c.req.query('conflict'))
+  const offset = sliceOffset(c.req.query('offset'))
+  const limit = sliceLimit(c.req.query('limit'))
+  const slice: ImportSlice = { offset, limit, resolved: resolvedTargets(document, tasks) }
   const store = new AssistantStore(c.env.DB, c.get('userId'), c.env)
   const key = c.req.header('idempotency-key')?.trim()
+  const execute = () => importDocument(store, tasks, conflict, slice)
   const result = key
     ? await runIdempotent<ImportResult>({
       db: c.env.DB,
       userId: c.get('userId'),
       operationId: key,
       tool: 'http.todos.import-json',
-      request: { document, conflict },
-      execute: () => importDocument(store, tasks, conflict),
+      request: { document, conflict, offset, limit },
+      execute,
     })
-    : await importDocument(store, tasks, conflict)
+    : await execute()
   return c.json(result)
 })

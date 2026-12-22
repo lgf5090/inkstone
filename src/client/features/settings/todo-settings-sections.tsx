@@ -337,6 +337,7 @@ export function TodoJsonImportRow() {
   const [busy, setBusy] = useState(false)
   const [answer, setAnswer] = useState<Awaited<ReturnType<typeof todoSettingsService.importJson>> | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  const [progress, setProgress] = useState<{ processed: number, total: number } | null>(null)
 
   const run = async (): Promise<void> => {
     if (!file) {
@@ -346,8 +347,15 @@ export function TodoJsonImportRow() {
     setBusy(true)
     setProblem(null)
     setAnswer(null)
+    setProgress(null)
     try {
-      const result = await todoSettingsService.importJson(file, conflict, operationKey)
+      // The document is walked in slices, so the row prints how far the walk has come while it runs.
+      const result = await todoSettingsService.importJson(
+        file,
+        conflict,
+        operationKey,
+        (processed, total) => setProgress({ processed, total }),
+      )
       setAnswer(result)
       setFile(null)
       setOperationKey('')
@@ -355,6 +363,7 @@ export function TodoJsonImportRow() {
       setProblem(describeError(cause))
     } finally {
       setBusy(false)
+      setProgress(null)
     }
   }
 
@@ -364,6 +373,9 @@ export function TodoJsonImportRow() {
       description={(
         <div className="flex flex-col gap-1">
           <span id={fileId}>{t('settings.todo_import_json_hint')}</span>
+          {busy && progress && (
+            <span role="status" className="text-[var(--text-secondary)]">{`${progress.processed} / ${progress.total}`}</span>
+          )}
           {problem && <span role="alert" className="text-[var(--danger)]">{problem}</span>}
           {answer && (
             <>

@@ -1,6 +1,6 @@
 /** To-do API methods. */
-import { TODO_CSV_IMPORT_SLICE, request, toQuery, withReminderList } from './api-core'
-import type { TaskListEntry, TodoCsvImportResult, TodoCsvImportSlice, TodoFeedInfo, TodoJsonImportResult } from './api-core'
+import { TODO_CSV_IMPORT_SLICE, TODO_JSON_IMPORT_SLICE, request, toQuery, withReminderList } from './api-core'
+import type { TaskListEntry, TodoCsvImportResult, TodoCsvImportSlice, TodoFeedInfo, TodoJsonImportResult, TodoJsonImportSlice } from './api-core'
 import type { CounterKind, CounterReadings, CounterStop, CounterTick, FinishDay, TaskBatchRequestOp, TaskBatchResult, TaskCounts, TaskEvent, TaskPage, TaskStatsBucket, TaskStep, TaskTag, TaskTrashPage, TodoCounter, TodoExportDocument, TodoFocusRun, TodoFocusStats, TodoStats, TodoTask, TodoTimeEntry, Worklog } from '@shared/todos/model'
 import type { Attachment } from '@shared/types'
 
@@ -324,17 +324,62 @@ export const todosApi = {
       }
     },
 
+    /**
+     * The document walks the route in slices.
+     *
+     * A full export costs several D1 statements per task, more than one Worker invocation may run, so
+     * the same `offset`/`limit` loop the CSV import uses applies here: every answer names the next
+     * slice and carries the `resolved` map of source ids to created task ids, which the next slice
+     * echoes back in the document so a child can link the parent an earlier slice wrote. Each slice
+     * spends its own idempotency key, derived from the picker's key and the offset, so a retry of one
+     * slice replays instead of importing it twice.
+     */
     importJson: async (
       file: File,
       conflict: 'skip' | 'duplicate',
       idempotencyKey: string,
+      onProgress?: (processed: number, total: number) => void,
     ): Promise<TodoJsonImportResult> => {
-      const document = JSON.parse(await file.text()) as unknown
-      return await request<TodoJsonImportResult>(`/api/todos/import-json?conflict=${conflict}`, {
-        method: 'POST',
-        body: document,
-        idempotencyKey,
-      })
+      const parsed = JSON.parse(await file.text()) as unknown
+      const plain = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      const totals: TodoJsonImportResult = { total: 0, created: 0, skipped: 0, failed: 0, partial: false, imported: [], errors: [], warnings: [] }
+      let resolved: Record<string, string | null> = {}
+      let offset = 0
+      for (;;) {
+        const body = plain && Object.keys(resolved).length
+          ? { ...(parsed as Record<string, unknown>), resolved }
+          : parsed
+        let slice: TodoJsonImportSlice
+        try {
+          slice = await request<TodoJsonImportSlice>(
+            `/api/todos/import-json?conflict=${conflict}&offset=${offset}&limit=${TODO_JSON_IMPORT_SLICE}`,
+            {
+              method: 'POST',
+              body,
+              idempotencyKey: offset === 0 ? idempotencyKey : `${idempotencyKey}:${offset}`,
+            },
+          )
+        } catch (cause) {
+          const reason = cause instanceof Error ? cause.message : String(cause)
+          throw new Error(`${reason} (stopped at offset ${offset}; resume from there)`)
+        }
+        // `total` and `partial` describe the document as answered so far; the rest adds up over slices.
+        totals.total = slice.total
+        totals.created += slice.created
+        totals.skipped += slice.skipped
+        totals.failed += slice.failed
+        totals.partial = totals.partial || slice.partial
+        totals.imported.push(...slice.imported)
+        totals.errors.push(...slice.errors)
+        totals.warnings.push(...slice.warnings)
+        resolved = slice.resolved
+        if (slice.nextOffset === null) {
+          onProgress?.(slice.total, slice.total)
+          return totals
+        }
+        onProgress?.(slice.nextOffset, slice.total)
+        offset = slice.nextOffset
+      }
     },
 
     /**
