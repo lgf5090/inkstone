@@ -186,6 +186,7 @@ export const ZH_CN_SCRIPTSHUB = {
   "scriptshub.editor.lines_chars": "{lines} 行 · {chars} 个字符",
   "scriptshub.editor.wrap_on": "已开启软换行",
   "scriptshub.editor.wrap_off": "已关闭软换行",
+  "scriptshub.editor.code_load_failed": "代码编辑器加载失败，已切换为纯文本模式",
   "scriptshub.editor.description": "描述",
   "scriptshub.editor.description_placeholder": "这个片段做什么，什么时候用",
   "scriptshub.editor.source_url": "来源或参考链接",

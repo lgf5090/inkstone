@@ -155,7 +155,7 @@ export function StatsPage({ onBack }: { onBack: () => void }) {
   }
   if (error) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+      <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
         <p className="text-[length:var(--text-12-5)] text-[var(--danger)]">{error}</p>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="secondary" onClick={() => setReloadToken((value) => value + 1)}>{t('scriptshub.common.retry')}</Button>

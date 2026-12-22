@@ -78,7 +78,7 @@ export function EditorLoading() {
 
 export function EditorError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+    <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
       <p className="text-[length:var(--text-12-5)] text-[var(--danger)]">{message}</p>
       <Button size="sm" variant="secondary" onClick={onRetry}>{t('scriptshub.common.retry')}</Button>
     </div>

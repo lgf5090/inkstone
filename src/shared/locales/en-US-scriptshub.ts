@@ -186,6 +186,7 @@ export const EN_US_SCRIPTSHUB = {
   "scriptshub.editor.lines_chars": "{lines} lines · {chars} characters",
   "scriptshub.editor.wrap_on": "Soft wrap on",
   "scriptshub.editor.wrap_off": "Soft wrap off",
+  "scriptshub.editor.code_load_failed": "The code editor failed to load. Plain text mode is active.",
   "scriptshub.editor.description": "Description",
   "scriptshub.editor.description_placeholder": "What this snippet does and when to reach for it",
   "scriptshub.editor.source_url": "Source or reference",

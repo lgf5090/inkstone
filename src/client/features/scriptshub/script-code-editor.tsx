@@ -7,10 +7,12 @@
  * use a small stream tokenizer here, which is enough for shell, Python, YAML and Dockerfiles to read
  * as code rather than as prose.
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Compartment, EditorState } from '@codemirror/state'
 import type { ScriptLanguageId } from '@shared/scriptshub/languages'
 import { cn } from '../../lib/cn'
+import { t } from '../../lib/i18n'
+import { Button } from '../../components/primitives'
 import { codeHighlighting } from '../../components/cm-syntax'
 
 interface EditorBundle {
@@ -145,6 +147,8 @@ export function ScriptCodeEditor({
 }) {
   const host = useRef<HTMLDivElement>(null)
   const bundle = useRef<EditorBundle | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const latest = useRef({ value, onChange, wrap, readOnly, ariaLabel, scrollKey })
   latest.current = { value, onChange, wrap, readOnly, ariaLabel, scrollKey }
   const currentKey = useRef<string | undefined>(scrollKey)
@@ -231,6 +235,7 @@ export function ScriptCodeEditor({
       })
     })().catch((error: unknown) => {
       console.error('[inkstone] The script editor failed to load:', error)
+      if (!cancelled) setLoadError(true)
     })
     return () => {
       cancelled = true
@@ -238,7 +243,8 @@ export function ScriptCodeEditor({
       bundle.current = null
     }
     // The view lives for the component's lifetime; everything that changes is a compartment below.
-  }, [])
+    // `attempt` re-runs the load after the reader asks to retry a failed chunk.
+  }, [attempt])
 
   useEffect(() => {
     const active = bundle.current
@@ -249,6 +255,7 @@ export function ScriptCodeEditor({
       bundle.current.view.dispatch({ effects: bundle.current.language.reconfigure(loaded.extension) })
     }).catch((error: unknown) => {
       console.error('[inkstone] The script editor language failed to load:', error)
+      if (!cancelled) setLoadError(true)
     })
     return () => {
       cancelled = true
@@ -300,6 +307,34 @@ export function ScriptCodeEditor({
     const current = view.state.doc.toString()
     if (current !== value) view.dispatch({ changes: { from: 0, to: current.length, insert: value } })
   }, [value])
+
+  if (loadError) {
+    return (
+      <div
+        className={cn(
+          'flex flex-col overflow-hidden rounded-[var(--r-md)] border border-[var(--border-default)]',
+          fill && 'min-h-0 flex-1',
+          className,
+        )}
+        style={fill ? { height: '100%' } : { height: minHeight }}
+      >
+        <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-[var(--danger)]/40 bg-[var(--danger-soft)] px-2 py-1.5 text-[length:var(--text-11)] text-[var(--text-primary)]">
+          <span className="min-w-0 flex-1">{t('scriptshub.editor.code_load_failed')}</span>
+          <Button size="sm" variant="secondary" onClick={() => { setLoadError(false); setAttempt((value) => value + 1) }}>
+            {t('scriptshub.common.retry')}
+          </Button>
+        </div>
+        <textarea
+          aria-label={ariaLabel}
+          value={value}
+          readOnly={readOnly}
+          spellCheck={false}
+          onChange={(event) => onChange?.(event.target.value)}
+          className="min-h-0 flex-1 resize-none overflow-auto bg-[var(--bg-inset)] p-2.5 font-mono text-[length:var(--text-12-5)] leading-[1.6] text-[var(--text-primary)] outline-none"
+        />
+      </div>
+    )
+  }
 
   return (
     <div
