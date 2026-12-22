@@ -17,6 +17,7 @@ export {
   rowToFile,
   saveSecretRow,
   saveSettingsGroup,
+  tagsByFile,
   type FileRow,
   type FileScope,
 } from './imgbed-store-support'

@@ -40,13 +40,13 @@ import {
   listFiles,
   listFilesForBackup,
   renameFileRow,
-  removeFileTags,
   replaceFileTags,
   restoreFileState,
   restoreTrashFiles,
   saveSettingsGroup,
   softDeleteFiles,
   customerRows,
+  tagsByFile,
 } from './store'
 import { blockedIps, blockIp, isIpBlockedByEntries, scopeAllows, unblockIp } from './tokens'
 import { clientPublicFileUrl, getWholeFile, moveWholeFile, StorageError } from './storage'
@@ -241,16 +241,22 @@ imgbedManageRoutes.post('/manage/files/access', async (c) => {
   if (!ids.length) throw ApiError.badRequest('ids are required')
   const listType = ['None', 'White', 'Block'].includes(body?.listType ?? '') ? body!.listType! : undefined
   const label = ['None', 'everyone', 'teen', 'adult'].includes(body?.label ?? '') ? body!.label! : undefined
-  const results: { id: string; ok: boolean }[] = []
-  for (const id of ids) {
-    if (!await getFile(c.env.DB, id, false, imgbedFileScope(actor))) { results.push({ id, ok: false }); continue }
-    const result = await c.env.DB.prepare(
+  const uniqueIds = [...new Set(ids)]
+  const files = await getFilesByIds(c.env.DB, uniqueIds, false, imgbedFileScope(actor))
+  const owned = new Set(files.map((file) => file.id))
+  const okById = new Map<string, boolean>()
+  const ownedIds = uniqueIds.filter((id) => owned.has(id))
+  const now = Date.now()
+  for (let offset = 0; offset < ownedIds.length; offset += 50) {
+    const chunk = ownedIds.slice(offset, offset + 50)
+    const updated = await c.env.DB.batch(chunk.map((id) => c.env.DB.prepare(
       `UPDATE imgbed_files SET
          list_type = COALESCE(?2, list_type), label = COALESCE(?3, label), updated_at = ?4
-       WHERE id = ?1`,
-    ).bind(id, listType ?? null, label ?? null, Date.now()).run()
-    results.push({ id, ok: (result.meta.changes ?? 0) > 0 })
+       WHERE id = ?1 AND deleted_at IS NULL`,
+    ).bind(id, listType ?? null, label ?? null, now)))
+    chunk.forEach((id, index) => okById.set(id, (updated[index]?.meta.changes ?? 0) > 0))
   }
+  const results = ids.map((id) => ({ id, ok: okById.get(id) ?? false }))
   return c.json({ results }, results.every((result) => result.ok) ? 200 : 207)
 })
 
@@ -437,18 +443,46 @@ async function applyTags(c: { env: AppBindings['Bindings']; req: { json: () => P
   const body = await c.req.json().catch(() => null) as { id?: string; ids?: string[]; tags?: string[]; action?: string } | null
   const action = actionOverride ?? (['set', 'add', 'remove'].includes(body?.action ?? '') ? body!.action as 'set' | 'add' | 'remove' : 'add')
   const tags = normalizeTags(Array.isArray(body?.tags) ? body!.tags : [])
-  const ids = Array.isArray(body?.ids) ? body!.ids : body?.id ? [body.id] : []
+  const rawIds = Array.isArray(body?.ids) ? body!.ids : body?.id ? [body.id] : []
+  const ids = [...new Set(rawIds.filter((id): id is string => typeof id === 'string').slice(0, 1000))]
   if (!ids.length) throw ApiError.badRequest('id is required')
-  const results: { id: string; tags: string[]; ok: boolean }[] = []
-  for (const id of ids.slice(0, 1000)) {
-    const file = await getFile(c.env.DB, id, false, imgbedFileScope(actor))
-    if (!file) { results.push({ id, tags: [], ok: false }); continue }
-    if (action === 'set') await replaceFileTags(c.env.DB, id, tags)
-    else if (action === 'add') await addFileTags(c.env.DB, id, tags)
-    else await removeFileTags(c.env.DB, id, tags)
-    results.push({ id, tags: await getFileTags(c.env.DB, id), ok: true })
+  const files = await getFilesByIds(c.env.DB, ids, false, imgbedFileScope(actor))
+  const owned = new Set(files.map((file) => file.id))
+  const ownedIds = ids.filter((id) => owned.has(id))
+  const existing = await tagsByFile(c.env.DB, ownedIds)
+  const finalTags = new Map<string, string[]>()
+  const batches: D1PreparedStatement[][] = []
+  let current: D1PreparedStatement[] = []
+  const flush = (): void => {
+    if (!current.length) return
+    batches.push(current)
+    current = []
   }
-  return results
+  const now = Date.now()
+  for (const id of ownedIds) {
+    const before = existing.get(id) ?? []
+    const next = action === 'set'
+      ? [...tags].sort()
+      : action === 'add'
+        ? [...new Set([...before, ...tags])].sort()
+        : before.filter((tag) => !tags.includes(tag))
+    finalTags.set(id, next)
+    const block: D1PreparedStatement[] = []
+    if (action === 'set') {
+      block.push(c.env.DB.prepare('DELETE FROM imgbed_file_tags WHERE file_id = ?1').bind(id))
+      for (const tag of next) block.push(c.env.DB.prepare('INSERT OR IGNORE INTO imgbed_file_tags (file_id, tag, created_at) VALUES (?1, ?2, ?3)').bind(id, tag, now))
+    } else if (action === 'add') {
+      for (const tag of next) if (!before.includes(tag)) block.push(c.env.DB.prepare('INSERT OR IGNORE INTO imgbed_file_tags (file_id, tag, created_at) VALUES (?1, ?2, ?3)').bind(id, tag, now))
+    } else {
+      for (const tag of tags) if (before.includes(tag)) block.push(c.env.DB.prepare('DELETE FROM imgbed_file_tags WHERE file_id = ?1 AND tag = ?2').bind(id, tag))
+    }
+    block.push(c.env.DB.prepare('UPDATE imgbed_files SET updated_at = ?2 WHERE id = ?1').bind(id, now))
+    if (current.length && current.length + block.length > 100) flush()
+    current.push(...block)
+  }
+  flush()
+  for (const batch of batches) await c.env.DB.batch(batch)
+  return ids.map((id) => ({ id, tags: owned.has(id) ? finalTags.get(id) ?? [] : [], ok: owned.has(id) }))
 }
 
 imgbedManageRoutes.post('/manage/tags', async (c) => {
