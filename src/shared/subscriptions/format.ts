@@ -7,7 +7,7 @@
  * has elapsed. That split is what lets the same rules be tested without a language.
  */
 import type { MessageKey } from '../locales/en-US'
-import type { CurrencyCode, PaidAmount, PeriodUnit, ReminderUnit } from './model'
+import type { PaidAmount, PeriodUnit, ReminderUnit } from './model'
 
 /**
  * The symbol each currency is written with.
@@ -130,8 +130,3 @@ export function monthNumber(month: string): string {
   return month.slice(5)
 }
 
-/** A currency's code, or CNY when nothing usable was stored. */
-export function currencyOf(value: unknown): CurrencyCode {
-  const code = String(value ?? 'CNY').toUpperCase()
-  return (Object.keys(CURRENCY_SYMBOLS).includes(code) ? code : 'CNY') as CurrencyCode
-}
