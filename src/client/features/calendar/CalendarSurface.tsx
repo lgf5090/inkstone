@@ -10,8 +10,7 @@ import '@dayflow/core/dist/styles.components.css'
 import '@dayflow/plugin-sidebar/dist/styles.components.css'
 import './calendar.css'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { DayFlowCalendar, useCalendarApp, type CalendarSearchProps } from '@dayflow/react'
-import { AlertTriangle, Menu as MenuIcon } from 'lucide-react'
+import { useCalendarApp, type CalendarSearchProps } from '@dayflow/react'
 import type { CalendarEventDto, CalendarTemplateDto } from '@shared/calendar/model'
 import type { AssistantPageContext } from '@shared/assistant'
 import { holidayNoticeOf } from '@shared/calendar/holidays'
@@ -20,42 +19,21 @@ import { t, useLocale, useLocaleRepaint } from '../../lib/i18n'
 import { useBreakpoint, useThemeDark } from '../../lib/hooks'
 import { useUi, toastWithUndo } from '../../store/ui'
 import { useSession } from '../../store/session'
-import { Button, IconButton } from '../../components/primitives'
-import { AssistantDock } from '../chat/AssistantDock'
-import { Drawer, confirm } from '../../components/overlay'
-import { CalendarSidebar } from './CalendarSidebar'
-import { CalendarSettings } from './CalendarSettings'
-import { CalendarConflictDialog, type ConflictTarget } from './CalendarConflictDialog'
-import { CalendarRecurrenceDialog } from './CalendarRecurrenceDialog'
-import { CalendarFreeBusyDialog } from './CalendarFreeBusyDialog'
-import { CalendarResourcesDialog } from './CalendarResourcesDialog'
-import { CalendarSchedulingDialog } from './CalendarSchedulingDialog'
-import { CalendarShortcutsDialog } from './CalendarShortcutsDialog'
-import { CalendarEventExtras } from './CalendarEventExtras'
-import { CalendarEventDialog, type NewCalendarEvent } from './CalendarEventDialog'
-import { CalendarContactsDialog } from './CalendarContactsDialog'
-import { CalendarTemplatesDialog } from './CalendarTemplatesDialog'
-import { CalendarTasksPanel } from './CalendarTasksPanel'
-import { CalendarAlmanacDialog } from './CalendarAlmanacDialog'
-import { CountdownDialog, CountdownStrip, CountdownsCard, useCountdowns } from './CalendarCountdowns'
-import { CalendarHeatmapCard } from './CalendarHeatmap'
+import { confirm } from '../../components/overlay'
+import type { ConflictTarget } from './CalendarConflictDialog'
+
 import { attachAlmanacChrome } from './almanac-chrome'
 import { cellLabel } from './almanac'
 import type { CalendarCountdownDto } from '@shared/calendar/countdown'
-import { navigateToPath } from '../../lib/app-history'
 import { holidayPresets } from './holidays'
-import { CalendarQuickAdd } from './CalendarQuickAdd'
 import { attachCalendarChrome } from './calendar-chrome'
-import { CalendarPrintSheet } from './CalendarPrintSheet'
-import { CalendarBatchDialog } from './CalendarBatchDialog'
 import { batchColorUpdates, batchMoveUpdates } from './batch'
 import { nextEventSelection, type EventSelectionModifiers } from './event-selection'
 import { buildPrintSheet, printCalendarSheet, printPeriod } from './print'
 import { observeViewSwitcher } from './view-switcher-a11y'
 import type { PrintSheet } from './print'
-import { CalendarFilteredSearch, calendarSearchResultDate } from './CalendarFilteredSearch'
-import { CalendarConnections } from './CalendarConnections'
 import { CalendarEditHistory } from './history'
+import { useCountdowns } from './CalendarCountdowns'
 import type { ConflictRequest, ConflictResolution, EventPersistence, RecurrenceOccurrenceRequest } from './persistence'
 import type { ConflictView } from './conflict'
 import { attachCalendarProviders } from './providers'
@@ -67,8 +45,11 @@ import { toastFailure } from './calendar-notifications'
 import { useCalendarPersistence } from './useCalendarPersistence'
 import { useCalendarRangeSync } from './useCalendarRangeSync'
 import { useCalendarRegistry } from './useCalendarRegistry'
-import { ASSISTANT_VIEW_KEYS, buildConfig, defaultCalendarId, readCollapsed, toViews, useWide, writeCollapsed } from './calendar-surface-support'
+import { ASSISTANT_VIEW_KEYS, buildConfig, readCollapsed, toViews, useWide, writeCollapsed } from './calendar-surface-support'
 import type { CalendarSurfaceProps, SurfaceActions } from './calendar-surface-support'
+import { CalendarSurfaceDialogs } from './CalendarSurfaceDialogs'
+import { CalendarSurfaceLayout } from './CalendarSurfaceLayout'
+import { CalendarSurfaceSidebar } from './CalendarSurfaceSidebar'
 export function CalendarSurface({ meta, initialEvents, initialOccurrences, initialTruncated = false, initialRecurrenceTruncated = false, initialRevision = null, initialCached = false, initialRange, onRefreshMeta, onSavePreferences }: CalendarSurfaceProps) {
   useLocaleRepaint()
   const appLocale = useLocale()
@@ -651,16 +632,16 @@ export function CalendarSurface({ meta, initialEvents, initialOccurrences, initi
   }, [assistantChrome, meta.calendars, meta.preferences.timeZone])
 
   const sidebar = (
-    <CalendarSidebar
+    <CalendarSurfaceSidebar
       app={app}
       meta={meta}
       preferences={meta.preferences}
-      assistantOpen={assistantDockOpen && !isMobile}
-      onToggleAssistant={isMobile ? undefined : () => useUi.getState().toggleAssistantDock()}
-      variant={wide ? 'inline' : 'drawer'}
+      assistantDockOpen={assistantDockOpen}
+      isMobile={isMobile}
+      wide={wide}
       collapsed={collapsed}
       onToggleCollapsed={toggleCollapsed}
-      onClose={() => setDrawerOpen(false)}
+      onOpenSidebarDrawer={() => setDrawerOpen(false)}
       onOpenSettings={() => setSettingsOpen(true)}
       onOpenFilteredSearch={() => setFilteredSearchOpen(true)}
       onOpenQuickAdd={() => setQuickAddOpen(true)}
@@ -671,335 +652,104 @@ export function CalendarSurface({ meta, initialEvents, initialOccurrences, initi
       onOpenShortcuts={() => setShortcutsOpen(true)}
       onOpenContacts={() => setContactsOpen(true)}
       onAddHolidays={() => { void addHolidays() }}
-      onRefresh={refreshCalendars}
-      onSelectDate={date => app.setCurrentDate(date)}
-      onRequestRange={loadRange}
+      refreshCalendars={refreshCalendars}
+      loadRange={loadRange}
       onPrint={() => { void printCurrentPeriod() }}
-      canUndo={historyView.canUndo}
-      canRedo={historyView.canRedo}
-      onUndo={() => { if (history.undo(app)) setHistoryVersion(version => version + 1) }}
-      onRedo={() => { if (history.redo(app)) setHistoryVersion(version => version + 1) }}
-      tasks={meta.preferences.enableTasks ? (
-        <CalendarTasksPanel app={app} calendars={meta.calendars} from={lastRange.current.from} to={lastRange.current.to} timeZone={meta.preferences.timeZone} onChanged={() => { void reloadRef.current() }} />
-      ) : undefined}
-      countdowns={(
-        <CountdownsCard
-          items={countdowns.items}
-          timeZone={meta.preferences.timeZone}
-          loading={countdowns.loading}
-          error={countdowns.error}
-          onAdd={() => setCountdownEditing(null)}
-          onOpenCountdown={(id) => {
-            const item = countdowns.items.find(row => row.id === id) ?? null
-            if (item) setCountdownEditing(item)
-          }}
-        />
-      )}
-      activity={<CalendarHeatmapCard today={new Date()} />}
-      extras={extrasEventId ? (
-        <CalendarEventExtras
-          eventId={extrasEventId}
-          accountTimeZone={meta.preferences.timeZone}
-          locale={appLocale}
-          calendars={meta.calendars}
-          readOnly={extrasReadOnly}
-          onClose={() => {
-            dismissedRef.current = extrasEventId
-            shownRef.current = null
-            setExtrasEventId(null)
-          }}
-          onRevision={(id, rev) => { revs.set(id, rev) }}
-          onChanged={(id) => { void reloadRef.current(id) }}
-        />
-      ) : undefined}
+      historyView={historyView}
+      history={history}
+      setHistoryVersion={setHistoryVersion}
+      lastRange={lastRange}
+      reloadRef={reloadRef}
+      countdowns={countdowns}
+      setCountdownEditing={setCountdownEditing}
+      extrasEventId={extrasEventId}
+      extrasReadOnly={extrasReadOnly}
+      setExtrasEventId={setExtrasEventId}
+      dismissedRef={dismissedRef}
+      shownRef={shownRef}
+      revs={revs}
+      appLocale={appLocale}
     />
   )
 
   return (
-    <div className="relative flex h-full min-h-0 bg-[var(--bg-base)]">
-      {wide
-        ? sidebar
-        : (
-            <Drawer
-              open={drawerOpen}
-              onClose={() => setDrawerOpen(false)}
-              side="left"
-              width={300}
-              bodyClassName="overflow-hidden p-0"
-              ariaLabel={t('calendar.sidebar.title')}
-            >
-              {sidebar}
-            </Drawer>
-          )}
-
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {meta.preferences.travelMode
-          && Intl.DateTimeFormat().resolvedOptions().timeZone !== meta.preferences.timeZone
-          && (
-            <div role="status" className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1.5">
-              <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-secondary)]">
-                {t('calendar.travel_mode.notice', {
-                  device: Intl.DateTimeFormat().resolvedOptions().timeZone,
-                  calendar: meta.preferences.timeZone,
-                })}
-              </span>
-              <Button
-                size="sm"
-                onClick={() => {
-                  void onSavePreferences({
-                    ...meta.preferences,
-                    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-                  }).catch((error: unknown) => toastFailure(t('calendar.error.save_failed'), error))
-                }}
-              >
-                {t('calendar.travel_mode.switch')}
-              </Button>
-            </div>
-          )}
-
-        {rangeLoading && (
-          <div role="status" aria-live="polite" className="shrink-0">
-            <span className="sr-only">{t('calendar.range.loading')}</span>
-            <div aria-hidden="true" className="h-0.5 w-full animate-pulse bg-[var(--accent)]" />
-          </div>
-        )}
-
-        {rangeError && (
-          <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1.5">
-            <AlertTriangle size={13} className="shrink-0 text-[var(--warning)]" aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-secondary)]">{rangeError}</span>
-            <Button size="sm" onClick={retryRange}>{t('common.retry')}</Button>
-          </div>
-        )}
-
-        {rangeTruncated && (
-          <div role="status" className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1.5">
-            <AlertTriangle size={13} className="shrink-0 text-[var(--warning)]" aria-hidden="true" />
-            <span className="min-w-0 flex-1 text-[length:var(--text-12)] text-[var(--text-secondary)]">{t('calendar.range.truncated')}</span>
-          </div>
-        )}
-
-        {syncError && (
-          <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1.5">
-            <AlertTriangle size={13} className="shrink-0 text-[var(--warning)]" aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-secondary)]">{syncError}</span>
-            <Button size="sm" onClick={() => setConnectionsOpen(true)}>{t('calendar.sync.open_connections')}</Button>
-          </div>
-        )}
-
-        {assistantChrome.view === 'month' && (
-          <CountdownStrip
-            items={countdowns.items}
-            timeZone={meta.preferences.timeZone}
-            onOpen={(id) => {
-              const item = countdowns.items.find(row => row.id === id) ?? null
-              if (item) setCountdownEditing(item)
-            }}
-          />
-        )}
-
-        {selectedEvents.length > 1 && (
-          <div role="toolbar" aria-label={t('calendar.batch.title', { count: selectedEvents.length })} className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-2">
-            <span role="status" className="mr-auto text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
-              {t('calendar.batch.title', { count: selectedEvents.length })}
-            </span>
-            <Button size="sm" variant="ghost" onClick={clearEventSelection}>{t('calendar.batch.clear')}</Button>
-            <Button size="sm" variant="secondary" onClick={() => setBatchDialogOpen(true)}>{t('calendar.batch.edit')}</Button>
-            <Button size="sm" variant="danger" onClick={() => { void deleteSelectedEvents() }}>{t('calendar.batch.delete')}</Button>
-          </div>
-        )}
-
-        <div className="inkstone-calendar min-h-0 flex-1">
-          <DayFlowCalendar calendar={app} search={search} sidebar={() => null} />
-        </div>
-      </div>
-
-      {assistantDockOpen && !isMobile && (
-        <AssistantDock surface="calendar" pageContext={assistantPageContext} />
-      )}
-
-      {!wide && !drawerOpen && (
-        <div className="pointer-events-none absolute bottom-3 right-3 z-[var(--z-pop)]">
-          <IconButton
-            label={t('calendar.sidebar.open')}
-            onClick={() => setDrawerOpen(true)}
-            className="pointer-events-auto size-10 rounded-full border border-[var(--border-default)] bg-[var(--bg-raised)] shadow-[var(--shadow-pop)]"
-          >
-            <MenuIcon size={18} />
-          </IconButton>
-        </div>
-      )}
-
-      {batchDialogOpen && selectedEvents.length > 1 && (
-        <CalendarBatchDialog
-          open
-          events={selectedEvents}
-          timeZone={meta.preferences.timeZone}
-          onClose={() => setBatchDialogOpen(false)}
-          onMove={moveSelectedEvents}
-          onColor={colorSelectedEvents}
-        />
-      )}
-
-      {settingsOpen && (
-        <CalendarSettings
-          open
-          preferences={meta.preferences}
-          onClose={() => setSettingsOpen(false)}
-          onSave={onSavePreferences}
-          onOpenConnections={() => {
-            setSettingsOpen(false)
-            setConnectionsOpen(true)
-          }}
-        />
-      )}
-
-      {quickAddOpen && (
-        <CalendarQuickAdd
-          open
-          app={app}
-          timeZone={meta.preferences.timeZone}
-          onClose={() => setQuickAddOpen(false)}
-        />
-      )}
-
-      {createStart && (
-        <CalendarEventDialog
-          open
-          initialStart={createStart}
-          timeZone={meta.preferences.timeZone}
-          calendars={meta.calendars}
-          resources={meta.resources ?? []}
-          defaultCalendarId={defaultCalendarId(meta)}
-          template={template}
-          onClose={() => { setCreateStart(null); setTemplate(null) }}
-          onCreate={(draft: NewCalendarEvent) => {
-            app.addEvent({
-              id: crypto.randomUUID(),
-              title: draft.title,
-              description: draft.description || undefined,
-              start: draft.allDay ? draft.startDate : draft.start,
-              end: draft.allDay ? draft.endDate : draft.end,
-              allDay: draft.allDay,
-              calendarId: draft.calendarId,
-              calendarIds: [draft.calendarId],
-              meta: {
-                ...(draft.color ? { color: draft.color } : {}),
-                ...(draft.resourceId ? { resourceId: draft.resourceId } : {}),
-                ...(draft.location ? { location: draft.location } : {}),
-              },
-            })
-            useUi.getState().toast({ title: t('calendar.event.created'), tone: 'success' })
-            setCreateStart(null)
-            setTemplate(null)
-          }}
-        />
-      )}
-
-      <CalendarContactsDialog
-        open={contactsOpen}
-        onClose={() => setContactsOpen(false)}
-        onChanged={async () => { await refreshRef.current() }}
+    <CalendarSurfaceLayout
+      wide={wide}
+      sidebar={sidebar}
+      drawerOpen={drawerOpen}
+      setDrawerOpen={setDrawerOpen}
+      meta={meta}
+      onSavePreferences={onSavePreferences}
+      rangeLoading={rangeLoading}
+      rangeError={rangeError}
+      retryRange={retryRange}
+      rangeTruncated={rangeTruncated}
+      syncError={syncError}
+      setConnectionsOpen={setConnectionsOpen}
+      assistantChrome={assistantChrome}
+      countdowns={countdowns}
+      setCountdownEditing={setCountdownEditing}
+      selectedEvents={selectedEvents}
+      clearEventSelection={clearEventSelection}
+      setBatchDialogOpen={setBatchDialogOpen}
+      deleteSelectedEvents={deleteSelectedEvents}
+      app={app}
+      search={search}
+      assistantDockOpen={assistantDockOpen}
+      isMobile={isMobile}
+      assistantPageContext={assistantPageContext}
+    >
+      {/* dialogs rendered by CalendarSurfaceDialogs */}
+      <CalendarSurfaceDialogs
+        app={app}
+        meta={meta}
+        onSavePreferences={onSavePreferences}
+        createStart={createStart}
+        setCreateStart={setCreateStart}
+        template={template}
+        setTemplate={setTemplate}
+        batchDialogOpen={batchDialogOpen}
+        setBatchDialogOpen={setBatchDialogOpen}
+        selectedEvents={selectedEvents}
+        moveSelectedEvents={moveSelectedEvents}
+        colorSelectedEvents={colorSelectedEvents}
+        settingsOpen={settingsOpen}
+        setSettingsOpen={setSettingsOpen}
+        setConnectionsOpen={setConnectionsOpen}
+        quickAddOpen={quickAddOpen}
+        setQuickAddOpen={setQuickAddOpen}
+        contactsOpen={contactsOpen}
+        setContactsOpen={setContactsOpen}
+        templatesOpen={templatesOpen}
+        setTemplatesOpen={setTemplatesOpen}
+        almanacDate={almanacDate}
+        setAlmanacDate={setAlmanacDate}
+        countdowns={countdowns}
+        countdownEditing={countdownEditing}
+        setCountdownEditing={setCountdownEditing}
+        filteredSearchOpen={filteredSearchOpen}
+        setFilteredSearchOpen={setFilteredSearchOpen}
+        setExtrasReadOnly={setExtrasReadOnly}
+        connectionsOpen={connectionsOpen}
+        printSheet={printSheet}
+        shortcutsOpen={shortcutsOpen}
+        setShortcutsOpen={setShortcutsOpen}
+        schedulingOpen={schedulingOpen}
+        setSchedulingOpen={setSchedulingOpen}
+        resourcesOpen={resourcesOpen}
+        setResourcesOpen={setResourcesOpen}
+        freeBusyOpen={freeBusyOpen}
+        setFreeBusyOpen={setFreeBusyOpen}
+        recurrenceRequest={recurrenceRequest}
+        setRecurrenceRequest={setRecurrenceRequest}
+        markExceptionMaster={markExceptionMaster}
+        dropOccurrencesForMaster={dropOccurrencesForMaster}
+        reloadRef={reloadRef}
+        refreshRef={refreshRef}
+        conflict={conflict}
+        conflictView={conflictView}
+        decideConflict={decideConflict}
       />
-
-      <CalendarTemplatesDialog
-        open={templatesOpen}
-        onUse={(chosen) => {
-          setTemplatesOpen(false)
-          setTemplate(chosen)
-          setCreateStart(new Date())
-        }}
-        onClose={() => setTemplatesOpen(false)}
-      />
-
-      <CalendarAlmanacDialog
-        open={almanacDate !== null}
-        dateKey={almanacDate}
-        countdowns={countdowns.items}
-        onClose={() => setAlmanacDate(null)}
-        onJump={(path) => navigateToPath(path)}
-      />
-
-      {countdownEditing !== undefined && (
-        <CountdownDialog
-          key={countdownEditing?.id ?? 'new'}
-          open
-          item={countdownEditing}
-          timeZone={meta.preferences.timeZone}
-          onClose={() => setCountdownEditing(undefined)}
-          onSaved={() => { void countdowns.reload() }}
-        />
-      )}
-
-      <CalendarFilteredSearch
-        open={filteredSearchOpen}
-        calendars={meta.calendars}
-        timeZone={meta.preferences.timeZone}
-        onClose={() => setFilteredSearchOpen(false)}
-        onPick={(result) => {
-          const date = calendarSearchResultDate(result, meta.preferences.timeZone)
-          if (date) app.setCurrentDate(date)
-          app.highlightEvent(result.event.id)
-          app.selectEvent(result.event.id)
-          const ids = eventCalendarIds(result.event)
-          setExtrasReadOnly(ids.some(id => meta.calendars.find(calendar => calendar.id === id)?.readOnly === true))
-        }}
-      />
-
-      <CalendarConnections
-        open={connectionsOpen}
-        connections={meta.connections}
-        onClose={() => setConnectionsOpen(false)}
-        onChanged={async () => { await refreshRef.current() }}
-      />
-
-      <CalendarPrintSheet sheet={printSheet} />
-
-      <CalendarShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
-
-      <CalendarSchedulingDialog
-        open={schedulingOpen}
-        calendars={meta.calendars}
-        onClose={() => setSchedulingOpen(false)}
-      />
-
-      <CalendarResourcesDialog
-        open={resourcesOpen}
-        onClose={() => setResourcesOpen(false)}
-        onChanged={async () => { await refreshRef.current() }}
-      />
-
-      <CalendarFreeBusyDialog
-        open={freeBusyOpen}
-        calendars={meta.calendars}
-        timeZone={meta.preferences.timeZone}
-        workingHours={meta.preferences.workingHours}
-        initialDate={app.getCurrentDate()}
-        onClose={() => setFreeBusyOpen(false)}
-        onPick={(start) => { setCreateStart(start) }}
-      />
-
-      {recurrenceRequest && (
-        <CalendarRecurrenceDialog
-          request={recurrenceRequest}
-          timeZone={meta.preferences.timeZone}
-          onClose={() => setRecurrenceRequest(null)}
-          onApplied={async () => {
-            markExceptionMaster(recurrenceRequest.masterId)
-            dropOccurrencesForMaster(recurrenceRequest.masterId)
-            await reloadRef.current()
-          }}
-        />
-      )}
-
-      {conflict && (
-        <CalendarConflictDialog
-          key={conflict.id}
-          request={conflict}
-          view={conflictView}
-          onDecide={decideConflict}
-        />
-      )}
-    </div>
+    </CalendarSurfaceLayout>
   )
 }
