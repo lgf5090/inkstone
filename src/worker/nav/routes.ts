@@ -288,9 +288,6 @@ navDataRoutes.post('/links', async (c) => {
   const nav = store(c)
   const input = await body(c, zod(NavLinkCreateSchema))
   if ((await hiddenFor(c, nav)).has(input.categoryId)) throw ApiError.notFound('Category not found')
-  if (await nav.countLinks() >= NAV_LIMITS.importMaxLinks) {
-    throw new ApiError(413, 'nav_import_limit', `This account already holds the limit of ${NAV_LIMITS.importMaxLinks} bookmarks`)
-  }
   const url = normalizeLinkUrl(input.url)
   if (!url) throw ApiError.badRequest('Unsupported url')
   const link = await nav.createLink({

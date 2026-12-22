@@ -1,7 +1,7 @@
 /** Category and link mutation methods for NavStore. */
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
-import { normalizeNavTags, type NavCategory, type NavLink, type NavTrashEntry } from '@shared/nav/model'
+import { NAV_LIMITS, normalizeNavTags, type NavCategory, type NavLink, type NavTrashEntry } from '@shared/nav/model'
 import { rowToCategory } from './access'
 import { rowToLink, type NavLinkRow } from './selectors'
 import { MAX_BATCH_STATEMENTS, inChunks, isConstraintFailure, sameSet } from './nav-store-support'
@@ -130,6 +130,9 @@ export abstract class NavStoreLinks extends NavStoreRead {
   }
 
   async createLink(input: NavLinkInput): Promise<NavLink> {
+    if (await this.countLinks() >= NAV_LIMITS.importMaxLinks) {
+      throw new ApiError(413, 'nav_import_limit', `This account already holds the limit of ${NAV_LIMITS.importMaxLinks} bookmarks`)
+    }
     const category = await this.category(input.categoryId)
     if (!category) throw ApiError.badRequest('Category not found')
     const id = input.id ?? newId()

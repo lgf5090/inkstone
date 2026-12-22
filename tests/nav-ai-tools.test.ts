@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
-import { beforeEach, afterEach, describe, expect, it } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
+import { NAV_LIMITS } from '../src/shared/nav/model'
 import { NAV_SCHEMA_STATEMENTS } from '../src/worker/nav/schema'
 import { NavStore } from '../src/worker/nav/store'
 import { newCategoryPasswordHash, createCategoryUnlock } from '../src/worker/nav/access'
@@ -75,6 +76,16 @@ describe('navigation assistant tools', () => {
     await expect(navListLinks({ categoryName: 'Locked' }, scope)).rejects.toThrow('No category matches')
     expect(() => navResolveCategory(locked.id, scope)).toThrow('No category matches')
     await expect(navListLinks({ query: 'hidden' }, scope)).resolves.toMatchObject({ total: 0 })
+  })
+
+  it('refuses to create links once the account reaches the bookmark limit', async () => {
+    const { nav, open } = await seed()
+    const scope = await navToolScope(context())
+    vi.spyOn(NavStore.prototype, 'countLinks').mockResolvedValue(NAV_LIMITS.importMaxLinks)
+    await expect(navCreateLink({ title: 'Overflow', url: 'https://overflow.example.com/', categoryId: open.id }, scope))
+      .rejects.toMatchObject({ status: 413, code: 'nav_import_limit' })
+    vi.restoreAllMocks()
+    expect((await nav.links())).toHaveLength(2)
   })
 
   it('reads protected rows once the screen carries their unlock token', async () => {

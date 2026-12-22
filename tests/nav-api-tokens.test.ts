@@ -9,6 +9,7 @@ import { navCollectionRoutes } from '../src/worker/nav/collections'
 import { navArchiveRoutes } from '../src/worker/nav/archive-routes'
 import { errorResponse } from '../src/worker/lib/errors'
 import type { AppBindings, Env } from '../src/worker/env'
+import { NAV_LIMITS } from '../src/shared/nav/model'
 import { testBindings } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
 
@@ -104,5 +105,18 @@ describe('navigation REST API tokens', () => {
     const categories = await publicApi('/categories', 'GET', undefined, token)
     expect((await categories.json() as { categories: Array<{ id: string }> }).categories.map((item) => item.id)).toContain(category.id)
     expect((await publicApi('/links', 'POST', { title: 'Hidden', url: 'https://hidden.example/', categoryId: category.id }, token)).status).toBe(404)
+  })
+
+  it('enforces the bookmark quota through the public link API', async () => {
+    const categoryResponse = await management('/categories', 'POST', { name: 'Full', icon: 'folder' })
+    const category = (await categoryResponse.json() as { category: { id: string } }).category
+    sqlite.prepare(`WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < ${NAV_LIMITS.importMaxLinks})
+      INSERT INTO nav_links (id, user_id, title, url, icon, description, category_id, pinned, pinned_order, sort_order, created_at, updated_at)
+      SELECT printf('quota-%021d', n), ?, 'Link ' || n, 'https://example.com/' || n, NULL, NULL, ?, 0, 0, n, 1, 1 FROM seq`).run(USER, category.id)
+    const created = await management('/tokens', 'POST', { name: 'Writer' })
+    const { token } = await created.json() as { token: string }
+    const response = await publicApi('/links', 'POST', { title: 'Overflow', url: 'https://overflow.example/', categoryId: category.id }, token)
+    expect(response.status).toBe(413)
+    expect(await response.json()).toMatchObject({ error: { code: 'nav_import_limit' } })
   })
 })
