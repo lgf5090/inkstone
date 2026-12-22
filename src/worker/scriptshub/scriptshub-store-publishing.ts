@@ -6,7 +6,7 @@ import type { ScriptPublication, ScriptPublicationCreated, ScriptPublicationInpu
 import { ApiError } from '../lib/errors'
 import { newId, newSlug } from '../lib/id'
 import { sha256Hex } from '../lib/encoding'
-import { normalizeScriptStatsTimeZone, parseScriptStatsRange, scriptStatsLocalDay, scriptStatsSince, scriptStatsSinceSeconds } from '@shared/scriptshub/stats'
+import { normalizeScriptStatsTimeZone, parseScriptStatsRange, scriptStatsSince, scriptStatsSinceSeconds, scriptStatsZoneOffsetSeconds } from '@shared/scriptshub/stats'
 import { countRows, parseFilesJson, publicationVisibility, revisionDiff, revisionSource, validExpiresAt } from './scriptshub-revision-helpers'
 import { DAY_MS, publicationRow } from './scriptshub-store-support'
 import { ScriptsHubStoreSnippets } from './scriptshub-store-snippets'
@@ -435,6 +435,8 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
   }
 
   async statsDistribution(since: number, now: number, timeZone: string): Promise<ScriptStatsResponse['distribution']> {
+    const nowSeconds = Math.floor(now / 1000)
+    const shift = scriptStatsZoneOffsetSeconds(now, timeZone)
     const [totals, daily, top, referrers, browsers, devices, failures] = await Promise.all([
       this.db.prepare(
         `SELECT
@@ -442,12 +444,19 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
            COUNT(DISTINCT CASE WHEN kind = 'download' THEN visitor_fp END) AS visitors
          FROM scriptshub_events
         WHERE user_id = ? AND at >= ? AND at <= ?`,
-      ).bind(this.user, since, Math.floor(now / 1000)).first<{ downloads: number; visitors: number }>(),
+      ).bind(this.user, since, nowSeconds).first<{ downloads: number; visitors: number }>(),
+      // Aggregate by local calendar day inside SQLite so a year of events returns at most 366 rows
+      // instead of pulling every event into the Worker to bucket in memory.
       this.db.prepare(
-        `SELECT at, kind, status, visitor_fp FROM scriptshub_events
+        `SELECT CAST((at + ?) / 86400 AS INTEGER) AS day_num,
+                SUM(CASE WHEN kind = 'download' THEN 1 ELSE 0 END) AS downloads,
+                COUNT(DISTINCT CASE WHEN kind = 'download' THEN visitor_fp END) AS visitors,
+                SUM(CASE WHEN kind <> 'download' AND status IN (403, 404) THEN 1 ELSE 0 END) AS failures
+           FROM scriptshub_events
           WHERE user_id = ? AND at >= ? AND at <= ?
-          ORDER BY at`,
-      ).bind(this.user, since, Math.floor(now / 1000)).all<{ at: number; kind: string; status: number; visitor_fp: string | null }>(),
+          GROUP BY day_num
+          ORDER BY day_num`,
+      ).bind(shift, this.user, since, nowSeconds).all<{ day_num: number; downloads: number; visitors: number; failures: number }>(),
       this.db.prepare(
         `SELECT p.snippet_id AS id, s.title AS title, p.path AS path,
                 p.file_id AS file_id, f.name AS file_name,
@@ -482,29 +491,19 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
           GROUP BY path ORDER BY value DESC LIMIT 10`,
       ).bind(this.user, since, Math.floor(now / 1000)).all<{ label: string; value: number }>(),
     ])
-    const dailyByDay = new Map<string, { day: string; downloads: number; visitors: Set<string>; failures: number }>()
-    for (const row of daily.results) {
-      const day = scriptStatsLocalDay(Number(row.at), timeZone)
-      const bucket = dailyByDay.get(day) ?? { day, downloads: 0, visitors: new Set<string>(), failures: 0 }
-      if (row.kind === 'download') {
-        bucket.downloads += 1
-        if (row.visitor_fp) bucket.visitors.add(row.visitor_fp)
-      } else if (row.status === 403 || row.status === 404) {
-        bucket.failures += 1
+    const dailyBuckets = daily.results.map((row) => {
+      const dayNumber = Number(row.day_num)
+      return {
+        day: new Date(dayNumber * 86400 * 1000).toISOString().slice(0, 10),
+        downloads: Number(row.downloads ?? 0),
+        visitors: Number(row.visitors ?? 0),
+        failures: Number(row.failures ?? 0),
       }
-      dailyByDay.set(day, bucket)
-    }
+    })
     return {
       downloads: Number(totals?.downloads ?? 0),
       uniqueVisitors: Number(totals?.visitors ?? 0),
-      daily: [...dailyByDay.values()]
-        .sort((left, right) => left.day.localeCompare(right.day))
-        .map((bucket) => ({
-          day: bucket.day,
-          downloads: bucket.downloads,
-          visitors: bucket.visitors.size,
-          failures: bucket.failures,
-        })),
+      daily: dailyBuckets.sort((left, right) => left.day.localeCompare(right.day)),
       topScripts: top.results.map((row) => ({
         id: row.id,
         title: row.title,
