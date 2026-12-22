@@ -137,6 +137,33 @@ describe('the task endpoints', () => {
     expect(done.tasks.map((entry) => entry.id)).toContain(task.id)
   })
 
+  it.each(['cancelled', 'done'] as const)('refuses a combined edit whose %s move lost the row to a write made between the two writes', async (status) => {
+    const task = await create({ title: 'Combined' })
+    const original = AssistantStore.prototype.updateTask
+    const spy = vi.spyOn(AssistantStore.prototype, 'updateTask').mockImplementationOnce(async function (
+      this: AssistantStore,
+      id,
+      patch,
+      timeZone,
+      expectedRev,
+    ) {
+      const updated = await original.call(this, id, patch, timeZone, expectedRev)
+      // Another writer moves the same row after this request's field write and before its status move.
+      await original.call(new AssistantStore(env.DB as D1Database, USER, env), id, { priority: 'low' }, 'UTC')
+      return updated
+    })
+
+    const response = await send('PATCH', `/${task.id}`, { title: 'Renamed', status })
+
+    expect(response.status).toBe(409)
+    expect(await json<{ error: { details: { id: string, rev: number } } }>(response)).toMatchObject({
+      error: { details: { id: task.id, rev: 3 } },
+    })
+    const after = await new AssistantStore(env.DB as D1Database, USER, env).getTask(task.id)
+    expect(after).toMatchObject({ title: 'Renamed', priority: 'low', status: 'todo', rev: 3 })
+    spy.mockRestore()
+  })
+
   it('files the next occurrence when a repeating task is finished from the app', async () => {
     const due = Date.parse('2026-10-21T02:00:00Z')
     const task = await create({ title: 'Weekly report', dueAt: due, repeat: { freq: 'weekly', interval: 1 }, steps: ['Draft'] })

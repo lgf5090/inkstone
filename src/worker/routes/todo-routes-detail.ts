@@ -109,10 +109,10 @@ todoRoutes.patch('/:id', async (c) => {
     ...(body.dependsOn !== undefined ? { dependsOn: await taskDepends(s, body.dependsOn, id) } : {}),
     ...(body.parentId !== undefined ? { parentId: await taskParent(s, body.parentId, id) } : {}),
   }
-  // Whether this request also names content. A write here spends the revision the caller named, so a
-  // second write made by the same request — the completion, or a reopen — must not name it again: the
-  // guard would refuse this caller's own follow-up. A bare tick writes nothing first, and so keeps its
-  // guard: the completion is that request's only write, and it should answer for the read it came from.
+  // Whether this request also names content. The follow-up write — the completion or a reopen — is
+  // guarded by the revision the row holds right now (`task.rev`): the field write just produced it,
+  // and when there was no field write it is the revision this request read. Another writer landing
+  // between the two writes therefore makes the follow-up answer 409 instead of overwriting that write.
   const wroteFields = Object.keys(patch).length > 0
   let task = wroteFields
     ? await s.updateTask(id, patch, settings.timezone, expectedRev)
@@ -120,18 +120,13 @@ todoRoutes.patch('/:id', async (c) => {
   if (!task) throw ApiError.notFound('Task not found')
   let next = null
   if (completing) {
-    const done = await s.completeTask(id, settings.timezone, wroteFields ? undefined : expectedRev)
+    const done = await s.completeTask(id, settings.timezone, task.rev)
     if (!done) throw ApiError.notFound('Task not found')
     task = done.task
     next = done.next
     await s.recordActivity('task.completed', task.title)
   } else if (nextStatus !== undefined && nextStatus !== task.status) {
-    const updated = await s.updateTask(
-      id,
-      { status: nextStatus },
-      settings.timezone,
-      wroteFields ? undefined : expectedRev,
-    )
+    const updated = await s.updateTask(id, { status: nextStatus }, settings.timezone, task.rev)
     if (!updated) throw ApiError.notFound('Task not found')
     task = updated
   }
