@@ -36327,7 +36327,7 @@ const allowed = new Map([
     "/** Hours to expiry, fractional. Negative once expired. */",
     "/** When this same rule last fired, for the repeat interval of an expired subscription. */",
     "/** The default repeat interval of an `after_expiry` rule that names none: once a day. */",
-    "/**\n * The next moment this rule would fire, or null when it never will again.\n *\n * Used by the detail panel's \"next reminder\" line, so it has to agree with `shouldFire` rather than be\n * a second opinion: both read the same interval default, and both treat a past moment as \"nothing more\".\n */",
+    "/**\n * The next moment this rule would fire, or null when it never will again.\n *\n * Used by the detail panel's \"next reminder\" line, so it has to agree with `shouldFire` rather than be\n * a second opinion: both read the same interval default, and both count days on the calendar of the\n * account's zone. A rule whose day is today is still due until the day's notification window is over.\n */",
     "/** The soonest upcoming fire across every rule, with the rule that owns it. */",
     "// \"Until I acknowledge\" only means something once the acknowledgement is recorded, and it stops the",
     "// repeat rather than deleting the rule: the next term has to be able to nag again on its own.",
@@ -55285,6 +55285,11 @@ const allowed = new Map([
   ["tests/subscriptions-reminder-engine.test.ts", [
     "/**\n * `repeat_until` was stored from the first version and consulted by nothing — the reference project had\n * the same dropdown and the same dead field, and its engine header claimed the scheduler filtered on it\n * when the scheduler never did. These are the tests that make the control mean what it says.\n */",
     "// Before the expiry there is still a first reminder to come, muted or not.",
+    "// 2027-01-10 00:00 in Asia/Shanghai.",
+    "// 09:00 Shanghai",
+    "// 23:30 Shanghai",
+    "// 10:00 Shanghai",
+    "// 18:10 Shanghai, five hours fifty minutes out",
   ]],
   ["tests/subscriptions-route.test.ts", [
     "/**\n * A stand-in for the credential vault: base64 in, base64 out.\n *\n * The real one encrypts; what the routes depend on is only that a value survives the round trip and\n * that the stored form is not the plaintext, which is what this proves without a Durable Object.\n */",

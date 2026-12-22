@@ -117,6 +117,67 @@ describe('next fire time', () => {
   })
 })
 
+describe('the day a reminder falls on', () => {
+  // 2027-01-10 00:00 in Asia/Shanghai.
+  const shanghaiExpiry = '2027-01-09T16:00:00.000Z'
+  const allDay = { timezone: 'Asia/Shanghai', notificationHours: [] }
+  const openAt = (hours: string[]) => ({ timezone: 'Asia/Shanghai', notificationHours: hours })
+
+  it('keeps a before-expiry reminder alive through its whole day when every hour is open', () => {
+    const threeDays = rule({ value: 3 })
+    const morning = '2027-01-07T01:00:00.000Z' // 09:00 Shanghai
+    const lateNight = '2027-01-07T15:30:00.000Z' // 23:30 Shanghai
+    expect(shouldFire(threeDays, { daysDiff: 3, hoursDiff: 63 }).fire).toBe(true)
+    expect(getNextFireTime(threeDays, shanghaiExpiry, morning, allDay)).toBe(morning)
+    expect(getNextFireTime(threeDays, shanghaiExpiry, lateNight, allDay)).toBe(lateNight)
+    expect(getNextFireTime(threeDays, shanghaiExpiry, '2027-01-07T16:00:05.000Z', allDay)).toBeNull()
+  })
+
+  it('moves the fire moment to the first open hour before, during, and after the window', () => {
+    const threeDays = rule({ value: 3 })
+    const schedule = openAt(['09', '18'])
+    expect(getNextFireTime(threeDays, shanghaiExpiry, '2027-01-06T15:00:00.000Z', schedule)).toBe('2027-01-07T01:00:00.000Z')
+    expect(getNextFireTime(threeDays, shanghaiExpiry, '2027-01-07T00:30:00.000Z', schedule)).toBe('2027-01-07T01:00:00.000Z')
+    expect(getNextFireTime(threeDays, shanghaiExpiry, '2027-01-07T01:30:00.000Z', schedule)).toBe('2027-01-07T01:30:00.000Z')
+    expect(getNextFireTime(threeDays, shanghaiExpiry, '2027-01-07T02:00:00.000Z', schedule)).toBe('2027-01-07T10:00:00.000Z')
+    expect(getNextFireTime(threeDays, shanghaiExpiry, '2027-01-07T11:00:00.000Z', schedule)).toBeNull()
+    expect(getNextFireTime(threeDays, shanghaiExpiry, '2027-01-07T16:00:30.000Z', schedule)).toBeNull()
+  })
+
+  it('agrees with shouldFire on expiry day and lets it go the morning after', () => {
+    const onExpiry = rule({ type: 'on_expiry', value: 0 })
+    const duringDay = '2027-01-10T02:00:00.000Z' // 10:00 Shanghai
+    expect(shouldFire(onExpiry, { daysDiff: 0, hoursDiff: 14 }).fire).toBe(true)
+    expect(getNextFireTime(onExpiry, shanghaiExpiry, duringDay, allDay)).toBe(duringDay)
+    expect(getNextFireTime(onExpiry, shanghaiExpiry, '2027-01-10T00:00:00.000Z', openAt(['09']))).toBe('2027-01-10T01:00:00.000Z')
+    expect(getNextFireTime(onExpiry, shanghaiExpiry, duringDay, openAt(['09']))).toBeNull()
+    expect(getNextFireTime(onExpiry, shanghaiExpiry, '2027-01-11T00:00:00.000Z', allDay)).toBeNull()
+  })
+
+  it('maps hourly rules into the open window around their firing hour', () => {
+    const sixHours = rule({ unit: 'hours', value: 6 })
+    const insideWindow = '2027-01-09T10:10:00.000Z' // 18:10 Shanghai, five hours fifty minutes out
+    expect(shouldFire(sixHours, { daysDiff: 0, hoursDiff: 5 + 50 / 60 }).fire).toBe(true)
+    expect(getNextFireTime(sixHours, shanghaiExpiry, '2027-01-09T00:00:00.000Z', allDay)).toBe('2027-01-09T09:30:00.000Z')
+    expect(getNextFireTime(sixHours, shanghaiExpiry, '2027-01-09T00:00:00.000Z', openAt(['18']))).toBe('2027-01-09T10:00:00.000Z')
+    expect(getNextFireTime(sixHours, shanghaiExpiry, '2027-01-09T00:00:00.000Z', openAt(['09']))).toBeNull()
+    expect(getNextFireTime(sixHours, shanghaiExpiry, insideWindow, openAt(['18']))).toBe(insideWindow)
+  })
+
+  it('lets the soonest rule stay on todays rule instead of skipping to the next one', () => {
+    const schedule = openAt(['09'])
+    const now = '2027-01-07T01:00:00.000Z' // 09:00 Shanghai
+    const soonest = soonestFire([
+      rule({ id: 'week', value: 7 }),
+      rule({ id: 'three-days', value: 3 }),
+      rule({ id: 'expiry', type: 'on_expiry', value: 0 }),
+      rule({ id: 'trial', type: 'before_trial_end', value: 3 }),
+    ], shanghaiExpiry, now, schedule, '2027-01-20T16:00:00.000Z')
+    expect(soonest?.ruleId).toBe('three-days')
+    expect(soonest?.nextFireTime).toBe(now)
+  })
+})
+
 describe('the soonest rule', () => {
   it('picks the earliest of several', () => {
     const soonest = soonestFire([
