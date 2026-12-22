@@ -5555,6 +5555,9 @@ const allowed = new Map([
     "// A scanned page, an encrypted file, or one this browser cannot open: no text is a real answer, and",
     "// the file is still attached and named rather than the upload failing.",
   ]],
+  ["src/client/features/chat/project-draft.ts", [
+    "/** Editable assistant draft shape shared by the projects screen and its editor. */",
+  ]],
   ["src/client/features/chat/projects-view.test.ts", [
     "/**\n * The projects screen: the standing brief, its knowledge folders, and the model it answers with.\n *\n * A project's whole point is that everything inside it is answered the same way, so what is pinned here is\n * that the three standing choices actually reach the server — a field the editor draws but the save body\n * forgets is a setting that silently reverts on the next open — and that the card hands the reader over to\n * the conversations it governs rather than keeping a second list of them.\n */",
     "// The knowledge picker reads the notebook's own folder tree; empty is enough for a form test.",
@@ -29271,6 +29274,9 @@ const allowed = new Map([
   ["src/client/lib/markdown/renderer-table-align.test.ts", [
     "/** The opening tags of one cell type, with their attribute text. `<thead>` must not read as a `<th>`. */",
   ]],
+  ["src/client/lib/markdown/renderer-utils.ts", [
+    "/** Shared timeout and short-hash helpers for optional markdown renderers. */",
+  ]],
   ["src/client/lib/markdown/renderer.ts", [
     "/** Public entry for the sanitized Markdown rendering pipeline. */",
   ]],
@@ -33016,11 +33022,14 @@ const allowed = new Map([
     "// Alt-Tab storms used to rewrite the whole shell + outbox on every focus change. The",
     "// debounced timer still covers the tab while it is open, and pagehide stays immediate.",
   ]],
-  ["src/client/store/notes-selectors.ts", [
-    "/** Selects visible notes, navigation counts and lookups from the notes store. */",
+  ["src/client/store/notes-selection.ts", [
+    "/** Shared note view matching, initial selection, and duplicate-title warnings. */",
     "/**\n * A second note under a name another note already carries.\n *\n * `[[name]]` resolves to one of them, and which one is a fact about the vault rather than about the\n * link, so the reader is told once per name at the moment they create the collision. The rename is\n * never blocked: two notes may legitimately share a title, and only the link is ambiguous.\n */",
     "// The same window the list filters by: without it the editor can open on a note the list",
     "// does not contain, leaving nothing focused and the arrow keys without a position.",
+  ]],
+  ["src/client/store/notes-selectors.ts", [
+    "/** Selects visible notes, navigation counts and lookups from the notes store. */",
     "// `folders` only takes part in the folder and unfiled views, where a note's ownership is",
     "// resolved against the live folder set; without this the whole list re-derives whenever an",
     "// unrelated folder is renamed, reordered or created.",
@@ -42277,6 +42286,9 @@ const allowed = new Map([
   ["src/worker/clouddrive/external-mutate.ts", [
     "/** External cloud drive S3 key management, copy, delete and move. */",
   ]],
+  ["src/worker/clouddrive/external-paths.ts", [
+    "/** External cloud drive write conflict and destination path resolution. */",
+  ]],
   ["src/worker/clouddrive/external-providers.ts", [
     "/** External cloud drive readers for GitHub, HuggingFace, Discord, OneDrive and Google. */",
   ]],
@@ -42296,6 +42308,9 @@ const allowed = new Map([
     "/** True when the driver had more names than one listing may return. */",
     "/** How many `list-type=2` pages one S3 folder may cost before the listing gives up. */",
     "/** External cloud drive shared types, path and entry helpers. */",
+  ]],
+  ["src/worker/clouddrive/external-webdav.ts", [
+    "/** External cloud drive WebDAV URL, headers, and write-request helpers. */",
   ]],
   ["src/worker/clouddrive/external-write.ts", [
     "/** External cloud drive object writes, directory creation and WebDAV writes. */",
@@ -45766,44 +45781,44 @@ const allowed = new Map([
     "/**\n * The music download queue Durable Object: one object per account, one alarm scheduling slices.\n *\n * Storage and alarms live here; the slice engine lives in `download-engine`. The object keeps each\n * task's multipart cursor in its own storage and rotates parallel slots by least recently advanced.\n */",
   ]],
   ["src/worker/music/repos/favorites-repo.ts", [
-    "/**\n * Favourite rows: pin state, insertion and the paged favourite track listing.\n *\n * Each function takes the owning `MusicStore` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
+    "/**\n * Favourite rows: pin state, insertion and the paged favourite track listing.\n *\n * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
   ]],
   ["src/worker/music/repos/history-repo.ts", [
-    "/**\n * Play history persistence, paged history with track rows and the listening summary.\n *\n * Each function takes the owning `MusicStore` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
     "// `~` escapes LIKE's own wildcards, so a typed % or _ searches for that character instead of",
     "// widening the match. The value is still bound as a parameter; it is never concatenated into SQL.",
+    "/**\n * Play history persistence, paged history with track rows and the listening summary.\n *\n * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
   ]],
   ["src/worker/music/repos/lyrics-repo.ts", [
-    "/**\n * Cached lyrics and AI lyric rows, with pruning and per-track cleanup.\n *\n * Each function takes the owning `MusicStore` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
+    "/**\n * Cached lyrics and AI lyric rows, with pruning and per-track cleanup.\n *\n * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
   ]],
   ["src/worker/music/repos/mounts-repo.ts", [
-    "/**\n * Cloud mount rows and their encrypted secret column; listing, creation and updates.\n *\n * Each function takes the owning `MusicStore` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
+    "/**\n * Cloud mount rows and their encrypted secret column; listing, creation and updates.\n *\n * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
   ]],
   ["src/worker/music/repos/objects-repo.ts", [
-    "/**\n * R2 object ledger: registration, quota usage, trash/cleanup queue and reference checks.\n *\n * Each function takes the owning `MusicStore` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
+    "/**\n * R2 object ledger: registration, quota usage, trash/cleanup queue and reference checks.\n *\n * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
   ]],
   ["src/worker/music/repos/playlists-repo.ts", [
-    "/**\n * Playlist, playlist folder and playlist membership persistence for the music library.\n *\n * Each function takes the owning `MusicStore` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
     "// One statement over `json_each` instead of one UPDATE per id: a long playlist would otherwise",
     "// spend hundreds of D1 subrequests and could only be partially applied.",
+    "/**\n * Playlist, playlist folder and playlist membership persistence for the music library.\n *\n * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
   ]],
   ["src/worker/music/repos/recent-repo.ts", [
-    "/**\n * Recently played containers: touch and list for playlists, albums, radio and artists.\n *\n * Each function takes the owning `MusicStore` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
+    "/**\n * Recently played containers: touch and list for playlists, albums, radio and artists.\n *\n * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
   ]],
   ["src/worker/music/repos/settings-repo.ts", [
-    "/**\n * Music settings and the Netease account row, including cookie and status bookkeeping.\n *\n * Each function takes the owning `MusicStore` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
     "// One hand-edited or half-written row must not make settings, backups and the cloud routes",
     "// fail together; defaults are the same state a fresh account starts from.",
+    "/**\n * Music settings and the Netease account row, including cookie and status bookkeeping.\n *\n * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
   ]],
   ["src/worker/music/repos/sources-repo.ts", [
-    "/**\n * Source override and subscription rows used by provider resolution and discovery.\n *\n * Each function takes the owning `MusicStore` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
+    "/**\n * Source override and subscription rows used by provider resolution and discovery.\n *\n * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
   ]],
   ["src/worker/music/repos/tracks-repo.ts", [
-    "/**\n * Track rows and the R2-aware delete and merge operations for the music library.\n *\n * Each function takes the owning `MusicStore` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
     "// A provider snapshot (`updatedAt: 0`) may be older than the row the reader edited. Pressing a",
     "// search result again must not roll that edit back; explicit metadata changes use",
     "// `updateTrackMetadata`, and backup restore plans existing identities without this call.",
     "// A retained object no longer names this track as its owner; the key still leads every lookup.",
+    "/**\n * Track rows and the R2-aware delete and merge operations for the music library.\n *\n * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in\n * `store.ts` delegate here so database access stays scoped to the store's `user_id`.\n */",
   ]],
   ["src/worker/music/schema.ts", [
     "/**\n * The music library's tables, declared where the boot can find them.\n *\n * Tables that no older shape ever occupied are created here rather than numbered into the migration\n * ledger: every boot re-runs these statements, so a database built by a branch that spent the same\n * number for other work still gets the shape. Columns added to a table already deployed are the\n * exception and belong in `SCHEMA_MIGRATIONS` with their own version.\n *\n * Every table that holds one account's rows leads its primary key with `user_id`. `music_cleanup` is\n * the deliberate exception: its key is the R2 object key, which already embeds the owner, and the\n * queue is a list of objects rather than a list of an account's records.\n */",
@@ -45855,6 +45870,7 @@ const allowed = new Map([
     "/** Object keys queued for R2 deletion; empty when another track or download still names them. */",
     "// Display metadata written by an older build or a hand edit: a broken snapshot must not take the",
     "// whole library down, and the title still renders without its artist line.",
+    "/** Store methods the repository modules call back into; keeps repos independent of the facade module. */",
   ]],
   ["src/worker/music/store.ts", [
     "// Tracks -------------------------------------------------------------------------------------",
