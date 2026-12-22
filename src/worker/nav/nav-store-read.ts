@@ -2,8 +2,8 @@
 import { normalizeNavTags, NAV_LIMITS, type NavAiSettings, type NavBackupState, type NavBootstrap, type NavCategory, type NavDisplaySettings, type NavLink, type NavLinkHealth, type NavSearchResult, type NavSearchSettings, type NavVisit } from '@shared/nav/model'
 import { rowToCategory, type NavCategoryRow } from './access'
 import { parseAiSettings, parseDisplaySettings, parseNavBackupState, parseSearchSettings } from '@shared/nav/validation'
-import { categoriesBehindLock, countVisibleLinks, navSearchMatcher, navSearchRank, rowToLink, visibleLinks, type NavLinkRow } from './selectors'
-import { archivedLinkIds, archiveSearchMatches } from './archives'
+import { categoriesBehindLock, hiddenCategories, navSearchMatcher, navSearchRank, rowToLink, type NavLinkRow } from './selectors'
+import { archiveSearchMatches } from './archives'
 import { MAX_BATCH_STATEMENTS, inChunks, safeJson } from './nav-store-support'
 import { NavStoreBase } from './nav-store-base'
 export abstract class NavStoreRead extends NavStoreBase {
@@ -33,6 +33,17 @@ export abstract class NavStoreRead extends NavStoreBase {
       .bind(this.userId)
       .all<NavLinkRow>()
     return results
+  }
+
+  /** Links of one category with their tags, read through `(user_id, category_id)` instead of the tenant list. */
+  async linksByCategory(categoryId: string): Promise<NavLink[]> {
+    const { results } = await this.db
+      .prepare('SELECT * FROM nav_links WHERE user_id = ?1 AND category_id = ?2 ORDER BY created_at ASC, id ASC')
+      .bind(this.userId, categoryId)
+      .all<NavLinkRow>()
+    const ids = results.map((row) => row.id)
+    const tagRows = await this.linkTagRowsByIds(ids)
+    return this.withTags(results.map(rowToLink), tagRows)
   }
 
   async links(): Promise<NavLink[]> {
@@ -83,68 +94,200 @@ export abstract class NavStoreRead extends NavStoreBase {
     return Object.fromEntries(results.map((row) => [row.link_id, { lastVisitedAt: row.last_visited_at, visitCount: row.visit_count }]))
   }
 
+  private async linkRowsByIds(ids: readonly string[]): Promise<NavLinkRow[]> {
+    const unique = [...new Set(ids)]
+    const rows: NavLinkRow[] = []
+    for (const chunk of inChunks(unique, 90)) {
+      const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')
+      const { results } = await this.db
+        .prepare(`SELECT * FROM nav_links WHERE user_id = ?1 AND id IN (${placeholders})`)
+        .bind(this.userId, ...chunk)
+        .all<NavLinkRow>()
+      rows.push(...results)
+    }
+    return rows
+  }
+
+  private async linkTagRowsByIds(ids: readonly string[]): Promise<Array<{ link_id: string; tag: string }>> {
+    const unique = [...new Set(ids)]
+    const rows: Array<{ link_id: string; tag: string }> = []
+    for (const chunk of inChunks(unique, 90)) {
+      const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')
+      const { results } = await this.db
+        .prepare(`SELECT link_id, tag FROM nav_link_tags WHERE user_id = ?1 AND link_id IN (${placeholders}) ORDER BY tag ASC`)
+        .bind(this.userId, ...chunk)
+        .all<{ link_id: string; tag: string }>()
+      rows.push(...results)
+    }
+    return rows
+  }
+
+  private async linkHealthRowsByIds(ids: readonly string[]): Promise<Array<{ link_id: string; level: NavLinkHealth['level']; status: number | null; error_code: string | null; checked_at: number }>> {
+    const unique = [...new Set(ids)]
+    const rows: Array<{ link_id: string; level: NavLinkHealth['level']; status: number | null; error_code: string | null; checked_at: number }> = []
+    for (const chunk of inChunks(unique, 90)) {
+      const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')
+      const { results } = await this.db
+        .prepare(`SELECT link_id, level, status, error_code, checked_at FROM nav_link_health WHERE user_id = ?1 AND link_id IN (${placeholders})`)
+        .bind(this.userId, ...chunk)
+        .all<{ link_id: string; level: NavLinkHealth['level']; status: number | null; error_code: string | null; checked_at: number }>()
+      rows.push(...results)
+    }
+    return rows
+  }
+
+  private async archivedIdsByIds(ids: readonly string[]): Promise<Set<string>> {
+    const unique = [...new Set(ids)]
+    const archived = new Set<string>()
+    for (const chunk of inChunks(unique, 90)) {
+      const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')
+      const { results } = await this.db
+        .prepare(`SELECT link_id FROM nav_archives WHERE user_id = ?1 AND link_id IN (${placeholders})`)
+        .bind(this.userId, ...chunk)
+        .all<{ link_id: string }>()
+      for (const row of results) archived.add(row.link_id)
+    }
+    return archived
+  }
+
+  private async visitsByIds(ids: readonly string[]): Promise<Record<string, NavVisit>> {
+    const unique = [...new Set(ids)]
+    const out: Record<string, NavVisit> = {}
+    for (const chunk of inChunks(unique, 90)) {
+      const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')
+      const { results } = await this.db
+        .prepare(`SELECT link_id, last_visited_at, visit_count FROM nav_link_visits WHERE user_id = ?1 AND link_id IN (${placeholders})`)
+        .bind(this.userId, ...chunk)
+        .all<{ link_id: string; last_visited_at: number; visit_count: number }>()
+      for (const row of results) out[row.link_id] = { lastVisitedAt: row.last_visited_at, visitCount: row.visit_count }
+    }
+    return out
+  }
+
   async bootstrap(unlocked: ReadonlySet<string>, offset = 0): Promise<NavBootstrap> {
-    const [categoryRows, linkRows, tagRows, healthRows, archived, visits, display, search, ai, webdav] = await Promise.all([
+    const [categoryRows, display, search, ai, webdav] = await Promise.all([
       this.categoryRows(),
-      this.linkRows(),
-      this.linkTagRows(),
-      this.linkHealthRows(),
-      archivedLinkIds(this.db, this.userId),
-      this.visits(),
       this.settingsGroup('display'),
       this.settingsGroup('search'),
       this.settingsGroup('ai'),
       this.webdavSettings(),
     ])
     const categories = categoryRows.map(rowToCategory)
-    // What the reader may not see stays unsent, rather than sent and hidden by the client: a locked
-    // folder's contents, down to the names of the folders inside it, are the thing being protected.
     const behind = categoriesBehindLock(categories, unlocked)
-    const visible = this.withHealth(this.withTags(visibleLinks(linkRows.map(rowToLink), categories, unlocked), tagRows), healthRows)
-      .map((link) => archived.has(link.id) ? { ...link, archived: true } : link)
-    const counts = countVisibleLinks(visible)
-    const visibleIds = new Set(visible.map((link) => link.id))
-    const tags = [...new Set(tagRows.filter((row) => visibleIds.has(row.link_id)).map((row) => row.tag))].sort((left, right) => left.localeCompare(right))
-    if (visible.length <= NAV_LIMITS.pageSize) {
+    const visibleCategories = categories.filter((category) => !behind.has(category.id))
+    const lockedJson = JSON.stringify([...hiddenCategories(categories, unlocked)])
+    const [countResult, pinnedResult] = await Promise.all([
+      this.db.prepare(`SELECT category_id, COUNT(*) AS n FROM nav_links WHERE user_id = ?1 AND category_id NOT IN (SELECT value FROM json_each(?2)) GROUP BY category_id`)
+        .bind(this.userId, lockedJson)
+        .all<{ category_id: string; n: number | bigint }>(),
+      this.db.prepare(`SELECT pinned, COUNT(*) AS n FROM nav_links WHERE user_id = ?1 AND category_id NOT IN (SELECT value FROM json_each(?2)) GROUP BY pinned`)
+        .bind(this.userId, lockedJson)
+        .all<{ pinned: number; n: number | bigint }>(),
+    ])
+    const byCategory: Record<string, number> = {}
+    let total = 0
+    for (const row of countResult.results) {
+      const count = Number(row.n)
+      byCategory[row.category_id] = count
+      total += count
+    }
+    const counts = { total, byCategory }
+    let pinnedTotal = 0
+    for (const row of pinnedResult.results) if (Number(row.pinned) === 1) pinnedTotal = Number(row.n)
+    const normalTotal = total - pinnedTotal
+    if (total <= NAV_LIMITS.pageSize) {
+      const [rowResult, tagRows, visits, distinctResult] = await Promise.all([
+        this.db.prepare('SELECT * FROM nav_links WHERE user_id = ?1 AND category_id NOT IN (SELECT value FROM json_each(?2)) ORDER BY created_at ASC, id ASC')
+          .bind(this.userId, lockedJson)
+          .all<NavLinkRow>(),
+        this.linkTagRows(),
+        this.visits(),
+        this.db.prepare(`SELECT DISTINCT tag FROM nav_link_tags t WHERE t.user_id = ?1 AND EXISTS (
+          SELECT 1 FROM nav_links l WHERE l.user_id = ?1 AND l.id = t.link_id
+            AND l.category_id NOT IN (SELECT value FROM json_each(?2)))`)
+          .bind(this.userId, lockedJson)
+          .all<{ tag: string }>(),
+      ])
+      const rows = rowResult.results
+      const ids = rows.map((row) => row.id)
+      const [healthRows, archived] = await Promise.all([this.linkHealthRowsByIds(ids), this.archivedIdsByIds(ids)])
+      const visible = this.withHealth(this.withTags(rows.map(rowToLink), tagRows), healthRows)
+        .map((link) => archived.has(link.id) ? { ...link, archived: true } : link)
       return {
-        categories: categories.filter((category) => !behind.has(category.id)),
+        categories: visibleCategories,
         links: visible,
         visits,
         settings: { display, search, ai },
         webdav,
         counts,
         serverTime: Date.now(),
-        tags,
+        tags: distinctResult.results.map((row) => row.tag).sort((left, right) => left.localeCompare(right)),
       }
     }
-    const pinned = visible.filter((link) => link.pinned).sort((left, right) => left.pinnedOrder - right.pinnedOrder)
-    const normal = visible.filter((link) => !link.pinned).sort((left, right) => left.sortOrder - right.sortOrder)
-    const combined = [...pinned, ...normal]
-    const page = combined.slice(offset, offset + NAV_LIMITS.pageSize)
-    const byId = new Map(visible.map((link) => [link.id, link]))
-    const recentLinks = Object.entries(visits)
-      .filter(([id, visit]) => visit.lastVisitedAt > 0 && byId.has(id))
-      .sort((left, right) => right[1].lastVisitedAt - left[1].lastVisitedAt)
-      .slice(0, display.recentLinksCount)
-      .map(([id]) => byId.get(id)!)
-    const frequentLinks = Object.entries(visits)
-      .filter(([id, visit]) => visit.visitCount > 0 && byId.has(id))
-      .sort((left, right) => right[1].visitCount - left[1].visitCount || right[1].lastVisitedAt - left[1].lastVisitedAt)
-      .slice(0, display.frequentLinksCount)
-      .map(([id]) => ({ link: byId.get(id)!, count: visits[id]!.visitCount }))
-    const included = new Set([...page, ...recentLinks, ...frequentLinks.map((entry) => entry.link)].map((link) => link.id))
+    const [pageResult, recentResult, frequentResult] = await Promise.all([
+      this.db.prepare(`SELECT * FROM nav_links WHERE user_id = ?1 AND category_id NOT IN (SELECT value FROM json_each(?2))
+        ORDER BY pinned DESC, CASE WHEN pinned = 1 THEN pinned_order ELSE sort_order END ASC, created_at ASC, id ASC
+        LIMIT ?3 OFFSET ?4`)
+        .bind(this.userId, lockedJson, NAV_LIMITS.pageSize, offset)
+        .all<NavLinkRow>(),
+      this.db.prepare(`SELECT v.link_id FROM nav_link_visits v
+        JOIN nav_links l ON l.user_id = v.user_id AND l.id = v.link_id
+        WHERE v.user_id = ?1 AND v.last_visited_at > 0 AND l.category_id NOT IN (SELECT value FROM json_each(?2))
+        ORDER BY v.last_visited_at DESC, l.created_at ASC, l.id ASC LIMIT ?3`)
+        .bind(this.userId, lockedJson, display.recentLinksCount)
+        .all<{ link_id: string }>(),
+      this.db.prepare(`SELECT v.link_id, v.visit_count FROM nav_link_visits v
+        JOIN nav_links l ON l.user_id = v.user_id AND l.id = v.link_id
+        WHERE v.user_id = ?1 AND v.visit_count > 0 AND l.category_id NOT IN (SELECT value FROM json_each(?2))
+        ORDER BY v.visit_count DESC, v.last_visited_at DESC LIMIT ?3`)
+        .bind(this.userId, lockedJson, display.frequentLinksCount)
+        .all<{ link_id: string; visit_count: number }>(),
+    ])
+    const pageRows = pageResult.results
+    const recentRows = recentResult.results
+    const frequentRows = frequentResult.results
+    const includedIds = new Set<string>([
+      ...pageRows.map((row) => row.id),
+      ...recentRows.map((row) => row.link_id),
+      ...frequentRows.map((row) => row.link_id),
+    ])
+    const included = [...includedIds]
+    const pageIds = new Set(pageRows.map((row) => row.id))
+    const [extraRows, tagRows, healthRows, archived, visits, distinctResult] = await Promise.all([
+      this.linkRowsByIds(included.filter((id) => !pageIds.has(id))),
+      this.linkTagRowsByIds(included),
+      this.linkHealthRowsByIds(included),
+      this.archivedIdsByIds(included),
+      this.visitsByIds(included),
+      this.db.prepare(`SELECT DISTINCT tag FROM nav_link_tags t WHERE t.user_id = ?1 AND EXISTS (
+        SELECT 1 FROM nav_links l WHERE l.user_id = ?1 AND l.id = t.link_id
+          AND l.category_id NOT IN (SELECT value FROM json_each(?2)))`)
+        .bind(this.userId, lockedJson)
+        .all<{ tag: string }>(),
+    ])
+    const rowById = new Map(pageRows.map((row) => [row.id, row]))
+    for (const row of extraRows) rowById.set(row.id, row)
+    const linkById = new Map(
+      this.withHealth(this.withTags([...rowById.values()].map(rowToLink), tagRows), healthRows)
+        .map((link) => [link.id, archived.has(link.id) ? { ...link, archived: true } : link]),
+    )
+    const page = pageRows.map((row) => linkById.get(row.id)!).filter(Boolean)
+    const recentLinks = recentRows.map((row) => linkById.get(row.link_id)).filter((link): link is NavLink => Boolean(link))
+    const frequentLinks = frequentRows
+      .map((row) => ({ link: linkById.get(row.link_id), count: row.visit_count }))
+      .filter((entry): entry is { link: NavLink; count: number } => Boolean(entry.link))
     return {
-      categories: categories.filter((category) => !behind.has(category.id)),
+      categories: visibleCategories,
       links: page,
-      visits: Object.fromEntries(Object.entries(visits).filter(([id]) => included.has(id))),
+      visits,
       settings: { display, search, ai },
       webdav,
       counts,
       serverTime: Date.now(),
-      tags,
-      nextOffset: offset + page.length < combined.length ? offset + page.length : null,
-      pinnedTotal: pinned.length,
-      normalTotal: normal.length,
+      tags: distinctResult.results.map((row) => row.tag).sort((left, right) => left.localeCompare(right)),
+      nextOffset: offset + page.length < total ? offset + page.length : null,
+      pinnedTotal,
+      normalTotal,
       recentLinks,
       frequentLinks,
     }
@@ -152,27 +295,70 @@ export abstract class NavStoreRead extends NavStoreBase {
 
   async search(unlocked: ReadonlySet<string>, query: string, categoryId: string | null, includeChildren: boolean, offset = 0, tag: string | null = null): Promise<NavSearchResult> {
     const categories = await this.categories()
-    const [links, healthRows, archived, archiveMatches] = await Promise.all([
-      this.links(),
-      this.linkHealthRows(),
-      archivedLinkIds(this.db, this.userId),
-      archiveSearchMatches(this.db, this.userId, query),
-    ])
-    const visible = this.withHealth(visibleLinks(links, categories, unlocked), healthRows)
-      .map((link) => archived.has(link.id) ? { ...link, archived: true } : link)
-    const scope = categoryId ? new Set([categoryId, ...(includeChildren ? categories.filter((category) => category.parentId === categoryId).map((category) => category.id) : [])]) : null
+    const archiveMatches = await archiveSearchMatches(this.db, this.userId, query)
+    const scope = categoryId ? [categoryId, ...(includeChildren ? categories.filter((category) => category.parentId === categoryId).map((category) => category.id) : [])] : null
+    const trimmed = query.trim()
+    const regexQuery = /^\/(.+)\/([a-z]*)$/s.test(trimmed)
+    const casedNonAscii = [...trimmed.toLowerCase()].some((char) => char.charCodeAt(0) > 127 && char.toUpperCase() !== char.toLowerCase())
+    const fallbackScan = regexQuery || casedNonAscii
+    let candidates: NavLinkRow[]
+    if (fallbackScan) {
+      const locked = hiddenCategories(categories, unlocked)
+      candidates = (await this.linkRows()).filter((row) => !locked.has(row.category_id))
+    } else {
+      const lockedJson = JSON.stringify([...hiddenCategories(categories, unlocked)])
+      const args: unknown[] = [this.userId, lockedJson]
+      const where: string[] = ['user_id = ?1', 'category_id NOT IN (SELECT value FROM json_each(?2))']
+      const needleChars = [...trimmed.toLowerCase()].filter((char) => char !== ' ')
+      if (needleChars.length) {
+        const pattern = `%${needleChars.map((char) => char.replace(/[\\%_]/g, '\\$&')).join('%')}%`
+        args.push(pattern)
+        const marker = `?${args.length}`
+        where.push(`(title LIKE ${marker} ESCAPE '\\' OR url LIKE ${marker} ESCAPE '\\' OR COALESCE(description, '') LIKE ${marker} ESCAPE '\\' OR id IN (SELECT value FROM json_each(?${args.length + 1})))`)
+        args.push(JSON.stringify([...archiveMatches]))
+      } else if (archiveMatches.size) {
+        args.push(JSON.stringify([...archiveMatches]))
+        where.push(`id IN (SELECT value FROM json_each(?${args.length}))`)
+      }
+      if (scope) {
+        args.push(JSON.stringify(scope))
+        where.push(`category_id IN (SELECT value FROM json_each(?${args.length}))`)
+      }
+      if (tag) {
+        args.push(tag)
+        where.push(`EXISTS (SELECT 1 FROM nav_link_tags t WHERE t.user_id = ?1 AND t.link_id = nav_links.id AND t.tag = ?${args.length})`)
+      }
+      candidates = await this.db
+        .prepare(`SELECT * FROM nav_links WHERE ${where.join(' AND ')}`)
+        .bind(...args)
+        .all<NavLinkRow>()
+        .then((result) => result.results)
+    }
     const matchesQuery = navSearchMatcher(query)
-    const matches = visible
-      .filter((link) => (!scope || scope.has(link.categoryId)) && (!tag || link.tags.includes(tag)) && (matchesQuery(link) || archiveMatches.has(link.id)))
+    const tagLinkIds = fallbackScan && tag
+      ? new Set((await this.linkTagRowsByIds(candidates.map((row) => row.id))).filter((row) => row.tag === tag).map((row) => row.link_id))
+      : null
+    const filtered = candidates
+      .map(rowToLink)
+      .filter((link) => (!scope || scope.includes(link.categoryId))
+        && (tagLinkIds === null || tagLinkIds.has(link.id))
+        && (matchesQuery(link) || archiveMatches.has(link.id)))
       .sort((left, right) => navSearchRank(left, query) - navSearchRank(right, query) || Number(right.pinned) - Number(left.pinned) || (left.pinned ? left.pinnedOrder - right.pinnedOrder : left.sortOrder - right.sortOrder) || left.createdAt - right.createdAt || left.id.localeCompare(right.id))
-    const page = matches.slice(offset, offset + NAV_LIMITS.pageSize)
-    const pinnedTotal = matches.filter((link) => link.pinned).length
+    const pageBase = filtered.slice(offset, offset + NAV_LIMITS.pageSize)
+    const pageIds = pageBase.map((link) => link.id)
+    const [tagRows, healthRows, archived] = await Promise.all([this.linkTagRowsByIds(pageIds), this.linkHealthRowsByIds(pageIds), this.archivedIdsByIds(pageIds)])
+    const pageById = new Map(
+      this.withHealth(this.withTags(pageBase, tagRows), healthRows)
+        .map((link) => [link.id, archived.has(link.id) ? { ...link, archived: true } : link]),
+    )
+    const page = pageBase.map((link) => pageById.get(link.id)!)
+    const pinnedTotal = filtered.filter((link) => link.pinned).length
     return {
       links: page,
-      total: matches.length,
-      nextOffset: offset + page.length < matches.length ? offset + page.length : null,
+      total: filtered.length,
+      nextOffset: offset + page.length < filtered.length ? offset + page.length : null,
       pinnedTotal,
-      normalTotal: matches.length - pinnedTotal,
+      normalTotal: filtered.length - pinnedTotal,
     }
   }
 

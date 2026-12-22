@@ -78,12 +78,30 @@ export class NavStore extends NavStoreLinks {
     const owned = new Set((await this.linksByIds(ids)).map((row) => row.id))
     const valid = ids.filter((id) => owned.has(id))
     const normalized = normalizeNavTags(tags)
+    const target = new Set(normalized)
+    const existing = new Map<string, Set<string>>()
+    for (const chunk of inChunks([...new Set(valid)], 90)) {
+      const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')
+      const { results } = await this.db
+        .prepare(`SELECT link_id, tag FROM nav_link_tags WHERE user_id = ?1 AND link_id IN (${placeholders})`)
+        .bind(this.userId, ...chunk)
+        .all<{ link_id: string; tag: string }>()
+      for (const row of results) {
+        const set = existing.get(row.link_id) ?? new Set<string>()
+        set.add(row.tag)
+        existing.set(row.link_id, set)
+      }
+    }
     const now = Date.now()
     const statements: D1PreparedStatement[] = []
     for (const id of valid) {
-      statements.push(this.db.prepare('DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id))
+      const current = existing.get(id) ?? new Set<string>()
+      const added = normalized.filter((tag) => !current.has(tag))
+      const removed = [...current].filter((tag) => !target.has(tag))
+      if (!added.length && !removed.length) continue
       statements.push(this.db.prepare('UPDATE nav_links SET updated_at = ?1 WHERE user_id = ?2 AND id = ?3').bind(now, this.userId, id))
-      for (const tag of normalized) statements.push(this.db.prepare('INSERT INTO nav_link_tags (user_id, link_id, tag) VALUES (?1, ?2, ?3)').bind(this.userId, id, tag))
+      for (const tag of removed) statements.push(this.db.prepare('DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id = ?2 AND tag = ?3').bind(this.userId, id, tag))
+      for (const tag of added) statements.push(this.db.prepare('INSERT INTO nav_link_tags (user_id, link_id, tag) VALUES (?1, ?2, ?3)').bind(this.userId, id, tag))
     }
     for (const chunk of inChunks(statements, MAX_BATCH_STATEMENTS)) await this.db.batch(chunk)
     return { tagged: valid, failed: ids.filter((id) => !owned.has(id)) }
