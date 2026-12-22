@@ -5,111 +5,26 @@
  * service. It never talks to a provider directly and never trusts an id without binding `user_id`.
  */
 
-import { Hono, type Context } from 'hono'
-import type { z } from 'zod'
-import {
-  ArenaSaveSchema,
-  CategoryInputSchema,
-  ContextInputSchema,
-  ConversationTestRequestSchema,
-  EvaluateRequestSchema,
-  ExtractVariablesRequestSchema,
-  FavoriteInputSchema,
-  GenerateVariablesRequestSchema,
-  ImageGenerateSchema,
-  ImageUnderstandSchema,
-  ImageUploadSchema,
-  ImportDocumentSchema,
-  IterateRequestSchema,
-  OptimizeRequestSchema,
-  PromptTemplateSchema,
-  RewriteRequestSchema,
-  SessionSaveSchema,
-  AnalyzeRequestSchema,
-  SettingsPatchSchema,
-  TestRequestSchema,
-  TemplateImportSchema,
-  VariableInputSchema,
-} from '@shared/tools/prompt-optimizer/schemas'
-import { PROMPT_OPTIMIZER_LIMITS, type PromptOptimizerSettings, type TemplateType, type Workspace } from '@shared/tools/prompt-optimizer/types'
+import { Hono } from 'hono'
+
+import { ArenaSaveSchema, CategoryInputSchema, ContextInputSchema, ConversationTestRequestSchema, EvaluateRequestSchema, ExtractVariablesRequestSchema, FavoriteInputSchema, GenerateVariablesRequestSchema, ImageGenerateSchema, ImageUnderstandSchema, ImageUploadSchema, ImportDocumentSchema, IterateRequestSchema, OptimizeRequestSchema, PromptTemplateSchema, RewriteRequestSchema, SessionSaveSchema, AnalyzeRequestSchema, SettingsPatchSchema, TestRequestSchema, TemplateImportSchema, VariableInputSchema } from '@shared/tools/prompt-optimizer/schemas'
+import { PROMPT_OPTIMIZER_LIMITS, type TemplateType, type Workspace } from '@shared/tools/prompt-optimizer/types'
 import { builtinTemplateSummaries, findBuiltinTemplate } from '@shared/tools/prompt-optimizer/builtin'
 import { AssistantStore } from '../assistant/store'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
-import { createMinuteBudget } from '../lib/rate-limit'
+
 import { requireAuth } from '../middleware/auth'
-import {
-  analyzePrompt,
-  evaluatePrompt,
-  extractImagePrompt,
-  extractVariables,
-  generateVariableValues,
-  iteratePrompt,
-  optimizePrompt,
-  rewriteFromEvaluation,
-  streamOptimize,
-  streamResolvedCall,
-  testConversation,
-  testPrompt,
-  type AiFailure,
-} from '../tools/prompt-optimizer/ai'
+import { analyzePrompt, evaluatePrompt, extractImagePrompt, extractVariables, generateVariableValues, iteratePrompt, optimizePrompt, rewriteFromEvaluation, streamOptimize, streamResolvedCall, testConversation, testPrompt, type AiFailure } from '../tools/prompt-optimizer/ai'
 import { deleteAsset, generateImageAsset, readAsset, uploadAsset, assetDataUrl } from '../tools/prompt-optimizer/assets'
 import { createBackup, deleteBackup, exportText, readBackup } from '../tools/prompt-optimizer/export'
 import { PromptOptimizerStore, SessionConflictError } from '../tools/prompt-optimizer/store'
+import { getUserId, getStore, parseBody, readBudget, writeBudget, aiBudget, settingsBudget, settings, mapAiError, loader } from './tools-prompt-optimizer-support'
 
 export const toolsPromptOptimizerRoutes = new Hono<AppBindings>()
 
 toolsPromptOptimizerRoutes.use('*', requireAuth)
-
-function getUserId(c: Context<AppBindings>): string {
-  const user = c.get('user')
-  const userId = user?.id || c.get('userId')
-  if (!userId) throw ApiError.unauthenticated()
-  return userId
-}
-
-function getStore(c: Context<AppBindings>): PromptOptimizerStore {
-  return new PromptOptimizerStore(c.env.DB, getUserId(c))
-}
-
-async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Promise<T> {
-  let raw: unknown
-  try {
-    raw = await c.req.json()
-  } catch {
-    throw ApiError.badRequest('Invalid JSON body')
-  }
-  const result = schema.safeParse(raw)
-  if (!result.success) {
-    const issue = result.error.issues[0]
-    throw ApiError.badRequest(issue ? `${issue.path.join('.')}: ${issue.message}` : 'Validation failed')
-  }
-  return result.data
-}
-
-const readBudget = createMinuteBudget(240, 'Too many Prompt Optimizer requests. Try again in a minute.')
-const writeBudget = createMinuteBudget(120, 'Too many Prompt Optimizer writes. Try again in a minute.')
-const aiBudget = createMinuteBudget(40, 'Too many model calls. Try again in a minute.')
-
-const settingsBudget = createMinuteBudget(120, 'Too many settings changes in one minute.')
-
-async function settings(c: Context<AppBindings>): Promise<PromptOptimizerSettings> {
-  return getStore(c).getSettings()
-}
-
-function mapAiError(error: unknown): never {
-  if (error instanceof ApiError) throw error
-  const failure = error as { kind?: AiFailure; message?: string }
-  const message = failure.message || 'The model call failed'
-  const status: 400 | 409 | 429 | 502 | 503 =
-    failure.kind === 'no_model' ? 409 : failure.kind === 'quota' ? 429 : failure.kind === 'timeout' ? 503 : 502
-  throw new ApiError(status, 'internal', message)
-}
-
-function loader(c: Context<AppBindings>, store: PromptOptimizerStore) {
-  return (id: string) => assetDataUrl({ env: c.env, store, userId: getUserId(c), id })
-}
 
 toolsPromptOptimizerRoutes.get('/settings', async (c) => {
   readBudget(getUserId(c))
