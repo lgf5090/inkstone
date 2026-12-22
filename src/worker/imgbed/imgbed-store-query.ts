@@ -86,8 +86,10 @@ export function buildListWhere(query: ImgbedListQuery, dirPrefix: string, includ
   const channelNames = (query.channelName ?? []).filter(Boolean)
   if (channelNames.length) {
     const parts = channelNames.map((value) => {
-      if (value.includes(':')) {
-        const [type, name] = value.split(':', 2)
+      const separator = value.indexOf(':')
+      if (separator > 0) {
+        const type = value.slice(0, separator)
+        const name = value.slice(separator + 1)
         return `(f.channel = ${bind(type)} AND f.channel_name = ${bind(name)})`
       }
       return `f.channel_name = ${bind(value)}`
