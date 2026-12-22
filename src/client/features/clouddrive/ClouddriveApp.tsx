@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import type { CloudDriveEntry } from '@shared/clouddrive/model'
+import { contentUrlFor } from './api'
 import {
   Activity,
   ArchiveRestore,
@@ -353,7 +354,7 @@ export function ClouddriveApp() {
             }}
             policy={previewPolicy}
             file={preview.target ?? {
-              url: `/api/clouddrive/files/${encodeURIComponent(preview.entries[preview.index]!.id)}/content`,
+              url: contentUrlFor(preview.entries[preview.index]!),
               filename: preview.entries[preview.index]!.name,
               mime: preview.entries[preview.index]!.mime,
               size: preview.entries[preview.index]!.size,

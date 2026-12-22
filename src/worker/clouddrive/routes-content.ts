@@ -14,7 +14,7 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { contentDisposition } from '../lib/http-range'
 import { supportsThumbnail } from '../lib/image'
-import { entityTagOf, headResponse, planContentResponse } from './content-response'
+import { entityTagOf, headResponse, matchesEntityTag, planContentResponse } from './content-response'
 import { filenameOf, parentPathOf } from '@shared/clouddrive/model'
 import { parseExternalEntryId, externalDirectUrl, externalProxyLocation, readExternal } from './external'
 import { distributedStream, fileParts } from './distributed'
@@ -224,11 +224,20 @@ clouddriveContentRoutes.get('/files/:id/thumbnail', async (c) => {
   }
   const bucket = await requireBucket(c)
 
+  const version = Number(c.req.query('v'))
+  const versioned = Number.isSafeInteger(version) && (version === file.modified_at || version === file.uploaded_at)
+  const cacheControl = versioned ? THUMBNAIL_CACHE : AUTHENTICATED_CACHE
+  const etag = entityTagOf(file)
+  const ifNoneMatch = c.req.header('if-none-match')
+  if (versioned && ifNoneMatch && matchesEntityTag(ifNoneMatch, etag)) {
+    return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': cacheControl } })
+  }
+
   const fallbackHeaders = (): Headers => new Headers({
     'Content-Type': file.mime,
     'Content-Length': String(file.size),
-    'ETag': entityTagOf(file),
-    'Cache-Control': THUMBNAIL_CACHE,
+    'ETag': etag,
+    'Cache-Control': cacheControl,
     'X-Content-Type-Options': 'nosniff',
     // `<img>` ignores the disposition, a top-level navigation downloads instead of rendering, and the
     // sandbox CSP keeps any document that still reaches a tab inert.
@@ -253,7 +262,8 @@ clouddriveContentRoutes.get('/files/:id/thumbnail', async (c) => {
     const transformed = output.response()
     if (!transformed.ok) throw new Error(`image resizing answered ${transformed.status}`)
     const headers = new Headers(transformed.headers)
-    headers.set('Cache-Control', THUMBNAIL_CACHE)
+    headers.set('Cache-Control', cacheControl)
+    headers.set('ETag', etag)
     headers.set('X-Content-Type-Options', 'nosniff')
     return new Response(transformed.body, { status: transformed.status, headers })
   } catch (error) {

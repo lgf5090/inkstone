@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { clouddriveApi, request } from './api'
+import { clouddriveApi, contentUrlFor, request, thumbnailUrlFor } from './api'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -14,6 +14,12 @@ describe('clouddrive API transport', () => {
   it('versions mutable content and thumbnail URLs', () => {
     expect(clouddriveApi.contentUrl('file-1', true, 123)).toContain('v=123')
     expect(clouddriveApi.thumbnailUrl('file-1', 320, 123)).toContain('v=123')
+  })
+
+  it('builds versioned URLs from an entry modifiedAt', () => {
+    const entry = { id: 'file-1', modifiedAt: 456 }
+    expect(contentUrlFor(entry, true)).toBe('/api/clouddrive/files/file-1/content?download=1&v=456')
+    expect(thumbnailUrlFor(entry, 640)).toBe('/api/clouddrive/files/file-1/thumbnail?w=640&v=456')
   })
 
   it('sends share and ACL cursors and accepts the allow-list policy', async () => {

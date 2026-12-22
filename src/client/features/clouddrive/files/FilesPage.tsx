@@ -8,7 +8,7 @@ import type { MessageKey } from '@shared/locales/en-US'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { MenuSubmenuList, type MenuItem } from '../../../components/overlay'
-import { clouddriveApi, cloudDriveErrorKey } from '../api'
+import { clouddriveApi, cloudDriveErrorKey, contentUrlFor } from '../api'
 import { useCloudDriveStore } from '../store'
 import { createFolderTree, planFolderUpload } from '../transfers/folder-upload'
 import { type ContextMenuTarget } from './ContextMenu'
@@ -286,7 +286,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
       onPreview(entry, { entries: siblings, index: index >= 0 ? index : 0 })
       return
     }
-    window.open(clouddriveApi.contentUrl(entry.id), '_blank', 'noopener,noreferrer')
+    window.open(contentUrlFor(entry), '_blank', 'noopener,noreferrer')
   }, [actions, entries, navigateEntry, onPreview])
 
   const openEntry = useCallback((entry: CloudDriveEntry) => {

@@ -434,6 +434,14 @@ export const clouddriveApi = {
   shareStats: (slug: string) => request<{ days: { date: string; views: number; downloads: number; bytes: number }[]; visitors: number }>(`/api/clouddrive/shares/${encodeURIComponent(slug)}/stats`),
 }
 
+export function contentUrlFor(entry: Pick<CloudDriveEntry, 'id' | 'modifiedAt'>, download = false): string {
+  return clouddriveApi.contentUrl(entry.id, download, entry.modifiedAt)
+}
+
+export function thumbnailUrlFor(entry: Pick<CloudDriveEntry, 'id' | 'modifiedAt'>, width = 320): string {
+  return clouddriveApi.thumbnailUrl(entry.id, width, entry.modifiedAt)
+}
+
 export function cloudDriveErrorKey(error: unknown): string {
   if (error instanceof CloudDriveApiError) return `clouddrive.error.${error.code.replace(/^clouddrive_/, '')}`
   if (error instanceof Error && error.message === 'invalid_path') return 'clouddrive.error.path_invalid'

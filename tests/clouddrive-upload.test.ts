@@ -524,6 +524,29 @@ describe('clouddrive content', () => {
     expect(listed.files.find((file) => file.id === body.entry.id)?.hasThumbnail).toBe(false)
   })
 
+  it('caches thumbnails only with a matching v and answers 304 for If-None-Match', async () => {
+    const content = 'not-a-real-png'
+    const init = await initUpload(h, { parentPath: '/', name: 'thumb.png', size: content.length, mime: 'image/png' })
+    const session = await init.json() as UploadSessionResponse
+    await request(h, 'PUT', `/api/clouddrive/uploads/${session.session.id}/content`, { body: content })
+    const complete = await request(h, 'POST', `/api/clouddrive/uploads/${session.session.id}/complete`, {
+      headers: { 'Content-Type': 'application/json' }, body: '{}',
+    })
+    const body = await complete.json() as CompleteResponse
+    const url = `/api/clouddrive/files/${body.entry.id}/thumbnail?w=320`
+    const plain = await request(h, 'GET', url)
+    expect(plain.status).toBe(200)
+    expect(plain.headers.get('cache-control')).toBe('private, no-store')
+    const versionedUrl = `${url}&v=${body.entry.modifiedAt}`
+    const cached = await request(h, 'GET', versionedUrl)
+    expect(cached.status).toBe(200)
+    expect(cached.headers.get('cache-control')).toBe('private, max-age=86400')
+    const etag = cached.headers.get('etag')
+    expect(etag).toBeTruthy()
+    const notModified = await request(h, 'GET', versionedUrl, { headers: { 'If-None-Match': etag! } })
+    expect(notModified.status).toBe(304)
+  })
+
   it('authorizes external thumbnails before reading and replaces unsafe upstream headers', async () => {
     const mountId = newId()
     const storageId = newId()
