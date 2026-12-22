@@ -267,7 +267,6 @@ export function useEmailComposeSend(options: ComposeSendOptions): ComposeSend {
       }
       showUnresolved(stored.draftId, stored.jobId, result.status)
     } catch {
-      // Keep the persisted job and the banner: cancellation is still unconfirmed and the job may send.
     }
   }
 
@@ -296,7 +295,6 @@ export function useEmailComposeSend(options: ComposeSendOptions): ComposeSend {
       return
     }
     const jobId = pending.jobId
-    // Keep the job reference and the persisted record until the server confirms cancelled or sent.
     void (async () => {
       const attempt = await attemptCancel(jobId)
       const result = attempt.result
@@ -324,8 +322,6 @@ export function useEmailComposeSend(options: ComposeSendOptions): ComposeSend {
     // would race that job, and the undo toast must remain free to cancel it until its window ends.
     if (!mounted.current) return
     try {
-      // Cancel the queued job first: only a confirmed cancel means this tab should send it now, so
-      // the two paths can never both deliver. A job the sweep already claimed answers with its state.
       if (pending.jobId) {
         const attempt = await attemptCancel(pending.jobId)
         const result = attempt.result

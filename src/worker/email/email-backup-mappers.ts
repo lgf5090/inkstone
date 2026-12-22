@@ -1,4 +1,3 @@
-/** 备份附件、消息与通讯录辅助映射。 */
 import { type EmailBackupAttachment, type EmailBackupContact, type EmailBackupGroup, type EmailBackupGroupMember, type EmailBackupMessage, type EmailBackupRawMime } from '@shared/email/backup'
 import type { Env } from '../env'
 import { sha256Hex } from '../lib/encoding'

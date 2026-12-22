@@ -16,7 +16,6 @@ export interface EmailOfflineDraft {
   fields: EmailOfflineDraftFields
   threading: { inReplyTo: string | null, threadId: string | null }
   savedAt: number
-  /** The server copy these local fields were edited from, for a three-way merge after reconnecting. */
   base?: EmailOfflineDraftFields
   baseUpdatedAt?: number | null
 }

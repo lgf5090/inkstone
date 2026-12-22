@@ -1,4 +1,3 @@
-/** 邮件文件夹、标签、列表与消息操作路由注册。 */
 import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
 import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_BATCH_ORGANIZE_MAX_MESSAGES, EMAIL_MATCH_MAX_MESSAGES, EmailBatchOrganizeResult, EmailBatchResult, EmailListResponse, EmailMailboxStats, EmailMatchResult, EmailSnoozeResult, EmailUndoResult } from '@shared/email/model'
@@ -16,7 +15,6 @@ import { folderMatchOptions, readEmailMatchScope, searchMatchOptions } from '../
 import { UNSUBSCRIBE_MAX_RESPONSE_BYTES, UNSUBSCRIBE_TIMEOUT_MS, booleanQuery, dateQuery, folderNotFound, folderRefs, followUpAt, matchFolder, messageAttachments, messageIdParam, messageNotFound, pageParams, parseHeaders, rawMimeResponse, readBatchAction, readBatchOrganizeAction, readCapped, readColor, readFolderName, readSortOrder, readTagPath, removeRawMimes, requireAccount, resolveFolder, snoozeUntil, tagIdParam, tagNotFound, tagQuery, toFolder, toMessage, toSummary, toTag, SummaryRow } from './email-support'
 import { resolvePublicRemoteUrl } from '../email/public-url'
 
-/** 邮件文件夹、标签、列表与消息操作路由注册。 */
 export function registerEmailMailboxRoutes(emailRoutes: Hono<AppBindings>): void {
 emailRoutes.get('/accounts/:id/folders', async (c) => {
   const row = await requireAccount(c, c.req.param('id') ?? '')

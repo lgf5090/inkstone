@@ -12,7 +12,6 @@ export interface ComposeAttachment {
   size: number
   contentId?: string | null
   disposition?: string | null
-  /** Server-side immutable version token (`createdAt`) used to detect stale attachment sets. */
   version?: string
 }
 
@@ -51,7 +50,6 @@ export function isOfflineFailure(reason: unknown): boolean {
   return reason instanceof ApiError && reason.isOffline || reason instanceof TypeError
 }
 
-/** A failed draft save worth retrying without the reader changing anything first. */
 export function isRetryableSaveFailure(reason: unknown): boolean {
   return reason instanceof ApiError && (reason.status >= 500 || reason.status === 429)
 }

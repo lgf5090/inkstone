@@ -50,7 +50,6 @@ export interface ComposeSave {
   saving: boolean
   saveState: ComposeSaveState
   saveError: string | null
-  /** True when the last automatic save failed with a retryable status and a retry timer is running. */
   saveRetryable: boolean
   draftLoadState: 'loading' | 'ready' | 'error'
   draftReady: boolean
@@ -175,23 +174,18 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
           const remoteChanged = loaded[key] !== localBase[key]
           const untouchedSinceOpen = current === initial[key]
           if (!untouchedSinceOpen) {
-            // Typed after opening: keep the reader's edit, and flag a conflict when the server also moved.
             if (remoteChanged) conflict = true
             continue
           }
           if (localChanged) {
-            // An offline edit outranks the server copy. When the server also moved this field, keep the
-            // local text and let the conflict dialog decide which side wins instead of overwriting it.
             if (remoteChanged && loaded[key] !== initial[key]) conflict = true
             continue
           }
           if (!savedOffline.base) {
-            // Legacy offline records have no base. Keep their text unless the server copy is identical.
             if (loaded[key] !== initial[key]) conflict = true
             continue
           }
           if (!remoteChanged) continue
-          // Local field matched the saved base and only the server changed it: safe three-way merge.
           setField[key](loaded[key])
           continue
         }
@@ -392,7 +386,6 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
     if (Number.isSafeInteger(updatedAt) && updatedAt > 0) draftUpdatedAt.current = updatedAt
   }
 
-  /** Keep the text in front of the reader, accepting the other device's newer timestamp and attachments as the base. */
   const keepMyDraft = async (): Promise<void> => {
     const server = draftConflict
     if (!server) return

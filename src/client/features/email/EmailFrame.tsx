@@ -16,7 +16,6 @@ const REMOTE_SRCSET_URL_RE = /(^|,)\s*((?:https?:)?\/\/[^\s,]+)(\s+[^,]*)?/i
 const REMOTE_SRCSET_REWRITE_RE = /(^|,)(\s*)((?:https?:)?\/\/[^\s,]+)(\s+[^,]+)?/gi
 const IMAGE_PROXY_PATH = '/api/email/images?url='
 const BLOCKED_IMAGE_SRC = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
-/** Same-origin proxy and local data only: printing never loads a sender's URL directly. */
 export const EMAIL_DOCUMENT_IMAGE_SOURCES = "'self' data: blob:"
 const QUOTED_MIN_CHARS = 200
 const QUOTE_MARKER_RE = /^-{2,}\s*(?:forwarded|original) message/i
@@ -85,7 +84,6 @@ function rewriteRemoteSrcset(srcset: string): string {
   )
 }
 
-/** True when the message contains a remote image in `src` or `srcset`, regardless of quoting or case. */
 export function emailHasRemoteImages(html: string): boolean {
   const doc = parseEmailHtml(html)
   if (!doc) {
@@ -100,7 +98,6 @@ export function emailHasRemoteImages(html: string): boolean {
   return false
 }
 
-/** Apply the reader's policy: proxy authorized images, replace blocked remote images locally. */
 export function applyEmailRemoteImagePolicy(html: string, loadRemoteImages: boolean): string {
   const doc = parseEmailHtml(html)
   if (!doc) return html

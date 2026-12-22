@@ -13,10 +13,6 @@ export interface EmailMoveActions {
   runBatch: (action: EmailBatchAction, folderIdTo?: string) => Promise<boolean>
 }
 
-/**
- * Moves messages and offers to take the move back. The server records where every moved message
- * came from, so undo restores those records atomically instead of the client guessing a folder.
- */
 export function useEmailMoveActions(accountId: string, folderId: string | null): EmailMoveActions {
   const selectedIds = useEmailStore((state) => state.selectedIds)
   const batchEmails = useEmailStore((state) => state.batchEmails)

@@ -1,4 +1,3 @@
-/** 邮箱备份文件读取与归档导出。 */
 import { LIMITS } from '@shared/constants'
 import { backupEmailAttachmentPath, backupEmailPath, backupEmailRawMimePath, EMAIL_BACKUP_FORMAT, EMAIL_BACKUP_VERSION, type EmailBackupAccount, type EmailBackupAttachment, type EmailBackupBlockedSender, type EmailBackupBundle, type EmailBackupFilter, type EmailBackupFolder, type EmailBackupMessage, type EmailBackupMessageTag, type EmailBackupRawMime, type EmailBackupSavedSearch, type EmailBackupTag, type EmailBackupTemplate } from '@shared/email/backup'
 import { EMAIL_EXPORT_MAX_BYTES, EMAIL_EXPORT_MAX_MESSAGES } from '@shared/email/model'

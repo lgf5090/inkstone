@@ -1,4 +1,3 @@
-/** MCP 邮箱列表、读取、草稿、发送与移动工具注册。 */
 import { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { MCP_SCOPES } from './settings'

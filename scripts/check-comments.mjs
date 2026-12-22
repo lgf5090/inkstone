@@ -8247,7 +8247,6 @@ const allowed = new Map([
     "/**\n   * Leaving through the close button keeps the draft: the reader typed it, so the default action must\n   * not destroy it. Discarding is the explicit, confirmed action on the footer.\n   */",
   ]],
   ["src/client/features/email/EmailFrame.tsx", [
-    "/** Send a remote image through this deployment so the sender never learns the reader's address. */",
     "/** A long quoted tail is folded behind `<details>`, which needs no script inside the sandbox. */",
   ]],
   ["src/client/features/email/MailboxListToolbar.tsx", [
@@ -8255,9 +8254,6 @@ const allowed = new Map([
   ]],
   ["src/client/features/email/MailboxOverlays.tsx", [
     "/** The reading-and-managing pages open in one panel shape: same width, same capped height. */",
-  ]],
-  ["src/client/features/email/MailboxPage.tsx", [
-    "/** The ceiling a cross-page selection may reach, so one \"select all\" cannot fan out unbounded. */",
   ]],
   ["src/client/features/email/MessageBatchBar.tsx", [
     "/** The folder the list shows, so the bar offers restore in the trash and hides moves that cannot apply. */",
@@ -8273,17 +8269,9 @@ const allowed = new Map([
   ["src/client/features/email/email-shortcuts.ts", [
     "/** False when the account's settings switch the mailbox shortcuts off. */",
   ]],
-  ["src/client/features/email/email-store-support.ts", [
-    "/** 邮箱状态存储的共享类型、初始状态、请求序列、轮询与变更辅助。 */",
-  ]],
-  ["src/client/features/email/store.ts", [
-    "// The route refuses more than EMAIL_BATCH_MAX_MESSAGES ids, so a cross-page selection travels",
-    "// as several requests; a failure part-way leaves the chunks already applied in place.",
-  ]],
   ["src/client/features/email/useEmailComposeSave.ts", [
     "/** The draft write this save is typed on; a mismatch means another device saved after it. */",
     "/** True while the conflict dialog is up: auto-save stays still until the reader chooses. */",
-    "/** Keep the text in front of the reader, accepting the other device's newer timestamp as the base. */",
     "/** Take the other device's copy into this form and drop what was typed here. */",
     "/**\n   * The copy that survives this component: whichever way the editor goes away, the text the reader\n   * typed is written to this device before the DOM node is gone. A server save runs too, but it can\n   * lose the race against navigation, so the local copy is the guarantee.\n   */",
     "// The reader can type while the draft is in flight. Only untouched fields may be replaced by",
@@ -8292,13 +8280,6 @@ const allowed = new Map([
     "// the action silently do nothing while the server still sends the message.",
   ]],
   ["src/client/features/email/useEmailComposeSend.ts", [
-    "// The send itself was handed to the server as a queued job; undo is its cancel, not a timer in",
-    "// this tab. A job the sweep already claimed answers 404, which means the mail is on its way and",
-    "// there is nothing left to take back. Any other failure is said out loud: the reader pressed",
-    "// undo believing it would work, and a silent no-op would let the mail go out unannounced.",
-    "// Cancel the queued job first: if the sweep already claimed it, this answers 404 and the server",
-    "// sends the one copy that exists. Only a successful cancel means this tab must send it now, so",
-    "// the two paths can never both deliver.",
     "// Once the editor is gone the server's queued job is the delivery. Starting a tab-local send here",
     "// would race that job, and the undo toast must remain free to cancel it until its window ends.",
     "// The queued job must start from the fields shown now, even when this draft already existed and the",
@@ -8311,9 +8292,6 @@ const allowed = new Map([
   ]],
   ["src/client/features/email/useEmailMoveActions.ts", [
     "/** How long the archive/trash/move toast keeps the inverse action available. */",
-    "/**\n * Moves messages and offers to take the move back. Undo is another batch call with the inverse\n * action, so \"restored\" means exactly what the server says it means.\n */",
-    "/** Where each message sits right now, so an undo can put it back rather than guess a folder. */",
-    "// The server recorded the folder each message left, so restore is its decision, not ours.",
   ]],
   ["src/client/features/email/useEmailNavigation.ts", [
     "/** Folder and search URLs for the mailbox page; every handler ends in a client-side navigation. */",
@@ -34660,9 +34638,6 @@ const allowed = new Map([
     "/**\n * The address a `From` display name claims while the message came from another one.\n *\n * A name such as `\"Billing <billing@paypa1.com>\" <notice@paypal.com>` is the cheapest spoof there\n * is; the reader marks it instead of hiding the message.\n */",
     "/** Why a message header deserves care in the reader, or null when nothing stands out. */",
   ]],
-  ["src/shared/email/backup.ts", [
-    "/** v1 is normalized to the v2 shape; this names everything the old file could not carry. */",
-  ]],
   ["src/shared/email/model.ts", [
     "/** The row's write time, the token a draft save compares before it overwrites another device. */",
     "/**\n   * The `updatedAt` this save was written against.\n   *\n   * Present, the save refuses to overwrite a draft another device wrote since; absent, it is the\n   * unconditional write the agent and import paths have always made.\n   */",
@@ -44419,22 +44394,8 @@ const allowed = new Map([
   ["src/worker/email/email-agent-views.ts", [
     "/** Email agent view models and small formatting helpers. */",
   ]],
-  ["src/worker/email/email-backup-apply.ts", [
-    "/** 邮箱备份导入与主流程应用。 */",
-  ]],
-  ["src/worker/email/email-backup-export.ts", [
-    "/** 邮箱备份文件读取与归档导出。 */",
-  ]],
-  ["src/worker/email/email-backup-mappers.ts", [
-    "/** 备份附件、消息与通讯录辅助映射。 */",
-  ]],
-  ["src/worker/email/email-backup-restore.ts", [
-    "/** 备份文件夹、标签、通讯录与附件恢复。 */",
-  ]],
   ["src/worker/email/email-backup-types.ts", [
-    "/** 邮箱备份与恢复的共享类型定义。 */",
     "/** Narrow the export to one folder, so a large mailbox leaves in restorable volumes. */",
-    "/** Narrow the export to one calendar year (UTC) for the same reason. */",
   ]],
   ["src/worker/email/inbound.ts", [
     "/**\n * Email-to-task: the inbound half.\n *\n * A Cloudflare Email Worker hands this module one delivered message. The recipient address is the\n * capability — `u+<token>@<MAIL_DOMAIN>` — so the token's entropy is the whole authentication and\n * there is no sender allowlist to keep in step with anything. A recipient that does not name a live\n * token is dropped without a reply: a bounce would tell a scanner which guesses were wrong, and the\n * sender of a mistyped address has no way to fix it through us anyway.\n *\n * Only a plain-text body is read. HTML and attachments are deliberately out of scope this round: a\n * task note is text, and rendering a mail author's markup into a Markdown note would be a second\n * injection surface. The envelope sender is recorded on the note's first line, marked \"via email\",\n * because the visible `From:` header is forgeable while the envelope is what the receiving server\n * authenticated.\n *\n * Idempotency is the Message-ID: delivery is at least once, so a claim row is written before the task\n * and a repeated delivery finds the claim and stops. A message without a Message-ID falls back to a\n * digest of its raw bytes, which is stable across a retry of the same delivery.\n */",
@@ -44931,9 +44892,6 @@ const allowed = new Map([
     "// 32 random bytes encoded as unpadded base64url is exactly 43 characters.",
     "/**\n * Resolves a bearer token to an account. Returns null for unknown, revoked,\n * or malformed keys so the OAuth provider can answer with 401 invalid_token.\n */",
     "/**\n * Mint a key.\n *\n * `requestedScopes` is the reader's own answer about what this key is for; omitted, the key carries the\n * note family the account has switched on. Either way it is narrowed against those allowances, so a key can\n * never carry more than the account has switched on — and reads survive every narrowing, since a key that\n * may read nothing has no use at this endpoint.\n *\n * The omitted case is why the ceiling below is `MCP_NOTE_SCOPES` rather than every scope this build happens\n * to know: a client that has never heard of the to-do tools must not mint a key that can read them. A to-do\n * scope reaches a key only by being named in `requestedScopes`.\n */",
-  ]],
-  ["src/worker/mcp/email-tools.ts", [
-    "/** MCP 邮箱列表、读取、草稿、发送与移动工具注册。 */",
   ]],
   ["src/worker/mcp/library.ts", [
     "/** MCP note library entry re-exporting notes, organization, attachment and share helpers. */",
@@ -47131,9 +47089,6 @@ const allowed = new Map([
     "// keeps one export in bounded memory however long the history has grown.",
   ]],
   ["src/worker/routes/email-support.ts", [
-    "/** 邮箱路由的类型、远程抓取校验、响应转换与 EML 辅助。 */",
-    "/** The remote hosts mail content may reach: neither the LAN nor a bare name may be dialled. */",
-    "/** A remote https URL the worker may fetch for mail content, or null. */",
     "/** Read a response body, refusing to buffer more than `cap` bytes. */",
     "/** A name that is safe inside a ZIP entry and unique among its siblings. */",
   ]],

@@ -1,4 +1,3 @@
-/** 邮件草稿、附件、图片与文件路由注册。 */
 import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
 import { makeZip } from 'client-zip'
@@ -82,7 +81,6 @@ function parseExpectedAttachments(value: unknown): EmailDraftAttachmentRef[] | u
   return refs
 }
 
-/** 邮件草稿、附件、图片与文件路由注册。 */
 export function registerEmailContentRoutes(emailRoutes: Hono<AppBindings>): void {
 emailRoutes.post('/accounts/:id/drafts', async (c) => {
   const row = await requireAccount(c, c.req.param('id') ?? '')
@@ -167,8 +165,6 @@ emailRoutes.post('/accounts/:id/drafts', async (c) => {
   }, expectedUpdatedAt)
   if (!saved.ok) {
     if (saved.reason === 'conflict' && draftId) {
-      // The reader's other tab (or another device) wrote this draft after the copy this save was
-      // typed on. Answer with that copy so the surface can ask which text survives.
       throw await draftConflictError(c.env, c.get('userId'), mailbox, draftId)
     }
     throw draftInvalid('The draft could not be saved')

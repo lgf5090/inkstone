@@ -1,11 +1,3 @@
-/**
- * Guards outbound mail-content fetches (remote images and one-click unsubscribe).
- *
- * Hostnames are checked before dialling and resolved over DNS-over-HTTPS so a public-looking name
- * cannot point at loopback, private, link-local or cloud metadata addresses. Every redirect target
- * must pass the same check. Cloudflare Workers cannot pin a socket to a resolved address, so
- * `global_fetch_strictly_public` remains the final runtime boundary.
- */
 import { isBlockedTarget, isIpLiteralHost } from '@shared/ai-proxy-guard'
 
 export const REMOTE_URL_MAX_LENGTH = 8192
@@ -18,7 +10,6 @@ function stripHostBrackets(hostname: string): string {
   return hostname.trim().replace(/^\[|\]$/g, '')
 }
 
-/** A public DNS hostname that is neither an IP literal, a single-label name nor a private suffix. */
 export function isPublicRemoteHost(hostname: string): boolean {
   const host = stripHostBrackets(hostname).toLowerCase().replace(/\.$/, '')
   if (!host || !host.includes('.') || host.includes(':') || hostname.trim().startsWith('[')) return false
@@ -26,7 +17,6 @@ export function isPublicRemoteHost(hostname: string): boolean {
   return true
 }
 
-/** A remote https URL on the default port without credentials, or null. */
 export function publicRemoteHttpsUrl(value: string | URL): URL | null {
   const raw = value instanceof URL ? value.href : value
   if (!raw || raw.length > REMOTE_URL_MAX_LENGTH || /[\u0000-\u001f\u007f]/.test(raw)) return null
@@ -62,7 +52,6 @@ function isPublicResolvedAddress(address: string): boolean {
   return isIpLiteralHost(normalized) && !isBlockedTarget(normalized)
 }
 
-/** Validate the URL and require every DNS answer to be a public unicast address. */
 export async function resolvePublicRemoteUrl(
   value: string | URL,
   lookup: PublicAddressLookup = dohLookup,

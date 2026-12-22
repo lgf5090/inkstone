@@ -322,7 +322,6 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
 
   useEffect(() => {
     if (!account) return
-    // While the form has unsaved edits, a background refresh or conflict reload must not wipe them.
     if (syncedAccountId.current === account.id && dirtyRef.current && !applyingServerRef.current) return
     applyingServerRef.current = false
     syncedAccountId.current = account.id

@@ -234,9 +234,7 @@ export interface ListOptions {
   limit?: number
   sortColumn?: string
   sortDirection?: 'ASC' | 'DESC'
-  /** List only rows parked in Trash (`deleted_at IS NOT NULL`). */
   deletedOnly?: boolean
-  /** Include trashed rows alongside normal rows; never enables Trash-only queries. */
   includeDeleted?: boolean
 }
 

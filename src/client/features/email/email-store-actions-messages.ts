@@ -136,9 +136,6 @@ openMessage: async (accountId, messageId) => {
     if (targets.length === 0) return null
     set({ actionError: null })
     try {
-      // The route refuses more than EMAIL_BATCH_MAX_MESSAGES ids, so a cross-page selection travels
-      // as several requests; a failure part-way leaves the chunks already applied in place. Each
-      // chunk returns its own undo token and the server restores every token in one transaction.
       let updated = 0
       const undoTokens: string[] = []
       for (let offset = 0; offset < targets.length; offset += EMAIL_BATCH_MAX_MESSAGES) {

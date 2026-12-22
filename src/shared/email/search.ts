@@ -9,7 +9,6 @@ const BOOLEAN_EXCLUSION_FIELDS = new Set([
   'isRead', 'isStarred', 'important', 'muted', 'focused', 'followUp', 'snoozed', 'hasAttachment',
 ])
 const DATE_EXCLUSION_FIELDS = new Set(['dateStart', 'dateEnd'])
-/** How many negated operators one query may carry, matching the free-text term budget. */
 export const EMAIL_SEARCH_MAX_EXCLUSIONS = 32
 const MAX_EXCLUSION_VALUE_LENGTH = 500
 
@@ -17,12 +16,10 @@ export function normalizeEmailTimeZone(timeZone: string | undefined): string {
   return timeZone && isValidTimeZone(timeZone) ? timeZone : 'UTC'
 }
 
-/** Inclusive start and exclusive end instants (epoch ms) of one calendar day in the account's zone. */
 export function emailDayBounds(day: string, timeZone = 'UTC'): { start: number; end: number } | null {
   return dayBounds(day, normalizeEmailTimeZone(timeZone))
 }
 
-/** The calendar year an instant falls in for the account's zone. */
 export function emailLocalYear(instant: number, timeZone = 'UTC'): number {
   return Number(localDate(instant, normalizeEmailTimeZone(timeZone)).slice(0, 4))
 }
@@ -154,7 +151,6 @@ function exclusionFor(op: string, value: string, zone: string): EmailSearchExclu
   }
 }
 
-/** Validates and normalizes the JSON `exclude` parameter produced by `emailSearchParams`. */
 export function parseEmailSearchExclusions(raw: unknown): EmailSearchExclusion[] | undefined {
   let value = raw
   if (typeof raw === 'string') {

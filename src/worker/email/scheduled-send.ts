@@ -131,10 +131,6 @@ function scheduledSnapshotIsStale(snapshot: ScheduledSnapshot, row: EmailRow): b
   return false
 }
 
-/**
- * A draft with an active schedule may still be edited, but the queued snapshot must not later send
- * stale content. Cancel queued jobs first; reject the edit if a job is already being delivered.
- */
 export async function invalidateScheduledSendsForDraft(
   db: D1Database,
   userId: string,

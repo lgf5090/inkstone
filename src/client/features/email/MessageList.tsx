@@ -15,7 +15,6 @@ import type { EmailFocusFilter, EmailLoadStatus, EmailReadFilter } from './store
 
 /** Where the reader had scrolled to, per folder/search page, across pane remounts. */
 const listScrollPositions = new Map<string, number>()
-/** The last focused message per list key, so single-column view switches return to the same row. */
 const listFocusTargets = new Map<string, string>()
 const SKELETON_ROWS = 7
 

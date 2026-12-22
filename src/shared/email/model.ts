@@ -65,7 +65,6 @@ export interface EmailBatchInput {
 
 export interface EmailBatchResult {
   updated: number
-  /** Opaque server record that can atomically put the moved messages back. */
   undoToken?: string
 }
 
@@ -84,7 +83,6 @@ export interface EmailBatchOrganizeInput {
 
 export interface EmailBatchOrganizeResult {
   updated: number
-  /** Ids that could not be changed (missing, ineligible, or rejected); safe to retry. */
   failedIds: string[]
 }
 
@@ -99,7 +97,6 @@ export interface EmailUndoResult {
 export type EmailMatchReadFilter = 'all' | 'unread' | 'read'
 export type EmailMatchFocusFilter = 'all' | 'focused' | 'other'
 
-/** The exact list query a cross-page selection resolves against; it mirrors the visible list filters. */
 export interface EmailMatchScope {
   mode: 'folder' | 'search'
   folderId?: string | null
@@ -460,7 +457,6 @@ export interface EmailSummary {
   hasAttachment?: boolean
   snippet?: string | null
   deliveryStatus?: EmailDeliveryStatus | null
-  /** Set when the message is parked in Trash. */
   deletedAt?: string | null
 }
 
@@ -485,7 +481,6 @@ export interface EmailListResponse {
 
 export interface EmailDraftAttachmentRef {
   id: string
-  /** The attachment's createdAt version; omitted only by older clients. */
   version?: string
 }
 
@@ -506,7 +501,6 @@ export interface EmailDraftInput {
    * unconditional write the agent and import paths have always made.
    */
   expectedUpdatedAt?: number | null
-  /** The attachment set this save was typed on; a mismatch is answered like a stale draft. */
   expectedAttachments?: EmailDraftAttachmentRef[]
 }
 
@@ -562,7 +556,6 @@ export interface EmailConfig {
   sendingAvailable: boolean
   autoDraftAvailable: boolean
   canCreate: boolean
-  /** The account's IANA time zone used to interpret search dates and yearly exports. */
   timeZone?: string
 }
 
@@ -587,11 +580,8 @@ export interface EmailSearchQuery {
   focused?: boolean
   hasAttachment?: boolean
   tag?: string
-  /** Inclusive start instant (ISO 8601). */
   dateStart?: string
-  /** Exclusive end instant (ISO 8601): messages strictly before this moment. */
   dateEnd?: string
-  /** Constraints accumulated from `-from:`, `-is:` and other negated operators. */
   exclude?: EmailSearchExclusion[]
 }
 

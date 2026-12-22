@@ -7,7 +7,6 @@ import { EMAIL_LIST_COLUMNS, NORMALIZED_SUBJECT_SQL, SORT_COLUMNS } from './mail
 import type { EmailRow, ListOptions } from './mailbox-store-types'
 import { MailboxStoreFolders } from './mailbox-store-folders'
 
-/** How long a server-recorded move stays reversible. */
 const EMAIL_UNDO_TTL_MS = 24 * 60 * 60 * 1000
 
 export abstract class MailboxStoreListing extends MailboxStoreFolders {

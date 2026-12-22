@@ -63,8 +63,6 @@ export function isValidResendFrom(value: string): boolean {
   const entry = parsed[0]!
   if (!isValidEmailAddress(entry.address)) return false
   if (entry.name && !isValidEmailDisplayName(entry.name)) return false
-  // Normalizing through the same formatter used for outbound headers catches quotes that would need
-  // escaping differently than the stored value.
   return Boolean(formatEmailAddress(entry.name, entry.address))
 }
 

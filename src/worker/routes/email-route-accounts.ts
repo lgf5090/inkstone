@@ -1,4 +1,3 @@
-/** 邮件配置与账户路由注册。 */
 import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
 import PostalMime from 'postal-mime'
@@ -26,7 +25,6 @@ import { buildAddress, configuredAddresses } from '../email/address-validation'
 import { accountTimeZone } from '../db/schema-todo'
 import { EXPORT_LEASE_RENEW_MS, EXPORT_LEASE_TTL_MS, mailboxNotFound, requireAccount, resolveFolder } from './email-support'
 
-/** 邮件配置与账户路由注册。 */
 export function registerEmailAccountRoutes(emailRoutes: Hono<AppBindings>): void {
 emailRoutes.get('/config', async (c) => {
   const deployment = await readEmailDeployment(c.env.DB)
