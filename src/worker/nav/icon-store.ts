@@ -4,6 +4,7 @@ import { newId } from '../lib/id'
 import { hasExpectedImageSignature, readImageSize } from '../lib/image'
 import { NAV_ICON_PATH_PREFIX, NAV_LIMITS, navIconPath, type NavBackupIcon } from '@shared/nav/model'
 import { deleteNavObject, navIconObjectKey, putNavObject, selectNavStorage } from './storage'
+import { MAX_BATCH_STATEMENTS, inChunks } from './nav-store-support'
 
 export const NAV_ICON_QUOTA = {
   maxIcons: 500,
@@ -91,10 +92,17 @@ export async function assertNavIconQuota(env: AppBindings['Bindings'], user: str
   }
 }
 
+export async function queueNavObjectDeletions(db: D1Database, user: string, objectKeys: readonly string[]): Promise<void> {
+  const keys = [...new Set(objectKeys)]
+  if (!keys.length) return
+  const now = Date.now()
+  const statements = keys.map((key) => db.prepare(`INSERT INTO nav_icon_deletions (user_id, object_key, created_at, attempts)
+    VALUES (?1, ?2, ?3, 0) ON CONFLICT(user_id, object_key) DO NOTHING`).bind(user, key, now))
+  for (const chunk of inChunks(statements, MAX_BATCH_STATEMENTS)) await db.batch(chunk)
+}
+
 async function queueNavIconDeletion(env: AppBindings['Bindings'], user: string, objectKey: string): Promise<void> {
-  await env.DB.prepare(`INSERT INTO nav_icon_deletions (user_id, object_key, created_at, attempts)
-    VALUES (?1, ?2, ?3, 0) ON CONFLICT(user_id, object_key) DO NOTHING`)
-    .bind(user, objectKey, Date.now()).run()
+  await queueNavObjectDeletions(env.DB, user, [objectKey])
 }
 
 async function removeNavIconObject(env: AppBindings['Bindings'], user: string, objectKey: string): Promise<void> {

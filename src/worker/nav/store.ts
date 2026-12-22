@@ -2,6 +2,7 @@ import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 import { normalizeLinkUrl, normalizeNavTags, semanticUrlKey, type NavBackup, type NavImportCategory, type NavImportLink, type NavLink, type NavTrashEntry } from '@shared/nav/model'
 import { acquireNavWriteLease } from './lease'
+import { deleteAllNavArtifacts, deleteNavLinkArtifacts } from './artifact-cleanup'
 import { type NavLinkRow } from './selectors'
 import { MAX_BATCH_STATEMENTS, inChunks } from './nav-store-support'
 
@@ -55,6 +56,7 @@ export class NavStore extends NavStoreLinks {
 
   async purgeTrash(id: string): Promise<void> {
     await this.db.prepare('DELETE FROM nav_trash WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id).run()
+    await deleteNavLinkArtifacts(this.db, this.userId, [id])
   }
 
   async moveLinks(ids: readonly string[], categoryId: string): Promise<{ moved: number; failed: string[] }> {
@@ -244,9 +246,8 @@ export class NavStore extends NavStoreLinks {
       await this.db.batch([
         this.db.prepare(`DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id IN (${placeholders})`).bind(this.userId, ...chunk),
         this.db.prepare(`DELETE FROM nav_link_health WHERE user_id = ?1 AND link_id IN (${placeholders})`).bind(this.userId, ...chunk),
-        this.db.prepare(`DELETE FROM nav_archives WHERE user_id = ?1 AND link_id IN (${placeholders})`).bind(this.userId, ...chunk),
-        this.db.prepare(`DELETE FROM nav_archive_fts WHERE user_id = ?1 AND link_id IN (${placeholders})`).bind(this.userId, ...chunk),
       ])
+      await deleteNavLinkArtifacts(this.db, this.userId, chunk)
     }
     const tagStatements = keep.flatMap((link) => normalizeNavTags(link.tags ?? []).map((tag) =>
       this.db.prepare('INSERT INTO nav_link_tags (user_id, link_id, tag) VALUES (?1, ?2, ?3)').bind(this.userId, link.id, tag)))
@@ -334,9 +335,7 @@ export class NavStore extends NavStoreLinks {
     await this.db.prepare('DELETE FROM nav_link_visits WHERE user_id = ?1').bind(this.userId).run()
     await this.db.prepare('DELETE FROM nav_trash WHERE user_id = ?1').bind(this.userId).run()
     await this.db.prepare('DELETE FROM nav_link_health WHERE user_id = ?1').bind(this.userId).run()
-    await this.db.prepare('DELETE FROM nav_highlights WHERE user_id = ?1').bind(this.userId).run()
-    await this.db.prepare('DELETE FROM nav_archives WHERE user_id = ?1').bind(this.userId).run()
-    await this.db.prepare('DELETE FROM nav_archive_fts WHERE user_id = ?1').bind(this.userId).run()
+    await deleteAllNavArtifacts(this.db, this.userId)
     const visits = Object.entries(backup.visits ?? {})
       .map(([id, visit]) => [written.linkIdMap[id] ?? id, visit] as const)
       .filter(([id]) => linkIds.has(id))
