@@ -1,5 +1,5 @@
 
-import type { ScriptBatchInput, ScriptFolder, ScriptFolderInput, ScriptImportEntry, ScriptImportConflict, ScriptImportResult, ScriptListQuery, ScriptListResponse, ScriptPublication, ScriptPublicationCreated, ScriptPublicationInput, ScriptPublicationPatch, ScriptRevisionMeta, ScriptRevisionSnapshot, ScriptRevisionSource, ScriptExportEntry, ScriptSnippetDetail, ScriptSnippetInput, ScriptSnippetSaveInput, ScriptSnippetSummary, ScriptStatsRange, ScriptStatsResponse, ScriptTag, ScriptTagInput, ScriptsHubOverview } from '@shared/scriptshub/types'
+import type { ScriptBatchInput, ScriptFolder, ScriptFolderInput, ScriptImportEntry, ScriptImportConflict, ScriptImportResult, ScriptListQuery, ScriptListResponse, ScriptPublication, ScriptPublicationCreated, ScriptPublicationInput, ScriptPublicationPatch, ScriptPublicationSummary, ScriptRevisionMeta, ScriptRevisionSnapshot, ScriptRevisionSource, ScriptExportEntry, ScriptSnippetDetail, ScriptSnippetInput, ScriptSnippetSaveInput, ScriptSnippetSummary, ScriptStatsRange, ScriptStatsResponse, ScriptTag, ScriptTagInput, ScriptsHubOverview } from '@shared/scriptshub/types'
 import type { ScriptAssetRow } from './scriptshub-store-support'
 export abstract class ScriptsHubStoreBase {
 
@@ -58,6 +58,9 @@ export abstract class ScriptsHubStoreBase {
   abstract setRevisionProtected(snippetId: string, version: number, isProtected: boolean): Promise<ScriptRevisionMeta>;
   abstract restoreRevision(snippetId: string, version: number): Promise<ScriptSnippetDetail>;
   abstract listPublications(): Promise<ScriptPublication[]>;
+  abstract publicationById(id: string): Promise<ScriptPublicationSummary | null>;
+  abstract publicationsForSnippet(snippetId: string): Promise<ScriptPublicationSummary[]>;
+  abstract publicationsForSnippets(snippetIds: readonly string[]): Promise<ScriptPublicationSummary[]>;
   abstract createPublication(snippetId: string, input: ScriptPublicationInput): Promise<ScriptPublicationCreated>;
   abstract updatePublication(id: string, patch: ScriptPublicationPatch): Promise<ScriptPublicationCreated>;
   abstract rotatePublicationToken(id: string): Promise<{ publication: ScriptPublication; token: string }>;

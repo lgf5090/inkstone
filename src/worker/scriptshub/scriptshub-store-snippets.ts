@@ -119,7 +119,7 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
     if (!row) throw ApiError.notFound('Snippet not found')
     const summary = snippetRow(row)
     await this.attachListRelations([summary])
-    const [{ results: files }, revisionCount, publication] = await Promise.all([
+    const [{ results: files }, revisionCount] = await Promise.all([
       this.db.prepare(
         `SELECT id, name, language, content, position, updated_at
            FROM scriptshub_files WHERE user_id = ? AND snippet_id = ?
@@ -127,12 +127,6 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
       ).bind(this.user, id).all<FileRow>(),
       this.db.prepare('SELECT COUNT(*) AS n FROM scriptshub_revisions WHERE user_id = ? AND snippet_id = ?')
         .bind(this.user, id).first<{ n: number }>(),
-      this.db.prepare(
-        `SELECT id, snippet_id, file_id, path, is_enabled, visibility, allow_versions, token_hash, expires_at, short_slug,
-                created_at, updated_at, last_served_at
-           FROM scriptshub_publications WHERE user_id = ? AND snippet_id = ?
-          ORDER BY created_at DESC`,
-      ).bind(this.user, id).all<Parameters<typeof publicationRow>[0]>(),
     ])
     return {
       ...summary,
@@ -149,7 +143,7 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
         updatedAt: file.updated_at,
       })),
       revisionCount: Number(revisionCount?.n ?? 0),
-      publications: publication.results.map(publicationRow),
+      publications: summary.publications,
     }
   }
 

@@ -158,7 +158,7 @@ scriptshubRoutes.put('/snippets/:id', async (c) => {
   const input = await body(c, snippetSaveSchema, BODY_MAX)
   const s = store(c)
   const id = routeId(c)
-  const before = (await s.listPublications()).filter((entry) => entry.snippetId === id)
+  const before = await s.publicationsForSnippet(id)
   const saved = await s.saveSnippet(id, input)
   const removed = before.filter((entry) => !saved.publications.some((current) => current.id === entry.id))
   await disableShortlinks(c, removed.map((entry) => entry.shortSlug))
@@ -168,7 +168,7 @@ scriptshubRoutes.put('/snippets/:id', async (c) => {
 scriptshubRoutes.delete('/snippets/:id', async (c) => {
   const s = store(c)
   const id = routeId(c)
-  const publications = (await s.listPublications()).filter((entry) => entry.snippetId === id)
+  const publications = await s.publicationsForSnippet(id)
   await s.deleteSnippet(id)
   await disableShortlinks(c, publications.map((entry) => entry.shortSlug))
   return c.json({ ok: true })
@@ -182,7 +182,7 @@ scriptshubRoutes.delete('/snippets/:id/purge', async (c) => {
   const s = store(c)
   const id = routeId(c)
   const keys = c.env.FILES ? await s.assetKeysForSnippet(id) : []
-  const publications = (await s.listPublications()).filter((entry) => entry.snippetId === id)
+  const publications = await s.publicationsForSnippet(id)
   await s.purgeSnippet(id)
   await disableShortlinks(c, publications.map((entry) => entry.shortSlug))
   if (c.env.FILES && keys.length) {
@@ -201,9 +201,7 @@ scriptshubRoutes.delete('/snippets/:id/purge', async (c) => {
 scriptshubRoutes.post('/snippets/batch', async (c) => {
   const input = await body(c, snippetBatchSchema, JSON_BODY_LIMITS.small)
   const s = store(c)
-  const publications = input.action === 'delete'
-    ? (await s.listPublications()).filter((entry) => input.ids.includes(entry.snippetId))
-    : []
+  const publications = input.action === 'delete' ? await s.publicationsForSnippets(input.ids) : []
   const result = await s.batch(input)
   await disableShortlinks(c, publications.map((entry) => entry.shortSlug))
   return c.json(result)
@@ -257,7 +255,7 @@ scriptshubRoutes.post('/snippets/:id/publications', async (c) => {
 scriptshubRoutes.patch('/publications/:id', async (c) => {
   const input = await body(c, publicationPatchSchema, JSON_BODY_LIMITS.small)
   const s = store(c)
-  const before = (await s.listPublications()).find((entry) => entry.id === routeId(c)) ?? null
+  const before = await s.publicationById(routeId(c))
   const updated = await s.updatePublication(routeId(c), input)
   try {
     if (before?.shortSlug && updated.visibility === 'token') {
@@ -298,7 +296,7 @@ scriptshubRoutes.post('/publications/:id/token', async (c) => {
 
 scriptshubRoutes.delete('/publications/:id', async (c) => {
   const s = store(c)
-  const before = (await s.listPublications()).find((entry) => entry.id === routeId(c)) ?? null
+  const before = await s.publicationById(routeId(c))
   await s.deletePublication(routeId(c))
   if (before?.shortSlug) {
     await disableScriptsHubShortlink(c.env, c.get('userId'), before.shortSlug).catch((error: unknown) => {
@@ -321,7 +319,8 @@ scriptshubRoutes.post('/snippets/:id/assets', async (c) => {
   const snippetId = routeId(c)
   if (!c.env.FILES) throw new ApiError(503, 'storage_unavailable', 'Asset storage is not configured')
   const s = store(c)
-  await s.getSnippet(snippetId)
+  const state = await s.snippetState(snippetId)
+  if (!state) throw ApiError.notFound('Snippet not found')
   const form = await readFormDataWithinLimit({ raw: c.req.raw }, ASSET_MAX_BYTES + 512 * 1024)
   const { file: upload } = parse(assetUploadSchema, Object.fromEntries(form.entries()))
   const name = upload.name.replace(/[\\/]/g, '_').trim().slice(0, 128)

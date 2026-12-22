@@ -30,6 +30,10 @@ const mocks = vi.hoisted(() => ({
     setRevisionProtected: vi.fn(),
     restoreRevision: vi.fn(),
     listPublications: vi.fn(),
+    snippetState: vi.fn(),
+    publicationById: vi.fn(),
+    publicationsForSnippet: vi.fn(),
+    publicationsForSnippets: vi.fn(),
     createPublication: vi.fn(),
     updatePublication: vi.fn(),
     rotatePublicationToken: vi.fn(),
@@ -75,6 +79,10 @@ vi.mock('../src/worker/scriptshub/store', () => ({
     setRevisionProtected = mocks.methods.setRevisionProtected
     restoreRevision = mocks.methods.restoreRevision
     listPublications = mocks.methods.listPublications
+    publicationById = mocks.methods.publicationById
+    publicationsForSnippet = mocks.methods.publicationsForSnippet
+    publicationsForSnippets = mocks.methods.publicationsForSnippets
+    snippetState = mocks.methods.snippetState
     createPublication = mocks.methods.createPublication
     updatePublication = mocks.methods.updatePublication
     rotatePublicationToken = mocks.methods.rotatePublicationToken
@@ -128,6 +136,10 @@ beforeEach(() => {
     method.mockRejectedValue(new TypeError('malformed input reached the store'))
   }
   mocks.methods.listPublications.mockResolvedValue([])
+  mocks.methods.publicationById.mockResolvedValue(null)
+  mocks.methods.publicationsForSnippet.mockResolvedValue([])
+  mocks.methods.publicationsForSnippets.mockResolvedValue([])
+  mocks.methods.snippetState.mockResolvedValue({ rev: 1, row_version: 0, deleted_at: null, content_safe: 1, history_safe: 1 })
 })
 
 describe('ScriptsHub authenticated request validation', () => {
@@ -229,7 +241,7 @@ describe('ScriptsHub authenticated request validation', () => {
   })
 
   it('rejects a multipart asset without a file', async () => {
-    mocks.methods.getSnippet.mockResolvedValue({ id: ID })
+    mocks.methods.snippetState.mockResolvedValue({ rev: 1, row_version: 0, deleted_at: null, content_safe: 1, history_safe: 1 })
     const form = new FormData()
     form.set('name', 'backup.sh')
     const response = await app.request(`/api/scriptshub/snippets/${ID}/assets`, {
@@ -241,7 +253,7 @@ describe('ScriptsHub authenticated request validation', () => {
   })
 
   it('rejects unknown multipart asset fields', async () => {
-    mocks.methods.getSnippet.mockResolvedValue({ id: ID })
+    mocks.methods.snippetState.mockResolvedValue({ rev: 1, row_version: 0, deleted_at: null, content_safe: 1, history_safe: 1 })
     const form = new FormData()
     form.set('file', new File(['echo ok'], 'backup.sh', { type: 'text/plain' }))
     form.set('unexpected', 'value')
@@ -367,7 +379,7 @@ describe('ScriptsHub valid request compatibility', () => {
   })
 
   it('keeps valid asset upload response shape', async () => {
-    mocks.methods.getSnippet.mockResolvedValue({ id: ID })
+    mocks.methods.snippetState.mockResolvedValue({ rev: 1, row_version: 0, deleted_at: null, content_safe: 1, history_safe: 1 })
     mocks.methods.createAsset.mockResolvedValue(undefined)
     const files = { put: vi.fn().mockResolvedValue(undefined) } as unknown as R2Bucket
     const form = new FormData()

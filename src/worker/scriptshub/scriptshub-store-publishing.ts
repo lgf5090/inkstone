@@ -2,7 +2,7 @@
 import { publicationPathProblem } from '@shared/scriptshub/path'
 import { publishedShare } from '@shared/scriptshub/stats'
 import { sensitiveScriptKinds } from '@shared/scriptshub/sensitive'
-import type { ScriptPublication, ScriptPublicationCreated, ScriptPublicationInput, ScriptPublicationPatch, ScriptRevisionMeta, ScriptRevisionSnapshot, ScriptSnippetDetail, ScriptStatsRange, ScriptStatsResponse } from '@shared/scriptshub/types'
+import type { ScriptPublication, ScriptPublicationCreated, ScriptPublicationInput, ScriptPublicationPatch, ScriptPublicationSummary, ScriptRevisionMeta, ScriptRevisionSnapshot, ScriptSnippetDetail, ScriptStatsRange, ScriptStatsResponse } from '@shared/scriptshub/types'
 import { ApiError } from '../lib/errors'
 import { newId, newSlug } from '../lib/id'
 import { sha256Hex } from '../lib/encoding'
@@ -12,6 +12,9 @@ import { DAY_MS, publicationRow } from './scriptshub-store-support'
 import { ScriptsHubStoreSnippets } from './scriptshub-store-snippets'
 
 const PATH_CONFLICT_MESSAGE = 'That distribution path is already in use'
+
+const PUBLICATION_COLUMNS = `id, snippet_id, file_id, path, is_enabled, visibility, allow_versions, token_hash, expires_at, short_slug,
+       created_at, updated_at, last_served_at`
 
 function isPathUniqueConflict(error: unknown): boolean {
   return error instanceof Error && /UNIQUE constraint failed: scriptshub_publications\.path/i.test(error.message)
@@ -92,23 +95,27 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
 
   /** Put a snapshot back, as a new version: the way forward stays in the history. */
   async restoreRevision(snippetId: string, version: number): Promise<ScriptSnippetDetail> {
-    const snapshot = await this.readRevision(snippetId, version)
-    const detail = await this.getSnippet(snippetId)
+    const [snapshot, state, metadata] = await Promise.all([
+      this.readRevision(snippetId, version),
+      this.snippetState(snippetId),
+      this.saveState(snippetId),
+    ])
+    if (!state || !metadata) throw ApiError.notFound('Snippet not found')
     await this.saveSnippet(snippetId, {
       title: snapshot.title,
       description: snapshot.description,
-      folderId: detail.folderId,
-      language: snapshot.files[0]?.language ?? detail.language,
-      sourceUrl: detail.sourceUrl,
-      notes: detail.notes,
-      tags: detail.tags.map((tag) => tag.id),
+      folderId: metadata.folder_id,
+      language: snapshot.files[0]?.language ?? metadata.language,
+      sourceUrl: metadata.source_url,
+      notes: metadata.notes,
+      tags: metadata.tags,
       files: snapshot.files.map((file) => ({
         id: file.id,
         name: file.name,
         language: file.language,
         content: file.content,
       })),
-      expectedRev: detail.rev,
+      expectedRev: state.rev,
     }, 'restore')
     return this.getSnippet(snippetId)
   }
@@ -150,11 +157,40 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
     }))
   }
 
+  async publicationById(id: string): Promise<ScriptPublicationSummary | null> {
+    const row = await this.db.prepare(
+      `SELECT ${PUBLICATION_COLUMNS} FROM scriptshub_publications WHERE user_id = ? AND id = ?`,
+    ).bind(this.user, id).first<Parameters<typeof publicationRow>[0]>()
+    return row ? publicationRow(row) : null
+  }
+
+  /** The light read for one snippet's distributions: no joins and no event aggregates. */
+  async publicationsForSnippet(snippetId: string): Promise<ScriptPublicationSummary[]> {
+    const { results } = await this.db.prepare(
+      `SELECT ${PUBLICATION_COLUMNS} FROM scriptshub_publications
+        WHERE user_id = ? AND snippet_id = ? ORDER BY created_at DESC`,
+    ).bind(this.user, snippetId).all<Parameters<typeof publicationRow>[0]>()
+    return results.map(publicationRow)
+  }
+
+  async publicationsForSnippets(snippetIds: readonly string[]): Promise<ScriptPublicationSummary[]> {
+    if (!snippetIds.length) return []
+    const { results } = await this.db.prepare(
+      `SELECT ${PUBLICATION_COLUMNS} FROM scriptshub_publications
+        WHERE user_id = ? AND snippet_id IN (SELECT value FROM json_each(?))
+        ORDER BY created_at DESC`,
+    ).bind(this.user, JSON.stringify(snippetIds)).all<Parameters<typeof publicationRow>[0]>()
+    return results.map(publicationRow)
+  }
+
   async createPublication(snippetId: string, input: ScriptPublicationInput): Promise<ScriptPublicationCreated> {
-    const snippet = await this.getSnippet(snippetId)
-    if (snippet.deletedAt !== null) throw ApiError.conflict('Restore the snippet before publishing it')
-    if (!snippet.files.some((file) => file.id === input.fileId)) throw ApiError.badRequest('The file to publish does not exist')
-    const file = snippet.files.find((entry) => entry.id === input.fileId)!
+    const state = await this.snippetState(snippetId)
+    if (!state) throw ApiError.notFound('Snippet not found')
+    if (state.deleted_at !== null) throw ApiError.conflict('Restore the snippet before publishing it')
+    const file = await this.db.prepare(
+      'SELECT id, content FROM scriptshub_files WHERE user_id = ? AND snippet_id = ? AND id = ?',
+    ).bind(this.user, snippetId, input.fileId).first<{ id: string; content: string }>()
+    if (!file) throw ApiError.badRequest('The file to publish does not exist')
     if (sensitiveScriptKinds(file.content).length) {
       throw ApiError.badRequest('The file appears to contain credentials. Remove them before publishing')
     }
@@ -193,7 +229,7 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
       throw error
     }
     if (!inserted) throw ApiError.badRequest('The file appears to contain credentials. Remove them before publishing')
-    const publication = (await this.listPublications()).find((entry) => entry.id === id)
+    const publication = await this.publicationById(id)
     if (!publication) throw ApiError.notFound('Publication not found')
     return { ...publication, ...(token ? { token } : {}) }
   }
@@ -267,7 +303,7 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
         throw ApiError.badRequest('The file appears to contain credentials. Remove them before publishing')
       }
     }
-    const publication = (await this.listPublications()).find((entry) => entry.id === id)
+    const publication = await this.publicationById(id)
     if (!publication) throw ApiError.notFound('Publication not found')
     return { ...publication, ...(mintedToken ? { token: mintedToken } : {}) }
   }
@@ -284,7 +320,7 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
       `UPDATE scriptshub_publications SET visibility = 'token', token_hash = ?, updated_at = ?
         WHERE user_id = ? AND id = ?`,
     ).bind(tokenHash, Date.now(), this.user, id).run()
-    const publication = (await this.listPublications()).find((entry) => entry.id === id)
+    const publication = await this.publicationById(id)
     if (!publication) throw ApiError.notFound('Publication not found')
     return { publication, token }
   }
