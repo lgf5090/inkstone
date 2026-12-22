@@ -360,6 +360,29 @@ return {
       runtime.scheduleSave()
     },
 
+    markEntries(entryIds, patch) {
+      if (!entryIds.length || (patch.favorite === undefined && patch.later === undefined)) return
+      set((state) => {
+        const ids = new Set(entryIds)
+        const unique = entryIds.filter((id, index) => entryIds.indexOf(id) === index)
+        let library = state.library
+        if (patch.favorite !== undefined) {
+          const current = library.favorites
+          const added = unique.filter(id => !current.includes(id))
+          const favorites = (patch.favorite ? [...added.reverse(), ...current] : current.filter(id => !ids.has(id))).slice(0, RSS_LIMITS.favorites)
+          library = { ...library, favorites }
+        }
+        if (patch.later !== undefined) {
+          const current = library.readLater
+          const added = unique.filter(id => !current.includes(id))
+          const readLater = (patch.later ? [...added.reverse(), ...current] : current.filter(id => !ids.has(id))).slice(0, RSS_LIMITS.readLater)
+          library = { ...library, readLater }
+        }
+        return { library }
+      })
+      runtime.scheduleSave()
+    },
+
     markOpened(entryId) {
       set(state => ({ library: { ...state.library, opened: { ...state.library.opened, [entryId]: Date.now() } } }))
       runtime.scheduleSave()

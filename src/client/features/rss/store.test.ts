@@ -375,6 +375,23 @@ describe('loading on a device', () => {
     expect(calls.filter(call => call.path === 'save' || call.path === 'patch').every(call => !JSON.stringify(call.body).includes('alice'))).toBe(true)
   })
 
+  it('marks many entries as favourites and read later in one state update and one save', async () => {
+    await boot()
+    const ids = Array.from({ length: 60 }, (_, index) => `e${index}`)
+    const listener = vi.fn()
+    const unsubscribe = useRss.subscribe(listener)
+    const writesBefore = indexWrites
+    useRss.getState().markEntries(ids, { favorite: true, later: true })
+    unsubscribe()
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(indexWrites - writesBefore).toBe(1)
+    expect(useRss.getState().library.favorites.slice(0, 3)).toEqual(['e59', 'e58', 'e57'])
+    expect(useRss.getState().library.readLater).toHaveLength(60)
+    useRss.getState().markEntries(['e0', 'e1'], { favorite: false, later: false })
+    expect(useRss.getState().library.favorites).not.toContain('e0')
+    expect(useRss.getState().library.readLater).not.toContain('e1')
+  })
+
   it('asks a feed for its articles when this device holds none', async () => {
     fetchResults = [{ url: feed.url, status: 200, ok: true, xml: atom }]
     await boot()

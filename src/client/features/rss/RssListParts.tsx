@@ -350,7 +350,7 @@ export function BulkBar({ ids, library, readIds, onClear }: { ids: string[], lib
         <BulkAction
           label={t('rss.channel_starred')}
           onClick={() => {
-            for (const id of ids) if (!library.favorites.includes(id)) state.toggleFavorite(id)
+            state.markEntries(ids, { favorite: true })
             onClear()
           }}
         >
@@ -359,7 +359,7 @@ export function BulkBar({ ids, library, readIds, onClear }: { ids: string[], lib
         <BulkAction
           label={t('rss.channel_later')}
           onClick={() => {
-            for (const id of ids) if (!library.readLater.includes(id)) state.toggleLater(id)
+            state.markEntries(ids, { later: true })
             onClear()
           }}
         >

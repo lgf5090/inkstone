@@ -118,6 +118,8 @@ export interface RssState {
   markReadBefore: (feedIds: string[], before: number) => void
   toggleFavorite: (entryId: string) => void
   toggleLater: (entryId: string) => void
+  /** Set favourites or read-later for many rows in one library update and one save. */
+  markEntries: (entryIds: string[], patch: { favorite?: boolean, later?: boolean }) => void
   markOpened: (entryId: string) => void
   rememberSavedNote: (entryId: string, kind: string, noteId: string) => void
   refresh: (feedIds?: string[], options?: { force?: boolean, staleMs?: number }) => Promise<RssRefreshSummary>
