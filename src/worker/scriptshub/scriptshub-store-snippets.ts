@@ -542,6 +542,9 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
     ).bind(this.user, idsJson).all<{ id: string }>()
     const found = new Set(rows.results.map((row) => row.id))
     if (!found.size) throw ApiError.notFound('No selected snippet was found')
+    // Writes bind the rows that were actually found so a deleted or unknown id in the selection
+    // never touches tags, folders or publications the caller did not legitimately select.
+    const foundIdsJson = JSON.stringify([...found])
     if (input.action === 'tag') {
       const tagIds = await this.validTagIds(input.tagIds ?? [])
       await this.db.batch([
@@ -549,28 +552,28 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
           `INSERT OR IGNORE INTO scriptshub_snippet_tags (user_id, snippet_id, tag_id)
            SELECT s.user_id, s.id, tag_ids.value FROM scriptshub_snippets s, json_each(?2) AS tag_ids
             WHERE s.user_id = ?1 AND s.id IN (SELECT value FROM json_each(?3))`,
-        ).bind(this.user, JSON.stringify(tagIds), idsJson),
+        ).bind(this.user, JSON.stringify(tagIds), foundIdsJson),
         this.db.prepare(
           `UPDATE scriptshub_snippets SET updated_at = ?, row_version = row_version + 1
             WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`,
-        ).bind(Date.now(), this.user, idsJson),
+        ).bind(Date.now(), this.user, foundIdsJson),
       ])
     } else if (input.action === 'move') {
       if (input.folderId) await this.assertFolder(input.folderId)
       await this.db.prepare(
         `UPDATE scriptshub_snippets SET folder_id = ?, updated_at = ?, row_version = row_version + 1
           WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`,
-      ).bind(input.folderId ?? null, Date.now(), this.user, idsJson).run()
+      ).bind(input.folderId ?? null, Date.now(), this.user, foundIdsJson).run()
     } else {
       const now = Date.now()
       await this.db.batch([
         this.db.prepare(`UPDATE scriptshub_snippets
           SET deleted_at = ?, is_pinned = 0, updated_at = ?, row_version = row_version + 1
           WHERE user_id = ? AND deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))`)
-          .bind(now, now, this.user, idsJson),
+          .bind(now, now, this.user, foundIdsJson),
         this.db.prepare(`UPDATE scriptshub_publications SET is_enabled = 0
           WHERE user_id = ? AND snippet_id IN (SELECT value FROM json_each(?))`)
-          .bind(this.user, idsJson),
+          .bind(this.user, foundIdsJson),
       ])
     }
     return { affected: found.size, skipped: ids.length - found.size }
