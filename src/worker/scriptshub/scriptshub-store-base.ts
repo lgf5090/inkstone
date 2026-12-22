@@ -11,6 +11,7 @@ export abstract class ScriptsHubStoreBase {
   abstract listFolders(): Promise<ScriptFolder[]>;
   abstract createFolder(input: ScriptFolderInput): Promise<ScriptFolder>;
   abstract updateFolder(id: string, input: Partial<ScriptFolderInput>): Promise<ScriptFolder>;
+  abstract reorderFolders(parentId: string | null, ids: readonly string[]): Promise<void>;
   abstract deleteFolder(id: string): Promise<void>;
   abstract folderState(id: string): Promise<{ parent_id: string | null; position: number } | null>;
   abstract assertFolder(id: string): Promise<void>;

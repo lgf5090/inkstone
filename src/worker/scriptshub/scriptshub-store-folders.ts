@@ -133,6 +133,32 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
   }
 
   /**
+   * Reorder one sibling set in a single batch: the ids named by the caller take slots 0..n-1 in the
+   * given order and any siblings left out keep their relative order after them. Doing this in one
+   * SQL batch avoids the per-folder PATCH storm whose sequential updates each renumbered the set.
+   */
+  async reorderFolders(parentId: string | null, ids: readonly string[]): Promise<void> {
+    if (parentId) await this.assertFolder(parentId)
+    if (new Set(ids).size !== ids.length) throw ApiError.badRequest('Folder ids must be unique')
+    const { results: siblings } = await this.db.prepare(
+      `SELECT id FROM scriptshub_folders
+        WHERE user_id = ? AND parent_id IS ?
+        ORDER BY position, name COLLATE NOCASE`,
+    ).bind(this.user, parentId).all<{ id: string }>()
+    const siblingIds = new Set(siblings.map((row) => row.id))
+    if (ids.some((id) => !siblingIds.has(id))) {
+      throw ApiError.badRequest('A folder is not a child of this parent')
+    }
+    const chosen = new Set(ids)
+    const ordered = [...ids, ...siblings.map((row) => row.id).filter((id) => !chosen.has(id))]
+    if (!ordered.length) return
+    const now = Date.now()
+    await this.db.batch(ordered.map((id, position) => this.db.prepare(
+      'UPDATE scriptshub_folders SET position = ?, updated_at = ? WHERE user_id = ? AND id = ?',
+    ).bind(position, now, this.user, id)))
+  }
+
+  /**
    * Delete a folder without orphaning what it held: its nested folders and snippets move up to the
    * folder's own parent, and the move and the delete are one batch. A snippet left pointing at a
    * deleted folder would be invisible in every folder view, which is worse than a moved one.

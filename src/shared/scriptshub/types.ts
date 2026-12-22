@@ -154,6 +154,11 @@ export interface ScriptListResponse {
   offset: number
 }
 
+export interface ScriptFolderReorderInput {
+  parentId: string | null
+  ids: string[]
+}
+
 export interface ScriptFolderInput {
   id?: string
   name: string

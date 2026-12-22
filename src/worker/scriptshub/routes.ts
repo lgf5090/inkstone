@@ -18,6 +18,7 @@ import {
   exportQuerySchema,
   folderCreateSchema,
   folderPatchSchema,
+  folderReorderSchema,
   publicationCreateSchema,
   publicationPatchSchema,
   revisionPatchSchema,
@@ -92,6 +93,12 @@ scriptshubRoutes.post('/folders', async (c) => {
   const input = await body(c, folderCreateSchema, JSON_BODY_LIMITS.small)
   const folder = await store(c).createFolder(input)
   return c.json(folder, 201)
+})
+
+scriptshubRoutes.post('/folders/reorder', async (c) => {
+  const input = await body(c, folderReorderSchema, JSON_BODY_LIMITS.small)
+  await store(c).reorderFolders(input.parentId ?? null, input.ids)
+  return c.json({ ok: true })
 })
 
 scriptshubRoutes.patch('/folders/:id', async (c) => {

@@ -118,6 +118,8 @@ export const scriptshubApi = {
 
   deleteFolder: (id: string) =>
     request<{ ok: true }>(`/api/scriptshub/folders/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  reorderFolders: (parentId: string | null, ids: readonly string[]) =>
+    request<{ ok: true }>('/api/scriptshub/folders/reorder', { method: 'POST', body: { parentId, ids } }),
 
   createTag: (input: ScriptTagInput) =>
     request<ScriptTag>('/api/scriptshub/tags', { method: 'POST', body: input }),

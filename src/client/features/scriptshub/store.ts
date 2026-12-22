@@ -394,10 +394,9 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
         : null,
     }))
     try {
-      // Sequential inserts: each call shifts the rows after its slot, so sending them at once would
-      // race for the same positions. A handful of siblings costs a handful of writes.
-      for (const [index, id] of orderedIds.entries()) await scriptshubApi.updateFolder(id, { position: index })
-      await Promise.all([get().refreshOverview(), get().loadList()])
+      const parentId = snapshot?.folders.find((folder) => folder.id === orderedIds[0])?.parentId ?? null
+      await scriptshubApi.reorderFolders(parentId, orderedIds)
+      await get().refreshOverview()
     } catch (error) {
       set({ overview: snapshot })
       throw error

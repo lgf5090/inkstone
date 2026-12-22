@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     createFolder: vi.fn(),
     updateFolder: vi.fn(),
     deleteFolder: vi.fn(),
+    reorderFolders: vi.fn(),
     listTags: vi.fn(),
     createTag: vi.fn(),
     updateTag: vi.fn(),
@@ -62,6 +63,7 @@ vi.mock('../src/worker/scriptshub/store', () => ({
     createFolder = mocks.methods.createFolder
     updateFolder = mocks.methods.updateFolder
     deleteFolder = mocks.methods.deleteFolder
+    reorderFolders = mocks.methods.reorderFolders
     listTags = mocks.methods.listTags
     createTag = mocks.methods.createTag
     updateTag = mocks.methods.updateTag
@@ -140,6 +142,7 @@ beforeEach(() => {
   mocks.methods.publicationsForSnippet.mockResolvedValue([])
   mocks.methods.publicationsForSnippets.mockResolvedValue([])
   mocks.methods.snippetState.mockResolvedValue({ rev: 1, row_version: 0, deleted_at: null, content_safe: 1, history_safe: 1 })
+  mocks.methods.reorderFolders.mockResolvedValue(undefined)
 })
 
 describe('ScriptsHub authenticated request validation', () => {
@@ -154,6 +157,8 @@ describe('ScriptsHub authenticated request validation', () => {
     { name: 'folder icon type', path: '/folders', init: json('POST', { name: 'Ops', icon: {} }), storeMethod: 'createFolder' },
     { name: 'folder colour type', path: '/folders', init: json('POST', { name: 'Ops', color: 1 }), storeMethod: 'createFolder' },
     { name: 'folder patch position', path: `/folders/${ID}`, init: json('PATCH', { position: 1.5 }), storeMethod: 'updateFolder' },
+    { name: 'folder reorder duplicate ids', path: '/folders/reorder', init: json('POST', { parentId: null, ids: [ID, ID] }), storeMethod: 'reorderFolders' },
+    { name: 'folder reorder id entry', path: '/folders/reorder', init: json('POST', { parentId: null, ids: ['bad'] }), storeMethod: 'reorderFolders' },
     { name: 'unknown folder field', path: '/folders', init: json('POST', { name: 'Ops', unexpected: true }), storeMethod: 'createFolder' },
     { name: 'tag name type', path: '/tags', init: json('POST', { name: null }), storeMethod: 'createTag' },
     { name: 'tag parent type', path: '/tags', init: json('POST', { name: 'ops', parentId: {} }), storeMethod: 'createTag' },
@@ -276,6 +281,13 @@ describe('ScriptsHub valid request compatibility', () => {
     expect(response.status).toBe(201)
     expect(await response.json()).toEqual(folder)
     expect(mocks.methods.createFolder).toHaveBeenCalledWith({ name: 'Ops', parentId: null, color: '#112233' })
+  })
+
+  it('reorders folder siblings in one request', async () => {
+    const response = await post('/folders/reorder', { parentId: null, ids: [ID] })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true })
+    expect(mocks.methods.reorderFolders).toHaveBeenCalledWith(null, [ID])
   })
 
   it('keeps snippet list defaults and numeric pagination', async () => {

@@ -33,6 +33,14 @@ export const folderPatchSchema = z.object({
   position: z.number().int().nonnegative().optional(),
 }).strict().partial()
 
+export const folderReorderSchema = z.object({
+  parentId: nullableIdSchema,
+  ids: z.array(scriptshubIdSchema).max(MAX_BATCH_IDS),
+}).strict().refine((value) => new Set(value.ids).size === value.ids.length, {
+  message: 'Folder ids must be unique',
+  path: ['ids'],
+})
+
 export const tagCreateSchema = z.object({
   id: scriptshubIdSchema.optional(),
   name: z.string(),
