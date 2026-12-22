@@ -1,44 +1,19 @@
-import {
-  MEMO_ATTACHMENT_MAX_BYTES,
-  MEMO_ATTACHMENT_SCOPES,
-  type MemoAttachmentScope,
-} from '@shared/memos/constants'
-import type {
-  MemoApiErrorCode,
-  MemoAttachment,
-  MemoMediaMetadata,
-  MemoMotion,
-  MemoMotionRole,
-  MemoState,
-  MemoVisibility,
-} from '@shared/memos/types'
+import { MEMO_ATTACHMENT_MAX_BYTES, MEMO_ATTACHMENT_SCOPES, type MemoAttachmentScope } from '@shared/memos/constants'
+import type { MemoApiErrorCode, MemoMotion } from '@shared/memos/types'
 import type { Env } from '../env'
-import {
-  attachmentCleanupTarget,
-  attachmentQuotaBytesForEnv,
-  deleteAttachmentObjects,
-  drainAttachmentCleanup,
-  memoAttachmentObjectKey,
-  memoThumbnailObjectKey,
-  putAttachmentObject,
-  sanitizeAttachmentFilename,
-  selectAttachmentStorage,
-  withAttachmentQuotaLease,
-  type AttachmentObjectStorage,
-} from '../attachments'
+import { attachmentCleanupTarget, attachmentQuotaBytesForEnv, deleteAttachmentObjects, drainAttachmentCleanup, memoAttachmentObjectKey, memoThumbnailObjectKey, putAttachmentObject, sanitizeAttachmentFilename, selectAttachmentStorage, withAttachmentQuotaLease, type AttachmentObjectStorage } from '../attachments'
 import { sha256Hex } from '../lib/encoding'
 import { ApiError } from '../lib/errors'
-import {
-  hasReasonableImageDimensions,
-  isInlineSafe,
-  readImageSize,
-} from '../lib/image'
+import { hasReasonableImageDimensions, isInlineSafe, readImageSize } from '../lib/image'
 import { parseMemoMediaMetadata, safeMemoMime } from './media'
 import {
   MEMO_AUDIO_ATTACHMENT_SQL,
   MEMO_DOCUMENT_ATTACHMENT_SQL,
   MEMO_MEDIA_ATTACHMENT_SQL,
 } from './attachment-classification'
+import { ATTACHMENT_COLUMNS, ATTACHMENT_LIST_COLUMNS, MEMO_FILE_COLUMNS, MEMO_FILE_JOINS } from './memo-attachment-types'
+import type { MemoAttachmentListRow, MemoAttachmentRow, MemoAttachmentSummaryRow, MemoAttachmentListOptions, MemoAttachmentListPage, MemoAttachmentFileRow, MemoAttachmentView, MemoAttachmentDeleteResult, SaveMemoAttachmentInput } from './memo-attachment-types'
+export type { MemoAttachmentRow, MemoAttachmentListRow, MemoAttachmentFileRow, MemoAttachmentMemoSummary, MemoAttachmentView, MemoThumbnailInput, SaveMemoAttachmentInput, MemoAttachmentDeleteResult, MemoAttachmentCursor, MemoAttachmentListOptions, MemoAttachmentListPage, MemoAttachmentListSummary } from './memo-attachment-types'
 
 export const MEMO_FILE_URL_PREFIX = '/api/memos/files/'
 
@@ -66,128 +41,6 @@ export class MemoAttachmentError extends Error {
     this.name = 'MemoAttachmentError'
   }
 }
-
-export interface MemoAttachmentRow {
-  id: string
-  user_id: string
-  memo_id: string | null
-  filename: string
-  mime: string
-  size: number
-  storage: AttachmentObjectStorage
-  storage_key: string
-  width: number | null
-  height: number | null
-  thumbnail_key: string | null
-  media_metadata: string | null
-  motion_group_id: string | null
-  motion_role: string | null
-  position: number
-  created_at: number
-  updated_at: number
-}
-
-export interface MemoAttachmentListRow extends MemoAttachmentRow {
-  memo_title: string | null
-  memo_snippet: string | null
-}
-
-export interface MemoAttachmentFileRow extends MemoAttachmentRow {
-  memo_visibility: MemoVisibility | null
-  memo_state: MemoState | null
-  memo_encrypted: number | null
-  memo_parent_encrypted: number | null
-  memo_deleted: number | null
-  memo_parent_deleted: number | null
-}
-
-export interface MemoAttachmentMemoSummary {
-  id: string
-  title: string
-  snippet: string
-}
-
-export interface MemoAttachmentView extends MemoAttachment {
-  memoId: string | null
-  memo: MemoAttachmentMemoSummary | null
-}
-
-export interface MemoThumbnailInput {
-  filename: string
-  reportedMime: string
-  bytes: Uint8Array
-}
-
-export interface SaveMemoAttachmentInput {
-  id: string
-  userId: string
-  memoId: string | null
-  filename: string
-  reportedMime: string
-  bytes: Uint8Array
-  thumbnail: MemoThumbnailInput | null
-  mediaMetadata: MemoMediaMetadata | null
-  motionGroupId: string | null
-  motionRole: MemoMotionRole | null
-  createdAt: number
-}
-
-export interface MemoAttachmentDeleteResult {
-  deleted: number
-  freedBytes: number
-}
-
-export interface MemoAttachmentCursor {
-  createdAt: number
-  id: string
-}
-
-export interface MemoAttachmentListOptions {
-  scope: MemoAttachmentScope
-  spaceId: string | null
-  memoId: string | null
-  cursor: MemoAttachmentCursor | null
-  limit: number
-}
-
-export interface MemoAttachmentListPage {
-  rows: MemoAttachmentListRow[]
-  nextCursor: MemoAttachmentCursor | null
-  summary: MemoAttachmentListSummary
-}
-
-export interface MemoAttachmentListSummary {
-  totalBytes: number
-  unusedBytes: number
-  counts: Record<MemoAttachmentScope, number>
-}
-
-interface MemoAttachmentSummaryRow {
-  totalBytes: number
-  unusedBytes: number
-  allCount: number
-  mediaCount: number
-  audioCount: number
-  documentsCount: number
-  unusedCount: number
-}
-
-const ATTACHMENT_COLUMNS = `a.id, a.user_id, a.memo_id, a.filename, a.mime, a.size, a.storage,
-  a.storage_key, a.width, a.height, a.thumbnail_key, a.media_metadata, a.motion_group_id,
-  a.motion_role, a.position, a.created_at, a.updated_at`
-
-const ATTACHMENT_LIST_COLUMNS = `${ATTACHMENT_COLUMNS}, m.title AS memo_title,
-  m.snippet AS memo_snippet`
-
-const MEMO_FILE_COLUMNS = `${ATTACHMENT_COLUMNS}, m.encrypted AS memo_encrypted,
-  parent_memo.encrypted AS memo_parent_encrypted,
-  (m.deleted_at IS NOT NULL) AS memo_deleted,
-  (parent_memo.deleted_at IS NOT NULL) AS memo_parent_deleted,
-  COALESCE(parent_memo.visibility, m.visibility) AS memo_visibility,
-  COALESCE(parent_memo.state, m.state) AS memo_state`
-
-const MEMO_FILE_JOINS = `LEFT JOIN memos_items m ON m.id = a.memo_id AND m.user_id = a.user_id
-  LEFT JOIN memos_items parent_memo ON parent_memo.id = m.parent_id AND parent_memo.user_id = a.user_id`
 
 export async function saveMemoAttachment(
   env: Env,
