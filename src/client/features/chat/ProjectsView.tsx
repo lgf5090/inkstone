@@ -12,7 +12,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Check, FileText, FolderOpen, ListChecks, MessageSquare, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react'
-import { ASSISTANT_TOOL_SPECS, MAX_PROJECT_NOTES, type AssistantConversation, type AssistantCustomParam, type Project, type ProjectMcpMode } from '@shared/assistant'
+import { ASSISTANT_TOOL_SPECS, MAX_PROJECT_NOTES, type AssistantConversation, type Project, type ProjectMcpMode } from '@shared/assistant'
 import type { MessageKey } from '../../lib/i18n'
 import { NotePicker } from './ComposerControls'
 import { AssistantIcon } from './AssistantIcon'
@@ -26,6 +26,8 @@ import { useUi } from '../../store/ui'
 import { t } from '../../lib/i18n'
 import { useAssistant } from './assistant-store'
 import { ProjectEditorView } from './ProjectEditorView'
+import type { Draft } from './project-draft'
+export type { Draft } from './project-draft'
 
 const MAX_INSTRUCTIONS = 4000
 
@@ -40,40 +42,6 @@ const TAB_LABELS: Record<EditorTab, MessageKey> = {
   builtin: 'assistant.projects.tab_builtin',
   knowledge: 'assistant.projects.tab_knowledge',
   mcp: 'assistant.projects.tab_mcp',
-}
-
-export interface Draft {
-  id: string | null
-  name: string
-  description: string
-  icon: string
-  instructions: string
-  group: string
-  noteScope: string[]
-  excludeScope: string[]
-  noteIds: string[]
-  modelId: string | null
-  tools: string[]
-  toolsLimited: boolean
-  toolOverrides: Record<string, string>
-  skillIds: string[]
-  temperature: number | null
-  topP: number | null
-  maxOutputTokens: number | null
-  stream: boolean
-  maxToolRounds: number | null
-  keepRecentMessages: number | null
-  contextCustom: boolean
-  autoCompactMode: Project['autoCompactMode']
-  autoCompactTokens: number
-  autoCompactRatio: number
-  customParams: AssistantCustomParam[]
-  mcpMode: ProjectMcpMode
-  mcpServerIds: string[]
-  knowledgeBaseIds: string[]
-  focusSync: boolean
-  timeAware: boolean
-  readProjectInstructions: boolean
 }
 
 const EMPTY: Draft = {

@@ -12,7 +12,7 @@ import { Menu, Modal, type MenuItem } from '../../components/overlay'
 import { t } from '../../lib/i18n'
 import { useAssistant } from './assistant-store'
 import { modelOptionLabel } from './assistant-settings-shared'
-import type { Draft } from './ProjectsView'
+import type { Draft } from './project-draft'
 
 import type { Dispatch, SetStateAction, RefObject, JSX } from 'react'
 import type { AssistantModel } from '@shared/assistant-models'
