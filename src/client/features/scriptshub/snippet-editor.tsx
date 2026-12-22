@@ -38,7 +38,9 @@ import { scriptshubApi, assetUrl } from './api'
 import type { ScriptAsset } from '@shared/scriptshub/types'
 
 import { clearStoredDraft, confirmScriptsHubDraftDiscard, draftFromDetail, fileNameFor, lineCount, localFileKey, readStoredDraft, type Draft, type DraftFile } from './snippet-editor-draft'
+export { clearStoredDraft, confirmScriptsHubDraftDiscard }
 import { FileDialog } from './SnippetEditorFeedback'
+export { EditorError, EditorLoading, EditorPlaceholder } from './SnippetEditorFeedback'
 import { useSnippetDraftSync } from './use-snippet-draft-sync'
 import { useSnippetAssets } from './use-snippet-assets'
 import { useSnippetSaveShortcut } from './use-snippet-save-shortcut'
