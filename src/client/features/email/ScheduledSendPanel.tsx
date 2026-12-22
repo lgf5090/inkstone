@@ -1,16 +1,20 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Clock, Send, X } from 'lucide-react'
 import type { EmailScheduledSend } from '@shared/email/model'
 import { Button, IconButton } from '../../components/primitives'
 import { Field } from '../../components/form'
 import { DatePicker } from '../../components/date-picker'
 import { Modal, confirm } from '../../components/overlay'
+import { navigateToAddress, navigateToPath } from '../../lib/app-history'
 import { t } from '../../lib/i18n'
 import { fullTime } from '../../lib/time'
 import { useUi } from '../../store/ui'
+import { emailFolderPath } from './email-address'
 import { useEmailStore } from './store'
 
-const SCHEDULE_HISTORY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
+const SCHEDULE_HISTORY_RETENTION_DAYS = 30
+const SCHEDULE_HISTORY_RETENTION_MS = SCHEDULE_HISTORY_RETENTION_DAYS * DAY_MS
 
 function localDateTimeValue(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, '0')
@@ -37,6 +41,18 @@ export function ScheduledSendPanel({ open, accountId, onClose }: {
   const [rescheduleDate, setRescheduleDate] = useState('')
   const [historyCursors, setHistoryCursors] = useState<Array<string | null>>([null])
   const [historyPageIndex, setHistoryPageIndex] = useState(0)
+  const activeTitleId = useId()
+  const historyTitleId = useId()
+
+  const composeNew = (): void => {
+    onClose()
+    navigateToAddress(emailFolderPath(accountId, 'inbox'), 'compose=new')
+  }
+
+  const viewSent = (): void => {
+    onClose()
+    navigateToPath(emailFolderPath(accountId, 'sent'))
+  }
 
   useEffect(() => {
     if (!open) return
@@ -170,7 +186,10 @@ export function ScheduledSendPanel({ open, accountId, onClose }: {
         )}
       >
         <div className="space-y-4">
-          <section className="space-y-2" aria-label={t('email.compose.schedule_send')}>
+          <section className="space-y-2" aria-labelledby={activeTitleId}>
+            <h3 id={activeTitleId} className="m-0 text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
+              {t('email.schedule.active_title')}
+            </h3>
             {scheduledActiveStatus === 'loading' && <p className="text-sm text-[var(--text-tertiary)]">{t('common.loading')}</p>}
             {scheduledActiveError && (
               <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-sm)] bg-[var(--danger-soft)] px-2.5 py-1.5 text-[length:var(--text-12)] text-[var(--danger)]">
@@ -179,11 +198,24 @@ export function ScheduledSendPanel({ open, accountId, onClose }: {
               </div>
             )}
             {scheduledActiveStatus === 'ready' && scheduledActive.length === 0 && (
-              <p className="text-sm text-[var(--text-tertiary)]">{t('email.list.empty.search')}</p>
+              <div className="rounded-[var(--r-md)] border border-dashed border-[var(--border-subtle)] px-3 py-4 text-center">
+                <p className="m-0 text-[length:var(--text-13)] font-medium text-[var(--text-secondary)]">
+                  {t('email.schedule.empty_active')}
+                </p>
+                <p className="m-0 mt-1 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+                  {t('email.schedule.empty_active_hint')}
+                </p>
+                <Button size="sm" variant="ghost" className="mt-2" onClick={composeNew}>
+                  {t('email.compose.title_new')}
+                </Button>
+              </div>
             )}
             {scheduledActive.length > 0 && <ul className="space-y-2">{scheduledActive.map(jobRow)}</ul>}
           </section>
-          <div className="space-y-2">
+          <section className="space-y-2" aria-labelledby={historyTitleId}>
+            <h3 id={historyTitleId} className="m-0 text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
+              {t('email.schedule.history_title')}
+            </h3>
             {scheduledHistoryStatus === 'loading' && <p className="text-sm text-[var(--text-tertiary)]">{t('common.loading')}</p>}
             {scheduledHistoryError && (
               <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-sm)] bg-[var(--danger-soft)] px-2.5 py-1.5 text-[length:var(--text-12)] text-[var(--danger)]">
@@ -192,7 +224,17 @@ export function ScheduledSendPanel({ open, accountId, onClose }: {
               </div>
             )}
             {scheduledHistoryStatus === 'ready' && scheduledHistory.length === 0 && (
-              <p className="text-sm text-[var(--text-tertiary)]">{t('email.list.empty.search')}</p>
+              <div className="rounded-[var(--r-md)] border border-dashed border-[var(--border-subtle)] px-3 py-4 text-center">
+                <p className="m-0 text-[length:var(--text-13)] font-medium text-[var(--text-secondary)]">
+                  {t('email.schedule.empty_history')}
+                </p>
+                <p className="m-0 mt-1 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+                  {t('email.schedule.empty_history_hint', { days: SCHEDULE_HISTORY_RETENTION_DAYS })}
+                </p>
+                <Button size="sm" variant="ghost" className="mt-2" onClick={viewSent}>
+                  {t('email.schedule.view_sent')}
+                </Button>
+              </div>
             )}
             {scheduledHistory.length > 0 && <ul className="space-y-2">{scheduledHistory.map(jobRow)}</ul>}
             {scheduledHistoryCursor && (
@@ -205,7 +247,7 @@ export function ScheduledSendPanel({ open, accountId, onClose }: {
                 </Button>
               </nav>
             )}
-          </div>
+          </section>
         </div>
       </Modal>
       <Modal

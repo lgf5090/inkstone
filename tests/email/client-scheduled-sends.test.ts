@@ -93,6 +93,25 @@ describe('the scheduled send panel', () => {
     expect(load).toHaveBeenCalledWith('a1', { history: true })
   })
 
+  it('shows dedicated empty states with compose and sent actions', () => {
+    seed({ scheduledActive: [], scheduledHistory: [], scheduledHistoryCursor: null })
+    const onClose = vi.fn()
+    view = renderElement(createElement(ScheduledSendPanel, { open: true, accountId: 'a1', onClose }))
+    expect(document.body.textContent).toContain(t('email.schedule.empty_active'))
+    expect(document.body.textContent).toContain(t('email.schedule.empty_history'))
+    expect(document.body.textContent).not.toContain(t('email.list.empty.search'))
+    expect(document.body.textContent).toContain(t('email.schedule.active_title'))
+    expect(document.body.textContent).toContain(t('email.schedule.history_title'))
+
+    act(() => textButton(t('email.compose.title_new')).click())
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(window.location.pathname).toBe('/email/accounts/a1/folders/inbox')
+    expect(window.location.search).toBe('?compose=new')
+
+    act(() => textButton(t('email.schedule.view_sent')).click())
+    expect(window.location.pathname).toBe('/email/accounts/a1/folders/sent')
+  })
+
   it('sends a queued job now, cancels it and edits its time', async () => {
     const { reschedule, cancel } = seed()
     view = renderElement(createElement(ScheduledSendPanel, { open: true, accountId: 'a1', onClose: vi.fn() }))
