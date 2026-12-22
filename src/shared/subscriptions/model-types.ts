@@ -430,6 +430,8 @@ export interface ScheduleLogEntry {
   detail: string
 }
 
+export type ScheduleLogSummary = Omit<ScheduleLogEntry, 'finishedAt' | 'timezone' | 'hour' | 'hours' | 'detail'>
+
 export interface SubscriptionOverview {
   monthly: { amount: number; trend: number; direction: 'up' | 'down' | 'flat' }
   yearly: { amount: number; monthlyAverage: number }
@@ -442,8 +444,8 @@ export interface SubscriptionOverview {
   /** The last `HEAT_WEEKS` weeks, day by day, for the grid that shows when the money actually left. */
   daily: DayExpense[]
   timezone: string
-  scheduler: ScheduleLogEntry | null
-  history: ScheduleLogEntry[]
+  scheduler: ScheduleLogSummary | null
+  history: ScheduleLogSummary[]
   /** What this month has cost against the ceiling the reader set. `limit` null means no budget. */
   budget: { limit: number | null; amount: number; over: boolean }
   /**

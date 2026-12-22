@@ -21,17 +21,20 @@ export abstract class SubscriptionsStoreItems extends SubscriptionsStoreBase {
    * for, which is what keeps a trashed subscription from renewing itself or sending reminders while
    * nobody is looking at it.
    */
-  async list(context: StoreContext, view: 'live' | 'trash' = 'live'): Promise<SubscriptionItem[]> {
+  async list(context: StoreContext, view: 'live' | 'trash' = 'live', options: { paymentTotals?: boolean } = {}): Promise<SubscriptionItem[]> {
     const now = context.now ?? Date.now()
     const shelf = view === 'trash' ? 'deleted_at IS NOT NULL' : 'deleted_at IS NULL'
     const order = view === 'trash' ? 'deleted_at DESC' : 'expiry_date'
+    const paymentsQuery: Promise<{ results: Array<{ subscription_id: string; currency: string; count: number; total: number | null }> }> = options.paymentTotals === false
+      ? Promise.resolve({ results: [] })
+      : this.db.prepare(
+        `SELECT subscription_id, currency, COUNT(*) AS count, SUM(amount) AS total
+           FROM sub_payment WHERE user_id = ?1 GROUP BY subscription_id, currency`,
+      ).bind(this.userId).all<{ subscription_id: string; currency: string; count: number; total: number | null }>()
     const [items, payments, rules] = await Promise.all([
       this.db.prepare(`SELECT ${ITEM_COLUMNS} FROM sub_item WHERE user_id = ?1 AND ${shelf} ORDER BY ${order}`)
         .bind(this.userId).all<ItemRow>(),
-      this.db.prepare(
-        `SELECT subscription_id, currency, COUNT(*) AS count, SUM(amount) AS total
-           FROM sub_payment WHERE user_id = ?1 GROUP BY subscription_id, currency`,
-      ).bind(this.userId).all<{ subscription_id: string; currency: string; count: number; total: number | null }>(),
+      paymentsQuery,
       this.db.prepare(`SELECT ${RULE_COLUMNS} FROM sub_reminder_rule WHERE user_id = ?1`)
         .bind(this.userId).all<RuleRow>(),
     ])

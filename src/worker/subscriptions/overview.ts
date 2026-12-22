@@ -34,7 +34,7 @@ import {
   type RateTable,
 } from '@shared/subscriptions/currency'
 import { isPausedAt, SOON_DAYS, TREND_MONTHS, type SubscriptionOverview, type SubscriptionSettings } from '@shared/subscriptions/model'
-import { recentScheduleLogs } from './logs'
+import { recentScheduleSummaries } from './logs'
 import { SubscriptionsStore } from './store'
 
 const RATES_KEY = 'subscriptions:rates-v2'
@@ -153,10 +153,10 @@ export async function buildOverview(
 ): Promise<SubscriptionOverview> {
   const store = new SubscriptionsStore(db, userId)
   const [items, payments, ratesToday, history] = await Promise.all([
-    store.list({ timezone: settings.timezone, paymentLimit: settings.paymentHistoryLimit, now }),
+    store.list({ timezone: settings.timezone, paymentLimit: settings.paymentHistoryLimit, now }, 'live', { paymentTotals: false }),
     store.allPayments(),
     loadRates(env, now),
-    recentScheduleLogs(db, userId, 50),
+    recentScheduleSummaries(db, userId, 8),
   ])
   // The feed is one answer for everybody; the pins are this account's, and the base is applied last.
   const cnyRates = applyRateOverrides(ratesToday.table, settings.rateOverrides)

@@ -12,7 +12,7 @@ export abstract class SubscriptionsStoreBase {
     protected readonly db: D1Database,
     readonly userId: string,
   ) {}
-  abstract list(context: StoreContext, view?: 'live' | 'trash'): Promise<SubscriptionItem[]>;
+  abstract list(context: StoreContext, view?: 'live' | 'trash', options?: { paymentTotals?: boolean }): Promise<SubscriptionItem[]>;
   abstract listExpiring(context: StoreContext, day: string, limit?: number, cursor?: string): Promise<SubscriptionExpiryPage>;
   abstract get(id: string, context: StoreContext): Promise<SubscriptionDetail | null>;
   abstract create(input: SubscriptionInput, context: StoreContext): Promise<SubscriptionDetail>;

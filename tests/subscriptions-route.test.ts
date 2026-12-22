@@ -907,6 +907,23 @@ describe('logs', () => {
       timezone: 'Asia/Shanghai', hour: '09', hours: ['08', '09'], inWindow: true, detail: 'Checked two rules',
     })
   })
+
+  it('keeps the overview scheduler history to bounded summaries without detail', async () => {
+    const now = Date.now()
+    const insert = sqlite.prepare(`INSERT INTO sub_schedule_log
+      (user_id, id, started_at, finished_at, timezone, hour, hours, in_window, checked_count, matched_count,
+       deduped_count, sent_count, renewed_count, status, reason, detail)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    for (let index = 0; index < 10; index += 1) {
+      insert.run(ALICE, `schedule-${index}`, now - index * 60_000, now, 'Asia/Shanghai', '09', '[]', 1, 3, 1, 0, 1, 0, 'ok', `${index}:${'r'.repeat(499)}`, 'd'.repeat(4000))
+    }
+    const bundle = await json<any>(await send('GET', '/'))
+    expect(bundle.overview.history).toHaveLength(8)
+    expect(bundle.overview.scheduler).toEqual(expect.objectContaining({ id: 'schedule-0', sentCount: 1, inWindow: true }))
+    expect(bundle.overview.history[0].detail).toBeUndefined()
+    expect(bundle.overview.history[0].timezone).toBeUndefined()
+    expect(bundle.overview.history[0].reason).toHaveLength(160)
+  })
 })
 
 describe('the label registry', () => {

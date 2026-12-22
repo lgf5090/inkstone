@@ -16,6 +16,7 @@ import {
   type NotifyLogEntry,
   type NotifyLogFilter,
   type ScheduleLogEntry,
+  type ScheduleLogSummary,
 } from '@shared/subscriptions/model'
 import { newId } from '../lib/id'
 
@@ -210,6 +211,28 @@ export async function recentScheduleLogs(db: D1Database, userId: string, limit =
        FROM sub_schedule_log WHERE user_id = ?1 ORDER BY started_at DESC LIMIT ${capped}`,
   ).bind(userId).all<ScheduleLogRow>()
   return results.map(toScheduleLog)
+}
+
+export async function recentScheduleSummaries(db: D1Database, userId: string, limit = 8): Promise<ScheduleLogSummary[]> {
+  const requested = Number(limit)
+  const capped = Number.isFinite(requested) ? Math.min(50, Math.max(1, Math.trunc(requested))) : 8
+  const { results } = await db.prepare(
+    `SELECT id, started_at, in_window, checked_count, matched_count, deduped_count, sent_count,
+            renewed_count, status, reason
+       FROM sub_schedule_log WHERE user_id = ?1 ORDER BY started_at DESC LIMIT ${capped}`,
+  ).bind(userId).all<Pick<ScheduleLogRow, 'id' | 'started_at' | 'in_window' | 'checked_count' | 'matched_count' | 'deduped_count' | 'sent_count' | 'renewed_count' | 'status' | 'reason'>>()
+  return results.map((row) => ({
+    id: row.id,
+    startedAt: new Date(row.started_at).toISOString(),
+    inWindow: row.in_window === 1,
+    checkedCount: row.checked_count,
+    matchedCount: row.matched_count,
+    dedupedCount: row.deduped_count,
+    sentCount: row.sent_count,
+    renewedCount: row.renewed_count,
+    status: row.status === 'error' ? 'error' : row.status === 'skipped' ? 'skipped' : 'ok',
+    reason: row.reason.slice(0, 160),
+  }))
 }
 
 function toScheduleLog(row: ScheduleLogRow): ScheduleLogEntry {
