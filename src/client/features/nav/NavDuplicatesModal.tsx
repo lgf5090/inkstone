@@ -88,10 +88,10 @@ export function NavDuplicatesModal({ open, onClose }: { open: boolean; onClose: 
           <section key={group.key} className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
             <div className="mb-2 flex items-start gap-2">
               <Copy size={14} className="mt-0.5 shrink-0 text-[var(--text-tertiary)]" />
-              <p className="min-w-0 flex-1 break-all font-mono text-[length:var(--text-11.5)] text-[var(--text-secondary)]">{group.key}</p>
+              <p className="min-w-0 flex-1 break-all font-mono text-[length:var(--text-11-5)] text-[var(--text-secondary)]">{group.key}</p>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-              <label className="min-w-0 flex-1 text-[length:var(--text-11.5)] text-[var(--text-secondary)]">
+              <label className="min-w-0 flex-1 text-[length:var(--text-11-5)] text-[var(--text-secondary)]">
                 {t('nav.duplicates.keeper')}
                 <Select value={keepers[group.key] ?? group.links[0]!.id} onChange={(event) => setKeepers((current) => ({ ...current, [group.key]: event.target.value }))} className="mt-1 w-full">
                   {group.links.map((link) => <option key={link.id} value={link.id}>{link.title} · {categoryNames.get(link.categoryId) ?? t('nav.uncategorized')}</option>)}

@@ -91,7 +91,7 @@ export function NavTrashModal({ open, onClose }: { open: boolean; onClose: () =>
               <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                 <div className="min-w-0">
                   <p className="truncate text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{entry.link.title}</p>
-                  <p className="truncate text-[length:var(--text-11.5)] text-[var(--text-tertiary)]">{entry.link.url}</p>
+                  <p className="truncate text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{entry.link.url}</p>
                   <p className="mt-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{relativeTime(entry.deletedAt)}</p>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-1">
@@ -100,7 +100,7 @@ export function NavTrashModal({ open, onClose }: { open: boolean; onClose: () =>
                 </div>
               </div>
               {!categoryExists && categories.length > 0 && (
-                <label className="mt-2 block text-[length:var(--text-11.5)] text-[var(--text-secondary)]">
+                <label className="mt-2 block text-[length:var(--text-11-5)] text-[var(--text-secondary)]">
                   {t('nav.trash.fallback')}
                   <Select value={fallbacks[entry.link.id] ?? categories[0]!.id} onChange={(event) => setFallbacks((current) => ({ ...current, [entry.link.id]: event.target.value }))} className="mt-1 w-full">
                     {categories.map((category) => <option key={category.id} value={category.id}>{categoryDisplayName(category.name, category.kind)}</option>)}

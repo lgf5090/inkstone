@@ -126,7 +126,7 @@ export function NavArchiveModal({ link, onClose }: { link: NavLink | null; onClo
                 {archive.highlights.map((highlight) => (
                   <div key={highlight.id} className="rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2">
                     <p className="text-[length:var(--text-12)] text-[var(--text-secondary)]">“{highlight.quote}”</p>
-                    {highlight.note && <p className="mt-1 text-[length:var(--text-11.5)] text-[var(--text-tertiary)]">{highlight.note}</p>}
+                    {highlight.note && <p className="mt-1 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{highlight.note}</p>}
                     <IconButton label={t('nav.delete')} size="sm" onClick={() => void removeHighlight(highlight.id)}><Trash2 size={13} /></IconButton>
                   </div>
                 ))}

@@ -405,12 +405,12 @@ export function NavAppView({
         </div>
       </header>
       {(error === 'offline' || error === 'offline_queue') && (
-        <p role="status" className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--warning-soft)] px-3 py-1.5 text-center text-[length:var(--text-11.5)] text-[var(--warning)]">
+        <p role="status" className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--warning-soft)] px-3 py-1.5 text-center text-[length:var(--text-11-5)] text-[var(--warning)]">
           {t(error === 'offline' ? 'nav.offline.active' : 'nav.offline.queued')}
         </p>
       )}
       {loadMoreError && (
-        <div role="alert" className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-11.5)] text-[var(--danger)]">
+        <div role="alert" className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-11-5)] text-[var(--danger)]">
           <span>{t('nav.load_more_failed')}</span>
           <Button size="sm" variant="ghost" onClick={() => void loadMore()}>{t('nav.retry')}</Button>
         </div>
