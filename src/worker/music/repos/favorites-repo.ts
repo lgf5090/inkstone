@@ -4,7 +4,7 @@
  * Each function takes the owning `MusicStore` as its first argument; the facade methods in
  * `store.ts` delegate here so database access stays scoped to the store's `user_id`.
  */
-import type { MusicStore } from '../store'
+import type { MusicStoreContract as MusicStore } from '../store-contract'
 import type { MusicFavorite, MusicFavoriteTrack } from '@shared/music/model'
 import type { MusicPage } from '@shared/music/api'
 import { TRACK_COLUMNS_T, normalizeMusicPage, normalizeMusicLimit, musicPageOffset, pageOf, toTrack, toFavorite } from '../store-shared'

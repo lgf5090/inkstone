@@ -17,6 +17,7 @@ import { MAX_BATCH_STATEMENTS } from '../db/writes'
 import { newId } from '../lib/id'
 import { MUSIC_HISTORY_LIMIT, MUSIC_RECENT_LIMIT, TRACK_COLUMNS, parseStoredObject } from './store-shared'
 import type { MusicListOptions, MusicTrackInput, MusicPlaylistInput, MusicPlaylistPatch, MusicHistoryInput, MusicRecentInput, MusicAccountInput, MusicLyricInput, MusicAiLyricInput, MusicMountInput, MusicMountPatch, MusicSourceOverrideInput, MusicSubscriptionInput, MusicSubscriptionPatch, MusicObjectInput, MusicCleanupEntry, MusicQuota, MusicObjectSummary, MusicTrackDeleteResult, MusicPlaylistItemEntry, MusicHistoryEntryWithTrack, TrackRow, PlaylistRow, PlaylistItemRow, AccountRow, MountRow, SourceOverrideRow } from './store-shared'
+import type { MusicStoreContract } from './store-contract'
 import * as tracksRepo from './repos/tracks-repo'
 import * as playlistsRepo from './repos/playlists-repo'
 import * as favoritesRepo from './repos/favorites-repo'
@@ -30,7 +31,7 @@ import * as objectsRepo from './repos/objects-repo'
 
 export * from './store-shared'
 
-export class MusicStore {
+export class MusicStore implements MusicStoreContract {
   constructor(
     readonly db: D1Database,
     readonly userId: string,
