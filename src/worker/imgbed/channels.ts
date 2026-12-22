@@ -340,7 +340,8 @@ export async function availableChannelsForUpload(env: Env, db: D1Database): Prom
   const usage = await cachedChannelUsage(db)
   return channels.filter((channel) => {
     if (!channel.quota.enabled || !channel.quota.limitGB) return true
-    const used = usage.find((row) => row.channelName === channel.name || row.channel === canonicalChannelType(channel.type))
+    const used = usage.find((row) => row.channelId === channel.id
+      || (!row.channelId && row.channelName === channel.name && row.channel === canonicalChannelType(channel.type)))
     const usedGB = (used?.usedMB ?? 0) / 1024
     return (usedGB / channel.quota.limitGB) * 100 < channel.quota.threshold
   })

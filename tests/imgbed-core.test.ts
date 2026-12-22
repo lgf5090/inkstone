@@ -257,7 +257,7 @@ describe('imgbed flags, tag scope and sidebar', () => {
     const sidebar = await getSidebarData(db, { timezoneOffset: 0, days: 30 })
     expect(sidebar.counts).toMatchObject({ all: 3, favorite: 1, pinned: 1, images: 3, videos: 0, audios: 0, other: 0 })
     expect(sidebar.tags).toEqual([{ tag: '工作/会议', count: 1 }, { tag: '报告', count: 1 }])
-    expect(sidebar.channels).toEqual([{ channel: 'CloudflareR2', channelName: 'R2', count: 3 }])
+    expect(sidebar.channels).toEqual([{ channel: 'CloudflareR2', channelName: 'R2', channelId: 'env_cfr2_00000000000000000000', count: 3 }])
   })
 })
 

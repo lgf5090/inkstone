@@ -108,7 +108,7 @@ export interface ImgbedStatsResponse {
 
 export interface ImgbedSidebarResponse {
   counts: { all: number; favorite: number; pinned: number; images: number; videos: number; audios: number; other: number }
-  channels: { channel: string; channelName: string; count: number }[]
+  channels: { channel: string; channelName: string; channelId: string; count: number }[]
   tags: { tag: string; count: number }[]
   activity: { date: string; count: number }[]
 }
