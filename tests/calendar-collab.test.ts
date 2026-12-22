@@ -272,6 +272,50 @@ describe('account sharing', () => {
     expect(answer.status).toBe(403)
   })
 
+  it('answers shared writes with only the shared calendars visible to the guest', async () => {
+    const calendar = await defaultCalendar()
+    const privateCal = await json<{ calendar: CalendarDto }>(await call('POST', '/api/calendar/calendars', { name: 'Private' }))
+    await invite(calendar.id, 'bob', 'writer')
+    const created = await json<{ event: CalendarEventDto }>(await call('POST', '/api/calendar/events', eventBody(calendar.id, {
+      title: 'Shared with a private sibling',
+    })))
+    const widened = await json<{ event: CalendarEventDto }>(await call('PATCH', `/api/calendar/events/${created.event.id}`, {
+      rev: created.event.rev,
+      calendarIds: [calendar.id, privateCal.calendar.id],
+    }))
+
+    user = BOB
+    await accept(ALICE, calendar.id)
+    const sharedEventId = sharedCalendarId(ALICE, created.event.id)
+    const seen = await json<{ event: CalendarEventDto }>(await call('GET', `/api/calendar/events/${encodeURIComponent(sharedEventId)}`))
+    expect(seen.event.calendarIds).toEqual([sharedCalendarId(ALICE, calendar.id)])
+    const refused = await call('PATCH', `/api/calendar/events/${encodeURIComponent(sharedEventId)}`, {
+      rev: widened.event.rev,
+      title: 'Guest cannot widen',
+    })
+    expect(refused.status).toBe(403)
+
+    const own = await json<{ event: CalendarEventDto }>(await call('POST', '/api/calendar/events', eventBody(sharedCalendarId(ALICE, calendar.id), {
+      title: 'Guest event',
+    })))
+    const patched = await json<{ event: CalendarEventDto }>(await call('PATCH', `/api/calendar/events/${encodeURIComponent(own.event.id)}`, {
+      rev: own.event.rev,
+      title: 'Guest event edited',
+    }))
+    expect(patched.event.calendarIds).toEqual([sharedCalendarId(ALICE, calendar.id)])
+    expect(patched.event.calendarId).toBe(sharedCalendarId(ALICE, calendar.id))
+    const reminders = await json<{ event: CalendarEventDto }>(await call('PUT', `/api/calendar/events/${encodeURIComponent(own.event.id)}/reminders`, {
+      minutes: [10],
+      rev: patched.event.rev,
+    }))
+    expect(reminders.event.calendarIds).toEqual([sharedCalendarId(ALICE, calendar.id)])
+    const attendees = await json<{ event: CalendarEventDto }>(await call('PUT', `/api/calendar/events/${encodeURIComponent(own.event.id)}/attendees`, {
+      attendees: [{ email: 'guest@example.com', name: 'Guest', status: 'accepted' }],
+      rev: reminders.event.rev,
+    }))
+    expect(attendees.event.calendarIds).toEqual([sharedCalendarId(ALICE, calendar.id)])
+  })
+
   it('refuses a writer moving a shared event into an owner-only calendar', async () => {
     const calendar = await defaultCalendar()
     const privateCal = await json<{ calendar: CalendarDto }>(await call('POST', '/api/calendar/calendars', { name: 'Private' }))
