@@ -1,7 +1,7 @@
 import { PenLine, Trash2 } from 'lucide-react'
 import type { EmailFolder, EmailSummary, EmailTag } from '@shared/email/model'
 import { EMAIL_PAGE_SIZE } from '@shared/email/model'
-import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useId, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Tooltip } from '../../components/overlay'
 import { Segmented } from '../../components/form'
@@ -125,6 +125,8 @@ export function MessageList({
       : listEmptyText(folderId ?? 'inbox', false)
   const listRef = useRef<HTMLUListElement>(null)
   const lastFocusedIndex = useRef<number | null>(null)
+  const readFilterLabelId = useId()
+  const focusFilterLabelId = useId()
 
   const listKey = `${searchMode ? `search:${query}` : `folder:${folderId ?? ''}`}:${page}`
   useEffect(() => {
@@ -218,30 +220,40 @@ export function MessageList({
       {(!searchMode || showFocusFilter) && (
       <div className="flex h-auto min-h-9 shrink-0 flex-wrap items-center gap-x-1 gap-y-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 pb-1.5 no-scrollbar">
         {!searchMode && (
-          <Segmented
-            size="sm"
-            value={readFilter}
-            onChange={onReadFilterChange}
-            label={t('email.filter.read_state')}
-            options={[
-              { value: 'all', label: t('email.filter.all') },
-              { value: 'unread', label: t('email.filter.unread') },
-              { value: 'read', label: t('email.filter.read') },
-            ]}
-          />
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span id={readFilterLabelId} className="whitespace-nowrap text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+              {t('email.filter.read_state')}
+            </span>
+            <Segmented
+              size="sm"
+              value={readFilter}
+              onChange={onReadFilterChange}
+              aria-labelledby={readFilterLabelId}
+              options={[
+                { value: 'all', label: t('email.filter.all') },
+                { value: 'unread', label: t('email.filter.unread') },
+                { value: 'read', label: t('email.filter.read') },
+              ]}
+            />
+          </div>
         )}
         {showFocusFilter && (
-          <Segmented
-            size="sm"
-            value={focusFilter}
-            onChange={onFocusFilterChange}
-            label={t('email.focus.filter')}
-            options={[
-              { value: 'all', label: t('email.focus.all') },
-              { value: 'focused', label: t('email.focus.focused') },
-              { value: 'other', label: t('email.focus.other') },
-            ]}
-          />
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span id={focusFilterLabelId} className="whitespace-nowrap text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+              {t('email.focus.filter')}
+            </span>
+            <Segmented
+              size="sm"
+              value={focusFilter}
+              onChange={onFocusFilterChange}
+              aria-labelledby={focusFilterLabelId}
+              options={[
+                { value: 'all', label: t('email.focus.all') },
+                { value: 'focused', label: t('email.focus.focused') },
+                { value: 'other', label: t('email.focus.other') },
+              ]}
+            />
+          </div>
         )}
       </div>
       )}

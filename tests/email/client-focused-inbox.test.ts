@@ -91,11 +91,28 @@ afterEach(() => {
   useEmailStore.setState(original, true)
 })
 
+function labelledGroup(label: string): HTMLElement | null {
+  return [...document.querySelectorAll<HTMLElement>('[role="radiogroup"][aria-labelledby]')]
+    .find((group) => document.getElementById(group.getAttribute('aria-labelledby') ?? '')?.textContent?.trim() === label) ?? null
+}
+
 describe('the focused inbox list control', () => {
+  it('labels both filter groups visibly and binds them with aria-labelledby', () => {
+    view = renderElement(createElement(MessageList, listProps()))
+    const readGroup = labelledGroup(t('email.filter.read_state'))
+    const focusGroup = labelledGroup(t('email.focus.filter'))
+    expect(readGroup).not.toBeNull()
+    expect(focusGroup).not.toBeNull()
+    expect(document.body.textContent).toContain(t('email.filter.read_state'))
+    expect(document.body.textContent).toContain(t('email.focus.filter'))
+    expect(readGroup?.getAttribute('aria-label')).toBeNull()
+    expect(focusGroup?.getAttribute('aria-label')).toBeNull()
+  })
+
   it('shows All, Focused and Other on the inbox and reports the chosen filter', () => {
     const onFocusFilterChange = vi.fn()
     view = renderElement(createElement(MessageList, listProps({ onFocusFilterChange })))
-    const group = document.querySelector<HTMLElement>(`[role="radiogroup"][aria-label="${t('email.focus.filter')}"]`)
+    const group = labelledGroup(t('email.focus.filter'))
     expect(group).not.toBeNull()
     const labels = [...group!.querySelectorAll('[role="radio"]')].map((radio) => radio.textContent?.trim())
     expect(labels).toEqual([t('email.focus.all'), t('email.focus.focused'), t('email.focus.other')])
@@ -107,8 +124,8 @@ describe('the focused inbox list control', () => {
 
   it('lets both filter groups wrap instead of clipping on narrow screens', () => {
     view = renderElement(createElement(MessageList, listProps()))
-    const group = document.querySelector<HTMLElement>(`[role="radiogroup"][aria-label="${t('email.focus.filter')}"]`)
-    const container = group?.parentElement
+    const group = labelledGroup(t('email.focus.filter'))
+    const container = group?.parentElement?.parentElement
     expect(container?.className).toContain('flex-wrap')
     expect(container?.className).toContain('h-auto')
     expect(container?.className).toContain('min-h-9')
@@ -116,11 +133,11 @@ describe('the focused inbox list control', () => {
 
   it('hides the control on other folders and when the account disables the focused inbox', () => {
     view = renderElement(createElement(MessageList, listProps({ folderId: 'archive' })))
-    expect(document.querySelector(`[role="radiogroup"][aria-label="${t('email.focus.filter')}"]`)).toBeNull()
+    expect(labelledGroup(t('email.focus.filter'))).toBeNull()
     view.unmount()
 
     view = renderElement(createElement(MessageList, listProps({ focusedInboxEnabled: false })))
-    expect(document.querySelector(`[role="radiogroup"][aria-label="${t('email.focus.filter')}"]`)).toBeNull()
+    expect(labelledGroup(t('email.focus.filter'))).toBeNull()
   })
 
   it('says the list is per message while a filter is on', () => {
