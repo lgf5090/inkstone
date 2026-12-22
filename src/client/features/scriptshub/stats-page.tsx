@@ -11,7 +11,7 @@ import { ArrowLeft } from 'lucide-react'
 import type { ChartConfiguration } from 'chart.js'
 import type { ScriptStatsRange, ScriptStatsResponse } from '@shared/scriptshub/types'
 import { scriptStatsDayKeys } from '@shared/scriptshub/stats'
-import { languageFor } from '@shared/scriptshub/languages'
+import { SCRIPT_LANGUAGES } from '@shared/scriptshub/languages'
 import { t } from '../../lib/i18n'
 import { formatNumber } from '../../lib/time'
 import { cn } from '../../lib/cn'
@@ -19,6 +19,11 @@ import { Badge, Button, Spinner } from '../../components/primitives'
 import { SelectMenu } from '../../components/select-menu'
 import { ChartCanvas } from '../../components/chart-canvas'
 import { scriptshubApi } from './api'
+
+function languageLabel(id: string): string {
+  const known = SCRIPT_LANGUAGES.find((entry) => entry.id === id)
+  return known ? t(known.labelKey) : id
+}
 
 function Card({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
   return (
@@ -135,7 +140,7 @@ export function StatsPage({ onBack }: { onBack: () => void }) {
   const languageConfig = useMemo(() => ((colors) => ({
     type: 'doughnut' as const,
     data: {
-      labels: (data?.overview.languages ?? []).map((row) => t(languageFor(row.label).labelKey)),
+      labels: (data?.overview.languages ?? []).map((row) => languageLabel(row.label)),
       datasets: [{
         data: (data?.overview.languages ?? []).map((row) => row.value),
         backgroundColor: colors.palette,
@@ -230,7 +235,7 @@ export function StatsPage({ onBack }: { onBack: () => void }) {
             )}
             <div className="mt-2 flex flex-wrap gap-1.5">
               {data.overview.languages.slice(0, 8).map((row) => (
-                <Badge key={row.label} tone="neutral">{t(languageFor(row.label).labelKey)} · {row.value}</Badge>
+                <Badge key={row.label} tone="neutral">{languageLabel(row.label)} · {row.value}</Badge>
               ))}
             </div>
           </section>
