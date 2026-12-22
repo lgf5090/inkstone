@@ -28,7 +28,8 @@ import {
   scrollForPage,
   type PageGeometry,
 } from '../engine/paginate'
-import { blockHolding, blockSpans, paintFocus } from '../engine/paragraph-focus'
+import { blockHolding, blockSpans, paintFocus, type BlockSpan } from '../engine/paragraph-focus'
+import { buildOffsetSnapshot, offsetAtLimit, type OffsetSnapshot } from '../engine/offset-snapshot'
 import { usePointerPaging } from './usePointerPaging'
 import { readEpubSelection, type StageSelection } from './epub-selection'
 import { useEpubFootnotes, type FootnotePreview } from './use-epub-footnotes'
@@ -115,6 +116,12 @@ export const EpubStage = forwardRef<EpubStageHandle, EpubStageProps>(function Ep
     start?.kind === 'epub' ? { kind: 'offset', offset: start.offset } : null,
   )
   const indexRef = useRef<TextIndex | null>(null)
+  /** Node positions along the reading axis, valid until the next layout or mark paint. */
+  const snapshotRef = useRef<{ index: TextIndex; mode: 'x' | 'y'; offsets: OffsetSnapshot } | null>(null)
+  /** Paragraph spans, measured on the same layout the snapshot describes. */
+  const spansRef = useRef<{ axis: 'x' | 'y'; rows: BlockSpan[] } | null>(null)
+  /** A scroll frame already queued, so a burst of scroll events measures the page once. */
+  const scrollFrame = useRef(0)
   /** The last position published for the mounted chapter; passive layout changes return to these words. */
   const reportedPositionRef = useRef<{ chapter: number; offset: number } | null>(null)
   /**
@@ -183,6 +190,8 @@ export const EpubStage = forwardRef<EpubStageHandle, EpubStageProps>(function Ep
     doc.replaceChildren(...Array.from(content.childNodes))
     style.textContent = chapter?.css ?? ''
     indexRef.current = null
+    snapshotRef.current = null
+    spansRef.current = null
     setLayoutNonce((nonce) => nonce + 1)
   }, [chapter, settings.punctuationSpacing])
 
@@ -223,6 +232,9 @@ export const EpubStage = forwardRef<EpubStageHandle, EpubStageProps>(function Ep
     if (!columns || !doc || !stage) return
     const next = geometry()
     geometryRef.current = next
+    // A new geometry invalidates the measured positions of every text node and paragraph.
+    snapshotRef.current = null
+    spansRef.current = null
     const scrollMode = settings.readMode === 'scroll'
     // The load effect passes through an empty chapter on the way to every jump. Laying that out would
     // spend the anchor on a page count of one and strand the reader at the top of the page that is about
@@ -337,6 +349,8 @@ export const EpubStage = forwardRef<EpubStageHandle, EpubStageProps>(function Ep
     }
     paintHighlights(index, mine, resolved, (one) => DEFAULT_HIGHLIGHT_PAINT[one.color] ?? DEFAULT_HIGHLIGHT_PAINT.yellow!)
     indexRef.current = buildTextIndex(doc)
+    snapshotRef.current = null
+    spansRef.current = null
     setLayoutNonce((nonce) => nonce + 1)
   }, [chapter, highlights])
 
@@ -362,13 +376,13 @@ export const EpubStage = forwardRef<EpubStageHandle, EpubStageProps>(function Ep
     const scrollMode = settings.readMode === 'scroll'
     // In scroll mode the reader's place is a vertical position rather than a column offset.
     const limit = scrollMode && stage ? stage.scrollTop : scrollForPage(page, geometryRef.current)
-    for (let at = 0; at < index.nodes.length; at++) {
-      const element = index.nodes[at]!.parentElement
-      if (!element) continue
-      const position = scrollMode && stage ? element.offsetTop - doc.offsetTop : element.offsetLeft
-      if (position + 1 >= limit) return index.starts[at] ?? 0
-    }
-    return index.text.length
+    const mode = scrollMode ? 'y' : 'x'
+    const cached = snapshotRef.current
+    const snapshot = cached && cached.index === index && cached.mode === mode
+      ? cached.offsets
+      : buildOffsetSnapshot(index, mode, doc)
+    if (!cached || cached.index !== index || cached.mode !== mode) snapshotRef.current = { index, mode, offsets: snapshot }
+    return offsetAtLimit(snapshot, limit)
   }, [page, settings.readMode])
 
   /**
@@ -386,10 +400,15 @@ export const EpubStage = forwardRef<EpubStageHandle, EpubStageProps>(function Ep
       return
     }
     const scrollMode = settings.readMode === 'scroll'
-    const spans = blockSpans(doc, scrollMode ? 'y' : 'x')
-    if (!spans.length) return
+    const axis = scrollMode ? 'y' : 'x'
+    let spans = spansRef.current
+    if (!spans || spans.axis !== axis) {
+      spans = { axis, rows: blockSpans(doc, axis) }
+      spansRef.current = spans
+    }
+    if (!spans.rows.length) return
     const at = scrollMode ? stage.scrollTop + stage.clientHeight / 2 : page * geometryRef.current.step
-    paintFocus(doc, blockHolding(spans, at))
+    paintFocus(doc, blockHolding(spans.rows, at))
   }, [page, settings.focusParagraph, settings.readMode])
 
   const report = useCallback(() => {
@@ -486,19 +505,29 @@ export const EpubStage = forwardRef<EpubStageHandle, EpubStageProps>(function Ep
     const stage = stageRef.current
     if (!stage || settings.readMode !== 'scroll') return
     const onScroll = () => {
-      if (programmaticScroll.current) {
-        programmaticScroll.current = false
+      if (scrollFrame.current) return
+      scrollFrame.current = requestAnimationFrame(() => {
+        scrollFrame.current = 0
+        if (programmaticScroll.current) {
+          programmaticScroll.current = false
+          report()
+          return
+        }
+        if (stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 8 && slot < handle.pkg.spine.length - 1) {
+          anchorRef.current = { kind: 'offset', offset: 0 }
+          setSlot(slot + 1)
+        }
         report()
-        return
-      }
-      if (stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 8 && slot < handle.pkg.spine.length - 1) {
-        anchorRef.current = { kind: 'offset', offset: 0 }
-        setSlot(slot + 1)
-      }
-      report()
+      })
     }
     stage.addEventListener('scroll', onScroll, { passive: true })
-    return () => stage.removeEventListener('scroll', onScroll)
+    return () => {
+      stage.removeEventListener('scroll', onScroll)
+      if (scrollFrame.current) {
+        cancelAnimationFrame(scrollFrame.current)
+        scrollFrame.current = 0
+      }
+    }
   }, [handle.pkg.spine.length, report, settings.readMode, slot])
 
   const turnTo = useCallback((nextPage: number) => {
