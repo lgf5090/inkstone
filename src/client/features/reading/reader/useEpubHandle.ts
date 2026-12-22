@@ -27,8 +27,40 @@ export interface EpubHandle {
 }
 
 const PREPARED_CHAPTER_CACHE = 3
+/** How many parsed archives the session keeps. Parsing is tens of milliseconds, memory is megabytes. */
+const MAX_OPEN_ARCHIVES = 3
 
 const cache = new Map<string, Promise<{ archive: ZipArchive; pkg: EpubPackage }>>()
+
+/**
+ * The cache key for a parsed archive.
+ *
+ * A book's id is derived from its file name and size, so two accounts on the same browser can hold
+ * different books under the same id. The account is part of the key so one reader's parsed bytes can
+ * never answer another reader's open.
+ */
+export function epubCacheKey(userId: string | null, bookId: string): string {
+  return `${userId ?? 'anon'}|${bookId}`
+}
+
+function remember(key: string, opened: Promise<{ archive: ZipArchive; pkg: EpubPackage }>): void {
+  // Map keeps insertion order, so re-inserting a hit makes the oldest key the least recently used.
+  cache.delete(key)
+  cache.set(key, opened)
+  while (cache.size > MAX_OPEN_ARCHIVES) {
+    const oldest = cache.keys().next().value
+    if (oldest === undefined) break
+    cache.delete(oldest)
+  }
+}
+
+function recall(key: string): Promise<{ archive: ZipArchive; pkg: EpubPackage }> | undefined {
+  const known = cache.get(key)
+  if (!known) return undefined
+  cache.delete(key)
+  cache.set(key, known)
+  return known
+}
 
 async function openEpub(bytes: Uint8Array): Promise<{ archive: ZipArchive; pkg: EpubPackage }> {
   const archive = await openZip(bytes)
@@ -58,13 +90,14 @@ export function useEpubHandle(book: BookRecord | null): { handle: EpubHandle | n
     setError(null)
     setHandle(null)
     void (async () => {
-      const cached = cache.get(book.id)
+      const cacheKey = epubCacheKey(userId, book.id)
+      const cached = recall(cacheKey)
       const opened = cached ?? (async () => {
         const blob = await readBookBlob(userId, book.id)
         if (!blob) throw new Error('missing')
         return openEpub(new Uint8Array(await blob.arrayBuffer()))
       })()
-      if (!cached) cache.set(book.id, opened)
+      if (!cached) remember(cacheKey, opened)
       try {
         const { archive, pkg } = await opened
         if (cancelled) return
@@ -90,7 +123,8 @@ export function useEpubHandle(book: BookRecord | null): { handle: EpubHandle | n
           },
         })
       } catch (err) {
-        if (!cached) cache.delete(book.id)
+        // A failed open must not stay cached, or every retry of the same book gets the same rejection.
+        if (cache.get(cacheKey) === opened) cache.delete(cacheKey)
         if (!cancelled) setError(err instanceof Error ? err.message : String(err))
       }
     })()
@@ -110,5 +144,13 @@ export const READER_SCOPE = '.reader-doc'
 
 /** Forget a cached archive, which is what a deleted book needs so its bytes can be collected. */
 export function dropBookHandle(bookId: string): void {
-  cache.delete(bookId)
+  for (const key of [...cache.keys()]) {
+    const separator = key.indexOf('|')
+    if (separator >= 0 && key.slice(separator + 1) === bookId) cache.delete(key)
+  }
+}
+
+/** Forget every cached archive — when the account changes or the reading app goes away. */
+export function clearEpubHandles(): void {
+  cache.clear()
 }

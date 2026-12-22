@@ -22,6 +22,7 @@ import { useReaderSettings, type ReaderSettings } from './store/reader-settings'
 import { useReadingPage } from './page-context'
 import { LibraryView } from './LibraryView'
 import { ReaderView } from './reader/ReaderView'
+import { clearEpubHandles } from './reader/useEpubHandle'
 import { AssistantDock } from '../chat/AssistantDock'
 import type { AssistantPageContext } from '@shared/assistant'
 
@@ -69,6 +70,13 @@ export function ReadingApp() {
   useEffect(() => {
     void bindUser(userId)
   }, [userId, bindUser])
+
+  // Parsed archives belong to the account that opened them and cost megabytes each: a different
+  // reader, or leaving the app for good, starts from an empty cache.
+  useEffect(() => {
+    clearEpubHandles()
+    return clearEpubHandles
+  }, [userId])
 
   useEffect(() => {
     if (fontsLoaded) return
