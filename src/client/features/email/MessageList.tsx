@@ -198,7 +198,7 @@ export function MessageList({
         {refreshing && <Spinner size={12} />}
         <span
           aria-live={searchMode ? 'polite' : undefined}
-          className="hidden shrink-0 text-[length:var(--text-11)] tabular-nums text-[var(--text-tertiary)] sm:inline"
+          className="hidden shrink-0 text-[length:var(--text-12)] tabular-nums text-[var(--text-tertiary)] sm:inline"
         >
           {searchMode
             ? t(total === 1 ? 'email.search.results_one' : 'email.search.results_other', { count: total })
@@ -258,7 +258,7 @@ export function MessageList({
       </div>
       )}
       {filteredView && (
-        <p role="note" className="m-0 shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">
+        <p role="note" className="m-0 shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1 text-[length:var(--text-12)] text-[var(--text-secondary)]">
           {t('email.list.filter_ungrouped')}
         </p>
       )}
@@ -292,7 +292,7 @@ export function MessageList({
       ) : (
         <>
           {status === 'error' && error && (
-            <div role="alert" className="border-b border-[var(--border-subtle)] bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-11)] text-[var(--danger)]">
+            <div role="alert" className="border-b border-[var(--border-subtle)] bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-12)] text-[var(--danger)]">
               {error}
             </div>
           )}
