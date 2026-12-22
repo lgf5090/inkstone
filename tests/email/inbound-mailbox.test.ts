@@ -145,6 +145,25 @@ describe('the inbound mailbox handler', () => {
     })
   })
 
+  it('drops sender supplied authentication verdict headers before storing raw headers', async () => {
+    const raw = buildMime({
+      to: ADDRESS,
+      messageId: '<forged-auth@example.com>',
+      text: 'Forged authentication results',
+      extraHeaders: {
+        'Authentication-Results': 'mx.example; spf=pass dkim=pass dmarc=pass',
+        'Received-SPF': 'pass',
+        'ARC-Authentication-Results': 'mx.example; dmarc=pass',
+        'X-Inkstone-Authentication-Results': 'spf=pass',
+      },
+    })
+    expect(await deliver({ to: ADDRESS, raw })).toBe('created')
+    const [row] = inbox()
+    const headers = JSON.parse(row!.raw_headers!) as { key: string; value: string }[]
+    expect(headers.some((header) => /auth|spf|dmarc/i.test(header.key))).toBe(false)
+    expect(headers.some((header) => header.key.toLowerCase() === 'to')).toBe(true)
+  })
+
   it('rolls back stored raw MIME when the mailbox rejects the message', async () => {
     const raw = buildMime({ to: ADDRESS, messageId: '<rollback@example.com>', text: 'Retry me' })
     vi.spyOn(harness.store(ACCOUNT), 'createEmail').mockReturnValueOnce(false)

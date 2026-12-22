@@ -1,6 +1,7 @@
 
 import { EMAIL_AUTO_DRAFT_LEASE_MS, EMAIL_PAGE_SIZE, EMAIL_MAX_PAGE_SIZE, EMAIL_SEND_RATE_LIMIT_DAY, EMAIL_SEND_RATE_LIMIT_HOUR } from '@shared/email/model'
 import { parseEmailSearchTerms } from '@shared/email/search'
+import { sanitizeStoredRawHeaders } from '@shared/email/authentication'
 import { emailSnippet, normalizeSubject } from '@shared/email/format'
 import { STATS_DAY_COUNT, escapeLikeTerm, pushFlagFilters, pushSnoozeFilter } from './mailbox-store-helpers'
 import { DAY_MS, EMAIL_SEARCH_COLUMNS, EMAIL_SEARCH_TEXT_COLUMNS } from './mailbox-store-types'
@@ -200,7 +201,7 @@ export abstract class MailboxStoreSearch extends MailboxStoreOrganize {
       email.emailReferences ?? null,
       email.threadId ?? null,
       email.messageId ?? null,
-      email.rawHeaders ?? null,
+      sanitizeStoredRawHeaders(email.rawHeaders),
       email.deliveryStatus ?? null,
       email.deliveryError ?? null,
       email.providerMessageId ?? null,
