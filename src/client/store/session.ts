@@ -505,8 +505,16 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 function adopt(info: SessionInfo, set: (partial: Partial<SessionState>) => void): void {
   const nextUserId = info.user?.id ?? null
   if (settingsUserId !== nextUserId) {
+    const previousUserId = settingsUserId
     clearBlogSettingsCache()
     resetSettingsPersistence(nextUserId)
+    if (previousUserId !== null && nextUserId !== null) {
+      void import('../features/calendar/session-cache')
+        .then(({ clearCalendarLocalData }) => { clearCalendarLocalData(previousUserId) })
+        .catch((error: unknown) => {
+          console.warn('[inkstone] Previous account calendar cache cleanup failed:', error instanceof Error ? error.message : error)
+        })
+    }
   }
   const remote = mergeSettings(info.settings ?? {})
   const localPatch = outstandingSettingsPatch()
