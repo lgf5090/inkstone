@@ -28,7 +28,20 @@ export const projectPublicRoutes = new Hono<AppBindings>()
 
 projectPublicRoutes.get('/:slug/calendar.ics', async (c) => {
   const slug = c.req.param('slug').replace(/\.ics$/i, '')
-  const bundle = await readPublicProjectShare(c.env.DB, slug, undefined, Date.now(), requestClientIp(c))
+  let password = c.req.query('password')
+  const basic = /^Basic\s+(.+)$/i.exec(c.req.header('Authorization') ?? '')
+  if (!password && basic) {
+    let candidate: string | undefined
+    try {
+      const decoded = atob(basic[1]!.trim())
+      const separator = decoded.indexOf(':')
+      candidate = separator >= 0 ? decoded.slice(separator + 1) : decoded
+    } catch {
+      candidate = undefined
+    }
+    if (candidate) password = candidate
+  }
+  const bundle = await readPublicProjectShare(c.env.DB, slug, password, Date.now(), requestClientIp(c), { countView: false })
   const dateProperty = bundle.properties.find((property) => property.type === 'date')
   const events = dateProperty
     ? bundle.cards.flatMap((card) => {
@@ -62,7 +75,10 @@ projectPublicRoutes.post('/:slug', async (c) => {
       throw ApiError.badRequest('The request body is not valid JSON')
     }
   }
-  return c.json(await readPublicProjectShare(c.env.DB, c.req.param('slug'), password, Date.now(), requestClientIp(c)))
+  const bundle = await readPublicProjectShare(c.env.DB, c.req.param('slug'), password, Date.now(), requestClientIp(c))
+  c.header('Cache-Control', password === undefined ? 'public, max-age=30' : 'private, no-store')
+  c.header('X-Robots-Tag', 'noindex')
+  return c.json(bundle)
 })
 
 projectPublicRoutes.post('/:slug/intake', async (c) => {

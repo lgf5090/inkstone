@@ -569,6 +569,31 @@ describe('view actions menu (C-1/C-15)', () => {
 })
 
 describe('personal view preferences', () => {
+  it('renders a public board with only the required callback and links tabs to the shared panel', async () => {
+    await act(async () => {
+      view = renderElement(createElement(BoardViews, { bundle: bundle(), canEdit: false, publicView: true, onOpenCard: vi.fn() }))
+    })
+    const tabs = [...view.container.querySelectorAll('[role="tab"]')]
+    expect(tabs.length).toBeGreaterThan(0)
+    for (const tab of tabs) expect(tab.getAttribute('aria-controls')).toBe('project-view-panel')
+    expect(view.container.querySelector('#project-view-panel')?.getAttribute('role')).toBe('tabpanel')
+  })
+
+  it('labels personal view settings and resets them from the settings dialog', async () => {
+    useSession.setState((state) => ({
+      settings: { ...state.settings, project: { ...state.settings.project, personalViews: { 'b1:v1': { cardSize: 'compact' } } } },
+    }))
+    await mount(bundle())
+    const properties = view.container.querySelector<HTMLButtonElement>(`button[aria-label="${t('project.view.properties')}"]`)
+    expect(properties).not.toBeNull()
+    await act(async () => { properties!.click() })
+    expect(document.body.textContent).toContain(t('project.view.personal_hint'))
+    const reset = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === t('project.view.reset_shared'))
+    expect(reset).toBeDefined()
+    await act(async () => { reset!.click() })
+    expect(useSession.getState().settings.project.personalViews['b1:v1']).toEqual({})
+  })
+
   it('disables personal controls on a public share', async () => {
     await mount(bundle(), true)
     expect(view.container.querySelector<HTMLButtonElement>(`button[aria-label="${t('project.view.density')}"]`)?.disabled).toBe(true)

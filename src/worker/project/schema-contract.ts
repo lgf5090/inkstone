@@ -61,6 +61,7 @@ export const PROJECT_REQUIRED_INDEXES: readonly string[] = [
   'idx_project_attachments_user',
   'idx_project_attachments_board',
   'idx_project_subscriptions_subscriber',
+  'idx_project_subscriptions_block',
   'idx_project_shares_board',
   'idx_project_activity_board',
   'idx_project_activity_created',

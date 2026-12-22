@@ -61,7 +61,7 @@ describe('the integrations dialog', () => {
     await act(async () => { setInput(name, 'CI') })
     await act(async () => { button(t('project.integrations.create_token'))?.click() })
     await flush()
-    expect(api.createProjectApiToken).toHaveBeenCalledWith({ name: 'CI', scope: 'read', boardId: '' })
+    expect(api.createProjectApiToken).toHaveBeenCalledWith({ name: 'CI', scope: 'read', boardId: 'b1' })
     expect(document.body.textContent).toContain(t('project.integrations.token_secret'))
     expect(document.querySelector<HTMLInputElement>('input[value="pj_secret"]')).not.toBeNull()
     expect(document.body.textContent).toContain('CI')

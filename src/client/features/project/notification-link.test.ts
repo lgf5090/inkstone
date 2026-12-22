@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { projectCardFromNotificationLink } from './notification-link'
+import { projectCardFromNotificationLink } from '@shared/project/notification-link'
 
 describe('project notification links', () => {
   it('resolves the board and card pair a notice was written with', () => {

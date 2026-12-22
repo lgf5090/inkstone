@@ -2,28 +2,25 @@
 import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
 import { isProjectId } from '@shared/project/limits'
-import { ProjectBoardFromTemplateSchema, ProjectCardMoveSchema, ProjectCardPatchSchema, ProjectCardVersionRestoreSchema, ProjectContentCreateSchema, ProjectContentMoveSchema, ProjectContentPatchSchema, ProjectCardNoteLinkSchema, ProjectViewPatchSchema } from '@shared/project/validation'
+import { ProjectBoardFromTemplateSchema, ProjectCardMoveSchema, ProjectCardPatchSchema, ProjectCardNoteLinkSchema } from '@shared/project/validation'
 import { ApiError } from '../lib/errors'
 import { JSON_BODY_LIMITS } from '../lib/request'
-import { projectBody, projectUserId, requireBoard, requireCard, requireContent, requireView } from './auth'
-import { createProjectCardVersion, getProjectCardVersion, listProjectCardVersions, restoreProjectCardVersion } from './versions'
+import { projectBody, projectUserId, requireBoard, requireCard } from './auth'
 import { rowToComment, rowToContent } from './bundle'
 import { getProjectCard, patchProjectCard, softDeleteProjectCard, undeleteProjectCard } from './cards'
-import { createProjectContent, getProjectContent, moveProjectContent, patchProjectContent, softDeleteProjectContent, undeleteProjectContent } from './contents'
 import { duplicateProjectCard } from './duplicate'
 import { moveProjectCard } from './move'
 import { readBoardProperties } from './boards'
 import { applyCardValueEffects, createCardFromTemplate, saveCardAsTemplate } from './enhance'
 import { assertProjectValuesWritable } from './property-access'
 import { assertProjectRelationValues, listBackReferences, listRelationOptions, projectRelationTargets, projectRelationBoardIds, rebuildBoardRelations } from './relations'
-import { duplicateProjectView, getProjectView, patchProjectView, softDeleteProjectView, undeleteProjectView } from './views'
 import { projectCardForRole } from './visibility'
 import { listCardNotes, linkCardNote } from './card-notes'
 import { syncProjectCalendarLinksForCard } from './project-calendar'
 import { syncProjectExternalLinksForCard } from './integrations'
-import { snapshotProjectRequestVersions } from './routes-support'
+import { commitProjectRequestVersions, prepareProjectRequestVersions } from './routes-support'
+import { registerProjectContentViewRoutes } from './routes-content-views'
 
-/** Project card detail, view, content, and version route registration. */
 export function registerProjectCardDetailRoutes(projectRoutes: Hono<AppBindings>): void {
 projectRoutes.get('/cards/:id', async (c) => {
   const { card } = await requireCard(c, c.req.param('id'), 'viewer')
@@ -45,9 +42,10 @@ projectRoutes.patch('/cards/:id', async (c) => {
   const properties = await readBoardProperties(c.env.DB, rawCard.boardId)
   await assertProjectValuesWritable(c.env.DB, rawCard.boardId, role, patch.values)
   await assertProjectRelationValues(c.env.DB, properties, patch.values, userId)
-  await snapshotProjectRequestVersions(c, patch)
+  const versions = await prepareProjectRequestVersions(c, patch)
   const now = Date.now()
   const updated = await patchProjectCard(c.env.DB, rawCard, patch, userId, now, projectRelationTargets(properties))
+  await commitProjectRequestVersions(c, versions)
   const fresh = patch.values !== undefined
     ? await applyCardValueEffects(c.env.DB, c.env, board, rawCard, updated, properties, userId, now)
     : updated
@@ -60,8 +58,9 @@ projectRoutes.patch('/cards/:id', async (c) => {
 
 projectRoutes.delete('/cards/:id', async (c) => {
   const { card, userId } = await requireCard(c, c.req.param('id'), 'editor')
-  await snapshotProjectRequestVersions(c, undefined)
+  const versions = await prepareProjectRequestVersions(c, undefined)
   await softDeleteProjectCard(c.env.DB, card.id, userId, Date.now())
+  await commitProjectRequestVersions(c, versions)
   return c.json({ ok: true })
 })
 
@@ -97,10 +96,10 @@ projectRoutes.post('/cards/:id/duplicate', async (c) => {
 projectRoutes.post('/cards/:id/move', async (c) => {
   const { card, userId, role } = await requireCard(c, c.req.param('id'), 'editor')
   const input = await projectBody(c, ProjectCardMoveSchema, JSON_BODY_LIMITS.small)
-  await requireBoard(c, input.targetBoardId, 'editor')
-  const moved = await moveProjectCard(c.env.DB, card, input.targetBoardId, userId, Date.now(), role)
+  const target = await requireBoard(c, input.targetBoardId, 'editor')
+  const moved = await moveProjectCard(c.env.DB, card, input.targetBoardId, userId, Date.now(), role, target.role)
   const properties = await readBoardProperties(c.env.DB, moved.boardId)
-  return c.json({ card: projectCardForRole(moved, properties, role) })
+  return c.json({ card: projectCardForRole(moved, properties, target.role) })
 })
 
 projectRoutes.post('/cards/:id/save-as-template', async (c) => {
@@ -110,105 +109,12 @@ projectRoutes.post('/cards/:id/save-as-template', async (c) => {
 })
 
 projectRoutes.post('/boards/:id/cards/from-template', async (c) => {
-  const { board, userId } = await requireBoard(c, c.req.param('id'), 'editor')
+  const { board, userId, role } = await requireBoard(c, c.req.param('id'), 'editor')
   const input = await projectBody(c, ProjectBoardFromTemplateSchema, JSON_BODY_LIMITS.small)
-  return c.json({ card: await createCardFromTemplate(c.env.DB, board, userId, input.templateId, Date.now()) }, 201)
+  const properties = await readBoardProperties(c.env.DB, board.id)
+  const card = await createCardFromTemplate(c.env.DB, board, userId, input.templateId, Date.now(), { properties, role })
+  return c.json({ card: projectCardForRole(card, properties, role) }, 201)
 })
-
-projectRoutes.get('/views/:id', async (c) => {
-  const { view } = await requireView(c, c.req.param('id'), 'viewer')
-  return c.json({ view })
-})
-
-projectRoutes.patch('/views/:id', async (c) => {
-  const { view, userId } = await requireView(c, c.req.param('id'), 'editor')
-  const patch = await projectBody(c, ProjectViewPatchSchema)
-  return c.json({ view: await patchProjectView(c.env.DB, view, patch, userId, Date.now()) })
-})
-
-projectRoutes.delete('/views/:id', async (c) => {
-  const { view, userId } = await requireView(c, c.req.param('id'), 'editor')
-  await softDeleteProjectView(c.env.DB, view.id, userId, Date.now())
-  return c.json({ ok: true })
-})
-
-projectRoutes.post('/views/:id/undelete', async (c) => {
-  const { view, userId } = await requireView(c, c.req.param('id'), 'editor', { allowDeleted: true })
-  await undeleteProjectView(c.env.DB, view.id, userId, Date.now())
-  return c.json({ view: await getProjectView(c.env.DB, view.id) })
-})
-
-projectRoutes.post('/views/:id/duplicate', async (c) => {
-  const { view, userId } = await requireView(c, c.req.param('id'), 'editor')
-  return c.json({ view: await duplicateProjectView(c.env.DB, view, userId, Date.now()) }, 201)
-})
-
-projectRoutes.post('/cards/:id/contents', async (c) => {
-  const { card, userId } = await requireCard(c, c.req.param('id'), 'editor')
-  const input = await projectBody(c, ProjectContentCreateSchema)
-  await snapshotProjectRequestVersions(c, input)
-  return c.json({ content: await createProjectContent(c.env.DB, card, userId, input, Date.now()) }, 201)
-})
-
-projectRoutes.get('/contents/:id', async (c) => {
-  const { content } = await requireContent(c, c.req.param('id'), 'viewer')
-  return c.json({ content })
-})
-
-projectRoutes.patch('/contents/:id', async (c) => {
-  const { content, userId } = await requireContent(c, c.req.param('id'), 'editor')
-  const patch = await projectBody(c, ProjectContentPatchSchema)
-  await snapshotProjectRequestVersions(c, patch)
-  return c.json({ content: await patchProjectContent(c.env.DB, content, patch, userId, Date.now()) })
-})
-
-projectRoutes.delete('/contents/:id', async (c) => {
-  const { content, userId } = await requireContent(c, c.req.param('id'), 'editor')
-  await snapshotProjectRequestVersions(c, undefined)
-  await softDeleteProjectContent(c.env.DB, content, userId, Date.now())
-  return c.json({ ok: true })
-})
-
-projectRoutes.post('/contents/:id/undelete', async (c) => {
-  const { content, userId } = await requireContent(c, c.req.param('id'), 'editor', { allowDeleted: true })
-  await snapshotProjectRequestVersions(c, undefined)
-  await undeleteProjectContent(c.env.DB, content, userId, Date.now())
-  return c.json({ content: await getProjectContent(c.env.DB, content.id) })
-})
-
-projectRoutes.post('/contents/:id/move', async (c) => {
-  const { content, userId } = await requireContent(c, c.req.param('id'), 'editor')
-  const input = await projectBody(c, ProjectContentMoveSchema, JSON_BODY_LIMITS.small)
-  await snapshotProjectRequestVersions(c, input)
-  return c.json({ content: await moveProjectContent(c.env.DB, content, input.targetId, input.where, userId, Date.now()) })
-})
-
-projectRoutes.get('/cards/:id/versions', async (c) => {
-  const { card } = await requireCard(c, c.req.param('id'), 'viewer')
-  return c.json({ versions: await listProjectCardVersions(c.env.DB, card.id) })
-})
-
-projectRoutes.get('/cards/:id/versions/:versionId', async (c) => {
-  const { card } = await requireCard(c, c.req.param('id'), 'viewer')
-  const version = await getProjectCardVersion(c.env.DB, card.id, c.req.param('versionId'))
-  if (!version) throw ApiError.notFound('Version not found')
-  return c.json({ version })
-})
-
-projectRoutes.post('/cards/:id/versions/:versionId/restore', async (c) => {
-  const { card, board, userId, role } = await requireCard(c, c.req.param('id'), 'editor')
-  const input = await projectBody(c, ProjectCardVersionRestoreSchema)
-  if (input.expectedUpdateAt !== card.updateAt) throw ApiError.conflict('Card changed on another device')
-  const version = await getProjectCardVersion(c.env.DB, card.id, c.req.param('versionId'))
-  if (!version) throw ApiError.notFound('Version not found')
-  await createProjectCardVersion(c.env.DB, card.id, userId, Date.now())
-  const now = Math.max(Date.now(), card.updateAt + 1)
-  const restored = await restoreProjectCardVersion(c.env.DB, c.env, board, card, version, userId, now)
-  await syncProjectCalendarLinksForCard(c.env.DB, card, restored, userId, now)
-  const properties = await readBoardProperties(c.env.DB, card.boardId)
-  return c.json({ card: projectCardForRole(restored, properties, role) })
-})
-
 projectRoutes.get('/cards/:id/notes', async (c) => {
   const { card } = await requireCard(c, c.req.param('id'), 'viewer')
   return c.json({ notes: await listCardNotes(c.env.DB, card.id, projectUserId(c)) })
@@ -220,4 +126,5 @@ projectRoutes.post('/cards/:id/notes', async (c) => {
   const note = await linkCardNote(c.env.DB, card.id, input.noteId, projectUserId(c), Date.now())
   return c.json({ note }, 201)
 })
+registerProjectContentViewRoutes(projectRoutes)
 }

@@ -101,7 +101,7 @@ export async function addProjectMember(
     .prepare('SELECT id FROM users WHERE lower(username) = lower(?1) LIMIT 1')
     .bind(username)
     .first<{ id: string }>()
-  if (!account) throw ApiError.conflict('already_member')
+  if (!account) throw ApiError.notFound('user_not_found')
   const targetUserId = account.id
   if (targetUserId === board.ownerId) throw ApiError.conflict('owner_immutable')
   if (await memberRow(db, board.id, targetUserId)) throw ApiError.conflict('already_member')
@@ -136,6 +136,13 @@ export async function setProjectMemberRole(
 }
 
 /** A reader who loses access must stop receiving that board's comment bodies and due reminders. */
+async function clearBoardTodoLinks(db: D1Database, boardId: string, userId: string): Promise<void> {
+  await db.prepare(
+    `DELETE FROM project_todo_links
+     WHERE user_id = ?1 AND card_id IN (SELECT id FROM project_cards WHERE board_id = ?2)`,
+  ).bind(userId, boardId).run()
+}
+
 async function clearBoardSubscriptions(db: D1Database, boardId: string, userId: string): Promise<void> {
   await db
     .prepare(
@@ -161,10 +168,7 @@ export async function removeProjectMember(
     .bind(board.id, targetUserId)
     .run()
   await clearBoardSubscriptions(db, board.id, targetUserId)
-  await db.prepare(
-    `DELETE FROM project_todo_links
-     WHERE user_id = ?1 AND card_id IN (SELECT id FROM project_cards WHERE board_id = ?2)`,
-  ).bind(targetUserId, board.id).run()
+  await clearBoardTodoLinks(db, board.id, targetUserId)
 }
 
 export interface ProjectJoinResult {
@@ -213,4 +217,5 @@ export async function leaveProjectBoard(db: D1Database, board: ProjectBoard, use
     .bind(board.id, userId)
     .run()
   await clearBoardSubscriptions(db, board.id, userId)
+  await clearBoardTodoLinks(db, board.id, userId)
 }

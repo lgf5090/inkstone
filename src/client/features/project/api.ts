@@ -17,7 +17,6 @@ import type {
   ProjectCardLink,
   ProjectCardMarks,
   ProjectCardNoteLink,
-  ProjectNoteCardLink,
   ProjectCalendarLink,
   ProjectIntegration,
   ProjectExternalLink,
@@ -52,18 +51,19 @@ import type { ProjectBoardCreateInput, ProjectCardCreateInput } from '@shared/pr
  * the outbox instead of being lost. Reads, uploads and the anonymous share reader are excluded: the
  * first two have nothing to replay, and the third is a POST that reads rather than writes.
  */
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const method = (options.method ?? 'GET').toUpperCase()
-  const queueable = method !== 'GET' && method !== 'HEAD' && options.formData === undefined
+async function request<T>(path: string, options: RequestOptions & { idempotent?: boolean } = {}): Promise<T> {
+  const { idempotent = true, ...requestOptions } = options
+  const method = (requestOptions.method ?? 'GET').toUpperCase()
+  const queueable = idempotent && method !== 'GET' && method !== 'HEAD' && requestOptions.formData === undefined
     && !path.includes('/public/')
   const writeId = queueable ? randomLocalId('pw') : undefined
   try {
-    return await baseRequest<T>(path, writeId ? { ...options, idempotencyKey: writeId } : options)
+    return await baseRequest<T>(path, writeId ? { ...requestOptions, idempotencyKey: writeId } : requestOptions)
   } catch (error) {
     if (queueable && error instanceof ApiError && (error.isOffline || error.status === 429 || error.status >= 500)) {
       let queued = false
       try {
-        await enqueueProjectWrite(path, method, options.body, writeId)
+        await enqueueProjectWrite(path, method, requestOptions.body, writeId)
         queued = true
       } catch (cause) {
         console.warn('[inkstone] project offline queue enqueue failed:', cause)
@@ -291,10 +291,6 @@ export async function unlinkCardNote(cardId: string, noteId: string): Promise<vo
   await request<{ ok: true }>(`/api/project/cards/${encodeURIComponent(cardId)}/notes/${encodeURIComponent(noteId)}`, { method: 'DELETE' })
 }
 
-export async function fetchNoteProjectCards(noteId: string, signal?: AbortSignal): Promise<ProjectNoteCardLink[]> {
-  const body = await request<{ cards: ProjectNoteCardLink[] }>(`/api/project/notes/${encodeURIComponent(noteId)}/cards`, { signal })
-  return body.cards
-}
 
 export async function searchLinkableNotes(query: string, signal?: AbortSignal): Promise<SearchResponse> {
   return request<SearchResponse>(`/api/search?q=${encodeURIComponent(query)}&limit=20`, { signal })
@@ -665,7 +661,7 @@ export async function fetchProjectApiTokens(signal?: AbortSignal): Promise<Proje
 export async function createProjectApiToken(input: {
   name: string, scope: 'read' | 'write', boardId?: string, expiresAt?: number | null,
 }): Promise<{ token: ProjectApiTokenSummary, secret: string }> {
-  return request<{ token: ProjectApiTokenSummary, secret: string }>('/api/project/tokens', { method: 'POST', body: input })
+  return request<{ token: ProjectApiTokenSummary, secret: string }>('/api/project/tokens', { method: 'POST', body: input, idempotent: false })
 }
 
 export async function revokeProjectApiToken(id: string): Promise<void> {
@@ -681,7 +677,7 @@ export async function createProjectWebhook(boardId: string, input: {
   url: string, events?: string[], enabled?: boolean,
 }): Promise<{ webhook: ProjectWebhookSummary, secret: string }> {
   return request<{ webhook: ProjectWebhookSummary, secret: string }>(
-    `/api/project/boards/${encodeURIComponent(boardId)}/webhooks`, { method: 'POST', body: input },
+    `/api/project/boards/${encodeURIComponent(boardId)}/webhooks`, { method: 'POST', body: input, idempotent: false },
   )
 }
 

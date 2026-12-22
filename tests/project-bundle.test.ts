@@ -91,7 +91,7 @@ describe('reading a whole board', () => {
     expect(result.board.id).toBe(board.id)
     expect(result.role).toBe('admin')
     expect(result.cards).toEqual([])
-    expect(result.views).toEqual([])
+    expect(result.views.map((view) => view.title)).toEqual(['Board'])
     expect(result.contents).toEqual([])
     expect(result.comments).toEqual([])
     expect(result.members.map((m) => m.userId)).toEqual(['alice'])
@@ -122,6 +122,7 @@ describe('reading a whole board', () => {
     const board = await createBoard('alice', {})
     sqlite.prepare('UPDATE project_boards SET update_at = 5 WHERE id = ?').run(board.id)
     sqlite.prepare('UPDATE project_board_members SET updated_at = 5 WHERE board_id = ?').run(board.id)
+    sqlite.prepare('UPDATE project_views SET update_at = 1 WHERE board_id = ?').run(board.id)
     seedCard(board.id, 'c1', { title: 'First', icon: '🎯', content_order: '["a1",["a2"]]', update_at: 50 })
     seedCard(board.id, 'c2', { title: 'Second', update_at: 30 })
     for (const id of ['p1', 'p2']) {
@@ -154,7 +155,7 @@ describe('reading a whole board', () => {
       values: { p1: 'hello', p2: '["x","y"]' }, isTemplate: false,
     })
     expect(result.cards[1]!.values).toEqual({})
-    expect(result.views[0]).toMatchObject({ id: 'v1', viewType: 'table', fields: { cardOrder: ['c2', 'c1'] } })
+    expect(result.views.find((view) => view.id === 'v1')).toMatchObject({ viewType: 'table', fields: { cardOrder: ['c2', 'c1'] } })
     expect(result.contents[0]).toMatchObject({ id: 'a1', cardId: 'c1', type: 'text', fields: { language: 'md' } })
     expect(result.comments[0]).toMatchObject({ id: 'm1', authorId: 'bob', body: 'Nice' })
     expect(result.cursor).toBe(90)
@@ -223,7 +224,7 @@ describe('what a bundle leaves out', () => {
     const result = await bundle('alice', board.id)
     expect(result.cards.map((c) => c.id)).toEqual(['live'])
     expect(result.cards[0]!.values).toEqual({})
-    expect(result.views).toEqual([])
+    expect(result.views.map((view) => view.title)).toEqual(['Board'])
     expect(result.contents).toEqual([])
     expect(result.comments).toEqual([])
     expect(result.cursor).toBe(Math.max(board.updateAt, 20))
@@ -253,6 +254,13 @@ describe('what a bundle leaves out', () => {
     expect(await csv.text()).not.toContain('still here')
   })
 
+  it('degrades a corrupt content_order to an empty list', async () => {
+    const board = await createBoard('alice', {})
+    seedCard(board.id, 'corrupt-order', { content_order: '{not-json' })
+    const result = await bundle('alice', board.id)
+    expect(result.cards.find((card) => card.id === 'corrupt-order')!.contentOrder).toEqual([])
+  })
+
   it('orders views and contents by position and comments by creation', async () => {
     const board = await createBoard('alice', {})
     seedCard(board.id, 'c1')
@@ -275,7 +283,8 @@ describe('what a bundle leaves out', () => {
       ).run(id, board.id, at)
     }
     const result = await bundle('alice', board.id)
-    expect(result.views.map((v) => v.id)).toEqual(['v2', 'v1'])
+    expect(result.views.map((view) => view.title)).toEqual(['Board', 'V', 'V'])
+    expect(result.views.slice(1).map((view) => view.id)).toEqual(['v2', 'v1'])
     expect(result.contents.map((a) => a.id)).toEqual(['a2', 'a1'])
     expect(result.comments.map((m) => m.id)).toEqual(['m2', 'm1'])
   })
@@ -287,8 +296,8 @@ describe('view visibility', () => {
     const created = await req('alice', 'POST', `/boards/${board.id}/views`, { title: 'Admins only', viewType: 'table', fields: { minimumRole: 'admin' } })
     expect(created.status, await created.clone().text()).toBe(201)
     addMember(board.id, 'bob', 'viewer')
-    expect((await bundle('alice', board.id)).views.map((view) => view.title)).toEqual(['Admins only'])
-    expect((await bundle('bob', board.id)).views).toEqual([])
+    expect((await bundle('alice', board.id)).views.map((view) => view.title)).toEqual(['Board', 'Admins only'])
+    expect((await bundle('bob', board.id)).views.map((view) => view.title)).toEqual(['Board'])
   })
 })
 

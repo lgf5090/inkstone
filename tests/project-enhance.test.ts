@@ -52,6 +52,7 @@ describe('card dependencies', () => {
     expect((await req('POST', `/cards/${b.id}/links`, { toCardId: a.id, kind: 'blocks' })).status).toBe(409)
     const links = ((await (await req('GET', `/cards/${a.id}/links`)).json()) as { links: { fromCardId: string, toCardId: string }[] }).links
     expect(links).toHaveLength(1)
+    expect((await req('DELETE', `/cards/${a.id}/links/${b.id}?kind=invalid`)).status).toBe(400)
     expect((await req('DELETE', `/cards/${a.id}/links/${b.id}?kind=blocks`)).status).toBe(200)
     expect(((await (await req('GET', `/cards/${a.id}/links`)).json()) as { links: unknown[] }).links).toEqual([])
     void board

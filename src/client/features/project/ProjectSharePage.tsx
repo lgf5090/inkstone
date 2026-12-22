@@ -83,7 +83,7 @@ export function ProjectSharePage({ slug }: { slug: string }): ReactElement {
 
   if (state === 'locked') {
     return (
-      <main className="mx-auto flex min-h-screen max-w-[420px] flex-col justify-center gap-4 px-6">
+      <main className="mx-auto flex min-h-dvh max-w-[420px] flex-col justify-center gap-4 px-6">
         <h1 className="flex items-center gap-2 text-[length:var(--text-18)] font-semibold text-[var(--text-primary)]">
           <Lock size={16} aria-hidden="true" />{t('project.share.page_locked_title')}
         </h1>
@@ -106,7 +106,7 @@ export function ProjectSharePage({ slug }: { slug: string }): ReactElement {
 
   if (state !== 'ready' || !bundle) {
     return (
-      <main role={state === 'error' ? 'alert' : undefined} className="mx-auto flex min-h-screen max-w-[640px] flex-col items-center justify-center gap-3 px-6 text-center">
+      <main role={state === 'error' ? 'alert' : undefined} className="mx-auto flex min-h-dvh max-w-[640px] flex-col items-center justify-center gap-3 px-6 text-center">
         <h1 className="text-[length:var(--text-18)] font-semibold text-[var(--text-primary)]">
           {state === 'throttled' ? t('project.share.page_throttled') : state === 'gone' ? t('project.share.page_gone_title') : t('project.common.load_failed')}
         </h1>
@@ -120,7 +120,7 @@ export function ProjectSharePage({ slug }: { slug: string }): ReactElement {
 
   const openCard = bundle.cards.find((card) => card.id === openCardId) ?? null
   return (
-    <main className="flex h-screen flex-col bg-[var(--bg-base)]" data-project-public-board={bundle.board.id}>
+    <main className="flex h-dvh flex-col bg-[var(--bg-base)]" data-project-public-board={bundle.board.id}>
       <header className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-4 py-3">
         <span aria-hidden="true" className="flex size-7 items-center justify-center rounded-[var(--r-md)] bg-[var(--accent-soft)] text-[length:var(--text-14)]">
           {bundle.board.icon || <SquareKanban size={16} className="text-[var(--accent-on-soft)]" />}
@@ -139,19 +139,7 @@ export function ProjectSharePage({ slug }: { slug: string }): ReactElement {
         bundle={bundle}
         canEdit={false}
         publicView
-        onDeleteCard={() => {}}
-        onCreateView={() => {}}
         onOpenCard={setOpenCardId}
-        onPatchView={async () => {}}
-        onDeleteView={() => {}}
-        onDuplicateView={() => {}}
-        onActiveViewChange={() => {}}
-        onPatchCard={async () => {}}
-        onAddGroupOption={async () => {}}
-        onRenameGroupOption={async () => {}}
-        onSetGroupOptionColor={async () => {}}
-        onCardCreated={() => {}}
-        onRefresh={async () => {}}
       />
       {openCard && <PublicCardDetail card={openCard} bundle={bundle} onClose={() => setOpenCardId(null)} />}
       {showIntake && <PublicIntakeDialog slug={slug} password={password || undefined} bundle={bundle} onClose={() => setShowIntake(false)} />}

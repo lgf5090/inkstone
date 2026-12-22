@@ -5,7 +5,8 @@ const css = readFileSync('src/client/styles/project-views.css', 'utf8')
 const table = readFileSync('src/client/features/project/views/TableView.tsx', 'utf8')
 const sprint = readFileSync('src/client/features/project/views/SprintView.tsx', 'utf8')
 const workload = readFileSync('src/client/features/project/WorkloadPage.tsx', 'utf8')
-const overlay = readFileSync('src/client/components/overlay.tsx', 'utf8')
+const overlay = readFileSync('src/client/components/overlay-menu.tsx', 'utf8')
+const overlayBarrel = readFileSync('src/client/components/overlay.tsx', 'utf8')
 
 describe('project view layout contracts', () => {
   it('bounds the sticky table title column so long titles cannot cover the canvas', () => {
@@ -26,6 +27,7 @@ describe('project view layout contracts', () => {
   })
 
   it('repositions open menus when the viewport changes', () => {
+    expect(overlayBarrel).toContain("export * from './overlay-menu'")
     expect(overlay).toContain("window.addEventListener('orientationchange', reposition)")
     expect(overlay).toContain('searchable, viewportRevision]')
   })

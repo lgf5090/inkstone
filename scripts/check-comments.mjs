@@ -14175,7 +14175,6 @@ const allowed = new Map([
     "// Ask the cheap question first: an unchanged cursor means the copy on screen is still current,",
     "// and a busy board's whole-bundle read is the expensive half of this poll.",
     "/* best-effort wake-up refetch: the interval still converges on its next beat */",
-    "// Renaming a column renames the option, so every card wearing it and every other view of it agree.",
     "// The sidebar renames and recolours through the store; the open header must read the same copy.",
   ]],
   ["src/client/features/project/BoardViews.test.tsx", [
@@ -14185,7 +14184,6 @@ const allowed = new Map([
   ]],
   ["src/client/features/project/BoardViews.tsx", [
     "// C-23: tabs read alphabetically; the default view stays the board's first by position.",
-    "/** A public reader has no session: the member-only reads and exports would answer 401, so they are not offered. */",
     "/**\n * The board shell: the tab strip, the controls every view shares, and the one view that is active.\n *\n * Filtering, sorting and searching happen here once, so every view receives the same cards and a\n * reader who switches tabs is looking at the same set. What a view does with them — columns, cells,\n * bars, tiles — is the view's own business.\n */",
     "// The board and the list are manual surfaces: a card the reader dropped stays where it was dropped.",
     "/** Swimlanes stack one board per option of a second property, each with its own columns. */",
@@ -14279,13 +14277,11 @@ const allowed = new Map([
     "// them: replacing them with a blank state leaves a new board with no way to start from that tab.",
     "/* storage unavailable (private mode): fall back to the first view */",
     "/* best-effort: remembering the last view is optional */",
+    "/** A public reader has no session: the member-only reads and exports would answer 401, so they are not offered. */",
   ]],
   ["src/client/features/project/card-menu.tsx", [
     "/**\n * The card's right-click menu, built once so the board, the table, the list and the gallery all offer\n * the same actions.\n *\n * A menu that only opens and deletes is a menu the reader stops using. The edits they reach for most —\n * rename, status, priority, a date — belong here as one click each, with the destructive action last\n * and behind a separator.\n */",
     "/** The colour swatches an option can wear, as a submenu the column and tag menus share. */",
-  ]],
-  ["src/client/features/project/notification-link.ts", [
-    "/** The card a project notice points at, or null when the tail is not this app's pair. */",
   ]],
   ["src/client/features/project/offline-outbox.ts", [
     "/** Ask the service worker for a Background Sync pass in case the tab is closed before it reconnects. */",
@@ -14332,6 +14328,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/project/undo.ts", [
     "/**\n * E-14: a bounded command stack for board mutations. Each command carries an inverse (undo) and a\n * re-apply (redo); pushing a new command clears the redo branch, and switching boards clears both.\n */",
+  ]],
+  ["src/client/features/project/use-board-commands.ts", [
+    "// Renaming a column renames the option, so every card wearing it and every other view of it agree.",
   ]],
   ["src/client/features/project/use-watch.ts", [
     "/**\n * Whether this account is watching one block, and the toggle that changes it.\n *\n * The reminder sweep and the comment notifications both read the subscription rows, so a board with\n * no watchers is a board whose notifications nobody receives. The list is read once per mount and\n * the toggle writes through it, rather than each caller keeping its own copy of the same roster.\n */",
@@ -35631,6 +35630,9 @@ const allowed = new Map([
     "/** A worked interval on a card; `endedAt` null while the timer runs. */",
     "/**\n * Settings a property type needs beyond its column: which board a relation points at, the formula to\n * evaluate, and which roles may read or write this property. Empty arrays mean every role.\n */",
   ]],
+  ["src/shared/project/notification-link.ts", [
+    "/** The card a project notice points at, or null when the tail is not this app's pair. */",
+  ]],
   ["src/shared/project/option-color.ts", [
     "/**\n * The option colour vocabulary, and the palette it is drawn with.\n *\n * An archive spells a colour as the reference's `propColorRed`; the app already owns a calibrated\n * tag palette in `styles/tokens.css`, whose nine named colours overlap the reference's by name\n * (port plan D-03). Resolving to those tokens rather than importing the kanban engine keeps this\n * module's chunk free of that engine, and keeps the contrast calibration that palette already carries.\n *\n * The stored string stays the reference's token so an export still round-trips; only the reader maps.\n */",
     "/** The picker's ramp, in the reference's own spelling and order. `''` is the no-colour slot. */",
@@ -46237,12 +46239,20 @@ const allowed = new Map([
     "// POST it. The lease pushes next_attempt_at forward and only one conditional update wins; a",
     "// delivery whose sender died simply becomes due again once the lease expires.",
   ]],
+  ["src/worker/project/archive-support.ts", [
+    "/** The two places a project file can live, passed in so the archive logic stays binding-free. */",
+  ]],
   ["src/worker/project/archive.ts", [
     "// Not a ZIP: the reference's v1 export is a single JSON object with a blocks array.",
     "/** Whole-account import: every board.jsonl in the ZIP becomes a fresh board (ids remapped). */",
     "/**\n * The archive transport: a v3 ZIP out, a v3 ZIP or a v1 JSON in. The JSONL mapping itself lives in\n * the shared module so the browser converters and this server agree byte for byte; this file only\n * zips, unzips, and writes the imported rows. Import preserves the archive's ids (so a round trip is\n * field-equal) but the new board belongs to whoever imports it. Member rows are deliberately not\n * restored: an archive is data, not an invitation, and no local account may join a board because an\n * uploaded file said so.\n */",
-    "/** The two places a project file can live, passed in so the archive logic stays binding-free. */",
     "/** Whole-account export: one v3 ZIP carrying every readable board's JSONL side by side. */",
+  ]],
+  ["src/worker/project/audit-middleware.ts", [
+    "/* no ExecutionContext in tests */",
+  ]],
+  ["src/worker/project/audit.ts", [
+    "// Rows written before truncation produced legal JSON end with an ellipsis; return that text instead of failing the page.",
   ]],
   ["src/worker/project/auth.ts", [
     "/** Every project write parses through this, so a rejected field reads the same on every route. */",
@@ -46265,6 +46275,15 @@ const allowed = new Map([
     "// silently because the caller treats a cursor error as best-effort.",
     "/**\n * The board read. Interactive clients ask for a bounded card page and fetch older pages on demand;\n * internal exports and duplication pass the full card limit. The cursor is sampled before the rows so\n * a concurrent write can only make the response newer than its cursor, never the other way around.\n */",
     "/**\n * The newest stamp across everything the board carries, without reading any of it. A bundle samples\n * this before its rows; an unchanged answer means the copy the reader holds is still current.\n */",
+  ]],
+  ["src/worker/project/card-effects.ts", [
+    "/** X-5 card→todo: mirror the card's completion onto its linked task. */",
+    "/**\n * Every writer of card values owes the same follow-up work: the linked todo, the next occurrence of a\n * repeating card, and a notice to anyone newly assigned. Keeping it here stops the single-card and\n * batch routes from drifting apart.\n */",
+    "/** X-5 todo→card: mirror a task's completion onto the linked card's checkbox/status property. */",
+  ]],
+  ["src/worker/project/card-links.ts", [
+    "/** Adding a 'blocks' edge that would close a cycle is refused, keeping the dependency graph acyclic. */",
+    "/** X-5: a card ↔ /todo task mapping, one task per card. */",
   ]],
   ["src/worker/project/cards.ts", [
     "/**\n * Cards and their property values. A card is a row plus a bag of values keyed by property id; the\n * value bag lives in its own table so changing one property never rewrites the whole card. Writes\n * land in one D1 batch, and a delete is a stamp so a card can come back with its values intact.\n */",
@@ -46291,12 +46310,6 @@ const allowed = new Map([
   ]],
   ["src/worker/project/enhance.ts", [
     "/**\n * Board activity trail (X-7) and card dependencies (X-3). Activity rows are append-only facts about\n * who changed what; the dependency graph is a set of directed 'blocks' edges with cycle detection so\n * a board can never deadlock itself. Both reuse tables created with the core schema.\n */",
-    "/** Adding a 'blocks' edge that would close a cycle is refused, keeping the dependency graph acyclic. */",
-    "/** New card from a template card: copies its values and content blocks into a fresh live card. */",
-    "/** X-5: a card ↔ /todo task mapping, one task per card. */",
-    "/** X-5 card→todo: mirror the card's completion onto its linked task. */",
-    "/** X-5 todo→card: mirror a task's completion onto the linked card's checkbox/status property. */",
-    "/**\n * Every writer of card values owes the same follow-up work: the linked todo, the next occurrence of a\n * repeating card, and a notice to anyone newly assigned. Keeping it here stops the single-card and\n * batch routes from drifting apart.\n */",
   ]],
   ["src/worker/project/files.ts", [
     "/**\n * Project attachments (F-8/D-9): bytes live in R2 under a four-segment `project/<category>/<user>/<id>`\n * key, rows in project_attachments. The category segment keeps images/pdf/text apart for browsing and\n * cleanup. Uploads are editor-only; reads follow the board's viewer boundary so a private board's\n * files stay private.\n */",
@@ -46334,12 +46347,25 @@ const allowed = new Map([
   ]],
   ["src/worker/project/property-access.ts", [
     "/**\n * The write half of field permissions: a property may name the roles allowed to edit it, and a caller\n * that is not one of them must be refused before the row is touched. Reads are redacted in `bundle.ts`\n * by the same rule, so a hidden property cannot be edited by guessing its id either.\n */",
+    "/** The pure form of the write check, for callers that already hold the board's properties. */",
   ]],
   ["src/worker/project/public-page.ts", [
     "/**\n * The public board's address.\n *\n * `/p` is reserved in `wrangler.toml`'s run_worker_first, so the worker answers it rather than the\n * asset fallback — without this route the reserved path was a 404 and the link the share dialog hands\n * out led nowhere. It serves the app shell and nothing more: a board's title sits behind the same\n * passcode as its cards, so a crawler is told no more than a stranger holding the address.\n */",
   ]],
+  ["src/worker/project/realtime-middleware.ts", [
+    "/* no ExecutionContext in tests */",
+  ]],
   ["src/worker/project/realtime.ts", [
     "/**\n * Board-scoped realtime fan-out (D-11). The shared sync hub is per-user, so a project write notifies\n * every member's hub individually with the board's fresh cursor and the writer's origin; a client\n * ignores notifications whose origin is its own tab and otherwise refetches the open board. Members\n * are capped at the board-member ceiling, and a hub failure is best-effort (the 30s client poll is the\n * fallback), so one unreachable member never fails the write.\n */",
+  ]],
+  ["src/worker/project/routes-board-files.ts", [
+    "// The stored mime is client-controlled; only render a safe allowlist inline. Anything else",
+    "// (html/svg/…) downloads as an opaque blob so it can never execute in this origin (stored XSS).",
+  ]],
+  ["src/worker/project/routes-board-overview.ts", [
+    "/** The restore list: soft-deleted boards this account owns, which the live list deliberately hides. */",
+    "/** Archived boards this account owns: hidden from the live list, kept whole for restore. */",
+    "/** Soft-deleted cards on one board, for the same restore panel. */",
   ]],
   ["src/worker/project/routes-board-settings.ts", [
     "/** Project board route registration for collaboration, integrations, automation, and members. */",
@@ -46347,11 +46373,6 @@ const allowed = new Map([
   ]],
   ["src/worker/project/routes-boards.ts", [
     "/** Project board base route registration. */",
-    "/** The restore list: soft-deleted boards this account owns, which the live list deliberately hides. */",
-    "/** Archived boards this account owns: hidden from the live list, kept whole for restore. */",
-    "/** Soft-deleted cards on one board, for the same restore panel. */",
-    "// The stored mime is client-controlled; only render a safe allowlist inline. Anything else",
-    "// (html/svg/…) downloads as an opaque blob so it can never execute in this origin (stored XSS).",
     "/** The cheap staleness question: a poller asks this before paying for the whole bundle. */",
     "/** A reader's landing tab follows the account, so another device opens the same view. */",
   ]],
@@ -46373,14 +46394,7 @@ const allowed = new Map([
     "/** Project route token permission, audit, authorization, and export helpers. */",
   ]],
   ["src/worker/project/routes.ts", [
-    "/**\n * After any successful board-scoped write, tell every member's sync hub so open boards refetch. The\n * board id comes from the path for /boards/:id and from a row lookup for the child entities; routes\n * that own no board (categories, subscriptions, import) fall through untouched.\n */",
-    "// Best-effort: the test harness fetches without an ExecutionContext, whose getter throws.",
-    "/* no ExecutionContext in tests */",
-    "// Every board-scoped write advances the board's stamp, which is the cursor open tabs poll. Child",
-    "// edits, deletes and moves would otherwise leave it behind and a second tab would never converge.",
     "/**\n * Machine clients authenticate with a hashed, board-scoped token instead of a cookie. Setting\n * `userId` lets every existing route reuse `requireBoard`; the scope and board checks below are the\n * extra boundaries a token needs, and the management endpoints stay session-only so a token can\n * never mint another token or add an outbound target.\n */",
-    "// Per-reader preferences are not board content: bumping the cursor would make every other tab",
-    "// refetch, and recording them would fill the activity feed with the act of choosing a tab.",
     "/**\n * A queued offline write replays under the key it was minted with. A pending claim prevents concurrent\n * duplicate execution; a completed receipt is replayed only after its original resource role is checked\n * again, and only for the same method, path and request body.\n */",
   ]],
   ["src/worker/project/scheduler.ts", [
@@ -46438,14 +46452,24 @@ const allowed = new Map([
     "/**\n * Time tracking as intervals rather than a counter: starting writes a row, stopping stamps its end,\n * so a correction is an edit and two people timing one card never overwrite each other. Only the\n * person who started a running timer may stop it; a board editor may remove any row.\n */",
   ]],
   ["src/worker/project/tokens.ts", [
-    "/**\n * Board-scoped machine credentials. The token is shown once and only its SHA-256 is stored, so a\n * database export cannot be replayed as a credential; verification joins `users` so a deleted or\n * disabled account stops authenticating immediately.\n */",
+    "/**\n * Machine credentials, board-scoped when `board_id` is set and account-level when it is empty. The\n * token is shown once and only its SHA-256 is stored, so a database export cannot be replayed as a\n * credential; verification joins `users` so tokens for deleted accounts stop authenticating, while\n * revoked and expired tokens are refused inline.\n */",
+  ]],
+  ["src/worker/project/versions.ts", [
+    "/** A stored snapshot carries every value at capture time; the reader only sees the fields their role may read. */",
   ]],
   ["src/worker/project/views.ts", [
     "/**\n * Views: the saved ways of looking at one board's cards. A view's fields arrive partial and are\n * merged over the empty defaults on create and over the stored fields on patch, so a client that\n * only changes the sort never has to resend the column widths. Order is a real column the client\n * drags, and a new view without an explicit position lands after the last one.\n */",
     "/** A copy keeps the fields and type but gets a fresh id and the next position; the title is suffixed. */",
   ]],
+  ["src/worker/project/webhook-middleware.ts", [
+    "/* no ExecutionContext in tests */",
+  ]],
   ["src/worker/project/webhooks.ts", [
     "/**\n * Outbound board events. Every target is checked against the shared SSRF guard both when it is saved\n * and when it is used, so a DNS answer that changes after creation cannot turn a saved webhook into a\n * request for a metadata endpoint. Delivery is a durable row: the same write that produced the event\n * answers the caller, while retries come from the cron rather than from an in-memory promise.\n */",
+  ]],
+  ["src/worker/project/write-target.ts", [
+    "// Time entries ride their own endpoints and never enter the bundle; bumping the board cursor for a",
+    "// timer start/stop makes every open tab refetch the whole board for data it already does not show.",
   ]],
   ["src/worker/quickadd/store.ts", [
     "/**\n * Every read and write the QuickAdd HTTP routes make against D1.\n *\n * The shape follows `share/store.ts`: a store built per request from the account it serves, methods\n * that hand back rows, the boolean a guarded write matched, or the answers the route prints, and no\n * `Response` in between. Two kinds of read live here:\n *  - the library envelope on the account's own `users` row. `WHERE id = ?1` binds `c.get('userId')`,\n *    and `users.id` *is* the account, so one device can neither read nor overwrite another's library.\n *    The envelope text is the route's to build and to parse; the store only moves the column;\n *  - the property scans behind `{{FIELD:}}`. Their `user_id` predicate is not a literal in the\n *    template but the first clause `fieldScopeWhere()` always splices — `n.user_id = ?1` bound to the\n *    account the store was built with — because the optional folder/tag scopes are named by the\n *    caller and have to be numbered after it.\n *\n * The scan's three bounds (`FIELD_SCAN_LIMIT`, `FIELD_VALUE_LIMIT`, `FIELD_VALUE_MAX_LENGTH`) are part\n * of the answer rather than configuration: a value list is a convenience, and a slow one is worse than\n * the author typing the word.\n */",
@@ -57203,11 +57227,6 @@ const allowed = new Map([
     "// 12 s, where the five-second default this replaces left it red. Files whose work is far above",
     "// the line still state their own budget (kanban render, calendar vault); this is the net under",
     "// the rest, so a heavy test says so out loud instead of racing a stopwatch it cannot win.",
-    "// hookTimeout keeps its 10 s default because the suite never came near it. Measured over the",
-    "// three full-suite runs behind the number above (5,279 to 5,441 tests, the last under 24 extra",
-    "// CPU hogs): no hook timed out, and everything a file spends outside its tests — imports, hooks,",
-    "// teardown — peaked at 254 ms and 169 ms at p99. Forty times of headroom; a wider clock would",
-    "// only delay the report of a hook that genuinely stalls, which is worth a red run by itself.",
     "// The last entry is the scratch-probe marker: a `*.tmp.*` file is a measurement in flight,",
     "// and it is the tsconfig exclusion plus tests/no-scratch-test-files.test.ts that make it",
     "// invisible to the gates and impossible to leave behind.",
@@ -57244,6 +57263,9 @@ const allowed = new Map([
     "// Thresholds are one point under the measured floor (lines 83.6, statements 81.0, functions",
     "// 72.3, branches 70.7): a real regression drops a point or more, while splitting a file or",
     "// adding an untested branch does not trip the gate by itself.",
+    "// Hooks get the same 30 s budget as tests. The first `initI18n()` in a jsdom worker loads and",
+    "// transforms every locale chunk; under a full parallel run that shared step can exceed the",
+    "// 10 s default even though no individual test is near its own timeout.",
   ]],
 ])
 const found = new Map()

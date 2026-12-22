@@ -23,6 +23,8 @@ export type ApiErrorCode =
   | 'conflict'
   | 'bad_request'
   | 'payload_too_large'
+  | 'unsupported_media_type'
+  | 'project_query_budget'
   | 'xget_token_length'
   | 'xget_token_charset'
   | 'xget_path_prefix'

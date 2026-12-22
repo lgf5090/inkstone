@@ -4,7 +4,6 @@ import type { ProjectBoardSummary } from '@shared/project/model'
 import {
   createBoardFromTemplate,
   createProjectBoard,
-  createProjectView,
   deleteProjectBoard,
   duplicateProjectBoard,
   fetchProjectBoards,
@@ -13,6 +12,7 @@ import {
   renameProjectBoard,
 } from './api'
 import { readRandomIconPref, randomProjectIcon } from './project-icon'
+import { getLocale } from '../../lib/i18n'
 
 export type ProjectBoardsStatus = 'idle' | 'loading' | 'ready' | 'error'
 
@@ -57,8 +57,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   },
 
   async addBoard(title) {
-    const board = await createProjectBoard(readRandomIconPref() ? { title, icon: await randomProjectIcon() } : { title })
-    await createProjectView(board.id, 'board', 'Board')
+    const input = { title, locale: getLocale() }
+    const board = await createProjectBoard(readRandomIconPref() ? { ...input, icon: await randomProjectIcon() } : input)
     set((state) => ({ boards: [board, ...state.boards] }))
     return board
   },

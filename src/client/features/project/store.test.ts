@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProjectBoardSummary } from '@shared/project/model'
 import * as api from './api'
+import { getLocale } from '../../lib/i18n'
 import { useProjectStore } from './store'
 
 vi.mock('./api', () => ({
   fetchProjectBoards: vi.fn(),
   createProjectBoard: vi.fn(),
-  createProjectView: vi.fn(),
   deleteProjectBoard: vi.fn(),
   duplicateProjectBoard: vi.fn(),
   renameProjectBoard: vi.fn(),
@@ -102,7 +102,7 @@ describe('board mutations keep the list in step', () => {
     const created = { ...board, id: 'n'.repeat(27), title: 'New' }
     vi.mocked(api.createProjectBoard).mockResolvedValue(created)
     const result = await useProjectStore.getState().addBoard('New')
-    expect(api.createProjectBoard).toHaveBeenCalledWith({ title: 'New' })
+    expect(api.createProjectBoard).toHaveBeenCalledWith({ title: 'New', locale: getLocale() })
     expect(result.id).toBe(created.id)
     expect(useProjectStore.getState().boards.map((b) => b.id)).toEqual([created.id, board.id])
   })

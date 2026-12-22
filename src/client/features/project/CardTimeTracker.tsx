@@ -145,7 +145,7 @@ export function CardTimeTracker({ cardId, canEdit }: { cardId: string, canEdit: 
           <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void saveEntry() }}>
             <label className="block space-y-1">
               <span className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">{t('project.time.note')}</span>
-              <Textarea className="w-full" rows={2} value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} />
+              <Textarea className="w-full" rows={2} value={note} maxLength={500} aria-label={t('project.time.note')} onChange={(event) => setNote(event.target.value)} />
             </label>
             <div className="space-y-1">
               <span className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">{t('project.time.start_at')}</span>

@@ -127,11 +127,11 @@ describe('adding a member', () => {
     expect(member).toMatchObject({ boardId: 'b1', userId: 'bob', role: 'editor' })
   })
 
-  it('refuses an unknown user with the same 409 as a duplicate so names cannot be enumerated', async () => {
+  it('answers 404 user_not_found for an unknown user', async () => {
     addBoard('b1', 'alice')
     const response = await req('alice', 'POST', '/boards/b1/members', { username: 'ghost', role: 'viewer' })
-    expect(response.status).toBe(409)
-    expect((await errorOf(response)).message).toBe('already_member')
+    expect(response.status).toBe(404)
+    expect((await errorOf(response)).message).toBe('user_not_found')
   })
 
   it('finds the account by username regardless of case', async () => {
@@ -302,5 +302,22 @@ describe('leaving a board', () => {
   it('answers 404 when a non-member tries to leave', async () => {
     addBoard('b1', 'alice', { type: 'O', minimum_role: 'viewer' })
     expect((await req('mallory', 'POST', '/boards/b1/leave')).status).toBe(404)
+  })
+
+  it('clears todo links when a member leaves', async () => {
+    addBoard('b1', 'alice')
+    addMember('b1', 'bob', 'editor')
+    sqlite.prepare(
+      `INSERT INTO project_cards (id, board_id, parent_id, title, icon, is_template, content_order, recurrence,
+        recurrence_source_id, created_by, modified_by, create_at, update_at, delete_at)
+       VALUES ('leave-card', 'b1', '', 'Card', '', 0, '[]', NULL, NULL, 'alice', 'alice', 1, 1, 0)`,
+    ).run()
+    sqlite.prepare(
+      'INSERT INTO project_todo_links (card_id, todo_id, user_id, created_at) VALUES (?, ?, ?, 1)',
+    ).run('leave-card', 'leave-todo', 'bob')
+    expect((await req('bob', 'POST', '/boards/b1/leave')).status).toBe(200)
+    const row = sqlite.prepare('SELECT COUNT(*) AS count FROM project_todo_links WHERE card_id = ?').get('leave-card') as { count: number }
+    expect(row.count).toBe(0)
+    sqlite.prepare('DELETE FROM project_cards WHERE id = ?').run('leave-card')
   })
 })

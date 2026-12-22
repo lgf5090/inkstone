@@ -26,6 +26,10 @@ export async function projectBody<T>(
   schema: ZodType<T>,
   maxBytes: number = JSON_BODY_LIMITS.project,
 ): Promise<T> {
+  const contentType = c.req.header('content-type') ?? ''
+  if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
+    throw new ApiError(415, 'unsupported_media_type', 'Content-Type must be application/json')
+  }
   const raw = await readJson<unknown>(c, maxBytes)
   const result = schema.safeParse(raw)
   if (!result.success) {

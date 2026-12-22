@@ -21,7 +21,14 @@ export interface D1BudgetOptions {
   refusalStatus?: 400 | 429
 }
 
-function estimateJsonBytes(value: unknown): number {
+export interface D1BudgetLimits {
+  maxQueries: number
+  maxResultBytes: number
+  queryError: (maxQueries: number) => Error
+  resultError: (maxResultBytes: number) => Error
+}
+
+export function estimateJsonBytes(value: unknown): number {
   if (value === null) return 4
   if (typeof value === 'string') return utf8ByteLength(value) + 2
   if (typeof value === 'number') return 8
@@ -47,9 +54,11 @@ export class D1Budget {
   private queries = 0
   private resultBytes = 0
   private readonly nativeStatements = new WeakMap<D1PreparedStatement, D1PreparedStatement>()
+  private readonly options: D1BudgetOptions | D1BudgetLimits
   readonly db: D1Database
 
-  constructor(inner: D1Database, private readonly options: D1BudgetOptions) {
+  constructor(inner: D1Database, options: D1BudgetOptions | D1BudgetLimits) {
+    this.options = options
     const budget = this
     this.db = {
       prepare: (sql: string) => {
@@ -109,23 +118,29 @@ export class D1Budget {
   }
 
   private chargeQuery(): void {
-    if (this.queries >= this.options.maxQueries) {
-      throw this.refuse(`This ${this.options.label} request exceeds the ${this.options.maxQueries}-query D1 budget`)
+    const maxQueries = this.options.maxQueries
+    if (this.queries >= maxQueries) {
+      throw 'queryError' in this.options
+        ? this.options.queryError(maxQueries)
+        : this.refuse(`This ${this.options.label} request exceeds the ${maxQueries}-query D1 budget`)
     }
     this.queries += 1
   }
 
   private chargeRows(rows: readonly unknown[]): void {
-    if (this.options.maxResultBytes === undefined) return
+    const maxResultBytes = this.options.maxResultBytes
+    if (maxResultBytes === undefined) return
     let bytes = 0
     for (const row of rows) bytes += estimateJsonBytes(row)
-    if (bytes > this.options.maxResultBytes) {
-      throw ApiError.tooLarge(`This ${this.options.label} query exceeds the ${this.options.maxResultBytes}-byte D1 result budget`)
+    if (bytes > maxResultBytes) {
+      throw 'resultError' in this.options
+        ? this.options.resultError(maxResultBytes)
+        : ApiError.tooLarge(`This ${this.options.label} query exceeds the ${maxResultBytes}-byte D1 result budget`)
     }
     this.resultBytes = Math.max(this.resultBytes, bytes)
   }
 
   private refuse(message: string): ApiError {
-    return this.options.refusalStatus === 400 ? ApiError.badRequest(message) : ApiError.tooManyRequests(message)
+    return 'label' in this.options && this.options.refusalStatus === 400 ? ApiError.badRequest(message) : ApiError.tooManyRequests(message)
   }
 }

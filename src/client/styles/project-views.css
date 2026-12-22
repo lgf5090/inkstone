@@ -861,6 +861,11 @@ body.pv-dragging * {
   font-size: var(--text-10);
   color: var(--pv-ink-3);
 }
+@media (width <= 640px) {
+  :root {
+    --pv-left-w: 128px;
+  }
+}
 @media (width <= 900px) {
   .pv-cal {
     flex-direction: column;

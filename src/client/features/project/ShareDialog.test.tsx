@@ -43,6 +43,12 @@ beforeEach(async () => {
 afterEach(() => { view?.unmount() })
 
 describe('share password controls', () => {
+  it('labels the public-link QR code for assistive technology', async () => {
+    await act(async () => { view = renderElement(createElement(ShareDialog, { boardId: 'b1', onClose: vi.fn() })) })
+    await vi.waitFor(() => expect(document.querySelector('[role="img"]')).toBeTruthy())
+    expect(document.querySelector(`[role="img"][aria-label="${t('project.share.qr_alt')}"]`)).toBeTruthy()
+  })
+
   it('keeps an empty save unchanged and removes a password only after explicit confirmation', async () => {
     await act(async () => { view = renderElement(createElement(ShareDialog, { boardId: 'b1', onClose: vi.fn() })) })
     await vi.waitFor(() => expect(document.querySelector('input[type="password"]')).toBeTruthy())

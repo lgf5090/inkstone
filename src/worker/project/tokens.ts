@@ -1,7 +1,8 @@
 /**
- * Board-scoped machine credentials. The token is shown once and only its SHA-256 is stored, so a
- * database export cannot be replayed as a credential; verification joins `users` so a deleted or
- * disabled account stops authenticating immediately.
+ * Machine credentials, board-scoped when `board_id` is set and account-level when it is empty. The
+ * token is shown once and only its SHA-256 is stored, so a database export cannot be replayed as a
+ * credential; verification joins `users` so tokens for deleted accounts stop authenticating, while
+ * revoked and expired tokens are refused inline.
  */
 import { newProjectId } from '@shared/project/limits'
 import { PROJECT_TOKEN_PREFIX, type ProjectTokenScope } from '@shared/project/integrations'

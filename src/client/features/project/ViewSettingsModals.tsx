@@ -14,6 +14,18 @@ interface ModalProps {
   canEdit?: boolean
   onClose: () => void
   onPatch: (fields: Partial<ProjectViewFields>) => Promise<boolean>
+  onResetPersonal?: () => void
+}
+
+function PersonalNotice({ onReset, onClose }: { onReset?: () => void, onClose: () => void }): ReactElement {
+  return (
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-sm)] bg-[var(--bg-sunken)] px-2.5 py-1.5">
+      <p className="min-w-0 flex-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('project.view.personal_hint')}</p>
+      {onReset && (
+        <Button size="sm" variant="ghost" onClick={() => { onReset(); onClose() }}>{t('project.view.reset_shared')}</Button>
+      )}
+    </div>
+  )
 }
 
 function Footer({ onClose, onSave }: { onClose: () => void, onSave: () => void }): ReactElement {
@@ -29,12 +41,13 @@ async function saveAndClose(onPatch: (fields: Partial<ProjectViewFields>) => Pro
   }
 }
 
-export function SortModal({ view, properties, onClose, onPatch }: ModalProps): ReactElement {
+export function SortModal({ view, properties, onClose, onPatch, onResetPersonal }: ModalProps): ReactElement {
   const [draft, setDraft] = useState<ProjectSortOption[]>(view.fields.sortOptions)
   const [propertyId, setPropertyId] = useState(properties[0]?.id ?? '')
   const [reversed, setReversed] = useState(false)
   return (
     <Modal open onClose={onClose} title={t('project.view.sort')} width={480} footer={<Footer onClose={onClose} onSave={() => { void saveAndClose(onPatch, { sortOptions: draft }, onClose) }} />}>
+      <PersonalNotice onReset={onResetPersonal} onClose={onClose} />
       <div className="space-y-2">
         {draft.length === 0 && <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('project.view.no_sorts')}</p>}
         {draft.map((sort, index) => (
@@ -54,11 +67,12 @@ export function SortModal({ view, properties, onClose, onPatch }: ModalProps): R
   )
 }
 
-export function PropertiesModal({ view, properties, canEdit = false, onClose, onPatch }: ModalProps): ReactElement {
+export function PropertiesModal({ view, properties, canEdit = false, onClose, onPatch, onResetPersonal }: ModalProps): ReactElement {
   const [draft, setDraft] = useState<string[]>(() => (view.fields.visiblePropertyIds.length ? view.fields.visiblePropertyIds : properties.map((p) => p.id)))
   const [minimumRole, setMinimumRole] = useState<ProjectMinimumRole>(view.fields.minimumRole ?? '')
   return (
     <Modal open onClose={onClose} title={t('project.view.properties')} width={400} footer={<Footer onClose={onClose} onSave={() => { void saveAndClose(onPatch, canEdit ? { visiblePropertyIds: draft, minimumRole } : { visiblePropertyIds: draft }, onClose) }} />}>
+      <PersonalNotice onReset={onResetPersonal} onClose={onClose} />
       <div className="space-y-2">
         {properties.map((property) => (
           <Checkbox

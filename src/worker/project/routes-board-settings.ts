@@ -11,7 +11,7 @@ import { projectBody, projectUserId, requireBoard, requireBoardOwner, requireCar
 import { createProjectApiToken, listProjectApiTokens, revokeProjectApiToken } from './tokens'
 import { createProjectWebhook, deleteProjectWebhook, listProjectWebhooks, patchProjectWebhook } from './webhooks'
 import { createProjectSprint, deleteProjectSprint, getProjectSprint, listProjectSprints, patchProjectSprint, readSprintDetail, setCardSprint } from './sprints'
-import { readProjectBoardBundle } from './bundle'
+import { readAllProjectBoardBundle } from './bundle'
 import { getProjectCardRow } from './cards'
 import { projectBoardMetadata, readBoardProperties } from './boards'
 import { addProjectMember, joinProjectBoard, leaveProjectBoard, listProjectMembers, listProjectPeople, removeProjectMember, setProjectMemberRole } from './members'
@@ -21,7 +21,6 @@ import { projectPropertiesForRole } from './visibility'
 import { createProjectExternalIssue, deleteProjectIntegration, listProjectExternalLinks, listProjectIntegrations, patchProjectIntegration, saveProjectIntegration } from './integrations'
 import { projectExportFilename } from './routes-support'
 
-/** Project board route registration for collaboration, integrations, automation, and members. */
 export function registerProjectBoardSettingsRoutes(projectRoutes: Hono<AppBindings>): void {
 projectRoutes.get('/boards/:id/share', async (c) => {
   const { board, userId } = await requireBoardOwner(c, c.req.param('id'))
@@ -73,9 +72,10 @@ projectRoutes.get('/cards/:id/external-links', async (c) => {
 })
 
 projectRoutes.post('/cards/:id/external-links/:provider', async (c) => {
-  const { card } = await requireCard(c, c.req.param('id'), 'editor')
+  const { card, userId } = await requireCard(c, c.req.param('id'), 'editor')
   const provider = c.req.param('provider')
   if (provider !== 'github' && provider !== 'jira') throw ApiError.badRequest('Unsupported integration provider')
+  await consumeAttemptBudget(c.env.DB, [{ key: `project-external-link:${userId}`, maxAttempts: 30, windowMs: 60 * 60 * 1000 }])
   const link = await createProjectExternalIssue(c.env.DB, c.env, card, provider)
   return c.json({ link }, 201)
 })
@@ -219,7 +219,8 @@ projectRoutes.get('/boards/:id/metadata', async (c) => {
 })
 
 projectRoutes.get('/boards/:id/archive', async (c) => {
-  const { board, role } = await requireBoard(c, c.req.param('id'), 'viewer')
+  const { board, role, userId } = await requireBoard(c, c.req.param('id'), 'viewer')
+  await consumeAttemptBudget(c.env.DB, [{ key: `project-board-archive:${userId}`, maxAttempts: 30, windowMs: 60 * 60 * 1000 }])
   const archive = await exportProjectBoardArchive(c.env.DB, { r2: c.env.FILES, kv: c.env.FILES_KV }, board, role, projectUserId(c))
   return new Response(archive.body, {
     headers: {
@@ -233,7 +234,7 @@ projectRoutes.get('/boards/:id/archive', async (c) => {
 
 projectRoutes.get('/boards/:id/csv', async (c) => {
   const { board, role } = await requireBoard(c, c.req.param('id'), 'viewer')
-  const bundle = await readProjectBoardBundle(c.env.DB, board, role, projectUserId(c))
+  const bundle = await readAllProjectBoardBundle(c.env.DB, board, role, projectUserId(c))
   return new Response(projectBoardToCsv(bundle), {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',

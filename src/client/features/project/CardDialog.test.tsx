@@ -54,7 +54,7 @@ vi.mock('../../store/session', () => ({
   useSession: (selector: (state: { user: { id: string } | null, settings: { preview: object } }) => unknown) => selector({ user: { id: 'u1' }, settings: { preview: {} } }),
 }))
 
-vi.mock('../chat/editor-ai', () => ({
+vi.mock('../assistant-client', () => ({
   sendForAnswerDetailed: vi.fn(),
 }))
 
@@ -544,7 +544,7 @@ describe('subtask progress (UI-2)', () => {
 
 describe('AI card capabilities', () => {
   it('renders AI split button and generates subtasks via sendForAnswerDetailed', async () => {
-    const { sendForAnswerDetailed } = await import('../chat/editor-ai')
+    const { sendForAnswerDetailed } = await import('../assistant-client')
     vi.mocked(sendForAnswerDetailed).mockResolvedValue({
       status: 'ok',
       text: '- Task 1\n- Task 2\n- Task 3',
@@ -571,6 +571,34 @@ describe('AI card capabilities', () => {
       parentId: 'c1',
       title: 'Task 1',
     }))
+    expect(onRefresh).toHaveBeenCalled()
+  })
+
+  it('caps AI subtasks at 10 and continues past partial failures', async () => {
+    const { sendForAnswerDetailed } = await import('../assistant-client')
+    vi.mocked(sendForAnswerDetailed).mockResolvedValue({
+      status: 'ok',
+      text: Array.from({ length: 15 }, (_, index) => `- Sub ${index + 1}`).join('\n'),
+      provider: 'workers-ai',
+      model: 'test-model',
+      durationMs: 120,
+    } as never)
+    let calls = 0
+    vi.mocked(api.createProjectCard).mockClear()
+    vi.mocked(api.createProjectCard).mockImplementation(async () => {
+      calls += 1
+      if (calls === 2) throw new Error('boom')
+      return { ...card, id: `s-${calls}`, parentId: 'c1' }
+    })
+    const onRefresh = vi.fn()
+    await act(async () => {
+      view = renderElement(createElement(CardDialog, { card: { ...card, title: 'Build Landing Page' }, properties, members: [], people: {}, contents: [], siblings: [], canEdit: true, onClose: vi.fn(), onUpdated: vi.fn(), onRefresh, onDelete: vi.fn() }))
+    })
+    const splitBtn = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent?.includes(t('project.card.ai_split'))
+    )
+    await act(async () => { splitBtn?.click() })
+    expect(api.createProjectCard).toHaveBeenCalledTimes(10)
     expect(onRefresh).toHaveBeenCalled()
   })
 

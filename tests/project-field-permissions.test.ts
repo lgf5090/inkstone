@@ -129,4 +129,85 @@ describe('field-level permissions', () => {
     expect((await req('alice', 'PATCH', `/cards/${card.id}`, { values: { [pid(2)]: '400' } })).status).toBe(200)
     expect((await bundle('alice', board.id)).cards.find((entry) => entry.id === card.id)!.values[pid(2)]).toBe('400')
   })
+
+  it('redacts hidden property values from card version snapshots', async () => {
+    const { card } = await setup()
+    expect((await req('alice', 'PATCH', `/cards/${card.id}`, { values: { [pid(2)]: '999' } })).status).toBe(200)
+    const listResponse = await req('bob', 'GET', `/cards/${card.id}/versions`)
+    expect(listResponse.status).toBe(200)
+    const versionId = ((await listResponse.json()) as { versions: { id: string }[] }).versions[0]!.id
+    for (const account of ['bob', 'carol']) {
+      const response = await req(account, 'GET', `/cards/${card.id}/versions/${versionId}`)
+      expect(response.status).toBe(200)
+      const version = ((await response.json()) as { version: { snapshot: { card: { values: Record<string, string> } } } }).version
+      expect(version.snapshot.card.values).toEqual({ [pid(1)]: 'visible' })
+    }
+    const admin = await req('alice', 'GET', `/cards/${card.id}/versions/${versionId}`)
+    const adminVersion = ((await admin.json()) as { version: { snapshot: { card: { values: Record<string, string> } } } }).version
+    expect(adminVersion.snapshot.card.values[pid(2)]).toBe('100')
+  })
+
+  it('restores only the fields the editor may write and keeps hidden values untouched', async () => {
+    const { board, card } = await setup()
+    expect((await req('alice', 'PATCH', `/cards/${card.id}`, { values: { [pid(2)]: '999' } })).status).toBe(200)
+    const versionList = await req('bob', 'GET', `/cards/${card.id}/versions`)
+    const versionId = ((await versionList.json()) as { versions: { id: string }[] }).versions[0]!.id
+    expect((await req('bob', 'PATCH', `/cards/${card.id}`, { values: { [pid(1)]: 'edited' } })).status).toBe(200)
+    const current = await bundle('bob', board.id)
+    const currentCard = current.cards.find((entry) => entry.id === card.id)!
+    const restored = await req('bob', 'POST', `/cards/${card.id}/versions/${versionId}/restore`, { expectedUpdateAt: currentCard.updateAt })
+    expect(restored.status, await restored.clone().text()).toBe(200)
+    const restoredCard = ((await restored.json()) as { card: ProjectCard }).card
+    expect(restoredCard.values).toEqual({ [pid(1)]: 'visible' })
+    const stored = sqlite.prepare('SELECT value FROM project_card_values WHERE card_id = ? AND property_id = ?').get(card.id, pid(2)) as { value: string }
+    expect(stored.value).toBe('999')
+  })
+
+  it('omits hidden template values when a restricted editor creates a card from a template', async () => {
+    const { board, card } = await setup()
+    expect((await req('alice', 'POST', `/cards/${card.id}/contents`, { type: 'text', title: 'Template block' })).status).toBe(201)
+    const saved = await req('alice', 'POST', `/cards/${card.id}/save-as-template`)
+    expect(saved.status, await saved.clone().text()).toBe(200)
+    const created = await req('bob', 'POST', `/boards/${board.id}/cards/from-template`, { templateId: card.id })
+    expect(created.status, await created.clone().text()).toBe(201)
+    const createdCard = ((await created.json()) as { card: ProjectCard }).card
+    expect(createdCard.values).toEqual({ [pid(1)]: 'visible' })
+    const storedValues = sqlite.prepare('SELECT property_id FROM project_card_values WHERE card_id = ?').all(createdCard.id) as { property_id: string }[]
+    expect(storedValues.map((row) => row.property_id)).toEqual([pid(1)])
+    const contents = sqlite.prepare('SELECT title FROM project_card_contents WHERE card_id = ? AND delete_at = 0').all(createdCard.id) as { title: string }[]
+    expect(contents.map((row) => row.title)).toEqual(['Template block'])
+  })
+
+  it('filters the move response by target role and refuses target fields the editor cannot write', async () => {
+    const { board, card } = await setup()
+    sqlite.prepare('UPDATE project_board_members SET role = ? WHERE board_id = ? AND user_id = ?').run('admin', board.id, 'bob')
+    const hideTargetResponse = await req('alice', 'POST', '/boards', {
+      title: 'Hidden Target',
+      cardProperties: [
+        { id: pid(5), name: 'Public', type: 'text', options: [] },
+        { id: pid(6), name: 'Salary', type: 'number', options: [], config: { viewRoles: ['admin'] } },
+      ],
+    })
+    const hideTarget = ((await hideTargetResponse.json()) as { board: ProjectBoard }).board
+    sqlite.prepare('INSERT INTO project_board_members (board_id, user_id, role, created_at, updated_at) VALUES (?, ?, ?, 1, 1)').run(hideTarget.id, 'bob', 'editor')
+    const movedResponse = await req('bob', 'POST', `/cards/${card.id}/move`, { targetBoardId: hideTarget.id })
+    expect(movedResponse.status, await movedResponse.clone().text()).toBe(200)
+    const movedCard = ((await movedResponse.json()) as { card: ProjectCard }).card
+    expect(movedCard.values).toEqual({ [pid(5)]: 'visible' })
+    const asAdmin = await bundle('alice', hideTarget.id)
+    expect(asAdmin.cards.find((entry) => entry.id === card.id)!.values[pid(6)]).toBe('100')
+
+    const locked = await setup()
+    sqlite.prepare('UPDATE project_board_members SET role = ? WHERE board_id = ? AND user_id = ?').run('admin', locked.board.id, 'bob')
+    const lockedTargetResponse = await req('alice', 'POST', '/boards', {
+      title: 'Locked Target',
+      cardProperties: [
+        { id: pid(7), name: 'Public', type: 'text', options: [] },
+        { id: pid(8), name: 'Salary', type: 'number', options: [], config: { editRoles: ['admin'] } },
+      ],
+    })
+    const lockedTarget = ((await lockedTargetResponse.json()) as { board: ProjectBoard }).board
+    sqlite.prepare('INSERT INTO project_board_members (board_id, user_id, role, created_at, updated_at) VALUES (?, ?, ?, 1, 1)').run(lockedTarget.id, 'bob', 'editor')
+    expect((await req('bob', 'POST', `/cards/${locked.card.id}/move`, { targetBoardId: lockedTarget.id })).status).toBe(403)
+  })
 })

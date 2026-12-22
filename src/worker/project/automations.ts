@@ -123,8 +123,9 @@ export async function runProjectAutomations(
   now: number,
   seen: Set<string>,
   applyEffects?: (before: ProjectCard, after: ProjectCard) => Promise<void>,
+  preloadedRules?: readonly ProjectAutomation[],
 ): Promise<ProjectCard> {
-  const rules = await listProjectAutomations(db, board.id)
+  const rules = preloadedRules ?? await listProjectAutomations(db, board.id)
   let current = after
   for (const rule of rules) {
     if (!rule.enabled) continue

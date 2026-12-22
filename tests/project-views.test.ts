@@ -73,10 +73,10 @@ describe('creating a view', () => {
     const board = await createBoard('alice', {})
     const first = await createView('alice', board.id, { title: 'Board', fields: { cardOrder: ['c1'] } })
     expect(first.viewType).toBe('board')
-    expect(first.position).toBe(0)
+    expect(first.position).toBe(1)
     expect(first.fields).toEqual({ ...emptyProjectViewFields(), cardOrder: ['c1'] })
     const second = await createView('alice', board.id, { title: 'Table', viewType: 'table' })
-    expect(second.position).toBe(1)
+    expect(second.position).toBe(2)
     expect(second.viewType).toBe('table')
   })
 
@@ -143,7 +143,7 @@ describe('deleting, restoring and duplicating a view', () => {
     expect(copy.title).toBe('Original copy')
     expect(copy.viewType).toBe('gallery')
     expect(copy.fields.cardOrder).toEqual(['c1'])
-    expect(copy.position).toBe(1)
+    expect(copy.position).toBe(2)
   })
 })
 

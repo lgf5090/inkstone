@@ -1,6 +1,6 @@
 import { lazy, type ReactElement } from 'react'
 import { BarChart3, Calendar, CalendarRange, Clock, FolderOpen, LayoutDashboard, LayoutGrid, List, SquareKanban, Table, Target, type LucideIcon } from 'lucide-react'
-import type { ProjectCard, ProjectProperty, ProjectViewFields } from '@shared/project/model'
+import type { ProjectBoardBundle, ProjectCard, ProjectProperty, ProjectViewFields, ProjectViewPatch, ProjectViewType } from '@shared/project/model'
 
 import { type ProjectCardBadges } from '@shared/project/badges'
 import { projectGroupKeys, projectGroupLabel } from '@shared/project/view-eval'
@@ -19,6 +19,31 @@ export const ChartView = lazy(() => import('./views/ChartView').then((module) =>
 export const DashboardView = lazy(() => import('./views/DashboardView').then((module) => ({ default: module.DashboardView })))
 export const CollectionView = lazy(() => import('./views/CollectionView').then((module) => ({ default: module.CollectionView })))
 export const SprintView = lazy(() => import('./views/SprintView').then((module) => ({ default: module.SprintView })))
+
+export interface BoardViewsProps {
+  bundle: ProjectBoardBundle
+  canEdit: boolean
+  onOpenCard: (id: string) => void
+  onDeleteCard?: (id: string) => void
+  onCreateView?: (type: ProjectViewType) => void
+  onPatchView?: (viewId: string, patch: ProjectViewPatch) => Promise<void>
+  onDeleteView?: (id: string) => void
+  onDuplicateView?: (id: string) => void
+  onActiveViewChange?: (id: string) => void
+  onPatchCard?: (id: string, patch: Record<string, unknown>) => Promise<void>
+  onPatchCardsBatch?: (patches: { id: string, patch: Record<string, unknown> }[]) => Promise<void>
+  onDragCards?: (patches: { id: string, patch: Record<string, unknown> }[], cardOrder: string[]) => Promise<void>
+  onAddGroupOption?: (propertyId: string, value: string) => Promise<void>
+  onRenameGroupOption?: (propertyId: string, optionId: string, value: string) => Promise<void>
+  onSetGroupOptionColor?: (propertyId: string, optionId: string, color: string) => Promise<void>
+  onCardCreated?: (card: ProjectCard) => void
+  onRefresh?: () => Promise<void>
+  /** A public reader has no session: the member-only reads and exports would answer 401, so they are not offered. */
+  publicView?: boolean
+  embedded?: boolean
+  forcedViewId?: string
+}
+
 
 export const VIEW_LABEL: Record<string, Parameters<typeof t>[0]> = {
   board: 'project.view.board',

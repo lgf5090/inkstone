@@ -96,7 +96,7 @@ describe('batch patch', () => {
     expect(result.cards.find((c) => c.id === a.id)!.values).toEqual({ [pid(1)]: 'done' })
     expect(result.cards.find((c) => c.id === b.id)!.title).toBe('B2')
     expect(result.contents[0]!.title).toBe('New')
-    expect(result.views[0]!.title).toBe('V2')
+    expect(result.views.find((item) => item.id === view.id)!.title).toBe('V2')
   })
 
   it('validates checklist fields before a batch content patch', async () => {
@@ -223,7 +223,7 @@ describe('batch delete', () => {
     expect(response.status).toBe(200)
     const result = await bundle('alice', board.id)
     expect(result.cards.map((c) => c.id)).toEqual([a.id])
-    expect(result.views).toEqual([])
+    expect(result.views.map((item) => item.id)).not.toContain(view.id)
     expect(result.contents).toEqual([])
     expect(result.cards[0]!.contentOrder).toEqual([])
   })

@@ -44,8 +44,8 @@ interface WriteReceiptRow {
   created_at: number
 }
 
-export async function projectWriteFingerprint(body: ArrayBuffer): Promise<string> {
-  return sha256Hex(new Uint8Array(body))
+export async function projectWriteFingerprint(body: ArrayBuffer | Uint8Array): Promise<string> {
+  return sha256Hex(body instanceof Uint8Array ? body : new Uint8Array(body))
 }
 
 function decodeEnvelope(raw: string): ReceiptEnvelope | null {

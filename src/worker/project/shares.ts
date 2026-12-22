@@ -7,13 +7,14 @@
  */
 import type { ProjectBoard, ProjectBoardBundle, ProjectIntakeConfig, ProjectShare } from '@shared/project/model'
 import { projectMultiValueIds, projectRoleAtLeast } from '@shared/project/model'
+import { PROJECT_LIMITS } from '@shared/project/limits'
 import { ProjectIntakeConfigSchema } from '@shared/project/validation'
 import { newSlug } from '../lib/id'
 import { hashPassword, verifyPassword } from '../lib/password'
 import { ApiError } from '../lib/errors'
 import { assertAttemptBudget, assertNotLocked, clearLoginFailures, consumeAttemptBudget, recordLoginFailure, type AttemptBudgetTarget } from '../lib/throttle'
 import { readProjectBoardBundle } from './bundle'
-import { redactHiddenRelations } from './relations'
+import { readCachedPublicShareBundle, writeCachedPublicShareBundle } from './share-cache'
 import { projectRoleForBoard } from './visibility'
 
 interface ShareRow {
@@ -162,11 +163,28 @@ export async function authorizePublicProjectShare(
   return { row, board, intake: parseIntakeConfig(row.intake_config) }
 }
 
-export async function readPublicProjectShare(db: D1Database, slug: string, password: string | undefined, now: number, ip: string): Promise<ProjectBoardBundle> {
+export interface PublicShareReadOptions {
+  countView?: boolean
+  limit?: number
+}
+
+export async function readPublicProjectShare(
+  db: D1Database,
+  slug: string,
+  password: string | undefined,
+  now: number,
+  ip: string,
+  options: PublicShareReadOptions = {},
+): Promise<ProjectBoardBundle> {
   const { row, board, intake } = await authorizePublicProjectShare(db, slug, password, now, ip, 'read')
-  await db.prepare('UPDATE project_shares SET views = views + 1 WHERE slug = ?1').bind(slug).run()
-  const bundle = await readProjectBoardBundle(db, board, 'viewer')
-  await redactHiddenRelations(db, bundle, undefined)
+  if (options.countView !== false) {
+    await db.prepare('UPDATE project_shares SET views = views + 1 WHERE slug = ?1').bind(slug).run()
+  }
+  let bundle = readCachedPublicShareBundle(board.id, now)
+  if (!bundle) {
+    bundle = await readProjectBoardBundle(db, board, 'viewer', undefined, { limit: options.limit ?? PROJECT_LIMITS.bundleCards })
+    writeCachedPublicShareBundle(board.id, bundle, now)
+  }
   const comments = row.show_comments === 0 ? [] : bundle.comments
   const referenced = new Set<string>()
   for (const card of bundle.cards) {
@@ -179,5 +197,12 @@ export async function readPublicProjectShare(db: D1Database, slug: string, passw
   }
   for (const comment of comments) referenced.add(comment.authorId)
   const people = Object.fromEntries(Object.entries(bundle.people).filter(([id]) => referenced.has(id)))
-  return { ...bundle, members: [], comments, people, intake: intake.enabled ? intake : null }
+  return {
+    ...bundle,
+    members: [],
+    comments,
+    people,
+    intake: intake.enabled ? intake : null,
+    ...(bundle.cardsHasMore ? { cardsTruncated: true } : {}),
+  }
 }

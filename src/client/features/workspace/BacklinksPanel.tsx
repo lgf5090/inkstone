@@ -11,7 +11,7 @@ import { relativeTime } from '../../lib/time';
 import { openConversationInChat } from '../chat/start-chat';
 import { noteMemories, openAssistantMemories } from '../chat/note-memories';
 import { conversationsStartedFrom, conversationsThatWrote } from '../chat/note-threads';
-import { fetchNoteProjectCards } from '../project/api';
+import { fetchNoteProjectCards } from '../../lib/project-note-cards';
 import { navigateToAddress } from '../../lib/app-history';
 
 /** How many of a note's threads the panel asks for. The section is a pointer list, not the chat's own library. */

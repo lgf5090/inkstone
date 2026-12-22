@@ -731,10 +731,12 @@ export interface ProjectBoardBundle {
   cards: ProjectCard[]
   cardCount?: number
   cardsHasMore?: boolean
+  cardsTruncated?: boolean
   cardsNextCursor?: string
   contents: ProjectContent[]
   /** Set when the board holds more detail rows than one read carries; open a card for the rest. */
   contentsTruncated?: boolean
+  rollupTruncated?: boolean
   comments: ProjectComment[]
   commentsTruncated?: boolean
   members: ProjectBoardMember[]
