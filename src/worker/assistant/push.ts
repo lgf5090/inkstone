@@ -22,9 +22,11 @@
  * the source of the content — a push here is a nudge that says "there is something to read".
  */
 
+import { assertRelayableEndpoint } from '@shared/ai-proxy-guard'
 import type { Env } from '../env'
 import { fromBase64Url, sha256Hex, toBase64Url, utf8 } from '../lib/encoding'
 import { isRedirectResponse, NO_REDIRECT } from '../lib/no-redirect'
+import { readStreamWithinLimit } from '../lib/request'
 import { AssistantStore, type AssistantPushSubscription } from './store'
 
 /** How long a push service may hold a nudge before dropping it. */
@@ -35,6 +37,12 @@ const VAPID_CLAIM_TTL_SECONDS = 12 * 60 * 60
 
 /** How much of a refusal's body is kept: enough to diagnose, never enough to become a log full of HTML. */
 const PUSH_RESPONSE_PREVIEW_CHARS = 200
+
+/** How many bytes of a refusal's body are read at most: the preview is cut from these, nothing more is buffered. */
+const PUSH_RESPONSE_PREVIEW_BYTES = 1024
+
+/** How long a push service is given to accept or refuse a message before the send counts as unanswered. */
+const PUSH_SEND_TIMEOUT_MS = 10_000
 
 /** The width of one P-256 signature component in the fixed-width JWS form an ES256 claim needs. */
 const ECDSA_COMPONENT_BYTES = 32
@@ -69,10 +77,11 @@ export interface PushSendResult {
 }
 
 /**
- * The deployment's own VAPID configuration is missing or malformed.
+ * A send cannot be attempted at all: the deployment's VAPID configuration is missing or malformed, or a
+ * stored subscription's endpoint is not one the sender will dial.
  *
- * Thrown rather than returned because a caller cannot fix it per subscription: it is an operator's job, and
- * the only correct response to it is to say which variable is unset.
+ * Thrown rather than returned because a caller cannot fix it per message: it is an operator's job (or a row
+ * the route no longer accepts), and the only correct response to it is to say what is wrong.
  */
 export class PushConfigurationError extends Error {
   constructor(message: string) {
@@ -180,6 +189,13 @@ export function pushEndpointProblem(value: unknown): string | null {
   if (url.protocol !== 'https:') return `endpoint has to be an https:// address, not ${url.protocol}.`
   if (!url.hostname) return 'endpoint has no push service host to send to.'
   if (url.username || url.password) return 'endpoint must not carry credentials in the URL.'
+  // Every other outbound address this worker dials (providers, MCP servers, fetched links) passes the same
+  // guard; a push service is a public host too, never a loopback, private-network or metadata name.
+  try {
+    assertRelayableEndpoint(endpoint)
+  } catch {
+    return 'endpoint must be a publicly reachable push service address, not a local, private or metadata host.'
+  }
   return null
 }
 
@@ -422,6 +438,10 @@ function readDerLength(der: Uint8Array, cursor: number): { length: number, value
 export async function sendPush(subscription: AssistantPushSubscription, payload: string, env: Env): Promise<PushSendResult> {
   const problem = vapidProblem(env)
   if (problem) throw new PushConfigurationError(problem)
+  // A row written before the route validated endpoints — or by a hostile database — is checked again here,
+  // before any request is built: the sender is the last place a credential may leave for an arbitrary host.
+  const endpointProblem = pushEndpointProblem(subscription.endpoint)
+  if (endpointProblem) throw new PushConfigurationError(`The stored push subscription cannot be used: ${endpointProblem}`)
   const store = new AssistantStore(env.DB, subscription.userId, env)
   const label = await describeEndpoint(subscription.endpoint)
   const body = utf8(payload)
@@ -439,6 +459,9 @@ export async function sendPush(subscription: AssistantPushSubscription, payload:
       // origin nobody chose, so a 3xx is answered as the refusal it is. workerd has no `error` mode, hence
       // `manual` plus the check below rather than a redirect setting that would silently do nothing.
       redirect: NO_REDIRECT,
+      // A service that accepts the connection and then never answers would otherwise hold the whole fan-out
+      // until the runtime killed it; ten seconds is far beyond any real push service's response time.
+      signal: AbortSignal.timeout(PUSH_SEND_TIMEOUT_MS),
       headers: {
         Authorization: authorization,
         TTL: String(PUSH_TTL_SECONDS),
@@ -454,6 +477,9 @@ export async function sendPush(subscription: AssistantPushSubscription, payload:
   }
 
   if (response.status === 201) {
+    // The answer is the whole message; dropping the stream releases the connection instead of leaving it
+    // open for a body nothing will read.
+    void response.body?.cancel().catch(() => undefined)
     return { outcome: 'sent', statusCode: 201, detail: 'queued by the push service', dropped: false }
   }
 
@@ -477,10 +503,13 @@ export async function sendPush(subscription: AssistantPushSubscription, payload:
  * The first few hundred characters of a refusal, with this request's endpoint taken out.
  *
  * A service that echoes the URL it refused would otherwise put a credential into `last_error`, into whatever
- * log line the caller writes from it, and into the error an operator reads.
+ * log line the caller writes from it, and into the error an operator reads. Only the first kilobyte of the
+ * body is read: a service — or something answering in its place — does not get to decide how much memory a
+ * refusal costs the worker.
  */
 async function responsePreview(response: Response, label: string): Promise<string> {
-  const text = (await response.text().catch(() => '')).replace(/\s+/g, ' ').trim()
+  const bytes = await readStreamWithinLimit(response.body, PUSH_RESPONSE_PREVIEW_BYTES)
+  const text = (bytes ? new TextDecoder().decode(bytes) : '').replace(/\s+/g, ' ').trim()
   if (!text) return ''
   return redactEndpoint(text.slice(0, PUSH_RESPONSE_PREVIEW_CHARS), label)
 }

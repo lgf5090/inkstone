@@ -69,6 +69,15 @@ export const PUSH_SUBSCRIPTION_FAILURE_LIMIT = 5
 export const PUSH_SUBSCRIPTION_ERROR_CHARS = 500
 
 /**
+ * The most notification devices one account may hold.
+ *
+ * Each row is a credential and a fan-out target, and a push endpoint is free to mint: without a ceiling a
+ * single account could fill the table and turn every notification into an unbounded walk of sends. Renewing
+ * an endpoint the account already holds does not count against it.
+ */
+export const PUSH_SUBSCRIPTION_LIMIT = 10
+
+/**
  * One browser device a reader has asked to be notified on, as the store holds it.
  *
  * `endpoint`, `p256dh` and `auth` together are the ability to put a notification on that device. They stay

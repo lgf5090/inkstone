@@ -39,6 +39,30 @@ export const PUSH_PING_KIND = 'inkstone:notifications'
 const PUSH_PING_COUNT_CAP = 999
 
 /**
+ * How many sends one fan-out keeps in flight at once.
+ *
+ * Each send carries its own ten-second deadline, so a serial walk over an account's full device list — or
+ * over a catch-up fire's worth of accounts — could hold a cron invocation for minutes when services hang.
+ * Four at a time keeps a full sweep of ten devices to three batches while staying far below what a push
+ * service or a Worker subrequest budget wants to hold open at once.
+ */
+const PUSH_FANOUT_CONCURRENCY = 4
+
+/**
+ * Runs `worker` over `items` with at most `limit` in flight, starting them in list order.
+ *
+ * A fixed worker pool rather than one promise per item: the walk stays bounded, and the first `limit` items
+ * are started in the order they were read so a reader's devices are still dialled in registration order.
+ */
+async function forEachLimited<T>(items: readonly T[], limit: number, worker: (item: T) => Promise<void>): Promise<void> {
+  let next = 0
+  const run = async (): Promise<void> => {
+    while (next < items.length) await worker(items[next++]!)
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => run()))
+}
+
+/**
  * The whole of what a device is told: this app has something for this account, and how many rows.
  *
  * Built as a fixed key list on purpose — the object has no field that a notification could reach, so a
@@ -135,14 +159,16 @@ export async function nudgeAccount(
   }
   const payload = pushPingPayload(notificationIds.length)
   let accepted = 0
-  for (const subscription of subscriptions) {
+  // Devices of one account are nudged a few at a time: a hung endpoint only holds its own slot for the
+  // sender's ten-second deadline, never the devices behind it in the list.
+  await forEachLimited(subscriptions, PUSH_FANOUT_CONCURRENCY, async (subscription) => {
     tally.devices += 1
     try {
       const result = await sendPush(subscription, payload, env)
       if (result.outcome === 'sent') {
         tally.sent += 1
         accepted += 1
-        continue
+        return
       }
       if (result.outcome === 'expired') tally.expired += 1
       else tally.refused += 1
@@ -151,12 +177,13 @@ export async function nudgeAccount(
       console.error('[inkstone] push send refused:', `status ${result.statusCode}`, result.detail)
     } catch (error) {
       // Only a send that never got to ask arrives here — an unconfigured deployment is checked by the caller
-      // before any request, and a service's refusal comes back as a result. The message of what did throw is
-      // the deployment's own problem named in the sender's words, never a device's credential.
+      // before any request, a service's refusal comes back as a result, and a stored endpoint the sender
+      // will not dial is refused before a request is built. The message of what did throw is the
+      // deployment's own problem named in the sender's words, never a device's credential.
       tally.errors += 1
       console.error('[inkstone] push send failed before an answer:', errorDetail(error))
     }
-  }
+  })
   if (!accepted || !notificationIds.length) return
   try {
     const marked = await store.markNotificationsPushed(notificationIds)
@@ -234,10 +261,11 @@ export async function flushPushFanout(
     for (const ids of pending.values()) tally.notifications += ids.length
     return tally
   }
-  for (const [userId, ids] of [...pending]) {
+  const entries = [...pending]
+  await forEachLimited(entries, PUSH_FANOUT_CONCURRENCY, async ([userId, ids]) => {
     pending.delete(userId)
     await nudgeAccount(env, userId, ids, tally)
-  }
+  })
   return tally
 }
 
@@ -304,20 +332,20 @@ export async function runPushCatchUp(env: Env, now = Date.now()): Promise<PushFa
     console.error('[inkstone] push catch-up could not find the accounts behind:', errorDetail(error))
     return tally
   }
-  for (const userId of accounts) {
+  await forEachLimited(accounts, PUSH_FANOUT_CONCURRENCY, async (userId) => {
     let ids: string[]
     try {
       ids = await new AssistantStore(env.DB, userId, env).listUnpushedNotificationIds(sinceAt, PUSH_CATCHUP_ROWS_PER_ACCOUNT)
     } catch (error) {
       tally.errors += 1
       console.error('[inkstone] push catch-up could not read one account\'s rows:', errorDetail(error))
-      continue
+      return
     }
     // A row the candidate list named and this read did not is a row that got read or announced in between,
     // which is not a thing to count as a nudge nobody needed.
-    if (!ids.length) continue
+    if (!ids.length) return
     await nudgeAccount(env, userId, ids, tally)
-  }
+  })
   return tally
 }
 

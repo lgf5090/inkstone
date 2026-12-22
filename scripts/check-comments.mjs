@@ -8372,7 +8372,7 @@ const allowed = new Map([
   ["src/client/features/email/email-shortcuts.ts", [
     "/** False when the account's settings switch the mailbox shortcuts off. */",
   ]],
-    ["src/client/features/email/email-store-support.ts", [
+  ["src/client/features/email/email-store-support.ts", [
     "/** Shared types, initial state, request serialization, polling, and mutation helpers for the email store. */",
   ]],
   ["src/client/features/email/useEmailComposeSave.ts", [
@@ -34811,7 +34811,7 @@ const allowed = new Map([
     "/**\n * The address a `From` display name claims while the message came from another one.\n *\n * A name such as `\"Billing <billing@paypa1.com>\" <notice@paypal.com>` is the cheapest spoof there\n * is; the reader marks it instead of hiding the message.\n */",
     "/** Why a message header deserves care in the reader, or null when nothing stands out. */",
   ]],
-    ["src/shared/email/model.ts", [
+  ["src/shared/email/model.ts", [
     "/** The row's write time, the token a draft save compares before it overwrites another device. */",
     "/**\n   * The `updatedAt` this save was written against.\n   *\n   * Present, the save refuses to overwrite a draft another device wrote since; absent, it is the\n   * unconditional write the agent and import paths have always made.\n   */",
     "/** Senders whose remote images load without asking again. */",
@@ -38674,6 +38674,7 @@ const allowed = new Map([
     "/** Each consecutive failure doubles the window, up to this many doublings (1 min ~= 32 min). */",
     "/** The ceiling of that doubling, so a key that keeps failing is still retried once an hour. */",
     "/**\n * A search engine's key, ciphertext included.\n *\n * The listing version asks for `length(key_ciphertext) > 0` instead of the ciphertext, the same way a\n * provider listing does, so a route that only wants to say whether a key exists cannot read one out.\n */",
+    "/**\n * The most notification devices one account may hold.\n *\n * Each row is a credential and a fan-out target, and a push endpoint is free to mint: without a ceiling a\n * single account could fill the table and turn every notification into an unbounded walk of sends. Renewing\n * an endpoint the account already holds does not count against it.\n */",
   ]],
   ["src/worker/assistant/assistant-store-conversation-lifecycle.ts", [
     "// Every turn of the source, because the cut can be anywhere in it: a fork made from one page would",
@@ -38964,6 +38965,11 @@ const allowed = new Map([
     "// The conflict target is the account-qualified unique index, so two accounts can never overwrite",
     "// each other's row even if a push service ever handed out the same endpoint string twice.",
     "/** Kept so an external call can be replayed after the reader approves it. */",
+    "// The per-account ceiling is part of the same statement, so two registrations racing at the limit cannot",
+    "// both slip in: a row for an endpoint the account already holds always renews, any other row is written",
+    "// only while the account holds fewer than `PUSH_SUBSCRIPTION_LIMIT` devices.",
+    "// New accounts are held to `PUSH_SUBSCRIPTION_LIMIT` by the upsert; the hard cap here keeps a row set",
+    "// written before that ceiling existed from turning every fan-out into an unbounded read and send loop.",
   ]],
   ["src/worker/assistant/assistant-store-provider-rows.ts", [
     "/** Memory review, activity, provider and request-log row mappers. */",
@@ -40056,8 +40062,6 @@ const allowed = new Map([
     "// `detail` is already redacted by the sender; it is worth a log line because a deployment that cannot",
     "// reach any push service otherwise shows up only as a number.",
     "// Only a send that never got to ask arrives here — an unconfigured deployment is checked by the caller",
-    "// before any request, and a service's refusal comes back as a result. The message of what did throw is",
-    "// the deployment's own problem named in the sender's words, never a device's credential.",
     "// The nudge went out, so a reader was told; failing to say so only means the next fire nudges again.",
     "// That is the survivable direction, but it is still a fact worth a line rather than a silence.",
     "/**\n * What one sweep has delivered and not yet announced, held per account.\n *\n * Accumulated per account rather than sent per notification, because the payload carries a count: one tick\n * that produced three rows for one reader is one nudge saying \"three\", and the subscription table is read\n * once for all of them.\n */",
@@ -40077,6 +40081,13 @@ const allowed = new Map([
     "// A row the candidate list named and this read did not is a row that got read or announced in between,",
     "// which is not a thing to count as a nudge nobody needed.",
     "/** An exception's own words, never a stack, and never anything the sender did not already redact. */",
+    "/**\n * How many sends one fan-out keeps in flight at once.\n *\n * Each send carries its own ten-second deadline, so a serial walk over an account's full device list — or\n * over a catch-up fire's worth of accounts — could hold a cron invocation for minutes when services hang.\n * Four at a time keeps a full sweep of ten devices to three batches while staying far below what a push\n * service or a Worker subrequest budget wants to hold open at once.\n */",
+    "/**\n * Runs `worker` over `items` with at most `limit` in flight, starting them in list order.\n *\n * A fixed worker pool rather than one promise per item: the walk stays bounded, and the first `limit` items\n * are started in the order they were read so a reader's devices are still dialled in registration order.\n */",
+    "// Devices of one account are nudged a few at a time: a hung endpoint only holds its own slot for the",
+    "// sender's ten-second deadline, never the devices behind it in the list.",
+    "// before any request, a service's refusal comes back as a result, and a stored endpoint the sender",
+    "// will not dial is refused before a request is built. The message of what did throw is the",
+    "// deployment's own problem named in the sender's words, never a device's credential.",
   ]],
   ["src/worker/assistant/push.ts", [
     "/**\n * Web Push: the VAPID claim this Worker signs, and the one send it makes.\n *\n * Why this is written against `crypto.subtle` instead of a package: a push service accepts a request only\n * when it carries a proof that the deployment owns a key pair — the `Authorization: WebPush <jwt>.<public>`\n * header — and that proof is an ES256-signed JWT over the push service's own origin. WebCrypto already does\n * the key import, the signing and the verifying, so the dependency a `web-push` package would bring is a\n * second crypto stack in a Worker that ships one. The claim is small and the checks below are the whole of it.\n *\n * What this module guarantees about credentials:\n *  - the subscription triple (`endpoint` + `p256dh` + `auth`) never appears in a returned string. Anything\n *    this module hands back as `detail` — and the caller stores as `last_error`, and may one day log — has\n *    the endpoint replaced by `describeEndpoint`'s origin-plus-digest form, including when the push service\n *    echoes the URL back in its own error page;\n *  - nothing is exported, shared or restored (see the table comment in `assistant/schema.ts`);\n *  - an unconfigured deployment fails with the name of the variable to set. It never reports a send it did\n *    not make, and it never treats \"no keys\" as \"nothing to do\".\n *\n * The payload travels as the request body under the `aes128gcm` content coding with no RFC 8291 crypto\n * applied, which is what the protocol allows a sender to do and what the push services accept; the\n * consequence is that the body must carry no secret and no note text. The reader's notification centre is\n * the source of the content — a push here is a nudge that says \"there is something to read\".\n */",
@@ -40088,7 +40099,6 @@ const allowed = new Map([
     "/** How much of an endpoint's digest is enough to tell one device's URL from another's in a log line. */",
     "/** A refusal's shape, as the sender saw it. */",
     "/**\n * What one send cost.\n *\n * `statusCode` is the fact the service gave (0 when there was no answer at all); `detail` is safe to store\n * and to show an operator; `dropped` says the subscription row is gone — either the service declared the\n * endpoint dead, or the refusals reached the limit in the store.\n */",
-    "/**\n * The deployment's own VAPID configuration is missing or malformed.\n *\n * Thrown rather than returned because a caller cannot fix it per subscription: it is an operator's job, and\n * the only correct response to it is to say which variable is unset.\n */",
     "/** A configured variable, or null: whitespace-only counts as unset, since nobody means a blank key. */",
     "/**\n * What is wrong with the VAPID setup, in words an operator can act on; null when it is usable.\n *\n * This is also what the browser is told when push is off, so it has to name the missing variable rather than\n * answer \"not available\": a UI that cannot say why is a UI that will be guessed at.\n */",
     "/** The origin a claim is presented to — the audience, and only the origin, never the endpoint. */",
@@ -40117,7 +40127,6 @@ const allowed = new Map([
     "// A push endpoint is an address, not a hop: following a redirect would carry this device's claim to an",
     "// origin nobody chose, so a 3xx is answered as the refusal it is. workerd has no `error` mode, hence",
     "// `manual` plus the check below rather than a redirect setting that would silently do nothing.",
-    "/**\n * The first few hundred characters of a refusal, with this request's endpoint taken out.\n *\n * A service that echoes the URL it refused would otherwise put a credential into `last_error`, into whatever\n * log line the caller writes from it, and into the error an operator reads.\n */",
     "/** Every endpoint-shaped URL in a fragment replaced by the origin-plus-digest form. */",
     "/** An exception's own words, never a stack and never a URL. */",
     "/**\n * How much of an endpoint's digest a device row wears on screen: 8 base64url characters is 48 bits, which\n * separates this device's row from another's and is far too short to be worth attacking backwards.\n */",
@@ -40125,6 +40134,18 @@ const allowed = new Map([
     "/**\n * The endpoint's SHA-256 in base64url, cut to the width a screen needs.\n *\n * Cut, not kept: the whole digest of an endpoint is a check value an attacker could confirm a guess against,\n * and the point of this label is only to tell two devices apart.\n */",
     "/**\n * One subscription rendered for the surface that manages it: the push service's origin and a digest.\n *\n * A reader needs to tell two devices apart, not to read a credential off the screen. This form deliberately\n * ignores the shape of the path, because the previous one did not: it took the first path segment as a\n * \"head\", and a short-path service such as Apple puts the whole token in that first segment, so its head\n * was a replayable credential printed on a settings screen. Origin plus digest holds for every service —\n * nothing of the path survives, and two rows of one service never look alike by accident.\n *\n * Which row is the reader's own device is therefore not answered here: the write route hands back the row's\n * id, and that id — not any text derived from the endpoint — is what the screen matches on.\n */",
     "// A row whose endpoint stopped parsing keeps its digest, so it still tells apart from another broken row.",
+    "/** How many bytes of a refusal's body are read at most: the preview is cut from these, nothing more is buffered. */",
+    "/** How long a push service is given to accept or refuse a message before the send counts as unanswered. */",
+    "/**\n * A send cannot be attempted at all: the deployment's VAPID configuration is missing or malformed, or a\n * stored subscription's endpoint is not one the sender will dial.\n *\n * Thrown rather than returned because a caller cannot fix it per message: it is an operator's job (or a row\n * the route no longer accepts), and the only correct response to it is to say what is wrong.\n */",
+    "// Every other outbound address this worker dials (providers, MCP servers, fetched links) passes the same",
+    "// guard; a push service is a public host too, never a loopback, private-network or metadata name.",
+    "// A row written before the route validated endpoints — or by a hostile database — is checked again here,",
+    "// before any request is built: the sender is the last place a credential may leave for an arbitrary host.",
+    "// A service that accepts the connection and then never answers would otherwise hold the whole fan-out",
+    "// until the runtime killed it; ten seconds is far beyond any real push service's response time.",
+    "// The answer is the whole message; dropping the stream releases the connection instead of leaving it",
+    "// open for a body nothing will read.",
+    "/**\n * The first few hundred characters of a refusal, with this request's endpoint taken out.\n *\n * A service that echoes the URL it refused would otherwise put a credential into `last_error`, into whatever\n * log line the caller writes from it, and into the error an operator reads. Only the first kilobyte of the\n * body is read: a service — or something answering in its place — does not get to decide how much memory a\n * refusal costs the worker.\n */",
   ]],
   ["src/worker/assistant/reading-tools.ts", [
     "/**\n * The reading tools the assistant can call.\n *\n * The shelf is the account's, not the browser's: the reader app keeps the files and the working copy on\n * the device and pushes the reading state to `reader_*` under the same account, which is the only copy a\n * worker can read. So these tools go through `ReaderLibraryStore`, which binds every statement to the\n * authenticated user; nothing here builds SQL or trusts an id the model made up, and a book that is on\n * somebody else's shelf is simply not in this account's rows.\n *\n * What the shelf holds is metadata: the title, the author, the contents the import cached, where the\n * reader stopped, and the passages they marked. It does not hold the prose of a chapter. A tool that\n * promised to quote a chapter would be inventing it, so `reading_chapter_info` answers the table of\n * contents and the reader's place in it, and says in its own answer that the body text is not available.\n * Reading a chapter would need the EPUB extracted and paginated — a service this app does not have and\n * that this module deliberately does not pretend to offer.\n */",
@@ -51378,6 +51399,10 @@ const allowed = new Map([
     "// The path's provider and the key's provider must agree, or the plaintext belongs to a row the",
     "// caller never named.",
     "// The reset endpoint names no model, so both narrow cooldowns have to go rather than one of them.",
+  ]],
+  ["tests/assistant-push-endpoint-guard.test.ts", [
+    "/**\n * The push sender's outbound boundary: where a subscription may point, how many one account may hold, and\n * how long and how much the sender spends on any single service.\n */",
+    "// The Response wrapper may pull one chunk ahead, so the bound is \"a couple\", never the whole 64 KB river.",
   ]],
   ["tests/assistant-reading-tools.test.ts", [
     "/**\n * The reading tools, and the reader's lookups.\n *\n * The tools read the account's synced shelf through the real `ReaderLibraryStore` over an in-memory\n * D1, because what is being pinned is that a question about \"my books\" is answered from stored rows —\n * a stub shelf would pass while the account scoping was missing. The second half pins the lookup path:\n * a selection's explanation now goes through the assistant's account model, and the drawing engine's\n * browser-local key is not read at all.\n */",
