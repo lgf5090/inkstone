@@ -496,8 +496,10 @@ function FixedPage({ index, bookId, getPage, loadPageUrl, marks, theme, zoom, ta
         // A comic page is sized to the frame rather than to its own pixels, in both directions: a panel
         // scanned at 800px should fill a tablet, and one captured at 240px should not sit in the middle of
         // a desktop page. The aspect is kept and the letterboxing left to `object-fit`.
-        picture.style.width = `${targetWidth}px`
-        if (fit === 'page' && targetHeight) picture.style.height = `${targetHeight}px`
+        // The zoom control scales the comic page on the same axis as a PDF page, so a reader who
+        // zoomed in sees the same enlargement whichever fixed-layout format they opened.
+        picture.style.width = `${Math.round(targetWidth * zoom)}px`
+        if (fit === 'page' && targetHeight) picture.style.height = `${Math.round(targetHeight * zoom)}px`
         element.appendChild(picture)
         setState('scan')
       }).catch((err) => {

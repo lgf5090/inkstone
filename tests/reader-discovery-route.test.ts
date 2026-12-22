@@ -20,10 +20,12 @@ app.onError((err, c) => errorResponse(c, err))
 app.route('/api/reader/discovery', readerDiscoveryRoutes)
 
 const fetched: string[] = []
+const fetchSignals: unknown[] = []
 
 function answer(init: { status?: number, body?: BodyInit, headers?: Record<string, string> }) {
-  vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL, requestInit?: RequestInit) => {
     fetched.push(String(input))
+    fetchSignals.push(requestInit?.signal)
     return new Response(init.body ?? '', { status: init.status ?? 200, headers: init.headers })
   }))
 }
@@ -37,6 +39,7 @@ let readerNumber = 0
 beforeEach(() => {
   mocks.userId = `reader-${++readerNumber}`
   fetched.length = 0
+  fetchSignals.length = 0
   vi.unstubAllGlobals()
 })
 
@@ -47,8 +50,11 @@ describe('bringing a book in from Project Gutenberg', () => {
     expect(res.status).toBe(200)
     expect(await res.text()).toBe('epub-bytes')
     expect(res.headers.get('content-type')).toBe('application/epub+zip')
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff')
     // The host is the route's, not the caller's: only the number moved.
     expect(fetched).toEqual(['https://gutenberg.pglaf.org/cache/epub/27819/pg27819.epub'])
+    // A stalled mirror must not hold the request open forever.
+    expect(fetchSignals[0]).toBeInstanceOf(AbortSignal)
   })
 
   it('refuses anything that is not a book number before it reaches the network', async () => {

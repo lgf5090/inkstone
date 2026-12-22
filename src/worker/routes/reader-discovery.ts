@@ -118,7 +118,11 @@ readerDiscoveryRoutes.get('/book/:number', async (c) => {
   const url = `https://${BOOK_HOST}/cache/epub/${number}/pg${number}.epub`
   let upstream: Response
   try {
-    upstream = await fetch(url, { redirect: NO_REDIRECT, headers: { 'User-Agent': 'Inkstone reader import' } })
+    upstream = await fetch(url, {
+      redirect: NO_REDIRECT,
+      headers: { 'User-Agent': 'Inkstone reader import' },
+      signal: AbortSignal.timeout(15_000),
+    })
   } catch {
     throw new ApiError(502, 'reader_fetch_failed', 'Project Gutenberg did not answer')
   }
@@ -138,6 +142,8 @@ readerDiscoveryRoutes.get('/book/:number', async (c) => {
       'Content-Length': String(bytes.byteLength),
       'Content-Disposition': `inline; filename="pg${number}.epub"`,
       'Cache-Control': 'public, max-age=604800',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
     },
   })
 })
