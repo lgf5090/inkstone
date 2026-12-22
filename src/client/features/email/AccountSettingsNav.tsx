@@ -64,12 +64,12 @@ export function useAccountSettingsSearch(query: string): { searching: boolean, h
   const pinyinVersion = usePinyinVersion()
   const compiledQuery = useMemo(() => compileQuery(query), [query])
   const searching = query.trim().length > 0
-  const hits = useMemo<{ section: EmailSettingsSection, titleKey: MessageKey }[]>(() => {
-    if (!searching) return []
-    const sections = EMAIL_SETTINGS_SECTIONS
+  const hits = useMemo(() => {
+    if (!searching) return [] as { section: EmailSettingsSection, titleKey: MessageKey }[]
+    const sections: { section: EmailSettingsSection, titleKey: MessageKey }[] = EMAIL_SETTINGS_SECTIONS
       .filter((entry) => queryKeeps(compiledQuery, t(entry.labelKey)))
       .map((entry) => ({ section: entry.id, titleKey: entry.labelKey }))
-    const fields = EMAIL_SETTINGS_SEARCH.filter((entry) => queryKeeps(compiledQuery, t(entry.titleKey)))
+    const fields: { section: EmailSettingsSection, titleKey: MessageKey }[] = EMAIL_SETTINGS_SEARCH.filter((entry) => queryKeeps(compiledQuery, t(entry.titleKey)))
     const seen = new Set(sections.map((entry) => `${entry.section}:${entry.titleKey}`))
     return [...sections, ...fields.filter((entry) => !seen.has(`${entry.section}:${entry.titleKey}`))]
   }, [compiledQuery, pinyinVersion, searching])
