@@ -33,7 +33,7 @@ export async function getProjectCard(db: D1Database, cardId: string): Promise<Pr
   return rowToCard(row, await readCardValues(db, cardId))
 }
 
-function valueStatements(
+export function cardValueStatements(
   db: D1Database,
   cardId: string,
   boardId: string,
@@ -92,7 +92,7 @@ export async function createProjectCard(
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7, ?8, ?9, ?9, ?10, ?10, 0)`,
     ).bind(id, board.id, input.parentId, input.title, input.icon, input.isTemplate ? 1 : 0,
       input.recurrence ? serializeProjectRecurrence(input.recurrence) : null, recurrenceSourceId ?? null, userId, now),
-    ...valueStatements(db, id, board.id, input.values, relationTargets, now),
+    ...cardValueStatements(db, id, board.id, input.values, relationTargets, now),
   ])
   return {
     id,
@@ -143,7 +143,7 @@ export function cardPatchStatements(
         statements.push(db.prepare('DELETE FROM project_card_relations WHERE from_card_id = ?1 AND property_id = ?2').bind(card.id, propertyId))
       }
     } else {
-      statements.push(...valueStatements(db, card.id, card.boardId, { [propertyId]: value }, relationTargets, now))
+      statements.push(...cardValueStatements(db, card.id, card.boardId, { [propertyId]: value }, relationTargets, now))
     }
   }
   if (patch.contentOrder !== undefined) {

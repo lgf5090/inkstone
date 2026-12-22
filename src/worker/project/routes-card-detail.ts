@@ -110,9 +110,11 @@ projectRoutes.post('/cards/:id/save-as-template', async (c) => {
 })
 
 projectRoutes.post('/boards/:id/cards/from-template', async (c) => {
-  const { board, userId } = await requireBoard(c, c.req.param('id'), 'editor')
+  const { board, userId, role } = await requireBoard(c, c.req.param('id'), 'editor')
   const input = await projectBody(c, ProjectBoardFromTemplateSchema, JSON_BODY_LIMITS.small)
-  return c.json({ card: await createCardFromTemplate(c.env.DB, board, userId, input.templateId, Date.now()) }, 201)
+  const properties = await readBoardProperties(c.env.DB, board.id)
+  const card = await createCardFromTemplate(c.env.DB, board, userId, input.templateId, Date.now(), { properties, role })
+  return c.json({ card: projectCardForRole(card, properties, role) }, 201)
 })
 
 projectRoutes.get('/views/:id', async (c) => {

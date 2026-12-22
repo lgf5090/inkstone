@@ -162,4 +162,19 @@ describe('field-level permissions', () => {
     const stored = sqlite.prepare('SELECT value FROM project_card_values WHERE card_id = ? AND property_id = ?').get(card.id, pid(2)) as { value: string }
     expect(stored.value).toBe('999')
   })
+
+  it('omits hidden template values when a restricted editor creates a card from a template', async () => {
+    const { board, card } = await setup()
+    expect((await req('alice', 'POST', `/cards/${card.id}/contents`, { type: 'text', title: 'Template block' })).status).toBe(201)
+    const saved = await req('alice', 'POST', `/cards/${card.id}/save-as-template`)
+    expect(saved.status, await saved.clone().text()).toBe(200)
+    const created = await req('bob', 'POST', `/boards/${board.id}/cards/from-template`, { templateId: card.id })
+    expect(created.status, await created.clone().text()).toBe(201)
+    const createdCard = ((await created.json()) as { card: ProjectCard }).card
+    expect(createdCard.values).toEqual({ [pid(1)]: 'visible' })
+    const storedValues = sqlite.prepare('SELECT property_id FROM project_card_values WHERE card_id = ?').all(createdCard.id) as { property_id: string }[]
+    expect(storedValues.map((row) => row.property_id)).toEqual([pid(1)])
+    const contents = sqlite.prepare('SELECT title FROM project_card_contents WHERE card_id = ? AND delete_at = 0').all(createdCard.id) as { title: string }[]
+    expect(contents.map((row) => row.title)).toEqual(['Template block'])
+  })
 })
