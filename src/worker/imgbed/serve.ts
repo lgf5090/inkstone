@@ -322,7 +322,7 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   if (fromAdmin) await loadSession(c, async () => {})
   const actor = fromAdmin ? await resolveImgbedActor(c) : null
   if (fromAdmin && !canImgbedLibraryPreview(actor, file)) {
-    // 已登录的成员访问不属于自己的文件时按不存在处理，避免暴露文件存在性。
+    // Members requesting files they do not own receive 404 to avoid revealing existence.
     const status = actor && actor.kind !== 'guest' ? 404 : 401
     return new Response(status === 404 ? 'File not found' : 'Admin authentication required', { status, headers: { 'Cache-Control': 'no-store' } })
   }

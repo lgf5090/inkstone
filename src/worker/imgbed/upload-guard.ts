@@ -13,7 +13,7 @@ export const IMGBED_FETCH_URL_MAX_BYTES = 10 * 1024 * 1024
 export const IMGBED_JSON_MAX_BYTES = 16 * 1024
 
 export interface UploadGuardOptions {
-  /** 分片 PUT 只校验封禁与签名，不再消耗入口上传限流额度。 */
+  /** Multipart PUT checks blocking and signature without spending upload-entry rate limit quota. */
   rateLimit?: boolean
 }
 
