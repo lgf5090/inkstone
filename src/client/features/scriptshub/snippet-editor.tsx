@@ -509,45 +509,42 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
               </Button>
             </div>
 
-            <div className="mt-2.5 flex min-h-0 flex-1 flex-col">
-              <div role="tablist" aria-label={t('scriptshub.editor.files')} className="flex items-center gap-0.5 overflow-x-auto border-b border-[var(--border-subtle)] pb-1">
-                {draft.files.map((file, index) => {
-                  const publication = detail.publications.find((entry) => entry.fileId === file.id && publicationLive(entry)) ?? null
-                  return (
-                  <div
-                    key={file.key}
-                    className={cn('group flex items-center rounded-[var(--r-sm)]', activeKey === file.key ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--bg-hover)]')}
-                    onContextMenu={(event) => {
-                      event.preventDefault()
-                      setActiveKey(file.key)
-                      fileMenu.close()
-                      fileMenu.onContextMenu(event)
-                      setFileMenuKey(file.key)
+            {renamingFile && (() => {
+              const file = draft.files.find((entry) => entry.key === renamingFile)
+              if (!file) return null
+              return (
+                <div className="mt-2 flex items-center gap-1.5">
+                  <Input
+                    autoFocus
+                    disabled={saving || trashed}
+                    aria-label={t('scriptshub.menu.rename_file')}
+                    value={fileDraft}
+                    onChange={(event) => setFileDraft(event.target.value)}
+                    onBlur={() => commitFileRename(file.key)}
+                    onKeyDown={(event) => {
+                      event.stopPropagation()
+                      if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                        event.preventDefault()
+                        commitFileRename(file.key)
+                      }
+                      if (event.key === 'Escape') {
+                        setRenamingFile(null)
+                        setFileDraft(file.name)
+                      }
                     }}
-                  >
-                    {renamingFile === file.key ? (
-                      <Input
-                        autoFocus
-                        disabled={saving || trashed}
-                        aria-label={t('scriptshub.menu.rename_file')}
-                        value={fileDraft}
-                        onChange={(event) => setFileDraft(event.target.value)}
-                        onBlur={() => commitFileRename(file.key)}
-                        onKeyDown={(event) => {
-                          event.stopPropagation()
-                          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                            event.preventDefault()
-                            commitFileRename(file.key)
-                          }
-                          if (event.key === 'Escape') {
-                            setRenamingFile(null)
-                            setFileDraft(file.name)
-                          }
-                        }}
-                        className="w-[160px]"
-                      />
-                    ) : (
+                    className="w-[160px]"
+                  />
+                </div>
+              )
+            })()}
+            <div className="mt-2.5 flex min-h-0 flex-1 flex-col">
+              <div className="flex items-center gap-1 border-b border-[var(--border-subtle)] pb-1">
+                <div role="tablist" aria-label={t('scriptshub.editor.files')} className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+                  {draft.files.map((file, index) => {
+                    const publication = detail.publications.find((entry) => entry.fileId === file.id && publicationLive(entry)) ?? null
+                    return (
                       <button
+                        key={file.key}
                         type="button"
                         role="tab"
                         id={`scriptshub-file-tab-${file.key}`}
@@ -555,6 +552,13 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                         aria-selected={activeKey === file.key}
                         tabIndex={activeKey === file.key ? 0 : -1}
                         onClick={() => setActiveKey(file.key)}
+                        onContextMenu={(event) => {
+                          event.preventDefault()
+                          setActiveKey(file.key)
+                          fileMenu.close()
+                          fileMenu.onContextMenu(event)
+                          setFileMenuKey(file.key)
+                        }}
                         onKeyDown={(event) => {
                           if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
                           event.preventDefault()
@@ -569,37 +573,37 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                         }}
                         onDoubleClick={() => startFileRename(file)}
                         className={cn(
-                          'flex h-8 max-w-[200px] items-center gap-1.5 px-2 text-[length:var(--text-11-5)]',
-                          activeKey === file.key ? 'text-[var(--accent-on-soft)]' : 'text-[var(--text-tertiary)]',
+                          'flex h-8 max-w-[200px] shrink-0 items-center gap-1.5 rounded-[var(--r-sm)] px-2 text-[length:var(--text-11-5)]',
+                          activeKey === file.key ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)]',
                         )}
                       >
                         <LanguageIcon id={file.language} size={13} />
                         <span className="truncate">{file.name}</span>
+                        {publication && (
+                          <Tooltip label={t('scriptshub.publish.tab_published', { path: publication.path })} side="bottom">
+                            <span className="inline-flex size-1.5 shrink-0 items-center justify-center">
+                              <span aria-hidden="true" className="block size-1.5 rounded-full bg-[var(--success)]" />
+                              <span className="sr-only">{t('scriptshub.publish.tab_published', { path: publication.path })}</span>
+                            </span>
+                          </Tooltip>
+                        )}
                       </button>
-                    )}
-                    {publication && (
-                      <Tooltip label={t('scriptshub.publish.tab_published', { path: publication.path })} side="bottom">
-                        <span className="mx-0.5 inline-flex size-1.5 shrink-0 items-center justify-center">
-                          <span aria-hidden="true" className="block size-1.5 rounded-full bg-[var(--success)]" />
-                          <span className="sr-only">{t('scriptshub.publish.tab_published', { path: publication.path })}</span>
-                        </span>
-                      </Tooltip>
-                    )}
-                    <IconButton
-                      label={t('scriptshub.editor.remove_file', { name: file.name })}
-                      size="xs"
-                      disabled={saving || trashed}
-                      onClick={() => void deleteFile(file.key)}
-                      className="opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
-                    >
-                      <Trash2 size={10} aria-hidden="true" />
-                    </IconButton>
-                  </div>
-                  )
-                })}
-                <IconButton label={t('scriptshub.editor.add_file')} size="sm" disabled={saving || trashed} onClick={openAddFile} className="ml-1">
-                  <Plus size={13} aria-hidden="true" />
-                </IconButton>
+                    )
+                  })}
+                </div>
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <IconButton label={t('scriptshub.editor.add_file')} size="sm" disabled={saving || trashed} onClick={openAddFile}>
+                    <Plus size={13} aria-hidden="true" />
+                  </IconButton>
+                  <IconButton
+                    label={t('scriptshub.editor.remove_file', { name: activeFile?.name ?? '' })}
+                    size="sm"
+                    disabled={saving || trashed || !activeFile}
+                    onClick={() => { if (activeFile) void deleteFile(activeFile.key) }}
+                  >
+                    <Trash2 size={12} aria-hidden="true" />
+                  </IconButton>
+                </div>
               </div>
 
               {fileMenu.point && fileMenuKey && (
@@ -615,7 +619,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
               )}
 
               {activeFile && (
-                <div id="scriptshub-file-panel" role="tabpanel" aria-labelledby={`scriptshub-file-tab-${activeFile.key}`} className="min-h-0">
+                <div id="scriptshub-file-panel" role="tabpanel" tabIndex={0} aria-labelledby={`scriptshub-file-tab-${activeFile.key}`} className="min-h-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]">
                   <ScriptCodeEditor
                     value={activeFile.content}
                     language={activeFile.language}
@@ -726,7 +730,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                 <h2 id="scriptshub-assets-heading" className="min-w-0 flex-1 text-[length:var(--text-11-5)] font-semibold text-[var(--text-secondary)]">
                   {t('scriptshub.assets.title')}
                 </h2>
-                <input ref={uploadRef} type="file" className="sr-only" accept="image/*,application/pdf,application/zip,text/plain,application/json" onChange={(event) => void uploadAsset(event.target.files?.[0])} />
+                <input ref={uploadRef} type="file" tabIndex={-1} aria-hidden="true" className="sr-only" accept="image/*,application/pdf,application/zip,text/plain,application/json" onChange={(event) => void uploadAsset(event.target.files?.[0])} />
                 <IconButton label={t('scriptshub.assets.upload')} size="xs" onClick={() => uploadRef.current?.click()}>
                   {assetBusy ? <Spinner size={11} /> : <Plus size={12} aria-hidden="true" />}
                 </IconButton>
