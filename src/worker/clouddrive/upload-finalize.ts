@@ -8,6 +8,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
+import { supportsThumbnail } from '../lib/image'
 import {
   autoSuffixName,
   childPath,
@@ -311,7 +312,7 @@ export async function completeUploadSession(
         .bind(userId, session.id),
     ])
     const mountName = await mountNameFor(env.DB, userId, session.mount_id)
-    const hasThumbnail = Boolean(env.IMAGES) && existing.mime.startsWith('image/')
+    const hasThumbnail = Boolean(env.IMAGES) && supportsThumbnail(existing.mime)
     return {
       skipped: true,
       existing: entryOf(existing, session.mount_id, mountName, hasThumbnail),
@@ -501,7 +502,7 @@ export async function completeUploadSession(
   }
 
   const mountName = await mountNameFor(env.DB, userId, session.mount_id)
-  const hasThumbnail = Boolean(env.IMAGES) && session.mime.startsWith('image/')
+  const hasThumbnail = Boolean(env.IMAGES) && supportsThumbnail(session.mime)
   return {
     entry: {
       id: fileId,

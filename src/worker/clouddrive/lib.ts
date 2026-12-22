@@ -24,6 +24,7 @@ import {
   type CloudDriveTagView,
 } from '@shared/clouddrive/model'
 import { clampInt, requestClientIp } from '../lib/request'
+import { supportsThumbnail } from '../lib/image'
 import { ApiError } from '../lib/errors'
 import { ThrottleError, assertNotLocked, clearLoginFailures, recordLoginFailure } from '../lib/throttle'
 import { readCloudDriveSettings } from './store'
@@ -384,7 +385,8 @@ export function rowToEntry(row: CloudDriveFileRow, tags: CloudDriveTagView[] = [
     starredAt: row.starred_at,
     takenAt: takenAtOf(row),
     readOnly: false,
-    hasThumbnail: row.kind === 'file' && row.category === 'images' && row.storage_kind === 'r2',
+    hasThumbnail: row.kind === 'file' && row.category === 'images' && row.storage_kind === 'r2'
+      && supportsThumbnail(row.mime),
     storage: row.storage_kind === 'r2' ? 'primary' : row.storage_kind,
     storageKind: storageKindOf(row.storage_kind),
     color: row.kind === 'folder' && row.color ? row.color : null,

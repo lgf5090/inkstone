@@ -497,6 +497,31 @@ describe('clouddrive content', () => {
     expect(thumbnail.status).toBe(200)
     expect(thumbnail.headers.get('x-clouddrive-thumbnail')).toBe('fallback')
     expect(thumbnail.headers.get('content-type')).toBe('image/png')
+    expect(thumbnail.headers.get('content-disposition')).toBe('attachment')
+    expect(thumbnail.headers.get('content-security-policy')).toContain("default-src 'none'")
+  })
+
+  it('refuses svg thumbnails instead of serving the raw document', async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+    const init = await initUpload(h, {
+      parentPath: '/', name: 'vector.svg', size: svg.length, mime: 'image/svg+xml',
+    })
+    const session = await init.json() as UploadSessionResponse
+    const put = await request(h, 'PUT', `/api/clouddrive/uploads/${session.session.id}/content`, { body: svg })
+    expect(put.status).toBe(200)
+    const complete = await request(h, 'POST', `/api/clouddrive/uploads/${session.session.id}/complete`, {
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    })
+    const body = await complete.json() as CompleteResponse
+
+    const thumbnail = await request(h, 'GET', `/api/clouddrive/files/${body.entry.id}/thumbnail?w=320`)
+    expect(thumbnail.status).toBe(415)
+    expect((await thumbnail.json() as { error: { code: string } }).error.code).toBe('invalid_file_type')
+
+    const listing = await request(h, 'GET', '/api/clouddrive/files')
+    const listed = await listing.json() as { files: { id: string; hasThumbnail: boolean }[] }
+    expect(listed.files.find((file) => file.id === body.entry.id)?.hasThumbnail).toBe(false)
   })
 
   it('authorizes external thumbnails before reading and replaces unsafe upstream headers', async () => {

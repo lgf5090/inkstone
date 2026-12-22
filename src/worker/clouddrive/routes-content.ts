@@ -13,6 +13,7 @@ import { getCookie } from 'hono/cookie'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { contentDisposition } from '../lib/http-range'
+import { supportsThumbnail } from '../lib/image'
 import { entityTagOf, headResponse, planContentResponse } from './content-response'
 import { filenameOf, parentPathOf } from '@shared/clouddrive/model'
 import { parseExternalEntryId, externalDirectUrl, externalProxyLocation, readExternal } from './external'
@@ -213,6 +214,11 @@ clouddriveContentRoutes.get('/files/:id/thumbnail', async (c) => {
   const file = await findLiveFile(c, userId, c.req.param('id'))
   await assertMetaAccess(c, userId, file.mount_id, parentPathOf(file.path))
   if (!file.mime.startsWith('image/')) throw ApiError.badRequest('Only images have thumbnails')
+  // An SVG opened directly is a same-origin document, and the fallback below serves original bytes;
+  // those files keep their file icon instead of ever making a thumbnail request succeed.
+  if (!supportsThumbnail(file.mime)) {
+    throw new ApiError(415, 'invalid_file_type', 'SVG files are shown with an icon instead of a thumbnail')
+  }
   if (file.storage_kind !== 'r2' || !file.storage_key) {
     throw new ApiError(503, 'clouddrive_mount_unavailable', 'This file is not on the primary mount')
   }
@@ -224,10 +230,14 @@ clouddriveContentRoutes.get('/files/:id/thumbnail', async (c) => {
     'ETag': entityTagOf(file),
     'Cache-Control': THUMBNAIL_CACHE,
     'X-Content-Type-Options': 'nosniff',
+    // `<img>` ignores the disposition, a top-level navigation downloads instead of rendering, and the
+    // sandbox CSP keeps any document that still reaches a tab inert.
+    'Content-Disposition': 'attachment',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
     'X-CloudDrive-Thumbnail': 'fallback',
   })
 
-  if (!c.env.IMAGES || file.mime === 'image/svg+xml') {
+  if (!c.env.IMAGES) {
     const object = await bucket.get(file.storage_key)
     if (!object) throw ApiError.notFound('File data is missing')
     return new Response(object.body, { headers: fallbackHeaders() })

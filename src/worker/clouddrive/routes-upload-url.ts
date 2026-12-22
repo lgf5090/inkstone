@@ -18,6 +18,7 @@ import {
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
+import { supportsThumbnail } from '../lib/image'
 import { readJson } from '../lib/request'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { assertMetaAccess } from './routes-meta'
@@ -112,7 +113,7 @@ clouddriveUploadUrlRoutes.post('/uploads/url', async (c) => {
   const existing = await findLiveSibling(c.env.DB, userId, mountId, parentId, foldedName(name))
   const mountName = await mountNameFor(c.env.DB, userId, mountId)
   const mime = probe.mime.slice(0, MIME_MAX_LENGTH)
-  const hasThumbnail = Boolean(c.env.IMAGES) && mime.startsWith('image/')
+  const hasThumbnail = Boolean(c.env.IMAGES) && supportsThumbnail(mime)
   if (existing && conflict === 'skip') {
     return c.json({
       skipped: true,
