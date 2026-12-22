@@ -14,6 +14,7 @@ import { newId } from '../lib/id'
 import { isRedirectResponse, NO_REDIRECT } from '../lib/no-redirect'
 import { readStreamTextWithinLimit } from '../lib/request'
 import { CalendarStore, type CalendarEventWriteInput } from './store'
+import { subscriptionHost } from './calendar-store-helpers'
 import { normalizeEventAttendees } from './attendees'
 import { parseEventInput } from './validation'
 import { IcsParseError, icsExternalId, parseIcsCalendar, type IcsWarning } from './ics'
@@ -379,15 +380,6 @@ async function markSubscriptionError(
     JSON.stringify({ etag: state.etag, lastModified: state.lastModified, failures }),
     failures, DUE_REFRESH_MAX_FAILURES, now,
   ).run()
-}
-
-function subscriptionHost(raw: string | null): string | null {
-  if (!raw) return null
-  try {
-    return new URL(raw).hostname
-  } catch {
-    return null
-  }
 }
 
 function subscriptionRowToDto(row: SubscriptionRow): CalendarSubscriptionDto {

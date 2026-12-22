@@ -235,7 +235,8 @@ export function removeEventAttachment(id: string, attachmentId: string): Promise
   })
 }
 
-export async function createEvent(event: CalendarEventInput): Promise<CalendarEventDto> {  const data = await request<{ event: CalendarEventDto }>('/api/calendar/events', { method: 'POST', body: event })
+export async function createEvent(event: CalendarEventInput): Promise<CalendarEventDto> {
+  const data = await request<{ event: CalendarEventDto }>('/api/calendar/events', { method: 'POST', body: event })
   return data.event
 }
 
