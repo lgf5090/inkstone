@@ -106,8 +106,9 @@ describe('duplicating a board', () => {
     expect(newCard.contentOrder).toEqual([result.contents[0]!.id, result.comments[0]!.id])
     expect(result.comments).toHaveLength(1)
     expect(result.comments[0]!.cardId).toBe(newCard.id)
-    expect(result.views[0]!.fields.cardOrder).toEqual([newCard.id])
-    expect(result.views[0]!.fields.defaultTemplateId).toBe(newCard.id)
+    const copiedView = result.views.find((view) => view.title === 'Table')!
+    expect(copiedView.fields.cardOrder).toEqual([newCard.id])
+    expect(copiedView.fields.defaultTemplateId).toBe(newCard.id)
     expect(result.members.map((m) => m.userId)).toEqual(['bob'])
   })
 
