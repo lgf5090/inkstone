@@ -21,6 +21,7 @@ import { parseProjectRecurrence } from '@shared/project/recurrence'
 import { getProjectBoardRow, readBoardProperties, readProjectPropertyRevision } from './boards'
 import { listProjectMembers, listProjectPeople } from './members'
 import { projectCardForRole, projectPropertiesForRole, projectRoleForBoard } from './visibility'
+import { redactHiddenRelations } from './relations'
 
 export interface CardRow {
   id: string
@@ -408,7 +409,7 @@ export async function readProjectBoardBundle(
 
   const nextCursor = cardsHasMore && pageRows.length ? encodeCardCursor(pageRows[pageRows.length - 1]!) : undefined
 
-  return {
+  const bundle: ProjectBoardBundle = {
     board, properties: visibleProperties, views, cards, contents, comments, members, people, role, cursor, propertyRevision,
     cardCount: countRow?.count ?? pageRows.length,
     cardsHasMore,
@@ -416,6 +417,8 @@ export async function readProjectBoardBundle(
     ...(contentsTruncated ? { contentsTruncated } : {}),
     ...(commentsTruncated ? { commentsTruncated } : {}),
   }
+  await redactHiddenRelations(db, bundle, viewerId)
+  return bundle
 }
 /** Advances the board's own stamp; the cursor poll and the sidebar's recency both read it. */
 export async function touchProjectBoard(db: D1Database, boardId: string, now: number): Promise<void> {

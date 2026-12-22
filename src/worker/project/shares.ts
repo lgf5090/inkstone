@@ -13,7 +13,6 @@ import { hashPassword, verifyPassword } from '../lib/password'
 import { ApiError } from '../lib/errors'
 import { assertAttemptBudget, assertNotLocked, clearLoginFailures, consumeAttemptBudget, recordLoginFailure, type AttemptBudgetTarget } from '../lib/throttle'
 import { readProjectBoardBundle } from './bundle'
-import { redactHiddenRelations } from './relations'
 import { projectRoleForBoard } from './visibility'
 
 interface ShareRow {
@@ -166,7 +165,6 @@ export async function readPublicProjectShare(db: D1Database, slug: string, passw
   const { row, board, intake } = await authorizePublicProjectShare(db, slug, password, now, ip, 'read')
   await db.prepare('UPDATE project_shares SET views = views + 1 WHERE slug = ?1').bind(slug).run()
   const bundle = await readProjectBoardBundle(db, board, 'viewer')
-  await redactHiddenRelations(db, bundle, undefined)
   const comments = row.show_comments === 0 ? [] : bundle.comments
   const referenced = new Set<string>()
   for (const card of bundle.cards) {

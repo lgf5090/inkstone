@@ -215,18 +215,27 @@ export async function redactHiddenRelations(
   )
   if (!relationProperties.length && !rollupProperties.length) return
   const byId = new Map(bundle.properties.map((property) => [property.id, property]))
-  const hidden = new Set<string>()
+  const externalTargets = new Set<string>()
   for (const property of relationProperties) {
     const target = property.config!.targetBoardId!
-    if (target === bundle.board.id) continue
-    if (!await projectBoardVisibleTo(db, target, viewerId)) hidden.add(property.id)
+    if (target !== bundle.board.id) externalTargets.add(target)
   }
   for (const property of rollupProperties) {
     const relation = byId.get(property.config!.rollup!.relationPropertyId)
     const target = relation?.config?.targetBoardId
-    if (target && target !== bundle.board.id && !await projectBoardVisibleTo(db, target, viewerId)) {
-      hidden.add(property.id)
-    }
+    if (target && target !== bundle.board.id) externalTargets.add(target)
+  }
+  const visible = new Map<string, boolean>()
+  for (const target of externalTargets) visible.set(target, await projectBoardVisibleTo(db, target, viewerId))
+  const hidden = new Set<string>()
+  for (const property of relationProperties) {
+    const target = property.config!.targetBoardId!
+    if (target !== bundle.board.id && !visible.get(target)) hidden.add(property.id)
+  }
+  for (const property of rollupProperties) {
+    const relation = byId.get(property.config!.rollup!.relationPropertyId)
+    const target = relation?.config?.targetBoardId
+    if (target && target !== bundle.board.id && !visible.get(target)) hidden.add(property.id)
   }
   if (!hidden.size) return
   for (const card of bundle.cards) {

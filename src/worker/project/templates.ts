@@ -42,7 +42,7 @@ export async function listProjectTemplates(db: D1Database, userId: string, local
 export async function saveBoardAsTemplate(db: D1Database, boardId: string, userId: string, now: number): Promise<ProjectBoardSummary> {
   const source = await getProjectBoardRow(db, boardId)
   if (!source) throw ApiError.notFound('Board not found')
-  const bundle = await readProjectBoardBundle(db, source, 'admin')
+  const bundle = await readProjectBoardBundle(db, source, 'admin', userId)
   const copy = await duplicateProjectBoard(db, bundle, userId, now, { includeComments: false })
   await db.prepare('UPDATE project_boards SET is_template = 1, update_at = ?1 WHERE id = ?2').bind(now, copy.id).run()
   return { ...copy, isTemplate: true }
@@ -89,6 +89,6 @@ export async function createBoardFromTemplate(
   }
   const source = await getProjectBoardRow(db, templateId)
   if (!source || source.ownerId !== userId || !source.isTemplate || source.deleteAt !== 0) throw ApiError.notFound('Template not found')
-  const bundle = await readProjectBoardBundle(db, source, 'admin')
+  const bundle = await readProjectBoardBundle(db, source, 'admin', userId)
   return duplicateProjectBoard(db, bundle, userId, now)
 }

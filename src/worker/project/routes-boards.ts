@@ -25,7 +25,7 @@ import { projectStatistics } from './statistics'
 import { listProjectMyTasks } from './my-tasks'
 import { deleteTimeEntry, listCardTime, startCardTime, stopCardTime, createManualTime, updateTimeEntry } from './time'
 import { assertProjectValuesWritable } from './property-access'
-import { assertProjectRelationValues, projectRelationTargets, redactHiddenRelations } from './relations'
+import { assertProjectRelationValues, projectRelationTargets } from './relations'
 import { createBoardFromTemplate, listProjectTemplates, saveBoardAsTemplate } from './templates'
 import { createProjectView } from './views'
 import { projectCardForRole, projectPropertiesForRole } from './visibility'
@@ -332,14 +332,12 @@ projectRoutes.get('/boards/:id/cursor', async (c) => {
 projectRoutes.get('/boards/:id/bundle', async (c) => {
   const { board, role } = await requireBoard(c, c.req.param('id'), 'viewer')
   const bundle = await readProjectBoardBundle(c.env.DB, board, role, projectUserId(c), { limit: PROJECT_LIMITS.bundleCards })
-  await redactHiddenRelations(c.env.DB, bundle, projectUserId(c))
   return c.json(bundle)
 })
 
 projectRoutes.get('/boards/:id/cards/:cardId', async (c) => {
   const { board, role } = await requireBoard(c, c.req.param('id'), 'viewer')
   const bundle = await readProjectBoardBundle(c.env.DB, board, role, projectUserId(c), { cardId: c.req.param('cardId') })
-  await redactHiddenRelations(c.env.DB, bundle, projectUserId(c))
   const card = bundle.cards[0]
   if (!card) throw ApiError.notFound('Card not found')
   return c.json({ card })
@@ -352,7 +350,6 @@ projectRoutes.get('/boards/:id/cards', async (c) => {
     cursor: c.req.query('cursor'),
     limit: Number.isFinite(requestedLimit) ? requestedLimit : PROJECT_LIMITS.bundleCards,
   })
-  await redactHiddenRelations(c.env.DB, bundle, projectUserId(c))
   return c.json(bundle)
 })
 
