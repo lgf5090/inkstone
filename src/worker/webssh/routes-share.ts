@@ -18,7 +18,7 @@ import type {
 } from '@shared/webssh/types'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
-import { createMinuteBudget } from '../lib/rate-limit'
+import { consumeD1MinuteBudget } from '../lib/rate-limit'
 import {
   JSON_BODY_LIMITS,
   readJson,
@@ -58,8 +58,8 @@ const PUBLIC_CONTENT_MAX_BYTES = 64 * 1024 * 1024
 export const websshShareRoutes = new Hono<AppBindings>()
 export const websshPublicShareRoutes = new Hono<AppBindings>()
 
-const gateBudget = createMinuteBudget(20, 'Too many opens of this link')
-const readBudget = createMinuteBudget(600, 'Too many replay reads of this link')
+const SHARE_GATE_RATE_PER_MINUTE = 20
+const SHARE_READ_RATE_PER_MINUTE = 600
 
 function expiryInput(value: unknown): { named: boolean; expiresIn: number | null } {
   if (value === undefined) return { named: false, expiresIn: null }
@@ -155,7 +155,13 @@ websshShareRoutes.delete('/sessions/:id/recording/share', async (c) => {
 websshPublicShareRoutes.post('/shares/:slug', async (c) => {
   const slug = c.req.param('slug')
   const ip = requestClientIp(c)
-  gateBudget(`${slug}:${ip}`)
+  await consumeD1MinuteBudget(
+    c.env.DB,
+    'share-gate',
+    `${slug}:${ip}`,
+    SHARE_GATE_RATE_PER_MINUTE,
+    'Too many opens of this link',
+  )
   const body = await readOptionalJson<{ password?: unknown }>(c, JSON_BODY_LIMITS.small, {})
   const password = typeof body.password === 'string'
     ? body.password.slice(0, LIMITS.passwordMaxLength)
@@ -217,7 +223,13 @@ websshPublicShareRoutes.post('/shares/:slug', async (c) => {
 websshPublicShareRoutes.get('/shares/:slug/frames', async (c) => {
   const slug = c.req.param('slug')
   const ip = requestClientIp(c)
-  readBudget(`${slug}:${ip}`)
+  await consumeD1MinuteBudget(
+    c.env.DB,
+    'share-read',
+    `${slug}:${ip}`,
+    SHARE_READ_RATE_PER_MINUTE,
+    'Too many replay reads of this link',
+  )
   const share = await loadPublicShare(c, slug, Date.now())
   await requireShareToken(c, slug, share.share)
   const bucket = c.env.FILES
@@ -245,7 +257,13 @@ websshPublicShareRoutes.get('/shares/:slug/frames', async (c) => {
 websshPublicShareRoutes.get('/shares/:slug/content', async (c) => {
   const slug = c.req.param('slug')
   const ip = requestClientIp(c)
-  readBudget(`${slug}:${ip}`)
+  await consumeD1MinuteBudget(
+    c.env.DB,
+    'share-read',
+    `${slug}:${ip}`,
+    SHARE_READ_RATE_PER_MINUTE,
+    'Too many replay reads of this link',
+  )
   const share = await loadPublicShare(c, slug, Date.now())
   await requireShareToken(c, slug, share.share)
   const bucket = c.env.FILES

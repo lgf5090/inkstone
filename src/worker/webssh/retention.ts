@@ -2,10 +2,12 @@
 // whose DO never attached (or was evicted) must not keep counting against the owner's limit.
 
 import type { Env } from '../env'
+import { ensureRateLimitTable } from '../lib/rate-limit'
 import { WEBSSH_IDLE_TIMEOUT_MS } from './constants'
 import { purgeExpiredRecordings } from './recording/retention'
 import { purgeExpiredShares } from './shares'
 import { purgeStagingUploads } from './staging'
+import { purgeStagedLedger } from './upload-ledger'
 
 const CONSUMED_TICKET_KEEP_MS = 60 * 60 * 1000
 
@@ -38,6 +40,20 @@ export async function runWebsshRetention(env: Env, now: number): Promise<number>
     .run()
   removed += Number(staleActive.meta.changes ?? 0)
 
+  await ensureRateLimitTable(env.DB).catch((error) => {
+    console.warn('[inkstone] WebSSH rate-limit table check failed:', (error as Error).message)
+  })
+  const staleRateLimits = await env.DB.prepare(
+    `DELETE FROM webssh_rate_limits WHERE window_start < ?1`,
+  )
+    .bind(Math.floor(now / 60_000) - 5)
+    .run()
+    .catch((error) => {
+      console.warn('[inkstone] WebSSH rate-limit cleanup failed:', (error as Error).message)
+      return null
+    })
+  if (staleRateLimits) removed += Number(staleRateLimits.meta.changes ?? 0)
+
   // Recordings follow the same sweep: mark the D1 row first, then remove its R2 object. A failure
   // leaves the row marked so the next fire retries instead of losing the reference.
   removed += await purgeExpiredRecordings(env, now).catch((error) => {
@@ -56,6 +72,10 @@ export async function runWebsshRetention(env: Env, now: number): Promise<number>
   // before deleting anything, because that is the only row that could still complete the transfer.
   removed += await purgeStagingUploads(env, now).catch((error) => {
     console.warn('[inkstone] WebSSH staging retention failed:', (error as Error).message)
+    return 0
+  })
+  removed += await purgeStagedLedger(env.DB, now).catch((error) => {
+    console.warn('[inkstone] WebSSH upload ledger cleanup failed:', (error as Error).message)
     return 0
   })
 

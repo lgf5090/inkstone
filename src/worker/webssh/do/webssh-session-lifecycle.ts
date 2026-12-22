@@ -162,7 +162,9 @@ export abstract class WebsshSessionLifecycle extends WebsshSessionIo {
       this.finalize('error', 'frame_rejected', 'bad_request', undefined, 1003)
       return
     }
-    if (new TextEncoder().encode(data).byteLength > WEBSSH_MAX_FRAME_BYTES) {
+    // UTF-8 bytes are never fewer than UTF-16 code units, so an oversized string is rejected before
+// the encoder allocates a copy of it.
+    if (data.length > WEBSSH_MAX_FRAME_BYTES || new TextEncoder().encode(data).byteLength > WEBSSH_MAX_FRAME_BYTES) {
       this.sendFrame({ type: 'error', code: 'payload_too_large', message: 'The frame exceeds 64 KiB' })
       this.finalize('error', 'frame_rejected', 'payload_too_large', undefined, 1009)
       return
@@ -251,6 +253,10 @@ export abstract class WebsshSessionLifecycle extends WebsshSessionIo {
       }
       if (!this.readySent) {
         this.sendFrame({ type: 'error', code: 'input_rejected', message: 'The shell is not ready yet' })
+        return
+      }
+      if (frame.data.length > WEBSSH_MAX_FRAME_BYTES) {
+        this.sendFrame({ type: 'error', code: 'payload_too_large', message: 'Input exceeds 64 KiB' })
         return
       }
       const bytes = new TextEncoder().encode(frame.data)

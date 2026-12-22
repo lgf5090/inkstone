@@ -27,6 +27,7 @@ import {
 import { normalizeSftpPath, SftpPathError } from './sftp/paths'
 import { SftpOperationError, validateSftpUploadParts } from './sftp/operations'
 import { WebsshRepository } from './repository'
+import { recordStagedTransfer, removeStagedTransfer, sumStagedBytes } from './upload-ledger'
 
 export const websshSftpRoutes = new Hono<AppBindings>()
 
@@ -229,19 +230,6 @@ async function readUploadBody(body: ReadableStream<Uint8Array> | null, contentLe
   return bytes
 }
 
-async function userStagedBytes(r2: R2Bucket, userId: string): Promise<number> {
-  let total = 0
-  let cursor: string | undefined
-  do {
-    const listed = await r2.list({ prefix: `${WEBSSH_SFTP_UPLOAD_PREFIX}/${userId}/`, cursor })
-    for (const object of listed.objects) {
-      if (object.key.includes('/parts/')) total += object.size
-    }
-    cursor = listed.truncated ? listed.cursor : undefined
-  } while (cursor)
-  return total
-}
-
 async function deleteUploadPrefix(r2: R2Bucket, prefix: string): Promise<void> {
   for (;;) {
     const listed = await r2.list({ prefix })
@@ -398,13 +386,14 @@ websshSftpRoutes.post('/sessions/:id/sftp/uploads', async (c) => {
     throw new ApiError(413, 'file_too_large', 'A single file may not exceed 2 GiB')
   }
 
-  if (await userStagedBytes(r2, userId) + size > WEBSSH_SFTP_MAX_STAGED_BYTES) {
+  if (await sumStagedBytes(c.env.DB, userId) + size > WEBSSH_SFTP_MAX_STAGED_BYTES) {
     throw new ApiError(413, 'payload_too_large', 'The account has too many staged upload bytes')
   }
   const transferId = newId()
   const prefix = uploadPrefix(userId, transferId)
   const meta: UploadMeta = { path, size, transferId, sessionId, createdAt: Date.now() }
   await r2.put(`${prefix}meta.json`, JSON.stringify(meta), { httpMetadata: { contentType: 'application/json' } })
+  await recordStagedTransfer(c.env.DB, userId, transferId, size, meta.createdAt)
   return c.json<WebsshSftpUploadCreated>({
     transferId,
     size,
@@ -498,6 +487,7 @@ websshSftpRoutes.post('/sessions/:id/sftp/uploads/:transferId/complete', async (
     // The remote write already committed; leftover scratch objects are handled by the staging sweep.
     console.warn('[inkstone] Could not clear completed SFTP staging:', error)
   }
+  await removeStagedTransfer(c.env.DB, userId, transferId)
   return c.json<WebsshSftpMutationResult>({ ok: true })
 })
 
@@ -511,6 +501,7 @@ websshSftpRoutes.delete('/sessions/:id/sftp/uploads/:transferId', async (c) => {
   const prefix = uploadPrefix(userId, transferId)
   if (!await readUploadMeta(r2, prefix, sessionId)) throw new ApiError(404, 'upload_not_found', 'That upload transfer does not exist')
   await deleteUploadPrefix(r2, prefix)
+  await removeStagedTransfer(c.env.DB, userId, transferId)
   return c.json<WebsshSftpMutationResult>({ ok: true })
 })
 

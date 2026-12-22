@@ -11,6 +11,7 @@
 import type { Env } from '../env'
 import { recordAudit } from './audit'
 import { WEBSSH_SFTP_UPLOAD_PREFIX } from './sftp/limits'
+import { removeStagedTransfer } from './upload-ledger'
 
 export const WEBSSH_STAGING_UPLOAD_PREFIX = WEBSSH_SFTP_UPLOAD_PREFIX
 
@@ -114,6 +115,9 @@ export async function purgeStagingUploads(
       for (let index = 0; index < transfer.keys.length; index += DELETE_BATCH) {
         await env.FILES.delete(transfer.keys.slice(index, index + DELETE_BATCH))
       }
+      await removeStagedTransfer(env.DB, transfer.userId, transfer.transferId).catch((error) => {
+        report(error)
+      })
       removed += 1
     } catch (error) {
       report(error)

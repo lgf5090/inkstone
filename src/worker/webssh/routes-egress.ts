@@ -9,7 +9,7 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
 import { readJson, requestClientIp } from '../lib/request'
-import { createMinuteBudget } from '../lib/rate-limit'
+import { consumeD1MinuteBudget } from '../lib/rate-limit'
 import { requireAuth } from '../middleware/auth'
 import { hashAuditValue, recordAudit } from './audit'
 import { isProxyAllowed, isWebsshRegionHint, parseHostEgress, resolveEgressPlan } from './egress'
@@ -20,11 +20,6 @@ import { WebsshRepository } from './repository'
 export const websshEgressRoutes = new Hono<AppBindings>()
 
 websshEgressRoutes.use('*', requireAuth)
-
-const consumeEgressTestBudget = createMinuteBudget(
-  WEBSSH_EGRESS_TEST_RATE_PER_MINUTE,
-  'Too many WebSSH egress probes; try again shortly',
-)
 
 const PROBE_MAX_REGIONS = 3
 
@@ -65,7 +60,13 @@ websshEgressRoutes.post('/hosts/:id/egress-test', async (c) => {
   const userId = c.get('userId')
   const namespace = c.env.WEBSSH_SESSION
   if (!namespace) throw new ApiError(503, 'storage_unavailable', 'The WebSSH session runtime is not bound')
-  consumeEgressTestBudget(userId)
+  await consumeD1MinuteBudget(
+    c.env.DB,
+    'egress-test',
+    userId,
+    WEBSSH_EGRESS_TEST_RATE_PER_MINUTE,
+    'Too many WebSSH egress probes; try again shortly',
+  )
   const host = await loadHost(c, userId, c.req.param('id'))
   const settings = await readWebsshSettings(c.env.DB, userId)
   const plan = resolveEgressPlan(parseHostEgress(host.egress), settings.egress)
@@ -79,13 +80,15 @@ websshEgressRoutes.post('/hosts/:id/egress-test', async (c) => {
 
   const ipHash = await hashAuditValue(requestClientIp(c))
   const results: WebsshEgressTestResult[] = []
-  for (const region of regions) {
+  // Each candidate runs in its own stub, so probing in parallel cuts the wait from three logins
+  // end-to-end to one; audit rows are still written below in the caller's region order.
+  const probes = await Promise.all(regions.map(async (region): Promise<WebsshEgressTestResult> => {
     const id = namespace.newUniqueId()
     const stub = namespace.get(id, { locationHint: region })
     const url = `https://webssh.internal/internal/egress-probe?u=${encodeURIComponent(userId)}&h=${encodeURIComponent(host.id)}&r=${encodeURIComponent(region)}`
     const response = await stub.fetch(new Request(url, { method: 'POST' }))
     if (!response.ok) {
-      results.push({
+      return {
         region,
         ok: false,
         steps: [],
@@ -101,10 +104,11 @@ websshEgressRoutes.post('/hosts/:id/egress-test', async (c) => {
           region,
           retryable: true,
         },
-      })
-      continue
+      }
     }
-    const result = await response.json() as WebsshEgressTestResult
+    return await response.json() as WebsshEgressTestResult
+  }))
+  for (const result of probes) {
     results.push(result)
     const summary = stepSummary(result)
     await recordAudit(c.env.DB, {
@@ -113,7 +117,7 @@ websshEgressRoutes.post('/hosts/:id/egress-test', async (c) => {
       ipHash,
       eventType: 'egress_test',
       metadata: {
-        region,
+        region: result.region,
         mode: plan.mode,
         via,
         ok: result.ok,

@@ -4,6 +4,52 @@ import { ApiError } from './errors'
 const BUCKET_CAP = 512
 const WINDOW_MS = 60_000
 
+const ensuredRateLimitDbs = new WeakSet<object>()
+
+export async function ensureRateLimitTable(db: D1Database): Promise<void> {
+  if (ensuredRateLimitDbs.has(db)) return
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS webssh_rate_limits (
+      key TEXT PRIMARY KEY,
+      window_start INTEGER NOT NULL,
+      count INTEGER NOT NULL
+    )`,
+  ).run()
+  ensuredRateLimitDbs.add(db)
+}
+
+/**
+ * Durable fixed-window minute budget stored in D1 so every isolate and PoP shares one counter.
+ *
+ * The table is also created by a migration; the lazy `IF NOT EXISTS` keeps route tests and freshly
+ * bound databases working before the migration ledger catches up.
+ */
+export async function consumeD1MinuteBudget(
+  db: D1Database,
+  scope: string,
+  caller: string,
+  limit: number,
+  message: string,
+  now = Date.now(),
+): Promise<void> {
+  await ensureRateLimitTable(db)
+  const windowStart = Math.floor(now / WINDOW_MS)
+  const row = await db.prepare(
+    `INSERT INTO webssh_rate_limits (key, window_start, count)
+     VALUES (?1, ?2, 1)
+     ON CONFLICT(key) DO UPDATE SET
+       count = CASE WHEN webssh_rate_limits.window_start = ?2
+         THEN webssh_rate_limits.count + 1 ELSE 1 END,
+       window_start = ?2
+     RETURNING count`,
+  )
+    .bind(`${scope}:${caller}`, windowStart)
+    .first<{ count: number }>()
+  if ((row?.count ?? 0) > limit) {
+    throw new ApiError(429, 'too_many_attempts', message)
+  }
+}
+
 /**
  * Builds a per-caller, per-minute budget held in the isolate's memory.
  *

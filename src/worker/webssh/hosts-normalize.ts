@@ -136,6 +136,15 @@ export function toHost(row: WebsshHostRow): WebsshHost {
   }
 }
 
+function isValidIpv6Literal(value: string): boolean {
+  if (!value.includes(':')) return false
+  try {
+    return new URL(`http://[${value}]`).hostname.length > 2
+  } catch {
+    return false
+  }
+}
+
 export function normalizeHostAddress(value: unknown): string {
   if (typeof value !== 'string') throw ApiError.badRequest('Host address is required')
   const host = value.trim()
@@ -144,6 +153,21 @@ export function normalizeHostAddress(value: unknown): string {
   if (!HOSTNAME_PATTERN.test(host)) throw ApiError.badRequest('Host address may only contain letters, digits, dots, dashes, colons and brackets')
   if (host.includes('..')) throw ApiError.badRequest('Host address cannot contain consecutive dots')
   if (host.startsWith('.') || host.endsWith('.')) throw ApiError.badRequest('Host address cannot start or end with a dot')
+  if (host.startsWith('[') || host.endsWith(']')) {
+    if (!host.startsWith('[') || !host.endsWith(']')) {
+      throw ApiError.badRequest('Bracketed IPv6 addresses must have both brackets')
+    }
+    if (!isValidIpv6Literal(host.slice(1, -1))) {
+      throw ApiError.badRequest('Host address contains an invalid IPv6 literal')
+    }
+    return host
+  }
+  if (host.includes(':')) {
+    // A colon only belongs in an IPv6 literal; `host:port` is rejected because the port has its own field.
+    if (!isValidIpv6Literal(host)) {
+      throw ApiError.badRequest('Host address must be a bare hostname or IPv6 address without a port')
+    }
+  }
   return host
 }
 

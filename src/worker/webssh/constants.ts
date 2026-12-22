@@ -3,6 +3,8 @@ export const WEBSSH_PAGE_PATH = '/webssh'
 export const WEBSSH_REPLAY_PAGE_PREFIX = '/w/'
 
 export const WEBSSH_TICKET_TTL_MS = 60_000
+/** The one-time ticket rides an HttpOnly cookie scoped to that session's upgrade path. */
+export const WEBSSH_WS_TICKET_COOKIE = 'inkstone_webssh_ticket'
 
 export const WEBSSH_MAX_ACTIVE_SESSIONS_PER_USER = 3
 
