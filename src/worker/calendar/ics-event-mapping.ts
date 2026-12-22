@@ -1,4 +1,4 @@
-/** ICS 事件映射与系列导入。 */
+/** ICS event mapping and series import. */
 import ICAL from 'ical.js'
 import { MAX_EVENT_META_BYTES } from '@shared/calendar/model'
 import type { CalendarEventInput, TemporalValue } from '@shared/calendar/model'

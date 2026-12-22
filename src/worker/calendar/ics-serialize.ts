@@ -1,4 +1,4 @@
-/** ICS 时区与日历序列化。 */
+/** ICS time zone and calendar serialization. */
 import ICAL from 'ical.js'
 import { Temporal } from 'temporal-polyfill'
 import { MAX_CALENDAR_NAME, MAX_RECURRENCE_RULE, isCalendarAttendeeStatus } from '@shared/calendar/model'

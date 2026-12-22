@@ -1,4 +1,4 @@
-/** ICS 时区解析、时间属性与上下文辅助。 */
+/** ICS time zone parsing, time properties and context helpers. */
 import ICAL from 'ical.js'
 import { Temporal } from 'temporal-polyfill'
 import { toTemporalValue } from '@shared/calendar/model'

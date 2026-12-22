@@ -1,4 +1,4 @@
-/** ICS 类型、常量、错误与外部标识辅助。 */
+/** ICS types, constants, errors and external identity helpers. */
 import ICAL from 'ical.js'
 import { isCalendarEntityId } from '@shared/calendar/model'
 import type { CalendarAttendeeDto, CalendarEventInput } from '@shared/calendar/model'

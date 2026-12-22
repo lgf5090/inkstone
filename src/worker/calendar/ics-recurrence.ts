@@ -1,4 +1,4 @@
-/** ICS 重复事件展开。 */
+/** ICS recurring event expansion. */
 import ICAL from 'ical.js'
 import { Temporal } from 'temporal-polyfill'
 import { MAX_EVENTS_PER_QUERY, MAX_RECURRENCE_RULE, temporalValueToEpochMs } from '@shared/calendar/model'

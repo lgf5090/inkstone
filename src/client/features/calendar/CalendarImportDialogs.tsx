@@ -65,7 +65,7 @@ export function ImportIcsDialog({ open, calendars, defaultTimeZone, onClose, onS
       const content = await file.text()
       const target = mode === 'existing'
         ? { targetCalendarId: targetId }
-        : { newCalendar: { name: newName.trim() || file.name.replace(/\.(ics|csv)$/i, ''), color } }
+        : { newCalendar: { name: newName.trim() || file.name.replace(/\.(ics|csv)$/i, '') || t('calendar.import.new_name_placeholder'), color } }
       const result = isCsvFile(file)
         ? await api.importCsv({ content, ...target })
         : await api.importIcs({ content, ...target, defaultTimeZone })
