@@ -221,11 +221,11 @@ export interface RssArticlePage {
 
 export const ARTICLE_COLUMNS = 'feed_id, entry_id, title, link, author, published_ts, summary, content, content_released, image_url, audio_url, duration, episode, season, fetched_at'
 export const ARTICLE_FIELDS: Record<RssArticleField, string> = {
-  any: "(instr(title, ?) > 0 OR instr(summary, ?) > 0 OR instr(content, ?) > 0 OR instr(author, ?) > 0)",
-  title: 'instr(title, ?) > 0',
-  summary: 'instr(summary, ?) > 0',
-  content: 'instr(content, ?) > 0',
-  author: 'instr(author, ?) > 0',
+  any: '(instr(lower(title), lower(?)) > 0 OR instr(lower(summary), lower(?)) > 0 OR instr(lower(content), lower(?)) > 0 OR instr(lower(author), lower(?)) > 0)',
+  title: 'instr(lower(title), lower(?)) > 0',
+  summary: 'instr(lower(summary), lower(?)) > 0',
+  content: 'instr(lower(content), lower(?)) > 0',
+  author: 'instr(lower(author), lower(?)) > 0',
 }
 
 export function articleScope(query: RssArticleQuery): { sql: string, params: SqlValue[] } {
@@ -240,17 +240,19 @@ export function articleScope(query: RssArticleQuery): { sql: string, params: Sql
   if (term) {
     const field = query.field && ARTICLE_FIELDS[query.field] ? query.field : 'any'
     const expression = ARTICLE_FIELDS[field]
-    const count = field === 'any' ? 4 : 1
-    for (let index = 0; index < count; index++) clauses.push(expression.replaceAll('?', bind(term)))
+    // One clause and one bound parameter, reused at every `?` of the any-field expression.
+    clauses.push(expression.replaceAll('?', bind(term)))
   }
   const author = query.author?.trim().slice(0, 120) ?? ''
-  if (author) clauses.push(`instr(author, ${bind(author)}) > 0`)
+  if (author) clauses.push(`instr(lower(author), lower(${bind(author)})) > 0`)
   if (typeof query.from === 'number' && Number.isFinite(query.from)) clauses.push(`published_ts >= ${bind(Math.trunc(query.from))}`)
   if (typeof query.to === 'number' && Number.isFinite(query.to)) clauses.push(`published_ts <= ${bind(Math.trunc(query.to))}`)
   clauses.push(`EXISTS (SELECT 1 FROM rss_feed feed WHERE feed.user_id = rss_article.user_id AND feed.id = rss_article.feed_id)`)
   clauses.push(`NOT EXISTS (SELECT 1 FROM rss_mark hidden WHERE hidden.user_id = rss_article.user_id AND hidden.kind = 'hidden' AND hidden.entry_id = rss_article.entry_id)`)
   if (query.mark === 'unread') {
     clauses.push(`NOT EXISTS (SELECT 1 FROM rss_mark read WHERE read.user_id = rss_article.user_id AND read.kind = 'read' AND read.entry_id = rss_article.entry_id)`)
+    // A feed's read watermark marks everything at or before it read, the same rule the reader applies.
+    clauses.push(`NOT EXISTS (SELECT 1 FROM rss_feed feed WHERE feed.user_id = rss_article.user_id AND feed.id = rss_article.feed_id AND feed.read_before > 0 AND rss_article.published_ts IS NOT NULL AND rss_article.published_ts <= feed.read_before)`)
   }
   else if (query.mark) {
     const kind = query.mark === 'starred' ? 'star' : 'later'
