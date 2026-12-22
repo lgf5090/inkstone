@@ -14,7 +14,7 @@ import { ApiError } from '../../lib/api'
 import { useSession } from '../../store/session'
 import { navApi } from './api'
 import { clearNavSessionStorage } from './session-storage'
-import { clearOfflineCache, isOfflineFailure, readOfflineCache, readOfflineQueue, writeOfflineCache, writeOfflineQueue, type OfflineMutation } from './offline'
+import { clearOfflineCache, isOfflineFailure, isRetryableOfflineError, queueEntry, readOfflineCache, readOfflineQueue, writeOfflineCache, writeOfflineQueue, type OfflineMutationInput } from './offline'
 
 export type NavSyncState = 'idle' | 'saving' | 'saved' | 'error'
 export type NavStatus = 'loading' | 'ready' | 'error'
@@ -33,6 +33,8 @@ interface NavState {
   nextOffset: number | null
   loadingMore: boolean
   loadMoreError: string | null
+  offlineDiscarded: number
+  offlineDiscardError: string | null
   pinnedTotal: number | null
   normalTotal: number | null
   recentLinks: NavLink[]
@@ -60,6 +62,8 @@ interface NavState {
   saveAiModel: (modelId: string) => Promise<void>
   recordVisit: (link: NavLink) => void
   flushVisits: (keepalive?: boolean) => void
+  clearOfflineQueue: () => void
+  dismissOfflineDiscarded: () => void
 }
 
 interface CacheEntry {
@@ -82,7 +86,13 @@ let visitEpoch = 0
 let unlockUserId: string | null = null
 let visitUserId: string | null = null
 let loadingMore = false
-let offlineReplay: { userId: string; promise: Promise<boolean> } | null = null
+let offlineReplay: { userId: string; promise: Promise<OfflineReplayResult> } | null = null
+
+interface OfflineReplayResult {
+  done: boolean
+  discarded: number
+  discardError: string | null
+}
 
 function currentUserId(): string | null {
   return useSession.getState().user?.id ?? null
@@ -182,6 +192,16 @@ function applyBootstrap(data: NavBootstrap, append = false): Partial<NavState> {
 
 const BATCH_CHUNK = 500
 
+/** Next position after the largest value in a collection, without spreading a large array into Math.max. */
+function nextOrder(links: readonly NavLink[], pick: (link: NavLink) => number): number {
+  let max = -1
+  for (const link of links) {
+    const value = pick(link)
+    if (value > max) max = value
+  }
+  return max + 1
+}
+
 export const useNavStore = create<NavState>((set, get) => {
   const run = async <T>(task: () => Promise<T>): Promise<T> => {
     set({ sync: 'saving' })
@@ -203,24 +223,41 @@ export const useNavStore = create<NavState>((set, get) => {
     else clearOfflineCache(user)
   }
 
-  const replayOffline = (user: string, unlocks: string[]): Promise<boolean> => {
+  const replayOffline = (user: string, unlocks: string[], ignoreBackoff: boolean): Promise<OfflineReplayResult> => {
     if (offlineReplay?.userId === user) return offlineReplay.promise
-    const promise = (async () => {
+    const promise = (async (): Promise<OfflineReplayResult> => {
       const queue = readOfflineQueue(user)
-      for (let index = 0; index < queue.length; index++) {
-        const mutation = queue[index]!
+      const remaining: typeof queue = []
+      let discarded = 0
+      let discardError: string | null = null
+      const now = Date.now()
+      for (const mutation of queue) {
+        if (!ignoreBackoff && mutation.nextAttemptAt && mutation.nextAttemptAt > now) {
+          remaining.push(mutation)
+          continue
+        }
         try {
           if (mutation.kind === 'create') await navApi.createLink(mutation.body, unlocks)
           else if (mutation.kind === 'update') await navApi.updateLink(mutation.id, mutation.body, unlocks)
           else await navApi.deleteLink(mutation.id, unlocks)
         } catch (error) {
           if (mutation.kind === 'delete' && error instanceof ApiError && error.status === 404) continue
-          writeOfflineQueue(user, queue.slice(index))
-          return false
+          if (isRetryableOfflineError(error)) {
+            const attempts = mutation.attempts + 1
+            remaining.push({
+              ...mutation,
+              attempts,
+              lastError: error instanceof Error ? error.message : String(error),
+              nextAttemptAt: Date.now() + Math.min(60_000 * 2 ** (attempts - 1), 30 * 60_000),
+            })
+            continue
+          }
+          discarded += 1
+          discardError = error instanceof Error ? error.message : String(error)
         }
       }
-      writeOfflineQueue(user, [])
-      return true
+      writeOfflineQueue(user, remaining)
+      return { done: remaining.length === 0, discarded, discardError }
     })()
     offlineReplay = { userId: user, promise }
     void promise.then(
@@ -230,8 +267,8 @@ export const useNavStore = create<NavState>((set, get) => {
     return promise
   }
 
-  const queueOffline = (user: string, mutation: OfflineMutation): void => {
-    writeOfflineQueue(user, [...readOfflineQueue(user), mutation])
+  const queueOffline = (user: string, mutation: OfflineMutationInput): void => {
+    writeOfflineQueue(user, [...readOfflineQueue(user), queueEntry(mutation)])
     const base = cache?.userId === user ? cache.data : readOfflineCache(user)
     if (base) {
       const state = get()
@@ -343,6 +380,8 @@ export const useNavStore = create<NavState>((set, get) => {
     nextOffset: null,
     loadingMore: false,
     loadMoreError: null,
+    offlineDiscarded: 0,
+    offlineDiscardError: null,
     pinnedTotal: null,
     normalTotal: null,
     recentLinks: [],
@@ -367,6 +406,8 @@ export const useNavStore = create<NavState>((set, get) => {
       const tokens = requestTokens(unlocks)
       unlockUserId = user
       let queueFailed = false
+      let discarded = 0
+      let discardError: string | null = null
       if (!force && cache?.userId === user) {
         set({ ...applyBootstrap(cache.data), unlocks })
       } else {
@@ -374,13 +415,21 @@ export const useNavStore = create<NavState>((set, get) => {
       }
       try {
         if ((typeof navigator === 'undefined' || navigator.onLine !== false) && readOfflineQueue(user).length) {
-          queueFailed = !(await replayOffline(user, tokens))
+          const replay = await replayOffline(user, tokens, force)
+          queueFailed = !replay.done
+          discarded = replay.discarded
+          discardError = replay.discardError
         }
         const data = await navApi.bootstrap(tokens)
         if (epoch !== loadEpoch || currentUserId() !== user) return
         cache = { userId: user, data }
         persistOffline(user, data)
-        set({ ...applyBootstrap(data), unlocks, ...(queueFailed ? { error: 'offline_queue' } : {}) })
+        set({
+          ...applyBootstrap(data),
+          unlocks,
+          ...(queueFailed ? { error: 'offline_queue' } : {}),
+          ...(discarded ? { offlineDiscarded: discarded, offlineDiscardError: discardError } : {}),
+        })
       } catch (error) {
         if (epoch !== loadEpoch || currentUserId() !== user) return
         const offline = readOfflineCache(user)
@@ -481,15 +530,19 @@ export const useNavStore = create<NavState>((set, get) => {
     },
 
     async reorderCategoryGroups(groups) {
-      const unlocks = requestTokens(get().unlocks)
-      await run(async () => {
-        for (const group of groups) await navApi.orderCategories(group.parentId, group.orderedIds, unlocks)
-      })
-      const next = new Map(get().categories.map((category) => [category.id, category]))
+      const byParent = new Map<string, { parentId: string | null; orderedIds: string[] }>()
       for (const group of groups) {
+        byParent.set(group.parentId ?? '', { parentId: group.parentId ?? null, orderedIds: [...new Set(group.orderedIds)] })
+      }
+      const normalized = [...byParent.values()].filter((group) => group.orderedIds.length > 0)
+      if (!normalized.length) return
+      const unlocks = requestTokens(get().unlocks)
+      await run(() => navApi.orderCategoryGroups(normalized, unlocks))
+      const next = new Map(get().categories.map((category) => [category.id, category]))
+      for (const group of normalized) {
         const order = new Map(group.orderedIds.map((id, index) => [id, index]))
         for (const category of [...next.values()]) {
-          if ((category.parentId ?? null) !== (group.parentId ?? null)) continue
+          if ((category.parentId ?? null) !== group.parentId) continue
           const orderIndex = order.get(category.id)
           if (orderIndex !== undefined) next.set(category.id, { ...category, sortOrder: orderIndex })
         }
@@ -518,8 +571,8 @@ export const useNavStore = create<NavState>((set, get) => {
           description: typeof data.description === 'string' ? data.description : null,
           tags: normalizeNavTags(Array.isArray(data.tags) ? data.tags.filter((tag): tag is string => typeof tag === 'string') : []),
           pinned,
-          pinnedOrder: pinned ? Math.max(-1, ...get().links.filter((item) => item.pinned).map((item) => item.pinnedOrder)) + 1 : 0,
-          sortOrder: Math.max(-1, ...get().links.filter((item) => item.categoryId === categoryId).map((item) => item.sortOrder)) + 1,
+          pinnedOrder: pinned ? nextOrder(get().links.filter((item) => item.pinned), (item) => item.pinnedOrder) : 0,
+          sortOrder: nextOrder(get().links.filter((item) => item.categoryId === categoryId), (item) => item.sortOrder),
           createdAt: now,
           updatedAt: now,
         }
@@ -547,7 +600,7 @@ export const useNavStore = create<NavState>((set, get) => {
         const existing = get().links.find((item) => item.id === id)
         if (!existing) throw error
         const data = body as Record<string, unknown>
-        const patch: Record<string, unknown> = {}
+        const patch: Partial<NavLink> = {}
         if (typeof data.title === 'string') patch.title = data.title.trim()
         if (typeof data.url === 'string') {
           const url = normalizeLinkUrl(data.url)
@@ -562,9 +615,9 @@ export const useNavStore = create<NavState>((set, get) => {
           patch.categoryId = data.categoryId
         }
         if (typeof data.pinned === 'boolean') patch.pinned = data.pinned
-        link = { ...existing, ...patch, updatedAt: Date.now() } as NavLink
-        if (patch.categoryId && patch.categoryId !== existing.categoryId) link.sortOrder = Math.max(-1, ...get().links.filter((item) => item.categoryId === link.categoryId).map((item) => item.sortOrder)) + 1
-        if (patch.pinned === true && !existing.pinned) link.pinnedOrder = Math.max(-1, ...get().links.filter((item) => item.pinned).map((item) => item.pinnedOrder)) + 1
+        link = { ...existing, ...patch, updatedAt: Date.now() }
+        if (patch.categoryId && patch.categoryId !== existing.categoryId) link.sortOrder = nextOrder(get().links.filter((item) => item.categoryId === link.categoryId), (item) => item.sortOrder)
+        if (patch.pinned === true && !existing.pinned) link.pinnedOrder = nextOrder(get().links.filter((item) => item.pinned), (item) => item.pinnedOrder)
         if (patch.pinned === false) link.pinnedOrder = 0
         const state = get()
         const byCategory = { ...state.counts.byCategory }
@@ -724,6 +777,17 @@ export const useNavStore = create<NavState>((set, get) => {
         if (!visitTimer) visitTimer = setTimeout(() => get().flushVisits(false), 5000)
       })
     },
+
+    clearOfflineQueue() {
+      const user = currentUserId()
+      if (!user) return
+      writeOfflineQueue(user, [])
+      set({ offlineDiscarded: 0, offlineDiscardError: null, ...(get().error === 'offline_queue' ? { error: null } : {}) })
+    },
+
+    dismissOfflineDiscarded() {
+      set({ offlineDiscarded: 0, offlineDiscardError: null })
+    },
   }
 })
 
@@ -754,6 +818,8 @@ export function clearNavSessionState(): void {
     nextOffset: null,
     loadingMore: false,
     loadMoreError: null,
+    offlineDiscarded: 0,
+    offlineDiscardError: null,
     pinnedTotal: null,
     normalTotal: null,
     recentLinks: [],

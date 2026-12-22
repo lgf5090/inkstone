@@ -46,7 +46,7 @@ describe('navigation offline library', () => {
     expect(useNavStore.getState().links[0]?.id).toBe(created.id)
   })
 
-  it('keeps a conflicted offline create queued instead of silently dropping it', async () => {
+  it('drops a permanently rejected offline create and reports it', async () => {
     vi.spyOn(navApi, 'bootstrap').mockResolvedValue(bootstrap)
     await useNavStore.getState().load(true)
     const create = vi.spyOn(navApi, 'createLink').mockRejectedValueOnce(new TypeError('Failed to fetch'))
@@ -55,9 +55,41 @@ describe('navigation offline library', () => {
 
     create.mockRejectedValueOnce(new ApiError(409, 'conflict', 'Already exists'))
     await useNavStore.getState().load(true)
-    expect(readOfflineQueue('user-1')).toHaveLength(1)
-    expect(useNavStore.getState().error).toBe('offline_queue')
+    expect(readOfflineQueue('user-1')).toEqual([])
+    expect(useNavStore.getState().error).toBeNull()
+    expect(useNavStore.getState().offlineDiscarded).toBe(1)
     expect(created.id).toBeTruthy()
+  })
+
+  it('replays later entries after a permanently failed head and backs off retryable failures', async () => {
+    vi.spyOn(navApi, 'bootstrap').mockResolvedValue({ ...bootstrap, links: [createdLink()], counts: { total: 1, byCategory: { [category.id]: 1 } } })
+    await useNavStore.getState().load(true)
+    const create = vi.spyOn(navApi, 'createLink')
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(new ApiError(400, 'bad_request', 'Stale category'))
+      .mockResolvedValueOnce({ link: createdLink() })
+    await useNavStore.getState().createLink({ title: 'Bad head', url: 'https://bad.example/', categoryId: category.id })
+    await useNavStore.getState().createLink({ title: 'Good tail', url: 'https://good.example/', categoryId: category.id })
+    expect(readOfflineQueue('user-1')).toHaveLength(2)
+
+    await useNavStore.getState().load(true)
+    expect(create).toHaveBeenCalledTimes(4)
+    expect(readOfflineQueue('user-1')).toEqual([])
+    expect(useNavStore.getState().offlineDiscarded).toBe(1)
+
+    // Retryable 500 keeps the entry with a growing attempt count and a future retry time.
+    vi.mocked(navApi.bootstrap).mockResolvedValue(bootstrap)
+    await useNavStore.getState().load(true)
+    create.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValueOnce(new ApiError(500, 'internal', 'Boom'))
+    await useNavStore.getState().createLink({ title: 'Retry me', url: 'https://retry.example/', categoryId: category.id })
+    await useNavStore.getState().load(false)
+    const queued = readOfflineQueue('user-1')
+    expect(queued).toHaveLength(1)
+    expect(queued[0]?.attempts).toBe(1)
+    expect(queued[0]?.lastError).toContain('Boom')
+    expect(queued[0]?.nextAttemptAt).toBeGreaterThan(Date.now())
+    expect(useNavStore.getState().error).toBe('offline_queue')
   })
 
   it('shares one replay request across concurrent online loads', async () => {
@@ -75,6 +107,23 @@ describe('navigation offline library', () => {
     await Promise.all([first, second])
     expect(create).toHaveBeenCalledTimes(2)
     expect(readOfflineQueue('user-1')).toEqual([])
+  })
+
+  it('keeps offline visits pending and writes them once the connection recovers', async () => {
+    const link = createdLink()
+    vi.spyOn(navApi, 'bootstrap').mockResolvedValue({ ...bootstrap, links: [link], counts: { total: 1, byCategory: { [category.id]: 1 } } })
+    await useNavStore.getState().load(true)
+    const visits = vi.spyOn(navApi, 'visits')
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ ok: true })
+    useNavStore.getState().recordVisit(link)
+    useNavStore.getState().flushVisits(false)
+    await vi.waitFor(() => expect(visits).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    useNavStore.getState().flushVisits(false)
+    await vi.waitFor(() => expect(visits).toHaveBeenCalledTimes(2))
+    expect(visits.mock.calls[1]?.[1]).toEqual([{ linkId: link.id, count: 1 }])
   })
 
   it('treats a missing offline delete as already applied and replays on the online event', async () => {
