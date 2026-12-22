@@ -86,7 +86,7 @@ interface SubscriptionsState {
   refreshingRates: boolean
 
   load: () => Promise<void>
-  select: (id: string | null) => Promise<void>
+  select: (id: string | null) => Promise<SubscriptionDetail | null>
   openDetail: (id: string) => Promise<void>
   closeDetail: () => Promise<void>
   setDetailDrawerOpen: (open: boolean) => void
@@ -236,17 +236,22 @@ export const useSubscriptions = create<SubscriptionsState>()((set, get) => ({
     const generation = ++selectGeneration
     if (!id) {
       set({ selectedId: null, detail: null, detailLoading: false })
-      return
+      return null
     }
     set({ selectedId: id, detailLoading: true })
     try {
       const detail = await api.subscriptions.detail(id)
-      if (generation === selectGeneration && get().selectedId === id) set({ detail, detailLoading: false })
+      if (generation === selectGeneration && get().selectedId === id) {
+        set({ detail, detailLoading: false })
+        return detail
+      }
+      return null
     } catch (error) {
       if (generation === selectGeneration && get().selectedId === id) {
         set({ detail: null, detailLoading: false })
         report(error, 'subscriptions.error.load')
       }
+      return null
     }
   },
 

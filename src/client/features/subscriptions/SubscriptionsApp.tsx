@@ -130,7 +130,9 @@ export function SubscriptionsApp(): ReactElement {
   // from the list must be able to be renewed from a card — two definitions would drift by the next button
   // anybody adds.
   const rowActions: SubscriptionActions = {
-    onEdit: (item) => { void useSubscriptions.getState().select(item.id).then(() => setFormOpen(true)) },
+    onEdit: (item) => {
+      void useSubscriptions.getState().select(item.id).then((next) => { if (next) setFormOpen(true) })
+    },
     onRenew: (item) => {
       void useSubscriptions.getState().select(item.id).then(() => {
         const next = useSubscriptions.getState().detail

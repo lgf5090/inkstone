@@ -77,6 +77,13 @@ describe('subscription store request ordering', () => {
     expect(useSubscriptions.getState().detail?.item.id).toBe('b')
   })
 
+  it('returns the loaded detail and null when loading fails', async () => {
+    mocks.detail.mockResolvedValueOnce(detail('a'))
+    expect((await useSubscriptions.getState().select('a'))?.item.id).toBe('a')
+    mocks.detail.mockRejectedValueOnce(new Error('offline'))
+    expect(await useSubscriptions.getState().select('a')).toBeNull()
+  })
+
   it('keeps the newest bundle when an older refresh finishes last', async () => {
     const first = deferred<SubscriptionBundle>()
     const second = deferred<SubscriptionBundle>()
