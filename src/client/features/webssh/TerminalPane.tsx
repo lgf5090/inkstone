@@ -29,7 +29,8 @@ import { useUi } from '../../store/ui'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Field, Input } from '../../components/form'
 import { Modal, Tooltip, confirm, useDialogFocus, useDialogInert, useEscape, useLockScroll } from '../../components/overlay'
-import { assessInput, commandFromPromptLine, detectCommandRisk, stripInputSequences, type CommandRiskMatch, type CommandRiskResult } from './command-risk'
+import { commandFromPromptLine, detectCommandRisk, stripInputSequences, type CommandRiskMatch, type CommandRiskResult } from './command-risk'
+import { isBracketedPaste, planDangerGate } from './danger-gate'
 import type { WebsshAiTerminalSource } from './WebsshAiPanel'
 import { MobileKeyBar } from './MobileKeyBar'
 import type { WebsshAppearance } from './appearance'
@@ -230,51 +231,53 @@ export function TerminalPane({
       }
     }
     const enterAt = data.search(/[\r\n]/)
-    if (enterAt < 0 || apiRef.current?.isAlternateScreen()) {
+    if (apiRef.current?.isAlternateScreen() || (enterAt < 0 && !isBracketedPaste(data))) {
       updateLine(data)
       setRiskNotice(detectCommandRisk(commandFromPromptLine(inputLineRef.current)))
       connection.send(data)
       return
     }
 
-    updateLine(data.slice(0, enterAt))
+    const promptPrefix = commandFromPromptLine(inputLineRef.current)
+    updateLine(enterAt < 0 ? data : data.slice(0, enterAt))
     const typed = commandFromPromptLine(inputLineRef.current)
     // The visible line also carries a command recalled from history, which the tracker never saw.
     const visible = commandFromPromptLine(apiRef.current?.getCurrentLine() ?? '')
-    const command = visible.length >= typed.length ? visible : typed
-    const pieces = data.split(/(\r\n|\r|\n)/)
-    const submitted = [command, ...pieces.filter((_, index) => index % 2 === 0).slice(1)]
-    const assessment = assessInput(submitted.join('\n'))
-    const dangerous = assessment.dangerousLines[0]
-    const nextPath = resolveCdCommand(command, cwdRef.current, homePath)
-    if (nextPath) {
-      cwdRef.current = nextPath
-      onCwd?.(nextPath)
+    const plan = planDangerGate({
+      data,
+      typedCommand: typed,
+      visibleCommand: visible,
+      promptPrefix,
+      alternateScreen: apiRef.current?.isAlternateScreen() ?? false,
+    })
+    // Only lines actually handed to the shell can move the tracked cwd.
+    if (plan.kind === 'send' || plan.before) {
+      const nextPath = resolveCdCommand(plan.submittedCommand, cwdRef.current, homePath)
+      if (nextPath) {
+        cwdRef.current = nextPath
+        onCwd?.(nextPath)
+      }
     }
-    if (dangerous) {
-      const dangerousIndex = dangerous.lineNumber - 1
-      const beforeDanger = dangerousIndex === 0
-        ? data.slice(0, enterAt)
-        : pieces.slice(0, dangerousIndex * 2).join('')
-      if (beforeDanger) connection.send(beforeDanger)
+    if (plan.kind === 'confirm') {
+      if (plan.before) connection.send(plan.before)
       inputLineRef.current = ''
-      lastCommandRef.current = dangerous.command
+      lastCommandRef.current = plan.command
       outputSinceCommandRef.current = ''
-      setRiskNotice(dangerous.risk)
+      setRiskNotice(plan.risk)
       setPendingDanger({
-        command: dangerous.command,
-        matches: dangerous.risk.matches,
-        sendOnConfirm: dangerousIndex === 0 ? '\r' : `${dangerous.command}\r`,
+        command: plan.command,
+        matches: plan.matches,
+        sendOnConfirm: plan.confirmPayload,
       })
       return
     }
 
     inputLineRef.current = ''
-    lastCommandRef.current = command
+    lastCommandRef.current = plan.submittedCommand
     outputSinceCommandRef.current = ''
     // The line has left the prompt: the notice about what it would do is no longer a decision.
     setRiskNotice({ level: 'safe', matches: [] })
-    connection.send(data)
+    connection.send(plan.before)
   }
 
   const toast = (title: string, tone: 'success' | 'warning' | 'danger' = 'success') => {

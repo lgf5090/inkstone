@@ -9,6 +9,8 @@ describe('detectCommandRisk', () => {
     const result = detectCommandRisk('rm -rf /')
     expect(result.level).toBe('danger')
     expect(result.matches.map((match) => match.ruleId)).toContain('rm-root')
+    expect(detectCommandRisk('rm -rf / && echo done').level).toBe('danger')
+    expect(detectCommandRisk('rm -rf /;').level).toBe('danger')
   })
 
   it('treats a normal recursive delete as caution', () => {
