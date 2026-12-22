@@ -75,23 +75,34 @@ export function clearTombstone(
   return { ...deletions, [entity]: deletions[entity].filter((one) => one.id !== id) }
 }
 
-/** The PUT route takes one timestamp per entity rather than one timestamp per tombstone. */
+/**
+ * The PUT route takes one timestamp per tombstone, plus the legacy per-entity summary.
+ *
+ * `updatedAt` is the newest deletion in the entity (what the previous wire format carried for all ids);
+ * `items` keeps each id's own time so an old deletion is never re-stamped as new when a later one on the
+ * same entity is pushed. `ids` stays as the plain id list older servers read.
+ */
 export function tombstonePayload(deletions: LibraryDeletions): {
-  books: { ids: string[]; updatedAt: number }
-  progress: { ids: string[]; updatedAt: number }
-  highlights: { ids: string[]; updatedAt: number }
-  marks: { ids: string[]; updatedAt: number }
-  stats: { ids: string[]; updatedAt: number }
-  notes: { ids: string[]; updatedAt: number }
-  groups: { ids: string[]; updatedAt: number }
+  books: { ids: string[]; updatedAt: number; items: { id: string; updatedAt: number }[] }
+  progress: { ids: string[]; updatedAt: number; items: { id: string; updatedAt: number }[] }
+  highlights: { ids: string[]; updatedAt: number; items: { id: string; updatedAt: number }[] }
+  marks: { ids: string[]; updatedAt: number; items: { id: string; updatedAt: number }[] }
+  stats: { ids: string[]; updatedAt: number; items: { id: string; updatedAt: number }[] }
+  notes: { ids: string[]; updatedAt: number; items: { id: string; updatedAt: number }[] }
+  groups: { ids: string[]; updatedAt: number; items: { id: string; updatedAt: number }[] }
   vocabulary: { deleted: boolean; updatedAt: number }
 } {
   const payload = {} as ReturnType<typeof tombstonePayload>
   for (const entity of LIBRARY_DELETION_ENTITIES) {
-    const rows = deletions[entity]
+    const latest = new Map<string, number>()
+    for (const one of deletions[entity]) {
+      latest.set(one.id, Math.max(latest.get(one.id) ?? 0, timestamp(one.updatedAt)))
+    }
+    const items = [...latest].map(([id, updatedAt]) => ({ id, updatedAt }))
     payload[entity] = {
-      ids: [...new Set(rows.map((one) => one.id))],
-      updatedAt: rows.reduce((latest, one) => Math.max(latest, timestamp(one.updatedAt)), 0),
+      ids: items.map((one) => one.id),
+      updatedAt: items.reduce((newest, one) => Math.max(newest, one.updatedAt), 0),
+      items,
     }
   }
   payload.vocabulary = deletions.vocabulary

@@ -223,12 +223,22 @@ export interface ShelfGroupInput {
   updatedAt: number
 }
 
-export interface ShelfDeletedIds {
-  ids: string[]
+export interface ShelfDeletedId {
+  id: string
   updatedAt: number
 }
 
-/** Explicit deletions are data, never the absence of a row from a snapshot. */
+/**
+ * Explicit deletions are data, never the absence of a row from a snapshot.
+ *
+ * Each id travels with its own timestamp: a device that deleted a book last week and a highlight today
+ * must not report last week's book as deleted today, or another device that re-imported the same file
+ * (ids are derived from the file, so they collide) would see its newer copy wiped.
+ */
+export interface ShelfDeletedIds {
+  items: ShelfDeletedId[]
+}
+
 export interface ShelfDeletedInput {
   books: ShelfDeletedIds
   progress: ShelfDeletedIds
@@ -274,13 +284,13 @@ function versionKey(entity: ReaderSyncEntity, entityId: string): string {
 
 function emptyDeleted(): ShelfDeletedInput {
   return {
-    books: { ids: [], updatedAt: 0 },
-    progress: { ids: [], updatedAt: 0 },
-    highlights: { ids: [], updatedAt: 0 },
-    marks: { ids: [], updatedAt: 0 },
-    stats: { ids: [], updatedAt: 0 },
-    notes: { ids: [], updatedAt: 0 },
-    groups: { ids: [], updatedAt: 0 },
+    books: { items: [] },
+    progress: { items: [] },
+    highlights: { items: [] },
+    marks: { items: [] },
+    stats: { items: [] },
+    notes: { items: [] },
+    groups: { items: [] },
     vocabulary: null,
   }
 }
@@ -466,18 +476,18 @@ export class ReaderLibraryStore {
     }
 
     const deletedBooks = new Map<string, number>()
-    for (const id of input.deleted.books.ids) {
-      if (!writeDeleted('books', id, '', input.deleted.books.updatedAt, this.db.prepare(
+    for (const { id, updatedAt } of input.deleted.books.items) {
+      if (!writeDeleted('books', id, '', updatedAt, this.db.prepare(
         `DELETE FROM reader_books WHERE user_id = ?1 AND id = ?2
            AND ?3 > COALESCE((SELECT updated_at FROM reader_sync_versions
                                WHERE user_id = ?1 AND entity = 'books' AND entity_id = ?2), -1)`,
-      ).bind(this.userId, id, input.deleted.books.updatedAt))) continue
+      ).bind(this.userId, id, updatedAt))) continue
       const removed = books.get(id)
       if (removed) {
         queueDeletion(removed.r2_key, removed.size)
         if (removed.cover_key) queueDeletion(removed.cover_key, removed.cover_size)
       }
-      deletedBooks.set(id, input.deleted.books.updatedAt)
+      deletedBooks.set(id, updatedAt)
     }
 
     for (const row of input.progress) {
@@ -571,12 +581,11 @@ export class ReaderLibraryStore {
 
     for (const entity of DELETED_ENTITIES) {
       if (entity === 'books') continue
-      const deletion = input.deleted[entity]
-      for (const id of deletion.ids) {
+      for (const { id, updatedAt } of input.deleted[entity].items) {
         const bookId = entity === 'highlights' ? highlightBooks.get(id) ?? versions.get(versionKey(entity, id))?.book_id ?? ''
           : entity === 'marks' ? markBooks.get(id) ?? versions.get(versionKey(entity, id))?.book_id ?? ''
             : entity === 'groups' ? '' : id
-        writeDeleted(entity, id, bookId, deletion.updatedAt, deleteByEntity(entity, id, deletion.updatedAt))
+        writeDeleted(entity, id, bookId, updatedAt, deleteByEntity(entity, id, updatedAt))
       }
     }
 
@@ -702,7 +711,7 @@ export class ReaderLibraryStore {
    */
   async deleteBook(bookId: string, updatedAt = Date.now()): Promise<void> {
     const deleted = emptyDeleted()
-    deleted.books = { ids: [bookId], updatedAt }
+    deleted.books = { items: [{ id: bookId, updatedAt }] }
     await this.merge({
       books: [],
       progress: [],

@@ -80,9 +80,17 @@ describe('mergeRemoteLibrary', () => {
     expect(mergeRemoteLibrary(remote, local).settings).toEqual({ fontSize: 24 })
   })
 
-  it('converts local tombstones to the server entity timestamp contract', () => {
+  it('sends each tombstone with its own timestamp, keeping the legacy summary for older servers', () => {
     const deleted = emptyDeletions()
-    deleted.highlights = [{ id: 'h1', bookId: 'b1', updatedAt: 10 }, { id: 'h2', bookId: 'b1', updatedAt: 20 }]
-    expect(tombstonePayload(deleted).highlights).toEqual({ ids: ['h1', 'h2'], updatedAt: 20 })
+    deleted.highlights = [
+      { id: 'h1', bookId: 'b1', updatedAt: 10 },
+      { id: 'h1', bookId: 'b1', updatedAt: 15 },
+      { id: 'h2', bookId: 'b1', updatedAt: 20 },
+    ]
+    expect(tombstonePayload(deleted).highlights).toEqual({
+      ids: ['h1', 'h2'],
+      updatedAt: 20,
+      items: [{ id: 'h1', updatedAt: 15 }, { id: 'h2', updatedAt: 20 }],
+    })
   })
 })
