@@ -71,34 +71,9 @@ export const REMOTE_IMAGE_TYPES = new Set([
   'image/vnd.microsoft.icon',
 ])
 
-export const PRIVATE_HOST_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa', '.localdomain']
-
 export const UNSUBSCRIBE_TIMEOUT_MS = 10_000
 
 export const UNSUBSCRIBE_MAX_RESPONSE_BYTES = 64 * 1024
-
-/** The remote hosts mail content may reach: neither the LAN nor a bare name may be dialled. */
-export function isPublicRemoteHost(hostname: string): boolean {
-  const host = hostname.trim().toLowerCase().replace(/\.$/, '')
-  if (!host || host === 'localhost' || host.endsWith('.localhost')) return false
-  if (host.includes(':') || host.startsWith('[')) return false
-  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return false
-  if (PRIVATE_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))) return false
-  return host.includes('.')
-}
-
-/** A remote https URL the worker may fetch for mail content, or null. */
-export function publicRemoteHttpsUrl(value: string): URL | null {
-  let url: URL
-  try {
-    url = new URL(value)
-  } catch {
-    return null
-  }
-  if (url.protocol !== 'https:' || url.username || url.password) return null
-  if (!isPublicRemoteHost(url.hostname)) return null
-  return url
-}
 
 /** Read a response body, refusing to buffer more than `cap` bytes. */
 export async function readCapped(response: Response, cap: number): Promise<Uint8Array | null> {

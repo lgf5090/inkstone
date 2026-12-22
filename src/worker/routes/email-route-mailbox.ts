@@ -13,7 +13,8 @@ import { deleteEmailAttachmentsForMessages, loadEmailAttachments, sumEmailAttach
 import { FolderPatch, TagPatch, TagRow } from '../email/mailbox-store'
 import { emailMailbox } from '../email/mailbox-stub'
 import { folderMatchOptions, readEmailMatchScope, searchMatchOptions } from '../email/match-options'
-import { UNSUBSCRIBE_MAX_RESPONSE_BYTES, UNSUBSCRIBE_TIMEOUT_MS, booleanQuery, dateQuery, folderNotFound, folderRefs, followUpAt, matchFolder, messageAttachments, messageIdParam, messageNotFound, pageParams, parseHeaders, publicRemoteHttpsUrl, rawMimeResponse, readBatchAction, readBatchOrganizeAction, readCapped, readColor, readFolderName, readSortOrder, readTagPath, removeRawMimes, requireAccount, resolveFolder, snoozeUntil, tagIdParam, tagNotFound, tagQuery, toFolder, toMessage, toSummary, toTag, SummaryRow } from './email-support'
+import { UNSUBSCRIBE_MAX_RESPONSE_BYTES, UNSUBSCRIBE_TIMEOUT_MS, booleanQuery, dateQuery, folderNotFound, folderRefs, followUpAt, matchFolder, messageAttachments, messageIdParam, messageNotFound, pageParams, parseHeaders, rawMimeResponse, readBatchAction, readBatchOrganizeAction, readCapped, readColor, readFolderName, readSortOrder, readTagPath, removeRawMimes, requireAccount, resolveFolder, snoozeUntil, tagIdParam, tagNotFound, tagQuery, toFolder, toMessage, toSummary, toTag, SummaryRow } from './email-support'
+import { resolvePublicRemoteUrl } from '../email/public-url'
 
 /** 邮件文件夹、标签、列表与消息操作路由注册。 */
 export function registerEmailMailboxRoutes(emailRoutes: Hono<AppBindings>): void {
@@ -321,7 +322,7 @@ emailRoutes.post('/accounts/:id/emails/:messageId/unsubscribe', async (c) => {
   if (!action?.oneClick || !action.url || action.url !== body.url) {
     throw ApiError.badRequest('This message does not offer one-click unsubscribe at that address')
   }
-  const target = publicRemoteHttpsUrl(action.url)
+  const target = await resolvePublicRemoteUrl(action.url)
   if (!target) throw ApiError.badRequest('The unsubscribe address is not allowed')
   let response: Response
   try {

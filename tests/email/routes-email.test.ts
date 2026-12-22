@@ -3043,6 +3043,36 @@ describe('email attachment archive', () => {
   })
 })
 
+const DOH_ENDPOINT = 'https://cloudflare-dns.com/dns-query'
+const PUBLIC_IMAGE_ADDRESS = '93.184.216.34'
+
+function stubRemoteFetch(
+  respond: (url: URL, init?: RequestInit) => Response | Promise<Response>,
+  addresses: Record<string, { A?: string[]; AAAA?: string[] }> = {},
+) {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const raw = input instanceof Request ? input.url : String(input)
+    if (raw.startsWith(`${DOH_ENDPOINT}?`)) {
+      const url = new URL(raw)
+      const hostname = url.searchParams.get('name') ?? ''
+      const type = url.searchParams.get('type') === 'AAAA' ? 'AAAA' : 'A'
+      const data = addresses[hostname]?.[type] ?? (type === 'A' ? [PUBLIC_IMAGE_ADDRESS] : [])
+      const answerType = type === 'A' ? 1 : 28
+      return new Response(JSON.stringify({ Answer: data.map((entry) => ({ type: answerType, data: entry })) }), {
+        status: 200,
+        headers: { 'content-type': 'application/dns-json' },
+      })
+    }
+    return respond(new URL(raw), init)
+  })
+}
+
+function targetFetchCalls(fetchMock: ReturnType<typeof vi.fn>): Array<[URL, RequestInit?]> {
+  return fetchMock.mock.calls
+    .filter(([input]) => !String(input).startsWith(DOH_ENDPOINT))
+    .map(([input, init]) => [new URL(String(input)), init as RequestInit | undefined])
+}
+
 describe('email one-click unsubscribe', () => {
   const LIST_URL = 'https://lists.example.com/u/1'
 
@@ -3058,26 +3088,28 @@ describe('email one-click unsubscribe', () => {
   it('posts the one-click body to the address the message names', async () => {
     const messageId = newId()
     seedUnsubscribable(messageId)
-    const fetchMock = vi.fn().mockResolvedValue(new Response('ok', { status: 200 }))
+    const fetchMock = stubRemoteFetch(vi.fn().mockResolvedValue(new Response('ok', { status: 200 })))
     vi.stubGlobal('fetch', fetchMock)
     try {
       const response = await call('POST', `/accounts/${accountId}/emails/${messageId}/unsubscribe`, { url: LIST_URL })
       expect(response.status).toBe(200)
       expect(await json<{ ok: boolean }>(response)).toEqual({ ok: true })
-      expect(fetchMock).toHaveBeenCalledTimes(1)
-      const [target, init] = fetchMock.mock.calls[0]! as [URL, RequestInit]
+      const targetCalls = targetFetchCalls(fetchMock)
+      expect(targetCalls).toHaveLength(1)
+      const [target, init] = targetCalls[0]!
       expect(target.toString()).toBe(LIST_URL)
-      expect(init.method).toBe('POST')
-      expect(init.body).toBe('List-Unsubscribe=One-Click')
-      expect(init.redirect).toBe('manual')
-      expect((init.headers as Record<string, string>)['Content-Type']).toBe('application/x-www-form-urlencoded')
+      expect(init?.method).toBe('POST')
+      expect(init?.body).toBe('List-Unsubscribe=One-Click')
+      expect(init?.redirect).toBe('manual')
+      expect((init?.headers as Record<string, string>)['Content-Type']).toBe('application/x-www-form-urlencoded')
     } finally {
       vi.unstubAllGlobals()
     }
   })
 
-  it('refuses an address the message does not offer, a missing one-click header and private hosts', async () => {
-    const fetchMock = vi.fn()
+  it('refuses an address the message does not offer, unsafe addresses and private DNS answers', async () => {
+    const respond = vi.fn().mockResolvedValue(new Response('ok', { status: 200 }))
+    const fetchMock = stubRemoteFetch(respond, { 'lists.example.com': { A: ['10.0.0.8'] } })
     vi.stubGlobal('fetch', fetchMock)
     try {
       const messageId = newId()
@@ -3092,8 +3124,14 @@ describe('email one-click unsubscribe', () => {
       seedUnsubscribable(privateId, 'https://127.0.0.1/u/1')
       expect((await call('POST', `/accounts/${accountId}/emails/${privateId}/unsubscribe`, { url: 'https://127.0.0.1/u/1' })).status).toBe(400)
 
+      const customPortId = newId()
+      const customPortUrl = 'https://lists.example.com:8443/u/1'
+      seedUnsubscribable(customPortId, customPortUrl)
+      expect((await call('POST', `/accounts/${accountId}/emails/${customPortId}/unsubscribe`, { url: customPortUrl })).status).toBe(400)
+
+      expect((await call('POST', `/accounts/${accountId}/emails/${messageId}/unsubscribe`, { url: LIST_URL })).status).toBe(400)
+      expect(respond).not.toHaveBeenCalled()
       expect((await call('POST', `/accounts/${accountId}/emails/${messageId}/unsubscribe`, {})).status).toBe(400)
-      expect(fetchMock).not.toHaveBeenCalled()
     } finally {
       vi.unstubAllGlobals()
     }
@@ -3102,7 +3140,7 @@ describe('email one-click unsubscribe', () => {
   it('reports a refused unsubscribe request', async () => {
     const messageId = newId()
     seedUnsubscribable(messageId)
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('nope', { status: 403 })))
+    vi.stubGlobal('fetch', stubRemoteFetch(vi.fn().mockResolvedValue(new Response('nope', { status: 403 }))))
     try {
       const response = await call('POST', `/accounts/${accountId}/emails/${messageId}/unsubscribe`, { url: LIST_URL })
       expect(response.status).toBe(502)
@@ -3114,21 +3152,31 @@ describe('email one-click unsubscribe', () => {
 })
 
 describe('email remote image proxy', () => {
-  it('refuses plain http, private hosts and addresses without a host', async () => {
-    for (const target of [
-      'http://images.example.com/a.png',
-      'https://127.0.0.1/a.png',
-      'https://localhost/a.png',
-      'https://intranet/a.png',
-    ]) {
-      const response = await call('GET', `/images?url=${encodeURIComponent(target)}`)
-      expect(response.status, target).toBe(400)
+  it('refuses plain http, private hosts, non-default ports and private DNS answers', async () => {
+    const respond = vi.fn()
+    vi.stubGlobal('fetch', stubRemoteFetch(respond, { 'private.example.com': { A: ['10.0.0.9'] } }))
+    try {
+      for (const target of [
+        'http://images.example.com/a.png',
+        'https://127.0.0.1/a.png',
+        'https://localhost/a.png',
+        'https://intranet/a.png',
+        'https://images.example.com:8443/a.png',
+        'https://user:pass@images.example.com/a.png',
+        'https://private.example.com/a.png',
+      ]) {
+        const response = await call('GET', `/images?url=${encodeURIComponent(target)}`)
+        expect(response.status, target).toBe(400)
+      }
+      expect(respond).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
     }
   })
 
   it('streams an image through the server and rejects other content', async () => {
     const bytes = new Uint8Array([137, 80, 78, 71])
-    const fetchMock = vi.fn()
+    const fetchMock = stubRemoteFetch(vi.fn()
       .mockResolvedValueOnce(new Response(bytes, {
         status: 200,
         headers: { 'content-type': 'image/png', 'content-length': '4' },
@@ -3136,7 +3184,7 @@ describe('email remote image proxy', () => {
       .mockResolvedValueOnce(new Response('<html></html>', {
         status: 200,
         headers: { 'content-type': 'text/html' },
-      }))
+      })))
     vi.stubGlobal('fetch', fetchMock)
     try {
       const ok = await call('GET', `/images?url=${encodeURIComponent('https://images.example.com/a.png')}`)
@@ -3147,6 +3195,27 @@ describe('email remote image proxy', () => {
 
       const wrong = await call('GET', `/images?url=${encodeURIComponent('https://images.example.com/a.html')}`)
       expect(wrong.status).toBe(415)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('revalidates every redirect target at the DNS layer', async () => {
+    const respond = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: 'https://private.example.com/a.png' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: 'https://cdn.example.com/b.png' } }))
+      .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/png' } }))
+    const fetchMock = stubRemoteFetch(respond, { 'private.example.com': { A: ['169.254.169.254'] } })
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const denied = await call('GET', `/images?url=${encodeURIComponent('https://images.example.com/a.png')}`)
+      expect(denied.status).toBe(502)
+      expect(respond).toHaveBeenCalledTimes(1)
+
+      const allowed = await call('GET', `/images?url=${encodeURIComponent('https://images.example.com/a.png')}`)
+      expect(allowed.status).toBe(200)
+      expect(respond).toHaveBeenCalledTimes(3)
+      expect(respond.mock.calls[2]?.[0].toString()).toBe('https://cdn.example.com/b.png')
     } finally {
       vi.unstubAllGlobals()
     }

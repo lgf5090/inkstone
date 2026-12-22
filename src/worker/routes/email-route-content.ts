@@ -13,7 +13,8 @@ import { countEmailAttachments, deleteEmailAttachmentObject, getEmailAttachmentF
 import { EmailRow } from '../email/mailbox-store'
 import { emailMailbox } from '../email/mailbox-stub'
 import { invalidateScheduledSendsForDraft } from '../email/scheduled-send'
-import { REMOTE_IMAGE_MAX_BYTES, REMOTE_IMAGE_MAX_REDIRECTS, REMOTE_IMAGE_TIMEOUT_MS, REMOTE_IMAGE_TYPES, archiveEntryName, attachmentETag, attachmentIdParam, attachmentNotFound, contentIdParam, draftInvalid, encodeContentDispositionFilename, matchesETag, messageAttachments, messageIdParam, messageNotFound, parseByteRange, publicRemoteHttpsUrl, readCapped, requireAccount } from './email-support'
+import { REMOTE_IMAGE_MAX_BYTES, REMOTE_IMAGE_MAX_REDIRECTS, REMOTE_IMAGE_TIMEOUT_MS, REMOTE_IMAGE_TYPES, archiveEntryName, attachmentETag, attachmentIdParam, attachmentNotFound, contentIdParam, draftInvalid, encodeContentDispositionFilename, matchesETag, messageAttachments, messageIdParam, messageNotFound, parseByteRange, readCapped, requireAccount } from './email-support'
+import { resolvePublicRemoteUrl } from '../email/public-url'
 
 type DraftMailbox = ReturnType<typeof emailMailbox>
 
@@ -264,7 +265,7 @@ emailRoutes.delete('/accounts/:id/drafts/:draftId/attachments/:attachmentId', as
 })
 
 emailRoutes.get('/images', async (c) => {
-  let current = publicRemoteHttpsUrl(c.req.query('url') ?? '')
+  let current = await resolvePublicRemoteUrl(c.req.query('url') ?? '')
   if (!current) throw ApiError.badRequest('The image address is not allowed')
   for (let hop = 0; hop <= REMOTE_IMAGE_MAX_REDIRECTS; hop += 1) {
     let response: Response
@@ -280,7 +281,7 @@ emailRoutes.get('/images', async (c) => {
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location')
       if (!location || hop === REMOTE_IMAGE_MAX_REDIRECTS) break
-      const next = publicRemoteHttpsUrl(new URL(location, current).href)
+      const next = await resolvePublicRemoteUrl(new URL(location, current).href)
       if (!next) break
       current = next
       continue
