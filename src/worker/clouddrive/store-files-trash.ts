@@ -5,8 +5,7 @@ import { deleteFileParts } from './distributed'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 import { decodeCursor, encodeCursor, foldName, initialsOf, type CloudDriveFileRow } from './lib'
-import { LIST_TOTAL_CAP, chunkStatements, descendantPathUpdate, getRowById, liveAtPath, liveIdsByPrefix, requireNumber, rowsByIds } from './store-files-support'
-import { parentPathOfEntry } from './store-files-transfer'
+import { LIST_TOTAL_CAP, chunkStatements, descendantPathUpdate, getRowById, liveAtPath, liveIdsByPrefix, parentPathOfEntry, requireNumber, rowsByIds } from './store-files-support'
 /**
  * Trash is one page of *deleted roots*: a folder that went to the trash with its contents is listed
  * once, with `descendant_trashed` saying there is more under it, because restoring the folder restores

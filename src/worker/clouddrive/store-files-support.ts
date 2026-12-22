@@ -260,3 +260,8 @@ export function chunkStatements(
   }
   return statements
 }
+
+export function parentPathOfEntry(path: string): string {
+  const index = path.lastIndexOf('/')
+  return index <= 0 ? '/' : path.slice(0, index)
+}

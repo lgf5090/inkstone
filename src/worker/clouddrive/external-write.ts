@@ -1,17 +1,18 @@
 /** External cloud drive object writes, directory creation and WebDAV writes. */
 import { AwsClient } from 'aws4fetch'
-import { filenameOf, foldedName, parentPathOf } from '@shared/clouddrive/model'
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { checkTarget } from '../lib/outbound'
 import type { CloudDriveMountInfo } from './lib'
 import { createStorageDriver } from './drivers/factory'
 import { rethrowDriver } from './drivers/errors'
-import { listExternal } from './external-listing'
-import { encodeKey, putS3Key } from './external-mutate'
-import { configOf, credentialsOf, joinPath, storageFor } from './external-storage'
-import { discard, driverMountContext } from './external-support'
-import type { StorageRow } from './external-support'
+import { putS3Key } from './external-mutate'
+import { storageFor } from './external-storage'
+import { configOf, credentialsOf, discard, driverMountContext, encodeKey, joinPath } from './external-support'
+import { webdavHeaders, webdavUrl, webdavWriteRequest } from './external-webdav'
+import { resolveExternalWritePath } from './external-paths'
+export { resolveExternalWritePath } from './external-paths'
+export { webdavBase, webdavHeaders, webdavUrl, webdavWriteRequest } from './external-webdav'
 export async function s3ObjectRequest(
   env: Env,
   db: D1Database,
@@ -96,66 +97,6 @@ export async function deleteExternalObject(
   }
 }
 
-export function webdavBase(storage: StorageRow): string {
-  const config = configOf(storage)
-  const target = checkTarget(String(config.baseUrl ?? ''))
-  if (!target.url) throw new ApiError(502, 'clouddrive_mount_unavailable', target.error)
-  const root = String(config.rootPath ?? '').replace(/^\/+|\/+$/g, '')
-  return [target.url.origin + target.url.pathname.replace(/\/$/, ''), root].filter(Boolean).join('/')
-}
-
-export function webdavUrl(storage: StorageRow, path: string): string {
-  const base = webdavBase(storage)
-  const relative = path.replace(/^\/+|\/+$/g, '')
-  return relative ? `${base}/${encodeKey(relative)}` : `${base}/`
-}
-
-export async function webdavHeaders(env: Env, storage: StorageRow): Promise<Record<string, string>> {
-  const credentials = await credentialsOf(env, storage)
-  const headers: Record<string, string> = {}
-  if (credentials.username || credentials.password) {
-    headers.Authorization = `Basic ${btoa(`${credentials.username ?? ''}:${credentials.password ?? ''}`)}`
-  }
-  return headers
-}
-
-export async function webdavWriteRequest(url: string, init: RequestInit): Promise<Response> {
-  const response = await fetch(url, { ...init, redirect: 'manual' })
-  if (![301, 302, 303, 307, 308].includes(response.status)) return response
-  const location = response.headers.get('location')
-  if (!location) return response
-  const target = new URL(location, url)
-  if (target.origin !== new URL(url).origin) return response
-  await discard(response)
-  return await fetch(target.toString(), { ...init, redirect: 'manual' })
-}
-
-export async function resolveExternalWritePath(
-  env: Env,
-  db: D1Database,
-  mount: CloudDriveMountInfo,
-  path: string,
-  conflict: 'rename' | 'skip' | 'overwrite',
-): Promise<{ path: string; skipped: boolean }> {
-  if (conflict === 'overwrite') return { path, skipped: false }
-  const parent = parentPathOf(path)
-  const name = filenameOf(path)
-  const listing = await listExternal(env, db, mount, parent)
-  const names = [...listing.folders, ...listing.files]
-  const exists = names.some((entry) => foldedName(entry.name) === foldedName(name))
-  if (!exists) return { path, skipped: false }
-  if (conflict === 'skip') return { path, skipped: true }
-  for (let attempt = 1; attempt <= 100; attempt++) {
-    const dot = name.lastIndexOf('.')
-    const base = dot > 0 ? name.slice(0, dot) : name
-    const extension = dot > 0 ? name.slice(dot) : ''
-    const candidate = `${base} (${attempt})${extension}`
-    if (!names.some((entry) => foldedName(entry.name) === foldedName(candidate))) {
-      return { path: parent === '/' ? `/${candidate}` : `${parent}/${candidate}`, skipped: false }
-    }
-  }
-  throw ApiError.conflict('Too many files share this name')
-}
 
 export async function writeExternalFile(
   env: Env,

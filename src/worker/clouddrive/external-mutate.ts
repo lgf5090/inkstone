@@ -7,9 +7,11 @@ import type { CloudDriveMountInfo } from './lib'
 import { s3RequestUrl } from './storage-urls'
 import { createStorageDriver } from './drivers/factory'
 import { rethrowDriver } from './drivers/errors'
-import { configOf, credentialsOf, joinPath, storageFor, xmlText } from './external-storage'
-import { MAX_DRIVER_ENTRIES, discard, driverMountContext } from './external-support'
-import { resolveExternalWritePath, webdavHeaders, webdavUrl, webdavWriteRequest } from './external-write'
+import { storageFor, xmlText } from './external-storage'
+import { MAX_DRIVER_ENTRIES, configOf, credentialsOf, discard, driverMountContext, encodeKey, joinPath } from './external-support'
+import { resolveExternalWritePath } from './external-paths'
+import { webdavHeaders, webdavUrl, webdavWriteRequest } from './external-webdav'
+export { base64Url, base64UrlDecode, encodeKey } from './external-support'
 import type { StorageRow } from './external-support'
 export async function listS3Keys(env: Env, storage: StorageRow, prefix: string): Promise<string[]> {
   const config = configOf(storage)
@@ -208,18 +210,3 @@ export async function moveExternalPath(
   throw new ApiError(403, 'clouddrive_read_only', 'This storage type does not support moves')
 }
 
-export function encodeKey(key: string): string {
-  return key.split('/').map(encodeURIComponent).join('/')
-}
-
-export function base64Url(bytes: Uint8Array): string {
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-}
-
-export function base64UrlDecode(value: string): Uint8Array {
-  const padded = value.replace(/-/g, '+').replace(/_/g, '/')
-  const binary = atob(padded)
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0))
-}

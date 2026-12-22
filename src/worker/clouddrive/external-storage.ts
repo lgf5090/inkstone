@@ -3,14 +3,13 @@ import { AwsClient } from 'aws4fetch'
 import { categoryFor, extensionOf, type CloudDriveEntry } from '@shared/clouddrive/model'
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
-import { decryptCloudDriveCredentials } from '../lib/crypto'
 import { checkTarget } from '../lib/outbound'
 import type { CloudDriveMountInfo } from './lib'
 import { s3RequestUrl } from './storage-urls'
 import { createStorageDriver } from './drivers/factory'
 import { rethrowDriver } from './drivers/errors'
 import { listDiscord, listGithub, listGoogleDrive, listHuggingFace, listOneDrive, readDiscord, readGithub, readGoogleDrive, readHuggingFace, readOneDrive } from './external-providers'
-import { MAX_DRIVER_ENTRIES, S3_LIST_PAGES, discard, driverMountContext, externalEntryId } from './external-support'
+import { MAX_DRIVER_ENTRIES, S3_LIST_PAGES, configOf, credentialsOf, discard, driverMountContext, externalEntryId, joinPath } from './external-support'
 import type { DriverEntry, DriverList, StorageRow } from './external-support'
 export async function listStorage(
   env: Env,
@@ -112,28 +111,7 @@ export async function storageFor(db: D1Database, mountId: string, storageId: str
   ).bind(storageId, mountId).first<StorageRow>()
 }
 
-export async function credentialsOf(env: Env, storage: StorageRow): Promise<Record<string, string>> {
-  const stored = await decryptCloudDriveCredentials(env, storage.id, storage.credentials).catch(() => null)
-  if (!stored && storage.credentials) {
-    throw new ApiError(502, 'clouddrive_mount_unavailable', 'The stored storage credentials could not be read')
-  }
-  return Object.fromEntries(Object.entries(stored ?? {}).map(([key, value]) => [key, String(value)]))
-}
-
-export function configOf(storage: StorageRow): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(storage.config) as unknown
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
-  } catch {
-    return {}
-  }
-}
-
-export function joinPath(root: string, path: string): string {
-  const base = root.replace(/^\/+|\/+$/g, '')
-  const tail = path.replace(/^\/+|\/+$/g, '')
-  return [base, tail].filter(Boolean).join('/')
-}
+export { configOf, credentialsOf, joinPath, stringValue } from './external-support'
 
 export const XML_PREFIX = '(?:[A-Za-z_][\\w.-]*:)?'
 
@@ -318,6 +296,3 @@ export async function readWebdav(env: Env, storage: StorageRow, _mount: CloudDri
   return response
 }
 
-export function stringValue(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : ''
-}

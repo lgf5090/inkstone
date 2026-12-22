@@ -3,6 +3,7 @@ import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 import { chunkedBatch, foldName, initialsOf, type CloudDriveFileRow } from './lib'
 import { MAX_DESCENDANTS, availableName, dependentPathUpdates, descendantCount, descendantPathUpdate, getRowById, liveSibling, rowsByIds } from './store-files-support'
+export { parentPathOfEntry } from './store-files-support'
 import { trashEntries } from './store-files-trash'
 export interface TransferConflict {
   mode: 'rename' | 'overwrite' | 'skip'
@@ -17,10 +18,6 @@ export interface TransferResult {
   sourceRetained?: boolean
 }
 
-export function parentPathOfEntry(path: string): string {
-  const index = path.lastIndexOf('/')
-  return index <= 0 ? '/' : path.slice(0, index)
-}
 
 export async function resolveConflict(
   db: D1Database,

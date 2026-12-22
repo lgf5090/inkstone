@@ -7,9 +7,8 @@ import type { CloudDriveMountInfo } from './lib'
 import { s3RequestUrl } from './storage-urls'
 import { createStorageDriver } from './drivers/factory'
 import { rethrowDriver } from './drivers/errors'
-import { encodeKey } from './external-mutate'
 import { configOf, credentialsOf, joinPath, listStorage, readStorage, storageFor, stringValue, toEntry } from './external-storage'
-import { MAX_DRIVER_ENTRIES, driverMountContext, safeSegment } from './external-support'
+import { MAX_DRIVER_ENTRIES, driverMountContext, encodeKey, safeSegment } from './external-support'
 import type { ExternalListing } from './external-support'
 /**
  * Per-isolate listing cache and request coalescing.

@@ -1,7 +1,9 @@
 /** External cloud drive shared types, path and entry helpers. */
 import { type CloudDriveEntry } from '@shared/clouddrive/model'
+import type { Env } from '../env'
+import { ApiError } from '../lib/errors'
+import { decryptCloudDriveCredentials } from '../lib/crypto'
 import type { CloudDriveMountInfo } from './lib'
-import { base64Url, base64UrlDecode } from './external-mutate'
 export function driverMountContext(mount: CloudDriveMountInfo): { id: string; mountPath: string; signExpires?: number } {
   return {
     id: mount.id,
@@ -96,4 +98,47 @@ export function safeExternalPath(path: string): boolean {
     if (!safeSegment(segment)) return false
   }
   return true
+}
+
+export function configOf(storage: StorageRow): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(storage.config) as unknown
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
+  } catch {
+    return {}
+  }
+}
+
+export async function credentialsOf(env: Env, storage: StorageRow): Promise<Record<string, string>> {
+  const stored = await decryptCloudDriveCredentials(env, storage.id, storage.credentials).catch(() => null)
+  if (!stored && storage.credentials) {
+    throw new ApiError(502, 'clouddrive_mount_unavailable', 'The stored storage credentials could not be read')
+  }
+  return Object.fromEntries(Object.entries(stored ?? {}).map(([key, value]) => [key, String(value)]))
+}
+
+export function joinPath(root: string, path: string): string {
+  const base = root.replace(/^\/+|\/+$/g, '')
+  const tail = path.replace(/^\/+|\/+$/g, '')
+  return [base, tail].filter(Boolean).join('/')
+}
+
+export function stringValue(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+export function encodeKey(key: string): string {
+  return key.split('/').map(encodeURIComponent).join('/')
+}
+
+export function base64Url(bytes: Uint8Array): string {
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+export function base64UrlDecode(value: string): Uint8Array {
+  const padded = value.replace(/-/g, '+').replace(/_/g, '/')
+  const binary = atob(padded)
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0))
 }

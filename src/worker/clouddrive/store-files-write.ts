@@ -3,8 +3,7 @@ import { type CloudDriveCategory } from '@shared/clouddrive/model'
 import { organizerColorOrNull } from '@shared/organizer-colors'
 import { newId } from '../lib/id'
 import { foldName, initialsOf, type CloudDriveFileRow } from './lib'
-import { MAX_DESCENDANTS, availableName, dependentPathUpdates, descendantCount, descendantPathUpdate, getRowById, liveSibling } from './store-files-support'
-import { parentPathOfEntry } from './store-files-transfer'
+import { MAX_DESCENDANTS, availableName, dependentPathUpdates, descendantCount, descendantPathUpdate, getRowById, liveSibling, parentPathOfEntry } from './store-files-support'
 export interface CreateEntryResult {
   entry?: CloudDriveFileRow
   conflict?: string

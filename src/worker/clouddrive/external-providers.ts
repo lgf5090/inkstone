@@ -2,9 +2,7 @@
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { encryptCloudDriveCredentials } from '../lib/crypto'
-import { encodeKey } from './external-mutate'
-import { configOf, credentialsOf, joinPath, stringValue } from './external-storage'
-import { discard } from './external-support'
+import { configOf, credentialsOf, discard, encodeKey, joinPath, stringValue } from './external-support'
 import type { DriverEntry, StorageRow } from './external-support'
 export function requireConfig(config: Record<string, unknown>, key: string, label: string): string {
   const value = stringValue(config[key])
