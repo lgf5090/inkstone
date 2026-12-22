@@ -26,6 +26,7 @@ import { useAssistant } from '../../chat/assistant-store'
 import { useUi } from '../../../store/ui'
 import { api } from '../../../lib/api'
 import { PageUrlCache } from '../engine/page-url-cache'
+import { PageRegionCapture } from './PageRegionCapture'
 
 export interface FixedStageHandle {
   next(): void
@@ -446,7 +447,6 @@ function FixedPage({ index, bookId, getPage, loadPageUrl, marks, theme, zoom, ta
   const [state, setState] = useState<'pending' | 'text' | 'scan'>('pending')
   const attachFiles = useAssistant((store) => store.attachFiles)
   const [selecting, setSelecting] = useState(false)
-  const [drag, setDrag] = useState<{ x: number, y: number, x2: number, y2: number } | null>(null)
   const [capturing, setCapturing] = useState(false)
 
   /** Crop the painted page and hand the picture to the composer, never the whole page by accident. */
@@ -472,7 +472,6 @@ function FixedPage({ index, bookId, getPage, loadPageUrl, marks, theme, zoom, ta
     } finally {
       setCapturing(false)
       setSelecting(false)
-      setDrag(null)
     }
   }
 
@@ -603,47 +602,7 @@ function FixedPage({ index, bookId, getPage, loadPageUrl, marks, theme, zoom, ta
         </Button>
       </div>
       {selecting && (
-        <div
-          className="absolute inset-0 z-[var(--z-menu)] cursor-crosshair touch-none select-none bg-[color-mix(in_oklab,var(--accent)_8%,transparent)]"
-          onPointerDown={(event) => {
-            const box = holder.current?.getBoundingClientRect()
-            if (!box) return
-            const x = event.clientX - box.left
-            const y = event.clientY - box.top
-            event.currentTarget.setPointerCapture(event.pointerId)
-            setDrag({ x, y, x2: x, y2: y })
-          }}
-          onPointerMove={(event) => {
-            if (!drag) return
-            const box = holder.current?.getBoundingClientRect()
-            if (!box) return
-            setDrag({ ...drag, x2: event.clientX - box.left, y2: event.clientY - box.top })
-          }}
-          onPointerUp={() => {
-            if (!drag) return
-            const left = Math.min(drag.x, drag.x2)
-            const top = Math.min(drag.y, drag.y2)
-            const width = Math.abs(drag.x2 - drag.x)
-            const height = Math.abs(drag.y2 - drag.y)
-            if (width < 8 || height < 8) {
-              setSelecting(false)
-              setDrag(null)
-              return
-            }
-            void capture({ x: left, y: top, width, height })
-          }}
-          onPointerCancel={() => { setSelecting(false); setDrag(null) }}
-          aria-label={t('reading.capture_region')}
-          role="presentation"
-        >
-          {drag && (
-            <span
-              aria-hidden
-              className="absolute border border-[var(--accent)] bg-[color-mix(in_oklab,var(--accent)_15%,transparent)]"
-              style={{ left: Math.min(drag.x, drag.x2), top: Math.min(drag.y, drag.y2), width: Math.abs(drag.x2 - drag.x), height: Math.abs(drag.y2 - drag.y) }}
-            />
-          )}
-        </div>
+        <PageRegionCapture holder={holder} onCapture={(region) => { void capture(region) }} onCancel={() => setSelecting(false)} />
       )}
       {/* A hover hint would never reach a reader on a tablet, so a page without a text layer says so on
           the page itself. */}
