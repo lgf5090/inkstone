@@ -23,7 +23,7 @@ import { PROJECT_LIMITS } from '@shared/project/limits'
 import { serializeProjectRecurrence } from '@shared/project/recurrence'
 import { serializeProjectPropertyConfig } from '@shared/project/property-config'
 import { ApiError } from '../lib/errors'
-import { readProjectBoardBundle } from './bundle'
+import { readAllProjectBoardBundle } from './bundle'
 import { createProjectArchiveDownload, type ProjectArchiveDownload, type ProjectArchiveEntry } from './archive-export'
 import { duplicateProjectBoard } from './duplicate'
 import { listBoardLinks } from './enhance'
@@ -373,7 +373,7 @@ export async function exportProjectBoardArchive(
   role: ProjectRole,
   viewerId?: string,
 ): Promise<ProjectArchiveDownload> {
-  const bundle = await readProjectBoardBundle(db, board, role, viewerId)
+  const bundle = await readAllProjectBoardBundle(db, board, role, viewerId)
   assertCompleteBundle(bundle)
   const version = strToU8(JSON.stringify({ version: PROJECT_ARCHIVE_VERSION, date: Date.now() }))
   if (storage.r2) {
@@ -406,7 +406,7 @@ export async function exportProjectAccountArchive(
     async function* entries(): AsyncGenerator<ProjectArchiveEntry> {
       yield { name: 'version.json', chunks: byteChunks(version) }
       for (const board of boards) {
-        const bundle = await readProjectBoardBundle(db, board, board.role, userId)
+        const bundle = await readAllProjectBoardBundle(db, board, board.role, userId)
         assertCompleteBundle(bundle)
         yield* boardArchiveEntries(db, storage, bundle)
       }
@@ -416,7 +416,7 @@ export async function exportProjectAccountArchive(
   const files: Record<string, Uint8Array> = { 'version.json': version }
   let declaredBytes = version.byteLength
   for (const board of boards) {
-    const bundle = await readProjectBoardBundle(db, board, board.role, userId)
+    const bundle = await readAllProjectBoardBundle(db, board, board.role, userId)
     assertCompleteBundle(bundle)
     const links = await listBoardLinks(db, board.id)
     const declaredAttachments = await collectArchiveAttachments(db, storage, board.id)

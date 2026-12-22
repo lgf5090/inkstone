@@ -11,7 +11,7 @@ import { exportProjectAccountArchive } from './archive'
 import { projectBody, projectUserId, requireBoard, requireBoardOwner, requireCard } from './auth'
 import { batchDeleteProjectBoard, batchPatchProjectBoard, projectBatchStatementCount } from './batch'
 import { assertProjectBatchStatementLimit } from './d1'
-import { projectBoardCursor, readProjectBoardBundle } from './bundle'
+import { projectBoardCursor, readAllProjectBoardBundle, readProjectBoardBundle } from './bundle'
 import { createProjectCard, getProjectCardRow } from './cards'
 import { duplicateProjectBoard } from './duplicate'
 import { createProjectBoard, getProjectBoardRow, patchProjectBoard, readBoardProperties, readProjectPropertyRevision, softDeleteProjectBoard, undeleteProjectBoard } from './boards'
@@ -124,7 +124,7 @@ projectRoutes.get('/boards/:id/links', async (c) => {
 
 projectRoutes.get('/boards/:id/markdown', async (c) => {
   const { board, role } = await requireBoard(c, c.req.param('id'), 'viewer')
-  const bundle = await readProjectBoardBundle(c.env.DB, board, role, projectUserId(c))
+  const bundle = await readAllProjectBoardBundle(c.env.DB, board, role, projectUserId(c))
   const markdown = projectBoardToMarkdown(bundle, c.req.query('groupById'))
   return new Response(markdown, {
     headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Content-Disposition': `attachment; filename="${projectExportFilename(board.id, 'md')}"` },
@@ -345,10 +345,18 @@ projectRoutes.get('/boards/:id/cards/:cardId', async (c) => {
 
 projectRoutes.get('/boards/:id/cards', async (c) => {
   const { board, role } = await requireBoard(c, c.req.param('id'), 'viewer')
-  const requestedLimit = Number(c.req.query('limit'))
+  const rawLimit = c.req.query('limit')
+  let limit: number = PROJECT_LIMITS.bundleCards
+  if (rawLimit !== undefined) {
+    const parsedLimit = Number(rawLimit)
+    if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > PROJECT_LIMITS.bundleCards) {
+      throw ApiError.badRequest(`limit must be an integer between 1 and ${PROJECT_LIMITS.bundleCards}`)
+    }
+    limit = parsedLimit
+  }
   const bundle = await readProjectBoardBundle(c.env.DB, board, role, projectUserId(c), {
     cursor: c.req.query('cursor'),
-    limit: Number.isFinite(requestedLimit) ? requestedLimit : PROJECT_LIMITS.bundleCards,
+    limit,
   })
   return c.json(bundle)
 })
@@ -412,7 +420,7 @@ projectRoutes.post('/boards/:id/undelete', async (c) => {
 projectRoutes.post('/boards/:id/duplicate', async (c) => {
   const { board, role, userId } = await requireBoard(c, c.req.param('id'), 'viewer')
   await consumeAttemptBudget(c.env.DB, [{ key: `project-duplicate:${userId}`, maxAttempts: 30, windowMs: 60 * 60 * 1000 }])
-  const bundle = await readProjectBoardBundle(c.env.DB, board, role, projectUserId(c))
+  const bundle = await readAllProjectBoardBundle(c.env.DB, board, role, projectUserId(c))
   return c.json({ board: await duplicateProjectBoard(c.env.DB, bundle, userId, Date.now()) }, 201)
 })
 

@@ -187,6 +187,60 @@ describe('the calendar feed', () => {
     const protectedSlug = ((await protectedShare.json()) as { share: ProjectShare }).share.slug
     expect((await req('GET', `/api/project/public/${protectedSlug}/calendar.ics`, undefined, false)).status).toBe(401)
   })
+
+  it('accepts a share password for the calendar feed and never counts a view', async () => {
+    const due = `p${'d'.repeat(26)}`
+    const created = await req('POST', '/api/project/boards', {
+      title: 'Protected calendar',
+      cardProperties: [{ id: due, name: 'Due', type: 'date', options: [] }],
+    })
+    const board = ((await created.json()) as { board: ProjectBoard }).board
+    await req('POST', `/api/project/boards/${board.id}/cards`, { title: 'Ship it', values: { [due]: JSON.stringify({ from: Date.UTC(2026, 10, 20) }) } })
+    const put = await req('PUT', `/api/project/boards/${board.id}/share`, { password: 'secret-pass' })
+    const share = ((await put.json()) as { share: ProjectShare }).share
+    const feed = await req('GET', `/api/project/public/${share.slug}/calendar.ics?password=secret-pass`, undefined, false)
+    expect(feed.status).toBe(200)
+    expect(await feed.text()).toContain('SUMMARY:Ship it')
+    const basic = await app.fetch(new Request(`http://localhost/api/project/public/${share.slug}/calendar.ics`, {
+      headers: { [CLIENT_HEADER]: '1', Authorization: `Basic ${btoa('reader:secret-pass')}` },
+    }), env)
+    expect(basic.status).toBe(200)
+    const row = sqlite.prepare('SELECT views FROM project_shares WHERE slug = ?').get(share.slug) as { views: number }
+    expect(row.views).toBe(0)
+  })
+})
+
+describe('public share caching', () => {
+  it('serves the public bundle with a short cache header and refreshes after a board write', async () => {
+    const board = await makeBoard()
+    const put = await req('PUT', `/api/project/boards/${board.id}/share`, {})
+    const share = ((await put.json()) as { share: ProjectShare }).share
+    const first = await req('POST', `/api/project/public/${share.slug}`, {}, false)
+    expect(first.headers.get('Cache-Control')).toBe('public, max-age=30')
+    expect(((await first.json()) as ProjectBoardBundle).board.title).toBe('Shared')
+    expect((await req('PATCH', `/api/project/boards/${board.id}`, { title: 'Renamed' })).status).toBe(200)
+    const second = await req('POST', `/api/project/public/${share.slug}`, {}, false)
+    expect(((await second.json()) as ProjectBoardBundle).board.title).toBe('Renamed')
+    const row = sqlite.prepare('SELECT views FROM project_shares WHERE slug = ?').get(share.slug) as { views: number }
+    expect(row.views).toBe(2)
+  })
+
+  it('caps the public bundle card page with a truncation marker', async () => {
+    const board = await makeBoard()
+    const insertCard = sqlite.prepare(
+      `INSERT INTO project_cards (id, board_id, parent_id, title, icon, is_template, content_order, content_order_revision, recurrence,
+        recurrence_source_id, completed_at, created_by, modified_by, create_at, update_at, delete_at)
+       VALUES (?, ?, '', ?, '', 0, '[]', 0, NULL, NULL, NULL, 'alice', 'alice', ?, ?, 0)`,
+    )
+    const now = Date.now()
+    for (let index = 0; index < 205; index += 1) insertCard.run(`c${String(index).padStart(26, '0')}`, board.id, `Card ${index}`, now + index, now + index)
+    const refreshed = await req('PUT', `/api/project/boards/${board.id}/share`, {})
+    const freshShare = ((await refreshed.json()) as { share: ProjectShare }).share
+    const bundle = ((await (await req('POST', `/api/project/public/${freshShare.slug}`, {}, false)).json()) as ProjectBoardBundle)
+    expect(bundle.cards).toHaveLength(200)
+    expect(bundle.cardsHasMore).toBe(true)
+    expect(bundle.cardsTruncated).toBe(true)
+  })
 })
 
 describe('the public gate budget', () => {

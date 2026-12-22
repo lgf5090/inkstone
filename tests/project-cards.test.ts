@@ -146,6 +146,12 @@ describe('paginated board cards', () => {
     expect(page.cardsHasMore).toBe(false)
     expect(page.cardsNextCursor).toBeUndefined()
     expect((await req('alice', 'GET', `/boards/${board.id}/cards?cursor=not-a-cursor`)).status).toBe(400)
+    expect((await req('alice', 'GET', `/boards/${board.id}/cards?limit=5000`)).status).toBe(400)
+    expect((await req('alice', 'GET', `/boards/${board.id}/cards?limit=0`)).status).toBe(400)
+    expect((await req('alice', 'GET', `/boards/${board.id}/cards?limit=abc`)).status).toBe(400)
+    const limited = await req('alice', 'GET', `/boards/${board.id}/cards?limit=2`)
+    expect(limited.status).toBe(200)
+    expect(((await limited.json()) as { cards: unknown[] }).cards).toHaveLength(2)
   })
 })
 

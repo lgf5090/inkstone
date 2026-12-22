@@ -128,7 +128,7 @@ export async function readSprintDetail(
     'SELECT card_id FROM project_sprint_cards WHERE board_id = ?1 AND sprint_id = ?2',
   ).bind(board.id, sprintId).all<{ card_id: string }>()
   const ids = new Set(results.map((row) => row.card_id))
-  const bundle = await readProjectBoardBundle(db, board, role, viewerId)
-  const cards = bundle.cards.filter((card) => ids.has(card.id))
+  const bundle = await readProjectBoardBundle(db, board, role, viewerId, { cardIds: [...ids] })
+  const cards = bundle.cards
   return { sprint, cards, burndown: projectSprintBurndown(cards, bundle.properties, sprint, now) }
 }

@@ -23,6 +23,7 @@ import { listProjectMembers, listProjectPeople } from './members'
 import { projectCardForRole, projectPropertiesForRole, projectRoleForBoard } from './visibility'
 import { redactHiddenRelations } from './relations'
 import { projectIdChunks, projectPlaceholders } from './d1'
+import { invalidatePublicShareBundle } from './share-cache'
 
 export interface CardRow {
   id: string
@@ -235,7 +236,7 @@ export async function readProjectBoardBundle(
   for (const id of cardIdFilter ?? []) if (!isProjectId(id)) throw ApiError.badRequest('invalid card id')
   const limit = cardIdFilter
     ? Math.min(cardIdFilter.length, PROJECT_LIMITS.cardsPerBoard)
-    : Math.min(PROJECT_LIMITS.cardsPerBoard, Math.max(1, Math.floor(options.limit ?? PROJECT_LIMITS.cardsPerBoard)))
+    : Math.min(PROJECT_LIMITS.cardsPerBoard, Math.max(1, Math.floor(options.limit ?? PROJECT_LIMITS.bundleCards)))
   const pageClause = cardIdFilter
     ? ''
     : cardCursor ? 'AND (create_at > ?2 OR (create_at = ?2 AND id > ?3))' : ''
@@ -497,9 +498,59 @@ export async function readProjectBoardBundle(
   await redactHiddenRelations(db, bundle, viewerId, context.visibility)
   return bundle
 }
+export async function readAllProjectBoardBundle(
+  db: D1Database,
+  board: ProjectBoard,
+  role: ProjectRole,
+  viewerId?: string,
+): Promise<ProjectBoardBundle> {
+  const context = createBundleContext()
+  const first = await readProjectBoardBundle(db, board, role, viewerId, { limit: PROJECT_LIMITS.bundleCards }, context)
+  if (!first.cardsHasMore) return first
+  const cards = [...first.cards]
+  const contents = [...first.contents]
+  const comments = [...first.comments]
+  const people: Record<string, (typeof first.people)[string]> = { ...first.people }
+  let contentsTruncated = first.contentsTruncated === true
+  let commentsTruncated = first.commentsTruncated === true
+  let cursor = first.cardsNextCursor
+  while (cursor) {
+    const page = await readProjectBoardBundle(db, board, role, viewerId, { limit: PROJECT_LIMITS.bundleCards, cursor }, context)
+    cards.push(...page.cards)
+    contents.push(...page.contents)
+    comments.push(...page.comments)
+    for (const [id, person] of Object.entries(page.people)) if (!(id in people)) people[id] = person
+    contentsTruncated ||= page.contentsTruncated === true
+    commentsTruncated ||= page.commentsTruncated === true
+    cursor = page.cardsNextCursor
+  }
+  if (contents.length > PROJECT_LIMITS.bundleContents) {
+    contents.splice(PROJECT_LIMITS.bundleContents)
+    contentsTruncated = true
+  }
+  if (comments.length > PROJECT_LIMITS.bundleComments) {
+    comments.splice(PROJECT_LIMITS.bundleComments)
+    commentsTruncated = true
+  }
+  const merged: ProjectBoardBundle = {
+    ...first,
+    cards,
+    contents,
+    comments,
+    people,
+    cardsHasMore: false,
+    ...(contentsTruncated ? { contentsTruncated: true } : {}),
+    ...(commentsTruncated ? { commentsTruncated: true } : {}),
+    ...(context.truncated ? { rollupTruncated: true } : {}),
+  }
+  delete merged.cardsNextCursor
+  return merged
+}
+
 /** Advances the board's own stamp; the cursor poll and the sidebar's recency both read it. */
 export async function touchProjectBoard(db: D1Database, boardId: string, now: number): Promise<void> {
   await db.prepare('UPDATE project_boards SET update_at = ?1 WHERE id = ?2 AND update_at < ?1').bind(now, boardId).run()
+  invalidatePublicShareBundle(boardId)
 }
 
 /**

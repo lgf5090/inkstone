@@ -11,7 +11,7 @@ import { projectBody, projectUserId, requireBoard, requireBoardOwner, requireCar
 import { createProjectApiToken, listProjectApiTokens, revokeProjectApiToken } from './tokens'
 import { createProjectWebhook, deleteProjectWebhook, listProjectWebhooks, patchProjectWebhook } from './webhooks'
 import { createProjectSprint, deleteProjectSprint, getProjectSprint, listProjectSprints, patchProjectSprint, readSprintDetail, setCardSprint } from './sprints'
-import { readProjectBoardBundle } from './bundle'
+import { readAllProjectBoardBundle } from './bundle'
 import { getProjectCardRow } from './cards'
 import { projectBoardMetadata, readBoardProperties } from './boards'
 import { addProjectMember, joinProjectBoard, leaveProjectBoard, listProjectMembers, listProjectPeople, removeProjectMember, setProjectMemberRole } from './members'
@@ -233,7 +233,7 @@ projectRoutes.get('/boards/:id/archive', async (c) => {
 
 projectRoutes.get('/boards/:id/csv', async (c) => {
   const { board, role } = await requireBoard(c, c.req.param('id'), 'viewer')
-  const bundle = await readProjectBoardBundle(c.env.DB, board, role, projectUserId(c))
+  const bundle = await readAllProjectBoardBundle(c.env.DB, board, role, projectUserId(c))
   return new Response(projectBoardToCsv(bundle), {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
