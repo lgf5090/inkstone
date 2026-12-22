@@ -286,6 +286,11 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
     const title = cleanTitle(input.title)
     if (!Array.isArray(input.files) || input.files.length === 0) throw ApiError.badRequest('A snippet needs at least one file')
     if (input.files.length > FILE_MAX) throw ApiError.badRequest(`A snippet may hold at most ${FILE_MAX} files`)
+    const { results: ownedFiles } = await this.db.prepare(
+      'SELECT id FROM scriptshub_files WHERE user_id = ? AND snippet_id = ?',
+    ).bind(this.user, id).all<{ id: string }>()
+    const ownedFileIds = new Set(ownedFiles.map((row) => row.id))
+    const seenFileIds = new Set<string>()
     const files = input.files.map((file, index) => {
       const name = clip(file.name, NAME_MAX).trim()
       if (!name) throw ApiError.badRequest('Every file needs a name')
@@ -293,12 +298,15 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
       const content = typeof file.content === 'string' ? file.content : ''
       if (content.length > FILE_CHARS_MAX) throw ApiError.badRequest(`A file may hold at most ${FILE_CHARS_MAX} characters`)
       const language = languageFor(file.language).id
-      const fileId = file.id && isValidId(file.id) ? file.id : newId()
-      return { id: fileId, name, language, content, position: index }
+      // Only ids this snippet already owns may be reused; an id from another snippet (or a deleted
+      // one) would collide with the files table primary key, so it is replaced with a fresh id.
+      const requestedId = file.id && isValidId(file.id) && ownedFileIds.has(file.id) ? file.id : newId()
+      if (seenFileIds.has(requestedId)) throw ApiError.badRequest('Two files in one snippet cannot share an id')
+      seenFileIds.add(requestedId)
+      return { id: requestedId, name, language, content, position: index }
     })
     const names = new Set(files.map((file) => file.name.toLowerCase()))
     if (names.size !== files.length) throw ApiError.badRequest('Two files in one snippet cannot share a name')
-    if (new Set(files.map((file) => file.id)).size !== files.length) throw ApiError.badRequest('Two files in one snippet cannot share an id')
     if (files.reduce((total, file) => total + file.content.length, 0) > TOTAL_CHARS_MAX) {
       throw ApiError.badRequest('This snippet is too large to save in one piece')
     }
@@ -443,6 +451,9 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
     try {
       await this.db.batch(statements)
     } catch (error) {
+      if (error instanceof Error && error.message.includes('scriptshub_files') && error.message.includes('UNIQUE constraint failed')) {
+        throw ApiError.conflict('A file id is already in use')
+      }
       if (error instanceof Error && (error.message.includes('scriptshub_revisions') || error.message.includes('stale_revision'))) {
         throw ApiError.conflict('This snippet changed in another session. Reload it before saving')
       }
