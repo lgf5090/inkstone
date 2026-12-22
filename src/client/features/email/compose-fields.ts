@@ -12,6 +12,8 @@ export interface ComposeAttachment {
   size: number
   contentId?: string | null
   disposition?: string | null
+  /** Server-side immutable version token (`createdAt`) used to detect stale attachment sets. */
+  version?: string
 }
 
 /** The other device's copy of this draft, as a save refused it. */
@@ -23,6 +25,7 @@ export interface DraftConflict {
   body: string
   bodySource: string | null
   updatedAt: number
+  attachments: ComposeAttachment[]
 }
 
 export interface ComposedSignature {

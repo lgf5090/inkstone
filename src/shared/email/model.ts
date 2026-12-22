@@ -464,6 +464,12 @@ export interface EmailListResponse {
   totalCount: number
 }
 
+export interface EmailDraftAttachmentRef {
+  id: string
+  /** The attachment's createdAt version; omitted only by older clients. */
+  version?: string
+}
+
 export interface EmailDraftInput {
   to: string
   cc?: string
@@ -481,6 +487,8 @@ export interface EmailDraftInput {
    * unconditional write the agent and import paths have always made.
    */
   expectedUpdatedAt?: number | null
+  /** The attachment set this save was typed on; a mismatch is answered like a stale draft. */
+  expectedAttachments?: EmailDraftAttachmentRef[]
 }
 
 export interface EmailSendInput extends EmailDraftInput {

@@ -856,8 +856,20 @@ describe('the compose panel', () => {
       inReplyTo: null,
       threadId: null,
       updatedAt: 100,
+      attachments: [{
+        id: 'old-att',
+        filename: 'old.pdf',
+        mime: 'application/pdf',
+        size: 3,
+        width: null,
+        height: null,
+        contentId: null,
+        disposition: 'attachment',
+        url: '/api/email/files/old-att',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      }],
     })
-    vi.spyOn(api.email, 'saveDraft').mockRejectedValueOnce(new ApiError(409, 'conflict', 'conflict', {
+    const saveDraft = vi.spyOn(api.email, 'saveDraft').mockRejectedValueOnce(new ApiError(409, 'conflict', 'conflict', {
       server: {
         subject: 'Written elsewhere',
         recipient: 'grace@example.com',
@@ -866,6 +878,15 @@ describe('the compose panel', () => {
         body: '<p>Other text</p>',
         bodySource: 'Other text',
         updatedAt: 200,
+        attachments: [{
+          id: 'server-att',
+          filename: 'server.pdf',
+          mime: 'application/pdf',
+          size: 5,
+          contentId: null,
+          disposition: 'attachment',
+          version: 'server-version',
+        }],
       },
     }))
     const view = panel('new', 'd1')
@@ -875,9 +896,15 @@ describe('the compose panel', () => {
 
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(t('email.compose.draft_conflict_title'))
     expect(document.querySelector('[role="dialog"] button[aria-label="' + t('common.close') + '"]')).toBeNull()
+    expect(saveDraft).toHaveBeenCalledWith('a1', expect.objectContaining({
+      expectedAttachments: [{ id: 'old-att', version: '2026-01-01T00:00:00.000Z' }],
+    }))
+    expect(document.body.textContent).toContain('old.pdf')
     act(() => { button(t('email.compose.use_server_version')).click() })
     expect(inputFor(t('email.compose.subject')).value).toBe('Written elsewhere')
     expect(editorText()).toContain('Other text')
+    expect(document.body.textContent).toContain('server.pdf')
+    expect(document.body.textContent).not.toContain('old.pdf')
     view.unmount()
   })
 

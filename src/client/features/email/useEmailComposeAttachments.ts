@@ -14,6 +14,7 @@ interface ComposeAttachmentsOptions {
   attachments: ComposeAttachment[]
   setAttachments: Dispatch<SetStateAction<ComposeAttachment[]>>
   saveDraft: (silent?: boolean) => Promise<string | null>
+  noteDraftRevision?: (updatedAt: number) => void
   setError: (message: string | null) => void
   setBody: Dispatch<SetStateAction<string>>
   view: RefObject<EditorView | null>
@@ -33,6 +34,7 @@ export function useEmailComposeAttachments(options: ComposeAttachmentsOptions): 
     attachments,
     setAttachments,
     saveDraft,
+    noteDraftRevision,
     setError,
     setBody,
     view: viewRef,
@@ -61,6 +63,7 @@ export function useEmailComposeAttachments(options: ComposeAttachmentsOptions): 
         const uploaded = await attachmentHubApi.upload('email', file)
         const linked = await composeService.linkAttachment(account.id, activeDraft, uploaded.id)
         total += uploaded.size
+        if (typeof linked.updatedAt === 'number') noteDraftRevision?.(linked.updatedAt)
         setAttachments((current) => [...current, {
           id: uploaded.id,
           filename: uploaded.filename,
@@ -68,6 +71,7 @@ export function useEmailComposeAttachments(options: ComposeAttachmentsOptions): 
           size: uploaded.size,
           contentId: linked.contentId,
           disposition: linked.disposition,
+          version: linked.createdAt,
         }])
         if (linked.scheduledInvalidated) toast(t('email.compose.schedule_invalidated'), 'danger')
       } catch (reason) {
@@ -120,6 +124,7 @@ export function useEmailComposeAttachments(options: ComposeAttachmentsOptions): 
       } else {
         setBody((current) => `${current}${current.endsWith('\n') ? '' : '\n\n'}${markdown}`)
       }
+      if (typeof linked.updatedAt === 'number') noteDraftRevision?.(linked.updatedAt)
       setAttachments((current) => [...current, {
         id: uploaded.id,
         filename: uploaded.filename,
@@ -127,6 +132,7 @@ export function useEmailComposeAttachments(options: ComposeAttachmentsOptions): 
         size: uploaded.size,
         contentId: linked.contentId,
         disposition: linked.disposition,
+        version: linked.createdAt,
       }])
       if (linked.scheduledInvalidated) toast(t('email.compose.schedule_invalidated'), 'danger')
     } catch (reason) {
@@ -138,6 +144,7 @@ export function useEmailComposeAttachments(options: ComposeAttachmentsOptions): 
     if (!draft) return
     try {
       const unlinked = await composeService.unlinkAttachment(account.id, draft, attachment.id)
+      if (typeof unlinked?.updatedAt === 'number') noteDraftRevision?.(unlinked.updatedAt)
       setAttachments((current) => current.filter((entry) => entry.id !== attachment.id))
       if (unlinked?.scheduledInvalidated) toast(t('email.compose.schedule_invalidated'), 'danger')
     } catch (reason) {

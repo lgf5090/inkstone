@@ -28,6 +28,7 @@ interface ComposeSaveOptions {
   initialFields: ComposeFields
   baseInitialFields: ComposeFields
   offlineDraft: EmailOfflineDraft | null
+  attachments: ComposeAttachment[]
   attachmentKey: string
   sending: boolean
   scheduling: boolean
@@ -54,9 +55,29 @@ export interface ComposeSave {
   draftConflict: DraftConflict | null
   saveFailed: RefObject<boolean>
   saveDraft: (silent?: boolean) => Promise<string | null>
+  noteDraftRevision: (updatedAt: number) => void
   keepMyDraft: () => Promise<void>
   useServerDraft: () => void
   clearAutoSaveTimer: () => void
+}
+
+function mapLoadedAttachments(entries: ComposeAttachment[]): ComposeAttachment[] {
+  return (entries ?? []).map((entry) => ({
+    id: entry.id,
+    filename: entry.filename,
+    mime: entry.mime,
+    size: entry.size,
+    contentId: entry.contentId,
+    disposition: entry.disposition,
+    version: entry.version,
+  }))
+}
+
+function normalizeConflict(server: DraftConflict): DraftConflict {
+  return {
+    ...server,
+    attachments: Array.isArray(server.attachments) ? mapLoadedAttachments(server.attachments) : [],
+  }
 }
 
 export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
@@ -67,6 +88,7 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
     initialFields,
     baseInitialFields,
     offlineDraft,
+    attachments,
     attachmentKey,
     sending,
     scheduling,
@@ -109,6 +131,8 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
   const offlineDraftRef = useRef(offlineDraft)
   const latestFields = useRef(fields)
   latestFields.current = fields
+  const attachmentsRef = useRef(attachments)
+  attachmentsRef.current = attachments
   /** The draft write this save is typed on; a mismatch means another device saved after it. */
   const draftUpdatedAt = useRef<number | null>(null)
   /** True while the conflict dialog is up: auto-save stays still until the reader chooses. */
@@ -184,6 +208,15 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
           body: message.body,
           bodySource: message.bodySource,
           updatedAt: message.updatedAt,
+          attachments: mapLoadedAttachments(message.attachments.map((entry) => ({
+            id: entry.id,
+            filename: entry.filename,
+            mime: entry.mime,
+            size: entry.size,
+            contentId: entry.contentId,
+            disposition: entry.disposition,
+            version: entry.createdAt,
+          }))),
         })
         setSaveState('error')
         setSaveError(t('email.compose.draft_conflict_title'))
@@ -197,6 +230,7 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
         size: entry.size,
         contentId: entry.contentId,
         disposition: entry.disposition,
+        version: entry.createdAt,
       })))
     }).catch((reason) => {
       if (cancelled) return
@@ -251,6 +285,10 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
     if (!draftReady || saveInFlight.current || conflictOpen.current) return null
     saveInFlight.current = true
     const snapshot = { ...fields }
+    const attachmentSnapshot = attachmentsRef.current.map((entry) => ({
+      id: entry.id,
+      ...(entry.version ? { version: entry.version } : {}),
+    }))
     setSaving(true)
     setSaveState('saving')
     setSaveError(null)
@@ -267,6 +305,7 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
         threadId: threading.threadId ?? undefined,
         draftId: draft ?? undefined,
         ...(draft && draftUpdatedAt.current !== null ? { expectedUpdatedAt: draftUpdatedAt.current } : {}),
+        ...(draft ? { expectedAttachments: attachmentSnapshot } : {}),
       })
       setDraft(saved.draftId)
       saveFailed.current = false
@@ -306,7 +345,7 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
         if (server) {
           conflictOpen.current = true
           saveFailed.current = true
-          setDraftConflict(server)
+          setDraftConflict(normalizeConflict(server))
           setSaveState('error')
           setSaveError(t('email.compose.draft_conflict_title'))
           return null
@@ -327,10 +366,17 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
     }
   }
 
-  /** Keep the text in front of the reader, accepting the other device's newer timestamp as the base. */
+  const noteDraftRevision = (updatedAt: number): void => {
+    if (Number.isSafeInteger(updatedAt) && updatedAt > 0) draftUpdatedAt.current = updatedAt
+  }
+
+  /** Keep the text in front of the reader, accepting the other device's newer timestamp and attachments as the base. */
   const keepMyDraft = async (): Promise<void> => {
     const server = draftConflict
     if (!server) return
+    const serverAttachments = server.attachments ?? []
+    setAttachments(serverAttachments)
+    attachmentsRef.current = serverAttachments
     draftUpdatedAt.current = server.updatedAt
     conflictOpen.current = false
     setDraftConflict(null)
@@ -348,6 +394,7 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
       subject: server.subject,
       body: server.bodySource ?? stripEmailHtmlToText(server.body),
     }
+    const serverAttachments = server.attachments ?? []
     conflictOpen.current = false
     draftUpdatedAt.current = server.updatedAt
     setDraftConflict(null)
@@ -358,8 +405,13 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
     setField.subject(loaded.subject)
     setField.body(loaded.body)
     setBaseline(loaded)
+    setAttachments(serverAttachments)
+    attachmentsRef.current = serverAttachments
+    removeEmailOfflineDraft(offlineKey.current)
+    saveFailed.current = false
     setSaveState('saved')
     setSaveError(null)
+    setError(null)
   }
 
   useEffect(() => {
@@ -407,6 +459,7 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
     draftConflict,
     saveFailed,
     saveDraft,
+    noteDraftRevision,
     keepMyDraft,
     useServerDraft,
     clearAutoSaveTimer,

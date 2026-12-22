@@ -184,12 +184,19 @@ export const emailApi = {
       attachmentId: string,
       options: { inline?: boolean; contentId?: string } = {},
     ) =>
-      request<{ attachmentId: string; contentId: string | null; disposition: string | null; scheduledInvalidated?: boolean }>(
+      request<{
+        attachmentId: string
+        contentId: string | null
+        disposition: string | null
+        createdAt?: string
+        updatedAt?: number
+        scheduledInvalidated?: boolean
+      }>(
         `/api/email/accounts/${id}/drafts/${draftId}/attachments`,
         { method: 'POST', body: { attachmentId, ...options } },
       ),
     unlinkAttachment: (id: string, draftId: string, attachmentId: string) =>
-      request<{ scheduledInvalidated?: boolean }>(`/api/email/accounts/${id}/drafts/${draftId}/attachments/${attachmentId}`, { method: 'DELETE' }),
+      request<{ scheduledInvalidated?: boolean; updatedAt?: number }>(`/api/email/accounts/${id}/drafts/${draftId}/attachments/${attachmentId}`, { method: 'DELETE' }),
     search: (id: string, params: Record<string, string | number | undefined>, signal?: AbortSignal) =>
       request<EmailListResponse>(`/api/email/accounts/${id}/search${toQuery(params)}`, { signal }),
     attachmentUrl: (attachmentId: string) => `/api/email/files/${attachmentId}`,

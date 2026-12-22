@@ -3,7 +3,7 @@ import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
 import { makeZip } from 'client-zip'
 import { isValidEmailHeaderText } from '@shared/email/format'
-import { EMAIL_BODY_MAX_BYTES, EMAIL_SUBJECT_MAX_CHARS } from '@shared/email/model'
+import { EMAIL_BODY_MAX_BYTES, EMAIL_SUBJECT_MAX_CHARS, type EmailAttachment, type EmailDraftAttachmentRef } from '@shared/email/model'
 import { utf8ByteLength } from '@shared/text-utils'
 import { ApiError } from '../lib/errors'
 import { isValidId, newId } from '../lib/id'
@@ -14,6 +14,72 @@ import { EmailRow } from '../email/mailbox-store'
 import { emailMailbox } from '../email/mailbox-stub'
 import { invalidateScheduledSendsForDraft } from '../email/scheduled-send'
 import { REMOTE_IMAGE_MAX_BYTES, REMOTE_IMAGE_MAX_REDIRECTS, REMOTE_IMAGE_TIMEOUT_MS, REMOTE_IMAGE_TYPES, archiveEntryName, attachmentETag, attachmentIdParam, attachmentNotFound, contentIdParam, draftInvalid, encodeContentDispositionFilename, matchesETag, messageAttachments, messageIdParam, messageNotFound, parseByteRange, publicRemoteHttpsUrl, readCapped, requireAccount } from './email-support'
+
+type DraftMailbox = ReturnType<typeof emailMailbox>
+
+function conflictAttachments(attachments: EmailAttachment[]): Array<{
+  id: string
+  filename: string
+  mime: string
+  size: number
+  contentId: string | null
+  disposition: string | null
+  version: string
+}> {
+  return attachments.map((entry) => ({
+    id: entry.id,
+    filename: entry.filename,
+    mime: entry.mime,
+    size: entry.size,
+    contentId: entry.contentId,
+    disposition: entry.disposition,
+    version: entry.createdAt,
+  }))
+}
+
+async function draftConflictError(
+  env: AppBindings['Bindings'],
+  userId: string,
+  mailbox: DraftMailbox,
+  draftId: string,
+): Promise<ApiError> {
+  const latest = await mailbox.getEmail(draftId)
+  if (!latest) return ApiError.conflict('The draft changed on another device')
+  const attachments = conflictAttachments(await messageAttachments(env, userId, latest))
+  return ApiError.conflict('The draft changed on another device', {
+    server: {
+      id: latest.id,
+      subject: latest.subject,
+      recipient: latest.recipient,
+      cc: latest.cc,
+      bcc: latest.bcc,
+      body: latest.body,
+      bodySource: latest.body_source,
+      updatedAt: latest.updated_at,
+      attachments,
+    },
+  })
+}
+
+function parseExpectedAttachments(value: unknown): EmailDraftAttachmentRef[] | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value) || value.length > 1000) throw draftInvalid('The expected attachments must be a list')
+  const refs: EmailDraftAttachmentRef[] = []
+  const seen = new Set<string>()
+  for (const item of value) {
+    if (!item || typeof item !== 'object') throw draftInvalid('Each expected attachment must be an object')
+    const record = item as Record<string, unknown>
+    if (typeof record.id !== 'string' || !isValidId(record.id) || seen.has(record.id)) {
+      throw draftInvalid('Each expected attachment needs a unique valid id')
+    }
+    if (record.version !== undefined && typeof record.version !== 'string') {
+      throw draftInvalid('The attachment version must be a string')
+    }
+    seen.add(record.id)
+    refs.push({ id: record.id, ...(typeof record.version === 'string' ? { version: record.version } : {}) })
+  }
+  return refs
+}
 
 /** 邮件草稿、附件、图片与文件路由注册。 */
 export function registerEmailContentRoutes(emailRoutes: Hono<AppBindings>): void {
@@ -52,6 +118,7 @@ emailRoutes.post('/accounts/:id/drafts', async (c) => {
     }
     expectedUpdatedAt = body.expectedUpdatedAt
   }
+  const expectedAttachments = parseExpectedAttachments(body.expectedAttachments)
   if (body.threadId !== undefined && body.threadId !== null && body.threadId !== '' && typeof body.threadId !== 'string') {
     throw draftInvalid('The thread id must be a string')
   }
@@ -60,6 +127,14 @@ emailRoutes.post('/accounts/:id/drafts', async (c) => {
   if (draftId) {
     existing = await mailbox.getEmail(draftId)
     if (!existing || existing.folder_id !== 'draft') throw messageNotFound()
+  }
+  if (existing && expectedAttachments !== undefined) {
+    const current = await messageAttachments(c.env, c.get('userId'), existing)
+    const matches = current.length === expectedAttachments.length && expectedAttachments.every((ref) => {
+      const attachment = current.find((entry) => entry.id === ref.id)
+      return Boolean(attachment) && (ref.version === undefined || attachment?.createdAt === ref.version)
+    })
+    if (!matches) throw await draftConflictError(c.env, c.get('userId'), mailbox, existing.id)
   }
   const inReplyTo = typeof body.inReplyTo === 'string' && body.inReplyTo ? body.inReplyTo : null
   let threadId = typeof body.threadId === 'string' && body.threadId ? body.threadId : existing?.thread_id ?? null
@@ -93,19 +168,7 @@ emailRoutes.post('/accounts/:id/drafts', async (c) => {
     if (saved.reason === 'conflict' && draftId) {
       // The reader's other tab (or another device) wrote this draft after the copy this save was
       // typed on. Answer with that copy so the surface can ask which text survives.
-      const latest = await mailbox.getEmail(draftId)
-      throw ApiError.conflict('The draft changed on another device', latest ? {
-        server: {
-          id: latest.id,
-          subject: latest.subject,
-          recipient: latest.recipient,
-          cc: latest.cc,
-          bcc: latest.bcc,
-          body: latest.body,
-          bodySource: latest.body_source,
-          updatedAt: latest.updated_at,
-        },
-      } : undefined)
+      throw await draftConflictError(c.env, c.get('userId'), mailbox, draftId)
     }
     throw draftInvalid('The draft could not be saved')
   }
@@ -164,10 +227,13 @@ emailRoutes.post('/accounts/:id/drafts/:draftId/attachments', async (c) => {
     throw attachmentNotFound()
   }
   await mailbox.setHasAttachment(draftId, true)
+  const latest = await mailbox.getEmail(draftId)
   return c.json({
     attachmentId,
     contentId: inline ? contentId : attachment.content_id,
     disposition: inline ? 'inline' : attachment.disposition ?? 'attachment',
+    createdAt: new Date(attachment.created_at).toISOString(),
+    updatedAt: latest?.updated_at ?? Date.now(),
     ...(mutation.cancelled > 0 ? { scheduledInvalidated: true } : {}),
   })
 })
@@ -188,8 +254,13 @@ emailRoutes.delete('/accounts/:id/drafts/:draftId/attachments/:attachmentId', as
   const pending = await deleteEmailAttachmentObject(c.env, c.get('userId'), objectKey)
   if (pending) console.warn('[inkstone] Email attachment cleanup is pending for an unlinked draft attachment')
   const remaining = await countEmailAttachments(c.env.DB, c.get('userId'), draftId)
-  await emailMailbox(c.env, row.id).setHasAttachment(draftId, remaining > 0)
-  return c.json({ scheduledInvalidated: mutation.cancelled > 0 })
+  const mailbox = emailMailbox(c.env, row.id)
+  await mailbox.setHasAttachment(draftId, remaining > 0)
+  const latest = await mailbox.getEmail(draftId)
+  return c.json({
+    scheduledInvalidated: mutation.cancelled > 0,
+    updatedAt: latest?.updated_at ?? Date.now(),
+  })
 })
 
 emailRoutes.get('/images', async (c) => {

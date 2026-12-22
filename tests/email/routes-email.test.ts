@@ -1745,7 +1745,13 @@ describe('email drafts and attachments', () => {
 
     const linked = await call('POST', `/accounts/${accountId}/drafts/${draftId}/attachments`, { attachmentId })
     expect(linked.status).toBe(200)
-    expect(await json(linked)).toEqual({ attachmentId, contentId: null, disposition: 'attachment' })
+    expect(await json(linked)).toMatchObject({
+      attachmentId,
+      contentId: null,
+      disposition: 'attachment',
+      createdAt: expect.any(String),
+      updatedAt: expect.any(Number),
+    })
     const row = sqlite.prepare('SELECT email_id, account_id FROM email_attachments WHERE id = ?').get(attachmentId) as {
       email_id: string
       account_id: string
@@ -1755,10 +1761,54 @@ describe('email drafts and attachments', () => {
 
     const detached = await call('DELETE', `/accounts/${accountId}/drafts/${draftId}/attachments/${attachmentId}`)
     expect(detached.status).toBe(200)
-    expect(await json(detached)).toEqual({ scheduledInvalidated: false })
+    expect(await json(detached)).toMatchObject({ scheduledInvalidated: false, updatedAt: expect.any(Number) })
     expect(count('SELECT COUNT(*) AS n FROM email_attachments WHERE id = ?', attachmentId)).toBe(0)
     expect(bucket.objects.has(key)).toBe(false)
     expect(store.getEmail(draftId)?.has_attachment).toBe(0)
+  })
+
+  it('rejects a save whose attachment set or version differs from the server draft', async () => {
+    const { draftId } = await json<{ draftId: string }>(await call('POST', `/accounts/${accountId}/drafts`, {
+      to: 'bob@example.com',
+      subject: 'With file',
+      body: 'Hello',
+      bodyHtml: '<p>Hello</p>',
+    }))
+    const attachmentId = await seedAttachment({ emailId: null, account: null })
+    const linked = await json<{ createdAt: string; updatedAt: number }>(await call(
+      'POST',
+      `/accounts/${accountId}/drafts/${draftId}/attachments`,
+      { attachmentId },
+    ))
+    const save = (expectedAttachments: unknown) => call('POST', `/accounts/${accountId}/drafts`, {
+      draftId,
+      to: 'bob@example.com',
+      subject: 'Edited',
+      body: 'Hello again',
+      bodyHtml: '<p>Hello again</p>',
+      expectedUpdatedAt: linked.updatedAt,
+      expectedAttachments,
+    })
+
+    const staleSet = await save([])
+    expect(staleSet.status).toBe(409)
+    const staleBody = await json<{ error: { code: string; details?: { server?: { updatedAt: number; attachments: unknown[] } } } }>(staleSet)
+    expect(staleBody.error.code).toBe('conflict')
+    expect(staleBody.error.details?.server?.attachments).toEqual([expect.objectContaining({
+      id: attachmentId,
+      filename: 'report.pdf',
+      version: linked.createdAt,
+    })])
+
+    const staleVersion = await save([{ id: attachmentId, version: 'old-version' }])
+    expect(staleVersion.status).toBe(409)
+
+    const invalidList = await save('not-a-list')
+    expect(invalidList.status).toBe(400)
+
+    const fresh = await save([{ id: attachmentId, version: linked.createdAt }])
+    expect(fresh.status).toBe(200)
+    expect(store.getEmail(draftId)?.subject).toBe('Edited')
   })
 
   it('invalidates a scheduled send when the draft is edited or an attachment changes', async () => {
@@ -1793,7 +1843,7 @@ describe('email drafts and attachments', () => {
     const secondJob = newId()
     insertJob(secondJob, 'queued')
     const detached = await call('DELETE', `/accounts/${accountId}/drafts/${draftId}/attachments/${attachmentId}`)
-    expect(await json(detached)).toEqual({ scheduledInvalidated: true })
+    expect(await json(detached)).toMatchObject({ scheduledInvalidated: true, updatedAt: expect.any(Number) })
     expect(sqlite.prepare('SELECT status, last_error FROM email_scheduled_sends WHERE id = ?').get(secondJob))
       .toEqual({ status: 'cancelled', last_error: 'draft_changed' })
 
@@ -1881,10 +1931,12 @@ describe('email drafts and attachments', () => {
       contentId: '<photo@inkstone>',
     })
     expect(accepted.status).toBe(200)
-    expect(await json(accepted)).toEqual({
+    expect(await json(accepted)).toMatchObject({
       attachmentId: supplied,
       contentId: 'photo@inkstone',
       disposition: 'inline',
+      createdAt: expect.any(String),
+      updatedAt: expect.any(Number),
     })
 
     const unsafe = await seedAttachment({
