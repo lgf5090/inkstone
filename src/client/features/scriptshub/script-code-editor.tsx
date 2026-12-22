@@ -168,13 +168,13 @@ export function ScriptCodeEditor({
         '&': {
           backgroundColor: 'var(--bg-inset)',
           color: 'var(--text-primary)',
-          fontSize: '12.5px',
+          fontSize: 'var(--text-12-5)',
           height: '100%',
         },
         '.cm-editor': { height: '100%' },
         '.cm-content': {
           fontFamily: 'var(--font-mono)',
-          padding: '10px 0',
+          padding: 'var(--sp-2-5) 0',
           caretColor: 'var(--accent)',
         },
         '.cm-gutters': {
@@ -186,7 +186,7 @@ export function ScriptCodeEditor({
         '.cm-activeLine': { backgroundColor: 'var(--bg-hover)' },
         '.cm-activeLineGutter': { backgroundColor: 'var(--bg-hover)' },
         '.cm-selectionBackground, ::selection': { backgroundColor: 'var(--accent-soft)' },
-        '.cm-scroller': { overflow: 'auto', lineHeight: '1.6' },
+        '.cm-scroller': { overflow: 'auto', lineHeight: 'var(--code-line)' },
       })
       const state = EditorState.create({
         doc: latest.current.value,
@@ -316,7 +316,7 @@ export function ScriptCodeEditor({
           fill && 'min-h-0 flex-1',
           className,
         )}
-        style={fill ? { height: '100%' } : { height: minHeight }}
+        style={fill ? { minHeight } : { height: minHeight }}
       >
         <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-[var(--danger)]/40 bg-[var(--danger-soft)] px-2 py-1.5 text-[length:var(--text-11)] text-[var(--text-primary)]">
           <span className="min-w-0 flex-1">{t('scriptshub.editor.code_load_failed')}</span>
@@ -341,10 +341,10 @@ export function ScriptCodeEditor({
       ref={host}
       className={cn(
         'overflow-hidden rounded-[var(--r-md)] border border-[var(--border-default)]',
-        fill && 'min-h-0 flex-1',
+        fill && 'flex min-h-0 flex-1 flex-col',
         className,
       )}
-      style={fill ? { height: '100%' } : { height: minHeight }}
+      style={fill ? { minHeight } : { height: minHeight }}
     />
   )
 }

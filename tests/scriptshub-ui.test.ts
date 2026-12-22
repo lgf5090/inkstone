@@ -7,6 +7,7 @@ import { ImportDialog } from '../src/client/features/scriptshub/import-dialog'
 import { RevisionsPanel } from '../src/client/features/scriptshub/revisions-panel'
 import { SnippetList } from '../src/client/features/scriptshub/snippet-list'
 import { SnippetRow } from '../src/client/features/scriptshub/snippet-list-rows'
+import { SnippetEditor } from '../src/client/features/scriptshub/snippet-editor'
 import { useScriptsHub } from '../src/client/features/scriptshub/store'
 import type { ScriptSnippetDetail, ScriptSnippetSummary } from '../src/shared/scriptshub/types'
 
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   restoreRevision: vi.fn(),
   setRevisionProtected: vi.fn(),
   importEntries: vi.fn(),
+  assets: vi.fn(),
 }))
 
 vi.mock('../src/client/components/overlay', async (importOriginal) => {
@@ -31,7 +33,12 @@ vi.mock('../src/client/features/scriptshub/api', () => ({
     restoreRevision: mocks.restoreRevision,
     setRevisionProtected: mocks.setRevisionProtected,
     importEntries: mocks.importEntries,
+    assets: mocks.assets,
   },
+}))
+
+vi.mock('../src/client/features/scriptshub/script-code-editor', () => ({
+  ScriptCodeEditor: () => null,
 }))
 
 let view: RenderedElement | null = null
@@ -48,6 +55,7 @@ beforeEach(() => {
   mocks.restoreRevision.mockResolvedValue({ id: 'snippet' })
   mocks.setRevisionProtected.mockResolvedValue({ version: 1, isProtected: false })
   mocks.importEntries.mockResolvedValue({ created: 0, overwritten: 0, skipped: 0, renamed: 0, tags: 0 })
+  mocks.assets.mockResolvedValue({ assets: [] })
 })
 
 afterEach(() => {
@@ -240,5 +248,30 @@ describe('ScriptsHub list selection', () => {
     expect(onToggle).not.toHaveBeenCalled()
     await act(async () => { open.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true })) })
     expect(row.querySelector('input:not([type="checkbox"])')).toBeTruthy()
+  })
+})
+
+describe('ScriptsHub editor file tabs', () => {
+  it('keeps the tablist to tabs only and exposes the panel to focus', async () => {
+    const files = [
+      { id: 'file-a', name: 'main.sh', language: 'shell' as const, content: 'echo a', position: 0, updatedAt: 1 },
+      { id: 'file-b', name: 'run.py', language: 'python' as const, content: 'print(1)', position: 1, updatedAt: 1 },
+    ]
+    const editorDetail = { ...detail, files } as ScriptSnippetDetail
+    view = renderElement(createElement(SnippetEditor, {
+      detail: editorDetail, folders: [], tags: [], mobile: false, onBack: vi.fn(),
+    }))
+    await vi.waitFor(() => expect(document.querySelector('[role="tablist"]')).toBeTruthy())
+    const tablist = document.querySelector('[role="tablist"]')!
+    const tabs = [...tablist.children]
+    expect(tabs).toHaveLength(2)
+    expect(tabs.every((node) => node.getAttribute('role') === 'tab')).toBe(true)
+    expect(tablist.querySelector('input, [role="button"]')).toBeNull()
+    expect(tablist.textContent).not.toContain('remove')
+    expect(document.querySelector('#scriptshub-file-panel')?.getAttribute('tabindex')).toBe('0')
+    expect(document.querySelector<HTMLInputElement>('input[type="file"]')?.getAttribute('tabindex')).toBe('-1')
+    const second = tabs[1] as HTMLButtonElement
+    await act(async () => { second.click() })
+    expect(second.getAttribute('aria-selected')).toBe('true')
   })
 })
