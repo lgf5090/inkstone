@@ -18,6 +18,7 @@ import { Button } from '../../components/primitives'
 import { Empty } from '../../components/feedback'
 import { SelectMenu } from '../../components/select-menu'
 import { TodoPageFooter } from './TodoPageFooter'
+import { dayHeading } from './todo-ui'
 import { OverdueShift } from './OverdueShift'
 import { useTodos } from './store'
 import {
@@ -240,11 +241,7 @@ export function CompletedView() {
     return abandoned.length ? [...doneGroups, { key: 'abandoned', tasks: abandoned }] : doneGroups
   }, [completed, sort, timezone])
 
-  const label = (key: string): string => {
-    if (key === 'abandoned') return t('todo.group.cancelled')
-    const [y, m, d] = key.split('-')
-    return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(Number(y), Number(m) - 1, Number(d)))
-  }
+  const label = (key: string): string => key === 'abandoned' ? t('todo.group.cancelled') : dayHeading(key)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

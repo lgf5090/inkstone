@@ -67,6 +67,20 @@ export function dueLabel(
   return { text: formatted, overdue }
 }
 
+/**
+ * A day heading as a date band prints it: the month and day in the interface language.
+ *
+ * The day string is already a calendar day in the account's zone; formatting it at noon UTC keeps the
+ * formatter's own zone from shifting it a day either way. The browser's locale is deliberately left
+ * out: a reader who sets the app to Chinese expects every heading on the screen to speak Chinese,
+ * whatever their operating system says.
+ */
+export function dayHeading(day: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return day
+  return new Intl.DateTimeFormat(getLocale(), { month: 'short', day: 'numeric', timeZone: 'UTC' })
+    .format(new Date(`${day}T12:00:00Z`))
+}
+
 /** The words a repeat rule is described with, or null when the task does not repeat. */
 export function repeatLabel(rule: RepeatRule | null): string | null {
   if (!rule) return null
