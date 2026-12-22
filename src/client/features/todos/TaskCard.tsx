@@ -16,7 +16,7 @@
  * site that binds the presses itself draws `TaskCard` directly, which is what the surfaces that hand in
  * their own order controls still do.
  */
-import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 import { CalendarMinus, Check, ChevronDown, ChevronRight, CircleDot, Hourglass, Link2, MoreHorizontal, Paperclip, Pause, Play, Star } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
@@ -31,16 +31,18 @@ import { buildTaskContextMenuItems, buildTaskMenuItems, TASK_ROW_MENU_WIDTH } fr
 import type { TaskQuadrantControls } from './task-menu'
 import { attachFilesToTask } from './task-attachments'
 import { BatchContextMenu } from './BatchBar'
-import { dueLabel, priorityDot, priorityLabel } from './todo-ui'
-import { taskColorOf } from './task-face'
+import { priorityDot, priorityLabel } from './todo-ui'
 import { ListIcon } from './list-icons'
-import { formatTaskDuration } from '@shared/todos/duration'
-import { isTaskDone, isTaskOpen } from '@shared/todos/status'
-import { taskIsBlocked } from '@shared/todos/model'
 import type { TaskList, TodoTask } from '@shared/todos/model'
-import { DRAG_GHOST_ANCHOR_PX, ESTIMATE_BAR_FULL, LONG_PRESS_MS, TODO_DRAG_GROUP_TYPE, TODO_DRAG_TYPE, TREE_INDENT_PX, appendGroupDragImage, descriptionPreview, droppedFiles, isFileDrag, isTodoTaskDrag, pickedTodoGroup, pressTravelled, readTodoTaskDropIds } from './task-card-support'
+import { isTaskDone } from '@shared/todos/status'
+import { DRAG_GHOST_ANCHOR_PX, TODO_DRAG_GROUP_TYPE, TODO_DRAG_TYPE, TREE_INDENT_PX, appendGroupDragImage, droppedFiles, isFileDrag, isTodoTaskDrag, pickedTodoGroup, pressTravelled, readTodoTaskDropIds } from './task-card-support'
 export { TODO_DRAG_TYPE, FINE_POINTER_QUERY, TODO_DRAG_GROUP_TYPE, isTodoTaskDrag, isFileDrag, droppedFiles, readTodoTaskDrag, readTodoTaskDropIds, pickedTodoGroup, moveTodoTask, moveTodoTaskGroup, openTaskSiblings, type TaskMoveControls, useTaskMoves, useListingBounds } from './task-card-support'
 import type { TaskMoveControls } from './task-card-support'
+import { useTaskCardGestures } from './use-task-card-gestures'
+import { useTaskCardMeta } from './use-task-card-meta'
+import type { TaskRowActions } from './task-row-actions'
+export type { TaskRowActions } from './task-row-actions'
+export { useTaskRowActions } from './task-row-actions'
 export const TaskCard = memo(function TaskCard({ task, lists, bounds, timezone, onOpen, onStar, onUnplan, move, quadrant, compact = false, showList = true, depth = 0, childCount = 0, collapsed = false, onToggleCollapsed }: {
   task: TodoTask
   lists: readonly TaskList[]
@@ -91,64 +93,11 @@ export const TaskCard = memo(function TaskCard({ task, lists, bounds, timezone, 
   const selectionMode = useTodos((state) => state.selectedIds.size > 0)
   const selected = useTodos((state) => state.selectedIds.has(task.id))
   const toggleSelected = useTodos((state) => state.toggleSelected)
-  const list = task.listId ? lists.find((entry) => entry.id === task.listId) ?? null : null
-  // The row's colour identity: the task's own when it has one, its list's otherwise. The accent stays
-  // the inbox's fallback here — a card's checkbox is the row's own mark — where the calendar, whose
-  // chips sit beside other days' work, draws the neutral instead (`task-face.ts`).
-  const colour = taskColorOf(task, lists)
-  const due = dueLabel(task.dueAt, bounds, timezone, { allDay: task.dueAllDay, dueOn: task.dueOn })
-  /**
-   * The two questions the card used to ask with one boolean.
-   *
-   * `finished` is what the tick and the strikethrough claim — the reader did this — and `owed` is what
-   * every affordance for work still on the plate keys off: the stopwatch, the reminder rows, the late
-   * date painted in the danger colour. While `done` was the only way a row could stop being owed the
-   * two were the same question and one literal answered both. Ask them apart and a row in neither set
-   * — the shape an abandoned task will arrive with — is drawn as what it is: off the plate, unticked,
-   * and not offered the controls of work the reader still has.
-   */
-  const finished = isTaskDone(task.status)
-  const owed = isTaskOpen(task.status)
-  const progress = task.stepTotal > 0 ? t('todo.steps.progress', { done: task.stepDone, total: task.stepTotal }) : null
-  /**
-   * The blockers that are still blockers.
-   *
-   * A finished predecessor is not something to wait for, and counting it would keep a row marked as
-   * waiting after the thing it was waiting on had been done — which is the one moment the mark has to
-   * come off. The status travels on the ref for exactly this reason, so no extra read is needed here.
-   */
-  const waitingOn = task.dependsOn.filter((entry) => !isTaskDone(entry.status))
-  const blocked = taskIsBlocked(task) && owed
-  /**
-   * The note in the row's own words, read once per note.
-   *
-   * Held against the description rather than recomputed, because a row redraws for reasons the note has
-   * nothing to do with — the minute the clock crossed, another row being picked for a batch.
-   */
-  const notes = useMemo(() => descriptionPreview(task.description), [task.description])
-  /**
-   * What this row's ledger says, and what it can be made to say.
-   *
-   * Three readings, none of them stored twice: the plan the reader made, the closed intervals the
-   * ledger holds, and the instant of the one interval still running. The chip is shown when either
-   * number means something, and the bar under a *tracked* row is the only one of the three that is
-   * allowed to be seen moving — which is why it is the running row alone that wears it.
-   */
-  const estimateMs = task.timeEstimateMs ?? null
-  const spentMs = task.timeSpentMs ?? 0
-  const runningSince = task.runningSince ?? null
-  /** Whether this row is the one interval the account is running. */
-  const timed = runningSince !== null
-  // The chip is the only door to a plan that is not the editor, so it is always on the row: a task
-  // with neither an estimate nor logged time still has to be able to acquire its first one.
-  // What that state shows is the hourglass alone — an empty label would read as a rendering bug.
-  const timeLabel = estimateMs === null
-    ? (spentMs > 0 ? formatTaskDuration(spentMs) : '')
-    : `${formatTaskDuration(spentMs)} / ${formatTaskDuration(estimateMs)}`
-  /** How far a tracked row has gone through its plan, as the share of the bar that is filled. */
-  const estimateProgress = runningSince === null || estimateMs === null || estimateMs <= 0
-    ? null
-    : Math.min(ESTIMATE_BAR_FULL, Math.round(((spentMs + Math.max(0, bounds.now - runningSince)) / estimateMs) * ESTIMATE_BAR_FULL))
+  const {
+    list, colour, due, finished, owed, progress, waitingOn, blocked, notes,
+    estimateMs, timed, timeLabel, estimateProgress,
+  } = useTaskCardMeta({ task, lists, bounds, timezone })
+
   const [estimateOpen, setEstimateOpen] = useState(false)
   const menuRef = useRef<HTMLButtonElement>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -184,7 +133,17 @@ export const TaskCard = memo(function TaskCard({ task, lists, bounds, timezone, 
    */
   const [fileHover, setFileHover] = useDropState(false)
   /** The label this row's own drag hung on the page, while it is in the air. */
+  const {
+    suppressOpen, cancelLongPress, startLongPress, titleOpen, titleDraft, setTitleDraft,
+    titleRef, titlePress, titleMoved, openTitleBox, commitTitle, closeTitleBox,
+    titlePointerDown, titlePointerMove, titlePointerOff, pressTimer,
+  } = useTaskCardGestures({ task, updateTask, toggleSelected })
+
   const dragGhost = useRef<HTMLElement | null>(null)
+  useEffect(() => () => {
+    dragGhost.current?.remove()
+    dragGhost.current = null
+  }, [])
   /**
    * The rows this drag carries when the row under the pointer is part of a picked group.
    *
@@ -195,92 +154,6 @@ export const TaskCard = memo(function TaskCard({ task, lists, bounds, timezone, 
    * reader happened to tick them in.
    */
   const pickedGroup = (): string[] => pickedTodoGroup(task.id)
-  /**
-   * The long press a phone uses to enter selection mode.
-   *
-   * The timer lives beside the row rather than in the store: it belongs to the pointer that started it,
-   * and a row scrolled away has nobody to finish the gesture. `suppressOpen` consumes the click that
-   * follows the release, because without it the long press would select the row and then open it.
-   */
-  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const suppressOpen = useRef(false)
-
-  useEffect(() => () => {
-    if (pressTimer.current) clearTimeout(pressTimer.current)
-    // A row that went away mid-drag would otherwise leave its count hanging on the page forever.
-    dragGhost.current?.remove()
-    dragGhost.current = null
-  }, [])
-
-  const cancelLongPress = (): void => {
-    if (!pressTimer.current) return
-    clearTimeout(pressTimer.current)
-    pressTimer.current = null
-  }
-
-  const startLongPress = (event: React.PointerEvent<HTMLButtonElement>): void => {
-    // A mouse uses Command/Ctrl-click; its pointer-down must not arm a timer that a slow click would
-    // turn into a selection.
-    if (event.pointerType === 'mouse') return
-    suppressOpen.current = false
-    cancelLongPress()
-    pressTimer.current = setTimeout(() => {
-      pressTimer.current = null
-      suppressOpen.current = true
-      toggleSelected(task.id)
-    }, LONG_PRESS_MS)
-  }
-
-  /**
-   * The title box, and the draft inside it.
-   *
-   * The text is the row's own and lives beside the row: it is gone the moment the box closes, whether
-   * the reader committed it or not, and a rename that failed at the server says so with the store's own
-   * toast rather than with a second one here. While it is open the row is not a drag source either —
-   * `draggable` below hands that question back to the pointer.
-   */
-  const [titleOpen, setTitleOpen] = useState(false)
-  const [titleDraft, setTitleDraft] = useState('')
-  const titleRef = useRef<HTMLButtonElement>(null)
-  /** Where a press on the title landed, or null once the pointer has left it. */
-  const titlePress = useRef<{ x: number; y: number } | null>(null)
-  /** Whether that press had already travelled before the release was read. */
-  const titleMoved = useRef(false)
-  /** The box closed under the reader's hands, so the row's title takes the caret back. */
-  const caretToTitle = useRef(false)
-
-  useEffect(() => {
-    if (titleOpen || !caretToTitle.current) return
-    caretToTitle.current = false
-    titleRef.current?.focus()
-  }, [titleOpen])
-
-  const openTitleBox = (): void => {
-    caretToTitle.current = true
-    setTitleDraft(task.title)
-    setTitleOpen(true)
-  }
-
-  /**
-   * The write the box leaves with: Enter, or walking away from it.
-   *
-   * Escape unmounts the field before it can blur, so the two exits cannot both answer one gesture.
-   * A blank or unchanged title writes nothing — the row keeps the name it had rather than sending an
-   * empty one the server would have to refuse.
-   */
-  const commitTitle = (): void => {
-    if (!titleOpen) return
-    caretToTitle.current = true
-    setTitleOpen(false)
-    const next = titleDraft.trim()
-    if (next && next !== task.title) void updateTask(task.id, { title: next })
-  }
-
-  const closeTitleBox = (): void => {
-    caretToTitle.current = true
-    setTitleOpen(false)
-  }
-
   /**
    * The answer every press on this row gives before it means anything of its own.
    *
@@ -304,24 +177,6 @@ export const TaskCard = memo(function TaskCard({ task, lists, bounds, timezone, 
     if (claimPress(event)) return
     if (titleMoved.current || pressTravelled(titlePress.current, event)) return
     openTitleBox()
-  }
-
-  const titlePointerDown = (event: React.PointerEvent<HTMLButtonElement>): void => {
-    titlePress.current = { x: event.clientX, y: event.clientY }
-    titleMoved.current = false
-    startLongPress(event)
-  }
-
-  const titlePointerMove = (event: React.PointerEvent<HTMLButtonElement>): void => {
-    // Once the pointer is past the threshold the gesture is decided, whatever the release reports.
-    if (!pressTravelled(titlePress.current, event)) return
-    titleMoved.current = true
-    cancelLongPress()
-  }
-
-  const titlePointerOff = (): void => {
-    cancelLongPress()
-    titlePress.current = null
   }
 
   /**
@@ -879,56 +734,6 @@ export const TaskCard = memo(function TaskCard({ task, lists, bounds, timezone, 
     </article>
   )
 })
-
-/**
- * The presses a row answers to, taken from the store once for the page rather than written per row.
- *
- * `TaskCard` takes its presses as zero-argument closures, so a listing that wrote them at the call site
- * handed a memoised row a new prop on every parent render and the memo never got to answer (M-08). One
- * of these objects is built per listing, and its identity moves only when something a row would really
- * draw differently moves with it.
- */
-export interface TaskRowActions {
-  /** Open the task itself — the row's whole-body press. */
-  open: (task: TodoTask) => void
-  /** Set the star to the other thing it is. */
-  star: (task: TodoTask) => void
-  /**
-   * The manual-order controls, or nothing where the page's order is not the reader's: the plan groups by
-   * day and an explicit sort has its own.
-   */
-  moveFor?: (task: TodoTask) => TaskMoveControls | null
-  /** The matrix answers, or nothing where the screen is not a matrix. */
-  quadrantFor?: (task: TodoTask) => TaskQuadrantControls | undefined
-  /** Take this row out of today. Only the today screen has a plan to take a task out of. */
-  unplan?: (task: TodoTask) => void
-  /** Whether `unplan` would really take the row off this screen, which narrows the button further. */
-  canUnplan?: (task: TodoTask) => boolean
-  /** Fold or unfold one row's children. Listing state: it writes nothing and costs no request. */
-  toggleCollapsed?: (id: string) => void
-}
-
-/** The page's own `TaskRowActions`, bound to the store's writes and to whatever order it keeps. */
-export function useTaskRowActions(order: {
-  moveFor?: (task: TodoTask) => TaskMoveControls | null
-  quadrantFor?: (task: TodoTask) => TaskQuadrantControls | undefined
-  unplan?: (task: TodoTask) => void
-  canUnplan?: (task: TodoTask) => boolean
-} = {}): TaskRowActions {
-  const openEditor = useTodos((state) => state.openEditor)
-  const updateTask = useTodos((state) => state.updateTask)
-  const toggleCollapsed = useTodos((state) => state.toggleTaskCollapsed)
-  const { moveFor, quadrantFor, unplan, canUnplan } = order
-  return useMemo(() => ({
-    open: (task: TodoTask) => { openEditor({ id: task.id }) },
-    star: (task: TodoTask) => { void updateTask(task.id, { starred: !task.starred }) },
-    moveFor,
-    quadrantFor,
-    unplan,
-    canUnplan,
-    toggleCollapsed,
-  }), [openEditor, updateTask, moveFor, quadrantFor, unplan, canUnplan, toggleCollapsed])
-}
 
 /**
  * One row, redrawn only when something it is drawn from moved.
