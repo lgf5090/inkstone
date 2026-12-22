@@ -137,6 +137,22 @@ describe('project write idempotency', () => {
     expect(cardCount()).toBe(1)
   })
 
+  it('does not persist plaintext secrets in receipts for token creation', async () => {
+    const response = await call('POST', '/tokens', { key: 'pw_token_secret_123', body: { name: 'CI', scope: 'read' } })
+    expect(response.status).toBe(201)
+    const created = await response.json() as { secret: string }
+    expect(created.secret).toBeTruthy()
+    expect(receiptCount()).toBe(0)
+  })
+
+  it('skips idempotency receipts for oversized JSON bodies without rejecting the write', async () => {
+    const target = await board()
+    const description = 'x'.repeat(70 * 1024)
+    const response = await call('PATCH', `/boards/${target.id}`, { key: 'pw_large_body_123', body: { description } })
+    expect(response.status, await response.clone().text()).toBe(200)
+    expect(receiptCount()).toBe(0)
+  })
+
   it('does not record failed writes and prunes old receipts', async () => {
     const before = sqlite.prepare('SELECT COUNT(*) AS count FROM project_write_receipts').get() as { count: number }
     expect(before.count).toBe(0)

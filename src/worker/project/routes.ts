@@ -82,18 +82,67 @@ projectRoutes.use('*', requireAuth)
  * duplicate execution; a completed receipt is replayed only after its original resource role is checked
  * again, and only for the same method, path and request body.
  */
+const PROJECT_IDEMPOTENT_BODY_LIMIT = 64 * 1024
+const PROJECT_SECRET_RESPONSE_PATH = /^\/api\/project\/(?:tokens(?:\/|$)|boards\/[^/]+\/(?:webhooks|integrations)(?:\/|$))/
+
+async function readProjectIdempotentBody(stream: ReadableStream<Uint8Array> | null | undefined): Promise<string | null> {
+  if (!stream) return ''
+  const reader = stream.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  let released = false
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value) continue
+      total += value.byteLength
+      if (total > PROJECT_IDEMPOTENT_BODY_LIMIT) {
+        void reader.cancel('payload_too_large').catch(() => undefined)
+        reader.releaseLock()
+        released = true
+        return null
+      }
+      chunks.push(value)
+    }
+  } finally {
+    if (!released) reader.releaseLock()
+  }
+  const bytes = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return new TextDecoder().decode(bytes)
+}
+
 projectRoutes.use('*', async (c, next) => {
   const key = c.req.header('Idempotency-Key')
   const method = c.req.method.toUpperCase()
-  if (!key || !/^[A-Za-z0-9_-]{8,64}$/.test(key) || method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+  const url = new URL(c.req.url)
+  if (!key || !/^[A-Za-z0-9_-]{8,64}$/.test(key) || method === 'GET' || method === 'HEAD' || method === 'OPTIONS'
+    || (method === 'POST' && PROJECT_SECRET_RESPONSE_PATH.test(url.pathname))) {
+    await next()
+    return
+  }
+  if (!/^application\/json(?:\s*;|$)/i.test(c.req.header('Content-Type') ?? '')) {
+    await next()
+    return
+  }
+  const declared = c.req.header('Content-Length')
+  if (declared !== undefined && Number(declared) > PROJECT_IDEMPOTENT_BODY_LIMIT) {
     await next()
     return
   }
   const userId = projectUserId(c)
-  const bodyBytes = await c.req.raw.clone().arrayBuffer()
-  const body = new TextDecoder().decode(bodyBytes)
+  const body = await readProjectIdempotentBody(c.req.raw.clone().body)
+  if (body === null) {
+    await next()
+    return
+  }
+  const bodyBytes = new TextEncoder().encode(body)
   const bodyHash = await projectWriteFingerprint(bodyBytes)
-  const url = new URL(c.req.url)
   const path = `${url.pathname}${url.search}`
   const boardId = await projectWriteBoardId(c)
   const ownerRequired = projectWriteOwnerRequired(c, body)
