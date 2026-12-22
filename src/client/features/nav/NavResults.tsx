@@ -18,7 +18,7 @@ export function NavResults() {
     categories, settings, detailed, mainRef, selectedLinks, sortingPinned, setSortingPinned,
     sortingNormal, setSortingNormal, toggleLinkSelection, recordOpen, openEditor, removeLink,
     openMenu, moveWithin, dropOn, setDragId, setImportOpen, assistantDockOpen, rootScope, loadMoreRef,
-    setRootScope, selectCategory, chooseCategory, categoryCount, isLocked, selectedCategory,
+    setRootScope, selectCategory, chooseCategory, categoryCount, isLocked,
     selectedSubcategory,
   } = useNavApp()
   const {
