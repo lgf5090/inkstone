@@ -432,11 +432,8 @@ function validateReferences(tables: Record<TableName, Row[]>): void {
   for (const link of tables.scriptshub_snippet_tags) {
     if (!snippetIds.has(String(link.snippet_id)) || !tagIds.has(String(link.tag_id))) throw new Error('The ScriptsHub backup has a dangling tag link')
   }
-  const revisionsPerSnippet = new Map<string, number>()
   for (const revision of tables.scriptshub_revisions) {
-    const snippetId = String(revision.snippet_id)
-    if (!snippetIds.has(snippetId)) throw new Error('The ScriptsHub backup has a dangling revision snippet')
-    revisionsPerSnippet.set(snippetId, (revisionsPerSnippet.get(snippetId) ?? 0) + 1)
+    if (!snippetIds.has(String(revision.snippet_id))) throw new Error('The ScriptsHub backup has a dangling revision snippet')
   }
   for (const publication of tables.scriptshub_publications) {
     const file = filesById.get(String(publication.file_id))

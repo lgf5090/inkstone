@@ -275,6 +275,8 @@ scriptshubRoutes.patch('/publications/:id', async (c) => {
       updated.shortSlug = slug
     }
   } catch (error) {
+    // The publication update has already committed; a shortlink sync failure is logged for repair
+    // rather than reported as a failed save.
     console.warn('[inkstone] scriptshub shortlink sync failed:', error instanceof Error ? error.message : error)
   }
   return c.json(updated)

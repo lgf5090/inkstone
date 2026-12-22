@@ -1,5 +1,3 @@
-
-
 import { scriptInstallCommand } from '@shared/scriptshub/command'
 
 export type Density = 'comfortable' | 'compact'
