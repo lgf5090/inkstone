@@ -127,6 +127,11 @@ describe('filtering', () => {
     expect(matchesFilter(row, { ...ALL, category: 'other' })).toBe(false)
   })
 
+  it('splits categories on the shared separators and drops repeated names', () => {
+    const row = item({ category: ' family / 工作，family\u3000云 ' })
+    expect(categoryList(row)).toEqual(['family', '工作', '云'])
+  })
+
   it('searches name, type, category and notes', () => {
     const row = item({ name: 'Netflix', notes: 'shared with family' })
     expect(matchesFilter(row, { ...ALL, query: 'netf' })).toBe(true)

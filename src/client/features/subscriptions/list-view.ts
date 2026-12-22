@@ -5,7 +5,7 @@
  * rows under them come from the same place: a rail that said "3 expiring" over a list showing two would
  * be the kind of disagreement that makes a reader stop trusting the numbers.
  */
-import { SOON_DAYS, type SubscriptionItem } from '@shared/subscriptions/model'
+import { SOON_DAYS, labelNamesOf, type SubscriptionItem } from '@shared/subscriptions/model'
 import { matchesSubscriptionSearch } from '@shared/subscriptions/search'
 import type { RateTable } from '@shared/subscriptions/currency'
 import { sortSubscriptions } from '@shared/subscriptions/sort'
@@ -40,10 +40,7 @@ export function matchesFilter(item: SubscriptionItem, filter: ListFilter): boole
 
 /** The labels a subscription carries; the category field may name several. */
 export function categoryList(item: SubscriptionItem): string[] {
-  return item.category
-    .split(/[/\uFF0C,\s]+/)
-    .map((label) => label.trim())
-    .filter(Boolean)
+  return labelNamesOf(item.category, 'category')
 }
 
 export interface GroupedItems {
