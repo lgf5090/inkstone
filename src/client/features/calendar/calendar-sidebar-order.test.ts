@@ -3,7 +3,7 @@ import type { CalendarType } from '@dayflow/react'
 import { dropCalendarIndexes, moveCalendarIndexes } from './calendar-sidebar-order'
 
 function calendar(id: string): CalendarType {
-  return { id, name: id, color: '#112233' } as CalendarType
+  return { id, name: id, color: '#112233' } as unknown as CalendarType
 }
 
 function groupOf(value: CalendarType): string | null {

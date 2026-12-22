@@ -20,7 +20,7 @@ export function CalendarEventExtras({
   onChanged,
 }: CalendarEventExtrasProps) {
   const state = useEventExtras({ eventId, accountTimeZone, locale, calendars, readOnly, onClose, onRevision, onChanged })
-  const { event, loading, error, sharedEvent, minutes, attendees, transfer, templatesOpen } = state
+  const { event, loading, error, minutes, attendees, transfer, templatesOpen } = state
 
   if (loading || (!event && error)) {
     return (
