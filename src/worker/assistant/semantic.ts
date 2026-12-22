@@ -32,6 +32,25 @@ import type { AssistantMemory, AssistantSettings } from '@shared/assistant'
 import type { Env } from '../env'
 import type { AssistantStore, MemoryScope } from './store'
 
+/**
+ * The slice of the store semantic recall touches.
+ *
+ * The memory mixin sits below the task mixins in the store's inheritance chain, so passing its `this`
+ * to a function demanding the final `AssistantStore` type is not sound; naming only the methods these
+ * helpers call keeps both the mixin and the assembled store assignable without a cast.
+ */
+type MemorySemanticStore = Pick<
+  AssistantStore,
+  | 'todayUsage'
+  | 'upsertMemoryEmbedding'
+  | 'incrementUsage'
+  | 'memoryEmbeddingCount'
+  | 'memoriesWithoutEmbedding'
+  | 'memoryEmbeddingsWithMemory'
+  | 'getSettings'
+  | 'userId'
+>
+
 export interface MemoryEmbeddingStatus {
   available: boolean
   model: string
@@ -64,7 +83,7 @@ export async function embedWithModel(ai: NonNullable<Env['AI']>, model: string, 
 
 /** Embeds one memory. False means the deployment has no AI binding or the reader's cap is spent. */
 export async function embedMemory(
-  store: AssistantStore,
+  store: MemorySemanticStore,
   env: Env,
   memory: Pick<AssistantMemory, 'id' | 'content'>,
   cap: number,
@@ -81,7 +100,7 @@ export async function embedMemory(
 }
 
 export async function memoryEmbeddingStatus(
-  store: AssistantStore,
+  store: MemorySemanticStore,
   env: Env,
   cap: number,
   model = AI_EMBEDDING_MODEL,
@@ -103,7 +122,7 @@ export async function memoryEmbeddingStatus(
 
 /** Embed everything that has no vector yet, stopping at the reader's daily cap. */
 export async function reindexMemoryEmbeddings(
-  store: AssistantStore,
+  store: MemorySemanticStore,
   env: Env,
   cap: number,
   model = AI_EMBEDDING_MODEL,
@@ -177,7 +196,7 @@ function decodeStored(raw: ArrayBuffer | Uint8Array): Float32Array {
 
 /** Memories ordered by cosine similarity to the query, or empty when nothing can be embedded. */
 export async function rankMemoriesByVector(
-  store: AssistantStore,
+  store: MemorySemanticStore,
   env: Env,
   query: string,
   statuses: readonly string[],
@@ -248,7 +267,7 @@ export interface NoteVectorGate {
  * reconcile from the usage screen.
  */
 export async function noteVectorGate(
-  store: AssistantStore,
+  store: MemorySemanticStore,
   env: Env,
   settings: AssistantSettings,
 ): Promise<NoteVectorGate> {
@@ -282,7 +301,7 @@ export interface NoteVectorRecall {
  * the log is the one place somebody can actually see it.
  */
 export async function recallNotesByVector(
-  store: AssistantStore,
+  store: MemorySemanticStore,
   env: Env,
   query: string,
 ): Promise<NoteVectorRecall> {
