@@ -1,14 +1,11 @@
 import type { Env } from '../../env'
-import { decryptCerthubDnsCredential, encryptCerthubOrderKey } from '../../lib/crypto'
 import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
 import { sha256Hex } from '../../lib/encoding'
 import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
-import { matchProviderForDomain } from '@shared/development/certhub/provider-match'
 import { certificateName, type ValidatedDomain } from '@shared/development/certhub/validation'
 import type { CerthubAction, CerthubActor, CerthubSubject } from '@shared/development/certhub/types'
 import {
-  challengeKeyAuthorization,
   createAcmeOrder,
   downloadCertificate,
   fetchAcmeOrder,
@@ -19,16 +16,14 @@ import {
   type AcmeBundle,
 } from './acme/client'
 import { AcmeFailure, parseAcmeFailure } from './acme/errors'
-import { ensureAccount, accountBundle, keyFingerprint } from './accounts'
-import { createCsr, generateKey, parseCertificate } from './crypto/keys'
+import { ensureAccount, accountBundle } from './accounts'
+import { parseCertificate } from './crypto/keys'
 import { splitCertificateChain } from './crypto/pem'
 import { queryDns } from './dns/doh'
 import { notifyFromOrder } from './notify'
-import { createDelegatedTxt, deleteDelegatedTxt, dcvAvailable } from './dns/dcv'
-import { deleteDnsRecord, ensureTxtRecord, resolveZoneId } from './dns/cloudflare'
-import { http01Instruction } from './dns/http01'
+import { deleteDelegatedTxt } from './dns/dcv'
+import { deleteDnsRecord } from './dns/cloudflare'
 import {
-  appendEvent,
   cancelJobsForOrder,
   enqueueJob,
   findDomain,
@@ -36,15 +31,16 @@ import {
   findProvider,
   insertOrder,
   listDomains,
-  listProviders,
   readSettings,
   updateDomain,
   updateOrder,
-  updateProvider,
   type DomainRow,
   type OrderRow,
 } from './store'
 import { certhubObjectKey, deleteCerthubObjects, putCerthubText, readCerthubText } from './storage'
+import { autoBindMissingProviders, domainsWithoutProvider, now, providerToken, record, recordOrderFailed, recordProviderMissing, touchWaitingOrder } from './state-machine-providers'
+import { ensureKeyAndCsr, prepareChallenges } from './state-machine-challenges'
+export { autoBindMissingProviders, bindOrderDomainProvider, domainsWithoutProvider } from './state-machine-providers'
 
 export interface AdvanceResult {
   order: OrderRow
@@ -59,32 +55,13 @@ export interface AdvanceResult {
 const TERMINAL = new Set(['issued', 'revoked', 'expired', 'canceled', 'deleting'])
 
 /** A waiting order may be re-checked often; its `updated_at` moves at most this slowly. */
-const PENDING_HEARTBEAT_MS = 10 * 60_000
+
 /** The missing-provider event repeats at most this slowly, so a stuck order cannot flood the log. */
-const PROVIDER_MISSING_EVENT_MS = 60 * 60_000
+
 /** A retryable failure is reported at most this slowly; retries themselves are unaffected. */
-const ORDER_FAILED_EVENT_MS = 30 * 60_000
 
 export function isTerminal(status: string): boolean {
   return TERMINAL.has(status)
-}
-
-function now(): number {
-  return Date.now()
-}
-
-async function record(
-  db: D1Database,
-  userId: string,
-  orderId: string,
-  actor: CerthubActor,
-  kind: string,
-  messageCode: string,
-  level: 'info' | 'warn' | 'error' = 'info',
-  domainId?: string,
-  detail?: Record<string, unknown>,
-): Promise<void> {
-  await appendEvent(db, { userId, orderId, domainId, actor, kind, level, messageCode, detail })
 }
 
 function identifierFor(domain: ValidatedDomain): { type: 'dns' | 'ip'; value: string } {
@@ -92,9 +69,6 @@ function identifierFor(domain: ValidatedDomain): { type: 'dns' | 'ip'; value: st
 }
 
 /** The DNS-01 domains that still have no provider to write their TXT record. */
-export function domainsWithoutProvider<T extends { challenge_mode: string; dns_provider_id: string; status: string }>(domains: T[]): T[] {
-  return domains.filter((domain) => domain.challenge_mode === 'dns-01' && !domain.dns_provider_id && domain.status !== 'valid')
-}
 
 /**
  * Moves `updated_at` so a waiting order does not look frozen in the list, without touching `version`.
@@ -103,11 +77,6 @@ export function domainsWithoutProvider<T extends { challenge_mode: string; dns_p
  * would turn an idle order into constant D1 writes. No event is written here — the pending-DNS event
  * already explains the wait, and one such row per tick would bury the rest of the history.
  */
-async function touchWaitingOrder(db: D1Database, userId: string, order: OrderRow, at: number): Promise<OrderRow> {
-  if (at - order.updated_at < PENDING_HEARTBEAT_MS) return order
-  await updateOrder(db, userId, order.id, { updated_at: at })
-  return (await findOrder(db, userId, order.id)) ?? order
-}
 
 /**
  * Records that this order cannot be written automatically, at most once an hour.
@@ -115,21 +84,6 @@ async function touchWaitingOrder(db: D1Database, userId: string, order: OrderRow
  * The queue touches the same condition every five minutes; an event per wake would fill the ten-row
  * detail view with the same line and force older events out of the retention window.
  */
-async function recordProviderMissing(
-  db: D1Database,
-  userId: string,
-  order: OrderRow,
-  domains: DomainRow[],
-): Promise<void> {
-  const since = Date.now() - PROVIDER_MISSING_EVENT_MS
-  const seen = await db.prepare(`SELECT 1 AS seen FROM development_certhub_events
-    WHERE user_id = ?1 AND order_id = ?2 AND kind = 'order.dns_provider_missing' AND created_at >= ?3
-    LIMIT 1`).bind(userId, order.id, since).first<{ seen: number }>()
-  if (seen) return
-  await record(db, userId, order.id, 'system', 'order.dns_provider_missing', 'order.dns_provider_missing', 'warn', domains[0]?.id, {
-    domains: domains.filter((domain) => domain.challenge_mode === 'dns-01' && !domain.dns_provider_id).map((domain) => domain.name),
-  })
-}
 
 /**
  * Binds every waiting DNS-01 domain that a stored provider's zone covers.
@@ -140,46 +94,6 @@ async function recordProviderMissing(
  * record through the provider it just chose. A domain no provider covers is left untouched, which
  * keeps the explicit "missing provider" block for the cases it describes.
  */
-export async function autoBindMissingProviders(
-  db: D1Database,
-  userId: string,
-  order: OrderRow,
-  domains: DomainRow[],
-  actor: CerthubActor,
-): Promise<boolean> {
-  const missing = domainsWithoutProvider(domains)
-  if (missing.length === 0) return false
-  const providers = (await listProviders(db, userId)).filter((provider) => provider.status !== 'disabled')
-  let bound = false
-  for (const domain of missing) {
-    const providerId = matchProviderForDomain(domain.name, providers)
-    if (!providerId) continue
-    const provider = providers.find((entry) => entry.id === providerId)
-    if (!provider) continue
-    await updateDomain(db, userId, order.id, domain.id, {
-      dns_provider_id: provider.id,
-      dns_record_id: '',
-      dns_record_name: '',
-      dns_record_type: '',
-      dns_record_value: '',
-      status: 'pending',
-      error_code: null,
-      error_message: null,
-      updated_at: now(),
-    })
-    await record(db, userId, order.id, actor, 'order.provider_bound', 'order.provider_bound', 'info', domain.id, {
-      domain: domain.name,
-      provider: provider.label,
-      auto: true,
-    })
-    bound = true
-  }
-  if (!bound) return false
-  // No version bump: this is a repair of a row the queue owns, and the next step's CAS guard reads
-  // the version it finds here. A second concurrent repair would simply find the providers already set.
-  await updateOrder(db, userId, order.id, { status: 'queued', updated_at: now() })
-  return true
-}
 
 /**
  * Reports a retryable failure at most twice an hour.
@@ -187,152 +101,6 @@ export async function autoBindMissingProviders(
  * The queue wakes every minute; writing one row per wake buried the real history under copies of
  * the same line, which is how "a transient DNS error" came to look like "this has failed forever".
  */
-async function recordOrderFailed(
-  db: D1Database,
-  userId: string,
-  order: OrderRow,
-  actor: CerthubActor,
-  failure: AcmeFailure,
-): Promise<void> {
-  if (failure.retryable) {
-    const seen = await db.prepare(`SELECT 1 AS seen FROM development_certhub_events
-      WHERE user_id = ?1 AND order_id = ?2 AND kind = 'order.failed' AND created_at >= ?3
-      LIMIT 1`).bind(userId, order.id, Date.now() - ORDER_FAILED_EVENT_MS).first<{ seen: number }>()
-    if (seen) return
-  }
-  await record(db, userId, order.id, actor, 'order.failed', 'order.failed', failure.retryable ? 'warn' : 'error', undefined, {
-    kind: failure.kind,
-    detail: failure.detail,
-  })
-}
-
-async function ensureKeyAndCsr(
-  env: Env,
-  order: OrderRow,
-  domains: ValidatedDomain[],
-  subject: CerthubSubject,
-): Promise<Partial<OrderRow>> {
-  if (order.key_object_key && order.csr_object_key) return {}
-  const algorithm = order.key_algorithm
-  const privateKey = await generateKey(algorithm)
-  const names = domains.map(certificateName)
-  const csr = await createCsr(privateKey, names, subject)
-  const keyId = newId()
-  const keyKey = certhubObjectKey('keys', order.user_id, order.id, `key-${keyId}.pem.enc`)
-  const ciphertext = await encryptCerthubOrderKey(env, order.id, privateKey)
-  await putCerthubText(env, keyKey, ciphertext, 'application/octet-stream', {
-    orderId: order.id,
-    kind: 'private-key',
-  })
-  const csrKey = certhubObjectKey('csr', order.user_id, order.id, `csr-${keyId}.pem`)
-  await putCerthubText(env, csrKey, csr, 'application/x-pem-file', {
-    orderId: order.id,
-    kind: 'csr',
-  })
-  return {
-    key_object_key: keyKey,
-    csr_object_key: csrKey,
-    key_fingerprint: keyFingerprint(privateKey),
-  }
-}
-
-async function prepareChallenges(
-  env: Env,
-  db: D1Database,
-  userId: string,
-  order: OrderRow,
-  domains: DomainRow[],
-  bundle: AcmeBundle,
-): Promise<'awaiting_dns' | 'awaiting_http' | 'validating'> {
-  const authorizations = await fetchAuthorizations(bundle, order.acme_order_url)
-  let hasDns = false
-  for (const domain of domains) {
-    if (domain.status === 'valid') continue
-    const authz = authorizations.find((entry) => {
-      const identifier = entry.identifier
-      return identifier.value === domain.name && Boolean(entry.wildcard) === (domain.wildcard === 1)
-    })
-    if (!authz) throw new ApiError(422, 'acme_error', `The authority did not return an authorization for ${domain.name}`)
-    const challenge = authz.challenges.find((entry) => entry.type === domain.challenge_mode)
-    if (!challenge) throw new ApiError(422, 'acme_error', `The authority does not offer ${domain.challenge_mode} for ${domain.name}`)
-    const keyAuthorization = await challengeKeyAuthorization(bundle, challenge)
-    const patch: Record<string, unknown> = {
-      status: 'prepared',
-      authz_url: authz.url,
-      challenge_url: challenge.url,
-      challenge_token: challenge.token,
-      key_authorization: keyAuthorization,
-      updated_at: now(),
-      error_code: null,
-      error_message: null,
-    }
-    if (domain.challenge_mode === 'dns-01') {
-      hasDns = true
-      const fqdn = `_acme-challenge.${domain.name}`
-      if (domain.dns_provider_id) {
-        const provider = await findProvider(db, userId, domain.dns_provider_id)
-        if (!provider) throw ApiError.notFound('The DNS provider was not found')
-        if (provider.kind === 'dcv-delegate') {
-          const delegated = await createDelegatedTxt(env, fqdn, keyAuthorization)
-          patch.dns_record_name = fqdn
-          patch.dns_record_type = 'CNAME'
-          patch.dns_record_value = delegated.cnameTarget
-          patch.dns_record_id = delegated.recordId
-        } else {
-          const token = await providerToken(env, provider)
-          // The stored id is a value the reader typed; the zone's own name is the fact. Ask Cloudflare
-          // which id that token can reach, and persist the answer when it differs, so a copied id
-          // stops producing "Authentication error" on every record call.
-          let zoneId = provider.zone_id
-          if (provider.zone_name) {
-            try {
-              const resolved = await resolveZoneId(token, provider.zone_name)
-              if (resolved) {
-                zoneId = resolved
-                if (resolved !== provider.zone_id) {
-                  await updateProvider(db, userId, provider.id, { zone_id: resolved, updated_at: now() })
-                }
-              }
-            } catch (error) {
-              // A zone the token cannot see is the answer we need; other failures fall through to the
-              // record call, whose message is the one the reader can act on.
-              if (error instanceof ApiError && error.status === 422) throw error
-            }
-          }
-          if (!zoneId) throw new ApiError(422, 'dns_error', 'The DNS provider has neither a zone id nor a zone name')
-          const recordId = await ensureTxtRecord(
-            token,
-            zoneId,
-            fqdn,
-            keyAuthorization,
-            `certhub:${order.id}`,
-          )
-          patch.dns_record_name = fqdn
-          patch.dns_record_type = 'TXT'
-          patch.dns_record_value = keyAuthorization
-          patch.dns_record_id = recordId
-        }
-      } else {
-        patch.dns_record_name = fqdn
-        patch.dns_record_type = 'TXT'
-        patch.dns_record_value = keyAuthorization
-      }
-    } else {
-      const instruction = http01Instruction(challenge.token, keyAuthorization)
-      patch.dns_record_name = instruction.recordName
-      patch.dns_record_type = 'HTTP'
-      patch.dns_record_value = instruction.recordValue
-    }
-    await updateDomain(db, userId, order.id, domain.id, patch)
-  }
-  return hasDns ? 'awaiting_dns' : 'awaiting_http'
-}
-
-async function providerToken(env: Env, provider: { id: string; credential_ciphertext: string }): Promise<string> {
-  const credential = await decryptCerthubDnsCredential(env, provider.id, provider.credential_ciphertext)
-  if (!credential) throw new ApiError(503, 'vault_unavailable', 'The DNS provider credential could not be decrypted')
-  return credential.token
-}
 
 async function dnsReady(env: Env, domain: DomainRow): Promise<boolean> {
   const override = env.CERTHUB_ALLOW_INSECURE_ACME === '1' ? env.CERTHUB_DOH_ENDPOINT : undefined
@@ -927,7 +695,6 @@ export async function handleOrderAction(
 }
 
 /** The order states in which a domain may still change its provider: everything before the CA decides. */
-const PROVIDER_BINDABLE = new Set(['queued', 'creating_order', 'awaiting_dns', 'awaiting_http', 'validating'])
 
 /**
  * Binds (or changes, or clears) the DNS provider of one domain, then re-queues the order.
@@ -940,72 +707,6 @@ const PROVIDER_BINDABLE = new Set(['queued', 'creating_order', 'awaiting_dns', '
  * `*.example.com` share `_acme-challenge.example.com` but hold different values, and deleting by id
  * removes this domain's value while leaving the other order's TXT in place.
  */
-export async function bindOrderDomainProvider(
-  env: Env,
-  db: D1Database,
-  userId: string,
-  orderId: string,
-  domainId: string,
-  providerId: string,
-  actor: CerthubActor,
-): Promise<OrderRow> {
-  const order = await findOrder(db, userId, orderId)
-  if (!order) throw ApiError.notFound('The certificate order was not found')
-  if (!PROVIDER_BINDABLE.has(order.status)) {
-    throw new ApiError(409, 'order_state_conflict', 'This order has reached a state where its DNS provider cannot change')
-  }
-  const domain = await findDomain(db, userId, orderId, domainId)
-  if (!domain) throw ApiError.notFound('The domain was not found')
-  if (domain.challenge_mode !== 'dns-01') {
-    throw new ApiError(409, 'order_state_conflict', 'Only a DNS-01 domain uses a DNS provider')
-  }
-  const next = providerId ? await findProvider(db, userId, providerId) : null
-  if (providerId && !next) throw ApiError.notFound('The DNS provider was not found')
-  if (next) {
-    if (next.status === 'disabled') throw new ApiError(409, 'order_state_conflict', 'The DNS provider is disabled')
-    if (next.kind === 'dcv-delegate' && !dcvAvailable(env)) {
-      throw new ApiError(503, 'config_unavailable', 'The deployment has no DCV delegation credentials')
-    }
-    if (next.kind === 'cloudflare' && !next.credential_ciphertext) {
-      throw ApiError.badRequest('The DNS provider has no API token')
-    }
-  }
-  if (domain.dns_provider_id === (next?.id ?? '')) return order
-
-  if (domain.dns_record_id && domain.dns_provider_id) {
-    const previous = await findProvider(db, userId, domain.dns_provider_id)
-    if (previous?.kind === 'cloudflare') {
-      await deleteDnsRecord(await providerToken(env, previous), previous.zone_id, domain.dns_record_id)
-    } else if (previous?.kind === 'dcv-delegate') {
-      await deleteDelegatedTxt(env, domain.dns_record_id)
-    }
-  }
-
-  await updateDomain(db, userId, orderId, domainId, {
-    dns_provider_id: next?.id ?? '',
-    dns_record_id: '',
-    dns_record_name: '',
-    dns_record_type: '',
-    dns_record_value: '',
-    status: 'pending',
-    error_code: null,
-    error_message: null,
-    updated_at: now(),
-  })
-  const at = now()
-  const changed = await updateOrder(db, userId, orderId, {
-    status: 'queued',
-    updated_at: at,
-    version: order.version + 1,
-  }, order.version)
-  if (!changed) throw ApiError.conflict('The order changed while its DNS provider was being bound')
-  await record(db, userId, orderId, actor, 'order.provider_bound', 'order.provider_bound', 'info', domainId, {
-    domain: domain.name,
-    provider: next?.label ?? '',
-  })
-  await enqueueJob(db, { userId, orderId, kind: 'advance', runAfter: at })
-  return (await findOrder(db, userId, orderId))!
-}
 
 export function orderRetryAfter(result: AdvanceResult): number {
   return result.retryAfterMs
