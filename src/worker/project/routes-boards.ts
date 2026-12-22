@@ -32,6 +32,24 @@ import { projectCardForRole, projectPropertiesForRole } from './visibility'
 import { defaultWorkloadRange, readProjectWorkload } from './workload'
 import { commitProjectRequestVersions, prepareProjectRequestVersions, projectExportFilename, store } from './routes-support'
 
+function parseProjectByteRange(header: string, total: number): { start: number; end: number } | null {
+  if (total <= 0) return null
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
+  if (!match) return null
+  const [, rawStart, rawEnd] = match
+  if (!rawStart && !rawEnd) return null
+  if (!rawStart) {
+    const suffix = Number(rawEnd)
+    if (!Number.isInteger(suffix) || suffix <= 0) return null
+    return { start: Math.max(0, total - suffix), end: total - 1 }
+  }
+  const start = Number(rawStart)
+  if (!Number.isInteger(start) || start < 0 || start >= total) return null
+  const end = rawEnd ? Math.min(Number(rawEnd), total - 1) : total - 1
+  if (!Number.isInteger(end) || end < start) return null
+  return { start, end }
+}
+
 export function registerProjectBoardRoutes(projectRoutes: Hono<AppBindings>): void {
 projectRoutes.get('/boards', async (c) => {
   return c.json({ boards: await store(c).boards() })
@@ -246,19 +264,43 @@ projectRoutes.get('/files/:id', async (c) => {
     if ((!card || card.delete_at !== 0) && access.role !== 'admin') throw ApiError.notFound('File not found')
   }
   if (!c.env.FILES) throw ApiError.notFound('File not found')
-  const object = await c.env.FILES.get(attachment.objectKey)
-  if (!object) throw ApiError.notFound('File not found')
   // The stored mime is client-controlled; only render a safe allowlist inline. Anything else
   // (html/svg/…) downloads as an opaque blob so it can never execute in this origin (stored XSS).
   const safeInline = PROJECT_INLINE_MIMES.has(attachment.mime)
   const cleanFilename = attachment.filename.replace(/[\r\n"\\;]/g, '_')
-  return new Response(object.body, {
-    headers: {
-      'Content-Type': safeInline ? attachment.mime : 'application/octet-stream',
-      'Content-Disposition': `${safeInline ? 'inline' : 'attachment'}; filename="${encodeURIComponent(cleanFilename)}"`,
-      'X-Content-Type-Options': 'nosniff',
-    },
+  const rangeHeader = c.req.header('Range')
+  let range: { start: number; end: number } | null = null
+  if (rangeHeader) {
+    const head = await c.env.FILES.head(attachment.objectKey)
+    if (!head) throw ApiError.notFound('File not found')
+    range = parseProjectByteRange(rangeHeader, head.size)
+    if (!range) {
+      return new Response(null, {
+        status: 416,
+        headers: {
+          'Content-Range': `bytes */${head.size}`,
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      })
+    }
+  }
+  const object = range
+    ? await c.env.FILES.get(attachment.objectKey, { range: { offset: range.start, length: range.end - range.start + 1 } })
+    : await c.env.FILES.get(attachment.objectKey)
+  if (!object) throw ApiError.notFound('File not found')
+  const headers = new Headers({
+    'Content-Type': safeInline ? attachment.mime : 'application/octet-stream',
+    'Content-Disposition': `${safeInline ? 'inline' : 'attachment'}; filename="${encodeURIComponent(cleanFilename)}"`,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'private, max-age=300',
+    'Accept-Ranges': 'bytes',
+    'ETag': object.httpEtag,
+    'Content-Length': String(range ? range.end - range.start + 1 : object.size),
   })
+  if (safeInline && attachment.mime === 'application/pdf') headers.set('Content-Security-Policy', 'sandbox')
+  if (range) headers.set('Content-Range', `bytes ${range.start}-${range.end}/${object.size}`)
+  return new Response(object.body, { status: range ? 206 : 200, headers })
 })
 
 projectRoutes.delete('/files/:id', async (c) => {

@@ -144,6 +144,41 @@ describe('project attachments', () => {
     expect(served.headers.get('Content-Disposition')).toMatch(/^attachment;/)
     expect(served.headers.get('X-Content-Type-Options')).toBe('nosniff')
   })
+  it('serves cache headers, byte ranges and a sandboxed PDF response', async () => {
+    const board = await makeBoard()
+    const form = new FormData()
+    form.append('file', new File([PNG], 'pic.png', { type: 'image/png' }))
+    const upload = await app.fetch(new Request(`http://localhost/api/project/boards/${board.id}/files`, {
+      method: 'POST', headers: { Cookie: `${LEGACY_SESSION_COOKIE}=${token}`, [CLIENT_HEADER]: '1' }, body: form,
+    }), env)
+    const file = ((await upload.json()) as { file: ProjectAttachment }).file
+    const full = await req('GET', `/files/${file.id}`)
+    expect(full.headers.get('Cache-Control')).toBe('private, max-age=300')
+    expect(full.headers.get('Accept-Ranges')).toBe('bytes')
+    expect(full.headers.get('ETag')).toMatch(/^".+"$/)
+    expect(full.headers.get('Content-Length')).toBe(String(PNG.byteLength))
+    const partial = await app.fetch(new Request(`http://localhost/api/project/files/${file.id}`, {
+      headers: { Cookie: `${LEGACY_SESSION_COOKIE}=${token}`, Range: 'bytes=0-3' },
+    }), env)
+    expect(partial.status).toBe(206)
+    expect(partial.headers.get('Content-Range')).toBe(`bytes 0-3/${PNG.byteLength}`)
+    expect(new Uint8Array(await partial.arrayBuffer())).toEqual(PNG.slice(0, 4))
+    const invalid = await app.fetch(new Request(`http://localhost/api/project/files/${file.id}`, {
+      headers: { Cookie: `${LEGACY_SESSION_COOKIE}=${token}`, Range: 'bytes=999-' },
+    }), env)
+    expect(invalid.status).toBe(416)
+    expect(invalid.headers.get('Content-Range')).toBe(`bytes */${PNG.byteLength}`)
+    const pdfForm = new FormData()
+    pdfForm.append('file', new File(['%PDF-1.4\n'], 'doc.pdf', { type: 'application/pdf' }))
+    const pdfUpload = await app.fetch(new Request(`http://localhost/api/project/boards/${board.id}/files`, {
+      method: 'POST', headers: { Cookie: `${LEGACY_SESSION_COOKIE}=${token}`, [CLIENT_HEADER]: '1' }, body: pdfForm,
+    }), env)
+    const pdf = ((await pdfUpload.json()) as { file: ProjectAttachment }).file
+    const servedPdf = await req('GET', `/files/${pdf.id}`)
+    expect(servedPdf.headers.get('Content-Type')).toBe('application/pdf')
+    expect(servedPdf.headers.get('Content-Security-Policy')).toBe('sandbox')
+  })
+
   it('maps mime to category', () => {
     expect(attachmentCategory('image/png')).toBe('images')
     expect(attachmentCategory('application/pdf')).toBe('pdf')

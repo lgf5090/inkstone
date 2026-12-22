@@ -55,7 +55,7 @@ export function IntegrationsDialog({ boardId, onClose }: IntegrationsDialogProps
   const [secret, setSecret] = useState<SecretPanel>(null)
   const [tokenName, setTokenName] = useState('')
   const [tokenScope, setTokenScope] = useState<'read' | 'write'>('read')
-  const [tokenBoardId, setTokenBoardId] = useState('')
+  const [tokenBoardId, setTokenBoardId] = useState(boardId)
   const [webhookUrl, setWebhookUrl] = useState('')
   const [webhookEvent, setWebhookEvent] = useState<'*' | ProjectWebhookEvent>('*')
   const [busy, setBusy] = useState(false)
