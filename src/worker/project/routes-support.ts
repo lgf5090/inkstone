@@ -1,4 +1,4 @@
-/** 项目路由的令牌权限、审计、权限校验与导出辅助。 */
+/** Shared token permission, audit, authorization and export helpers for project routes. */
 import { type Context } from 'hono'
 import type { ProjectRole } from '@shared/project/model'
 import type { AppBindings } from '../env'

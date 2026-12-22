@@ -1,4 +1,4 @@
-/** 项目看板基础路由注册。 */
+/** Registers base project board routes. */
 import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
 import { PROJECT_LIMITS } from '@shared/project/limits'
@@ -32,7 +32,6 @@ import { projectCardForRole, projectPropertiesForRole } from './visibility'
 import { defaultWorkloadRange, readProjectWorkload } from './workload'
 import { commitProjectRequestVersions, prepareProjectRequestVersions, projectExportFilename, store } from './routes-support'
 
-/** 项目看板基础路由注册。 */
 export function registerProjectBoardRoutes(projectRoutes: Hono<AppBindings>): void {
 projectRoutes.get('/boards', async (c) => {
   return c.json({ boards: await store(c).boards() })

@@ -1,4 +1,4 @@
-/** 项目卡片详情、视图、内容与版本路由注册。 */
+/** Registers project card detail, view, content and version routes. */
 import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
 import { isProjectId } from '@shared/project/limits'
@@ -23,7 +23,6 @@ import { syncProjectCalendarLinksForCard } from './project-calendar'
 import { syncProjectExternalLinksForCard } from './integrations'
 import { commitProjectRequestVersions, prepareProjectRequestVersions } from './routes-support'
 
-/** 项目卡片详情、视图、内容与版本路由注册。 */
 export function registerProjectCardDetailRoutes(projectRoutes: Hono<AppBindings>): void {
 projectRoutes.get('/cards/:id', async (c) => {
   const { card } = await requireCard(c, c.req.param('id'), 'viewer')

@@ -124,11 +124,10 @@ export default defineConfig({
         branches: 69,
       },
     },
-    // hookTimeout keeps its 10 s default because the suite never came near it. Measured over the
-    // three full-suite runs behind the number above (5,279 to 5,441 tests, the last under 24 extra
-    // CPU hogs): no hook timed out, and everything a file spends outside its tests — imports, hooks,
-    // teardown — peaked at 254 ms and 169 ms at p99. Forty times of headroom; a wider clock would
-    // only delay the report of a hook that genuinely stalls, which is worth a red run by itself.
+    // Hooks get the same 30 s budget as tests. The first `initI18n()` in a jsdom worker loads and
+    // transforms every locale chunk; under a full parallel run that shared step can exceed the
+    // 10 s default even though no individual test is near its own timeout.
+    hookTimeout: 30_000,
     projects: [
       {
         extends: true,
