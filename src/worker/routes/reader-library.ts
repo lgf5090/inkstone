@@ -522,14 +522,15 @@ readerLibraryRoutes.put('/books/:id/blob', async (c) => {
   }
 })
 
+/** A single `bytes=` range, or null for an absent or unsatisfiable one (the caller answers 416). */
 function parseByteRange(value: string | null, size: number): { offset: number; length: number } | null {
   if (!value) return null
   const match = /^bytes=(\d+)-(\d*)$/.exec(value.trim())
-  if (!match) return undefined as unknown as null
+  if (!match) return null
   const offset = Number(match[1])
   const end = match[2] ? Number(match[2]) : size - 1
-  if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(end) || offset < 0 || end < offset || offset >= size) return undefined as unknown as null
-  return { offset, length: end - offset + 1 }
+  if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(end) || offset < 0 || end < offset || offset >= size) return null
+  return { offset, length: Math.min(end, size - 1) - offset + 1 }
 }
 
 /** The bytes back, with a length a download can measure itself against. */
@@ -540,15 +541,19 @@ readerLibraryRoutes.get('/books/:id/blob', async (c) => {
   if (!row) throw ApiError.notFound('Unknown book')
   const r2 = c.env.FILES
   if (!r2) throw ApiError.notFound('R2 storage is not configured')
-  const object = await r2.get(row.r2_key)
-  if (!object) throw ApiError.notFound('The file is not in storage')
-  const etag = object.etag
+  const key = row.r2_key
+  // `head` answers size and etag without reading the object: a range request used to read the whole
+  // file once just to learn its length, then read the slice again.
+  const head = await r2.head(key)
+  if (!head) throw ApiError.notFound('The file is not in storage')
+  const etag = head.etag
   if (etag && c.req.header('if-none-match') === etag) return new Response(null, { status: 304, headers: { ETag: etag } })
-  const range = parseByteRange(c.req.header('range') ?? null, object.size)
-  if (range === undefined as unknown as null) {
-    return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${object.size}` } })
+  const rangeHeader = c.req.header('range') ?? null
+  const range = parseByteRange(rangeHeader, head.size)
+  if (rangeHeader && !range) {
+    return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${head.size}` } })
   }
-  const body = range ? await r2.get(row.r2_key, { range }) : object
+  const body = await r2.get(key, range ? { range } : undefined)
   if (!body) throw ApiError.notFound('The file is not in storage')
   const format = row.format as BookFormat
   return new Response(body.body, {
@@ -556,7 +561,7 @@ readerLibraryRoutes.get('/books/:id/blob', async (c) => {
     headers: {
       'Content-Type': CONTENT_TYPES[format] ?? 'application/octet-stream',
       'Content-Length': String(body.size),
-      ...(range ? { 'Content-Range': `bytes ${range.offset}-${range.offset + range.length - 1}/${object.size}` } : {}),
+      ...(range ? { 'Content-Range': `bytes ${range.offset}-${range.offset + range.length - 1}/${head.size}` } : {}),
       'Accept-Ranges': 'bytes',
       ...(etag ? { ETag: etag } : {}),
       'Content-Disposition': contentDisposition(downloadFilename(row.filename ?? '', id, EXTENSIONS[format])),

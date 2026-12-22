@@ -36,7 +36,18 @@ const buckets = new Map<string, Uint8Array>()
 // Real R2 keeps the content type a put declared and hands it back on get, so the double has to or a
 // route that reads it looks like a route that does not.
 const types = new Map<string, string>()
+const r2Calls = { get: 0, head: 0 }
 const r2 = {
+  async head(key: string) {
+    r2Calls.head += 1
+    const stored = buckets.get(key)
+    if (!stored) return null
+    return {
+      size: stored.byteLength,
+      etag: '"reader-object"',
+      httpMetadata: types.has(key) ? { contentType: types.get(key) } : undefined,
+    }
+  },
   async put(key: string, value: unknown, options?: { httpMetadata?: { contentType?: string } }) {
     const bytes = value instanceof ReadableStream
       ? new Uint8Array(await new Response(value).arrayBuffer())
@@ -46,6 +57,7 @@ const r2 = {
     return { key }
   },
   async get(key: string, options?: { range?: { offset: number; length: number } }): Promise<FakeObject | null> {
+    r2Calls.get += 1
     const stored = buckets.get(key)
     if (!stored) return null
     const bytes = options?.range ? stored.subarray(options.range.offset, options.range.offset + options.range.length) : stored
@@ -122,6 +134,8 @@ beforeEach(async () => {
   for (const statement of SCHEMA_STATEMENTS) sqlite.exec(statement)
   db = makeD1(sqlite)
   buckets.clear()
+  r2Calls.get = 0
+  r2Calls.head = 0
   mocks.userId = ALICE
 })
 
@@ -374,15 +388,21 @@ describe('the book bytes', () => {
   it('supports byte ranges and conditional downloads', async () => {
     await send('PUT', '/library', { library: library() })
     await send('PUT', '/books/book-1/blob', undefined, BOOK_BYTES)
+    r2Calls.get = 0
+    r2Calls.head = 0
     const ranged = await app.request('/api/reader/books/book-1/blob', { headers: { Range: 'bytes=1-3' } }, env())
     expect(ranged.status).toBe(206)
     expect(ranged.headers.get('content-range')).toBe('bytes 1-3/7')
     expect(new Uint8Array(await ranged.arrayBuffer())).toEqual(BOOK_BYTES.subarray(1, 4))
+    // Metadata comes from one head; the body from one ranged get — the whole object is never read.
+    expect(r2Calls).toEqual({ head: 1, get: 1 })
     const etag = ranged.headers.get('etag')!
     const cached = await app.request('/api/reader/books/book-1/blob', { headers: { 'If-None-Match': etag } }, env())
     expect(cached.status).toBe(304)
+    r2Calls.get = 0
     const invalid = await app.request('/api/reader/books/book-1/blob', { headers: { Range: 'bytes=99-100' } }, env())
     expect(invalid.status).toBe(416)
+    expect(r2Calls.get).toBe(0)
   })
 
   it('streams a declared upload into R2 without buffering it in the route', async () => {
