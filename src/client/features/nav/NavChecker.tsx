@@ -1,190 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  AlertTriangle,
-  CheckCircle2,
-  ExternalLink,
-  MinusCircle,
-  Pencil,
-  RefreshCw,
-  Square,
-  Trash2,
-  XCircle,
-} from 'lucide-react'
-import {
-  initialFor,
-  isHttpUrl,
-  normalizeLinkUrl,
-  NAV_ICON_PATH_PREFIX,
-  type NavCheckError,
-  type NavCheckLevel,
-  type NavCheckResult,
-  type NavBatchResult,
-  type NavLink,
-} from '@shared/nav/model'
-import { cn } from '../../lib/cn'
+import { Pencil, RefreshCw, Square, Trash2 } from 'lucide-react'
+import { isHttpUrl, type NavBatchResult, type NavLink } from '@shared/nav/model'
 import { t } from '../../lib/i18n'
 import { relativeTime } from '../../lib/time'
 import { ApiError } from '../../lib/api'
 import { useUi } from '../../store/ui'
-import { Checkbox, Segmented, Select } from '../../components/form'
+import { Segmented, Select } from '../../components/form'
 import { Modal, confirm, prompt } from '../../components/overlay'
-import { Button, IconButton, Spinner } from '../../components/primitives'
-import { categoryDisplayName, categoryOptions, navApi } from './api'
+import { Button } from '../../components/primitives'
+import { categoryOptions, navApi } from './api'
 import { navErrorToast } from './errors'
-import { NavIcon } from './nav-icons'
 import { useNavStore } from './nav-store'
 import { CACHE_TTL_MS, normalizedLinkUrl, readCache, writeCache, type CheckRow } from './checker-cache'
+import { NavCheckerProgress, NavCheckerResults } from './nav-checker-results'
+import { CHECK_BATCH, CHECK_CONCURRENCY, CHECK_RENDER_PAGE, LIVE_STATE_LIMIT, MODAL_WIDTH, PUBLISH_INTERVAL_MS, CACHE_INTERVAL_MS, SCAN_DEADLINE_MS, RATE_LIMIT_RETRY_MS, RATE_LIMIT_RETRIES, toRow, useIsDesktop } from './nav-checker-support'
+import type { BatchReport, CheckFilter, CheckPhase } from './nav-checker-types'
 
-/** The reference implementation scans eight links per request and keeps three requests in flight. */
-const CHECK_BATCH = 8
-const CHECK_CONCURRENCY = 3
-const CHECK_RENDER_PAGE = 200
-const LIVE_STATE_LIMIT = 400
-const PUBLISH_INTERVAL_MS = 250
-const CACHE_INTERVAL_MS = 2000
-const SCAN_DEADLINE_MS = 10 * 60_000
-const MODAL_WIDTH = 960
-/** A 429 is a window, not a verdict: wait it out rather than cancel a long scan. */
-const RATE_LIMIT_RETRY_MS = 20_000
-const RATE_LIMIT_RETRIES = 3
-const DESKTOP_QUERY = '(min-width: 768px)'
-
-type CheckPhase = 'idle' | 'scanning' | 'done' | 'cancelled'
-type CheckFilter = 'all' | 'broken' | 'warning' | 'ok' | 'skipped'
-
-interface BatchReport {
-  action: 'delete' | 'move' | 'rewrite'
-  ids: string[]
-  titles: Record<string, string>
-  result: NavBatchResult
-}
-
-/** One tree or the other, never both: the table and the list used to mount the same rows twice. */
-function useIsDesktop(): boolean {
-  const [desktop, setDesktop] = useState(() => (typeof window === 'undefined' ? true : window.matchMedia(DESKTOP_QUERY).matches))
-  useEffect(() => {
-    const media = window.matchMedia(DESKTOP_QUERY)
-    const onChange = (): void => setDesktop(media.matches)
-    media.addEventListener('change', onChange)
-    return () => media.removeEventListener('change', onChange)
-  }, [])
-  return desktop
-}
-
-function toRow(result: NavCheckResult, checkedAt: number, sourceUrl: string): CheckRow {
-  const row: CheckRow = {
-    url: normalizeLinkUrl(sourceUrl) ?? sourceUrl,
-    status: result.status,
-    ok: result.ok,
-    level: result.level,
-    durationMs: result.durationMs,
-    checkedAt,
-  }
-  if (result.errorCode) row.errorCode = result.errorCode
-  if (result.finalUrl) row.finalUrl = result.finalUrl
-  return row
-}
-
-function levelLabel(level: NavCheckLevel): string {
-  if (level === 'ok') return t('nav.checker.ok')
-  if (level === 'warning') return t('nav.checker.warning')
-  if (level === 'broken') return t('nav.checker.broken')
-  return t('nav.checker.skipped')
-}
-
-function errorLabel(code: NavCheckError): string {
-  if (code === 'timeout') return t('nav.checker.error.timeout')
-  if (code === 'network') return t('nav.checker.error.network')
-  if (code === 'dns_unavailable') return t('nav.checker.error.dns_unavailable')
-  if (code === 'blocked_target') return t('nav.checker.error.blocked_target')
-  if (code === 'invalid_url') return t('nav.checker.error.invalid_url')
-  if (code === 'too_many_redirects') return t('nav.checker.error.too_many_redirects')
-  return t('nav.checker.error.http_error')
-}
-
-const LEVEL_TONE: Record<NavCheckLevel, string> = {
-  ok: 'text-[var(--success)]',
-  warning: 'text-[var(--warning)]',
-  broken: 'text-[var(--danger)]',
-  skipped: 'text-[var(--text-tertiary)]',
-}
-
-function LevelIcon({ level }: { level: NavCheckLevel }) {
-  if (level === 'ok') return <CheckCircle2 size={12} aria-hidden="true" />
-  if (level === 'warning') return <AlertTriangle size={12} aria-hidden="true" />
-  if (level === 'broken') return <XCircle size={12} aria-hidden="true" />
-  return <MinusCircle size={12} aria-hidden="true" />
-}
-
-function LinkGlyph({ link }: { link: NavLink }) {
-  const icon = link.icon?.trim()
-  // A bookmark's icon URL is reader-typed and rots; the card grid already answers that with the
-  // initial, and this row was painting the browser's torn-image glyph instead. Same rule, same fallback.
-  const [failedIcon, setFailedIcon] = useState<string | null>(null)
-  if (icon && (isHttpUrl(icon) || icon.startsWith(NAV_ICON_PATH_PREFIX)) && failedIcon !== icon) {
-    return (
-      <img
-        src={icon}
-        alt=""
-        width={16}
-        height={16}
-        loading="lazy"
-        decoding="async"
-        referrerPolicy="no-referrer"
-        className="size-4 shrink-0 rounded-[var(--r-xs)] object-contain"
-        onError={() => setFailedIcon(icon)}
-      />
-    )
-  }
-  if (icon) return <NavIcon name={icon} size={14} className="shrink-0 text-[var(--text-tertiary)]" />
-  return (
-    <span
-      aria-hidden="true"
-      className="flex size-4 shrink-0 items-center justify-center rounded-[var(--r-xs)] bg-[var(--bg-raised)] text-[length:var(--text-10)] font-semibold text-[var(--text-tertiary)]"
-    >
-      {initialFor(link.title, link.url)}
-    </span>
-  )
-}
-
-function StatusCell({ row, checking }: { row?: CheckRow; checking: boolean }) {
-  if (checking) {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
-        <Spinner size={11} />
-        {t('nav.checker.checking')}
-      </span>
-    )
-  }
-  if (!row) {
-    return (
-      <span className="text-[length:var(--text-12)] text-[var(--text-quaternary)]" aria-hidden="true">
-        —
-      </span>
-    )
-  }
-  return (
-    <span className="flex flex-wrap items-center gap-1.5">
-      <span className={cn('inline-flex items-center gap-1 text-[length:var(--text-11-5)] font-medium', LEVEL_TONE[row.level])}>
-        <LevelIcon level={row.level} />
-        {levelLabel(row.level)}
-      </span>
-      {row.status !== null && (
-        <span className="text-[length:var(--text-10-5)] tabular text-[var(--text-quaternary)]">{row.status}</span>
-      )}
-      <span className="text-[length:var(--text-10-5)] tabular text-[var(--text-quaternary)]">
-        {Math.round(row.durationMs)} {t('nav.checker.ms')}
-      </span>
-    </span>
-  )
-}
-
-/**
- * The link checker: every bookmark scanned in small batches, filtered and selectively acted on.
- *
- * The panel only holds what the reader is looking at — results live in a per-user cache keyed by link
- * id, so a refresh within a day brings the last verdicts back without touching the network.
- */
 export function LinkCheckerModal({ open, onClose, onEditLink }: {
   open: boolean
   onClose: () => void
@@ -687,56 +518,6 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     }
   }
 
-  function rowActions(link: NavLink) {
-    const scanning = phase === 'scanning'
-    return (
-      <div className="flex shrink-0 items-center justify-end gap-0.5">
-        <IconButton
-          label={`${t('nav.retry')} ${link.title}`}
-          size="sm"
-          disabled={scanning || checking.has(link.id)}
-          onClick={() => void recheck(link)}
-        >
-          <RefreshCw size={12} />
-        </IconButton>
-        <IconButton label={`${t('nav.edit')} ${link.title}`} size="sm" onClick={() => onEditLink(link)}>
-          <Pencil size={12} />
-        </IconButton>
-        <a
-          href={link.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`${t('nav.open')} ${link.title}`}
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--r-md)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-        >
-          <ExternalLink size={12} />
-        </a>
-        <IconButton
-          label={`${t('nav.delete')} ${link.title}`}
-          size="sm"
-          className="text-[var(--danger)]"
-          onClick={() => void removeLink(link)}
-        >
-          <Trash2 size={12} />
-        </IconButton>
-      </div>
-    )
-  }
-
-  function rowDetails(link: NavLink) {
-    const row = results[link.id]
-    return (
-      <>
-        {row?.errorCode && (
-          <p className="text-[length:var(--text-10-5)] text-[var(--danger)]">{errorLabel(row.errorCode)}</p>
-        )}
-        {row?.finalUrl && row.finalUrl !== link.url && (
-          <p className="break-all text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{row.finalUrl}</p>
-        )}
-      </>
-    )
-  }
-
   if (!open) return null
 
   return (
@@ -845,36 +626,7 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
             )}
           </div>
 
-          {(phase === 'scanning' || phase === 'cancelled') && progress.total > 0 && (
-            <div>
-              <div
-                role="progressbar"
-                aria-label={t('nav.checker.progress')}
-                aria-valuemin={0}
-                aria-valuemax={progress.total}
-                aria-valuenow={progress.checked}
-                aria-valuetext={t('nav.checker.checked', { checked: progress.checked, total: progress.total })}
-                className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-inset)]"
-              >
-                <div
-                  className="h-full bg-[var(--accent)] transition-[width] duration-[var(--dur-base)]"
-                  style={{ width: `${percent}%` }}
-                />
-              </div>
-              {/* A scan runs for minutes behind a modal; without a live region a reader gets no progress
-                  at all until the one line that happens to be marked as a status arrives. */}
-              <p
-                role="status"
-                aria-live="polite"
-                aria-atomic="true"
-                className="mt-1 text-[length:var(--text-10-5)] tabular text-[var(--text-tertiary)]"
-              >
-                {t('nav.checker.checked', { checked: progress.checked, total: progress.total })} · {percent}%
-                {phase === 'cancelled' && ` · ${t('nav.checker.cancelled', { checked: progress.checked, total: progress.total })}`}
-              </p>
-            </div>
-          )}
-
+          <NavCheckerProgress phase={phase} progress={progress} percent={percent} />
           <div className="flex flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-2">
             <Button size="sm" variant="ghost" onClick={selectVisible}>
               {t('nav.checker.select_current')}
@@ -938,148 +690,27 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
             )}
           </div>
 
-          {batchReport && (
-            <section aria-live="polite" className="mb-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[length:var(--text-12)]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-semibold text-[var(--text-primary)]">{t('nav.checker.batch_result')}</h3>
-                <span className="text-[var(--text-tertiary)]">{t('nav.checker.batch_updated', { count: successfulBatchIds.length })} · {t('nav.checker.batch_failed', { count: batchFailures.length })}</span>
-              </div>
-              {batchFailures.length > 0 && (
-                <ul className="mt-2 space-y-1 text-[var(--danger)]">
-                  {batchFailures.map((failure) => (
-                    <li key={failure.id}>{batchReport.titles[failure.id]}: {failure.error === 'invalid_url' ? t('nav.checker.error.invalid_url') : t('nav.error.not_found')}</li>
-                  ))}
-                </ul>
-              )}
-              {successfulBatchIds.length > 0 && (
-                <details className="mt-2 text-[var(--text-secondary)]">
-                  <summary className="cursor-pointer">{t('nav.checker.batch_updated', { count: successfulBatchIds.length })}</summary>
-                  <ul className="mt-1 space-y-1">
-                    {successfulBatchIds.map((id) => (
-                      <li key={id} className="min-w-0 truncate">{batchReport.titles[id]}{rewrittenUrls.has(id) ? `: ${rewrittenUrls.get(id)}` : ''}</li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </section>
-          )}
-
-          {visibleLinks.length === 0 ? (
-            <p className="py-8 text-center text-[length:var(--text-12)] text-[var(--text-quaternary)]">
-              {t('nav.empty_search.title')}
-            </p>
-          ) : (
-            <>
-              {hasMoreRows && (
-                <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">
-                  {t('nav.checker.showing', { shown: renderedLinks.length, total: visibleLinks.length })}
-                </p>
-              )}
-              {isDesktop ? (
-                <div>
-                <table className="w-full table-fixed border-collapse text-left">
-                  <caption className="sr-only">{t('nav.checker.title')}</caption>
-                  <thead>
-                    <tr className="border-b border-[var(--border-subtle)] text-[length:var(--text-10-5)] uppercase tracking-wide text-[var(--text-quaternary)]">
-                      <th scope="col" className="w-8 pb-2">
-                        <span className="sr-only">{t('nav.checker.select_current')}</span>
-                      </th>
-                      <th scope="col" className="pb-2">{t('nav.link.title')}</th>
-                      <th scope="col" className="w-[var(--nav-checker-title-width)] pb-2">{t('nav.checker.title')}</th>
-                      <th scope="col" className="w-[var(--nav-checker-status-width)] pb-2 text-right">
-                        <span className="sr-only">{t('nav.more')}</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {renderedLinks.map((link) => (
-                      <tr key={link.id} className="border-b border-[var(--border-subtle)] last:border-b-0">
-                        <td className="py-2 pr-1 align-top">
-                          <Checkbox
-                            checked={selected.has(link.id)}
-                            onChange={(next) => toggleSelected(link.id, next)}
-                            ariaLabel={`${t('nav.checker.select_current')} ${link.title}`}
-                          />
-                        </td>
-                        <td className="min-w-0 py-2 pr-3 align-top">
-                          <div className="flex min-w-0 items-start gap-1.5">
-                            <span className="mt-0.5"><LinkGlyph link={link} /></span>
-                            <div className="min-w-0 flex-1">
-                              <span className="block truncate text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">
-                                {link.title}
-                              </span>
-                              <a
-                                href={link.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="block break-all text-[length:var(--text-10-5)] text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]"
-                              >
-                                {link.url}
-                              </a>
-                              <span className="block truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
-                                {categoryNames.get(link.categoryId) ? categoryDisplayName(categoryNames.get(link.categoryId)!) : t('nav.uncategorized')}
-                              </span>
-                              {rowDetails(link)}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-2 pr-2 align-top">
-                          <StatusCell row={results[link.id]} checking={checking.has(link.id)} />
-                        </td>
-                        <td className="py-2 align-top">{rowActions(link)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                </div>
-              ) : (
-                <ul className="flex flex-col gap-2">
-                {renderedLinks.map((link) => (
-                  <li
-                    key={link.id}
-                    className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"
-                  >
-                    <div className="flex items-start gap-2">
-                      <Checkbox
-                        checked={selected.has(link.id)}
-                        onChange={(next) => toggleSelected(link.id, next)}
-                        ariaLabel={`${t('nav.checker.select_current')} ${link.title}`}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex min-w-0 items-start gap-1.5">
-                          <span className="mt-0.5"><LinkGlyph link={link} /></span>
-                          <span className="min-w-0 flex-1 truncate text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">
-                            {link.title}
-                          </span>
-                        </div>
-                        <a
-                          href={link.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-0.5 block break-all text-[length:var(--text-10-5)] text-[var(--text-tertiary)]"
-                        >
-                          {link.url}
-                        </a>
-                        <div className="mt-1">
-                          <StatusCell row={results[link.id]} checking={checking.has(link.id)} />
-                        </div>
-                        {rowDetails(link)}
-                        <div className="mt-1.5 flex justify-end">{rowActions(link)}</div>
-                      </div>
-                    </div>
-                  </li>
-                ))}
-                </ul>
-              )}
-              {hasMoreRows && (
-                <div className="mt-2 flex justify-center">
-                  <Button size="sm" variant="secondary" onClick={() => setRenderPage({ key: filter, limit: renderLimit + CHECK_RENDER_PAGE })}>
-                    {t('nav.load_more', { shown: renderedLinks.length, total: visibleLinks.length })}
-                  </Button>
-                </div>
-              )}
-            </>
-          )}
+          <NavCheckerResults
+            phase={phase}
+            batchReport={batchReport}
+            batchFailures={batchFailures}
+            successfulBatchIds={successfulBatchIds}
+            rewrittenUrls={rewrittenUrls}
+            visibleLinks={visibleLinks}
+            renderedLinks={renderedLinks}
+            hasMoreRows={hasMoreRows}
+            isDesktop={isDesktop}
+            filter={filter}
+            selected={selected}
+            results={results}
+            checking={checking}
+            categoryNames={categoryNames}
+            onToggleSelected={toggleSelected}
+            onLoadMore={() => setRenderPage({ key: filter, limit: renderLimit + CHECK_RENDER_PAGE })}
+            onRecheck={(link) => void recheck(link)}
+            onRemove={(link) => void removeLink(link)}
+            onEdit={onEditLink}
+          />
         </>
       )}
     </Modal>
