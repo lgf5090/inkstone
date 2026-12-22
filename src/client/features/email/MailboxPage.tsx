@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { EmailAccount, EmailSummary, EmailTag } from '@shared/email/model'
-import { EMAIL_MATCH_MAX_MESSAGES, normalizeEmailInbox } from '@shared/email/model'
-import type { EmailContact } from '@shared/email/contacts'
+import type { EmailAccount } from '@shared/email/model'
+import { normalizeEmailInbox } from '@shared/email/model'
 import { MAX_EMAIL_CONTEXT_SNIPPET, type EmailAssistantContext } from '@shared/email/assistant-context'
 import { parseEmailSearchQuery } from '@shared/email/search'
-import { confirm, prompt } from '../../components/overlay'
+import { confirm } from '../../components/overlay'
 import { t } from '../../lib/i18n'
 import { navigateToAddress, navigateToPath, usePathname } from '../../lib/app-history'
 import { useBreakpoint } from '../../lib/hooks'
@@ -13,9 +12,7 @@ import { useAssistant } from '../chat/assistant-store'
 import { useAssistantToolRefresh } from '../chat/tool-refresh'
 import type { EmailAddress } from './email-address'
 import { emailFolderPath } from './email-address'
-import { attachEmailTagToMessage, reportEmailFailure } from './email-org'
 import { useEmailShortcuts } from './email-shortcuts'
-import { messageSubject } from './format'
 import { useEmailStore } from './store'
 import { useEmailMoveActions } from './useEmailMoveActions'
 import { useEmailNavigation } from './useEmailNavigation'
@@ -26,7 +23,6 @@ import { MailboxLayout } from './MailboxLayout'
 import { MailboxContactBanner } from './MailboxContactBanner'
 import { FolderSidebar } from './FolderSidebar'
 import { EmailAccountSwitcher } from './EmailAccountSwitcher'
-import { EmailContactsTab, EmailFavoritesTab, EmailGroupsTab } from './EmailContactSidebar'
 import { EmailAccountCard } from './AccountCard'
 import { MessageBatchBar } from './MessageBatchBar'
 import { MessageList } from './MessageList'
@@ -236,7 +232,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     activeContactId,
   })
 
-  const { moveTo, archive, moveWithUndo, runBatch } = useEmailMoveActions(account.id, folderId)
+  const { moveTo, archive, moveWithUndo, runBatch } = useEmailMoveActions(account.id)
 
   const {
     removeSummary, retry, snooze, removeFolder, openTrash, closeTrash, selectFolder, openContact,
@@ -246,7 +242,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   } = useMailboxMessageActions({
     accountId: account.id,
     folderId,
-    returnFolderId: address.kind === 'mailbox' ? address.returnFolderId : null,
+    returnFolderId: (address.kind === 'mailbox' ? address.returnFolderId : null) ?? null,
     panel,
     searchMode,
     query,

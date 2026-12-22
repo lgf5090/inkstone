@@ -13,7 +13,7 @@ export interface EmailMoveActions {
   runBatch: (action: EmailBatchAction, folderIdTo?: string) => Promise<boolean>
 }
 
-export function useEmailMoveActions(accountId: string, folderId: string | null): EmailMoveActions {
+export function useEmailMoveActions(accountId: string): EmailMoveActions {
   const selectedIds = useEmailStore((state) => state.selectedIds)
   const batchEmails = useEmailStore((state) => state.batchEmails)
   const batchEmailsWithUndo = useEmailStore((state) => state.batchEmailsWithUndo)

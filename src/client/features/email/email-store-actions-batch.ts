@@ -104,7 +104,7 @@ export function createEmailBatchActions(set: EmailStoreSet, get: EmailStoreGet):
         messages: patchSummaries(state.messages, targetSet, { important }),
         trash: patchSummaries(state.trash, targetSet, { important }),
         thread: patchSummaries(state.thread, targetSet, { important }),
-        selectedMessage: state.selectedId && targetSet.has(state.selectedId)
+        selectedMessage: state.selectedMessage && state.selectedId && targetSet.has(state.selectedId)
           ? { ...state.selectedMessage, important }
           : state.selectedMessage,
       })
@@ -155,7 +155,7 @@ export function createEmailBatchActions(set: EmailStoreSet, get: EmailStoreGet):
         messages: patchSummaries(state.messages, targetSet, { snoozedUntil: until }),
         trash: patchSummaries(state.trash, targetSet, { snoozedUntil: until }),
         thread: patchSummaries(state.thread, targetSet, { snoozedUntil: until }),
-        selectedMessage: state.selectedId && targetSet.has(state.selectedId)
+        selectedMessage: state.selectedMessage && state.selectedId && targetSet.has(state.selectedId)
           ? { ...state.selectedMessage, snoozedUntil: until }
           : state.selectedMessage,
       })

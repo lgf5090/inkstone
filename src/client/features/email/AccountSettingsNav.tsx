@@ -64,7 +64,7 @@ export function useAccountSettingsSearch(query: string): { searching: boolean, h
   const pinyinVersion = usePinyinVersion()
   const compiledQuery = useMemo(() => compileQuery(query), [query])
   const searching = query.trim().length > 0
-  const hits = useMemo(() => {
+  const hits = useMemo<{ section: EmailSettingsSection, titleKey: MessageKey }[]>(() => {
     if (!searching) return []
     const sections = EMAIL_SETTINGS_SECTIONS
       .filter((entry) => queryKeeps(compiledQuery, t(entry.labelKey)))

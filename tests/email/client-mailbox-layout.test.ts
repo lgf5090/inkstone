@@ -40,11 +40,17 @@ function layout(showPane: boolean, listPane: ReactNode = listContent(), pane: Re
     assistantDockOpen: false,
     assistantContext: {
       accountId: 'a1',
-      folder: 'inbox',
+      address: 'me@example.com',
+      folderId: 'inbox',
       messageId: null,
+      threadId: null,
       subject: null,
-      selectedCount: 0,
-    } as Parameters<typeof MailboxLayout>[0]['assistantContext'],
+      sender: null,
+      recipient: null,
+      date: null,
+      snippet: null,
+      threadCount: null,
+    },
     overlays: null,
   }
 }

@@ -31,7 +31,7 @@ export interface MailboxMessageActionsOptions {
   deleteMessage: (accountId: string, messageId: string, permanent?: boolean) => Promise<boolean>
   retrySend: (accountId: string, messageId: string) => Promise<boolean>
   snoozeMessage: (accountId: string, messageId: string, until: string) => Promise<boolean>
-  deleteFolder: (accountId: string, folderId: string) => Promise<boolean>
+  deleteFolder: (accountId: string, folderId: string) => Promise<unknown>
   createSearch: (accountId: string, name: string, query: string) => Promise<unknown>
   selectRange: (id: string) => void
   toggleSelected: (id: string) => void
