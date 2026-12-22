@@ -109,10 +109,17 @@ imgbedSettingsRoutes.put('/channels/:id', async (c) => {
   } | null
   try {
     const type = existing.type as ImgbedChannelType
-    validateChannelConfig(type, record(body?.config), record(body?.credentials), true)
+    const existingConfig = (() => {
+      try { return record(JSON.parse(existing.config)) } catch { return {} }
+    })()
+    const config = body?.config === undefined ? existingConfig : record(body.config)
+    const credentials = record(body?.credentials)
+    const name = body?.name === undefined ? existing.name : String(body.name).trim()
+    if (!name || name.length > 128) throw new ImgbedSettingsError('A channel name is required')
+    validateChannelConfig(type, config, credentials, true)
     const channel = await saveChannel(c.env, c.env.DB, {
-      id, type, name: String(body?.name ?? existing.name).trim(), config: record(body?.config),
-      credentials: Object.keys(record(body?.credentials)).length ? record(body?.credentials) : undefined,
+      id, type, name, config,
+      credentials: Object.keys(credentials).length ? credentials : undefined,
       clearCredentials: body?.clearCredentials === true,
       enabled: body?.enabled ?? existing.enabled === 1,
       quota: { enabled: body?.quota?.enabled ?? existing.quota_enabled === 1, limitGB: body?.quota?.limitGB ?? existing.quota_limit_gb, threshold: body?.quota?.threshold ?? existing.quota_threshold },
@@ -247,16 +254,17 @@ function record(value: unknown): Record<string, any> {
 
 function validateChannelConfig(type: ImgbedChannelType, config: Record<string, unknown>, credentials: Record<string, string | boolean>, partial = false): void {
   const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
-  const need = (value: unknown, label: string) => { if (!partial && !text(value)) throw new ImgbedSettingsError(`${label} is required`) }
-  if (type === 'telegram') { need(credentials.botToken, 'Bot token'); need(config.chatId, 'Chat id') }
+  const needConfig = (value: unknown, label: string) => { if (!text(value)) throw new ImgbedSettingsError(`${label} is required`) }
+  const needCredential = (value: unknown, label: string) => { if (!partial && !text(value)) throw new ImgbedSettingsError(`${label} is required`) }
+  if (type === 'telegram') { needCredential(credentials.botToken, 'Bot token'); needConfig(config.chatId, 'Chat id') }
   if (type === 's3') {
-    need(credentials.accessKeyId, 'Access key id'); need(credentials.secretAccessKey, 'Secret access key')
-    need(config.bucketName, 'Bucket name')
+    needCredential(credentials.accessKeyId, 'Access key id'); needCredential(credentials.secretAccessKey, 'Secret access key')
+    needConfig(config.bucketName, 'Bucket name')
   }
-  if (type === 'discord') { need(credentials.botToken, 'Bot token'); need(config.channelId, 'Channel id') }
-  if (type === 'huggingface') { need(credentials.token, 'Token'); need(config.repo, 'Repo') }
+  if (type === 'discord') { needCredential(credentials.botToken, 'Bot token'); needConfig(config.channelId, 'Channel id') }
+  if (type === 'huggingface') { needCredential(credentials.token, 'Token'); needConfig(config.repo, 'Repo') }
   if (type === 'webdav') {
-    need(config.baseUrl, 'Base URL'); need(credentials.username, 'Username'); need(credentials.password, 'Password')
+    needConfig(config.baseUrl, 'Base URL'); needCredential(credentials.username, 'Username'); needCredential(credentials.password, 'Password')
   }
   for (const [key, value] of Object.entries(config)) {
     if (key === 'headers') {
