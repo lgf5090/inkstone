@@ -1,4 +1,4 @@
-/** 外部云盘共享类型、路径与条目辅助。 */
+/** External drive shared types, path and entry helpers. */
 import { type CloudDriveEntry } from '@shared/clouddrive/model'
 import { ApiError } from '../lib/errors'
 import { readStreamTextWithinLimit } from '../lib/request'

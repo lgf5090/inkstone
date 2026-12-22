@@ -1,4 +1,4 @@
-/** 文件上传与连通性测试方法。 */
+/** File upload and connectivity test methods. */
 import { sha256 } from '@noble/hashes/sha2.js'
 import { DriverError, asBytes, type DriverUploadOptions } from './contract'
 import { cookieHeader, mergeResponseCookies, parseCookies } from './cookies'

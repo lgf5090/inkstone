@@ -1,4 +1,4 @@
-/** 各云盘驱动的配置字段定义。 */
+/** Configuration field definitions for each cloud drive driver. */
 import { field } from './clouddrive-driver-types'
 export const S3_FIELDS = [
   field('provider', 'select', 'config', {
