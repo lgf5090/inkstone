@@ -2,7 +2,7 @@
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react'
 import { Copy, Download, FileText, Image, Images, Link2, Maximize2, Pin, QrCode, ScanLine, Star, X } from 'lucide-react'
 import type { ImgbedFile } from '@shared/imgbed/model'
-import { imgbedChannelDisplayName, imgbedChannelLabel, type ImgbedTagColor } from '@shared/imgbed/model'
+import { absoluteImgbedUrl, fileBaseUrl, imgbedChannelDisplayName, imgbedChannelLabel, linkFor, type ImgbedTagColor } from '@shared/imgbed/model'
 import { Button, IconButton } from '../../../components/primitives'
 import { TooltipIconButton } from '../../../components/tooltip-icon-button'
 import { Input, Select } from '../../../components/form'
@@ -15,8 +15,9 @@ import { cn } from '../../../lib/cn'
 import { TagCapsule } from './tag-capsule'
 import { LINK_LABEL, accessLabel, fileUrl, formatBytes, libraryText } from './library-page-support'
 import type { LibraryFile } from './library-page-support'
-export function FileDetail({ file, onClose, onChanged, busyFlags, tagColors, onToggleFlag, onAccess, onShare, onAlbum, onCover, onGallery, onQr }: {
+export function FileDetail({ file, onClose, onChanged, busyFlags, tagColors, onToggleFlag, onAccess, onShare, onAlbum, onCover, onGallery, onQr, urlPrefix = '' }: {
   file: ImgbedFile | null
+  urlPrefix?: string
   onClose: () => void
   onChanged: (close?: boolean) => void
   busyFlags: Set<string>
@@ -54,6 +55,7 @@ export function FileDetail({ file, onClose, onChanged, busyFlags, tagColors, onT
   const libraryFile = file as LibraryFile
   const url = fileUrl(file)
   const adminUrl = fileUrl(file, true)
+  const publicCopyUrl = linkFor(file, 'originUrl', fileBaseUrl(urlPrefix, location.origin))
   const channelLabel = imgbedChannelLabel(file.channel)
   const channelDisplay = imgbedChannelDisplayName(file.channelName)
   const channelValue = channelDisplay === channelLabel ? channelDisplay : `${channelDisplay} (${channelLabel})`
@@ -206,7 +208,7 @@ export function FileDetail({ file, onClose, onChanged, busyFlags, tagColors, onT
             <Button size="sm" variant="secondary" icon={<Images size={12} />} disabled={busyFlags.has(`${file.id}:gallery`)} onClick={() => onGallery(file)}>{libraryText(libraryFile.galleryPublished ? 'gallery_remove' : 'gallery_publish')}</Button>
           </div>
           <div className="flex flex-wrap gap-1 pt-2">
-            <Button size="sm" variant="secondary" icon={<Copy size={12} />} onClick={() => void copy(`${location.origin}${url}`)}>{t('imgbed.upload.copy')}</Button>
+            <Button size="sm" variant="secondary" icon={<Copy size={12} />} onClick={() => void copy(publicCopyUrl)}>{t('imgbed.upload.copy')}</Button>
             <Button size="sm" variant="secondary" onClick={() => {
               if (moreLinks) { setMoreLinks(null); return }
               imgbedFileLinks(file.id).then(setMoreLinks).catch((reason: Error) => toast({ title: reason.message, tone: 'danger' }))
@@ -214,7 +216,7 @@ export function FileDetail({ file, onClose, onChanged, busyFlags, tagColors, onT
             <a href={`${adminUrl}&download=1`} className="inline-flex min-h-8 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11-5)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"><Download size={12} />{t('imgbed.library.download')}</a>
           </div>
           {moreLinks && <ul className="space-y-1 pt-1">{moreLinks.map((link) => {
-            const value = link.value.startsWith('/') ? `${location.origin}${link.value}` : link.value
+            const value = absoluteImgbedUrl(link.value, urlPrefix, location.origin)
             return <li key={link.kind} className="flex items-center gap-1"><span className="w-24 shrink-0 text-[var(--text-quaternary)]">{t(LINK_LABEL[link.kind] ?? 'imgbed.public.other')}</span><code className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-10-5)] text-[var(--text-secondary)]">{value}</code><IconButton label={t('imgbed.upload.copy')} onClick={() => void copy(value)}><Copy size={12} /></IconButton></li>
           })}</ul>}
         </dl>

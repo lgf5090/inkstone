@@ -55,7 +55,12 @@ imgbedSettingsRoutes.get('/config', async (c) => {
     getSettingsGroup(c.env.DB, 'upload'),
   ])
   const channels = (await listResolvedChannels(c.env, c.env.DB, false))
-    .map((channel) => ({ type: channel.type, name: channel.name, id: channel.id, fixed: channel.fixed }))
+    .map((channel) => {
+      const publicUrl = channel.config.directUrlEnabled === true
+        ? String(channel.config.publicUrl ?? channel.config.cdnDomain ?? '').trim().replace(/\/+$/, '')
+        : ''
+      return { type: channel.type, name: channel.name, id: channel.id, fixed: channel.fixed, ...(publicUrl ? { publicUrl } : {}) }
+    })
   return c.json({
     page,
     upload: { maxFileSizeMB: upload.maxFileSizeMB, chunkThresholdMB: upload.chunkThresholdMB, partSizeMB: upload.partSizeMB, allowedFileTypes: upload.allowedFileTypes, stripMetadata: upload.stripMetadata, watermark: upload.watermark, guestUpload: upload.guestUpload, loadBalance: upload.loadBalance },

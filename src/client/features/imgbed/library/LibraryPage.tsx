@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement, type Point
 
 import { ArrowLeft, Check, Copy, Download, ExternalLink, Eye, FileText, Folder, FolderInput, Image, Images, Link2, ListFilter, MoreHorizontal, PanelLeft, Pencil, Pin, QrCode, RefreshCw, Save, Search, Star, Tag, Trash2, X } from 'lucide-react'
 import type { ImgbedFile, ImgbedListResult } from '@shared/imgbed/model'
-import { formatImgbedLink, imgbedChannelDisplayName, type ImgbedTagColor } from '@shared/imgbed/model'
+import { imgbedChannelDisplayName, type ImgbedTagColor } from '@shared/imgbed/model'
 import type { AssistantPageContext } from '@shared/assistant'
 import { Button, IconButton } from '../../../components/primitives'
 import { TooltipIconButton } from '../../../components/tooltip-icon-button'
@@ -12,7 +12,7 @@ import { Drawer, Menu, Modal, confirm, prompt, useContextMenu, type MenuItem } f
 
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import { imgbedList, imgbedListAlbums, imgbedSidebar, imgbedTagColors, type ImgbedAlbum, type ImgbedSidebarResponse } from '../api'
+import { imgbedApi, imgbedList, imgbedListAlbums, imgbedSidebar, imgbedTagColors, type ImgbedAlbum, type ImgbedConfigResponse, type ImgbedSidebarResponse } from '../api'
 import { cn } from '../../../lib/cn'
 import { ImgbedSidebar, type ImgbedFilters } from './ImgbedSidebar'
 import { ShareDialog, type ShareTarget } from './ShareDialog'
@@ -62,6 +62,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
   const [sidebar, setSidebar] = useState<ImgbedSidebarResponse | null>(null)
   const [sidebarLoading, setSidebarLoading] = useState(true)
   const [sidebarError, setSidebarError] = useState('')
+  const [linkConfig, setLinkConfig] = useState<Pick<ImgbedConfigResponse['page'], 'urlPrefix'> & { channels: ImgbedConfigResponse['channels'] }>({ urlPrefix: '', channels: [] })
   const [tagColors, setTagColors] = useState<Record<string, ImgbedTagColor>>({})
   const [tagColorsOpen, setTagColorsOpen] = useState(false)
   const [sidebarHidden, setSidebarHidden] = useState(() => { try { return localStorage.getItem('inkstone.imgbed.sidebarHidden') === '1' } catch (error) { console.warn('[inkstone] Image bed sidebar preference is unreadable', error); return false } })
@@ -87,6 +88,13 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     last: { x: number; y: number } | null; frame: number
   } | null>(null)
   const toast = useUi((state) => state.toast)
+  useEffect(() => {
+    let active = true
+    imgbedApi<ImgbedConfigResponse>('/api/imgbed/config')
+      .then((config) => { if (active) setLinkConfig({ urlPrefix: config.page.urlPrefix, channels: config.channels }) })
+      .catch((error: unknown) => { console.warn('[inkstone] Image bed link configuration could not be loaded', error) })
+    return () => { active = false }
+  }, [])
   const globalScope = quick !== 'all' || Boolean(typeFilter) || Boolean(channelFilter) || Boolean(tagFilter)
     || sharedOnly || publishedFilter !== 'any' || untaggedOnly || duplicateOnly || Boolean(minSizeMB) || Boolean(albumFilter)
   const filters: ImgbedFilters = {
@@ -347,7 +355,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
   const allSelected = Boolean(data?.files.length) && data!.files.every((file) => selected.has(file.id))
 
   const { toggle, flagSelected, publishSelected, addSelectedToAlbum, deleteSelected, moveSelected, tagSelected, copySelected, downloadSelected, accessSelected } = useLibraryBatchActions({ ids, selected, setSelected, data, dir, toast, bulkBusy, setBulkBusy, setBatchFailed, setBulkAlbumOpen, refresh, load })
-  const { toggleFlag, setFileAccess, setFileGallery, absoluteFileUrl, copyFileValue, copyFileLink, copyFileMarkdown, openFileInNewTab, downloadFile, tagFile, renameFile, moveFile, deleteFile } = useLibraryFileActions({ setData, setDetail, setAlbumFile, setGalleryFile, setQrFile, busyFlagsRef, setBusyFlags, setSidebar, quick, load, refresh, toast, dir })
+  const { toggleFlag, setFileAccess, setFileGallery, publicFileUrl, copyFileValue, copyFileLink, copyFileMarkdown, copyFileHtml, copyFileBbcode, copyFilePublicUrl, openFileInNewTab, downloadFile, tagFile, renameFile, moveFile, deleteFile } = useLibraryFileActions({ setData, setDetail, setAlbumFile, setGalleryFile, setQrFile, busyFlagsRef, setBusyFlags, setSidebar, quick, load, refresh, toast, dir, urlPrefix: linkConfig.urlPrefix, channels: linkConfig.channels })
   const closeCardMenu = (): void => { menu.close(); setMenuFile(null) }
   const openCardMenu = (file: ImgbedFile, at: { x: number; y: number }): void => {
     setMenuFile(file)
@@ -384,8 +392,9 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
       { id: 'download-thumbnail', label: libraryText('thumbnail'), icon: <Image size={13} />, disabled: !file.thumbnailKey, reason: file.thumbnailKey ? undefined : libraryText('no_thumbnail'), onSelect: () => downloadFile(file, true) },
       { id: 'copy', label: t('imgbed.upload.copy'), icon: <Copy size={13} />, separatorBefore: true, onSelect: () => void copyFileLink(file) },
       { id: 'copy-md', label: t('imgbed.library.copy_markdown'), icon: <FileText size={13} />, onSelect: () => void copyFileMarkdown(file) },
-      { id: 'copy-html', label: libraryText('copy_html'), icon: <FileText size={13} />, onSelect: () => void copyFileValue(formatImgbedLink(absoluteFileUrl(file), file.fileName, 'htmlUrl')) },
-      { id: 'copy-bbcode', label: libraryText('copy_bbcode'), icon: <FileText size={13} />, onSelect: () => void copyFileValue(formatImgbedLink(absoluteFileUrl(file), file.fileName, 'bbUrl')) },
+      { id: 'copy-html', label: libraryText('copy_html'), icon: <FileText size={13} />, onSelect: () => void copyFileHtml(file) },
+      { id: 'copy-bbcode', label: libraryText('copy_bbcode'), icon: <FileText size={13} />, onSelect: () => void copyFileBbcode(file) },
+      ...(publicFileUrl(file) ? [{ id: 'copy-public', label: libraryText('copy_public_url'), icon: <Link2 size={13} />, onSelect: () => void copyFilePublicUrl(file) }] : []),
       { id: 'copy-id', label: libraryText('copy_id'), icon: <Link2 size={13} />, onSelect: () => void copyFileValue(file.id) },
       { id: 'copy-path', label: libraryText('copy_path'), icon: <Folder size={13} />, onSelect: () => void copyFileValue(file.objectKey || file.id) },
       { id: 'qr', label: libraryText('qr'), icon: <QrCode size={13} />, onSelect: () => setQrFile(file) },
@@ -616,6 +625,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
             { label: t('imgbed.library.copy_markdown'), run: () => copySelected('mdUrl'), danger: false },
             { label: libraryText('copy_html'), run: () => copySelected('htmlUrl'), danger: false },
             { label: libraryText('copy_bbcode'), run: () => copySelected('bbUrl'), danger: false },
+            ...((data?.files ?? []).some((file) => selected.has(file.id) && publicFileUrl(file)) ? [{ label: libraryText('copy_public_url'), run: () => copySelected('publicUrl'), danger: false }] : []),
             { label: t('imgbed.library.download'), run: downloadSelected, danger: false },
             { label: t('imgbed.library.favorite'), run: () => flagSelected('favorite', true), danger: false },
             { label: t('imgbed.library.pinned'), run: () => flagSelected('pinned', true), danger: false },
@@ -666,6 +676,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
         onCover={(file) => { setAlbumMode('cover'); setAlbumFile(file) }}
         onGallery={setGalleryFile}
         onQr={setQrFile}
+        urlPrefix={linkConfig.urlPrefix}
       />
       <ShareDialog target={shareTarget} open={Boolean(shareTarget)} onClose={() => setShareTarget(null)} onChanged={() => void refresh()} />
       <AlbumFileDialog mode={albumMode} file={albumFile} onClose={() => setAlbumFile(null)} onAdded={() => { setAlbumFile(null); void refresh() }} />

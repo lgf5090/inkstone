@@ -27,6 +27,8 @@ export const EN_US_IMGBED = {
   'imgbed.library.card_status': 'File status',
   'imgbed.library.copy_html': 'Copy HTML',
   'imgbed.library.copy_bbcode': 'Copy BBCode',
+  'imgbed.library.copy_public_url': 'Copy CDN URL',
+  'imgbed.format.public_url': 'CDN URL',
   'imgbed.library.copy_id': 'Copy file ID',
   'imgbed.library.copy_path': 'Copy object path',
   'imgbed.library.thumbnail': 'Download thumbnail',

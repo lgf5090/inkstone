@@ -3,6 +3,8 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import {
   IMGBED_LINK_FORMATS,
+  channelPublicUrlFor,
+  fileBaseUrl,
   fileIdentity,
   linkContentsFor,
   linkFor,
@@ -415,14 +417,29 @@ imgbedManageRoutes.post('/manage/files/copy-links', async (c) => {
   const body = await c.req.json().catch(() => null) as { ids?: string[]; format?: string } | null
   const format = (IMGBED_LINK_FORMATS as readonly string[]).includes(body?.format ?? '') ? body!.format as ImgbedLinkFormat : 'originUrl'
   const page = await getSettingsGroup(c.env.DB, 'page')
-  const base = page.urlPrefix || `${new URL(c.req.url).origin}/imgbed/file`
+  const base = fileBaseUrl(page.urlPrefix, new URL(c.req.url).origin)
   const ids = Array.isArray(body?.ids) ? body.ids.filter((id) => typeof id === 'string') : []
   if (ids.length > 1000) throw ApiError.tooLarge('Copy at most 1000 links at once')
   const files = new Map((await getFilesByIds(c.env.DB, ids, false, imgbedFileScope(actor))).map((file) => [file.id, file]))
+  const channelCache = new Map<string, Awaited<ReturnType<typeof resolveFileChannel>>>()
   const links: string[] = []
   for (const id of ids) {
     const file = files.get(id)
-    if (file) links.push(linkFor(file, format, base))
+    if (!file) continue
+    let publicUrl = ''
+    if (format === 'publicUrl') {
+      const cacheKey = file.channelId ? `id:${file.channelId}` : `name:${file.source}:${file.channelName}`
+      let channel = channelCache.get(cacheKey)
+      if (channel === undefined) {
+        channel = await resolveFileChannel(c.env, c.env.DB, file)
+        channelCache.set(cacheKey, channel)
+      }
+      if (channel?.config.directUrlEnabled === true) {
+        const prefix = String(channel.config.publicUrl ?? channel.config.cdnDomain ?? '').trim()
+        publicUrl = channelPublicUrlFor(file, { type: channel.type, publicUrl: prefix })
+      }
+    }
+    links.push(linkFor(file, format, base, publicUrl))
   }
   return c.json({ links: links.join('\n'), count: links.length })
 })

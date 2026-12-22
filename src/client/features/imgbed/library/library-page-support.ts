@@ -29,6 +29,7 @@ export type LibraryFile = ImgbedFile & {
 
 export const LIBRARY_TEXT: Record<string, MessageKey> = {
   status: 'imgbed.library.card_status', copy_html: 'imgbed.library.copy_html', copy_bbcode: 'imgbed.library.copy_bbcode',
+  copy_public_url: 'imgbed.library.copy_public_url',
   copy_id: 'imgbed.library.copy_id', copy_path: 'imgbed.library.copy_path', thumbnail: 'imgbed.library.thumbnail',
   no_thumbnail: 'imgbed.library.no_thumbnail', qr: 'imgbed.library.share_qr', add_album: 'imgbed.library.add_album',
   cover: 'imgbed.library.set_cover', gallery_publish: 'imgbed.library.gallery_publish', gallery_remove: 'imgbed.library.gallery_remove',

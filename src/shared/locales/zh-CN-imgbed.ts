@@ -27,6 +27,8 @@ export const ZH_CN_IMGBED = {
   'imgbed.library.card_status': '文件状态',
   'imgbed.library.copy_html': '复制 HTML',
   'imgbed.library.copy_bbcode': '复制 BBCode',
+  'imgbed.library.copy_public_url': '复制 CDN 链接',
+  'imgbed.format.public_url': 'CDN 链接',
   'imgbed.library.copy_id': '复制文件 ID',
   'imgbed.library.copy_path': '复制对象路径',
   'imgbed.library.thumbnail': '下载缩略图',

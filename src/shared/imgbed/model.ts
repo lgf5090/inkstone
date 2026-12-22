@@ -71,7 +71,7 @@ export type ImgbedNameType = (typeof IMGBED_NAME_TYPES)[number]
 export const IMGBED_TOKEN_SCOPES = ['list', 'upload', 'delete', 'manage'] as const
 export type ImgbedTokenScope = (typeof IMGBED_TOKEN_SCOPES)[number]
 
-export const IMGBED_LINK_FORMATS = ['originUrl', 'mdUrl', 'htmlUrl', 'bbUrl'] as const
+export const IMGBED_LINK_FORMATS = ['originUrl', 'mdUrl', 'htmlUrl', 'bbUrl', 'publicUrl'] as const
 export type ImgbedLinkFormat = (typeof IMGBED_LINK_FORMATS)[number]
 
 export const IMGBED_MAX_FILE_SIZE_MB = 5120
@@ -495,10 +495,34 @@ export function formatImgbedLink(url: string, name: string, format: ImgbedLinkFo
   }
 }
 
-export function linkFor(file: ImgbedFile, format: ImgbedLinkFormat, base: string): string {
-  const url = file.source === 'external'
+export function fileBaseUrl(urlPrefix: string | null | undefined, origin: string): string {
+  const prefix = (urlPrefix ?? '').trim().replace(/\/+$/, '')
+  return prefix || `${origin.replace(/\/+$/, '')}/imgbed/file`
+}
+
+export function absoluteImgbedUrl(url: string, urlPrefix: string | null | undefined, origin: string): string {
+  if (/^https?:\/\//i.test(url)) return url
+  const base = fileBaseUrl(urlPrefix, origin)
+  const normalized = url.replace(/^\/+/, '')
+  if (normalized.startsWith('imgbed/file/')) return `${base}/${normalized.slice('imgbed/file/'.length)}`
+  return `${origin.replace(/\/+$/, '')}/${normalized}`
+}
+
+export function channelPublicUrlFor(file: ImgbedFile, channel: { type: string; publicUrl?: string | null }): string {
+  const prefix = (channel.publicUrl ?? '').trim().replace(/\/+$/, '')
+  if (!prefix || file.source === 'external') return ''
+  if (channel.type === 'cfr2') {
+    const category = file.category ?? categoryFor(file.fileType, file.fileName)
+    return `${prefix}/imgbed/${category}/${file.id}`
+  }
+  return `${prefix}/${file.objectKey || file.id}`
+}
+
+export function linkFor(file: ImgbedFile, format: ImgbedLinkFormat, base: string, publicUrl = ''): string {
+  const originUrl = file.source === 'external'
     ? file.externalLink ?? ''
     : `${base.replace(/\/+$/, '')}/${file.id}`
+  const url = format === 'publicUrl' ? publicUrl || originUrl : originUrl
   return formatImgbedLink(url, file.fileName || baseNameOf(file.id), format)
 }
 

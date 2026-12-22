@@ -11,7 +11,7 @@ import { renderMarkdown } from '../../../lib/markdown/renderer'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { findImgbedUploadSession, imgbedApi, imgbedExternalUpload, imgbedFetchUrl, imgbedUpload, ImgbedUploadError, type ImgbedConfigResponse } from '../api'
-import { formatImgbedLink, imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
+import { formatImgbedLink, absoluteImgbedUrl, imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
 import type { MessageKey } from '@shared/locales/en-US'
 import { applyUploadWatermark } from './watermark'
 
@@ -23,6 +23,7 @@ interface UploadItem {
   status: 'waiting' | 'uploading' | 'done' | 'failed'
   progress: number
   url?: string
+  publicUrl?: string
   error?: string
   controller?: AbortController
   resumeId?: string
@@ -215,7 +216,7 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
         setItems((current) => current.map((entry) => entry.key === item.key ? { ...entry, progress: percent } : entry))
       }, controller.signal, config?.upload.chunkThresholdMB, item.resumeId)
       const first = result[0]
-      setItems((current) => current.map((entry) => entry.key === item.key ? { ...entry, status: 'done', progress: 100, url: first?.url } : entry))
+      setItems((current) => current.map((entry) => entry.key === item.key ? { ...entry, status: 'done', progress: 100, url: first?.url, publicUrl: first?.publicUrl } : entry))
       const actualType: Record<string, string> = { CloudflareR2: 'cfr2', TelegramNew: 'telegram', S3: 's3', Discord: 'discord', HuggingFace: 'huggingface', WebDAV: 'webdav' }
       if (first?.channel && actualType[first.channel] && actualType[first.channel] !== channel) {
         toast({ title: t('imgbed.upload.fallback', { channel: first.channelName ?? first.channel }), tone: 'warning' })
@@ -267,7 +268,7 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
       if (externalOnly) {
         const result = await imgbedExternalUpload(urlInput.trim(), folder.replace(/^\/+/, ''), nameType)
         const first = result[0]
-        setItems((current) => [...current, { key: `ext-${Date.now()}`, name: new URL(urlInput.trim()).pathname.split('/').pop() || 'external', file: new File([], 'external'), status: 'done', progress: 100, url: first?.url }])
+        setItems((current) => [...current, { key: `ext-${Date.now()}`, name: new URL(urlInput.trim()).pathname.split('/').pop() || 'external', file: new File([], 'external'), status: 'done', progress: 100, url: first?.url, publicUrl: first?.publicUrl }])
       } else {
         const fetched = await imgbedFetchUrl(urlInput.trim())
         const file = new File([fetched.blob], fetched.fileName, { type: fetched.blob.type || 'application/octet-stream' })
@@ -281,14 +282,15 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
     }
   }
 
-  const formatLink = (url: string, name: string): string => {
-    const absolute = url.startsWith('http') ? url : `${location.origin}${url}`
-    const format = copyFormat === 'md' ? 'mdUrl' : copyFormat === 'html' ? 'htmlUrl' : copyFormat === 'bb' ? 'bbUrl' : 'originUrl'
+  const formatLink = (url: string, name: string, publicUrl?: string): string => {
+    const format = copyFormat === 'md' ? 'mdUrl' : copyFormat === 'html' ? 'htmlUrl' : copyFormat === 'bb' ? 'bbUrl' : copyFormat === 'publicUrl' ? 'publicUrl' : 'originUrl'
+    if (format === 'publicUrl' && publicUrl) return formatImgbedLink(publicUrl, name, 'originUrl')
+    const absolute = absoluteImgbedUrl(url, config?.page.urlPrefix, location.origin)
     return formatImgbedLink(absolute, name, format)
   }
 
-  const copy = async (url: string, name: string): Promise<void> => {
-    if (await copyText(formatLink(url, name))) toast({ title: t('imgbed.upload.copied'), tone: 'success' })
+  const copy = async (url: string, name: string, publicUrl?: string): Promise<void> => {
+    if (await copyText(formatLink(url, name, publicUrl))) toast({ title: t('imgbed.upload.copied'), tone: 'success' })
   }
 
   const openHistory = (): void => {
@@ -363,7 +365,7 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
         <label className="flex w-[120px] flex-col gap-1 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
           {t('imgbed.upload.link_format')}
           <Select value={copyFormat} onChange={(event) => setCopyFormat(event.target.value)}>
-            <option value="url">{t('imgbed.format.url')}</option><option value="md">{t('imgbed.format.markdown')}</option><option value="html">{t('imgbed.format.html')}</option><option value="bb">{t('imgbed.format.bbcode')}</option>
+            <option value="url">{t('imgbed.format.url')}</option><option value="md">{t('imgbed.format.markdown')}</option><option value="html">{t('imgbed.format.html')}</option><option value="bb">{t('imgbed.format.bbcode')}</option>{items.some((item) => item.publicUrl) && <option value="publicUrl">{t('imgbed.format.public_url')}</option>}
           </Select>
         </label>
         <Button variant="secondary" onClick={openHistory}>{t('imgbed.upload.history')}</Button>
@@ -401,7 +403,7 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
         </div>
       </div>
 
-      {items.some((item) => item.url) && <div className="flex justify-end"><Button size="sm" variant="secondary" onClick={() => { const links = items.filter((item) => item.url).map((item) => formatLink(item.url!, item.name)).join('\n'); void copyText(links).then((ok) => toast({ title: ok ? t('imgbed.upload.copied') : t('imgbed.common.error'), tone: ok ? 'success' : 'danger' })) }}>{t('imgbed.upload.copy_all')}</Button></div>}
+      {items.some((item) => item.url) && <div className="flex justify-end"><Button size="sm" variant="secondary" onClick={() => { const links = items.filter((item) => item.url).map((item) => formatLink(item.url!, item.name, item.publicUrl)).join('\n'); void copyText(links).then((ok) => toast({ title: ok ? t('imgbed.upload.copied') : t('imgbed.common.error'), tone: ok ? 'success' : 'danger' })) }}>{t('imgbed.upload.copy_all')}</Button></div>}
       {items.length === 0 ? (
         <Empty art="search" title={t('imgbed.upload.empty')} compact />
       ) : (
@@ -419,7 +421,7 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
               {item.status === 'uploading' && <Loader2 size={14} className="animate-spin text-[var(--text-tertiary)]" />}
               {item.status === 'uploading' && <IconButton label={t('imgbed.upload.cancel')} onClick={() => cancelItem(item)}><X size={14} /></IconButton>}
               {item.status === 'failed' && <IconButton label={t('imgbed.common.retry')} onClick={() => void uploadItem(item)}><RefreshCw size={14} /></IconButton>}
-              {item.url && <IconButton label={t('imgbed.upload.copy')} onClick={() => void copy(item.url!, item.name)}><Copy size={14} /></IconButton>}
+              {item.url && <IconButton label={t('imgbed.upload.copy')} onClick={() => void copy(item.url!, item.name, item.publicUrl)}><Copy size={14} /></IconButton>}
               <IconButton label={t('imgbed.common.close')} onClick={() => removeItem(item)}><Trash2 size={14} /></IconButton>
             </li>
           ))}
