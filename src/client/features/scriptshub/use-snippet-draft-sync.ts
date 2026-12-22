@@ -3,10 +3,11 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 import type { ScriptSnippetDetail } from '@shared/scriptshub/types'
 import { clearStoredDraft, draftFromDetail, draftKey, readStoredDraft, type Draft, type StoredDraft } from './snippet-editor-draft'
 
-export function useSnippetDraftSync({ detail, draft, dirty, onDirtyChange, setDraft, setActiveKey, setDirty, setConflict, syncedDetailRef, draftBaseRef, skipDraftPersistRef }: {
+export function useSnippetDraftSync({ detail, draft, dirty, saving, onDirtyChange, setDraft, setActiveKey, setDirty, setConflict, syncedDetailRef, draftBaseRef, skipDraftPersistRef }: {
   detail: ScriptSnippetDetail
   draft: Draft
   dirty: boolean
+  saving: boolean
   onDirtyChange?: (dirty: boolean) => void
   setDraft: Dispatch<SetStateAction<Draft>>
   setActiveKey: Dispatch<SetStateAction<string>>
@@ -20,8 +21,11 @@ export function useSnippetDraftSync({ detail, draft, dirty, onDirtyChange, setDr
     const token = `${detail.id}:${detail.rev}:${detail.rowVersion}`
     const previous = syncedDetailRef.current
     if (previous === token) return
-    syncedDetailRef.current = token
     const sameSnippet = previous.startsWith(`${detail.id}:`)
+    // The store publishes the saved detail before the editor's save handler has cleared `dirty`.
+    // While a save is in flight that revision bump is our own write, not a conflicting remote edit.
+    if (sameSnippet && saving) return
+    syncedDetailRef.current = token
     if (sameSnippet && dirty) {
       setConflict(true)
       return
@@ -38,7 +42,7 @@ export function useSnippetDraftSync({ detail, draft, dirty, onDirtyChange, setDr
     setActiveKey((current) => (next.files.some((file) => file.key === current) ? current : next.files[0]?.key ?? ''))
     setDirty(Boolean(stored))
     setConflict(false)
-  }, [detail.id, detail.rev, detail.rowVersion])
+  }, [detail.id, detail.rev, detail.rowVersion, saving])
 
   useEffect(() => {
     onDirtyChange?.(dirty)

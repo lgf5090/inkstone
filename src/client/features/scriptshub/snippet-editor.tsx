@@ -101,7 +101,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
   const activeFile = draft.files.find((file) => file.key === activeKey) ?? draft.files[0]
   const trashed = detail.deletedAt !== null
 
-  useSnippetDraftSync({ detail, draft, dirty, onDirtyChange, setDraft, setActiveKey, setDirty, setConflict, syncedDetailRef, draftBaseRef, skipDraftPersistRef })
+  useSnippetDraftSync({ detail, draft, dirty, saving, onDirtyChange, setDraft, setActiveKey, setDirty, setConflict, syncedDetailRef, draftBaseRef, skipDraftPersistRef })
 
   // A row's "version history" or "publication" menu item selects the snippet and asks the editor to
   // open that surface; it is handled once and then cleared so a later selection starts on the code.
