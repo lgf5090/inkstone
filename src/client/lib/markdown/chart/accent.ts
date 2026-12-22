@@ -20,8 +20,13 @@ export function chartAccent(): Oklch {
     return parseOklch(token('--accent', '')) ?? FALLBACK_ACCENT;
 }
 
-export function chartPalette(dark: boolean): string[] {
-    return accentPalette(chartAccent(), PALETTE_SIZE, dark);
+/** A series palette with its first entry guaranteed: the generator always fills `PALETTE_SIZE` slots. */
+export type ChartPalette = [string, ...string[]];
+
+export function chartPalette(dark: boolean): ChartPalette {
+    // `accentPalette` builds one stop per slot via `Array.from({ length: PALETTE_SIZE })`, so a ten-entry
+    // array always comes back; the tuple type carries that guarantee to every chart builder.
+    return accentPalette(chartAccent(), PALETTE_SIZE, dark) as ChartPalette;
 }
 
 /**

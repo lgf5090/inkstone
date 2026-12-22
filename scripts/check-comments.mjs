@@ -516,6 +516,7 @@ const allowed = new Map([
     "// the original rule — build changes rebuild — so every other screen is untouched.",
     "// The data channel: a fresh build with the same structure replaces only the datasets, no destroy/recreate,",
     "// so an auto refresh keeps its chart.js instance and its resize observer.",
+    "/** The accent's generated ramp, always at least one entry long — series never need a literal fallback. */",
   ]],
   ["src/client/components/cm-syntax.ts", [
     "/**\n * Syntax colours shared by the app's embedded CodeMirror editors.\n *\n * The colours are the notebook's own `--syntax-*` tokens, so the same script reads the same way in a\n * note and in the Worker editor, and both follow the theme.\n */",
@@ -4448,6 +4449,9 @@ const allowed = new Map([
     "// The store is read at write time: on the commit that finishes hydration this effect still closes",
     "// over the surface and thread from before the address was applied.",
     "/** Whether the reader is on the chat tab, which is the only surface the chat address state belongs to. */",
+  ]],
+  ["src/client/features/chat/chat-colors.test.ts", [
+    "/**\n * The chat surfaces draw with tokens and the accent palette, never with a colour of their own.\n *\n * A literal hex in a component is a colour that does not follow the reader's accent or the dark theme, and\n * it is invisible to every stylelint rule because it lives in TypeScript rather than CSS. The stats charts\n * were the one place that carried them, as fallbacks for palette entries that the generator actually always\n * fills; with the palette typed as non-empty those fallbacks are gone, and this keeps them out.\n */",
   ]],
   ["src/client/features/chat/chat-composer-parts.tsx", [
     "/** Chat composer presentational components and time-based greeting. */",
@@ -25759,6 +25763,9 @@ const allowed = new Map([
     "/** cinnabar, the accent the token layer ships with. Only reached with no stylesheet in reach. */",
     "/**\n * What the colours a chart would draw with currently depend on, in a string short enough to live in a\n * cache key. The accent is switchable per account and the palette leans on the light mode, so a key that\n * carried only the light mode would let a chart keep colours it read before the accent moved.\n *\n * The attribute is what the key reads rather than the resolved property: `--accent` is written by no rule\n * but `:root[data-accent][data-theme]`, and the key is taken once per block on every preview pass, where\n * resolving a style would force a recalculation the page otherwise would not have done.\n */",
     "/**\n * The same accent as a set of identities rather than a set of series.\n *\n * Anything that gives a thing a colour the reader has to learn — a category's face, a label's chip —\n * reads from here, so the whole page moves together when the accent moves and a ring's slices stay\n * tellable apart however they are sorted.\n */",
+    "/** A series palette with its first entry guaranteed: the generator always fills `PALETTE_SIZE` slots. */",
+    "// `accentPalette` builds one stop per slot via `Array.from({ length: PALETTE_SIZE })`, so a ten-entry",
+    "// array always comes back; the tuple type carries that guarantee to every chart builder.",
   ]],
   ["src/client/lib/markdown/chart/body.test.ts", [
     "// A table whose delimiter row is broken is still a table: inference reads the first cell.",

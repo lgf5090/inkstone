@@ -322,8 +322,8 @@ function TrendChart({ series, hourly, metric, kind }: {
   kind: ChartKind
 }) {
   const build = useMemo(() => (colors: ChartColors): ChartConfiguration => {
-    const success = themeColor('--success', colors.palette[0] ?? '#2f9e6f')
-    const danger = themeColor('--danger', colors.palette[3] ?? '#d05252')
+    const success = themeColor('--success', colors.palette[0])
+    const danger = themeColor('--danger', colors.palette[3])
     const labels = series.map((point) => bucketLabel(point.at, hourly))
     const stacked = metric === 'requests'
     const datasets = metric === 'requests'
@@ -333,11 +333,11 @@ function TrendChart({ series, hourly, metric, kind }: {
       ]
       : metric === 'tokens'
         ? [
-          { label: t('assistant.insights.input'), data: series.map((p) => p.inputTokens), backgroundColor: withAlpha(colors.palette[0] ?? '#888888', 0.25), borderColor: colors.palette[0], fill: true, tension: 0.25, pointRadius: 2, borderWidth: 1.5 },
-          { label: t('assistant.insights.output'), data: series.map((p) => p.outputTokens), backgroundColor: withAlpha(colors.palette[1] ?? '#888888', 0.2), borderColor: colors.palette[1], fill: true, tension: 0.25, pointRadius: 2, borderWidth: 1.5 },
+          { label: t('assistant.insights.input'), data: series.map((p) => p.inputTokens), backgroundColor: withAlpha(colors.palette[0], 0.25), borderColor: colors.palette[0], fill: true, tension: 0.25, pointRadius: 2, borderWidth: 1.5 },
+          { label: t('assistant.insights.output'), data: series.map((p) => p.outputTokens), backgroundColor: withAlpha(colors.palette[1], 0.2), borderColor: colors.palette[1], fill: true, tension: 0.25, pointRadius: 2, borderWidth: 1.5 },
         ]
         : metric === 'latency'
-          ? [{ label: t('assistant.stats.avg_latency'), data: series.map((p) => p.avgLatencyMs ?? 0), borderColor: colors.palette[0], backgroundColor: withAlpha(colors.palette[0] ?? '#888888', 0.15), fill: true, tension: 0.25, pointRadius: 2, borderWidth: 1.5 }]
+          ? [{ label: t('assistant.stats.avg_latency'), data: series.map((p) => p.avgLatencyMs ?? 0), borderColor: colors.palette[0], backgroundColor: withAlpha(colors.palette[0], 0.15), fill: true, tension: 0.25, pointRadius: 2, borderWidth: 1.5 }]
           : [{
             label: t('assistant.stats.metric_failure'),
             data: series.map((p) => (p.requests ? Math.round((p.failed / p.requests) * 100) : 0)),
@@ -381,7 +381,7 @@ function TokenDonut({ summary }: { summary: AssistantStatsReport['summary'] }) {
       datasets: [{
         data: [summary.inputTokens, summary.outputTokens, summary.cachedInputTokens],
         backgroundColor: [
-          colors.palette[0] ?? '#888888', colors.palette[2] ?? '#888888', colors.palette[4] ?? '#888888',
+          colors.palette[0], colors.palette[2], colors.palette[4],
         ],
         borderWidth: 0,
       }],
@@ -410,8 +410,8 @@ function GroupBars({ breakdown, nameOf }: {
   nameOf: (id: string) => string
 }) {
   const build = useMemo(() => (colors: ChartColors): ChartConfiguration => {
-    const success = themeColor('--success', colors.palette[0] ?? '#2f9e6f')
-    const danger = themeColor('--danger', colors.palette[3] ?? '#d05252')
+    const success = themeColor('--success', colors.palette[0])
+    const danger = themeColor('--danger', colors.palette[3])
     return {
       type: 'bar',
       data: {
