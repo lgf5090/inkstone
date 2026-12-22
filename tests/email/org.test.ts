@@ -165,6 +165,8 @@ describe('mailbox migrations', () => {
       '8_saved_searches',
       '9_snippet',
       '10_trash_origin',
+      '11_batch_undo',
+      '12_delivery_events',
     ])
     const ruleTables = legacy.prepare(
       `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('email_filters', 'email_blocked_senders')`,
@@ -182,7 +184,11 @@ describe('mailbox migrations', () => {
 
     applyMailboxMigrations(sql)
     const reapplied = legacy.prepare(`SELECT COUNT(*) AS total FROM email_migrations`).get() as { total: number }
-    expect(reapplied.total).toBe(10)
+    expect(reapplied.total).toBe(12)
+    const deliveryTables = legacy.prepare(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'email_delivery_events'`,
+    ).all() as Array<{ name: string }>
+    expect(deliveryTables.map((table) => table.name)).toEqual(['email_delivery_events'])
     const folderCount = legacy.prepare(`SELECT COUNT(*) AS total FROM email_folders`).get() as { total: number }
     expect(folderCount.total).toBe(7)
   })
