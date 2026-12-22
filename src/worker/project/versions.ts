@@ -29,7 +29,17 @@ interface VersionRow {
   created_at: number
 }
 
-function toVersion(row: VersionRow): ProjectCardVersion {
+interface VersionListRow {
+  id: string
+  card_id: string
+  board_id: string
+  actor_id: string
+  title: string
+  size: number
+  created_at: number
+}
+
+function toVersion(row: VersionListRow): ProjectCardVersion {
   return { id: row.id, cardId: row.card_id, title: row.title, actorId: row.actor_id, size: row.size, createdAt: row.created_at }
 }
 
@@ -144,9 +154,9 @@ export async function createProjectCardVersion(
 
 export async function listProjectCardVersions(db: D1Database, cardId: string): Promise<ProjectCardVersion[]> {
   const { results } = await db
-    .prepare('SELECT id, card_id, board_id, actor_id, title, payload, size, created_at FROM project_card_versions WHERE card_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2')
+    .prepare('SELECT id, card_id, board_id, actor_id, title, size, created_at FROM project_card_versions WHERE card_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2')
     .bind(cardId, PROJECT_LIMITS.cardVersions)
-    .all<VersionRow>()
+    .all<VersionListRow>()
   return results.map(toVersion)
 }
 
