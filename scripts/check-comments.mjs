@@ -15256,6 +15256,7 @@ const allowed = new Map([
     "// must not leave with it.",
     "/** The answer is kept the same way an excerpt is, and says the same three things when it is not. */",
     "/** How long a finished selection is left to settle before the popup is placed, so a drag does not open it mid-way. */",
+    "/** The ask card's ceiling, matching its `max-h-[46vh]`, used to keep the card on screen before layout. */",
   ]],
   ["src/client/features/rss/FeedMark.tsx", [
     "/**\n * A subscription's mark: its own picture if it has one, its initial if it does not.\n *\n * Favicons are the third-party asset an RSS reader cannot avoid, and they fail often — a host with\n * no `/favicon.ico`, a feed whose `image` is 512px of noise, an address the reader's own policy\n * says not to fetch. So the mark is always a circle of the right size with something in it, and the\n * picture only ever replaces the letter inside that circle once it has actually loaded.\n */",
@@ -15266,6 +15267,7 @@ const allowed = new Map([
   ]],
   ["src/client/features/rss/PodcastPlayer.tsx", [
     "// A stale or hand-edited media cache must not stop playback.",
+    "/** Drop every account's playback positions when a session ends on this browser. */",
   ]],
   ["src/client/features/rss/RssApp.tsx", [
     "/**\n * The RSS container: the app that answers at `/rss`.\n *\n * It owns the frame the placeholder used to draw — same header height, same tokens — and the\n * responsive decision the other containers make too: three panes when there is room for three, one\n * pane and a back button when there is not. The rail is the only pane that can be hidden on a wide\n * screen, because it is the only one whose contents are reachable another way (the channel name in\n * the header opens the same list).\n *\n * Loading is deliberately on mount rather than at boot. A reader who never opens this tab should not\n * pay for a library they will not read, and the Worker should not answer for it either.\n */",
@@ -15290,6 +15292,7 @@ const allowed = new Map([
     "// store keeps its copy when this device still has an unsaved change, which is the honest answer",
     "// rather than overwriting a mark the reader just made.",
     "/* The assistant column is this page's, not the notebook's: it is mounted here so its page\n          context is the RSS screen and disappears with it. Below the tablet breakpoint the third\n          column would leave the article pane a sliver, so the dock is not offered there. */",
+    "// A notification pointing at one article: load its channel, then open the row the notice named.",
   ]],
   ["src/client/features/rss/RssArticleList.tsx", [
     "/**\n * The article list: the rows a reader scans before they decide to read.\n *\n * A row is one button and holds no other control. That is not the gate's rule but the reader's: a\n * row that also carries a star, a menu and a checkbox turns every sweep of the mouse into a coin\n * flip about which of the four things got hit. Everything a row can *do* beyond opening happens in\n * the reader or in the row's own right-click menu, and picking several rows at once is a modifier\n * click on the row itself — the same gesture the file list already uses.\n *\n * The list draws at most `PAGE` rows and offers the rest behind a click. A merged channel of 400\n * feeds is a few thousand nodes, and a reader who scrolls that far is rare enough that the extra\n * paint is not worth the first frame's cost.\n *\n * The right edge is a divider. A 320px list is right for scanning headlines and wrong for a wide\n * monitor with an article open beside it, and only the reader knows which they are doing.\n */",
@@ -15310,6 +15313,8 @@ const allowed = new Map([
     "// Every item in that menu is a question about an article; a note answers to the notebook.",
     "// Enter belongs to the focused control. Opening the selected row here would both bypass that",
     "// control and leave the browser's own activation running against a row the reader did not choose.",
+    "// Subscribe to the slices the list draws rather than the whole store: a scroll in the article",
+    "// pane updates only the durable scroll record, and must not repaint the list beside it.",
   ]],
   ["src/client/features/rss/RssChannelRail.test.ts", [
     "/**\n * The channel rail's folder row: two controls in one box, and the pair has to stay two.\n *\n * The row used to be a `div` with a click handler wearing a chevron `span`, so a keyboard could not\n * reach either act and a screen reader read the folder as one unlabeled block. The row is a plain\n * container now, holding a disclosure button and a navigation button, and that split is exactly what\n * regresses quietly: a click that bubbles from the toggle into the row's own activation opens the\n * folder while trying to close it, and a toggle dropped out of the tab order leaves the children\n * unreachable. These cases hold the two acts apart, name both controls, and keep `aria-controls`\n * pointed at a region that exists even while the folder is shut.\n */",
@@ -15387,6 +15392,19 @@ const allowed = new Map([
     "// The model is the account's, read when the button is pressed rather than when the pane mounted:",
     "// a reader who configured one in the assistant a moment ago expects this button to work on the",
     "// next click. The bootstrap is idempotent, so a dock already open makes this a no-op.",
+    "/** How long after the last scroll event the reader's position is written to the store. */",
+    "// Each field of the view is subscribed on its own: the scroll position is no longer held here,",
+    "// and a change to any other channel's view must not re-render this pane.",
+    "// Leaving the article — another article or another channel — drops the run in flight, the",
+    "// per-article state, and saves how far the reader got. The stored scroll position is not a",
+    "// dependency: it changes while the page scrolls, and reacting to it cancelled the answer in",
+    "// flight and undid the reader's \"show images\" choice each time the page moved.",
+    "// Puts the scroll back where this article was left. The position is read once per article rather",
+    "// than subscribed to, for the same reason the effect above does not depend on it.",
+    "// A run that was superseded by leaving the article or by a newer ask must not write into",
+    "// the pane that replaced it; a run the reader stopped keeps its streamed text and settles.",
+    "// The position is written to the store once the scroll settles instead of on every frame,",
+    "// and the progress bar is drawn before paint rather than through React state.",
   ]],
   ["src/client/features/rss/RssSearchPanel.tsx", [
     "/**\n * Search over every article this device holds, not just the channel on screen.\n *\n * The list's own box filters what is loaded; this answers the other question — \"where did I see\n * that?\" — which a reader asks across months of reading, not one feed. The index is built from the\n * local caches with the bodies dropped, because the search only ever reads a title, a summary and a\n * source name, and a hundred kilobytes of HTML per row would turn a lookup into a stall.\n */",
@@ -15401,6 +15419,7 @@ const allowed = new Map([
     "// The blob is read when the click is handled, not when it is queued, so it outlives this tick.",
     "// The durable ledger, not what happens to be in memory: this row answers \"what is on this device",
     "// for this subscription\", including for the forty feeds the reader has not opened today.",
+    "/** Only a complete-looking address earns a preview, so half-typed URLs spend no fetch budget. */",
   ]],
   ["src/client/features/rss/ai.test.ts", [
     "/**\n * What the reader's key is asked, in the reader's name.\n *\n * These two builders are the whole of what leaves the device for a model: the article as text a\n * sanitizer already stripped, the passage the reader marked, and the question they typed. Markup\n * would be more tokens and more ways for a feed to talk to the model than the reader meant, and an\n * uncapped passage would spend the reader's money on text nobody is asking about.\n */",
@@ -15415,6 +15434,7 @@ const allowed = new Map([
     "/**\n * A key the reader typed into the old build, still on this device.\n *\n * Read only to tell them it exists. Nothing is taken from it, and nothing is deleted without the\n * reader pressing the button in settings.\n */",
     "/** Forget the local copy of the old key, on the reader's explicit request. */",
     "/**\n * One answer through the assistant's one-shot route.\n *\n * The route resolves the reader's active model on the Worker, so this device never holds a provider\n * key for RSS. `onChunk` is kept because every caller already shows a fixed-size pane: the answer\n * arrives in one piece and the pane is told once, which is still better than an unexplained wait.\n */",
+    "/** Whether a rejected run was cancelled by the reader rather than failed on the way. */",
   ]],
   ["src/client/features/rss/cacheLine.test.ts", [
     "/**\n * The cache line's own words, including the two cases where it has to admit what it does not know.\n *\n * A feed the ledger never measured gets a date and no count, and a channel where one feed answered\n * recently is not called stale by the other twelve — a notice that fires wrongly is a notice the\n * reader learns to ignore.\n */",
@@ -15524,6 +15544,12 @@ const allowed = new Map([
     "// library carries the etag across browsers, so a second device that asked anyway got",
     "// `304 Not Modified` for a list it did not have — and stayed empty forever.",
     "// The whole batch is unreachable: keep each feed's old articles and count them failed.",
+    "// A session switch must not write the previous account's pending library into the next account.",
+    "// A server row is a preview: mark it as not freshly fetched from the feed so the next",
+    "// refresh still pulls the full document and any body the server released.",
+    "// Scroll positions are kept in the index without a state write, so the stored record can be",
+    "// one update behind the durable copy.",
+    "/**\n   * A scroll position, kept out of the reactive view record.\n   *\n   * Scroll events arrive once per frame; writing them through {@link writeView} replaced `views`\n   * on every frame and re-rendered every component subscribed to the store. The durable index\n   * still gets the whole view, debounced, and {@link readView} hands the position back when an\n   * article or channel is opened again.\n   */",
   ]],
   ["src/client/features/rss/rss-store-support.ts", [
     "/** Which version of the article the reader is looking at: the author's, or an answer about it. */",
@@ -15559,6 +15585,9 @@ const allowed = new Map([
     "// the storage panel leaves those feeds out of the body line until the feed is read again.",
     "/** The library as the rest of the feature reads it: the same object, plus what this device holds. */",
     "/** RSS client state types, result normalization, and view helpers. */",
+    "/** The account whose library is loaded; a different session user forces a fresh load. */",
+    "/** Set favourites or read-later for many rows in one library update and one save. */",
+    "/** Which account's library and pending save this device holds. */",
   ]],
   ["src/client/features/rss/rssMenus.tsx", [
     "/**\n * The pieces every RSS right-click menu is built from.\n *\n * Three surfaces — the channel rail, the article list and the reader — each own their own rows, so\n * each builds its own item list. What they must not each own is the *shape* of a choice: two\n * hand-written copies of \"which folder could this go into\" drift into two different answers about\n * which folder a feed cannot be moved into, and the reader finds out by losing a subscription into\n * its own descendant.\n */",
@@ -45044,11 +45073,20 @@ const allowed = new Map([
   ]],
   ["src/worker/lib/rss-scheduler.ts", [
     "/** Claim and refresh feeds whose account setting has enabled server-side scheduling. */",
+    "// Manual and scheduled fetches share one per-URL bucket, keyed the same way the route",
+    "// keys it, so a feed cannot be fetched twice as often by alternating the two paths.",
+    "// A validator answered as still current: that is the conditional GET working, not a failure.",
+    "// Clear whatever error an earlier attempt left behind and move the refresh clock without",
+    "// touching titles or articles; the validators the request sent stay in place.",
   ]],
   ["src/worker/lib/rss-store-articles.ts", [
     "/** Server-side RSS article persistence, backup and query operations. */",
     "/** Server-side article storage: metadata and bounded bodies in D1 for cross-device reading. */",
     "/** Replace one account's articles without publishing restore rows as new-article webhooks. */",
+    "/**\n * Raw article bytes a backup export may read from D1 before it stops accumulating rows.\n *\n * Kept below the backup's 10 MB JSON ceiling so the library, JSON punctuation and escaping still\n * fit, and so the worker's memory stays bounded when an account holds far more than one backup.\n */",
+    "/** True when the account holds more rows than the byte budget or the backup ceiling allows. */",
+    "// One clause and one bound parameter, reused at every `?` of the any-field expression.",
+    "// A feed's read watermark marks everything at or before it read, the same rule the reader applies.",
   ]],
   ["src/worker/lib/rss-store-library.ts", [
     "/** RSS library diffing, persistence, patch and lookup operations. */",
@@ -47825,12 +47863,13 @@ const allowed = new Map([
     "// the reader has to hear that something did not fit, and a silent cut reads as a lost subscription.",
     "/**\n * Apply a change set: the rows one device touched, and nothing else.\n *\n * The merge happens here rather than on the device, because the account is the only place that\n * knows what is already stored. A mark this change set does not mention keeps its row, which is the\n * whole point: two devices reading the same library add to it instead of writing each other out.\n * The merged result still goes through the same whitelist as a whole save, so a change set that\n * would push the library past its ceilings is refused in the same words.\n */",
     "/**\n * Same-origin bytes for an article's images and a podcast's audio.\n *\n * The document policy allows remote images over https only, and allows no remote media at all, so\n * an article's plain-http thumbnails and every episode enclosure have to come through here to show\n * up. The address is validated the way a feed's is, only media types pass — SVG is refused, because\n * an SVG is a script with a picture attached — and a `Range` header travels through untouched so\n * seeking a two-hour episode does not download it first.\n */",
-    "// Cleared once the headers are in: the body keeps streaming for as long as the listener",
-    "// plays, and a timer that outlives this function would cut it off mid-episode.",
     "// The helper appends the real retry window, which is more useful than the \"shortly\" these two",
     "// budgets used to promise, so `message` is the prefix only.",
     "// Invalid entries still receive their own blocked result, but spend no outbound budget.",
     "/** Repeated Range requests for one episode share a short-lived local budget receipt. */",
+    "// The header deadline only guards the handshake; the body gets an idle deadline that is",
+    "// refreshed on every chunk, so a stalled source cannot hold the request forever while an",
+    "// actively playing episode can stream as long as the listener stays connected.",
   ]],
   ["src/worker/routes/search.ts", [
     "/**\n * The bodies the client-side Omnisearch index is built from. Ids come from the client because it\n * already holds every summary and knows which ones moved; this route only supplies content.\n *\n * Two ceilings keep a page bounded: per note (the same one the FTS index uses, so local and server\n * search agree on what a long note contains) and per response, so a vault of 1.9 MB notes cannot\n * turn one indexing request into a hundred megabytes of JSON.\n */",
@@ -57236,6 +57275,12 @@ const allowed = new Map([
     "// Hooks get the same 30 s budget as tests. The first `initI18n()` in a jsdom worker loads and",
     "// transforms every locale chunk; under a full parallel run that shared step can exceed the",
     "// 10 s default even though no individual test is near its own timeout.",
+  ]],
+  ["src/client/features/rss/reader-ai-run.test.ts", [
+    "/**\n * An answer in flight belongs to the article, not to the scroll position.\n *\n * The reader stores its scroll position once per animation frame, and the effect that resets the\n * pane when the article changes used to depend on that stored position. Scrolling therefore\n * cancelled the model call, dropped the answer pane and undid \"show images\" — on every frame.\n * These tests drive the rendered reader through a scroll while an answer is pending, through\n * stopping the answer, and through leaving the article.\n */",
+    "/** A model call that stays pending until the test settles it, and rejects like a real abort. */",
+    "/** Press the toolbar's summarise button and let the bootstrap microtask run. */",
+    "// Images start hidden by the setting; the reader asks for them on this article.",
   ]],
 ])
 const found = new Map()
