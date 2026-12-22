@@ -16,12 +16,17 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
   async listFolders(): Promise<ScriptFolder[]> {
     const { results } = await this.db.prepare(
       `SELECT f.id, f.parent_id, f.name, f.icon, f.color, f.position, f.created_at, f.updated_at,
-              (SELECT COUNT(*) FROM scriptshub_snippets s
-                WHERE s.user_id = f.user_id AND s.folder_id = f.id AND s.deleted_at IS NULL) AS snippet_count
+              COALESCE(c.snippet_count, 0) AS snippet_count
          FROM scriptshub_folders f
+         LEFT JOIN (
+           SELECT folder_id, COUNT(*) AS snippet_count
+             FROM scriptshub_snippets
+            WHERE user_id = ? AND deleted_at IS NULL AND folder_id IS NOT NULL
+            GROUP BY folder_id
+         ) c ON c.folder_id = f.id
         WHERE f.user_id = ?
         ORDER BY f.position, f.name COLLATE NOCASE`,
-    ).bind(this.user).all<Parameters<typeof folderRow>[0]>()
+    ).bind(this.user, this.user).all<Parameters<typeof folderRow>[0]>()
     return results.map(folderRow)
   }
 
@@ -186,18 +191,15 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
   }
 
   async folderDescendants(id: string): Promise<string[]> {
-    const folders = await this.listFolders()
-    const out: string[] = []
-    const pending = [id]
-    while (pending.length) {
-      const current = pending.pop()!
-      if (out.includes(current)) continue
-      out.push(current)
-      for (const folder of folders) {
-        if (folder.parentId === current) pending.push(folder.id)
-      }
-    }
-    return out
+    const { results } = await this.db.prepare(
+      `WITH RECURSIVE tree(id) AS (
+         SELECT id FROM scriptshub_folders WHERE user_id = ? AND id = ?
+         UNION
+         SELECT f.id FROM scriptshub_folders f JOIN tree t ON f.parent_id = t.id WHERE f.user_id = ?
+       )
+       SELECT id FROM tree`,
+    ).bind(this.user, id, this.user).all<{ id: string }>()
+    return results.map((row) => row.id)
   }
 
   // ------------------------------------------------------------------- tags
@@ -205,13 +207,18 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
   async listTags(): Promise<ScriptTag[]> {
     const { results } = await this.db.prepare(
       `SELECT t.id, t.name, t.parent_id, t.color, t.created_at, t.updated_at,
-              (SELECT COUNT(*) FROM scriptshub_snippet_tags st
-                JOIN scriptshub_snippets s ON s.user_id = st.user_id AND s.id = st.snippet_id
-                WHERE st.user_id = t.user_id AND st.tag_id = t.id AND s.deleted_at IS NULL) AS snippet_count
+              COALESCE(c.snippet_count, 0) AS snippet_count
          FROM scriptshub_tags t
+         LEFT JOIN (
+           SELECT st.tag_id, COUNT(*) AS snippet_count
+             FROM scriptshub_snippet_tags st
+             JOIN scriptshub_snippets s ON s.user_id = st.user_id AND s.id = st.snippet_id
+            WHERE st.user_id = ? AND s.deleted_at IS NULL
+            GROUP BY st.tag_id
+         ) c ON c.tag_id = t.id
         WHERE t.user_id = ?
         ORDER BY t.name COLLATE NOCASE`,
-    ).bind(this.user).all<TagRow>()
+    ).bind(this.user, this.user).all<TagRow>()
     return results.map(tagRow)
   }
 
@@ -320,18 +327,15 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
   }
 
   async tagDescendants(id: string): Promise<string[]> {
-    const tags = await this.listTags()
-    const out: string[] = []
-    const pending = [id]
-    while (pending.length) {
-      const current = pending.pop()!
-      if (out.includes(current)) continue
-      out.push(current)
-      for (const tag of tags) {
-        if (tag.parentId === current) pending.push(tag.id)
-      }
-    }
-    return out
+    const { results } = await this.db.prepare(
+      `WITH RECURSIVE tree(id) AS (
+         SELECT id FROM scriptshub_tags WHERE user_id = ? AND id = ?
+         UNION
+         SELECT t.id FROM scriptshub_tags t JOIN tree p ON t.parent_id = p.id WHERE t.user_id = ?
+       )
+       SELECT id FROM tree`,
+    ).bind(this.user, id, this.user).all<{ id: string }>()
+    return results.map((row) => row.id)
   }
 
   // --------------------------------------------------------------- overview
