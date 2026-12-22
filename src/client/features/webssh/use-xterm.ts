@@ -17,12 +17,14 @@ export interface XtermOptions {
   theme: ITheme
   fontSize: number
   cursorBlink: boolean
+  /** Defaults to true so existing accessibility behaviour is unchanged unless switched off. */
+  screenReaderMode?: boolean
   onInput: (data: string) => void
   onResize: (cols: number, rows: number) => void
   onSelectionChange: (hasSelection: boolean) => void
-  onCopyRequest: () => void
-  onPasteRequest: () => void
-  onClearRequest: () => void
+  onCopyRequest?: () => void
+  onPasteRequest?: () => void
+  onClearRequest?: () => void
   /** Absent in a replay surface, where the browser's own find should keep the keystroke. */
   onSearchRequest?: () => void
   onFullscreenRequest?: () => void
@@ -68,9 +70,9 @@ export function useXterm(containerRef: RefObject<HTMLDivElement | null>, options
   const onInput = useEvent(options.onInput)
   const onResize = useEvent(options.onResize)
   const onSelectionChange = useEvent(options.onSelectionChange)
-  const onCopyRequest = useEvent(options.onCopyRequest)
-  const onPasteRequest = useEvent(options.onPasteRequest)
-  const onClearRequest = useEvent(options.onClearRequest)
+  const onCopyRequest = useEvent(options.onCopyRequest ?? (() => {}))
+  const onPasteRequest = useEvent(options.onPasteRequest ?? (() => {}))
+  const onClearRequest = useEvent(options.onClearRequest ?? (() => {}))
   const onSearchRequest = useEvent(options.onSearchRequest ?? (() => {}))
   const onFullscreenRequest = useEvent(options.onFullscreenRequest ?? (() => {}))
   const onLinkRequest = useEvent(options.onLinkRequest ?? (() => {}))
@@ -93,7 +95,7 @@ export function useXterm(containerRef: RefObject<HTMLDivElement | null>, options
       fontSize: initialOptions.current.fontSize,
       lineHeight: 1.25,
       rightClickSelectsWord: true,
-      screenReaderMode: true,
+      screenReaderMode: initialOptions.current.screenReaderMode ?? true,
       scrollback: 5000,
       theme: initialOptions.current.theme,
     })
@@ -150,8 +152,14 @@ export function useXterm(containerRef: RefObject<HTMLDivElement | null>, options
     terminal.attachCustomKeyEventHandler((event) => {
       const action = terminalShortcutAction(event)
       if (!action) return true
-      if (action === 'search' && !initialOptions.current.onSearchRequest) return true
-      if (action === 'fullscreen' && !initialOptions.current.onFullscreenRequest) return true
+      // A shortcut only belongs to the terminal when the surface actually provides a handler; a
+      // read-only replay leaves the browser's own copy/paste/find keystrokes alone.
+      const handlers = initialOptions.current
+      if (action === 'copy' && !handlers.onCopyRequest) return true
+      if (action === 'paste' && !handlers.onPasteRequest) return true
+      if (action === 'clear' && !handlers.onClearRequest) return true
+      if (action === 'search' && !handlers.onSearchRequest) return true
+      if (action === 'fullscreen' && !handlers.onFullscreenRequest) return true
       event.preventDefault()
       if (action === 'copy') onCopyRequest()
       else if (action === 'paste') onPasteRequest()
@@ -191,8 +199,9 @@ export function useXterm(containerRef: RefObject<HTMLDivElement | null>, options
     terminal.options.theme = options.theme
     terminal.options.fontSize = options.fontSize
     terminal.options.cursorBlink = options.cursorBlink
+    terminal.options.screenReaderMode = options.screenReaderMode ?? true
     requestAnimationFrame(() => fitAddonRef.current?.fit())
-  }, [options.theme, options.fontSize, options.cursorBlink])
+  }, [options.theme, options.fontSize, options.cursorBlink, options.screenReaderMode])
 
   const controller = useRef<XtermController>({
     write: (data, callback) => terminalRef.current?.write(data, callback),

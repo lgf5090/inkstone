@@ -38,6 +38,8 @@ import { FileAiDialog } from './FileAiDialog'
 import { downloadSftpBlock } from './sftp-text'
 
 const DOWNLOAD_BLOCK_BYTES = 4 * 1024 * 1024
+/** Browsers without the File System Access API keep the whole file in memory as Blob chunks. */
+const MAX_BUFFERED_DOWNLOAD_BYTES = 64 * 1024 * 1024
 
 interface DownloadWritable {
   write(data: Uint8Array): Promise<void>
@@ -235,12 +237,15 @@ export function SftpPanel({
     downloadControllerRef.current = controller
     const requestedSession = sessionId
     let writable: DownloadWritable | null = null
+    let bufferedBytes = 0
     setBusy(true)
     try {
       const picker = (window as Window & { showSaveFilePicker?: DownloadFilePicker }).showSaveFilePicker
       if (picker) {
         const handle = await picker.call(window, { suggestedName: entry.name })
         writable = await handle.createWritable()
+      } else if (entry.size > MAX_BUFFERED_DOWNLOAD_BYTES) {
+        throw new Error(t('webssh.sftp.download_too_large'))
       }
       const chunks: Blob[] = []
       let offset = 0
@@ -250,10 +255,15 @@ export function SftpPanel({
         const rawSize = response.headers.get('x-webssh-file-size')
         const headerSize = rawSize === null ? Number.NaN : Number(rawSize)
         if (Number.isSafeInteger(headerSize) && headerSize >= 0) total = headerSize
+        if (!writable && total > MAX_BUFFERED_DOWNLOAD_BYTES) throw new Error(t('webssh.sftp.download_too_large'))
         const blob = await response.blob()
         if (blob.size === 0 && offset < total) throw new Error(t('webssh.error.generic'))
         if (writable) await writable.write(new Uint8Array(await blob.arrayBuffer()))
-        else chunks.push(blob)
+        else {
+          bufferedBytes += blob.size
+          if (bufferedBytes > MAX_BUFFERED_DOWNLOAD_BYTES) throw new Error(t('webssh.sftp.download_too_large'))
+          chunks.push(blob)
+        }
         offset += blob.size
         if (controller.signal.aborted || sessionRef.current !== requestedSession) throw new DOMException('Download cancelled', 'AbortError')
         if (offset >= total) break

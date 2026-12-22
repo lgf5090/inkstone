@@ -457,8 +457,15 @@ function FolderNode({
   const moveTargets = allFolders.filter((folder) => folder.id !== node.folder.id && !excluded.has(folder.id))
 
   const moveInto = async (targetId: string) => {
-    await websshApi.updateGroup(node.folder.id, { parentId: targetId })
-    onChanged()
+    try {
+      await websshApi.updateGroup(node.folder.id, { parentId: targetId })
+      onChanged()
+    } catch (caught) {
+      useUi.getState().toast({
+        title: caught instanceof ApiError ? caught.message : t('webssh.error.generic'),
+        tone: 'danger',
+      })
+    }
   }
 
   const items: MenuItem[] = [

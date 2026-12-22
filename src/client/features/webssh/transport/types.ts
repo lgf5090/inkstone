@@ -6,7 +6,7 @@
  *
  * Wire contract (same-origin WebSocket, text frames, JSON):
  *
- *   GET /api/webssh/sessions/:sessionId/ws?ticket=<one-time ticket>
+ *   GET /api/webssh/sessions/:sessionId/ws   (one-time ticket in an HttpOnly cookie)
  *
  *   Client -> server
  *     { "type": "input",  "data": "<raw terminal bytes>" }

@@ -5,7 +5,7 @@
  * claims more than the transport reports: only the server's `ready` frame lets the pane call a
  * session connected.
  */
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ISearchOptions, ISearchResultChangeEvent } from '@xterm/addon-search'
 import {
   ClipboardCopy,
@@ -24,12 +24,13 @@ import {
 import { t } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
 import { copyText } from '../../lib/clipboard'
-import { useMediaQuery } from '../../lib/hooks'
+import { useBreakpoint, useMediaQuery } from '../../lib/hooks'
 import { useUi } from '../../store/ui'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Field, Input } from '../../components/form'
 import { Modal, Tooltip, confirm, useDialogFocus, useDialogInert, useEscape, useLockScroll } from '../../components/overlay'
-import { commandFromPromptLine, detectCommandRisk, stripInputSequences, type CommandRiskMatch, type CommandRiskResult } from './command-risk'
+import { SAFE_COMMAND_RISK, commandFromPromptLine, detectCommandRisk, sameCommandRisk, stripInputSequences, type CommandRiskMatch, type CommandRiskResult } from './command-risk'
+import { PHASE_DOT, PHASE_TONE } from './terminal-phase'
 import { isBracketedPaste, planDangerGate } from './danger-gate'
 import type { WebsshAiTerminalSource } from './WebsshAiPanel'
 import { MobileKeyBar } from './MobileKeyBar'
@@ -53,22 +54,6 @@ export interface TerminalPaneController {
   insert: (text: string) => boolean
   send: (text: string) => boolean
   isOpen: () => boolean
-}
-
-const PHASE_TONE: Record<TerminalSessionPhase, string> = {
-  connecting: 'text-[var(--warning)]',
-  open: 'text-[var(--success)]',
-  reconnecting: 'text-[var(--warning)]',
-  closed: 'text-[var(--text-tertiary)]',
-  failed: 'text-[var(--danger)]',
-}
-
-const PHASE_DOT: Record<TerminalSessionPhase, string> = {
-  connecting: 'bg-[var(--warning)]',
-  open: 'bg-[var(--success)]',
-  reconnecting: 'bg-[var(--warning)]',
-  closed: 'bg-[var(--text-quaternary)]',
-  failed: 'bg-[var(--danger)]',
 }
 
 export function TerminalPane({
@@ -97,7 +82,7 @@ export function TerminalPane({
   homePath: string
   onPhaseChange?: (id: string, phase: TerminalSessionPhase) => void
   onSessionId?: (sessionId: string) => void
-  onCwd?: (path: string) => void
+  onCwd?: (path: string, fromShell?: boolean) => void
   onController?: (id: string, controller: TerminalPaneController | null) => void
   /** Hand the AI panel a way to read this tab's tail without copying it on every keystroke. */
   onSourceReady?: (id: string, source: WebsshAiTerminalSource) => void
@@ -123,7 +108,10 @@ export function TerminalPane({
   const [searchCaseSensitive, setSearchCaseSensitive] = useState(false)
   const [searchRegex, setSearchRegex] = useState(false)
   const [searchResults, setSearchResults] = useState({ resultIndex: -1, resultCount: 0 })
-  const [riskNotice, setRiskNotice] = useState<CommandRiskResult>({ level: 'safe', matches: [] })
+  const [riskNotice, setRiskNotice] = useState<CommandRiskResult>(SAFE_COMMAND_RISK)
+  const updateRiskNotice = useCallback((next: CommandRiskResult) => {
+    setRiskNotice((previous) => sameCommandRisk(previous, next) ? previous : next)
+  }, [])
   const [pendingDanger, setPendingDanger] = useState<{ command: string; matches: CommandRiskMatch[]; sendOnConfirm: string } | null>(null)
   const [hostKeyRequest, setHostKeyRequest] = useState<TerminalHostKeyRequest | null>(null)
   const hostKeyResolverRef = useRef<((accepted: boolean) => void) | null>(null)
@@ -132,7 +120,7 @@ export function TerminalPane({
   const authResolverRef = useRef<((responses: string[]) => void) | null>(null)
 
   const coarsePointer = useMediaQuery('(pointer: coarse)')
-  const narrow = useMediaQuery('(max-width: 767px)')
+  const narrow = useBreakpoint() === 'mobile'
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   const showKeys = keysOverride ?? (coarsePointer || narrow)
 
@@ -191,7 +179,7 @@ export function TerminalPane({
       const oscPath = parseOsc7Path(data)
       if (oscPath) {
         cwdRef.current = oscPath
-        onCwd?.(oscPath)
+        onCwd?.(oscPath, true)
       }
       writeRef.current(data, ack)
       // The last command's output is what a diagnosis needs; keep a bounded tail so a noisy build
@@ -233,7 +221,7 @@ export function TerminalPane({
     const enterAt = data.search(/[\r\n]/)
     if (apiRef.current?.isAlternateScreen() || (enterAt < 0 && !isBracketedPaste(data))) {
       updateLine(data)
-      setRiskNotice(detectCommandRisk(commandFromPromptLine(inputLineRef.current)))
+      updateRiskNotice(detectCommandRisk(commandFromPromptLine(inputLineRef.current)))
       connection.send(data)
       return
     }
@@ -263,7 +251,7 @@ export function TerminalPane({
       inputLineRef.current = ''
       lastCommandRef.current = plan.command
       outputSinceCommandRef.current = ''
-      setRiskNotice(plan.risk)
+      updateRiskNotice(plan.risk)
       setPendingDanger({
         command: plan.command,
         matches: plan.matches,
@@ -276,7 +264,7 @@ export function TerminalPane({
     lastCommandRef.current = plan.submittedCommand
     outputSinceCommandRef.current = ''
     // The line has left the prompt: the notice about what it would do is no longer a decision.
-    setRiskNotice({ level: 'safe', matches: [] })
+    updateRiskNotice(SAFE_COMMAND_RISK)
     connection.send(plan.before)
   }
 
@@ -365,6 +353,18 @@ export function TerminalPane({
     if (connection.phase !== 'open') return false
     const normalized = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '')
     if (!normalized.trim()) return false
+    // A quick command bypasses the keystroke path, so the AI/diagnose trackers are advanced here.
+    const lines = normalized.split('\n').filter((line) => line.trim() !== '')
+    for (const line of lines) {
+      const nextPath = resolveCdCommand(line, cwdRef.current, homePath)
+      if (nextPath) {
+        cwdRef.current = nextPath
+        onCwd?.(nextPath)
+      }
+    }
+    inputLineRef.current = ''
+    lastCommandRef.current = lines[lines.length - 1] ?? normalized
+    outputSinceCommandRef.current = ''
     connection.send(normalized.split('\n').join('\r') + '\r')
     apiRef.current?.focus()
     return true
@@ -390,6 +390,7 @@ export function TerminalPane({
     theme,
     fontSize: settings.fontSize,
     cursorBlink: !reducedMotion,
+    screenReaderMode: settings.screenReaderMode,
     onInput: handleInput,
     onResize: (cols, rows) => {
       setDimensions({ cols, rows })

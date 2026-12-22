@@ -9,7 +9,7 @@
  * in the background and no transcript is stored on the server.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, CornerDownLeft, RefreshCw, Sparkles, TriangleAlert, X } from 'lucide-react'
 import type { WebsshAiConfig, WebsshAiDiagnoseResult, WebsshAiRiskResult, WebsshAiSummaryResult, WebsshAiHandoffView } from '@shared/webssh/ai'
 import type { WebsshHost } from '@shared/webssh/types'
@@ -69,6 +69,7 @@ export function WebsshAiPanel({ host, sessionId, source, onInsert, onClose, init
     setTab(initialTab)
   }, [initialTab])
   const [config, setConfig] = useState<WebsshAiConfig | null>(null)
+  const [configFailed, setConfigFailed] = useState(false)
   const [prompt, setPrompt] = useState('')
   const [commandResult, setCommandResult] = useState<Awaited<ReturnType<typeof websshAiApi.command>> | null>(null)
   const [commandBusy, setCommandBusy] = useState(false)
@@ -86,30 +87,49 @@ export function WebsshAiPanel({ host, sessionId, source, onInsert, onClose, init
   const [handoff, setHandoff] = useState<WebsshAiHandoffView | null>(null)
   const [handoffLoading, setHandoffLoading] = useState(false)
 
+  const commandAbortRef = useRef<AbortController | null>(null)
+  const diagnoseAbortRef = useRef<AbortController | null>(null)
+  const riskAbortRef = useRef<AbortController | null>(null)
+  const summaryAbortRef = useRef<AbortController | null>(null)
+  const handoffAbortRef = useRef<AbortController | null>(null)
+
   useEffect(() => {
-    let cancelled = false
-    websshAiApi.config()
+    const controller = new AbortController()
+    websshAiApi.config(controller.signal)
       .then((next) => {
-        if (!cancelled) setConfig(next)
+        if (!controller.signal.aborted) setConfig(next)
       })
       .catch(() => {
         // The panel still opens: pressing a button reports the real failure with a readable code.
+        if (!controller.signal.aborted) setConfigFailed(true)
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
   }, [])
 
+  useEffect(() => () => {
+    commandAbortRef.current?.abort()
+    diagnoseAbortRef.current?.abort()
+    riskAbortRef.current?.abort()
+    summaryAbortRef.current?.abort()
+    handoffAbortRef.current?.abort()
+  }, [])
+
   const loadHandoff = useMemo(() => async () => {
+    handoffAbortRef.current?.abort()
+    const controller = new AbortController()
+    handoffAbortRef.current = controller
     setHandoffLoading(true)
     try {
-      setHandoff(await websshAiApi.handoff(host.id))
+      const next = await websshAiApi.handoff(host.id, controller.signal)
+      if (!controller.signal.aborted) setHandoff(next)
     } catch {
       // A missing handoff is not an error; a failed read is also kept quiet here because the tab
       // has a visible retry control and the reader may simply not have written one yet.
-      setHandoff(null)
+      if (!controller.signal.aborted) setHandoff(null)
     } finally {
-      setHandoffLoading(false)
+      if (handoffAbortRef.current === controller) setHandoffLoading(false)
     }
   }, [host.id])
 
@@ -136,62 +156,74 @@ export function WebsshAiPanel({ host, sessionId, source, onInsert, onClose, init
   const askCommand = async () => {
     const text = prompt.trim()
     if (!text) return
+    commandAbortRef.current?.abort()
+    const controller = new AbortController()
+    commandAbortRef.current = controller
     setCommandBusy(true)
     setCommandError(null)
     setCommandResult(null)
     try {
-      setCommandResult(await websshAiApi.command({
+      const result = await websshAiApi.command({
         prompt: text,
         transcript: source.transcript(),
         hostId: host.id,
         ...(sessionId ? { sessionId } : {}),
-      }))
+      }, controller.signal)
+      if (!controller.signal.aborted) setCommandResult(result)
     } catch (caught) {
-      setCommandError(websshAiErrorText(caught))
+      if (!controller.signal.aborted) setCommandError(websshAiErrorText(caught))
     } finally {
-      setCommandBusy(false)
+      if (commandAbortRef.current === controller) setCommandBusy(false)
     }
   }
 
   const diagnose = async () => {
     const command = source.lastCommand()
     if (!command) return
+    diagnoseAbortRef.current?.abort()
+    const controller = new AbortController()
+    diagnoseAbortRef.current = controller
     setDiagnoseBusy(true)
     setDiagnoseError(null)
     setDiagnoseResult(null)
     try {
       const parsedExit = exitCode.trim() ? Number(exitCode) : null
-      setDiagnoseResult(await websshAiApi.diagnose({
+      const result = await websshAiApi.diagnose({
         command,
         exitCode: parsedExit !== null && Number.isInteger(parsedExit) && parsedExit >= 0 && parsedExit <= 255 ? parsedExit : null,
         transcript: source.lastOutput() || source.transcript(),
         hostId: host.id,
         ...(sessionId ? { sessionId } : {}),
-      }))
+      }, controller.signal)
+      if (!controller.signal.aborted) setDiagnoseResult(result)
     } catch (caught) {
-      setDiagnoseError(websshAiErrorText(caught))
+      if (!controller.signal.aborted) setDiagnoseError(websshAiErrorText(caught))
     } finally {
-      setDiagnoseBusy(false)
+      if (diagnoseAbortRef.current === controller) setDiagnoseBusy(false)
     }
   }
 
   const analyzeRisk = async () => {
     const command = source.currentLine()
     if (!command) return
+    riskAbortRef.current?.abort()
+    const controller = new AbortController()
+    riskAbortRef.current = controller
     setRiskBusy(true)
     setRiskError(null)
     setRiskResult(null)
     try {
-      setRiskResult(await websshAiApi.risk({
+      const result = await websshAiApi.risk({
         command,
         transcript: source.transcript(),
         hostId: host.id,
         ...(sessionId ? { sessionId } : {}),
-      }))
+      }, controller.signal)
+      if (!controller.signal.aborted) setRiskResult(result)
     } catch (caught) {
-      setRiskError(websshAiErrorText(caught))
+      if (!controller.signal.aborted) setRiskError(websshAiErrorText(caught))
     } finally {
-      setRiskBusy(false)
+      if (riskAbortRef.current === controller) setRiskBusy(false)
     }
   }
 
@@ -201,6 +233,9 @@ export function WebsshAiPanel({ host, sessionId, source, onInsert, onClose, init
       setSummaryError(t('webssh.ai.error.no_transcript'))
       return
     }
+    summaryAbortRef.current?.abort()
+    const controller = new AbortController()
+    summaryAbortRef.current = controller
     setSummaryBusy(true)
     setSummaryError(null)
     setSummaryResult(null)
@@ -210,7 +245,8 @@ export function WebsshAiPanel({ host, sessionId, source, onInsert, onClose, init
         mode,
         hostId: host.id,
         ...(sessionId ? { sessionId } : {}),
-      })
+      }, controller.signal)
+      if (controller.signal.aborted) return
       setSummaryResult(result)
       if (result.savedAt) setHandoff({
         summary: result.summary,
@@ -221,15 +257,18 @@ export function WebsshAiPanel({ host, sessionId, source, onInsert, onClose, init
         createdAt: result.savedAt,
       })
     } catch (caught) {
-      setSummaryError(websshAiErrorText(caught))
+      if (!controller.signal.aborted) setSummaryError(websshAiErrorText(caught))
     } finally {
-      setSummaryBusy(false)
+      if (summaryAbortRef.current === controller) setSummaryBusy(false)
     }
   }
 
   const currentCommand = source.currentLine()
   const lastCommand = source.lastCommand()
-  const available = config?.available !== false
+  // Until the config request settles the panel must not assume the model is reachable; a failed
+  // read is reported as unavailable instead of letting every button fail one by one.
+  const available = config?.available === true
+  const showUnavailable = configFailed || (config !== null && !config.available)
 
   return (
     <section
@@ -264,7 +303,7 @@ export function WebsshAiPanel({ host, sessionId, source, onInsert, onClose, init
       </div>
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-2">
-        {!available && config && (
+        {showUnavailable && (
           <p role="alert" className="rounded-[var(--r-md)] border border-[var(--warning)]/40 bg-[var(--warning-softer)] p-2 text-[length:var(--text-11-5)] text-[var(--text-secondary)]">
             {t('webssh.ai.error.unavailable')}
           </p>

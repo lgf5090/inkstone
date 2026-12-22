@@ -7,6 +7,8 @@ export type TerminalThemeId = 'follow' | 'dark' | 'light'
 export interface TerminalSettings {
   theme: TerminalThemeId
   fontSize: number
+  /** xterm's accessibility tree; kept on by default and switchable for high-rate TUI output. */
+  screenReaderMode: boolean
 }
 
 export const TERMINAL_SETTINGS_STORAGE_KEY = 'inkstone.webssh.terminal'
@@ -18,6 +20,7 @@ export const TERMINAL_FONT_SIZE_DEFAULT = 14
 export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   theme: 'follow',
   fontSize: TERMINAL_FONT_SIZE_DEFAULT,
+  screenReaderMode: true,
 }
 
 const THEME_IDS: readonly TerminalThemeId[] = ['follow', 'dark', 'light']
@@ -28,14 +31,17 @@ function clampFontSize(value: number): number {
 
 function parseTerminalSettingsValue(raw: string): TerminalSettings | null {
   try {
-    const parsed = JSON.parse(raw) as { theme?: unknown; fontSize?: unknown }
+    const parsed = JSON.parse(raw) as { theme?: unknown; fontSize?: unknown; screenReaderMode?: unknown }
     const theme = THEME_IDS.includes(parsed.theme as TerminalThemeId)
       ? (parsed.theme as TerminalThemeId)
       : DEFAULT_TERMINAL_SETTINGS.theme
     const fontSize = typeof parsed.fontSize === 'number' && Number.isFinite(parsed.fontSize)
       ? clampFontSize(parsed.fontSize)
       : DEFAULT_TERMINAL_SETTINGS.fontSize
-    return { theme, fontSize }
+    const screenReaderMode = typeof parsed.screenReaderMode === 'boolean'
+      ? parsed.screenReaderMode
+      : DEFAULT_TERMINAL_SETTINGS.screenReaderMode
+    return { theme, fontSize, screenReaderMode }
   } catch {
     return null
   }

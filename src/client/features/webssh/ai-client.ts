@@ -27,23 +27,25 @@ import type {
 import { request } from '../../lib/api'
 
 export const websshAiApi = {
-  config: async () => await request<WebsshAiConfig>('/api/webssh/ai/config'),
+  config: async (signal?: AbortSignal) =>
+    await request<WebsshAiConfig>('/api/webssh/ai/config', { signal }),
 
-  command: async (body: WebsshAiCommandRequest) =>
-    await request<WebsshAiCommandResult>('/api/webssh/ai/command', { method: 'POST', body }),
+  command: async (body: WebsshAiCommandRequest, signal?: AbortSignal) =>
+    await request<WebsshAiCommandResult>('/api/webssh/ai/command', { method: 'POST', body, signal }),
 
-  diagnose: async (body: WebsshAiDiagnoseRequest) =>
-    await request<WebsshAiDiagnoseResult>('/api/webssh/ai/diagnose', { method: 'POST', body }),
+  diagnose: async (body: WebsshAiDiagnoseRequest, signal?: AbortSignal) =>
+    await request<WebsshAiDiagnoseResult>('/api/webssh/ai/diagnose', { method: 'POST', body, signal }),
 
-  risk: async (body: WebsshAiRiskRequest) =>
-    await request<WebsshAiRiskResult>('/api/webssh/ai/risk', { method: 'POST', body }),
+  risk: async (body: WebsshAiRiskRequest, signal?: AbortSignal) =>
+    await request<WebsshAiRiskResult>('/api/webssh/ai/risk', { method: 'POST', body, signal }),
 
-  summary: async (body: WebsshAiSummaryRequest) =>
-    await request<WebsshAiSummaryResult>('/api/webssh/ai/summary', { method: 'POST', body }),
+  summary: async (body: WebsshAiSummaryRequest, signal?: AbortSignal) =>
+    await request<WebsshAiSummaryResult>('/api/webssh/ai/summary', { method: 'POST', body, signal }),
 
-  handoff: async (hostId: string) =>
+  handoff: async (hostId: string, signal?: AbortSignal) =>
     (await request<{ handoff: WebsshAiHandoffView | null }>(
       `/api/webssh/ai/handoff?hostId=${encodeURIComponent(hostId)}`,
+      { signal },
     )).handoff,
 
   file: async (body: WebsshAiFileRequest) =>

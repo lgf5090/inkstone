@@ -1,6 +1,6 @@
 import { Modal } from '../../components/overlay'
 import { Button } from '../../components/primitives'
-import { Field, Segmented, Slider } from '../../components/form'
+import { Field, Segmented, Slider, Switch } from '../../components/form'
 import { t } from '../../lib/i18n'
 import type { MessageKey } from '@shared/locales/en-US'
 import {
@@ -53,6 +53,13 @@ export function TerminalSettingsDialog({
             label={t('webssh.settings.font_size')}
             suffix="px"
             immediate
+          />
+        </Field>
+        <Field label={t('webssh.settings.screen_reader')} hint={t('webssh.settings.screen_reader_hint')}>
+          <Switch
+            checked={settings.screenReaderMode}
+            onChange={(screenReaderMode) => onChange({ ...settings, screenReaderMode })}
+            label={t('webssh.settings.screen_reader')}
           />
         </Field>
       </div>

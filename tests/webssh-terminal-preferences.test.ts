@@ -39,7 +39,9 @@ describe('terminal preferences', () => {
     expect(parseTerminalSettings(null)).toEqual(DEFAULT_TERMINAL_SETTINGS)
     expect(parseTerminalSettings('not json')).toEqual(DEFAULT_TERMINAL_SETTINGS)
     expect(parseTerminalSettings(JSON.stringify({ theme: 'purple', fontSize: 'large' }))).toEqual(DEFAULT_TERMINAL_SETTINGS)
-    expect(parseTerminalSettings(JSON.stringify({ theme: 'dark' }))).toEqual({ theme: 'dark', fontSize: DEFAULT_TERMINAL_SETTINGS.fontSize })
+    expect(parseTerminalSettings(JSON.stringify({ theme: 'dark' }))).toEqual({ theme: 'dark', fontSize: DEFAULT_TERMINAL_SETTINGS.fontSize, screenReaderMode: true })
+    expect(parseTerminalSettings(JSON.stringify({ screenReaderMode: false })).screenReaderMode).toBe(false)
+    expect(parseTerminalSettings(JSON.stringify({ screenReaderMode: 'no' })).screenReaderMode).toBe(true)
   })
 
   it('clamps a font size to the slider range and rounds fractions', () => {
@@ -50,8 +52,8 @@ describe('terminal preferences', () => {
 
   it('round-trips through localStorage', () => {
     localStorage.removeItem(TERMINAL_SETTINGS_STORAGE_KEY)
-    saveTerminalSettings({ theme: 'light', fontSize: 18 })
-    expect(loadTerminalSettings()).toEqual({ theme: 'light', fontSize: 18 })
+    saveTerminalSettings({ theme: 'light', fontSize: 18, screenReaderMode: false })
+    expect(loadTerminalSettings()).toEqual({ theme: 'light', fontSize: 18, screenReaderMode: false })
     localStorage.removeItem(TERMINAL_SETTINGS_STORAGE_KEY)
   })
 })

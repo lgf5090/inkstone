@@ -31,7 +31,7 @@ export interface WebsshSessionCreated {
 
 export interface WebsshSessionTicket {
   ticket: string
-  /** The finished same-origin WebSocket URL, ticket included. */
+  /** The finished same-origin WebSocket URL; the ticket travels in an HttpOnly cookie, not the URL. */
   url: string
   expiresAt: number
 }

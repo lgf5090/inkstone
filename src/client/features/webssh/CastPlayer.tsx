@@ -25,7 +25,8 @@ export interface CastPlayerProps {
 }
 
 const SLICE_BYTES = 512 * 1024
-const MAX_SLICES = 200
+// 80 slices cap the replay cache at 40 MiB, which keeps long recordings from pinning 100 MiB.
+const MAX_SLICES = 80
 
 function seconds(value: number): string {
   const total = Math.max(0, Math.round(value))
@@ -49,6 +50,7 @@ export function CastPlayer({ loadSlice, durationMs, autoPlay = true, initialSeek
   const [playing, setPlaying] = useState(autoPlay)
   const [time, setTime] = useState(0)
   const [slices, setSlices] = useState(0)
+  const [truncated, setTruncated] = useState(false)
 
   const settings = useMemo(() => loadTerminalSettings(), [])
   const isDark = useThemeDark()
@@ -58,12 +60,10 @@ export function CastPlayer({ loadSlice, durationMs, autoPlay = true, initialSeek
     theme,
     fontSize: settings.fontSize,
     cursorBlink: false,
+    screenReaderMode: settings.screenReaderMode,
     onInput: () => undefined,
     onResize: () => undefined,
     onSelectionChange: () => undefined,
-    onCopyRequest: () => undefined,
-    onPasteRequest: () => undefined,
-    onClearRequest: () => undefined,
     onReady: () => setReady(true),
   })
   writeRef.current = xterm.write
@@ -81,6 +81,8 @@ export function CastPlayer({ loadSlice, durationMs, autoPlay = true, initialSeek
     timeRef.current = 0
     setLoading(true)
     setError(null)
+    setSlices(0)
+    setTruncated(false)
     void (async () => {
       let offset = 0
       let count = 0
@@ -91,7 +93,11 @@ export function CastPlayer({ loadSlice, durationMs, autoPlay = true, initialSeek
           eventsRef.current.push(...slice.frames)
           setSlices((value) => value + 1)
           count += 1
-          if (slice.complete || slice.nextOffset <= offset || count >= MAX_SLICES) break
+          if (slice.complete || slice.nextOffset <= offset) break
+          if (count >= MAX_SLICES) {
+            setTruncated(true)
+            break
+          }
           offset = slice.nextOffset
         }
         setLoading(false)
@@ -107,15 +113,20 @@ export function CastPlayer({ loadSlice, durationMs, autoPlay = true, initialSeek
   }, [loadSlice, ready])
 
   const draw = (targetSeconds: number) => {
-    xterm.clear()
-    indexRef.current = 0
     const events = eventsRef.current
-    for (let index = 0; index < events.length; index += 1) {
+    // Seeking forward only appends what has not been written yet; jumping back rewinds from zero
+    // because terminal output is order dependent and the screen has already consumed later data.
+    if (targetSeconds < timeRef.current) {
+      xterm.clear()
+      indexRef.current = 0
+    }
+    let index = indexRef.current
+    for (; index < events.length; index += 1) {
       const event = events[index]!
       if (event[0] > targetSeconds) break
       if (event[1] === 'o') writeRef.current(event[2])
-      indexRef.current = index + 1
     }
+    indexRef.current = index
     timeRef.current = targetSeconds
     setTime(targetSeconds)
   }
@@ -226,6 +237,9 @@ export function CastPlayer({ loadSlice, durationMs, autoPlay = true, initialSeek
             {t('webssh.replay.slices', { count: slices })}
           </span>
         </div>
+      )}
+      {!loading && !error && truncated && (
+        <p role="status" className="text-[length:var(--text-11)] text-[var(--warning)]">{t('webssh.replay.truncated')}</p>
       )}
     </div>
   )

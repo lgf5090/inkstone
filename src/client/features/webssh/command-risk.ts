@@ -24,6 +24,15 @@ export interface CommandRiskResult {
   matches: CommandRiskMatch[]
 }
 
+export const SAFE_COMMAND_RISK: CommandRiskResult = { level: 'safe', matches: [] }
+
+/** Keeps an identical notice referentially stable so a keystroke does not re-render the banner. */
+export function sameCommandRisk(a: CommandRiskResult, b: CommandRiskResult): boolean {
+  return a.level === b.level
+    && a.matches.length === b.matches.length
+    && a.matches.every((match, index) => match.ruleId === b.matches[index]?.ruleId)
+}
+
 export interface CommandInputLine {
   lineNumber: number
   command: string
