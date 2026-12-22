@@ -5,7 +5,8 @@ import { renderElement, type RenderedElement } from '../lib/test-render'
 import { buildActivityProjectionCached } from '../lib/calendar-activity'
 import { dateKey } from '../lib/time'
 import { dayWindow, inDayWindow, useNotes } from '../store/notes'
-import { pickInitialNoteId, useVisibleNotes } from '../store/notes-selectors'
+import { pickInitialNoteId } from '../store/notes-view-filter'
+import { useVisibleNotes } from '../store/notes-selectors'
 import { useUi } from '../store/ui'
 
 const stamp = (year: number, month: number, day: number) => new Date(year, month - 1, day, 12).getTime()

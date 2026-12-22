@@ -1,7 +1,7 @@
 /**
  * Recently played containers: touch and list for playlists, albums, radio and artists.
  *
- * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in
+ * Each function takes the owning `MusicStore` as its first argument; the facade methods in
  * `store.ts` delegate here so database access stays scoped to the store's `user_id`.
  */
 import type { MusicStoreContract as MusicStore } from '../store-contract'
@@ -10,7 +10,7 @@ import { newId } from '../../lib/id'
 import { MUSIC_RECENT_LIMIT, toRecent } from '../store-shared'
 import type { MusicRecentInput, RecentRow } from '../store-shared'
 
-export async function touchRecent(store: MusicStoreContext, input: MusicRecentInput): Promise<MusicRecentEntry> {
+export async function touchRecent(store: MusicStore, input: MusicRecentInput): Promise<MusicRecentEntry> {
   const lastPlayedAt = input.lastPlayedAt ?? Date.now()
   const id = newId()
   await store.db.batch([
@@ -42,7 +42,7 @@ export async function touchRecent(store: MusicStoreContext, input: MusicRecentIn
   return toRecent(row)
 }
 
-export async function listRecent(store: MusicStoreContext, limit: number = MUSIC_RECENT_LIMIT): Promise<MusicRecentEntry[]> {
+export async function listRecent(store: MusicStore, limit: number = MUSIC_RECENT_LIMIT): Promise<MusicRecentEntry[]> {
   const capped = Math.max(1, Math.min(MUSIC_RECENT_LIMIT, Math.trunc(limit)))
   const { results } = await store.db.prepare(
     `SELECT user_id, id, kind, provider_id, name, cover_url, last_played_at, play_count

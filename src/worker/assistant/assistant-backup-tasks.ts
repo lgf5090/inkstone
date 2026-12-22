@@ -6,7 +6,6 @@ import { isTaskOpen } from '@shared/todos/status'
 import { AUTOMATION_KINDS } from '@shared/assistant'
 import { AssistantStore } from './store'
 
-import type { AssistantImportSummary } from '@shared/assistant'
 import { counterAmount, counterGoal, dateValue, dayValue, fileReminders, idValue, notificationLinkValue, numberOrNull, numberValue, oneOf, rows, storedRepeatRule, targetIdValue, textValue } from './assistant-backup-support'
 
 /** Import task lists, tasks, tags, attachments, time entries and habit counters. */

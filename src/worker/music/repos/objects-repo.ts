@@ -1,7 +1,7 @@
 /**
  * R2 object ledger: registration, quota usage, trash/cleanup queue and reference checks.
  *
- * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in
+ * Each function takes the owning `MusicStore` as its first argument; the facade methods in
  * `store.ts` delegate here so database access stays scoped to the store's `user_id`.
  */
 import type { MusicStoreContract as MusicStore } from '../store-contract'
@@ -9,7 +9,7 @@ import type { MusicStoreContract as MusicStore } from '../store-contract'
 import { toObjectSummary } from '../store-shared'
 import type { MusicObjectInput, MusicCleanupEntry, MusicQuota, MusicObjectSummary, ObjectRow } from '../store-shared'
 
-export async function registerObject(store: MusicStoreContext, input: MusicObjectInput): Promise<void> {
+export async function registerObject(store: MusicStore, input: MusicObjectInput): Promise<void> {
   await store.db.prepare(
     `INSERT INTO music_object (user_id, r2_key, track_id, format, quality, size, sha256, created_at)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
@@ -31,20 +31,20 @@ export async function registerObject(store: MusicStoreContext, input: MusicObjec
   ).run()
 }
 
-export async function unregisterObject(store: MusicStoreContext, r2Key: string): Promise<void> {
+export async function unregisterObject(store: MusicStore, r2Key: string): Promise<void> {
   await store.db.prepare(
     `DELETE FROM music_object WHERE user_id = ?1 AND r2_key = ?2`,
   ).bind(store.userId, r2Key).run()
 }
 
-export async function quotaUsage(store: MusicStoreContext): Promise<MusicQuota> {
+export async function quotaUsage(store: MusicStore): Promise<MusicQuota> {
   const row = await store.db.prepare(
     `SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS count FROM music_object WHERE user_id = ?1`,
   ).bind(store.userId).first<{ bytes: number; count: number }>()
   return { bytes: row?.bytes ?? 0, count: row?.count ?? 0 }
 }
 
-export async function objectReferenceCount(store: MusicStoreContext, r2Key: string): Promise<number> {
+export async function objectReferenceCount(store: MusicStore, r2Key: string): Promise<number> {
   const row = await store.db.prepare(
     `SELECT
        (SELECT COUNT(*) FROM music_track WHERE user_id = ?1 AND r2_key = ?2) +
@@ -55,18 +55,18 @@ export async function objectReferenceCount(store: MusicStoreContext, r2Key: stri
   return row?.count ?? 0
 }
 
-export async function isObjectReferenced(store: MusicStoreContext, r2Key: string): Promise<boolean> {
+export async function isObjectReferenced(store: MusicStore, r2Key: string): Promise<boolean> {
   return (await store.objectReferenceCount(r2Key)) > 0
 }
 
-export async function findDownloadByObjectKey(store: MusicStoreContext, r2Key: string): Promise<string | null> {
+export async function findDownloadByObjectKey(store: MusicStore, r2Key: string): Promise<string | null> {
   const row = await store.db.prepare(
     `SELECT id FROM music_download WHERE user_id = ?1 AND r2_key = ?2 ORDER BY created_at LIMIT 1`,
   ).bind(store.userId, r2Key).first<{ id: string }>()
   return row?.id ?? null
 }
 
-export async function listObjects(store: MusicStoreContext, limit = 100, offset = 0): Promise<MusicObjectSummary[]> {
+export async function listObjects(store: MusicStore, limit = 100, offset = 0): Promise<MusicObjectSummary[]> {
   const capped = Math.max(1, Math.min(500, Math.trunc(limit)))
   const start = Math.max(0, Math.trunc(offset))
   const { results } = await store.db.prepare(
@@ -79,7 +79,7 @@ export async function listObjects(store: MusicStoreContext, limit = 100, offset 
   return results.map(toObjectSummary)
 }
 
-export async function getObject(store: MusicStoreContext, r2Key: string, includeDeleted = false): Promise<MusicObjectSummary | null> {
+export async function getObject(store: MusicStore, r2Key: string, includeDeleted = false): Promise<MusicObjectSummary | null> {
   const row = await store.db.prepare(
     `SELECT o.r2_key, o.track_id, o.size, o.format, o.created_at,
             t.title, t.artists, t.duration_ms
@@ -90,7 +90,7 @@ export async function getObject(store: MusicStoreContext, r2Key: string, include
   return row ? toObjectSummary(row) : null
 }
 
-export async function listTrashedObjects(store: MusicStoreContext, limit = 100, offset = 0): Promise<MusicObjectSummary[]> {
+export async function listTrashedObjects(store: MusicStore, limit = 100, offset = 0): Promise<MusicObjectSummary[]> {
   const capped = Math.max(1, Math.min(500, Math.trunc(limit)))
   const start = Math.max(0, Math.trunc(offset))
   const { results } = await store.db.prepare(
@@ -104,7 +104,7 @@ export async function listTrashedObjects(store: MusicStoreContext, limit = 100, 
   return results.map(toObjectSummary)
 }
 
-export async function queueCleanup(store: MusicStoreContext, objectKeys: string | readonly string[], now = Date.now()): Promise<number> {
+export async function queueCleanup(store: MusicStore, objectKeys: string | readonly string[], now = Date.now()): Promise<number> {
   const keys = (typeof objectKeys === 'string' ? [objectKeys] : [...objectKeys])
     .filter((key) => key.length > 0)
   const unique = [...new Set(keys)]
@@ -115,7 +115,7 @@ export async function queueCleanup(store: MusicStoreContext, objectKeys: string 
   return store.runStatements(statements)
 }
 
-export async function listCleanup(store: MusicStoreContext, limit = 200): Promise<MusicCleanupEntry[]> {
+export async function listCleanup(store: MusicStore, limit = 200): Promise<MusicCleanupEntry[]> {
   const capped = Math.max(1, Math.min(500, Math.trunc(limit)))
   const { results } = await store.db.prepare(
     `SELECT object_key, user_id, created_at FROM music_cleanup
@@ -124,14 +124,14 @@ export async function listCleanup(store: MusicStoreContext, limit = 200): Promis
   return results.map((row) => ({ objectKey: row.object_key, userId: row.user_id, createdAt: row.created_at }))
 }
 
-export async function dropCleanup(store: MusicStoreContext, objectKey: string): Promise<boolean> {
+export async function dropCleanup(store: MusicStore, objectKey: string): Promise<boolean> {
   const result = await store.db.prepare(
     `DELETE FROM music_cleanup WHERE object_key = ?1 AND user_id = ?2`,
   ).bind(objectKey, store.userId).run()
   return (result.meta.changes ?? 0) > 0
 }
 
-export async function removeObject(store: MusicStoreContext, r2Key: string): Promise<boolean> {
+export async function removeObject(store: MusicStore, r2Key: string): Promise<boolean> {
   if (await store.isObjectReferenced(r2Key)) return false
   await store.db.batch([
     store.db.prepare(`DELETE FROM music_object WHERE user_id = ?1 AND r2_key = ?2`)

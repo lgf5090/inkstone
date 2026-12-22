@@ -1,7 +1,7 @@
 /**
  * Favourite rows: pin state, insertion and the paged favourite track listing.
  *
- * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in
+ * Each function takes the owning `MusicStore` as its first argument; the facade methods in
  * `store.ts` delegate here so database access stays scoped to the store's `user_id`.
  */
 import type { MusicStoreContract as MusicStore } from '../store-contract'
@@ -10,14 +10,14 @@ import type { MusicPage } from '@shared/music/api'
 import { TRACK_COLUMNS_T, normalizeMusicPage, normalizeMusicLimit, musicPageOffset, pageOf, toTrack, toFavorite } from '../store-shared'
 import type { MusicListOptions, FavoriteTrackRow, FavoriteRow } from '../store-shared'
 
-export async function isFavorite(store: MusicStoreContext, trackId: string): Promise<boolean> {
+export async function isFavorite(store: MusicStore, trackId: string): Promise<boolean> {
   const row = await store.db.prepare(
     `SELECT 1 AS hit FROM music_favorite WHERE user_id = ?1 AND track_id = ?2`,
   ).bind(store.userId, trackId).first<{ hit: number }>()
   return Boolean(row)
 }
 
-export async function addFavorite(store: MusicStoreContext, trackId: string): Promise<boolean> {
+export async function addFavorite(store: MusicStore, trackId: string): Promise<boolean> {
   const result = await store.db.prepare(
     `INSERT INTO music_favorite (user_id, track_id, created_at)
      SELECT ?1, ?2, ?3 WHERE EXISTS (
@@ -29,14 +29,14 @@ export async function addFavorite(store: MusicStoreContext, trackId: string): Pr
   return store.isFavorite(trackId)
 }
 
-export async function removeFavorite(store: MusicStoreContext, trackId: string): Promise<boolean> {
+export async function removeFavorite(store: MusicStore, trackId: string): Promise<boolean> {
   const result = await store.db.prepare(
     `DELETE FROM music_favorite WHERE user_id = ?1 AND track_id = ?2`,
   ).bind(store.userId, trackId).run()
   return (result.meta.changes ?? 0) > 0
 }
 
-export async function listFavorites(store: MusicStoreContext, options: MusicListOptions = {}): Promise<MusicPage<MusicFavoriteTrack>> {
+export async function listFavorites(store: MusicStore, options: MusicListOptions = {}): Promise<MusicPage<MusicFavoriteTrack>> {
   const page = normalizeMusicPage(options.page)
   const limit = normalizeMusicLimit(options.limit)
   const offset = musicPageOffset(page, limit)
@@ -56,7 +56,7 @@ export async function listFavorites(store: MusicStoreContext, options: MusicList
   return pageOf(results.map((row) => ({ ...toTrack(row), pinnedAt: row.pinned_at })), total, offset)
 }
 
-export async function setFavoritePinned(store: MusicStoreContext, trackId: string, pinned: boolean): Promise<MusicFavorite | null> {
+export async function setFavoritePinned(store: MusicStore, trackId: string, pinned: boolean): Promise<MusicFavorite | null> {
   const result = await store.db.prepare(
     `UPDATE music_favorite SET pinned_at = CASE WHEN ?3 = 1 THEN COALESCE(pinned_at, ?4) ELSE NULL END
       WHERE user_id = ?1 AND track_id = ?2`,

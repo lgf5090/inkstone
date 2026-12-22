@@ -18,7 +18,6 @@ export interface TransferResult {
   sourceRetained?: boolean
 }
 
-export { parentPathOfEntry } from './store-files-support'
 
 export async function resolveConflict(
   db: D1Database,

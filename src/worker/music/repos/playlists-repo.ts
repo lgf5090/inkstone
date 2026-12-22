@@ -1,7 +1,7 @@
 /**
  * Playlist, playlist folder and playlist membership persistence for the music library.
  *
- * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in
+ * Each function takes the owning `MusicStore` as its first argument; the facade methods in
  * `store.ts` delegate here so database access stays scoped to the store's `user_id`.
  */
 import type { MusicStoreContract as MusicStore } from '../store-contract'
@@ -13,7 +13,7 @@ import { newId } from '../../lib/id'
 import { TRACK_COLUMNS_T, normalizeMusicPage, normalizeMusicLimit, musicPageOffset, pageOf, toTrack, toPlaylist, toPlaylistFolder } from '../store-shared'
 import type { MusicListOptions, MusicPlaylistInput, MusicPlaylistPatch, MusicPlaylistItemEntry, PlaylistFolderRow, PlaylistRow, PlaylistItemTrackRow } from '../store-shared'
 
-export async function listPlaylistFolders(store: MusicStoreContext): Promise<MusicPlaylistFolder[]> {
+export async function listPlaylistFolders(store: MusicStore): Promise<MusicPlaylistFolder[]> {
   const { results } = await store.db.prepare(
     `SELECT user_id, id, name, sort_order, created_at, updated_at
        FROM music_playlist_folder WHERE user_id = ?1
@@ -22,7 +22,7 @@ export async function listPlaylistFolders(store: MusicStoreContext): Promise<Mus
   return results.map(toPlaylistFolder)
 }
 
-export async function getPlaylistFolder(store: MusicStoreContext, id: string): Promise<MusicPlaylistFolder | null> {
+export async function getPlaylistFolder(store: MusicStore, id: string): Promise<MusicPlaylistFolder | null> {
   const row = await store.db.prepare(
     `SELECT user_id, id, name, sort_order, created_at, updated_at
        FROM music_playlist_folder WHERE user_id = ?1 AND id = ?2`,
@@ -30,7 +30,7 @@ export async function getPlaylistFolder(store: MusicStoreContext, id: string): P
   return row ? toPlaylistFolder(row) : null
 }
 
-export async function createPlaylistFolder(store: MusicStoreContext, name: string): Promise<MusicPlaylistFolder> {
+export async function createPlaylistFolder(store: MusicStore, name: string): Promise<MusicPlaylistFolder> {
   const current = await store.db.prepare(
     `SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM music_playlist_folder WHERE user_id = ?1`,
   ).bind(store.userId).first<{ next: number }>()
@@ -43,7 +43,7 @@ export async function createPlaylistFolder(store: MusicStoreContext, name: strin
   return { id, name, sortOrder: current?.next ?? 0, createdAt: now, updatedAt: now }
 }
 
-export async function updatePlaylistFolder(store: MusicStoreContext, id: string, name: string): Promise<MusicPlaylistFolder | null> {
+export async function updatePlaylistFolder(store: MusicStore, id: string, name: string): Promise<MusicPlaylistFolder | null> {
   const result = await store.db.prepare(
     `UPDATE music_playlist_folder SET name = ?3, updated_at = ?4 WHERE user_id = ?1 AND id = ?2`,
   ).bind(store.userId, id, name, Date.now()).run()
@@ -51,7 +51,7 @@ export async function updatePlaylistFolder(store: MusicStoreContext, id: string,
   return store.getPlaylistFolder(id)
 }
 
-export async function deletePlaylistFolder(store: MusicStoreContext, id: string): Promise<boolean> {
+export async function deletePlaylistFolder(store: MusicStore, id: string): Promise<boolean> {
   const now = Date.now()
   const results = await store.db.batch([
     store.db.prepare(
@@ -63,7 +63,7 @@ export async function deletePlaylistFolder(store: MusicStoreContext, id: string)
   return Boolean(results[1]?.meta.changes)
 }
 
-export async function listPlaylists(store: MusicStoreContext): Promise<MusicPlaylist[]> {
+export async function listPlaylists(store: MusicStore): Promise<MusicPlaylist[]> {
   const { results } = await store.db.prepare(
     `SELECT p.user_id AS owner_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
             p.provider_id, p.kind,
@@ -92,7 +92,7 @@ export async function listPlaylists(store: MusicStoreContext): Promise<MusicPlay
   }).map(toPlaylist)
 }
 
-export async function resolvePlaylistAccess(store: MusicStoreContext, id: string): Promise<{ ownerId: string; role: 'owner' | 'editor' } | null> {
+export async function resolvePlaylistAccess(store: MusicStore, id: string): Promise<{ ownerId: string; role: 'owner' | 'editor' } | null> {
   const row = await store.db.prepare(
     `SELECT p.user_id AS owner_id,
             CASE WHEN p.user_id = ?1 THEN 'owner' ELSE m.role END AS role
@@ -108,7 +108,7 @@ export async function resolvePlaylistAccess(store: MusicStoreContext, id: string
   return { ownerId: row.owner_id, role: row.role === 'editor' ? 'editor' : 'owner' }
 }
 
-export async function resolveTrackAccess(store: MusicStoreContext, id: string): Promise<{ ownerId: string } | null> {
+export async function resolveTrackAccess(store: MusicStore, id: string): Promise<{ ownerId: string } | null> {
   if (await store.getTrack(id)) return { ownerId: store.userId }
   const row = await store.db.prepare(
     `SELECT i.user_id AS owner_id
@@ -124,12 +124,12 @@ export async function resolveTrackAccess(store: MusicStoreContext, id: string): 
   return row ? { ownerId: row.owner_id } : null
 }
 
-export async function getPlaylist(store: MusicStoreContext, id: string): Promise<MusicPlaylist | null> {
+export async function getPlaylist(store: MusicStore, id: string): Promise<MusicPlaylist | null> {
   const row = await store.playlistRow(id)
   return row ? toPlaylist(row) : null
 }
 
-export async function createPlaylist(store: MusicStoreContext, input: MusicPlaylistInput): Promise<MusicPlaylist> {
+export async function createPlaylist(store: MusicStore, input: MusicPlaylistInput): Promise<MusicPlaylist> {
   const folderId = input.folderId || null
   if (folderId && !(await store.getPlaylistFolder(folderId))) {
     throw ApiError.notFound('That playlist folder does not exist')
@@ -163,7 +163,7 @@ export async function createPlaylist(store: MusicStoreContext, input: MusicPlayl
   return (await store.getPlaylist(id))!
 }
 
-export async function updatePlaylist(store: MusicStoreContext, id: string, patch: MusicPlaylistPatch): Promise<MusicPlaylist | null> {
+export async function updatePlaylist(store: MusicStore, id: string, patch: MusicPlaylistPatch): Promise<MusicPlaylist | null> {
   const result = await store.db.prepare(
     `UPDATE music_playlist SET
        name = COALESCE(?3, name),
@@ -187,7 +187,7 @@ export async function updatePlaylist(store: MusicStoreContext, id: string, patch
   return store.getPlaylist(id)
 }
 
-export async function setPlaylistFolder(store: MusicStoreContext, id: string, folderId: string | null): Promise<MusicPlaylist | null> {
+export async function setPlaylistFolder(store: MusicStore, id: string, folderId: string | null): Promise<MusicPlaylist | null> {
   if (folderId && !(await store.getPlaylistFolder(folderId))) {
     throw ApiError.notFound('That playlist folder does not exist')
   }
@@ -198,7 +198,7 @@ export async function setPlaylistFolder(store: MusicStoreContext, id: string, fo
   return store.getPlaylist(id)
 }
 
-export async function setPlaylistPinned(store: MusicStoreContext, id: string, pinned: boolean): Promise<MusicPlaylist | null> {
+export async function setPlaylistPinned(store: MusicStore, id: string, pinned: boolean): Promise<MusicPlaylist | null> {
   const now = Date.now()
   const result = await store.db.prepare(
     `UPDATE music_playlist SET
@@ -210,7 +210,7 @@ export async function setPlaylistPinned(store: MusicStoreContext, id: string, pi
   return store.getPlaylist(id)
 }
 
-export async function setPlaylistShare(store: MusicStoreContext, id: string, slug: string | null): Promise<MusicPlaylist | null> {
+export async function setPlaylistShare(store: MusicStore, id: string, slug: string | null): Promise<MusicPlaylist | null> {
   const result = await store.db.prepare(
     `UPDATE music_playlist SET share_slug = ?3, updated_at = ?4
       WHERE user_id = ?1 AND id = ?2`,
@@ -219,7 +219,7 @@ export async function setPlaylistShare(store: MusicStoreContext, id: string, slu
   return store.getPlaylist(id)
 }
 
-export async function findPlaylistByShareSlug(store: MusicStoreContext, slug: string): Promise<{ userId: string; playlist: MusicPlaylist } | null> {
+export async function findPlaylistByShareSlug(store: MusicStore, slug: string): Promise<{ userId: string; playlist: MusicPlaylist } | null> {
   const row = await store.db.prepare(
     `SELECT p.user_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
             p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
@@ -232,7 +232,7 @@ export async function findPlaylistByShareSlug(store: MusicStoreContext, slug: st
   return { userId: row.user_id, playlist: toPlaylist(row) }
 }
 
-export async function getSharedPlaylistMeta(store: MusicStoreContext, slug: string): Promise<{
+export async function getSharedPlaylistMeta(store: MusicStore, slug: string): Promise<{
   name: string
   description: string
   coverUrl: string
@@ -246,14 +246,14 @@ export async function getSharedPlaylistMeta(store: MusicStoreContext, slug: stri
     : null
 }
 
-export async function getPlaylistCoverKey(store: MusicStoreContext, id: string): Promise<string | null> {
+export async function getPlaylistCoverKey(store: MusicStore, id: string): Promise<string | null> {
   const row = await store.db.prepare(
     `SELECT cover_key FROM music_playlist WHERE user_id = ?1 AND id = ?2`,
   ).bind(store.userId, id).first<{ cover_key: string }>()
   return row?.cover_key || null
 }
 
-export async function deletePlaylist(store: MusicStoreContext, id: string): Promise<boolean> {
+export async function deletePlaylist(store: MusicStore, id: string): Promise<boolean> {
   const results = await store.db.batch([
     store.db.prepare(`DELETE FROM music_playlist_member WHERE owner_user_id = ?1 AND playlist_id = ?2`)
       .bind(store.userId, id),
@@ -268,7 +268,7 @@ export async function deletePlaylist(store: MusicStoreContext, id: string): Prom
   return Boolean(results[2]?.meta.changes)
 }
 
-export async function reorderPlaylists(store: MusicStoreContext, ids: readonly string[]): Promise<number> {
+export async function reorderPlaylists(store: MusicStore, ids: readonly string[]): Promise<number> {
   const unique = [...new Set(ids)].filter(Boolean)
   if (!unique.length) return 0
   const now = Date.now()
@@ -278,7 +278,7 @@ export async function reorderPlaylists(store: MusicStoreContext, ids: readonly s
   return store.runStatements(statements)
 }
 
-export async function listPlaylistItems(store: MusicStoreContext, 
+export async function listPlaylistItems(store: MusicStore, 
   playlistId: string,
   options: MusicListOptions = {},
 ): Promise<MusicPage<MusicPlaylistItemEntry> | null> {
@@ -310,7 +310,7 @@ export async function listPlaylistItems(store: MusicStoreContext,
   return pageOf(items, total, offset)
 }
 
-export async function addPlaylistItem(store: MusicStoreContext, playlistId: string, trackId: string): Promise<MusicPlaylistItem | null> {
+export async function addPlaylistItem(store: MusicStore, playlistId: string, trackId: string): Promise<MusicPlaylistItem | null> {
   if (!(await store.playlistExists(playlistId))) return null
   if (!(await store.getTrack(trackId))) return null
   const existing = await store.playlistItemRow(playlistId, trackId)
@@ -337,7 +337,7 @@ export async function addPlaylistItem(store: MusicStoreContext, playlistId: stri
   return item
 }
 
-export async function addPlaylistItems(store: MusicStoreContext, playlistId: string, trackIds: readonly string[]): Promise<number | null> {
+export async function addPlaylistItems(store: MusicStore, playlistId: string, trackIds: readonly string[]): Promise<number | null> {
   if (!(await store.playlistExists(playlistId))) return null
   const unique = [...new Set(trackIds)].filter(Boolean)
   if (!unique.length) return 0
@@ -372,7 +372,7 @@ export async function addPlaylistItems(store: MusicStoreContext, playlistId: str
   return store.runStatements(statements)
 }
 
-export async function removePlaylistItem(store: MusicStoreContext, playlistId: string, trackId: string): Promise<boolean> {
+export async function removePlaylistItem(store: MusicStore, playlistId: string, trackId: string): Promise<boolean> {
   const item = await store.playlistItemRow(playlistId, trackId)
   if (!item) return false
   const results = await store.db.batch([
@@ -387,7 +387,7 @@ export async function removePlaylistItem(store: MusicStoreContext, playlistId: s
   return ((results[0]?.meta.changes as number | undefined) ?? 0) > 0
 }
 
-export async function reorderPlaylistItems(store: MusicStoreContext, playlistId: string, trackIds: readonly string[]): Promise<number | null> {
+export async function reorderPlaylistItems(store: MusicStore, playlistId: string, trackIds: readonly string[]): Promise<number | null> {
   if (!(await store.playlistExists(playlistId))) return null
   const unique = [...new Set(trackIds.map((id) => id.trim()).filter(Boolean))]
   if (!unique.length) return 0

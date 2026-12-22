@@ -6,16 +6,14 @@ import { checkTarget } from '../lib/outbound'
 import type { CloudDriveMountInfo } from './lib'
 import { createStorageDriver } from './drivers/factory'
 import { rethrowDriver } from './drivers/errors'
-import { listExternal } from './external-listing'
 import { encodeKey } from './external-encoding'
 import { putS3Key } from './external-s3'
 import { configOf, credentialsOf, joinPath, storageFor } from './external-config'
-import { discard, driverMountContext, externalAwsFetch, externalFetch } from './external-support'
+import { discard, driverMountContext, externalAwsFetch } from './external-support'
 import { webdavHeaders, webdavUrl, webdavWriteRequest } from './external-webdav'
 import { resolveExternalWritePath } from './external-paths'
 export { resolveExternalWritePath } from './external-paths'
 export { webdavBase, webdavHeaders, webdavUrl, webdavWriteRequest } from './external-webdav'
-import type { StorageRow } from './external-support'
 export async function s3ObjectRequest(
   env: Env,
   db: D1Database,

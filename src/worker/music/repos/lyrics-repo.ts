@@ -1,7 +1,7 @@
 /**
  * Cached lyrics and AI lyric rows, with pruning and per-track cleanup.
  *
- * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in
+ * Each function takes the owning `MusicStore` as its first argument; the facade methods in
  * `store.ts` delegate here so database access stays scoped to the store's `user_id`.
  */
 import type { MusicStoreContract as MusicStore } from '../store-contract'
@@ -12,7 +12,7 @@ import { ApiError } from '../../lib/errors'
 import { MUSIC_LYRIC_TTL_MS, toAiLyric, toLyric } from '../store-shared'
 import type { MusicLyricInput, MusicAiLyricInput, LyricRow, AiLyricRow } from '../store-shared'
 
-export async function saveLyric(store: MusicStoreContext, input: MusicLyricInput): Promise<MusicLyric> {
+export async function saveLyric(store: MusicStore, input: MusicLyricInput): Promise<MusicLyric> {
   const lrc = input.lrc ?? ''
   const tlyric = input.tlyric ?? ''
   const yrc = input.yrc ?? ''
@@ -42,7 +42,7 @@ export async function saveLyric(store: MusicStoreContext, input: MusicLyricInput
   return { trackKey: input.trackKey, source: input.source ?? 'netease', lrc, tlyric, yrc, fetchedAt }
 }
 
-export async function getLyric(store: MusicStoreContext, 
+export async function getLyric(store: MusicStore, 
   trackKey: string,
   options: { now?: number; maxAgeMs?: number } = {},
 ): Promise<MusicLyric | null> {
@@ -57,21 +57,21 @@ export async function getLyric(store: MusicStoreContext,
   return toLyric(row)
 }
 
-export async function pruneLyrics(store: MusicStoreContext, now = Date.now()): Promise<number> {
+export async function pruneLyrics(store: MusicStore, now = Date.now()): Promise<number> {
   const result = await store.db.prepare(
     `DELETE FROM music_lyric WHERE user_id = ?1 AND fetched_at < ?2`,
   ).bind(store.userId, now - MUSIC_LYRIC_TTL_MS).run()
   return result.meta.changes ?? 0
 }
 
-export async function clearLyrics(store: MusicStoreContext): Promise<number> {
+export async function clearLyrics(store: MusicStore): Promise<number> {
   const result = await store.db.prepare(
     `DELETE FROM music_lyric WHERE user_id = ?1`,
   ).bind(store.userId).run()
   return result.meta.changes ?? 0
 }
 
-export async function getAiLyric(store: MusicStoreContext, 
+export async function getAiLyric(store: MusicStore, 
   trackKey: string,
   kind: MusicAiLyricKind,
   lang: string,
@@ -83,7 +83,7 @@ export async function getAiLyric(store: MusicStoreContext,
   return row ? toAiLyric(row) : null
 }
 
-export async function putAiLyric(store: MusicStoreContext, input: MusicAiLyricInput): Promise<MusicAiLyric> {
+export async function putAiLyric(store: MusicStore, input: MusicAiLyricInput): Promise<MusicAiLyric> {
   if (utf8ByteLength(input.payload) > MUSIC_LIMITS.lyricMaxBytes) {
     throw ApiError.tooLarge(`AI lyrics exceed the ${MUSIC_LIMITS.lyricMaxBytes / 1024} KB limit`)
   }
@@ -112,7 +112,7 @@ export async function putAiLyric(store: MusicStoreContext, input: MusicAiLyricIn
   return saved
 }
 
-export async function deleteAiLyricsForTrack(store: MusicStoreContext, trackKey: string): Promise<number> {
+export async function deleteAiLyricsForTrack(store: MusicStore, trackKey: string): Promise<number> {
   const result = await store.db.prepare(
     `DELETE FROM music_lyric_ai WHERE user_id = ?1 AND track_key = ?2`,
   ).bind(store.userId, trackKey).run()
