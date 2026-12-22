@@ -53,7 +53,7 @@ export function createLifecycleActions(set: AssistantStoreSet, get: AssistantSto
         ephemeral: detail.conversation.ephemeral === true,
         ...interruptedDraft(detail),
       })
-      if (remote) watchRemoteStream(id, null, detail.runId ?? null)
+      if (remote) watchRemoteStream(id, null)
     } catch (error) {
       if (get().activeId !== id) return
       // The banner's own headline comes from the catalog, so what belongs in this field is the reason the

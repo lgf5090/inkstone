@@ -164,6 +164,32 @@ chatRoutes.get('/chat/runs/:conversationId/:runId/events', async (c) => {
   return c.json({ events, done })
 })
 
+/**
+ * A thread's live run without reading the thread: whether one is going, its frames after a cursor, and
+ * the draft last renewed on its lease.
+ *
+ * Another device watching a turn used to re-read the whole conversation every couple of seconds; this
+ * reads only the lease and the replay log. The lease is keyed by the account and the events are read
+ * under that same key, so a thread the caller does not own answers as one with no live run.
+ */
+chatRoutes.get('/conversations/:id/run', async (c) => {
+  const conversationId = requiredId(c.req.param('id'))
+  const rawAfter = c.req.query('after') ?? '0'
+  const after = Number(rawAfter)
+  if (!Number.isSafeInteger(after) || after < 0) throw ApiError.badRequest('Unknown event cursor.')
+  const s = store(c)
+  const lease = await s.readRunLease(conversationId)
+  const runId = lease.running ? lease.token : null
+  const events = runId === null ? [] : await s.listRunEvents(conversationId, runId, after)
+  return c.json({
+    active: lease.running,
+    runId,
+    events,
+    partialText: lease.text,
+    partialTruncated: lease.truncated,
+  })
+})
+
 chatRoutes.get('/research/run', async (c) => c.json({ run: await store(c).getResearchRun() }))
 
 chatRoutes.put('/research/run', async (c) => {

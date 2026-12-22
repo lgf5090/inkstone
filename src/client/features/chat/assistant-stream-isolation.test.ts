@@ -35,12 +35,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantMessage, AssistantSource, ChatStreamEvent } from '@shared/assistant'
+import { RUN_PARTIAL_MAX_CHARS } from '@shared/assistant'
 import { initI18n, t, translateApiError } from '../../lib/i18n'
 import { api } from '../../lib/api'
 import { installTestGlobals } from '../../lib/test-render'
 import { useUi } from '../../store/ui'
 import { streamAssistantTurn, type StreamTurnInput } from './stream'
 import {
+  REMOTE_WATCH_BACKOFF_MAX_MS,
   REMOTE_WATCH_MAX_MS,
   REMOTE_WATCH_POLL_MS,
   useAssistant,
@@ -60,6 +62,16 @@ const harness = vi.hoisted(() => ({
   runs: [] as Run[],
   /** What `api.assistant.conversation` answers with, changed per case. */
   detail: { messages: [] as unknown[], streaming: false },
+  /** Fields overriding what the lightweight run read answers with; null derives them from `detail`. */
+  progress: null as null | {
+    active?: boolean
+    runId?: number | null
+    events?: { seq: number, event: ChatStreamEvent }[]
+    partialText?: string | null
+    partialTruncated?: boolean
+  },
+  /** When each run read went out, on the fake clock the watch cases run under. */
+  progressReads: [] as number[],
   /** How many thread reads fail from now on: the read that follows a broken connection. */
   failingReads: 0,
   /** Set by the cases that want the real reader over a real body instead of a recorded run. */
@@ -117,6 +129,17 @@ vi.mock('../../lib/api', () => {
             messages: harness.detail.messages,
             attachments: [],
             streaming: harness.detail.streaming,
+          }
+        }),
+        runProgress: vi.fn(async () => {
+          harness.progressReads.push(Date.now())
+          return {
+            active: harness.detail.streaming,
+            runId: null,
+            events: [],
+            partialText: null,
+            partialTruncated: false,
+            ...(harness.progress ?? {}),
           }
         }),
         conversationArtifacts: vi.fn(async () => ({ artifacts: [] })),
@@ -247,6 +270,8 @@ beforeEach(async () => {
   await initI18n()
   harness.runs.length = 0
   harness.detail = { messages: [], streaming: false }
+  harness.progress = null
+  harness.progressReads.length = 0
   harness.failingReads = 0
   harness.realBody = false
   reset()
@@ -586,6 +611,54 @@ describe('a turn being written elsewhere', () => {
     expect(useAssistant.getState().remoteStreaming).toBe(false)
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: t('assistant.chat.remote_streaming_lost') }))
     toast.mockRestore()
+  })
+
+  it('polls only the run read while the run is live, doubling the gap up to its cap', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    harness.detail = { messages: [], streaming: true }
+    await useAssistant.getState().openConversation('c1')
+    const threadReads = vi.mocked(api.assistant.conversation)
+    expect(threadReads, 'opening the thread is its one full read').toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(REMOTE_WATCH_POLL_MS)
+    expect(harness.progressReads, 'the first watch round did not use the run read').toHaveLength(1)
+    expect(threadReads, 'a watch round read the whole thread while the run was still going').toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(REMOTE_WATCH_BACKOFF_MAX_MS * 4)
+    const gaps = harness.progressReads.slice(1).map((at, index) => at - harness.progressReads[index]!)
+    expect(gaps.slice(0, 3), 'the gap between watch rounds did not double and then hold at its cap').toEqual([
+      REMOTE_WATCH_POLL_MS * 2,
+      REMOTE_WATCH_BACKOFF_MAX_MS,
+      REMOTE_WATCH_BACKOFF_MAX_MS,
+    ])
+    expect(threadReads, 'the whole thread was read again before the run ended').toHaveBeenCalledTimes(1)
+
+    harness.detail = { messages: [assistantRow({ content: 'written elsewhere', status: 'complete' })], streaming: false }
+    await vi.advanceTimersByTimeAsync(REMOTE_WATCH_BACKOFF_MAX_MS)
+    expect(useAssistant.getState().remoteStreaming).toBe(false)
+    expect(useAssistant.getState().messages[0]?.content).toBe('written elsewhere')
+    expect(threadReads, 'the run ending did not bring the stored thread on screen').toHaveBeenCalledTimes(2)
+  })
+
+  it('carries the server’s draft and its cut flag, falling back to whole frames until a draft is renewed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    harness.detail = { messages: [], streaming: true }
+    await useAssistant.getState().openConversation('c1')
+
+    harness.progress = { active: true, partialText: 'x'.repeat(RUN_PARTIAL_MAX_CHARS), partialTruncated: true }
+    await vi.advanceTimersByTimeAsync(REMOTE_WATCH_POLL_MS)
+    expect(useAssistant.getState().remotePartial).toBe('x'.repeat(RUN_PARTIAL_MAX_CHARS))
+    expect(useAssistant.getState().remotePartialTruncated, 'the server’s cut flag was dropped').toBe(true)
+
+    harness.progress = {
+      active: true,
+      partialText: null,
+      partialTruncated: true,
+      events: [{ seq: 2, event: { type: 'text', delta: 'from the frames' } }],
+    }
+    await vi.advanceTimersByTimeAsync(REMOTE_WATCH_POLL_MS * 2)
+    expect(useAssistant.getState().remotePartial).toBe('from the frames')
+    expect(useAssistant.getState().remotePartialTruncated, 'whole frames were reported as cut').toBe(false)
   })
 })
 
