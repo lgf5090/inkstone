@@ -416,6 +416,19 @@ async function newGroupThenMove(feedId: string): Promise<void> {
   if (id) useRss.getState().moveFeed(feedId, id)
 }
 
+function previewableFeedUrl(value: string): URL | null {
+  const url = safeHttpUrl(value)
+  if (!url || /\s/.test(value)) return null
+  if (url.hostname !== 'localhost' && !url.hostname.includes('.')) return null
+  if (url.pathname === '/' && !url.search) return null
+  return url
+}
+
+/** Only a complete-looking address earns a preview, so half-typed URLs spend no fetch budget. */
+export function isPreviewableFeedUrl(value: string): boolean {
+  return previewableFeedUrl(value) !== null
+}
+
 function AddFeedForm({ initialUrl, onDone, onAdded }: { initialUrl: string, onDone: () => void, onAdded: () => void }): ReactElement {
   const [url, setUrl] = useState(initialUrl)
   const [group, setGroup] = useState('')
@@ -428,21 +441,23 @@ function AddFeedForm({ initialUrl, onDone, onAdded }: { initialUrl: string, onDo
   useEffect(() => {
     setPreview(null)
     setError('')
-    const written = safeHttpUrl(url)
+    setBusy(false)
+    const written = previewableFeedUrl(url)
     if (!written) return
     let active = true
+    const controller = new AbortController()
     const timer = window.setTimeout(async () => {
       setBusy(true)
       try {
-        let result = (await api.rss.fetch([{ url: written.href }])).results[0]
+        let result = (await api.rss.fetch([{ url: written.href }], controller.signal)).results[0]
         if (!active) return
         let sourceUrl = written.href
         if (result?.reason === 'not-a-feed') {
-          const discovered = await api.rss.discover(written.href)
+          const discovered = await api.rss.discover(written.href, controller.signal)
           if (!active) return
           if (discovered.feeds[0]) {
             sourceUrl = discovered.feeds[0]
-            result = (await api.rss.fetch([{ url: sourceUrl }])).results[0]
+            result = (await api.rss.fetch([{ url: sourceUrl }], controller.signal)).results[0]
             if (!active) return
           }
         }
@@ -452,10 +467,10 @@ function AddFeedForm({ initialUrl, onDone, onAdded }: { initialUrl: string, onDo
         }
         const { parseFeed } = await import('../../lib/rss/feed')
         const parsed = parseFeed(result.xml, sourceUrl)
-        setPreview({ name: parsed.title, count: parsed.entries.length, newest: parsed.entries[0]?.publishedTs ?? 0 })
+        if (active) setPreview({ name: parsed.title, count: parsed.entries.length, newest: parsed.entries[0]?.publishedTs ?? 0 })
       }
       catch (error: unknown) {
-        if (active) setError(error instanceof Error && error.message ? error.message : t('rss.error.unreachable'))
+        if (active && !controller.signal.aborted) setError(error instanceof Error && error.message ? error.message : t('rss.error.unreachable'))
       }
       finally {
         if (active) setBusy(false)
@@ -463,6 +478,7 @@ function AddFeedForm({ initialUrl, onDone, onAdded }: { initialUrl: string, onDo
     }, 500)
     return () => {
       active = false
+      controller.abort()
       window.clearTimeout(timer)
     }
   }, [url])

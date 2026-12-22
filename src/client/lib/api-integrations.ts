@@ -15,10 +15,10 @@ export const integrationsApi = {
     /** One device's changes, folded into the account's rows by the Worker. */
     patch: (patch: unknown, keepalive = false) =>
       request<{ savedAt: number; rows: number }>('/api/rss/patch', { method: 'POST', body: { patch }, keepalive }),
-    fetch: (requests: Array<{ url: string; etag?: string; lastModified?: string }>) =>
-      request<{ results: RssFetchResult[] }>('/api/rss/fetch', { method: 'POST', body: { requests } }),
-    discover: (url: string) =>
-      request<{ url: string; title: string; feeds: string[] }>(`/api/rss/discover?url=${encodeURIComponent(url)}`),
+    fetch: (requests: Array<{ url: string; etag?: string; lastModified?: string }>, signal?: AbortSignal) =>
+      request<{ results: RssFetchResult[] }>('/api/rss/fetch', { method: 'POST', body: { requests }, signal }),
+    discover: (url: string, signal?: AbortSignal) =>
+      request<{ url: string; title: string; feeds: string[] }>(`/api/rss/discover?url=${encodeURIComponent(url)}`, { signal }),
     articles: (feedId: string) =>
       request<{ feedId: string, articles: RssEntry[] }>(`/api/rss/articles?feedId=${encodeURIComponent(feedId)}`),
     search: (query: string, feedId = '', options: { field?: string, author?: string, after?: string, before?: string, is?: string } = {}) =>

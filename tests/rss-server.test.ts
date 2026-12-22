@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { emptyLibrary, newFeed } from '../src/shared/rss/model'
+import { emptyLibrary, newFeed, rssHash } from '../src/shared/rss/model'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { parseServerFeed } from '../src/worker/lib/rss-parse'
 import { runRssSchedulerTick } from '../src/worker/lib/rss-scheduler'
@@ -97,6 +97,8 @@ describe('scheduled server refresh', () => {
     await createRssRule(db, USER, 'f1', 'Fresh')
     vi.stubGlobal('fetch', vi.fn(async () => new Response('<rss><channel><title>Example</title><item><title>Fresh</title><link>https://example.com/fresh</link></item></channel></rss>', { headers: { 'content-type': 'application/rss+xml' } })))
     expect(await runRssSchedulerTick(db, now)).toEqual({ refreshed: 1, failed: 0 })
+    expect(sqlite.prepare('SELECT fails FROM login_attempts WHERE key = ?1')
+      .get(`rss-fetch-url:${USER}:${rssHash('https://example.com/feed.xml')}`)).toEqual({ fails: 1 })
     expect((await loadServerRssArticles(db, USER, 'f1')).map(entry => entry.title)).toEqual(['Fresh'])
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM chat_notifications WHERE user_id = ?').get(USER)).toMatchObject({ count: 1 })
     expect(await runRssSchedulerTick(db, now + 1000)).toEqual({ refreshed: 0, failed: 0 })

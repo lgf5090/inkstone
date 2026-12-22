@@ -1,8 +1,8 @@
-import { fetchFeed } from './rss-fetch'
+import { fetchFeed, assertFeedUrl } from './rss-fetch'
 import { parseServerFeed } from './rss-parse'
 import { saveServerRssArticles, listRssRules } from './rss-store'
 import { consumeAttemptBudget } from './throttle'
-import type { RssEntry } from '@shared/rss/model'
+import { rssHash, type RssEntry } from '@shared/rss/model'
 
 interface DueFeed {
   user_id: string
@@ -56,11 +56,14 @@ export async function runRssSchedulerTick(db: D1Database, now = Date.now()): Pro
       const feed = feeds[cursor++]
       if (!feed) return
       try {
+        // Manual and scheduled fetches share one per-URL bucket, keyed the same way the route
+        // keys it, so a feed cannot be fetched twice as often by alternating the two paths.
+        const url = assertFeedUrl(feed.url)
         await consumeAttemptBudget(db, [
           { key: `rss-fetch:${feed.user_id}`, maxAttempts: 1500, windowMs: 600_000, lockMs: 120_000 },
-          { key: `rss-fetch-url:${feed.user_id}:${feed.id}`, maxAttempts: 30, windowMs: 600_000, lockMs: 120_000 },
+          { key: `rss-fetch-url:${feed.user_id}:${rssHash(url.href)}`, maxAttempts: 30, windowMs: 600_000, lockMs: 120_000 },
         ])
-        const result = await fetchFeed({ url: feed.url, etag: feed.etag, lastModified: feed.last_modified })
+        const result = await fetchFeed({ url: url.href, etag: feed.etag, lastModified: feed.last_modified })
         if (!result.ok) {
           failed++
           await db.prepare(`UPDATE rss_feed SET error = ?1, error_count = error_count + 1, last_error_at = ?2 WHERE user_id = ?3 AND id = ?4`)
