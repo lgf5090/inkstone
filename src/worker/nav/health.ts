@@ -2,6 +2,7 @@ import type { Env } from '../env'
 import { NavStore } from './store'
 import { hiddenCategories } from './selectors'
 import { checkOne } from './link-check'
+import { navMetric } from './metrics'
 
 const HEALTH_BATCH = 10
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -64,6 +65,6 @@ export async function runScheduledNavHealthChecks(env: Env): Promise<number> {
     afterUserId = settings[settings.length - 1]!.user_id
     if (settings.length < SETTING_PAGE_SIZE) break
   }
-  console.log('[inkstone] Scheduled navigation health checks', { checked, users: visitedUsers, durationMs: Date.now() - startedAt })
+  navMetric('info', 'nav.health.cron', { checked, users: visitedUsers, durationMs: Date.now() - startedAt })
   return checked
 }

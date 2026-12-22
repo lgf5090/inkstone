@@ -3,6 +3,7 @@ import { parseNavBackupState } from '@shared/nav/validation'
 import type { NavBackupSchedule, NavBackupState } from '@shared/nav/model'
 import { forEachConcurrent } from '../backup/concurrency'
 import { performNavBackup } from './backup-service'
+import { navMetric } from './metrics'
 
 const USER_PAGE_SIZE = 100
 const DUE_TOLERANCE_MS = 5 * 60 * 1000
@@ -70,5 +71,5 @@ export async function runScheduledNavBackups(env: Env, now = Date.now()): Promis
     afterUserId = results[results.length - 1]!.user_id
     if (results.length < USER_PAGE_SIZE) break
   }
-  console.log('[inkstone] Scheduled navigation backups', { processed, durationMs: Date.now() - startedAt })
+  navMetric('info', 'nav.backup.cron', { processed, durationMs: Date.now() - startedAt })
 }
