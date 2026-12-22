@@ -10,7 +10,7 @@ import { s3RequestUrl } from './storage-urls'
 import { createStorageDriver } from './drivers/factory'
 import { rethrowDriver } from './drivers/errors'
 import { listDiscord, listGithub, listGoogleDrive, listHuggingFace, listOneDrive, readDiscord, readGithub, readGoogleDrive, readHuggingFace, readOneDrive } from './external-providers'
-import { MAX_DRIVER_ENTRIES, S3_LIST_PAGES, discard, driverMountContext, externalEntryId } from './external-support'
+import { MAX_DRIVER_ENTRIES, S3_LIST_PAGES, discard, driverMountContext, externalAwsFetch, externalEntryId, externalFetch, readExternalText } from './external-support'
 import type { DriverEntry, DriverList, StorageRow } from './external-support'
 export async function listStorage(
   env: Env,
@@ -214,9 +214,12 @@ export async function listS3(env: Env, storage: StorageRow, _mount: CloudDriveMo
   for (let page = 0; page < S3_LIST_PAGES; page++) {
     const url = new URL(requestUrl.toString())
     if (token) url.searchParams.set('continuation-token', token)
-    const response = await aws.fetch(url.toString(), { method: 'GET', redirect: 'manual' })
-    const text = await response.text()
-    if (!response.ok) throw new ApiError(502, 'clouddrive_mount_unavailable', `S3 list failed (${response.status})`)
+    const response = await externalAwsFetch(aws, url.toString(), { method: 'GET', redirect: 'manual' })
+    if (!response.ok) {
+      await discard(response)
+      throw new ApiError(502, 'clouddrive_mount_unavailable', `S3 list failed (${response.status})`)
+    }
+    const text = await readExternalText(response)
     for (const match of text.matchAll(/<CommonPrefixes>[\s\S]*?<Prefix>([^<]+)<\/Prefix>/g)) {
       const name = match[1]!.split('/').filter(Boolean).pop() ?? ''
       if (name) entries.push({ name, kind: 'folder', size: 0, modifiedAt: 0 })
@@ -249,7 +252,7 @@ export async function readS3(env: Env, storage: StorageRow, _mount: CloudDriveMo
   const url = s3RequestUrl(endpoint, config, key).toString()
   const headers: Record<string, string> = {}
   if (range) headers.Range = range
-  const response = await aws.fetch(url, { method: 'GET', headers, redirect: 'manual' })
+  const response = await externalAwsFetch(aws, url, { method: 'GET', headers, redirect: 'manual' })
   if (response.status === 404) { await discard(response); return null }
   if (!response.ok && response.status !== 206) throw new ApiError(502, 'clouddrive_mount_unavailable', `S3 read failed (${response.status})`)
   return response
@@ -268,9 +271,12 @@ export async function listWebdav(env: Env, storage: StorageRow, _mount: CloudDri
   const url = `${base}/${[root, relative].filter(Boolean).join('/')}`.replace(/\/?$/, '/')
   const headers: Record<string, string> = { Depth: '1' }
   if (credentials.username || credentials.password) headers.Authorization = `Basic ${btoa(`${credentials.username ?? ''}:${credentials.password ?? ''}`)}`
-  const response = await fetch(url, { method: 'PROPFIND', headers, redirect: 'manual' })
-  const xml = await response.text()
-  if (!response.ok && response.status !== 207) throw new ApiError(502, 'clouddrive_mount_unavailable', `WebDAV list failed (${response.status})`)
+  const response = await externalFetch(url, { method: 'PROPFIND', headers })
+  if (!response.ok && response.status !== 207) {
+    await discard(response)
+    throw new ApiError(502, 'clouddrive_mount_unavailable', `WebDAV list failed (${response.status})`)
+  }
+  const xml = await readExternalText(response)
   const entries: DriverEntry[] = []
   const seen = new Set<string>()
   let truncated = false
@@ -312,7 +318,7 @@ export async function readWebdav(env: Env, storage: StorageRow, _mount: CloudDri
   const headers: Record<string, string> = {}
   if (credentials.username || credentials.password) headers.Authorization = `Basic ${btoa(`${credentials.username ?? ''}:${credentials.password ?? ''}`)}`
   if (range) headers.Range = range
-  const response = await fetch(url, { method: 'GET', headers, redirect: 'manual' })
+  const response = await externalFetch(url, { method: 'GET', headers })
   if (response.status === 404) { await discard(response); return null }
   if (!response.ok && response.status !== 206) throw new ApiError(502, 'clouddrive_mount_unavailable', `WebDAV read failed (${response.status})`)
   return response

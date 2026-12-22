@@ -10,7 +10,7 @@ import { rethrowDriver } from './drivers/errors'
 import { listExternal } from './external-listing'
 import { encodeKey, putS3Key } from './external-mutate'
 import { configOf, credentialsOf, joinPath, storageFor } from './external-storage'
-import { discard, driverMountContext } from './external-support'
+import { discard, driverMountContext, externalAwsFetch, externalFetch } from './external-support'
 import type { StorageRow } from './external-support'
 export async function s3ObjectRequest(
   env: Env,
@@ -52,7 +52,7 @@ export async function writeExternalObject(
   contentType: string,
 ): Promise<string | null> {
   const { aws, url } = await s3ObjectRequest(env, db, mount, key)
-  const response = await aws.fetch(url, {
+  const response = await externalAwsFetch(aws, url, {
     method: 'PUT',
     headers: { 'Content-Type': contentType },
     body: bytes.slice().buffer,
@@ -74,7 +74,7 @@ export async function readExternalObject(
   const { aws, url } = await s3ObjectRequest(env, db, mount, key)
   const headers: Record<string, string> = {}
   if (range) headers.Range = range
-  const response = await aws.fetch(url, { method: 'GET', headers, redirect: 'manual', signal })
+  const response = await externalAwsFetch(aws, url, { method: 'GET', headers, redirect: 'manual', signal })
   if (response.status === 404) { await discard(response); return null }
   if (!response.ok && response.status !== 206) {
     await discard(response)
@@ -90,7 +90,7 @@ export async function deleteExternalObject(
   key: string,
 ): Promise<void> {
   const { aws, url } = await s3ObjectRequest(env, db, mount, key)
-  const response = await aws.fetch(url, { method: 'DELETE', redirect: 'manual' })
+  const response = await externalAwsFetch(aws, url, { method: 'DELETE', redirect: 'manual' })
   await discard(response)
   if (!response.ok && response.status !== 404) {
     throw new ApiError(502, 'clouddrive_mount_unavailable', `S3 part delete failed (${response.status})`)
@@ -121,14 +121,14 @@ export async function webdavHeaders(env: Env, storage: StorageRow): Promise<Reco
 }
 
 export async function webdavWriteRequest(url: string, init: RequestInit): Promise<Response> {
-  const response = await fetch(url, { ...init, redirect: 'manual' })
+  const response = await externalFetch(url, init)
   if (![301, 302, 303, 307, 308].includes(response.status)) return response
   const location = response.headers.get('location')
   if (!location) return response
   const target = new URL(location, url)
   if (target.origin !== new URL(url).origin) return response
   await discard(response)
-  return await fetch(target.toString(), { ...init, redirect: 'manual' })
+  return await externalFetch(target.toString(), init)
 }
 
 export async function resolveExternalWritePath(

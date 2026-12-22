@@ -513,4 +513,26 @@ describe('cloud drive mounts', () => {
     expect(response.status).toBe(413)
     expect(await response.json()).toMatchObject({ error: { code: 'payload_too_large' } })
   })
+
+  it('maps external storage timeouts and oversized listings to mount unavailable', async () => {
+    const storage = await call('POST', '/api/clouddrive/storages', {
+      name: 'slow', type: 'webdav', config: { baseUrl: 'https://dav.example.com/dav' }, credentials: {},
+    })
+    const mount = await call('POST', '/api/clouddrive/mounts', {
+      name: 'slow', storageId: storage.body.storage.id, mountPath: '/slow', readOnly: false,
+    })
+    const mountId = mount.body.mount.id
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new DOMException('The operation timed out.', 'TimeoutError')
+    }))
+    const timedOut = await call('GET', `/api/clouddrive/files?mount=${mountId}&path=/`)
+    expect(timedOut.status).toBe(502)
+    expect(timedOut.body).toMatchObject({ error: { code: 'clouddrive_mount_unavailable' } })
+
+    const huge = `<D:multistatus xmlns:D="DAV:">${'<D:response><D:href>/dav/x.txt</D:href></D:response>'.repeat(120_000)}</D:multistatus>`
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(huge, { status: 207 })))
+    const oversized = await call('GET', `/api/clouddrive/files?mount=${mountId}&path=/`)
+    expect(oversized.status).toBe(502)
+    expect(oversized.body).toMatchObject({ error: { code: 'clouddrive_mount_unavailable' } })
+  })
 })

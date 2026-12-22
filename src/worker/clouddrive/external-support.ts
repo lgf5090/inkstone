@@ -1,5 +1,7 @@
 /** 外部云盘共享类型、路径与条目辅助。 */
 import { type CloudDriveEntry } from '@shared/clouddrive/model'
+import { ApiError } from '../lib/errors'
+import { readStreamTextWithinLimit } from '../lib/request'
 import type { CloudDriveMountInfo } from './lib'
 import { base64Url, base64UrlDecode } from './external-mutate'
 export function driverMountContext(mount: CloudDriveMountInfo): { id: string; mountPath: string; signExpires?: number } {
@@ -50,6 +52,43 @@ export const MAX_DRIVER_ENTRIES = 5000
 
 /** How many `list-type=2` pages one S3 folder may cost before the listing gives up. */
 export const S3_LIST_PAGES = 20
+
+export const EXTERNAL_REQUEST_TIMEOUT_MS = 20_000
+export const EXTERNAL_LIST_MAX_BYTES = 4 * 1024 * 1024
+
+function requestSignal(signal?: AbortSignal | null): AbortSignal {
+  const timeout = AbortSignal.timeout(EXTERNAL_REQUEST_TIMEOUT_MS)
+  return signal ? AbortSignal.any([signal, timeout]) : timeout
+}
+
+async function mapExternalErrors<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation()
+  } catch (error) {
+    if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+      throw new ApiError(502, 'clouddrive_mount_unavailable', 'The external storage request timed out')
+    }
+    throw error
+  }
+}
+
+export function externalFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  return mapExternalErrors(() => fetch(url, { redirect: 'manual', ...init, signal: requestSignal(init.signal) }))
+}
+
+export function externalAwsFetch(
+  aws: { fetch: (input: string, init?: RequestInit) => Promise<Response> },
+  url: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  return mapExternalErrors(() => aws.fetch(url, { ...init, signal: requestSignal(init.signal) }))
+}
+
+export async function readExternalText(response: Response, maxBytes = EXTERNAL_LIST_MAX_BYTES): Promise<string> {
+  const text = await readStreamTextWithinLimit(response.body, maxBytes)
+  if (text === null) throw new ApiError(502, 'clouddrive_mount_unavailable', 'The external storage response is too large')
+  return text
+}
 
 export async function discard(response: Response): Promise<void> {
   try {

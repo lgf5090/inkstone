@@ -8,7 +8,7 @@ import { s3RequestUrl } from './storage-urls'
 import { createStorageDriver } from './drivers/factory'
 import { rethrowDriver } from './drivers/errors'
 import { configOf, credentialsOf, joinPath, storageFor, xmlText } from './external-storage'
-import { MAX_DRIVER_ENTRIES, discard, driverMountContext } from './external-support'
+import { MAX_DRIVER_ENTRIES, discard, driverMountContext, externalAwsFetch, readExternalText } from './external-support'
 import { resolveExternalWritePath, webdavHeaders, webdavUrl, webdavWriteRequest } from './external-write'
 import type { StorageRow } from './external-support'
 export async function listS3Keys(env: Env, storage: StorageRow, prefix: string): Promise<string[]> {
@@ -28,9 +28,12 @@ export async function listS3Keys(env: Env, storage: StorageRow, prefix: string):
     url.searchParams.set('max-keys', '1000')
     if (prefix) url.searchParams.set('prefix', prefix)
     if (token) url.searchParams.set('continuation-token', token)
-    const response = await aws.fetch(url.toString(), { method: 'GET', redirect: 'manual' })
-    const xml = await response.text()
-    if (!response.ok) throw new ApiError(502, 'clouddrive_mount_unavailable', `S3 list failed (${response.status})`)
+    const response = await externalAwsFetch(aws, url.toString(), { method: 'GET', redirect: 'manual' })
+    if (!response.ok) {
+      await discard(response)
+      throw new ApiError(502, 'clouddrive_mount_unavailable', `S3 list failed (${response.status})`)
+    }
+    const xml = await readExternalText(response)
     for (const match of xml.matchAll(/<Key>([^<]+)<\/Key>/g)) keys.push(xmlText(match[1]!))
     token = /<IsTruncated>true<\/IsTruncated>/i.test(xml)
       ? xmlText(/<NextContinuationToken>([^<]+)<\/NextContinuationToken>/i.exec(xml)?.[1] ?? '') || null
@@ -53,7 +56,7 @@ export async function copyS3Object(env: Env, db: D1Database, mount: CloudDriveMo
   })
   const url = s3RequestUrl(target.url, config, toKey)
   const source = `/${bucketName(config)}/${encodeKey(fromKey)}`
-  const response = await aws.fetch(url.toString(), {
+  const response = await externalAwsFetch(aws, url.toString(), {
     method: 'PUT', headers: { 'x-amz-copy-source': source }, redirect: 'manual',
   })
   await discard(response)
@@ -94,7 +97,7 @@ export async function putS3Key(
   contentType: string,
 ): Promise<void> {
   const { aws, config, endpoint } = await s3AbsoluteClient(env, db, mount)
-  const response = await aws.fetch(s3RequestUrl(endpoint, config, key).toString(), {
+  const response = await externalAwsFetch(aws, s3RequestUrl(endpoint, config, key).toString(), {
     method: 'PUT', headers: { 'Content-Type': contentType }, body: bytes.slice().buffer,
   })
   await discard(response)
@@ -103,7 +106,7 @@ export async function putS3Key(
 
 export async function deleteS3Key(env: Env, db: D1Database, mount: CloudDriveMountInfo, key: string): Promise<void> {
   const { aws, config, endpoint } = await s3AbsoluteClient(env, db, mount)
-  const response = await aws.fetch(s3RequestUrl(endpoint, config, key).toString(), { method: 'DELETE', redirect: 'manual' })
+  const response = await externalAwsFetch(aws, s3RequestUrl(endpoint, config, key).toString(), { method: 'DELETE', redirect: 'manual' })
   await discard(response)
   if (!response.ok && response.status !== 404) throw new ApiError(502, 'clouddrive_mount_unavailable', `S3 delete failed (${response.status})`)
 }
