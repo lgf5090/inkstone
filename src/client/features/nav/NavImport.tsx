@@ -56,8 +56,9 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
   const fileRef = useRef<HTMLInputElement>(null)
   const jsonRef = useRef<HTMLInputElement>(null)
   const [skipExisting, setSkipExisting] = useState(true)
-  const [skipExistingJson, setSkipExistingJson] = useState(false)
   const [semanticDedup, setSemanticDedup] = useState(true)
+  const [skipExistingJson, setSkipExistingJson] = useState(false)
+  const [semanticDedupJson, setSemanticDedupJson] = useState(true)
   const [importPreset, setImportPreset] = useState<'browser' | 'cloudnav' | 'custom'>('browser')
   const [status, setStatus] = useState<ImportStatus>('idle')
   const [htmlError, setHtmlError] = useState<string | null>(null)
@@ -346,7 +347,7 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
       links: parsed.links,
       categories: parsed.categories,
       skipExisting: skipExistingJson,
-      semanticDedup,
+      semanticDedup: semanticDedupJson,
     }
     const initialCounts = { imported: 0, skipped: parsed.stats.skippedLinks, remapped: 0 }
     setJsonPlan(plan)
@@ -494,8 +495,8 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
                     disabled={busy}
                   />
                   <Checkbox
-                    checked={semanticDedup}
-                    onChange={setSemanticDedup}
+                    checked={semanticDedupJson}
+                    onChange={setSemanticDedupJson}
                     label={t('nav.import.semantic_dedupe')}
                     disabled={busy}
                   />
@@ -550,7 +551,7 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
                   setSemanticDedup(true)
                 } else if (preset === 'cloudnav') {
                   setSkipExistingJson(false)
-                  setSemanticDedup(false)
+                  setSemanticDedupJson(false)
                 }
               }}
             >
