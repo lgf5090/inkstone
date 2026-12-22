@@ -48,6 +48,14 @@ function errorDetail(error: unknown): string {
   return [message, ...error.stack.split(/\r?\n/).slice(0, MAX_ERROR_STACK_LINES)].join('\n')
 }
 
+function notifyLogDetail(channelDetail: string, ready: readonly Candidate[]): string {
+  if (ready.length <= 1) return channelDetail
+  return JSON.stringify({
+    candidates: ready.map(({ item, rule }) => ({ subscriptionId: item.id, ruleId: rule.id })),
+    channelDetail,
+  })
+}
+
 export async function sweepSubscriptions(env: Env, now = Date.now()): Promise<SweepResult> {
   const result: SweepResult = { accounts: 0, renewed: 0, matched: 0, deduped: 0, sent: 0, failed: 0, digested: 0 }
   const [due, digestUsers] = await Promise.all([
@@ -309,7 +317,7 @@ async function sweepAccount(env: Env, userId: string, now: number, digestDue: bo
       title: body.title,
       body: body.content,
       error: outcome.error ?? '',
-      detail: outcome.detail ?? '',
+      detail: notifyLogDetail(outcome.detail ?? '', ready),
     })
   }
 

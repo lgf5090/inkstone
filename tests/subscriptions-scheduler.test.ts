@@ -119,19 +119,25 @@ describe('the sweep', () => {
   })
 
   it('sends one aggregated message when a rule comes due', async () => {
-    await seed('u1', { name: 'Netflix', days: 7 })
-    await seed('u1', { name: 'Spotify', days: 7 })
+    const netflix = await seed('u1', { name: 'Netflix', days: 7 })
+    const spotify = await seed('u1', { name: 'Spotify', days: 7 })
     await enableGotify('u1')
     const result = await sweepSubscriptions(env(), NOW)
     expect(result.matched).toBe(2)
     expect(result.sent).toBe(1)
     expect(deliveries).toHaveLength(1)
 
-    const logs = sqlite.prepare(`SELECT title, body, status FROM sub_notify_log WHERE user_id = 'u1'`).all() as Array<Record<string, string>>
+    const logs = sqlite.prepare(`SELECT title, body, status, subscription_id, rule_id, detail FROM sub_notify_log WHERE user_id = 'u1'`).all() as Array<Record<string, string>>
     expect(logs).toHaveLength(1)
     expect(logs[0]!.status).toBe('success')
     expect(logs[0]!.body).toContain('Netflix')
     expect(logs[0]!.body).toContain('Spotify')
+    const detail = JSON.parse(logs[0]!.detail) as { candidates: Array<{ subscriptionId: string; ruleId: string }> }
+    expect(detail.candidates).toHaveLength(2)
+    expect(detail.candidates.map((entry) => entry.subscriptionId).sort()).toEqual([netflix.item.id, spotify.item.id].sort())
+    expect(detail.candidates.every((entry) => entry.ruleId.length > 0)).toBe(true)
+    expect(logs[0]!.subscription_id).toBe(detail.candidates[0]!.subscriptionId)
+    expect(logs[0]!.rule_id).toBe(detail.candidates[0]!.ruleId)
   })
 
   it('does not send the same hour twice', async () => {
