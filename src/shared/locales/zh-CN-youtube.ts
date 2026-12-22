@@ -261,6 +261,7 @@ export const ZH_CN_YOUTUBE = {
   "youtube.error.upstream": "无法连接 YouTube，请重试。",
   "youtube.error.not_found": "YouTube 上未找到该内容。",
   "youtube.error.invalid_input": "输入不合法。",
+  "youtube.error.clipboard_unavailable": "浏览器未授予剪贴板权限或当前环境不支持。",
   "youtube.empty.explore": "当前时间范围内没有热门视频，请扩大范围或搜索关键词。",
   "youtube.empty.search": "未找到匹配的视频。",
   "youtube.empty.channel": "该频道暂无视频。",

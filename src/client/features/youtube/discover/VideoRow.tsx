@@ -3,6 +3,7 @@ import { Check, Copy, Eye, ExternalLink, Heart, MessageCircle, Pin, Play, Thumbs
 import type { SavedYouTubeVideo, YouTubeTag, YouTubeVideo } from '@shared/youtube/model'
 import { formatCount, formatPublished, isShortVideo, isUpcomingVideo, parseDuration } from '@shared/youtube/model'
 import { cn } from '../../../lib/cn'
+import { copyText } from '../../../lib/clipboard'
 import { getLocale, t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { IconButton } from '../../../components/primitives'
@@ -89,22 +90,13 @@ export function VideoRow({
 
   const copy = async () => {
     const link = `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}`
-    try {
-      if (!navigator.clipboard?.writeText) {
-        useUi.getState().toast({
-          title: t('youtube.failed'),
-          description: t('youtube.video.copy'),
-          tone: 'danger',
-        })
-        return
-      }
-      await navigator.clipboard.writeText(link)
-      setCopied(true)
-      window.clearTimeout(copyTimer.current)
-      copyTimer.current = window.setTimeout(() => setCopied(false), 1500)
-    } catch (error) {
-      fail(error)
+    if (!(await copyText(link))) {
+      fail(new Error(t('youtube.error.clipboard_unavailable')))
+      return
     }
+    setCopied(true)
+    window.clearTimeout(copyTimer.current)
+    copyTimer.current = window.setTimeout(() => setCopied(false), 1500)
   }
 
   const link = `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}`

@@ -3,6 +3,7 @@ import { useMemo, useRef, useState, type DragEvent } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, Copy, ExternalLink, Heart, ListVideo, MoreHorizontal, Pin, Plus, Tags, Trash2 } from 'lucide-react'
 import type { SavedYouTubePlaylist } from '@shared/youtube/model'
 import { cn } from '../../../lib/cn'
+import { copyText } from '../../../lib/clipboard'
 import { t } from '../../../lib/i18n'
 import { confirm, Menu, Tooltip, useContextMenu, type MenuItem } from '../../../components/overlay'
 import { Button, IconButton } from '../../../components/primitives'
@@ -186,13 +187,13 @@ function PlaylistRow({
   const link = `https://www.youtube.com/playlist?list=${encodeURIComponent(playlist.id)}`
 
   const copyLink = () => {
-    if (!navigator.clipboard?.writeText) {
-      reportFailure(new Error(t('youtube.sidebar.copy_link')))
-      return
-    }
-    void navigator.clipboard.writeText(link).then(() => {
+    void copyText(link).then((copied) => {
+      if (!copied) {
+        reportFailure(new Error(t('youtube.error.clipboard_unavailable')))
+        return
+      }
       useUi.getState().toast({ title: t('common.copied'), tone: 'success' })
-    }).catch(reportFailure)
+    })
   }
 
   const tagItems = libraryTagMenuItems(tags, playlist.tagIds, toggleTag)

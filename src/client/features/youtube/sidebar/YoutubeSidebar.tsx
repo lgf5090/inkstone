@@ -25,6 +25,7 @@ import {
 } from '@shared/youtube/model'
 import { ORGANIZER_COLORS } from '@shared/organizer-colors'
 import { cn } from '../../../lib/cn'
+import { copyText } from '../../../lib/clipboard'
 import { t } from '../../../lib/i18n'
 import { navigateToAddress } from '../../../lib/app-history'
 import { Button, IconButton, SectionLabel } from '../../../components/primitives'
@@ -263,13 +264,13 @@ export function YoutubeSidebar({
   }
 
   const copyTagName = (name: string) => {
-    if (!navigator.clipboard?.writeText) {
-      reportTagFailure(new Error(t('youtube.tags.copy_name')))
-      return
-    }
-    void navigator.clipboard.writeText(name).then(() => {
+    void copyText(name).then((copied) => {
+      if (!copied) {
+        reportTagFailure(new Error(t('youtube.error.clipboard_unavailable')))
+        return
+      }
       useUi.getState().toast({ title: t('common.copied'), tone: 'success' })
-    }).catch(reportTagFailure)
+    })
   }
 
   const searchTagVideos = (name: string) => {

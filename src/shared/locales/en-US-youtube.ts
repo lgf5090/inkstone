@@ -261,6 +261,7 @@ export const EN_US_YOUTUBE = {
   "youtube.error.upstream": "YouTube could not be reached. Try again.",
   "youtube.error.not_found": "Not found on YouTube.",
   "youtube.error.invalid_input": "That input is not valid.",
+  "youtube.error.clipboard_unavailable": "Clipboard permission was denied or is unavailable in this browser.",
   "youtube.empty.explore": "No popular videos in this range. Widen it or search for something.",
   "youtube.empty.search": "No videos matched.",
   "youtube.empty.channel": "This channel has no videos.",
