@@ -63,7 +63,7 @@ export function createTodoLoadingActions(set: TodoStoreSet, get: TodoStoreGet): 
         // A new listing starts its own first page: what the reader had scrolled to belongs to the filter
         // that produced it, and keeping it would show the old screen under the new heading.
         set(isCompletedPage(get().view)
-          ? { ...shared, completed: visible, completedTotal: page.total }
+          ? { ...shared, completed: visible, completedTotal: page.total, completedYears: page.completedYears ?? [] }
           : { ...shared, tasks: visible, total: page.total })
       } catch (error) {
         if (seq !== listingSeq || key !== listingKey(get())) return

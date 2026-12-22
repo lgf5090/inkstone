@@ -137,6 +137,31 @@ describe('the task endpoints', () => {
     expect(done.tasks.map((entry) => entry.id)).toContain(task.id)
   })
 
+  it('reports the finished years by collection and keeps them off the open listing', async () => {
+    const work = await json<{ list: TaskList }>(await send('POST', '/lists', { name: 'Work' })).then((body) => body.list)
+    const home = await create({ title: 'Home task', listId: null })
+    const office = await create({ title: 'Office task', listId: work.id })
+    for (const task of [home, office]) {
+      expect((await send('PATCH', `/${task.id}`, { status: 'done' })).status).toBe(200)
+    }
+    // The completion day is written in the account's zone, so the years are set on the day column
+    // directly to cover two calendar years without waiting for the clock to move.
+    sqlite.prepare('UPDATE todos_tasks SET completed_on = ? WHERE id = ?').run('2024-03-09', home.id)
+    sqlite.prepare('UPDATE todos_tasks SET completed_on = ? WHERE id = ?').run('2026-01-02', office.id)
+
+    const all = await json<{ completedYears?: string[]; tasks: TodoTask[] }>(await send('GET', '?view=completed'))
+    expect(all.completedYears).toEqual(['2026', '2024'])
+    expect(all.tasks.map((entry) => entry.id).sort()).toEqual([home.id, office.id].sort())
+
+    const scoped = await json<{ completedYears?: string[] }>(await send('GET', `?view=completed&list=${work.id}`))
+    expect(scoped.completedYears).toEqual(['2026'])
+    const inbox = await json<{ completedYears?: string[] }>(await send('GET', '?view=completed&list=none'))
+    expect(inbox.completedYears).toEqual(['2024'])
+
+    const open = await json<{ completedYears?: string[] }>(await send('GET', '?status=open'))
+    expect(open.completedYears).toBeUndefined()
+  })
+
   it('refuses a view the listing does not know instead of answering for every task', async () => {
     const task = await create({ title: 'Still here' })
 

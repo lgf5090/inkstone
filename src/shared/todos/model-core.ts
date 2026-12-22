@@ -429,6 +429,14 @@ export interface TaskPage {
   dayEnd: number
   /** The zone `dayEnd` was measured in, so the client reads the same calendar the server did. */
   timezone: string
+  /**
+   * The account-zone years in which finished work was filed, newest first.
+   *
+   * Sent on the finished view alone: the year menu cannot be read off one page of rows, because an
+   * older year appears only after loading far enough to reach it, and a year the collection filter
+   * excludes should not stay in the menu.
+   */
+  completedYears?: string[]
 }
 
 /** One page of the trash: only the rows that still carry a deletion stamp, newest first. */

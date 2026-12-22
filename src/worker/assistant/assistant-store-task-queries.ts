@@ -449,6 +449,27 @@ export abstract class AssistantStoreTaskQueries extends AssistantStoreMemory {
     return await this.tasksWithDetails(await this.taskRows(query))
   }
 
+  /**
+   * The account-zone years in which finished work was filed, newest first.
+   *
+   * The finished page's year menu cannot be read from one page of rows: an older year appears only
+   * after loading far enough to reach it, and a year a collection filter excludes should not stay in
+   * the menu. This asks the table's own day column instead, narrowed by the same collection the page
+   * is narrowed to.
+   */
+  async completedYears(query: Pick<TaskQuery, 'listId'> = {}): Promise<string[]> {
+    const q = this.visibleTaskQuery()
+    q.inList('status', COMPLETED_VIEW_STATUSES)
+    q.raw('completed_on IS NOT NULL')
+    if (query.listId === null) q.raw('list_id IS NULL')
+    else if (query.listId) q.eq('list_id', query.listId)
+    const rows = await this.rows<{ year: string }>(
+      `SELECT DISTINCT substr(completed_on, 1, 4) AS year FROM todos_tasks WHERE ${q.where} ORDER BY year DESC`,
+      ...q.binds,
+    )
+    return rows.map((row) => row.year)
+  }
+
   async getTask(id: string): Promise<TodoTask | null> {
     const q = this.taskQuery().eq('id', id)
     const row = await this.one<TaskRow>(

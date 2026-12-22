@@ -24,12 +24,20 @@ todoRoutes.get('/', async (c) => {
   // The page, its count and the sidebar numbers are three reads of the same account and no shared
   // transaction: a listing is allowed to be one write behind, and saying so is better than a fourth
   // round trip made while the reader waits.
-  const [tasks, total, counts] = await Promise.all([
+  const [tasks, total, counts, completedYears] = await Promise.all([
     s.listTasks(query),
     s.countTasks(query),
     s.taskCounts(dayEnd, today, settings.timezone),
+    query.view === 'completed' ? s.completedYears(query) : Promise.resolve(undefined),
   ])
-  return c.json({ tasks, total, counts, dayEnd, timezone: settings.timezone })
+  return c.json({
+    tasks,
+    total,
+    counts,
+    dayEnd,
+    timezone: settings.timezone,
+    ...(completedYears ? { completedYears } : {}),
+  })
 })
 
 /**
