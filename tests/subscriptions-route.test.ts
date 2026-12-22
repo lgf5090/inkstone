@@ -235,6 +235,14 @@ describe('the bundle', () => {
     expect(response.items).toBeUndefined()
   })
 
+  it('does not report a multi-period renewal as a price rise', async () => {
+    const created = await create({ amount: 10, periodValue: 1, periodUnit: 'month' })
+    const renewed = await send('POST', `/${created.item.id}/renew`, { paymentDate: inDays(1), periodMultiplier: 3 })
+    expect(renewed.status).toBe(200)
+    const body = await json<any>(await send('GET', '/overview'))
+    expect(body.overview.priceChanges).toEqual([])
+  })
+
   it('counts the month the receipt was written in', async () => {
     await create({ amount: 120 })
     const bundle = await json<any>(await send('GET', '/'))

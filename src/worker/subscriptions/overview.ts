@@ -147,6 +147,7 @@ export async function buildOverview(
     amount: payment.amount,
     currency: payment.currency as PaymentSample['currency'],
     note: payment.note,
+    periodCount: payment.periodCount,
   }))
   const at = new Date(now)
   const active = items.filter((item) => item.isActive)

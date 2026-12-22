@@ -549,7 +549,7 @@ export function findPriceChanges(
     // charge with the ¥360 before it measures two currencies, not two prices, and reports the gap as a
     // rise the reader never saw.
     const previous = history.slice(1).find((payment) => payment.currency === latest.currency)
-    if (!previous || latest.amount === previous.amount) continue
+    if (!previous) continue
     // A renewal that bought several periods costs more without the plan being dearer, so the comparison
     // is only honest per period.
     const latestPerPeriod = latest.amount / Math.max(1, latest.periodCount ?? 1)
