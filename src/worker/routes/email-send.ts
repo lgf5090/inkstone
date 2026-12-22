@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono'
-import type { EmailSendInput, EmailSendResult } from '@shared/email/model'
+import type { EmailSendInput } from '@shared/email/model'
 import { EMAIL_BODY_MAX_BYTES, EMAIL_SUBJECT_MAX_CHARS } from '@shared/email/model'
 import { ApiError } from '../lib/errors'
 import { sha256Hex } from '../lib/encoding'

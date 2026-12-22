@@ -135,6 +135,8 @@ export type ApiErrorCode =
   | 'email_draft_invalid'
   | 'email_send_unavailable'
   | 'email_send_failed'
+  | 'email_scheduled_sending'
+  | 'email_undo_not_found'
   | 'email_image_failed'
   | 'email_image_type'
   | 'email_unsubscribe_failed'

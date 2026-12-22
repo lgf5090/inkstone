@@ -4,8 +4,10 @@ import { ToolError, type ToolDefinition } from './tool-contract'
 import { ApiError } from '../lib/errors'
 import { discardDraftTool, draftEmailReplyTool, draftEmailTool, getEmailToolMessage, markEmailReadTool, moveEmailTool } from '../email/tools'
 import { batchEmailAgent, createEmailFolderAgent, createEmailTagAgent, deleteEmailAgent, inspectEmailAgent, manageEmailContactAgent, manageEmailRuleAgent, manageEmailSearchAgent, manageEmailSignatureAgent, manageEmailTemplateAgent, prepareDeleteEmailAgent, prepareScheduleEmailAgent, prepareSendEmailAgent, scheduleEmailAgent, sendEmailAgent, tagEmailAgent, updateEmailDraftAgent, updateEmailFolderAgent, updateEmailMessageAgent, updateEmailSettingsAgent, updateEmailTagAgent } from '../email/agent'
-import { EMAIL_READ_TOOLS } from './email-tools-read'
+import { EMAIL_READ_TOOLS, markEmailContentUntrusted } from './email-tools-read'
 import { tool } from './tool-kit'
+
+export { markEmailContentUntrusted } from './email-tools-read'
 
 export async function emailToolCall<T>(task: () => Promise<T>): Promise<T> {
   try {

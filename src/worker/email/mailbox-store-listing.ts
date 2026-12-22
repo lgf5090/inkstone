@@ -4,7 +4,7 @@ import type { EmailBatchAction, EmailBatchOrganizeAction, EmailBatchOrganizeResu
 import { newId } from '../lib/id'
 import { chunkIds, pushFlagFilters, pushSnoozeFilter } from './mailbox-store-helpers'
 import { EMAIL_LIST_COLUMNS, NORMALIZED_SUBJECT_SQL, SORT_COLUMNS } from './mailbox-store-types'
-import type { EmailRow, ListOptions } from './mailbox-store-types'
+import type { EmailRow, ListOptions, SearchOptions } from './mailbox-store-types'
 import { MailboxStoreFolders } from './mailbox-store-folders'
 
 const EMAIL_UNDO_TTL_MS = 24 * 60 * 60 * 1000

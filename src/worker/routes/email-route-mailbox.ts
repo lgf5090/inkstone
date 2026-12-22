@@ -426,11 +426,13 @@ emailRoutes.post('/accounts/:id/emails/match', async (c) => {
   const mailbox = emailMailbox(c.env, row.id)
   if (scope.mode === 'search') {
     const timeZone = await accountTimeZone(c.env.DB, c.get('userId'))
-    return c.json(mailbox.findMatchingSearchIds(searchMatchOptions(scope, timeZone), limit) satisfies EmailMatchResult)
+    const match = await mailbox.findMatchingSearchIds(searchMatchOptions(scope, timeZone), limit)
+    return c.json(match satisfies EmailMatchResult)
   }
   const folder = await resolveFolder(mailbox, scope.folderId ?? '')
   const { options, grouped } = folderMatchOptions(scope, folder.id)
-  return c.json(mailbox.findMatchingListIds(options, grouped, limit) satisfies EmailMatchResult)
+  const match = await mailbox.findMatchingListIds(options, grouped, limit)
+  return c.json(match satisfies EmailMatchResult)
 })
 
 emailRoutes.post('/accounts/:id/emails/batch-organize', async (c) => {
