@@ -28,7 +28,7 @@ import { readJson, readOptionalJson } from '../lib/request'
 import { knownLengthByteStream, readBoundedBytes } from '../lib/body-stream'
 import { assertMetaAccess } from './routes-meta'
 import { recordActivity } from './activity'
-import { PRIMARY_MOUNT_ID, ensurePrimaryMount, readCloudDriveSettings } from './store'
+import { PRIMARY_MOUNT_ID, ensurePrimaryMount, readCloudDriveSettings, readCloudDriveUsageCounts } from './store'
 import { assignParts, deletePartObject, deleteUploadPartObjects, partMounts, writePartObject } from './distributed'
 import {
   SESSION_TTL_MS,
@@ -43,9 +43,9 @@ import {
   hashUploadStream,
   mountNameFor,
   parseUploadConflict,
+  resolveCompletedUpload,
   sessionConflictValue,
   uniqueName,
-  usedPrimaryBytes,
   type UploadSessionRow,
 } from './upload-finalize'
 
@@ -186,13 +186,18 @@ clouddriveUploadRoutes.post('/uploads', async (c) => {
     throw ApiError.tooLarge(`The file is larger than the ${settings.uploadMaxFileBytes}-byte limit`)
   }
   if (!duplicate && settings.quotaDefaultBytes !== null) {
-    const used = await usedPrimaryBytes(c.env.DB, userId)
+    const used = (await readCloudDriveUsageCounts(c.env.DB, userId, { force: true })).usedBytes
+    const inflight = await c.env.DB.prepare(
+      `SELECT COALESCE(SUM(size), 0) AS total FROM CloudDrive_upload_sessions
+        WHERE user_id = ?1 AND status IN ('active', 'completing') AND expires_at > ?2`,
+    ).bind(userId, Date.now()).first<{ total: number }>()
+    const reserved = Number(inflight?.total ?? 0)
     // An overwrite replaces those bytes and the predecessor is kept only as a version, which the quota
     // does not count; charging both would refuse a same-size update on a nearly full drive.
     const replaced = existing && conflict === 'overwrite' && existing.kind === 'file' ? existing.size : 0
-    if (used + size - replaced > settings.quotaDefaultBytes) {
+    if (used + reserved + size - replaced > settings.quotaDefaultBytes) {
       throw new ApiError(403, 'clouddrive_quota_exceeded', 'This upload would exceed the storage quota', {
-        usedBytes: used,
+        usedBytes: used + reserved,
         quotaBytes: settings.quotaDefaultBytes,
       })
     }
@@ -450,7 +455,18 @@ clouddriveUploadRoutes.put('/uploads/:id/parts/:n', async (c) => {
 
 clouddriveUploadRoutes.post('/uploads/:id/complete', async (c) => {
   const userId = requireUserId(c)
-  const session = await activeSession(c, userId, c.req.param('id'))
+  const session = await sessionById(c.env.DB, userId, c.req.param('id'))
+  if (!session) throw ApiError.notFound('Upload session not found')
+  if (session.status === 'completed') {
+    const completed = await resolveCompletedUpload(c.env, userId, session)
+    if (completed) return c.json(completed)
+    throw ApiError.notFound('Upload session not found')
+  }
+  if (session.status !== 'active') throw ApiError.notFound('Upload session not found')
+  if (session.expires_at <= Date.now()) {
+    await expireSession(c, session)
+    throw new ApiError(400, 'clouddrive_upload_expired', 'The upload session expired')
+  }
   const body = await readOptionalJson<Record<string, unknown>>(c, COMPLETE_JSON_MAX_BYTES, {})
   const conflict = body.conflict === undefined
     ? decodeSessionConflict(session.error)

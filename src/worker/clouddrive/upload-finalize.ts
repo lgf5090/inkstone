@@ -7,7 +7,6 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
-import { newId } from '../lib/id'
 import { supportsThumbnail } from '../lib/image'
 import {
   autoSuffixName,
@@ -21,7 +20,7 @@ import { exifTakenAt } from './exif'
 import { initialsOf } from './lib'
 import { deleteFileParts, deleteUploadPartObjects } from './distributed'
 import { storageKeyReferenced } from './store-files'
-import { readCloudDriveUsageCounts } from './store'
+import { readCloudDriveSettings, readCloudDriveUsageCounts } from './store'
 
 export const SESSION_TTL_MS = 24 * 60 * 60 * 1000
 export const MAX_RENAME_ATTEMPTS = 1000
@@ -30,6 +29,7 @@ const VERSION_KEEP = 10
 
 /** The session table has no `conflict` column, so the overwrite decision rides in `error`. */
 export const SESSION_CONFLICT_PREFIX = '{"conflict":"'
+export const SESSION_SKIPPED_ERROR = '{"skipped":true}'
 
 export const UPLOAD_CONFLICTS = ['rename', 'overwrite', 'skip'] as const
 export type UploadConflict = (typeof UPLOAD_CONFLICTS)[number]
@@ -287,6 +287,107 @@ export async function completeUploadSession(
 ): Promise<CompleteUploadResult> {
   const bucket = env.FILES
   if (!bucket) throw new ApiError(503, 'clouddrive_mount_unavailable', 'Object storage is not bound on this deployment')
+  if (session.strategy !== 'distributed' && !session.storage_key) {
+    throw new ApiError(500, 'internal', 'The upload session has no storage key')
+  }
+  const claim = await env.DB.prepare(
+    `UPDATE CloudDrive_upload_sessions SET status = 'completing', updated_at = ?3
+      WHERE user_id = ?1 AND id = ?2 AND status = 'active'`,
+  ).bind(userId, session.id, Date.now()).run()
+  if ((claim.meta?.changes ?? 0) === 0) {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const resolved = await resolveCompletedUpload(env, userId, session)
+      if (resolved) return resolved
+      const current = await env.DB.prepare(
+        'SELECT status FROM CloudDrive_upload_sessions WHERE user_id = ?1 AND id = ?2',
+      ).bind(userId, session.id).first<{ status: string }>()
+      if (!current) {
+        const late = await resolveCompletedUpload(env, userId, session)
+        if (late) return late
+        throw ApiError.notFound('Upload session not found')
+      }
+      if (current.status !== 'completing') break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    throw ApiError.conflict('The upload is already being completed')
+  }
+  let committed = false
+  try {
+    const result = await finishUploadSession(env, userId, session, conflict)
+    committed = true
+    return result
+  } finally {
+    if (!committed) {
+      await env.DB.prepare(
+        `UPDATE CloudDrive_upload_sessions SET status = 'active', updated_at = ?3
+          WHERE user_id = ?1 AND id = ?2 AND status = 'completing'`,
+      ).bind(userId, session.id, Date.now()).run().catch((error: unknown) => {
+        console.warn('[inkstone] CloudDrive could not release an upload session claim:', session.id, error)
+      })
+    }
+  }
+}
+
+export async function resolveCompletedUpload(
+  env: Env,
+  userId: string,
+  session: UploadSessionRow,
+): Promise<CompleteUploadResult | null> {
+  const columns = 'id, name, path, kind, category, mime, size, etag, checksum, storage_key, storage_kind, color, starred_at, uploaded_at, modified_at'
+  let row: FileRow | null = null
+  if (session.error === SESSION_SKIPPED_ERROR) {
+    row = await env.DB.prepare(
+      `SELECT ${columns} FROM CloudDrive_files
+        WHERE user_id = ?1 AND mount_id = ?2 AND parent_id = ?3 AND name_folded = ?4 AND deleted_at IS NULL
+        ORDER BY modified_at DESC LIMIT 1`,
+    ).bind(userId, session.mount_id, session.parent_id, foldedName(session.name)).first<FileRow>()
+    if (!row) return null
+    const skippedMountName = await mountNameFor(env.DB, userId, session.mount_id)
+    return {
+      skipped: true,
+      existing: entryOf(row, session.mount_id, skippedMountName, Boolean(env.IMAGES) && supportsThumbnail(row.mime)),
+      entryPath: row.path,
+    }
+  }
+  const candidates: string[] = []
+  if (session.storage_key) candidates.push(session.storage_key.slice(session.storage_key.lastIndexOf('/') + 1))
+  if (session.strategy === 'distributed' || session.strategy === 'dedupe') candidates.push(session.id)
+  if (candidates.length > 0) {
+    const placeholders = candidates.map((_, index) => `?${index + 2}`).join(', ')
+    row = await env.DB.prepare(
+      `SELECT ${columns} FROM CloudDrive_files WHERE user_id = ?1 AND id IN (${placeholders}) AND deleted_at IS NULL LIMIT 1`,
+    ).bind(userId, ...candidates).first<FileRow>()
+  }
+  if (!row) {
+    row = await env.DB.prepare(
+      `SELECT ${columns} FROM CloudDrive_files
+        WHERE user_id = ?1 AND mount_id = ?2 AND parent_id = ?3 AND name_folded = ?4 AND deleted_at IS NULL
+        ORDER BY modified_at DESC LIMIT 1`,
+    ).bind(userId, session.mount_id, session.parent_id, foldedName(session.name)).first<FileRow>()
+  }
+  if (!row && session.storage_key) {
+    row = await env.DB.prepare(
+      `SELECT ${columns} FROM CloudDrive_files WHERE user_id = ?1 AND storage_key = ?2 AND deleted_at IS NULL
+        ORDER BY modified_at DESC LIMIT 1`,
+    ).bind(userId, session.storage_key).first<FileRow>()
+  }
+  if (!row) return null
+  const mountName = await mountNameFor(env.DB, userId, session.mount_id)
+  const entry = entryOf(row, session.mount_id, mountName, Boolean(env.IMAGES) && supportsThumbnail(row.mime))
+  if (row.storage_kind === 'distributed') {
+    return { entry: { ...entry, storage: 'distributed', storageKind: 'distributed' } }
+  }
+  return { entry }
+}
+
+async function finishUploadSession(
+  env: Env,
+  userId: string,
+  session: UploadSessionRow,
+  conflict: UploadConflict,
+): Promise<CompleteUploadResult> {
+  const bucket = env.FILES
+  if (!bucket) throw new ApiError(503, 'clouddrive_mount_unavailable', 'Object storage is not bound on this deployment')
   const key = session.storage_key
   if (session.strategy !== 'distributed' && !key) {
     throw new ApiError(500, 'internal', 'The upload session has no storage key')
@@ -308,8 +409,10 @@ export async function completeUploadSession(
     await env.DB.batch([
       env.DB.prepare('DELETE FROM CloudDrive_upload_parts WHERE session_id = ?1').bind(session.id),
       env.DB.prepare('DELETE FROM CloudDrive_upload_part_objects WHERE session_id = ?1').bind(session.id),
-      env.DB.prepare('DELETE FROM CloudDrive_upload_sessions WHERE user_id = ?1 AND id = ?2')
-        .bind(userId, session.id),
+      env.DB.prepare(
+        `UPDATE CloudDrive_upload_sessions SET status = 'completed', error = ?3, updated_at = ?4
+          WHERE user_id = ?1 AND id = ?2 AND status = 'completing'`,
+      ).bind(userId, session.id, SESSION_SKIPPED_ERROR, Date.now()),
     ])
     const mountName = await mountNameFor(env.DB, userId, session.mount_id)
     const hasThumbnail = Boolean(env.IMAGES) && supportsThumbnail(existing.mime)
@@ -399,6 +502,27 @@ export async function completeUploadSession(
     finalName = await uniqueName(env.DB, userId, session.mount_id, session.parent_id, session.name)
   }
   const finalPath = childPath(parentPath, finalName)
+  if (session.strategy !== 'dedupe') {
+    const settings = await readCloudDriveSettings(env.DB, userId)
+    if (settings.quotaDefaultBytes !== null) {
+      const counts = await readCloudDriveUsageCounts(env.DB, userId, { force: true })
+      const replaced = existing && conflict === 'overwrite' && existing.kind === 'file' ? existing.size : 0
+      if (counts.usedBytes + session.size - replaced > settings.quotaDefaultBytes) {
+        await discardSessionObjects(env, session)
+        if (session.strategy === 'multipart' && session.storage_key) await bucket.delete(session.storage_key)
+        if (session.strategy === 'distributed') await deleteUploadPartObjects(env, env.DB, userId, session.id)
+        await env.DB.batch([
+          env.DB.prepare('DELETE FROM CloudDrive_upload_parts WHERE session_id = ?1').bind(session.id),
+          env.DB.prepare('DELETE FROM CloudDrive_upload_part_objects WHERE session_id = ?1').bind(session.id),
+          env.DB.prepare('DELETE FROM CloudDrive_upload_sessions WHERE user_id = ?1 AND id = ?2').bind(userId, session.id),
+        ])
+        throw new ApiError(409, 'clouddrive_quota_exceeded', 'This upload would exceed the storage quota', {
+          usedBytes: counts.usedBytes,
+          quotaBytes: settings.quotaDefaultBytes,
+        })
+      }
+    }
+  }
   const storageKind = session.strategy === 'distributed' ? 'distributed' : 'r2'
   const checksum = session.strategy === 'distributed' ? null : session.sha256 ?? null
   // An overwrite keeps the row. Its id is what tags, stars, folder colour, ACL grants and share links
@@ -407,7 +531,7 @@ export async function completeUploadSession(
   const fileId = overwrites && existing
     ? existing.id
     : session.strategy === 'distributed' || session.strategy === 'dedupe'
-      ? newId()
+      ? session.id
       : key?.slice(key.lastIndexOf('/') + 1) ?? ''
   if (!fileId) throw new ApiError(500, 'internal', 'The upload storage key has no object id')
 
@@ -493,8 +617,10 @@ export async function completeUploadSession(
     env.DB.prepare('DELETE FROM CloudDrive_upload_part_objects WHERE session_id = ?1').bind(session.id),
   )
   statements.push(
-    env.DB.prepare('DELETE FROM CloudDrive_upload_sessions WHERE user_id = ?1 AND id = ?2')
-      .bind(userId, session.id),
+    env.DB.prepare(
+      `UPDATE CloudDrive_upload_sessions SET status = 'completed', error = NULL, updated_at = ?3
+        WHERE user_id = ?1 AND id = ?2 AND status = 'completing'`,
+    ).bind(userId, session.id, now),
   )
   await env.DB.batch(statements)
   if (existing && conflict === 'overwrite') {

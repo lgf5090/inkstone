@@ -479,6 +479,9 @@ async function cleanupUploadSessions(env: Env, userId: string, now: number): Pro
   for (let offset = 0; offset < statements.length; offset += 90) {
     await env.DB.batch(statements.slice(offset, offset + 90))
   }
+  await env.DB.prepare(
+    `DELETE FROM CloudDrive_upload_sessions WHERE user_id = ? AND status = 'completed' AND expires_at <= ?`,
+  ).bind(userId, now).run()
   return { sessions: sessions.length }
 }
 

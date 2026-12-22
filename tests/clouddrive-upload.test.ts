@@ -182,9 +182,9 @@ describe('clouddrive direct upload', () => {
     expect(h.bucket.types.get(upload.key)).toBe('text/plain')
 
     const session = h.sqlite.prepare(
-      'SELECT id FROM CloudDrive_upload_sessions WHERE user_id = ? AND id = ?',
-    ).get(USER_A, upload.session.session.id)
-    expect(session).toBeUndefined()
+      'SELECT status FROM CloudDrive_upload_sessions WHERE user_id = ? AND id = ?',
+    ).get(USER_A, upload.session.session.id) as { status: string } | undefined
+    expect(session?.status).toBe('completed')
   })
 
   it('streams direct content and rejects a short body without storing an object', async () => {
@@ -669,6 +669,40 @@ describe('clouddrive upload validation', () => {
     })
     expect(response.status).toBe(403)
     expect((await response.json() as { error: { code: string } }).error.code).toBe('clouddrive_quota_exceeded')
+  })
+
+  it('completes an upload once when two requests race and both answer with the same entry', async () => {
+    const init = await initUpload(h, { parentPath: '/', name: 'race.txt', size: 5, mime: 'text/plain' })
+    const session = await init.json() as UploadSessionResponse
+    const put = await request(h, 'PUT', `/api/clouddrive/uploads/${session.session.id}/content`, { body: 'hello' })
+    expect(put.status).toBe(200)
+    const complete = (): Promise<Response> => request(h, 'POST', `/api/clouddrive/uploads/${session.session.id}/complete`, {
+      headers: { 'Content-Type': 'application/json' }, body: '{}',
+    })
+    const [first, second] = await Promise.all([complete(), complete()])
+    expect([first.status, second.status]).toEqual([200, 200])
+    const entries = await Promise.all([first.json(), second.json()]) as CompleteResponse[]
+    expect(entries[0]!.entry.id).toBe(entries[1]!.entry.id)
+    const count = h.sqlite.prepare('SELECT COUNT(*) AS count FROM CloudDrive_files WHERE user_id = ?').get(USER_A) as { count: number }
+    expect(count.count).toBe(1)
+  })
+
+  it('refuses a completed upload that would exceed the quota and releases its session', async () => {
+    const init = await initUpload(h, { parentPath: '/', name: 'late.txt', size: 5, mime: 'text/plain' })
+    const session = await init.json() as UploadSessionResponse
+    const put = await request(h, 'PUT', `/api/clouddrive/uploads/${session.session.id}/content`, { body: 'hello' })
+    expect(put.status).toBe(200)
+    h.sqlite.prepare(
+      `INSERT INTO CloudDrive_settings (user_id, key, value, updated_at)
+       VALUES (?, 'quota.defaultUserBytes', '4', ?)`,
+    ).run(USER_A, Date.now())
+    const complete = await request(h, 'POST', `/api/clouddrive/uploads/${session.session.id}/complete`, {
+      headers: { 'Content-Type': 'application/json' }, body: '{}',
+    })
+    expect(complete.status).toBe(409)
+    expect((await complete.json() as { error: { code: string } }).error.code).toBe('clouddrive_quota_exceeded')
+    expect(h.bucket.objects.size).toBe(0)
+    expect(h.sqlite.prepare('SELECT COUNT(*) AS count FROM CloudDrive_upload_sessions WHERE id = ?').get(session.session.id)).toEqual({ count: 0 })
   })
 })
 
