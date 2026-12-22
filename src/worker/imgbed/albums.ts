@@ -36,6 +36,7 @@ interface AlbumRow {
   created_at: number
   updated_at: number
   file_count?: number
+  valid_cover_file_id?: string | null
 }
 
 function toAlbum(row: AlbumRow, now = Date.now()): ImgbedAlbum {
@@ -45,7 +46,7 @@ function toAlbum(row: AlbumRow, now = Date.now()): ImgbedAlbum {
     id: row.id,
     name: row.name,
     description: row.description,
-    coverFileId: row.cover_file_id,
+    coverFileId: row.valid_cover_file_id ?? null,
     fileCount: Number(row.file_count ?? 0),
     hasPublicShare: active,
     shareHasPassword: active && Boolean(row.share_password_hash),
@@ -55,18 +56,25 @@ function toAlbum(row: AlbumRow, now = Date.now()): ImgbedAlbum {
   }
 }
 
+const ALBUM_SELECT = `SELECT a.*,
+  (SELECT COUNT(*) FROM imgbed_album_files af JOIN imgbed_files f ON f.id = af.file_id AND f.deleted_at IS NULL
+    WHERE af.album_id = a.id) AS file_count,
+  CASE WHEN a.cover_file_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM imgbed_album_files af JOIN imgbed_files f ON f.id = af.file_id AND f.deleted_at IS NULL
+     WHERE af.album_id = a.id AND af.file_id = a.cover_file_id
+  ) THEN a.cover_file_id ELSE NULL END AS valid_cover_file_id
+  FROM imgbed_albums a`
+
 export async function listAlbums(db: D1Database): Promise<ImgbedAlbum[]> {
   const { results } = await db.prepare(
-    `SELECT a.*, (SELECT COUNT(*) FROM imgbed_album_files af WHERE af.album_id = a.id) AS file_count
-       FROM imgbed_albums a ORDER BY a.updated_at DESC, a.id DESC`,
+    `${ALBUM_SELECT} ORDER BY a.updated_at DESC, a.id DESC`,
   ).all<AlbumRow>()
   return (results ?? []).map((row) => toAlbum(row))
 }
 
 export async function getAlbum(db: D1Database, id: string): Promise<ImgbedAlbum | null> {
   const row = await db.prepare(
-    `SELECT a.*, (SELECT COUNT(*) FROM imgbed_album_files af WHERE af.album_id = a.id) AS file_count
-       FROM imgbed_albums a WHERE a.id = ?1`,
+    `${ALBUM_SELECT} WHERE a.id = ?1`,
   ).bind(id).first<AlbumRow>()
   return row ? toAlbum(row) : null
 }
@@ -108,7 +116,7 @@ export async function addAlbumFiles(db: D1Database, albumId: string, fileIds: re
   const statements = [...new Set(fileIds)].map((fileId) => db.prepare(
     `INSERT OR IGNORE INTO imgbed_album_files (album_id, file_id, created_at, position)
      SELECT ?1, ?2, ?3, (SELECT COALESCE(MAX(position), -1) + 1 FROM imgbed_album_files WHERE album_id = ?1)
-      WHERE EXISTS (SELECT 1 FROM imgbed_files WHERE id = ?2)
+      WHERE EXISTS (SELECT 1 FROM imgbed_files WHERE id = ?2 AND deleted_at IS NULL)
         AND (SELECT COUNT(*) FROM imgbed_album_files WHERE album_id = ?1) < ?4`,
   ).bind(albumId, fileId, now, IMGBED_ALBUM_FILE_LIMIT))
   if (!statements.length) return 0
@@ -219,7 +227,11 @@ export async function resolveAlbumShare(db: D1Database, token: string): Promise<
   const tokenHash = await shareTokenHash(token)
   const row = await db.prepare(
     `SELECT id, share_token_hash, share_password_hash, share_expires_at, share_revoked_at,
-            name, description, cover_file_id, created_at, updated_at
+            name, description, cover_file_id, created_at, updated_at,
+            CASE WHEN cover_file_id IS NOT NULL AND EXISTS (
+              SELECT 1 FROM imgbed_album_files af JOIN imgbed_files f ON f.id = af.file_id AND f.deleted_at IS NULL
+               WHERE af.album_id = imgbed_albums.id AND af.file_id = cover_file_id
+            ) THEN cover_file_id ELSE NULL END AS valid_cover_file_id
        FROM imgbed_albums WHERE share_token_hash = ?1`,
   ).bind(tokenHash).first<AlbumRow>()
   if (!row || !row.share_token_hash) return null
@@ -231,7 +243,7 @@ export async function resolveAlbumShare(db: D1Database, token: string): Promise<
     revokedAt: row.share_revoked_at,
     name: row.name,
     description: row.description,
-    coverFileId: row.cover_file_id,
+    coverFileId: row.valid_cover_file_id ?? null,
   }
   return shareIsValid(share) ? share : null
 }
