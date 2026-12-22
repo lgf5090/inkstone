@@ -53,4 +53,16 @@ describe('ScriptsHub trash', () => {
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM scriptshub_revisions').get()).toEqual({ n: 0 })
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM scriptshub_assets').get()).toEqual({ n: 0 })
   })
+
+  it('skips snippets already in the trash during batch tagging', async () => {
+    const tag = await store.createTag({ name: 'ops' })
+    const active = await store.createSnippet({ title: 'Active', language: 'shell' })
+    const trashed = await store.createSnippet({ title: 'Trashed', language: 'shell' })
+    await store.deleteSnippet(trashed.id)
+
+    const result = await store.batch({ action: 'tag', ids: [active.id, trashed.id], tagIds: [tag.id] })
+    expect(result).toEqual({ affected: 1, skipped: 1 })
+    expect((await store.getSnippet(active.id)).tags.map((entry) => entry.id)).toEqual([tag.id])
+    expect((await store.getSnippet(trashed.id)).tags).toEqual([])
+  })
 })

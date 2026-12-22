@@ -38,7 +38,14 @@ describe('publication visibility state machine', () => {
 
   it('mints and returns a token when a public publication becomes token-gated', async () => {
     const created = await publication()
+    expect(created).toMatchObject({
+      snippetTitle: 'State machine',
+      fileName: expect.any(String),
+      downloadCount: 0,
+      uniqueVisitors: 0,
+    })
     const updated = await store.updatePublication(created.id, { visibility: 'token' })
+    expect(updated).toMatchObject({ snippetTitle: 'State machine', downloadCount: 0, uniqueVisitors: 0 })
     expect(updated.visibility).toBe('token')
     expect(updated.hasToken).toBe(true)
     expect(updated.token).toEqual(expect.any(String))

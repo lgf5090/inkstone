@@ -50,4 +50,21 @@ describe('overwrite import', () => {
     expect(detail.publications.map((entry) => entry.path).sort()).toEqual(['tools/helper.sh', 'tools/main.sh'])
     expect(detail.files[0]!.content).toBe('echo new\n')
   })
+
+  it.each(['skip', 'rename', 'overwrite'] as const)('treats a trashed snippet as absent on %s import', async (policy) => {
+    const trashed = await store.createSnippet({ title: 'Quiet', language: 'shell' })
+    await store.deleteSnippet(trashed.id)
+
+    const result = await store.importEntries([{
+      title: 'Quiet',
+      description: '',
+      tags: [],
+      files: [{ name: 'quiet.sh', language: 'shell', content: 'echo fresh\n' }],
+    }], policy, null)
+
+    expect(result).toMatchObject({ created: 1, overwritten: 0, skipped: 0, renamed: 0 })
+    const listed = await store.listSnippets({ quick: 'all', limit: 50, offset: 0 })
+    expect(listed.items.map((item) => item.title)).toEqual(['Quiet'])
+    expect(listed.items[0]!.id).not.toBe(trashed.id)
+  })
 })
