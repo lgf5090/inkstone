@@ -56853,11 +56853,6 @@ const allowed = new Map([
   ]],
   ["src/worker/project/routes-boards.ts", [
     "/** Registers base project board routes. */",
-    "/** The restore list: soft-deleted boards this account owns, which the live list deliberately hides. */",
-    "/** Archived boards this account owns: hidden from the live list, kept whole for restore. */",
-    "/** Soft-deleted cards on one board, for the same restore panel. */",
-    "// The stored mime is client-controlled; only render a safe allowlist inline. Anything else",
-    "// (html/svg/…) downloads as an opaque blob so it can never execute in this origin (stored XSS).",
     "/** The cheap staleness question: a poller asks this before paying for the whole bundle. */",
     "/** A reader's landing tab follows the account, so another device opens the same view. */",
   ]],
@@ -56883,6 +56878,15 @@ const allowed = new Map([
   ]],
   ["src/worker/project/versions.ts", [
     "/** A stored snapshot carries every value at capture time; the reader only sees the fields their role may read. */",
+  ]],
+  ["src/worker/project/routes-board-files.ts", [
+    "// The stored mime is client-controlled; only render a safe allowlist inline. Anything else",
+    "// (html/svg/…) downloads as an opaque blob so it can never execute in this origin (stored XSS).",
+  ]],
+  ["src/worker/project/routes-board-overview.ts", [
+    "/** The restore list: soft-deleted boards this account owns, which the live list deliberately hides. */",
+    "/** Archived boards this account owns: hidden from the live list, kept whole for restore. */",
+    "/** Soft-deleted cards on one board, for the same restore panel. */",
   ]],
 ])
 const found = new Map()
