@@ -1,8 +1,8 @@
 /** 邮箱路由的类型、远程抓取校验、响应转换与 EML 辅助。 */
 import { type Context } from 'hono'
 import { LIMITS } from '@shared/constants'
-import { EMAIL_BATCH_ACTIONS, EMAIL_FOLDER_SEED_NAMES, EMAIL_FOLLOW_UP_MAX_MS, EMAIL_MAX_PAGE_SIZE, EMAIL_PAGE_SIZE, EMAIL_SNOOZE_MAX_MS, EMAIL_SYSTEM_FOLDERS } from '@shared/email/model'
-import type { EmailAttachment, EmailBatchAction, EmailFolder, EmailMessage, EmailSummary, EmailTag } from '@shared/email/model'
+import { EMAIL_BATCH_ACTIONS, EMAIL_BATCH_ORGANIZE_ACTIONS, EMAIL_FOLDER_SEED_NAMES, EMAIL_FOLLOW_UP_MAX_MS, EMAIL_MAX_PAGE_SIZE, EMAIL_PAGE_SIZE, EMAIL_SNOOZE_MAX_MS, EMAIL_SYSTEM_FOLDERS } from '@shared/email/model'
+import type { EmailAttachment, EmailBatchAction, EmailBatchOrganizeAction, EmailFolder, EmailMessage, EmailSummary, EmailTag } from '@shared/email/model'
 import { type EmailFolderLike } from '@shared/email/folders'
 import { isValidEmailTagPath, normalizeEmailTagPath } from '@shared/email/tags'
 import { organizerColorOrNull } from '@shared/organizer-colors'
@@ -163,6 +163,13 @@ export function readBatchAction(value: unknown): EmailBatchAction {
     throw ApiError.badRequest('The batch action is not supported')
   }
   return value as EmailBatchAction
+}
+
+export function readBatchOrganizeAction(value: unknown): EmailBatchOrganizeAction {
+  if (typeof value !== 'string' || !(EMAIL_BATCH_ORGANIZE_ACTIONS as readonly string[]).includes(value)) {
+    throw ApiError.badRequest('The batch organize action is not supported')
+  }
+  return value as EmailBatchOrganizeAction
 }
 
 export function attachmentIdParam(value: string): string {

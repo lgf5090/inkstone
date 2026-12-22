@@ -180,6 +180,7 @@ export interface EmailState {
   undoEmails: (accountId: string, tokens: readonly string[]) => Promise<boolean>
   tagEmails: (accountId: string, ids: readonly string[], tagId: string) => Promise<boolean>
   setEmailsImportant: (accountId: string, ids: readonly string[], important: boolean) => Promise<boolean>
+  snoozeEmails: (accountId: string, ids: readonly string[], until: string) => Promise<boolean>
   collectMatchingIds: (accountId: string, limit: number) => Promise<EmailMatchResult>
   markThreadRead: (accountId: string, message: EmailMessage) => Promise<boolean>
   setRead: (accountId: string, messageId: string, read: boolean) => Promise<boolean>

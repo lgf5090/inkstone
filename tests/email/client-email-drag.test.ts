@@ -145,6 +145,7 @@ beforeEach(() => {
   vi.spyOn(api.email, 'undoEmails').mockResolvedValue({ restored: 1 })
   vi.spyOn(api.email, 'updateFolder').mockResolvedValue(folders[8]!)
   vi.spyOn(api.email, 'attachTag').mockResolvedValue(undefined)
+  vi.spyOn(api.email, 'batchOrganizeEmails').mockResolvedValue({ updated: 2, failedIds: [] })
 })
 
 afterEach(() => {
@@ -251,9 +252,13 @@ describe('dropping messages on tags', () => {
     fireDrag(target, 'drop', transfer)
     await settle()
 
-    expect(api.email.attachTag).toHaveBeenCalledTimes(2)
-    expect(api.email.attachTag).toHaveBeenCalledWith('a1', 'm1', { tagId: 't-work' })
-    expect(api.email.attachTag).toHaveBeenCalledWith('a1', 'm2', { tagId: 't-work' })
+    expect(api.email.batchOrganizeEmails).toHaveBeenCalledTimes(1)
+    expect(api.email.batchOrganizeEmails).toHaveBeenCalledWith('a1', {
+      ids: ['m1', 'm2'],
+      action: 'tag',
+      tagId: 't-work',
+    })
+    expect(api.email.attachTag).not.toHaveBeenCalled()
     expect(useEmailStore.getState().selectedIds.size).toBe(0)
     view.unmount()
   })

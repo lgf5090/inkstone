@@ -427,6 +427,57 @@ describe('mailbox store', () => {
       .toEqual([90, 10])
   })
 
+  it('applies batch organize actions atomically and reports failed ids', () => {
+    const ids = messageIds()
+    for (const id of ids) store.createEmail('inbox', message(id))
+    store.createEmail('spam', message('spam-message'))
+    const tag = store.createTag('bulk', null)!
+    store = new MailboxStore(sql, {
+      transactionSync<T>(closure: () => T): T {
+        transactionDepth += 1
+        sqlite.exec('BEGIN')
+        try {
+          const result = closure()
+          sqlite.exec('COMMIT')
+          return result
+        } catch (error) {
+          sqlite.exec('ROLLBACK')
+          throw error
+        } finally {
+          transactionDepth -= 1
+        }
+      },
+    })
+
+    expect(store.batchOrganize(ids, 'tag', { tagId: tag.id })).toEqual({ updated: 100, failedIds: [] })
+    expect(store.batchOrganize([...ids, 'missing'], 'important')).toEqual({ updated: 100, failedIds: ['missing'] })
+    expect(store.batchOrganize(['missing', 'spam-message'], 'important')).toEqual({
+      updated: 1,
+      failedIds: ['missing'],
+    })
+    expect(store.getEmail('spam-message')?.important).toBe(1)
+    const until = Date.now() + 60 * 60 * 1000
+    expect(store.batchOrganize(['spam-message', 'missing', ids[0]!], 'snooze', { until })).toEqual({
+      updated: 1,
+      failedIds: ['spam-message', 'missing'],
+    })
+    expect(store.getEmail(ids[0]!)?.snoozed_until).toBe(until)
+    expect(store.getEmail('spam-message')?.snoozed_until).toBeNull()
+    expect(store.batchOrganize(ids, 'untag', { tagId: tag.id })).toEqual({ updated: 100, failedIds: [] })
+    expect(store.listMessageTags()).toEqual([])
+    expect(store.batchOrganize([ids[0]!], 'tag', { tagId: 'missing' })).toEqual({
+      updated: 0,
+      failedIds: [ids[0]],
+    })
+    expect(store.batchOrganize([ids[0]!], 'snooze', { until: Date.now() - 1 })).toEqual({
+      updated: 0,
+      failedIds: [ids[0]],
+    })
+    expect(store.batchOrganize([], 'important')).toEqual({ updated: 0, failedIds: [] })
+    const tooMany = Array.from({ length: 501 }, (_, index) => `bulk-${index}`)
+    expect(store.batchOrganize(tooMany, 'important')).toEqual({ updated: 0, failedIds: tooMany })
+  })
+
   it('runs all batch chunks in one transaction and rolls them back together', () => {
     const ids = messageIds()
     for (const id of ids) store.createEmail('inbox', message(id))

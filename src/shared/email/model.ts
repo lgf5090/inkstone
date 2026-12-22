@@ -69,6 +69,25 @@ export interface EmailBatchResult {
   undoToken?: string
 }
 
+export const EMAIL_BATCH_ORGANIZE_ACTIONS = ['tag', 'untag', 'important', 'unimportant', 'snooze'] as const
+
+export type EmailBatchOrganizeAction = (typeof EMAIL_BATCH_ORGANIZE_ACTIONS)[number]
+
+export const EMAIL_BATCH_ORGANIZE_MAX_MESSAGES = 500
+
+export interface EmailBatchOrganizeInput {
+  ids: string[]
+  action: EmailBatchOrganizeAction
+  tagId?: string
+  until?: string | number
+}
+
+export interface EmailBatchOrganizeResult {
+  updated: number
+  /** Ids that could not be changed (missing, ineligible, or rejected); safe to retry. */
+  failedIds: string[]
+}
+
 export interface EmailUndoInput {
   tokens: string[]
 }

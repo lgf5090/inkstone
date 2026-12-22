@@ -5,7 +5,7 @@ import { getLocale, t } from './i18n'
 import { CLIENT_HEADER } from '@shared/constants'
 import type { EmailContact, EmailContactInput, EmailContactPatch, EmailGroup, EmailGroupInput, EmailGroupPatch, EmailGroupWithMembers } from '@shared/email/contacts'
 import type { EmailDeploymentPatch, EmailDeploymentSettings } from '@shared/email/deployment'
-import type { EmailAccount, EmailBatchInput, EmailBatchResult, EmailConfig, EmailDraftInput, EmailFolder, EmailListResponse, EmailMailboxStats, EmailMatchInput, EmailMatchResult, EmailMessage, EmailMessageTagInput, EmailScheduledSend, EmailScheduledSendInput, EmailScheduledSendStateResult, EmailSendInput, EmailSendResult, EmailSnoozeResult, EmailTag, EmailTagInput, EmailTagPatch, EmailUndoInput, EmailUndoResult } from '@shared/email/model'
+import type { EmailAccount, EmailBatchInput, EmailBatchOrganizeInput, EmailBatchOrganizeResult, EmailBatchResult, EmailConfig, EmailDraftInput, EmailFolder, EmailListResponse, EmailMailboxStats, EmailMatchInput, EmailMatchResult, EmailMessage, EmailMessageTagInput, EmailScheduledSend, EmailScheduledSendInput, EmailScheduledSendStateResult, EmailSendInput, EmailSendResult, EmailSnoozeResult, EmailTag, EmailTagInput, EmailTagPatch, EmailUndoInput, EmailUndoResult } from '@shared/email/model'
 import type { EmailBlockSenderResult, EmailBlockedSender, EmailFilter, EmailFilterInput, EmailFilterPatch } from '@shared/email/rules'
 import type { EmailSavedSearch, EmailSavedSearchInput, EmailSavedSearchPatch } from '@shared/email/searches'
 import type { EmailTemplate, EmailTemplateInput, EmailTemplatePatch } from '@shared/email/templates'
@@ -130,6 +130,8 @@ export const emailApi = {
       }),
     batchEmails: (id: string, input: EmailBatchInput) =>
       request<EmailBatchResult>(`/api/email/accounts/${id}/emails/batch`, { method: 'POST', body: input }),
+    batchOrganizeEmails: (id: string, input: EmailBatchOrganizeInput) =>
+      request<EmailBatchOrganizeResult>(`/api/email/accounts/${id}/emails/batch-organize`, { method: 'POST', body: input }),
     undoEmails: (id: string, input: EmailUndoInput) =>
       request<EmailUndoResult>(`/api/email/accounts/${id}/emails/undo`, { method: 'POST', body: input }),
     matchEmails: (id: string, input: EmailMatchInput) =>

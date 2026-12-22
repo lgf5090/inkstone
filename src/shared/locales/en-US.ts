@@ -978,6 +978,7 @@ const CORE_MESSAGES = {
     "email.batch.delete_title": "Move the selected messages to trash?",
     "email.batch.selected": "{count} selected",
     "email.batch.working": "Updating messages",
+    "email.batch.partial_failed": "{count} messages could not be updated. They are still selected; try again.",
     "email.drag.folder_invalid": "A folder cannot move into itself or its subfolder.",
     "email.drag.reject": "Messages cannot be moved to Drafts or Sent.",
     "email.focus.filter": "Inbox focus",

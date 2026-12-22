@@ -1,6 +1,6 @@
 
-import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_FOLLOW_UP_MAX_MS, EMAIL_FOLLOW_UP_WAKE_BATCH, EMAIL_PAGE_SIZE, EMAIL_MAX_PAGE_SIZE, EMAIL_SNOOZE_MAX_MS, EMAIL_SNOOZE_WAKE_BATCH, EMAIL_THREAD_MAX_MESSAGES } from '@shared/email/model'
-import type { EmailBatchAction, EmailBatchResult, EmailMatchResult, EmailUndoResult } from '@shared/email/model'
+import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_BATCH_ORGANIZE_MAX_MESSAGES, EMAIL_FOLLOW_UP_MAX_MS, EMAIL_FOLLOW_UP_WAKE_BATCH, EMAIL_PAGE_SIZE, EMAIL_MAX_PAGE_SIZE, EMAIL_SNOOZE_MAX_MS, EMAIL_SNOOZE_WAKE_BATCH, EMAIL_THREAD_MAX_MESSAGES } from '@shared/email/model'
+import type { EmailBatchAction, EmailBatchOrganizeAction, EmailBatchOrganizeResult, EmailBatchResult, EmailMatchResult, EmailUndoResult } from '@shared/email/model'
 import { newId } from '../lib/id'
 import { chunkIds, pushFlagFilters, pushSnoozeFilter } from './mailbox-store-helpers'
 import { EMAIL_LIST_COLUMNS, NORMALIZED_SUBJECT_SQL, SORT_COLUMNS } from './mailbox-store-types'
@@ -585,6 +585,116 @@ export abstract class MailboxStoreListing extends MailboxStoreFolders {
       id,
     )
     return true
+  }
+
+  batchOrganize(
+    ids: string[],
+    action: EmailBatchOrganizeAction,
+    params: { tagId?: string; until?: number } = {},
+  ): EmailBatchOrganizeResult {
+    const unique = [...new Set(ids)]
+    if (unique.length === 0 || unique.length > EMAIL_BATCH_ORGANIZE_MAX_MESSAGES) {
+      return { updated: 0, failedIds: unique }
+    }
+    if ((action === 'tag' || action === 'untag') && (!params.tagId || !this.getTag(params.tagId))) {
+      return { updated: 0, failedIds: unique }
+    }
+    const now = Date.now()
+    const until = action === 'snooze' ? params.until : undefined
+    if (action === 'snooze' && (
+      until === undefined
+      || !Number.isSafeInteger(until)
+      || until <= now
+      || until > now + EMAIL_SNOOZE_MAX_MS
+    )) {
+      return { updated: 0, failedIds: unique }
+    }
+    const run = (): EmailBatchOrganizeResult => {
+      const failedIds: string[] = []
+      let updated = 0
+      for (const chunk of chunkIds(unique)) {
+        const placeholders = chunk.map(() => '?').join(', ')
+        const rows = this.rows<{ id: string; folder_id: string }>(
+          `SELECT id, folder_id FROM email_messages WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
+          ...chunk,
+        )
+        const byId = new Map(rows.map((row) => [row.id, row]))
+        if (action === 'tag') {
+          for (const id of chunk) {
+            if (!byId.has(id)) {
+              failedIds.push(id)
+              continue
+            }
+            this.sql.exec(
+              `INSERT OR IGNORE INTO email_message_tags (message_id, tag_id, created_at) VALUES (?1, ?2, ?3)`,
+              id,
+              params.tagId,
+              now,
+            )
+            updated += 1
+          }
+          continue
+        }
+        if (action === 'untag') {
+          for (const id of chunk) {
+            if (!byId.has(id)) {
+              failedIds.push(id)
+              continue
+            }
+            this.sql.exec(
+              `DELETE FROM email_message_tags WHERE message_id = ?1 AND tag_id = ?2`,
+              id,
+              params.tagId,
+            )
+            updated += 1
+          }
+          continue
+        }
+        if (action === 'important' || action === 'unimportant') {
+          const important = action === 'important' ? 1 : 0
+          this.sql.exec(
+            `UPDATE email_messages SET important = ?1, updated_at = ?2
+              WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
+            important,
+            now,
+            ...chunk,
+          )
+          for (const id of chunk) {
+            if (!byId.has(id)) {
+              failedIds.push(id)
+              continue
+            }
+            updated += 1
+          }
+          continue
+        }
+        const customFolders = new Set(
+          this.rows<{ id: string }>(`SELECT id FROM email_folders WHERE is_deletable = 1`).map((row) => row.id),
+        )
+        for (const id of chunk) {
+          const row = byId.get(id)
+          const allowed = row !== undefined && (
+            row.folder_id === 'inbox'
+            || row.folder_id === 'archive'
+            || customFolders.has(row.folder_id)
+          )
+          if (!allowed) {
+            failedIds.push(id)
+            continue
+          }
+          this.sql.exec(
+            `UPDATE email_messages SET snoozed_until = ?1, updated_at = ?2
+              WHERE id = ?3 AND deleted_at IS NULL`,
+            until,
+            now,
+            id,
+          )
+          updated += 1
+        }
+      }
+      return { updated, failedIds }
+    }
+    return this.storage ? this.storage.transactionSync(run) : run()
   }
 
   batchUpdate(ids: string[], action: EmailBatchAction, folderId?: string): EmailBatchResult {

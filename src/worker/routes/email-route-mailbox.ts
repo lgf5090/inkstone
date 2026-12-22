@@ -1,7 +1,7 @@
 /** 邮件文件夹、标签、列表与消息操作路由注册。 */
 import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
-import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_MATCH_MAX_MESSAGES, EmailBatchResult, EmailListResponse, EmailMailboxStats, EmailMatchResult, EmailSnoozeResult, EmailUndoResult } from '@shared/email/model'
+import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_BATCH_ORGANIZE_MAX_MESSAGES, EMAIL_MATCH_MAX_MESSAGES, EmailBatchOrganizeResult, EmailBatchResult, EmailListResponse, EmailMailboxStats, EmailMatchResult, EmailSnoozeResult, EmailUndoResult } from '@shared/email/model'
 import { emailFolderDepthAllowed, emailFolderNameTaken, emailFolderSubtreeHeight, emailFolderWouldCycle } from '@shared/email/folders'
 import { emailUnsubscribeAction } from '@shared/email/unsubscribe'
 import { accountTimeZone } from '../db/schema-todo'
@@ -12,7 +12,7 @@ import { deleteEmailAttachmentsForMessages, loadEmailAttachments, sumEmailAttach
 import { FolderPatch, TagPatch, TagRow } from '../email/mailbox-store'
 import { emailMailbox } from '../email/mailbox-stub'
 import { folderMatchOptions, readEmailMatchScope, searchMatchOptions } from '../email/match-options'
-import { UNSUBSCRIBE_MAX_RESPONSE_BYTES, UNSUBSCRIBE_TIMEOUT_MS, booleanQuery, dateQuery, folderNotFound, folderRefs, followUpAt, matchFolder, messageAttachments, messageIdParam, messageNotFound, pageParams, parseHeaders, publicRemoteHttpsUrl, rawMimeResponse, readBatchAction, readCapped, readColor, readFolderName, readSortOrder, readTagPath, removeRawMimes, requireAccount, resolveFolder, snoozeUntil, tagIdParam, tagNotFound, tagQuery, toFolder, toMessage, toSummary, toTag, SummaryRow } from './email-support'
+import { UNSUBSCRIBE_MAX_RESPONSE_BYTES, UNSUBSCRIBE_TIMEOUT_MS, booleanQuery, dateQuery, folderNotFound, folderRefs, followUpAt, matchFolder, messageAttachments, messageIdParam, messageNotFound, pageParams, parseHeaders, publicRemoteHttpsUrl, rawMimeResponse, readBatchAction, readBatchOrganizeAction, readCapped, readColor, readFolderName, readSortOrder, readTagPath, removeRawMimes, requireAccount, resolveFolder, snoozeUntil, tagIdParam, tagNotFound, tagQuery, toFolder, toMessage, toSummary, toTag, SummaryRow } from './email-support'
 
 /** 邮件文件夹、标签、列表与消息操作路由注册。 */
 export function registerEmailMailboxRoutes(emailRoutes: Hono<AppBindings>): void {
@@ -417,6 +417,41 @@ emailRoutes.post('/accounts/:id/emails/match', async (c) => {
   const folder = await resolveFolder(mailbox, scope.folderId ?? '')
   const { options, grouped } = folderMatchOptions(scope, folder.id)
   return c.json(mailbox.findMatchingListIds(options, grouped, limit) satisfies EmailMatchResult)
+})
+
+emailRoutes.post('/accounts/:id/emails/batch-organize', async (c) => {
+  const row = await requireAccount(c, c.req.param('id') ?? '')
+  const body = await readJson<{ ids?: unknown; action?: unknown; tagId?: unknown; until?: unknown }>(c, JSON_BODY_LIMITS.attachmentHub)
+  if (!Array.isArray(body.ids) || body.ids.length === 0) {
+    throw ApiError.badRequest('A non-empty list of message ids is required')
+  }
+  if (body.ids.length > EMAIL_BATCH_ORGANIZE_MAX_MESSAGES) {
+    throw ApiError.badRequest(`At most ${EMAIL_BATCH_ORGANIZE_MAX_MESSAGES} messages can be changed at once`)
+  }
+  const ids: string[] = []
+  for (const value of body.ids) {
+    if (typeof value !== 'string' || !isValidId(value)) {
+      throw ApiError.badRequest('Every message id must be valid')
+    }
+    if (!ids.includes(value)) ids.push(value)
+  }
+  const action = readBatchOrganizeAction(body.action)
+  const mailbox = emailMailbox(c.env, row.id)
+  let tagId: string | undefined
+  if (action === 'tag' || action === 'untag') {
+    if (typeof body.tagId !== 'string' || !isValidId(body.tagId)) {
+      throw ApiError.badRequest('A tag id is required')
+    }
+    if (!(await mailbox.getTag(body.tagId))) throw tagNotFound()
+    tagId = body.tagId
+  }
+  const until = action === 'snooze' ? snoozeUntil(body.until) : undefined
+  const result = await mailbox.batchOrganize(
+    ids,
+    action,
+    action === 'snooze' ? { until } : action === 'tag' || action === 'untag' ? { tagId } : {},
+  )
+  return c.json(result satisfies EmailBatchOrganizeResult)
 })
 
 emailRoutes.post('/accounts/:id/emails/batch', async (c) => {

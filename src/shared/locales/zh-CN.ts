@@ -971,6 +971,7 @@ const ZH_CORE_MESSAGES = {
     "email.batch.delete_title": "将所选邮件移入垃圾箱？",
     "email.batch.selected": "已选择 {count} 封",
     "email.batch.working": "正在更新邮件",
+    "email.batch.partial_failed": "{count} 封邮件未能更新，已保留选择，可重试。",
     "email.drag.folder_invalid": "文件夹不能移动到自身或其子文件夹中。",
     "email.drag.reject": "邮件不能移动到草稿或已发送。",
     "email.focus.filter": "收件箱重点分类",

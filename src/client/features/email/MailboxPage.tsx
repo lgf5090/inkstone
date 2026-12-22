@@ -114,6 +114,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   const clearSelection = useEmailStore((state) => state.clearSelection)
   const tagEmails = useEmailStore((state) => state.tagEmails)
   const setEmailsImportant = useEmailStore((state) => state.setEmailsImportant)
+  const snoozeEmails = useEmailStore((state) => state.snoozeEmails)
   const collectMatchingIds = useEmailStore((state) => state.collectMatchingIds)
   const setRead = useEmailStore((state) => state.setRead)
   const toggleStar = useEmailStore((state) => state.toggleStar)
@@ -375,12 +376,8 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   const batchSnooze = async (until: string): Promise<boolean> => {
     const ids = [...selectedIds]
     if (ids.length === 0) return false
-    let failed = false
-    for (const id of ids) {
-      if (!(await snoozeMessage(account.id, id, until))) failed = true
-    }
-    if (failed) return false
-    clearSelection()
+    const ok = await snoozeEmails(account.id, ids, until)
+    if (!ok) return false
     useUi.getState().toast({ title: t('email.snooze.done'), tone: 'success' })
     return true
   }

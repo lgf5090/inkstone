@@ -1,5 +1,5 @@
 import { MailboxStore } from '../../src/worker/email/mailbox-store'
-import type { EmailBatchAction } from '../../src/shared/email/model'
+import type { EmailBatchAction, EmailBatchOrganizeAction } from '../../src/shared/email/model'
 import type {
   EmailData,
   EmailRestoreData,
@@ -79,6 +79,8 @@ export function fakeEmailMailboxNamespace(store: MailboxStore): DurableObjectNam
     clearSnooze: (id: string) => store.clearSnooze(id),
     wakeSnoozed: (now?: number, limit?: number) => store.wakeSnoozed(now, limit),
     batchUpdate: (ids: string[], action: EmailBatchAction, folderId?: string) => store.batchUpdate(ids, action, folderId),
+    batchOrganize: (ids: string[], action: EmailBatchOrganizeAction, params: { tagId?: string; until?: number } = {}) =>
+      store.batchOrganize(ids, action, params),
     undoBatch: (tokens: readonly string[]) => store.undoBatch(tokens),
     listTemplates: () => store.listTemplates(),
     countTemplates: () => store.countTemplates(),

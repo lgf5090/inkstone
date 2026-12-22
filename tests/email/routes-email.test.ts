@@ -1351,6 +1351,99 @@ describe('email batch actions', () => {
   })
 })
 
+describe('email batch organize actions', () => {
+  it('applies tag, important and snooze to 100 messages through one batch call', async () => {
+    const ids = Array.from({ length: 100 }, () => newId())
+    for (const id of ids) seedMessage(id)
+    const tag = store.createTag('work', '#336699')!
+    const batch = vi.spyOn(store, 'batchOrganize')
+
+    const tagged = await call('POST', `/accounts/${accountId}/emails/batch-organize`, {
+      ids,
+      action: 'tag',
+      tagId: tag.id,
+    })
+    expect(tagged.status).toBe(200)
+    expect(await json<{ updated: number; failedIds: string[] }>(tagged)).toEqual({ updated: 100, failedIds: [] })
+    expect(batch).toHaveBeenCalledTimes(1)
+    expect(count('SELECT COUNT(*) AS n FROM email_message_tags WHERE tag_id = ?', tag.id)).toBe(100)
+
+    const important = await call('POST', `/accounts/${accountId}/emails/batch-organize`, {
+      ids,
+      action: 'important',
+    })
+    expect(important.status).toBe(200)
+    expect(await json<{ updated: number; failedIds: string[] }>(important)).toEqual({ updated: 100, failedIds: [] })
+    expect(count('SELECT COUNT(*) AS n FROM email_messages WHERE important = 1')).toBe(100)
+
+    const until = Date.now() + 60 * 60 * 1000
+    const snoozed = await call('POST', `/accounts/${accountId}/emails/batch-organize`, {
+      ids,
+      action: 'snooze',
+      until,
+    })
+    expect(snoozed.status).toBe(200)
+    expect(await json<{ updated: number; failedIds: string[] }>(snoozed)).toEqual({ updated: 100, failedIds: [] })
+    expect(count('SELECT COUNT(*) AS n FROM email_messages WHERE snoozed_until = ?', until)).toBe(100)
+
+    const untagged = await call('POST', `/accounts/${accountId}/emails/batch-organize`, {
+      ids,
+      action: 'untag',
+      tagId: tag.id,
+    })
+    expect(untagged.status).toBe(200)
+    expect(count('SELECT COUNT(*) AS n FROM email_message_tags WHERE tag_id = ?', tag.id)).toBe(0)
+  })
+
+  it('returns deterministic partial failures and validates inputs', async () => {
+    const first = newId()
+    const second = newId()
+    seedMessage(first)
+    seedMessage(second)
+    expect(store.trashEmail(second)).toBe('inbox')
+    const missing = newId()
+    const label = store.createTag('labels', null)!
+
+    const partial = await call('POST', `/accounts/${accountId}/emails/batch-organize`, {
+      ids: [first, second, missing],
+      action: 'important',
+    })
+    expect(partial.status).toBe(200)
+    expect(await json<{ updated: number; failedIds: string[] }>(partial)).toEqual({
+      updated: 1,
+      failedIds: [second, missing],
+    })
+    const snoozeUntil = Date.now() + 60 * 60 * 1000
+    const snooze = await call('POST', `/accounts/${accountId}/emails/batch-organize`, {
+      ids: [first, second, missing],
+      action: 'snooze',
+      until: snoozeUntil,
+    })
+    expect(await json<{ updated: number; failedIds: string[] }>(snooze)).toEqual({
+      updated: 1,
+      failedIds: [second, missing],
+    })
+    const tagged = await call('POST', `/accounts/${accountId}/emails/batch-organize`, {
+      ids: [first, missing],
+      action: 'tag',
+      tagId: label.id,
+    })
+    expect(await json<{ updated: number; failedIds: string[] }>(tagged)).toEqual({
+      updated: 1,
+      failedIds: [missing],
+    })
+
+    expect((await call('POST', `/accounts/${accountId}/emails/batch-organize`, { ids: [], action: 'important' })).status).toBe(400)
+    expect((await call('POST', `/accounts/${accountId}/emails/batch-organize`, { ids: [first], action: 'tag' })).status).toBe(400)
+    expect((await call('POST', `/accounts/${accountId}/emails/batch-organize`, { ids: [first], action: 'tag', tagId: newId() })).status).toBe(404)
+    expect((await call('POST', `/accounts/${accountId}/emails/batch-organize`, { ids: [first], action: 'snooze', until: Date.now() - 1 })).status).toBe(400)
+    expect((await call('POST', `/accounts/${accountId}/emails/batch-organize`, {
+      ids: Array.from({ length: 501 }, () => newId()),
+      action: 'important',
+    })).status).toBe(400)
+  })
+})
+
 describe('email selection matching', () => {
   it('resolves folder selections with the same filters and thread rules as the visible list', async () => {
     const unreadFocused = newId()

@@ -612,6 +612,44 @@ describe('the inbox preferences', () => {
     expect(batch.mock.calls[1]?.[1].ids).toHaveLength(50)
   })
 
+  it('batch organizes 100 messages in one request and keeps failed ids selected', async () => {
+    const ids = Array.from({ length: 100 }, (_, index) => `m${index}`)
+    const refresh = vi.fn().mockResolvedValue(undefined)
+    const loadTags = vi.fn().mockResolvedValue(undefined)
+    useEmailStore.setState({ refresh, loadTags, tags: [{ id: 't1', name: 'work', color: null, count: 0 }] })
+    const batch = vi.spyOn(api.email, 'batchOrganizeEmails').mockResolvedValue({
+      updated: 99,
+      failedIds: ['m99'],
+    })
+
+    const tagged = await useEmailStore.getState().tagEmails('a1', ids, 't1')
+    expect(tagged).toBe(false)
+    expect(batch).toHaveBeenCalledTimes(1)
+    expect(batch).toHaveBeenCalledWith('a1', { ids, action: 'tag', tagId: 't1' })
+    expect(loadTags).toHaveBeenCalledTimes(1)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(useEmailStore.getState().selectedIds).toEqual(new Set(['m99']))
+    expect(useEmailStore.getState().actionError).toBeTruthy()
+
+    batch.mockClear()
+    refresh.mockClear()
+    batch.mockResolvedValue({ updated: 100, failedIds: [] })
+    expect(await useEmailStore.getState().setEmailsImportant('a1', ids, true)).toBe(true)
+    expect(batch).toHaveBeenCalledTimes(1)
+    expect(batch).toHaveBeenCalledWith('a1', { ids, action: 'important' })
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(useEmailStore.getState().selectedIds.size).toBe(0)
+
+    batch.mockClear()
+    refresh.mockClear()
+    const until = '2026-12-23T10:00:00.000Z'
+    batch.mockResolvedValue({ updated: 100, failedIds: [] })
+    expect(await useEmailStore.getState().snoozeEmails('a1', ids, until)).toBe(true)
+    expect(batch).toHaveBeenCalledTimes(1)
+    expect(batch).toHaveBeenCalledWith('a1', { ids, action: 'snooze', until })
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
   it('asks for an ungrouped list when the conversation view is off', async () => {    useEmailStore.setState({ accounts: [accountWith({ threadView: false })] })
     const list = vi.spyOn(api.email, 'listEmails').mockResolvedValue({ emails: [], totalCount: 0 })
     await useEmailStore.getState().loadList('a1', 'inbox')

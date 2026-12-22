@@ -19,7 +19,7 @@ import {
   type TagRestoreData,
   type TemplateRestoreData,
 } from './mailbox-store'
-import type { EmailBatchAction } from '@shared/email/model'
+import type { EmailBatchAction, EmailBatchOrganizeAction } from '@shared/email/model'
 import type { EmailSavedSearchInput, EmailSavedSearchPatch } from '@shared/email/searches'
 import type { EmailFilterInput, EmailFilterPatch } from '@shared/email/rules'
 import type { EmailTemplateInput, EmailTemplatePatch } from '@shared/email/templates'
@@ -121,6 +121,9 @@ export class EmailMailbox extends DurableObject<Env> {
   moveEmail(id: string, folderId: string) { return this.store.moveEmail(id, folderId) }
   batchUpdate(ids: string[], action: EmailBatchAction, folderId?: string) {
     return this.store.batchUpdate(ids, action, folderId)
+  }
+  batchOrganize(ids: string[], action: EmailBatchOrganizeAction, params: { tagId?: string; until?: number } = {}) {
+    return this.store.batchOrganize(ids, action, params)
   }
   undoBatch(tokens: readonly string[]) { return this.store.undoBatch(tokens) }
   searchEmails(options: SearchOptions) { return this.store.searchEmails(options) }
