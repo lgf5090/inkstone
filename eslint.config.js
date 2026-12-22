@@ -8,7 +8,7 @@ export default tseslint.config(
       'public/vendor/**',
       'src/client/vendor/**',
       '.worktrees/**',
-      'tmp/**',
+      '**/tmp/**',
       'reports/**',
       'node_modules/**',
     ],
