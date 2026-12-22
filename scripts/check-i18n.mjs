@@ -486,6 +486,9 @@ const catalogFragments = {
 // The API Tester's mock pools are sample data a user generates, not interface copy: a Chinese
 // mock record is what the zh generator is asked to produce.
 const hanAllowedCatalogs = [path.join(localeRoot, 'zh-CN.ts'), ...catalogFragments.zh.map(([file]) => file), assistantPromptBodyFiles.zh[0], path.join(localeRoot, 'zh-CN-subscriptions-notify.ts'), path.join(localeRoot, 'zh-CN-todo-notify.ts'), path.join(localeRoot, 'zh-CN-note-notify.ts'), path.join(localeRoot, 'zh-CN-calendar-notify.ts'), path.join(localeRoot, 'zh-CN-project-notify.ts'), path.join(localeRoot, 'zh-CN-certhub-notify.ts'), path.join(localeRoot, 'zh-CN-quick-add-keywords.ts'), path.join(localeRoot, 'zh-CN-calendar-csv.ts'), path.join(localeRoot, 'zh-CN-shortlinks-public.ts'), path.join(localeRoot, 'zh-CN-scriptshub-public.ts'), path.join(localeRoot, '..', 'development/api-tester/mock-data.ts')];
+// Emoji keyword tables carry localized `zh` search terms next to each emoji's English name. They are
+// picker data rather than interface copy and stay in one fixed directory so this exemption stays narrow.
+const isEmojiKeywordDataFile = (file) => path.dirname(file) === path.resolve('src/client/lib') && path.basename(file).startsWith('emoji-unicode-data-');
 function readCatalog(variableFile, variableName, fragments) {
     const messages = readMessages(variableFile, variableName);
     for (const [file, name] of fragments) {
@@ -554,6 +557,9 @@ for (const file of englishOnlyPaths.flatMap((target) => fs.existsSync(target) ? 
     // under their own directory so this exemption cannot widen to application code.
     if (file.startsWith(path.resolve('src/shared/tools/prompt-optimizer/builtin') + path.sep))
         continue;
+    // Emoji keyword tables are picker data; their single exemption lives beside `hanAllowedCatalogs`.
+    if (isEmojiKeywordDataFile(file))
+        continue;
     // Address place-name data and its self-contained public share page are content surfaces, not
     // React interface copy: the data files hold localized city/region names, and the share page
     // ships its own bilingual HTML shell for anonymous readers.
@@ -588,7 +594,7 @@ for (const file of [
         rejectHan(target);
 }
 for (const file of walkSource(root)) {
-    if (!/\.tsx?$/.test(file) || file.includes(`${path.sep}locales${path.sep}`) || file.endsWith(`${path.sep}i18n.ts`))
+    if (!/\.tsx?$/.test(file) || file.includes(`${path.sep}locales${path.sep}`) || file.endsWith(`${path.sep}i18n.ts`) || isEmojiKeywordDataFile(file))
         continue;
     const sourceText = fs.readFileSync(file, 'utf8');
     const isTestFile = file.includes('.test.');
