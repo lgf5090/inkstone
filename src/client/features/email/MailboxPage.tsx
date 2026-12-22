@@ -19,6 +19,8 @@ import { messageSubject } from './format'
 import { useEmailStore } from './store'
 import { useEmailMoveActions } from './useEmailMoveActions'
 import { useEmailNavigation } from './useEmailNavigation'
+import { useMailboxMessageActions } from './useMailboxMessageActions'
+import { mailboxSidebarTabs } from './MailboxSidebarTabs'
 import { MailboxOverlays, type ContactEditorState, type GroupEditorState } from './MailboxOverlays'
 import { MailboxLayout } from './MailboxLayout'
 import { MailboxContactBanner } from './MailboxContactBanner'
@@ -36,27 +38,8 @@ type MailboxAddress = Extract<EmailAddress, { kind: 'mailbox' | 'search' }>
 
 export type EmailWorkspacePanel = 'accounts' | 'settings' | 'rules' | 'templates' | 'stats' | 'contacts'
 
-const EMAIL_WRITE_TOOLS = new Set([
-  'email_draft_reply',
-  'email_draft',
-  'email_mark_read',
-  'email_move',
-  'email_discard_draft',
-  'email_folder',
-  'email_tag',
-  'email_update_message',
-  'email_batch',
-  'email_update_draft',
-  'email_send',
-  'email_schedule_send',
-  'email_rule',
-  'email_template',
-  'email_signature',
-  'email_search_recipe',
-  'email_contact',
-  'email_update_settings',
-  'email_delete',
-])
+import { EMAIL_WRITE_TOOLS } from './email-assistant-write-tools'
+
 
 export function MailboxPage({ address, account, panel = null }: { address: MailboxAddress; account: EmailAccount; panel?: EmailWorkspacePanel | null }) {
   const breakpoint = useBreakpoint()
@@ -253,213 +236,48 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     activeContactId,
   })
 
-  const removeSummary = async (summary: EmailSummary): Promise<void> => {
-    const permanent = (folderId ?? summary.folderId) === 'trash'
-    const ok = await confirm({
-      title: t(permanent ? 'email.detail.delete_forever_title' : 'email.detail.delete_title', { subject: messageSubject(summary) }),
-      description: t(permanent ? 'email.detail.delete_forever_hint' : 'email.detail.delete_hint', { days: trashRetentionDays }),
-      confirmLabel: t(permanent ? 'email.detail.delete_forever' : 'email.detail.delete'),
-      tone: 'danger',
-    })
-    if (!ok) return
-    const removed = await deleteMessage(account.id, summary.id, permanent)
-    if (removed && selectedId === summary.id) goList()
-  }
-
-  const retry = async (summary: EmailSummary): Promise<void> => {
-    const sent = await retrySend(account.id, summary.id)
-    if (sent) useUi.getState().toast({ title: t('email.list.retry_sent'), tone: 'success' })
-  }
-
-  const snooze = async (messageId: string, until: string): Promise<boolean> => {
-    const snoozed = await snoozeMessage(account.id, messageId, until)
-    if (snoozed) useUi.getState().toast({ title: t('email.snooze.done'), tone: 'success' })
-    return snoozed
-  }
-
-  const removeFolder = async (id: string): Promise<void> => {
-    await deleteFolder(account.id, id)
-    if (folderId === id) navigateToPath(emailFolderPath(account.id, 'inbox'))
-  }
-
-  const openTrash = (): void => {
-    setFolderDrawer(false)
-    const from = folderId && folderId !== 'trash' ? folderId : null
-    navigateToAddress(
-      emailFolderPath(account.id, 'trash'),
-      from ? `from=${encodeURIComponent(from)}` : '',
-    )
-  }
-
-  const closeTrash = (): void => {
-    const from = address.kind === 'mailbox' ? address.returnFolderId : null
-    navigateToPath(emailFolderPath(account.id, from && from !== 'trash' ? from : 'inbox'))
-  }
-
-  const selectFolder = (id: string): void => {
-    setFolderDrawer(false)
-    if (id === 'trash') {
-      openTrash()
-      return
-    }
-    navigateToPath(emailFolderPath(account.id, id))
-  }
-
-  const openContact = (contact: EmailContact): void => {
-    setFolderDrawer(false)
-    navigateToAddress(
-      `/email/accounts/${encodeURIComponent(account.id)}/search`,
-      `q=${encodeURIComponent(contact.email)}&contact=${encodeURIComponent(contact.id)}`,
-    )
-  }
-
-  const closeContactsDrawer = (): void => {
-    setContactsOpen(false)
-    if (panel === 'contacts') goList()
-  }
-
-  const openAccounts = (creating = false): void => {
-    setFolderDrawer(false)
-    setAccountsCreating(creating)
-    setAccountsOpen(true)
-  }
-
-  const closeAccountManager = (): void => {
-    setAccountsOpen(false)
-    setAccountsCreating(false)
-    if (panel === 'accounts') goList()
-  }
-
-  const openSearch = (searchQuery: string): void => {
-    setFolderDrawer(false)
-    navigateSearch(searchQuery)
-  }
-
-  const selectTag = (name: string): void => {
-    setFolderDrawer(false)
-    navigateTag(name)
-  }
-
-  const saveCurrentSearch = async (): Promise<void> => {
-    if (!searchMode) return
-    const raw = query.trim()
-    if (!raw) return
-    const name = await prompt({
-      title: t('email.saved_search.save_title'),
-      description: t('email.saved_search.save_hint'),
-      defaultValue: query,
-      placeholder: query,
-      confirmLabel: t('email.saved_search.save'),
-    })
-    if (name === null) return
-    const trimmed = name.trim()
-    if (!trimmed) return
-    try {
-      await createSearch(account.id, trimmed, query)
-      useUi.getState().toast({ title: t('email.saved_search.saved'), tone: 'success' })
-    } catch (reason) {
-      reportEmailFailure(reason)
-    }
-  }
-
   const { moveTo, archive, moveWithUndo, runBatch } = useEmailMoveActions(account.id, folderId)
 
-  const selectMessage = (summary: EmailSummary, modifiers: { shiftKey: boolean }): void => {
-    if (modifiers.shiftKey) selectRange(summary.id)
-    else toggleSelected(summary.id)
-  }
+  const {
+    removeSummary, retry, snooze, removeFolder, openTrash, closeTrash, selectFolder, openContact,
+    closeContactsDrawer, openAccounts, closeAccountManager, openSearch, selectTag, saveCurrentSearch,
+    selectMessage, selectPageMessages, tagMessage, batchTag, batchSnooze, batchImportant,
+    selectAllMatching, dropMessagesOnFolder, dropMessagesOnTag, refreshNow,
+  } = useMailboxMessageActions({
+    accountId: account.id,
+    folderId,
+    returnFolderId: address.kind === 'mailbox' ? address.returnFolderId : null,
+    panel,
+    searchMode,
+    query,
+    selectedId,
+    selectedIds,
+    messages,
+    trashRetentionDays,
+    setFolderDrawer,
+    setContactsOpen,
+    setAccountsCreating,
+    setAccountsOpen,
+    goList,
+    navigateSearch,
+    navigateTag,
+    deleteMessage,
+    retrySend,
+    snoozeMessage,
+    deleteFolder,
+    createSearch,
+    selectRange,
+    toggleSelected,
+    selectAll,
+    tagEmails,
+    snoozeEmails,
+    setEmailsImportant,
+    collectMatchingIds,
+    moveWithUndo,
+    clearSelection,
+    refresh,
+  })
 
-  const selectPageMessages = (selected: boolean): void => {
-    selectAll(messages.map((message) => message.id), selected)
-  }
-
-
-  const tagMessage = async (summary: EmailSummary, tag: EmailTag): Promise<void> => {
-    try {
-      await attachEmailTagToMessage(account.id, summary.id, tag.id)
-    } catch (error) {
-      reportEmailFailure(error)
-    }
-  }
-
-  const batchTag = async (tagId: string): Promise<boolean> => {
-    const ids = [...selectedIds]
-    if (ids.length === 0) return false
-    return tagEmails(account.id, ids, tagId)
-  }
-
-  const batchSnooze = async (until: string): Promise<boolean> => {
-    const ids = [...selectedIds]
-    if (ids.length === 0) return false
-    const ok = await snoozeEmails(account.id, ids, until)
-    if (!ok) return false
-    useUi.getState().toast({ title: t('email.snooze.done'), tone: 'success' })
-    return true
-  }
-
-  const batchImportant = async (important: boolean): Promise<boolean> => {
-    const ids = [...selectedIds]
-    if (ids.length === 0) return false
-    return setEmailsImportant(account.id, ids, important)
-  }
-
-  const selectAllMatching = async (): Promise<void> => {
-    let result: { ids: string[]; capped: boolean }
-    try {
-      result = await collectMatchingIds(account.id, EMAIL_MATCH_MAX_MESSAGES)
-    } catch (error) {
-      reportEmailFailure(error)
-      return
-    }
-    selectAll(result.ids, true)
-    if (result.capped) {
-      useUi.getState().toast({
-        title: t('email.list.select_all_capped', { count: EMAIL_MATCH_MAX_MESSAGES }),
-        tone: 'danger',
-      })
-    }
-  }
-
-  const dropMessagesOnFolder = async (targetFolderId: string, emailIds: string[]): Promise<void> => {
-    const ids = [...new Set(emailIds)]
-    if (ids.length === 0) return
-    if (targetFolderId === 'draft' || targetFolderId === 'sent') {
-      useUi.getState().toast({ title: t('email.drag.reject'), tone: 'danger' })
-      return
-    }
-    const action: 'archive' | 'trash' | 'move' = targetFolderId === 'trash'
-      ? 'trash'
-      : targetFolderId === 'archive'
-        ? 'archive'
-        : 'move'
-    const moved = await moveWithUndo(action, ids, targetFolderId)
-    if (!moved) {
-      useUi.getState().toast({
-        title: t('email.toast.failed'),
-        description: useEmailStore.getState().actionError ?? undefined,
-        tone: 'danger',
-      })
-      return
-    }
-    clearSelection()
-  }
-
-  const dropMessagesOnTag = async (tag: EmailTag, emailIds: string[]): Promise<void> => {
-    const ids = [...new Set(emailIds)]
-    if (ids.length === 0) return
-    const tagged = await tagEmails(account.id, ids, tag.id)
-    if (!tagged) {
-      useUi.getState().toast({
-        title: t('email.toast.failed'),
-        description: useEmailStore.getState().actionError ?? undefined,
-        tone: 'danger',
-      })
-    }
-  }
-
-  const refreshNow = (): void => {
-    void refresh()
-  }
 
   const composing = address.kind === 'mailbox' && address.compose !== null
   const selectedSummaries = messages.filter((summary) => selectedIds.has(summary.id))
@@ -575,55 +393,27 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
           onManageAccounts={openAccounts}
         />
       )}
-      favoritesTab={(
-        <EmailFavoritesTab
-          contacts={contacts}
-          groups={groups}
-          activeContactId={activeContactId}
-          activeGroupId={activeGroupId}
-          onSelectContact={openContact}
-          onSelectGroup={(group) => { setActiveGroupId(group.id); setContactsOpen(true) }}
-          onSelectStarredMessages={() => openSearch('is:starred')}
-          onEditContact={(contact) => setContactEditor({ open: true, value: contact })}
-          onEditGroup={(group) => setGroupEditor({ open: true, value: group })}
-          onManage={() => setContactsOpen(true)}
-          onChanged={() => { void loadContacts({ silent: true }) }}
-          onReload={() => { void loadContacts() }}
-          onClose={() => setFolderDrawer(false)}
-        />
-      )}
-      contactsTab={(
-        <EmailContactsTab
-          contacts={contacts}
-          contactsStatus={contactsStatus}
-          contactsError={contactsError}
-          activeContactId={activeContactId}
-          onSelectContact={openContact}
-          onNewContact={() => setContactEditor({ open: true, value: null })}
-          onEditContact={(contact) => setContactEditor({ open: true, value: contact })}
-          onManage={() => setContactsOpen(true)}
-          onChanged={() => { void loadContacts({ silent: true }) }}
-          onReload={() => { void loadContacts() }}
-          onClose={() => setFolderDrawer(false)}
-        />
-      )}
-      groupsTab={(
-        <EmailGroupsTab
-          groups={groups}
-          groupsStatus={groupsStatus}
-          groupsError={groupsError}
-          activeGroupId={activeGroupId}
-          onSelectGroup={(group) => { setActiveGroupId(group.id); setContactsOpen(true) }}
-          onSelectContact={openContact}
-          onNewGroup={() => setGroupEditor({ open: true, value: null })}
-          onEditGroup={(group) => setGroupEditor({ open: true, value: group })}
-          onEditContact={(contact) => setContactEditor({ open: true, value: contact })}
-          onManage={() => setContactsOpen(true)}
-          onChanged={() => { void loadContacts({ silent: true }) }}
-          onReload={() => { void loadContacts() }}
-          onClose={() => setFolderDrawer(false)}
-        />
-      )}
+      tabs={mailboxSidebarTabs({
+        contacts,
+        groups,
+        contactsStatus,
+        contactsError,
+        groupsStatus,
+        groupsError,
+        activeContactId,
+        activeGroupId,
+        onSelectContact: openContact,
+        onSelectGroup: (group) => { setActiveGroupId(group.id); setContactsOpen(true) },
+        onEditContact: (contact) => setContactEditor({ open: true, value: contact }),
+        onNewContact: () => setContactEditor({ open: true, value: null }),
+        onEditGroup: (group) => setGroupEditor({ open: true, value: group }),
+        onNewGroup: () => setGroupEditor({ open: true, value: null }),
+        onSelectStarredMessages: () => openSearch('is:starred'),
+        onManage: () => setContactsOpen(true),
+        onChanged: () => { void loadContacts({ silent: true }) },
+        onReload: () => { void loadContacts() },
+        onClose: () => setFolderDrawer(false),
+      })}
       footer={<EmailAccountCard accounts={accounts} activeAccountId={account.id} compact={compactCard} onNavigate={() => setFolderDrawer(false)} onManageAccounts={() => { setFolderDrawer(false); openAccounts() }} />}
     />
   )
