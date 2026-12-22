@@ -434,7 +434,7 @@ export async function imgbedPurgeTrash(ids: string[]): Promise<{ deleted: number
 }
 
 export async function imgbedTagMany(ids: string[], tags: string[], action: 'set' | 'add' | 'remove' = 'add'): Promise<{ results: { id: string; tags: string[]; ok: boolean }[] }> {
-  return imgbedApi('/api/imgbed/manage/tags/batch', { method: 'POST', body: { ids, tags, action } })
+  return imgbedApi('/api/imgbed/manage/tags', { method: 'POST', body: { ids, tags, action } })
 }
 
 export async function imgbedMove(ids: string[], dist: string): Promise<void> {

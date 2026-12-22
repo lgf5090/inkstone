@@ -6,7 +6,6 @@ import { Checkbox, Field, Input, Select, Switch, Textarea } from '../../../compo
 import { DatePicker } from '../../../components/date-picker'
 import { Tabs } from '../../../components/tabs'
 import { Empty, LoadingBlock } from '../../../components/feedback'
-import { confirm as confirmDialog } from '../../../components/overlay'
 import { Modal, confirm, prompt } from '../../../components/overlay'
 import { copyText } from '../../../lib/clipboard'
 import { downloadBlob } from '../../../lib/export-note'
@@ -116,7 +115,7 @@ function StatusTab(): ReactElement {
       const archive = await loadBackupArchive(controller.signal)
       lastArchiveRef.current = archive
       if (isLargeBackupArchive(archive)) {
-        const metadataOnly = await confirmDialog({
+        const metadataOnly = await confirm({
           title: t('imgbed.settings.backup_too_large', { size: formatBytes(backupArchiveBytes(archive)) }),
           description: t('imgbed.settings.backup_too_large_desc'),
           tone: 'warning',
@@ -158,7 +157,7 @@ function StatusTab(): ReactElement {
     const file = input.files?.[0]
     input.value = ''
     if (!file) return
-    if (!(await confirmDialog({ title: t('imgbed.settings.restore_confirm'), tone: 'danger', confirmLabel: t('imgbed.settings.restore') }))) return
+    if (!(await confirm({ title: t('imgbed.settings.restore_confirm'), tone: 'danger', confirmLabel: t('imgbed.settings.restore') }))) return
     try {
       const payload = JSON.parse(await file.text()) as { files?: unknown[]; settings?: unknown; shares?: unknown[]; albums?: unknown[]; albumFiles?: unknown[]; davDirectories?: unknown[]; davProperties?: unknown[] }
       const files = Array.isArray(payload.files) ? payload.files : []
