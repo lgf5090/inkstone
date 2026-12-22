@@ -6,6 +6,7 @@ import { CalendarTasksPanel } from './CalendarTasksPanel'
 import { CountdownsCard, type useCountdowns } from './CalendarCountdowns'
 import { CalendarHeatmapCard } from './CalendarHeatmap'
 import { CalendarEventExtras } from './CalendarEventExtras'
+import { useCalendarToday } from './useCalendarToday'
 import { useUi } from '../../store/ui'
 import type { CalendarEditHistory } from './history'
 
@@ -48,6 +49,8 @@ export function CalendarSurfaceSidebar(props: {
   appLocale: import('@shared/types').AppLocale
 }) {
   const { app, meta, preferences, assistantDockOpen, isMobile, wide, collapsed, onToggleCollapsed, onOpenSidebarDrawer, onOpenSettings, onOpenFilteredSearch, onOpenQuickAdd, onOpenTemplates, onOpenFreeBusy, onOpenResources, onOpenScheduling, onOpenShortcuts, onOpenContacts, onAddHolidays, refreshCalendars, loadRange, onPrint, historyView, history, setHistoryVersion, lastRange, reloadRef, countdowns, setCountdownEditing, extrasEventId, extrasReadOnly, setExtrasEventId, dismissedRef, shownRef, revs, appLocale } = props
+  const today = useCalendarToday(meta.preferences.timeZone)
+  const todayDate = new Date(today.year, today.month - 1, today.day)
   const assistantOpen = assistantDockOpen && !isMobile
   const onToggleAssistant = isMobile ? undefined : () => useUi.getState().toggleAssistantDock()
   const onUndo = () => { if (history.undo(app)) setHistoryVersion((version) => version + 1) }
@@ -107,7 +110,7 @@ export function CalendarSurfaceSidebar(props: {
           onOpenCountdown={openCountdown}
         />
       )}
-      activity={<CalendarHeatmapCard today={new Date()} />}
+      activity={<CalendarHeatmapCard today={todayDate} />}
       extras={extrasEventId ? (
         <CalendarEventExtras
           eventId={extrasEventId}

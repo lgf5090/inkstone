@@ -12,7 +12,6 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import { CalendarHeart, Plus, Pin, Trash2 } from 'lucide-react'
-import { Temporal } from 'temporal-polyfill'
 import type { CalendarCountdownDto, CalendarCountdownInput, CountdownRepeat } from '@shared/calendar/countdown'
 import {
   countdownOccurrence,
@@ -30,10 +29,7 @@ import { Field, Input, Segmented, Switch, Textarea } from '../../components/form
 import { Modal, Tooltip, confirm } from '../../components/overlay'
 import { DatePicker } from '../../components/date-picker'
 import * as api from './api'
-
-function todayOf(timeZone: string): Temporal.PlainDate {
-  return Temporal.Instant.fromEpochMilliseconds(Date.now()).toZonedDateTimeISO(timeZone).toPlainDate()
-}
+import { todayInZone, useCalendarToday } from './useCalendarToday'
 
 function distanceLabel(days: number): string {
   if (days === 0) return t('calendar.countdown.today')
@@ -53,7 +49,7 @@ interface CountdownStripProps {
 }
 
 export function CountdownStrip({ items, timeZone, onOpen }: CountdownStripProps) {
-  const today = useMemo(() => todayOf(timeZone), [timeZone])
+  const today = useCalendarToday(timeZone)
   const pinned = useMemo(
     () => sortCountdowns(items.filter(item => item.pinned), today),
     [items, today],
@@ -94,7 +90,7 @@ interface CountdownsCardProps {
 }
 
 export function CountdownsCard({ items, timeZone, loading, error, onOpenCountdown, onAdd }: CountdownsCardProps) {
-  const today = useMemo(() => todayOf(timeZone), [timeZone])
+  const today = useCalendarToday(timeZone)
   const sorted = useMemo(() => sortCountdowns(items, today), [items, today])
   return (
     <section aria-label={t('calendar.countdown.title')} className="px-3 py-2">
@@ -169,7 +165,7 @@ interface CountdownDialogProps {
 
 export function CountdownDialog({ open, item, timeZone, onClose, onSaved }: CountdownDialogProps) {
   const [title, setTitle] = useState(item?.title ?? '')
-  const [date, setDate] = useState(item?.date ?? todayOf(timeZone).toString())
+  const [date, setDate] = useState(item?.date ?? todayInZone(timeZone).toString())
   const [repeat, setRepeat] = useState<CountdownRepeat>(item?.repeat ?? 'none')
   const [note, setNote] = useState(item?.note ?? '')
   const [color, setColor] = useState(item?.color ?? '')
