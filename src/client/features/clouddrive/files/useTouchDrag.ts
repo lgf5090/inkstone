@@ -30,7 +30,7 @@ export function useTouchDrag(input: {
   accepts: (payload: TouchDragPayload | null, targetPath: string) => boolean
   onDrop: (payload: TouchDragPayload, targetPath: string) => void
   /** A touch that never became a drag is a tap, and a tap has to open the row: a phone never fires the double click the mouse path uses. */
-  onTap: (entry: CloudDriveEntry) => void
+  onTap: (entry: CloudDriveEntry, pointer: { timeStamp: number; clientX: number; clientY: number; target: EventTarget | null }) => void
   /** The text the floating chip shows while the rows are in the air. */
   labelFor: (entry: CloudDriveEntry, count: number) => string
 }) {
@@ -124,7 +124,14 @@ export function useTouchDrag(input: {
       const tapped = !held
       stop()
       if (dropped) latest.current.onDrop(drag, dropped)
-      else if (tapped) latest.current.onTap(entry)
+      else if (tapped) {
+        latest.current.onTap(entry, {
+          timeStamp: upEvent.timeStamp,
+          clientX: upEvent.clientX,
+          clientY: upEvent.clientY,
+          target: upEvent.target,
+        })
+      }
     }
 
     active.current = true

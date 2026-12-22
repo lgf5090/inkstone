@@ -21,7 +21,7 @@ import type { FileClipboard } from './types'
 import './files.css'
 import { DRAG_LABEL_MAX, DRAG_MIME } from './files-page-support'
 import { handleInspectorShortcut, runFileEntryKeyCommand } from './files-page-keyboard'
-import type { DialogState, FilesPageProps, ViewMode } from './files-page-support'
+import type { DialogState, FilesPageProps, SwallowedTapClick, ViewMode } from './files-page-support'
 import { FilesPageView } from './FilesPageView'
 export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMount, readOnly = false, external = false, folderSummary = false, onPreview }: FilesPageProps) {
   const prefs = useCloudDriveStore((state) => state.prefs)
@@ -60,6 +60,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
   const viewMode: ViewMode = prefs.viewMode === 'column' ? 'icon' : prefs.viewMode
   useEffect(() => () => {
     if (swallowTapClickTimer.current !== null) window.clearTimeout(swallowTapClickTimer.current)
+    swallowTapClick.current = null
   }, [])
   useEffect(() => {
     setMenuTarget(null)
@@ -242,8 +243,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
       : entry.name
     return count > 1 ? `${name} +${count - 1}` : name
   }, [])
-  /** The browser still delivers a click after a handled tap; that click would select instead of open. */
-  const swallowTapClick = useRef(false)
+  const swallowTapClick = useRef<SwallowedTapClick | null>(null)
   const swallowTapClickTimer = useRef<number | null>(null)
 
   const { ghost: touchGhost, onPointerDownEntry } = useTouchDrag({
@@ -251,13 +251,18 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
     payloadFor,
     accepts,
     onDrop: completeMove,
-    onTap: (entry) => {
+    onTap: (entry, pointer) => {
       // Establish the row as the preview's return caret before the overlay takes focus. The one-shot
       // capture below then discards only the browser's matching synthetic click, not a later real tap.
-      swallowTapClick.current = true
+      swallowTapClick.current = {
+        timeStamp: pointer.timeStamp,
+        clientX: pointer.clientX,
+        clientY: pointer.clientY,
+        target: pointer.target,
+      }
       if (swallowTapClickTimer.current !== null) window.clearTimeout(swallowTapClickTimer.current)
       swallowTapClickTimer.current = window.setTimeout(() => {
-        swallowTapClick.current = false
+        swallowTapClick.current = null
         swallowTapClickTimer.current = null
       }, 600)
       setFocusedId(entry.id)

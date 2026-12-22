@@ -27,8 +27,8 @@ import { VersionsDialog } from './VersionsDialog'
 import { type FileListChange, type ShareOptions } from './useFileActions'
 import { totalEntryBytes } from './format'
 import './files.css'
-import { DRAG_MIME, EmptyState, ErrorState, LoadingSkeleton, MarkdownBody } from './files-page-support'
-import type { DialogState, ViewMode } from './files-page-support'
+import { DRAG_MIME, EmptyState, ErrorState, LoadingSkeleton, MarkdownBody, isMatchingTapClick } from './files-page-support'
+import type { DialogState, SwallowedTapClick, ViewMode } from './files-page-support'
 
 import type { RefObject, Dispatch, SetStateAction, PointerEvent } from 'react'
 import type { CloudDrivePrefs, CloudDriveListing, CloudDriveMountSummary } from '@shared/clouddrive/model'
@@ -39,7 +39,7 @@ export interface FilesPageViewProps {
   rootRef: RefObject<HTMLDivElement | null>;
   prefs: CloudDrivePrefs;
   handleRootKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
-  swallowTapClick: RefObject<boolean>;
+  swallowTapClick: RefObject<SwallowedTapClick | null>;
   swallowTapClickTimer: RefObject<number | null>;
   backButtonRef: RefObject<HTMLButtonElement | null>;
   toolbarIconClass: "size-9 shrink-0 md:size-9";
@@ -259,8 +259,9 @@ export function FilesPageView({
       style={cloudDriveCssVars(prefs) as CSSProperties}
       onKeyDown={handleRootKeyDown}
       onClickCapture={(event) => {
-        if (!swallowTapClick.current) return
-        swallowTapClick.current = false
+        const tap = swallowTapClick.current
+        if (!tap || !isMatchingTapClick(tap, event)) return
+        swallowTapClick.current = null
         if (swallowTapClickTimer.current !== null) {
           window.clearTimeout(swallowTapClickTimer.current)
           swallowTapClickTimer.current = null

@@ -23,6 +23,27 @@ export interface PreviewContext {
   index: number
 }
 
+export interface SwallowedTapClick {
+  timeStamp: number
+  clientX: number
+  clientY: number
+  target: EventTarget | null
+}
+
+const TAP_CLICK_WINDOW_MS = 400
+const TAP_CLICK_SLOP_PX = 8
+
+export function isMatchingTapClick(
+  tap: SwallowedTapClick,
+  click: { timeStamp: number; clientX: number; clientY: number; target: EventTarget | null },
+): boolean {
+  const elapsed = click.timeStamp - tap.timeStamp
+  const distance = Math.hypot(click.clientX - tap.clientX, click.clientY - tap.clientY)
+  const sameTarget = tap.target instanceof Node && click.target instanceof Node
+    && (tap.target === click.target || tap.target.contains(click.target))
+  return sameTarget && elapsed >= 0 && elapsed < TAP_CLICK_WINDOW_MS && distance < TAP_CLICK_SLOP_PX
+}
+
 export interface FilesPageProps {
   mountId: string
   mountName?: string

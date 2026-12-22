@@ -6,6 +6,7 @@ import { initI18n } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import { FileList } from '../src/client/features/clouddrive/files/FileList'
 import { runFileEntryKeyCommand } from '../src/client/features/clouddrive/files/files-page-keyboard'
+import { isMatchingTapClick } from '../src/client/features/clouddrive/files/files-page-support'
 
 vi.mock('../src/client/features/clouddrive/files/FileIcon', () => ({ FileIcon: () => null }))
 
@@ -66,5 +67,16 @@ describe('cloud drive files page keyboard handling', () => {
     expect(handled).toBe(true)
     expect(event.preventDefault).toHaveBeenCalledOnce()
     expect(selectEntry).toHaveBeenCalledWith(entry, 'toggle')
+  })
+
+  it('only swallows a click that matches the handled touch tap in time, distance and target', () => {
+    const row = document.createElement('tr')
+    const child = document.createElement('span')
+    row.appendChild(child)
+    const tap = { timeStamp: 1000, clientX: 20, clientY: 30, target: row }
+    expect(isMatchingTapClick(tap, { timeStamp: 1050, clientX: 24, clientY: 33, target: child })).toBe(true)
+    expect(isMatchingTapClick(tap, { timeStamp: 1400, clientX: 20, clientY: 30, target: row })).toBe(false)
+    expect(isMatchingTapClick(tap, { timeStamp: 1050, clientX: 28, clientY: 30, target: row })).toBe(false)
+    expect(isMatchingTapClick(tap, { timeStamp: 1050, clientX: 20, clientY: 30, target: document.body })).toBe(false)
   })
 })
