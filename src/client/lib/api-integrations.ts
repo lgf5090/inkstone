@@ -6,6 +6,7 @@ import type { MarkdownBackupManifest } from '@shared/backup-format'
 import type { RssEntry, RssFetchResult } from '@shared/rss/model'
 import type { PublicSharePresence, SharePresencePosition, SharePresenceSession } from '@shared/share-presence'
 import type { ImportResult, McpAiSearchStatus, McpApiKey, McpSettingsInfo, PublicNote, ReaderUsage, ShareInfo, ShareListItem, UpdateCheckResponse } from '@shared/types'
+import type { LibraryData, TombstonePayload } from '../features/reading/sync-merge'
 
 export const integrationsApi = {
   rss: {
@@ -184,8 +185,8 @@ export const integrationsApi = {
   },
 
   readerLibrary: {
-    get: () => request<{ ok: true; library: any; usage: ReaderUsage }>('/api/reader/library'),
-    put: (library: unknown) => request<{
+    get: () => request<{ ok: true; library: LibraryData; usage: ReaderUsage }>('/api/reader/library'),
+    put: (library: Omit<LibraryData, 'deleted'> & { deleted: TombstonePayload }) => request<{
       ok: true
       updatedAt: number
       missingBlobs: string[]
