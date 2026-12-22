@@ -14065,7 +14065,6 @@ const allowed = new Map([
     "// Ask the cheap question first: an unchanged cursor means the copy on screen is still current,",
     "// and a busy board's whole-bundle read is the expensive half of this poll.",
     "/* best-effort wake-up refetch: the interval still converges on its next beat */",
-    "// Renaming a column renames the option, so every card wearing it and every other view of it agree.",
     "// The sidebar renames and recolours through the store; the open header must read the same copy.",
   ]],
   ["src/client/features/project/BoardViews.test.tsx", [
@@ -56893,6 +56892,9 @@ const allowed = new Map([
   ["src/worker/project/card-links.ts", [
     "/** Adding a 'blocks' edge that would close a cycle is refused, keeping the dependency graph acyclic. */",
     "/** X-5: a card ↔ /todo task mapping, one task per card. */",
+  ]],
+  ["src/client/features/project/use-board-commands.ts", [
+    "// Renaming a column renames the option, so every card wearing it and every other view of it agree.",
   ]],
 ])
 const found = new Map()
