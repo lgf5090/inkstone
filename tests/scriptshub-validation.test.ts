@@ -164,6 +164,8 @@ describe('ScriptsHub authenticated request validation', () => {
     { name: 'snippet language', path: '/snippets', init: json('POST', { title: 'Backup', language: 'nonesuch' }), storeMethod: 'createSnippet' },
     { name: 'snippet patch flag', path: `/snippets/${ID}`, init: json('PATCH', { isFavorite: 'yes' }), storeMethod: 'updateSnippet' },
     { name: 'snippet patch tags', path: `/snippets/${ID}`, init: json('PATCH', { tags: [null] }), storeMethod: 'updateSnippet' },
+    { name: 'snippet patch title', path: `/snippets/${ID}`, init: json('PATCH', { title: 'Renamed' }), storeMethod: 'updateSnippet' },
+    { name: 'snippet patch description', path: `/snippets/${ID}`, init: json('PATCH', { description: 'Changed' }), storeMethod: 'updateSnippet' },
     { name: 'save files shape', path: `/snippets/${ID}`, init: json('PUT', saveBody({ files: {} })), storeMethod: 'saveSnippet' },
     { name: 'save file entry', path: `/snippets/${ID}`, init: json('PUT', saveBody({ files: [null] })), storeMethod: 'saveSnippet' },
     { name: 'save file content', path: `/snippets/${ID}`, init: json('PUT', saveBody({ files: [{ name: 'backup.sh', language: 'shell', content: 1 }] })), storeMethod: 'saveSnippet' },

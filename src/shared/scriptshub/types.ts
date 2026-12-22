@@ -181,6 +181,22 @@ export interface ScriptSnippetInput {
   tags?: string[]
 }
 
+/**
+ * Metadata-only patch. `title` and `description` are part of the revision snapshot, so changing
+ * them has to go through a full save; letting PATCH edit them would produce revisions that do not
+ * match what a restore brings back.
+ */
+export interface ScriptSnippetPatch {
+  folderId?: string | null
+  language?: ScriptLanguageId
+  sourceUrl?: string
+  notes?: string
+  tags?: string[]
+  isFavorite?: boolean
+  isPinned?: boolean
+  isDeprecated?: boolean
+}
+
 export interface ScriptFileInput {
   id?: string
   name: string

@@ -24,6 +24,7 @@ import type {
   ScriptRevisionSnapshot,
   ScriptSnippetDetail,
   ScriptSnippetInput,
+  ScriptSnippetPatch,
   ScriptSnippetSaveInput,
   ScriptStatsRange,
   ScriptStatsResponse,
@@ -63,11 +64,7 @@ export const scriptshubApi = {
 
   getSnippet: (id: string) => request<ScriptSnippetDetail>(`/api/scriptshub/snippets/${encodeURIComponent(id)}`),
 
-  updateSnippet: (id: string, input: Partial<ScriptSnippetInput> & {
-    isFavorite?: boolean
-    isPinned?: boolean
-    isDeprecated?: boolean
-  }) => request<ScriptSnippetDetail>(`/api/scriptshub/snippets/${encodeURIComponent(id)}`, {
+  updateSnippet: (id: string, input: ScriptSnippetPatch) => request<ScriptSnippetDetail>(`/api/scriptshub/snippets/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: input,
   }),

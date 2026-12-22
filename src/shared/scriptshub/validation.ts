@@ -52,8 +52,14 @@ const snippetFields = {
 }
 
 export const snippetCreateSchema = z.object(snippetFields).strict()
+// `title` and `description` live in the revision snapshot; PATCH only carries metadata that a
+// snapshot does not capture, so a rename has to go through PUT /snippets/:id.
 export const snippetPatchSchema = z.object({
-  ...snippetFields,
+  folderId: nullableIdSchema,
+  language: languageSchema.optional(),
+  sourceUrl: z.string().optional(),
+  notes: z.string().optional(),
+  tags: z.array(scriptshubIdSchema).optional(),
   isFavorite: z.boolean().optional(),
   isPinned: z.boolean().optional(),
   isDeprecated: z.boolean().optional(),

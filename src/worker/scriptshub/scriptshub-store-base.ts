@@ -1,5 +1,5 @@
 
-import type { ScriptBatchInput, ScriptFolder, ScriptFolderInput, ScriptImportEntry, ScriptImportConflict, ScriptImportResult, ScriptListQuery, ScriptListResponse, ScriptPublication, ScriptPublicationCreated, ScriptPublicationInput, ScriptPublicationPatch, ScriptPublicationSummary, ScriptRevisionMeta, ScriptRevisionSnapshot, ScriptRevisionSource, ScriptExportEntry, ScriptSnippetDetail, ScriptSnippetInput, ScriptSnippetSaveInput, ScriptSnippetSummary, ScriptStatsRange, ScriptStatsResponse, ScriptTag, ScriptTagInput, ScriptsHubOverview } from '@shared/scriptshub/types'
+import type { ScriptBatchInput, ScriptFolder, ScriptFolderInput, ScriptImportEntry, ScriptImportConflict, ScriptImportResult, ScriptListQuery, ScriptListResponse, ScriptPublication, ScriptPublicationCreated, ScriptPublicationInput, ScriptPublicationPatch, ScriptPublicationSummary, ScriptRevisionMeta, ScriptRevisionSnapshot, ScriptRevisionSource, ScriptExportEntry, ScriptSnippetDetail, ScriptSnippetPatch, ScriptSnippetSaveInput, ScriptSnippetSummary, ScriptStatsRange, ScriptStatsResponse, ScriptTag, ScriptTagInput, ScriptsHubOverview } from '@shared/scriptshub/types'
 import type { ScriptAssetRow } from './scriptshub-store-support'
 export abstract class ScriptsHubStoreBase {
 
@@ -29,11 +29,7 @@ export abstract class ScriptsHubStoreBase {
   abstract attachListRelations(items: ScriptSnippetSummary[]): Promise<void>;
   abstract getSnippet(id: string): Promise<ScriptSnippetDetail>;
   abstract createSnippet(input: ScriptSnippetInput): Promise<ScriptSnippetDetail>;
-  abstract updateSnippet(id: string, patch: Partial<ScriptSnippetInput> & {
-    isFavorite?: boolean
-    isPinned?: boolean
-    isDeprecated?: boolean
-  }): Promise<ScriptSnippetDetail>;
+  abstract updateSnippet(id: string, patch: ScriptSnippetPatch): Promise<ScriptSnippetDetail>;
   abstract saveSnippet(id: string, input: ScriptSnippetSaveInput, source?: ScriptRevisionSource): Promise<ScriptSnippetDetail>;
   abstract refreshHistorySafety(snippetId: string): Promise<void>;
   abstract pruneRevisions(snippetId: string): Promise<void>;

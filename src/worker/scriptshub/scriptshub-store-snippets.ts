@@ -2,7 +2,7 @@
 import { searchTokens } from './scriptshub-store-support'
 import { defaultFileNames, languageFor } from '@shared/scriptshub/languages'
 import { sensitiveScriptKinds } from '@shared/scriptshub/sensitive'
-import type { ScriptBatchInput, ScriptListQuery, ScriptListResponse, ScriptPublicationSummary, ScriptRevisionSource, ScriptSnippetDetail, ScriptSnippetInput, ScriptSnippetSaveInput, ScriptSnippetSummary, ScriptTag } from '@shared/scriptshub/types'
+import type { ScriptBatchInput, ScriptListQuery, ScriptListResponse, ScriptPublicationSummary, ScriptRevisionSource, ScriptSnippetDetail, ScriptSnippetPatch, ScriptSnippetSaveInput, ScriptSnippetSummary, ScriptTag } from '@shared/scriptshub/types'
 import { ApiError } from '../lib/errors'
 import { newId, isValidId } from '../lib/id'
 import { lineChanges, parseFilesJson, previewOf, revisionMatches, sameIds } from './scriptshub-revision-helpers'
@@ -188,24 +188,12 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
     return this.getSnippet(id)
   }
 
-  async updateSnippet(id: string, patch: Partial<ScriptSnippetInput> & {
-    isFavorite?: boolean
-    isPinned?: boolean
-    isDeprecated?: boolean
-  }): Promise<ScriptSnippetDetail> {
+  async updateSnippet(id: string, patch: ScriptSnippetPatch): Promise<ScriptSnippetDetail> {
     const existing = await this.snippetState(id)
     if (!existing) throw ApiError.notFound('Snippet not found')
     if (existing.deleted_at !== null) throw ApiError.conflict('Restore the snippet before editing it')
     const sets: string[] = []
     const binds: Array<string | number | null> = []
-    if (patch.title !== undefined) {
-      sets.push('title = ?')
-      binds.push(cleanTitle(patch.title))
-    }
-    if (patch.description !== undefined) {
-      sets.push('description = ?')
-      binds.push(clip(patch.description, DESCRIPTION_MAX))
-    }
     if (patch.folderId !== undefined) {
       if (patch.folderId) await this.assertFolder(patch.folderId)
       sets.push('folder_id = ?')
