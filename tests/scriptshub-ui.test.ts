@@ -76,6 +76,23 @@ function button(label: string): HTMLButtonElement {
   return found
 }
 
+async function waitFor(assertion: () => void | Promise<void>): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    let passed = false
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      try {
+        await assertion()
+        passed = true
+      } catch {
+        // The assertion is retried on the next act-flushed tick.
+      }
+    })
+    if (passed) return
+  }
+  await assertion()
+}
+
 async function pickFile(input: HTMLInputElement, file: File): Promise<void> {
   Object.defineProperty(input, 'files', { configurable: true, value: [file] })
   await act(async () => {
@@ -124,11 +141,11 @@ describe('ScriptsHub import reads', () => {
       { title: 'Good', description: '', tags: [], files: [{ name: 'good.sh', language: 'shell', content: 'echo good' }] },
     ]))
     await pickFile(input, { name: 'good.json', size: 120, text } as unknown as File)
-    await vi.waitFor(() => expect(document.body.textContent).toContain('good.json'))
+    await waitFor(() => expect(document.body.textContent).toContain('good.json'))
     expect(button(t('scriptshub.import.run')).disabled).toBe(false)
 
     await pickFile(input, file('bad.json', async () => { throw new Error('injected read failure') }))
-    await vi.waitFor(() => expect(document.body.textContent).toContain('injected read failure'))
+    await waitFor(() => expect(document.body.textContent).toContain('injected read failure'))
     expect(document.body.textContent).not.toContain('good.json')
     expect(button(t('scriptshub.import.run')).disabled).toBe(true)
     expect(mocks.importEntries).not.toHaveBeenCalled()
@@ -140,7 +157,7 @@ describe('ScriptsHub import reads', () => {
     expect(input.getAttribute('tabindex')).toBe('-1')
     const oversizedText = vi.fn(async () => '{}')
     await pickFile(input, { name: 'huge.json', size: 9 * 1024 * 1024, text: oversizedText } as unknown as File)
-    await vi.waitFor(() => expect(document.body.textContent).toContain(t('scriptshub.import.too_large')))
+    await waitFor(() => expect(document.body.textContent).toContain(t('scriptshub.import.too_large')))
     expect(oversizedText).not.toHaveBeenCalled()
     expect(button(t('scriptshub.import.run')).disabled).toBe(true)
     expect(input.value).toBe('')
@@ -166,7 +183,7 @@ describe('ScriptsHub revision restore', () => {
     const confirmDiscard = vi.fn(async () => true)
     const onRestored = vi.fn()
     view = renderElement(createElement(RevisionsPanel, { detail, activeFileId: null, confirmDiscard, onRestored, onClose: vi.fn() }))
-    await vi.waitFor(() => expect(button(t('scriptshub.revisions.restore'))).toBeTruthy())
+    await waitFor(() => expect(button(t('scriptshub.revisions.restore'))).toBeTruthy())
     await act(async () => { button(t('scriptshub.revisions.restore')).click() })
     expect(confirmDiscard).not.toHaveBeenCalled()
     expect(mocks.restoreRevision).not.toHaveBeenCalled()
@@ -177,9 +194,12 @@ describe('ScriptsHub revision restore', () => {
     mocks.restoreRevision.mockRejectedValue(new Error('restore failed'))
     const onRestored = vi.fn()
     view = renderElement(createElement(RevisionsPanel, { detail, activeFileId: null, confirmDiscard: async () => true, onRestored, onClose: vi.fn() }))
-    await vi.waitFor(() => expect(button(t('scriptshub.revisions.restore'))).toBeTruthy())
-    await act(async () => { button(t('scriptshub.revisions.restore')).click() })
-    await vi.waitFor(() => expect(mocks.restoreRevision).toHaveBeenCalled())
+    await waitFor(() => expect(button(t('scriptshub.revisions.restore'))).toBeTruthy())
+    await act(async () => {
+      button(t('scriptshub.revisions.restore')).click()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(mocks.restoreRevision).toHaveBeenCalled()
     expect(onRestored).not.toHaveBeenCalled()
   })
 
@@ -195,17 +215,20 @@ describe('ScriptsHub revision restore', () => {
       }
     })
     view = renderElement(createElement(RevisionsPanel, { detail, activeFileId: null, onClose: vi.fn() }))
-    await vi.waitFor(() => expect(document.body.textContent).toContain('v2'))
+    await waitFor(() => expect(document.body.textContent).toContain('v2'))
     const older = [...document.querySelectorAll<HTMLButtonElement>('aside button')]
       .find((node) => node.textContent?.includes(t('scriptshub.revisions.version', { version: 1 })))!
     await act(async () => { older.click() })
-    await vi.waitFor(() => expect(document.body.textContent).toContain('v1'))
+    await waitFor(() => expect(document.body.textContent).toContain('v1'))
     const newer = [...document.querySelectorAll<HTMLButtonElement>('aside button')]
       .find((node) => node.textContent?.includes(t('scriptshub.revisions.version', { version: 2 })))!
     await act(async () => { newer.click() })
-    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+    await waitFor(() => expect(release).toBeTypeOf('function'))
     expect(() => button(t('scriptshub.revisions.restore'))).toThrow()
-    release?.()
+    await act(async () => {
+      release?.()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
   })
 })
 
@@ -265,7 +288,7 @@ describe('ScriptsHub editor file tabs', () => {
     view = renderElement(createElement(SnippetEditor, {
       detail: editorDetail, folders: [], tags: [], mobile: false, onBack: vi.fn(),
     }))
-    await vi.waitFor(() => expect(document.querySelector('[role="tablist"]')).toBeTruthy())
+    await waitFor(() => expect(document.querySelector('[role="tablist"]')).toBeTruthy())
     const tablist = document.querySelector('[role="tablist"]')!
     const tabs = [...tablist.children]
     expect(tabs).toHaveLength(2)
@@ -309,12 +332,12 @@ describe('ScriptsHub publish panel and tag picker', () => {
       expect(shortlink.getAttribute('aria-checked')).toBe('false')
       await act(async () => { shortlink.click() })
       await act(async () => { button(t('scriptshub.common.save')).click() })
-      await vi.waitFor(() => expect(updatePublication).toHaveBeenCalledWith(publication.id, expect.objectContaining({
+      await waitFor(() => expect(updatePublication).toHaveBeenCalledWith(publication.id, expect.objectContaining({
         visibility: 'public',
         createShortlink: true,
       })))
     } finally {
-      useScriptsHub.setState({ updatePublication: original })
+      await act(async () => { useScriptsHub.setState({ updatePublication: original }) })
     }
   })
 
@@ -332,12 +355,12 @@ describe('ScriptsHub publish panel and tag picker', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
     await act(async () => { button(t('scriptshub.common.add')).click() })
-    await vi.waitFor(() => expect(useUi.getState().toasts.at(-1)?.title).toBe(t('scriptshub.toast.tag_create_failed')))
+    await waitFor(() => expect(useUi.getState().toasts.at(-1)?.title).toBe(t('scriptshub.toast.tag_create_failed')))
     expect(input.value).toBe('ops')
     expect(onClose).not.toHaveBeenCalled()
 
     await act(async () => { button(t('scriptshub.common.apply')).click() })
-    await vi.waitFor(() => expect(useUi.getState().toasts.at(-1)?.title).toBe(t('scriptshub.toast.action_failed')))
+    await waitFor(() => expect(useUi.getState().toasts.at(-1)?.title).toBe(t('scriptshub.toast.action_failed')))
     expect(onClose).not.toHaveBeenCalled()
   })
 
