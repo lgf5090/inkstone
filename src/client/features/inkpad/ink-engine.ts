@@ -9,11 +9,15 @@ import {
 } from '../../lib/inkpad/transform'
 import type { InkDocument, InkElement, InkShape, InkTool } from '../../lib/inkpad/types'
 import { renderInkPng, renderSelectionPng } from './ink-export'
-import type { InkEngine } from './ink-engine-types'
+import type { InkEngine, InkEngineHost } from './ink-engine-types'
 import { InkRenderer } from './ink-renderer'
 import { InkEngineBase, lastOf, newId } from './ink-engine-base'
 
 export class InkEngineImpl extends InkEngineBase implements InkEngine {
+    constructor(host: InkEngineHost) {
+        super(host)
+    }
+
     mount(canvas: HTMLCanvasElement, hostEl: HTMLElement): void {
         if (this.canvas) throw new Error('InkEngine is already mounted')
         this.destroyed = false
