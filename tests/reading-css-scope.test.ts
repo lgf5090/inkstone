@@ -157,6 +157,16 @@ describe('the chapter box', () => {
   })
 })
 
+describe('the reader’s layering', () => {
+  it('refuses to let any chapter element pin itself over the app chrome', async () => {
+    const css = await scope('p { position: fixed; inset: 0; z-index: 99999; color: red } div { position: sticky; top: 0 } span { position: relative; z-index: 2 }')
+    expect(css).not.toContain('fixed')
+    expect(css).not.toContain('sticky')
+    expect(css).not.toContain('99999')
+    expect(css).toContain('.reader-doc span{position: relative;z-index: 2}')
+  })
+})
+
 describe('the reader’s type', () => {
   it('takes the leading away from the book, wherever the book put it', async () => {
     const css = await scope('p { text-indent: 2em; line-height: 1.9 }')

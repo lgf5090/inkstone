@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { prepareChapter } from '../src/client/features/reading/engine/chapter'
+import { prepareChapter, sanitiseInlineStyle } from '../src/client/features/reading/engine/chapter'
 import type { EpubPackage } from '../src/client/features/reading/engine/epub-package'
 import type { ZipArchive } from '../src/client/features/reading/engine/zip'
 
@@ -33,6 +33,38 @@ describe('prepareChapter external images', () => {
     const chapter = await prepareChapter(input, 0, '.reader-doc', { allowExternalImages: true })
     expect(chapter?.html).toContain('https://tracker.example/pixel.png')
     expect(chapter?.css).toContain('https://tracker.example/pixel.png')
+  })
+
+  it('drops remote URLs carried by inline style and the legacy background attribute by default', async () => {
+    const input = source('<html><body><div style="background-image:url(https://tracker.example/a.png); color: red">text</div><table background="https://tracker.example/t.png"><tr><td>x</td></tr></table></body></html>')
+    const chapter = await prepareChapter(input, 0, '.reader-doc', { allowExternalImages: false })
+    expect(chapter?.html).not.toContain('tracker.example')
+    expect(chapter?.html).toContain('color: red')
+    expect(chapter?.html).not.toContain('background=')
+    expect(input.pool.urlFor).not.toHaveBeenCalled()
+  })
+
+  it('neutralises positioning that could cover the reader chrome even when external images are allowed', async () => {
+    const input = source('<html><body><div style="position: fixed; inset: 0; z-index: 99999; background-image:url(https://tracker.example/a.png); color: blue">text</div></body></html>')
+    const chapter = await prepareChapter(input, 0, '.reader-doc', { allowExternalImages: true })
+    expect(chapter?.html).toContain('https://tracker.example/a.png')
+    expect(chapter?.html).not.toContain('fixed')
+    expect(chapter?.html).not.toContain('99999')
+    expect(chapter?.html).toContain('color: blue')
+  })
+
+  it('mints a blob URL for an in-archive image referenced from inline style', async () => {
+    const input = source('<html><body><p style="background-image:url(images/tex.png)">text</p></body></html>')
+    input.pkg.byPath.set('images/tex.png', { id: 'tex', href: 'images/tex.png', mediaType: 'image/png', properties: [] })
+    const chapter = await prepareChapter(input, 0, '.reader-doc', { allowExternalImages: false })
+    expect(input.pool.urlFor).toHaveBeenCalledWith('images/tex.png')
+    expect(chapter?.html).toContain('blob:internal')
+  })
+
+  it('treats protocol-relative and unknown schemes as blocked external references', () => {
+    expect(sanitiseInlineStyle('background: url(//tracker.example/a.png)', { allowExternalImages: false, urlFor: () => null })).toBe('')
+    expect(sanitiseInlineStyle('background: url(file:///etc/passwd)', { allowExternalImages: true, urlFor: () => null })).toBe('')
+    expect(sanitiseInlineStyle('color: red; font-size: 2em', { allowExternalImages: false, urlFor: () => null })).toBe('color: red; font-size: 2em')
   })
 
   it('mounts a sanitized node fragment without reintroducing script or event handlers', async () => {
