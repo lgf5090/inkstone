@@ -1,251 +1,13 @@
-/**
- * Quick-add parsing: one line of prose in, a task draft out.
- *
- * A line like `ming-tian xia-wu 3 dian  jiao zhou-bao  #gong-zuo  !2  @zi-mei-ti  ti-qian 15 fen-zhong ti-xing`
- * (tomorrow 3 p.m., file the weekly report, tag work, priority two, list self-media, remind 15 minutes
- * before) answers with the words that are left as the title plus the fields those words named. It is
- * deterministic and dependency-free on purpose: a to-do app that resolves dates through a network call
- * writes a wrong date with confidence and stops working on a train, while this is readable, testable, and
- * offline. Anything it does not recognise stays in the title — a phrase the reader can still see is
- * recoverable, an invented date is not.
- *
- * Chinese words are written as `\uXXXX` escapes because `scripts/check-i18n.mjs` admits Han characters
- * only into the locale catalog, and these are parsing patterns rather than interface copy. Each one
- * carries a pinyin gloss below.
- */
 import type { TaskPriority } from '../assistant'
 import { daysInMonth, getZonedParts, zonedTimeToUtc } from '../assistant-schedule'
 import { TASK_DURATION_PATTERN, parseTaskDuration } from './duration'
-import {
-  MAX_LIST_NAME_CHARS,
-  MAX_TAG_NAME_CHARS,
-  MAX_REPEAT_INTERVAL,
-  MIN_REPEAT_INTERVAL,
-  isTimeEstimateMs,
-  normalizeTagNames,
-  nthWeekdayOfMonth,
-  remindAtFor,
-  remindOffsetForDelta,
-  type RemindOffset,
-  type RepeatFrequency,
-  type RepeatRule,
-} from './model'
+import { MAX_REPEAT_INTERVAL, MIN_REPEAT_INTERVAL, isTimeEstimateMs, normalizeTagNames, nthWeekdayOfMonth, remindAtFor, remindOffsetForDelta, type RemindOffset, type RepeatFrequency, type RepeatRule } from './model'
+import type { QuickAddTokenKind, QuickAddToken, QuickAddParse } from './quick-parse-tables'
+import { MAX_TAG_CHARS, MAX_LIST_CHARS, END_OF_DAY_HOUR, END_OF_DAY_MINUTE, DEFAULT_HOURS, PRIORITY_BY_DIGIT, CN_DIGITS, WEEKDAY_BY_CHAR, WEEKDAY_BY_NAME, WORKDAYS, REMIND_UNIT_MS, REPEAT_FREQ_BY_UNIT, ORDINAL_BY_WORD, MONTH_BY_NAME, DAY_SHIFT, EVENING_SHIFT } from './quick-parse-tables'
+export * from './quick-parse-tables'
 
-/**
- * What the parser recognised, so the input row can show it back before anything is written.
- *
- * `time` carries the clock *and* the plan: the two are one family of words — "when, and for how long" —
- * and the surfaces that paint or speak a token key their colour and their label off this union, so a
- * new kind is a change to those files rather than to this one.
- */
-export type QuickAddTokenKind = 'date' | 'time' | 'repeat' | 'remind' | 'priority' | 'tag' | 'list'
-
-export interface QuickAddToken {
-  kind: QuickAddTokenKind
-  /** The exact words that were understood, as they appeared in the input. */
-  text: string
-  /**
-   * Where those words sit in `QuickAddParse.source` — the input with runs of whitespace collapsed to
-   * one space and the ends trimmed, which is what `source` holds and what a highlight layer paints.
-   *
-   * Every coordinate here is measured against that one string, never against the raw keystrokes and
-   * never against the shrinking working string the parser cuts its spans out of. A caller holding the
-   * raw line maps `start`/`end` across with `normalizeWithPositions`; the board's inline field does
-   * exactly that in `features/todos/quick-add-highlight.ts`.
-   */
-  start: number
-  /** One past the last character of the token, in the same coordinates as `start`. */
-  end: number
-}
-
-export interface QuickAddParse {
-  /** The input with every recognised span cut out; whitespace collapsed, never invented. */
-  title: string
-  /**
-   * The string `tokens` are measured against: `input` with `\s+` collapsed to single spaces and
-   * trimmed, exactly as the parser reads it. The raw input is not it whenever the reader typed two
-   * spaces in a row or left the line open at either end.
-   */
-  source: string
-  dueAt: number | null
-  remindAt: number | null
-  priority: TaskPriority | null
-  tags: string[]
-  listName: string | null
-  repeat: RepeatRule | null
-  /**
-   * The plan the line carries, in milliseconds, or null when it named none.
-   *
-   * `1h`, `30m`, `1h20m` and the right half of `5m/1h` all land here: it is what the row says the work
-   * will take, which is a column of the row and what the create body carries.
-   */
-  timeEstimateMs: number | null
-  /**
-   * Hours the line says have already gone, in milliseconds: the left half of `5m/1h`.
-   *
-   * Null unless the line was written as a pair. It is a fact about the ledger rather than a property of
-   * the row, so a caller files it through the ledger's back-fill door and not on the create body.
-   */
-  timeLoggedMs: number | null
-  tokens: QuickAddToken[]
-}
-
-/** How long a written-out date may be before it stops being a date and is left as prose. */
-const MAX_TAG_CHARS = MAX_TAG_NAME_CHARS
-const MAX_LIST_CHARS = MAX_LIST_NAME_CHARS
-
-/**
- * The wall-clock rule the whole app already uses: a date with no hour means "by the end of that day"
- * (23:59), which is what the server's own `parseLocalTime` does. Keeping it here means the preview chip
- * and the row the server writes cannot disagree.
- */
-const END_OF_DAY_HOUR = 23
-const END_OF_DAY_MINUTE = 59
-
-/** A bare time-of-day word with no number beside it. */
-const DEFAULT_HOURS: Record<string, number> = {
-  '\u65e9\u4e0a': 8, // zao-shang, morning
-  '\u4e0a\u5348': 9, // shang-wu, a.m.
-  '\u4e2d\u5348': 12, // zhong-wu, noon
-  '\u4e0b\u5348': 14, // xia-wu, p.m.
-  '\u665a\u4e0a': 19, // wan-shang, evening
-  '\u591c\u91cc': 21, // ye-li, night
-}
-
-/** `!1` is what the reference apps call P1 — the most urgent, not the highest number. */
-const PRIORITY_BY_DIGIT: Record<string, TaskPriority> = {
-  '1': 'urgent',
-  '2': 'high',
-  '3': 'medium',
-  '4': 'low',
-}
-
-/** CJK numerals up through ten, which is as far as an interval or a day-of-month ever needs to be read. */
-const CN_DIGITS: Record<string, number> = {
-  '\u96f6': 0, // ling
-  '\u4e00': 1, // yi
-  '\u4e8c': 2, // er
-  '\u4e24': 2, // liang, the spoken two
-  '\u4e09': 3, // san
-  '\u56db': 4, // si
-  '\u4e94': 5, // wu
-  '\u516d': 6, // liu
-  '\u4e03': 7, // qi
-  '\u516b': 8, // ba
-  '\u4e5d': 9, // jiu
-  '\u5341': 10, // shi
-}
-
-/** Day one through seven, and both words Sunday uses (`ri` and `tian`). */
-const WEEKDAY_BY_CHAR: Record<string, number> = {
-  '\u4e00': 1, // yi, Monday
-  '\u4e8c': 2, // er, Tuesday
-  '\u4e09': 3, // san, Wednesday
-  '\u56db': 4, // si, Thursday
-  '\u4e94': 5, // wu, Friday
-  '\u516d': 6, // liu, Saturday
-  '\u65e5': 0, // ri, Sunday
-  '\u5929': 0, // tian, Sunday in its spoken form
-  '0': 0,
-  '1': 1,
-  '2': 2,
-  '3': 3,
-  '4': 4,
-  '5': 5,
-  '6': 6,
-  '7': 0,
-}
-
-const WEEKDAY_BY_NAME: Record<string, number> = {
-  sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6,
-}
-
-/**
- * Monday to Friday, the days a reader means by `every weekday`.
- *
- * Written out rather than generated by excluding the weekend, because the two spellings are different
- * answers: a work week is the five days, and a project that works six does not get a second token —
- * the rule it produces names the days, so the reader can move Friday off it in the editor.
- */
-const WORKDAYS = [1, 2, 3, 4, 5] as const
-
-/**
- * The unit word a typed reminder may name, and the milliseconds one of it means.
- *
- * Both languages in one table because both doors read the same tiers: the value is only ever fed to
- * `remindOffsetForDelta`, which decides whether a distance is one the app offers. The CJK keys are the
- * characters a reader types (`fen-zhong`, `xiao-shi`, `tian`, `ri`, `zhou`) and the Latin ones are the
- * prefixes of the English words, with the trailing `s` removed before the lookup.
- */
-const REMIND_UNIT_MS: Record<string, number> = {
-  '\u5206\u949f': 60_000,
-  '\u5c0f\u65f6': 3_600_000,
-  '\u5929': 86_400_000,
-  '\u65e5': 86_400_000,
-  '\u5468': 604_800_000,
-  minute: 60_000,
-  min: 60_000,
-  hour: 3_600_000,
-  hr: 3_600_000,
-  day: 86_400_000,
-  week: 604_800_000,
-}
-
-/**
- * The word a reader types after `every`, and the frequency the rule stores for it.
- *
- * They are different vocabularies on purpose: a frequency names the unit a cycle advances by, and the
- * plain English word for that unit is one letter shorter. Listing them here is what keeps the pair from
- * drifting, since the compiler checks each value but nothing checks a bare cast.
- */
-const REPEAT_FREQ_BY_UNIT: Record<string, RepeatFrequency | undefined> = {
-  day: 'daily',
-  week: 'weekly',
-  month: 'monthly',
-  year: 'yearly',
-}
-
-/**
- * The written ordinal a reader puts in front of a weekday, as the week number in the month it names.
- *
- * Words as well as digits, because both get typed: `every second monday` and `every 2nd monday` are one
- * rhythm, and a parser that knew only the digits would leave the words behind in the title.
- */
-const ORDINAL_BY_WORD: Record<string, number> = {
-  first: 1, second: 2, third: 3, fourth: 4, fifth: 5,
-}
-
-const MONTH_BY_NAME: Record<string, number> = {
-  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
-  jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
-}
-
-/** `x y` pair: a shift of days from the reader's own today. */
-const DAY_SHIFT: Record<string, number> = {
-  '\u4eca\u5929': 0, // jin-tian, today
-  '\u4eca\u65e5': 0, // jin-ri, today (written)
-  '\u660e\u5929': 1, // ming-tian, tomorrow
-  '\u660e\u65e5': 1, // ming-ri, tomorrow (written)
-  '\u540e\u5929': 2, // hou-tian, the day after tomorrow
-  '\u5927\u540e\u5929': 3, // da-hou-tian, three days out
-}
-
-/** The evening words that name a day and an hour at once. */
-const EVENING_SHIFT: Record<string, number> = {
-  '\u4eca\u665a': 0, // jin-wan, tonight
-  '\u660e\u665a': 1, // ming-wan, tomorrow evening
-}
-
-/**
- * One duration as it is written on a line of prose, or the pair `spent/plan` beside it.
- *
- * The words are `duration.ts`'s own grammar, dropped in rather than restated: the quick-add line and
- * the estimate field have to read `1h20m` the same way, and the one way to guarantee that is for only
- * one file to know what the letters mean. What lives here is the *edge* of a span, which only exists on
- * a line of prose — a duration is a plan only when nothing sticks to it, so `x3m` stays a variable,
- * `5min` and `1hour` stay words, and `10-25` stays the day of the month it was written as.
- */
 const ONE_DURATION = `(?:${TASK_DURATION_PATTERN})`
+
 const TIME_PLAN_PATTERN = new RegExp(String.raw`(?<![\w./-])${ONE_DURATION}(?:\s*\/\s*${ONE_DURATION})?(?!\w)`, 'i')
 
 interface Draft {
@@ -256,10 +18,6 @@ interface Draft {
   minute: number | null
 }
 
-/**
- * A number written either as digits or as one CJK numeral, optionally followed by `shi` for the teens
- * (twelve through nineteen) — enough for a day of month, an interval, or a clock hour, and nothing more.
- */
 function readCount(source: string): number | null {
   const digits = /^\d{1,4}/.exec(source)
   if (digits) return Number(digits[0])
@@ -286,41 +44,15 @@ function readCount(source: string): number | null {
   return head
 }
 
-/**
- * The line as the parser reads it: every run of whitespace becomes one space, and nothing is left at
- * either end. Token coordinates are measured against this string and nothing else, so the words a
- * highlight layer paints are the words the parser measured.
- */
 export function normalizeQuickAddInput(input: string): string {
   return input.replace(/\s+/g, ' ').trim()
 }
 
-/**
- * Where one index of the parser's shrinking working string sits in the input it was cut from, or null
- * when the character there is the space a cut left behind rather than a character of the input.
- *
- * `sourcePositions` is the table the surgery rebuilds on every cut: `sourcePositions[i]` names the
- * position in the normalized input that the working string's character `i` came from. A list of
- * deleted intervals is the smaller structure, and it is wrong: a cut puts one space where the words
- * were, and when the span sat between two characters that were not spaces — a month-day written in
- * the middle of a run of words — that space is a character the input never had, and every offset
- * after it drifts by one. Drift by one paints the right words in the wrong place, which is the failure
- * this table exists to make impossible; `tests/todo-quick-parse.test.ts` pins the property it protects.
- */
 export function mapToSourceOffset(restIndex: number, sourcePositions: readonly number[]): number | null {
   const position = sourcePositions[restIndex] ?? -1
   return position < 0 ? null : position
 }
 
-/**
- * The same normalization as `normalizeQuickAddInput`, with the characters it dropped named.
- *
- * `positions[i]` says where `text[i]` came from, and the answer keeps the characters that were *not*
- * written down — the space a cut left where the words were carries whatever the table says of it, which
- * is -1 when no input character is behind it. One walk, one rule, so a caller outside the parser can
- * carry its own offsets across the same collapse and cannot possibly disagree with the parser about
- * which line it was reading. `tests/todo-quick-parse.test.ts` holds the two against each other.
- */
 export function normalizeWithPositions(text: string, positions: readonly number[]): { text: string, positions: number[] } {
   let kept = ''
   const keptPositions: number[] = []
@@ -819,7 +551,6 @@ export function parseQuickAdd(input: string, now: number, timeZone: string): Qui
   }
 }
 
-/** The preview shows the day before the clock, then the framing fields, then what the words organise. */
 const KIND_ORDER: QuickAddTokenKind[] = ['date', 'time', 'repeat', 'remind', 'priority', 'list', 'tag']
 
 function shiftDay(parts: { year: number, month: number, day: number }, days: number, timeZone: string) {
@@ -828,27 +559,17 @@ function shiftDay(parts: { year: number, month: number, day: number }, days: num
   return { year: shifted.getUTCFullYear(), month: shifted.getUTCMonth() + 1, day: shifted.getUTCDate() }
 }
 
-/** How many days from the reader's own today the next `weekday` falls, noon-anchored so a short or long
- * day in the zone cannot move which calendar day it is. */
 function nextWeekdayShift(parts: { year: number, month: number, day: number }, weekday: number, timeZone: string): number {
   const anchor = new Date(zonedTimeToUtc(parts.year, parts.month, parts.day, 12, 0, timeZone))
   return (weekday - anchor.getUTCDay() + 7) % 7
 }
 
-/** The span between two calendar days, in whole days. Neither end needs a zone: both are days. */
 const DAY_MS = 86_400_000
 
 function dayGap(from: { year: number, month: number, day: number }, year: number, month: number, day: number): number {
   return Math.round((Date.UTC(year, month - 1, day) - Date.UTC(from.year, from.month - 1, from.day)) / DAY_MS)
 }
 
-/**
- * How many days from the reader's own today the month next reaches `dayOfMonth`.
- *
- * A month too short for the day takes its last one, which is exactly how {@link nextOccurrence} reads the
- * same rule: a rhythm typed as the 31st must not land on the 31st in the parser and on the 30st in the
- * advance. Today counts — on the 15th, `every 15th` is due today.
- */
 function monthlyDayShift(parts: { year: number, month: number, day: number }, dayOfMonth: number): number {
   let year = parts.year
   let month = parts.month
@@ -862,14 +583,6 @@ function monthlyDayShift(parts: { year: number, month: number, day: number }, da
   return dayGap(parts, year, month, Math.min(dayOfMonth, daysInMonth(year, month)))
 }
 
-/**
- * How many days from the reader's own today the next `nth` `weekday` falls, where a fifth of a weekday
- * the month only holds four of is its last one.
- *
- * The month being closed still counts: on the 3rd, a `2nd monday` means this month's, while a
- * `4th monday` whose day has already passed means next month's fourth. A plan for a day that has gone by
- * is not a plan for today.
- */
 function nthWeekdayShift(parts: { year: number, month: number, day: number }, weekday: number, nth: number): number {
   const thisMonth = nthWeekdayOfMonth(parts.year, parts.month, weekday, nth)
   if (thisMonth >= parts.day) return thisMonth - parts.day
