@@ -272,6 +272,14 @@ export function eventCalendarIds(event: Pick<Event, 'calendarId' | 'calendarIds'
   return ids.filter((id, index) => id.length > 0 && ids.indexOf(id) === index)
 }
 
+/** An event is editable only when every calendar that owns it is writable, matching the server. */
+export function canMutateEvent(
+  calendarIds: readonly string[],
+  canMutate: (calendarId: string) => boolean,
+): boolean {
+  return calendarIds.every(id => canMutate(id))
+}
+
 /** One API event as DayFlow draws it. */
 export function toDayFlowEvent(dto: CalendarEventDto, timeZone: string = defaultTimeZone()): Event {
   const meta = { ...dto.meta }

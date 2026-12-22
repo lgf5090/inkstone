@@ -13,7 +13,7 @@ import type { CalendarEventInput, CalendarEventDto } from '@shared/calendar/mode
 import { ApiError } from '../../lib/api'
 import * as api from './api'
 import type { CalendarEditHistory } from './history'
-import { isRecurrenceOccurrence, toDayFlowEvent, toEventInput, toEventUpdates, eventCalendarIds } from './model'
+import { canMutateEvent, isRecurrenceOccurrence, toDayFlowEvent, toEventInput, toEventUpdates, eventCalendarIds } from './model'
 
 const DEBOUNCE_MS = 150
 const RETRY_DELAY_MS = 400
@@ -204,7 +204,7 @@ export class EventPersistence {
     const calendarIds = eventCalendarIds(event)
     if (change.source !== 'remote'
       && calendarIds.length > 0
-      && !calendarIds.some(id => this.options.app.canMutateFromUI(id))) {
+      && !canMutateEvent(calendarIds, id => this.options.app.canMutateFromUI(id))) {
       this.revert(change)
       this.options.onReadOnlyEdit()
       return

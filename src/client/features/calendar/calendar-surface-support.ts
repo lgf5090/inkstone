@@ -16,7 +16,7 @@ import { useUi } from '../../store/ui'
 import { calendarOverlayOpen, calendarShortcutsBlocked } from './keyboard-scope'
 import { CalendarEditHistory } from './history'
 import { calendarViewType } from './useCalendarNavigation'
-import { MONTH_EVENT_HEIGHT, eventCalendarIds, FULL_DAY_HOURS, toCalendarType, toDayFlowEvent } from './model'
+import { MONTH_EVENT_HEIGHT, canMutateEvent, eventCalendarIds, FULL_DAY_HOURS, toCalendarType, toDayFlowEvent } from './model'
 import { toastFailure } from './calendar-notifications'
 export const COLLAPSED_STORAGE_KEY = 'inkstone:calendar:sidebar-collapsed'
 
@@ -220,7 +220,7 @@ export function buildConfig(input: {
           delete: async (app, event) => {
             if (!event) return
             const calendarIds = eventCalendarIds(event)
-            if (calendarIds.length > 0 && !calendarIds.some(id => app.canMutateFromUI(id))) {
+            if (calendarIds.length > 0 && !canMutateEvent(calendarIds, id => app.canMutateFromUI(id))) {
               useUi.getState().toast({ title: t('calendar.event.delete_read_only'), tone: 'warning' })
               return
             }

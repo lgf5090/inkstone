@@ -27,7 +27,7 @@ function event(title: string): Event {
   }
 }
 
-function fakeApp(): { app: ICalendarApp; emit: (change: EventChange) => void; applied: Array<{ changes: unknown; source?: string }> } {
+function fakeApp(canMutate: (calendarId: string) => boolean = () => true): { app: ICalendarApp; emit: (change: EventChange) => void; applied: Array<{ changes: unknown; source?: string }> } {
   const listeners = new Set<(changes: EventChange[]) => void>()
   const applied: Array<{ changes: unknown; source?: string }> = []
   const app = {
@@ -35,7 +35,7 @@ function fakeApp(): { app: ICalendarApp; emit: (change: EventChange) => void; ap
       listeners.add(callback)
       return () => listeners.delete(callback)
     },
-    canMutateFromUI: () => true,
+    canMutateFromUI: canMutate,
     applyEventsChanges: (changes: unknown, _snapshot: boolean, source?: string) => {
       applied.push({ changes, source })
     },
@@ -131,6 +131,36 @@ describe('event persistence rollback', () => {
         id: 'evt-1',
         updates: { title: 'Original', meta: { exdates: ['2026-10-27T09:00:00Z'], seriesRule: 'FREQ=DAILY;COUNT=8' } },
       }],
+    })
+    persistence.dispose()
+  })
+
+  it('rejects a local edit when any owning calendar is read-only', async () => {
+    const fake = fakeApp(calendarId => calendarId !== 'readonly')
+    const onReadOnlyEdit = vi.fn()
+    const persistence = new EventPersistence({
+      app: fake.app,
+      revs: new Map([['evt-1', 1]]),
+      history: fakeHistory(),
+      timeZone: () => 'UTC',
+      fallbackTitle: () => 'Untitled',
+      onServerState: vi.fn(),
+      onError: vi.fn(),
+      onConflict: vi.fn(),
+      onRecurringEdit: vi.fn(),
+      onReadOnlyEdit,
+    })
+    persistence.start()
+    const before = { ...event('Original'), calendarId: 'writable', calendarIds: ['writable', 'readonly'] }
+    const after = { ...before, title: 'Edited' }
+
+    fake.emit({ type: 'update', before, after, source: 'local' })
+    await vi.advanceTimersByTimeAsync(300)
+
+    expect(onReadOnlyEdit).toHaveBeenCalledTimes(1)
+    expect(api.updateEvent).not.toHaveBeenCalled()
+    expect(fake.applied[0]?.changes).toMatchObject({
+      update: [{ id: 'evt-1', updates: { title: 'Original' } }],
     })
     persistence.dispose()
   })

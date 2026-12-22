@@ -3,6 +3,7 @@ import { Temporal } from 'temporal-polyfill'
 import type { CalendarDto, CalendarEventDto } from '@shared/calendar/model'
 import {
   calendarSourceOf,
+  canMutateEvent,
   deriveDarkColor,
   duplicateEventInput,
   duplicateEventMeta,
@@ -348,5 +349,15 @@ describe('event duplication', () => {
 describe('timed view hours', () => {
   it('always keeps the complete day visible', () => {
     expect(FULL_DAY_HOURS).toEqual({ firstHour: 0, lastHour: 24 })
+  })
+})
+
+describe('event mutation rules', () => {
+  it('requires every owning calendar to be writable', () => {
+    const canMutate = (id: string): boolean => id !== 'readonly'
+    expect(canMutateEvent(['writable'], canMutate)).toBe(true)
+    expect(canMutateEvent(['writable', 'readonly'], canMutate)).toBe(false)
+    expect(canMutateEvent(['readonly'], canMutate)).toBe(false)
+    expect(canMutateEvent([], canMutate)).toBe(true)
   })
 })
