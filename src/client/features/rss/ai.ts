@@ -105,6 +105,11 @@ export interface AiRun {
   abort: () => void
 }
 
+/** Whether a rejected run was cancelled by the reader rather than failed on the way. */
+export function isAbortError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
+}
+
 /**
  * One answer through the assistant's one-shot route.
  *

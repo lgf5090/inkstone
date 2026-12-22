@@ -57,7 +57,7 @@ import { channelEntries, channelKey, findFeed, isEntryRead, remoteContentKey, st
 import { api } from '../../lib/api'
 import { articleDisplayHtml } from './sanitize'
 import { appendToDailyNote, dailyNoteTitle, openSavedNote, savedNoteId, saveArticleAsNote } from './notes'
-import { runArticleAi, type RssAiKind } from './ai'
+import { isAbortError, runArticleAi, type RssAiKind } from './ai'
 import { useAssistant } from '../chat/assistant-store'
 import { usePinyinVersion } from '../../lib/pinyin'
 import { useRss, type RssReadingVersion } from './store'
@@ -141,16 +141,25 @@ export function RssReader({ onBack, focus, onToggleFocus, forceBack }: { onBack?
   const version: RssReadingVersion = view.version
   const stored = entry ? results[entry.id] : undefined
 
-      useEffect(() => {
+      // Leaving the article — another article or another channel — drops the run in flight and the
+  // per-article state. The saved scroll position is deliberately not a dependency: it is written
+  // on every frame of a scroll, and reacting to it cancelled the answer in flight and undid the
+  // reader's "show images" choice each time the page moved.
+  useEffect(() => {
     if (readerFrame.current) window.cancelAnimationFrame(readerFrame.current)
     readerFrame.current = 0
     abortRef.current?.()
     abortRef.current = null
     setAi(null)
     setImagesOn(false)
+  }, [entry?.id, key])
+
+  // Puts the scroll back where this article was left. The position is read once per article rather
+  // than subscribed to, for the same reason the effect above does not depend on it.
+  useEffect(() => {
     const host = scrollRef.current
-    if (host) host.scrollTop = view.readerTop
-  }, [entry?.id, key, view.readerTop])
+    if (host) host.scrollTop = useRss.getState().view().readerTop
+  }, [entry?.id, key])
 
   useEffect(() => {
     if (settings.aiEnabled) return
@@ -197,16 +206,26 @@ export function RssReader({ onBack, focus, onToggleFocus, forceBack }: { onBack?
         // Kept against the article that was asked about, not whichever one is on screen now: a
         // reader who moves on mid-stream should still find the answer where they left it.
         useRss.getState().rememberResult(asked.id, kind, text)
+        if (abortRef.current !== run.abort) return
         setAi(current => (current ? { ...current, text, running: false } : current))
       })
-      .catch((error: unknown) => setAi({
-        kind,
-        text: '',
-        running: false,
-        error: error instanceof Error && error.message ? error.message : t('rss.ai.failed'),
-      }))
+      .catch((error: unknown) => {
+        // A run that was superseded by leaving the article or by a newer ask must not write into
+        // the pane that replaced it; a run the reader stopped keeps its streamed text and settles.
+        if (abortRef.current !== run.abort) return
+        if (isAbortError(error)) {
+          setAi(current => (current ? { ...current, running: false } : current))
+          return
+        }
+        setAi({
+          kind,
+          text: '',
+          running: false,
+          error: error instanceof Error && error.message ? error.message : t('rss.ai.failed'),
+        })
+      })
       .finally(() => {
-        abortRef.current = null
+        if (abortRef.current === run.abort) abortRef.current = null
       })
   }
 
@@ -469,7 +488,7 @@ export function RssReader({ onBack, focus, onToggleFocus, forceBack }: { onBack?
               {display
                 ? <div ref={bodyRef} dangerouslySetInnerHTML={{ __html: display }} />
                 : <p className="text-[0.9em] text-[var(--text-tertiary)]">{entry.summary || t('rss.article_no_content')}</p>}
-              {settings.images === 'off' && entry.imageUrl && (
+              {settings.images === 'off' && !imagesOn && entry.imageUrl && (
                 <button
                   type="button"
                   onClick={() => setImagesOn(true)}
