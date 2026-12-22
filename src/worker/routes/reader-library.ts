@@ -427,10 +427,10 @@ readerLibraryRoutes.put('/library', async (c) => {
 
   const deleted: ShelfDeletedInput = library.deleted === undefined
     ? {
-        books: { ids: [], updatedAt: 0 }, progress: { ids: [], updatedAt: 0 },
-        highlights: { ids: [], updatedAt: 0 }, marks: { ids: [], updatedAt: 0 },
-        stats: { ids: [], updatedAt: 0 }, notes: { ids: [], updatedAt: 0 },
-        groups: { ids: [], updatedAt: 0 }, vocabulary: null,
+        books: { items: [] }, progress: { items: [] },
+        highlights: { items: [] }, marks: { items: [] },
+        stats: { items: [] }, notes: { items: [] },
+        groups: { items: [] }, vocabulary: null,
       }
     : parseDeleted(library.deleted, knownBooks, liveIds)
 
