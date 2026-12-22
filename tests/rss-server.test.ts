@@ -103,4 +103,40 @@ describe('scheduled server refresh', () => {
     expect(await runRssSchedulerTick(db, now + 6 * 60_000)).toEqual({ refreshed: 1, failed: 0 })
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM chat_notifications WHERE user_id = ?').get(USER)).toMatchObject({ count: 1 })
   })
+
+  it('treats 304 Not Modified as a successful refresh and clears an earlier error', async () => {
+    const now = Date.UTC(2026, 10, 27, 12)
+    sqlite.prepare('UPDATE users SET settings = ?1 WHERE id = ?2').run(JSON.stringify({ rss: { refreshIntervalMinutes: 5 } }), USER)
+    const feed = {
+      ...newFeed('f1', 'https://example.com/feed.xml', 'Example', 0),
+      lastAttemptAt: now - 6 * 60_000,
+      updatedAt: 100,
+      etag: 'W/"v1"',
+      lastModified: 'Tue, 01 Dec 2026 00:00:00 GMT',
+      error: 'unreachable',
+      errorCount: 2,
+      lastErrorAt: 50,
+    }
+    await storeRssLibrary(db, USER, { ...emptyLibrary(), feeds: [feed] }, 1)
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const headers = init?.headers as Record<string, string>
+      expect(headers['if-none-match']).toBe('W/"v1"')
+      expect(headers['if-modified-since']).toBe('Tue, 01 Dec 2026 00:00:00 GMT')
+      return new Response(null, { status: 304 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await runRssSchedulerTick(db, now)).toEqual({ refreshed: 1, failed: 0 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const row = sqlite.prepare('SELECT error, error_count, last_error_at, updated_at, etag, last_modified FROM rss_feed WHERE user_id = ? AND id = ?').get(USER, 'f1')
+    expect(row).toMatchObject({
+      error: '',
+      error_count: 0,
+      last_error_at: 0,
+      updated_at: now,
+      etag: 'W/"v1"',
+      last_modified: 'Tue, 01 Dec 2026 00:00:00 GMT',
+    })
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM rss_article WHERE user_id = ?').get(USER)).toMatchObject({ count: 0 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM chat_notifications WHERE user_id = ?').get(USER)).toMatchObject({ count: 0 })
+  })
 })
