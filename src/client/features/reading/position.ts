@@ -85,6 +85,36 @@ export function positionFromFraction(fraction: number, model: PositionModel): Bo
   return { kind: 'epub', chapter: weights.length - 1, offset: 0 }
 }
 
+/**
+ * Book share of a chapter-local share (0…1), weighted by prose length when the weights are known.
+ *
+ * This is the forward direction of `positionFromFraction`: a chapter's own percentage contributes
+ * in proportion to its weight, not as an equal slice of the spine.
+ */
+export function weightedChapterFraction(chapter: number, withinChapter: number, model: PositionModel): number {
+  if (model.kind !== 'epub' || model.total <= 0) return 0
+  const weights = model.weights?.length === model.total ? model.weights : new Array(model.total).fill(1)
+  const totalWeight = weights.reduce((sum, one) => sum + Math.max(0, one), 0)
+  if (totalWeight <= 0) return 0
+  let before = 0
+  for (let index = 0; index < chapter && index < weights.length; index++) before += Math.max(0, weights[index] ?? 0)
+  const weight = Math.max(0, weights[chapter] ?? 0)
+  const within = Math.min(1, Math.max(0, withinChapter))
+  return Math.min(1, Math.max(0, (before + weight * within) / totalWeight))
+}
+
+/** A scrolling chapter's own share: the top is 0 and the bottom is 1; a chapter that cannot scroll is 0. */
+export function scrollChapterFraction(scrollTop: number, scrollHeight: number, clientHeight: number): number {
+  const scrollable = scrollHeight - clientHeight
+  if (scrollable <= 0) return 0
+  return Math.min(1, Math.max(0, scrollTop / scrollable))
+}
+
+/** Whether a scrolling stage has reached the bottom, within a few pixels of rounding slack. */
+export function atScrollEnd(scrollTop: number, scrollHeight: number, clientHeight: number, slack = 8): boolean {
+  return scrollTop + clientHeight >= scrollHeight - slack
+}
+
 /** How far through a book a position is, on the same weighted scale `positionFromFraction` inverts. */
 export function fractionOfPosition(position: BookPosition, model: PositionModel, withinChapter = 0): number {
   if (model.kind === 'fixed') {

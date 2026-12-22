@@ -35,6 +35,7 @@ import { readEpubSelection, type StageSelection } from './epub-selection'
 import { useEpubFootnotes, type FootnotePreview } from './use-epub-footnotes'
 import { cssEscape } from './css-escape'
 import type { BookPosition } from '../position'
+import { atScrollEnd, positionFromFraction, scrollChapterFraction } from '../position'
 import type { Highlight } from '../types'
 import { t } from '../../../lib/i18n'
 import type { ReaderSettings } from '../store/reader-settings'
@@ -67,6 +68,8 @@ interface EpubStageProps {
   theme: ReaderTheme
   highlights: Highlight[]
   start: BookPosition | null
+  /** Prose length per chapter when known, so a share of the book lands fairly across uneven chapters. */
+  weights?: number[]
   onPosition: (position: BookPosition, fraction: number) => void
   onSelection: (selection: StageSelection | null) => void
   onMarkClick: (ids: string[], rect: DOMRect) => void
@@ -84,6 +87,7 @@ export const EpubStage = forwardRef<EpubStageHandle, EpubStageProps>(function Ep
   theme,
   highlights,
   start,
+  weights,
   onPosition,
   onSelection,
   onMarkClick,
@@ -420,14 +424,23 @@ export const EpubStage = forwardRef<EpubStageHandle, EpubStageProps>(function Ep
     reportedPositionRef.current = { chapter: slot, offset }
     const scrollMode = settings.readMode === 'scroll'
     const progress = scrollMode ? { page: 1, pages: 1 } : chapterProgress(page, pages)
-    // How far through the chapter is a share of its prose, not of its page count: a chapter that fits
-    // on one page would otherwise read as finished the moment it opened, and the scrubber could not
-    // round-trip through it.
-    const atEndOfBook = slot >= handle.pkg.spine.length - 1 && progress.page >= progress.pages
-    const chapterFraction = atEndOfBook ? 1 : Math.min(1, offset / Math.max(1, index.text.length))
-    const fraction = scrollMode && stage && stage.scrollHeight > stage.clientHeight
-      ? Math.min(1, (stage.scrollTop + stage.clientHeight) / stage.scrollHeight)
-      : chapterFraction
+    const scrollable = scrollMode && stage !== null && stage.scrollHeight > stage.clientHeight
+    // A scrolling chapter is finished only when its own bottom is reached; a chapter shorter than the
+    // viewport has no bottom to scroll to and must not read as finished the moment it opens.
+    const scrolledToEnd = scrollable && stage
+      ? atScrollEnd(stage.scrollTop, stage.scrollHeight, stage.clientHeight)
+      : false
+    const lastChapter = slot >= handle.pkg.spine.length - 1
+    const atEndOfBook = scrollMode
+      ? lastChapter && scrolledToEnd
+      : lastChapter && progress.page >= progress.pages
+    const scrollFraction = scrollMode && stage
+      ? scrollChapterFraction(stage.scrollTop, stage.scrollHeight, stage.clientHeight)
+      : 0
+    const chapterFraction = scrollMode
+      ? scrollFraction
+      : atEndOfBook ? 1 : Math.min(1, offset / Math.max(1, index.text.length))
+    const fraction = chapterFraction
     const signature = `${slot}:${offset}:${progress.page}:${progress.pages}:${fraction.toFixed(3)}`
     if (signature === lastSent.current) return
     lastSent.current = signature
@@ -552,6 +565,22 @@ export const EpubStage = forwardRef<EpubStageHandle, EpubStageProps>(function Ep
 
   const jumpToFraction = useCallback((fraction: number) => {
     const total = Math.max(1, handle.pkg.spine.length)
+    const usable = weights?.length === total ? weights : undefined
+    if (usable) {
+      // Weighted books map a share of the prose to a chapter and offset on the same scale progress is read in.
+      const mapped = positionFromFraction(fraction, { kind: 'epub', total, weights: usable })
+      if (mapped?.kind === 'epub') {
+        anchorRef.current = { kind: 'offset', offset: mapped.offset }
+        if (mapped.chapter === slot) {
+          relayout()
+          return
+        }
+        setPages(1)
+        setPage(0)
+        setSlot(mapped.chapter)
+        return
+      }
+    }
     const scaled = Math.min(total - 0.0001, Math.max(0, fraction * total))
     const chapter = Math.floor(scaled)
     anchorRef.current = { kind: 'fraction', value: scaled - chapter }
@@ -562,7 +591,7 @@ export const EpubStage = forwardRef<EpubStageHandle, EpubStageProps>(function Ep
     setPages(1)
     setPage(0)
     setSlot(chapter)
-  }, [handle.pkg.spine.length, relayout, slot])
+  }, [handle.pkg.spine.length, relayout, slot, weights])
 
   const jump = useCallback((position: BookPosition, fragment?: string) => {
     if (position.kind !== 'epub') return

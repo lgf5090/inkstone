@@ -21,7 +21,7 @@ import { useReaderSettings } from '../store/reader-settings'
 import { resolveReaderTheme, type ReaderThemeName } from '../themes'
 import type { BookPosition } from '../position'
 import { formatReadingSeconds } from '../format-time'
-import { formatPercent } from '../position'
+import { formatPercent, weightedChapterFraction } from '../position'
 import type { BookRecord } from '../types'
 import { useEpubHandle } from './useEpubHandle'
 import { FixedStage, type FixedStageHandle } from './FixedStage'
@@ -164,16 +164,16 @@ export function ReaderView({ book }: { book: BookRecord }) {
   useEffect(() => () => indexAbort.current?.abort(), [])
 
   const onPosition = useCallback((position: BookPosition, chapterFraction: number) => {
-    const total = handle?.pkg.spine.length ?? 1
+    const total = handle?.pkg.spine.length ?? book.unitCount
+    const chapter = position.kind === 'epub' ? position.chapter : 0
     setProgress({
       bookId: book.id,
       position,
-      fraction: Math.min(1, (position.kind === 'epub' ? position.chapter : 0) / Math.max(1, total)
-        + chapterFraction / Math.max(1, total)),
+      fraction: weightedChapterFraction(chapter, chapterFraction, { kind: 'epub', total, weights: book.unitWeights }),
       updatedAt: Date.now(),
       finishedAt: progress?.finishedAt ?? null,
     })
-  }, [book.id, handle, progress?.finishedAt, setProgress])
+  }, [book.id, book.unitCount, book.unitWeights, handle, progress?.finishedAt, setProgress])
 
   const paging = {
     zones: settings.tapZones,
@@ -491,6 +491,7 @@ export function ReaderView({ book }: { book: BookRecord }) {
           theme={theme}
           highlights={highlightsHere}
           start={linkedPosition ?? progress?.position ?? null}
+          weights={book.unitWeights}
           onPosition={onPosition}
           onPageChange={(next, total) => {
             // A card pinned to a word that has just moved off the page is a card about nothing.

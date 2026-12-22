@@ -13,6 +13,7 @@ import type { BookRecord, TocEntry } from '../types'
 import { MAX_BOOK_BYTES } from '../types'
 import { randomLocalId } from '../../../lib/random-id'
 import { textFileToEpub } from './txt-import'
+import { measureSpineWeights } from './unit-weights'
 
 export class ImportRejected extends Error {
   constructor(readonly reason: 'format' | 'size' | 'corrupt' | 'storage', message?: string) {
@@ -90,6 +91,7 @@ async function readEpub(file: File, archive: ZipArchive): Promise<{ record: Book
     throw new ImportRejected('format', err instanceof Error ? err.message : undefined)
   }
   const fallback = titleFromFilename(file.name)
+  const unitWeights = await measureSpineWeights(archive, pkg.spine.map((entry) => entry.item.href))
   let cover: Uint8Array | null = null
   if (pkg.coverHref) {
     cover = await archive.read(pkg.coverHref).catch(() => null)
@@ -106,6 +108,7 @@ async function readEpub(file: File, archive: ZipArchive): Promise<{ record: Book
       size: file.size,
       addedAt: Date.now(),
       unitCount: pkg.spine.length,
+      ...(unitWeights ? { unitWeights } : {}),
       coverPath: pkg.coverHref,
       toc: tocFromPackage(pkg),
     },
