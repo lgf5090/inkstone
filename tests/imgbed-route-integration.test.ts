@@ -107,6 +107,16 @@ describe('imgbed serve integration', () => {
     const download = await app.request('/imgbed/file/photo.png?download=1', {}, env)
     expect(download.headers.get('content-disposition')).toContain('attachment;')
 
+    const beyond = await app.request('/imgbed/file/photo.png', { headers: { range: 'bytes=999-' } }, env)
+    expect(beyond.status).toBe(416)
+    expect(beyond.headers.get('content-range')).toBe('bytes */12')
+    const huge = await app.request('/imgbed/file/photo.png', { headers: { range: 'bytes=0-999' } }, env)
+    expect(huge.status).toBe(206)
+    expect(await huge.text()).toBe('images-bytes')
+    expect(huge.headers.get('content-range')).toBe('bytes 0-11/12')
+    const malformed = await app.request('/imgbed/file/photo.png', { headers: { range: 'bytes=oops' } }, env)
+    expect(malformed.status).toBe(416)
+
     await db.prepare("UPDATE imgbed_files SET thumbnail_key = 'imgbed/thumbnails/photo.webp' WHERE id = 'photo.png'").run()
     bucket.objects.set('imgbed/thumbnails/photo.webp', new TextEncoder().encode('thumb'))
     bucket.types.set('imgbed/thumbnails/photo.webp', 'image/webp')

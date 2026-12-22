@@ -28,9 +28,16 @@ export async function getWholeFile(
   switch (channel.type) {
     case 'cfr2': {
       if (!env.FILES) throw new StorageError('R2 storage is not configured', 503)
-      const object = range
-        ? await env.FILES.get(key, { range: parseRange(range) })
-        : await env.FILES.get(key)
+      let object: R2ObjectBody | null
+      try {
+        object = range
+          ? await env.FILES.get(key, { range: parseRange(range) })
+          : await env.FILES.get(key)
+      } catch (error) {
+        if (error instanceof StorageError) throw error
+        if (range) throw new StorageError('R2 range read failed', 416)
+        throw new StorageError('R2 read failed', 502)
+      }
       if (!object) return null
       const headers = new Headers()
       object.writeHttpMetadata(headers)
@@ -51,21 +58,21 @@ export async function getWholeFile(
     case 'discord': {
       const url = await getDiscordAttachmentUrl(channel, key)
       const response = await fetch(url, range ? { headers: { Range: range } } : undefined)
-      if (!response.ok && response.status !== 206) throw new StorageError(`Discord read failed (${response.status})`, 502)
+      if (!response.ok && response.status !== 206) await throwStorageReadError('Discord', response)
       return response
     }
     case 'huggingface': {
       const response = await fetch(huggingFaceUrl(channel, key), {
         headers: range ? { ...huggingFaceHeaders(channel), Range: range } : huggingFaceHeaders(channel),
       })
-      if (!response.ok && response.status !== 206) throw new StorageError(`HuggingFace read failed (${response.status})`, 502)
+      if (!response.ok && response.status !== 206) await throwStorageReadError('HuggingFace', response)
       return response
     }
     case 'webdav': {
       const response = await fetch(webdavUrl(channel, key), {
         headers: range ? { ...webdavHeaders(channel), Range: range } : webdavHeaders(channel),
       })
-      if (!response.ok && response.status !== 206) throw new StorageError(`WebDAV read failed (${response.status})`, 502)
+      if (!response.ok && response.status !== 206) await throwStorageReadError('WebDAV', response)
       return response
     }
     default: throw new StorageError('Unsupported channel')
@@ -110,6 +117,13 @@ function chunkedSourceStream(channel: ResolvedChannel, file: ImgbedFile): Readab
       await iterator.return(undefined).catch(() => {})
     },
   })
+}
+
+async function throwStorageReadError(provider: string, response: Response): Promise<never> {
+  await response.body?.cancel().catch(() => {})
+  if (response.status === 416) throw new StorageError(`${provider} range not satisfiable`, 416)
+  if (response.status === 404) throw new StorageError(`${provider} object not found`, 404)
+  throw new StorageError(`${provider} read failed (${response.status})`, 502)
 }
 
 function parseRange(value: string): R2Range {

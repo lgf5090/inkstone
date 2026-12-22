@@ -137,7 +137,8 @@ export async function getS3Object(channel: ResolvedChannel, key: string, range?:
   if (range) headers.Range = range
   const response = await aws.fetch(s3ObjectUrl(channel, key), { method: 'GET', headers, redirect: 'manual' })
   if (response.status === 404) { await response.body?.cancel().catch(() => {}); throw new StorageError('S3 object not found', 404) }
-  if (!response.ok && response.status !== 206) throw new StorageError(`S3 read failed (${response.status})`, 502)
+  if (response.status === 416) { await response.body?.cancel().catch(() => {}); throw new StorageError('S3 range not satisfiable', 416) }
+  if (!response.ok && response.status !== 206) { await response.body?.cancel().catch(() => {}); throw new StorageError(`S3 read failed (${response.status})`, 502) }
   return response
 }
 

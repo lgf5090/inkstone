@@ -48,6 +48,55 @@ async function fetchChunkPart(channel: NonNullable<Awaited<ReturnType<typeof res
   return null
 }
 
+function sliceResponseRange(response: Response, start: number, end: number, total: number): Response {
+  const body = response.body
+  if (!body) return response
+  const reader = body.getReader()
+  let offset = 0
+  let remaining = end - start + 1
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        while (remaining > 0) {
+          const { done, value } = await reader.read()
+          if (done) {
+            controller.close()
+            return
+          }
+          let chunk = value
+          if (offset + chunk.byteLength <= start) {
+            offset += chunk.byteLength
+            continue
+          }
+          if (offset < start) {
+            chunk = chunk.subarray(start - offset)
+            offset = start
+          }
+          if (chunk.byteLength > remaining) chunk = chunk.subarray(0, remaining)
+          remaining -= chunk.byteLength
+          offset += chunk.byteLength
+          controller.enqueue(chunk)
+          if (remaining === 0) {
+            await reader.cancel().catch(() => {})
+            controller.close()
+          }
+          return
+        }
+      } catch (error) {
+        controller.error(error)
+      }
+    },
+    cancel() {
+      return reader.cancel()
+    },
+  })
+  const headers = new Headers(response.headers)
+  headers.delete('content-encoding')
+  headers.set('Content-Range', `bytes ${start}-${end}/${total}`)
+  headers.set('Content-Length', String(end - start + 1))
+  return new Response(stream, { status: 206, headers })
+}
+
 function parseByteRange(value: string, total: number): { start: number; end: number } | null {
   const match = /^bytes=(\d*)-(\d*)$/.exec(value)
   if (!match || (!match[1] && !match[2])) return null
@@ -343,6 +392,7 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   }
   let response: Response | null
   let fetchRange: string | null = range
+  let validatedRange: { start: number; end: number } | null = null
   if (range) {
     const parsed = parseByteRange(range, file.sizeBytes)
     if (!parsed) {
@@ -351,18 +401,29 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
         headers: { 'Content-Range': `bytes */${file.sizeBytes}`, 'Cache-Control': 'no-store' },
       })
     }
+    validatedRange = parsed
     fetchRange = `bytes=${parsed.start}-${parsed.end}`
   }
   try {
     response = await getWholeFile(c.env, channel, file, fetchRange)
   } catch (error) {
     if (error instanceof StorageError) {
-      const status = error.status >= 400 && error.status < 600 ? error.status : 502
-      return new Response(error.message, { status, headers: { 'Cache-Control': 'no-store' } })
+      const status = error.status === 404 || error.status === 416 || error.status === 413 || error.status === 503 ? error.status : 502
+      return new Response(error.message, {
+        status,
+        headers: {
+          'Cache-Control': 'no-store',
+          ...(status === 416 ? { 'Content-Range': `bytes */${file.sizeBytes}` } : {}),
+        },
+      })
     }
     throw error
   }
   if (!response) return new Response('File not found', { status: 404 })
+  if (validatedRange && response.status === 200 && response.body) {
+    const sliced = sliceResponseRange(response, validatedRange.start, validatedRange.end, file.sizeBytes)
+    response = sliced
+  }
   const etag = response.headers.get('etag') ?? `"${file.createdAt}-${file.sizeBytes}"`
   const accept = c.req.header('accept') ?? ''
   const negotiatedFormat = !transform.policy.requested && !thumbnailFallback && security.access.imageTransformEnabled && !range && c.env.IMAGES
