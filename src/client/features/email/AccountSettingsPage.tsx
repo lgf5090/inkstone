@@ -1,22 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
-import {
-  Bot,
-  CalendarOff,
-  Download,
-  Inbox,
-  Mail,
-  Pencil,
-  PenLine,
-  Plug,
-  Plus,
-  Save,
-  Search,
-  Server,
-  Trash2,
-  Upload,
-  UserRound,
-  X,
-} from 'lucide-react'
+import { Bot, CalendarOff, Download, Inbox, Mail, Pencil, PenLine, Plug, Save, Search, Server, Trash2, UserRound, X } from 'lucide-react'
 import type { EmailAccountSettings, EmailInboxSettings, EmailSignature } from '@shared/email/model'
 import {
   isValidReplyTo,
@@ -24,13 +7,6 @@ import {
 import {
   EMAIL_INBOX_DEFAULTS,
   EMAIL_SIGNATURES_MAX,
-  EMAIL_SIGNATURE_NAME_MAX_CHARS,
-  EMAIL_SIGNATURE_TEXT_MAX_CHARS,
-  EMAIL_TRASH_RETENTION_MAX_DAYS,
-  EMAIL_TRASH_RETENTION_MIN_DAYS,
-  EMAIL_UNDO_SECONDS_MAX,
-  EMAIL_VACATION_BODY_MAX_CHARS,
-  EMAIL_VACATION_SUBJECT_MAX_CHARS,
   normalizeEmailInbox,
   normalizeEmailRemoteImages,
   normalizeEmailSignatures,
@@ -38,8 +14,7 @@ import {
 } from '@shared/email/model'
 import { Button, IconButton } from '../../components/primitives'
 import { Empty, LoadingBlock } from '../../components/feedback'
-import { Field, Input, Segmented, SettingRow, Switch, Textarea, useRovingRadio } from '../../components/form'
-import { SelectMenu } from '../../components/select-menu'
+import { Field, Input, SettingRow, Switch, Textarea, useRovingRadio } from '../../components/form'
 import { confirm } from '../../components/overlay'
 import { t } from '../../lib/i18n'
 import type { MessageKey } from '@shared/locales/en-US'
@@ -52,6 +27,7 @@ import { useUi } from '../../store/ui'
 import { emailErrorText } from './errors'
 import { emailFolderPath } from './email-address'
 import { DeploymentSettingsPanel } from './DeploymentSettings'
+import { EmailInboxSection, EmailSignaturesSection, EmailVacationSection, EmailExportSection } from './EmailSettingsSections'
 import { useEmailStore } from './store'
 
 type EmailSettingsSection =
@@ -609,6 +585,48 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
               </div>
             )}
             <div hidden={searching} className="space-y-3">
+          <EmailInboxSection hidden={section !== 'inbox'} inbox={inbox} onChange={setInbox} />
+          <EmailSignaturesSection
+            hidden={section !== 'signatures'}
+            signatures={signatures}
+            defaultSignatureId={defaultSignatureId}
+            onDefaultChange={setDefaultSignatureId}
+            editingSignatureId={editingSignatureId}
+            onEditingChange={setEditingSignatureId}
+            roving={signatureRoving}
+            onToggle={toggleSignature}
+            onRemove={removeSignature}
+            onUpdate={updateSignature}
+            onAdd={addSignature}
+          />
+          <EmailVacationSection
+            hidden={section !== 'vacation'}
+            enabled={vacationEnabled}
+            onEnabledChange={setVacationEnabled}
+            start={vacationStart}
+            onStartChange={setVacationStart}
+            end={vacationEnd}
+            onEndChange={setVacationEnd}
+            subject={vacationSubject}
+            onSubjectChange={setVacationSubject}
+            body={vacationBody}
+            onBodyChange={setVacationBody}
+          />
+          <EmailExportSection
+            hidden={section !== 'export'}
+            folders={folders}
+            exportScope={exportScope}
+            onExportScopeChange={setExportScope}
+            exportYear={exportYear}
+            onExportYearChange={setExportYear}
+            exporting={exporting}
+            onExport={() => { void exportMailbox() }}
+            importFolder={importFolder}
+            onImportFolderChange={setImportFolder}
+            importing={importing}
+            importInput={importInput}
+            onImportFile={(file) => { void importEml(file) }}
+          />
           <section hidden={section !== 'account'} aria-label={t('email.settings.account')} className="space-y-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
             <h2 className="m-0 text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('email.settings.account')}</h2>
             <div className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{account.address}</div>
@@ -633,182 +651,6 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
                 </Button>
               </div>
             </SettingRow>
-          </section>
-
-          <section hidden={section !== 'inbox'} aria-label={t('email.settings.inbox')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4">
-            <SettingRow title={t('email.settings.thread_view')} description={t('email.settings.thread_view_hint')}>
-              <Switch
-                checked={inbox.threadView}
-                onChange={(threadView) => setInbox((current) => ({ ...current, threadView }))}
-                label={t('email.settings.thread_view')}
-              />
-            </SettingRow>
-            <SettingRow title={t('email.settings.read_on_open')} description={t('email.settings.read_on_open_hint')}>
-              <Segmented
-                size="sm"
-                value={inbox.readOnOpen}
-                onChange={(readOnOpen) => setInbox((current) => ({ ...current, readOnOpen }))}
-                label={t('email.settings.read_on_open')}
-                options={[
-                  { value: 'never', label: t('email.settings.read_on_open_never') },
-                  { value: 'message', label: t('email.settings.read_on_open_message') },
-                  { value: 'thread', label: t('email.settings.read_on_open_thread') },
-                ]}
-              />
-            </SettingRow>
-            <SettingRow title={t('email.settings.undo_seconds')} description={t('email.settings.undo_seconds_hint')}>
-              <Input
-                type="number"
-                min={0}
-                max={EMAIL_UNDO_SECONDS_MAX}
-                step={1}
-                value={String(inbox.undoSeconds)}
-                aria-label={t('email.settings.undo_seconds')}
-                className="w-20"
-                onChange={(event) => {
-                  const next = Number.parseInt(event.target.value, 10)
-                  setInbox((current) => ({ ...current, undoSeconds: Number.isFinite(next) ? next : 0 }))
-                }}
-              />
-            </SettingRow>
-            <SettingRow title={t('email.settings.trash_retention')} description={t('email.settings.trash_retention_hint')}>
-              <Input
-                type="number"
-                min={EMAIL_TRASH_RETENTION_MIN_DAYS}
-                max={EMAIL_TRASH_RETENTION_MAX_DAYS}
-                step={1}
-                value={String(inbox.trashRetentionDays)}
-                aria-label={t('email.settings.trash_retention')}
-                className="w-20"
-                onChange={(event) => {
-                  const next = Number.parseInt(event.target.value, 10)
-                  setInbox((current) => ({ ...current, trashRetentionDays: Number.isFinite(next) ? next : EMAIL_INBOX_DEFAULTS.trashRetentionDays }))
-                }}
-              />
-            </SettingRow>
-            <SettingRow title={t('email.settings.shortcuts')} description={t('email.settings.shortcuts_hint')}>
-              <Switch
-                checked={inbox.shortcuts}
-                onChange={(shortcuts) => setInbox((current) => ({ ...current, shortcuts }))}
-                label={t('email.settings.shortcuts')}
-              />
-            </SettingRow>
-          </section>
-
-          <section hidden={section !== 'signatures'} aria-label={t('email.settings.signatures')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
-            <h2 className="m-0 text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('email.settings.signatures')}</h2>
-            <p className="mt-1 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{t('email.settings.signature_hint')}</p>
-            {signatures.length > 0 ? (
-              <div role="radiogroup" aria-label={t('email.settings.signatures_default')} className="mt-3 space-y-2">
-                {signatures.map((signature, index) => {
-                  const name = signature.name.trim() || t('email.signatures.untitled')
-                  const active = signature.id === defaultSignatureId
-                  const editing = signature.id === editingSignatureId
-                  return (
-                    <div
-                      key={signature.id}
-                      className={cn(
-                        'rounded-[var(--r-md)] border px-3 py-2.5 transition-colors duration-[var(--dur-fast)]',
-                        active ? 'border-[var(--accent)] bg-[var(--accent-softer)]' : 'border-[var(--border-subtle)]',
-                      )}
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <button
-                          ref={signatureRoving.setItemRef(index)}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          aria-label={t('email.settings.signatures_make_default', { name })}
-                          tabIndex={signatureRoving.tabIndexFor(index)}
-                          onKeyDown={signatureRoving.keyHandlerFor(index)}
-                          onClick={() => setDefaultSignatureId(signature.id)}
-                          className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-[var(--border-strong)]"
-                        >
-                          {active && <span aria-hidden="true" className="size-2.5 rounded-full bg-[var(--accent)]" />}
-                        </button>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                            <span className="min-w-0 break-words text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">{name}</span>
-                            {active && (
-                              <span className="rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[length:var(--text-10)] font-medium text-[var(--accent-contrast)]">
-                                {t('email.settings.signatures_default_badge')}
-                              </span>
-                            )}
-                            <div className="ml-auto flex items-center gap-1">
-                              <Switch
-                                checked={signature.enabled !== false}
-                                onChange={(next) => toggleSignature(signature.id, next)}
-                                label={t('email.settings.signatures_toggle', { name })}
-                              />
-                              <IconButton
-                                label={t('email.settings.signatures_edit', { name })}
-                                size="sm"
-                                onClick={() => setEditingSignatureId(editing ? null : signature.id)}
-                              >
-                                <Pencil size={13} />
-                              </IconButton>
-                              <IconButton
-                                label={t('email.settings.signatures_delete', { name })}
-                                size="sm"
-                                onClick={() => { void removeSignature(signature) }}
-                              >
-                                <Trash2 size={13} />
-                              </IconButton>
-                            </div>
-                          </div>
-                          {editing ? (
-                            <div className="mt-2 space-y-2">
-                              <Field label={t('email.settings.signature_name')}>
-                                <Input
-                                  value={signature.name}
-                                  maxLength={EMAIL_SIGNATURE_NAME_MAX_CHARS}
-                                  autoComplete="off"
-                                  onChange={(event) => updateSignature(signature.id, { name: event.target.value })}
-                                />
-                              </Field>
-                              <Field label={t('email.settings.signature_text')}>
-                                <Textarea
-                                  value={signature.text}
-                                  maxLength={EMAIL_SIGNATURE_TEXT_MAX_CHARS}
-                                  rows={4}
-                                  placeholder={t('email.settings.signature_placeholder')}
-                                  onChange={(event) => updateSignature(signature.id, { text: event.target.value })}
-                                />
-                              </Field>
-                              <div className="flex justify-end">
-                                <Button size="sm" variant="ghost" onClick={() => setEditingSignatureId(null)}>
-                                  {t('email.settings.signatures_done')}
-                                </Button>
-                              </div>
-                            </div>
-                          ) : (
-                            <p className="mt-1 line-clamp-2 whitespace-pre-line break-words text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">
-                              {signature.text.trim() || t('email.settings.signatures_no_text')}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            ) : (
-              <p className="mt-2 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('email.settings.signatures_empty')}</p>
-            )}
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
-              <span className="text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">
-                {t('email.settings.signatures_count', { count: signatures.length, max: EMAIL_SIGNATURES_MAX })}
-              </span>
-              <Button
-                size="sm"
-                variant="secondary"
-                icon={<Plus size={14} />}
-                disabled={signatures.length >= EMAIL_SIGNATURES_MAX}
-                onClick={addSignature}
-              >
-                {t('email.settings.signatures_add')}
-              </Button>
-            </div>
           </section>
 
           <section hidden={section !== 'assistant'} aria-label={t('email.settings.agent')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
@@ -853,56 +695,6 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
             </SettingRow>
           </section>
 
-          <section hidden={section !== 'vacation'} aria-label={t('email.settings.vacation')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4">
-            <SettingRow title={t('email.settings.vacation')} description={t('email.settings.vacation_hint')}>
-              <Switch
-                checked={vacationEnabled}
-                onChange={setVacationEnabled}
-                label={t('email.settings.vacation')}
-              />
-            </SettingRow>
-            <div className="space-y-3 pb-4">
-              <div className="grid gap-3 md:grid-cols-2">
-                <Field label={t('email.settings.vacation_start')} hint={t('email.settings.vacation_time_hint')}>
-                  <Input
-                    value={vacationStart}
-                    maxLength={16}
-                    autoComplete="off"
-                    placeholder={t('email.settings.vacation_time_placeholder')}
-                    onChange={(event) => setVacationStart(event.target.value)}
-                  />
-                </Field>
-                <Field label={t('email.settings.vacation_end')} hint={t('email.settings.vacation_time_hint')}>
-                  <Input
-                    value={vacationEnd}
-                    maxLength={16}
-                    autoComplete="off"
-                    placeholder={t('email.settings.vacation_time_placeholder')}
-                    onChange={(event) => setVacationEnd(event.target.value)}
-                  />
-                </Field>
-              </div>
-              <Field label={t('email.settings.vacation_subject')} hint={t('email.settings.vacation_subject_hint')}>
-                <Input
-                  value={vacationSubject}
-                  maxLength={EMAIL_VACATION_SUBJECT_MAX_CHARS}
-                  autoComplete="off"
-                  placeholder={t('email.settings.vacation_subject_placeholder')}
-                  onChange={(event) => setVacationSubject(event.target.value)}
-                />
-              </Field>
-              <Field label={t('email.settings.vacation_body')}>
-                <Textarea
-                  value={vacationBody}
-                  maxLength={EMAIL_VACATION_BODY_MAX_CHARS}
-                  rows={4}
-                  placeholder={t('email.settings.vacation_body_placeholder')}
-                  onChange={(event) => setVacationBody(event.target.value)}
-                />
-              </Field>
-            </div>
-          </section>
-
           <section hidden={section !== 'delivery'} aria-label={t('email.settings.delivery')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
             <DeploymentSettingsPanel />
           </section>
@@ -927,79 +719,6 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
             >
               {t('email.settings.mcp_open')}
             </Button>
-          </section>
-
-          <section hidden={section !== 'export'} aria-label={t('email.settings.export_title')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-            <h2 className="m-0 text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('email.settings.export_title')}</h2>
-            <p className="mt-1 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{t('email.settings.export_hint')}</p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Segmented
-                size="sm"
-                value={exportScope}
-                onChange={setExportScope}
-                label={t('email.settings.export_scope')}
-                options={[
-                  { value: 'all', label: t('email.settings.export_scope_all') },
-                  { value: 'year', label: t('email.settings.export_scope_year') },
-                ]}
-              />
-              {exportScope === 'year' && (
-                <Input
-                  type="number"
-                  min={1970}
-                  max={2100}
-                  step={1}
-                  value={exportYear}
-                  aria-label={t('email.settings.export_year')}
-                  className="w-24"
-                  onChange={(event) => setExportYear(event.target.value)}
-                />
-              )}
-              <Button
-                size="sm"
-                variant="secondary"
-                icon={<Download size={14} />}
-                loading={exporting}
-                onClick={() => { void exportMailbox() }}
-              >
-                {t('email.settings.export_button')}
-              </Button>
-            </div>
-            <p className="mt-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('email.settings.export_volume_hint')}</p>
-            <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
-              <h3 className="m-0 text-[length:var(--text-12-5)] font-semibold text-[var(--text-primary)]">{t('email.settings.import_title')}</h3>
-              <p className="mt-1 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{t('email.settings.import_hint')}</p>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <input
-                  ref={importInput}
-                  type="file"
-                  accept=".eml,message/rfc822"
-                  className="hidden"
-                  aria-label={t('email.settings.import_button')}
-                  onChange={(event) => {
-                    const file = event.target.files?.[0]
-                    event.target.value = ''
-                    void importEml(file)
-                  }}
-                />
-                <SelectMenu
-                  label={t('email.settings.import_folder')}
-                  value={importFolder}
-                  width={220}
-                  options={folders.map((folder) => ({ value: folder.id, label: folder.name }))}
-                  onChange={setImportFolder}
-                />
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon={<Upload size={14} />}
-                  loading={importing}
-                  onClick={() => importInput.current?.click()}
-                >
-                  {t('email.settings.import_button')}
-                </Button>
-              </div>
-            </div>
           </section>
 
           <section hidden={section !== 'danger'} aria-label={t('email.settings.danger')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--danger-soft)] bg-[var(--bg-surface)] p-4">
