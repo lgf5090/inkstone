@@ -17,14 +17,14 @@ import { Button, IconButton } from '../../components/primitives'
 import { Input, Select, commitOnEnter } from '../../components/form'
 import { X, Trash2, Copy, CopyPlus, FolderInput, BookmarkPlus, Video, Download } from 'lucide-react'
 import * as api from './api'
-import { CALENDAR_COLOR_PRESETS, CALENDAR_COLOR_LABEL_KEYS } from './model'
+import { CALENDAR_COLOR_PRESETS, CALENDAR_COLOR_LABEL_KEYS, duplicateEventInput } from './model'
 import { downloadCalendarText } from './calendar-download'
 import { CalendarFilePicker } from './CalendarFilePicker'
 import { CalendarEventTransferDialog } from './CalendarEventTransferDialog'
 import { CalendarTemplatesDialog } from './CalendarTemplatesDialog'
 import { CalendarTimeZoneField } from './CalendarTimeZoneField'
 import { addAttendee, normalizeAttendeeEmail, withAttendeeStatus, withoutAttendee } from './attendees'
-import { eventTimeZone, reanchorValue, shiftTemporalValue } from './timezone'
+import { eventTimeZone, reanchorValue } from './timezone'
 import { jitsiMeetingUrl } from '../../lib/runtime'
 
 import type { CalendarEventExtrasProps } from './calendar-event-extras-helpers'
@@ -357,22 +357,7 @@ export function CalendarEventExtras({
     if (!event || readOnly || savingDuplicate) return
     setSavingDuplicate(true)
     setError(null)
-    const input = {
-      id: crypto.randomUUID(),
-      title: event.title,
-      description: event.description,
-      kind: event.kind,
-      conference: event.conference,
-      start: shiftTemporalValue(event.start, 1),
-      end: shiftTemporalValue(event.end, 1),
-      allDay: event.allDay,
-      calendarId: event.calendarId,
-      calendarIds: event.calendarIds,
-      meta: event.meta,
-      icon: event.icon,
-      color: event.color,
-      recurrenceRule: null,
-    }
+    const input = duplicateEventInput(event, attendees, crypto.randomUUID(), t('calendar.event.untitled'))
     void api.createEvent(input)
       .then((saved) => {
         useUi.getState().toast({ title: t('calendar.event.copied'), tone: 'success' })

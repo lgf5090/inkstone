@@ -4,6 +4,8 @@ import type { CalendarDto, CalendarEventDto } from '@shared/calendar/model'
 import {
   calendarSourceOf,
   deriveDarkColor,
+  duplicateEventInput,
+  duplicateEventMeta,
   eventCalendarIds,
   eventDateInZone,
   FULL_DAY_HOURS,
@@ -295,6 +297,51 @@ describe('event snapshot planning', () => {
     })
     expect(plan.revisions).toEqual([['evt_work', 9]])
     expect(plan.stale).toContain('evt_local')
+  })
+})
+
+describe('event duplication', () => {
+  it('drops render keys and series state from the copied meta', () => {
+    expect(duplicateEventMeta({
+      place: 'Room A',
+      recurrenceRule: 'FREQ=WEEKLY',
+      seriesRule: 'FREQ=WEEKLY;COUNT=4',
+      exdates: ['2026-11-02T09:00:00'],
+      rdates: ['2026-11-09T09:00:00'],
+      recurrenceId: '2026-10-26T09:00:00',
+      _recurrenceMasterId: 'evt_work',
+      _recurrenceKey: '2026-10-26T09:00:00',
+      _originalStartHour: 9,
+      _originalEndHour: 10,
+      day: 3,
+    })).toEqual({ place: 'Room A' })
+  })
+
+  it('builds a standalone create payload a day later with task, color and pending guests', () => {
+    const input = duplicateEventInput(eventDto({
+      title: '  ',
+      kind: 'task',
+      task: { completed: true, completedAt: { value: '2026-10-26T11:00:00', type: 'datetime' }, priority: 'high' },
+      color: '#46a758',
+      recurrenceRule: 'FREQ=WEEKLY',
+      meta: { recurrenceRule: 'FREQ=WEEKLY', note: 'keep' },
+    }), [
+      { email: 'guest@example.com', name: 'Guest', status: 'accepted' },
+    ], 'copy-id', 'Untitled event')
+
+    expect(input).toMatchObject({
+      id: 'copy-id',
+      title: 'Untitled event',
+      kind: 'task',
+      task: { completed: true, priority: 'high' },
+      color: '#46a758',
+      recurrenceRule: null,
+      meta: { note: 'keep' },
+      attendees: [{ email: 'guest@example.com', name: 'Guest', status: 'needs-action' }],
+    })
+    expect(input.meta).not.toHaveProperty('recurrenceRule')
+    expect(input.start).toEqual({ value: '2026-10-27T09:00:00+08:00[Asia/Shanghai]', type: 'zoned', timeZone: 'Asia/Shanghai' })
+    expect(input.end).toEqual({ value: '2026-10-27T10:00:00+08:00[Asia/Shanghai]', type: 'zoned', timeZone: 'Asia/Shanghai' })
   })
 })
 
