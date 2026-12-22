@@ -8,6 +8,8 @@
 import { Hono, type Context } from 'hono'
 import { Temporal } from 'temporal-polyfill'
 import type { CalendarSchedulingLinkDto } from '@shared/calendar/model'
+import { EN_US_CALENDAR_BOOKING, type CalendarBookingCopy } from '@shared/locales/en-US-calendar-booking'
+import { ZH_CN_CALENDAR_BOOKING } from '@shared/locales/zh-CN-calendar-booking'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
@@ -45,55 +47,13 @@ const PUBLIC_READ_LIMIT = 60
 const PUBLIC_THROTTLE_WINDOW_MS = 10 * 60 * 1000
 
 type BookingLocale = 'zh-CN' | 'en-US'
-interface BookingCopy {
-  minutes: string
-  empty: string
-  name: string
-  email: string
-  company: string
-  submit: string
-  genericError: string
-  conflictError: string
-  invalidError: string
-  saveFailed: string
-  success: (when: string) => string
-  successMeta: string
-  emailSubject: (title: string) => string
-  emailBody: (title: string, when: string) => string
+const BOOKING_COPY: Record<BookingLocale, CalendarBookingCopy> = {
+  'en-US': EN_US_CALENDAR_BOOKING,
+  'zh-CN': ZH_CN_CALENDAR_BOOKING,
 }
-const BOOKING_COPY: Record<BookingLocale, BookingCopy> = {
-  'en-US': {
-    minutes: 'min',
-    empty: 'No open slots in the next two weeks.',
-    name: 'Your name',
-    email: 'Email (optional)',
-    company: 'Company',
-    submit: 'Book this time',
-    genericError: 'Could not book that time.',
-    conflictError: 'That slot was just booked. Pick another time.',
-    invalidError: 'That time cannot be booked. Pick another time.',
-    saveFailed: 'The booking could not be saved.',
-    success: when => `Booked for ${when}.`,
-    successMeta: "A calendar event was added to the owner's calendar.",
-    emailSubject: title => `Booking confirmed: ${title}`,
-    emailBody: (title, when) => `Your booking for ${title} is confirmed for ${when}.`,
-  },
-  'zh-CN': {
-    minutes: '分钟',
-    empty: '未来两周暂无可预约时段。',
-    name: '您的姓名',
-    email: '邮箱（可选）',
-    company: '公司',
-    submit: '预约此时间',
-    genericError: '无法预约该时间。',
-    conflictError: '该时段刚被预约，请选择其他时间。',
-    invalidError: '该时间无法预约，请选择其他时间。',
-    saveFailed: '预约保存失败。',
-    success: when => `已预约：${when}。`,
-    successMeta: '已将日历事件添加到主办人的日历。',
-    emailSubject: title => `预约确认：${title}`,
-    emailBody: (title, when) => `您已成功预约 ${title}，时间为 ${when}。`,
-  },
+
+function fillBookingCopy(template: string, values: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (placeholder, key: string) => values[key] ?? placeholder)
 }
 
 function bookingLocale(c: Context<AppBindings>): BookingLocale {
@@ -388,8 +348,8 @@ async function sendBookingConfirmation(
     await sendViaProvider(c.env, userId, {
       to: email,
       from,
-      subject: copy.emailSubject(row.title),
-      text: copy.emailBody(row.title, when),
+      subject: fillBookingCopy(copy.emailSubject, { title: row.title }),
+      text: fillBookingCopy(copy.emailBody, { title: row.title, when }),
       attachments: [{
         content: toBase64(utf8(bookingIcs(row, guestName, startMs, endMs, zone))),
         filename: 'booking.ics',
@@ -631,7 +591,7 @@ calendarBookingPageRoutes.post('/:slug/book', async (c) => {
     )
     const body = `
       <h1>${escapeHtml(row.title)}</h1>
-      <p class="booking-success">${escapeHtml(copy.success(when))}</p>
+      <p class="booking-success">${escapeHtml(fillBookingCopy(copy.success, { when }))}</p>
       <p class="booking-meta">${escapeHtml(copy.successMeta)}</p>`
     return c.html(pageShell(row.title, body, locale), 200, { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' })
   } catch (error) {

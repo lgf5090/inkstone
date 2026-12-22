@@ -1544,13 +1544,6 @@ const allowed = new Map([
     "/** A reusable draft; its fields seed the form and the dates still come from the grid. */",
     "// Keep the form copy stable while retaining the parsing or persistence cause in diagnostics.",
   ]],
-  ["src/client/features/calendar/CalendarEventExtras.tsx", [
-    "/**\n * The sidebar section for the event the reader just clicked.\n *\n * DayFlow's own editor owns the fields it renders, and it has no extension point that would let this\n * app add a row to it. Reminders are per event now, so they live here: the section reads the server's\n * row, writes back with its revision, and hands the new revision to the surface so the write queue\n * does not send a stale PATCH afterwards.\n */",
-    "/** The whole list is replaced on every edit, so a failed write puts the previous one back. */",
-    "/**\n   * Files go up one at a time: a hand of them fired together would race the account's hourly budget\n   * and report a failure count nobody could tie to a file. The size and the count are checked here only\n   * as a courtesy — the route decides both for real.\n   */",
-    "/* The address book is a suggestion, not a requirement. */",
-    "/**\n   * A copy is created a day later than the row it came from: duplicating onto the same slot would\n   * only stack two identical blocks and hide the one the reader just made.\n   */",
-  ]],
   ["src/client/features/calendar/CalendarEventTransferDialog.tsx", [
     "/**\n * Copy or move one event to another calendar.\n *\n * Copy creates a new row and carries the guest list and reminders; files stay with the original\n * because their bytes are account files, not event data. Move reuses the existing multi-calendar\n * membership write, so revisions and the server's write checks stay in one place.\n */",
   ]],
@@ -1887,6 +1880,9 @@ const allowed = new Map([
     "// Unlike DayFlow's other render-only fields, this is the stored rule temporarily hidden while",
     "// exceptions exist. In-memory refreshes, rollbacks and history replays must all carry it forward.",
     "/** Conference host controls and passwords must never enter localStorage snapshots or write queues. */",
+    "/**\n * Meta for a duplicated event: no DayFlow render keys and no trace of the source series, so a copy\n * of a recurring occurrence becomes one standalone row instead of another series or an exception.\n */",
+    "/** One event copied a day later as a create payload; guests come back awaiting a fresh reply. */",
+    "/** An event is editable only when every calendar that owns it is writable, matching the server. */",
   ]],
   ["src/client/features/calendar/offline-outbox.ts", [
     "/** One pending write per event: the newest intent replaces the older one. */",
@@ -1901,9 +1897,6 @@ const allowed = new Map([
     "// later reconnect from overwriting the reader's merged decision with the old payload.",
     "// A refusal this entry can never pass (gone, forbidden, invalid) is discarded rather than",
     "// replayed forever. The count makes the loss visible and asks the surface to reload.",
-  ]],
-  ["src/client/features/calendar/persistence.test.ts", [
-    "// The app echoes the repaint it was handed; the skip entries eat those two, not the reader's edit.",
   ]],
   ["src/client/features/calendar/persistence.ts", [
     "/**\n * The event write queue.\n *\n * DayFlow announces every mutation through `subscribeEventChanges`; this is the only place those\n * announcements become API calls. Changes for the same event coalesce over a short debounce and are\n * then written one at a time, so a fast sequence of edits lands as its final state instead of a race\n * of PATCHes. A rejected write refreshes the affected range (the server is authoritative) or is\n * retried once and then reported — never dropped silently. A write refused for staleness parks the\n * edit and asks the reader which parts of it survive; see `resolveConflict`.\n */",
@@ -1923,7 +1916,6 @@ const allowed = new Map([
     "// A transport failure or a 5xx may be transient: one retry, then the reader is told.",
     "/** The version the reader was working on, in the shape both the API and the merge dialog use. */",
     "/** Restore the last server-confirmed shape after a write that will not be retried. */",
-    "/** Put an optimistic change back; the skip entry keeps its echo out of the write queue. */",
     "/** An edit aimed at one occurrence, before it is turned into an exception or a split. */",
     "/** A single occurrence was edited or deleted; the reader picks the scope. */",
     "/** The write met a dead network; keeping it is the caller's call. */",
@@ -1936,6 +1928,9 @@ const allowed = new Map([
     "// A null revision also cancels a queued save for a row created only on this device.",
     "// A queued create may still be durable even though this device has no server revision. Delete",
     "// cancels that save; if cancellation failed, keep the row visible rather than claim it is gone.",
+    "/** Drop any skip token the synchronous remote apply did not consume. */",
+    "/** Run one synchronous DayFlow repaint whose change echoes belong to this queue, not the reader. */",
+    "/** Put an optimistic change back; the silence window keeps its echo out of the write queue. */",
   ]],
   ["src/client/features/calendar/print.ts", [
     "/**\n * The paper version of the calendar.\n *\n * Printing the live grid produces nothing usable: the columns are a fixed pixel height, the day bodies\n * scroll, and colour is the point of the screen rather than of the page. So the print surface is a\n * second document — one section per day, all-day items first, then the timed ones in order — built\n * from a range read of the server, which is why it does not depend on which view is showing.\n */",
@@ -34926,6 +34921,9 @@ const allowed = new Map([
   ["src/shared/locales/en-US-calculator.ts", [
     "// Generated from the reference calculator en-US resources.",
   ]],
+  ["src/shared/locales/en-US-calendar-booking.ts", [
+    "/**\n * Copy for the public booking page and confirmation email.\n *\n * The page is served by the worker outside the app shell, so its two languages live together here\n * rather than in the interface catalog.\n */",
+  ]],
   ["src/shared/locales/en-US-calendar-notify.ts", [
     "/** The words a calendar reminder carries, in English; the reminder sweep runs without a request. */",
   ]],
@@ -35030,6 +35028,9 @@ const allowed = new Map([
   ]],
   ["src/shared/locales/zh-CN-calculator.ts", [
     "// Generated from the reference calculator zh-CN resources.",
+  ]],
+  ["src/shared/locales/zh-CN-calendar-booking.ts", [
+    "/**\n * Chinese copy for the public booking page and confirmation email.\n */",
   ]],
   ["src/shared/locales/zh-CN-calendar-csv.ts", [
     "/** Header words a Chinese spreadsheet exports; data about the format, not interface copy. */",
@@ -41414,6 +41415,9 @@ const allowed = new Map([
     "// sent us here, but it is worth a log line because a retry would collide with them.",
     "// The event row is deleted last, so its outcome is the one that says whether the rev still held.",
     "/**\n   * Apply an edit aimed at one occurrence of a series.\n   *\n   * \"This\" writes an override row and hides the master occurrence with EXDATE; \"following\" truncates\n   * the master and starts a new series at the occurrence; \"all\" edits or deletes the master itself.\n   */",
+    "// An upsert rewrites the whole row and replaces its memberships, so the calendars it is",
+    "// leaving must be writable too — checking only the requested targets would let a client",
+    "// pull an event out of a read-only calendar by overwriting it by id.",
   ]],
   ["src/worker/calendar/calendar-store-events.ts", [
     "/** Event listing, creation, patching, deletion and recurrence methods. */",
@@ -41424,6 +41428,7 @@ const allowed = new Map([
     "/**\n   * Every named calendar must belong to this account. A client-facing write also refuses a set whose\n   * calendars are all read-only (an imported/subscribed calendar), while import and sync paths may\n   * write into one because the server, not the reader, owns that change.\n   */",
     "/** Whether this event can be written at all: every calendar it is in must be writable. */",
     "/**\n   * Fill the fields a write needs but the shared input shape leaves optional.\n   *\n   * Validation already supplies all of them; import/sync callers may not. The account's zone is read\n   * only when a value without its own zone has to be placed on the timeline.\n   */",
+    "/** Batch form of {@link assertEventWritable}: none of the events may sit in a read-only calendar. */",
   ]],
   ["src/worker/calendar/calendar-store-helpers.ts", [
     "/** Pure calendar recurrence, metadata and DTO mapping helpers. */",
@@ -41621,6 +41626,7 @@ const allowed = new Map([
   ]],
   ["src/worker/calendar/store.ts", [
     "/**\n   * Read one event through a shared calendar membership.\n   *\n   * The synthetic id names the owner and the event; the event's own memberships decide whether the\n   * guest may see it, so a guessed id for an unshared calendar answers null instead of leaking rows.\n   */",
+    "/** Accepted memberships through which this account may see any of the named owner calendars. */",
   ]],
   ["src/worker/calendar/subscriptions.ts", [
     "/**\n * Refresh a few due ICS feeds on each cron fire.\n *\n * `last_sync_at` spaces successful runs; `last_error_at` holds the next exponential retry, and repeated\n * failures pause the feed. The limit keeps one slow feed from spending the whole scheduled budget.\n */",
@@ -41641,6 +41647,8 @@ const allowed = new Map([
     "// zone is the fallback: the event stays on the calendar instead of the whole request failing.",
     "// Guests have their own table. Old clients used to hide them in meta; that intermediate shape is",
     "// accepted at the boundary but never allowed to become a second source of truth.",
+    "// An explicit null/empty value clears the rule even when meta still carries a mirrored copy; only",
+    "// an omitted field falls back to meta so older payloads keep working.",
   ]],
   ["src/worker/calendar/validation-events.ts", [
     "/** One edit aimed at a single occurrence of a stored series. */",
@@ -47118,6 +47126,8 @@ const allowed = new Map([
     "// ------------------------------------------------------------- public booking page",
     "// The existing unique external-id index is the atomic slot claim: concurrent requests may both",
     "// pass the busy read, but only one event/membership batch can commit this identity.",
+    "/** Opening a link or refreshing its slots only spends the caller-address read budget, never the owner's daily bookings. */",
+    "/** Spending an actual booking attempt charges both the caller address and the owner's daily quota. */",
   ]],
   ["src/worker/routes/calendar-shares.ts", [
     "/**\n * The owner's side of a public calendar link.\n *\n * Three calls: read the current state, publish, unpublish. The address itself is served by\n * `calendar-public.ts` under `/feeds/calendar/…`, which never comes through here and never needs a\n * session.\n */",
