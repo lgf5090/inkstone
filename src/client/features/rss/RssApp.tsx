@@ -68,7 +68,10 @@ export function RssApp(): ReactElement {
   const [dockable, setDockable] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches)
   const assistantDockOpen = useUi(state => state.assistantDockOpen)
   const assistantDockWidth = useUi(state => state.assistantDockWidth)
-  const views = useRss(state => state.views)
+  const viewKey = channelKey(channel)
+  const viewFilter = useRss(state => state.views[viewKey]?.filter ?? 'all')
+  const viewQuery = useRss(state => state.views[viewKey]?.query ?? '')
+  const viewEntryId = useRss(state => state.views[viewKey]?.entryId ?? '')
 
   useEffect(() => {
     const query = window.matchMedia('(min-width: 1024px)')
@@ -85,9 +88,19 @@ export function RssApp(): ReactElement {
   }, [])
 
   useEffect(() => {
-    const onResize = (): void => setViewportWidth(window.innerWidth)
+    let frame = 0
+    const onResize = (): void => {
+      if (frame) return
+      frame = window.requestAnimationFrame(() => {
+        frame = 0
+        setViewportWidth(window.innerWidth)
+      })
+    }
     window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      if (frame) window.cancelAnimationFrame(frame)
+    }
   }, [])
 
   // Below the three-pane breakpoint the rail is a pane of its own — a full screen on a phone, a
@@ -173,28 +186,27 @@ export function RssApp(): ReactElement {
   // filter, the counts and the article under their eyes, so "summarise this" has an id to resolve
   // and "what is unread today" does not need a second round trip to discover the channel.
   const assistantPageContext = useMemo<AssistantPageContext>(() => {
-    const view = views[channelKey(channel)]
     const read = new Set(library.readIds)
     const hidden = new Set(library.hiddenIds)
     const counts = unreadCounts({ library, articles }, { merged: false })
     const listed = channelEntries({ library, articles }, channel)
     const unreadHere = listed.filter(entry => !read.has(entry.id) && !hidden.has(entry.id)).length
-    const open = view?.entryId ? findEntry({ library, articles }, view.entryId) : undefined
+    const open = viewEntryId ? findEntry({ library, articles }, viewEntryId) : undefined
     return {
       surface: 'rss',
       label: title,
       facts: [
         `channel: ${title}`,
-        `filter: ${view?.filter ?? 'all'}`,
+        `filter: ${viewFilter}`,
         `feeds: ${library.feeds.length}`,
         `unread in this channel: ${unreadHere}`,
         `unread everywhere: ${counts.total}`,
-        ...(view?.query ? [`search: ${view.query}`] : []),
+        ...(viewQuery ? [`search: ${viewQuery}`] : []),
         ...(open ? [`open article: ${open.title.slice(0, 90)} · id ${open.id}`] : []),
         `time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
       ],
     }
-  }, [views, channel, library, articles, title])
+  }, [viewEntryId, viewFilter, viewQuery, channel, library, articles, title])
 
   // The assistant marks articles through the account rows this reader syncs. After a turn beside
   // this page, re-read those rows once so the unread badge moves without a manual refresh. The

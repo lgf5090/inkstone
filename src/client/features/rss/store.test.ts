@@ -812,6 +812,27 @@ describe('saving', () => {
     expect(useRss.getState().view().readerTop).toBe(0)
   })
 
+  it('records scroll positions without publishing a new view to subscribers', async () => {
+    fetchResults = [{ url: feed.url, status: 304, ok: true }]
+    await boot()
+    useRss.getState().openEntry('e1')
+    const views = useRss.getState().views
+    let updates = 0
+    const unsubscribe = useRss.subscribe(() => { updates++ })
+    try {
+      useRss.getState().setReaderTop(140)
+      useRss.getState().setListTop(32)
+      expect(useRss.getState().view().readerTop).toBe(140)
+      expect(useRss.getState().view().listTop).toBe(32)
+      expect(useRss.getState().views).toBe(views)
+      expect(updates).toBe(0)
+    }
+    finally { unsubscribe() }
+    useRss.getState().setFilter('unread')
+    expect(useRss.getState().view().readerTop).toBe(140)
+    expect(useRss.getState().view().listTop).toBe(32)
+  })
+
   it('keeps a refused library pending and retries it with the next change', async () => {
     fetchResults = [{ url: feed.url, status: 304, ok: true }]
     await boot()

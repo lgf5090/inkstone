@@ -299,7 +299,14 @@ let saveTimer = 0
 
   function readView(key: string): RssChannelView {
     const stored = get().views[key]
-    if (stored) return stored
+    const durable = index.views[key]
+    if (stored) {
+      // Scroll positions are kept in the index without a state write, so the stored record can be
+      // one update behind the durable copy.
+      if (!durable || (durable.readerTop === stored.readerTop && durable.listTop === stored.listTop)) return stored
+      return { ...stored, readerTop: durable.readerTop, listTop: durable.listTop }
+    }
+    if (durable) return durable
     const rss = useSession.getState().settings.rss
     return {
       ...DEFAULT_VIEW,
@@ -311,6 +318,26 @@ let saveTimer = 0
   function writeView(key: string, patch: Partial<RssChannelView>): void {
     const next = { ...readView(key), ...patch }
     set(state => ({ views: { ...state.views, [key]: next } }))
+    index = { ...index, views: { ...index.views, [key]: next } }
+    if (viewTimer) window.clearTimeout(viewTimer)
+    viewTimer = window.setTimeout(() => {
+      viewTimer = 0
+      writeIndex()
+    }, VIEW_WRITE_DEBOUNCE_MS)
+  }
+
+  /**
+   * A scroll position, kept out of the reactive view record.
+   *
+   * Scroll events arrive once per frame; writing them through {@link writeView} replaced `views`
+   * on every frame and re-rendered every component subscribed to the store. The durable index
+   * still gets the whole view, debounced, and {@link readView} hands the position back when an
+   * article or channel is opened again.
+   */
+  function rememberViewPosition(key: string, patch: Partial<Pick<RssChannelView, 'readerTop' | 'listTop'>>): void {
+    const current = readView(key)
+    const next = { ...current, ...patch }
+    if (next.readerTop === current.readerTop && next.listTop === current.listTop) return
     index = { ...index, views: { ...index.views, [key]: next } }
     if (viewTimer) window.clearTimeout(viewTimer)
     viewTimer = window.setTimeout(() => {
@@ -547,6 +574,7 @@ let saveTimer = 0
     viewKey,
     readView,
     writeView,
+    rememberViewPosition,
     prepare,
     parseArticle,
     groupForName,

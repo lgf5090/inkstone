@@ -180,12 +180,12 @@ return {
       runtime.writeView(runtime.viewKey(), { query })
     },
 
-    setListTop(listTop) {
-      runtime.writeView(runtime.viewKey(), { listTop })
+    setListTop(listTop, key) {
+      runtime.rememberViewPosition(key ?? runtime.viewKey(), { listTop })
     },
 
-    setReaderTop(readerTop) {
-      runtime.writeView(runtime.viewKey(), { readerTop })
+    setReaderTop(readerTop, key) {
+      runtime.rememberViewPosition(key ?? runtime.viewKey(), { readerTop })
     },
 
     setSort(sort) {

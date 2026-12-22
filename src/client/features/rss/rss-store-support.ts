@@ -88,8 +88,8 @@ export interface RssState {
   open: (channel: RssChannel) => Promise<void>
   setFilter: (filter: RssFilter) => void
   setQuery: (query: string) => void
-  setListTop: (top: number) => void
-  setReaderTop: (top: number) => void
+  setListTop: (top: number, key?: string) => void
+  setReaderTop: (top: number, key?: string) => void
   setSort: (sort: RssSort) => void
   /** Show one platform of this channel — its videos, its bridged posts — or all of it. */
   setPlatform: (platform: LinkPlatform | 'all') => void

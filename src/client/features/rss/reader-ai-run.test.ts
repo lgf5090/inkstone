@@ -176,13 +176,20 @@ describe('an answer in flight and the scroll position', () => {
 
     const host = container.querySelector<HTMLElement>('.rss-scroll')
     expect(host, 'the reader has a scroll host').toBeTruthy()
-    await act(async () => {
-      host!.scrollTop = 240
-      host!.dispatchEvent(new Event('scroll'))
-      flushFrames()
-      await Promise.resolve()
-    })
-
+    const views = useRss.getState().views
+    let viewUpdates = 0
+    const unsubscribe = useRss.subscribe(() => { viewUpdates++ })
+    try {
+      await act(async () => {
+        host!.scrollTop = 240
+        host!.dispatchEvent(new Event('scroll'))
+        flushFrames()
+        await new Promise(resolve => setTimeout(resolve, 300))
+      })
+      expect(viewUpdates, 'scrolling does not publish a store update').toBe(0)
+      expect(useRss.getState().views, 'the reactive view record is untouched').toBe(views)
+    }
+    finally { unsubscribe() }
     expect(useRss.getState().view().readerTop, 'the scroll is stored for the article').toBe(240)
     expect(run.abort, 'scrolling does not cancel the answer').not.toHaveBeenCalled()
     expect(buttonNamed(t('rss.ai.stop')), 'the answer pane is still the same run').toBeTruthy()
