@@ -6,7 +6,7 @@ import { parseSecuritySettings } from '@shared/imgbed/settings'
 import { resolveFileChannel } from './channels'
 import { getWholeFile, StorageError } from './storage'
 import { fileAccessDecision } from './access'
-import { optionalAdminActor } from './auth'
+import { canImgbedLibraryPreview, isImgbedPrivilegedActor, resolveImgbedActor } from './auth'
 import { loadSession } from '../middleware/auth'
 import { getDiscordAttachmentUrl, getTelegramContent } from './storage'
 import { imgbedResponseHeaders, imgbedTransformHeaders, imgbedTransformPolicy, type ImgbedTransformPolicy } from './file-headers'
@@ -234,14 +234,18 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   }
   const fromAdmin = url.searchParams.get('from') === 'admin'
   if (fromAdmin) await loadSession(c, async () => {})
-  const adminActor = fromAdmin ? await optionalAdminActor(c) : null
-  if (fromAdmin && !adminActor) return new Response('Admin authentication required', { status: 401, headers: { 'Cache-Control': 'no-store' } })
-  if (adminActor && adminActor.kind !== 'session' && file.uploaderId !== adminActor.userId) return new Response('File not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+  const actor = fromAdmin ? await resolveImgbedActor(c) : null
+  if (fromAdmin && !canImgbedLibraryPreview(actor, file)) {
+    // 已登录的成员访问不属于自己的文件时按不存在处理，避免暴露文件存在性。
+    const status = actor && actor.kind !== 'guest' ? 404 : 401
+    return new Response(status === 404 ? 'File not found' : 'Admin authentication required', { status, headers: { 'Cache-Control': 'no-store' } })
+  }
+  const adminPrivileged = isImgbedPrivilegedActor(actor)
   const decision = fileAccessDecision({
     file, access: security.access,
     referer: c.req.header('referer') ?? null,
     requestHost: url.hostname,
-    admin: Boolean(adminActor),
+    admin: adminPrivileged,
     fetchDest: c.req.header('sec-fetch-dest') ?? null,
   })
   if (!decision.allowed) return denied(decision.reason ?? 'blocked')
@@ -258,7 +262,7 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
       const headers = new Headers()
       thumbnail.writeHttpMetadata(headers)
       headers.set('Content-Type', 'image/webp')
-      headers.set('Cache-Control', sharedAccess ? 'private, no-store' : adminActor ? 'private, max-age=60' : 'public, max-age=300')
+      headers.set('Cache-Control', sharedAccess ? 'private, no-store' : actor ? 'private, max-age=60' : 'public, max-age=300')
       headers.set('X-Content-Type-Options', 'nosniff')
       if (sharedAccess) headers.set('Vary', 'Cookie')
       if (c.req.method === 'HEAD') {
@@ -276,7 +280,7 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   const channel = await resolveChannel(c.env, db, file)
   if (!channel) return new Response('Channel is not configured', { status: 503 })
   const headers = imgbedResponseHeaders(file, {
-    admin: Boolean(adminActor),
+    admin: Boolean(actor),
     download: url.searchParams.get('download') === '1',
     cacheControl: sharedAccess ? 'private, no-store' : undefined,
   })

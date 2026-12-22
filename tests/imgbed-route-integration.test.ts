@@ -24,6 +24,7 @@ function appFor(prefix: string, routes: Hono<AppBindings>): Hono<AppBindings> {
   const app = new Hono<AppBindings>()
   app.use('*', async (c, next) => {
     if (c.req.header('x-test-user') === 'owner') c.set('user', { id: 'owner', username: 'owner', name: 'owner', avatarUrl: '', login: 'owner', role: 'owner', createdAt: 1, settingsRaw: '' })
+    if (c.req.header('x-test-user') === 'member') c.set('user', { id: 'member-1', username: 'member', name: 'member', avatarUrl: '', login: 'member', role: 'member', createdAt: 1, settingsRaw: '' })
     await next()
   })
   app.onError((error, c) => errorResponse(c, error))
@@ -37,6 +38,7 @@ interface FileOptions {
   listType?: string
   label?: string
   body?: string
+  uploaderId?: string | null
 }
 
 async function seedFile(db: D1Database, bucket: ReturnType<typeof testR2Bucket>, id: string, options: FileOptions = {}): Promise<void> {
@@ -50,7 +52,7 @@ async function seedFile(db: D1Database, bucket: ReturnType<typeof testR2Bucket>,
     id, objectKey: key, fileName, fileType, sizeBytes: bytes.byteLength,
     width: null, height: null, uploadIp: null, uploadAddress: null,
     listType: options.listType ?? 'None', label: options.label ?? 'None',
-    source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2_env', channelId: 'env_cfr2_00000000000000000000', uploaderId: null, createdAt: 1,
+    source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2_env', channelId: 'env_cfr2_00000000000000000000', uploaderId: options.uploaderId ?? null, createdAt: 1,
   })
 }
 
@@ -140,6 +142,22 @@ describe('imgbed serve integration', () => {
     expect(unauthenticated.status).toBe(401)
     const admin = await app.request('/imgbed/file/blocked.png?from=admin', { headers: { 'x-test-user': 'owner' } }, env)
     expect(admin.status).toBe(200)
+  })
+
+  it('lets members preview only their own files in library mode', async () => {
+    const { env, db, bucket, app } = serveEnvironment()
+    await seedFile(db, bucket, 'mine.png', { uploaderId: 'member-1' })
+    await seedFile(db, bucket, 'owner.png', { uploaderId: 'owner' })
+    const own = await app.request('/imgbed/file/mine.png?from=admin', { headers: { 'x-test-user': 'member' } }, env)
+    expect(own.status).toBe(200)
+    expect(await own.text()).toBe('images-bytes')
+    expect(own.headers.get('cache-control')).toBe('private, max-age=60')
+    const other = await app.request('/imgbed/file/owner.png?from=admin', { headers: { 'x-test-user': 'member' } }, env)
+    expect(other.status).toBe(404)
+    const anonymous = await app.request('/imgbed/file/mine.png?from=admin', {}, env)
+    expect(anonymous.status).toBe(401)
+    const owner = await app.request('/imgbed/file/owner.png?from=admin', { headers: { 'x-test-user': 'owner' } }, env)
+    expect(owner.status).toBe(200)
   })
 
   it('forces active content to an inert attachment and sandboxes SVG', async () => {
