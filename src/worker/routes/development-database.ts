@@ -1,7 +1,7 @@
 import { type Context } from 'hono'
-import { z } from 'zod'
+
 import { AgentChatSchema, AiChatSchema, DatabaseIdSchema, DatabaseSettingsSchema, ExportCreateSchema, HistoryQuerySchema, QueryBatchSchema, QuerySchema, SavedQueryCreateSchema, SavedQueryUpdateSchema, TransactionSchema } from '@shared/development/database/schemas'
-import { D1_NATIVE_IMPORT_MAX_BYTES, MAX_SAVED_QUERIES, type TursoPlatformAccessInput } from '@shared/development/database/types'
+import { D1_NATIVE_IMPORT_MAX_BYTES, MAX_SAVED_QUERIES } from '@shared/development/database/types'
 import { splitSqlStatements } from '@shared/development/database/sql-utils'
 import { utf8ByteLength } from '@shared/text-utils'
 import type { AppBindings } from '../env'
@@ -11,119 +11,24 @@ import { requireAuth } from '../middleware/auth'
 import { listD1DatabasePage } from '../development/database/d1'
 import { createD1Database, deleteD1Database, getD1TimeTravelInfo, pollD1SqlImport, requestD1Export, restoreD1Bookmark, startD1SqlImport } from '../development/database/platform'
 import { databaseAiStatus, streamDatabaseAgent, streamDatabaseAi, streamResponse } from '../development/database/ai'
-import { assertTursoUrl, decodeTursoConnectionSecret, encodeTursoConnectionSecret } from '../development/database/turso'
-import { createTursoDatabase, createTursoDatabaseToken, createTursoPlatformToken, deleteTursoDatabase, getTursoPlatformOverview, listTursoPlatformTokens, revokeTursoPlatformToken, TursoPlatformError } from '../development/database/turso-platform'
-import { executeBatch, executeQuery, executeTransaction, failureFromError, failureToApiError, QueryFailure, assertWritePolicy, resolveQueryTarget } from '../development/database/query'
-import type { QueryTarget } from '../development/database/query'
+import { assertTursoUrl, encodeTursoConnectionSecret } from '../development/database/turso'
+import { createTursoDatabase, createTursoDatabaseToken, createTursoPlatformToken, deleteTursoDatabase, getTursoPlatformOverview, listTursoPlatformTokens, revokeTursoPlatformToken } from '../development/database/turso-platform'
+import { executeBatch, executeQuery, executeTransaction, failureFromError, failureToApiError, QueryFailure } from '../development/database/query'
+
 import { clearHistory, countSavedQueries, deleteExport, deleteSavedQuery, findExport, findSavedQuery, getSettings, insertExport, insertSavedQuery, listHistory, listSavedQueries, listExports, saveSettings, toConnectionView, updateConnection, updateSavedQuery } from '../development/database/store'
-import type { ConnectionRecord } from '../development/database/store'
-import { openConnectionSecret, sealConnectionSecret } from '../development/database/credentials'
+
+import { sealConnectionSecret } from '../development/database/credentials'
 import { assertExportSize, cleanupExpiredExports, deleteExportObject, deleteExportObjectBestEffort, EXPORT_CONTENT_TYPES, exportContentDisposition, exportFileView, putExport, readExportObject } from '../development/database/r2'
-import { AGENT_BODY_LIMIT, AI_BODY_LIMIT, BATCH_BODY_LIMIT, CONNECTION_BODY_LIMIT, D1_IMPORT_BODY_LIMIT, DAY_MS, EXPORT_BODY_LIMIT, MAX_EXPORT_FILES, QUERY_BODY_LIMIT, SAVED_QUERY_BODY_LIMIT, SETTINGS_BODY_LIMIT, TURSO_PLATFORM_BODY_LIMIT, acquireAccountLock, assertExportStorageQuota, enforceDailyExportBudget, enforceWorkBudget, parseBody, pathId, queryFailure, queueQueryHistory, recordQueryRun, requireConnection, userIdOf, withQuerySlot } from './development-database-support'
+import { AGENT_BODY_LIMIT, AI_BODY_LIMIT, BATCH_BODY_LIMIT, CONNECTION_BODY_LIMIT, D1_IMPORT_BODY_LIMIT, EXPORT_BODY_LIMIT, MAX_EXPORT_FILES, QUERY_BODY_LIMIT, SAVED_QUERY_BODY_LIMIT, SETTINGS_BODY_LIMIT, TURSO_PLATFORM_BODY_LIMIT, acquireAccountLock, assertExportStorageQuota, enforceDailyExportBudget, enforceWorkBudget, parseBody, pathId, queryFailure, queueQueryHistory, recordQueryRun, requireConnection, userIdOf, withQuerySlot } from './development-database-support'
 import { developmentDatabaseRoutes } from './development-database-router'
 import { registerDevelopmentDatabaseConnectionRoutes } from './development-database-connection-routes'
+import { D1DatabasePageSchema, D1CreateDatabaseSchema, D1DeleteDatabaseSchema, D1TimeTravelSchema, D1RestoreSchema, D1ExportSchema, D1ImportSchema, D1ImportPollSchema, requireD1Target, d1TargetRequest, assertD1Destructive, throwD1PlatformError } from './development-database-d1-routes-support'
+import { TursoPlatformAccessSchema, TursoCreateDatabaseSchema, TursoDeleteDatabaseSchema, TursoDatabaseTokenSchema, TursoPlatformTokenCreateSchema, TursoPlatformTokenRevokeSchema, TursoPlatformCredentialsSchema, TursoConnectionCredentialsSchema, requireTursoConnection, openTursoConnectionBundle, tursoPlatformJson, runTursoPlatform } from './development-database-turso-routes-support'
 
 export { developmentDatabaseRoutes }
 
 developmentDatabaseRoutes.use('*', requireAuth)
 registerDevelopmentDatabaseConnectionRoutes()
-
-const D1DatabaseIdSchema = z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9-]+$/, 'Invalid database id')
-
-const D1BookmarkSchema = z.string().min(1).max(512).regex(/^[A-Za-z0-9_-]+$/, 'Invalid bookmark')
-
-const D1DatabasePageSchema = z
-  .object({
-    accountId: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).optional(),
-    apiToken: z.string().min(1).max(4_096).optional(),
-    connectionId: DatabaseIdSchema.optional(),
-    page: z.number().int().min(1).max(10_000).default(1),
-    perPage: z.number().int().min(10).max(100).default(20),
-    name: z.string().trim().max(200).optional(),
-  })
-  .refine(
-    (value) => Boolean(value.connectionId) || Boolean(value.accountId && value.apiToken),
-    'Provide connectionId or accountId with apiToken',
-  )
-
-const D1CreateDatabaseSchema = z
-  .object({
-    connectionId: DatabaseIdSchema.optional(),
-    accountId: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).optional(),
-    apiToken: z.string().min(1).max(4_096).optional(),
-    name: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/, 'Invalid database name'),
-  })
-  .refine(
-    (value) => Boolean(value.connectionId) || Boolean(value.accountId && value.apiToken),
-    'Provide connectionId or accountId with apiToken',
-  )
-
-const D1DeleteDatabaseSchema = z.object({
-  connectionId: DatabaseIdSchema,
-  databaseId: D1DatabaseIdSchema,
-  confirmDelete: z.literal(true),
-})
-
-const D1TimeTravelSchema = z.object({
-  connectionId: DatabaseIdSchema,
-  timestamp: z.string().datetime({ offset: true }).max(64)
-    .refine((value) => Date.parse(value) <= Date.now(), 'Time Travel timestamp cannot be in the future')
-    .refine((value) => Date.parse(value) >= Date.now() - 30 * DAY_MS, 'Time Travel timestamp is outside the 30 day retention window')
-    .optional(),
-})
-
-const D1RestoreSchema = z.object({
-  connectionId: DatabaseIdSchema,
-  bookmark: D1BookmarkSchema,
-  confirmDestructive: z.literal(true),
-})
-
-const D1ExportSchema = z.object({
-  connectionId: DatabaseIdSchema,
-  currentBookmark: D1BookmarkSchema.optional(),
-})
-
-const D1ImportSchema = z.object({
-  connectionId: DatabaseIdSchema,
-  sql: z.string().min(1).max(D1_NATIVE_IMPORT_MAX_BYTES),
-  confirmImport: z.literal(true),
-})
-
-const D1ImportPollSchema = z.object({
-  connectionId: DatabaseIdSchema,
-  currentBookmark: D1BookmarkSchema,
-})
-
-async function requireD1Target(c: Context<AppBindings>, connectionId: string): Promise<QueryTarget> {
-  const target = await resolveQueryTarget(c.env, c.env.DB, userIdOf(c), connectionId)
-  if (target.connection.type !== 'd1') {
-    throw ApiError.badRequest('The saved connection is not a D1 connection')
-  }
-  return target
-}
-
-function d1TargetRequest(c: Context<AppBindings>, target: QueryTarget) {
-  return {
-    accountId: target.connection.d1AccountId,
-    apiToken: target.token,
-    databaseId: target.connection.d1DatabaseId,
-    signal: c.req.raw.signal,
-  }
-}
-
-function assertD1Destructive(target: QueryTarget, confirmed: boolean): void {
-  // Platform restore/import/delete have the same data-loss risk as an unqualified SQL DELETE. Each
-  // request carries its own false-by-default confirmation field (confirmDelete/confirmDestructive/
-  // confirmImport), and that field satisfies the production guard; read-only still requires the
-  // existing timed unlock.
-  assertWritePolicy(target.connection, [{ sql: 'DELETE FROM "__d1_platform_operation__"' }], {
-    confirmProduction: confirmed,
-  })
-}
-
-function throwD1PlatformError(error: unknown, target: QueryTarget): never {
-  return queryFailure(failureFromError(error, [target.token, target.connection.secretCiphertext]))
-}
 
 developmentDatabaseRoutes.post('/d1/database-page', async (c) => {
   await enforceWorkBudget(c, 'd1-platform')
@@ -269,153 +174,6 @@ developmentDatabaseRoutes.post('/d1/import/poll', async (c) => {
     throwD1PlatformError(error, target)
   }
 })
-
-const TursoOrganizationSchema = z.string().trim().min(1).max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Invalid Turso organization')
-
-const TursoDatabaseNameSchema = z.string().trim().min(1).max(64).regex(/^[a-z0-9][a-z0-9-]*$/, 'Invalid Turso database name')
-
-const TursoGroupSchema = z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/, 'Invalid Turso group')
-
-const TursoPlatformTokenSchema = z.string().trim().min(1).max(4_096).refine(
-  (value) => !/[\u0000-\u001f\u007f]/.test(value),
-  'Invalid Turso platform token',
-)
-
-const TursoPlatformAccessSchema = z.object({
-  connectionId: DatabaseIdSchema.optional(),
-  organization: TursoOrganizationSchema.optional(),
-  platformToken: TursoPlatformTokenSchema.optional(),
-  confirmProduction: z.boolean().optional(),
-}).refine(
-  (value) => Boolean(value.connectionId || (value.organization && value.platformToken)),
-  'Provide connectionId or organization with platformToken',
-)
-
-const TursoCreateDatabaseSchema = TursoPlatformAccessSchema.extend({
-  name: TursoDatabaseNameSchema,
-  group: TursoGroupSchema,
-  sourceDatabaseName: TursoDatabaseNameSchema.optional(),
-  timestamp: z.string().trim().min(1).max(64).optional(),
-}).refine((value) => !value.timestamp || Boolean(value.sourceDatabaseName), 'A recovery timestamp requires a source database')
-
-const TursoDeleteDatabaseSchema = TursoPlatformAccessSchema.extend({
-  name: TursoDatabaseNameSchema,
-  confirmation: z.string().trim().min(1).max(64),
-}).refine((value) => value.confirmation === value.name, 'Database name confirmation does not match')
-
-const TursoDatabaseTokenSchema = TursoPlatformAccessSchema.extend({
-  databaseName: TursoDatabaseNameSchema,
-  authorization: z.enum(['full-access', 'read-only']).default('full-access'),
-  expiration: z.string().trim().min(1).max(64).optional(),
-})
-
-const TursoPlatformTokenCreateSchema = TursoPlatformAccessSchema.extend({
-  name: z.string().trim().min(1).max(100).regex(/^[A-Za-z0-9._-]+$/, 'Invalid token name'),
-  group: TursoGroupSchema.optional(),
-  scopes: z.array(z.enum([
-    'read', 'db:create', 'db:delete', 'db:configure', 'db:mint-token', 'db:rotate-creds',
-    'group:configure', 'group:mint-token', 'group:rotate-creds', 'group:create', 'group:delete',
-    'org:read', 'read-only', 'full-access',
-  ])).max(32).default([]),
-})
-
-const TursoPlatformTokenRevokeSchema = TursoPlatformAccessSchema.extend({
-  tokenId: z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/, 'Invalid token id'),
-})
-
-const TursoPlatformCredentialsSchema = z.object({
-  connectionId: DatabaseIdSchema,
-  organization: TursoOrganizationSchema,
-  platformToken: TursoPlatformTokenSchema,
-})
-
-const TursoConnectionCredentialsSchema = z.object({
-  name: z.string().trim().min(1).max(100).optional(),
-  tursoUrl: z.string().trim().min(1).max(2_048).optional(),
-  databaseToken: TursoPlatformTokenSchema,
-})
-
-async function requireTursoConnection(c: Context<AppBindings>, id: string): Promise<ConnectionRecord> {
-  const connection = await requireConnection(c, id)
-  if (connection.type !== 'turso') throw ApiError.badRequest('The saved connection is not a Turso connection')
-  return connection
-}
-
-async function openTursoConnectionBundle(
-  c: Context<AppBindings>,
-  connection: ConnectionRecord,
-): Promise<ReturnType<typeof decodeTursoConnectionSecret>> {
-  try {
-    return decodeTursoConnectionSecret(await openConnectionSecret(c.env, connection.id, connection.secretCiphertext))
-  } catch (error) {
-    if (error instanceof ApiError) throw error
-    throw ApiError.badRequest('The stored Turso credential bundle is invalid')
-  }
-}
-
-async function resolveTursoPlatformAccess(
-  c: Context<AppBindings>,
-  body: TursoPlatformAccessInput,
-): Promise<{ organization: string; token: string; connection?: ConnectionRecord }> {
-  let stored: ReturnType<typeof decodeTursoConnectionSecret> | undefined
-  let connection: ConnectionRecord | undefined
-  if (body.connectionId) {
-    connection = await requireTursoConnection(c, body.connectionId)
-    if (connection.secretCiphertext) stored = await openTursoConnectionBundle(c, connection)
-  }
-  const organization = body.organization?.trim() || stored?.organization
-  const token = body.platformToken?.trim() || stored?.platformToken
-  if (!organization || !token) {
-    throw ApiError.badRequest('Turso Platform API requires a separate organization-scoped platform token; the database token cannot manage databases')
-  }
-  return { organization, token, ...(connection ? { connection } : {}) }
-}
-
-function tursoPlatformFailure(error: unknown, token: string): never {
-  if (error instanceof ApiError) throw error
-  const failure = failureFromError(error, [token])
-  if (!(error instanceof TursoPlatformError)) queryFailure(failure)
-  const upstreamStatus = error.status
-  const status = upstreamStatus === 401 ? 403
-    : upstreamStatus === 403 ? 403
-      : upstreamStatus === 404 ? 404
-        : upstreamStatus === 409 ? 409
-          : upstreamStatus === 413 ? 413
-            : upstreamStatus === 429 ? 429
-              : upstreamStatus === 400 ? 400 : 502
-  const code = status === 403 ? 'forbidden'
-    : status === 404 ? 'not_found'
-      : status === 409 ? 'conflict'
-        : status === 413 ? 'payload_too_large'
-          : status === 429 ? 'too_many_attempts'
-            : status === 502 ? 'upstream_unavailable' : 'bad_request'
-  throw new ApiError(status, code, failure.detail || failure.message, { kind: failure.kind })
-}
-
-function tursoPlatformJson<T>(c: Context<AppBindings>, data: T): Response {
-  c.header('Cache-Control', 'no-store')
-  return c.json({ ok: true, data })
-}
-
-async function runTursoPlatform<T>(
-  c: Context<AppBindings>,
-  body: TursoPlatformAccessInput,
-  run: (access: { organization: string; token: string; signal?: AbortSignal }) => Promise<T>,
-  options: { destructive?: boolean } = {},
-): Promise<Response> {
-  const access = await resolveTursoPlatformAccess(c, body)
-  if (options.destructive && access.connection) {
-    // The caller marks its own destructive confirmation; the server no longer assumes it.
-    assertWritePolicy(access.connection, [{ sql: 'DELETE FROM "__turso_platform_operation__"' }], {
-      confirmProduction: body.confirmProduction === true,
-    })
-  }
-  try {
-    return tursoPlatformJson(c, await run({ organization: access.organization, token: access.token, signal: c.req.raw.signal }))
-  } catch (error) {
-    tursoPlatformFailure(error, access.token)
-  }
-}
 
 developmentDatabaseRoutes.put('/turso/platform/credentials', async (c) => {
   await enforceWorkBudget(c, 'connections')
