@@ -24,7 +24,7 @@ import {
 } from 'lucide-react'
 import { escapeEmailHtml, stripEmailHtmlToText, textToEmailHtml } from '@shared/email/format'
 import type { EmailAccount, EmailFolder, EmailMessage, EmailRemoteImageSettings } from '@shared/email/model'
-import { normalizeEmailRemoteImages } from '@shared/email/model'
+import { EMAIL_TRASH_RETENTION_DAYS, normalizeEmailRemoteImages } from '@shared/email/model'
 import { Button, Badge, IconButton } from '../../components/primitives'
 import { Empty, LoadingBlock } from '../../components/feedback'
 import { Menu, MenuSubmenuList, Tooltip, confirm, type MenuItem } from '../../components/overlay'
@@ -170,6 +170,7 @@ export function MessagePane({
   onSnooze,
   onBack,
   tools,
+  trashRetentionDays = EMAIL_TRASH_RETENTION_DAYS,
 }: {
   account: EmailAccount
   folderId: string | null
@@ -190,6 +191,7 @@ export function MessagePane({
   onSnooze: (messageId: string, until: string) => Promise<boolean>
   onBack?: () => void
   tools?: ReactNode
+  trashRetentionDays?: number
 }) {
   const toggleStar = useEmailStore((state) => state.toggleStar)
   const setRead = useEmailStore((state) => state.setRead)
@@ -283,7 +285,7 @@ export function MessagePane({
   const remove = async (): Promise<void> => {
     const ok = await confirm({
       title: t(permanent ? 'email.detail.delete_forever_title' : 'email.detail.delete_title', { subject: messageSubject(summary) }),
-      description: t(permanent ? 'email.detail.delete_forever_hint' : 'email.detail.delete_hint'),
+      description: t(permanent ? 'email.detail.delete_forever_hint' : 'email.detail.delete_hint', { days: trashRetentionDays }),
       confirmLabel: t(permanent ? 'email.detail.delete_forever' : 'email.detail.delete'),
       tone: 'danger',
     })

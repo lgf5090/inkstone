@@ -126,9 +126,11 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
 
   const searchMode = address.kind === 'search'
   const folderId = address.kind === 'mailbox' ? address.folderId : null
+  const trashOpen = folderId === 'trash'
   const query = address.kind === 'search' ? address.query : ''
   const parsedQuery = searchMode ? parseEmailSearchQuery(query, emailConfig?.timeZone ?? 'UTC') : null
   const inboxSettings = useMemo(() => normalizeEmailInbox(account.settings), [account.settings])
+  const trashRetentionDays = inboxSettings.trashRetentionDays
   const activeTagName = parsedQuery?.tag ?? null
   const activeSystemSearch = parsedQuery?.important === true
     ? 'important' as const
@@ -139,7 +141,6 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
         : null
   const messageId = address.messageId
   const [folderDrawer, setFolderDrawer] = useState(false)
-  const [trashOpen, setTrashOpen] = useState(false)
   const [scheduledOpen, setScheduledOpen] = useState(false)
   const railWidth = breakpoint === 'mobile' ? 48 : 56
   const assistantDockOpen = useUi((state) => state.assistantDockOpen)
@@ -211,16 +212,16 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   useEffect(() => {
     setFocusFilter('all')
     if (searchMode) void searchEmails(account.id, query)
-    else void loadList(account.id, folderId ?? 'inbox')
+    else if (folderId !== 'trash') void loadList(account.id, folderId ?? 'inbox')
   }, [account.id, folderId, query, searchMode, loadList, searchEmails, setFocusFilter])
 
   useEffect(() => {
-    if (!messageId) {
+    if (!messageId || trashOpen) {
       clearOpenMessage()
       return
     }
     void openMessage(account.id, messageId)
-  }, [account.id, messageId, openMessage, clearOpenMessage])
+  }, [account.id, messageId, trashOpen, openMessage, clearOpenMessage])
 
   useEffect(() => {
     clearSelection()
@@ -256,7 +257,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     const permanent = (folderId ?? summary.folderId) === 'trash'
     const ok = await confirm({
       title: t(permanent ? 'email.detail.delete_forever_title' : 'email.detail.delete_title', { subject: messageSubject(summary) }),
-      description: t(permanent ? 'email.detail.delete_forever_hint' : 'email.detail.delete_hint'),
+      description: t(permanent ? 'email.detail.delete_forever_hint' : 'email.detail.delete_hint', { days: trashRetentionDays }),
       confirmLabel: t(permanent ? 'email.detail.delete_forever' : 'email.detail.delete'),
       tone: 'danger',
     })
@@ -281,10 +282,24 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     if (folderId === id) navigateToPath(emailFolderPath(account.id, 'inbox'))
   }
 
+  const openTrash = (): void => {
+    setFolderDrawer(false)
+    const from = folderId && folderId !== 'trash' ? folderId : null
+    navigateToAddress(
+      emailFolderPath(account.id, 'trash'),
+      from ? `from=${encodeURIComponent(from)}` : '',
+    )
+  }
+
+  const closeTrash = (): void => {
+    const from = address.kind === 'mailbox' ? address.returnFolderId : null
+    navigateToPath(emailFolderPath(account.id, from && from !== 'trash' ? from : 'inbox'))
+  }
+
   const selectFolder = (id: string): void => {
     setFolderDrawer(false)
     if (id === 'trash') {
-      setTrashOpen(true)
+      openTrash()
       return
     }
     navigateToPath(emailFolderPath(account.id, id))
@@ -461,7 +476,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     if (selectedIds.size > 0) {
       const ok = await confirm({
         title: t('email.batch.delete_title'),
-        description: t('email.batch.delete_hint'),
+        description: t('email.batch.delete_hint', { days: trashRetentionDays }),
         confirmLabel: t('email.detail.delete'),
         tone: 'danger',
       })
@@ -684,7 +699,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
         if (searchMode) void searchEmails(account.id, query, page)
         else void loadList(account.id, folderId ?? 'inbox', page)
       }}
-      onManageTrash={() => setTrashOpen(true)}
+      onManageTrash={openTrash}
       onCompose={() => compose('new')}
       />
       <MessageBatchBar
@@ -698,6 +713,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
         onTag={batchTag}
         onSnooze={batchSnooze}
         onImportant={batchImportant}
+        trashRetentionDays={trashRetentionDays}
       />
     </div>
   )
@@ -723,6 +739,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
       onSnooze={snooze}
       onBack={desktop ? undefined : goList}
       tools={paneTools}
+      trashRetentionDays={trashRetentionDays}
     />
   )
 
@@ -749,7 +766,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
       sidebar={folderSidebar}
       listPane={listPane}
       pane={pane}
-      showPane={Boolean(messageId) || (address.kind === 'mailbox' && address.compose !== null)}
+      showPane={!trashOpen && (Boolean(messageId) || (address.kind === 'mailbox' && address.compose !== null))}
       assistantDockOpen={assistantDockOpen}
       assistantContext={emailContext}
       overlays={(
@@ -766,7 +783,8 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
           scheduledOpen={scheduledOpen}
           onCloseScheduled={() => setScheduledOpen(false)}
           trashOpen={trashOpen}
-          onCloseTrash={() => setTrashOpen(false)}
+          trashRetentionDays={trashRetentionDays}
+          onCloseTrash={closeTrash}
           accountsOpen={accountsOpen}
           onCloseAccounts={closeAccountManager}
           accountsCreating={accountsCreating}

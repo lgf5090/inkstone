@@ -17,6 +17,7 @@ export type EmailAddress =
       messageId: string | null
       compose: EmailComposeMode | null
       draftId: string | null
+      returnFolderId?: string | null
     }
 
 function composeMode(value: string | null): EmailComposeMode | null {
@@ -52,6 +53,7 @@ export function parseEmailAddress(pathname: string, search = ''): EmailAddress {
       messageId: params.get('message'),
       compose: composeMode(params.get('compose')),
       draftId: params.get('draft'),
+      returnFolderId: params.get('from'),
     }
   }
   return {
