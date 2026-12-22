@@ -159,6 +159,7 @@ export function SubscriptionForm({
 
   const nameInvalid = touched && !draft.name.trim()
   const expiryInvalid = touched && !draft.expiryDate
+  const trialBeforeStart = Boolean(draft.trialEndsAt && draft.startDate && draft.trialEndsAt < draft.startDate)
 
   const hint = useMemo(() => {
     if (!draft.expiryDate) return ''
@@ -359,6 +360,11 @@ export function SubscriptionForm({
               timezone={timezone}
             />
           </Field>
+          {trialBeforeStart && (
+            <p role="status" className="text-[length:var(--text-11)] leading-relaxed text-[var(--warning)]">
+              {t('subscriptions.form.trial_before_start')}
+            </p>
+          )}
           <Field label={t('subscriptions.form.payment_method')}>
             <Input value={draft.paymentMethod} maxLength={80} onChange={(event) => set('paymentMethod', event.target.value)} />
           </Field>

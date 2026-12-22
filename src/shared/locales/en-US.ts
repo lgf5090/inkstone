@@ -10278,6 +10278,7 @@ const CORE_MESSAGES_TAIL_B = {
     "subscriptions.form.section_cycle": "Cycle and expiry",
     "subscriptions.form.type": "Type",
     "subscriptions.form.trial_ends": "Trial ends",
+    "subscriptions.form.trial_before_start": "The trial end date is earlier than the start date. Check whether this is historical data; you can still save.",
     "subscriptions.form.trial_ends_hint": "The day the free period turns into a charge. Leave empty unless this is a trial.",
     "subscriptions.form.payment_method": "Payment method",
     "subscriptions.form.management_url": "Management URL",

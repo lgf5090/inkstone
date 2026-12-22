@@ -40,7 +40,7 @@ async function choose(templateName: string): Promise<void> {
   })
 }
 
-async function mount(detail: SubscriptionDetail | null = null): Promise<void> {
+async function mount(detail: SubscriptionDetail | null = null, onSubmit: () => Promise<boolean> = async () => true): Promise<void> {
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -53,7 +53,7 @@ async function mount(detail: SubscriptionDetail | null = null): Promise<void> {
       types: ['流媒体'],
       saving: false,
       onClose: () => {},
-      onSubmit: vi.fn(async () => true),
+      onSubmit,
     }))
   })
 }
@@ -122,5 +122,27 @@ describe('the service picker', () => {
       .some((node) => (node.textContent ?? '').includes(t('subscriptions.form.template')))).toBe(false)
     expect(byPlaceholder(t('subscriptions.form.name_placeholder'))?.value).toBe('Existing')
     expect(boxFor(t('subscriptions.form.amount'))?.value).toBe('30')
+  })
+
+  it('warns about a trial ending before the start date but still allows saving', async () => {
+    const onSubmit = vi.fn(async () => true)
+    const detail = {
+      item: {
+        id: 'sub-2', name: 'Netflix', customType: 'streaming', category: '娱乐', amount: 88, currency: 'USD',
+        startDate: '2026-12-13T00:00:00.000Z', expiryDate: '2027-01-13T00:00:00.000Z', periodValue: 1, periodUnit: 'month',
+        subscriptionMode: 'cycle', useLunar: false, isActive: true, autoRenew: true, notes: '',
+        trialEndsAt: '2026-11-13T00:00:00.000Z', paymentMethod: '', managementUrl: '', pausedUntil: null,
+        fixedTerm: false, introPrice: null, daysRemaining: 22, paymentCount: 4, paidByCurrency: [], createdAt: '', updatedAt: '',
+      },
+      payments: [],
+      rules: [],
+    } as unknown as SubscriptionDetail
+    await mount(detail, onSubmit)
+    expect(document.body.textContent ?? '').toContain(t('subscriptions.form.trial_before_start'))
+    const form = document.querySelector('form')!
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(onSubmit).toHaveBeenCalledTimes(1)
   })
 })

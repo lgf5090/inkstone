@@ -10267,6 +10267,7 @@ console.log(\`Hello, \${name}!\`)
     "subscriptions.form.section_cycle": "周期与到期",
     "subscriptions.form.type": "类型",
     "subscriptions.form.trial_ends": "试用截止",
+    "subscriptions.form.trial_before_start": "试用截止日期早于开始日期，请确认是否为历史数据；仍可保存。",
     "subscriptions.form.trial_ends_hint": "免费期变成扣款的那一天。不是试用就留空。",
     "subscriptions.form.payment_method": "支付方式",
     "subscriptions.form.management_url": "管理链接",
