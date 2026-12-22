@@ -5,6 +5,11 @@ import { newId } from '../lib/id'
 import { foldName, parseFolderMeta, type CloudDriveFileRow } from './lib'
 export const MAX_DESCENDANTS = 5000
 
+export function parentPathOfEntry(path: string): string {
+  const index = path.lastIndexOf('/')
+  return index <= 0 ? '/' : path.slice(0, index)
+}
+
 export const LIST_TOTAL_CAP = 10_000
 
 export const CHUNK = 90

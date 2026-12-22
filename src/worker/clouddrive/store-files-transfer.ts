@@ -17,10 +17,7 @@ export interface TransferResult {
   sourceRetained?: boolean
 }
 
-export function parentPathOfEntry(path: string): string {
-  const index = path.lastIndexOf('/')
-  return index <= 0 ? '/' : path.slice(0, index)
-}
+export { parentPathOfEntry } from './store-files-support'
 
 export async function resolveConflict(
   db: D1Database,
