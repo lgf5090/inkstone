@@ -28,6 +28,7 @@ import {
   isVerifierTierCost,
 } from '@shared/tools/password/types'
 import { ReauthDialog } from './ReauthDialog'
+import { RestoreConfirmModal, VerifierWarningModal } from './BackupConfirmModals'
 
 export interface BackupSettingsModalProps {
   open?: boolean
@@ -685,53 +686,12 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
       </Modal>
 
       {/* Restore Confirmation Modal */}
-      <Modal
-        open={Boolean(restoreTarget)}
-        onClose={() => setRestoreTarget(null)}
-        title={t('tools.password.backup.confirm_restore_title')}
-        width={420}
-        dismissible={!isRestoring}
-      >
-        <div className="flex flex-col gap-4 text-[var(--text-primary)]">
-          <div className="flex items-start gap-3">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--warning-soft)] text-[var(--warning)]">
-              <AlertTriangle size={18} />
-            </div>
-            <div>
-              <p className="text-[length:var(--text-13)] leading-relaxed text-[var(--text-secondary)]">
-                {t('tools.password.backup.restore_confirm')}
-              </p>
-              {restoreTarget && (
-                <p className="mt-2 text-[length:var(--text-11)] text-[var(--text-tertiary)] font-mono">
-                  {t('tools.password.backup.restore_target_version', {
-                    filename: restoreTarget.filename,
-                    date: new Date(restoreTarget.createdAt).toLocaleString(),
-                  })}
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setRestoreTarget(null)}
-              disabled={isRestoring}
-            >
-              {t('common.cancel')}
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              onClick={handleExecuteRestore}
-              loading={isRestoring}
-            >
-              {t('tools.password.backup.restore')}
-            </Button>
-          </div>
-        </div>
-      </Modal>
+      <RestoreConfirmModal
+        target={restoreTarget}
+        restoring={isRestoring}
+        onCancel={() => setRestoreTarget(null)}
+        onConfirm={handleExecuteRestore}
+      />
 
       <ReauthDialog
         open={Boolean(authorizing)}
@@ -749,58 +709,17 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
         }
       />
 
-      {/* A tier this deployment has never measured, or one measured above the Free plan's CPU
-          budget, is confirmed in its own dialog rather than silently accepted. */}
-      <Modal
-        open={Boolean(verifierWarning)}
-        onClose={() => setVerifierWarning(null)}
-        title={t('tools.password.settings.warn_title')}
-        width={420}
-      >
-        <div className="flex flex-col gap-4 text-[var(--text-primary)]">
-          <div className="flex items-start gap-3">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--warning-soft)] text-[var(--warning)]">
-              <AlertTriangle size={18} />
-            </div>
-            <div>
-              <p className="text-[length:var(--text-13)] leading-relaxed text-[var(--text-secondary)]">
-                {t('tools.password.settings.warn_desc', {
-                  limit: String(FREE_PLAN_CPU_MS),
-                })}
-              </p>
-              {verifierWarning && (
-                <p className="mt-2 text-[length:var(--text-11)] font-mono text-[var(--text-tertiary)]">
-                  {t('tools.password.settings.effective', {
-                    target: String(verifierWarning.cost),
-                    stored: String(settings?.verifierStoredCost ?? VERIFIER_TIERS.standard),
-                  })}
-                </p>
-              )}
-            </div>
-          </div>
+      <VerifierWarningModal
+        warning={verifierWarning}
+        storedCost={settings?.verifierStoredCost ?? VERIFIER_TIERS.standard}
+        onCancel={() => setVerifierWarning(null)}
+        onConfirm={(cost) => {
+          setVerifierError(null)
+          setVerifierPassword('')
+          setVerifierPrompt({ cost })
+        }}
+      />
 
-          <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-2">
-            <Button type="button" variant="ghost" onClick={() => setVerifierWarning(null)}>
-              {t('common.cancel')}
-            </Button>
-            <Button
-              data-testid="password-verifier-warn-confirm"
-              type="button"
-              variant="danger"
-              onClick={() => {
-                const cost = verifierWarning?.cost
-                setVerifierWarning(null)
-                if (!cost) return
-                setVerifierError(null)
-                setVerifierPassword('')
-                setVerifierPrompt({ cost })
-              }}
-            >
-              {t('tools.password.settings.warn_confirm')}
-            </Button>
-          </div>
-        </div>
-      </Modal>
 
       {/* The verifier switch needs the password itself, not a confirmation token: the server rehashes
           from the password it has just verified, so the stored digest can never describe another one. */}
@@ -876,3 +795,4 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
     </>
   )
 }
+
