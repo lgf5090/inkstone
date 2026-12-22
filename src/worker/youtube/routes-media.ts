@@ -18,6 +18,8 @@ import {
   avatarSource,
   channelIconKey,
   channelIconSource,
+  previewImageKey,
+  previewImageSource,
   serveYouTubeImage,
   thumbnailKey,
   thumbnailSource,
@@ -54,6 +56,12 @@ youtubeMediaRoutes.get('/avatar', async (c) => {
   await guardMedia(c)
   const source = avatarSource(c.req.query('url'))
   return await serveYouTubeImage(c.env, await avatarCacheKey(source), source)
+})
+
+youtubeMediaRoutes.get('/image', async (c) => {
+  await guardMedia(c)
+  const source = previewImageSource(c.req.query('url'))
+  return await serveYouTubeImage(c.env, await previewImageKey(source), source)
 })
 
 youtubeMediaRoutes.get('/channel/:id', async (c) => {

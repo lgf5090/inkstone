@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CheckSquare, ChevronLeft, ChevronRight, Tags, Trash2 } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
-import type { YouTubeAddress, YouTubeVideo } from '@shared/youtube/model'
-import { rangeCutoff } from '@shared/youtube/model'
+import type { YouTubeAddress, YouTubeTag, YouTubeTagNode, YouTubeVideo } from '@shared/youtube/model'
+import { buildTagTree, rangeCutoff } from '@shared/youtube/model'
 import { t } from '../../../lib/i18n'
 import { Button } from '../../../components/primitives'
 import { Empty, LoadingBlock, Skeleton } from '../../../components/feedback'
@@ -346,13 +346,16 @@ export function VideoList({
     }
   }
 
+  const orderedTags = useMemo(() => flattenTags(buildTagTree(library.tags)), [library.tags])
+
   const tagItems: MenuItem[] = [
-    ...library.tags.map((tag): MenuItem => {
+    ...orderedTags.map(({ tag, depth }): MenuItem => {
       const contained = selectedRows.filter((row) => row.tagIds.includes(tag.id)).length
       const all = contained > 0 && contained === selectedRows.length
       return {
         id: tag.id,
         label: tag.name,
+        indent: depth,
         checked: all,
         mixed: contained > 0 && !all,
         onSelect: () => { void assignTag(tag.id) },
@@ -553,6 +556,13 @@ async function runPool<T>(items: readonly T[], concurrency: number, worker: (ite
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, run))
+}
+
+function flattenTags(nodes: YouTubeTagNode[], depth = 0): { tag: YouTubeTag; depth: number }[] {
+  return nodes.flatMap((node) => [
+    { tag: node, depth },
+    ...flattenTags(node.children, depth + 1),
+  ])
 }
 
 function RowsSkeleton() {

@@ -14,7 +14,7 @@ vi.mock('../../../components/overlay', () => ({
   confirm: overlay.confirm,
   Menu: ({ open, items, onClose }: {
     open: boolean
-    items: Array<{ id: string; label: string; checked?: boolean; mixed?: boolean; disabled?: boolean; onSelect?: () => void }>
+    items: Array<{ id: string; label: string; indent?: number; checked?: boolean; mixed?: boolean; disabled?: boolean; onSelect?: () => void }>
     onClose: () => void
   }) => open
     ? <div role="menu">
@@ -25,6 +25,7 @@ vi.mock('../../../components/overlay', () => ({
           role="menuitemcheckbox"
           aria-checked={item.mixed ? 'mixed' : Boolean(item.checked)}
           disabled={item.disabled}
+          style={item.indent ? { paddingLeft: `${8 + item.indent * 12}px` } : undefined}
           onClick={() => { item.onSelect?.(); onClose() }}
         >
           {item.label}
@@ -484,5 +485,27 @@ describe('VideoList request keys', () => {
     expect(saveVideo).toHaveBeenCalledTimes(2)
     expect(saveVideo.mock.calls.map((call) => (call[1] as { tagIds: string[] }).tagIds)).toEqual([[], []])
     expect(useUi.getState().toasts.at(-1)?.title).toBe(t('youtube.batch.cleared', { count: 2 }))
+  })
+
+  it('shows batch tag choices in tree order with indentation for nested tags', async () => {
+    const videos = [saved(video('vid00000001', 'Video 1', 10, '2026-11-01T00:00:00Z'))]
+    const parent = tag('parent', 'Parent Tag')
+    const child = { ...tag('child', 'Child Tag'), parentId: 'parent', sortOrder: 1 }
+    useYoutubeStore.setState({
+      library: { tags: [child, parent], videos, channels: [], playlists: [], truncated: false },
+      libraryStatus: 'ready',
+      libraryError: null,
+    })
+    rendered = renderElement(list(address({ view: { kind: 'library', filter: 'all' } })))
+    await settle()
+    act(() => { buttonByText(rendered!.container, t('youtube.batch.select_action')).click() })
+    for (const checkbox of rendered.container.querySelectorAll('[role="checkbox"]')) {
+      act(() => { checkbox.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    }
+    await openTagMenu(rendered.container)
+    const items = menuItems(rendered!.container)
+    expect(items.map((item) => item.textContent)).toEqual(['Parent Tag', 'Child Tag', t('youtube.batch.clear_tags')])
+    expect(items[0]?.style.paddingLeft).not.toBe('20px')
+    expect(items[1]?.style.paddingLeft).toBe('20px')
   })
 })

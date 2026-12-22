@@ -10,6 +10,7 @@ export interface MenuSubmenuContext {
 export interface MenuItem {
     id: string;
     label: string;
+    indent?: number;
     icon?: ReactNode;
     combo?: string;
     tone?: 'default' | 'danger';

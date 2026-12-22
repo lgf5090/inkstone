@@ -7,7 +7,7 @@ import { Modal } from '../../../components/overlay'
 import { ApiError } from '../../../lib/api'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import { fetchChannel } from '../api'
+import { fetchChannel, youtubeImageUrl } from '../api'
 import { messageOf } from '../errors'
 import { useYoutubeStore } from '../store'
 
@@ -170,7 +170,7 @@ export function AddChannelDialog({
           <div className="flex items-center gap-[var(--sp-3)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-[var(--sp-3)]">
             {channel.thumbnailUrl && !previewFailed ? (
               <img
-                src={proxiedPreviewUrl(channel.thumbnailUrl)}
+                src={youtubeImageUrl(channel.thumbnailUrl)}
                 alt=""
                 loading="lazy"
                 referrerPolicy="no-referrer"
@@ -223,8 +223,4 @@ function queryError(cause: unknown): string {
     return cause.serverMessage || cause.message
   }
   return messageOf(cause)
-}
-
-function proxiedPreviewUrl(value: string): string {
-  return `/api/cloudflare/store/image?url=${encodeURIComponent(value)}`
 }

@@ -7,7 +7,7 @@ import { Modal } from '../../../components/overlay'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import { fetchChannel, fetchChannelPlaylists, fetchPlaylist } from '../api'
+import { fetchChannel, fetchChannelPlaylists, fetchPlaylist, youtubeImageUrl } from '../api'
 import { messageOf } from '../errors'
 import { useYoutubeStore } from '../store'
 
@@ -190,7 +190,7 @@ export function AddPlaylistDialog({
                   <div className="flex h-[54px] w-[96px] shrink-0 items-center justify-center overflow-hidden rounded-[var(--r-sm)] bg-[var(--bg-hover)]">
                     {playlist.thumbnailUrl && !failedThumbnails.has(playlist.id) ? (
                       <img
-                        src={proxiedPreviewUrl(playlist.thumbnailUrl)}
+                        src={youtubeImageUrl(playlist.thumbnailUrl)}
                         alt=""
                         loading="lazy"
                         referrerPolicy="no-referrer"
@@ -294,8 +294,4 @@ function barePlaylist(id: string): YouTubePlaylist {
     itemCount: 0,
     publishedAt: '',
   }
-}
-
-function proxiedPreviewUrl(value: string): string {
-  return `/api/cloudflare/store/image?url=${encodeURIComponent(value)}`
 }

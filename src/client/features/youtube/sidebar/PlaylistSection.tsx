@@ -9,8 +9,9 @@ import { confirm, Menu, Tooltip, useContextMenu, type MenuItem } from '../../../
 import { Button, IconButton } from '../../../components/primitives'
 import { useUi } from '../../../store/ui'
 import { useYoutubeStore } from '../store'
-import { SidebarLink } from './SidebarLink'
+import { youtubeImageUrl } from '../api'
 import { LibraryTagSubmenu, libraryTagMenuItems } from './LibraryTagSubmenu'
+import { SidebarLink } from './SidebarLink'
 
 export function PlaylistSection({
   playlists,
@@ -328,7 +329,7 @@ function PlaylistThumb({ playlist }: { playlist: SavedYouTubePlaylist }) {
   if (failed || !playlist.data.thumbnailUrl) return <ListVideo size={14} />
   return (
     <img
-      src={proxiedPlaylistThumbnailUrl(playlist.data.thumbnailUrl)}
+      src={youtubeImageUrl(playlist.data.thumbnailUrl)}
       alt=""
       loading="lazy"
       referrerPolicy="no-referrer"
@@ -336,10 +337,6 @@ function PlaylistThumb({ playlist }: { playlist: SavedYouTubePlaylist }) {
       className="h-4 w-4 shrink-0 rounded-[var(--r-xs)] object-cover"
     />
   )
-}
-
-function proxiedPlaylistThumbnailUrl(value: string): string {
-  return `/api/cloudflare/store/image?url=${encodeURIComponent(value)}`
 }
 
 function reportFailure(error: unknown): void {

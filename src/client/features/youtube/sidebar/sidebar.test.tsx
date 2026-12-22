@@ -205,7 +205,7 @@ describe('YoutubeSidebar', () => {
 
     expect(channelImage?.getAttribute('src')).toBe('/api/youtube/media/channel/channel')
     expect(playlistImage?.getAttribute('src')).toBe(
-      `/api/cloudflare/store/image?url=${encodeURIComponent(playlistThumbnail)}`,
+      `/api/youtube/media/image?url=${encodeURIComponent(playlistThumbnail)}`,
     )
 
     rendered.unmount()

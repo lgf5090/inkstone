@@ -241,6 +241,33 @@ describe('youtube comment avatar media', () => {
   })
 })
 
+describe('youtube preview image media', () => {
+  it('proxies allowlisted YouTube CDN images and caches them', async () => {
+    const bucket = testR2Bucket()
+    const source = 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+    stubFetch((url) => {
+      expect(url.href).toBe(source)
+      return imageResponse()
+    })
+    const env = envWith({ FILES: bucket })
+    const path = `/image?url=${encodeURIComponent(source)}`
+
+    expect((await get(path, env)).status).toBe(200)
+    expect(calls).toHaveLength(1)
+    expect(Array.from(bucket.objects.keys())[0]).toMatch(/^YouTube\/images\/previews\/[0-9a-f]{64}\.jpg$/)
+    expect((await get(path, env)).status).toBe(200)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('rejects non-YouTube preview hosts and malformed addresses', async () => {
+    stubFetch(() => imageResponse())
+    expect((await get(`/image?url=${encodeURIComponent('https://example.com/image.jpg')}`, envWith())).status).toBe(400)
+    expect((await get('/image?url=http%3A%2F%2Fi.ytimg.com%2Fviolence.jpg', envWith())).status).toBe(400)
+    expect((await get('/image', envWith())).status).toBe(400)
+    expect(calls).toHaveLength(0)
+  })
+})
+
 describe('youtube channel icon media', () => {
   it('reads the saved icon address and caches it under the channel key', async () => {
     const bucket = testR2Bucket()

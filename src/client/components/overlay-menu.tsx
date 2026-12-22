@@ -404,6 +404,7 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
                 : index === cursor
                     ? 'text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)]', item.disabled ? 'pointer-events-none opacity-40' : undefined);
+          const indentStyle = item.indent ? { paddingLeft: `${8 + item.indent * 12}px` } : undefined;
           const content = (<>
             {item.icon && (<span className="flex size-4 shrink-0 items-center justify-center opacity-85">
                 {item.icon}
@@ -421,9 +422,9 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
                 }
                 item.onSelect?.();
                 onClose();
-            }} className={rowClass}>
+            }} className={rowClass} style={indentStyle}>
             {content}
-          </a>) : (<button type="button" role={item.checked === undefined && item.mixed === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.mixed ? 'mixed' : item.checked} aria-haspopup={item.submenu ? 'menu' : undefined} aria-expanded={item.submenu ? submenu?.id === item.id : undefined} tabIndex={index === cursor ? 0 : -1} data-menu-index={index} disabled={item.disabled} onMouseEnter={enter} onClick={activate} className={rowClass}>
+          </a>) : (<button type="button" role={item.checked === undefined && item.mixed === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.mixed ? 'mixed' : item.checked} aria-haspopup={item.submenu ? 'menu' : undefined} aria-expanded={item.submenu ? submenu?.id === item.id : undefined} tabIndex={index === cursor ? 0 : -1} data-menu-index={index} disabled={item.disabled} onMouseEnter={enter} onClick={activate} className={rowClass} style={indentStyle}>
             {content}
           </button>);
           return (<div key={item.id}>
@@ -477,7 +478,7 @@ export function MenuSubmenuList({ label, items, width = 178, zIndex = Z_INDEX.su
       {items.map((item) => (<div key={item.id}>
           {item.separatorBefore && <div role="separator" className="my-1 h-px bg-[var(--border-subtle)]"/>}
           {(() => {
-            const row = (<button type="button" data-submenu-row disabled={item.disabled} onClick={item.onSelect} className={cn('flex h-10 w-full items-center gap-2.5 rounded-[var(--r-sm)] px-2 text-left text-[length:var(--text-12-5)] transition-colors duration-[80ms] md:h-[30px]', !item.reason && 'disabled:pointer-events-none', 'disabled:opacity-40', item.tone === 'danger'
+            const row = (<button type="button" data-submenu-row disabled={item.disabled} onClick={item.onSelect} style={item.indent ? { paddingLeft: `${8 + item.indent * 12}px` } : undefined} className={cn('flex h-10 w-full items-center gap-2.5 rounded-[var(--r-sm)] px-2 text-left text-[length:var(--text-12-5)] transition-colors duration-[80ms] md:h-[30px]', !item.reason && 'disabled:pointer-events-none', 'disabled:opacity-40', item.tone === 'danger'
                   ? 'text-[var(--danger)]'
                   : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]')}>
               {item.icon && (<span className="flex size-4 shrink-0 items-center justify-center opacity-85">
@@ -704,7 +705,7 @@ export function SubmenuRow({ item, openRow, setOpenRow, closeMenu, listRef }: {
         }
         item.onSelect?.();
         closeMenu();
-      }} className={cn('flex h-[30px] w-full items-center gap-2.5 rounded-[var(--r-sm)] px-2 text-left text-[length:var(--text-12-5)] transition-colors duration-[80ms] disabled:pointer-events-none disabled:opacity-40', 'hover:bg-[var(--bg-hover)]', item.tone === 'danger' ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]')}>
+      }} style={item.indent ? { paddingLeft: `${8 + item.indent * 12}px` } : undefined} className={cn('flex h-[30px] w-full items-center gap-2.5 rounded-[var(--r-sm)] px-2 text-left text-[length:var(--text-12-5)] transition-colors duration-[80ms] disabled:pointer-events-none disabled:opacity-40', 'hover:bg-[var(--bg-hover)]', item.tone === 'danger' ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]')}>
         {item.icon && <span className="flex size-4 shrink-0 items-center justify-center opacity-85">{item.icon}</span>}
         <span className="min-w-0 flex-1 truncate">{item.label}</span>
         {item.checked && <Check size={13} className="shrink-0 text-[var(--accent)]"/>}

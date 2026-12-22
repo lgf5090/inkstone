@@ -10,7 +10,7 @@ import { IconButton } from '../../../components/primitives'
 import { Checkbox } from '../../../components/form'
 import { Menu, useContextMenu, type MenuItem } from '../../../components/overlay'
 import { TagAssignBar } from '../tags/TagAssignBar'
-import { thumbnailUrl } from '../api'
+import { thumbnailUrl, youtubeImageUrl } from '../api'
 import { useYoutubeStore } from '../store'
 
 export function VideoRow({
@@ -44,14 +44,17 @@ export function VideoRow({
   const sources = useMemo(
     () => [
       thumbnailUrl(video.id),
-      proxiedImageUrl(video.thumbnailUrl),
-      proxiedImageUrl(video.thumbnailHighUrl),
+      youtubeImageUrl(video.thumbnailUrl),
+      youtubeImageUrl(video.thumbnailHighUrl),
     ].filter((src): src is string => Boolean(src)),
     [video.id, video.thumbnailUrl, video.thumbnailHighUrl],
   )
-  const imageSrc = sources[sourceIndex]
+  const imageSrc = sourceIndex >= 0 ? sources[sourceIndex] : undefined
   const advanceImageSource = () => {
-    if (sourceIndex >= sources.length - 1) return
+    if (sourceIndex >= sources.length - 1) {
+      setSourceIndex(-1)
+      return
+    }
     if (sourceIndex === 0) {
       console.warn('[youtube] same-origin thumbnail failed; using the proxied remote fallback', video.id)
     }
@@ -88,8 +91,8 @@ export function VideoRow({
     void saveVideo(video, { tagIds }).catch(fail)
   }
 
+  const link = `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}`
   const copy = async () => {
-    const link = `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}`
     if (!(await copyText(link))) {
       fail(new Error(t('youtube.error.clipboard_unavailable')))
       return
@@ -99,7 +102,6 @@ export function VideoRow({
     copyTimer.current = window.setTimeout(() => setCopied(false), 1500)
   }
 
-  const link = `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}`
   const items: MenuItem[] = [
     {
       id: 'pin',
@@ -248,6 +250,13 @@ export function VideoRow({
                 />
               )}
               <IconButton
+                label={t('youtube.detail.open')}
+                size="sm"
+                onClick={() => window.open(link, '_blank', 'noopener')}
+              >
+                <ExternalLink size={13} />
+              </IconButton>
+              <IconButton
                 label={saved?.pinned ? t('youtube.video.unpin') : t('youtube.video.pin')}
                 size="sm"
                 active={Boolean(saved?.pinned)}
@@ -283,8 +292,4 @@ export function VideoRow({
       {!readOnly && menu.point && <Menu anchor={menu.point} open onClose={menu.close} items={items} />}
     </li>
   )
-}
-
-function proxiedImageUrl(value: string): string {
-  return value ? `/api/cloudflare/store/image?url=${encodeURIComponent(value)}` : ''
 }
