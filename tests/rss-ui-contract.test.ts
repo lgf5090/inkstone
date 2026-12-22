@@ -93,4 +93,10 @@ describe('RSS responsive layout contract', () => {
     expect(rule(".rss-tap-target [role='radio'][aria-checked='false']")).toContain('font-weight: 400')
     expect(listParts).toContain('ring-1 ring-inset ring-[var(--accent)]')
   })
-})
+
+  it('reads the truncation threshold from the shared RSS limit', () => {
+    expect(reader).not.toContain('99_000')
+    expect(reader).toContain('entry.content.length >= RSS_LIMITS.contentChars')
+  })
+
+  })

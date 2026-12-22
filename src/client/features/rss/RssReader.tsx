@@ -51,6 +51,7 @@ import { TooltipIconButton } from '../../components/tooltip-icon-button'
 import { Drawer, Tooltip } from '../../components/overlay'
 import { Field, Input, Segmented, Select, Slider } from '../../components/form'
 import { fullTime, shortSince } from '../../lib/time'
+import { RSS_LIMITS } from '@shared/rss/model'
 import { RSS_COLUMN_WIDTHS, RSS_FONT_SIZE_RANGE, RSS_LINE_HEIGHT_RANGE } from '@shared/constants'
 import { readingMinutes, wordCount } from './sanitize'
 import { channelEntries, channelKey, findFeed, isEntryRead, remoteContentKey, stepIndex } from '@shared/rss/reading'
@@ -525,7 +526,7 @@ export function RssReader({ onBack, focus, onToggleFocus, forceBack }: { onBack?
                   {t('rss.show_images')}
                 </button>
               )}
-              {entry.content.length >= 99_000 && (
+              {entry.content.length >= RSS_LIMITS.contentChars && (
                 <p className="mt-6 text-[0.72em] text-[var(--text-quaternary)]">{t('rss.article_truncated')}</p>
               )}
             </>
