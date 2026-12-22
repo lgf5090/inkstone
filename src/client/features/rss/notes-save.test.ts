@@ -25,8 +25,11 @@ function rememberSavedNote(entryId: string, kind: string, noteId: string): void 
   library.savedNotes[`${entryId}|${kind}`] = noteId
 }
 
-vi.mock('../../store/notes', () => ({
+vi.mock('../../store/notes-selectors', () => ({
   findNoteByTitle: () => dailyExists ? { id: 'daily', title: 'Today', folderId: null, deletedAt: null } : null,
+}))
+
+vi.mock('../../store/notes', () => ({
   useNotes: {
     getState: () => ({
       notes,

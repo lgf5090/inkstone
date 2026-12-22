@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 const css = fs.readFileSync(path.join('src', 'client', 'styles', 'rss.css'), 'utf8')
 const reader = fs.readFileSync(path.join('src', 'client', 'features', 'rss', 'RssReader.tsx'), 'utf8')
 const rail = fs.readFileSync(path.join('src', 'client', 'features', 'rss', 'RssChannelRail.tsx'), 'utf8')
-const overlay = fs.readFileSync(path.join('src', 'client', 'components', 'overlay.tsx'), 'utf8')
+const overlay = fs.readFileSync(path.join('src', 'client', 'components', 'overlay-tooltip.tsx'), 'utf8')
 const listParts = fs.readFileSync(path.join('src', 'client', 'features', 'rss', 'RssListParts.tsx'), 'utf8')
 const sourceHealth = fs.readFileSync(path.join('src', 'client', 'features', 'rss', 'SourceHealth.tsx'), 'utf8')
 const app = fs.readFileSync(path.join('src', 'client', 'features', 'rss', 'RssApp.tsx'), 'utf8')
