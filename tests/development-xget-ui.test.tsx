@@ -11,6 +11,7 @@ import { HelpView } from '../src/client/features/development/xget/components/Hel
 import { StatsView } from '../src/client/features/development/xget/components/StatsView'
 import type { XgetHistoryItem } from '../src/client/features/development/xget/lib/history'
 import { xgetTooltipOptions } from '../src/client/features/development/xget/lib/chart-options'
+import type { ChartColors } from '../src/client/components/chart-canvas'
 
 const apiMocks = vi.hoisted(() => ({
   getSettings: vi.fn(),
@@ -507,7 +508,7 @@ describe('the Xget stats view', () => {
   })
 
   it('uses a readable tooltip background and index interaction', () => {
-    const colors = {
+    const colors: ChartColors = {
       palette: ['#111111'],
       identities: ['#222222'],
       text: '#333333',
