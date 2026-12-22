@@ -4,13 +4,14 @@ import type { ProjectRole } from '@shared/project/model'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { JSON_BODY_LIMITS, readStreamTextWithinLimit } from '../lib/request'
-import { projectUserId, requireBoard, requireCard, requireComment, requireContent, requireView } from './auth'
+import { projectUserId, requireBoard } from './auth'
 import type { ProjectActivityChange } from '@shared/project/model'
-import { createProjectAuditChanges, diffProjectAuditSnapshot, type ProjectAuditEntity, type ProjectAuditSnapshot } from './audit'
+import { createProjectAuditChanges, diffProjectAuditSnapshot, type ProjectAuditEntity } from './audit'
 import { type ProjectWriteReceipt } from './idempotency'
-import { createProjectCardVersion } from './versions'
+import { prepareProjectCardVersions, saveProjectCardVersions, type ProjectCardVersionDraft } from './versions'
 import { readBoardProperties } from './boards'
 import { ProjectStore } from './store'
+import { readProjectAuditSnapshots, type ProjectAuditTarget } from './audit-snapshots'
 export const TOKEN_SESSION_ONLY_PATH = /(?:\/tokens(?:\/|$)|\/webhooks(?:\/|$)|\/integrations(?:\/|$)|\/members(?:\/|$)|\/share$|\/save-as-template$|\/automations(?:\/|$)|\/import(?:-account)?$)/
 
 export const TOKEN_ACCOUNT_EXPORT_PATH = /^\/api\/project\/export$/
@@ -68,27 +69,6 @@ export async function projectWriteBoardId(c: Context<AppBindings>): Promise<stri
 
 export function isAuditRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-}
-
-export async function readProjectAuditSnapshot(c: Context<AppBindings>, entity: ProjectAuditEntity, id: string): Promise<ProjectAuditSnapshot> {
-  if (entity === 'board') {
-    const { board } = await requireBoard(c, id, 'viewer', { allowDeleted: true })
-    return { entity, id, value: board as unknown as Record<string, unknown> }
-  }
-  if (entity === 'card') {
-    const { card } = await requireCard(c, id, 'viewer', { allowDeleted: true })
-    return { entity, id, value: card as unknown as Record<string, unknown> }
-  }
-  if (entity === 'comment') {
-    const { comment } = await requireComment(c, id, 'viewer')
-    return { entity, id, value: comment as unknown as Record<string, unknown> }
-  }
-  if (entity === 'content') {
-    const { content } = await requireContent(c, id, 'viewer', { allowDeleted: true })
-    return { entity, id, value: content as unknown as Record<string, unknown> }
-  }
-  const { view } = await requireView(c, id, 'viewer', { allowDeleted: true })
-  return { entity, id, value: view as unknown as Record<string, unknown> }
 }
 
 export function projectAuditTargets(path: string, method: string, input: unknown): Array<{ entity: ProjectAuditEntity, id: string }> {
@@ -174,23 +154,58 @@ export async function projectVersionCardIds(c: Context<AppBindings>, input: unkn
   return [...ids]
 }
 
-export async function snapshotProjectRequestVersions(c: Context<AppBindings>, input: unknown): Promise<void> {
-  for (const cardId of await projectVersionCardIds(c, input)) {
-    await createProjectCardVersion(c.env.DB, cardId, projectUserId(c), Date.now()).catch((error: unknown) => {
-      console.warn('[inkstone] project card version snapshot failed:', error instanceof Error ? error.message : error)
-    })
+export interface PreparedProjectVersions {
+  drafts: ProjectCardVersionDraft[]
+  actorId: string
+}
+
+export async function prepareProjectRequestVersions(c: Context<AppBindings>, input: unknown): Promise<PreparedProjectVersions> {
+  const actorId = projectUserId(c)
+  try {
+    const ids = await projectVersionCardIds(c, input)
+    if (!ids.length) return { drafts: [], actorId }
+    return { drafts: await prepareProjectCardVersions(c.env.DB, ids), actorId }
+  } catch (error) {
+    console.warn('[inkstone] project card version snapshot failed:', error instanceof Error ? error.message : error)
+    return { drafts: [], actorId }
   }
+}
+
+export async function commitProjectRequestVersions(c: Context<AppBindings>, prepared: PreparedProjectVersions): Promise<void> {
+  if (!prepared.drafts.length) return
+  try {
+    await saveProjectCardVersions(c.env.DB, prepared.drafts, prepared.actorId, Date.now())
+  } catch (error) {
+    console.warn('[inkstone] project card version snapshot failed:', error instanceof Error ? error.message : error)
+  }
+}
+
+export async function snapshotProjectRequestVersions(c: Context<AppBindings>, input: unknown): Promise<void> {
+  await commitProjectRequestVersions(c, await prepareProjectRequestVersions(c, input))
 }
 
 export async function collectProjectAuditChanges(c: Context<AppBindings>, payload: Record<string, unknown> | null): Promise<ProjectActivityChange[]> {
   const before = c.get('projectAuditBefore') ?? []
   const input = c.get('projectAuditInput')
   const method = c.req.path.endsWith('/batch-delete') ? 'DELETE' : c.req.method.toUpperCase()
+  const afterValues = new Map<string, Record<string, unknown>>()
+  const missing: ProjectAuditTarget[] = []
+  for (const snapshot of before) {
+    const key = `${snapshot.entity}:${snapshot.id}`
+    const responseValue = payload?.[snapshot.entity]
+    if (isAuditRecord(responseValue) && responseValue.id === snapshot.id) afterValues.set(key, responseValue)
+    else if (method !== 'DELETE') missing.push({ entity: snapshot.entity, id: snapshot.id })
+  }
+  if (missing.length) {
+    for (const snapshot of await readProjectAuditSnapshots(c, missing)) {
+      if (snapshot.value) afterValues.set(`${snapshot.entity}:${snapshot.id}`, snapshot.value)
+    }
+  }
   const changes: ProjectActivityChange[] = []
   for (const snapshot of before) {
-    const responseValue = payload?.[snapshot.entity]
-    let next = isAuditRecord(responseValue) && responseValue.id === snapshot.id ? responseValue : null
-    if (!next && method !== 'DELETE') next = (await readProjectAuditSnapshot(c, snapshot.entity, snapshot.id)).value
+    const key = `${snapshot.entity}:${snapshot.id}`
+    const next = afterValues.get(key) ?? null
+    if (!next && method !== 'DELETE') continue
     const patch = c.req.path.includes('/versions/') && c.req.path.endsWith('/restore') ? next : projectAuditPatch(input, snapshot.entity, snapshot.id)
     changes.push(...diffProjectAuditSnapshot(snapshot, patch, next, method))
   }

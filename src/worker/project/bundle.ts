@@ -22,6 +22,7 @@ import { getProjectBoardRow, readBoardProperties, readProjectPropertyRevision } 
 import { listProjectMembers, listProjectPeople } from './members'
 import { projectCardForRole, projectPropertiesForRole, projectRoleForBoard } from './visibility'
 import { redactHiddenRelations } from './relations'
+import { projectIdChunks, projectPlaceholders } from './d1'
 
 export interface CardRow {
   id: string
@@ -158,11 +159,45 @@ export interface ProjectCardPageOptions {
   cursor?: string
   limit?: number
   cardId?: string
+  cardIds?: readonly string[]
 }
 
 interface ProjectBundleContext {
   computed: Map<string, ProjectCard>
   loading: Set<string>
+  depth: number
+  truncated: boolean
+  roles: Map<string, ProjectRole | null>
+  visibility: Map<string, boolean>
+}
+
+function createBundleContext(): ProjectBundleContext {
+  return {
+    computed: new Map(),
+    loading: new Set(),
+    depth: 0,
+    truncated: false,
+    roles: new Map(),
+    visibility: new Map(),
+  }
+}
+
+async function readRelationEdgesByCards(
+  db: D1Database,
+  boardId: string,
+  cardIds: readonly string[],
+): Promise<Array<{ from_card_id: string, property_id: string, to_card_id: string }>> {
+  const rows: Array<{ from_card_id: string, property_id: string, to_card_id: string }> = []
+  for (const chunk of projectIdChunks(cardIds)) {
+    const marks = projectPlaceholders(chunk.length, 2)
+    const { results } = await db.prepare(
+      `SELECT r.from_card_id, r.property_id, r.to_card_id FROM project_card_relations r
+       JOIN project_cards c ON c.id = r.to_card_id AND c.delete_at = 0
+       WHERE r.board_id = ?1 AND r.from_card_id IN (${marks})`,
+    ).bind(boardId, ...chunk).all<{ from_card_id: string, property_id: string, to_card_id: string }>()
+    rows.push(...results)
+  }
+  return rows
 }
 
 interface ProjectCardCursor {
@@ -192,31 +227,51 @@ export async function readProjectBoardBundle(
   role: ProjectRole,
   viewerId?: string,
   options: ProjectCardPageOptions = {},
-  context: ProjectBundleContext = { computed: new Map(), loading: new Set() },
+  context: ProjectBundleContext = createBundleContext(),
 ): Promise<ProjectBoardBundle> {
   const cursor = await projectBoardCursor(db, board)
   const cardCursor = decodeCardCursor(options.cursor)
-  if (options.cardId && !isProjectId(options.cardId)) throw ApiError.badRequest('invalid card id')
-  const limit = options.cardId ? 1 : Math.min(PROJECT_LIMITS.cardsPerBoard, Math.max(1, Math.floor(options.limit ?? PROJECT_LIMITS.cardsPerBoard)))
-  const pageClause = options.cardId
-    ? 'AND id = ?2'
+  const cardIdFilter = options.cardIds !== undefined ? [...new Set(options.cardIds)] : options.cardId ? [options.cardId] : undefined
+  for (const id of cardIdFilter ?? []) if (!isProjectId(id)) throw ApiError.badRequest('invalid card id')
+  const limit = cardIdFilter
+    ? Math.min(cardIdFilter.length, PROJECT_LIMITS.cardsPerBoard)
+    : Math.min(PROJECT_LIMITS.cardsPerBoard, Math.max(1, Math.floor(options.limit ?? PROJECT_LIMITS.cardsPerBoard)))
+  const pageClause = cardIdFilter
+    ? ''
     : cardCursor ? 'AND (create_at > ?2 OR (create_at = ?2 AND id > ?3))' : ''
-  const cardParams: (string | number)[] = options.cardId
-    ? [board.id, options.cardId]
+  const cardParams: (string | number)[] = cardIdFilter
+    ? [board.id]
     : [board.id, ...(cardCursor ? [cardCursor.createAt, cardCursor.id] : [])]
-  const [properties, members, propertyRevision, cardRows, viewRows, countRow] = await Promise.all([
+  const [properties, members, propertyRevision, cardRowsResult, viewRows, countRow] = await Promise.all([
     readBoardProperties(db, board.id),
     listProjectMembers(db, board.id),
     readProjectPropertyRevision(db, board.id),
-    db.prepare(`SELECT * FROM project_cards WHERE board_id = ?1 AND delete_at = 0 ${pageClause} ORDER BY create_at, id LIMIT ?${cardParams.length + 1}`)
-      .bind(...cardParams, limit + 1).all<CardRow>(),
+    cardIdFilter
+      ? Promise.resolve({ results: [] as CardRow[] })
+      : db.prepare(`SELECT * FROM project_cards WHERE board_id = ?1 AND delete_at = 0 ${pageClause} ORDER BY create_at, id LIMIT ?${cardParams.length + 1}`)
+        .bind(...cardParams, limit + 1).all<CardRow>(),
     db.prepare('SELECT * FROM project_views WHERE board_id = ?1 AND delete_at = 0 ORDER BY position, id')
       .bind(board.id).all<ViewRow>(),
     db.prepare('SELECT COUNT(*) AS count FROM project_cards WHERE board_id = ?1 AND delete_at = 0')
       .bind(board.id).first<{ count: number }>(),
   ])
-  const cardsHasMore = cardRows.results.length > limit
-  const pageRows = cardRows.results.slice(0, limit)
+  let pageRows: CardRow[]
+  let cardsHasMore: boolean
+  if (cardIdFilter) {
+    const matched: CardRow[] = []
+    for (const chunk of projectIdChunks(cardIdFilter)) {
+      const { results } = await db.prepare(
+        `SELECT * FROM project_cards WHERE board_id = ?1 AND delete_at = 0 AND id IN (${projectPlaceholders(chunk.length, 2)})`,
+      ).bind(board.id, ...chunk).all<CardRow>()
+      matched.push(...results)
+    }
+    matched.sort((left, right) => left.create_at - right.create_at || left.id.localeCompare(right.id))
+    pageRows = matched
+    cardsHasMore = false
+  } else {
+    cardsHasMore = cardRowsResult.results.length > limit
+    pageRows = cardRowsResult.results.slice(0, limit)
+  }
   const valueRows: ValueRow[] = []
   const contentRows: ContentRow[] = []
   const commentRows: CommentRow[] = []
@@ -261,12 +316,7 @@ export async function readProjectBoardBundle(
   )
   if (relationProperties.length) {
     const relationIds = new Set(relationProperties.map((property) => property.id))
-    const { results: relationRows } = await db.prepare(
-      `SELECT r.from_card_id, r.property_id, r.to_card_id FROM project_card_relations r
-       JOIN project_cards c ON c.id = r.to_card_id AND c.delete_at = 0
-       WHERE r.board_id = ?1
-         AND r.from_card_id IN (SELECT id FROM project_cards WHERE board_id = ?1 AND delete_at = 0 ${pageClause})`,
-    ).bind(...cardParams).all<{ from_card_id: string, property_id: string, to_card_id: string }>()
+    const relationRows = await readRelationEdgesByCards(db, board.id, pageRows.map((row) => row.id))
     const edges = new Map<string, string[]>()
     for (const row of relationRows) {
       if (!relationIds.has(row.property_id)) continue
@@ -321,12 +371,7 @@ export async function readProjectBoardBundle(
     const cycles = projectRollupCycleIds(visibleProperties)
     const order = projectRollupOrder(visibleProperties)
     const byId = new Map(visibleProperties.map((property) => [property.id, property]))
-    const { results: rollupEdges } = await db.prepare(
-      `SELECT r.from_card_id, r.property_id, r.to_card_id FROM project_card_relations r
-       JOIN project_cards c ON c.id = r.to_card_id AND c.delete_at = 0
-       WHERE r.board_id = ?1
-         AND r.from_card_id IN (SELECT id FROM project_cards WHERE board_id = ?1 AND delete_at = 0 ${pageClause})`,
-    ).bind(...cardParams).all<{ from_card_id: string, property_id: string, to_card_id: string }>()
+    const rollupEdges = await readRelationEdgesByCards(db, board.id, pageRows.map((row) => row.id))
     const edgesByKey = new Map<string, string[]>()
     const targetIds = new Set<string>()
     for (const edge of rollupEdges) {
@@ -338,22 +383,53 @@ export async function readProjectBoardBundle(
     }
     const valuesByCardId = new Map<string, Record<string, string>>()
     for (const card of cards) valuesByCardId.set(card.id, { ...card.values })
+    const pendingTargets: string[] = []
     for (const targetId of targetIds) {
       if (valuesByCardId.has(targetId) || context.loading.has(targetId)) continue
-      const targetCardRow = await db.prepare('SELECT board_id FROM project_cards WHERE id = ?1 AND delete_at = 0')
-        .bind(targetId).first<{ board_id: string }>()
-      if (!targetCardRow) continue
-      const targetBoard = await getProjectBoardRow(db, targetCardRow.board_id)
-      if (!targetBoard) continue
-      const targetRole = targetBoard.id === board.id ? role : await projectRoleForBoard(db, targetBoard.id, viewerId ?? '')
-      if (!targetRole) continue
-      context.loading.add(targetId)
-      try {
-        const targetBundle = await readProjectBoardBundle(db, targetBoard, targetRole, viewerId, { cardId: targetId }, context)
-        const targetCard = targetBundle.cards[0]
-        if (targetCard) valuesByCardId.set(targetId, { ...targetCard.values })
-      } finally {
-        context.loading.delete(targetId)
+      pendingTargets.push(targetId)
+    }
+    if (pendingTargets.length) {
+      const selectedTargets = pendingTargets.slice(0, PROJECT_LIMITS.rollupTargetCards)
+      if (selectedTargets.length < pendingTargets.length) context.truncated = true
+      if (context.depth >= PROJECT_LIMITS.rollupDepth) {
+        context.truncated = true
+      } else {
+        const targetCards = new Map<string, { id: string, board_id: string }>()
+        for (const chunk of projectIdChunks(selectedTargets)) {
+          const { results } = await db.prepare(
+            `SELECT id, board_id FROM project_cards WHERE delete_at = 0 AND id IN (${projectPlaceholders(chunk.length)})`,
+          ).bind(...chunk).all<{ id: string, board_id: string }>()
+          for (const row of results) targetCards.set(row.id, row)
+        }
+        const idsByTargetBoard = new Map<string, string[]>()
+        for (const targetId of selectedTargets) {
+          const targetRow = targetCards.get(targetId)
+          if (!targetRow) continue
+          const list = idsByTargetBoard.get(targetRow.board_id) ?? []
+          list.push(targetId)
+          idsByTargetBoard.set(targetRow.board_id, list)
+        }
+        const childContext: ProjectBundleContext = { ...context, depth: context.depth + 1 }
+        for (const [targetBoardId, ids] of idsByTargetBoard) {
+          const targetBoard = targetBoardId === board.id ? board : await getProjectBoardRow(db, targetBoardId)
+          if (!targetBoard || targetBoard.deleteAt !== 0) continue
+          let targetRole: ProjectRole | null
+          if (targetBoardId === board.id) {
+            targetRole = role
+          } else {
+            if (!context.roles.has(targetBoardId)) context.roles.set(targetBoardId, await projectRoleForBoard(db, targetBoardId, viewerId ?? ''))
+            targetRole = context.roles.get(targetBoardId) ?? null
+          }
+          if (!targetRole) continue
+          for (const id of ids) context.loading.add(id)
+          try {
+            const targetBundle = await readProjectBoardBundle(db, targetBoard, targetRole, viewerId, { cardIds: ids }, childContext)
+            for (const targetCard of targetBundle.cards) valuesByCardId.set(targetCard.id, { ...targetCard.values })
+          } finally {
+            for (const id of ids) context.loading.delete(id)
+          }
+        }
+        context.truncated = childContext.truncated
       }
     }
     const computed = new Map<string, string>()
@@ -416,8 +492,9 @@ export async function readProjectBoardBundle(
     ...(nextCursor ? { cardsNextCursor: nextCursor } : {}),
     ...(contentsTruncated ? { contentsTruncated } : {}),
     ...(commentsTruncated ? { commentsTruncated } : {}),
+    ...(context.truncated ? { rollupTruncated: true } : {}),
   }
-  await redactHiddenRelations(db, bundle, viewerId)
+  await redactHiddenRelations(db, bundle, viewerId, context.visibility)
   return bundle
 }
 /** Advances the board's own stamp; the cursor poll and the sidebar's recency both read it. */

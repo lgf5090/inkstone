@@ -30,7 +30,7 @@ import { createBoardFromTemplate, listProjectTemplates, saveBoardAsTemplate } fr
 import { createProjectView } from './views'
 import { projectCardForRole, projectPropertiesForRole } from './visibility'
 import { defaultWorkloadRange, readProjectWorkload } from './workload'
-import { projectExportFilename, snapshotProjectRequestVersions, store } from './routes-support'
+import { commitProjectRequestVersions, prepareProjectRequestVersions, projectExportFilename, store } from './routes-support'
 
 /** 项目看板基础路由注册。 */
 export function registerProjectBoardRoutes(projectRoutes: Hono<AppBindings>): void {
@@ -372,16 +372,18 @@ projectRoutes.patch('/boards/:id/batch', async (c) => {
   const { board, userId, role } = await requireBoard(c, c.req.param('id'), 'editor')
   const input = await projectBody(c, ProjectBatchSchema)
   assertProjectBatchStatementLimit(projectBatchStatementCount(input))
-  await snapshotProjectRequestVersions(c, input)
+  const versions = await prepareProjectRequestVersions(c, input)
   await batchPatchProjectBoard(c.env.DB, board, input, userId, Date.now(), role, c.env)
+  await commitProjectRequestVersions(c, versions)
   return c.json({ ok: true })
 })
 
 projectRoutes.post('/boards/:id/batch-delete', async (c) => {
   const { board, userId, role } = await requireBoard(c, c.req.param('id'), 'editor')
   const input = await projectBody(c, ProjectBatchDeleteSchema)
-  await snapshotProjectRequestVersions(c, input)
+  const versions = await prepareProjectRequestVersions(c, input)
   await batchDeleteProjectBoard(c.env.DB, board, input, userId, Date.now(), role)
+  await commitProjectRequestVersions(c, versions)
   return c.json({ ok: true })
 })
 

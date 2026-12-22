@@ -11,6 +11,7 @@ import { parseProjectPropertyConfig, serializeProjectPropertyConfig } from '@sha
 import type { ProjectBoardCreateInput, ProjectBoardPatchInput } from '@shared/project/validation'
 import { rowToBoard, type ProjectBoardRow } from './permissions'
 import { ApiError } from '../lib/errors'
+import { projectIdChunks, projectPlaceholders } from './d1'
 
 interface PropertyRow {
   board_id: string
@@ -47,6 +48,30 @@ export async function readBoardProperties(db: D1Database, boardId: string): Prom
     const config = parseProjectPropertyConfig(byProperty.get(row.id))
     return config ? { ...property, config } : property
   })
+}
+
+export async function readBoardPropertiesForBoards(db: D1Database, boardIds: readonly string[]): Promise<Map<string, ProjectProperty[]>> {
+  const map = new Map<string, ProjectProperty[]>()
+  for (const chunk of projectIdChunks([...new Set(boardIds)])) {
+    const marks = projectPlaceholders(chunk.length)
+    const [{ results }, configs] = await Promise.all([
+      db.prepare(`SELECT * FROM project_properties WHERE board_id IN (${marks}) ORDER BY board_id, position, id`)
+        .bind(...chunk)
+        .all<PropertyRow>(),
+      db.prepare(`SELECT board_id, property_id, config FROM project_property_configs WHERE board_id IN (${marks})`)
+        .bind(...chunk)
+        .all<{ board_id: string, property_id: string, config: string }>(),
+    ])
+    const byProperty = new Map(configs.results.map((row) => [`${row.board_id}\u0000${row.property_id}`, row.config]))
+    for (const row of results) {
+      const list = map.get(row.board_id) ?? []
+      const property = rowToProperty(row)
+      const config = parseProjectPropertyConfig(byProperty.get(`${row.board_id}\u0000${row.id}`))
+      list.push(config ? { ...property, config } : property)
+      map.set(row.board_id, list)
+    }
+  }
+  return map
 }
 
 export async function readProjectPropertyRevision(db: D1Database, boardId: string): Promise<number> {

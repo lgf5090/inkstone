@@ -27,6 +27,8 @@ export const PROJECT_LIMITS = {
   bundleContents: 2000,
   bundleCards: 200,
   bundleComments: 2000,
+  rollupTargetCards: 100,
+  rollupDepth: 3,
   attachmentsPerBoard: 500,
   attachmentBytesPerBoard: 200 * 1024 * 1024,
 } as const

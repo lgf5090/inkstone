@@ -7,7 +7,8 @@ import type { ProjectContentOrder } from '@shared/project/content-order'
 import { ApiError } from '../lib/errors'
 import type { AppBindings } from '../env'
 import { getProjectCard, cardPatchStatements, assertProjectParent } from './cards'
-import { rowToContent, type ContentRow } from './bundle'
+import { rowToContent } from './bundle'
+import { readActiveContentsByCardIds, readCardsByIds } from './reads'
 import { readBoardProperties } from './boards'
 import { assertProjectRelationValues, projectRelationTargets } from './relations'
 import { applyCardValueEffects } from './enhance'
@@ -32,25 +33,96 @@ function toVersion(row: VersionRow): ProjectCardVersion {
   return { id: row.id, cardId: row.card_id, title: row.title, actorId: row.actor_id, size: row.size, createdAt: row.created_at }
 }
 
-async function readVersionSnapshot(db: D1Database, cardId: string): Promise<{ card: ProjectCard, snapshot: ProjectCardVersionSnapshot }> {
-  const card = await getProjectCard(db, cardId)
-  if (!card) throw ApiError.notFound('Card not found')
-  const { results } = await db
-    .prepare('SELECT * FROM project_card_contents WHERE card_id = ?1 AND delete_at = 0 ORDER BY position, id')
-    .bind(cardId)
-    .all<ContentRow>()
-  const snapshot: ProjectCardVersionSnapshot = {
-    card: {
-      title: card.title,
-      icon: card.icon,
-      parentId: card.parentId,
-      contentOrder: card.contentOrder,
-      values: card.values,
-      recurrence: card.recurrence ?? null,
-    },
-    contents: results.map(rowToContent),
+export interface ProjectCardVersionDraft {
+  cardId: string
+  boardId: string
+  title: string
+  payload: string
+  size: number
+}
+
+interface VersionHeadRow {
+  card_id: string
+  id: string
+  payload: string
+}
+
+export async function prepareProjectCardVersions(db: D1Database, cardIds: readonly string[]): Promise<ProjectCardVersionDraft[]> {
+  const ids = [...new Set(cardIds)]
+  if (!ids.length) return []
+  const [cardsById, contentsByCard] = await Promise.all([
+    readCardsByIds(db, ids),
+    readActiveContentsByCardIds(db, ids),
+  ])
+  const drafts: ProjectCardVersionDraft[] = []
+  for (const id of ids) {
+    const card = cardsById.get(id)
+    if (!card) continue
+    const snapshot: ProjectCardVersionSnapshot = {
+      card: {
+        title: card.title,
+        icon: card.icon,
+        parentId: card.parentId,
+        contentOrder: card.contentOrder,
+        values: card.values,
+        recurrence: card.recurrence ?? null,
+      },
+      contents: (contentsByCard.get(id) ?? []).map(rowToContent),
+    }
+    const payload = JSON.stringify(snapshot)
+    const size = new TextEncoder().encode(payload).byteLength
+    if (size > MAX_VERSION_BYTES) {
+      console.warn('[inkstone] project card version skipped because the snapshot is too large:', id, size)
+      continue
+    }
+    drafts.push({ cardId: card.id, boardId: card.boardId, title: card.title, payload, size })
   }
-  return { card, snapshot }
+  return drafts
+}
+
+export async function saveProjectCardVersions(
+  db: D1Database,
+  drafts: readonly ProjectCardVersionDraft[],
+  actorId: string,
+  now: number,
+): Promise<Map<string, string>> {
+  const saved = new Map<string, string>()
+  if (!drafts.length) return saved
+  const heads = new Map<string, VersionHeadRow>()
+  for (const chunk of projectIdChunks(drafts.map((draft) => draft.cardId))) {
+    const { results } = await db.prepare(
+      `SELECT card_id, id, payload FROM project_card_versions
+       WHERE card_id IN (${projectPlaceholders(chunk.length)}) ORDER BY card_id, created_at DESC, id DESC`,
+    ).bind(...chunk).all<VersionHeadRow>()
+    for (const row of results) if (!heads.has(row.card_id)) heads.set(row.card_id, row)
+  }
+  const statements: D1PreparedStatement[] = []
+  const flush = async (): Promise<void> => {
+    if (!statements.length) return
+    assertProjectBatchStatementLimit(statements.length)
+    const batch = statements.splice(0)
+    await db.batch(batch)
+  }
+  for (const draft of drafts) {
+    const head = heads.get(draft.cardId)
+    if (head?.payload === draft.payload) {
+      saved.set(draft.cardId, head.id)
+      continue
+    }
+    const id = newProjectId('activity')
+    saved.set(draft.cardId, id)
+    statements.push(db.prepare(
+      'INSERT INTO project_card_versions (id, card_id, board_id, actor_id, title, payload, size, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)',
+    ).bind(id, draft.cardId, draft.boardId, actorId, draft.title, draft.payload, draft.size, now))
+    statements.push(db.prepare(
+      `DELETE FROM project_card_versions WHERE card_id = ?1 AND id NOT IN (
+         SELECT id FROM project_card_versions WHERE card_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2
+       )`,
+    ).bind(draft.cardId, PROJECT_LIMITS.cardVersions))
+    if (statements.length >= 400) await flush()
+  }
+  await flush()
+  return saved
 }
 
 export async function createProjectCardVersion(
@@ -59,23 +131,15 @@ export async function createProjectCardVersion(
   actorId: string,
   now: number,
 ): Promise<ProjectCardVersion | null> {
-  const { card, snapshot } = await readVersionSnapshot(db, cardId)
-  const payload = JSON.stringify(snapshot)
-  const size = new TextEncoder().encode(payload).byteLength
-  if (size > MAX_VERSION_BYTES) {
-    console.warn('[inkstone] project card version skipped because the snapshot is too large:', cardId, size)
+  const drafts = await prepareProjectCardVersions(db, [cardId])
+  const draft = drafts[0]
+  if (!draft) {
+    const card = await getProjectCard(db, cardId)
+    if (!card) throw ApiError.notFound('Card not found')
     return null
   }
-  const id = newProjectId('activity')
-  await db.prepare(
-    'INSERT INTO project_card_versions (id, card_id, board_id, actor_id, title, payload, size, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)',
-  ).bind(id, card.id, card.boardId, actorId, card.title, payload, size, now).run()
-  await db.prepare(
-    `DELETE FROM project_card_versions WHERE card_id = ?1 AND id NOT IN (
-       SELECT id FROM project_card_versions WHERE card_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2
-     )`,
-  ).bind(card.id, PROJECT_LIMITS.cardVersions).run()
-  return { id, cardId: card.id, title: card.title, actorId, size, createdAt: now }
+  const saved = await saveProjectCardVersions(db, drafts, actorId, now)
+  return { id: saved.get(draft.cardId) ?? '', cardId: draft.cardId, title: draft.title, actorId, size: draft.size, createdAt: now }
 }
 
 export async function listProjectCardVersions(db: D1Database, cardId: string): Promise<ProjectCardVersion[]> {

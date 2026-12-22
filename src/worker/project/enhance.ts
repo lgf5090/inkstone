@@ -4,6 +4,7 @@
  * a board can never deadlock itself. Both reuse tables created with the core schema.
  */
 import type { ProjectActivityEntry, ProjectBoard, ProjectCard, ProjectCardLink, ProjectCardLinkKind, ProjectProperty, ProjectRole } from '@shared/project/model'
+import type { ProjectAutomation } from '@shared/project/automation'
 import { isProjectCardDone, projectDonePatch, projectMultiValueIds, projectRoleAtLeast } from '@shared/project/model'
 import { projectPropertyEditableBy, projectPropertyVisibleTo } from '@shared/project/property-config'
 import { newProjectId, PROJECT_LIMITS } from '@shared/project/limits'
@@ -190,9 +191,23 @@ export async function getCardTodoLink(db: D1Database, cardId: string): Promise<s
   return row?.todo_id ?? null
 }
 
+export interface CardValueEffectContext {
+  automations?: readonly ProjectAutomation[]
+  todoLinks?: Map<string, { todoId: string, userId: string }>
+}
+
 /** X-5 card→todo: mirror the card's completion onto its linked task. */
-export async function syncCardCompletionToTodo(db: D1Database, card: ProjectCard, properties: readonly ProjectProperty[], now: number): Promise<void> {
-  const row = await db.prepare('SELECT todo_id, user_id FROM project_todo_links WHERE card_id = ?1').bind(card.id).first<{ todo_id: string, user_id: string }>()
+export async function syncCardCompletionToTodo(
+  db: D1Database,
+  card: ProjectCard,
+  properties: readonly ProjectProperty[],
+  now: number,
+  links?: Map<string, { todoId: string, userId: string }>,
+): Promise<void> {
+  const cached = links?.get(card.id)
+  const row = links
+    ? (cached ? { todo_id: cached.todoId, user_id: cached.userId } : null)
+    : await db.prepare('SELECT todo_id, user_id FROM project_todo_links WHERE card_id = ?1').bind(card.id).first<{ todo_id: string, user_id: string }>()
   if (!row) return
   const done = isProjectCardDone(card, properties)
   await db.prepare('UPDATE todos_tasks SET status = ?1, completed_at = ?2 WHERE id = ?3 AND user_id = ?4')
@@ -220,6 +235,19 @@ export function newlyAssignedPeople(
  * repeating card, and a notice to anyone newly assigned. Keeping it here stops the single-card and
  * batch routes from drifting apart.
  */
+export async function readCardTodoLinks(db: D1Database, cardIds: readonly string[]): Promise<Map<string, { todoId: string, userId: string }>> {
+  const links = new Map<string, { todoId: string, userId: string }>()
+  for (let offset = 0; offset < cardIds.length; offset += 90) {
+    const chunk = cardIds.slice(offset, offset + 90)
+    if (!chunk.length) continue
+    const marks = chunk.map((_, index) => `?${index + 1}`).join(', ')
+    const { results } = await db.prepare(`SELECT card_id, todo_id, user_id FROM project_todo_links WHERE card_id IN (${marks})`)
+      .bind(...chunk).all<{ card_id: string, todo_id: string, user_id: string }>()
+    for (const row of results) links.set(row.card_id, { todoId: row.todo_id, userId: row.user_id })
+  }
+  return links
+}
+
 export async function applyCardValueEffects(
   db: D1Database,
   env: AppBindings['Bindings'],
@@ -231,13 +259,14 @@ export async function applyCardValueEffects(
   now: number,
   seen: Set<string> = new Set(),
   runAutomations = true,
+  context: CardValueEffectContext = {},
 ): Promise<ProjectCard> {
   const wasDone = isProjectCardDone(before, properties)
   const nowDone = isProjectCardDone(after, properties)
   if (nowDone !== wasDone) {
     await db.prepare('UPDATE project_cards SET completed_at = ?1 WHERE id = ?2').bind(nowDone ? now : null, after.id).run()
   }
-  await syncCardCompletionToTodo(db, after, properties, now)
+  await syncCardCompletionToTodo(db, after, properties, now, context.todoLinks)
   if (after.recurrence && nowDone && !wasDone) {
     await spawnRecurringCard(db, board, after, properties, userId, now)
   }
@@ -253,8 +282,8 @@ export async function applyCardValueEffects(
   }
   if (!runAutomations) return after
   return runProjectAutomations(db, env, board, before, after, properties, now, seen, async (automationBefore, automationAfter) => {
-    await applyCardValueEffects(db, env, board, automationBefore, automationAfter, properties, userId, now, seen, false)
-  })
+    await applyCardValueEffects(db, env, board, automationBefore, automationAfter, properties, userId, now, seen, false, context)
+  }, context.automations)
 }
 
 /** X-5 todo→card: mirror a task's completion onto the linked card's checkbox/status property. */

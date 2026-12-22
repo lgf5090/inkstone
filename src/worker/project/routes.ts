@@ -28,8 +28,12 @@ import { touchProjectBoard } from './bundle'
 import { recordProjectActivity } from './enhance'
 
 import { dispatchProjectSlackEvent } from './integrations'
-import { TOKEN_ACCOUNT_EXPORT_PATH, TOKEN_SESSION_ONLY_PATH, assertProjectReceiptAccess, assertProjectTokenBodyScope, collectProjectAuditChanges, isAuditRecord, projectAuditTargets, projectWriteBoardId, projectWriteOwnerRequired, projectWriteRequiredRole, readProjectAuditSnapshot } from './routes-support'
+import { TOKEN_ACCOUNT_EXPORT_PATH, TOKEN_SESSION_ONLY_PATH, assertProjectReceiptAccess, assertProjectTokenBodyScope, collectProjectAuditChanges, isAuditRecord, projectAuditTargets, projectWriteBoardId, projectWriteOwnerRequired, projectWriteRequiredRole } from './routes-support'
+import { projectD1Budget } from './d1-budget'
+import { readProjectAuditSnapshots } from './audit-snapshots'
 export const projectRoutes = new Hono<AppBindings>()
+
+projectRoutes.use('*', projectD1Budget)
 
 /**
  * Machine clients authenticate with a hashed, board-scoped token instead of a cookie. Setting
@@ -167,8 +171,7 @@ projectRoutes.use('*', async (c, next) => {
   }
   const oversized = raw === null || new TextEncoder().encode(raw).byteLength > JSON_BODY_LIMITS.project
   const targets = oversized || batchTooLarge ? [] : projectAuditTargets(c.req.path, method, input)
-  const snapshots: ProjectAuditSnapshot[] = []
-  for (const target of targets) snapshots.push(await readProjectAuditSnapshot(c, target.entity, target.id))
+  const snapshots: ProjectAuditSnapshot[] = await readProjectAuditSnapshots(c, targets)
   c.set('projectAuditBefore', snapshots)
   await next()
 })

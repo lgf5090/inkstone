@@ -172,40 +172,64 @@ export async function listBackReferences(
   return references
 }
 
+export async function assertProjectRelationValuesBatch(
+  db: D1Database,
+  properties: readonly ProjectProperty[],
+  valuesList: readonly (Record<string, unknown> | undefined)[],
+  viewerId: string,
+): Promise<void> {
+  const byId = new Map(properties.map((property) => [property.id, property]))
+  const visible = new Map<string, boolean>()
+  const targetsByBoard = new Map<string, Set<string>>()
+  for (const values of valuesList) {
+    if (!values) continue
+    for (const [propertyId, raw] of Object.entries(values)) {
+      const property = byId.get(propertyId)
+      if (!property || property.type !== 'relation' || raw === null) continue
+      const targetBoardId = property.config?.targetBoardId
+      if (!targetBoardId) throw ApiError.badRequest('relation property has no target board')
+      if (!visible.has(targetBoardId)) visible.set(targetBoardId, await projectBoardVisibleTo(db, targetBoardId, viewerId))
+      if (!visible.get(targetBoardId)) throw ApiError.badRequest('relation target board is not visible')
+      const ids = projectMultiValueIds(String(raw))
+      if (property.config?.multiple !== true && ids.length > 1) {
+        throw ApiError.badRequest('relation property is single-valued')
+      }
+      for (const id of ids) {
+        if (!isProjectId(id)) throw ApiError.badRequest('invalid relation target id')
+        let set = targetsByBoard.get(targetBoardId)
+        if (!set) { set = new Set(); targetsByBoard.set(targetBoardId, set) }
+        set.add(id)
+      }
+    }
+  }
+  for (const [targetBoardId, targetIds] of targetsByBoard) {
+    const ids = [...targetIds]
+    for (let offset = 0; offset < ids.length; offset += 90) {
+      const chunk = ids.slice(offset, offset + 90)
+      const marks = chunk.map((_, index) => `?${index + 2}`).join(', ')
+      const { results } = await db.prepare(
+        `SELECT id FROM project_cards WHERE board_id = ?1 AND delete_at = 0 AND id IN (${marks})`,
+      ).bind(targetBoardId, ...chunk).all<{ id: string }>()
+      const found = new Set(results.map((row) => row.id))
+      for (const id of chunk) if (!found.has(id)) throw ApiError.badRequest('relation target card does not exist')
+    }
+  }
+}
+
 export async function assertProjectRelationValues(
   db: D1Database,
   properties: readonly ProjectProperty[],
   values: Record<string, unknown> | undefined,
   viewerId: string,
 ): Promise<void> {
-  if (!values) return
-  const byId = new Map(properties.map((property) => [property.id, property]))
-  for (const [propertyId, raw] of Object.entries(values)) {
-    const property = byId.get(propertyId)
-    if (!property || property.type !== 'relation' || raw === null) continue
-    const targetBoardId = property.config?.targetBoardId
-    if (!targetBoardId) throw ApiError.badRequest('relation property has no target board')
-    if (!await projectBoardVisibleTo(db, targetBoardId, viewerId)) {
-      throw ApiError.badRequest('relation target board is not visible')
-    }
-    const ids = projectMultiValueIds(String(raw))
-    if (property.config?.multiple !== true && ids.length > 1) {
-      throw ApiError.badRequest('relation property is single-valued')
-    }
-    for (const id of ids) {
-      if (!isProjectId(id)) throw ApiError.badRequest('invalid relation target id')
-      const target = await db.prepare(
-        'SELECT 1 FROM project_cards WHERE id = ?1 AND board_id = ?2 AND delete_at = 0',
-      ).bind(id, targetBoardId).first()
-      if (!target) throw ApiError.badRequest('relation target card does not exist')
-    }
-  }
+  await assertProjectRelationValuesBatch(db, properties, [values], viewerId)
 }
 
 export async function redactHiddenRelations(
   db: D1Database,
   bundle: ProjectBoardBundle,
   viewerId: string | undefined,
+  visibleCache?: Map<string, boolean>,
 ): Promise<void> {
   const relationProperties = bundle.properties.filter(
     (property) => property.type === 'relation' && property.config?.targetBoardId,
@@ -226,7 +250,15 @@ export async function redactHiddenRelations(
     if (target && target !== bundle.board.id) externalTargets.add(target)
   }
   const visible = new Map<string, boolean>()
-  for (const target of externalTargets) visible.set(target, await projectBoardVisibleTo(db, target, viewerId))
+  for (const target of externalTargets) {
+    if (visibleCache?.has(target)) {
+      visible.set(target, visibleCache.get(target)!)
+      continue
+    }
+    const allowed = await projectBoardVisibleTo(db, target, viewerId)
+    visibleCache?.set(target, allowed)
+    visible.set(target, allowed)
+  }
   const hidden = new Set<string>()
   for (const property of relationProperties) {
     const target = property.config!.targetBoardId!
