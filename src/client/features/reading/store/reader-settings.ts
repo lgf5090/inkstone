@@ -248,10 +248,10 @@ function snapshot(state: ReaderSettingsState): ReaderSettings {
   return out as unknown as ReaderSettings
 }
 
-function writeStored(state: ReaderSettingsState): void {
+function writeStored(state: ReaderSettingsState, updatedAt: number = Date.now()): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot(state)))
-    localStorage.setItem(SETTINGS_SYNC_KEY, String(Date.now()))
+    localStorage.setItem(SETTINGS_SYNC_KEY, String(updatedAt))
   } catch {
     // Private mode and a full device both land here; the page still reads, it just forgets.
   }
@@ -322,7 +322,10 @@ export const useReaderSettings = create<ReaderSettingsState>((set, get) => {
     applyRemote(values, updatedAt) {
       if (updatedAt <= Number(localStorage.getItem(SETTINGS_SYNC_KEY) ?? 0)) return
       set({ ...sanitise(values), fontUrls: get().fontUrls })
-      localStorage.setItem(SETTINGS_SYNC_KEY, String(updatedAt))
+      // The remote value has to land in the same record `readStored()` reads on the next launch, with
+      // the remote timestamp kept as the sync watermark — otherwise a reload restores the old local
+      // record and its newer watermark makes the store refuse the remote copy forever.
+      writeStored(get(), updatedAt)
     },
     async removeFont(id) {
       // Evicting the imported bytes. The font is taken out of state below and the settings persisted with
