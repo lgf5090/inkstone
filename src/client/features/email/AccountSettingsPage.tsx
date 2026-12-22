@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { Bot, CalendarOff, Download, Inbox, Mail, Pencil, PenLine, Plug, Save, Search, Server, Trash2, UserRound, X } from 'lucide-react'
-import type { EmailAccountSettings, EmailInboxSettings, EmailSignature } from '@shared/email/model'
+import type { EmailAccount, EmailAccountSettings, EmailInboxSettings, EmailSignature } from '@shared/email/model'
 import {
   isValidReplyTo,
 } from '@shared/email/deployment'
@@ -122,6 +122,45 @@ function serializeSettingsDraft(value: {
   return JSON.stringify(value)
 }
 
+interface AccountSettingsFormState {
+  displayName: string
+  replyTo: string
+  signatures: EmailSignature[]
+  defaultSignatureId: string | null
+  agentPrompt: string
+  autoDraft: boolean
+  focusedInbox: boolean
+  inbox: EmailInboxSettings
+  vacationEnabled: boolean
+  vacationStart: string
+  vacationEnd: string
+  vacationSubject: string
+  vacationBody: string
+}
+
+function readAccountSettingsForm(account: EmailAccount): AccountSettingsFormState {
+  const normalized = normalizeEmailSignatures(account.settings)
+  const vacation = normalizeEmailVacation(account.settings)
+  return {
+    displayName: account.displayName,
+    replyTo: account.settings.replyTo ?? '',
+    signatures: normalized.signatures.map((signature) => ({
+      ...signature,
+      name: signature.name || t('email.signatures.untitled'),
+    })),
+    defaultSignatureId: normalized.defaultId,
+    agentPrompt: account.settings.agentSystemPrompt ?? '',
+    autoDraft: account.settings.autoDraft ?? true,
+    focusedInbox: account.settings.focusedInbox !== false,
+    inbox: normalizeEmailInbox(account.settings),
+    vacationEnabled: vacation.enabled,
+    vacationStart: vacationInputValue(vacation.start),
+    vacationEnd: vacationInputValue(vacation.end),
+    vacationSubject: vacation.subject,
+    vacationBody: vacation.body,
+  }
+}
+
 export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
   accountId: string
   onBack?: () => void
@@ -168,7 +207,10 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
   const loadFolders = useEmailStore((state) => state.loadFolders)
   const [error, setError] = useState<string | null>(null)
   const [baseline, setBaseline] = useState('')
-  const conflictRef = useRef(false)
+  const [conflict, setConflict] = useState<{ server: EmailAccount | null } | null>(null)
+  const syncedAccountId = useRef<string | null>(null)
+  const applyingServerRef = useRef(false)
+  const expectedUpdatedAtOverride = useRef<number | null>(null)
   const [section, setSection] = useState<EmailSettingsSection>('account')
   const [query, setQuery] = useState('')
   const pinyinVersion = usePinyinVersion()
@@ -200,6 +242,8 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
     inbox,
   })
   const dirty = currentSnapshot !== baseline
+  const dirtyRef = useRef(dirty)
+  dirtyRef.current = dirty
   const confirmClose = useCallback(async (): Promise<boolean> => {
     if (saving) return false
     if (!dirty) return true
@@ -242,49 +286,50 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
     return () => { cancelled = true }
   }, [account?.id])
 
+  const applyAccountForm = useCallback((target: EmailAccount): void => {
+    const form = readAccountSettingsForm(target)
+    setDisplayName(form.displayName)
+    setReplyTo(form.replyTo)
+    setSignatures(form.signatures)
+    setDefaultSignatureId(form.defaultSignatureId)
+    setEditingSignatureId(null)
+    setAgentPrompt(form.agentPrompt)
+    setAutoDraft(form.autoDraft)
+    setFocusedInbox(form.focusedInbox)
+    setVacationEnabled(form.vacationEnabled)
+    setVacationStart(form.vacationStart)
+    setVacationEnd(form.vacationEnd)
+    setVacationSubject(form.vacationSubject)
+    setVacationBody(form.vacationBody)
+    setInbox(form.inbox)
+    setBaseline(serializeSettingsDraft({
+      displayName: form.displayName,
+      replyTo: form.replyTo,
+      signatures: form.signatures,
+      defaultSignatureId: form.defaultSignatureId,
+      agentPrompt: form.agentPrompt,
+      autoDraft: form.autoDraft,
+      focusedInbox: form.focusedInbox,
+      vacationEnabled: form.vacationEnabled,
+      vacationStart: form.vacationStart,
+      vacationEnd: form.vacationEnd,
+      vacationSubject: form.vacationSubject,
+      vacationBody: form.vacationBody,
+      inbox: form.inbox,
+    }))
+  }, [])
+
   useEffect(() => {
     if (!account) return
-    const normalized = normalizeEmailSignatures(account.settings)
-    const vacation = normalizeEmailVacation(account.settings)
-    setDisplayName(account.displayName)
-    setReplyTo(account.settings.replyTo ?? '')
-    setSignatures(normalized.signatures.map((signature) => ({
-      ...signature,
-      name: signature.name || t('email.signatures.untitled'),
-    })))
-    setDefaultSignatureId(normalized.defaultId)
-    setEditingSignatureId(null)
-    setAgentPrompt(account.settings.agentSystemPrompt ?? '')
-    setAutoDraft(account.settings.autoDraft ?? true)
-    setFocusedInbox(account.settings.focusedInbox !== false)
-    setVacationEnabled(vacation.enabled)
-    setVacationStart(vacationInputValue(vacation.start))
-    setVacationEnd(vacationInputValue(vacation.end))
-    setVacationSubject(vacation.subject)
-    setVacationBody(vacation.body)
-    const storedInbox = normalizeEmailInbox(account.settings)
-    setInbox(storedInbox)
-    setBaseline(serializeSettingsDraft({
-      displayName: account.displayName,
-      replyTo: account.settings.replyTo ?? '',
-      signatures: normalized.signatures.map((signature) => ({
-        ...signature,
-        name: signature.name || t('email.signatures.untitled'),
-      })),
-      defaultSignatureId: normalized.defaultId,
-      agentPrompt: account.settings.agentSystemPrompt ?? '',
-      autoDraft: account.settings.autoDraft ?? true,
-      focusedInbox: account.settings.focusedInbox !== false,
-      vacationEnabled: vacation.enabled,
-      vacationStart: vacationInputValue(vacation.start),
-      vacationEnd: vacationInputValue(vacation.end),
-      vacationSubject: vacation.subject,
-      vacationBody: vacation.body,
-      inbox: storedInbox,
-    }))
-    if (conflictRef.current) conflictRef.current = false
-    else setError(null)
-  }, [account?.id, account?.updatedAt])
+    // While the form has unsaved edits, a background refresh or conflict reload must not wipe them.
+    if (syncedAccountId.current === account.id && dirtyRef.current && !applyingServerRef.current) return
+    applyingServerRef.current = false
+    syncedAccountId.current = account.id
+    applyAccountForm(account)
+    expectedUpdatedAtOverride.current = null
+    setConflict(null)
+    setError(null)
+  }, [account?.id, account?.updatedAt, applyAccountForm])
 
   const updateSignature = (id: string, patch: Partial<EmailSignature>): void => {
     setSignatures((current) => current.map((signature) => signature.id === id ? { ...signature, ...patch } : signature))
@@ -328,6 +373,7 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
 
   const save = async (): Promise<void> => {
     if (!account) return
+    setError(null)
     const cleaned = signatures.map((signature) => ({
       ...signature,
       name: signature.name.trim(),
@@ -376,21 +422,50 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
       await updateAccount(account.id, {
         ...(displayName.trim() ? { displayName: displayName.trim() } : {}),
         settings,
-        expectedUpdatedAt: Date.parse(account.updatedAt),
+        expectedUpdatedAt: expectedUpdatedAtOverride.current ?? Date.parse(account.updatedAt),
       })
+      expectedUpdatedAtOverride.current = null
+      setConflict(null)
       setBaseline(currentSnapshot)
       useUi.getState().toast({ title: t('email.settings.saved'), tone: 'success' })
     } catch (reason) {
       if (reason instanceof ApiError ? reason.isConflict : Boolean(reason && typeof reason === 'object' && 'status' in reason && reason.status === 409)) {
-        conflictRef.current = true
+        const serverFromError = reason instanceof ApiError
+          ? (reason.details as { server?: EmailAccount } | undefined)?.server ?? null
+          : null
         setError(t('email.settings.conflict'))
         await loadAccounts()
+        const latest = serverFromError
+          ?? useEmailStore.getState().accounts.find((entry) => entry.id === account.id)
+          ?? null
+        if (latest) expectedUpdatedAtOverride.current = Date.parse(latest.updatedAt)
+        setConflict({ server: latest })
       } else {
         setError(emailErrorText(reason))
       }
     } finally {
       setSaving(false)
     }
+  }
+
+  const keepMySettings = async (): Promise<void> => {
+    if (saving || !account) return
+    setConflict(null)
+    setError(null)
+    await save()
+  }
+
+  const loadServerSettings = (): void => {
+    if (!account) return
+    const latest = conflict?.server
+      ?? useEmailStore.getState().accounts.find((entry) => entry.id === account.id)
+      ?? account
+    applyingServerRef.current = true
+    syncedAccountId.current = latest.id
+    expectedUpdatedAtOverride.current = Date.parse(latest.updatedAt)
+    applyAccountForm(latest)
+    setConflict(null)
+    setError(null)
   }
 
   const exportMailbox = async (): Promise<void> => {
@@ -556,7 +631,20 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-2xl px-4 py-4">
-            {error && (
+            {conflict && (
+              <div role="alert" className="mb-3 rounded-[var(--r-sm)] bg-[var(--danger-soft)] px-2.5 py-1.5 text-[length:var(--text-11-5)] text-[var(--danger)]">
+                <p className="m-0">{t('email.settings.conflict')}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button size="sm" variant="primary" loading={saving} onClick={() => { void keepMySettings() }}>
+                    {t('email.settings.conflict_keep_mine')}
+                  </Button>
+                  <Button size="sm" variant="secondary" disabled={saving} onClick={loadServerSettings}>
+                    {t('email.settings.conflict_load_server')}
+                  </Button>
+                </div>
+              </div>
+            )}
+            {!conflict && error && (
               <p role="alert" className="mb-3 rounded-[var(--r-sm)] bg-[var(--danger-soft)] px-2.5 py-1.5 text-[length:var(--text-11-5)] text-[var(--danger)]">
                 {error}
               </p>
