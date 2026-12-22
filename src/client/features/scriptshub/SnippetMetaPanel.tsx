@@ -91,7 +91,7 @@ export function SnippetMetaPanel({ detail, draft, saving, trashed, activeFileId,
             tabIndex={-1}
             aria-hidden="true"
             className="sr-only"
-            accept="image/*,application/pdf,application/zip,text/plain,application/json"
+            accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,application/zip,text/plain,application/json"
             onChange={(event) => void onUpload(event.target.files?.[0])}
           />
           <IconButton label={t('scriptshub.assets.upload')} size="xs" onClick={() => uploadRef.current?.click()}>
