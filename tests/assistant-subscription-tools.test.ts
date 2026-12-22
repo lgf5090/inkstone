@@ -593,6 +593,19 @@ describe('several plans and the name registry', () => {
     expect((await subStore.list(ctx)).filter((item) => item.isActive)).toHaveLength(0)
   })
 
+  it('sets one category across the named plans in a single bulk call', async () => {
+    await seedSubscription({ name: 'Netflix' })
+    await seedSubscription({ name: 'Figma', category: '工作' })
+    const answer = await run('bulk_update_subscriptions', { refs: 'Netflix, Figma', action: 'set_category', category: '工具' }) as {
+      matched: number, changed: number, skipped: string[]
+    }
+    expect(answer).toMatchObject({ matched: 2, changed: 2 })
+    expect(answer.skipped).toEqual([])
+    const { store: subStore, context: ctx } = store()
+    const live = await subStore.list(ctx)
+    expect(live.map((item) => item.category)).toEqual(['工具', '工具'])
+  })
+
   it('refuses the bulk verbs it cannot honour rather than doing half of them', async () => {
     await seedSubscription()
     await expect(run('bulk_update_subscriptions', { refs: 'Netflix', action: 'set_category' }))

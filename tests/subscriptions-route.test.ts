@@ -531,6 +531,31 @@ describe('bulk actions', () => {
     expect((await json<any>(response)).changed).toBe(2)
   })
 
+  it('rewrites the category of one plan, and of several, with the timestamp still a timestamp', async () => {
+    const before = Date.now()
+    const only = await create({ name: 'Only', category: '旧分类' })
+    const manyFirst = await create({ name: 'Many first', category: '旧分类' })
+    const manySecond = await create({ name: 'Many second', category: '旧分类' })
+
+    const single = await send('POST', '/bulk', { action: 'set_category', ids: [only.item.id, 'missing-id'], category: ' 影音 ' })
+    expect(single.status).toBe(200)
+    expect((await json<any>(single)).changed).toBe(1)
+    const onlyDetail = await json<any>(await send('GET', `/${only.item.id}`))
+    expect(onlyDetail.item.category).toBe('影音')
+    expect(onlyDetail.item.updatedAt).not.toBe(only.item.id)
+    expect(onlyDetail.item.updatedAt).not.toBe('影音')
+    expect(Date.parse(onlyDetail.item.updatedAt)).toBeGreaterThanOrEqual(before)
+
+    const several = await send('POST', '/bulk', { action: 'set_category', ids: [manyFirst.item.id, manySecond.item.id], category: '影音' })
+    expect(several.status).toBe(200)
+    expect((await json<any>(several)).changed).toBe(2)
+    const bundle = await json<any>(await send('GET', '/'))
+    const byName = new Map(bundle.items.map((item: any) => [item.name, item]))
+    expect(byName.get('Many first')?.category).toBe('影音')
+    expect(byName.get('Many second')?.category).toBe('影音')
+    expect(Date.parse(byName.get('Many first')?.updatedAt ?? '')).toBeGreaterThanOrEqual(before)
+  })
+
   it('refuses a list past the cap instead of quietly doing the first two hundred', async () => {
     const ids = Array.from({ length: BULK_LIMIT + 1 }, (_, index) => `sub-${index}`)
     const response = await send('POST', '/bulk', { action: 'deactivate', ids })

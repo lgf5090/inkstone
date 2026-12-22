@@ -348,24 +348,30 @@ export abstract class SubscriptionsStoreItems extends SubscriptionsStoreBase {
     const unique = [...new Set(ids)].filter(Boolean).slice(0, BULK_LIMIT)
     if (!unique.length) return 0
     const now = Date.now()
-    const placeholders = unique.map((_, index) => `?${index + 2}`).join(', ')
+    const idPlaceholders = unique.map((_, index) => `?${index + 2}`).join(', ')
     const nowPlaceholder = unique.length + 2
     if (action === 'trash') {
       const result = await this.db.prepare(
         `UPDATE sub_item SET deleted_at = ?${nowPlaceholder}, updated_at = ?${nowPlaceholder}
-          WHERE user_id = ?1 AND id IN (${placeholders}) AND deleted_at IS NULL`,
+          WHERE user_id = ?1 AND id IN (${idPlaceholders}) AND deleted_at IS NULL`,
       ).bind(this.userId, ...unique, now).run()
       return result.meta.changes ?? 0
     }
-    const set = action === 'activate' ? 'is_active = 1'
-      : action === 'deactivate' ? 'is_active = 0'
-        : 'category = ?3'
-    const result = action === 'set_category'
-      ? await this.db.prepare(`UPDATE sub_item SET ${set}, updated_at = ?4 WHERE user_id = ?1 AND id IN (${placeholders}) AND deleted_at IS NULL`)
-        .bind(this.userId, (options.category ?? '').trim(), now, ...unique).run()
-      : await this.db.prepare(`UPDATE sub_item SET ${set}, updated_at = ?${nowPlaceholder} WHERE user_id = ?1 AND id IN (${placeholders}) AND deleted_at IS NULL`)
-        .bind(this.userId, ...unique, now).run()
-    if (action === 'set_category') await this.registerLabels('category', options.category ?? '')
+    if (action === 'set_category') {
+      const category = (options.category ?? '').trim()
+      const categoryPlaceholder = nowPlaceholder + 1
+      const result = await this.db.prepare(
+        `UPDATE sub_item SET category = ?${categoryPlaceholder}, updated_at = ?${nowPlaceholder}
+          WHERE user_id = ?1 AND id IN (${idPlaceholders}) AND deleted_at IS NULL`,
+      ).bind(this.userId, ...unique, now, category).run()
+      const changed = result.meta.changes ?? 0
+      if (changed > 0) await this.registerLabels('category', category)
+      return changed
+    }
+    const set = action === 'activate' ? 'is_active = 1' : 'is_active = 0'
+    const result = await this.db.prepare(
+      `UPDATE sub_item SET ${set}, updated_at = ?${nowPlaceholder} WHERE user_id = ?1 AND id IN (${idPlaceholders}) AND deleted_at IS NULL`,
+    ).bind(this.userId, ...unique, now).run()
     return result.meta.changes ?? 0
   }
 
