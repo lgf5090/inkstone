@@ -2,6 +2,7 @@ import { LoadingBlock, Empty } from '../../components/feedback'
 import { Button } from '../../components/primitives'
 import { t } from '../../lib/i18n'
 import { IS_DEMO_MODE } from '../../lib/runtime'
+import { NavAppProvider, NavFilterProvider } from './NavAppContext'
 import { NavAppView } from './NavAppView'
 import { useNavAppController } from './useNavAppController'
 
@@ -19,5 +20,11 @@ function NavAppContent() {
   if (status === 'error' && !links.length && !categories.length) {
     return <Empty art="folder" title={t('nav.error.generic')} description={error ?? undefined} action={<Button onClick={() => void load(true)}>{t('nav.retry')}</Button>} />
   }
-  return <NavAppView {...controller} />
+  return (
+    <NavAppProvider value={controller}>
+      <NavFilterProvider>
+        <NavAppView />
+      </NavFilterProvider>
+    </NavAppProvider>
+  )
 }

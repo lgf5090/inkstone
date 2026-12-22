@@ -10346,9 +10346,6 @@ const allowed = new Map([
     "// One tab stop for the whole grid: a few hundred buttons in the tab ring made the keyboard walk out of",
     "// the dialog before reaching the fields below it. Arrows move the cursor inside the grid instead.",
   ]],
-  ["src/client/features/nav/NavAppView.tsx", [
-    "/* Named for what it actually switches: which search Enter submits to. Filtering the list is\n                always on, so the old pair read as a scope filter over the bookmarks themselves. */",
-  ]],
   ["src/client/features/nav/NavBackupPanel.tsx", [
     "/**\n * The storage layer answers in English whatever the interface language is, and the shared catalogue\n * already keys those sentences by their exact text. Re-deriving a navigation-only list of regular\n * expressions here meant two tables to keep in step — and the panel's own \"last failure\" line bypassed\n * both and printed the raw English.\n */",
   ]],
@@ -10394,6 +10391,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/nav/NavLinkGrid.tsx", [
     "// Move just one estimated row so the next overscan row mounts without jumping a whole viewport.",
+  ]],
+  ["src/client/features/nav/NavSearchForm.tsx", [
+    "/* Named for what it actually switches: which search Enter submits to. Filtering the list is\n          always on, so the old pair read as a scope filter over the bookmarks themselves. */",
   ]],
   ["src/client/features/nav/NavSettings.tsx", [
     "// The field label is not a reason: say the rule the row broke, the one the inline error gives.",
@@ -10450,9 +10450,6 @@ const allowed = new Map([
     "/** State, data and event wiring for the navigation app shell. */",
     "// The toggle belongs to the account whose session is loaded, so an account switch reads that account's",
     "// own value instead of inheriting the one left on the screen.",
-    "// The handler closes over `openEditor`, which is rebuilt every render, so the latest one is parked in a",
-    "// ref and the listener itself is registered exactly once. It used to be re-added on every render, which",
-    "// meant a keypress per keystroke in the search box.",
     "// A locked folder's size is not sent to this client at all, so say nothing rather than show a confident",
     "// zero — an empty-looking protected folder reads as a bug.",
   ]],
@@ -45804,8 +45801,6 @@ const allowed = new Map([
     "/**\n   * The \"categories nest only one level\" rule, checked against the tree as it will stand after the upsert.\n   *\n   * `createCategory` refuses a third level per request, but the bulk upsert writes `parent_id` straight\n   * through, and the lock's visibility rule walks a bounded number of parent hops. A three-level branch\n   * would therefore leave the deepest folder's links readable behind a locked root, so both bulk entry\n   * points have to be held to the same shape as the single-item one.\n   */",
     "// A snapshot replaces the tree wholesale and `NavBackupSchema` already proved it nests one level, so",
     "// the merged check would only see rows this very call is about to delete.",
-    "// One await per link would turn a 500-link rewrite into 500 round trips; the statements are",
-    "// collected here and shipped in bounded batches below.",
     "/**\n   * Replace the whole tree with a snapshot, one restore at a time per account.\n   *\n   * A restore writes the incoming rows first and only then deletes what the snapshot does not contain, so a\n   * failure part-way through leaves a superset — old rows still alongside the new — and a retry reconciles\n   * it. What must not happen is two restores interleaving, or a restore racing a scheduled backup, which\n   * would let each delete the other's work. The backup path already holds a lease; this is the same guard\n   * on the entry point that writes.\n   */",
     "// The unlock rows go with the categories they opened: `deleteCategory` already clears them, and a",
     "// snapshot that leaves one behind would let a stale token pass a folder re-created under that id.",

@@ -1,69 +1,37 @@
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { BookOpen, ChevronRight, Copy, ExternalLink, FolderCog, FolderPlus, Lock, RefreshCw, Pencil, Pin, QrCode, Search, Trash2, X } from 'lucide-react'
-import { compileQuery, queryMatches, type Query } from '../../lib/query-match'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { BookOpen, ChevronRight, Copy, ExternalLink, FolderCog, FolderPlus, Lock, RefreshCw, Pencil, Pin, QrCode, Trash2 } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { copyText } from '../../lib/clipboard'
-import { isImeComposing } from '../../lib/ime'
-import { usePinyinVersion } from '../../lib/pinyin'
-import { IconButton } from '../../components/primitives'
-import { Input } from '../../components/form'
-import { confirm, hasOpenLayer, useContextMenu, useClickOutside, type MenuItem } from '../../components/overlay'
+import { confirm, hasOpenLayer, useContextMenu, type MenuItem } from '../../components/overlay'
 import { useUi } from '../../store/ui'
 import { useSession } from '../../store/session'
 import { useAssistantToolRefresh } from '../chat'
-import { buildSearchUrl, isHttpUrl, linkMatchesQuery, normalizeNavTags, type NavCategory, type NavLink, type NavBatchResult, type NavSettings } from '@shared/nav/model'
-import type { NavAssistantContext } from '@shared/nav/assistant-context'
-import { categoryDisplayName, navApi } from './api'
-import { navErrorMessage, navErrorToast } from './errors'
-import { requestTokens, useNavStore } from './nav-store'
-import { CategoryRow, NAV_WRITE_TOOLS, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, clampSidebarWidth, createMatcher, readSidebarHidden, readSidebarWidth, restoreMoveFocus, sidebarHiddenKey, sidebarWidthKey } from './nav-app-support'
-import type { SearchSuggestion } from './nav-app-support'
+import { isHttpUrl, normalizeNavTags, type NavCategory, type NavLink, type NavBatchResult, type NavSettings } from '@shared/nav/model'
+import { navErrorToast } from './errors'
+import { useNavStore } from './nav-store'
+import { NAV_WRITE_TOOLS, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, clampSidebarWidth, readSidebarHidden, readSidebarWidth, restoreMoveFocus, sidebarHiddenKey, sidebarWidthKey } from './nav-app-support'
 /** State, data and event wiring for the navigation app shell. */
 export function useNavAppController() {
   const status = useNavStore((state) => state.status)
   const error = useNavStore((state) => state.error)
   const categories = useNavStore((state) => state.categories)
   const links = useNavStore((state) => state.links)
-  const visits = useNavStore((state) => state.visits)
   const counts = useNavStore((state) => state.counts)
   const tags = useNavStore((state) => state.tags)
-  const nextOffset = useNavStore((state) => state.nextOffset)
-  const loadingMore = useNavStore((state) => state.loadingMore)
-  const loadMoreError = useNavStore((state) => state.loadMoreError)
-  const pinnedTotal = useNavStore((state) => state.pinnedTotal)
-  const normalTotal = useNavStore((state) => state.normalTotal)
-  const recentLinks = useNavStore((state) => state.recentLinks)
-  const frequentLinks = useNavStore((state) => state.frequentLinks)
   const settings = useNavStore((state) => state.settings)
   const sync = useNavStore((state) => state.sync)
   const unlocks = useNavStore((state) => state.unlocks)
   const selectedCategory = useNavStore((state) => state.selectedCategory)
   const selectedSubcategory = useNavStore((state) => state.selectedSubcategory)
-  const query = useNavStore((state) => state.query)
-  const [tagFilter, setTagFilter] = useState<string | null>(null)
   const load = useNavStore((state) => state.load)
-  const loadMore = useNavStore((state) => state.loadMore)
-  const setQuery = useNavStore((state) => state.setQuery)
   const selectCategory = useNavStore((state) => state.selectCategory)
   const saveDisplay = useNavStore((state) => state.saveDisplay)
-  const saveSearch = useNavStore((state) => state.saveSearch)
   const updateLink = useNavStore((state) => state.updateLink)
   const deleteLink = useNavStore((state) => state.deleteLink)
   const reorderLinks = useNavStore((state) => state.reorderLinks)
   const toast = useUi((state) => state.toast)
   const assistantDockOpen = useUi((state) => state.assistantDockOpen)
   const setAssistantDock = useUi((state) => state.setAssistantDock)
-  const pinyinVersion = usePinyinVersion()
-  const deferredQuery = useDeferredValue(query)
-  const compiledQuery = useMemo(() => compileQuery(deferredQuery), [deferredQuery])
-  const [validFilter, setValidFilter] = useState<Query>(() => compiledQuery.error ? compileQuery('') : compiledQuery)
-  const matcher = useMemo(() => createMatcher(validFilter), [validFilter, pinyinVersion])
-  const effectiveQuery = validFilter.text.trim()
-  const remoteFilter = Boolean(effectiveQuery || tagFilter)
-  const pageKey = `${selectedCategory ?? ''}|${selectedSubcategory ?? ''}|${validFilter.text}|${tagFilter ?? ''}`
-  useLayoutEffect(() => {
-    if (!compiledQuery.error) setValidFilter(compiledQuery)
-  }, [compiledQuery])
   const userId = useSession((state) => state.user?.id ?? '')
   const [sidebarHidden, setSidebarHidden] = useState(() => readSidebarHidden(userId))
   const [sidebarWidth, setSidebarWidth] = useState(() => readSidebarWidth(userId))
@@ -79,7 +47,6 @@ export function useNavAppController() {
   const [unlockCategory, setUnlockCategory] = useState<NavCategory | null>(null)
   const [categoryManagerOpen, setCategoryManagerOpen] = useState(false)
   const [categoryManagerTarget, setCategoryManagerTarget] = useState<{ editId?: string | null; parentId?: string | null; deleteId?: string | null } | null>(null)
-  const [categoryFilter, setCategoryFilter] = useState('')
   const [checkerOpen, setCheckerOpen] = useState(false)
   const [duplicatesOpen, setDuplicatesOpen] = useState(false)
   const [trashOpen, setTrashOpen] = useState(false)
@@ -92,15 +59,6 @@ export function useNavAppController() {
   const [sortingPinned, setSortingPinned] = useState(false)
   const [sortingNormal, setSortingNormal] = useState(false)
   const [rootScope, setRootScope] = useState<'all' | 'self'>('all')
-  const [remoteLinks, setRemoteLinks] = useState<NavLink[]>([])
-  const [remotePinnedTotal, setRemotePinnedTotal] = useState(0)
-  const [remoteNormalTotal, setRemoteNormalTotal] = useState(0)
-  const [remoteNextOffset, setRemoteNextOffset] = useState<number | null>(null)
-  const [searchLoading, setSearchLoading] = useState(false)
-  const [searchError, setSearchError] = useState<string | null>(null)
-  const [suggestionIndex, setSuggestionIndex] = useState(-1)
-  const [suggestionsOpen, setSuggestionsOpen] = useState(false)
-  const [searchAttempt, setSearchAttempt] = useState(0)
   const [dragId, setDragId] = useState<string | null>(null)
   const [selectedLinks, setSelectedLinks] = useState<Set<string>>(new Set())
   const [bulkTags, setBulkTags] = useState('')
@@ -108,15 +66,11 @@ export function useNavAppController() {
   const [menuLink, setMenuLink] = useState<NavLink | null>(null)
   const [categoryMenu, setCategoryMenu] = useState<{ category: NavCategory | null; point: { x: number; y: number } } | null>(null)
   const context = useContextMenu()
-  const paged = nextOffset !== null || pinnedTotal !== null || normalTotal !== null
-  const searchRequestId = useRef(0)
-  const searchPagePending = useRef(false)
   const settingsAnchor = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
-  const searchContainerRef = useRef<HTMLDivElement>(null)
   const sidebarResizeRef = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
-  const loadMoreRef = useRef<HTMLDivElement>(null)
   const mainRef = useRef<HTMLElement>(null)
+  const loadMoreRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => { void load(true) }, [load, userId])
   useAssistantToolRefresh(NAV_WRITE_TOOLS, () => load(true))
@@ -147,11 +101,6 @@ export function useNavAppController() {
     setEditor({ open: true, link: null, initial: { title, url } })
   }, [])
   useEffect(() => {
-    setSortingPinned(false)
-    setSortingNormal(false)
-    setSelectedLinks(new Set())
-  }, [pageKey])
-  useEffect(() => {
     setSelectedLinks((previous) => {
       if (!previous.size) return previous
       const present = new Set(links.map((link) => link.id))
@@ -160,9 +109,34 @@ export function useNavAppController() {
     })
   }, [links])
   useEffect(() => { setRootScope('all') }, [selectedCategory])
-  // The handler closes over `openEditor`, which is rebuilt every render, so the latest one is parked in a
-  // ref and the listener itself is registered exactly once. It used to be re-added on every render, which
-  // meant a keypress per keystroke in the search box.
+
+  const detailed = settings.display.cardStyle === 'detailed' && settings.display.density === 'comfortable'
+  const activeSearchSource = settings.search.sources.find((source) => source.id === settings.search.selectedSourceId && source.enabled) ?? null
+
+  const categoryCount = useCallback((category: NavCategory): number | null => {
+    // A locked folder's size is not sent to this client at all, so say nothing rather than show a confident
+    // zero — an empty-looking protected folder reads as a bug.
+    if (category.hasPassword && !unlocks[category.id]) return null
+    const own = counts.byCategory[category.id] ?? 0
+    if (category.parentId) return own
+    return own + categories.filter((child) => child.parentId === category.id).reduce((sum, child) => sum + (counts.byCategory[child.id] ?? 0), 0)
+  }, [counts.byCategory, categories, unlocks])
+  const isLocked = useCallback((category: NavCategory): boolean => category.hasPassword && !unlocks[category.id], [unlocks])
+
+  const openEditor = useCallback((link: NavLink | null = null, initial: { title: string; url: string } | null = null): void => {
+    setEditor({ open: true, link, initial, defaultCategoryId: selectedSubcategory ?? selectedCategory ?? undefined })
+  }, [selectedCategory, selectedSubcategory])
+
+  function openCategoryManager(target: { editId?: string | null; parentId?: string | null; deleteId?: string | null } | null = null): void {
+    setCategoryManagerTarget(target)
+    setCategoryManagerOpen(true)
+  }
+
+  function closeCategoryManager(): void {
+    setCategoryManagerOpen(false)
+    setCategoryManagerTarget(null)
+  }
+
   const shortcutRef = useRef<((event: KeyboardEvent) => void) | null>(null)
   useEffect(() => {
     shortcutRef.current = (event: KeyboardEvent): void => {
@@ -187,226 +161,6 @@ export function useNavAppController() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
-
-  const selectedRoot = categories.find((category) => category.id === selectedCategory && !category.parentId) ?? null
-  const suggestions = useMemo(() => {
-    const text = query.trim()
-    if (!text || text.startsWith('!') || text.startsWith('/')) return []
-    const compiled = compileQuery(text)
-    if (compiled.error) return []
-    const categoryMatches: SearchSuggestion[] = categories
-      .filter((category) => queryMatches(compiled, categoryDisplayName(category.name, category.kind)) !== null)
-      .slice(0, 4)
-      .map((category) => ({
-        id: `category:${category.id}`,
-        label: categoryDisplayName(category.name, category.kind),
-        kind: 'category',
-        categoryId: category.parentId ?? category.id,
-        subcategoryId: category.parentId ? category.id : null,
-        query: '',
-      }))
-    const linkMatches: SearchSuggestion[] = links
-      .filter((link) => queryMatches(compiled, link.title) !== null || linkMatchesQuery(link, text))
-      .slice(0, 6)
-      .map((link) => ({ id: `link:${link.id}`, label: link.title, kind: 'link', categoryId: link.categoryId, subcategoryId: null, query: link.title }))
-    return [...categoryMatches, ...linkMatches].slice(0, 8)
-  }, [query, categories, links, pinyinVersion])
-  useClickOutside([searchContainerRef], suggestionsOpen, () => {
-    setSuggestionsOpen(false)
-    setSuggestionIndex(-1)
-  })
-  useEffect(() => {
-    setSuggestionIndex(-1)
-    if (suggestions.length === 0) setSuggestionsOpen(false)
-  }, [query, suggestions.length])
-  const subcategories = useMemo(() => selectedRoot ? categories.filter((category) => category.parentId === selectedRoot.id).sort((a, b) => a.sortOrder - b.sortOrder) : [], [categories, selectedRoot])
-  const expandableRoots = useMemo(() => categories.filter((category) => !category.parentId && categories.some((item) => item.parentId === category.id)), [categories])
-  const allRootsExpanded = expandableRoots.length > 0 && expandableRoots.every((category) => expanded.has(category.id))
-  useEffect(() => {
-    const requestId = ++searchRequestId.current
-    searchPagePending.current = false
-    if (!paged || !remoteFilter) {
-      setRemoteLinks([])
-      setRemotePinnedTotal(0)
-      setRemoteNormalTotal(0)
-      setRemoteNextOffset(null)
-      setSearchError(null)
-      setSearchLoading(false)
-      return
-    }
-    let active = true
-    setSearchLoading(true)
-    setSearchError(null)
-    void navApi.search(effectiveQuery, selectedSubcategory ?? selectedCategory, Boolean(selectedRoot && !selectedSubcategory && rootScope === 'all'), 0, requestTokens(unlocks), tagFilter)
-      .then((result) => {
-        if (!active || requestId !== searchRequestId.current) return
-        setRemoteLinks(result.links)
-          setRemotePinnedTotal(result.pinnedTotal)
-        setRemoteNormalTotal(result.normalTotal)
-        setRemoteNextOffset(result.nextOffset)
-      })
-      .catch((error) => {
-        if (!active || requestId !== searchRequestId.current) return
-        setRemoteLinks([])
-          setRemotePinnedTotal(0)
-        setRemoteNormalTotal(0)
-        setRemoteNextOffset(null)
-        setSearchError(navErrorMessage(error))
-      })
-      .finally(() => { if (active && requestId === searchRequestId.current) setSearchLoading(false) })
-    return () => { active = false }
-  }, [paged, remoteFilter, effectiveQuery, tagFilter, selectedCategory, selectedSubcategory, selectedRoot, rootScope, unlocks, searchAttempt])
-  async function loadMoreSearch(): Promise<void> {
-    const offset = remoteNextOffset
-    if (!paged || !remoteFilter || offset === null || searchPagePending.current) return
-    const requestId = searchRequestId.current
-    searchPagePending.current = true
-    setSearchLoading(true)
-    setSearchError(null)
-    try {
-      const result = await navApi.search(effectiveQuery, selectedSubcategory ?? selectedCategory, Boolean(selectedRoot && !selectedSubcategory && rootScope === 'all'), offset, requestTokens(unlocks), tagFilter)
-      if (requestId !== searchRequestId.current) return
-      setRemoteLinks((current) => [...new Map([...current, ...result.links].map((link) => [link.id, link])).values()])
-      setRemotePinnedTotal(result.pinnedTotal)
-      setRemoteNormalTotal(result.normalTotal)
-      setRemoteNextOffset(result.nextOffset)
-    } catch (error) {
-      if (requestId === searchRequestId.current) setSearchError(navErrorMessage(error))
-    } finally {
-      searchPagePending.current = false
-      if (requestId === searchRequestId.current) setSearchLoading(false)
-    }
-  }
-  const sidebarTree = useMemo(() => {
-    const roots = categories.filter((category) => !category.parentId).sort((a, b) => a.sortOrder - b.sortOrder)
-    const children = new Map<string, NavCategory[]>()
-    for (const category of categories) {
-      if (!category.parentId) continue
-      const siblings = children.get(category.parentId) ?? []
-      siblings.push(category)
-      children.set(category.parentId, siblings)
-    }
-    for (const siblings of children.values()) siblings.sort((a, b) => a.sortOrder - b.sortOrder)
-    const text = categoryFilter.trim()
-    if (!text) return { roots, children, filtering: false }
-    const compiled = compileQuery(text)
-    const matches = (name: string): boolean => queryMatches(compiled, name) !== null
-    const visibleRoots = roots.filter((root) => matches(root.name) || (children.get(root.id) ?? []).some((child) => matches(child.name)))
-    const visibleChildren = new Map<string, NavCategory[]>()
-    for (const root of visibleRoots) {
-      const all = children.get(root.id) ?? []
-      visibleChildren.set(root.id, matches(root.name) ? all : all.filter((child) => matches(child.name)))
-    }
-    return { roots: visibleRoots, children: visibleChildren, filtering: true }
-  }, [categories, categoryFilter, pinyinVersion])
-  const scopedLinks = useMemo(() => {
-    if (paged && remoteFilter) return remoteLinks
-    let scoped = links
-    if (selectedSubcategory) scoped = links.filter((link) => link.categoryId === selectedSubcategory)
-    else if (selectedRoot && subcategories.length > 0 && rootScope === 'self') scoped = links.filter((link) => link.categoryId === selectedRoot.id)
-    else if (selectedCategory) {
-      const scope = new Set([selectedCategory, ...categories.filter((category) => category.parentId === selectedCategory).map((category) => category.id)])
-      scoped = links.filter((link) => scope.has(link.categoryId))
-    }
-    return scoped.filter((link) => (!tagFilter || link.tags.includes(tagFilter)) && matcher(link))
-  }, [links, selectedCategory, selectedSubcategory, categories, matcher, selectedRoot, subcategories.length, rootScope, paged, remoteFilter, remoteLinks, tagFilter])
-  const showSmart = !selectedCategory && !selectedSubcategory && !remoteFilter
-  const recent = useMemo(() => {
-    if (!showSmart) return []
-    const quota = Math.max(0, settings.display.recentLinksCount)
-    if (!quota) return []
-    const byId = new Map([...(paged ? recentLinks : []), ...links].map((link) => [link.id, link]))
-    return Object.entries(visits)
-      .filter(([id, visit]) => visit.lastVisitedAt > 0 && byId.has(id))
-      .sort((a, b) => b[1].lastVisitedAt - a[1].lastVisitedAt)
-      .slice(0, quota)
-      .map(([id]) => byId.get(id)!)
-  }, [showSmart, paged, recentLinks, settings.display.recentLinksCount, visits, links])
-  const frequent = useMemo(() => {
-    if (!showSmart) return []
-    const quota = Math.max(0, settings.display.frequentLinksCount)
-    if (!quota) return []
-    const byId = new Map([...(paged ? frequentLinks.map((item) => item.link) : []), ...links].map((link) => [link.id, link]))
-    return Object.entries(visits)
-      .filter(([id, visit]) => visit.visitCount > 0 && byId.has(id))
-      .sort((a, b) => b[1].visitCount - a[1].visitCount || b[1].lastVisitedAt - a[1].lastVisitedAt)
-      .slice(0, quota)
-      .map(([id]) => ({ link: byId.get(id)!, count: visits[id]!.visitCount }))
-  }, [showSmart, paged, frequentLinks, settings.display.frequentLinksCount, visits, links])
-  const pinned = useMemo(() => scopedLinks.filter((link) => link.pinned).sort((a, b) => a.pinnedOrder - b.pinnedOrder), [scopedLinks])
-  const selectedSubcategoryName = categories.find((category) => category.id === selectedSubcategory)?.name ?? null
-  const navContext = useMemo<NavAssistantContext>(() => ({
-    categoryId: selectedCategory,
-    categoryName: selectedRoot?.name ?? null,
-    subcategoryId: selectedSubcategory,
-    subcategoryName: selectedSubcategoryName,
-    query: query.trim() || null,
-    totalLinks: counts.total,
-    visibleLinks: scopedLinks.length,
-    pinnedCount: pinned.length,
-    lockedCategories: categories.filter((category) => category.hasPassword && !unlocks[category.id]).length,
-    unlockTokens: requestTokens(unlocks),
-  }), [selectedCategory, selectedRoot?.name, selectedSubcategory, selectedSubcategoryName, query, counts.total, scopedLinks.length, pinned.length, categories, unlocks])
-  const normal = useMemo(() => scopedLinks.filter((link) => !link.pinned).sort((a, b) => a.sortOrder - b.sortOrder), [scopedLinks])
-  const displayNormalTotal = paged && remoteFilter ? remoteNormalTotal : (selectedCategory || selectedSubcategory ? normal.length : (normalTotal ?? normal.length))
-  const hasMoreNormal = paged && (remoteFilter ? remoteNextOffset !== null && remoteNormalTotal > 0 : nextOffset !== null)
-  const displayPinnedTotal = paged && remoteFilter ? remotePinnedTotal : (selectedCategory || selectedSubcategory ? pinned.length : (pinnedTotal ?? pinned.length))
-  const hasMorePinned = paged && (remoteFilter ? remoteNextOffset !== null && remotePinnedTotal > 0 : nextOffset !== null)
-  useEffect(() => {
-    const node = loadMoreRef.current
-    if (!node || !hasMoreNormal || searchLoading || loadingMore) return
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        if (remoteFilter) void loadMoreSearch()
-        else void loadMore()
-      }
-    }, { rootMargin: '800px 0px' })
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [hasMoreNormal, remoteFilter, searchLoading, loadingMore, pageKey, loadMore])
-  const normalScopeId = selectedSubcategory ?? (selectedRoot && (subcategories.length === 0 || rootScope === 'self') ? selectedRoot.id : null)
-  const loadedPinned = links.filter((link) => link.pinned).length
-  const pinnedComplete = !paged || (pinnedTotal !== null && loadedPinned >= pinnedTotal)
-  const canSortPinned = !selectedCategory && !remoteFilter && pinnedComplete
-  const loadedInScope = normalScopeId ? links.filter((link) => link.categoryId === normalScopeId).length : 0
-  const totalInScope = normalScopeId ? (counts.byCategory[normalScopeId] ?? 0) : 0
-  const normalComplete = !paged || (normalScopeId !== null && loadedInScope >= totalInScope)
-  const canSortNormal = !remoteFilter && Boolean(normalScopeId) && normalComplete
-  const pageLoading = remoteFilter ? searchLoading : loadingMore
-  function advancePinned(): void {
-    if (remoteFilter) void loadMoreSearch()
-    else void loadMore()
-  }
-  function advanceNormal(): void {
-    if (remoteFilter) void loadMoreSearch()
-    else void loadMore()
-  }
-  const detailed = settings.display.cardStyle === 'detailed' && settings.display.density === 'comfortable'
-  const activeSearchSource = settings.search.sources.find((source) => source.id === settings.search.selectedSourceId && source.enabled) ?? null
-
-  const categoryCount = useCallback((category: NavCategory): number | null => {
-    // A locked folder's size is not sent to this client at all, so say nothing rather than show a confident
-    // zero — an empty-looking protected folder reads as a bug.
-    if (category.hasPassword && !unlocks[category.id]) return null
-    const own = counts.byCategory[category.id] ?? 0
-    if (category.parentId) return own
-    return own + categories.filter((child) => child.parentId === category.id).reduce((sum, child) => sum + (counts.byCategory[child.id] ?? 0), 0)
-  }, [counts.byCategory, categories, unlocks])
-  const isLocked = (category: NavCategory): boolean => category.hasPassword && !unlocks[category.id]
-
-  function openEditor(link: NavLink | null = null, initial: { title: string; url: string } | null = null): void {
-    setEditor({ open: true, link, initial, defaultCategoryId: selectedSubcategory ?? selectedCategory ?? undefined })
-  }
-
-  function openCategoryManager(target: { editId?: string | null; parentId?: string | null; deleteId?: string | null } | null = null): void {
-    setCategoryManagerTarget(target)
-    setCategoryManagerOpen(true)
-  }
-
-  function closeCategoryManager(): void {
-    setCategoryManagerOpen(false)
-    setCategoryManagerTarget(null)
-  }
 
   function chooseCategory(category: NavCategory | null, subcategory: string | null = null): void {
     setMobileOpen(false)
@@ -435,7 +189,7 @@ export function useNavAppController() {
 
   async function removeLink(link: NavLink): Promise<void> {
     if (!(await confirm({ title: t('nav.link.delete_confirm'), tone: 'danger', confirmLabel: t('nav.delete') }))) return
-    try { await deleteLink(link.id) } catch (reason) { toast({ ...navErrorToast(reason) , tone: 'danger' }) }
+    try { await deleteLink(link.id) } catch (reason) { toast({ ...navErrorToast(reason), tone: 'danger' }) }
   }
 
   function toggleLinkSelection(link: NavLink): void {
@@ -500,7 +254,7 @@ export function useNavAppController() {
   }
 
   async function togglePin(link: NavLink): Promise<void> {
-    try { await updateLink(link.id, { pinned: !link.pinned }) } catch (reason) { toast({ ...navErrorToast(reason) , tone: 'danger' }) }
+    try { await updateLink(link.id, { pinned: !link.pinned }) } catch (reason) { toast({ ...navErrorToast(reason), tone: 'danger' }) }
   }
 
   async function copyLink(link: NavLink): Promise<void> {
@@ -559,7 +313,7 @@ export function useNavAppController() {
     try {
       await reorderLinks(categoryId ? 'category' : 'pinned', next.map((item) => item.id), categoryId ?? undefined)
     } catch (reason) {
-      toast({ ...navErrorToast(reason) , tone: 'danger' })
+      toast({ ...navErrorToast(reason), tone: 'danger' })
     } finally {
       if (restoreFocus) window.setTimeout(() => restoreMoveFocus(link.id, direction, trigger), 0)
     }
@@ -575,80 +329,15 @@ export function useNavAppController() {
     next.splice(to, 0, moved!)
     setDragId(null)
     void reorderLinks(categoryId ? 'category' : 'pinned', next.map((item) => item.id), categoryId ?? undefined).catch((reason) => {
-      toast({ ...navErrorToast(reason) , tone: 'danger' })
+      toast({ ...navErrorToast(reason), tone: 'danger' })
     })
-  }
-
-  function applySuggestion(suggestion: SearchSuggestion): void {
-    if (suggestion.kind === 'category') {
-      chooseCategory(categories.find((category) => category.id === suggestion.categoryId) ?? null, suggestion.subcategoryId)
-      setQuery('')
-    } else setQuery(suggestion.query)
-    setSuggestionIndex(-1)
-    setSuggestionsOpen(false)
-  }
-
-  function handleSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>): void {
-    if (isImeComposing(event)) return
-    if (event.key === 'Escape' && suggestionsOpen) {
-      event.preventDefault()
-      setSuggestionIndex(-1)
-      setSuggestionsOpen(false)
-      return
-    }
-    if (!suggestions.length) return
-    if (!suggestionsOpen) {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault()
-        setSuggestionsOpen(true)
-        setSuggestionIndex(event.key === 'ArrowDown' ? 0 : suggestions.length - 1)
-      }
-      return
-    }
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault()
-      const step = event.key === 'ArrowDown' ? 1 : -1
-      setSuggestionIndex((current) => (current + step + suggestions.length) % suggestions.length)
-      return
-    }
-    if (event.key === 'Enter' && suggestionIndex >= 0) {
-      event.preventDefault()
-      applySuggestion(suggestions[suggestionIndex]!)
-    }
-  }
-
-  async function submitSearch(event: React.FormEvent): Promise<void> {
-    event.preventDefault()
-    setSuggestionsOpen(false)
-    const text = query.trim()
-    if (!text) return
-    const bang = /^!([^\s]+)\s+(.+)$/.exec(text)
-    if (!bang && settings.search.mode !== 'external') return
-    const source = bang
-      ? settings.search.sources.find((item) => item.enabled && (item.id === bang[1] || item.name.toLowerCase() === bang[1]!.toLowerCase()))
-      : activeSearchSource
-    if (!source) {
-      toast({ title: t('nav.search.no_source'), tone: 'warning' })
-      return
-    }
-    const target = buildSearchUrl(source, bang?.[2] ?? text)
-    if (target) window.open(target, '_blank', 'noopener,noreferrer')
-  }
-
-  function changeMode(mode: 'internal' | 'external'): void {
-    const next = { ...settings.search, mode, selectedSourceId: settings.search.selectedSourceId ?? settings.search.sources.find((source) => source.enabled)?.id ?? null }
-    void saveSearch(next).catch((reason) => toast({ ...navErrorToast(reason) , tone: 'danger' }))
-  }
-
-  function changeEngine(id: string): void {
-    void saveSearch({ ...settings.search, selectedSourceId: id || null }).catch((reason) => toast({ ...navErrorToast(reason) , tone: 'danger' }))
   }
 
   function toggleCardStyle(): void {
     const next: NavSettings['display'] = detailed
       ? { ...settings.display, cardStyle: 'simple' }
       : { ...settings.display, cardStyle: 'detailed', density: 'comfortable' }
-    void saveDisplay(next).catch((reason) => toast({ ...navErrorToast(reason) , tone: 'danger' }))
+    void saveDisplay(next).catch((reason) => toast({ ...navErrorToast(reason), tone: 'danger' }))
   }
 
   const menuItems: MenuItem[] = menuLink ? [
@@ -675,212 +364,100 @@ export function useNavAppController() {
     event.preventDefault()
   }
 
-  function sidebar() {
-    return (
-      <div className="flex min-h-full flex-col gap-0.5 p-2" onContextMenu={(event) => { if (event.target === event.currentTarget) openCategoryMenu(event, null) }}>
-        <div className="relative mb-1">
-          <Search size={13} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-quaternary)]" />
-          <Input
-            value={categoryFilter}
-            onChange={(event) => setCategoryFilter(event.target.value)}
-            placeholder={t('nav.category.filter')}
-            aria-label={t('nav.category.filter')}
-            className="pl-7 pr-7"
-          />
-          {categoryFilter && (
-            <IconButton
-              label={t('nav.search.clear')}
-              size="xs"
-              className="absolute right-0 top-1/2 -translate-y-1/2"
-              onClick={() => setCategoryFilter('')}
-            >
-              <X size={12} />
-            </IconButton>
-          )}
-        </div>
-        <CategoryRow label={t('nav.all')} icon="layout-grid" count={counts.total} active={!selectedCategory} locked={false} onSelect={() => chooseCategory(null)} onContextMenu={(event) => openCategoryMenu(event, null)} onMenuAt={(point) => setCategoryMenu({ category: null, point })} />
-        {sidebarTree.roots.length === 0 && sidebarTree.filtering && (
-          <p className="px-2 py-3 text-center text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('nav.category.no_match')}</p>
-        )}
-        {sidebarTree.roots.map((root) => {
-          const children = sidebarTree.children.get(root.id) ?? []
-          const fullChildren = categories.filter((category) => category.parentId === root.id)
-          const open = sidebarTree.filtering || expanded.has(root.id)
-          return (
-            <div key={root.id}>
-              <CategoryRow
-                label={categoryDisplayName(root.name, root.kind)}
-                icon={root.icon}
-                count={categoryCount(root)}
-                active={selectedCategory === root.id && !selectedSubcategory}
-                locked={isLocked(root)}
-                hasChildren={!sidebarTree.filtering && fullChildren.length > 0}
-                expanded={open}
-                onToggle={() => setExpanded((current) => { const next = new Set(current); if (next.has(root.id)) next.delete(root.id); else next.add(root.id); return next })}
-                onSelect={() => chooseCategory(root)}
-                onContextMenu={(event) => openCategoryMenu(event, root)} onMenuAt={(point) => setCategoryMenu({ category: root, point })}
-                onDragOver={(event) => { if (dragId) { event.preventDefault(); event.dataTransfer.dropEffect = 'move' } }}
-                onDropLink={(event) => dropLinkIntoCategory(event, root.id)}
-              />
-              {open && children.map((child) => (
-                <div key={child.id} className="ml-[var(--nav-category-child-indent)] border-l border-[var(--border-subtle)]">
-                  <CategoryRow
-                    label={categoryDisplayName(child.name, child.kind)}
-                    icon={child.icon}
-                    count={categoryCount(child)}
-                    active={selectedSubcategory === child.id}
-                    locked={isLocked(child)}
-                    small
-                    onSelect={() => chooseCategory(root, child.id)}
-                    onContextMenu={(event) => openCategoryMenu(event, child)} onMenuAt={(point) => setCategoryMenu({ category: child, point })}
-                    onDragOver={(event) => { if (dragId) { event.preventDefault(); event.dataTransfer.dropEffect = 'move' } }}
-                    onDropLink={(event) => dropLinkIntoCategory(event, child.id)}
-                  />
-                </div>
-              ))}
-            </div>
-          )
-        })}
-      </div>
-    )
-  }
-
   return {
     status,
     links,
     categories,
+    counts,
+    tags,
+    unlocks,
+    selectedCategory,
+    selectedSubcategory,
     load,
     error,
-    setMobileOpen: setMobileOpen,
-sidebarHidden: sidebarHidden,
-setSidebarHidden: setSidebarHidden,
-settings: settings,
-submitSearch: submitSearch,
-changeMode: changeMode,
-activeSearchSource: activeSearchSource,
-changeEngine: changeEngine,
-tags: tags,
-tagFilter: tagFilter,
-setTagFilter: setTagFilter,
-searchContainerRef: searchContainerRef,
-suggestions: suggestions,
-setSuggestionsOpen: setSuggestionsOpen,
-setSuggestionIndex: setSuggestionIndex,
-searchRef: searchRef,
-query: query,
-setQuery: setQuery,
-handleSearchKeyDown: handleSearchKeyDown,
-compiledQuery: compiledQuery,
-suggestionsOpen: suggestionsOpen,
-suggestionIndex: suggestionIndex,
-applySuggestion: applySuggestion,
-sync: sync,
-openCategoryManager: openCategoryManager,
-setBackupOpen: setBackupOpen,
-detailed: detailed,
-toggleCardStyle: toggleCardStyle,
-setCheckerOpen: setCheckerOpen,
-setDuplicatesOpen: setDuplicatesOpen,
-setTrashOpen: setTrashOpen,
-openEditor: openEditor,
-assistantDockOpen: assistantDockOpen,
-setAssistantDock: setAssistantDock,
-settingsAnchor: settingsAnchor,
-setSettingsMenuOpen: setSettingsMenuOpen,
-loadMoreError: loadMoreError,
-loadMore: loadMore,
-selectedLinks: selectedLinks,
-bulkTags: bulkTags,
-setBulkTags: setBulkTags,
-bulkTag: bulkTag,
-bulkCategory: bulkCategory,
-setBulkCategory: setBulkCategory,
-    bulkMove: bulkMove,
-bulkDelete: bulkDelete,
-setSelectedLinks: setSelectedLinks,
-sidebarWidth: sidebarWidth,
-openCategoryMenu: openCategoryMenu,
-expandableRoots: expandableRoots,
-allRootsExpanded: allRootsExpanded,
-setExpanded: setExpanded,
-sidebar: sidebar,
-setSidebarWidth: setSidebarWidth,
-handleSidebarResizeKey: handleSidebarResizeKey,
-sidebarResizeRef: sidebarResizeRef,
-mainRef: mainRef,
-subcategories: subcategories,
-rootScope: rootScope,
-setRootScope: setRootScope,
-selectCategory: selectCategory,
-selectedRoot: selectedRoot,
-selectedSubcategory: selectedSubcategory,
-categoryCount: categoryCount,
-chooseCategory: chooseCategory,
-isLocked: isLocked,
-showSmart: showSmart,
-recent: recent,
-recordOpen: recordOpen,
-removeLink: removeLink,
-openMenu: openMenu,
-frequent: frequent,
-paged: paged,
-remoteFilter: remoteFilter,
-searchError: searchError,
-remoteNextOffset: remoteNextOffset,
-loadMoreSearch: loadMoreSearch,
-setSearchAttempt: setSearchAttempt,
-searchLoading: searchLoading,
-remoteLinks: remoteLinks,
-pinned: pinned,
-displayPinnedTotal: displayPinnedTotal,
-canSortPinned: canSortPinned,
-sortingPinned: sortingPinned,
-setSortingPinned: setSortingPinned,
-pageKey: pageKey,
-toggleLinkSelection: toggleLinkSelection,
-moveWithin: moveWithin,
-dropOn: dropOn,
-setDragId: setDragId,
-hasMorePinned: hasMorePinned,
-pageLoading: pageLoading,
-advancePinned: advancePinned,
-displayNormalTotal: displayNormalTotal,
-canSortNormal: canSortNormal,
-sortingNormal: sortingNormal,
-setSortingNormal: setSortingNormal,
-normal: normal,
-hasMoreNormal: hasMoreNormal,
-setImportOpen: setImportOpen,
-normalScopeId: normalScopeId,
-loadMoreRef: loadMoreRef,
-advanceNormal: advanceNormal,
-navContext: navContext,
-mobileOpen: mobileOpen,
-editor: editor,
-setEditor: setEditor,
-categoryManagerOpen: categoryManagerOpen,
-closeCategoryManager: closeCategoryManager,
-categoryManagerTarget: categoryManagerTarget,
-unlockCategory: unlockCategory,
-setUnlockCategory: setUnlockCategory,
-checkerOpen: checkerOpen,
-duplicatesOpen: duplicatesOpen,
-trashOpen: trashOpen,
-archiveLink: archiveLink,
-setArchiveLink: setArchiveLink,
-importOpen: importOpen,
-qr: qr,
-setQr: setQr,
-settingsOpen: settingsOpen,
-setSettingsOpen: setSettingsOpen,
-backupOpen: backupOpen,
-settingsMenuOpen: settingsMenuOpen,
-context: context,
-menuLink: menuLink,
-setMenuLink: setMenuLink,
-menuItems: menuItems,
-categoryMenu: categoryMenu,
-setCategoryMenu: setCategoryMenu,
-categoryMenuItemsFor: categoryMenuItemsFor,
+    setMobileOpen,
+    sidebarHidden,
+    setSidebarHidden,
+    settings,
+    sync,
+    openCategoryManager,
+    setBackupOpen,
+    detailed,
+    toggleCardStyle,
+    setCheckerOpen,
+    setDuplicatesOpen,
+    setTrashOpen,
+    openEditor,
+    assistantDockOpen,
+    setAssistantDock,
+    settingsAnchor,
+    setSettingsMenuOpen,
+    selectedLinks,
+    bulkTags,
+    setBulkTags,
+    bulkTag,
+    bulkCategory,
+    setBulkCategory,
+    bulkMove,
+    bulkDelete,
+    setSelectedLinks,
+    sidebarWidth,
+    openCategoryMenu,
+    setSidebarWidth,
+    handleSidebarResizeKey,
+    sidebarResizeRef,
+    mainRef,
+    loadMoreRef,
+    rootScope,
+    setRootScope,
+    expanded,
+    setExpanded,
+    selectCategory,
+    chooseCategory,
+    categoryCount,
+    isLocked,
+    recordOpen,
+    removeLink,
+    openMenu,
+    toggleLinkSelection,
+    moveWithin,
+    dropOn,
+    dragId,
+    setDragId,
+    dropLinkIntoCategory,
+    sortingPinned,
+    setSortingPinned,
+    sortingNormal,
+    setSortingNormal,
+    setImportOpen,
+    mobileOpen,
+    editor,
+    setEditor,
+    categoryManagerOpen,
+    closeCategoryManager,
+    categoryManagerTarget,
+    unlockCategory,
+    setUnlockCategory,
+    checkerOpen,
+    duplicatesOpen,
+    trashOpen,
+    archiveLink,
+    setArchiveLink,
+    importOpen,
+    qr,
+    setQr,
+    settingsOpen,
+    setSettingsOpen,
+    backupOpen,
+    settingsMenuOpen,
+    context,
+    menuLink,
+    setMenuLink,
+    menuItems,
+    categoryMenu,
+    setCategoryMenu,
+    categoryMenuItemsFor,
+    searchRef,
+    activeSearchSource,
   }
 }
