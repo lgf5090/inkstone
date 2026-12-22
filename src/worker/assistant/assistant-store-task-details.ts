@@ -12,6 +12,18 @@ import { insertionPosition, toTaskList, toTaskStep, toTaskTag } from './assistan
 import type { TaskListEntry } from './assistant-store-task-contracts'
 import type { TaskListRow, TaskStepRow, TaskTagRow } from './assistant-store-task-rows'
 import { AssistantStoreTaskWrites } from './assistant-store-task-writes'
+
+/**
+ * Whether a write failed on the per-account unique name index of lists or tags.
+ *
+ * Renaming onto a name the account already uses is the caller's mistake, not a server fault. The
+ * pre-checks below catch the ordinary case; this also turns the UNIQUE violation a concurrent create or
+ * rename can still trigger into the same 409 answer instead of a logged 500.
+ */
+function isUniqueNameViolation(error: unknown): boolean {
+  return error instanceof Error && /UNIQUE constraint failed/i.test(error.message)
+}
+
 export abstract class AssistantStoreTaskDetails extends AssistantStoreTaskWrites {
 
   // ------------------------------------------------------------------- lists
@@ -89,14 +101,24 @@ export abstract class AssistantStoreTaskDetails extends AssistantStoreTaskWrites
     const existing = await this.getTaskList(id)
     if (!existing) return null
     const fields: (readonly [string, unknown])[] = []
-    if (patch.name !== undefined) fields.push(['name', patch.name.trim().slice(0, MAX_LIST_NAME_CHARS)])
+    if (patch.name !== undefined) {
+      const name = patch.name.trim().slice(0, MAX_LIST_NAME_CHARS)
+      const clash = await this.findTaskListByName(name)
+      if (clash && clash.id !== id) throw ApiError.conflict('A list with that name already exists.')
+      fields.push(['name', name])
+    }
     if (patch.icon !== undefined) fields.push(['icon', patch.icon])
     if (patch.color !== undefined) fields.push(['color', patch.color])
     if (patch.position !== undefined) fields.push(['position', Math.trunc(patch.position)])
     if (patch.archivedAt !== undefined) fields.push(['archived_at', patch.archivedAt])
     if (patch.parentId !== undefined) fields.push(['parent_id', patch.parentId])
     fields.push(['updated_at', Date.now()])
-    await this.partialUpdate('todos_lists', id, fields)
+    try {
+      await this.partialUpdate('todos_lists', id, fields)
+    } catch (error) {
+      if (isUniqueNameViolation(error)) throw ApiError.conflict('A list with that name already exists.')
+      throw error
+    }
     return await this.getTaskList(id)
   }
 
@@ -196,7 +218,12 @@ export abstract class AssistantStoreTaskDetails extends AssistantStoreTaskWrites
     const existing = await this.getTaskTag(id)
     if (!existing) return null
     const fields: (readonly [string, unknown])[] = []
-    if (patch.name !== undefined) fields.push(['name', patch.name.trim().slice(0, MAX_TAG_NAME_CHARS)])
+    if (patch.name !== undefined) {
+      const name = patch.name.trim().slice(0, MAX_TAG_NAME_CHARS)
+      const clash = await this.findTaskTagByName(name)
+      if (clash && clash.id !== id) throw ApiError.conflict('A tag with that name already exists.')
+      fields.push(['name', name])
+    }
     if (patch.color !== undefined) fields.push(['color', patch.color])
     const at = Date.now()
     fields.push(['updated_at', at])
@@ -204,7 +231,12 @@ export abstract class AssistantStoreTaskDetails extends AssistantStoreTaskWrites
       `UPDATE todos_tags SET ${fields.map(([column], index) => `${column} = ?${index + 2}`).join(', ')}
         WHERE user_id = ?1 AND id = ?${fields.length + 2}`,
     ).bind(this.userId, ...fields.map(([, value]) => value), id)
-    await this.db.batch([update, this.touchTagTasksStatement(id, at)])
+    try {
+      await this.db.batch([update, this.touchTagTasksStatement(id, at)])
+    } catch (error) {
+      if (isUniqueNameViolation(error)) throw ApiError.conflict('A tag with that name already exists.')
+      throw error
+    }
     return await this.getTaskTag(id)
   }
 

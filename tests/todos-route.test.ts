@@ -403,6 +403,33 @@ describe('lists', () => {
     const again = await json<{ list: TaskList }>(await send('POST', '/lists', { name: 'work' }))
     expect(again.list.id).toBe(first.list.id)
   })
+
+  it('refuses to rename a list onto a name another list already uses', async () => {
+    const first = await json<{ list: TaskList }>(await send('POST', '/lists', { name: 'Alpha' }))
+    const second = await json<{ list: TaskList }>(await send('POST', '/lists', { name: 'Beta' }))
+
+    const clash = await send('PATCH', `/lists/${second.list.id}`, { name: 'ALPHA' })
+    expect(clash.status).toBe(409)
+    expect(await json<{ error: { code: string; message: string } }>(clash)).toMatchObject({
+      error: { code: 'conflict', message: 'A list with that name already exists.' },
+    })
+    const kept = await json<{ lists: TaskList[] }>(await send('GET', '/lists'))
+    expect(kept.lists.find((list) => list.id === second.list.id)?.name).toBe('Beta')
+
+    // Changing only the casing of a list's own name is not a collision with itself.
+    const recased = await send('PATCH', `/lists/${first.list.id}`, { name: 'alpha' })
+    expect(recased.status).toBe(200)
+  })
+
+  it('answers a list rename that loses the race to another writer with 409', async () => {
+    await send('POST', '/lists', { name: 'Alpha' })
+    const second = await json<{ list: TaskList }>(await send('POST', '/lists', { name: 'Beta' }))
+    const store = new AssistantStore(env.DB as D1Database, USER, env)
+    // The pre-check misses the other row as if it appeared between the read and the write; the UNIQUE
+    // index still refuses the UPDATE, and the store reports that refusal as the same 409.
+    vi.spyOn(store, 'findTaskListByName').mockResolvedValueOnce(null)
+    await expect(store.updateTaskList(second.list.id, { name: 'ALPHA' })).rejects.toMatchObject({ status: 409 })
+  })
 })
 
 describe('list position validation', () => {
@@ -578,6 +605,33 @@ describe('tags', () => {
     expect((await send('DELETE', `/tags/${created.tag.id}`)).status).toBe(200)
     const detail = await json<{ task: TodoTask }>(await send('GET', `/${task.id}`))
     expect(detail.task.tags).toEqual([])
+  })
+
+  it('refuses to rename a tag onto a name another tag already uses', async () => {
+    const first = await json<{ tag: TaskTag }>(await send('POST', '/tags', { name: 'Focus' }))
+    const second = await json<{ tag: TaskTag }>(await send('POST', '/tags', { name: 'Home' }))
+
+    const clash = await send('PATCH', `/tags/${second.tag.id}`, { name: 'FOCUS' })
+    expect(clash.status).toBe(409)
+    expect(await json<{ error: { code: string; message: string } }>(clash)).toMatchObject({
+      error: { code: 'conflict', message: 'A tag with that name already exists.' },
+    })
+    const tags = await json<{ tags: TaskTag[] }>(await send('GET', '/tags'))
+    expect(tags.tags.find((tag) => tag.id === second.tag.id)?.name).toBe('Home')
+
+    // A tag changing only its own casing is not a collision with itself.
+    const recased = await send('PATCH', `/tags/${first.tag.id}`, { name: 'focus' })
+    expect(recased.status).toBe(200)
+  })
+
+  it('answers a tag rename that loses the race to another writer with 409', async () => {
+    await send('POST', '/tags', { name: 'Focus' })
+    const second = await json<{ tag: TaskTag }>(await send('POST', '/tags', { name: 'Home' }))
+    const store = new AssistantStore(env.DB as D1Database, USER, env)
+    // The pre-check misses the other row as if it appeared between the read and the write; the UNIQUE
+    // index still refuses the batch, and the store reports that refusal as the same 409.
+    vi.spyOn(store, 'findTaskTagByName').mockResolvedValueOnce(null)
+    await expect(store.updateTaskTag(second.tag.id, { name: 'FOCUS' })).rejects.toMatchObject({ status: 409 })
   })
 })
 
