@@ -175,7 +175,7 @@ export function ReadAloudButton({ text }: { text: string }) {
     if (lastConversation.current === conversationId) return
     lastConversation.current = conversationId
     stop()
-  })
+  }, [conversationId, stop])
 
   if (!pieces.length) return null
 
