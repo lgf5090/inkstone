@@ -17,6 +17,7 @@ import type { HighlightColor } from '../types'
 import { isShelfViewMode, type ShelfViewMode } from '../shelf-view'
 import { READER_THEMES, type ReaderThemeName } from '../themes'
 import { useLibrary } from './library'
+import { t } from '../../../lib/i18n'
 
 const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.reader.settings' : 'inkstone.reader.settings'
 const SETTINGS_SYNC_KEY = `${STORAGE_KEY}.updated-at`
@@ -304,7 +305,7 @@ export const useReaderSettings = create<ReaderSettingsState>((set, get) => {
     },
     async importFont(file) {
       if (!file.size || file.size > MAX_FONT_BYTES) {
-        throw new Error('A font file must be between 1 KB and 8 MB')
+        throw new Error(t('reading.font_size_invalid'))
       }
       const bytes = new Uint8Array(await file.arrayBuffer())
       const id = `font-${Date.now().toString(36)}`
@@ -355,7 +356,7 @@ async function bytesToDataUrl(bytes: Uint8Array, mime: string): Promise<string> 
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error ?? new Error('The font could not be read'))
+    reader.onerror = () => reject(reader.error ?? new Error(t('reading.font_read_failed')))
     reader.readAsDataURL(blob)
   })
 }

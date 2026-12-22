@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { canSpeak, pauseSpeaking, resumeSpeaking, speak, stopSpeaking } from '../../../lib/speech'
 import { splitSpeechSentences, type SpeechSentence } from '../engine/read-aloud'
 import type { EpubStageHandle } from './EpubStage'
+import { t } from '../../../lib/i18n'
 
 export interface ReadAloudOptions {
   stage: RefObject<EpubStageHandle | null>
@@ -47,14 +48,14 @@ export function useReadAloud({ stage, bookId, language, rate, sleepMinutes, onEr
       onDone: () => startSentence(next + 1),
       onError: () => {
         stop()
-        onError('Speech synthesis failed')
+        onError(t('reading.speech_error_failed'))
       },
     }, rateRef.current)
   }, [language, onError, stage, stop])
 
   const play = useCallback(() => {
     if (!canSpeak()) {
-      onError('Speech synthesis is not available in this browser')
+      onError(t('reading.speech_error_unavailable'))
       return
     }
     if (playing && paused) {
@@ -64,13 +65,12 @@ export function useReadAloud({ stage, bookId, language, rate, sleepMinutes, onEr
     }
     const source = stage.current?.readAloud()
     if (!source?.text.trim()) {
-      onError('There is no text to read from this position')
+      onError(t('reading.speech_error_empty'))
       return
     }
     const list = splitSpeechSentences(source.text, source.offset)
     if (!list.length) return
     sentencesRef.current = list
-    sentencesRef.current = list.map((sentence) => ({ ...sentence }))
     setSentences(list)
     setPlaying(true)
     setPaused(false)

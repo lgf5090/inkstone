@@ -322,49 +322,56 @@ export function ReaderView({ book }: { book: BookRecord }) {
    *
    * Dispatched from the same table the shortcut sheet renders, and it bows out when the keystroke
    * started in a control that consumes Space or Escape — the rule the command palette follows.
+   *
+   * The handler reads the current panel, selection and book on every render, but the window listener
+   * is bound once: re-subscribing on each state change would detach and re-attach a global listener
+   * for every page turn. The ref carries the latest handler to the stable listener.
    */
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      // Another handler already acted on this keystroke — respecting that is how a widget inside the
-      // reader (a menu, a dialog's own shortcuts) keeps its keys.
-      if (event.defaultPrevented) return
-      // A field owns its keystrokes. The exception is Escape while something is open over the page:
-      // that is the reader saying "get me out of here", and without it the search box would be a trap.
-      // With nothing open, Escape belongs to the field itself — the page-number box uses it to cancel.
-      const overlayUp = Boolean(footnote || panel || lookup || comment || selection)
-      if (ownsKey(event.target, event.key) && !(event.key === 'Escape' && overlayUp)) return
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      const entry = shortcutFor(event.key)
-      if (!entry) return
-      if (panel && !shortcutAllowedWhilePanelOpen(entry, panel)) return
-      event.preventDefault()
-      switch (entry.action) {
-        case 'next': turn(1); break
-        case 'prev': turn(-1); break
-        case 'first': goToFraction(0); break
-        case 'last': goToFraction(1); break
-        case 'close':
-          if (comment) setComment(null)
-          else if (selection) setSelection(null)
-          else if (lookup) setLookup(null)
-          else if (panel) setPanel(null)
-          else navigateToPath('/reading')
-          break
-        case 'fullscreen': toggleFullscreen(); break
-        case 'mark': void addMark(); break
-        case 'prevHighlight': stepHighlight(-1); break
-        case 'nextHighlight': stepHighlight(1); break
-        default: {
-          const panelName = entry.panel
-          if (panelName) setPanel((current) => (current === panelName ? null : panelName))
-        }
+  const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
+  const onKey = (event: KeyboardEvent) => {
+    // Another handler already acted on this keystroke — respecting that is how a widget inside the
+    // reader (a menu, a dialog's own shortcuts) keeps its keys.
+    if (event.defaultPrevented) return
+    // A field owns its keystrokes. The exception is Escape while something is open over the page:
+    // that is the reader saying "get me out of here", and without it the search box would be a trap.
+    // With nothing open, Escape belongs to the field itself — the page-number box uses it to cancel.
+    const overlayUp = Boolean(footnote || panel || lookup || comment || selection)
+    if (ownsKey(event.target, event.key) && !(event.key === 'Escape' && overlayUp)) return
+    if (event.metaKey || event.ctrlKey || event.altKey) return
+    const entry = shortcutFor(event.key)
+    if (!entry) return
+    if (panel && !shortcutAllowedWhilePanelOpen(entry, panel)) return
+    event.preventDefault()
+    switch (entry.action) {
+      case 'next': turn(1); break
+      case 'prev': turn(-1); break
+      case 'first': goToFraction(0); break
+      case 'last': goToFraction(1); break
+      case 'close':
+        if (comment) setComment(null)
+        else if (selection) setSelection(null)
+        else if (lookup) setLookup(null)
+        else if (panel) setPanel(null)
+        else navigateToPath('/reading')
+        break
+      case 'fullscreen': toggleFullscreen(); break
+      case 'mark': void addMark(); break
+      case 'prevHighlight': stepHighlight(-1); break
+      case 'nextHighlight': stepHighlight(1); break
+      default: {
+        const panelName = entry.panel
+        if (panelName) setPanel((current) => (current === panelName ? null : panelName))
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-    // No dependency list on purpose: the handler reads the current panel, selection and book each
-    // time, and a stale one would turn a page in a chapter the reader has already left.
+  }
+  useEffect(() => {
+    keyHandlerRef.current = onKey
   })
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => keyHandlerRef.current(event)
+    window.addEventListener('keydown', listener)
+    return () => window.removeEventListener('keydown', listener)
+  }, [])
 
   const { translateSelection, collectWord } = useReaderLookupActions({ selection, setSelection, setLookup, bookId: book.id, bookTitle: book.title, translateTo: settings.translateTo, translateEngine: settings.translateEngine, toast })
 
