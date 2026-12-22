@@ -28,6 +28,8 @@ import { CardCalendarLinksSection } from './CardCalendarLinksSection'
 import { CardExternalLinksSection } from './CardExternalLinksSection'
 
 import type { CardDialogProps } from './card-dialog-parts'
+const AI_SPLIT_LIMIT = 10
+const AI_SPLIT_CONCURRENCY = 3
 import { SectionHeading, ArchivedFile } from './card-dialog-parts'
 export function CardDialog({ card, properties, members, people, contents, siblings, canEdit, detailTruncated, onClose, onUpdated, onRefresh, onDelete, onOpenCard, onPatchCard, onCommand }: CardDialogProps): ReactElement {
   const cardRef = useRef(card)
@@ -105,8 +107,33 @@ export function CardDialog({ card, properties, members, people, contents, siblin
           .split('\n')
           .map((l) => l.replace(/^[-*•0-9.)\s]+/, '').trim())
           .filter(Boolean)
-        await Promise.all(lines.map((subTitle) => createProjectCard(card.boardId, { title: subTitle, parentId: card.id })))
-        onRefresh()
+          .slice(0, AI_SPLIT_LIMIT)
+        if (lines.length === 0) {
+          toast({ title: t('project.card.ai_split_failed'), tone: 'danger' })
+          return
+        }
+        let created = 0
+        let failed = 0
+        let next = 0
+        const workers = Array.from({ length: Math.min(AI_SPLIT_CONCURRENCY, lines.length) }, async () => {
+          while (next < lines.length) {
+            const subTitle = lines[next++]!
+            try {
+              await createProjectCard(card.boardId, { title: subTitle, parentId: card.id })
+              created += 1
+            } catch {
+              failed += 1
+            }
+          }
+        })
+        await Promise.all(workers)
+        if (created > 0) onRefresh()
+        if (failed > 0) {
+          toast({
+            title: created > 0 ? t('project.card.ai_split_partial', { created, failed }) : t('project.card.ai_split_failed'),
+            tone: 'danger',
+          })
+        }
       } else {
         toast({ title: t('project.card.ai_split_failed'), tone: 'danger' })
       }

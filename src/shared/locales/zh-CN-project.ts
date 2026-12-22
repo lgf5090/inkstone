@@ -368,6 +368,7 @@ export const ZH_CN_PROJECT = {
     "project.card.ai_split": "AI 拆解子任务",
     "project.card.ai_split_loading": "正在拆解子任务…",
     "project.card.ai_split_failed": "拆解子任务失败",
+    "project.card.ai_split_partial": "已创建 {created} 个子任务，{failed} 个失败",
     "project.card.ai_summarize": "AI 总结卡片",
     "project.card.ai_summarizing": "正在总结…",
     "project.card.overdue": "已逾期",

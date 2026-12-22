@@ -574,6 +574,34 @@ describe('AI card capabilities', () => {
     expect(onRefresh).toHaveBeenCalled()
   })
 
+  it('caps AI subtasks at 10 and continues past partial failures', async () => {
+    const { sendForAnswerDetailed } = await import('../assistant-client')
+    vi.mocked(sendForAnswerDetailed).mockResolvedValue({
+      status: 'ok',
+      text: Array.from({ length: 15 }, (_, index) => `- Sub ${index + 1}`).join('\n'),
+      provider: 'workers-ai',
+      model: 'test-model',
+      durationMs: 120,
+    } as never)
+    let calls = 0
+    vi.mocked(api.createProjectCard).mockClear()
+    vi.mocked(api.createProjectCard).mockImplementation(async () => {
+      calls += 1
+      if (calls === 2) throw new Error('boom')
+      return { ...card, id: `s-${calls}`, parentId: 'c1' }
+    })
+    const onRefresh = vi.fn()
+    await act(async () => {
+      view = renderElement(createElement(CardDialog, { card: { ...card, title: 'Build Landing Page' }, properties, members: [], people: {}, contents: [], siblings: [], canEdit: true, onClose: vi.fn(), onUpdated: vi.fn(), onRefresh, onDelete: vi.fn() }))
+    })
+    const splitBtn = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent?.includes(t('project.card.ai_split'))
+    )
+    await act(async () => { splitBtn?.click() })
+    expect(api.createProjectCard).toHaveBeenCalledTimes(10)
+    expect(onRefresh).toHaveBeenCalled()
+  })
+
   it('renders multi-level breadcrumb trail and navigates to ancestors', async () => {
     const onOpen = vi.fn()
     const grandParent = { ...card, id: 'gp1', title: 'Epic Feature' }

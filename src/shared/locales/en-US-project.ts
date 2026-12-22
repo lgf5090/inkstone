@@ -368,6 +368,7 @@ export const EN_US_PROJECT = {
     "project.card.ai_split": "AI split subtasks",
     "project.card.ai_split_loading": "Generating subtasks…",
     "project.card.ai_split_failed": "Failed to generate subtasks",
+    "project.card.ai_split_partial": "Created {created} subtasks, {failed} failed",
     "project.card.ai_summarize": "Summarize with AI",
     "project.card.ai_summarizing": "Summarizing…",
     "project.card.overdue": "Overdue",
