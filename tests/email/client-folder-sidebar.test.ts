@@ -332,6 +332,56 @@ describe('the tabbed sidebar', () => {
     expect(onSelect).toHaveBeenCalledWith('contacts')
     view.unmount()
   })
+
+  it('labels each tab grid with its visible group heading', () => {
+    const onSelect = vi.fn()
+    const view = renderElement(createElement(EmailSidebarTabs, { active: 'folders', onSelect }))
+    const lists = [...document.querySelectorAll<HTMLElement>('[role="tablist"]')]
+    expect(lists).toHaveLength(2)
+    expect(lists.map((list) => {
+      const label = document.getElementById(list.getAttribute('aria-labelledby') ?? '')
+      return label?.textContent?.trim()
+    })).toEqual([t('email.sidebar.group_mail'), t('email.sidebar.group_people')])
+    const headings = [...document.querySelectorAll<HTMLElement>('[id^="email-sidebar-group-"]')]
+    expect(headings.map((heading) => heading.textContent?.trim())).toEqual([
+      t('email.sidebar.group_mail'),
+      t('email.sidebar.group_people'),
+    ])
+    expect(headings.every((heading) => heading.getAttribute('aria-hidden') === null)).toBe(true)
+    view.unmount()
+  })
+
+  it('roves between tabs in two dimensions with arrow, Home and End keys', () => {
+    const onSelect = vi.fn()
+    const view = renderElement(createElement(EmailSidebarTabs, { active: 'folders', onSelect }))
+    const tab = (id: string) => document.querySelector<HTMLButtonElement>(`[data-email-sidebar-tab="${id}"]`)!
+    tab('folders').focus()
+    const key = (name: string) => {
+      act(() => {
+        document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }))
+      })
+    }
+    key('ArrowRight')
+    expect(document.activeElement).toBe(tab('tags'))
+    expect(onSelect).toHaveBeenLastCalledWith('tags')
+    key('ArrowDown')
+    expect(document.activeElement).toBe(tab('searches'))
+    expect(onSelect).toHaveBeenLastCalledWith('searches')
+    key('ArrowDown')
+    expect(document.activeElement).toBe(tab('searches'))
+    key('ArrowLeft')
+    expect(document.activeElement).toBe(tab('favorites'))
+    key('ArrowUp')
+    expect(document.activeElement).toBe(tab('folders'))
+    key('End')
+    expect(document.activeElement).toBe(tab('searches'))
+    key('Home')
+    expect(document.activeElement).toBe(tab('folders'))
+    expect(tab('folders').tabIndex).toBe(0)
+    expect(tab('tags').tabIndex).toBe(-1)
+    expect(tab('contacts').tabIndex).toBe(0)
+    view.unmount()
+  })
 })
 
 describe('the saved searches section', () => {
