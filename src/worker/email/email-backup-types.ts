@@ -17,8 +17,10 @@ export interface ReadBackupEmailOptions {
   accountId?: string
   /** Narrow the export to one folder, so a large mailbox leaves in restorable volumes. */
   folderId?: string
-  /** Narrow the export to one calendar year (UTC) for the same reason. */
+  /** Narrow the export to one calendar year in the account's time zone for the same reason. */
   year?: number
+  /** The account's IANA time zone; UTC when absent. */
+  timeZone?: string
 }
 
 export interface ReadBackupEmailResult {

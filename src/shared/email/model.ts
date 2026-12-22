@@ -534,6 +534,8 @@ export interface EmailConfig {
   sendingAvailable: boolean
   autoDraftAvailable: boolean
   canCreate: boolean
+  /** The account's IANA time zone used to interpret search dates and yearly exports. */
+  timeZone?: string
 }
 
 export interface EmailSearchQuery {
@@ -552,7 +554,9 @@ export interface EmailSearchQuery {
   focused?: boolean
   hasAttachment?: boolean
   tag?: string
+  /** Inclusive start instant (ISO 8601). */
   dateStart?: string
+  /** Exclusive end instant (ISO 8601): messages strictly before this moment. */
   dateEnd?: string
 }
 

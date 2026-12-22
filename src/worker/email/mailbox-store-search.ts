@@ -79,7 +79,7 @@ export abstract class MailboxStoreSearch extends MailboxStoreOrganize {
       bindings.push(options.dateStart)
     }
     if (options.dateEnd !== undefined) {
-      clauses.push(`e.date <= ?`)
+      clauses.push(`e.date < ?`)
       bindings.push(options.dateEnd)
     }
     if (options.isRead !== undefined) {

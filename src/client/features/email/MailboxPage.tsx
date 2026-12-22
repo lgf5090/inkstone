@@ -90,6 +90,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   const threadError = useEmailStore((state) => state.threadError)
   const selectedIds = useEmailStore((state) => state.selectedIds)
   const actionError = useEmailStore((state) => state.actionError)
+  const emailConfig = useEmailStore((state) => state.config)
   const clearActionError = useEmailStore((state) => state.clearActionError)
   const loadFolders = useEmailStore((state) => state.loadFolders)
   const loadTags = useEmailStore((state) => state.loadTags)
@@ -125,7 +126,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   const searchMode = address.kind === 'search'
   const folderId = address.kind === 'mailbox' ? address.folderId : null
   const query = address.kind === 'search' ? address.query : ''
-  const parsedQuery = searchMode ? parseEmailSearchQuery(query) : null
+  const parsedQuery = searchMode ? parseEmailSearchQuery(query, emailConfig?.timeZone ?? 'UTC') : null
   const inboxSettings = useMemo(() => normalizeEmailInbox(account.settings), [account.settings])
   const activeTagName = parsedQuery?.tag ?? null
   const activeSystemSearch = parsedQuery?.important === true
@@ -622,6 +623,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
       refreshing={listRefreshing}
       searchMode={searchMode}
       query={query}
+      timeZone={emailConfig?.timeZone ?? 'UTC'}
       searchInputRef={searchInputRef}
       onSubmit={(value) => navigateToAddress(
         `/email/accounts/${encodeURIComponent(account.id)}/search`,

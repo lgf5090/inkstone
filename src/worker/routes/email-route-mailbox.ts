@@ -4,6 +4,7 @@ import type { AppBindings } from '../env'
 import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_MATCH_MAX_MESSAGES, EmailBatchResult, EmailListResponse, EmailMailboxStats, EmailMatchResult, EmailSnoozeResult, EmailUndoResult } from '@shared/email/model'
 import { emailFolderDepthAllowed, emailFolderNameTaken, emailFolderSubtreeHeight, emailFolderWouldCycle } from '@shared/email/folders'
 import { emailUnsubscribeAction } from '@shared/email/unsubscribe'
+import { accountTimeZone } from '../db/schema-todo'
 import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
 import { JSON_BODY_LIMITS, readJson } from '../lib/request'
@@ -410,7 +411,8 @@ emailRoutes.post('/accounts/:id/emails/match', async (c) => {
   }
   const mailbox = emailMailbox(c.env, row.id)
   if (scope.mode === 'search') {
-    return c.json(mailbox.findMatchingSearchIds(searchMatchOptions(scope), limit) satisfies EmailMatchResult)
+    const timeZone = await accountTimeZone(c.env.DB, c.get('userId'))
+    return c.json(mailbox.findMatchingSearchIds(searchMatchOptions(scope, timeZone), limit) satisfies EmailMatchResult)
   }
   const folder = await resolveFolder(mailbox, scope.folderId ?? '')
   const { options, grouped } = folderMatchOptions(scope, folder.id)
@@ -519,6 +521,7 @@ emailRoutes.get('/accounts/:id/search', async (c) => {
   const folderParam = c.req.query('folder')?.trim() ?? ''
   const folder = folderParam ? (await resolveFolder(mailbox, folderParam)).id : undefined
   const { page, limit } = pageParams(c)
+  const timeZone = await accountTimeZone(c.env.DB, c.get('userId'))
   const options = {
     query: c.req.query('query')?.trim() || undefined,
     from: c.req.query('from')?.trim() || undefined,
@@ -527,8 +530,8 @@ emailRoutes.get('/accounts/:id/search', async (c) => {
     subject: c.req.query('subject')?.trim() || undefined,
     folder,
     tag: tagQuery(c),
-    dateStart: dateQuery(c.req.query('date_start'), 'date_start'),
-    dateEnd: dateQuery(c.req.query('date_end'), 'date_end'),
+    dateStart: dateQuery(c.req.query('date_start'), 'date_start', timeZone),
+    dateEnd: dateQuery(c.req.query('date_end'), 'date_end', timeZone),
     isRead: booleanQuery(c.req.query('is_read'), 'is_read'),
     isStarred: booleanQuery(c.req.query('is_starred'), 'is_starred'),
     important: booleanQuery(c.req.query('is_important'), 'is_important'),

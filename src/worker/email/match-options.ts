@@ -50,8 +50,8 @@ export function folderMatchOptions(scope: EmailMatchScope, folderId: string): { 
   }
 }
 
-export function searchMatchOptions(scope: EmailMatchScope): SearchOptions {
-  const parsed = parseEmailSearchQuery(scope.query ?? '')
+export function searchMatchOptions(scope: EmailMatchScope, timeZone = 'UTC'): SearchOptions {
+  const parsed = parseEmailSearchQuery(scope.query ?? '', timeZone)
   const date = (value: string | undefined): number | undefined => {
     if (!value) return undefined
     const parsedDate = Date.parse(value)

@@ -11,6 +11,7 @@ export function MailboxListToolbar({
   refreshing,
   searchMode,
   query,
+  timeZone,
   searchInputRef,
   onSubmit,
   onClear,
@@ -25,6 +26,7 @@ export function MailboxListToolbar({
   refreshing: boolean
   searchMode: boolean
   query: string
+  timeZone: string
   searchInputRef: RefObject<HTMLInputElement | null>
   onSubmit: (value: string) => void
   onClear: () => void
@@ -136,11 +138,16 @@ export function MailboxListToolbar({
         items={helpItems}
         width={244}
         label={t('email.search.help')}
-        headerHeight={52}
+        headerHeight={78}
         header={(
-          <p className="m-0 px-2.5 py-2 text-[length:var(--text-11)] leading-snug text-[var(--text-tertiary)]">
-            {t('email.search.help_hint')}
-          </p>
+          <div className="flex flex-col gap-1 px-2.5 py-2">
+            <p className="m-0 text-[length:var(--text-11)] leading-snug text-[var(--text-tertiary)]">
+              {t('email.search.help_hint')}
+            </p>
+            <p className="m-0 text-[length:var(--text-11)] leading-snug text-[var(--text-tertiary)]">
+              {t('email.search.help_timezone', { timeZone })}
+            </p>
+          </div>
         )}
       />
       <Tooltip label={t('email.saved_search.save_action')} side="bottom">

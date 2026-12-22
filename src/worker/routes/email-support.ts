@@ -7,6 +7,7 @@ import { type EmailFolderLike } from '@shared/email/folders'
 import { isValidEmailTagPath, normalizeEmailTagPath } from '@shared/email/tags'
 import { organizerColorOrNull } from '@shared/organizer-colors'
 import type { AppBindings, Env } from '../env'
+import { emailDayBounds, normalizeEmailTimeZone } from '@shared/email/search'
 import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
 import { clampInt } from '../lib/request'
@@ -190,8 +191,13 @@ export function booleanQuery(value: string | undefined, name: string): boolean |
   throw ApiError.badRequest(`The ${name} filter must be true or false`)
 }
 
-export function dateQuery(value: string | undefined, name: string): number | undefined {
+export function dateQuery(value: string | undefined, name: string, timeZone = 'UTC'): number | undefined {
   if (!value) return undefined
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const bounds = emailDayBounds(value, normalizeEmailTimeZone(timeZone))
+    if (!bounds) throw ApiError.badRequest(`The ${name} filter is not a valid date`)
+    return bounds.start
+  }
   const parsed = /^\d+$/.test(value) ? Number(value) : Date.parse(value)
   if (!Number.isSafeInteger(parsed) || parsed < 0) throw ApiError.badRequest(`The ${name} filter is not a valid date`)
   return parsed

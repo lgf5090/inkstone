@@ -1,6 +1,23 @@
+import { dayBounds, localDate } from '../assistant-time'
+import { isValidTimeZone } from '../time-zone'
 import type { EmailSearchQuery } from './model'
 
 const OPERATOR_RE = /\b(from|to|cc|subject|in|is|has|tag|before|after):(?:"([^"]*?)"|(\S+))/gi
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/
+
+export function normalizeEmailTimeZone(timeZone: string | undefined): string {
+  return timeZone && isValidTimeZone(timeZone) ? timeZone : 'UTC'
+}
+
+/** Inclusive start and exclusive end instants (epoch ms) of one calendar day in the account's zone. */
+export function emailDayBounds(day: string, timeZone = 'UTC'): { start: number; end: number } | null {
+  return dayBounds(day, normalizeEmailTimeZone(timeZone))
+}
+
+/** The calendar year an instant falls in for the account's zone. */
+export function emailLocalYear(instant: number, timeZone = 'UTC'): number {
+  return Number(localDate(instant, normalizeEmailTimeZone(timeZone)).slice(0, 4))
+}
 
 /** How many words one query may AND together, so a pasted paragraph cannot build a huge WHERE. */
 export const EMAIL_SEARCH_MAX_TERMS = 8
@@ -45,16 +62,22 @@ export function parseEmailSearchTerms(input: string, maxTerms = EMAIL_SEARCH_MAX
   return terms
 }
 
-function normalizeDate(value: string): string | undefined {
+function normalizeDate(value: string, timeZone: string): string | undefined {
+  const trimmed = value.trim()
+  if (DATE_ONLY_RE.test(trimmed)) {
+    const bounds = emailDayBounds(trimmed, timeZone)
+    return bounds ? new Date(bounds.start).toISOString() : undefined
+  }
   try {
-    const date = new Date(value)
+    const date = new Date(trimmed)
     return Number.isNaN(date.getTime()) ? undefined : date.toISOString()
   } catch {
     return undefined
   }
 }
 
-export function parseEmailSearchQuery(input: string): EmailSearchQuery {
+export function parseEmailSearchQuery(input: string, timeZone = 'UTC'): EmailSearchQuery {
+  const zone = normalizeEmailTimeZone(timeZone)
   const result: EmailSearchQuery = { query: '' }
   OPERATOR_RE.lastIndex = 0
   const matches: { full: string; op: string; value: string }[] = []
@@ -123,10 +146,10 @@ export function parseEmailSearchQuery(input: string): EmailSearchQuery {
         result.tag = value
         break
       case 'before':
-        result.dateEnd = normalizeDate(value)
+        result.dateEnd = normalizeDate(value, zone)
         break
       case 'after':
-        result.dateStart = normalizeDate(value)
+        result.dateStart = normalizeDate(value, zone)
         break
     }
   }

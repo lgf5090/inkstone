@@ -23,6 +23,7 @@ import { deleteEmailRawMimesForAccount } from '../email/raw-mime'
 import { withEmailSettingsLock } from '../email/settings-lock'
 import { settingsFrom } from '../email/settings'
 import { buildAddress, configuredAddresses } from '../email/address-validation'
+import { accountTimeZone } from '../db/schema-todo'
 import { EXPORT_LEASE_RENEW_MS, EXPORT_LEASE_TTL_MS, mailboxNotFound, requireAccount, resolveFolder } from './email-support'
 
 /** 邮件配置与账户路由注册。 */
@@ -39,6 +40,7 @@ emailRoutes.get('/config', async (c) => {
     sendingAvailable: Boolean(c.env.EMAIL) || resendReady,
     autoDraftAvailable: Boolean(c.env.EMAIL_MAILBOX),
     canCreate: true,
+    timeZone: await accountTimeZone(c.env.DB, c.get('userId')),
   }
   return c.json(config)
 })
@@ -201,7 +203,8 @@ emailRoutes.get('/accounts/:id/export', async (c) => {
     await release()
   }
   try {
-    const snapshot = await buildEmailExportSnapshot(c.env, userId, row.id, { folderId, year })
+    const timeZone = await accountTimeZone(c.env.DB, userId)
+    const snapshot = await buildEmailExportSnapshot(c.env, userId, row.id, { folderId, year, timeZone })
     let archive
     try {
       archive = createBackupArchive(snapshot)

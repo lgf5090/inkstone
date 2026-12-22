@@ -562,7 +562,7 @@ export async function buildEmailExportSnapshot(
   env: Env,
   userId: string,
   accountId: string,
-  scope: { folderId?: string; year?: number } = {},
+  scope: { folderId?: string; year?: number; timeZone?: string } = {},
 ): Promise<Snapshot> {
   const now = new Date()
   const stamp = formatStamp(now)
@@ -572,6 +572,7 @@ export async function buildEmailExportSnapshot(
     accountId,
     ...(scope.folderId ? { folderId: scope.folderId } : {}),
     ...(scope.year !== undefined ? { year: scope.year } : {}),
+    ...(scope.timeZone ? { timeZone: scope.timeZone } : {}),
   })
   if (!email.file) throw new ApiError(404, 'email_account_not_found', 'Mailbox not found')
   const manifest: MarkdownBackupManifest = {

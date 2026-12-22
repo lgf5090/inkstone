@@ -259,6 +259,21 @@ async function setupAccount(): Promise<void> {
 }
 
 describe('email backup format and reads', () => {
+  it('filters a yearly export by the account time zone instead of UTC', async () => {
+    await setupAccount()
+    sqlite.prepare('INSERT INTO chat_settings (user_id, config, updated_at) VALUES (?, ?, ?)')
+      .run(userId, JSON.stringify({ timezone: 'Asia/Shanghai' }), NOW)
+    seedMessage(newId(), { subject: 'Local 2026', date: Date.parse('2025-12-31T16:30:00Z') })
+    seedMessage(newId(), { subject: 'Local 2025', date: Date.parse('2025-12-31T15:30:00Z') })
+    const bundle = await readEmailBundle(await readBackupEmail(env, userId, {
+      includeAttachments: false,
+      snapshot: STAMP,
+      year: 2026,
+      timeZone: 'Asia/Shanghai',
+    }))
+    expect(bundle.accounts[0]?.messages.map((message) => message.subject)).toEqual(['Local 2026'])
+  })
+
   it('round-trips accounts, folders, messages and attachment metadata', async () => {
     await setupAccount()
     const work = store.createFolder('Work')!

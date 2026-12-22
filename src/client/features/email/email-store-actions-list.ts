@@ -96,7 +96,7 @@ loadList: async (accountId, folderId, page = 1, options) => {
     }
     try {
       const result = await api.email.search(accountId, {
-        ...emailSearchParams(parseEmailSearchQuery(trimmed)),
+        ...emailSearchParams(parseEmailSearchQuery(trimmed, get().config?.timeZone ?? 'UTC')),
         page,
         limit: EMAIL_PAGE_SIZE,
       }, abort.signal)

@@ -8,7 +8,7 @@ import {
   EMAIL_UNDO_SECONDS_MAX,
   normalizeEmailInbox,
 } from './model'
-import { emailSearchParams, parseEmailSearchQuery, parseEmailSearchTerms } from './search'
+import { emailDayBounds, emailLocalYear, emailSearchParams, parseEmailSearchQuery, parseEmailSearchTerms } from './search'
 import { isValidResendFrom } from './deployment'
 import {
   buildEmailQuoteMarkdown,
@@ -40,6 +40,22 @@ describe('email search parser', () => {
     expect(parsed.folder).toBe('archive')
     expect(parsed.dateStart).toBe('2026-01-01T00:00:00.000Z')
     expect(parsed.dateEnd).toBe('2026-02-01T00:00:00.000Z')
+  })
+
+  it('interprets day bounds in the account time zone instead of UTC midnight', () => {
+    const parsed = parseEmailSearchQuery('after:2026-12-22 before:2026-12-23', 'Asia/Shanghai')
+    expect(parsed.dateStart).toBe('2026-12-21T16:00:00.000Z')
+    expect(parsed.dateEnd).toBe('2026-12-22T16:00:00.000Z')
+    expect(parseEmailSearchQuery('after:2026-02-30', 'Asia/Shanghai').dateStart).toBeUndefined()
+    expect(parseEmailSearchQuery('after:2026-01-01T00:00:00Z', 'Asia/Shanghai').dateStart)
+      .toBe('2026-01-01T00:00:00.000Z')
+    expect(emailDayBounds('2026-12-22', 'Asia/Shanghai')).toEqual({
+      start: Date.parse('2026-12-21T16:00:00Z'),
+      end: Date.parse('2026-12-22T16:00:00Z'),
+    })
+    const newYearEve = Date.parse('2025-12-31T16:30:00Z')
+    expect(emailLocalYear(newYearEve, 'Asia/Shanghai')).toBe(2026)
+    expect(emailLocalYear(newYearEve, 'UTC')).toBe(2025)
   })
 
   it('treats unknown operators as text', () => {

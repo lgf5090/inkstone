@@ -1518,6 +1518,30 @@ describe('email threads and search', () => {
     expect(filtered.totalCount).toBe(1)
   })
 
+  it('uses the account time zone for search day bounds and bulk match', async () => {
+    sqlite.prepare('INSERT INTO chat_settings (user_id, config, updated_at) VALUES (?, ?, ?)')
+      .run(userId, JSON.stringify({ timezone: 'Asia/Shanghai' }), 1)
+    const config = await json<{ timeZone?: string }>(await call('GET', '/config'))
+    expect(config.timeZone).toBe('Asia/Shanghai')
+    const localDay = newId()
+    seedMessage(localDay, { subject: 'Local day', date: Date.parse('2026-12-21T16:30:00Z') })
+    const priorDay = newId()
+    seedMessage(priorDay, { subject: 'Prior day', date: Date.parse('2026-12-21T15:59:59Z') })
+
+    const searched = await json<EmailListResponse>(
+      await call('GET', `/accounts/${accountId}/search?date_start=2026-12-22&date_end=2026-12-23`),
+    )
+    expect(searched.emails.map((email) => email.id)).toEqual([localDay])
+
+    const matched = await json<EmailMatchResult>(await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'search', query: 'after:2026-12-22 before:2026-12-23' },
+    }))
+    expect(matched.ids).toEqual([localDay])
+
+    const invalidDay = await call('GET', `/accounts/${accountId}/search?date_start=2026-02-30`)
+    expect(invalidDay.status).toBe(400)
+  })
+
   it('requires every word, honours -exclusions and keeps quoted phrases exact', async () => {
     const invoice = newId()
     seedMessage(invoice, { subject: '发票 三月', body: '<p>请下周处理</p>', date: 1_000 })

@@ -98,6 +98,15 @@ describe('mailbox store', () => {
     expect(store.searchEmails({ query: '%' })).toEqual([])
   })
 
+  it('treats the search end bound as exclusive and the start bound as inclusive', () => {
+    store.createEmail('inbox', message('before', { date: 999 }))
+    store.createEmail('inbox', message('at-start', { date: 1000 }))
+    store.createEmail('inbox', message('at-end', { date: 2000 }))
+    store.createEmail('inbox', message('after', { date: 2001 }))
+    expect(store.searchEmails({ dateStart: 1000, dateEnd: 2000 }).map((row) => row.id)).toEqual(['at-start'])
+    expect(store.countSearchResults({ dateStart: 1000, dateEnd: 2000 })).toBe(1)
+  })
+
   it.each(['query', 'from', 'to', 'subject'] as const)(
     'truncates an over-long %s LIKE term instead of returning nothing',
     (field) => {
