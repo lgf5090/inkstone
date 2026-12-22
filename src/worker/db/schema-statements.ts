@@ -1,39 +1,39 @@
 import { READER_SCHEMA_STATEMENTS } from './reader-schema'
-import { ASSISTANT_REQUIRED_COLUMNS, ASSISTANT_REQUIRED_INDEXES, ASSISTANT_REQUIRED_TABLES, ASSISTANT_SCHEMA_STATEMENTS } from '../assistant/schema'
-import { SUBSCRIPTIONS_REQUIRED_COLUMNS, SUBSCRIPTIONS_REQUIRED_INDEXES, SUBSCRIPTIONS_REQUIRED_TABLES, SUBSCRIPTIONS_SCHEMA_STATEMENTS } from '../subscriptions/schema'
-import { TODOS_REQUIRED_COLUMNS, TODOS_REQUIRED_INDEXES, TODOS_REQUIRED_TABLES, TODOS_SCHEMA_STATEMENTS } from '../todos/schema'
-import { MEMOS_REQUIRED_COLUMNS, MEMOS_REQUIRED_INDEXES, MEMOS_REQUIRED_TABLES, MEMOS_SCHEMA_STATEMENTS } from '../memos/schema'
-import { SHARE_HUB_REQUIRED_COLUMNS, SHARE_HUB_REQUIRED_INDEXES, SHARE_HUB_REQUIRED_TABLES, SHARE_HUB_SCHEMA_STATEMENTS } from '../share/hub-schema'
-import { EMAIL_REQUIRED_COLUMNS, EMAIL_REQUIRED_INDEXES, EMAIL_REQUIRED_TABLES, EMAIL_SCHEMA_STATEMENTS } from '../email/schema'
-import { MUSIC_REQUIRED_COLUMNS, MUSIC_REQUIRED_INDEXES, MUSIC_REQUIRED_TABLES, MUSIC_SCHEMA_STATEMENTS } from '../music/schema'
-import { INKNOTE_REQUIRED_COLUMNS, INKNOTE_REQUIRED_INDEXES, INKNOTE_REQUIRED_TABLES, INKNOTE_SCHEMA_STATEMENTS } from '../inknote/schema'
-import { NAV_REQUIRED_COLUMNS, NAV_REQUIRED_INDEXES, NAV_REQUIRED_TABLES, NAV_SCHEMA_STATEMENTS } from '../nav/schema'
-import { BLOG_ALL_SCHEMA_STATEMENTS, BLOG_REQUIRED_COLUMNS, BLOG_REQUIRED_INDEXES, BLOG_REQUIRED_TABLES } from '../blog/schema'
-import { IMGBED_REQUIRED_COLUMNS, IMGBED_REQUIRED_INDEXES, IMGBED_REQUIRED_TABLES, IMGBED_SCHEMA_STATEMENTS } from '../imgbed/schema'
-import { CLOUDFLARE_REQUIRED_COLUMNS, CLOUDFLARE_REQUIRED_INDEXES, CLOUDFLARE_REQUIRED_TABLES, CLOUDFLARE_SCHEMA_STATEMENTS } from '../cloudflare/schema'
+import { ASSISTANT_SCHEMA_STATEMENTS } from '../assistant/schema'
+import { SUBSCRIPTIONS_SCHEMA_STATEMENTS } from '../subscriptions/schema'
+import { TODOS_SCHEMA_STATEMENTS } from '../todos/schema'
+import { MEMOS_SCHEMA_STATEMENTS } from '../memos/schema'
+import { SHARE_HUB_SCHEMA_STATEMENTS } from '../share/hub-schema'
+import { EMAIL_SCHEMA_STATEMENTS } from '../email/schema'
+import { MUSIC_SCHEMA_STATEMENTS } from '../music/schema'
+import { INKNOTE_SCHEMA_STATEMENTS } from '../inknote/schema'
+import { NAV_SCHEMA_STATEMENTS } from '../nav/schema'
+import { BLOG_ALL_SCHEMA_STATEMENTS } from '../blog/schema'
+import { IMGBED_SCHEMA_STATEMENTS } from '../imgbed/schema'
+import { CLOUDFLARE_SCHEMA_STATEMENTS } from '../cloudflare/schema'
 import { AI_GATEWAY_PERSISTENCE_SCHEMA_STATEMENTS, AI_GATEWAY_ROUTING_SCHEMA_STATEMENTS, AI_GATEWAY_SCHEMA_STATEMENTS } from '../cloudflare/ai-gateway-schema'
-import { YOUTUBE_REQUIRED_COLUMNS, YOUTUBE_REQUIRED_INDEXES, YOUTUBE_REQUIRED_TABLES, YOUTUBE_SCHEMA_STATEMENTS } from '../youtube/schema'
-import { CLOUDDRIVE_REQUIRED_COLUMNS, CLOUDDRIVE_REQUIRED_INDEXES, CLOUDDRIVE_REQUIRED_TABLES, CLOUDDRIVE_SCHEMA_STATEMENTS } from '../clouddrive/schema'
-import { WEBSSH_REQUIRED_COLUMNS, WEBSSH_REQUIRED_INDEXES, WEBSSH_REQUIRED_TABLES } from '../webssh/schema'
-import { TOOLS_PASSWORD_REQUIRED_COLUMNS, TOOLS_PASSWORD_REQUIRED_INDEXES, TOOLS_PASSWORD_REQUIRED_TABLES, TOOLS_PASSWORD_SCHEMA_STATEMENTS } from '../tools/password/schema'
-import { TOOLS_QRCODE_REQUIRED_COLUMNS, TOOLS_QRCODE_REQUIRED_INDEXES, TOOLS_QRCODE_REQUIRED_TABLES, TOOLS_QRCODE_SCHEMA_STATEMENTS } from '../tools/qrcode/schema'
-import { TOOLS_ADDRESS_REQUIRED_COLUMNS, TOOLS_ADDRESS_REQUIRED_INDEXES, TOOLS_ADDRESS_REQUIRED_TABLES, TOOLS_ADDRESS_SCHEMA_STATEMENTS } from '../tools/address/schema'
-import { TOOLS_COLOR_REQUIRED_COLUMNS, TOOLS_COLOR_REQUIRED_INDEXES, TOOLS_COLOR_REQUIRED_TABLES, TOOLS_COLOR_SCHEMA_STATEMENTS } from '../tools/color/schema'
-import { TOOLS_ID_PHOTO_ORPHAN_SCHEMA_STATEMENTS, TOOLS_ID_PHOTO_REQUIRED_COLUMNS, TOOLS_ID_PHOTO_REQUIRED_INDEXES, TOOLS_ID_PHOTO_REQUIRED_TABLES, TOOLS_ID_PHOTO_SCHEMA_STATEMENTS } from '../tools/id-photo/schema'
-import { TOOLS_SHORTLINKS_REQUIRED_COLUMNS, TOOLS_SHORTLINKS_REQUIRED_INDEXES, TOOLS_SHORTLINKS_REQUIRED_TABLES, TOOLS_SHORTLINKS_SCHEMA_STATEMENTS } from '../tools/shortlinks/schema'
-import { TOOLS_COMPARE_REQUIRED_COLUMNS, TOOLS_COMPARE_REQUIRED_INDEXES, TOOLS_COMPARE_REQUIRED_TABLES, TOOLS_COMPARE_SCHEMA_STATEMENTS } from '../tools/compare/schema'
-import { CALCULATOR_REQUIRED_COLUMNS, CALCULATOR_REQUIRED_INDEXES, CALCULATOR_REQUIRED_TABLES, CALCULATOR_SCHEMA_STATEMENTS } from '../tools/calculator/schema'
-import { TOOLS_NETWORK_PANEL_REQUIRED_COLUMNS, TOOLS_NETWORK_PANEL_REQUIRED_INDEXES, TOOLS_NETWORK_PANEL_REQUIRED_TABLES, TOOLS_NETWORK_PANEL_SCHEMA_STATEMENTS } from '../tools/network-panel/schema'
-import { TOOLS_PROMPT_OPTIMIZER_REQUIRED_COLUMNS, TOOLS_PROMPT_OPTIMIZER_REQUIRED_INDEXES, TOOLS_PROMPT_OPTIMIZER_REQUIRED_TABLES, TOOLS_PROMPT_OPTIMIZER_SCHEMA_STATEMENTS } from '../tools/prompt-optimizer/schema'
-import { SCRIPTSHUB_REQUIRED_COLUMNS, SCRIPTSHUB_REQUIRED_INDEXES, SCRIPTSHUB_REQUIRED_TABLES, SCRIPTSHUB_SCHEMA_STATEMENTS } from '../scriptshub/schema'
-import { DEVELOPMENT_DATABASE_REQUIRED_COLUMNS, DEVELOPMENT_DATABASE_REQUIRED_INDEXES, DEVELOPMENT_DATABASE_REQUIRED_TABLES, DEVELOPMENT_DATABASE_SCHEMA_STATEMENTS } from '../development/database/schema'
-import { DEVELOPMENT_XGET_REQUIRED_COLUMNS, DEVELOPMENT_XGET_REQUIRED_INDEXES, DEVELOPMENT_XGET_REQUIRED_TABLES } from '../development/xget/schema'
-import { DEVELOPMENT_APITESTER_REQUIRED_COLUMNS, DEVELOPMENT_APITESTER_REQUIRED_INDEXES, DEVELOPMENT_APITESTER_REQUIRED_TABLES, DEVELOPMENT_APITESTER_SCHEMA_STATEMENTS, DEVELOPMENT_APITESTER_WS_SESSION_REQUIRED_INDEXES, DEVELOPMENT_APITESTER_WS_SESSION_REQUIRED_TABLES, DEVELOPMENT_APITESTER_WS_SESSION_SCHEMA_STATEMENTS } from '../development/api-tester/schema'
-import { DEVELOPMENT_GITHUB_REQUIRED_COLUMNS, DEVELOPMENT_GITHUB_REQUIRED_INDEXES, DEVELOPMENT_GITHUB_REQUIRED_TABLES, DEVELOPMENT_GITHUB_SCHEMA_STATEMENTS } from '../development/github/schema'
-import { DEVELOPMENT_CERTHUB_REQUIRED_COLUMNS, DEVELOPMENT_CERTHUB_REQUIRED_INDEXES, DEVELOPMENT_CERTHUB_REQUIRED_TABLES, DEVELOPMENT_CERTHUB_SCHEMA_STATEMENTS } from '../development/certhub/schema'
-import { DEVELOPMENT_ICONS_CORE_SCHEMA_STATEMENTS, DEVELOPMENT_ICONS_OUTPUTS_STATEMENTS, DEVELOPMENT_ICONS_REQUIRED_COLUMNS, DEVELOPMENT_ICONS_REQUIRED_INDEXES, DEVELOPMENT_ICONS_REQUIRED_TABLES, DEVELOPMENT_ICONS_SETTINGS_STATEMENTS } from '../development/icons/schema'
-import { CALENDAR_REQUIRED_COLUMNS, CALENDAR_REQUIRED_INDEXES, CALENDAR_REQUIRED_TABLES, CALENDAR_SCHEMA_STATEMENTS } from '../calendar/schema'
-import { PROJECT_AUX_SCHEMA_STATEMENTS, PROJECT_CONTENT_SCHEMA_STATEMENTS, PROJECT_CORE_SCHEMA_STATEMENTS, PROJECT_ENHANCE_SCHEMA_STATEMENTS, PROJECT_RELATION_SCHEMA_STATEMENTS, PROJECT_AUTOMATION_SCHEMA_STATEMENTS, PROJECT_TIME_SCHEMA_STATEMENTS, PROJECT_PROPERTY_CONFIG_SCHEMA_STATEMENTS, PROJECT_INTEGRATION_SCHEMA_STATEMENTS, PROJECT_SPRINT_SCHEMA_STATEMENTS, PROJECT_IDEMPOTENCY_SCHEMA_STATEMENTS, PROJECT_REMINDER_SCHEMA_STATEMENTS, PROJECT_SEARCH_SCHEMA_STATEMENTS, PROJECT_REQUIRED_COLUMNS, PROJECT_REQUIRED_INDEXES, PROJECT_REQUIRED_TABLES } from '../project/schema'
+import { YOUTUBE_SCHEMA_STATEMENTS } from '../youtube/schema'
+import { CLOUDDRIVE_SCHEMA_STATEMENTS } from '../clouddrive/schema'
+
+import { TOOLS_PASSWORD_SCHEMA_STATEMENTS } from '../tools/password/schema'
+import { TOOLS_QRCODE_SCHEMA_STATEMENTS } from '../tools/qrcode/schema'
+import { TOOLS_ADDRESS_SCHEMA_STATEMENTS } from '../tools/address/schema'
+import { TOOLS_COLOR_SCHEMA_STATEMENTS } from '../tools/color/schema'
+import { TOOLS_ID_PHOTO_ORPHAN_SCHEMA_STATEMENTS, TOOLS_ID_PHOTO_SCHEMA_STATEMENTS } from '../tools/id-photo/schema'
+import { TOOLS_SHORTLINKS_SCHEMA_STATEMENTS } from '../tools/shortlinks/schema'
+import { TOOLS_COMPARE_SCHEMA_STATEMENTS } from '../tools/compare/schema'
+import { CALCULATOR_SCHEMA_STATEMENTS } from '../tools/calculator/schema'
+import { TOOLS_NETWORK_PANEL_SCHEMA_STATEMENTS } from '../tools/network-panel/schema'
+import { TOOLS_PROMPT_OPTIMIZER_SCHEMA_STATEMENTS } from '../tools/prompt-optimizer/schema'
+import { SCRIPTSHUB_SCHEMA_STATEMENTS } from '../scriptshub/schema'
+import { DEVELOPMENT_DATABASE_SCHEMA_STATEMENTS } from '../development/database/schema'
+
+import { DEVELOPMENT_APITESTER_SCHEMA_STATEMENTS, DEVELOPMENT_APITESTER_WS_SESSION_SCHEMA_STATEMENTS } from '../development/api-tester/schema'
+import { DEVELOPMENT_GITHUB_SCHEMA_STATEMENTS } from '../development/github/schema'
+import { DEVELOPMENT_CERTHUB_SCHEMA_STATEMENTS } from '../development/certhub/schema'
+import { DEVELOPMENT_ICONS_CORE_SCHEMA_STATEMENTS, DEVELOPMENT_ICONS_OUTPUTS_STATEMENTS, DEVELOPMENT_ICONS_SETTINGS_STATEMENTS } from '../development/icons/schema'
+import { CALENDAR_SCHEMA_STATEMENTS } from '../calendar/schema'
+import { PROJECT_AUX_SCHEMA_STATEMENTS, PROJECT_CONTENT_SCHEMA_STATEMENTS, PROJECT_CORE_SCHEMA_STATEMENTS, PROJECT_ENHANCE_SCHEMA_STATEMENTS, PROJECT_RELATION_SCHEMA_STATEMENTS, PROJECT_AUTOMATION_SCHEMA_STATEMENTS, PROJECT_TIME_SCHEMA_STATEMENTS, PROJECT_PROPERTY_CONFIG_SCHEMA_STATEMENTS, PROJECT_INTEGRATION_SCHEMA_STATEMENTS, PROJECT_SPRINT_SCHEMA_STATEMENTS, PROJECT_IDEMPOTENCY_SCHEMA_STATEMENTS, PROJECT_REMINDER_SCHEMA_STATEMENTS, PROJECT_SEARCH_SCHEMA_STATEMENTS } from '../project/schema'
 import type { SchemaMigration } from './schema-types'
 import { SCHEMA_MIGRATIONS_1 } from './schema-migrations-1'
 import { SCHEMA_MIGRATIONS_2 } from './schema-migrations-2'
@@ -444,7 +444,6 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
 
   ...SHARE_HUB_SCHEMA_STATEMENTS,
 
-
   `CREATE TABLE IF NOT EXISTS changes (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id TEXT NOT NULL,
@@ -686,282 +685,7 @@ export const INDEX_SCHEMA_STATEMENTS = SCHEMA_STATEMENTS.filter((statement) =>
   /^\s*CREATE (?:UNIQUE )?INDEX IF NOT EXISTS/.test(statement),
 )
 
-export const REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
-  app_meta: ['key', 'value'],
-  schema_migrations: ['version', 'applied_at'],
-  users: ['id', 'username', 'password_hash', 'login', 'name', 'avatar_url', 'role', 'settings', 'template_library', 'quickadd', 'rss', 'created_at', 'last_seen_at'],
-  folders: ['id', 'user_id', 'parent_id', 'name', 'icon', 'color', 'position', 'created_at', 'updated_at', 'deleted_at'],
-  notes: ['id', 'user_id', 'folder_id', 'title', 'title_key', 'content', 'excerpt', 'rev', 'word_count', 'char_count', 'is_pinned', 'is_starred', 'is_archived', 'is_encrypted', 'position', 'content_hash', 'created_at', 'updated_at', 'deleted_at'],
-  tags: ['id', 'user_id', 'name', 'color', 'is_manual', 'created_at'],
-  note_tags: ['note_id', 'tag_id'],
-  note_properties: ['user_id', 'note_id', 'key', 'key_key', 'ordinal', 'kind', 'is_array', 'value_text', 'value_number', 'value_boolean', 'value_date'],
-  links: ['source_note_id', 'target_key', 'target_title', 'target_note_id', 'user_id'],
-  note_versions: ['id', 'note_id', 'user_id', 'title', 'content', 'size', 'created_at'],
-  note_webhooks: ['id', 'user_id', 'title', 'url', 'secret_ciphertext', 'events', 'enabled', 'created_at', 'updated_at'],
-  note_webhook_deliveries: ['id', 'webhook_id', 'user_id', 'event', 'payload', 'attempts', 'next_attempt_at', 'status', 'last_error', 'created_at'],
-  note_task_reminders: ['id', 'user_id', 'note_id', 'line_number', 'title', 'due_day', 'completed', 'fired_at', 'updated_at'],
-  attachments: ['id', 'user_id', 'scope', 'note_id', 'folder_id', 'filename', 'mime', 'size', 'sha256', 'object_key', 'width', 'height', 'is_starred', 'is_pinned', 'tags', 'storage', 'encryption', 'plaintext_size', 'created_at'],
-  attachment_folders: ['user_id', 'id', 'scope', 'parent_id', 'name', 'icon', 'color', 'position', 'created_at', 'updated_at'],
-  attachment_tags: ['user_id', 'id', 'scope', 'name', 'color', 'is_pinned', 'created_at'],
-  attachment_cleanup: ['object_key', 'user_id', 'created_at'],
-  import_mappings: ['user_id', 'entity', 'source_id', 'target_id', 'updated_at'],
-  backup_targets: ['id', 'user_id', 'type', 'name', 'enabled', 'config', 'secret', 'last_run_at', 'last_status', 'last_error', 'created_at', 'updated_at'],
-  backup_archives: ['user_id', 'target_id', 'destination', 'archive_path', 'created_at'],
-  backup_runs: ['id', 'user_id', 'trigger', 'status', 'started_at', 'finished_at', 'note_count', 'file_count', 'bytes', 'detail'],
-  shares: ['slug', 'note_id', 'user_id', 'folder_id', 'tags', 'password_hash', 'expires_at', 'views', 'is_enabled', 'last_viewed_at', 'created_at'],
-  share_asset_sessions: ['id', 'slug', 'password_hash', 'expires_at', 'created_at'],
-  changes: ['seq', 'user_id', 'entity', 'entity_id', 'op', 'at'],
-  sessions: ['id', 'user_id', 'expires_at', 'created_at'],
-  login_attempts: ['key', 'fails', 'last_fail_at', 'locked_until'],
-  totp_credentials: ['user_id', 'secret_ciphertext', 'enabled_at', 'pending_token_hash', 'pending_session_id', 'pending_expires_at', 'recovery_generation', 'last_used_step', 'last_used_by', 'created_at', 'updated_at'],
-  totp_recovery_codes: ['user_id', 'code_hash', 'generation', 'created_at', 'used_at', 'used_by'],
-  totp_login_challenges: ['id', 'user_id', 'expires_at', 'claimed_by', 'created_at'],
-  mcp_preferences: ['user_id', 'write_enabled', 'trash_enabled', 'todo_read_enabled', 'email_enabled', 'disabled_tools', 'updated_at'],
-  mcp_operations: ['user_id', 'operation_id', 'tool', 'request_hash', 'response_json', 'created_at'],
-  mcp_api_keys: ['id', 'user_id', 'name', 'key_hash', 'scopes', 'created_at', 'last_used_at', 'revoked_at'],
-  ai_note_embeddings: ['user_id', 'note_id', 'model', 'vector', 'indexed_at', 'norm'],
-  ai_index_queue: ['user_id', 'note_id', 'kind', 'created_at', 'attempts', 'next_retry_at'],
-  fts_index_queue: ['user_id', 'note_id', 'kind', 'created_at'],
-  rewrite_queue: ['user_id', 'kind', 'source_id', 'old_value', 'new_value', 'created_at', 'attempts', 'claimed_at'],
-  community_templates: ['id', 'author_id', 'author_name', 'name', 'description', 'content', 'tags', 'category', 'uses', 'created_at'],
-  rss_feed: ['user_id', 'id', 'url', 'title', 'site_url', 'image_url', 'group_id', 'position', 'updated_at', 'last_attempt_at', 'error', 'error_count', 'last_error_at', 'etag', 'last_modified', 'paused', 'pinned', 'title_locked', 'read_before'],
-  rss_feed_tag: ['user_id', 'feed_id', 'tag'],
-  rss_group: ['user_id', 'id', 'parent_id', 'name', 'position', 'collapsed', 'icon', 'color', 'created_at', 'updated_at'],
-  rss_mark: ['user_id', 'kind', 'entry_id', 'value', 'at'],
-  rss_state: ['user_id', 'last_channel', 'saved_at'],
-  rss_article: ['user_id', 'feed_id', 'entry_id', 'title', 'link', 'author', 'published_ts', 'summary', 'content', 'content_released', 'image_url', 'audio_url', 'duration', 'episode', 'season', 'fetched_at'],
-  rss_rule: ['user_id', 'id', 'feed_id', 'keyword', 'enabled', 'created_at'],
-  ...ASSISTANT_REQUIRED_COLUMNS,
-  ...DEVELOPMENT_CERTHUB_REQUIRED_COLUMNS,
-  ...TODOS_REQUIRED_COLUMNS,
-  ...SUBSCRIPTIONS_REQUIRED_COLUMNS,
-  ...MEMOS_REQUIRED_COLUMNS,
-  ...SHARE_HUB_REQUIRED_COLUMNS,
-  ...EMAIL_REQUIRED_COLUMNS,
-  ...MUSIC_REQUIRED_COLUMNS,
-  ...INKNOTE_REQUIRED_COLUMNS,
-  ...IMGBED_REQUIRED_COLUMNS,
-  ...NAV_REQUIRED_COLUMNS,
-  ...BLOG_REQUIRED_COLUMNS,
-  ...TOOLS_PASSWORD_REQUIRED_COLUMNS,
-  ...TOOLS_QRCODE_REQUIRED_COLUMNS,
-  ...TOOLS_ADDRESS_REQUIRED_COLUMNS,
-  ...TOOLS_COLOR_REQUIRED_COLUMNS,
-  ...TOOLS_ID_PHOTO_REQUIRED_COLUMNS,
-  ...TOOLS_SHORTLINKS_REQUIRED_COLUMNS,
-  ...TOOLS_COMPARE_REQUIRED_COLUMNS,
-  ...TOOLS_NETWORK_PANEL_REQUIRED_COLUMNS,
-  ...TOOLS_PROMPT_OPTIMIZER_REQUIRED_COLUMNS,
-  ...CALCULATOR_REQUIRED_COLUMNS,
-  ...DEVELOPMENT_DATABASE_REQUIRED_COLUMNS,
-  ...DEVELOPMENT_XGET_REQUIRED_COLUMNS,
-  ...DEVELOPMENT_APITESTER_REQUIRED_COLUMNS,
-  ...DEVELOPMENT_GITHUB_REQUIRED_COLUMNS,
-  ...DEVELOPMENT_ICONS_REQUIRED_COLUMNS,
-  ...CALENDAR_REQUIRED_COLUMNS,
-  ...CLOUDFLARE_REQUIRED_COLUMNS,
-  ...YOUTUBE_REQUIRED_COLUMNS,
-  ...CLOUDDRIVE_REQUIRED_COLUMNS,
-  ...WEBSSH_REQUIRED_COLUMNS,
-  ...SCRIPTSHUB_REQUIRED_COLUMNS,
-  ...PROJECT_REQUIRED_COLUMNS,} as const
-
-export const REQUIRED_TABLES = [
-  'app_meta',
-  'schema_migrations',
-  'users',
-  'folders',
-  'notes',
-  'tags',
-  'note_tags',
-  'note_properties',
-  'links',
-  'note_versions',
-  'note_webhooks',
-  'note_webhook_deliveries',
-  'note_task_reminders',
-  'attachments',
-  'attachment_folders',
-  'attachment_tags',
-  'attachment_cleanup',
-  'import_mappings',
-  'backup_targets',
-  'backup_archives',
-  'backup_runs',
-  'shares',
-  'share_asset_sessions',
-  'share_presence',
-  'changes',
-  'sessions',
-  'login_attempts',
-  'totp_credentials',
-  'totp_recovery_codes',
-  'totp_login_challenges',
-  'mcp_preferences',
-  'mcp_operations',
-  'mcp_api_keys',
-  'ai_note_embeddings',
-  'ai_index_queue',
-  'fts_index_queue',
-  'rewrite_queue',
-  'community_templates',
-  'reader_books',
-  'reader_groups',
-  'reader_progress',
-  'reader_highlights',
-  'reader_marks',
-  'reader_stats',
-  'reader_notes',
-  'reader_meta',
-  'rss_feed',
-  'rss_feed_tag',
-  'rss_group',
-  'rss_mark',
-  'rss_state',
-  'rss_article',
-  'rss_rule',
-  ...ASSISTANT_REQUIRED_TABLES,
-  ...TODOS_REQUIRED_TABLES,
-  ...SUBSCRIPTIONS_REQUIRED_TABLES,
-  ...MEMOS_REQUIRED_TABLES,
-  ...SHARE_HUB_REQUIRED_TABLES,
-  ...EMAIL_REQUIRED_TABLES,
-  ...MUSIC_REQUIRED_TABLES,
-  ...INKNOTE_REQUIRED_TABLES,
-  ...IMGBED_REQUIRED_TABLES,
-  ...NAV_REQUIRED_TABLES,
-  ...BLOG_REQUIRED_TABLES,
-  ...TOOLS_PASSWORD_REQUIRED_TABLES,
-  ...TOOLS_QRCODE_REQUIRED_TABLES,
-  ...TOOLS_ADDRESS_REQUIRED_TABLES,
-  ...TOOLS_COLOR_REQUIRED_TABLES,
-  ...TOOLS_ID_PHOTO_REQUIRED_TABLES,
-  ...TOOLS_SHORTLINKS_REQUIRED_TABLES,
-  ...TOOLS_COMPARE_REQUIRED_TABLES,
-  ...TOOLS_NETWORK_PANEL_REQUIRED_TABLES,
-  ...TOOLS_PROMPT_OPTIMIZER_REQUIRED_TABLES,
-  ...CALCULATOR_REQUIRED_TABLES,
-  ...DEVELOPMENT_DATABASE_REQUIRED_TABLES,
-  ...DEVELOPMENT_XGET_REQUIRED_TABLES,
-  ...DEVELOPMENT_APITESTER_REQUIRED_TABLES,
-  ...DEVELOPMENT_APITESTER_WS_SESSION_REQUIRED_TABLES,
-  ...DEVELOPMENT_GITHUB_REQUIRED_TABLES,
-  ...DEVELOPMENT_CERTHUB_REQUIRED_TABLES,
-  ...DEVELOPMENT_ICONS_REQUIRED_TABLES,
-  ...CALENDAR_REQUIRED_TABLES,
-  ...CLOUDFLARE_REQUIRED_TABLES,
-  ...YOUTUBE_REQUIRED_TABLES,
-  ...CLOUDDRIVE_REQUIRED_TABLES,
-  ...WEBSSH_REQUIRED_TABLES,
-  ...SCRIPTSHUB_REQUIRED_TABLES,
-  ...PROJECT_REQUIRED_TABLES,] as const
-
-export const REQUIRED_INDEXES = [
-  'idx_folders_user',
-  'idx_folders_unique_sibling',
-  'idx_notes_user_updated',
-  'idx_notes_user_pinned_updated',
-  'idx_notes_folder',
-  'idx_notes_starred',
-  'idx_notes_trash',
-  'idx_notes_title_key',
-  'idx_notes_user_id',
-  'idx_tags_unique',
-  'idx_tags_name_nocase',
-  'idx_note_tags_tag',
-  'idx_note_properties_lookup',
-  'idx_note_properties_note',
-  'idx_links_target',
-  'idx_links_target_note',
-  'idx_links_user_target',
-  'idx_links_user_source',
-  'idx_versions_note',
-  'idx_versions_user',
-  'idx_note_webhooks_user',
-  'idx_note_webhook_deliveries_due',
-  'idx_note_task_reminders_due',
-  'idx_attachments_user',
-  'idx_attachments_user_sha',
-  'idx_attachments_note',
-  'idx_attachments_user_scope',
-  'idx_attachments_user_folder',
-  'idx_attachment_folders_user',
-  'idx_attachment_tags_user',
-  'idx_attachment_cleanup_created',
-  'idx_attachment_cleanup_user',
-  'idx_import_mappings_target',
-  'idx_targets_user',
-  'idx_reader_books_user',
-  'idx_reader_groups_user',
-  'idx_reader_highlights_book',
-  'idx_reader_marks_book',
-  'idx_backup_archives_retention',
-  'idx_runs_user',
-  'idx_shares_note',
-  'idx_shares_user_created',
-  'idx_shares_user_enabled_folder',
-  'idx_shares_user_expires',
-  'idx_share_asset_sessions_slug',
-  'idx_share_asset_sessions_expires',
-  'idx_changes_user',
-  'idx_sessions_user',
-  'idx_sessions_expires',
-  'idx_login_attempts_last_fail',
-  'idx_totp_recovery_codes_user',
-  'idx_totp_challenges_user',
-  'idx_totp_challenges_expires',
-  'idx_mcp_operations_created',
-  'idx_mcp_api_keys_user',
-  'idx_mcp_api_keys_revoked',
-  'idx_ai_embeddings_indexed',
-  'idx_ai_index_queue_due',
-  'idx_fts_index_queue_due',
-  'idx_rewrite_queue_due',
-  'idx_notes_user_pinned_created',
-  'idx_notes_user_pinned_title',
-  'idx_attachments_user_size',
-  'idx_community_templates_created',
-  'idx_community_templates_author',
-  'idx_rss_feed_shelf',
-  'idx_rss_mark_recent',
-  'idx_rss_article_feed',
-  'idx_rss_article_recent',
-  'idx_rss_rule_feed',
-  ...ASSISTANT_REQUIRED_INDEXES,
-  ...TODOS_REQUIRED_INDEXES,
-  ...SUBSCRIPTIONS_REQUIRED_INDEXES,
-  ...MEMOS_REQUIRED_INDEXES,
-  ...SHARE_HUB_REQUIRED_INDEXES,
-  ...EMAIL_REQUIRED_INDEXES,
-  ...MUSIC_REQUIRED_INDEXES,
-  ...INKNOTE_REQUIRED_INDEXES,
-  ...IMGBED_REQUIRED_INDEXES,
-  ...NAV_REQUIRED_INDEXES,
-  ...BLOG_REQUIRED_INDEXES,
-  ...TOOLS_PASSWORD_REQUIRED_INDEXES,
-  ...TOOLS_QRCODE_REQUIRED_INDEXES,
-  ...TOOLS_ADDRESS_REQUIRED_INDEXES,
-  ...TOOLS_COLOR_REQUIRED_INDEXES,
-  ...TOOLS_ID_PHOTO_REQUIRED_INDEXES,
-  ...TOOLS_SHORTLINKS_REQUIRED_INDEXES,
-  ...TOOLS_COMPARE_REQUIRED_INDEXES,
-  ...TOOLS_NETWORK_PANEL_REQUIRED_INDEXES,
-  ...TOOLS_PROMPT_OPTIMIZER_REQUIRED_INDEXES,
-  ...CALCULATOR_REQUIRED_INDEXES,
-  ...DEVELOPMENT_DATABASE_REQUIRED_INDEXES,
-  ...DEVELOPMENT_XGET_REQUIRED_INDEXES,
-  ...DEVELOPMENT_APITESTER_REQUIRED_INDEXES,
-  ...DEVELOPMENT_APITESTER_WS_SESSION_REQUIRED_INDEXES,
-  ...DEVELOPMENT_GITHUB_REQUIRED_INDEXES,
-  ...DEVELOPMENT_CERTHUB_REQUIRED_INDEXES,
-  ...DEVELOPMENT_ICONS_REQUIRED_INDEXES,
-  ...CALENDAR_REQUIRED_INDEXES,
-  ...CLOUDFLARE_REQUIRED_INDEXES,
-  ...YOUTUBE_REQUIRED_INDEXES,
-  ...CLOUDDRIVE_REQUIRED_INDEXES,
-  ...WEBSSH_REQUIRED_INDEXES,
-  ...SCRIPTSHUB_REQUIRED_INDEXES,
-  ...PROJECT_REQUIRED_INDEXES,] as const
+export { REQUIRED_COLUMNS, REQUIRED_INDEXES, REQUIRED_TABLES } from './schema-contracts'
 
 export const SCHEMA_BATCH_STATEMENTS = 40
 
