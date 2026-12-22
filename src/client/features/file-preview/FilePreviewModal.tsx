@@ -43,6 +43,7 @@ export default function FilePreviewModal({ open, onClose, file, policy }: FilePr
       return
     }
     let cancelled = false
+    const controller = new AbortController()
     setPhase('loading')
     setLoaded(null)
     setViewerLoading(true)
@@ -66,12 +67,12 @@ export default function FilePreviewModal({ open, onClose, file, policy }: FilePr
         // (`/api/files/<26-char id>`) carry no extension — so it fell back to synthesising
         // `preview.<mime>` and read the extension as `.image/png`, declaring every attachment
         // unsupported. Handing it a real File keeps the name authoritative instead.
-        const blob = await fetch(url, { credentials: 'same-origin' }).then((response) => {
+        const blob = await fetch(url, { credentials: 'same-origin', signal: controller.signal }).then((response) => {
           if (!response.ok) throw new Error(`Attachment fetch failed: ${response.status}`)
           return response.blob()
         })
         if (cancelled) return
-        const native = new File([blob], filename, { type: mime || blob.type })
+        const native = blob instanceof File ? blob : new File([blob], filename, { type: mime || blob.type })
         setLoaded({ module, plugin: rendererModule.default, native })
         setPhase('ready')
       })
@@ -85,6 +86,7 @@ export default function FilePreviewModal({ open, onClose, file, policy }: FilePr
 
     return () => {
       cancelled = true
+      controller.abort()
     }
     // `attempt` re-runs the same load on retry; `target` is rebuilt from primitives each render, so the
     // effect keys on the fields that actually identify a preview rather than on a fresh object identity.
