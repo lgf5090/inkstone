@@ -54,33 +54,6 @@ export const IMGBED_SHARE_TOKEN_STATEMENTS: readonly string[] = [
      ON imgbed_share_tokens(expires_at)`,
 ]
 
-export const IMGBED_ALBUM_STATEMENTS: readonly string[] = [
-  `CREATE TABLE IF NOT EXISTS imgbed_albums (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    share_token_hash TEXT UNIQUE,
-    share_password_hash TEXT NOT NULL DEFAULT '',
-    share_expires_at INTEGER,
-    share_revoked_at INTEGER,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-  )`,
-  `CREATE INDEX IF NOT EXISTS idx_imgbed_albums_updated
-     ON imgbed_albums(updated_at DESC, id)`,
-]
-
-export const IMGBED_ALBUM_FILE_STATEMENTS: readonly string[] = [
-  `CREATE TABLE IF NOT EXISTS imgbed_album_files (
-    album_id TEXT NOT NULL REFERENCES imgbed_albums(id) ON DELETE CASCADE,
-    file_id TEXT NOT NULL REFERENCES imgbed_files(id) ON DELETE CASCADE ON UPDATE CASCADE,
-    created_at INTEGER NOT NULL,
-    PRIMARY KEY (album_id, file_id)
-  )`,
-  `CREATE INDEX IF NOT EXISTS idx_imgbed_album_files_file
-     ON imgbed_album_files(file_id, album_id)`,
-]
-
 export const IMGBED_ALBUM_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS imgbed_albums (
     id TEXT PRIMARY KEY,
@@ -203,8 +176,6 @@ export const IMGBED_SCHEMA_STATEMENTS: readonly string[] = [
      ON imgbed_files(sha256, file_size_bytes)`,
   `CREATE INDEX IF NOT EXISTS idx_imgbed_files_dir
      ON imgbed_files(directory, created_at DESC, id)`,
-  `CREATE INDEX IF NOT EXISTS idx_imgbed_files_type
-     ON imgbed_files(file_type, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_imgbed_files_category
      ON imgbed_files(category, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_imgbed_files_access

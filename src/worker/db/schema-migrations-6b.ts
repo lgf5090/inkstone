@@ -477,5 +477,11 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
       `ALTER TABLE nav_api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read_write'`,
       `ALTER TABLE nav_api_tokens ADD COLUMN expires_at INTEGER`,
     ],
+  },
+  {
+    // File listings filter by category; file_type has no query path of its own, so the index only
+    // added write amplification to every upload.
+    version: 580,
+    statements: [`DROP INDEX IF EXISTS idx_imgbed_files_type`],
   }
 ]
