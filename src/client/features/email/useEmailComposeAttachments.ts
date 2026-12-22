@@ -11,6 +11,7 @@ import { INLINE_IMAGE_TYPES, inlineImageAlt } from './compose-fields'
 interface ComposeAttachmentsOptions {
   account: EmailAccount
   draft: string | null
+  busy?: boolean
   attachments: ComposeAttachment[]
   setAttachments: Dispatch<SetStateAction<ComposeAttachment[]>>
   saveDraft: (silent?: boolean) => Promise<string | null>
@@ -31,6 +32,7 @@ export function useEmailComposeAttachments(options: ComposeAttachmentsOptions): 
   const {
     account,
     draft,
+    busy = false,
     attachments,
     setAttachments,
     saveDraft,
@@ -41,8 +43,15 @@ export function useEmailComposeAttachments(options: ComposeAttachmentsOptions): 
     toast,
   } = options
 
+  const refuseWhileBusy = (): boolean => {
+    if (!busy) return false
+    toast(t('email.compose.attachments_busy'), 'default')
+    return true
+  }
+
   const addFiles = async (files: FileList | readonly File[] | null): Promise<void> => {
     if (!files?.length) return
+    if (refuseWhileBusy()) return
     setError(null)
     let activeDraft = draft
     let total = attachments.reduce((sum, entry) => sum + entry.size, 0)
@@ -58,7 +67,10 @@ export function useEmailComposeAttachments(options: ComposeAttachmentsOptions): 
       try {
         if (!activeDraft) {
           activeDraft = await saveDraft()
-          if (!activeDraft) return
+          if (!activeDraft) {
+            if (!refuseWhileBusy()) toast(t('email.compose.attachments_busy'), 'default')
+            return
+          }
         }
         const uploaded = await attachmentHubApi.upload('email', file)
         const linked = await composeService.linkAttachment(account.id, activeDraft, uploaded.id)
@@ -81,6 +93,7 @@ export function useEmailComposeAttachments(options: ComposeAttachmentsOptions): 
   }
 
   const insertImage = async (file: File): Promise<void> => {
+    if (refuseWhileBusy()) return
     if (!INLINE_IMAGE_TYPES.has(file.type)) {
       toast(t('email.compose.image_type_invalid'), 'danger')
       return
@@ -99,7 +112,10 @@ export function useEmailComposeAttachments(options: ComposeAttachmentsOptions): 
     try {
       if (!activeDraft) {
         activeDraft = await saveDraft()
-        if (!activeDraft) return
+        if (!activeDraft) {
+          if (!refuseWhileBusy()) toast(t('email.compose.attachments_busy'), 'default')
+          return
+        }
       }
       const uploaded = await attachmentHubApi.upload('email', file)
       const linked = await composeService.linkAttachment(account.id, activeDraft, uploaded.id, { inline: true })
@@ -141,6 +157,7 @@ export function useEmailComposeAttachments(options: ComposeAttachmentsOptions): 
   }
 
   const removeAttachment = async (attachment: ComposeAttachment): Promise<void> => {
+    if (refuseWhileBusy()) return
     if (!draft) return
     try {
       const unlinked = await composeService.unlinkAttachment(account.id, draft, attachment.id)

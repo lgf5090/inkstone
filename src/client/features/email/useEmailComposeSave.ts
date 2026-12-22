@@ -5,7 +5,7 @@ import { stripEmailHtmlToText } from '@shared/email/format'
 import { t } from '../../lib/i18n'
 import { ApiError, composeService } from './compose-service'
 import type { ComposeAttachment, ComposeFields, DraftConflict } from './compose-fields'
-import { AUTO_SAVE_DELAY_MS, isOfflineFailure, recipientAddresses } from './compose-fields'
+import { AUTO_SAVE_DELAY_MS, AUTO_SAVE_RETRY_BASE_MS, AUTO_SAVE_RETRY_MAX_MS, isOfflineFailure, isRetryableSaveFailure, recipientAddresses } from './compose-fields'
 import { emailMarkdownToHtml } from './email-markdown'
 import { removeEmailOfflineDraft, saveEmailOfflineDraft, type EmailOfflineDraft } from './offline-outbox'
 
@@ -50,6 +50,8 @@ export interface ComposeSave {
   saving: boolean
   saveState: ComposeSaveState
   saveError: string | null
+  /** True when the last automatic save failed with a retryable status and a retry timer is running. */
+  saveRetryable: boolean
   draftLoadState: 'loading' | 'ready' | 'error'
   draftReady: boolean
   draftConflict: DraftConflict | null
@@ -114,6 +116,9 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
   const [saving, setSaving] = useState(false)
   const [saveState, setSaveState] = useState<ComposeSaveState>('idle')
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [saveRetryable, setSaveRetryable] = useState(false)
+  const [retryCount, setRetryCount] = useState(0)
+  const failedKeyRef = useRef<string | null>(null)
   const [draftLoadState, setDraftLoadState] = useState<'loading' | 'ready' | 'error'>(draftId ? 'loading' : 'ready')
   const [threading, setThreading] = useState<ComposeThreading>(initialThreading)
   const [draftConflict, setDraftConflict] = useState<DraftConflict | null>(null)
@@ -283,12 +288,18 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
 
   const saveDraft = async (silent = false): Promise<string | null> => {
     if (!draftReady || saveInFlight.current || conflictOpen.current) return null
+    clearAutoSaveTimer()
     saveInFlight.current = true
     const snapshot = { ...fields }
-    const attachmentSnapshot = attachmentsRef.current.map((entry) => ({
+    const snapshotAttachments = attachmentsRef.current
+    const attachmentSnapshot = snapshotAttachments.map((entry) => ({
       id: entry.id,
       ...(entry.version ? { version: entry.version } : {}),
     }))
+    const snapshotKey = [
+      snapshot.to, snapshot.cc, snapshot.bcc, snapshot.subject, snapshot.body,
+      ...snapshotAttachments.map((entry) => entry.id),
+    ].join('\u001f')
     setSaving(true)
     setSaveState('saving')
     setSaveError(null)
@@ -315,12 +326,17 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
       if (typeof saved.updatedAt === 'number') draftUpdatedAt.current = saved.updatedAt
       setBaseline(snapshot)
       setSaveState('saved')
+      failedKeyRef.current = null
+      setSaveRetryable(false)
+      setRetryCount(0)
       if (saved.scheduledInvalidated) {
         toast(t('email.compose.schedule_invalidated'), 'danger')
       } else if (!silent) toast(t('email.compose.draft_saved'))
       return saved.draftId
     } catch (reason) {
       if (isOfflineFailure(reason)) {
+        setSaveRetryable(false)
+        setRetryCount(0)
         try {
           saveEmailOfflineDraft(offlineKey.current, snapshot, threading, baselineRef.current, draftUpdatedAt.current)
           saveFailed.current = false
@@ -348,11 +364,17 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
           setDraftConflict(normalizeConflict(server))
           setSaveState('error')
           setSaveError(t('email.compose.draft_conflict_title'))
+          setSaveRetryable(false)
+          setRetryCount(0)
           return null
         }
       }
       const message = (reason as Error).message
       saveFailed.current = true
+      failedKeyRef.current = snapshotKey
+      const retryable = isRetryableSaveFailure(reason)
+      setSaveRetryable(retryable)
+      if (retryable) setRetryCount((count) => count + 1)
       setSaveState('error')
       setSaveError(message)
       if (!silent) {
@@ -433,7 +455,16 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
     clearAutoSaveTimer()
     const hasComposeContent = fields.to.trim() !== '' || fields.cc.trim() !== '' || fields.bcc.trim() !== ''
       || fields.subject.trim() !== '' || fields.body.trim() !== ''
-    if (!draftReady || sending || scheduling || sent.current || !(dirty && hasComposeContent)) return
+    if (!draftReady || sending || scheduling || sent.current || saveInFlight.current
+      || conflictOpen.current || !(dirty && hasComposeContent)) return
+    const currentKey = [
+      fields.to, fields.cc, fields.bcc, fields.subject, fields.body,
+      ...attachmentsRef.current.map((entry) => entry.id),
+    ].join('\u001f')
+    if (saveState === 'error' && !saveRetryable && failedKeyRef.current === currentKey) return
+    const delay = saveState === 'error' && saveRetryable
+      ? Math.min(AUTO_SAVE_RETRY_MAX_MS, AUTO_SAVE_RETRY_BASE_MS * 2 ** Math.max(0, retryCount - 1))
+      : AUTO_SAVE_DELAY_MS
     const scheduleNext = () => {
       autoSaveTimer.current = window.setTimeout(() => {
         autoSaveTimer.current = null
@@ -442,11 +473,14 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
           return
         }
         void autoSave.current(true)
-      }, AUTO_SAVE_DELAY_MS)
+      }, delay)
     }
     scheduleNext()
     return clearAutoSaveTimer
-  }, [fields.to, fields.cc, fields.bcc, fields.subject, fields.body, attachmentKey, dirty, draftReady, sending, scheduling])
+  }, [
+    fields.to, fields.cc, fields.bcc, fields.subject, fields.body, attachmentKey, dirty, draftReady,
+    sending, scheduling, saveState, saveRetryable, retryCount, draftConflict,
+  ])
 
   return {
     draft,
@@ -454,6 +488,7 @@ export function useEmailComposeSave(options: ComposeSaveOptions): ComposeSave {
     saving,
     saveState,
     saveError,
+    saveRetryable,
     draftLoadState,
     draftReady,
     draftConflict,

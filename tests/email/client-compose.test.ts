@@ -1001,6 +1001,115 @@ describe('the compose panel', () => {
     view.unmount()
   })
 
+  it('retries a failed auto-save with backoff and reports the retrying state', async () => {
+    vi.useFakeTimers()
+    const saveDraft = vi.spyOn(api.email, 'saveDraft')
+      .mockRejectedValueOnce(new ApiError(503, 'unavailable', 'Service unavailable'))
+      .mockResolvedValueOnce({ draftId: 'd1', updatedAt: 500 })
+    const view = panel('new')
+    change(inputFor(t('email.compose.subject')), 'Retry me')
+    await flush()
+    await settle(1600)
+    await flush()
+
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[role="status"]')?.textContent).toContain(t('email.compose.save_failed_retrying'))
+    await settle(1999)
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    await settle(1)
+    await flush()
+
+    expect(saveDraft).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('[role="status"]')?.textContent).toContain(t('email.compose.saved'))
+    view.unmount()
+  })
+
+  it('does not silently drop dragged, pasted or chosen attachments while a save is in flight', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(api.email, 'getEmail').mockResolvedValue({
+      ...original,
+      id: 'd1',
+      folderId: 'draft',
+      subject: 'Hello',
+      recipient: 'grace@example.com',
+      cc: null,
+      body: 'Hello there',
+      bodySource: 'Hello there',
+      inReplyTo: null,
+      threadId: null,
+      updatedAt: 100,
+    })
+    let resolveSave!: (value: { draftId: string; updatedAt: number }) => void
+    const saveDraft = vi.spyOn(api.email, 'saveDraft').mockImplementationOnce(() => new Promise((resolve) => {
+      resolveSave = resolve
+    }))
+    const upload = vi.spyOn(attachmentHubApi, 'upload').mockResolvedValue(hubAttachment())
+    const view = panel('new', 'd1')
+    await flush()
+    change(inputFor(t('email.compose.subject')), 'Saving')
+    await settle(1600)
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+
+    const root = view.container.firstElementChild!
+    dropFiles(root, [new File(['a'], 'a.txt')])
+    pasteFiles(view.container.querySelector('.cm-content')!, [new File([new Uint8Array([1])], 'shot.png', { type: 'image/png' })])
+    await flush()
+
+    expect(upload).not.toHaveBeenCalled()
+    expect(useUi.getState().toasts.filter(({ title }) => title === t('email.compose.attachments_busy')).length)
+      .toBeGreaterThanOrEqual(2)
+    expect(fileInput(t('email.compose.add_attachment')).disabled).toBe(true)
+    expect(fileInput(t('email.compose.insert_image')).disabled).toBe(true)
+
+    await act(async () => {
+      resolveSave({ draftId: 'd1', updatedAt: 500 })
+      await Promise.resolve()
+    })
+    await flush()
+    view.unmount()
+  })
+
+  it('refuses attachments while a draft conflict waits for a choice', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(api.email, 'getEmail').mockResolvedValue({
+      ...original,
+      id: 'd1',
+      folderId: 'draft',
+      subject: 'Hello',
+      recipient: 'grace@example.com',
+      cc: null,
+      body: 'Hello there',
+      bodySource: 'Hello there',
+      inReplyTo: null,
+      threadId: null,
+      updatedAt: 100,
+    })
+    vi.spyOn(api.email, 'saveDraft').mockRejectedValueOnce(new ApiError(409, 'conflict', 'conflict', {
+      server: {
+        subject: 'Other',
+        recipient: 'grace@example.com',
+        cc: null,
+        bcc: null,
+        body: '<p>Other</p>',
+        bodySource: 'Other',
+        updatedAt: 200,
+        attachments: [],
+      },
+    }))
+    const upload = vi.spyOn(attachmentHubApi, 'upload')
+    const view = panel('new', 'd1')
+    await flush()
+    change(inputFor(t('email.compose.subject')), 'Mine')
+    await settle(1600)
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+
+    dropFiles(view.container.firstElementChild!, [new File(['a'], 'a.txt')])
+    await flush()
+    expect(upload).not.toHaveBeenCalled()
+    expect(useUi.getState().toasts.map(({ title }) => title)).toContain(t('email.compose.attachments_busy'))
+    view.unmount()
+  })
+
   it('previews inline images through the attachment url and keeps cid in the source', async () => {
     vi.spyOn(api.email, 'getEmail').mockResolvedValue({
       ...original,

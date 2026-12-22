@@ -36,6 +36,8 @@ export interface ComposedSignature {
 export type SchedulePreset = 'hour' | 'tomorrow' | 'week'
 
 export const AUTO_SAVE_DELAY_MS = 1600
+export const AUTO_SAVE_RETRY_BASE_MS = 2000
+export const AUTO_SAVE_RETRY_MAX_MS = 30000
 export const UNDO_TICK_MS = 1000
 export const INLINE_IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp'
 export const INLINE_IMAGE_TYPES = new Set(INLINE_IMAGE_ACCEPT.split(','))
@@ -47,6 +49,11 @@ const NO_SIGNATURE: ComposedSignature = { id: null, block: '' }
 
 export function isOfflineFailure(reason: unknown): boolean {
   return reason instanceof ApiError && reason.isOffline || reason instanceof TypeError
+}
+
+/** A failed draft save worth retrying without the reader changing anything first. */
+export function isRetryableSaveFailure(reason: unknown): boolean {
+  return reason instanceof ApiError && (reason.status >= 500 || reason.status === 429)
 }
 
 /** A drag carrying files, as opposed to a dragged message row or a text selection. */
