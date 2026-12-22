@@ -140,9 +140,7 @@ function QuotaBody({ data, percent }: { data: YouTubeQuotaData; percent: number 
   const searchesLeft = data.today.search.remaining
   const searchPercent = quotaPercent(data.today.search.used, data.today.search.limit)
   const maxHistory = Math.max(1, ...data.history.map((entry) => entry.units))
-  const weekShare = (item: YouTubeQuotaBreakdown) => item.endpoint === 'search'
-    ? item.count / data.today.search.limit
-    : item.units / data.limit
+  const weekShare = (item: YouTubeQuotaBreakdown) => item.units / data.limit
   const maxWeekShare = Math.max(0.02, ...data.weekBreakdown.map(weekShare))
   const costs = Object.entries(data.quotaCosts).sort((left, right) => right[1] - left[1])
 
@@ -242,10 +240,7 @@ function QuotaBody({ data, percent }: { data: YouTubeQuotaData; percent: number 
               <BreakdownBar
                 key={item.endpoint}
                 item={item}
-                percent={share(
-                  item.endpoint === 'search' ? item.count : item.units,
-                  item.endpoint === 'search' ? data.today.search.limit : data.today.total,
-                )}
+                percent={share(item.units, data.today.total)}
               />
             ))}
           </div>
@@ -338,32 +333,29 @@ function QuotaBody({ data, percent }: { data: YouTubeQuotaData; percent: number 
               </tr>
             </thead>
             <tbody>
-              {costs.map(([endpoint, cost]) => {
-                const bucketLimit = endpoint === 'search' ? data.today.search.limit : data.limit
-                return (
-                  <tr key={endpoint} className="border-t border-[var(--border-subtle)]">
-                    <td className="px-[var(--sp-3)] py-[var(--sp-1-5)]">
-                      <span className="flex items-center gap-[var(--sp-1-5)]">
-                        <span aria-hidden="true" className={cn('size-2 rounded-[2px]', endpointBar(endpoint))} />
-                        {endpointLabel(endpoint)}
-                      </span>
-                    </td>
-                    <td
-                      className={cn(
-                        'px-[var(--sp-3)] py-[var(--sp-1-5)] text-right font-medium tabular',
-                        endpoint === 'search' ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)]',
-                      )}
-                    >
-                      {formatNumber(cost)}
-                    </td>
-                    <td className="px-[var(--sp-3)] py-[var(--sp-1-5)] text-right tabular text-[var(--text-tertiary)]">
-                      {t('youtube.quota.available', {
-                        count: formatNumber(cost > 0 ? Math.floor(bucketLimit / cost) : 0),
-                      })}
-                    </td>
-                  </tr>
-                )
-              })}
+              {costs.map(([endpoint, cost]) => (
+                <tr key={endpoint} className="border-t border-[var(--border-subtle)]">
+                  <td className="px-[var(--sp-3)] py-[var(--sp-1-5)]">
+                    <span className="flex items-center gap-[var(--sp-1-5)]">
+                      <span aria-hidden="true" className={cn('size-2 rounded-[2px]', endpointBar(endpoint))} />
+                      {endpointLabel(endpoint)}
+                    </span>
+                  </td>
+                  <td
+                    className={cn(
+                      'px-[var(--sp-3)] py-[var(--sp-1-5)] text-right font-medium tabular',
+                      endpoint === 'search' ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)]',
+                    )}
+                  >
+                    {formatNumber(cost)}
+                  </td>
+                  <td className="px-[var(--sp-3)] py-[var(--sp-1-5)] text-right tabular text-[var(--text-tertiary)]">
+                    {t('youtube.quota.available', {
+                      count: formatNumber(cost > 0 ? Math.floor(data.limit / cost) : 0),
+                    })}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

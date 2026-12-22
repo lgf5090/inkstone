@@ -9,7 +9,7 @@
 import { Hono } from 'hono'
 import {
   YOUTUBE_QUOTA_COSTS,
-  YOUTUBE_SEARCH_DAILY_LIMIT,
+  youtubeSearchDailyLimit,
   type YouTubeQuotaBreakdown,
   type YouTubeQuotaData,
 } from '@shared/youtube/model'
@@ -54,11 +54,10 @@ function lastSevenPacificDates(today: string): string[] {
 }
 
 function breakdownOf(row: TodayRow | WeekRow): YouTubeQuotaBreakdown {
-  const count = Number(row.count) || 0
   return {
     endpoint: row.endpoint,
-    units: row.endpoint === 'search' ? count : Number(row.units) || 0,
-    count,
+    units: Number(row.units) || 0,
+    count: Number(row.count) || 0,
     cost: YOUTUBE_QUOTA_COSTS[row.endpoint] ?? 1,
   }
 }
@@ -88,7 +87,7 @@ youtubeQuotaRoutes.get('/', async (c) => {
   const historyRows = await c.env.DB.prepare(
     `SELECT date, COALESCE(SUM(units), 0) AS units, COALESCE(SUM(count), 0) AS count
        FROM youtube_quota_usage
-      WHERE date >= ? AND date <= ? AND endpoint <> 'search' AND endpoint NOT GLOB '__budget__*'
+      WHERE date >= ? AND date <= ? AND endpoint NOT GLOB '__budget__*'
       GROUP BY date
       ORDER BY date ASC`,
   )
@@ -106,15 +105,14 @@ youtubeQuotaRoutes.get('/', async (c) => {
     .all<WeekRow>()
 
   const breakdown = (todayRows.results ?? []).map(breakdownOf)
-  const actualUnits = breakdown
-    .filter((row) => row.endpoint !== 'search')
-    .reduce((sum, row) => sum + row.units, 0)
+  const actualUnits = breakdown.reduce((sum, row) => sum + row.units, 0)
   const actualSearches = breakdown
     .filter((row) => row.endpoint === 'search')
     .reduce((sum, row) => sum + row.count, 0)
   const budgets = new Map((budgetRows.results ?? []).map((row) => [row.endpoint, Number(row.units) || 0]))
   const total = budgets.get(YOUTUBE_QUOTA_UNITS_BUDGET_ROW) ?? actualUnits
   const searchUsed = budgets.get(YOUTUBE_QUOTA_SEARCH_BUDGET_ROW) ?? actualSearches
+  const searchLimit = youtubeSearchDailyLimit(limit)
   const stored = new Map<string, HistoryRow>()
   for (const row of historyRows.results ?? []) stored.set(row.date, row)
   const history = dates.map((date) => {
@@ -136,8 +134,8 @@ youtubeQuotaRoutes.get('/', async (c) => {
       remaining: Math.max(0, limit - total),
       search: {
         used: searchUsed,
-        remaining: Math.max(0, YOUTUBE_SEARCH_DAILY_LIMIT - searchUsed),
-        limit: YOUTUBE_SEARCH_DAILY_LIMIT,
+        remaining: Math.max(0, searchLimit - searchUsed),
+        limit: searchLimit,
       },
       breakdown,
     },

@@ -1,10 +1,10 @@
 /**
  * The YouTube upstream routes: discover, channel, playlist, video and comment reads.
  *
- * Every handler reserves the deployment's real upstream cost before fetching: search consumes one
- * call from its independent daily bucket, while every other endpoint consumes shared units. Composite
- * calls reserve both buckets together and release any steps they do not reach. Search also spends a
- * per-account attempt budget, because one reader holding a refresh button should not empty the day.
+ * Every handler reserves the deployment's real upstream cost before fetching from the shared daily
+ * unit budget; search costs 100 units and also spends a per-account attempt budget, because one
+ * reader holding a refresh button should not empty the day. Composite calls reserve all their steps
+ * together and release any steps they do not reach.
  */
 import { Hono, type Context } from 'hono'
 import {
@@ -60,11 +60,14 @@ const SHARED_COST = (endpoint: keyof typeof YOUTUBE_QUOTA_COSTS): YouTubeQuotaCo
   units: YOUTUBE_QUOTA_COSTS[endpoint] ?? 1,
 })
 const POPULAR_COST = SHARED_COST('videos')
-const SEARCH_PAGE_COST: YouTubeQuotaCost = { search: YOUTUBE_SEARCH_COST, units: YOUTUBE_QUOTA_COSTS.videos ?? 1 }
+const SEARCH_PAGE_COST: YouTubeQuotaCost = {
+  search: 1,
+  units: YOUTUBE_SEARCH_COST + (YOUTUBE_QUOTA_COSTS.videos ?? 1),
+}
 const CHANNEL_LOOKUP_COST = SHARED_COST('channels')
 const CHANNEL_SEARCH_FALLBACK_COST: YouTubeQuotaCost = {
-  search: YOUTUBE_SEARCH_COST,
-  units: YOUTUBE_QUOTA_COSTS.channels ?? 1,
+  search: 1,
+  units: YOUTUBE_SEARCH_COST + (YOUTUBE_QUOTA_COSTS.channels ?? 1),
 }
 const CHANNEL_VIDEOS_COST: YouTubeQuotaCost = {
   search: 0,

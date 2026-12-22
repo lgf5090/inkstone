@@ -90,7 +90,7 @@ describe('youtube quota route', () => {
     expect(body.today.search).toEqual({ used: 0, remaining: YOUTUBE_SEARCH_DAILY_LIMIT, limit: YOUTUBE_SEARCH_DAILY_LIMIT })
     expect(body.today.breakdown).toEqual([])
     expect(body.quotaCosts).toEqual({ ...YOUTUBE_QUOTA_COSTS })
-    expect(body.quotaCosts.search).toBe(1)
+    expect(body.quotaCosts.search).toBe(100)
 
     expect(body.history).toHaveLength(7)
     expect(body.history.map((day) => day.date)).toEqual([
@@ -106,10 +106,10 @@ describe('youtube quota route', () => {
     expect(body.weekBreakdown).toEqual([])
   })
 
-  it('aggregates shared units separately from search calls and sums the Pacific week', async () => {
-    await seedUsage(quotaDate(0), 'search', 1, 1)
+  it('aggregates search and shared endpoint units together and sums the Pacific week', async () => {
+    await seedUsage(quotaDate(0), 'search', 100, 1)
     await seedUsage(quotaDate(0), 'videos', 3, 3)
-    await seedUsage(quotaDate(1), 'search', 1, 1)
+    await seedUsage(quotaDate(1), 'search', 100, 1)
     await seedUsage(quotaDate(1), 'videos', 5, 5)
     await seedUsage(quotaDate(8), 'videos', 999, 9)
     await seedUsage(quotaDate(0), '__budget__', 777, 0)
@@ -123,37 +123,43 @@ describe('youtube quota route', () => {
 
     expect(body.configured).toBe(true)
     expect(body.limit).toBe(500)
-    expect(body.today.total).toBe(3)
-    expect(body.today.remaining).toBe(497)
-    expect(body.today.search).toEqual({ used: 1, remaining: YOUTUBE_SEARCH_DAILY_LIMIT - 1, limit: YOUTUBE_SEARCH_DAILY_LIMIT })
+    expect(body.today.total).toBe(103)
+    expect(body.today.remaining).toBe(397)
+    expect(body.today.search).toEqual({ used: 1, remaining: 4, limit: 5 })
     expect(body.today.breakdown).toEqual([
+      { endpoint: 'search', units: 100, count: 1, cost: 100 },
       { endpoint: 'videos', units: 3, count: 3, cost: 1 },
-      { endpoint: 'search', units: 1, count: 1, cost: 1 },
     ])
 
     expect(body.history).toHaveLength(7)
-    expect(body.history[6]).toEqual({ date: quotaDate(0), units: 3, count: 3 })
-    expect(body.history[5]).toEqual({ date: quotaDate(1), units: 5, count: 5 })
+    expect(body.history[6]).toEqual({ date: quotaDate(0), units: 103, count: 4 })
+    expect(body.history[5]).toEqual({ date: quotaDate(1), units: 105, count: 6 })
     expect(body.history[0]).toEqual({ date: quotaDate(6), units: 0, count: 0 })
-    expect(body.history.reduce((sum, day) => sum + day.units, 0)).toBe(8)
+    expect(body.history.reduce((sum, day) => sum + day.units, 0)).toBe(208)
 
     expect(body.weekBreakdown).toEqual([
+      { endpoint: 'search', units: 200, count: 2, cost: 100 },
       { endpoint: 'videos', units: 8, count: 8, cost: 1 },
-      { endpoint: 'search', units: 2, count: 2, cost: 1 },
     ])
   })
 
   it('reports budget rows so in-flight reservations match the gate balance', async () => {
     await seedUsage(quotaDate(0), 'videos', 3, 3)
-    await seedUsage(quotaDate(0), 'search', 1, 1)
+    await seedUsage(quotaDate(0), 'search', 100, 1)
     await seedUsage(quotaDate(0), YOUTUBE_QUOTA_UNITS_BUDGET_ROW, 10, 0)
     await seedUsage(quotaDate(0), YOUTUBE_QUOTA_SEARCH_BUDGET_ROW, 4, 0)
 
     const body = await read(await get(envWith({ YOUTUBE_DAILY_QUOTA: '500' })))
     expect(body.today.total).toBe(10)
     expect(body.today.remaining).toBe(490)
-    expect(body.today.search).toEqual({ used: 4, remaining: YOUTUBE_SEARCH_DAILY_LIMIT - 4, limit: YOUTUBE_SEARCH_DAILY_LIMIT })
+    expect(body.today.search).toEqual({ used: 4, remaining: 1, limit: 5 })
     expect(body.history[6]?.units).toBe(10)
+  })
+
+  it('derives the search ceiling from a smaller custom daily quota', async () => {
+    const body = await read(await get(envWith({ YOUTUBE_DAILY_QUOTA: '2000' })))
+    expect(body.limit).toBe(2000)
+    expect(body.today.search).toEqual({ used: 0, remaining: 20, limit: 20 })
   })
 
   it.each([

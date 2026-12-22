@@ -15,6 +15,7 @@ import {
   tagDepth,
   tagSubtreeIds,
   wouldCreateTagCycle,
+  youtubeSearchDailyLimit,
   youtubeSearchParams,
   youtubeViewPath,
   type YouTubeTag,
@@ -137,6 +138,13 @@ describe('the time-range cutoff', () => {
     expect(rangeCutoff('today', now)).toBe(startOfLocalDay(now))
     expect(rangeCutoff('week', now)).toBe(now - 7 * 86_400_000)
     expect(rangeCutoff('all', now)).toBeNull()
+  })
+
+  it('derives the search-call ceiling from the shared unit budget', () => {
+    expect(youtubeSearchDailyLimit(10_000)).toBe(100)
+    expect(youtubeSearchDailyLimit(2_000)).toBe(20)
+    expect(youtubeSearchDailyLimit(99)).toBe(0)
+    expect(youtubeSearchDailyLimit(1_000_000)).toBe(100)
   })
 })
 

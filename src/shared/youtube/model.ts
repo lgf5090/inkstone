@@ -186,11 +186,11 @@ export interface YouTubeQuotaBreakdown {
 
 export interface YouTubeQuotaData {
   configured: boolean
-  /** The shared daily unit budget for every endpoint except search. */
+  /** The shared daily unit budget across every endpoint, including search. */
   limit: number
   today: {
     date: string
-    /** Shared units consumed or reserved, excluding the independent search bucket. */
+    /** Shared units consumed or reserved across every endpoint. */
     total: number
     remaining: number
     search: {
@@ -504,11 +504,11 @@ export function wouldCreateTagCycle(
 }
 
 /**
- * Cost within each endpoint's own bucket. Search uses one call from its independent daily bucket;
- * every other endpoint uses one unit from the deployment's shared daily unit budget.
+ * Google Data API v3 costs in shared daily units. Search is the expensive call at 100 units; every
+ * endpoint draws from the same deployment budget.
  */
 export const YOUTUBE_QUOTA_COSTS: Readonly<Record<string, number>> = {
-  search: 1,
+  search: 100,
   videos: 1,
   channels: 1,
   playlists: 1,
@@ -521,6 +521,12 @@ export const YOUTUBE_DAILY_QUOTA_DEFAULT = 10_000
 export const YOUTUBE_SEARCH_DAILY_LIMIT = 100
 export const YOUTUBE_SEARCH_COST = YOUTUBE_QUOTA_COSTS.search!
 export const YOUTUBE_MAX_LIBRARY_VIDEOS = 2_000
+
+/** Search calls allowed today: capped at 100 and at what the shared unit budget can afford. */
+export function youtubeSearchDailyLimit(limit: number): number {
+  if (!Number.isFinite(limit) || limit <= 0) return 0
+  return Math.min(YOUTUBE_SEARCH_DAILY_LIMIT, Math.floor(limit / YOUTUBE_SEARCH_COST))
+}
 
 
 

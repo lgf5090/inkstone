@@ -246,7 +246,7 @@ export const EN_US_YOUTUBE = {
   "youtube.quota.calls": "{units} units · {count} calls",
   "youtube.quota.available": "{count} calls",
   "youtube.quota.calls_header": "Calls per day",
-  "youtube.quota.footer": "Quota resets daily at midnight America/Los_Angeles (Pacific Time, including DST). search.list has its own 100-call daily bucket; all other endpoints share 10,000 units.",
+  "youtube.quota.footer": "Quota resets daily at midnight America/Los_Angeles (Pacific Time, including DST). Every endpoint shares one daily unit budget at Google's official cost; search.list costs 100 units per call and is also capped at 100 calls per day.",
   "youtube.quota.not_configured": "YOUTUBE_API_KEY is not configured.",
   "youtube.quota.not_configured_desc": "Set it as a Worker secret (`wrangler secret put YOUTUBE_API_KEY`) and redeploy. Your saved library keeps working without it.",
   "youtube.endpoint.search": "Search",

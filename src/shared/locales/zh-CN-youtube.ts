@@ -246,7 +246,7 @@ export const ZH_CN_YOUTUBE = {
   "youtube.quota.calls": "{units} units · {count} 次",
   "youtube.quota.available": "{count} 次",
   "youtube.quota.calls_header": "每日可调用",
-  "youtube.quota.footer": "配额每日在 America/Los_Angeles（太平洋时间，含夏令时）00:00 重置。search.list 使用独立的每日 100 次配额桶，其余接口共享每日 10,000 units。",
+  "youtube.quota.footer": "配额每日在 America/Los_Angeles（太平洋时间，含夏令时）00:00 重置。所有接口共享同一每日 units 预算并按 Google 官方口径计费：search.list 每次 100 units，且每日最多 100 次调用。",
   "youtube.quota.not_configured": "未配置 YOUTUBE_API_KEY。",
   "youtube.quota.not_configured_desc": "请用 `wrangler secret put YOUTUBE_API_KEY` 设置后重新部署。未配置时已保存的视频库仍可正常使用。",
   "youtube.endpoint.search": "搜索",
