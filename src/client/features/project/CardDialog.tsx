@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactElement } from 'react'
-import { Archive, Bell, CheckSquare, ChevronDown, ChevronUp, Copy, FileText, GripVertical, History, Link2, Minus, MoreHorizontal, Pencil, Plus, Repeat, SlidersHorizontal, Sparkles, Trash2, Type, type LucideIcon } from 'lucide-react'
-import type { ProjectAttachment, ProjectBoardMember, ProjectCard, ProjectCardLink, ProjectComment, ProjectContent, ProjectPeople, ProjectProperty } from '@shared/project/model'
+import { Bell, CheckSquare, ChevronDown, ChevronUp, Copy, FileText, GripVertical, History, Link2, Minus, MoreHorizontal, Pencil, Plus, Repeat, SlidersHorizontal, Sparkles, Trash2, Type } from 'lucide-react'
+import type { ProjectAttachment, ProjectCard, ProjectCardLink, ProjectComment, ProjectContent } from '@shared/project/model'
 import { isProjectCardDone, projectDonePatch, projectPersonLabel } from '@shared/project/model'
 import { projectInputToStamp, projectStampToInput } from '@shared/project/date'
 import { moveContentOrder, type ProjectContentOrder } from '@shared/project/content-order'
@@ -19,7 +19,7 @@ import { useBandDrag } from './views/use-band-drag'
 import { useUi } from '../../store/ui'
 import { useSession } from '../../store/session'
 import { useProjectWatch } from './use-watch'
-import type { UndoCommand } from './undo'
+
 import { CardAttachmentsSection, CardCommentsSection, CardDependenciesSection, CardSubtasksSection } from './CardDialogSections'
 import { PROJECT_REALTIME_EVENT, type ProjectRealtimeDetail } from './realtime-events'
 import { CardVersionsDialog } from './CardVersionsDialog'
@@ -27,40 +27,8 @@ import { CardNotesSection } from './CardNotesSection'
 import { CardCalendarLinksSection } from './CardCalendarLinksSection'
 import { CardExternalLinksSection } from './CardExternalLinksSection'
 
-interface CardDialogProps {
-  card: ProjectCard
-  properties: ProjectProperty[]
-  members: ProjectBoardMember[]
-  people: ProjectPeople
-  contents: ProjectContent[]
-  siblings: ProjectCard[]
-  canEdit: boolean
-  detailTruncated?: boolean
-  onClose: () => void
-  onUpdated: (card: ProjectCard) => void
-  onRefresh: () => void
-  onDelete: (id: string) => void
-  onOpenCard?: (id: string) => void
-  onPatchCard?: (id: string, patch: Record<string, unknown>) => Promise<ProjectCard | void>
-  onCommand?: (command: UndoCommand) => void
-}
-
-function SectionHeading({ icon: Icon, label }: { icon: LucideIcon, label: string }): ReactElement {
-  return (
-    <h3 className="flex items-center gap-1.5 text-[length:var(--text-12)] font-semibold text-[var(--text-secondary)]">
-      <Icon size={13} aria-hidden="true" />{label}
-    </h3>
-  )
-}
-
-function ArchivedFile(): ReactElement {
-  return (
-    <p className="flex items-center gap-1 rounded-[var(--r-sm)] bg-[var(--bg-sunken)] px-2 py-1 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
-      <Archive size={13} aria-hidden="true" />{t('project.card.archived_file')}
-    </p>
-  )
-}
-
+import type { CardDialogProps } from './card-dialog-parts'
+import { SectionHeading, ArchivedFile } from './card-dialog-parts'
 export function CardDialog({ card, properties, members, people, contents, siblings, canEdit, detailTruncated, onClose, onUpdated, onRefresh, onDelete, onOpenCard, onPatchCard, onCommand }: CardDialogProps): ReactElement {
   const cardRef = useRef(card)
   cardRef.current = card
