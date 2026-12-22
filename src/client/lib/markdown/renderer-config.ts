@@ -1,57 +1,73 @@
-/** Builds the sanitized Markdown rendering pipeline and its Inkstone-specific syntax extensions. */
-import MarkdownIt from 'markdown-it'
-import type Token from 'markdown-it/lib/token.mjs'
-import taskLists from 'markdown-it-task-lists'
-import footnote from 'markdown-it-footnote'
-import anchor from 'markdown-it-anchor'
-import mark from 'markdown-it-mark'
-import { sanitizeDocument } from './sanitizer'
-import { emptyEnvironment, parseWikiTarget, renderEnv, stripObsidianComments } from './renderer-environment'
-import { renderTabsContainer, renderTimelineContainer, sourceLineAttribute, stripBracketTitle } from './renderer-containers'
-import { parseFrontMatter, slugifyHeading } from '@shared/markdown-utils'
-import { isSubscriptionMention, subscriptionMentionName } from '@shared/subscriptions/mention'
-import { t, type MessageKey } from '../i18n'
-import { parseEmbedSize, splitAltSize } from './attachments'
-import { blockLine, findColonFenceEnd } from './colon-fence'
-import { effectiveTabsPosition, isVerticalTabsPosition, matchPanelHeader } from './panel-options'
-import type { TabsOptions } from './panel-options'
-import { renderAlignContainer, renderColsContainer } from './panels'
-import { crossrefAnchor, crossrefLabel, lookupCrossref, nameCrossrefBlocks, readCrossrefName, splitCrossrefTail } from './crossref'
-import type { CrossrefKind, CrossrefTokenMeta } from './crossref'
-import { mediaBlockAttributes, mediaCellAttributes, mediaCellCaption, mediaRowAttributes, renderMediaContainer } from './media-block'
-import type { MediaCellToken, MediaRowToken } from './media-block'
-import type { MediaBlockOptions } from './media-layout'
-import { encodeDataValue, escapeAttr, escapeHtml } from './data-attr'
-import { parseFenceInfo } from './fence-info'
-import { readCodeOptions } from './code-options'
-import { takeFenceIndex } from './fence-bodies'
-import { detectKanbanMode, KANBAN_LANGUAGES } from './kanban/body'
-import { isJsonViewLanguage } from './json-view/languages'
-import { EXAMPLE_SPLIT_DEFAULTS, exampleRatioLabel, parseExampleSplit, type ExampleFamily } from './example-split'
-import { isTimelineDateTime } from './timeline-options'
-import type { TimelineItem, TimelineOptions, TimelineStatus } from './timeline-options'
-import { readFenceStyle } from './chart/style'
-import { CHART_LANGUAGES } from './chart/body'
-import { detectMindmapMode, MINDMAP_LANGUAGES } from './mindmap/body'
-import { EXCALIDRAW_LANGUAGES } from './excalidraw/body'
-import { dataviewHostMarkup, dataviewModeOf } from '../dataview/body'
-import { MINDMAP_THEME_ATTR, readFenceAnnotation } from './mindmap/theme'
-import { emojiCharForCode, emojiUnicodeIsLoaded, requestEmojiUnicode } from '../emoji-unicode'
-import { PP_COLUMN, PP_COUNT, PP_HEADER, PP_HEADER_BUTTON, PP_ICON_ROW, PP_KEY, PP_KEY_CELL, PP_KIND, PP_LAYOUT, PP_MARKDOWN, PP_NOTE, PP_OBJECT, PP_PILLS, PP_ROW, PP_ROW_HIDDEN, PP_ROWS, PP_SCALAR, PP_SHELL, PP_SHELL_QUIET, PP_TITLE, PP_VALUE, PP_VALUE_INNER, propertyKindGlyph, propertyRowCount } from '../property-markup'
-import { resolveProperties, type PropertyResolveContext, type ResolvedProperty } from '@shared/property-style'
-import { coverWidthFor, readNoteDecorations } from '@shared/property-decorations'
-import type { PropertyRenderOptions } from './renderer-environment'
-import { prettyImageMarkup, prettyPaint, prettyPill, prettyProgress, prettySwitch } from './renderer-helpers'
-import { appendTokenClass, calloutDefaultTitle, expandBlockReferences, findOpeningToken, localizeFrontMatterError, matchingClose, normalizeCalloutType, plainInline, renderFrontMatterValue, reparseInline, setTokenAttribute } from './renderer-helpers'
-export { PURIFY_CONFIG, sanitizeRenderedHtml } from './sanitizer';
 
-export const md = new MarkdownIt({
-    html: true,
-    linkify: true,
-    breaks: false,
-    typographer: false,
-    langPrefix: 'language-',
-});
+
+import type Token from 'markdown-it/lib/token.mjs'
+
+import taskLists from 'markdown-it-task-lists'
+
+import footnote from 'markdown-it-footnote'
+
+import anchor from 'markdown-it-anchor'
+
+import mark from 'markdown-it-mark'
+
+import { emptyEnvironment, renderEnv, stripObsidianComments } from './renderer-environment'
+
+import { renderTabsContainer, renderTimelineContainer, stripBracketTitle } from './renderer-containers'
+
+import { parseFrontMatter, slugifyHeading } from '@shared/markdown-utils'
+
+import { t } from '../i18n'
+
+import { splitAltSize } from './attachments'
+
+import { blockLine, findColonFenceEnd } from './colon-fence'
+
+import { effectiveTabsPosition, isVerticalTabsPosition, matchPanelHeader } from './panel-options'
+
+import type { TabsOptions } from './panel-options'
+
+import { renderAlignContainer, renderColsContainer } from './panels'
+
+import { crossrefAnchor, crossrefLabel, nameCrossrefBlocks } from './crossref'
+
+import type { CrossrefTokenMeta } from './crossref'
+
+import { renderMediaContainer } from './media-block'
+
+import { encodeDataValue, escapeAttr, escapeHtml } from './data-attr'
+
+import { parseFenceInfo } from './fence-info'
+
+import { readCodeOptions } from './code-options'
+
+import { takeFenceIndex } from './fence-bodies'
+
+import { detectKanbanMode, KANBAN_LANGUAGES } from './kanban/body'
+
+import { isJsonViewLanguage } from './json-view/languages'
+
+import { EXAMPLE_SPLIT_DEFAULTS, exampleRatioLabel, parseExampleSplit, type ExampleFamily } from './example-split'
+
+import { readFenceStyle } from './chart/style'
+
+import { CHART_LANGUAGES } from './chart/body'
+
+import { detectMindmapMode, MINDMAP_LANGUAGES } from './mindmap/body'
+
+import { EXCALIDRAW_LANGUAGES } from './excalidraw/body'
+
+import { dataviewHostMarkup, dataviewModeOf } from '../dataview/body'
+
+import { MINDMAP_THEME_ATTR, readFenceAnnotation } from './mindmap/theme'
+
+import { INTERRUPTS_CONTAINER_CHAIN, registerRendererExtensions } from './renderer-extensions'
+import { prettyFrontMatter } from './renderer-properties'
+export { prettyValueCell, prettyRow, prettyFrontMatter, renderInlineProperty } from './renderer-properties'
+import { appendTokenClass, calloutDefaultTitle, expandBlockReferences, findOpeningToken, localizeFrontMatterError, matchingClose, normalizeCalloutType, plainInline, renderFrontMatterValue, reparseInline, setTokenAttribute } from './renderer-helpers'
+
+export { PURIFY_CONFIG, sanitizeRenderedHtml } from './sanitizer';
+import { md } from './renderer-instance';
+export { md } from './renderer-instance';
 
 md.use(taskLists, { enabled: true, label: false })
     .use(footnote)
@@ -110,8 +126,6 @@ md.renderer.rules.front_matter = (tokens, index, _options, env) => {
 const COLON_CONTAINER_OPEN = /^(:{3,})[ \t]*(details|tabs|t|timeline)\b(?:[ \t]+(.*))?$/;
 
 const COLON_DIRECTIVE_TABS = /^(:{3,})[ \t]*\{(tab-set)\}[ \t]*(.*)$/;
-
-const INTERRUPTS_CONTAINER_CHAIN = { alt: ['paragraph', 'reference', 'blockquote', 'list'] };
 
 md.block.ruler.before('fence', 'modern_container', (state, startLine, endLine, silent) => {
     const source = blockLine(state, startLine);
@@ -248,324 +262,8 @@ md.renderer.rules.panel_col_open = (tokens, index) => `<div class="markdown-col"
 
 md.renderer.rules.panel_col_close = () => '</div>';
 
-/**
- * The `::: media` layout block: one grid per source line, one cell per picture.
- *
- * Nothing here is a `style` attribute — the prose whitelist strips those — so every number travels as a
- * `data-media-*` value that the enhancer reads back into a CSS custom property after sanitization.
- */
-function mediaFigureLabel(figure: number): string {
-    return `${t("markdown.figure")} ${figure}`;
-}
+registerRendererExtensions(md);
 
-md.renderer.rules.media_open = (tokens, index) => {
-    const meta = tokens[index]!.meta as {
-        options: MediaBlockOptions;
-        numbered: boolean;
-        rows: number;
-    };
-    const line = tokens[index]!.map?.[0];
-    return `<div ${mediaBlockAttributes(meta, escapeAttr)}${line === undefined ? '' : ` data-line="${line}"`}>`;
-};
-
-md.renderer.rules.media_close = () => '</div>';
-
-md.renderer.rules.media_row_open = (tokens, index) => `<div ${mediaRowAttributes(tokens[index]!.meta as MediaRowToken, escapeAttr)}>`;
-
-md.renderer.rules.media_row_close = () => '</div>';
-
-md.renderer.rules.media_cell_open = (tokens, index) => `<div ${mediaCellAttributes(tokens[index]!.meta as MediaCellToken, escapeAttr)}>`;
-
-md.renderer.rules.media_cell_close = (tokens, index) => {
-    const meta = tokens[index]!.meta as MediaCellToken;
-    const label = meta.figure === null ? null : mediaFigureLabel(meta.figure);
-    return `${mediaCellCaption(meta, label, escapeHtml)}</div>`;
-};
-
-md.renderer.rules.crossref_ref = (tokens, index, _options, env) => {
-    const { kind, name } = tokens[index]!.meta as CrossrefRefToken;
-    const entry = lookupCrossref(renderEnv(env).crossrefs, kind, name);
-    // A reference to a name the note never gave says so in the author's own spelling rather than inventing
-    // a number, because a wrong number is a claim about somebody else's document.
-    if (entry === null)
-        return escapeHtml(`@${kind}:${name}`);
-    const anchor = crossrefAnchor(kind, name);
-    return `<a class="figure-reference" data-block-ref="${escapeAttr(anchor)}" href="#%5E${escapeAttr(anchor)}">${escapeHtml(crossrefLabel(entry))}</a>`;
-};
-
-const TIMELINE_STATUS_KEYS: Record<TimelineStatus, MessageKey> = {
-    todo: 'markdown.todo',
-    doing: 'markdown.timeline_doing',
-    done: 'markdown.timeline_done',
-    milestone: 'markdown.timeline_milestone',
-    error: 'markdown.timeline_error',
-};
-
-md.renderer.rules.timeline_open = (tokens, index, _options, env) => {
-    const token = tokens[index]!;
-    const { title, options } = token.meta as { title: string, options: TimelineOptions };
-    const attrs = [
-        sourceLineAttribute(token.map?.[0]),
-        options.dense ? ' data-timeline-dense="true"' : '',
-        options.status ? '' : ' data-timeline-status="off"',
-        options.marker === 'number' ? ' data-timeline-marker="number"' : '',
-    ].join('');
-    const caption = title ? `<div class="markdown-timeline-caption">${md.renderInline(title, env)}</div>` : '';
-    return `<div class="markdown-timeline-block"${attrs}>${caption}`;
-};
-
-md.renderer.rules.timeline_close = () => '</div>';
-
-md.renderer.rules.timeline_item_open = (tokens, index, _options, env) => {
-    const { item, sourceLine } = tokens[index]!.meta as { item: TimelineItem, sourceLine: number };
-    const datetime = isTimelineDateTime(item.time) ? ` data-datetime="${escapeAttr(item.time)}"` : '';
-    const time = item.time ? `<span class="markdown-timeline-time"${datetime}>${escapeHtml(item.time)}</span>` : '';
-    const title = item.title ? `<span class="markdown-timeline-title">${md.renderInline(item.title, env)}</span>` : '';
-    const status = `<span class="markdown-timeline-status">${escapeHtml(t(TIMELINE_STATUS_KEYS[item.status]))}</span>`;
-    return `<li class="markdown-timeline-item" data-status="${escapeAttr(item.status)}"${sourceLineAttribute(sourceLine)}><span class="markdown-timeline-node" aria-hidden="true"></span><div class="markdown-timeline-body"><div class="markdown-timeline-head">${time}${title}${status}</div>`;
-};
-
-md.renderer.rules.timeline_item_close = () => '</div></li>';
-
-const MATH_INLINE = /^\$(?!\s)((?:[^$\\]|\\.)+?)(?<!\s)\$/;
-
-md.inline.ruler.before('escape', 'math_inline', (state, silent) => {
-    if (state.src[state.pos] !== '$')
-        return false;
-    const match = MATH_INLINE.exec(state.src.slice(state.pos));
-    if (!match)
-        return false;
-    if (!silent) {
-        const token = state.push('math_inline', 'span', 0);
-        token.content = match[1]!;
-        token.markup = '$';
-        renderEnv(state.env).hasMath = true;
-    }
-    state.pos += match[0].length;
-    return true;
-});
-
-md.block.ruler.before('fence', 'math_block', (state, startLine, endLine, silent) => {
-    // A name written after the closing `$$` is taken off the line before the fence is looked for, or the
-    // block would not be recognised at all and the author would read their own equation as a paragraph.
-    const opened = splitCrossrefTail(blockLine(state, startLine));
-    if (!/^\$\$/.test(opened.body))
-        return false;
-    let marker = opened.marker;
-    const firstLine = opened.body.slice(2);
-    let content = '';
-    let next = startLine;
-    let found = false;
-    if (firstLine.trim().endsWith('$$')) {
-        content = firstLine.trim().slice(0, -2);
-        found = true;
-    }
-    else {
-        while (!found && ++next < endLine) {
-            const closed = splitCrossrefTail(blockLine(state, next));
-            const text = closed.body;
-            if (text.trim().endsWith('$$')) {
-                content += text.slice(0, text.lastIndexOf('$$'));
-                if (closed.marker !== null)
-                    marker = closed.marker;
-                found = true;
-            }
-            else {
-                content += `${text}\n`;
-            }
-        }
-        if (firstLine.trim())
-            content = `${firstLine}\n${content}`;
-    }
-    if (!found)
-        return false;
-    if (silent)
-        return true;
-    const token = state.push('math_block', 'div', 0);
-    token.content = marker === null ? content.trim() : `${content.trim()} ${marker}`;
-    token.map = [startLine, next + 1];
-    token.markup = '$$';
-    renderEnv(state.env).hasMath = true;
-    state.line = next + 1;
-    return true;
-}, INTERRUPTS_CONTAINER_CHAIN);
-
-md.renderer.rules.math_inline = (tokens, index) => `<span class="math-inline" data-math="${escapeAttr(encodeDataValue(tokens[index]!.content))}"></span>`;
-
-md.renderer.rules.math_block = (tokens, index) => {
-    const token = tokens[index]!;
-    const line = token.map ? ` data-line="${token.map[0]}"` : '';
-    const body = `<div class="math-block"${line} data-math="${escapeAttr(encodeDataValue(token.content))}"></div>`;
-    const entry = (token.meta as CrossrefTokenMeta | null)?.crossref;
-    if (entry === undefined)
-        return body;
-    // A named equation is the equation and its number on one line: the number is what every `@eq:` in the
-    // note says, so it is shown rather than kept as a target only a jump can find.
-    const anchor = crossrefAnchor('eq', entry.name);
-    return `<div class="math-equation" id="${escapeAttr(`^${anchor}`)}" data-block-id="${escapeAttr(anchor)}" data-crossref="${escapeAttr(entry.kind)}">${body}<span class="math-equation-number">${escapeHtml(crossrefLabel(entry))}</span></div>`;
-};
-
-const WIKI_RE = /^\[\[([^\[\]\n]{1,400})\]\]/;
-
-const EMBED_RE = /^!\[\[([^\[\]\n]{1,400})\]\]/;
-
-const BLOCK_REF_RE = /^\(\(([A-Za-z0-9][A-Za-z0-9_-]{0,63})\)\)/;
-
-const CROSSREF_REF_RE = /^@(fig|eq|tbl):([A-Za-z0-9][A-Za-z0-9_-]{0,63})/;
-
-interface CrossrefRefToken {
-    kind: CrossrefKind;
-    name: string;
-}
-
-const TAG_RE = /^#([\p{L}\p{N}_\-/·]{1,60})(?![\p{L}\p{N}_\-/·])/u;
-
-const EMOJI_CODE_RE = /^:([A-Za-z0-9_+-]{2,30}):/;
-
-md.inline.ruler.before('image', 'note_embed', (state, silent) => {
-    if (!state.src.startsWith('![[', state.pos))
-        return false;
-    const match = EMBED_RE.exec(state.src.slice(state.pos));
-    // An empty target would render a box that resolves to nothing and shows nothing, so the
-    // author's text stays visible instead.
-    if (!match || !match[1]!.trim())
-        return false;
-    if (!silent) {
-        const token = state.push('note_embed', 'div', 0);
-        token.content = match[1]!.trim();
-        renderEnv(state.env).hasEmbeds = true;
-    }
-    state.pos += match[0].length;
-    return true;
-});
-
-md.inline.ruler.before('link', 'wikilink', (state, silent) => {
-    if (!state.src.startsWith('[[', state.pos))
-        return false;
-    const match = WIKI_RE.exec(state.src.slice(state.pos));
-    if (!match || !match[1]!.trim())
-        return false;
-    if (!silent) {
-        const token = state.push('wikilink', 'a', 0);
-        token.content = match[1]!.trim();
-    }
-    state.pos += match[0].length;
-    return true;
-});
-
-md.inline.ruler.before('text', 'block_reference', (state, silent) => {
-    if (!state.src.startsWith('((', state.pos))
-        return false;
-    const match = BLOCK_REF_RE.exec(state.src.slice(state.pos));
-    if (!match)
-        return false;
-    if (!silent) {
-        const token = state.push('block_reference', 'a', 0);
-        token.content = match[1]!;
-    }
-    state.pos += match[0].length;
-    return true;
-});
-
-// A cross-reference names the block it points at — a figure, an equation, a table — the way
-// pandoc-crossref spells it, so the `:` is what tells `@fig:beach` from an at-handle somebody typed. The
-// guard keeps it out of the middle of a word and out of an e-mail, where a reference would be a surprise
-// rather than a spelling.
-md.inline.ruler.before('text', 'crossref_ref', (state, silent) => {
-    if (state.src[state.pos] !== '@')
-        return false;
-    const previous = state.pos > 0 ? state.src[state.pos - 1]! : ' ';
-    if (/[\w@/.-]/.test(previous))
-        return false;
-    const match = CROSSREF_REF_RE.exec(state.src.slice(state.pos));
-    if (!match || !readCrossrefName(match[2]!))
-        return false;
-    if (!silent) {
-        const token = state.push('crossref_ref', 'a', 0);
-        token.markup = `@${match[1]!}:`;
-        token.meta = { kind: match[1] as CrossrefKind, name: match[2]! } satisfies CrossrefRefToken;
-    }
-    state.pos += match[0].length;
-    return true;
-});
-
-md.inline.ruler.before('text', 'inline_tag', (state, silent) => {
-    if (state.src[state.pos] !== '#')
-        return false;
-    const previous = state.pos > 0 ? state.src[state.pos - 1]! : ' ';
-    if (!/[\s(\uff08[\u3010>\u300c\u300e\uff0c,\u3001;\uff1b]/.test(previous) && state.pos !== 0)
-        return false;
-    const match = TAG_RE.exec(state.src.slice(state.pos));
-    if (!match)
-        return false;
-    if (!silent) {
-        const token = state.push('inline_tag', 'span', 0);
-        token.content = match[1]!;
-    }
-    state.pos += match[0].length;
-    return true;
-});
-
-md.inline.ruler.before('text', 'emoji_shortcode', (state, silent) => {
-    if (state.src[state.pos] !== ':')
-        return false;
-    if (!renderEnv(state.env).emojiShortcodes)
-        return false;
-    const source = state.src;
-    // A code is a word, so it starts where a word does: after a space, a bracket, or another code.
-    // That is what keeps `12:30:00` and `1:100:1` a clock and a ratio, and a colon inside a `:::`
-    // run belongs to the container syntax rather than to anybody's name.
-    if (source[state.pos - 1] === ':' && source[state.pos - 2] === ':')
-        return false;
-    if (/[\p{L}\p{N}_]/u.test(source[state.pos - 1] ?? ''))
-        return false;
-    const match = EMOJI_CODE_RE.exec(source.slice(state.pos));
-    if (!match)
-        return false;
-    const glyph = emojiCharForCode(match[1]!);
-    if (!glyph) {
-        // The set is a lazy chunk, so a document that speaks in codes is the request for it. The
-        // answer this parse gives is the literal text; the version signal re-renders once it lands.
-        if (!emojiUnicodeIsLoaded())
-            requestEmojiUnicode();
-        return false;
-    }
-    if (!silent) {
-        const token = state.push('text', '', 0);
-        token.content = glyph;
-    }
-    state.pos += match[0].length;
-    return true;
-});
-
-md.renderer.rules.note_embed = (tokens, index) => {
-    const source = tokens[index]!.content.trim();
-    // The whole target goes into the attribute, alias included: an attachment embed reads its
-    // `|600x400` size back out of it, and stripping it here would lose the size and turn the
-    // label into a bare number.
-    const parsed = parseWikiTarget(source);
-    const label = parsed.alias && parseEmbedSize(parsed.alias) ? parsed.noteTitle || parsed.raw : parsed.alias || parsed.raw;
-    return `<div class="note-embed loading" data-embed-target="${escapeAttr(encodeDataValue(source))}"><span class="note-embed-head">${escapeHtml(label)}</span><div class="note-embed-body" aria-busy="true">${escapeHtml(t("common.loading"))}</div></div>`;
-};
-
-md.renderer.rules.wikilink = (tokens, index) => {
-    const parsed = parseWikiTarget(tokens[index]!.content);
-    // `sub:` is syntax, not part of the reader's name for the plan, so it is dropped from the label the
-    // same way a bare note id is — the target attribute keeps the prefix, the click needs it.
-    const label = parsed.alias || (isSubscriptionMention(parsed.raw) ? subscriptionMentionName(parsed.raw) : parsed.raw);
-    return `<a class="wikilink" data-wikilink="${escapeAttr(encodeDataValue(parsed.raw))}" href="#">${escapeHtml(label)}</a>`;
-};
-
-md.renderer.rules.block_reference = (tokens, index) => {
-    const id = tokens[index]!.content;
-    return `<a class="block-reference" data-block-ref="${escapeAttr(id)}" href="#%5E${escapeAttr(id)}">((${escapeHtml(id)}))</a>`;
-};
-
-md.renderer.rules.inline_tag = (tokens, index) => `<span class="inline-tag" data-tag="${escapeAttr(encodeDataValue(tokens[index]!.content))}" role="link" tabindex="0" draggable="true">#${escapeHtml(tokens[index]!.content)}</span>`;
-
-// Equations and tables name themselves here, after every block rule has had its turn and before a single
-// inline token is parsed: a `{#tbl:x}` line below a table is a paragraph until this takes it away, and a
-// reference above the thing it points at has to be able to resolve.
 md.core.ruler.before('inline', 'crossref_anchors', (state) => {
     nameCrossrefBlocks(state.tokens, renderEnv(state.env).crossrefs);
     return true;
@@ -744,11 +442,6 @@ function exampleSplitAttrs(family: ExampleFamily, info: string): string {
     return ` data-example-layout="${escapeAttr(split.layout)}" data-example-ratio="${escapeAttr(exampleRatioLabel(split.ratio))}"`;
 }
 
-/**
- * The runnable block. Its controls are deliberately absent: the markup is what a share page or an
- * export draws, and only the editing preview injects the switch and the run button (see
- * `features/preview/js-runner`). An output panel with nothing in it is the honest state elsewhere.
- */
 function renderJavaScriptExample(title: string, line: string, info: string, body: string): string {
     return [
         `<section class="markdown-example js-example-block" data-example-family="js"${line}>`,
@@ -895,14 +588,6 @@ md.renderer.rules.fence = (tokens, index, _options, rendererEnv) => {
     ].join('');
 };
 
-/**
- * The ```mindmap placeholder. Only the block and its drawing area are emitted here: the head a reader
- * acts on — the format switch, the source panel, the palette, fit and full screen — is built by the
- * preview's toolbar layer, so a share page, an embedded note and an exported document carry no buttons
- * that could not work there. The body rides along encoded for the same reason a chart's does, and the
- * index numbers the blocks within this document so the mount pass can tell two maps of the same body
- * apart.
- */
 function renderMindmapBlock(token: Token, line: string, rendererEnv: unknown): string {
     const env = renderEnv(rendererEnv);
     const index = env.mindmapSequence++;
@@ -943,15 +628,6 @@ md.renderer.rules.table_close = () => '</table></div>';
 
 const CELL_ALIGNMENTS = new Set(['left', 'center', 'right']);
 
-/**
- * Turn a table cell's alignment into a class.
- *
- * markdown-it writes the alignment an author asked for as `style="text-align:…"`, and `style` is on
- * the sanitizer's forbid list on purpose — a note can hold anything, so no inline declaration from
- * note text reaches the page. Without this swap the `:-:` of a delimiter row was parsed, honored by
- * the tokenizer and then thrown away, so every aligned column rendered flush-left. A class costs
- * nothing to allow and is styled by the prose sheet beside the table rules.
- */
 for (const rule of ['th_open', 'td_open'] as const) {
     const fallback = md.renderer.rules[rule];
     md.renderer.rules[rule] = (tokens, index, options, env, self) => {
@@ -1040,76 +716,4 @@ md.core.ruler.push('collect_headings', (state) => {
     return true;
 });
 
-/** One property value rendered as inline Markdown through the document's own whitelist. */
-export function prettyValueCell(row: ResolvedProperty): string {
-    if (row.kind === 'boolean')
-        return prettySwitch(row);
-    if (row.kind === 'tags' || row.kind === 'array')
-        return `<span class="${PP_PILLS}">${row.items.map(item => prettyPill(item, row)).join('')}</span>`;
-    if (row.kind === 'object')
-        return `<span class="${PP_OBJECT}">${escapeHtml(row.display)}</span>`;
-    const item = row.items[0];
-    const value = item?.raw ?? '';
-    const formatted = !!item && item.display !== item.raw;
-    const stamp = ` data-property-value="${escapeAttr(value)}"${formatted ? ` data-property-format="template" title="${escapeAttr(value)}"` : ''}`;
-    if (row.markdown)
-        return `<div class="${PP_VALUE_INNER}"><span class="${PP_MARKDOWN}"${stamp} title="${escapeAttr(value)}">${renderInlineProperty(value)}</span></div>`;
-    const background = prettyPaint('background-color', item?.pillSlot === 'color' ? item.pill : null);
-    const colour = prettyPaint('color', item?.textSlot === 'color' ? item.textColor : null);
-    const label = escapeHtml(item?.display || t('properties.empty_value'));
-    const text = colour.style || colour.extraClass
-        ? `<span class="${colour.extraClass.trim()}"${colour.style}>${label}</span>`
-        : label;
-    return `<div class="${PP_VALUE_INNER}">${prettyProgress(row)}<span class="${PP_SCALAR}${background.extraClass}"${background.style}${background.extraAttr}${stamp}>${text}</span></div>`;
-}
-
-
-export function prettyRow(row: ResolvedProperty): string {
-    const cls = `${PP_ROW}${row.hidden ? ` ${PP_ROW_HIDDEN}` : ''}`;
-    const hidden = row.hidden ? ' data-property-hidden="true"' : '';
-    return `<div class="${cls}"${hidden} data-property-key="${escapeAttr(row.key)}"><div class="${PP_KEY_CELL}"><span aria-hidden="true" class="${PP_KIND}">${propertyKindGlyph(row)}</span><span class="${PP_KEY}">${escapeHtml(row.key)}</span></div><div class="${PP_VALUE}">${prettyValueCell(row)}</div></div>`;
-}
-
-
-export function prettyFrontMatter(data: Record<string, unknown>, options: PropertyRenderOptions): string {
-    const context: PropertyResolveContext = {
-        locale: options.locale,
-        now: options.now ?? Date.now(),
-        tagColorOf: options.tagColorOf,
-    };
-    const rows = resolveProperties(data, options.style, context);
-    const shown = options.revealHidden ? rows : rows.filter(row => !row.hidden);
-    const decorations = readNoteDecorations(data, options.names, options.defaults);
-    const icon = decorations.icon
-        ? `<span class="pp-icon ${options.iconInline ? 'is-inline' : 'is-block'}" data-pp-icon-size="${options.iconSize}">${decorations.icon.icon.kind === 'glyph' ? escapeHtml(decorations.icon.icon.text) : prettyImageMarkup(decorations.icon.icon.image, 'pp-icon-image')}</span>`
-        : '';
-    const header = options.hideHeader ? '' : `<summary class="${PP_HEADER}"><span class="${PP_HEADER_BUTTON}">${options.iconInline ? icon : ''}<span class="pp-chevron" aria-hidden="true"></span><span class="${PP_TITLE}">${escapeHtml(t('markdown.properties'))}</span><span class="${PP_COUNT}">${propertyRowCount(shown)}</span></span></summary>`;
-    const note = shown.length
-        ? shown.map(prettyRow).join('')
-        : `<div class="${PP_NOTE}">${escapeHtml(t(rows.length ? 'properties.all_hidden' : 'properties.empty'))}</div>`;
-    const iconRow = options.iconInline || !icon ? '' : `<div class="${PP_ICON_ROW}">${icon}</div>`;
-    const column = `<details class="frontmatter-properties pp ${PP_COLUMN}" open>${iconRow}${header}<div class="${PP_ROWS}">${note}</div></details>`;
-    const cover = decorations.cover
-        ? `<div class="pp-cover is-${decorations.cover.position} is-${decorations.cover.shape}" data-pp-cover-width="${coverWidthFor(options.coverWidths, decorations.cover.shape)}">${prettyImageMarkup(decorations.cover.image, 'pp-cover-image')}</div>`
-        : '';
-    const banner = decorations.banner && decorations.banner.image.source.kind === 'url'
-        ? `<div class="pp-banner" data-pp-banner-height="${options.bannerHeight}" data-pp-banner-position="${decorations.banner.positionPercent}"><img class="pp-banner-image" src="${escapeAttr(decorations.banner.image.source.url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">${options.bannerFade ? '<span class="pp-banner-fade" aria-hidden="true"></span>' : ''}</div>`
-        : '';
-    const quiet = options.hideWholeBlockWhenEmpty && !shown.length;
-    const layout = `<div class="${PP_LAYOUT}" data-cover-position="${decorations.cover?.position ?? options.defaults.coverPosition}">${cover}${column}</div>`;
-    return `<section class="${PP_SHELL}${quiet ? ` ${PP_SHELL_QUIET}` : ''}" data-note-properties data-line="0">${banner}${quiet ? '' : layout}</section>`;
-}
-
-
-export function renderInlineProperty(source: string, emojiShortcodes = true): string {
-    const env = emptyEnvironment();
-    env.emojiShortcodes = emojiShortcodes;
-    return sanitizeDocument(md.renderInline(stripObsidianComments(source), env));
-}
-
-// The escapers live in `./data-attr` so a fence module can build markup without importing this file
-// back; they are re-exported here because every existing caller reaches for them on the renderer.
 export { escapeAttr, escapeHtml };
-
-
-
