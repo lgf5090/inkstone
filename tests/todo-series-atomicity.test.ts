@@ -16,7 +16,10 @@ let store: AssistantStore
 
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:')
-  sqlite.exec('PRAGMA journal_mode = OFF')
+  // MEMORY keeps SQLite's rollback journal, so a failed `batch()` really undoes its earlier writes;
+  // `journal_mode = OFF` turns ROLLBACK into a no-op and would let the rollback assertion below pass
+  // even if production stopped wrapping the successor write in a transaction.
+  sqlite.exec('PRAGMA journal_mode = MEMORY')
   sqlite.exec(SCHEMA_STATEMENTS.join(';'))
   env = testBindings(makeD1(sqlite), { PUBLIC_URL: 'http://localhost' })
   store = new AssistantStore(env.DB as D1Database, USER, env)
