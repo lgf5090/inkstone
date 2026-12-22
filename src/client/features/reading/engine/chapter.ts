@@ -255,7 +255,8 @@ async function rewriteReferences(
         // Cross-chapter navigation is the reader's job: the target rides along as data so the click
         // handler can resolve it to a position without the browser ever touching the address bar.
         element.setAttribute('data-reader-href', target)
-        const fragment = value.slice(value.indexOf('#') + 1)
+        const hash = value.indexOf('#')
+        const fragment = hash >= 0 ? value.slice(hash + 1) : ''
         if (fragment) element.setAttribute('data-reader-fragment', fragment)
         element.setAttribute('href', '#')
         continue
