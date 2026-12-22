@@ -7695,7 +7695,6 @@ const CORE_MESSAGES_TAIL_A = {
     "rss.stats.unread": "Unread",
     "rss.stats.favorites": "Starred",
     "rss.stats.later": "Read later",
-    "rss.stats.week": "Opens over the last 7 days",
     "rss.stats.week_summary": "{total} opens over the last 7 days ({detail})",
     "rss.stats.failed": "Reading statistics could not be loaded",
     "rss.stats.cloud_hint": "Automatic refresh is off, so the server article index, reading statistics and keyword alerts are not updated. Turn on automatic refresh in RSS settings.",

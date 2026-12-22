@@ -7686,7 +7686,6 @@ console.log(\`Hello, \${name}!\`)
     "rss.stats.unread": "未读",
     "rss.stats.favorites": "收藏",
     "rss.stats.later": "稍后读",
-    "rss.stats.week": "近 7 天打开趋势",
     "rss.stats.week_summary": "近 7 天共打开 {total} 篇（{detail}）",
     "rss.stats.failed": "阅读统计加载失败",
     "rss.stats.cloud_hint": "当前未开启自动刷新：云端文章索引、阅读统计和关键词提醒不会更新。可在下方或设置中开启自动刷新。",
