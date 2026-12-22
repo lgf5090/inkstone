@@ -44,6 +44,8 @@ interface UseCalendarRangeSyncOptions {
   onVisibleRange: (from: number, to: number) => void
 }
 
+const MAX_FRESH_EXCEPTION_MASTERS = 50
+
 /** Only a complete, fingerprinted answer is safe to replay after a reload. */
 function rememberRange(userId: string, from: number, to: number, page: api.EventRangeResponse): void {
   if (!page.revision || page.truncated || page.recurrenceTruncated) return
@@ -220,6 +222,7 @@ export function useCalendarRangeSync({
       ...(month && exceptionMasters.length > 0 ? { occurrenceMasters: exceptionMasters } : {}),
     })
     if (requestId !== undefined && requestId !== latestRangeRequest.current) return new Set()
+    if (month) freshExceptionMasters.current.clear()
     const fetched = applySnapshot(page.events, { from, to }, page.truncated)
     updateOccurrences(page.occurrences, { from, to })
     setRangeTruncated(page.truncated || page.recurrenceTruncated)
@@ -327,7 +330,12 @@ export function useCalendarRangeSync({
   }, [dropOccurrencesForMaster])
 
   const markExceptionMaster = useCallback((masterId: string): void => {
-    freshExceptionMasters.current.add(masterId)
+    const masters = freshExceptionMasters.current
+    if (!masters.has(masterId) && masters.size >= MAX_FRESH_EXCEPTION_MASTERS) {
+      const oldest = masters.values().next().value
+      if (oldest !== undefined) masters.delete(oldest)
+    }
+    masters.add(masterId)
   }, [])
 
   useEffect(() => {
