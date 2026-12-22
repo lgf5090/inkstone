@@ -12,8 +12,11 @@ const MIN_HEIGHT = 96
 const MAX_HEIGHT = 20_000
 const HTML_TAG = /<[a-z][\s\S]*>/i
 const REMOTE_IMAGE_SRC_RE = /<img\b[^>]*\bsrc\s*=\s*["'](?:https?:)?\/\//i
-const REMOTE_IMG_TAG_RE = /(<img\b[^>]*?\bsrc\s*=\s*)(["'])(https?:\/\/[^"']+)\2/gi
+const REMOTE_IMG_TAG_RE = /(<img\b[^>]*?\bsrc\s*=\s*)(["'])((?:(?:https?:)?\/\/)[^"']+)\2/gi
 const IMAGE_PROXY_PATH = '/api/email/images?url='
+const BLOCKED_IMAGE_SRC = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+/** Same-origin proxy and local data only: printing never loads a sender's URL directly. */
+export const EMAIL_DOCUMENT_IMAGE_SOURCES = "'self' data: blob:"
 const QUOTED_MIN_CHARS = 200
 const QUOTE_MARKER_RE = /^-{2,}\s*(?:forwarded|original) message/i
 
@@ -55,11 +58,20 @@ export function foldEmailQuote(html: string): string {
   return template.innerHTML
 }
 
-/** Send a remote image through this deployment so the sender never learns the reader's address. */
-function proxyRemoteImages(html: string): string {
+/** Apply the reader's policy: proxy authorized images, replace blocked remote images locally. */
+export function applyEmailRemoteImagePolicy(html: string, loadRemoteImages: boolean): string {
+  if (loadRemoteImages) {
+    return html.replace(
+      REMOTE_IMG_TAG_RE,
+      (_match, prefix: string, quote: string, url: string) => {
+        const target = url.startsWith('//') ? `https:${url}` : url
+        return `${prefix}${quote}${IMAGE_PROXY_PATH}${encodeURIComponent(target)}${quote}`
+      },
+    )
+  }
   return html.replace(
     REMOTE_IMG_TAG_RE,
-    (_match, prefix: string, quote: string, url: string) => `${prefix}${quote}${IMAGE_PROXY_PATH}${encodeURIComponent(url)}${quote}`,
+    (_match, prefix: string, quote: string) => `${prefix}${quote}${BLOCKED_IMAGE_SRC}${quote}`,
   )
 }
 
@@ -174,9 +186,10 @@ export function buildEmailDocument(
 ): string {
   const source = HTML_TAG.test(body) ? body : textToEmailHtml(body)
   const rewritten = rewriteEmailCidSources(source, attachments)
-  const sanitized = sanitizeEmailHtml(options.loadRemoteImages ? proxyRemoteImages(rewritten) : rewritten) || `<p>${t('email.detail.empty_body')}</p>`
+  const allowed = applyEmailRemoteImagePolicy(rewritten, Boolean(options.loadRemoteImages))
+  const sanitized = sanitizeEmailHtml(allowed) || `<p>${t('email.detail.empty_body')}</p>`
   const content = foldEmailQuote(sanitized)
-  const imageSources = "'self' data: blob:"
+  const imageSources = EMAIL_DOCUMENT_IMAGE_SOURCES
   return [
     '<!doctype html><html><head><meta charset="utf-8">',
     '<meta name="referrer" content="no-referrer">',
