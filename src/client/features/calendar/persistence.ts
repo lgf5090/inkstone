@@ -92,6 +92,7 @@ export class EventPersistence {
   private readonly pending = new Map<string, Intent>()
   private readonly drafts = new Map<string, Draft>()
   private readonly skipped = new Set<string>()
+  private readonly suppressed = new Set<string>()
   private readonly inFlight = new Set<string>()
   private readonly conflicts = new Map<string, ConflictRequest>()
   private unsubscribe: (() => void) | null = null
@@ -114,6 +115,11 @@ export class EventPersistence {
   /** Server state about to be re-applied: its echo must not be written back. */
   skip(ids: Iterable<string>): void {
     for (const id of ids) this.skipped.add(id)
+  }
+
+  /** Drop any skip token the synchronous remote apply did not consume. */
+  clearSkipped(ids: Iterable<string>): void {
+    for (const id of ids) this.skipped.delete(id)
   }
 
   /** True while a write for this event is queued, on the wire, or awaiting a conflict decision. */
@@ -179,7 +185,8 @@ export class EventPersistence {
     const event = changeEvent(change)
     const id = event.id
 
-    if (this.skipped.delete(id)) return
+    if (this.suppressed.delete(id)) return
+    if (change.source === 'remote' && this.skipped.delete(id)) return
 
     // Generated recurrence occurrences are a view of their series. A remote recalculation is normal;
     // a local edit of one cannot be mapped back to the master with the current API, so it is refused
@@ -434,13 +441,23 @@ export class EventPersistence {
       this.conflicts.delete(id)
       this.conflicts.set(created.id, { ...conflict, id: created.id })
     }
-    this.skipped.add(id)
-    this.skipped.add(created.id)
-    this.options.app.applyEventsChanges(
-      { delete: [id], add: [toDayFlowEvent(created, this.options.timeZone())] },
-      false,
-      'remote',
-    )
+    this.applySilently([id, created.id], () => {
+      this.options.app.applyEventsChanges(
+        { delete: [id], add: [toDayFlowEvent(created, this.options.timeZone())] },
+        false,
+        'remote',
+      )
+    })
+  }
+
+  /** Run one synchronous DayFlow repaint whose change echoes belong to this queue, not the reader. */
+  private applySilently(ids: readonly string[], apply: () => void): void {
+    for (const id of ids) this.suppressed.add(id)
+    try {
+      apply()
+    } finally {
+      for (const id of ids) this.suppressed.delete(id)
+    }
   }
 
   private commitDraft(id: string, after?: Event, offline = false): void {
@@ -463,36 +480,38 @@ export class EventPersistence {
     const draft = this.drafts.get(id)
     if (!draft) return
     this.drafts.delete(id)
-    this.skipped.add(id)
-    if (!draft.after) {
-      if (draft.before) this.options.app.applyEventsChanges({ add: [draft.before] }, false, 'local')
-    } else if (!draft.before) {
-      this.options.app.applyEventsChanges({ delete: [id] }, false, 'local')
-    } else {
-      this.options.app.applyEventsChanges(
-        { update: [{ id, updates: toEventUpdates(draft.before) }] },
-        false,
-        'local',
-      )
-    }
+    this.applySilently([id], () => {
+      if (!draft.after) {
+        if (draft.before) this.options.app.applyEventsChanges({ add: [draft.before] }, false, 'local')
+      } else if (!draft.before) {
+        this.options.app.applyEventsChanges({ delete: [id] }, false, 'local')
+      } else {
+        this.options.app.applyEventsChanges(
+          { update: [{ id, updates: toEventUpdates(draft.before) }] },
+          false,
+          'local',
+        )
+      }
+    })
   }
 
-  /** Put an optimistic change back; the skip entry keeps its echo out of the write queue. */
+  /** Put an optimistic change back; the silence window keeps its echo out of the write queue. */
   private revert(change: EventChange): void {
     const event = changeEvent(change)
     this.drafts.delete(event.id)
-    this.skipped.add(event.id)
-    if (change.type === 'create') {
-      this.options.app.applyEventsChanges({ delete: [event.id] }, false, 'local')
-    } else if (change.type === 'delete') {
-      this.options.app.applyEventsChanges({ add: [change.event] }, false, 'local')
-    } else {
-      this.options.app.applyEventsChanges(
-        { update: [{ id: event.id, updates: toEventUpdates(change.before) }] },
-        false,
-        'local',
-      )
-    }
+    this.applySilently([event.id], () => {
+      if (change.type === 'create') {
+        this.options.app.applyEventsChanges({ delete: [event.id] }, false, 'local')
+      } else if (change.type === 'delete') {
+        this.options.app.applyEventsChanges({ add: [change.event] }, false, 'local')
+      } else {
+        this.options.app.applyEventsChanges(
+          { update: [{ id: event.id, updates: toEventUpdates(change.before) }] },
+          false,
+          'local',
+        )
+      }
+    })
   }
 
   private reportRecurring(): void {

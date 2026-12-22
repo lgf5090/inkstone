@@ -220,6 +220,32 @@ describe('event persistence rollback', () => {
     persistence.dispose()
   })
 
+  it('does not let a skipped read swallow the next local edit', async () => {
+    const fake = fakeApp()
+    const persistence = new EventPersistence({
+      app: fake.app,
+      revs: new Map([['evt-1', 1]]),
+      history: fakeHistory(),
+      timeZone: () => 'UTC',
+      fallbackTitle: () => 'Untitled',
+      onServerState: vi.fn(),
+      onError: vi.fn(),
+      onConflict: vi.fn(),
+      onRecurringEdit: vi.fn(),
+      onReadOnlyEdit: vi.fn(),
+    })
+    persistence.start()
+    vi.mocked(api.updateEvent).mockResolvedValue({ rev: 2 } as never)
+
+    persistence.skip(['evt-1'])
+    fake.emit({ type: 'update', before: event('Original'), after: event('Edited'), source: 'local' })
+    await vi.advanceTimersByTimeAsync(300)
+
+    expect(api.updateEvent).toHaveBeenCalledTimes(1)
+    expect(api.updateEvent).toHaveBeenCalledWith('evt-1', expect.objectContaining({ title: 'Edited' }), 1)
+    persistence.dispose()
+  })
+
   it('adopts the id a shared calendar answers with, so the next edit reaches that row', async () => {
     const fake = fakeApp()
     const revs = new Map<string, number>()
@@ -246,10 +272,6 @@ describe('event persistence rollback', () => {
     expect(revs.has('evt-1')).toBe(false)
     expect(revs.get(sharedId)).toBe(4)
     expect(fake.applied[0]?.changes).toMatchObject({ delete: ['evt-1'], add: [{ id: sharedId }] })
-
-    // The app echoes the repaint it was handed; the skip entries eat those two, not the reader's edit.
-    fake.emit({ type: 'delete', event: { ...event('New'), id: 'evt-1' }, source: 'remote' })
-    fake.emit({ type: 'create', event: { ...event('New'), id: sharedId }, source: 'remote' })
 
     fake.emit({
       type: 'update',

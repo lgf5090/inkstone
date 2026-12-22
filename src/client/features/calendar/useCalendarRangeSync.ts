@@ -185,11 +185,19 @@ export function useCalendarRangeSync({
     for (const [id, rev] of plan.revisions) revs.set(id, rev)
     if (plan.add.length > 0 || plan.update.length > 0) {
       persistenceRef.current?.skip(plan.fetched)
-      app.applyEventsChanges({ add: plan.add, update: plan.update }, false, 'remote')
+      try {
+        app.applyEventsChanges({ add: plan.add, update: plan.update }, false, 'remote')
+      } finally {
+        persistenceRef.current?.clearSkipped(plan.fetched)
+      }
     }
     if (plan.stale.length > 0) {
       persistenceRef.current?.skip(plan.stale)
-      app.applyEventsChanges({ delete: plan.stale }, false, 'remote')
+      try {
+        app.applyEventsChanges({ delete: plan.stale }, false, 'remote')
+      } finally {
+        persistenceRef.current?.clearSkipped(plan.stale)
+      }
       for (const id of plan.stale) revs.delete(id)
     }
     return plan.fetched
@@ -251,7 +259,11 @@ export function useCalendarRangeSync({
       if (eventId && status && (status === 400 || status === 404) && !fetched.has(eventId)) {
         revs.delete(eventId)
         persistenceRef.current?.skip([eventId])
-        app.applyEventsChanges({ delete: [eventId] }, false, 'remote')
+        try {
+          app.applyEventsChanges({ delete: [eventId] }, false, 'remote')
+        } finally {
+          persistenceRef.current?.clearSkipped([eventId])
+        }
         lastRange.current = range
       }
     } catch (error) {
