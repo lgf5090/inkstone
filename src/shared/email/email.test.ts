@@ -75,6 +75,42 @@ describe('email search parser', () => {
     expect(parsed.query).toBe('invoice')
     expect(emailSearchParams(parsed)).toEqual({ cc: 'carol@example.com', query: 'invoice' })
   })
+
+  it('parses negated operators into exclusions while keeping negative free terms', () => {
+    const parsed = parseEmailSearchQuery(
+      'from:alice -from:bob -subject:"weekly report" -is:unread -has:attachment -in:Trash -tag:work -before:2026-01-10 -after:2026-01-01 hello -newsletter',
+    )
+    expect(parsed.from).toBe('alice')
+    expect(parsed.isRead).toBeUndefined()
+    expect(parsed.hasAttachment).toBeUndefined()
+    expect(parsed.query).toBe('hello -newsletter')
+    expect(parsed.exclude).toEqual([
+      { field: 'from', value: 'bob' },
+      { field: 'subject', value: 'weekly report' },
+      { field: 'isRead', value: true },
+      { field: 'hasAttachment', value: false },
+      { field: 'folder', value: 'trash' },
+      { field: 'tag', value: 'work' },
+      { field: 'dateStart', value: '2026-01-10T00:00:00.000Z' },
+      { field: 'dateEnd', value: '2026-01-01T00:00:00.000Z' },
+    ])
+    expect(emailSearchParams(parsed)).toMatchObject({
+      from: 'alice',
+      query: 'hello -newsletter',
+      exclude: JSON.stringify(parsed.exclude),
+    })
+  })
+
+  it('does not treat quoted phrases or hyphenated free words as negative operators', () => {
+    const parsed = parseEmailSearchQuery('"from:alice" -"subject:invoice" -important -FROM:')
+    expect(parsed.from).toBeUndefined()
+    expect(parsed.exclude).toBeUndefined()
+    expect(parsed.query).toBe('"from:alice" -"subject:invoice" -important -FROM:')
+    expect(parseEmailSearchQuery('-is:starred -is:unstarred').exclude).toEqual([
+      { field: 'isStarred', value: false },
+      { field: 'isStarred', value: true },
+    ])
+  })
 })
 
 describe('email search terms', () => {

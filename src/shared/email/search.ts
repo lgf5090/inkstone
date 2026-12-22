@@ -1,9 +1,17 @@
 import { dayBounds, localDate } from '../assistant-time'
 import { isValidTimeZone } from '../time-zone'
-import type { EmailSearchQuery } from './model'
+import type { EmailSearchExclusion, EmailSearchQuery } from './model'
 
-const OPERATOR_RE = /\b(from|to|cc|subject|in|is|has|tag|before|after):(?:"([^"]*?)"|(\S+))/gi
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/
+const OPERATOR_PREFIX_RE = /^(from|to|cc|subject|in|is|has|tag|before|after):/i
+const STRING_EXCLUSION_FIELDS = new Set(['from', 'to', 'cc', 'subject', 'folder', 'tag'])
+const BOOLEAN_EXCLUSION_FIELDS = new Set([
+  'isRead', 'isStarred', 'important', 'muted', 'focused', 'followUp', 'snoozed', 'hasAttachment',
+])
+const DATE_EXCLUSION_FIELDS = new Set(['dateStart', 'dateEnd'])
+/** How many negated operators one query may carry, matching the free-text term budget. */
+export const EMAIL_SEARCH_MAX_EXCLUSIONS = 32
+const MAX_EXCLUSION_VALUE_LENGTH = 500
 
 export function normalizeEmailTimeZone(timeZone: string | undefined): string {
   return timeZone && isValidTimeZone(timeZone) ? timeZone : 'UTC'
@@ -76,19 +84,126 @@ function normalizeDate(value: string, timeZone: string): string | undefined {
   }
 }
 
+function operatorAt(input: string, index: number): { op: string; value: string; end: number } | null {
+  const prefix = OPERATOR_PREFIX_RE.exec(input.slice(index))
+  if (!prefix) return null
+  const valueStart = index + prefix[0].length
+  let value: string
+  let end: number
+  if (input[valueStart] === '"') {
+    const close = input.indexOf('"', valueStart + 1)
+    const stop = close === -1 ? input.length : close
+    value = input.slice(valueStart + 1, stop)
+    end = close === -1 ? input.length : close + 1
+  } else {
+    end = valueStart
+    while (end < input.length && !/\s/.test(input[end]!)) end += 1
+    value = input.slice(valueStart, end)
+  }
+  if (!value) return null
+  return { op: prefix[1]!.toLowerCase(), value, end }
+}
+
+function freeTokenEnd(input: string, start: number): number {
+  let cursor = start
+  if (input[cursor] === '-' && input[cursor + 1] === '"') cursor += 1
+  if (input[cursor] === '"') {
+    const close = input.indexOf('"', cursor + 1)
+    return close === -1 ? input.length : close + 1
+  }
+  while (cursor < input.length && !/\s/.test(input[cursor]!)) cursor += 1
+  return cursor
+}
+
+function exclusionFor(op: string, value: string, zone: string): EmailSearchExclusion[] {
+  switch (op) {
+    case 'from':
+    case 'to':
+    case 'cc':
+    case 'subject':
+    case 'tag':
+      return [{ field: op, value }]
+    case 'in':
+      return [{ field: 'folder', value: value.toLowerCase() }]
+    case 'is':
+      switch (value.toLowerCase()) {
+        case 'unread': return [{ field: 'isRead', value: true }]
+        case 'read': return [{ field: 'isRead', value: false }]
+        case 'starred': return [{ field: 'isStarred', value: false }]
+        case 'unstarred': return [{ field: 'isStarred', value: true }]
+        case 'important': return [{ field: 'important', value: false }]
+        case 'muted': return [{ field: 'muted', value: false }]
+        case 'followup': return [{ field: 'followUp', value: false }]
+        case 'snoozed': return [{ field: 'snoozed', value: false }]
+        case 'focused': return [{ field: 'focused', value: false }]
+        case 'other': return [{ field: 'focused', value: true }]
+        default: return []
+      }
+    case 'has':
+      return value.toLowerCase() === 'attachment' ? [{ field: 'hasAttachment', value: false }] : []
+    case 'before': {
+      const date = normalizeDate(value, zone)
+      return date ? [{ field: 'dateStart', value: date }] : []
+    }
+    case 'after': {
+      const date = normalizeDate(value, zone)
+      return date ? [{ field: 'dateEnd', value: date }] : []
+    }
+    default:
+      return []
+  }
+}
+
+/** Validates and normalizes the JSON `exclude` parameter produced by `emailSearchParams`. */
+export function parseEmailSearchExclusions(raw: unknown): EmailSearchExclusion[] | undefined {
+  let value = raw
+  if (typeof raw === 'string') {
+    if (!raw) return undefined
+    try {
+      value = JSON.parse(raw)
+    } catch {
+      return undefined
+    }
+  }
+  if (!Array.isArray(value) || value.length > EMAIL_SEARCH_MAX_EXCLUSIONS) return undefined
+  const exclusions: EmailSearchExclusion[] = []
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return undefined
+    const { field, value: entryValue } = entry as { field?: unknown; value?: unknown }
+    if (typeof field !== 'string') return undefined
+    if (STRING_EXCLUSION_FIELDS.has(field)) {
+      if (typeof entryValue !== 'string' || !entryValue || entryValue.length > MAX_EXCLUSION_VALUE_LENGTH) return undefined
+      exclusions.push({ field, value: entryValue } as EmailSearchExclusion)
+    } else if (BOOLEAN_EXCLUSION_FIELDS.has(field)) {
+      if (typeof entryValue !== 'boolean') return undefined
+      exclusions.push({ field, value: entryValue } as EmailSearchExclusion)
+    } else if (DATE_EXCLUSION_FIELDS.has(field)) {
+      if (typeof entryValue !== 'string' || entryValue.length > MAX_EXCLUSION_VALUE_LENGTH) return undefined
+      const parsed = Date.parse(entryValue)
+      if (!Number.isFinite(parsed)) return undefined
+      exclusions.push({ field, value: new Date(parsed).toISOString() } as EmailSearchExclusion)
+    } else {
+      return undefined
+    }
+  }
+  return exclusions
+}
+
 export function parseEmailSearchQuery(input: string, timeZone = 'UTC'): EmailSearchQuery {
   const zone = normalizeEmailTimeZone(timeZone)
   const result: EmailSearchQuery = { query: '' }
-  OPERATOR_RE.lastIndex = 0
-  const matches: { full: string; op: string; value: string }[] = []
-  let match: RegExpExecArray | null
-  while ((match = OPERATOR_RE.exec(input)) !== null) {
-    matches.push({ full: match[0], op: match[1]!.toLowerCase(), value: match[2] ?? match[3] ?? '' })
+  const exclusions: EmailSearchExclusion[] = []
+  const addExclusions = (entries: EmailSearchExclusion[]): void => {
+    for (const entry of entries) {
+      if (exclusions.length >= EMAIL_SEARCH_MAX_EXCLUSIONS) return
+      exclusions.push(entry)
+    }
   }
-  let remaining = input
-  for (const entry of matches) remaining = remaining.replace(entry.full, '')
-  result.query = remaining.replace(/\s+/g, ' ').trim()
-  for (const { op, value } of matches) {
+  const applyOperator = (op: string, value: string, negated: boolean): void => {
+    if (negated) {
+      addExclusions(exclusionFor(op, value, zone))
+      return
+    }
     switch (op) {
       case 'from':
         result.from = value
@@ -153,6 +268,31 @@ export function parseEmailSearchQuery(input: string, timeZone = 'UTC'): EmailSea
         break
     }
   }
+  const freeText: string[] = []
+  let index = 0
+  while (index < input.length) {
+    while (index < input.length && /\s/.test(input[index]!)) index += 1
+    if (index >= input.length) break
+    if (input[index] === '-' && index + 1 < input.length && !/\s/.test(input[index + 1]!)) {
+      const negatedOperator = operatorAt(input, index + 1)
+      if (negatedOperator) {
+        applyOperator(negatedOperator.op, negatedOperator.value, true)
+        index = negatedOperator.end
+        continue
+      }
+    }
+    const operator = operatorAt(input, index)
+    if (operator) {
+      applyOperator(operator.op, operator.value, false)
+      index = operator.end
+      continue
+    }
+    const end = freeTokenEnd(input, index)
+    freeText.push(input.slice(index, end))
+    index = end
+  }
+  result.query = freeText.join(' ').replace(/\s+/g, ' ').trim()
+  if (exclusions.length > 0) result.exclude = exclusions
   return result
 }
 
@@ -175,5 +315,6 @@ export function emailSearchParams(query: EmailSearchQuery): Record<string, strin
   if (query.tag) params.tag = query.tag
   if (query.dateStart) params.date_start = query.dateStart
   if (query.dateEnd) params.date_end = query.dateEnd
+  if (query.exclude?.length) params.exclude = JSON.stringify(query.exclude)
   return params
 }

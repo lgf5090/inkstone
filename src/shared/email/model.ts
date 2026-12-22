@@ -566,6 +566,11 @@ export interface EmailConfig {
   timeZone?: string
 }
 
+export type EmailSearchExclusion =
+  | { field: 'from' | 'to' | 'cc' | 'subject' | 'folder' | 'tag'; value: string }
+  | { field: 'isRead' | 'isStarred' | 'important' | 'muted' | 'focused' | 'followUp' | 'snoozed' | 'hasAttachment'; value: boolean }
+  | { field: 'dateStart' | 'dateEnd'; value: string }
+
 export interface EmailSearchQuery {
   query: string
   from?: string
@@ -586,6 +591,8 @@ export interface EmailSearchQuery {
   dateStart?: string
   /** Exclusive end instant (ISO 8601): messages strictly before this moment. */
   dateEnd?: string
+  /** Constraints accumulated from `-from:`, `-is:` and other negated operators. */
+  exclude?: EmailSearchExclusion[]
 }
 
 export type EmailErrorCode =

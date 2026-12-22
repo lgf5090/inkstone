@@ -4,6 +4,7 @@ import type { AppBindings } from '../env'
 import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_BATCH_ORGANIZE_MAX_MESSAGES, EMAIL_MATCH_MAX_MESSAGES, EmailBatchOrganizeResult, EmailBatchResult, EmailListResponse, EmailMailboxStats, EmailMatchResult, EmailSnoozeResult, EmailUndoResult } from '@shared/email/model'
 import { emailFolderDepthAllowed, emailFolderNameTaken, emailFolderSubtreeHeight, emailFolderWouldCycle } from '@shared/email/folders'
 import { emailUnsubscribeAction } from '@shared/email/unsubscribe'
+import { parseEmailSearchExclusions } from '@shared/email/search'
 import { accountTimeZone } from '../db/schema-todo'
 import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
@@ -557,6 +558,10 @@ emailRoutes.get('/accounts/:id/search', async (c) => {
   const folder = folderParam ? (await resolveFolder(mailbox, folderParam)).id : undefined
   const { page, limit } = pageParams(c)
   const timeZone = await accountTimeZone(c.env.DB, c.get('userId'))
+  const excludeParam = c.req.query('exclude')
+  if (excludeParam && excludeParam.length > 16000) throw ApiError.badRequest('The exclude search filter is too long')
+  const exclude = excludeParam ? parseEmailSearchExclusions(excludeParam) : undefined
+  if (excludeParam && !exclude) throw ApiError.badRequest('The exclude search filter is not supported')
   const options = {
     query: c.req.query('query')?.trim() || undefined,
     from: c.req.query('from')?.trim() || undefined,
@@ -575,6 +580,7 @@ emailRoutes.get('/accounts/:id/search', async (c) => {
     followUp: booleanQuery(c.req.query('is_followup'), 'is_followup'),
     snoozed: booleanQuery(c.req.query('is_snoozed'), 'is_snoozed'),
     hasAttachment: booleanQuery(c.req.query('has_attachment'), 'has_attachment'),
+    exclude,
     page,
     limit,
   }

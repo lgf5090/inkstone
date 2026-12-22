@@ -75,6 +75,7 @@ export function searchMatchOptions(scope: EmailMatchScope, timeZone = 'UTC'): Se
     followUp: parsed.followUp,
     snoozed: parsed.snoozed,
     hasAttachment: parsed.hasAttachment,
+    exclude: parsed.exclude,
     page: 1,
     limit: 100,
   }

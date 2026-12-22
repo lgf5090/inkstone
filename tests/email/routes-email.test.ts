@@ -1599,6 +1599,24 @@ describe('email threads and search', () => {
     const invalidImportant = await call('GET', `/accounts/${accountId}/search?is_important=maybe`)
     expect(invalidImportant.status).toBe(400)
 
+    const excluded = await call(
+      'GET',
+      `/accounts/${accountId}/search?exclude=${encodeURIComponent(JSON.stringify([{ field: 'hasAttachment', value: false }]))}`,
+    )
+    expect(excluded.status).toBe(200)
+    const excludedResult = await json<EmailListResponse>(excluded)
+    expect(excludedResult.emails.some((email) => email.id === invoice)).toBe(false)
+    expect(excludedResult.totalCount).toBe(1)
+    expect((await call('GET', `/accounts/${accountId}/search?exclude=not-json`)).status).toBe(400)
+    expect((await call(
+      'GET',
+      `/accounts/${accountId}/search?exclude=${encodeURIComponent(JSON.stringify([{ field: 'unknown', value: true }]))}`,
+    )).status).toBe(400)
+    expect((await call(
+      'GET',
+      `/accounts/${accountId}/search?exclude=${encodeURIComponent(JSON.stringify([{ field: 'isRead', value: 'yes' }]))}`,
+    )).status).toBe(400)
+
     const at = Date.now() + 60 * 60 * 1000
     const flagged = newId()
     seedMessage(flagged, { subject: 'Tracked' })

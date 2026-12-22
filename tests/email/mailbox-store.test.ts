@@ -107,6 +107,41 @@ describe('mailbox store', () => {
     expect(store.countSearchResults({ dateStart: 1000, dateEnd: 2000 })).toBe(1)
   })
 
+  it('applies negative search constraints to the right columns', () => {
+    store.createEmail('inbox', message('a', {
+      sender: 'alice@example.com', subject: 'Invoice one', date: 1000,
+      read: false, starred: false, hasAttachment: true,
+    }))
+    store.createEmail('inbox', message('b', {
+      sender: 'bob@example.com', subject: 'Invoice two', date: 2000,
+      read: true, starred: true, hasAttachment: false,
+    }))
+    store.createEmail('archive', message('c', {
+      sender: 'carol@example.com', subject: 'Hello', date: 3000,
+      read: true, starred: false, hasAttachment: false,
+    }))
+
+    expect(store.searchEmails({ exclude: [{ field: 'from', value: 'bob' }] }).map((row) => row.id))
+      .toEqual(['c', 'a'])
+    expect(store.searchEmails({ exclude: [{ field: 'isRead', value: true }, { field: 'hasAttachment', value: false }] })
+      .map((row) => row.id)).toEqual(['c', 'b'])
+    expect(store.searchEmails({ exclude: [{ field: 'folder', value: 'archive' }, { field: 'isStarred', value: false }] })
+      .map((row) => row.id)).toEqual(['a'])
+    expect(store.searchEmails({ exclude: [{ field: 'folder', value: 'archive' }, { field: 'isStarred', value: true }] })
+      .map((row) => row.id)).toEqual(['b'])
+    expect(store.searchEmails({
+      dateStart: 1000,
+      exclude: [{ field: 'dateStart', value: new Date(2000).toISOString() }],
+    }).map((row) => row.id)).toEqual(['c', 'b'])
+    expect(store.searchEmails({
+      exclude: [{ field: 'dateEnd', value: new Date(2000).toISOString() }],
+    }).map((row) => row.id)).toEqual(['a'])
+    expect(store.searchEmails({
+      exclude: [{ field: 'tag', value: 'work' }, { field: 'subject', value: 'Invoice' }],
+    }).map((row) => row.id)).toEqual(['c'])
+    expect(store.countSearchResults({ exclude: [{ field: 'from', value: 'bob' }] })).toBe(2)
+  })
+
   it('lists trash explicitly, reads deleted rows by id, and restores them to the source folder', () => {
     store.createEmail('archive', message('m-trash', { threadId: 'thread-trash' }))
     expect(store.trashEmail('m-trash')).toBe('archive')

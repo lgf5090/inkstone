@@ -99,6 +99,83 @@ export abstract class MailboxStoreSearch extends MailboxStoreOrganize {
       clauses.push(`e.has_attachment = ?`)
       bindings.push(options.hasAttachment ? 1 : 0)
     }
+    for (const exclusion of options.exclude ?? []) {
+      switch (exclusion.field) {
+        case 'from':
+          clauses.push(`e.sender NOT LIKE ? ESCAPE '\\'`)
+          bindings.push(like(exclusion.value))
+          break
+        case 'to':
+          clauses.push(`(e.recipient NOT LIKE ? ESCAPE '\\' AND COALESCE(e.cc, '') NOT LIKE ? ESCAPE '\\' AND COALESCE(e.bcc, '') NOT LIKE ? ESCAPE '\\')`)
+          bindings.push(like(exclusion.value), like(exclusion.value), like(exclusion.value))
+          break
+        case 'cc':
+          clauses.push(`(COALESCE(e.cc, '') NOT LIKE ? ESCAPE '\\' AND COALESCE(e.bcc, '') NOT LIKE ? ESCAPE '\\')`)
+          bindings.push(like(exclusion.value), like(exclusion.value))
+          break
+        case 'subject':
+          clauses.push(`e.subject NOT LIKE ? ESCAPE '\\'`)
+          bindings.push(like(exclusion.value))
+          break
+        case 'folder':
+          clauses.push(`e.folder_id NOT IN (SELECT id FROM email_folders WHERE id = ? OR name = ? COLLATE NOCASE)`)
+          bindings.push(exclusion.value, exclusion.value)
+          break
+        case 'tag':
+          clauses.push(`NOT EXISTS (
+            SELECT 1 FROM email_message_tags mt JOIN email_tags t ON t.id = mt.tag_id
+             WHERE mt.message_id = e.id AND t.name = ? COLLATE NOCASE)`)
+          bindings.push(exclusion.value)
+          break
+        case 'isRead':
+          clauses.push(`e.read = ?`)
+          bindings.push(exclusion.value ? 1 : 0)
+          break
+        case 'isStarred':
+          clauses.push(`e.starred = ?`)
+          bindings.push(exclusion.value ? 1 : 0)
+          break
+        case 'important':
+          clauses.push(`e.important = ?`)
+          bindings.push(exclusion.value ? 1 : 0)
+          break
+        case 'muted':
+          clauses.push(`e.muted = ?`)
+          bindings.push(exclusion.value ? 1 : 0)
+          break
+        case 'focused':
+          clauses.push(`e.focused = ?`)
+          bindings.push(exclusion.value ? 1 : 0)
+          break
+        case 'followUp':
+          clauses.push(exclusion.value ? `e.follow_up_at IS NOT NULL` : `e.follow_up_at IS NULL`)
+          break
+        case 'snoozed':
+          clauses.push(exclusion.value
+            ? `e.snoozed_until IS NOT NULL AND e.snoozed_until > ?`
+            : `(e.snoozed_until IS NULL OR e.snoozed_until <= ?)`)
+          bindings.push(Date.now())
+          break
+        case 'hasAttachment':
+          clauses.push(`e.has_attachment = ?`)
+          bindings.push(exclusion.value ? 1 : 0)
+          break
+        case 'dateStart': {
+          const instant = Date.parse(exclusion.value)
+          if (!Number.isFinite(instant)) throw new Error('Invalid email search exclusion date')
+          clauses.push(`e.date >= ?`)
+          bindings.push(instant)
+          break
+        }
+        case 'dateEnd': {
+          const instant = Date.parse(exclusion.value)
+          if (!Number.isFinite(instant)) throw new Error('Invalid email search exclusion date')
+          clauses.push(`e.date < ?`)
+          bindings.push(instant)
+          break
+        }
+      }
+    }
     return { where: clauses.join(' AND '), bindings }
   }
 
