@@ -328,6 +328,12 @@ clouddriveMountRoutes.delete('/mounts/:id', async (c) => {
   await c.env.DB.batch([
     c.env.DB.prepare(`DELETE FROM CloudDrive_meta WHERE user_id = ?1 AND mount_id = ?2`).bind(userId, row.id),
     c.env.DB.prepare(`DELETE FROM CloudDrive_meta_unlocks WHERE user_id = ?1 AND mount_id = ?2`).bind(userId, row.id),
+    c.env.DB.prepare(`DELETE FROM CloudDrive_vault_unlocks WHERE user_id = ?1 AND mount_id = ?2`).bind(userId, row.id),
+    c.env.DB.prepare(`DELETE FROM CloudDrive_dav_locks WHERE user_id = ?1 AND mount_id = ?2`).bind(userId, row.id),
+    c.env.DB.prepare(`DELETE FROM CloudDrive_sync_targets WHERE user_id = ?1 AND mount_id = ?2`).bind(userId, row.id),
+    c.env.DB.prepare(`DELETE FROM CloudDrive_file_requests WHERE user_id = ?1 AND target_mount = ?2`).bind(userId, row.id),
+    c.env.DB.prepare(`DELETE FROM CloudDrive_upload_parts WHERE session_id IN (SELECT id FROM CloudDrive_upload_sessions WHERE user_id = ?1 AND mount_id = ?2)`).bind(userId, row.id),
+    c.env.DB.prepare(`DELETE FROM CloudDrive_upload_sessions WHERE user_id = ?1 AND mount_id = ?2`).bind(userId, row.id),
     c.env.DB.prepare(`DELETE FROM CloudDrive_mounts WHERE user_id = ?1 AND id = ?2`).bind(userId, row.id),
   ])
   return c.json({ ok: true })

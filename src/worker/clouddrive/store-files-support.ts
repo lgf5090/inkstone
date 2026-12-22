@@ -183,6 +183,10 @@ export function dependentPathUpdates(
         WHERE user_id = ?4 AND mount_id = ?5 AND ${scope('path')}`,
     ).bind(...common, mountId),
     db.prepare(
+      `UPDATE CloudDrive_vault_unlocks SET ${next('path')}
+        WHERE user_id = ?4 AND mount_id = ?5 AND ${scope('path')}`,
+    ).bind(...common, mountId),
+    db.prepare(
       `UPDATE CloudDrive_file_requests SET ${next('target_path')}
         WHERE user_id = ?4 AND target_mount = ?5 AND ${scope('target_path')}`,
     ).bind(...common, mountId),
