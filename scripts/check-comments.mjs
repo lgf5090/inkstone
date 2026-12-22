@@ -51325,6 +51325,10 @@ const allowed = new Map([
     "// A guard whose target moved would report a clean tree forever. The count is the sentinel: splitting or",
     "// merging an assistant route module has to be acknowledged here instead of quietly shrinking the scan.",
   ]],
+  ["tests/assistant-outbound-throttle.test.ts", [
+    "/**\n * The outbound-calling assistant endpoints each carry their own per-account throttle.\n *\n * A read endpoint never entered the global write bucket, so without these a signed-in account could drive\n * a provider's quota — or its own key's upstream ban — at whatever pace the worker could dial. Each case\n * makes the first attempts (which may fail on their own merits) and pins that the next one is refused\n * with `too_many_attempts` before any store read or outbound call happens.\n */",
+    "/** Runs `allowed` attempts that are not throttled, then asserts the next one is the throttle's 429. */",
+  ]],
   ["tests/assistant-page-context.test.ts", [
     "/**\n * The generic page the reader is on.\n *\n * Every app page can open the assistant dock, but only some of them had a context type of their own. This\n * pins the fallback: a surface slug, one label, and a handful of bounded facts — validated by the route,\n * rendered into the system prompt by the runner, and sent by the dock on every surface except the notebook,\n * whose note pointer is the more precise answer and whose behaviour must not move.\n */",
     "// A stream that closes without a frame: the helper returns, and the body it posted is what is pinned.",

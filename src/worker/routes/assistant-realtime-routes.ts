@@ -7,7 +7,7 @@ import { ApiError } from '../lib/errors'
 import { JSON_BODY_LIMITS, readJson } from '../lib/request'
 import { MODELBEST_INIT_FALLBACK_MS, MODELBEST_MAX_FRAME_CHARS, isModelBestEndpoint, mintRealtimeSession, modelBestSessionInit, modelBestSocketUrl, RealtimeSessionError, type RealtimeRelayDescriptor } from '../assistant/realtime'
 import { NO_REDIRECT, isRedirectResponse } from '../lib/no-redirect'
-import { requiredId, store } from './assistant-route-support'
+import { requiredId, store, throttle } from './assistant-route-support'
 export const realtimeRoutes = new Hono<AppBindings>()
 // --------------------------------------------------------------------- usage
 
@@ -37,6 +37,7 @@ export function realtimeVoiceInstructions(settings: AssistantSettings): string {
  * through this deployment.
  */
 realtimeRoutes.post('/realtime/session', async (c) => {
+  await throttle(c, 'realtime.session', 10, 60_000)
   const s = store(c)
   const settings = await s.getSettings()
   const body = await readJson<{ modelId?: unknown }>(c, JSON_BODY_LIMITS.small)
