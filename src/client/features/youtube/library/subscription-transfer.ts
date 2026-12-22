@@ -19,6 +19,7 @@ export type YouTubeSubscriptionTransferIssueReason =
   | 'duplicate'
   | 'already_subscribed'
   | 'empty_row'
+  | 'too_many_channels'
 
 export interface YouTubeSubscriptionTransferIssue {
   row: number | null
@@ -52,6 +53,11 @@ const CHANNEL_ID_RE = /^UC[A-Za-z0-9_-]{22}$/
 const MAX_FILE_BYTES = 5 * 1024 * 1024
 const EMPTY_CHANNEL_IDS: ReadonlySet<string> = new Set()
 
+export const MAX_TRANSFER_CHANNELS = 500
+export const TRANSFER_PREVIEW_LIMIT = 50
+export const YOUTUBE_LIBRARY_CHANNEL_LIMIT = 500
+export const YOUTUBE_CHANNEL_IMPORT_UNITS = 1
+const MAX_CSV_ROWS = MAX_TRANSFER_CHANNELS + 2
 export const YOUTUBE_SUBSCRIPTION_TRANSFER_ACCEPT = '.opml,.xml,.csv'
 export const YOUTUBE_SUBSCRIPTION_TRANSFER_MAX_BYTES = MAX_FILE_BYTES
 
@@ -166,10 +172,17 @@ function parseOpmlRows(xml: string): ParsedTransferRow[] {
   if (root.localName !== 'opml' || !body) throw new Error('Document is not OPML')
 
   const rows: ParsedTransferRow[] = []
-  const outlines = Array.from(body.getElementsByTagName('*')).filter((node) => node.localName === 'outline')
-  for (const outline of outlines) {
+  const nodes = body.getElementsByTagName('*')
+  let truncated = false
+  for (let index = 0; index < nodes.length; index++) {
+    const outline = nodes[index]!
+    if (outline.localName !== 'outline') continue
     const rawUrl = outline.getAttribute('xmlUrl') || outline.getAttribute('xmlurl') || ''
     if (!rawUrl.trim()) continue
+    if (rows.length >= MAX_TRANSFER_CHANNELS + 1) {
+      truncated = true
+      break
+    }
     const label = outline.getAttribute('text') || outline.getAttribute('title') || ''
     const base = { row: rows.length + 1, label, reference: rawUrl.trim() }
     const url = httpUrl(rawUrl)
@@ -188,11 +201,21 @@ function parseOpmlRows(xml: string): ParsedTransferRow[] {
     }
     rows.push({ ...base, channel: { id, title: label || id, url: youtubeChannelFeedUrl(id) } })
   }
+  if (truncated) rows.push(tooManyChannelsRow(rows.length + 1))
   return rows
 }
 
+function tooManyChannelsRow(row: number): ParsedTransferRow {
+  return {
+    row,
+    label: '',
+    reference: '',
+    issue: { reason: 'too_many_channels', severity: 'warning' },
+  }
+}
+
 function parseTakeoutCsvRows(text: string): ParsedTransferRow[] {
-  const rows = parseCsv(text.replace(/^\uFEFF/, ''))
+  const { rows, truncated } = parseCsv(text.replace(/^\uFEFF/, ''), MAX_CSV_ROWS)
   if (rows.length === 0) return []
   const header = rows[0]!.map((cell) => cell.trim().toLowerCase())
   const idIndex = header.findIndex((cell) => cell === 'channel id' || cell === 'channelid')
@@ -240,6 +263,7 @@ function parseTakeoutCsvRows(text: string): ParsedTransferRow[] {
         : {}),
     })
   }
+  if (truncated) parsed.push(tooManyChannelsRow(parsed.length + 2))
   return parsed
 }
 
@@ -250,11 +274,23 @@ function collectRows(
   const channels: YouTubeSubscriptionTransferChannel[] = []
   const issues: YouTubeSubscriptionTransferIssue[] = []
   const seen = new Set<string>()
+  let tooManyReported = false
+  const reportTooMany = (row: number, label: string, reference: string) => {
+    if (tooManyReported) return
+    tooManyReported = true
+    issues.push({ row, label, reference, reason: 'too_many_channels', severity: 'warning' })
+  }
   for (const row of rows) {
     const issue = row.issue
       ? { row: row.row, label: row.label, reference: row.reference, ...row.issue }
       : null
-    if (issue) issues.push(issue)
+    if (issue) {
+      if (issue.reason === 'too_many_channels') {
+        if (tooManyReported) continue
+        tooManyReported = true
+      }
+      issues.push(issue)
+    }
     const channel = row.channel
     if (!channel) continue
     if (seen.has(channel.id)) {
@@ -278,6 +314,10 @@ function collectRows(
       })
       continue
     }
+    if (channels.length >= MAX_TRANSFER_CHANNELS) {
+      reportTooMany(row.row, row.label, channel.id)
+      continue
+    }
     channels.push(channel)
   }
   return { channels, issues, total: rows.length }
@@ -294,11 +334,12 @@ function httpUrl(value: string): URL | null {
   }
 }
 
-function parseCsv(text: string): string[][] {
+function parseCsv(text: string, maxRows: number): { rows: string[][]; truncated: boolean } {
   const rows: string[][] = []
   let row: string[] = []
   let field = ''
   let quoted = false
+  let truncated = false
   for (let index = 0; index < text.length; index++) {
     const char = text[index]!
     if (quoted) {
@@ -319,16 +360,21 @@ function parseCsv(text: string): string[][] {
     }
     else if (char === '\n') {
       row.push(field.replace(/\r$/, ''))
+      field = ''
+      if (rows.length >= maxRows) {
+        truncated = true
+        break
+      }
       rows.push(row)
       row = []
-      field = ''
     }
     else field += char
   }
-  if (quoted) throw new Error('Unterminated quoted CSV field')
-  if (field.length || row.length) {
+  if (!truncated && quoted) throw new Error('Unterminated quoted CSV field')
+  if (!truncated && (field.length || row.length)) {
     row.push(field.replace(/\r$/, ''))
-    rows.push(row)
+    if (rows.length >= maxRows) truncated = true
+    else rows.push(row)
   }
-  return rows
+  return { rows, truncated }
 }
