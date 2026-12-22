@@ -3,7 +3,9 @@
  *
  * It runs on every cron fire, but the first query only returns accounts with an expired auto-renewal or a
  * reminder inside its lead window. One-shot rules claim by local day; expired repeats keep their hourly
- * interval. Routine minutes write nothing, while an hourly heartbeat preserves a visible scheduler status.
+ * interval. A claim is only taken once a channel exists, and is released when every delivery fails, so a
+ * window that could not deliver is still open on the next tick. Routine minutes write nothing, while an
+ * hourly heartbeat preserves a visible scheduler status.
  *
  * Each candidate account is swept inside its own try, so one broken configuration cannot stop the others,
  * and a thrown sweep always writes the error line a reader needs to diagnose stopped reminders.
@@ -207,14 +209,32 @@ async function sweepAccount(env: Env, userId: string, now: number, digestDue: bo
     return { renewed, matched, deduped: 0, sent: 0, failed: 0, digested }
   }
 
-  const ready: Candidate[] = []
+  const channels = await enabledChannels(env, env.DB, userId)
+  if (channels.length === 0) {
+    if (renewed > 0 || await shouldWriteHeartbeat(env.DB, userId, now)) {
+      await writeScheduleLog(env.DB, userId, {
+        ...base,
+        finishedAt: Date.now(),
+        inWindow: true,
+        matchedCount: matched,
+        dedupedCount: 0,
+        sentCount: 0,
+        status: 'skipped',
+        reason: candidates.length > 0 ? 'No notification channel is enabled' : 'No reminder rule came due this hour',
+        detail: '',
+      })
+    }
+    return { renewed, matched, deduped: 0, sent: 0, failed: 0, digested }
+  }
+
+  const claimed: Array<{ candidate: Candidate; key: string }> = []
   let deduped = 0
   for (const candidate of candidates) {
     const key = candidate.rule.type === 'after_expiry' ? localHourKey(settings.timezone, nowDate) : localDayKey(settings.timezone, nowDate)
-    const claimed = await claim(env.DB, userId, candidate, key, now)
-    if (claimed) ready.push(candidate)
+    if (await claim(env.DB, userId, candidate, key, now)) claimed.push({ candidate, key })
     else deduped++
   }
+  const ready = claimed.map((entry) => entry.candidate)
 
   if (ready.length === 0) {
     if (matched > deduped || renewed > 0 || await shouldWriteHeartbeat(env.DB, userId, now)) {
@@ -249,23 +269,7 @@ async function sweepAccount(env: Env, userId: string, now: number, digestDue: bo
     },
   ))
   const body = buildNotificationBody(subjects, settings, now)
-  const channels = await enabledChannels(env, env.DB, userId)
   const primary = ready[0]!
-
-  if (channels.length === 0) {
-    await writeScheduleLog(env.DB, userId, {
-      ...base,
-      finishedAt: Date.now(),
-      inWindow: true,
-      matchedCount: matched,
-      dedupedCount: deduped,
-      sentCount: 0,
-      status: 'ok',
-      reason: 'No notification channel is enabled',
-      detail: describeCandidates(ready),
-    })
-    return { renewed, matched, deduped, sent: 0, failed: 0, digested }
-  }
 
   const delivered = await dispatch(
     {
@@ -283,6 +287,10 @@ async function sweepAccount(env: Env, userId: string, now: number, digestDue: bo
     { timezone: settings.timezone, locale: settings.locale, now },
     { env, userId },
   )
+
+  if (delivered.successCount === 0) {
+    for (const entry of claimed) await releaseClaim(env.DB, userId, entry)
+  }
 
   for (const outcome of delivered.results) {
     await writeNotifyLog(env.DB, userId, {
@@ -329,6 +337,12 @@ async function claim(db: D1Database, userId: string, candidate: Candidate, hourK
   return (result.meta.changes ?? 0) > 0
 }
 
+async function releaseClaim(db: D1Database, userId: string, entry: { candidate: Candidate; key: string }): Promise<void> {
+  await db.prepare(
+    `DELETE FROM sub_notify_dedupe WHERE user_id = ?1 AND subscription_id = ?2 AND rule_id = ?3 AND hour_key = ?4`,
+  ).bind(userId, entry.candidate.item.id, entry.candidate.rule.id, entry.key).run()
+}
+
 async function sendDigest(env: Env, userId: string, settings: SubscriptionSettings, items: readonly SubscriptionItem[], now: number): Promise<number> {
   const nowDate = new Date(now)
   const dayKey = localDayKey(settings.timezone, nowDate)
@@ -337,32 +351,55 @@ async function sendDigest(env: Env, userId: string, settings: SubscriptionSettin
   const weekStart = new Date(Date.UTC(parts.year, parts.month - 1, parts.day - (weekday === 0 ? 6 : weekday - 1))).toISOString().slice(0, 10)
   const key = settings.digest === 'weekly' ? weekStart : dayKey
   const ruleId = `digest:${settings.digest}`
+  const base = {
+    startedAt: now, finishedAt: 0, timezone: settings.timezone, hour: String(settings.digestHour).padStart(2, '0'),
+    hours: settings.notificationHours, inWindow: true, checkedCount: items.length, matchedCount: 0, dedupedCount: 0,
+    sentCount: 0, renewedCount: 0,
+  }
+  const channels = await enabledChannels(env, env.DB, userId)
+  if (channels.length === 0) {
+    await writeScheduleLog(env.DB, userId, {
+      ...base,
+      finishedAt: Date.now(),
+      status: 'skipped',
+      reason: 'Digest has no enabled notification channel',
+      detail: '',
+    })
+    return 0
+  }
   const claimed = await env.DB.prepare(
     `INSERT OR IGNORE INTO sub_notify_dedupe (user_id, subscription_id, rule_id, hour_key, created_at)
      VALUES (?1, '', ?2, ?3, ?4)`,
   ).bind(userId, ruleId, key, now).run()
   if ((claimed.meta.changes ?? 0) === 0) return 0
-  await markDigestSent(env.DB, userId, settings, now)
-  const channels = await enabledChannels(env, env.DB, userId)
   const body = buildDigestBody(items, settings, now)
-  if (channels.length === 0) {
-    await writeScheduleLog(env.DB, userId, {
-      startedAt: now, finishedAt: Date.now(), timezone: settings.timezone, hour: String(settings.digestHour).padStart(2, '0'),
-      hours: settings.notificationHours, inWindow: true, checkedCount: items.length, matchedCount: 0, dedupedCount: 0,
-      sentCount: 0, renewedCount: 0, status: 'skipped', reason: 'Digest has no enabled notification channel', detail: '',
-    })
-    return 0
-  }
   const delivered = await dispatch(
     { title: body.title, content: body.content, metadata: { tags: ['digest'] } },
     channels,
     { timezone: settings.timezone, locale: settings.locale, now },
     { env, userId },
   )
-  await writeNotifyLog(env.DB, userId, {
-    subscriptionId: '', ruleId, channel: delivered.results[0]?.channel ?? 'inapp',
-    status: delivered.failedCount > 0 && delivered.successCount === 0 ? 'failed' : 'success',
-    title: body.title, body: body.content, error: delivered.results.find((result) => result.error)?.error ?? '', detail: '',
+  for (const outcome of delivered.results) {
+    await writeNotifyLog(env.DB, userId, {
+      subscriptionId: '', ruleId, channel: outcome.channel,
+      status: outcome.success ? 'success' : 'failed',
+      title: body.title, body: body.content, error: outcome.error ?? '', detail: outcome.detail ?? '',
+    })
+  }
+  if (delivered.successCount === 0) {
+    await env.DB.prepare(
+      `DELETE FROM sub_notify_dedupe WHERE user_id = ?1 AND subscription_id = '' AND rule_id = ?2 AND hour_key = ?3`,
+    ).bind(userId, ruleId, key).run()
+  } else {
+    await markDigestSent(env.DB, userId, settings, now)
+  }
+  await writeScheduleLog(env.DB, userId, {
+    ...base,
+    finishedAt: Date.now(),
+    sentCount: delivered.successCount,
+    status: delivered.successCount === 0 ? 'error' : 'ok',
+    reason: `Digest sent to ${delivered.attempted} channel(s): ${delivered.successCount} succeeded, ${delivered.failedCount} failed`,
+    detail: JSON.stringify(delivered.results.map((outcome) => ({ channel: outcome.channel, ok: outcome.success, error: outcome.error ?? '' }))),
   })
   return delivered.successCount > 0 ? 1 : 0
 }

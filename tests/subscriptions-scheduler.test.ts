@@ -171,13 +171,59 @@ describe('the sweep', () => {
     expect(row.expiry_date).toBeGreaterThan(NOW)
   })
 
-  it('writes a log line saying no channel is enabled', async () => {
+  it('writes a skipped line for a missing channel and keeps the window open once one exists', async () => {
     await seed('u1', { days: 7 })
-    const result = await sweepSubscriptions(env(), NOW)
-    expect(result.sent).toBe(0)
+    const first = await sweepSubscriptions(env(), NOW)
+    expect(first.sent).toBe(0)
+    expect(deliveries).toEqual([])
     const log = schedules('u1')[0]!
-    expect(log.status).toBe('ok')
+    expect(log.status).toBe('skipped')
     expect(String(log.reason)).toContain('channel')
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM sub_notify_dedupe').get()).toEqual({ n: 0 })
+    await enableGotify('u1')
+    const second = await sweepSubscriptions(env(), NOW + 60_000)
+    expect(second.sent).toBe(1)
+    expect(deliveries).toHaveLength(1)
+  })
+
+  it('releases the claim when every channel fails and retries on the next tick', async () => {
+    await seed('u1', { days: 7 })
+    await enableGotify('u1')
+    vi.stubGlobal('fetch', async () => { throw new Error('down') })
+    const first = await sweepSubscriptions(env(), NOW)
+    expect(first.failed).toBe(1)
+    expect(first.sent).toBe(0)
+    expect(schedules('u1')[0]!.status).toBe('error')
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM sub_notify_dedupe').get()).toEqual({ n: 0 })
+    vi.stubGlobal('fetch', async (url: string) => {
+      deliveries.push(String(url))
+      return Response.json({ id: 'ok' })
+    })
+    const second = await sweepSubscriptions(env(), NOW + 60_000)
+    expect(second.sent).toBe(1)
+    expect(deliveries).toHaveLength(1)
+  })
+
+  it('keeps the claim and logs each channel when only one channel delivered', async () => {
+    await seed('u1', { days: 7 })
+    await enableGotify('u1')
+    await saveChannel(env(), db, 'u1', 'webhook', { enabled: true, config: { url: 'https://hook.example.com/x' } })
+    const calls: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      calls.push(String(url))
+      if (String(url).includes('gotify.example.com')) return new Response('down', { status: 503 })
+      return Response.json({ ok: true })
+    })
+    const result = await sweepSubscriptions(env(), NOW)
+    expect(result.sent).toBe(1)
+    expect(result.failed).toBe(1)
+    expect(calls).toHaveLength(2)
+    const logs = sqlite.prepare(`SELECT channel, status FROM sub_notify_log WHERE user_id = 'u1' ORDER BY channel`).all()
+    expect(logs).toEqual([{ channel: 'gotify', status: 'failed' }, { channel: 'webhook', status: 'success' }])
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM sub_notify_dedupe').get()).toEqual({ n: 1 })
+    const again = await sweepSubscriptions(env(), NOW + 60_000)
+    expect(again.sent).toBe(0)
+    expect(calls).toHaveLength(2)
   })
 
   it('keeps two accounts apart', async () => {
@@ -238,6 +284,51 @@ describe('the sweep', () => {
     const second = await sweepSubscriptions(env(), NOW + 60_000)
     expect(second.digested).toBe(0)
     expect(deliveries).toHaveLength(1)
+  })
+
+  it('does not claim or advance a digest that has no channel, and sends it once a channel exists', async () => {
+    await saveSettings(db, 'u1', { timezone: 'Asia/Shanghai', digest: 'daily', digestHour: 12 })
+    sqlite.prepare('UPDATE sub_settings SET next_digest_at = ? WHERE user_id = ?').run(NOW, 'u1')
+    const first = await sweepSubscriptions(env(), NOW)
+    expect(first.digested).toBe(0)
+    expect(deliveries).toEqual([])
+    expect(sqlite.prepare('SELECT next_digest_at FROM sub_settings WHERE user_id = ?').get('u1')).toEqual({ next_digest_at: NOW })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM sub_notify_dedupe').get()).toEqual({ n: 0 })
+    await enableGotify('u1')
+    const second = await sweepSubscriptions(env(), NOW + 60_000)
+    expect(second.digested).toBe(1)
+    expect(deliveries).toHaveLength(1)
+  })
+
+  it('logs a digest per channel and keeps it due when every channel fails', async () => {
+    await saveSettings(db, 'u1', { timezone: 'Asia/Shanghai', digest: 'daily', digestHour: 12 })
+    sqlite.prepare('UPDATE sub_settings SET next_digest_at = ? WHERE user_id = ?').run(NOW, 'u1')
+    await enableGotify('u1')
+    await saveChannel(env(), db, 'u1', 'webhook', { enabled: true, config: { url: 'https://hook.example.com/x' } })
+    vi.stubGlobal('fetch', async () => { throw new Error('offline') })
+    const failed = await sweepSubscriptions(env(), NOW)
+    expect(failed.digested).toBe(0)
+    expect(sqlite.prepare(`SELECT channel, status FROM sub_notify_log WHERE user_id = 'u1' ORDER BY channel`).all())
+      .toEqual([{ channel: 'gotify', status: 'failed' }, { channel: 'webhook', status: 'failed' }])
+    expect(sqlite.prepare('SELECT next_digest_at FROM sub_settings WHERE user_id = ?').get('u1')).toEqual({ next_digest_at: NOW })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM sub_notify_dedupe').get()).toEqual({ n: 0 })
+    const calls: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      calls.push(String(url))
+      if (String(url).includes('gotify.example.com')) return new Response('no', { status: 500 })
+      return Response.json({ ok: true })
+    })
+    const partial = await sweepSubscriptions(env(), NOW + 60_000)
+    expect(partial.digested).toBe(1)
+    expect(calls).toHaveLength(2)
+    const grouped = sqlite.prepare(
+      `SELECT channel, status, COUNT(*) AS n FROM sub_notify_log WHERE user_id = 'u1' GROUP BY channel, status ORDER BY channel, status`,
+    ).all()
+    expect(grouped).toEqual([
+      { channel: 'gotify', status: 'failed', n: 2 },
+      { channel: 'webhook', status: 'failed', n: 1 },
+      { channel: 'webhook', status: 'success', n: 1 },
+    ])
   })
 
   it('records an empty digest instead of sending a blank notification', async () => {
