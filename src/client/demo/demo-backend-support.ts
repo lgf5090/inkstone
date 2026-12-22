@@ -1,4 +1,4 @@
-/** 演示后端的初始数据、文件夹、备份与导入导出辅助。 */
+/** Demo backend helpers for seed data, folders, backup, and import/export. */
 import { APP_VERSION, LIMITS } from '@shared/constants'
 import { utf8ByteLength } from '@shared/text-utils'
 import { DEFAULT_INKNOTE_SETTINGS } from '@shared/inknote/constants'

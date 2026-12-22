@@ -1,4 +1,4 @@
-/** 开发数据库路由的常量、预算、锁与请求解析辅助。 */
+/** Development database route constants, budgets, locks, and request parsing helpers. */
 import { type Context } from 'hono'
 import { z } from 'zod'
 import { D1_NATIVE_IMPORT_MAX_BYTES, MAX_AI_MESSAGE_CHARS, MAX_AI_MESSAGES, MAX_EXPORT_BYTES, MAX_HISTORY_SQL_LENGTH, MAX_QUERY_BYTES, MAX_SAVED_SQL_LENGTH, MAX_SQL_LENGTH } from '@shared/development/database/types'

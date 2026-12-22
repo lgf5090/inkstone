@@ -1,4 +1,4 @@
-/** 待办编辑器的重复规则与重复序列字段。 */
+/** Todo editor recurrence rule and recurrence sequence fields. */
 import { X } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { Button } from '../../components/primitives'

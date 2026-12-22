@@ -1,4 +1,4 @@
-/** 备份文件夹、标签、通讯录与附件恢复。 */
+/** Backup restore for folders, tags, contacts, and attachments. */
 import { backupEmailAttachmentPath, backupEmailRawMimePath, type EmailBackupAccount, type EmailBackupAttachment, type EmailBackupBundle, type EmailBackupFolder } from '@shared/email/backup'
 import { emailAttachmentObjectKey } from '../attachments/keys'
 import type { Env } from '../env'

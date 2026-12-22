@@ -1,4 +1,4 @@
-/** 统计、导出、清理与导入方法。 */
+/** Statistics, export, cleanup, and import methods. */
 import { type PromptOptimizerSettings, type PromptOptimizerStats } from '@shared/tools/prompt-optimizer/types'
 import { newId } from '../../lib/id'
 import type { RecordRow, TemplateRow, CategoryRow, FavoriteRow, FavoriteVersionRow, VariableRow, ContextRow, SessionRow, AssetRow, EvaluationRow, BackupRow, TagRow } from './prompt-optimizer-store-support'

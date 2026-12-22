@@ -1,4 +1,4 @@
-/** Unicode 15 表情数据分组：places。 */
+/** Unicode 15 emoji data group: places. */
 import type { EmojiUnicodeGroup } from './emoji-unicode'
 
 export const EMOJI_UNICODE_PLACES: EmojiUnicodeGroup = { id: 'places', entries: [

@@ -1,4 +1,4 @@
-/** 助手回答朗读与语音分段辅助。 */
+/** Assistant answer speech playback and speech segmentation helpers. */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Volume2, VolumeX } from 'lucide-react'
 import { toPlainText } from '@shared/markdown-utils'

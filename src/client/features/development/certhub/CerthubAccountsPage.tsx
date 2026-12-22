@@ -1,4 +1,4 @@
-/** 证书中心账户页。 */
+/** Cert hub accounts page. */
 import { useEffect, useState } from 'react'
 import { Plus, ShieldCheck } from 'lucide-react'
 import { t } from '../../../lib/i18n'

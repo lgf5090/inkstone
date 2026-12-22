@@ -1,4 +1,4 @@
-/** 数据库导出、SQL/JSON 恢复与语句执行。 */
+/** Database export, SQL/JSON restore, and statement execution. */
 
 import { MAX_TOTAL_BYTES, buildInsertStatements, checkCancelled, createBudgetTracker, DEFAULT_DUMP_BUDGET, textEncoder, type DataOperationBudget } from './transfer-insert'
 import { appendTableRows, autoIncrementTables, normalizedStatement, readSequenceRows, requireCompleteSchema, selectMigrationObjects, sequenceStatements } from './transfer-plan'

@@ -1,4 +1,4 @@
-/** 计算器引擎共享类型与格式化辅助。 */
+/** Calculator engine shared types and formatting helpers. */
 import { CMD } from '../contract'
 import type { Radix } from '../contract'
 import { Rational } from './rational'

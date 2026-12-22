@@ -1,4 +1,4 @@
-/** Markdown 格式规则：强调、换行、空行、列表、引用与数学块。 */
+/** Markdown format rules: emphasis, line breaks, blank lines, lists, quotes, and math blocks. */
 import { t } from '../../i18n'
 import { ProtectedRanges } from './protected-ranges'
 import { makeSureContentHasEmptyLinesAddedBeforeAndAfter, replaceTextBetweenStartAndEndWithNewValue, textReplacement, getStartOfLineIndex, getStartOfLineWhitespaceOrBlockquoteLevel } from './strings'

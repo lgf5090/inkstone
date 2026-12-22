@@ -1,4 +1,4 @@
-/** 模板沙箱预置脚本：Templater 的 tp 文件、日期、Frontmatter 与命令接口。 */
+/** Template sandbox prelude: Templater tp file, date, frontmatter, and command APIs. */
 export const PRELUDE_TP = `  const tp = {
     file: fileModule,
     date: dateModule,

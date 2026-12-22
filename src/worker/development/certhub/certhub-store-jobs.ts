@@ -1,4 +1,4 @@
-/** 证书中心用量统计与任务队列方法。 */
+/** Cert hub usage statistics and job queue methods. */
 import { newId } from '../../lib/id'
 import type { CerthubAccountView } from '@shared/development/certhub/types'
 import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'

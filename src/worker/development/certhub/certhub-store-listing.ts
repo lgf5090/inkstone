@@ -1,4 +1,4 @@
-/** 证书中心列表查询、事件与设置方法。 */
+/** Cert hub list query, event, and settings methods. */
 import { fromBase64Url, toBase64Url, utf8 } from '../../lib/encoding'
 import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'

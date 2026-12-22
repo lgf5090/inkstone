@@ -1,4 +1,4 @@
-/** 证书列表、证书详情、事件与下载辅助。 */
+/** Certificate list, details, events, and download helpers. */
 import { useEffect, useMemo, useState } from 'react'
 import { CircleAlert, Download, FileKey2, Plus, RefreshCw } from 'lucide-react'
 import { navigateToPath, replaceAddress, useSearch } from '../../../lib/app-history'

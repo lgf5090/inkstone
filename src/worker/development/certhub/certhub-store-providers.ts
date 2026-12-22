@@ -1,4 +1,4 @@
-/** 证书中心服务商、令牌与管理统计方法。 */
+/** Cert hub provider, token, and admin statistics methods. */
 import type { CerthubCa, CerthubDnsProviderView, CerthubOrderStatus, CerthubTokenScope, CerthubTokenView } from '@shared/development/certhub/types'
 import { assertId } from './certhub-store-support'
 export async function listProviders(db: D1Database, userId: string): Promise<CerthubDnsProviderView[]> {

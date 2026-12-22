@@ -1,4 +1,4 @@
-/** Workers 路由的类型、请求解析、配置绑定与目标解析辅助。 */
+/** Workers route types, request parsing, config binding, and target resolution helpers. */
 import type { Context } from 'hono'
 import type { AppBindings } from '../../env'
 import { ApiError } from '../../lib/errors'

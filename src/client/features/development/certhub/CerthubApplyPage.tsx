@@ -1,4 +1,4 @@
-/** 证书申请页与域名申请行。 */
+/** Certificate application page and domain application rows. */
 import { useEffect, useRef, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { navigateToPath } from '../../../lib/app-history'

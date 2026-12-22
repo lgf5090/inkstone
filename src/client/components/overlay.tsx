@@ -1,4 +1,4 @@
-/** 浮层组件统一出口：模态、确认、菜单、提示与抽屉。 */
+/** Unified overlay exports: modal, confirmation, menu, tooltip, and drawer. */
 export * from './overlay-hooks'
 export * from './overlay-dialog'
 export * from './overlay-menu'

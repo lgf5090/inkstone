@@ -1,4 +1,4 @@
-/** 会话端口转发授权与管理方法。 */
+/** Session port forwarding authorization and management methods. */
 import type { WebsshForwardGrant } from '@shared/webssh/types'
 import { newId } from '../../lib/id'
 import { readDevAllowPrivateHosts } from '../connection'

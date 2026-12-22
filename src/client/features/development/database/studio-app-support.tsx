@@ -1,4 +1,4 @@
-/** 数据库工作室应用的类型、标签与排序辅助。 */
+/** Database studio app type, tab, and sorting helpers. */
 import { lazy } from 'react'
 import { FileCode2, GitBranch, Pencil, Table2, Trash2 } from 'lucide-react'
 import type { DatabaseConnectionView, SchemaModel } from '@shared/development/database/types'

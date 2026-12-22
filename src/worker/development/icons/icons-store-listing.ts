@@ -1,4 +1,4 @@
-/** 图标库筛选查询与资产读取方法。 */
+/** Icon library filtered queries and asset read methods. */
 import type { IconAssetDetail, IconAssetSummary, IconCounts, IconPage, IconTagSummary } from '@shared/development/icons/types'
 import { ICON_RECENT_DAYS } from '@shared/development/icons/limits'
 import { decodeIconCursor, encodeIconCursor } from '@shared/development/icons/cursor'

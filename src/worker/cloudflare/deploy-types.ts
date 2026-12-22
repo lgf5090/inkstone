@@ -1,4 +1,4 @@
-/** Cloudflare Workers/Pages 部署常量与输入输出类型。 */
+/** Cloudflare Workers/Pages deployment constants and input/output types. */
 import type { LoadedAccount } from './accounts'
 
 export const DEFAULT_COMPATIBILITY_DATE = '2024-11-01'

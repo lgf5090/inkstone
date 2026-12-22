@@ -1,4 +1,4 @@
-/** 证书中心共享面板、状态徽章、日期格式化与表单控件。 */
+/** Cert hub shared panels, status badges, date formatting, and form controls. */
 import { t } from '../../../lib/i18n'
 import { Badge } from '../../../components/primitives'
 import { Field, Switch } from '../../../components/form'

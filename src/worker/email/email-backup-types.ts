@@ -1,4 +1,4 @@
-/** 邮箱备份与恢复的共享类型定义。 */
+/** Shared type definitions for email backup and restore. */
 import { type EmailBackupAccount, type EmailBackupBundle } from '@shared/email/backup'
 import { type EmailAccountSettings } from '@shared/email/model'
 import { type EmailAccountRow } from './account-store'

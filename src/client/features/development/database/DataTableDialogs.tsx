@@ -1,4 +1,4 @@
-/** 数据库数据表的外键引用行与筛选条件对话框。 */
+/** Foreign key reference rows and filter condition dialogs for database tables. */
 import { useEffect, useState, type ReactNode } from 'react'
 import { Loader2, X } from 'lucide-react'
 import { isImeComposing, isEnterKey } from '../../../lib/ime'

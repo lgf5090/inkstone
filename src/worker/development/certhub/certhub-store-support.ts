@@ -1,4 +1,4 @@
-/** 证书中心存储行类型、视图映射与游标辅助。 */
+/** Cert hub storage row types, view mapping, and cursor helpers. */
 import { fromBase64Url, toBase64Url, utf8 } from '../../lib/encoding'
 import { ApiError } from '../../lib/errors'
 import { isValidId } from '../../lib/id'

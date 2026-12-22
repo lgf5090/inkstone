@@ -1,4 +1,4 @@
-/** MCP 待办、步骤、清单与标签工具注册。 */
+/** MCP todo, step, checklist, and tag tool registration. */
 import { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { MAX_TASK_TITLE_CHARS, TASK_PRIORITIES, TASK_STATUSES } from '@shared/assistant'

@@ -1,4 +1,4 @@
-/** 会话输入输出、关闭与错误处理方法。 */
+/** Session I/O, close, and error handling methods. */
 import type { WebsshEgressFailure } from '@shared/webssh/types'
 import { toEgressFailure } from '../egress-error'
 import { nextRegionCandidate, parseHostEgress, resolveEgressPlan } from '../egress'

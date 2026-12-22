@@ -1,4 +1,4 @@
-/** 图标应用的导入上传、设置、合集与标签管理及任务条组件。 */
+/** Icon app import/upload, settings, collection and tag management, and job bar components. */
 import { useEffect, useState } from 'react'
 import { Images, Loader2, Trash2, Upload } from 'lucide-react'
 import type { IconBootstrap, IconCollection, IconJob, IconLimits, IconSettings, IconTag, IconUsageSummary } from '@shared/development/icons/types'

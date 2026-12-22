@@ -1,4 +1,4 @@
-/** 数据库工作室本地数据库文件状态与打开、保存、下载动作。 */
+/** Database studio local database file state and open, save, and download actions. */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '../../../lib/i18n'
 import { confirm } from '../../../components/overlay'

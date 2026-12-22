@@ -1,4 +1,4 @@
-/** 云盘驱动分组、能力与字段构造定义。 */
+/** Cloud drive driver group, capability, and field construction definitions. */
 /**
  * The single declaration of every storage driver the CloudDrive can mount.
  *

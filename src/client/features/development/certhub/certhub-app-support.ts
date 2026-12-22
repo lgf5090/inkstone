@@ -1,4 +1,4 @@
-/** 证书中心共享常量、错误提示、接口封装与路由视图辅助。 */
+/** Cert hub shared constants, error messages, API wrappers, and route view helpers. */
 import { ApiError, request } from '../../../lib/api'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'

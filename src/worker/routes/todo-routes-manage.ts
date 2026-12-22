@@ -1,4 +1,4 @@
-/** 待办批量操作、列表、标签与计数器路由注册。 */
+/** Todo bulk operation, list, tag, and counter route registration. */
 import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
@@ -11,7 +11,7 @@ import { runIdempotent } from '../mcp/operations'
 import { addCounterTick, createCounter, deleteCounter, getCounter, loadCounterReadings, startCounterTimer, stopCounterTimer, updateCounter } from '../todos/counters'
 import { BODY_LIMIT, DESCRIPTION_MAX, TITLE_MAX, asBatchFlag, asBoolean, asCounterGoal, asCounterKind, asPriority, asRepeat, asStatus, asTimeEstimate, assertTaskDateOrder, batchIds, batchRevisions, batchStarValue, colorValue, counterDay, counterDelta, defaultReminderTimes, iconValue, listPosition, listRef, moveAnchor, optionalFlag, optionalId, optionalText, parseDue, parseDueOn, plannedDay, projectRef, reminderOffsetTimes, reminderTimes, requestRevision, requiredId, stepTexts, store, tagNames, taskDepends, taskParent, text, timerHabit } from './todos-support'
 
-/** 待办批量操作、列表、标签与计数器路由注册。 */
+/** Todo bulk operation, list, tag, and counter route registration. */
 export function registerTodoManageRoutes(todoRoutes: Hono<AppBindings>): void {
 todoRoutes.post('/batch', async (c) => {
   const s = store(c)

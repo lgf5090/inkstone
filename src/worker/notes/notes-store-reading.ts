@@ -1,4 +1,4 @@
-/** 笔记列表查询、行映射与定位辅助方法。 */
+/** Note list query, row mapping, and lookup helper methods. */
 import { likePattern, normalizeLinkKey } from '@shared/markdown-utils'
 import type { NotePropertyTablePage } from '@shared/types'
 import { NOTE_COLUMNS_FULL, NOTE_COLUMNS_NOTAGS, attachNoteTags, noteTagsQueryForPage, tagScopePredicate, toNoteSummary, type NoteRow, type NoteTagRow } from '../db/rows'

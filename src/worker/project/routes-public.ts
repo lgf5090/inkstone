@@ -1,4 +1,4 @@
-/** 项目公开路由注册与处理器。 */
+/** Project public route registration and handlers. */
 import { Hono } from 'hono'
 import { ProjectCardCreateSchema, ProjectCardPatchSchema, ProjectCategoryBoardHiddenSchema, ProjectCategoryBoardOrderSchema, ProjectCategoryCreateSchema, ProjectCategoryOrderSchema, ProjectCategoryPatchSchema, ProjectPublicIntakeSchema, ProjectGuestOpenSchema, ProjectGuestPatchSchema } from '@shared/project/validation'
 import type { AppBindings } from '../env'
@@ -248,7 +248,7 @@ projectPublicRoutes.post('/:slug/guest', async (c) => {
   }
 })
 
-/** 注册项目分类相关路由。 */
+/** Register project category routes. */
 export function registerProjectCategoryRoutes(projectRoutes: Hono<AppBindings>): void {
   projectRoutes.post('/categories', async (c) => {
     const input = await projectBody(c, ProjectCategoryCreateSchema, JSON_BODY_LIMITS.small)

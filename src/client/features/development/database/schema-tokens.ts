@@ -1,4 +1,4 @@
-/** SQL 模式解析的 Token 类型、关键字与分词辅助。 */
+/** SQL schema parser token types, keywords, and tokenizer helpers. */
 export interface Token {
   type: 'ident' | 'string' | 'number' | 'punct'
   text: string

@@ -570,6 +570,10 @@ for (const file of englishOnlyPaths.flatMap((target) => fs.existsSync(target) ? 
     // output, gitignored like dist, so scanning it would gate us on somebody else's source.
     if (file.startsWith(path.resolve('public') + path.sep + 'vendor' + path.sep))
         continue;
+    // Emoji search metadata indexes Chinese keywords alongside English names so the picker can match
+    // what users type; these tables are lookup data, not rendered interface copy.
+    if (isEmojiDataFile(file))
+        continue;
     rejectHan(file);
 }
 for (const file of [
@@ -588,7 +592,7 @@ for (const file of [
         rejectHan(target);
 }
 for (const file of walkSource(root)) {
-    if (!/\.tsx?$/.test(file) || file.includes(`${path.sep}locales${path.sep}`) || file.endsWith(`${path.sep}i18n.ts`))
+    if (!/\.tsx?$/.test(file) || file.includes(`${path.sep}locales${path.sep}`) || file.endsWith(`${path.sep}i18n.ts`) || isEmojiDataFile(file))
         continue;
     const sourceText = fs.readFileSync(file, 'utf8');
     const isTestFile = file.includes('.test.');
@@ -729,6 +733,10 @@ function isTechnicalPlaceholder(name, value) {
 }
 function isTextSource(file) {
     return /\.(?:css|html|js|jsx|json|md|mjs|svg|toml|ts|tsx)$/.test(file);
+}
+function isEmojiDataFile(file) {
+    return file.startsWith(path.resolve('src/client/lib') + path.sep) &&
+        /^emoji-unicode-data-[a-z]+\.ts$/.test(path.basename(file));
 }
 function rejectHan(file) {
     const source = blankRuleExampleFixtures(file, blankInputVocabulary(file, fs.readFileSync(file, 'utf8')));

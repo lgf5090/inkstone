@@ -1,4 +1,4 @@
-/** 空会话提示、上下文条与聊天输入区组件。 */
+/** Empty conversation prompt, context bar, and chat composer components. */
 import { type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type KeyboardEvent, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUp, FolderOpen, Paperclip, Settings2, Square, Sparkles, X } from 'lucide-react'
 import { SEARCH_NATIVE_PROTOCOLS, looksLikeSearchTool, mcpToolModeFor, webSearchConfigured } from '@shared/assistant'

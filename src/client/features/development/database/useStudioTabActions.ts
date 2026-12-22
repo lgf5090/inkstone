@@ -1,4 +1,4 @@
-/** 数据库工作室标签页打开、切换与关闭动作。 */
+/** Database studio tab open, switch, and close actions. */
 import { t } from '../../../lib/i18n'
 import { nextTabId, queryTab, type StudioTabState } from './studio-app-support'
 import type { StudioTab } from './types'

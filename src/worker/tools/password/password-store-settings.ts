@@ -1,4 +1,4 @@
-/** 密码库设置与校验器维护方法。 */
+/** Password vault settings and validator maintenance methods. */
 import type { PasswordSettings } from '@shared/tools/password/types'
 import { DEFAULT_VERIFIER_COST, verifierCostFromHash } from '@shared/tools/password/types'
 import { ApiError } from '../../lib/errors'

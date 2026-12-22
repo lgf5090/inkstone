@@ -1,4 +1,4 @@
-/** 邮箱备份导入与主流程应用。 */
+/** Email backup import and main flow application. */
 import { LIMITS } from '@shared/constants'
 import { backupEmailAttachmentPath, backupEmailRawMimePath, parseEmailBackupBundle } from '@shared/email/backup'
 import { emailAttachmentObjectKey } from '../attachments/keys'

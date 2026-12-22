@@ -1,4 +1,4 @@
-/** 助手模型列表、供应商卡片与预设选择组件。 */
+/** Assistant model list, provider card, and preset selector components. */
 /**
  * The model tab: which provider answers, and which of its models are on.
  *

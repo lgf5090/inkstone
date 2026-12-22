@@ -1,4 +1,4 @@
-/** 画板 AI 服务商、模型与连接测试设置分区。 */
+/** Excalidraw AI provider, model, and connection test settings section. */
 import { useId, useState } from 'react';
 import { Check, Edit2, Sparkles, Zap } from 'lucide-react';
 import { Button } from '../../components/primitives';

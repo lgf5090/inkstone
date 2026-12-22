@@ -1,4 +1,4 @@
-/** 数据库传输的表顺序、迁移对象、分页查询与传输计划。 */
+/** Table order, migration objects, paginated queries, and transfer plan for database transfer. */
 import { sqlLiteral } from './export-utils'
 import { PAGE_SIZE, checkCancelled, createBudgetTracker, DEFAULT_TRANSFER_BUDGET, type DataOperationBudget, type BudgetTracker, buildInsertStatements } from './transfer-insert'
 import { quoteIdent } from '@shared/development/database/sql-utils'

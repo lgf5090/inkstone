@@ -1,4 +1,4 @@
-/** 变量、上下文、会话、竞技场与素材方法。 */
+/** Variable, context, session, arena, and asset methods. */
 import { PROMPT_OPTIMIZER_LIMITS, type ArenaState, type AssetRecord, type BackupRecord, type ContextPackage, type EvaluationRecord, type VariableEntry, type Workspace, type WorkspaceSession } from '@shared/tools/prompt-optimizer/types'
 import type { ArenaSaveInput, ContextInput, VariableInput } from '@shared/tools/prompt-optimizer/schemas'
 import { newId } from '../../lib/id'

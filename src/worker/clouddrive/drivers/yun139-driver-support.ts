@@ -1,4 +1,4 @@
-/** 共享类型、常量与辅助函数。 */
+/** Shared types, constants, and helper functions. */
 import { cbc, ecb } from '@noble/ciphers/aes.js'
 import { md5, sha1 } from '@noble/hashes/legacy.js'
 

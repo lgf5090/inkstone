@@ -1,4 +1,4 @@
-/** 聊天画板面板辅助：宽度偏好常量与草稿模式标签组件。 */
+/** Chat canvas panel helpers: width preference constants and draft mode tab components. */
 import { useRef, type KeyboardEvent } from 'react'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'

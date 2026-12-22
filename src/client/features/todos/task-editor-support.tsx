@@ -1,4 +1,4 @@
-/** 待办编辑器提示词、重复规则日期与序列化辅助。 */
+/** Todo editor prompt, recurrence date, and serialization helpers. */
 import { t } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
 import { addDaysKey } from '../../lib/time'

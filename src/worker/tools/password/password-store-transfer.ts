@@ -1,4 +1,4 @@
-/** 密码库全量导出与恢复写入方法。 */
+/** Password vault full export and restore write methods. */
 import type { PasswordAccount, PasswordGroup } from '@shared/tools/password/types'
 import { ApiError } from '../../lib/errors'
 import { STATEMENT_CHUNK, runBatched, assertRestorableBackup } from './password-store-support'

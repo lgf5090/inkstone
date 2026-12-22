@@ -1,4 +1,4 @@
-/** Markdown front matter 解析与改写工具。 */
+/** Markdown frontmatter parsing and rewriting utilities. */
 import { isSeq, parseDocument, Scalar } from 'yaml'
 import { frontMatterTags, tagNamesEqual } from './markdown-tags'
 export interface FrontMatterResult {

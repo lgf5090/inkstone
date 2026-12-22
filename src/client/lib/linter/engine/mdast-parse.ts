@@ -1,4 +1,4 @@
-/** Markdown AST 解析、节点位置与脚注处理辅助。 */
+/** Markdown AST parsing, node positions, and footnote handling helpers. */
 import { t } from '../../i18n'
 import { ProtectedRanges } from './protected-ranges'
 import { replaceTextRanges, textReplacement } from './strings'

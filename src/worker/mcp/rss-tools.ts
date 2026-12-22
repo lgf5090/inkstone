@@ -1,4 +1,4 @@
-/** MCP RSS 订阅、搜索与文章读取工具注册。 */
+/** MCP RSS subscription, search, and article read tool registration. */
 import { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { ApiError } from '../lib/errors'

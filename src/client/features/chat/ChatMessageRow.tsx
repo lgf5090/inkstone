@@ -1,4 +1,4 @@
-/** 聊天消息行、用户气泡与消息编辑弹窗组件。 */
+/** Chat message row, user bubble, and message edit dialog components. */
 import { memo, useState } from 'react'
 import { Check, Copy, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import type { AssistantMessage, AssistantTurnScope, ChatAttachment } from '@shared/assistant'

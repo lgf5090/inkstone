@@ -1,4 +1,4 @@
-/** 模板沙箱预置脚本：Obsidian 平台接口、安装入口与返回句柄。 */
+/** Template sandbox prelude: Obsidian platform API, install entry, and returned handle. */
 export const PRELUDE_OBSIDIAN = `  // A6: the platform flags, and only the ones this app can answer. Upstream runs inside the desktop or the
   // mobile app and reads the device; a template here runs in a browser tab that may be either, and the run's
   // context says nothing about which. The plan's answer is the fixed one: this is the desktop surface, and it

@@ -1,4 +1,4 @@
-/** MCP 笔记、文件夹、标签、附件与分享工具注册。 */
+/** MCP note, folder, tag, attachment, and share tool registration. */
 import { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 

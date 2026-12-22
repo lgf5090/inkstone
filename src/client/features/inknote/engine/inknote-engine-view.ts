@@ -1,4 +1,4 @@
-/** 墨记引擎的挂载、视图、渲染与手势方法。 */
+/** Ink note engine mount, view, rendering, and gesture methods. */
 import { INKNOTE_PAGE_HEIGHT, INKNOTE_PAGE_WIDTH } from '@shared/inknote/constants'
 import type { InknotePageContent, InknotePaper, InknoteStroke, InknoteTextBox } from '@shared/inknote/types'
 import { fromContentPoint as contentToDisplayPoint, selectionBounds, toContentPoint as displayToContentPoint, type Point } from '../../../lib/inknote/geometry'

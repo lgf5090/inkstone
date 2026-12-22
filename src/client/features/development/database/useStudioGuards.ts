@@ -1,4 +1,4 @@
-/** 数据库工作室连接读写守卫与解锁状态。 */
+/** Database studio connection read/write guards and unlock state. */
 import { useEffect, useState } from 'react'
 import { t } from '../../../lib/i18n'
 import { confirm } from '../../../components/overlay'

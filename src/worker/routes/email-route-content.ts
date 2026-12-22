@@ -1,4 +1,4 @@
-/** 邮件草稿、附件、图片与文件路由注册。 */
+/** Email draft, attachment, image, and file route registration. */
 import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
 import { makeZip } from 'client-zip'
@@ -13,7 +13,7 @@ import { EmailRow } from '../email/mailbox-store'
 import { emailMailbox } from '../email/mailbox-stub'
 import { REMOTE_IMAGE_MAX_BYTES, REMOTE_IMAGE_MAX_REDIRECTS, REMOTE_IMAGE_TIMEOUT_MS, REMOTE_IMAGE_TYPES, archiveEntryName, attachmentETag, attachmentIdParam, attachmentNotFound, contentIdParam, draftInvalid, encodeContentDispositionFilename, matchesETag, messageAttachments, messageIdParam, messageNotFound, parseByteRange, publicRemoteHttpsUrl, readCapped, requireAccount } from './email-support'
 
-/** 邮件草稿、附件、图片与文件路由注册。 */
+/** Email draft, attachment, image, and file route registration. */
 export function registerEmailContentRoutes(emailRoutes: Hono<AppBindings>): void {
 emailRoutes.post('/accounts/:id/drafts', async (c) => {
   const row = await requireAccount(c, c.req.param('id') ?? '')

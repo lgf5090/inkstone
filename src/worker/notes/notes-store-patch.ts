@@ -1,4 +1,4 @@
-/** 笔记内容修补与链接重定向方法。 */
+/** Note content patching and link redirection methods. */
 import { extractTags, normalizeLinkKey } from '@shared/markdown-utils'
 import { utf8ByteLength } from '@shared/text-utils'
 import { TAG_SEP_CODE, splitTags, type NoteRow } from '../db/rows'

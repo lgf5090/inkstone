@@ -1,4 +1,4 @@
-/** 图标库任务队列与进度方法。 */
+/** Icon library job queue and progress methods. */
 import type { IconJob, IconJobItem } from '@shared/development/icons/types'
 import { ICON_JOB_MAX_ITEMS, ICON_SPRITE_MAX_ASSETS } from '@shared/development/icons/limits'
 import { ApiError } from '../../lib/errors'

@@ -1,4 +1,4 @@
-/** 模态框、确认框、输入提示与抽屉组件。 */
+/** Modal, confirmation, prompt, and drawer components. */
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'

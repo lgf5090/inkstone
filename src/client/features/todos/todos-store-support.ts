@@ -1,4 +1,4 @@
-/** 待办状态存储的领域辅助模块聚合导出。 */
+/** Aggregate exports for todo store domain helpers. */
 export type { TaskListEntry } from '../../lib/api'
 export * from './todos-store-errors'
 export * from './todos-store-undo'

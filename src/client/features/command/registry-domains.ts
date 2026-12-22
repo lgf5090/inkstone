@@ -1,4 +1,4 @@
-/** 助手、聊天、模板与密码领域的命令注册。 */
+/** Command registration for assistant, chat, templates, and passwords. */
 import { Globe, ListTree, Settings, Square, SquarePen, Sparkles, Tags, Telescope, WandSparkles, Search, ListChecks, BookMarked, Brain, FolderKanban, MessageSquare, CornerDownLeft, FilePlus2, Replace, ArrowRightToLine, KeyRound, Lock } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { getActiveEditorView } from '../../editor/commands'

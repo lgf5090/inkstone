@@ -1,4 +1,4 @@
-/** 报文读取、密钥交换与加密启用方法。 */
+/** Packet reading, key exchange, and encryption enablement methods. */
 import { SSH_MSG_CHANNEL_OPEN, SSH_MSG_DEBUG, SSH_MSG_DISCONNECT, SSH_MSG_EXT_INFO, SSH_MSG_GLOBAL_REQUEST, SSH_MSG_IGNORE, SSH_MSG_KEXINIT, SSH_MSG_KEX_ECDH_REPLY, SSH_MSG_NEWKEYS, SSH_MSG_REQUEST_FAILURE, SSH_MSG_REQUEST_SUCCESS, SSH_MSG_SERVICE_REQUEST, SSH_MSG_UNIMPLEMENTED, type SSHPacket } from './types'
 import { isSSH2Identification } from './transport'
 import { KEXInitBuilder, filterExtInfo, negotiate, parseKEXInit, parseServerSigAlgs } from './kex'

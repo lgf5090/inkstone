@@ -1,4 +1,4 @@
-/** ICS 重复规则、分类、参与人与日期字段解析。 */
+/** ICS parsing for recurrence rules, categories, attendees, and date fields. */
 import ICAL from 'ical.js'
 import { MAX_CONFERENCE_URL, MAX_RECURRENCE_RULE } from '@shared/calendar/model'
 import type { CalendarAttendeeDto, TemporalValue } from '@shared/calendar/model'

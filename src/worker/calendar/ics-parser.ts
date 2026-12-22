@@ -1,4 +1,4 @@
-/** ICS 日历解析与诊断辅助。 */
+/** ICS calendar parsing and diagnostics helpers. */
 import ICAL from 'ical.js'
 import { Temporal } from 'temporal-polyfill'
 import { MAX_CALENDAR_NAME, MAX_ICS_BYTES, MAX_ICS_EVENTS, isTemporalKind, temporalValueToEpochMs } from '@shared/calendar/model'

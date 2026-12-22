@@ -1,5 +1,5 @@
-/** 网关协议的请求认证、CORS、错误与响应辅助。 */
-/** OpenAI 兼容网关的错误、鉴权、上游调用与流式协议转换辅助。 */
+/** Gateway protocol request auth, CORS, error, and response helpers. */
+/** Shared OpenAI-compatible gateway error, auth, upstream call, and streaming protocol conversion helpers. */
 import { type Context } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'

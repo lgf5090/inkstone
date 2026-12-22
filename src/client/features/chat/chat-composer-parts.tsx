@@ -1,4 +1,4 @@
-/** 聊天输入区的展示组件与时间问候。 */
+/** Chat composer presentational components and time-based greeting. */
 
 import { ArrowUpRight, FileText, FolderOpen, ListChecks, PanelRight, X } from 'lucide-react'
 

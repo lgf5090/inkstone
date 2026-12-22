@@ -1,4 +1,4 @@
-/** 外部云盘 GitHub、HuggingFace、Discord、OneDrive 与 Google 读取。 */
+/** External cloud drive reads for GitHub, HuggingFace, Discord, OneDrive, and Google. */
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { encryptCloudDriveCredentials } from '../lib/crypto'

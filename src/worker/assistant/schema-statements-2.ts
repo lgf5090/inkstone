@@ -1,6 +1,6 @@
 import { CHAT_ATTACHMENT_QUOTA_BYTES, CHAT_ATTACHMENT_QUOTA_COUNT } from '@shared/assistant'
 
-/** 助手数据库 schema statements（第 2 分片，顺序不可调整）。 */
+/** Assistant database schema statements (shard 2; order must not change). */
 export const ASSISTANT_SCHEMA_STATEMENTS_2: readonly string[] = [
 
   // The versions a draft has been through.

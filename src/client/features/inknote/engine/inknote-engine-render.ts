@@ -1,4 +1,4 @@
-/** 墨记引擎的渲染、调度与坐标辅助方法。 */
+/** Ink note engine rendering, scheduling, and coordinate helper methods. */
 import type { InknoteStroke } from '@shared/inknote/types'
 import { isLayerVisible, layerIdOf, layersOf } from '@shared/inknote/layers'
 import { boundsOf, fromContentPoint as contentToDisplayPoint, type Bounds } from '../../../lib/inknote/geometry'

@@ -1,4 +1,4 @@
-/** 墨记引擎的常量、类型与几何辅助。 */
+/** Ink note engine constants, types, and geometry helpers. */
 import { INKNOTE_PAGE_HEIGHT, INKNOTE_PAGE_WIDTH } from '@shared/inknote/constants'
 import type { InknoteImage, InknotePageContent, InknotePaper, InknoteShapeKind, InknoteStroke, InknoteTextBox } from '@shared/inknote/types'
 import { pointInPolygon, type Bounds, type Point } from '../../../lib/inknote/geometry'

@@ -1,4 +1,4 @@
-/** 会话列表与单行会话项组件。 */
+/** Conversation list and single conversation row components. */
 import { Z_INDEX } from '../../lib/z-index'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Archive, Check, ListChecks, MoreHorizontal, Plus, Star, Trash2 } from 'lucide-react'

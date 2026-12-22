@@ -1,4 +1,4 @@
-/** 助手供应商与模型新增表单。 */
+/** Form for adding an assistant provider and model. */
 /**
  * The model tab: which provider answers, and which of its models are on.
  *

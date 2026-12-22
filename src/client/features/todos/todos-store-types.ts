@@ -1,4 +1,4 @@
-/** 待办状态存储的共享类型与草稿接口。 */
+/** Shared types and draft interfaces for the todo store. */
 import { type TaskListEntry } from '../../lib/api'
 import type { SavedTodoFilter } from '@shared/types'
 import { type RemindOffset, type TaskBatchOp, type TaskBatchResult, type TaskCounts, type TaskList, type TaskSort, type TaskStatsBucket, type TaskStep, type TaskTag, type TodoStats, type TodoTask } from '@shared/todos/model'

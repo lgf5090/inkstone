@@ -1,4 +1,4 @@
-/** 待办路由的常量、类型、解析与校验辅助。 */
+/** Todo route constants, types, parsing, and validation helpers. */
 import { type Context } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'

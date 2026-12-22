@@ -1,4 +1,4 @@
-/** 会话监控与进程控制方法。 */
+/** Session monitoring and process control methods. */
 import type { WebsshMonitorKillResult, WebsshMonitorSnapshot } from '@shared/webssh/types'
 import { type SSHExecChannel } from '../ssh/session'
 import { SSHSessionError } from '../ssh/errors'

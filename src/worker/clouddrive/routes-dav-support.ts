@@ -1,4 +1,4 @@
-/** 云盘 WebDAV 路由的认证、路径、XML 与复制辅助。 */
+/** Cloud drive WebDAV route auth, path, XML, and copy helpers. */
 import { type Context } from 'hono'
 import { filenameOf, foldedName, parentPathOf } from '@shared/clouddrive/model'
 import type { CloudDriveSettings } from '@shared/clouddrive/settings'

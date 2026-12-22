@@ -1,4 +1,4 @@
-/** 数据库工作室侧栏类型、连接/文件条目与模式分组组件。 */
+/** Database studio sidebar types, connection/file entries, and schema group components. */
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Clock, Cloud, Database, Download, FileCode2, GripVertical, Loader2, MoreHorizontal, Pencil, Pin, Save, Settings2, Star, Trash2, Zap } from 'lucide-react'
 import type { DatabaseConnectionView, SchemaModel } from '@shared/development/database/types'

@@ -1,4 +1,4 @@
-/** 聊天视图的导出格式化、快捷技能常量与消息转录辅助组件。 */
+/** Chat view helpers: export formatting, quick skill constants, and message transcript components. */
 import { Fragment, memo } from 'react'
 import type { AssistantMessage } from '@shared/assistant'
 import { t } from '../../lib/i18n'

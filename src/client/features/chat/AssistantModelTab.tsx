@@ -1,4 +1,4 @@
-/** 助手模型设置页签。 */
+/** Assistant model settings tab. */
 /**
  * The model tab: which provider answers, and which of its models are on.
  *

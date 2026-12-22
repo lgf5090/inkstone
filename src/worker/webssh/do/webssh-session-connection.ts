@@ -1,4 +1,4 @@
-/** 会话连接建立、出口探测与运行时配置方法。 */
+/** Session connection setup, egress detection, and runtime config methods. */
 import type { WebsshEgressTestPhase, WebsshEgressTestResult, WebsshEgressTestStep, WebsshRegionHint } from '@shared/webssh/types'
 import { decryptWebsshSecret } from '../../lib/crypto'
 import { isValidId } from '../../lib/id'

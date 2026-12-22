@@ -1,4 +1,4 @@
-/** Markdown AST 类型、枚举与遍历辅助。 */
+/** Markdown AST types, enums, and traversal helpers. */
 import { LRUCache } from './lru'
 /**
  * The shape the parser hands back, restated for this fork.

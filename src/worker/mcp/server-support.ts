@@ -1,4 +1,4 @@
-/** MCP 服务的选项类型、共享工具 Schema 与注册辅助。 */
+/** MCP server option types, shared tool schemas, and registration helpers. */
 import { McpServer, type ServerContext } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import type { McpServerToolInfo } from '@shared/types'

@@ -1,4 +1,4 @@
-/** Worker 设置抽屉的共享类型、格式辅助与弹窗外壳。 */
+/** Shared types, formatting helpers, and dialog shell for the Worker settings drawer. */
 import { type ReactNode } from 'react'
 import { Modal } from '../../../../components/overlay'
 import { type WorkerDeployment } from '../../api/workers'

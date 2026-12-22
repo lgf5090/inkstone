@@ -1,5 +1,5 @@
 import { LIMITS } from '@shared/constants'
-/** 笔记创建、合并、回收与恢复方法。 */
+/** Note create, merge, trash, and restore methods. */
 import { countText, deriveExcerpt, extractTags, normalizeLinkKey, parseFrontMatter, setFrontMatterValue, sortTagNames } from '@shared/markdown-utils'
 import { utf8ByteLength } from '@shared/text-utils'
 import { NOTE_COLUMNS_FULL, splitTags, type NoteRow } from '../db/rows'

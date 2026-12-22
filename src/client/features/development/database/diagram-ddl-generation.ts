@@ -1,4 +1,4 @@
-/** 数据库图 DDL 的表、索引语句生成与重建逻辑。 */
+/** Database diagram DDL generation and rebuild logic for tables and indexes. */
 import type { ParsedTable } from '@shared/development/database/types'
 import { quoteIdent } from '@shared/development/database/sql-utils'
 import {

@@ -1,4 +1,4 @@
-/** 外部云盘存储读取、S3 与 WebDAV 基础访问。 */
+/** External cloud drive storage reads and basic S3 and WebDAV access. */
 import { AwsClient } from 'aws4fetch'
 import { categoryFor, extensionOf, type CloudDriveEntry } from '@shared/clouddrive/model'
 import type { Env } from '../env'

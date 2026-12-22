@@ -1,4 +1,4 @@
-/** 待办卡片拖拽、排序与时间辅助。 */
+/** Todo card drag, sort, and time helpers. */
 import { useCallback, useMemo } from 'react'
 import { t } from '../../lib/i18n'
 import { api } from '../../lib/api'

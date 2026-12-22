@@ -1,4 +1,4 @@
-/** 外部云盘缓存、列表读取、直链与代理辅助。 */
+/** External cloud drive cache, listing, direct link, and proxy helpers. */
 import { AwsClient } from 'aws4fetch'
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'

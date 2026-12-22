@@ -1,4 +1,4 @@
-/** 通道请求、全局请求与窗口控制方法。 */
+/** Channel request, global request, and window control methods. */
 import { SSH_MSG_CHANNEL_FAILURE, SSH_MSG_CHANNEL_OPEN_FAILURE, SSH_MSG_GLOBAL_REQUEST, SSH_MSG_REQUEST_FAILURE, SSH_MSG_UNIMPLEMENTED } from './types'
 import { KEXInitBuilder } from './kex'
 import { SSHChannel } from './channel'

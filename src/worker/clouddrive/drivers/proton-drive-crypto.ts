@@ -1,4 +1,4 @@
-/** Proton Drive 加密、PGP 解析与 SRP 辅助。 */
+/** Proton Drive encryption, PGP parsing, and SRP helpers. */
 import { aeskw, cfb, gcm } from '@noble/ciphers/aes.js'
 
 import { inflateSync, unzlibSync } from 'fflate'

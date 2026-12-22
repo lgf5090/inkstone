@@ -1,4 +1,4 @@
-/** 图床资料库的共享类型、视图存储、标签与格式化辅助。 */
+/** Image bed library shared types, view storage, tags, and formatting helpers. */
 import type { ImgbedFile } from '@shared/imgbed/model'
 import type { MessageKey } from '@shared/locales/en-US'
 import { t } from '../../../lib/i18n'

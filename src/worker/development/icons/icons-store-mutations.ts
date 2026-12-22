@@ -1,4 +1,4 @@
-/** 图标库集合标签资产写入与统计方法。 */
+/** Icon library collection, tag, asset write, and statistics methods. */
 import type { IconCollection, IconLimits, IconSettings, IconTag } from '@shared/development/icons/types'
 import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
