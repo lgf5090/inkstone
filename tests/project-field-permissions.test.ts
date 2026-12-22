@@ -129,4 +129,37 @@ describe('field-level permissions', () => {
     expect((await req('alice', 'PATCH', `/cards/${card.id}`, { values: { [pid(2)]: '400' } })).status).toBe(200)
     expect((await bundle('alice', board.id)).cards.find((entry) => entry.id === card.id)!.values[pid(2)]).toBe('400')
   })
+
+  it('redacts hidden property values from card version snapshots', async () => {
+    const { card } = await setup()
+    expect((await req('alice', 'PATCH', `/cards/${card.id}`, { values: { [pid(2)]: '999' } })).status).toBe(200)
+    const listResponse = await req('bob', 'GET', `/cards/${card.id}/versions`)
+    expect(listResponse.status).toBe(200)
+    const versionId = ((await listResponse.json()) as { versions: { id: string }[] }).versions[0]!.id
+    for (const account of ['bob', 'carol']) {
+      const response = await req(account, 'GET', `/cards/${card.id}/versions/${versionId}`)
+      expect(response.status).toBe(200)
+      const version = ((await response.json()) as { version: { snapshot: { card: { values: Record<string, string> } } } }).version
+      expect(version.snapshot.card.values).toEqual({ [pid(1)]: 'visible' })
+    }
+    const admin = await req('alice', 'GET', `/cards/${card.id}/versions/${versionId}`)
+    const adminVersion = ((await admin.json()) as { version: { snapshot: { card: { values: Record<string, string> } } } }).version
+    expect(adminVersion.snapshot.card.values[pid(2)]).toBe('100')
+  })
+
+  it('restores only the fields the editor may write and keeps hidden values untouched', async () => {
+    const { board, card } = await setup()
+    expect((await req('alice', 'PATCH', `/cards/${card.id}`, { values: { [pid(2)]: '999' } })).status).toBe(200)
+    const versionList = await req('bob', 'GET', `/cards/${card.id}/versions`)
+    const versionId = ((await versionList.json()) as { versions: { id: string }[] }).versions[0]!.id
+    expect((await req('bob', 'PATCH', `/cards/${card.id}`, { values: { [pid(1)]: 'edited' } })).status).toBe(200)
+    const current = await bundle('bob', board.id)
+    const currentCard = current.cards.find((entry) => entry.id === card.id)!
+    const restored = await req('bob', 'POST', `/cards/${card.id}/versions/${versionId}/restore`, { expectedUpdateAt: currentCard.updateAt })
+    expect(restored.status, await restored.clone().text()).toBe(200)
+    const restoredCard = ((await restored.json()) as { card: ProjectCard }).card
+    expect(restoredCard.values).toEqual({ [pid(1)]: 'visible' })
+    const stored = sqlite.prepare('SELECT value FROM project_card_values WHERE card_id = ? AND property_id = ?').get(card.id, pid(2)) as { value: string }
+    expect(stored.value).toBe('999')
+  })
 })

@@ -3,19 +3,18 @@
  * that is not one of them must be refused before the row is touched. Reads are redacted in `bundle.ts`
  * by the same rule, so a hidden property cannot be edited by guessing its id either.
  */
-import type { ProjectRole } from '@shared/project/model'
+import type { ProjectProperty, ProjectRole } from '@shared/project/model'
 import { projectPropertyEditableBy } from '@shared/project/property-config'
 import { ApiError } from '../lib/errors'
 import { readBoardProperties } from './boards'
 
-export async function assertProjectValuesWritable(
-  db: D1Database,
-  boardId: string,
+/** The pure form of the write check, for callers that already hold the board's properties. */
+export function assertProjectValuesWritableFor(
+  properties: readonly ProjectProperty[],
   role: ProjectRole,
   values: Record<string, unknown> | undefined,
-): Promise<void> {
+): void {
   if (!values) return
-  const properties = await readBoardProperties(db, boardId)
   const byId = new Map(properties.map((property) => [property.id, property]))
   for (const propertyId of Object.keys(values)) {
     const property = byId.get(propertyId)
@@ -31,4 +30,14 @@ export async function assertProjectValuesWritable(
       }
     }
   }
+}
+
+export async function assertProjectValuesWritable(
+  db: D1Database,
+  boardId: string,
+  role: ProjectRole,
+  values: Record<string, unknown> | undefined,
+): Promise<void> {
+  if (!values) return
+  assertProjectValuesWritableFor(await readBoardProperties(db, boardId), role, values)
 }

@@ -1,6 +1,7 @@
-import type { ProjectBoard, ProjectCard, ProjectCardVersion, ProjectCardVersionDetail, ProjectCardVersionSnapshot, ProjectContent } from '@shared/project/model'
+import type { ProjectBoard, ProjectCard, ProjectCardVersion, ProjectCardVersionDetail, ProjectCardVersionSnapshot, ProjectContent, ProjectProperty, ProjectRole } from '@shared/project/model'
 import type { ProjectCardPatchInput } from '@shared/project/validation'
 import { ProjectCardVersionSnapshotSchema } from '@shared/project/validation'
+import { projectPropertyEditableBy } from '@shared/project/property-config'
 import { newProjectId, PROJECT_LIMITS } from '@shared/project/limits'
 import type { ProjectContentOrder } from '@shared/project/content-order'
 import { ApiError } from '../lib/errors'
@@ -8,8 +9,10 @@ import type { AppBindings } from '../env'
 import { getProjectCard, cardPatchStatements, assertProjectParent } from './cards'
 import { rowToContent, type ContentRow } from './bundle'
 import { readBoardProperties } from './boards'
-import { projectRelationTargets } from './relations'
+import { assertProjectRelationValues, projectRelationTargets } from './relations'
 import { applyCardValueEffects } from './enhance'
+import { projectPropertiesForRole } from './visibility'
+import { assertProjectValuesWritableFor } from './property-access'
 import { assertProjectBatchStatementLimit, projectIdChunks, projectPlaceholders } from './d1'
 
 const MAX_VERSION_BYTES = 1_500_000
@@ -91,6 +94,20 @@ export async function getProjectCardVersion(db: D1Database, cardId: string, vers
   return { ...toVersion(row), snapshot: parsed.data }
 }
 
+/** A stored snapshot carries every value at capture time; the reader only sees the fields their role may read. */
+export function redactProjectCardVersion(
+  version: ProjectCardVersionDetail,
+  properties: readonly ProjectProperty[],
+  role: ProjectRole,
+): ProjectCardVersionDetail {
+  const visible = new Set(projectPropertiesForRole(properties, role).map((property) => property.id))
+  const values: Record<string, string> = {}
+  for (const [propertyId, value] of Object.entries(version.snapshot.card.values)) {
+    if (visible.has(propertyId)) values[propertyId] = value
+  }
+  return { ...version, snapshot: { ...version.snapshot, card: { ...version.snapshot.card, values } } }
+}
+
 function restoredContentOrder(
   order: ProjectContentOrder,
   contents: readonly ProjectContent[],
@@ -119,12 +136,13 @@ export async function restoreProjectCardVersion(
   version: ProjectCardVersionDetail,
   userId: string,
   now: number,
+  role: ProjectRole,
 ): Promise<ProjectCard> {
   const snapshot = version.snapshot
   if (snapshot.contents.some((content) => content.cardId !== card.id || content.boardId !== card.boardId)) {
     throw ApiError.conflict('Card version snapshot is invalid')
   }
-  if (snapshot.card.parentId) await assertProjectParent(db, card, snapshot.card.parentId)
+  if (snapshot.card.parentId && snapshot.card.parentId !== card.parentId) await assertProjectParent(db, card, snapshot.card.parentId)
   const properties = await readBoardProperties(db, card.boardId)
   const relationTargets = projectRelationTargets(properties)
   const [{ results: commentRows }, { results: currentRows }] = await Promise.all([
@@ -132,9 +150,16 @@ export async function restoreProjectCardVersion(
     db.prepare('SELECT id FROM project_card_contents WHERE card_id = ?1 AND delete_at = 0').bind(card.id).all<{ id: string }>(),
   ])
   const snapshotIds = new Set(snapshot.contents.map((content) => content.id))
+  const writable = new Set(properties.filter((property) => projectPropertyEditableBy(property, role)).map((property) => property.id))
   const values: Record<string, string | null> = {}
-  for (const propertyId of Object.keys(card.values)) if (!(propertyId in snapshot.card.values)) values[propertyId] = null
-  Object.assign(values, snapshot.card.values)
+  for (const propertyId of Object.keys(card.values)) {
+    if (writable.has(propertyId) && !(propertyId in snapshot.card.values)) values[propertyId] = null
+  }
+  for (const [propertyId, value] of Object.entries(snapshot.card.values)) {
+    if (writable.has(propertyId)) values[propertyId] = value
+  }
+  assertProjectValuesWritableFor(properties, role, values)
+  await assertProjectRelationValues(db, properties, values, userId)
   const patch: ProjectCardPatchInput = {
     title: snapshot.card.title,
     icon: snapshot.card.icon,

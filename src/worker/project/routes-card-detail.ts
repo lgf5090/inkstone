@@ -6,7 +6,7 @@ import { ProjectBoardFromTemplateSchema, ProjectCardMoveSchema, ProjectCardPatch
 import { ApiError } from '../lib/errors'
 import { JSON_BODY_LIMITS } from '../lib/request'
 import { projectBody, projectUserId, requireBoard, requireCard, requireContent, requireView } from './auth'
-import { createProjectCardVersion, getProjectCardVersion, listProjectCardVersions, restoreProjectCardVersion } from './versions'
+import { createProjectCardVersion, getProjectCardVersion, listProjectCardVersions, redactProjectCardVersion, restoreProjectCardVersion } from './versions'
 import { rowToComment, rowToContent } from './bundle'
 import { getProjectCard, patchProjectCard, softDeleteProjectCard, undeleteProjectCard } from './cards'
 import { createProjectContent, getProjectContent, moveProjectContent, patchProjectContent, softDeleteProjectContent, undeleteProjectContent } from './contents'
@@ -189,10 +189,11 @@ projectRoutes.get('/cards/:id/versions', async (c) => {
 })
 
 projectRoutes.get('/cards/:id/versions/:versionId', async (c) => {
-  const { card } = await requireCard(c, c.req.param('id'), 'viewer')
+  const { card, role } = await requireCard(c, c.req.param('id'), 'viewer')
   const version = await getProjectCardVersion(c.env.DB, card.id, c.req.param('versionId'))
   if (!version) throw ApiError.notFound('Version not found')
-  return c.json({ version })
+  const properties = await readBoardProperties(c.env.DB, card.boardId)
+  return c.json({ version: redactProjectCardVersion(version, properties, role) })
 })
 
 projectRoutes.post('/cards/:id/versions/:versionId/restore', async (c) => {
@@ -203,7 +204,7 @@ projectRoutes.post('/cards/:id/versions/:versionId/restore', async (c) => {
   if (!version) throw ApiError.notFound('Version not found')
   await createProjectCardVersion(c.env.DB, card.id, userId, Date.now())
   const now = Math.max(Date.now(), card.updateAt + 1)
-  const restored = await restoreProjectCardVersion(c.env.DB, c.env, board, card, version, userId, now)
+  const restored = await restoreProjectCardVersion(c.env.DB, c.env, board, card, version, userId, now, role)
   await syncProjectCalendarLinksForCard(c.env.DB, card, restored, userId, now)
   const properties = await readBoardProperties(c.env.DB, card.boardId)
   return c.json({ card: projectCardForRole(restored, properties, role) })
