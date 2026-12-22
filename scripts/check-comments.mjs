@@ -45939,7 +45939,6 @@ const allowed = new Map([
     "// Not a ZIP: the reference's v1 export is a single JSON object with a blocks array.",
     "/** Whole-account import: every board.jsonl in the ZIP becomes a fresh board (ids remapped). */",
     "/**\n * The archive transport: a v3 ZIP out, a v3 ZIP or a v1 JSON in. The JSONL mapping itself lives in\n * the shared module so the browser converters and this server agree byte for byte; this file only\n * zips, unzips, and writes the imported rows. Import preserves the archive's ids (so a round trip is\n * field-equal) but the new board belongs to whoever imports it. Member rows are deliberately not\n * restored: an archive is data, not an invitation, and no local account may join a board because an\n * uploaded file said so.\n */",
-    "/** The two places a project file can live, passed in so the archive logic stays binding-free. */",
     "/** Whole-account export: one v3 ZIP carrying every readable board's JSONL side by side. */",
   ]],
   ["src/worker/project/auth.ts", [
@@ -45989,11 +45988,6 @@ const allowed = new Map([
   ]],
   ["src/worker/project/enhance.ts", [
     "/**\n * Board activity trail (X-7) and card dependencies (X-3). Activity rows are append-only facts about\n * who changed what; the dependency graph is a set of directed 'blocks' edges with cycle detection so\n * a board can never deadlock itself. Both reuse tables created with the core schema.\n */",
-    "/** Adding a 'blocks' edge that would close a cycle is refused, keeping the dependency graph acyclic. */",
-    "/** X-5: a card ↔ /todo task mapping, one task per card. */",
-    "/** X-5 card→todo: mirror the card's completion onto its linked task. */",
-    "/** X-5 todo→card: mirror a task's completion onto the linked card's checkbox/status property. */",
-    "/**\n * Every writer of card values owes the same follow-up work: the linked todo, the next occurrence of a\n * repeating card, and a notice to anyone newly assigned. Keeping it here stops the single-card and\n * batch routes from drifting apart.\n */",
   ]],
   ["src/worker/project/files.ts", [
     "/**\n * Project attachments (F-8/D-9): bytes live in R2 under a four-segment `project/<category>/<user>/<id>`\n * key, rows in project_attachments. The category segment keeps images/pdf/text apart for browsing and\n * cleanup. Uploads are editor-only; reads follow the board's viewer boundary so a private board's\n * files stay private.\n */",
@@ -56887,6 +56881,18 @@ const allowed = new Map([
     "/** The restore list: soft-deleted boards this account owns, which the live list deliberately hides. */",
     "/** Archived boards this account owns: hidden from the live list, kept whole for restore. */",
     "/** Soft-deleted cards on one board, for the same restore panel. */",
+  ]],
+  ["src/worker/project/archive-support.ts", [
+    "/** The two places a project file can live, passed in so the archive logic stays binding-free. */",
+  ]],
+  ["src/worker/project/card-effects.ts", [
+    "/** X-5 card→todo: mirror the card's completion onto its linked task. */",
+    "/**\n * Every writer of card values owes the same follow-up work: the linked todo, the next occurrence of a\n * repeating card, and a notice to anyone newly assigned. Keeping it here stops the single-card and\n * batch routes from drifting apart.\n */",
+    "/** X-5 todo→card: mirror a task's completion onto the linked card's checkbox/status property. */",
+  ]],
+  ["src/worker/project/card-links.ts", [
+    "/** Adding a 'blocks' edge that would close a cycle is refused, keeping the dependency graph acyclic. */",
+    "/** X-5: a card ↔ /todo task mapping, one task per card. */",
   ]],
 ])
 const found = new Map()
