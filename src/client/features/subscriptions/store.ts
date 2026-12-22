@@ -193,8 +193,13 @@ export const useSubscriptions = create<SubscriptionsState>()((set, get) => ({
     try {
       const bundle = await api.subscriptions.bundle()
       if (generation !== refreshGeneration) return
+      const previousDetail = get().detail
       applyBundle(set, bundle)
-      if (selectedId && get().selectedId === selectedId) await get().select(selectedId)
+      if (!selectedId || get().selectedId !== selectedId) return
+      const refreshed = bundle.items.find((item) => item.id === selectedId)
+      if (!refreshed) return
+      if (previousDetail?.item.id === selectedId && previousDetail.item.updatedAt === refreshed.updatedAt) return
+      await get().select(selectedId)
     } catch (error) {
       if (generation === refreshGeneration) report(error, 'subscriptions.error.load')
     }

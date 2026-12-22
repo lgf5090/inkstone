@@ -97,6 +97,24 @@ describe('subscription store request ordering', () => {
     expect(useSubscriptions.getState().items.map((entry) => entry.id)).toEqual(['new'])
   })
 
+  it('does not reload the selected detail when the refreshed row is unchanged', async () => {
+    useSubscriptions.setState({ items: [item('a')], selectedId: 'a', detail: detail('a') })
+    mocks.bundle.mockResolvedValueOnce(bundle([item('a')]))
+    await useSubscriptions.getState().refresh()
+    expect(mocks.detail).not.toHaveBeenCalled()
+    expect(useSubscriptions.getState().detail?.item.id).toBe('a')
+  })
+
+  it('reloads the selected detail when the refreshed row changed', async () => {
+    const changed = { ...item('a'), updatedAt: '2026-02-01T00:00:00.000Z' }
+    useSubscriptions.setState({ items: [item('a')], selectedId: 'a', detail: detail('a') })
+    mocks.bundle.mockResolvedValueOnce(bundle([changed]))
+    mocks.detail.mockResolvedValueOnce(detail('a'))
+    await useSubscriptions.getState().refresh()
+    expect(mocks.detail).toHaveBeenCalledTimes(1)
+    expect(mocks.detail).toHaveBeenCalledWith('a')
+  })
+
   it('keeps only the newest background dashboard refresh', async () => {
     const first = deferred<{ overview: SubscriptionOverview }>()
     const second = deferred<{ overview: SubscriptionOverview }>()
