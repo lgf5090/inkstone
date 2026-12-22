@@ -173,10 +173,48 @@ describe('scheduled send routes', () => {
     expect(page.nextCursor).toBeNull()
 
     const cancelled = await call('DELETE', `/accounts/${accountId}/scheduled/${job.id}`)
-    expect(cancelled.status).toBe(204)
+    expect(cancelled.status).toBe(200)
+    expect(await json(cancelled)).toMatchObject({
+      jobId: job.id,
+      status: 'cancelled',
+      attempts: 0,
+      lastError: null,
+      changed: true,
+    })
     expect(jobStatus(job.id)).toBe('cancelled')
-    expect((await call('DELETE', `/accounts/${accountId}/scheduled/${job.id}`)).status).toBe(404)
+    const replay = await call('DELETE', `/accounts/${accountId}/scheduled/${job.id}`)
+    expect(replay.status).toBe(200)
+    expect(await json(replay)).toMatchObject({ jobId: job.id, status: 'cancelled', changed: false })
+    const state = await call('GET', `/accounts/${accountId}/scheduled/${job.id}`)
+    expect(state.status).toBe(200)
+    expect(await json(state)).toMatchObject({ jobId: job.id, status: 'cancelled', lastError: null })
+    expect((await call('GET', `/accounts/${accountId}/scheduled/${newId()}`)).status).toBe(404)
     expect((await call('DELETE', `/accounts/${accountId}/scheduled/not-an-id`)).status).toBe(404)
+  })
+
+  it('reports the state of a job instead of treating a refused cancel as success', async () => {
+    const draftId = newId()
+    seedDraft(draftId)
+    const created = await call('POST', `/accounts/${accountId}/drafts/${draftId}/schedule`, {
+      sendAt: Date.now() + HOUR_MS,
+    })
+    const job = await json<EmailScheduledSend>(created)
+
+    sqlite.prepare(`UPDATE email_scheduled_sends SET status = 'running' WHERE id = ?`).run(job.id)
+    const running = await json<{ status: string; changed: boolean }>(
+      await call('DELETE', `/accounts/${accountId}/scheduled/${job.id}`),
+    )
+    expect(running).toMatchObject({ status: 'sending', changed: false })
+    expect(jobStatus(job.id)).toBe('running')
+
+    sqlite.prepare(`UPDATE email_scheduled_sends SET status = 'sent' WHERE id = ?`).run(job.id)
+    expect(await json(await call('GET', `/accounts/${accountId}/scheduled/${job.id}`))).toMatchObject({ status: 'sent' })
+
+    sqlite.prepare(`UPDATE email_scheduled_sends SET status = 'failed', last_error = 'delivery_unconfirmed' WHERE id = ?`).run(job.id)
+    expect(await json(await call('GET', `/accounts/${accountId}/scheduled/${job.id}`))).toMatchObject({ status: 'unknown' })
+
+    sqlite.prepare(`UPDATE email_scheduled_sends SET status = 'failed', last_error = 'bounced' WHERE id = ?`).run(job.id)
+    expect(await json(await call('GET', `/accounts/${accountId}/scheduled/${job.id}`))).toMatchObject({ status: 'failed' })
   })
 
   it('rejects a second job for the same draft and replays an operation', async () => {
@@ -231,7 +269,7 @@ describe('scheduled send routes', () => {
     const secondJob = await json<EmailScheduledSend>(await call('POST', `/accounts/${accountId}/drafts/${second}/schedule`, {
       sendAt: Date.now() + 2 * HOUR_MS,
     }))
-    expect((await call('DELETE', `/accounts/${accountId}/scheduled/${secondJob.id}`)).status).toBe(204)
+    expect((await call('DELETE', `/accounts/${accountId}/scheduled/${secondJob.id}`)).status).toBe(200)
 
     const active = await json<{ items: EmailScheduledSend[]; nextCursor: string | null }>(
       await call('GET', `/accounts/${accountId}/scheduled?status=active&limit=1`),
@@ -266,7 +304,7 @@ describe('scheduled send routes', () => {
     expect((await call('PATCH', `/accounts/${accountId}/scheduled/not-an-id`, { sendAt: nextAt })).status).toBe(404)
     expect((await call('PATCH', `/accounts/${accountId}/scheduled/${newId()}`, { sendAt: nextAt })).status).toBe(404)
 
-    expect((await call('DELETE', `/accounts/${accountId}/scheduled/${job.id}`)).status).toBe(204)
+    expect((await call('DELETE', `/accounts/${accountId}/scheduled/${job.id}`)).status).toBe(200)
     expect((await call('PATCH', `/accounts/${accountId}/scheduled/${job.id}`, { sendAt: nextAt })).status).toBe(404)
   })
 
@@ -276,7 +314,7 @@ describe('scheduled send routes', () => {
     const job = await json<EmailScheduledSend>(await call('POST', `/accounts/${accountId}/drafts/${draftId}/schedule`, {
       sendAt: Date.now() + HOUR_MS,
     }))
-    expect((await call('DELETE', `/accounts/${accountId}/scheduled/${job.id}`)).status).toBe(204)
+    expect((await call('DELETE', `/accounts/${accountId}/scheduled/${job.id}`)).status).toBe(200)
     sqlite.prepare('UPDATE email_scheduled_sends SET updated_at = ? WHERE id = ?').run(1_000, job.id)
 
     expect((await call('DELETE', `/accounts/${accountId}/scheduled`)).status).toBe(400)

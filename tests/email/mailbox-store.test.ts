@@ -98,6 +98,68 @@ describe('mailbox store', () => {
     expect(store.searchEmails({ query: '%' })).toEqual([])
   })
 
+  it('treats the search end bound as exclusive and the start bound as inclusive', () => {
+    store.createEmail('inbox', message('before', { date: 999 }))
+    store.createEmail('inbox', message('at-start', { date: 1000 }))
+    store.createEmail('inbox', message('at-end', { date: 2000 }))
+    store.createEmail('inbox', message('after', { date: 2001 }))
+    expect(store.searchEmails({ dateStart: 1000, dateEnd: 2000 }).map((row) => row.id)).toEqual(['at-start'])
+    expect(store.countSearchResults({ dateStart: 1000, dateEnd: 2000 })).toBe(1)
+  })
+
+  it('applies negative search constraints to the right columns', () => {
+    store.createEmail('inbox', message('a', {
+      sender: 'alice@example.com', subject: 'Invoice one', date: 1000,
+      read: false, starred: false, hasAttachment: true,
+    }))
+    store.createEmail('inbox', message('b', {
+      sender: 'bob@example.com', subject: 'Invoice two', date: 2000,
+      read: true, starred: true, hasAttachment: false,
+    }))
+    store.createEmail('archive', message('c', {
+      sender: 'carol@example.com', subject: 'Hello', date: 3000,
+      read: true, starred: false, hasAttachment: false,
+    }))
+
+    expect(store.searchEmails({ exclude: [{ field: 'from', value: 'bob' }] }).map((row) => row.id))
+      .toEqual(['c', 'a'])
+    expect(store.searchEmails({ exclude: [{ field: 'isRead', value: true }, { field: 'hasAttachment', value: false }] })
+      .map((row) => row.id)).toEqual(['c', 'b'])
+    expect(store.searchEmails({ exclude: [{ field: 'folder', value: 'archive' }, { field: 'isStarred', value: false }] })
+      .map((row) => row.id)).toEqual(['a'])
+    expect(store.searchEmails({ exclude: [{ field: 'folder', value: 'archive' }, { field: 'isStarred', value: true }] })
+      .map((row) => row.id)).toEqual(['b'])
+    expect(store.searchEmails({
+      dateStart: 1000,
+      exclude: [{ field: 'dateStart', value: new Date(2000).toISOString() }],
+    }).map((row) => row.id)).toEqual(['c', 'b'])
+    expect(store.searchEmails({
+      exclude: [{ field: 'dateEnd', value: new Date(2000).toISOString() }],
+    }).map((row) => row.id)).toEqual(['a'])
+    expect(store.searchEmails({
+      exclude: [{ field: 'tag', value: 'work' }, { field: 'subject', value: 'Invoice' }],
+    }).map((row) => row.id)).toEqual(['c'])
+    expect(store.countSearchResults({ exclude: [{ field: 'from', value: 'bob' }] })).toBe(2)
+  })
+
+  it('lists trash explicitly, reads deleted rows by id, and restores them to the source folder', () => {
+    store.createEmail('archive', message('m-trash', { threadId: 'thread-trash' }))
+    expect(store.trashEmail('m-trash')).toBe('archive')
+    expect(store.getEmails({ folder: 'trash' }).map((row) => row.id)).toEqual([])
+    expect(store.countEmails({ folder: 'trash' })).toBe(0)
+    expect(store.getEmails({ folder: 'trash', deletedOnly: true }).map((row) => row.id)).toEqual(['m-trash'])
+    expect(store.countEmails({ folder: 'trash', deletedOnly: true })).toBe(1)
+    expect(store.searchEmails({ folder: 'trash' })).toEqual([])
+    expect(store.getEmail('m-trash')).toBeNull()
+    expect(store.getEmail('m-trash', { includeDeleted: true })).toMatchObject({ id: 'm-trash', folder_id: 'trash' })
+    expect(store.getThreadEmails('thread-trash')).toEqual([])
+    expect(store.getThreadEmails('thread-trash', undefined, { includeDeleted: true }).map((row) => row.id))
+      .toEqual(['m-trash'])
+    expect(store.restoreEmail('m-trash')).toBe(true)
+    expect(store.getEmail('m-trash')).toMatchObject({ id: 'm-trash', folder_id: 'archive', deleted_at: null })
+    expect(store.getEmails({ folder: 'trash', deletedOnly: true })).toEqual([])
+  })
+
   it.each(['query', 'from', 'to', 'subject'] as const)(
     'truncates an over-long %s LIKE term instead of returning nothing',
     (field) => {
@@ -284,6 +346,29 @@ describe('mailbox store', () => {
     expect(store.claimOperation('op', 'other', 'm3').status).toBe('conflict')
   })
 
+  it('records delivery attempts, provider ids and error category metrics', () => {
+    store.createEmail('sent', message('m1'))
+    store.createEmail('sent', message('m2'))
+    store.claimOperation('op-obs', 'hash', 'm1')
+    store.updateDelivery('m1', 'pending', null)
+    store.updateDelivery('m1', 'failed', 'provider timeout')
+    store.updateDelivery('m1', 'sent', null, 'provider-1')
+    store.updateDelivery('m2', 'failed', 'HTTP 429 rate limit exceeded')
+
+    expect(store.deliveryEvents('m1')).toMatchObject([
+      { status: 'pending', errorCategory: null, providerMessageId: null, attempt: 1, operationId: 'op-obs' },
+      { status: 'failed', errorCategory: 'timeout', providerMessageId: null, attempt: 2, operationId: 'op-obs' },
+      { status: 'sent', errorCategory: null, providerMessageId: 'provider-1', attempt: 3, operationId: 'op-obs' },
+    ])
+    expect(store.deliveryEvents('m2')).toMatchObject([
+      { status: 'failed', errorCategory: 'rate_limited', attempt: 1, operationId: null },
+    ])
+    expect(store.deliveryMetrics()).toEqual({
+      statuses: { pending: 1, failed: 2, sent: 1 },
+      errorCategories: { timeout: 1, rate_limited: 1 },
+    })
+  })
+
   it('enforces the send rate limit', () => {
     for (let index = 0; index < 20; index++) {
       store.createEmail('sent', message(`s${index}`, { date: Date.now() }))
@@ -308,12 +393,12 @@ describe('mailbox store', () => {
     expect(store.batchUpdate(['m1', 'm2'], 'unstar')).toEqual({ updated: 2 })
     expect(store.getEmail('m2')?.starred).toBe(0)
 
-    expect(store.batchUpdate(['m1', 'm2'], 'move', 'archive')).toEqual({ updated: 2 })
+    expect(store.batchUpdate(['m1', 'm2'], 'move', 'archive')).toEqual({ updated: 2, undoToken: expect.any(String) })
     expect(store.getEmail('m1')?.folder_id).toBe('archive')
-    expect(store.batchUpdate(['m1', 'm2'], 'archive')).toEqual({ updated: 2 })
+    expect(store.batchUpdate(['m1', 'm2'], 'archive')).toEqual({ updated: 2, undoToken: expect.any(String) })
     expect(store.getEmail('m2')?.folder_id).toBe('archive')
 
-    expect(store.batchUpdate(['m1', 'm2'], 'trash')).toEqual({ updated: 2 })
+    expect(store.batchUpdate(['m1', 'm2'], 'trash')).toEqual({ updated: 2, undoToken: expect.any(String) })
     expect(store.getEmail('m1')).toBeNull()
     expect(store.listTrash().map((row) => row.id).sort()).toEqual(['m1', 'm2'])
     expect(store.batchUpdate(['m1', 'm2'], 'trash')).toEqual({ updated: 0 })
@@ -323,9 +408,51 @@ describe('mailbox store', () => {
     expect(store.getEmail('m2')).toMatchObject({ folder_id: 'archive', deleted_at: null, deleted_folder_id: null })
     expect(store.batchUpdate(['m1', 'm2'], 'restore')).toEqual({ updated: 0 })
 
-    expect(store.batchUpdate(['m1'], 'move', 'trash')).toEqual({ updated: 1 })
+    expect(store.batchUpdate(['m1'], 'move', 'trash')).toEqual({ updated: 1, undoToken: expect.any(String) })
     expect(store.getEmail('m1')).toBeNull()
     expect(store.getEmail('m2')?.folder_id).toBe('archive')
+  })
+
+  it('records mixed source folders and restores them atomically on undo', () => {
+    store.createEmail('inbox', message('m1'))
+    store.createEmail('archive', message('m2'))
+    store.createFolder('Work')
+    const work = store.getFolders().find((folder) => folder.name === 'Work')!.id
+    store.moveEmail('m2', work)
+
+    const archived = store.batchUpdate(['m1', 'm2'], 'archive')
+    expect(archived.updated).toBe(2)
+    expect(archived.undoToken).toBeTruthy()
+    expect(store.getEmail('m1')?.folder_id).toBe('archive')
+    expect(store.getEmail('m2')?.folder_id).toBe('archive')
+
+    expect(store.undoBatch([archived.undoToken!])).toEqual({ restored: 2 })
+    expect(store.getEmail('m1')?.folder_id).toBe('inbox')
+    expect(store.getEmail('m2')?.folder_id).toBe(work)
+    expect(store.undoBatch([archived.undoToken!])).toEqual({ restored: 0 })
+  })
+
+  it('restores trashed messages to the folder and deleted state they had before', () => {
+    store.createEmail('inbox', message('plain'))
+    store.createEmail('inbox', message('snoozed'))
+    const snoozedUntil = Date.now() + 60_000
+    store.snoozeEmail('snoozed', snoozedUntil)
+
+    const trashed = store.batchUpdate(['plain', 'snoozed'], 'trash')
+    expect(trashed.updated).toBe(2)
+    expect(store.listTrash()).toHaveLength(2)
+
+    expect(store.undoBatch([trashed.undoToken!])).toEqual({ restored: 2 })
+    expect(store.getEmail('plain')).toMatchObject({ folder_id: 'inbox', deleted_at: null, deleted_folder_id: null })
+    expect(store.getEmail('snoozed')).toMatchObject({ folder_id: 'inbox', snoozed_until: snoozedUntil })
+  })
+
+  it('ignores expired or unknown undo tokens and leaves the message untouched', () => {
+    store.createEmail('inbox', message('m1'))
+    const archived = store.batchUpdate(['m1'], 'archive')
+    sqlite.exec(`UPDATE email_undo_operations SET expires_at = 0 WHERE token = '${archived.undoToken!}'`)
+    expect(store.undoBatch([archived.undoToken!, 'missing'])).toEqual({ restored: 0 })
+    expect(store.getEmail('m1')?.folder_id).toBe('archive')
   })
 
   it.each(EMAIL_BATCH_ACTIONS)('chunks every %s query and update to at most 90 ids', (action) => {
@@ -336,7 +463,13 @@ describe('mailbox store', () => {
     }
     resetSqlCalls()
 
-    expect(store.batchUpdate(ids, action, action === 'move' ? 'archive' : undefined)).toEqual({ updated: 100 })
+    const result = store.batchUpdate(ids, action, action === 'move' ? 'archive' : undefined)
+    expect(result.updated).toBe(100)
+    if (action === 'move' || action === 'archive' || action === 'trash' || action === 'spam' || action === 'notspam') {
+      expect(result.undoToken).toBeTruthy()
+    } else {
+      expect(result).toEqual({ updated: 100 })
+    }
 
     const inQueries = sqlCalls.filter((call) => /\bIN\s*\(/.test(call.query))
     const selects = inQueries.filter((call) => /^\s*SELECT\b/i.test(call.query))
@@ -350,6 +483,57 @@ describe('mailbox store', () => {
     expect(selects.map((call) => call.bindings.length)).toEqual([90, 10])
     expect(updates.map((call) => call.bindings.filter((binding) => typeof binding === 'string' && /^m\d{3}$/.test(binding)).length))
       .toEqual([90, 10])
+  })
+
+  it('applies batch organize actions atomically and reports failed ids', () => {
+    const ids = messageIds()
+    for (const id of ids) store.createEmail('inbox', message(id))
+    store.createEmail('spam', message('spam-message'))
+    const tag = store.createTag('bulk', null)!
+    store = new MailboxStore(sql, {
+      transactionSync<T>(closure: () => T): T {
+        transactionDepth += 1
+        sqlite.exec('BEGIN')
+        try {
+          const result = closure()
+          sqlite.exec('COMMIT')
+          return result
+        } catch (error) {
+          sqlite.exec('ROLLBACK')
+          throw error
+        } finally {
+          transactionDepth -= 1
+        }
+      },
+    })
+
+    expect(store.batchOrganize(ids, 'tag', { tagId: tag.id })).toEqual({ updated: 100, failedIds: [] })
+    expect(store.batchOrganize([...ids, 'missing'], 'important')).toEqual({ updated: 100, failedIds: ['missing'] })
+    expect(store.batchOrganize(['missing', 'spam-message'], 'important')).toEqual({
+      updated: 1,
+      failedIds: ['missing'],
+    })
+    expect(store.getEmail('spam-message')?.important).toBe(1)
+    const until = Date.now() + 60 * 60 * 1000
+    expect(store.batchOrganize(['spam-message', 'missing', ids[0]!], 'snooze', { until })).toEqual({
+      updated: 1,
+      failedIds: ['spam-message', 'missing'],
+    })
+    expect(store.getEmail(ids[0]!)?.snoozed_until).toBe(until)
+    expect(store.getEmail('spam-message')?.snoozed_until).toBeNull()
+    expect(store.batchOrganize(ids, 'untag', { tagId: tag.id })).toEqual({ updated: 100, failedIds: [] })
+    expect(store.listMessageTags()).toEqual([])
+    expect(store.batchOrganize([ids[0]!], 'tag', { tagId: 'missing' })).toEqual({
+      updated: 0,
+      failedIds: [ids[0]],
+    })
+    expect(store.batchOrganize([ids[0]!], 'snooze', { until: Date.now() - 1 })).toEqual({
+      updated: 0,
+      failedIds: [ids[0]],
+    })
+    expect(store.batchOrganize([], 'important')).toEqual({ updated: 0, failedIds: [] })
+    const tooMany = Array.from({ length: 501 }, (_, index) => `bulk-${index}`)
+    expect(store.batchOrganize(tooMany, 'important')).toEqual({ updated: 0, failedIds: tooMany })
   })
 
   it('runs all batch chunks in one transaction and rolls them back together', () => {

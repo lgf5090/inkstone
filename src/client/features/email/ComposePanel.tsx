@@ -115,11 +115,13 @@ export function ComposePanel({
     saving,
     saveState,
     saveError,
+    saveRetryable,
     draftLoadState,
     draftReady,
     draftConflict,
     saveFailed,
     saveDraft,
+    noteDraftRevision,
     keepMyDraft,
     useServerDraft,
     clearAutoSaveTimer,
@@ -129,6 +131,8 @@ export function ComposePanel({
     fields,
     initialFields: { to: initial.to, cc: initial.cc, bcc: initial.bcc, subject: initial.subject, body: initial.body },
     baseInitialFields: baseInitial,
+    offlineDraft,
+    attachments,
     attachmentKey,
     sending,
     scheduling,
@@ -146,13 +150,14 @@ export function ComposePanel({
     toast,
   })
 
-  const { send, schedule, forgetPendingSend } = useEmailComposeSend({
+  const { send, schedule, forgetPendingSend, pendingNotice } = useEmailComposeSend({
     account,
     fields,
     attachments,
     draftReady,
     sending,
     scheduling,
+    pendingKey: composeKey,
     setSending,
     setScheduling,
     setUndoSeconds,
@@ -165,12 +170,15 @@ export function ComposePanel({
     toast,
   })
 
+  const attachmentsBusy = !draftReady || saving || sendLocked || Boolean(draftConflict)
   const { addFiles, insertImage, removeAttachment } = useEmailComposeAttachments({
     account,
     draft,
+    busy: attachmentsBusy,
     attachments,
     setAttachments,
     saveDraft,
+    noteDraftRevision,
     setError,
     setBody,
     view: viewRef,
@@ -389,7 +397,9 @@ export function ComposePanel({
       : saveState === 'offline'
         ? t('email.compose.offline_saved')
         : saveState === 'error'
-        ? t('email.compose.save_failed')
+        ? saveRetryable
+          ? t('email.compose.save_failed_retrying')
+          : t('email.compose.save_failed_click_retry')
         : ''
 
   return (
@@ -398,8 +408,9 @@ export function ComposePanel({
       aria-label={t(titleKey)}
       aria-busy={sendLocked}
       onDragOver={(event) => {
-        if (!hasDroppedFiles(event) || sendLocked) return
+        if (!hasDroppedFiles(event)) return
         event.preventDefault()
+        if (attachmentsBusy) return
         setDropActive(true)
       }}
       onDragLeave={(event) => {
@@ -410,7 +421,10 @@ export function ComposePanel({
         if (!hasDroppedFiles(event)) return
         event.preventDefault()
         setDropActive(false)
-        if (sendLocked) return
+        if (attachmentsBusy) {
+          toast(t('email.compose.attachments_busy'))
+          return
+        }
         void addFiles(event.dataTransfer?.files ?? null)
       }}
     >
@@ -450,8 +464,12 @@ export function ComposePanel({
           className="overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
           onPasteCapture={(event) => {
             const files = event.clipboardData?.files
-            if (!files?.length || sendLocked) return
+            if (!files?.length) return
             event.preventDefault()
+            if (attachmentsBusy) {
+              toast(t('email.compose.attachments_busy'))
+              return
+            }
             const list = [...files]
             for (const image of list.filter((file) => INLINE_IMAGE_TYPES.has(file.type))) {
               void insertImage(image)
@@ -483,7 +501,13 @@ export function ComposePanel({
                 </div>
                 <ToolButton
                   label={t('email.compose.insert_image')}
-                  onClick={() => imageInput.current?.click()}
+                  onClick={() => {
+                    if (attachmentsBusy) {
+                      toast(t('email.compose.attachments_busy'))
+                      return
+                    }
+                    imageInput.current?.click()
+                  }}
                 >
                   <ImageIcon size={14} />
                 </ToolButton>
@@ -534,7 +558,16 @@ export function ComposePanel({
               multiple
               className="hidden"
               aria-label={t('email.compose.add_attachment')}
-              onChange={(event) => { void addFiles(event.target.files); event.target.value = '' }}
+              disabled={attachmentsBusy}
+              onChange={(event) => {
+                const files = event.target.files
+                event.target.value = ''
+                if (attachmentsBusy) {
+                  if (files?.length) toast(t('email.compose.attachments_busy'))
+                  return
+                }
+                void addFiles(files)
+              }}
             />
             <input
               ref={imageInput}
@@ -542,16 +575,22 @@ export function ComposePanel({
               accept={INLINE_IMAGE_ACCEPT}
               className="hidden"
               aria-label={t('email.compose.insert_image')}
+              disabled={attachmentsBusy}
               onChange={(event) => {
                 const file = event.target.files?.[0]
                 event.target.value = ''
-                if (file) void insertImage(file)
+                if (file) {
+                  if (attachmentsBusy) toast(t('email.compose.attachments_busy'))
+                  else void insertImage(file)
+                }
               }}
             />
-            <Button size="sm" variant="secondary" icon={<Paperclip size={14} />} onClick={() => fileInput.current?.click()} disabled={!draftReady || sending || saving || scheduling}>
+            <Button size="sm" variant="secondary" icon={<Paperclip size={14} />} onClick={() => fileInput.current?.click()} disabled={attachmentsBusy} title={attachmentsBusy ? t('email.compose.attachments_busy') : undefined}>
               {t('email.compose.add_attachment')}
             </Button>
-            <span className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('email.compose.attachment_hint')}</span>
+            <span className={cn('text-[length:var(--text-11)]', attachmentsBusy ? 'text-[var(--warning)]' : 'text-[var(--text-quaternary)]')}>
+              {attachmentsBusy ? t('email.compose.attachments_busy') : t('email.compose.attachment_hint')}
+            </span>
           </div>
           {attachments.length > 0 && (
             <ul className="mt-2 space-y-1">
@@ -566,7 +605,7 @@ export function ComposePanel({
                     {attachment.filename}
                   </button>
                   <span className="shrink-0 text-[var(--text-quaternary)]">{formatBytes(attachment.size)}</span>
-                  <IconButton label={t('email.compose.remove_attachment')} size="xs" onClick={() => { void removeAttachment(attachment) }}>
+                  <IconButton label={t('email.compose.remove_attachment')} size="xs" disabled={attachmentsBusy} onClick={() => { void removeAttachment(attachment) }}>
                     <X size={12} />
                   </IconButton>
                 </li>
@@ -577,6 +616,37 @@ export function ComposePanel({
         {error && (
           <div role="alert" className="rounded-[var(--r-sm)] border border-[var(--danger)] bg-[var(--danger-soft)] px-3 py-2 text-[length:var(--text-12)] text-[var(--danger)]">
             {error}
+          </div>
+        )}
+        {pendingNotice && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-sm)] border border-[var(--warning)] bg-[var(--warning-soft)] px-3 py-2 text-[length:var(--text-12)] text-[var(--warning)]"
+          >
+            <span className="min-w-0 flex-1">
+              {pendingNotice.message}
+              <span className="ml-1 opacity-80">
+                {t('email.compose.pending_status', { status: pendingNotice.statusLabel })}
+              </span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1">
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={pendingNotice.busy}
+                onClick={pendingNotice.retryCancel}
+              >
+                {t('email.compose.retry_cancel')}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={pendingNotice.busy}
+                onClick={pendingNotice.checkStatus}
+              >
+                {t('email.compose.view_status')}
+              </Button>
+            </span>
           </div>
         )}
       </fieldset>

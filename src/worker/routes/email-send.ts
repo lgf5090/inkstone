@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono'
-import type { EmailSendInput, EmailSendResult } from '@shared/email/model'
+import type { EmailSendInput } from '@shared/email/model'
 import { EMAIL_BODY_MAX_BYTES, EMAIL_SUBJECT_MAX_CHARS } from '@shared/email/model'
 import { ApiError } from '../lib/errors'
 import { sha256Hex } from '../lib/encoding'
@@ -15,10 +15,9 @@ import {
   normalizeRecipients,
   outgoingMessageId,
   replyToHeader,
-  sendViaProvider,
   validateBody,
 } from '../email/outbound'
-import { alreadySent, headerList, sendDraftEmail, sendStoredEmail, sender } from '../email/send-service'
+import { alreadySent, deliverStoredMessage, headerList, sendDraftEmail, sendStoredEmail, sender } from '../email/send-service'
 import { rememberRecipientAddresses } from '../email/contacts'
 import { reserveEmailSendBudget } from '../email/send-budget'
 
@@ -122,29 +121,24 @@ async function sendDirect(c: Ctx, account: EmailAccountRow, input: EmailSendInpu
     size: new TextEncoder().encode(body.html).byteLength,
   })
   if (!created) throw new ApiError(500, 'internal', 'The sent message could not be stored')
-  try {
-    const sent = await sendViaProvider(c.env, c.get('userId'), {
-      to: to.length === 1 ? to[0]! : to,
-      cc: cc.length ? (cc.length === 1 ? cc[0]! : cc) : undefined,
-      bcc: bcc.length ? (bcc.length === 1 ? bcc[0]! : bcc) : undefined,
-      from: sender(account),
-      subject: input.subject,
-      html: body.html,
-      text: body.text,
-      headers,
-      idempotencyKey: input.operationId,
-    })
-    await mailbox.updateDelivery(messageId, 'sent', null, sent.messageId)
+  const result = await deliverStoredMessage(c.env, c.get('userId'), mailbox, messageId, {
+    to: to.length === 1 ? to[0]! : to,
+    cc: cc.length ? (cc.length === 1 ? cc[0]! : cc) : undefined,
+    bcc: bcc.length ? (bcc.length === 1 ? bcc[0]! : bcc) : undefined,
+    from: sender(account),
+    subject: input.subject,
+    html: body.html,
+    text: body.text,
+    headers,
+    idempotencyKey: input.operationId.trim(),
+  })
+  if (result.status === 'sent') {
     void rememberRecipientAddresses(c.env.DB, c.get('userId'), [...to, ...cc, ...bcc]).catch((error) => {
       console.warn('[inkstone] sent recipients could not be saved as contacts:', (error as Error).message)
     })
     if (mode === 'reply' && original) await mailbox.markThreadRead(threadId)
-    return c.json({ id: messageId, status: 'sent', messageId: sent.messageId } satisfies EmailSendResult, 202)
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'The email could not be sent'
-    await mailbox.updateDelivery(messageId, 'failed', message)
-    return c.json({ id: messageId, status: 'failed', error: message } satisfies EmailSendResult, 502)
   }
+  return c.json(result, result.status === 'failed' ? 502 : 202)
 }
 
 export const emailSendRoutes = new Hono<AppBindings>()
@@ -173,7 +167,7 @@ emailSendRoutes.post('/accounts/:id/drafts/:draftId/send', async (c) => {
   if (!isValidId(draftId)) throw ApiError.notFound('Draft not found')
   const input = await requestBody(c)
   const outcome = await sendDraftEmail(c.env, c.get('userId'), account, draftId, input)
-  const status = outcome.replayed ? 200 : outcome.result.status === 'sent' ? 202 : 502
+  const status = outcome.replayed ? 200 : outcome.result.status === 'failed' ? 502 : 202
   return c.json(outcome.result, status)
 })
 
@@ -185,6 +179,6 @@ emailSendRoutes.post('/accounts/:id/emails/:messageId/retry', async (c) => {
   const row = await mailbox.getEmail(messageId)
   if (!row) throw ApiError.notFound('Email not found')
   const result = await sendStoredEmail(c.env, c.get('userId'), account, row)
-  return c.json(result, result.status === 'sent' ? 202 : 502)
+  return c.json(result, result.status === 'failed' ? 502 : 202)
 })
 

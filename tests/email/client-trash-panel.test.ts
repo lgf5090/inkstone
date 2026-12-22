@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EmailSummary } from '@shared/email/model'
 import { renderElement, type RenderedElement } from '../../src/client/lib/test-render'
 import { ConfirmHost } from '../../src/client/components/overlay'
-import { t } from '../../src/client/lib/i18n'
+import { t, setLocaleAsync } from '../../src/client/lib/i18n'
 import { TrashPanel } from '../../src/client/features/email/TrashPanel'
+import { parseEmailAddress, emailFolderPath } from '../../src/client/features/email/email-address'
 import { useEmailStore } from '../../src/client/features/email/store'
 
 const original = useEmailStore.getState()
@@ -67,7 +68,7 @@ describe('the trash panel', () => {
     useEmailStore.setState({ loadTrash, emptyTrash })
     view = renderElement(
       createElement(Fragment, null,
-        createElement(TrashPanel, { open: true, accountId: 'a1', onClose: () => {} }),
+        createElement(TrashPanel, { open: true, accountId: 'a1', retentionDays: 30, onClose: () => {} }),
         createElement(ConfirmHost)),
     )
     await settle()
@@ -82,5 +83,32 @@ describe('the trash panel', () => {
     act(() => { confirmButton.click() })
     await settle()
     expect(emptyTrash).toHaveBeenCalledWith('a1')
+  })
+
+  it('parses trash deep links and preserves the return folder', () => {
+    const address = parseEmailAddress('/email/accounts/a1/folders/trash', 'from=archive')
+    expect(address).toMatchObject({
+      kind: 'mailbox',
+      accountId: 'a1',
+      folderId: 'trash',
+      returnFolderId: 'archive',
+    })
+    const direct = parseEmailAddress('/email/accounts/a1/folders/trash', '')
+    expect(direct).toMatchObject({ kind: 'mailbox', folderId: 'trash', returnFolderId: null })
+    expect(emailFolderPath('a1', 'trash')).toBe('/email/accounts/a1/folders/trash')
+  })
+
+  it('describes the retention period configured on the account', async () => {
+    await setLocaleAsync('en-US')
+    const loadTrash = vi.fn(async () => {})
+    useEmailStore.setState({ loadTrash })
+    view = renderElement(createElement(TrashPanel, {
+      open: true,
+      accountId: 'a1',
+      retentionDays: 7,
+      onClose: () => {},
+    }))
+    await settle()
+    expect(document.body.textContent).toContain('7 days')
   })
 })

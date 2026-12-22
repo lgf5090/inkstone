@@ -262,9 +262,10 @@ loadAccounts: async () => {
     await get().loadSearches(accountId, { silent: true })
   },
 
-  setReadFilter: (filter) => {
-    set({ readFilter: filter })
-  },
+  setReadFilter: (filter) => set((state) => ({
+    readFilter: filter,
+    ...(filter === state.readFilter ? {} : { selectedIds: new Set<string>(), selectionAnchorId: null }),
+  })),
 
   loadContacts: async (options) => {
     const silent = options?.silent === true

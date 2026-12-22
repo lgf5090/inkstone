@@ -1,6 +1,7 @@
 /** Folder management, mailbox listing and backup import methods. */
 import { newId } from '../lib/id'
 import { emailSnippet } from '@shared/email/format'
+import { sanitizeStoredRawHeaders } from '@shared/email/authentication'
 import { emailFolderDepthAllowed, emailFolderMoveAllowed, emailFolderNameTaken, type EmailFolderLike } from '@shared/email/folders'
 import { EMAIL_FILTER_MAX_RULES, isBlockableSenderAddress, parseEmailFilterInput } from '@shared/email/rules'
 import { isValidEmailTagPath, normalizeEmailTagPath } from '@shared/email/tags'
@@ -252,7 +253,7 @@ export abstract class MailboxStoreFolders extends MailboxStoreBase {
       email.emailReferences ?? null,
       email.threadId ?? null,
       email.messageId ?? null,
-      email.rawHeaders ?? null,
+      sanitizeStoredRawHeaders(email.rawHeaders),
       email.deliveryStatus ?? null,
       email.deliveryError ?? null,
       email.providerMessageId ?? null,

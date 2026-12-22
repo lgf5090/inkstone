@@ -99,6 +99,12 @@ function chip(address: string): HTMLButtonElement {
   return found
 }
 
+function chipTexts(): string[] {
+  return [...document.querySelectorAll<HTMLButtonElement>('button')]
+    .map((node) => node.textContent?.trim() ?? '')
+    .filter(Boolean)
+}
+
 function groupChip(name: string): HTMLButtonElement {
   const label = t('email.recipients.remove_group', { name })
   const found = [...document.querySelectorAll<HTMLButtonElement>('button')]
@@ -217,6 +223,36 @@ describe('the recipient field', () => {
     expect(value()).toBe('grace@example.com, alan@example.com')
     expect(document.querySelector('[role="alert"]')?.textContent)
       .toContain(t('email.recipients.invalid', { value: 'nope' }))
+    view.unmount()
+  })
+
+  it('keeps display names with commas, semicolons, quotes and non-ASCII text', () => {
+    const view = field()
+    change(input(), '"Doe, John" <john@example.com>')
+    press(input(), 'Enter')
+    expect(value()).toBe('john@example.com')
+    expect(chipTexts()).toContain('Doe, John')
+
+    change(input(), '"Semi; Colon" <semi@example.com>')
+    press(input(), 'Enter')
+    change(input(), '"He said \\"Hi\\"" <quote@example.com>')
+    press(input(), 'Enter')
+    change(input(), '张三 <zhang@example.com>')
+    press(input(), 'Enter')
+    expect(value()).toBe('john@example.com, semi@example.com, quote@example.com, zhang@example.com')
+    expect(chipTexts()).toEqual(expect.arrayContaining(['Doe, John', 'Semi; Colon', 'He said "Hi"', '张三']))
+    view.unmount()
+  })
+
+  it('pastes quoted display names without splitting them on inner separators', () => {
+    const view = field()
+    const event = new Event('paste', { bubbles: true })
+    Object.defineProperty(event, 'clipboardData', {
+      value: { getData: () => '"Doe, John" <john@example.com>; "Semi; Colon" <semi@example.com>' },
+    })
+    act(() => { input().dispatchEvent(event) })
+    expect(value()).toBe('john@example.com, semi@example.com')
+    expect(chipTexts()).toEqual(expect.arrayContaining(['Doe, John', 'Semi; Colon']))
     view.unmount()
   })
 })

@@ -1,7 +1,7 @@
 import { PenLine, Trash2 } from 'lucide-react'
 import type { EmailFolder, EmailSummary, EmailTag } from '@shared/email/model'
 import { EMAIL_PAGE_SIZE } from '@shared/email/model'
-import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Tooltip } from '../../components/overlay'
 import { Segmented } from '../../components/form'
@@ -15,6 +15,7 @@ import type { EmailFocusFilter, EmailLoadStatus, EmailReadFilter } from './store
 
 /** Where the reader had scrolled to, per folder/search page, across pane remounts. */
 const listScrollPositions = new Map<string, number>()
+const listFocusTargets = new Map<string, string>()
 const SKELETON_ROWS = 7
 
 function MessageListSkeleton({ compact }: { compact: boolean }) {
@@ -74,6 +75,7 @@ export function MessageList({
   onReload,
   onManageTrash,
   onCompose,
+  restoreFocusOnMount = false,
 }: {
   messages: EmailSummary[]
   total: number
@@ -111,6 +113,7 @@ export function MessageList({
   onReload: () => void
   onManageTrash: () => void
   onCompose: () => void
+  restoreFocusOnMount?: boolean
 }) {
   const pageCount = Math.max(1, Math.ceil(total / EMAIL_PAGE_SIZE))
   const title = searchMode ? t('email.search.title') : folderLabel(folderId, folders)
@@ -125,14 +128,35 @@ export function MessageList({
       : listEmptyText(folderId ?? 'inbox', false)
   const listRef = useRef<HTMLUListElement>(null)
   const lastFocusedIndex = useRef<number | null>(null)
+  const readFilterLabelId = useId()
+  const focusFilterLabelId = useId()
 
   const listKey = `${searchMode ? `search:${query}` : `folder:${folderId ?? ''}`}:${page}`
-  useEffect(() => {
+  const restoredKeyRef = useRef<string | null>(null)
+  const restoredFocusKeyRef = useRef<string | null>(null)
+  useLayoutEffect(() => {
     const list = listRef.current
-    if (!list) return
-    const saved = listScrollPositions.get(listKey)
-    if (saved) list.scrollTop = saved
-  }, [listKey])
+    if (!list || status !== 'ready' || messages.length === 0) return
+    if (restoredKeyRef.current === listKey) return
+    restoredKeyRef.current = listKey
+    list.scrollTop = listScrollPositions.get(listKey) ?? 0
+  }, [listKey, messages.length, status])
+
+  useEffect(() => {
+    if (!restoreFocusOnMount || status !== 'ready' || messages.length === 0) return
+    if (restoredFocusKeyRef.current === listKey) return
+    const targetId = listFocusTargets.get(listKey)
+    if (!targetId) return
+    const active = document.activeElement
+    if (active && active !== document.body && !active.closest('[data-email-list-region]')) return
+    const buttons = [...listRef.current?.querySelectorAll<HTMLButtonElement>('[data-email-open]') ?? []]
+    const index = buttons.findIndex((button) => button.dataset.emailId === targetId)
+    const target = index >= 0 ? buttons[index] : undefined
+    restoredFocusKeyRef.current = listKey
+    if (!target) return
+    lastFocusedIndex.current = index
+    target.focus({ preventScroll: true })
+  }, [listKey, messages, restoreFocusOnMount, status])
 
   useEffect(() => {
     const index = lastFocusedIndex.current
@@ -145,8 +169,11 @@ export function MessageList({
   const focusRow = (index: number): void => {
     const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>('[data-email-open]')
     if (!buttons?.length) return
-    const target = buttons[Math.max(0, Math.min(buttons.length - 1, index))]
-    lastFocusedIndex.current = Math.max(0, Math.min(buttons.length - 1, index))
+    const clamped = Math.max(0, Math.min(buttons.length - 1, index))
+    const target = buttons[clamped]
+    lastFocusedIndex.current = clamped
+    const targetId = target?.dataset.emailId
+    if (targetId) listFocusTargets.set(listKey, targetId)
     target?.focus()
     target?.scrollIntoView({ block: 'nearest' })
   }
@@ -196,7 +223,7 @@ export function MessageList({
         {refreshing && <Spinner size={12} />}
         <span
           aria-live={searchMode ? 'polite' : undefined}
-          className="hidden shrink-0 text-[length:var(--text-11)] tabular-nums text-[var(--text-tertiary)] sm:inline"
+          className="hidden shrink-0 text-[length:var(--text-12)] tabular-nums text-[var(--text-tertiary)] sm:inline"
         >
           {searchMode
             ? t(total === 1 ? 'email.search.results_one' : 'email.search.results_other', { count: total })
@@ -218,35 +245,45 @@ export function MessageList({
       {(!searchMode || showFocusFilter) && (
       <div className="flex h-auto min-h-9 shrink-0 flex-wrap items-center gap-x-1 gap-y-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 pb-1.5 no-scrollbar">
         {!searchMode && (
-          <Segmented
-            size="sm"
-            value={readFilter}
-            onChange={onReadFilterChange}
-            label={t('email.filter.read_state')}
-            options={[
-              { value: 'all', label: t('email.filter.all') },
-              { value: 'unread', label: t('email.filter.unread') },
-              { value: 'read', label: t('email.filter.read') },
-            ]}
-          />
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span id={readFilterLabelId} className="whitespace-nowrap text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+              {t('email.filter.read_state')}
+            </span>
+            <Segmented
+              size="sm"
+              value={readFilter}
+              onChange={onReadFilterChange}
+              aria-labelledby={readFilterLabelId}
+              options={[
+                { value: 'all', label: t('email.filter.all') },
+                { value: 'unread', label: t('email.filter.unread') },
+                { value: 'read', label: t('email.filter.read') },
+              ]}
+            />
+          </div>
         )}
         {showFocusFilter && (
-          <Segmented
-            size="sm"
-            value={focusFilter}
-            onChange={onFocusFilterChange}
-            label={t('email.focus.filter')}
-            options={[
-              { value: 'all', label: t('email.focus.all') },
-              { value: 'focused', label: t('email.focus.focused') },
-              { value: 'other', label: t('email.focus.other') },
-            ]}
-          />
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span id={focusFilterLabelId} className="whitespace-nowrap text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+              {t('email.focus.filter')}
+            </span>
+            <Segmented
+              size="sm"
+              value={focusFilter}
+              onChange={onFocusFilterChange}
+              aria-labelledby={focusFilterLabelId}
+              options={[
+                { value: 'all', label: t('email.focus.all') },
+                { value: 'focused', label: t('email.focus.focused') },
+                { value: 'other', label: t('email.focus.other') },
+              ]}
+            />
+          </div>
         )}
       </div>
       )}
       {filteredView && (
-        <p role="note" className="m-0 shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">
+        <p role="note" className="m-0 shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1 text-[length:var(--text-12)] text-[var(--text-secondary)]">
           {t('email.list.filter_ungrouped')}
         </p>
       )}
@@ -280,7 +317,7 @@ export function MessageList({
       ) : (
         <>
           {status === 'error' && error && (
-            <div role="alert" className="border-b border-[var(--border-subtle)] bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-11)] text-[var(--danger)]">
+            <div role="alert" className="border-b border-[var(--border-subtle)] bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-12)] text-[var(--danger)]">
               {error}
             </div>
           )}
@@ -293,7 +330,11 @@ export function MessageList({
             onFocusCapture={() => {
               const buttons = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[data-email-open]') ?? [])]
               const index = buttons.findIndex((button) => button === document.activeElement)
-              if (index >= 0) lastFocusedIndex.current = index
+              if (index >= 0) {
+                lastFocusedIndex.current = index
+                const focused = buttons[index]
+                if (focused?.dataset.emailId) listFocusTargets.set(listKey, focused.dataset.emailId)
+              }
             }}
             className="m-0 min-h-0 list-none overflow-y-auto p-0"
           >

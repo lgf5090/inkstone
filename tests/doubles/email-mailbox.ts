@@ -1,5 +1,5 @@
 import { MailboxStore } from '../../src/worker/email/mailbox-store'
-import type { EmailBatchAction } from '../../src/shared/email/model'
+import type { EmailBatchAction, EmailBatchOrganizeAction } from '../../src/shared/email/model'
 import type {
   EmailData,
   EmailRestoreData,
@@ -61,8 +61,13 @@ export function fakeEmailMailboxNamespace(store: MailboxStore): DurableObjectNam
     countEmails: (options = {}) => store.countEmails(options),
     getThreadedEmails: (options = {}) => store.getThreadedEmails(options),
     countThreadedEmails: (folder: string) => store.countThreadedEmails(folder),
-    getEmail: (id: string) => store.getEmail(id),
-    getThreadEmails: (threadId: string) => store.getThreadEmails(threadId),
+    findMatchingListIds: (options: Parameters<MailboxStore['findMatchingListIds']>[0], grouped: boolean, limit: number) =>
+      store.findMatchingListIds(options, grouped, limit),
+    findMatchingSearchIds: (options: Parameters<MailboxStore['findMatchingSearchIds']>[0], limit: number) =>
+      store.findMatchingSearchIds(options, limit),
+    getEmail: (id: string, options: { includeDeleted?: boolean } = {}) => store.getEmail(id, options),
+    getThreadEmails: (threadId: string, limit?: number, options: { includeDeleted?: boolean } = {}) =>
+      store.getThreadEmails(threadId, limit, options),
     hasThread: (threadId: string) => store.hasThread(threadId),
     hasSenderHistory: (address: string) => store.hasSenderHistory(address),
     updateEmail: (id: string, patch: { read?: boolean; starred?: boolean; important?: boolean; muted?: boolean; focused?: boolean }) => store.updateEmail(id, patch),
@@ -74,6 +79,9 @@ export function fakeEmailMailboxNamespace(store: MailboxStore): DurableObjectNam
     clearSnooze: (id: string) => store.clearSnooze(id),
     wakeSnoozed: (now?: number, limit?: number) => store.wakeSnoozed(now, limit),
     batchUpdate: (ids: string[], action: EmailBatchAction, folderId?: string) => store.batchUpdate(ids, action, folderId),
+    batchOrganize: (ids: string[], action: EmailBatchOrganizeAction, params: { tagId?: string; until?: number } = {}) =>
+      store.batchOrganize(ids, action, params),
+    undoBatch: (tokens: readonly string[]) => store.undoBatch(tokens),
     listTemplates: () => store.listTemplates(),
     countTemplates: () => store.countTemplates(),
     getTemplate: (id: string) => store.getTemplate(id),
@@ -114,6 +122,9 @@ export function fakeEmailMailboxNamespace(store: MailboxStore): DurableObjectNam
     releaseInbound: (messageKey: string) => store.releaseInbound(messageKey),
     claimOperation: (operationId: string, requestHash: string, messageId: string) =>
       store.claimOperation(operationId, requestHash, messageId),
+    deliveryOperationId: (messageId: string) => store.deliveryOperationId(messageId),
+    deliveryEvents: (messageId: string) => store.deliveryEvents(messageId),
+    deliveryMetrics: () => store.deliveryMetrics(),
     deleteAll: () => store.deleteAll(),
   }
   const id = {

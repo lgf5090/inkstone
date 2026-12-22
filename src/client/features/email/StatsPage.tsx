@@ -53,9 +53,9 @@ function KpiCard({ id, label, value, hint }: {
 }) {
   return (
     <div data-stats-kpi={id} className="flex min-w-0 flex-col gap-1 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
-      <dt className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{label}</dt>
+      <dt className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{label}</dt>
       <dd className="m-0 text-[length:var(--text-22)] leading-none font-semibold tabular text-[var(--text-primary)]">{value}</dd>
-      {hint && <dd className="m-0 text-[length:var(--text-10-5)] leading-snug text-[var(--text-quaternary)]">{hint}</dd>}
+      {hint && <dd className="m-0 text-[length:var(--text-12)] leading-snug text-[var(--text-tertiary)]">{hint}</dd>}
     </div>
   )
 }
@@ -64,7 +64,7 @@ function Card({ title, hint, children }: { title: string; hint?: string; childre
   return (
     <section className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 md:p-4">
       <h2 className="m-0 text-[length:var(--text-12)] font-semibold text-[var(--text-secondary)]">{title}</h2>
-      {hint && <p className="m-0 mt-1 text-[length:var(--text-10-5)] leading-snug text-[var(--text-quaternary)]">{hint}</p>}
+      {hint && <p className="m-0 mt-1 text-[length:var(--text-12)] leading-snug text-[var(--text-tertiary)]">{hint}</p>}
       <div className="mt-2">{children}</div>
     </section>
   )
@@ -81,7 +81,7 @@ function WeekFigure({ id, label, days, tone }: {
   return (
     <section data-stats-week={id} aria-label={label} className="min-w-0 rounded-[var(--r-md)] bg-[var(--bg-inset)] px-3 py-2">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{label}</span>
+        <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{label}</span>
         <span className="text-[length:var(--text-16)] font-semibold tabular text-[var(--text-primary)]">{formatNumber(total)}</span>
       </div>
       <div className="mt-1">
@@ -122,12 +122,12 @@ function StatsBody({ stats, folders }: { stats: EmailMailboxStats; folders: read
           <div data-stats-folders="">
             {slices.length > 0
               ? <Donut slices={slices} caption={t('email.stats.folders_caption')} totalLabel={t('email.stats.donut_total')} />
-              : <p className="m-0 text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('email.stats.folders_empty')}</p>}
+              : <p className="m-0 text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('email.stats.folders_empty')}</p>}
           </div>
         </Card>
         <Card title={t('email.stats.week')}>
           <div className="flex flex-col gap-2">
-            {range && <p className="m-0 text-[length:var(--text-10-5)] tabular text-[var(--text-quaternary)]">{range}</p>}
+            {range && <p className="m-0 text-[length:var(--text-12)] tabular text-[var(--text-tertiary)]">{range}</p>}
             <WeekFigure id="received" label={t('email.stats.week_received')} days={stats.receivedLast7Days} tone="var(--accent)" />
             <WeekFigure id="sent" label={t('email.folder.sent')} days={stats.sentLast7Days} tone="var(--success)" />
           </div>
@@ -175,7 +175,7 @@ export function StatsPage({ accountId, onBack }: { accountId: string; onBack?: (
             {t('email.stats.title')}
           </h1>
           {account && (
-            <p className="m-0 truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+            <p className="m-0 truncate text-[length:var(--text-12)] text-[var(--text-tertiary)]">
               {account.displayName ? `${account.displayName} · ${account.address}` : account.address}
             </p>
           )}
@@ -189,7 +189,7 @@ export function StatsPage({ accountId, onBack }: { accountId: string; onBack?: (
           {current && statsStatus === 'error' && (
             <div role="alert" className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
               <p className="m-0 text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{t('email.stats.error')}</p>
-              {statsError && <p className="mt-1 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{statsError}</p>}
+              {statsError && <p className="mt-1 text-[length:var(--text-12)] leading-relaxed text-[var(--text-tertiary)]">{statsError}</p>}
               <Button size="sm" className="mt-3" onClick={() => { void loadStats(accountId) }}>{t('common.retry')}</Button>
             </div>
           )}

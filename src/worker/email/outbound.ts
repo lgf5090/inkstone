@@ -1,6 +1,6 @@
 import type { EmailAccountSettings, EmailSendInput } from '@shared/email/model'
 import { EMAIL_ATTACHMENT_TOTAL_MAX_BYTES, EMAIL_BODY_MAX_BYTES, EMAIL_RECIPIENTS_MAX } from '@shared/email/model'
-import { stripEmailHtmlToText } from '@shared/email/format'
+import { formatEmailAddress, isValidEmailDisplayName, isValidEmailHeaderText, isValidEmailAddress, parseEmailAddressList, stripEmailHtmlToText } from '@shared/email/format'
 import { ApiError } from '../lib/errors'
 import { decryptEmailSecret } from '../lib/crypto'
 import type { Env } from '../env'
@@ -35,6 +35,19 @@ export interface SendBindingParams {
   idempotencyKey?: string
 }
 
+export type SendFailureDisposition = 'rejected' | 'unknown'
+
+export function sendFailureDisposition(error: unknown): SendFailureDisposition {
+  if (error instanceof ApiError) {
+    const details = error.details
+    if (details && typeof details === 'object') {
+      const disposition = (details as { sendDisposition?: unknown }).sendDisposition
+      if (disposition === 'rejected' || disposition === 'unknown') return disposition
+    }
+  }
+  return 'unknown'
+}
+
 export function normalizeRecipients(value: string | undefined, field: string): string[] {
   if (!value) return []
   const entries = value
@@ -55,12 +68,17 @@ export function normalizeRecipients(value: string | undefined, field: string): s
 export function validateFrom(accountAddress: string, from: string): { address: string; name: string | null } {
   const value = from.trim()
   if (!value) throw ApiError.badRequest('A sender address is required')
-  const match = /^(.*?)<([^<>]+)>$/.exec(value)
-  const address = (match ? match[2]! : value).trim().toLowerCase()
+  if (!isValidEmailHeaderText(value)) throw ApiError.badRequest('The sender contains invalid characters')
+  const parsed = parseEmailAddressList(value)
+  if (parsed.length !== 1) throw ApiError.badRequest('The sender must be the mailbox address')
+  const entry = parsed[0]!
+  const address = entry.address.trim().toLowerCase()
   if (address !== accountAddress.toLowerCase()) {
     throw ApiError.badRequest('The sender must be the mailbox address')
   }
-  const name = match?.[1]?.trim().replace(/^"|"$/g, '') || null
+  if (!isValidEmailAddress(address)) throw ApiError.badRequest('The sender address is not valid')
+  const name = entry.name.trim() || null
+  if (name && !isValidEmailDisplayName(name)) throw ApiError.badRequest('The sender name is not valid')
   return { address, name }
 }
 
@@ -101,6 +119,9 @@ export function outgoingMessageId(id: string, address: string): string {
 }
 
 export function validateBody(input: EmailSendInput): { html: string; text: string } {
+  if (typeof input.subject !== 'string' || !isValidEmailHeaderText(input.subject)) {
+    throw ApiError.badRequest('The subject contains invalid characters')
+  }
   const html = input.bodyHtml ?? ''
   const text = stripEmailHtmlToText(html)
   if (!html.trim() && !text.trim()) throw ApiError.badRequest('The message is empty')
@@ -158,7 +179,7 @@ export async function loadOutgoingAttachments(
 
 export async function sendViaBinding(env: Env, params: SendBindingParams): Promise<{ messageId: string }> {
   if (!env.EMAIL) {
-    throw new ApiError(503, 'email_send_unavailable', 'Outbound email is not configured')
+    throw new ApiError(503, 'email_send_unavailable', 'Outbound email is not configured', { sendDisposition: 'rejected' })
   }
   const message: Record<string, unknown> = {
     to: params.to,
@@ -171,12 +192,21 @@ export async function sendViaBinding(env: Env, params: SendBindingParams): Promi
   if (params.bcc) message.bcc = params.bcc
   if (params.attachments?.length) message.attachments = params.attachments
   if (params.headers && Object.keys(params.headers).length) message.headers = params.headers
-  const result = await env.EMAIL.send(message as never)
+  let result: { messageId: string }
+  try {
+    result = await env.EMAIL.send(message as never)
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    const reason = error instanceof Error ? error.message : 'The mail service refused the message'
+    throw new ApiError(502, 'email_send_failed', reason, { sendDisposition: 'rejected' })
+  }
   return { messageId: result.messageId }
 }
 
 function resendFrom(value: string | { email: string; name: string }): string {
-  return typeof value === 'string' ? value : `${value.name} <${value.email}>`
+  if (typeof value === 'string') return value.trim()
+  if (!isValidEmailDisplayName(value.name)) throw ApiError.badRequest('The sender name is not valid')
+  return formatEmailAddress(value.name, value.email)
 }
 
 async function sendViaResend(apiKey: string, from: string, params: SendBindingParams): Promise<{ messageId: string }> {
@@ -205,22 +235,35 @@ async function sendViaResend(apiKey: string, from: string, params: SendBindingPa
         }
       : {}),
   }
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    signal: AbortSignal.timeout(30_000),
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-      ...(params.idempotencyKey ? { 'Idempotency-Key': params.idempotencyKey } : {}),
-    },
-    body: JSON.stringify(body),
-  })
-  if (!response.ok) {
-    throw new ApiError(502, 'email_send_failed', `Resend refused the message (${response.status})`)
+  let response: Response
+  try {
+    response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      signal: AbortSignal.timeout(30_000),
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        ...(params.idempotencyKey ? { 'Idempotency-Key': params.idempotencyKey } : {}),
+      },
+      body: JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError(502, 'email_send_failed', 'The email provider did not confirm the request', { sendDisposition: 'unknown' })
   }
-  const result = await response.json() as { id?: unknown }
+  if (!response.ok) {
+    const rejected = response.status >= 400 && response.status < 500 && response.status !== 408
+    throw new ApiError(502, 'email_send_failed', `Resend refused the message (${response.status})`, {
+      sendDisposition: rejected ? 'rejected' : 'unknown',
+    })
+  }
+  let result: { id?: unknown }
+  try {
+    result = await response.json() as { id?: unknown }
+  } catch {
+    throw new ApiError(502, 'email_send_failed', 'Resend accepted the request but returned an unreadable response', { sendDisposition: 'unknown' })
+  }
   if (typeof result.id !== 'string' || !result.id) {
-    throw new ApiError(502, 'email_send_failed', 'Resend did not return a message id')
+    throw new ApiError(502, 'email_send_failed', 'Resend accepted the request but did not return a message id', { sendDisposition: 'unknown' })
   }
   return { messageId: result.id }
 }
@@ -231,7 +274,7 @@ export async function sendViaProvider(env: Env, userId: string, params: SendBind
     const apiKey = deployment.resendKeyCiphertext
       ? await decryptEmailSecret(env, userId, deployment.resendKeyCiphertext)
       : null
-    if (!apiKey) throw new ApiError(503, 'email_send_unavailable', 'Resend is selected but its API key is not configured')
+    if (!apiKey) throw new ApiError(503, 'email_send_unavailable', 'Resend is selected but its API key is not configured', { sendDisposition: 'rejected' })
     return sendViaResend(apiKey, resendFrom(params.from), params)
   }
   return sendViaBinding(env, params)

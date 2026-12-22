@@ -1,5 +1,5 @@
 
-import type { EmailBatchAction } from '@shared/email/model'
+import type { EmailBatchAction, EmailBatchOrganizeAction, EmailBatchOrganizeResult, EmailBatchResult, EmailMatchResult, EmailUndoResult } from '@shared/email/model'
 import { type EmailFolderLike } from '@shared/email/folders'
 import { type EmailFilterInput, type EmailFilterPatch } from '@shared/email/rules'
 import { type EmailSavedSearchInput, type EmailSavedSearchPatch } from '@shared/email/searches'
@@ -34,8 +34,10 @@ export abstract class MailboxStoreBase {
   abstract countEmails(options?: ListOptions): number;
   abstract getThreadedEmails(options?: ListOptions): Record<string, unknown>[];
   abstract countThreadedEmails(folder: string): number;
-  abstract getEmail(id: string): EmailRow | null;
-  abstract getThreadEmails(threadId: string, limit?: number): EmailRow[];
+  abstract findMatchingListIds(options: ListOptions, grouped: boolean, limit: number): EmailMatchResult;
+  abstract findMatchingSearchIds(options: SearchOptions, limit: number): EmailMatchResult;
+  abstract getEmail(id: string, options?: { includeDeleted?: boolean }): EmailRow | null;
+  abstract getThreadEmails(threadId: string, limit?: number, options?: { includeDeleted?: boolean }): EmailRow[];
   abstract hasThread(threadId: string): boolean;
   abstract hasSenderHistory(address: string): boolean;
   abstract updateEmail(id: string, patch: { read?: boolean; starred?: boolean; important?: boolean; muted?: boolean; focused?: boolean }): EmailRow | null;
@@ -55,7 +57,9 @@ export abstract class MailboxStoreBase {
   abstract purgeExpiredTrash(cutoff: number): string[];
   abstract deleteEmail(id: string): boolean;
   abstract moveEmail(id: string, folderId: string): boolean;
-  abstract batchUpdate(ids: string[], action: EmailBatchAction, folderId?: string): { updated: number };
+  abstract batchUpdate(ids: string[], action: EmailBatchAction, folderId?: string): EmailBatchResult;
+  abstract batchOrganize(ids: string[], action: EmailBatchOrganizeAction, params?: { tagId?: string; until?: number }): EmailBatchOrganizeResult;
+  abstract undoBatch(tokens: readonly string[]): EmailUndoResult;
   abstract listTags(): TagRow[];
   abstract listMessageTags(): MessageTagRestoreData[];
   abstract getTag(id: string): TagRow | null;
@@ -121,6 +125,7 @@ export abstract class MailboxStoreBase {
   abstract completeInbound(messageKey: string): void;
   abstract releaseInbound(messageKey: string): void;
   abstract claimOperation(operationId: string, requestHash: string, messageId: string): OperationClaim;
+  abstract deliveryOperationId(messageId: string): string | null;
   abstract mailboxStats(now?: number): MailboxStats;
   abstract dailyCounts(condition: string, start: number, end: number, now: number): { date: string; count: number }[];
   abstract deleteAll(): void;

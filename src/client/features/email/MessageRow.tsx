@@ -480,6 +480,7 @@ export function MessageRow({
       <button
         type="button"
         data-email-open=""
+        data-email-id={message.id}
         draggable={dragEnabled}
         onDragStart={startDrag}
         onClick={onOpen}

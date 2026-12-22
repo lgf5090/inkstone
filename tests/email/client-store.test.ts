@@ -349,6 +349,100 @@ describe('the mailbox store', () => {
     expect(useEmailStore.getState().messages.every((row) => row.read)).toBe(true)
   })
 
+  it('undoes batches through the server endpoint and refreshes the list', async () => {
+    useEmailStore.setState({
+      accountId: 'a1',
+      folderId: 'inbox',
+      listMode: 'folder',
+      page: 1,
+      listStatus: 'ready',
+    })
+    const undoTokens = ['token-1', 'token-2']
+    const undo = vi.spyOn(api.email, 'undoEmails').mockResolvedValue({ restored: 2 })
+    const listFolders = vi.spyOn(api.email, 'listFolders').mockResolvedValue([])
+    const listEmails = vi.spyOn(api.email, 'listEmails').mockResolvedValue({ emails: [], totalCount: 0 })
+    await expect(useEmailStore.getState().undoEmails('a1', undoTokens)).resolves.toBe(true)
+    expect(undo).toHaveBeenCalledWith('a1', { tokens: undoTokens })
+    expect(listFolders).toHaveBeenCalledWith('a1')
+    expect(listEmails).toHaveBeenCalled()
+  })
+
+  it('collects one server undo token per chunk for a cross-page move', async () => {
+    const ids = Array.from({ length: 101 }, (_, index) => `m${index}`)
+    useEmailStore.setState({
+      accountId: 'a1',
+      folderId: 'inbox',
+      listMode: 'folder',
+      page: 1,
+      listStatus: 'ready',
+      selectedIds: new Set(ids),
+      selectionAnchorId: ids[0]!,
+    })
+    const batch = vi.spyOn(api.email, 'batchEmails')
+      .mockResolvedValueOnce({ updated: 100, undoToken: 'token-chunk-1' })
+      .mockResolvedValueOnce({ updated: 1, undoToken: 'token-chunk-2' })
+    vi.spyOn(api.email, 'listFolders').mockResolvedValue([])
+    vi.spyOn(api.email, 'listEmails').mockResolvedValue({ emails: [], totalCount: 0 })
+
+    await expect(useEmailStore.getState().batchEmailsWithUndo('a1', 'archive', undefined, ids)).resolves.toEqual({
+      updated: 101,
+      undoTokens: ['token-chunk-1', 'token-chunk-2'],
+    })
+    expect(batch).toHaveBeenCalledTimes(2)
+    expect(batch.mock.calls[0]?.[1]).toEqual({ ids: ids.slice(0, 100), action: 'archive' })
+    expect(batch.mock.calls[1]?.[1]).toEqual({ ids: ids.slice(100), action: 'archive' })
+  })
+
+  it('resolves a cross-page selection with the active list filters', async () => {
+    const account: EmailAccount = {
+      id: 'a1',
+      address: 'owner@example.com',
+      displayName: 'Owner',
+      settings: { inbox: { threadView: true, readOnOpen: 'thread', undoSeconds: 9, trashRetentionDays: 30, shortcuts: true } },
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }
+    useEmailStore.setState({
+      accountId: 'a1',
+      accounts: [account],
+      listMode: 'folder',
+      folderId: 'inbox',
+      searchQuery: '',
+      readFilter: 'unread',
+      focusFilter: 'focused',
+      selectedIds: new Set(['m1']),
+      selectionAnchorId: 'm1',
+    })
+    const match = vi.spyOn(api.email, 'matchEmails').mockResolvedValue({ ids: ['m2', 'm3'], totalCount: 4, capped: true })
+    await expect(useEmailStore.getState().collectMatchingIds('a1', 500)).resolves.toEqual({ ids: ['m2', 'm3'], totalCount: 4, capped: true })
+    expect(match).toHaveBeenCalledWith('a1', {
+      scope: {
+        mode: 'folder',
+        folderId: 'inbox',
+        readFilter: 'unread',
+        focusFilter: 'focused',
+        threaded: true,
+      },
+      limit: 500,
+    })
+
+    useEmailStore.setState({ listMode: 'search', searchQuery: 'Invoice is:unread' })
+    await useEmailStore.getState().collectMatchingIds('a1', 100)
+    expect(match).toHaveBeenLastCalledWith('a1', {
+      scope: { mode: 'search', query: 'Invoice is:unread' },
+      limit: 100,
+    })
+  })
+
+  it('clears the batch selection when the visible filters change', () => {
+    useEmailStore.setState({ selectedIds: new Set(['m1']), selectionAnchorId: 'm1', readFilter: 'all', focusFilter: 'all' })
+    useEmailStore.getState().setReadFilter('unread')
+    expect(useEmailStore.getState().selectedIds.size).toBe(0)
+    useEmailStore.setState({ selectedIds: new Set(['m2']), selectionAnchorId: 'm2' })
+    useEmailStore.getState().setFocusFilter('focused')
+    expect(useEmailStore.getState().selectedIds.size).toBe(0)
+  })
+
   it('keeps the batch selection and reports a failed batch action', async () => {
     const rows = [message({ id: 'm1' })]
     useEmailStore.setState({
@@ -516,6 +610,44 @@ describe('the inbox preferences', () => {
     expect(batch).toHaveBeenCalledTimes(2)
     expect(batch.mock.calls[0]?.[1].ids).toHaveLength(100)
     expect(batch.mock.calls[1]?.[1].ids).toHaveLength(50)
+  })
+
+  it('batch organizes 100 messages in one request and keeps failed ids selected', async () => {
+    const ids = Array.from({ length: 100 }, (_, index) => `m${index}`)
+    const refresh = vi.fn().mockResolvedValue(undefined)
+    const loadTags = vi.fn().mockResolvedValue(undefined)
+    useEmailStore.setState({ refresh, loadTags, tags: [{ id: 't1', name: 'work', color: null, count: 0 }] })
+    const batch = vi.spyOn(api.email, 'batchOrganizeEmails').mockResolvedValue({
+      updated: 99,
+      failedIds: ['m99'],
+    })
+
+    const tagged = await useEmailStore.getState().tagEmails('a1', ids, 't1')
+    expect(tagged).toBe(false)
+    expect(batch).toHaveBeenCalledTimes(1)
+    expect(batch).toHaveBeenCalledWith('a1', { ids, action: 'tag', tagId: 't1' })
+    expect(loadTags).toHaveBeenCalledTimes(1)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(useEmailStore.getState().selectedIds).toEqual(new Set(['m99']))
+    expect(useEmailStore.getState().actionError).toBeTruthy()
+
+    batch.mockClear()
+    refresh.mockClear()
+    batch.mockResolvedValue({ updated: 100, failedIds: [] })
+    expect(await useEmailStore.getState().setEmailsImportant('a1', ids, true)).toBe(true)
+    expect(batch).toHaveBeenCalledTimes(1)
+    expect(batch).toHaveBeenCalledWith('a1', { ids, action: 'important' })
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(useEmailStore.getState().selectedIds.size).toBe(0)
+
+    batch.mockClear()
+    refresh.mockClear()
+    const until = '2026-12-23T10:00:00.000Z'
+    batch.mockResolvedValue({ updated: 100, failedIds: [] })
+    expect(await useEmailStore.getState().snoozeEmails('a1', ids, until)).toBe(true)
+    expect(batch).toHaveBeenCalledTimes(1)
+    expect(batch).toHaveBeenCalledWith('a1', { ids, action: 'snooze', until })
+    expect(refresh).toHaveBeenCalledTimes(1)
   })
 
   it('asks for an ungrouped list when the conversation view is off', async () => {    useEmailStore.setState({ accounts: [accountWith({ threadView: false })] })

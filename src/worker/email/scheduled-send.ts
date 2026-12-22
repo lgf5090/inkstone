@@ -1,4 +1,10 @@
-import type { EmailScheduledSend, EmailSendInput, EmailSendResult } from '@shared/email/model'
+import type {
+  EmailScheduledSend,
+  EmailScheduledSendState,
+  EmailScheduledSendStateResult,
+  EmailSendInput,
+  EmailSendResult,
+} from '@shared/email/model'
 import {
   EMAIL_SCHEDULE_LEASE_MS,
   EMAIL_SCHEDULE_MAX_ATTEMPTS,
@@ -55,6 +61,7 @@ export function toEmailScheduledSend(row: EmailScheduledSendRow): EmailScheduled
     id: row.id,
     accountId: row.account_id,
     draftId: row.draft_id,
+    operationId: row.operation_id,
     subject: snapshot?.subject ?? '',
     recipients: snapshot?.to ?? '',
     sendAt: new Date(row.send_at).toISOString(),
@@ -81,7 +88,14 @@ function validateSendAt(sendAt: number, now = Date.now()): void {
   }
 }
 
-function scheduledSnapshot(draft: EmailRow, attachmentIds: string[], operationId: string): EmailSendInput {
+type ScheduledSnapshot = EmailSendInput & { draftUpdatedAt?: number }
+
+export interface ScheduledDraftMutation {
+  cancelled: number
+  sending: boolean
+}
+
+function scheduledSnapshot(draft: EmailRow, attachmentIds: string[], operationId: string): ScheduledSnapshot {
   if (!draft) throw ApiError.notFound('Draft not found')
   return {
     to: draft.recipient,
@@ -94,19 +108,50 @@ function scheduledSnapshot(draft: EmailRow, attachmentIds: string[], operationId
     threadId: draft.thread_id ?? undefined,
     attachmentIds,
     operationId,
+    draftUpdatedAt: draft.updated_at,
   }
 }
 
-function parseScheduledSnapshot(value: string | null): EmailSendInput | null {
+function parseScheduledSnapshot(value: string | null): ScheduledSnapshot | null {
   if (!value) return null
   try {
     const parsed: unknown = JSON.parse(value)
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
     const row = parsed as Record<string, unknown>
     if (typeof row.to !== 'string' || typeof row.subject !== 'string' || typeof row.body !== 'string' || typeof row.operationId !== 'string') return null
-    return parsed as EmailSendInput
+    return parsed as ScheduledSnapshot
   } catch {
     return null
+  }
+}
+
+function scheduledSnapshotIsStale(snapshot: ScheduledSnapshot, row: EmailRow): boolean {
+  if (typeof snapshot.draftUpdatedAt === 'number' && row.updated_at !== snapshot.draftUpdatedAt) return true
+  if (row.subject !== snapshot.subject || row.recipient !== snapshot.to) return true
+  if (snapshot.bodyHtml !== undefined && row.body !== snapshot.bodyHtml) return true
+  return false
+}
+
+export async function invalidateScheduledSendsForDraft(
+  db: D1Database,
+  userId: string,
+  accountId: string,
+  draftId: string,
+): Promise<ScheduledDraftMutation> {
+  const now = Date.now()
+  const cancelled = await db.prepare(
+    `UPDATE email_scheduled_sends
+        SET status = 'cancelled', claimed_at = NULL, last_error = 'draft_changed', updated_at = ?1
+      WHERE user_id = ?2 AND account_id = ?3 AND draft_id = ?4 AND status = 'queued'`,
+  ).bind(now, userId, accountId, draftId).run()
+  const running = await db.prepare(
+    `SELECT id FROM email_scheduled_sends
+      WHERE user_id = ?1 AND account_id = ?2 AND draft_id = ?3 AND status = 'running'
+      LIMIT 1`,
+  ).bind(userId, accountId, draftId).first<{ id: string }>()
+  return {
+    cancelled: Number(cancelled.meta.changes ?? 0),
+    sending: Boolean(running),
   }
 }
 
@@ -120,7 +165,6 @@ export async function scheduleDraftSend(
 ): Promise<EmailScheduledSend> {
   if (!isValidId(draftId)) throw ApiError.notFound('Draft not found')
   const now = Date.now()
-  validateSendAt(sendAt, now)
   const requestedOperation = (operationId ?? '').trim()
   if (requestedOperation.length > EMAIL_SCHEDULE_OPERATION_MAX_CHARS) {
     throw ApiError.badRequest('The operation id is too long')
@@ -141,6 +185,7 @@ export async function scheduleDraftSend(
     }
     throw ApiError.conflict('operationId was already used with different arguments')
   }
+  validateSendAt(sendAt, now)
   const draft = await emailMailbox(env, account.id).getEmail(draftId)
   if (!draft || draft.folder_id !== 'draft') throw ApiError.notFound('Draft not found')
   const pending = await env.DB.prepare(
@@ -169,12 +214,55 @@ export async function scheduleDraftSend(
   return toEmailScheduledSend(created)
 }
 
-export async function cancelScheduledSend(
+export function scheduledSendState(row: EmailScheduledSendRow): EmailScheduledSendState {
+  if (row.status === 'queued' || row.status === 'running') return 'sending'
+  if (row.status === 'cancelled') return 'cancelled'
+  if (row.status === 'sent') return 'sent'
+  if (row.status === 'failed') return row.last_error === 'delivery_unconfirmed' ? 'unknown' : 'failed'
+  return 'unknown'
+}
+
+function scheduledStateResult(row: EmailScheduledSendRow, changed?: boolean): EmailScheduledSendStateResult {
+  return {
+    jobId: row.id,
+    status: scheduledSendState(row),
+    attempts: row.attempts,
+    lastError: row.last_error,
+    operationId: row.operation_id,
+    ...(changed === undefined ? {} : { changed }),
+  }
+}
+
+async function findScheduledSend(
+  db: D1Database,
+  userId: string,
+  jobId: string,
+  accountId?: string,
+): Promise<EmailScheduledSendRow | null> {
+  if (accountId) {
+    return db.prepare(
+      `SELECT * FROM email_scheduled_sends WHERE user_id = ?1 AND id = ?2 AND account_id = ?3`,
+    ).bind(userId, jobId, accountId).first<EmailScheduledSendRow>()
+  }
+  return getScheduledSend(db, userId, jobId)
+}
+
+export async function getScheduledSendState(
   env: Env,
   userId: string,
   jobId: string,
   accountId?: string,
-): Promise<boolean> {
+): Promise<EmailScheduledSendStateResult | null> {
+  const row = await findScheduledSend(env.DB, userId, jobId, accountId)
+  return row ? scheduledStateResult(row) : null
+}
+
+export async function cancelScheduledSendState(
+  env: Env,
+  userId: string,
+  jobId: string,
+  accountId?: string,
+): Promise<EmailScheduledSendStateResult | null> {
   const now = Date.now()
   const result = accountId
     ? await env.DB.prepare(
@@ -185,7 +273,19 @@ export async function cancelScheduledSend(
       `UPDATE email_scheduled_sends SET status = 'cancelled', claimed_at = NULL, updated_at = ?1
         WHERE user_id = ?2 AND id = ?3 AND status = 'queued'`,
     ).bind(now, userId, jobId).run()
-  return Boolean(result.meta.changes)
+  const row = await findScheduledSend(env.DB, userId, jobId, accountId)
+  if (!row) return null
+  return scheduledStateResult(row, Boolean(result.meta.changes))
+}
+
+export async function cancelScheduledSend(
+  env: Env,
+  userId: string,
+  jobId: string,
+  accountId?: string,
+): Promise<boolean> {
+  const result = await cancelScheduledSendState(env, userId, jobId, accountId)
+  return Boolean(result?.changed && result.status === 'cancelled')
 }
 
 export async function rescheduleScheduledSend(
@@ -411,6 +511,11 @@ export async function runScheduledSends(
           result.sent++
           continue
         }
+        if (stored.status === 'unknown') {
+          await failScheduledSend(env, job, 'delivery_unconfirmed', now)
+          result.failed++
+          continue
+        }
         const message = stored.error ?? 'email_send_failed'
         const outcome = await retryScheduledSend(env, job, message, now, isRateLimited(message))
         if (outcome === 'retried') result.retried++
@@ -429,6 +534,11 @@ export async function runScheduledSends(
       }
       const snapshot = parseScheduledSnapshot(job.snapshot_json)
       if (job.snapshot_json && !snapshot) throw new Error('The scheduled send snapshot is invalid')
+      if (snapshot && scheduledSnapshotIsStale(snapshot, row)) {
+        await failScheduledSend(env, job, 'draft_changed', now)
+        result.failed++
+        continue
+      }
       const input: EmailSendInput = snapshot ?? {
         to: row.recipient,
         cc: row.cc ?? undefined,
@@ -449,6 +559,11 @@ export async function runScheduledSends(
       if (send.result.status === 'sent') {
         await completeScheduledSend(env, job, now)
         result.sent++
+        continue
+      }
+      if (send.result.status === 'unknown') {
+        await failScheduledSend(env, job, 'delivery_unconfirmed', now)
+        result.failed++
         continue
       }
       const message = send.result.error ?? 'email_send_failed'

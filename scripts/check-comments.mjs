@@ -8350,7 +8350,6 @@ const allowed = new Map([
     "/**\n   * Leaving through the close button keeps the draft: the reader typed it, so the default action must\n   * not destroy it. Discarding is the explicit, confirmed action on the footer.\n   */",
   ]],
   ["src/client/features/email/EmailFrame.tsx", [
-    "/** Send a remote image through this deployment so the sender never learns the reader's address. */",
     "/** A long quoted tail is folded behind `<details>`, which needs no script inside the sandbox. */",
   ]],
   ["src/client/features/email/MailboxListToolbar.tsx", [
@@ -8358,9 +8357,6 @@ const allowed = new Map([
   ]],
   ["src/client/features/email/MailboxOverlays.tsx", [
     "/** The reading-and-managing pages open in one panel shape: same width, same capped height. */",
-  ]],
-  ["src/client/features/email/MailboxPage.tsx", [
-    "/** The ceiling a cross-page selection may reach, so one \"select all\" cannot fan out unbounded. */",
   ]],
   ["src/client/features/email/MessageBatchBar.tsx", [
     "/** The folder the list shows, so the bar offers restore in the trash and hides moves that cannot apply. */",
@@ -8376,20 +8372,12 @@ const allowed = new Map([
   ["src/client/features/email/email-shortcuts.ts", [
     "/** False when the account's settings switch the mailbox shortcuts off. */",
   ]],
-  ["src/client/features/email/email-store-actions-messages.ts", [
-    "// The route refuses more than EMAIL_BATCH_MAX_MESSAGES ids, so a cross-page selection travels",
-    "// as several requests; a failure part-way leaves the chunks already applied in place.",
-  ]],
-  ["src/client/features/email/email-store-sequences.ts", [
-    "/** Shared request sequence counters and abort controllers for the email store. */",
-  ]],
-  ["src/client/features/email/email-store-support.ts", [
+    ["src/client/features/email/email-store-support.ts", [
     "/** Shared types, initial state, request serialization, polling, and mutation helpers for the email store. */",
   ]],
   ["src/client/features/email/useEmailComposeSave.ts", [
     "/** The draft write this save is typed on; a mismatch means another device saved after it. */",
     "/** True while the conflict dialog is up: auto-save stays still until the reader chooses. */",
-    "/** Keep the text in front of the reader, accepting the other device's newer timestamp as the base. */",
     "/** Take the other device's copy into this form and drop what was typed here. */",
     "/**\n   * The copy that survives this component: whichever way the editor goes away, the text the reader\n   * typed is written to this device before the DOM node is gone. A server save runs too, but it can\n   * lose the race against navigation, so the local copy is the guarantee.\n   */",
     "// The reader can type while the draft is in flight. Only untouched fields may be replaced by",
@@ -8398,13 +8386,6 @@ const allowed = new Map([
     "// the action silently do nothing while the server still sends the message.",
   ]],
   ["src/client/features/email/useEmailComposeSend.ts", [
-    "// The send itself was handed to the server as a queued job; undo is its cancel, not a timer in",
-    "// this tab. A job the sweep already claimed answers 404, which means the mail is on its way and",
-    "// there is nothing left to take back. Any other failure is said out loud: the reader pressed",
-    "// undo believing it would work, and a silent no-op would let the mail go out unannounced.",
-    "// Cancel the queued job first: if the sweep already claimed it, this answers 404 and the server",
-    "// sends the one copy that exists. Only a successful cancel means this tab must send it now, so",
-    "// the two paths can never both deliver.",
     "// Once the editor is gone the server's queued job is the delivery. Starting a tab-local send here",
     "// would race that job, and the undo toast must remain free to cancel it until its window ends.",
     "// The queued job must start from the fields shown now, even when this draft already existed and the",
@@ -8417,9 +8398,6 @@ const allowed = new Map([
   ]],
   ["src/client/features/email/useEmailMoveActions.ts", [
     "/** How long the archive/trash/move toast keeps the inverse action available. */",
-    "/**\n * Moves messages and offers to take the move back. Undo is another batch call with the inverse\n * action, so \"restored\" means exactly what the server says it means.\n */",
-    "/** Where each message sits right now, so an undo can put it back rather than guess a folder. */",
-    "// The server recorded the folder each message left, so restore is its decision, not ours.",
   ]],
   ["src/client/features/email/useEmailNavigation.ts", [
     "/** Folder and search URLs for the mailbox page; every handler ends in a client-side navigation. */",
@@ -34833,10 +34811,7 @@ const allowed = new Map([
     "/**\n * The address a `From` display name claims while the message came from another one.\n *\n * A name such as `\"Billing <billing@paypa1.com>\" <notice@paypal.com>` is the cheapest spoof there\n * is; the reader marks it instead of hiding the message.\n */",
     "/** Why a message header deserves care in the reader, or null when nothing stands out. */",
   ]],
-  ["src/shared/email/email-backup-model.ts", [
-    "/** v1 is normalized to the v2 shape; this names everything the old file could not carry. */",
-  ]],
-  ["src/shared/email/model.ts", [
+    ["src/shared/email/model.ts", [
     "/** The row's write time, the token a draft save compares before it overwrites another device. */",
     "/**\n   * The `updatedAt` this save was written against.\n   *\n   * Present, the save refuses to overwrite a draft another device wrote since; absent, it is the\n   * unconditional write the agent and import paths have always made.\n   */",
     "/** Senders whose remote images load without asking again. */",
@@ -44631,7 +44606,6 @@ const allowed = new Map([
   ]],
   ["src/worker/email/email-backup-types.ts", [
     "/** Narrow the export to one folder, so a large mailbox leaves in restorable volumes. */",
-    "/** Narrow the export to one calendar year (UTC) for the same reason. */",
     "/** Shared type definitions for email backup and restore. */",
   ]],
   ["src/worker/email/inbound.ts", [
@@ -47466,15 +47440,11 @@ const allowed = new Map([
   ]],
   ["src/worker/routes/email-route-content.ts", [
     "/** Email draft, attachment, image, and file route registration. */",
-    "// The reader's other tab (or another device) wrote this draft after the copy this save was",
-    "// typed on. Answer with that copy so the surface can ask which text survives.",
   ]],
   ["src/worker/routes/email-route-mailbox.ts", [
     "/** Email folder, tag, list, and message operation route registration. */",
   ]],
   ["src/worker/routes/email-support.ts", [
-    "/** The remote hosts mail content may reach: neither the LAN nor a bare name may be dialled. */",
-    "/** A remote https URL the worker may fetch for mail content, or null. */",
     "/** Read a response body, refusing to buffer more than `cap` bytes. */",
     "/** A name that is safe inside a ZIP entry and unique among its siblings. */",
     "/** Email route types, remote fetch validation, response mapping, and EML helpers. */",

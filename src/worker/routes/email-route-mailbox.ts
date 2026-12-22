@@ -1,16 +1,20 @@
 /** Email folder, tag, list, and message operation route registration. */
 import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
-import { EMAIL_BATCH_MAX_MESSAGES, EmailBatchResult, EmailListResponse, EmailMailboxStats, EmailSnoozeResult } from '@shared/email/model'
+import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_BATCH_ORGANIZE_MAX_MESSAGES, EMAIL_MATCH_MAX_MESSAGES, EmailBatchOrganizeResult, EmailBatchResult, EmailListResponse, EmailMailboxStats, EmailMatchResult, EmailSnoozeResult, EmailUndoResult } from '@shared/email/model'
 import { emailFolderDepthAllowed, emailFolderNameTaken, emailFolderSubtreeHeight, emailFolderWouldCycle } from '@shared/email/folders'
 import { emailUnsubscribeAction } from '@shared/email/unsubscribe'
+import { parseEmailSearchExclusions } from '@shared/email/search'
+import { accountTimeZone } from '../db/schema-todo'
 import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
 import { JSON_BODY_LIMITS, readJson } from '../lib/request'
 import { deleteEmailAttachmentsForMessages, loadEmailAttachments, sumEmailAttachmentBytes } from '../email/attachments'
 import { FolderPatch, TagPatch, TagRow } from '../email/mailbox-store'
 import { emailMailbox } from '../email/mailbox-stub'
-import { UNSUBSCRIBE_MAX_RESPONSE_BYTES, UNSUBSCRIBE_TIMEOUT_MS, booleanQuery, dateQuery, folderNotFound, folderRefs, followUpAt, matchFolder, messageAttachments, messageIdParam, messageNotFound, pageParams, parseHeaders, publicRemoteHttpsUrl, rawMimeResponse, readBatchAction, readCapped, readColor, readFolderName, readSortOrder, readTagPath, removeRawMimes, requireAccount, resolveFolder, snoozeUntil, tagIdParam, tagNotFound, tagQuery, toFolder, toMessage, toSummary, toTag, SummaryRow } from './email-support'
+import { folderMatchOptions, readEmailMatchScope, searchMatchOptions } from '../email/match-options'
+import { UNSUBSCRIBE_MAX_RESPONSE_BYTES, UNSUBSCRIBE_TIMEOUT_MS, booleanQuery, dateQuery, folderNotFound, folderRefs, followUpAt, matchFolder, messageAttachments, messageIdParam, messageNotFound, pageParams, parseHeaders, rawMimeResponse, readBatchAction, readBatchOrganizeAction, readCapped, readColor, readFolderName, readSortOrder, readTagPath, removeRawMimes, requireAccount, resolveFolder, snoozeUntil, tagIdParam, tagNotFound, tagQuery, toFolder, toMessage, toSummary, toTag, SummaryRow } from './email-support'
+import { resolvePublicRemoteUrl } from '../email/public-url'
 
 /** Email folder, tag, list, and message operation route registration. */
 export function registerEmailMailboxRoutes(emailRoutes: Hono<AppBindings>): void {
@@ -186,9 +190,13 @@ emailRoutes.delete('/accounts/:id/emails/:messageId/tags/:tagId', async (c) => {
 
 emailRoutes.get('/accounts/:id/stats', async (c) => {
   const row = await requireAccount(c, c.req.param('id') ?? '')
-  const stats = await emailMailbox(c.env, row.id).mailboxStats(Date.now())
+  const mailbox = emailMailbox(c.env, row.id)
+  const [stats, deliveryMetrics] = await Promise.all([
+    mailbox.mailboxStats(Date.now()),
+    mailbox.deliveryMetrics(),
+  ])
   const attachmentBytes = await sumEmailAttachmentBytes(c.env.DB, c.get('userId'), row.id)
-  return c.json({ ...stats, attachmentBytes } satisfies EmailMailboxStats)
+  return c.json({ ...stats, attachmentBytes, deliveryMetrics } satisfies EmailMailboxStats)
 })
 
 emailRoutes.get('/accounts/:id/emails', async (c) => {
@@ -237,9 +245,19 @@ emailRoutes.get('/accounts/:id/emails', async (c) => {
 emailRoutes.get('/accounts/:id/emails/:messageId', async (c) => {
   const row = await requireAccount(c, c.req.param('id') ?? '')
   const id = messageIdParam(c.req.param('messageId') ?? '')
-  const message = await emailMailbox(c.env, row.id).getEmail(id)
+  const mailbox = emailMailbox(c.env, row.id)
+  const message = await mailbox.getEmail(id)
   if (!message) throw messageNotFound()
-  return c.json(toMessage(message, await messageAttachments(c.env, c.get('userId'), message)))
+  const [attachments, deliveryOperationId, deliveryEvents] = await Promise.all([
+    messageAttachments(c.env, c.get('userId'), message),
+    mailbox.deliveryOperationId(id),
+    mailbox.deliveryEvents(id),
+  ])
+  return c.json({
+    ...toMessage(message, attachments),
+    deliveryOperationId,
+    deliveryEvents,
+  })
 })
 
 emailRoutes.get('/accounts/:id/emails/:messageId/raw', rawMimeResponse)
@@ -318,7 +336,7 @@ emailRoutes.post('/accounts/:id/emails/:messageId/unsubscribe', async (c) => {
   if (!action?.oneClick || !action.url || action.url !== body.url) {
     throw ApiError.badRequest('This message does not offer one-click unsubscribe at that address')
   }
-  const target = publicRemoteHttpsUrl(action.url)
+  const target = await resolvePublicRemoteUrl(action.url)
   if (!target) throw ApiError.badRequest('The unsubscribe address is not allowed')
   let response: Response
   try {
@@ -396,6 +414,64 @@ emailRoutes.post('/accounts/:id/emails/:messageId/move', async (c) => {
   return c.body(null, 204)
 })
 
+emailRoutes.post('/accounts/:id/emails/match', async (c) => {
+  const row = await requireAccount(c, c.req.param('id') ?? '')
+  const body = await readJson<{ scope?: unknown; limit?: unknown }>(c, JSON_BODY_LIMITS.small)
+  const scope = readEmailMatchScope(body.scope)
+  let limit = EMAIL_MATCH_MAX_MESSAGES
+  if (body.limit !== undefined) {
+    if (typeof body.limit !== 'number' || !Number.isInteger(body.limit) || body.limit < 1 || body.limit > EMAIL_MATCH_MAX_MESSAGES) {
+      throw ApiError.badRequest(`The selection limit must be between 1 and ${EMAIL_MATCH_MAX_MESSAGES}`)
+    }
+    limit = body.limit
+  }
+  const mailbox = emailMailbox(c.env, row.id)
+  if (scope.mode === 'search') {
+    const timeZone = await accountTimeZone(c.env.DB, c.get('userId'))
+    const match = await mailbox.findMatchingSearchIds(searchMatchOptions(scope, timeZone), limit)
+    return c.json(match satisfies EmailMatchResult)
+  }
+  const folder = await resolveFolder(mailbox, scope.folderId ?? '')
+  const { options, grouped } = folderMatchOptions(scope, folder.id)
+  const match = await mailbox.findMatchingListIds(options, grouped, limit)
+  return c.json(match satisfies EmailMatchResult)
+})
+
+emailRoutes.post('/accounts/:id/emails/batch-organize', async (c) => {
+  const row = await requireAccount(c, c.req.param('id') ?? '')
+  const body = await readJson<{ ids?: unknown; action?: unknown; tagId?: unknown; until?: unknown }>(c, JSON_BODY_LIMITS.attachmentHub)
+  if (!Array.isArray(body.ids) || body.ids.length === 0) {
+    throw ApiError.badRequest('A non-empty list of message ids is required')
+  }
+  if (body.ids.length > EMAIL_BATCH_ORGANIZE_MAX_MESSAGES) {
+    throw ApiError.badRequest(`At most ${EMAIL_BATCH_ORGANIZE_MAX_MESSAGES} messages can be changed at once`)
+  }
+  const ids: string[] = []
+  for (const value of body.ids) {
+    if (typeof value !== 'string' || !isValidId(value)) {
+      throw ApiError.badRequest('Every message id must be valid')
+    }
+    if (!ids.includes(value)) ids.push(value)
+  }
+  const action = readBatchOrganizeAction(body.action)
+  const mailbox = emailMailbox(c.env, row.id)
+  let tagId: string | undefined
+  if (action === 'tag' || action === 'untag') {
+    if (typeof body.tagId !== 'string' || !isValidId(body.tagId)) {
+      throw ApiError.badRequest('A tag id is required')
+    }
+    if (!(await mailbox.getTag(body.tagId))) throw tagNotFound()
+    tagId = body.tagId
+  }
+  const until = action === 'snooze' ? snoozeUntil(body.until) : undefined
+  const result = await mailbox.batchOrganize(
+    ids,
+    action,
+    action === 'snooze' ? { until } : action === 'tag' || action === 'untag' ? { tagId } : {},
+  )
+  return c.json(result satisfies EmailBatchOrganizeResult)
+})
+
 emailRoutes.post('/accounts/:id/emails/batch', async (c) => {
   const row = await requireAccount(c, c.req.param('id') ?? '')
   const body = await readJson<{ ids?: unknown; action?: unknown; folderId?: unknown }>(c, JSON_BODY_LIMITS.small)
@@ -422,7 +498,26 @@ emailRoutes.post('/accounts/:id/emails/batch', async (c) => {
     folderId = (await resolveFolder(mailbox, body.folderId)).id
   }
   const result = await mailbox.batchUpdate(ids, action, folderId)
-  return c.json({ updated: result.updated } satisfies EmailBatchResult)
+  return c.json({ updated: result.updated, ...(result.undoToken ? { undoToken: result.undoToken } : {}) } satisfies EmailBatchResult)
+})
+
+emailRoutes.post('/accounts/:id/emails/undo', async (c) => {
+  const row = await requireAccount(c, c.req.param('id') ?? '')
+  const body = await readJson<{ tokens?: unknown }>(c, JSON_BODY_LIMITS.small)
+  if (!Array.isArray(body.tokens) || body.tokens.length === 0) {
+    throw ApiError.badRequest('A non-empty list of undo tokens is required')
+  }
+  if (body.tokens.length > 100) {
+    throw ApiError.badRequest('At most 100 undo tokens can be restored at once')
+  }
+  const tokens: string[] = []
+  for (const value of body.tokens) {
+    if (!isValidId(value)) throw ApiError.badRequest('Every undo token must be valid')
+    if (!tokens.includes(value)) tokens.push(value)
+  }
+  const result = await emailMailbox(c.env, row.id).undoBatch(tokens)
+  if (result.restored === 0) throw new ApiError(404, 'email_undo_not_found', 'The undo record is missing or expired')
+  return c.json(result satisfies EmailUndoResult)
 })
 
 emailRoutes.get('/accounts/:id/trash', async (c) => {
@@ -479,6 +574,11 @@ emailRoutes.get('/accounts/:id/search', async (c) => {
   const folderParam = c.req.query('folder')?.trim() ?? ''
   const folder = folderParam ? (await resolveFolder(mailbox, folderParam)).id : undefined
   const { page, limit } = pageParams(c)
+  const timeZone = await accountTimeZone(c.env.DB, c.get('userId'))
+  const excludeParam = c.req.query('exclude')
+  if (excludeParam && excludeParam.length > 16000) throw ApiError.badRequest('The exclude search filter is too long')
+  const exclude = excludeParam ? parseEmailSearchExclusions(excludeParam) : undefined
+  if (excludeParam && !exclude) throw ApiError.badRequest('The exclude search filter is not supported')
   const options = {
     query: c.req.query('query')?.trim() || undefined,
     from: c.req.query('from')?.trim() || undefined,
@@ -487,8 +587,8 @@ emailRoutes.get('/accounts/:id/search', async (c) => {
     subject: c.req.query('subject')?.trim() || undefined,
     folder,
     tag: tagQuery(c),
-    dateStart: dateQuery(c.req.query('date_start'), 'date_start'),
-    dateEnd: dateQuery(c.req.query('date_end'), 'date_end'),
+    dateStart: dateQuery(c.req.query('date_start'), 'date_start', timeZone),
+    dateEnd: dateQuery(c.req.query('date_end'), 'date_end', timeZone),
     isRead: booleanQuery(c.req.query('is_read'), 'is_read'),
     isStarred: booleanQuery(c.req.query('is_starred'), 'is_starred'),
     important: booleanQuery(c.req.query('is_important'), 'is_important'),
@@ -497,6 +597,7 @@ emailRoutes.get('/accounts/:id/search', async (c) => {
     followUp: booleanQuery(c.req.query('is_followup'), 'is_followup'),
     snoozed: booleanQuery(c.req.query('is_snoozed'), 'is_snoozed'),
     hasAttachment: booleanQuery(c.req.query('has_attachment'), 'has_attachment'),
+    exclude,
     page,
     limit,
   }

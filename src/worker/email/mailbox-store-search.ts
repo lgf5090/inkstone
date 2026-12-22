@@ -1,6 +1,9 @@
 
 import { EMAIL_AUTO_DRAFT_LEASE_MS, EMAIL_PAGE_SIZE, EMAIL_MAX_PAGE_SIZE, EMAIL_SEND_RATE_LIMIT_DAY, EMAIL_SEND_RATE_LIMIT_HOUR } from '@shared/email/model'
+import type { EmailDeliveryEvent, EmailDeliveryMetrics } from '@shared/email/model'
+import { deliveryErrorCategory, deliveryEventFromRow, emptyDeliveryMetrics } from './delivery-observability'
 import { parseEmailSearchTerms } from '@shared/email/search'
+import { sanitizeStoredRawHeaders } from '@shared/email/authentication'
 import { emailSnippet, normalizeSubject } from '@shared/email/format'
 import { STATS_DAY_COUNT, escapeLikeTerm, pushFlagFilters, pushSnoozeFilter } from './mailbox-store-helpers'
 import { DAY_MS, EMAIL_SEARCH_COLUMNS, EMAIL_SEARCH_TEXT_COLUMNS } from './mailbox-store-types'
@@ -78,7 +81,7 @@ export abstract class MailboxStoreSearch extends MailboxStoreOrganize {
       bindings.push(options.dateStart)
     }
     if (options.dateEnd !== undefined) {
-      clauses.push(`e.date <= ?`)
+      clauses.push(`e.date < ?`)
       bindings.push(options.dateEnd)
     }
     if (options.isRead !== undefined) {
@@ -97,6 +100,83 @@ export abstract class MailboxStoreSearch extends MailboxStoreOrganize {
     if (options.hasAttachment !== undefined) {
       clauses.push(`e.has_attachment = ?`)
       bindings.push(options.hasAttachment ? 1 : 0)
+    }
+    for (const exclusion of options.exclude ?? []) {
+      switch (exclusion.field) {
+        case 'from':
+          clauses.push(`e.sender NOT LIKE ? ESCAPE '\\'`)
+          bindings.push(like(exclusion.value))
+          break
+        case 'to':
+          clauses.push(`(e.recipient NOT LIKE ? ESCAPE '\\' AND COALESCE(e.cc, '') NOT LIKE ? ESCAPE '\\' AND COALESCE(e.bcc, '') NOT LIKE ? ESCAPE '\\')`)
+          bindings.push(like(exclusion.value), like(exclusion.value), like(exclusion.value))
+          break
+        case 'cc':
+          clauses.push(`(COALESCE(e.cc, '') NOT LIKE ? ESCAPE '\\' AND COALESCE(e.bcc, '') NOT LIKE ? ESCAPE '\\')`)
+          bindings.push(like(exclusion.value), like(exclusion.value))
+          break
+        case 'subject':
+          clauses.push(`e.subject NOT LIKE ? ESCAPE '\\'`)
+          bindings.push(like(exclusion.value))
+          break
+        case 'folder':
+          clauses.push(`e.folder_id NOT IN (SELECT id FROM email_folders WHERE id = ? OR name = ? COLLATE NOCASE)`)
+          bindings.push(exclusion.value, exclusion.value)
+          break
+        case 'tag':
+          clauses.push(`NOT EXISTS (
+            SELECT 1 FROM email_message_tags mt JOIN email_tags t ON t.id = mt.tag_id
+             WHERE mt.message_id = e.id AND t.name = ? COLLATE NOCASE)`)
+          bindings.push(exclusion.value)
+          break
+        case 'isRead':
+          clauses.push(`e.read = ?`)
+          bindings.push(exclusion.value ? 1 : 0)
+          break
+        case 'isStarred':
+          clauses.push(`e.starred = ?`)
+          bindings.push(exclusion.value ? 1 : 0)
+          break
+        case 'important':
+          clauses.push(`e.important = ?`)
+          bindings.push(exclusion.value ? 1 : 0)
+          break
+        case 'muted':
+          clauses.push(`e.muted = ?`)
+          bindings.push(exclusion.value ? 1 : 0)
+          break
+        case 'focused':
+          clauses.push(`e.focused = ?`)
+          bindings.push(exclusion.value ? 1 : 0)
+          break
+        case 'followUp':
+          clauses.push(exclusion.value ? `e.follow_up_at IS NOT NULL` : `e.follow_up_at IS NULL`)
+          break
+        case 'snoozed':
+          clauses.push(exclusion.value
+            ? `e.snoozed_until IS NOT NULL AND e.snoozed_until > ?`
+            : `(e.snoozed_until IS NULL OR e.snoozed_until <= ?)`)
+          bindings.push(Date.now())
+          break
+        case 'hasAttachment':
+          clauses.push(`e.has_attachment = ?`)
+          bindings.push(exclusion.value ? 1 : 0)
+          break
+        case 'dateStart': {
+          const instant = Date.parse(exclusion.value)
+          if (!Number.isFinite(instant)) throw new Error('Invalid email search exclusion date')
+          clauses.push(`e.date >= ?`)
+          bindings.push(instant)
+          break
+        }
+        case 'dateEnd': {
+          const instant = Date.parse(exclusion.value)
+          if (!Number.isFinite(instant)) throw new Error('Invalid email search exclusion date')
+          clauses.push(`e.date < ?`)
+          bindings.push(instant)
+          break
+        }
+      }
     }
     return { where: clauses.join(' AND '), bindings }
   }
@@ -200,7 +280,7 @@ export abstract class MailboxStoreSearch extends MailboxStoreOrganize {
       email.emailReferences ?? null,
       email.threadId ?? null,
       email.messageId ?? null,
-      email.rawHeaders ?? null,
+      sanitizeStoredRawHeaders(email.rawHeaders),
       email.deliveryStatus ?? null,
       email.deliveryError ?? null,
       email.providerMessageId ?? null,
@@ -328,15 +408,63 @@ export abstract class MailboxStoreSearch extends MailboxStoreOrganize {
   }
 
   updateDelivery(id: string, status: string, error: string | null, providerMessageId: string | null = null): void {
+    const now = Date.now()
     this.sql.exec(
       `UPDATE email_messages SET delivery_status = ?1, delivery_error = ?2,
          provider_message_id = COALESCE(?3, provider_message_id), updated_at = ?4 WHERE id = ?5`,
       status,
       error,
       providerMessageId,
-      Date.now(),
+      now,
       id,
     )
+    const previous = this.one<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM email_delivery_events WHERE message_id = ?1`,
+      id,
+    )
+    const attempt = Number(previous?.count ?? 0) + 1
+    this.sql.exec(
+      `INSERT INTO email_delivery_events
+        (message_id, operation_id, status, error_category, provider_message_id, attempt, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+      id,
+      this.deliveryOperationId(id),
+      status,
+      deliveryErrorCategory(status, error),
+      providerMessageId,
+      attempt,
+      now,
+    )
+  }
+
+  deliveryEvents(messageId: string): EmailDeliveryEvent[] {
+    return this.rows<{
+      status: string
+      error_category: string | null
+      provider_message_id: string | null
+      attempt: number
+      operation_id: string | null
+      created_at: number
+    }>(
+      `SELECT status, error_category, provider_message_id, attempt, operation_id, created_at
+         FROM email_delivery_events WHERE message_id = ?1 ORDER BY id ASC`,
+      messageId,
+    ).map(deliveryEventFromRow)
+  }
+
+  deliveryMetrics(): EmailDeliveryMetrics {
+    const metrics = emptyDeliveryMetrics()
+    const rows = this.rows<{ status: string; error_category: string | null; count: number }>(
+      `SELECT status, error_category, COUNT(*) AS count FROM email_delivery_events GROUP BY status, error_category`,
+    )
+    for (const row of rows) {
+      const count = Number(row.count)
+      metrics.statuses[row.status] = (metrics.statuses[row.status] ?? 0) + count
+      if (row.error_category) {
+        metrics.errorCategories[row.error_category] = (metrics.errorCategories[row.error_category] ?? 0) + count
+      }
+    }
+    return metrics
   }
 
   claimDeliveryRetry(id: string): boolean {
@@ -386,6 +514,14 @@ export abstract class MailboxStoreSearch extends MailboxStoreOrganize {
 
   releaseInbound(messageKey: string): void {
     this.sql.exec(`DELETE FROM email_inbound_claims WHERE message_key = ?1`, messageKey)
+  }
+
+  deliveryOperationId(messageId: string): string | null {
+    const row = this.one<{ operation_id: string }>(
+      `SELECT operation_id FROM email_operations WHERE message_id = ?1 ORDER BY created_at DESC LIMIT 1`,
+      messageId,
+    )
+    return row?.operation_id ?? null
   }
 
   claimOperation(operationId: string, requestHash: string, messageId: string): OperationClaim {
@@ -491,7 +627,7 @@ export abstract class MailboxStoreSearch extends MailboxStoreOrganize {
   }
 
   deleteAll(): void {
-    for (const table of ['email_message_tags', 'email_tags', 'email_messages', 'email_folders', 'email_inbound_claims', 'email_operations', 'email_filters', 'email_blocked_senders', 'email_templates', 'email_saved_searches']) {
+    for (const table of ['email_undo_entries', 'email_undo_operations', 'email_message_tags', 'email_tags', 'email_messages', 'email_folders', 'email_inbound_claims', 'email_operations', 'email_filters', 'email_blocked_senders', 'email_templates', 'email_saved_searches']) {
       this.sql.exec(`DELETE FROM ${table}`)
     }
   }

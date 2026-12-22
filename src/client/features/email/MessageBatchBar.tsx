@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Archive, Clock, FolderInput, Mail, MailOpen, RotateCcw, ShieldBan, ShieldCheck, Star, Tag, Trash2, X } from 'lucide-react'
 import type { EmailBatchAction, EmailFolder, EmailTag } from '@shared/email/model'
+import { EMAIL_TRASH_RETENTION_DAYS } from '@shared/email/model'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Menu, confirm, useEscape, type MenuItem } from '../../components/overlay'
 import { t } from '../../lib/i18n'
@@ -17,6 +18,7 @@ export function MessageBatchBar({
   onTag,
   onSnooze,
   onImportant,
+  trashRetentionDays = EMAIL_TRASH_RETENTION_DAYS,
 }: {
   selectedCount: number
   allImportant: boolean
@@ -29,6 +31,7 @@ export function MessageBatchBar({
   onTag: (tagId: string) => Promise<boolean>
   onSnooze: (until: string) => Promise<boolean>
   onImportant: (important: boolean) => Promise<boolean>
+  trashRetentionDays?: number
 }) {
   const [moveOpen, setMoveOpen] = useState(false)
   const [tagOpen, setTagOpen] = useState(false)
@@ -67,7 +70,7 @@ export function MessageBatchBar({
     if (busy) return
     const ok = await confirm({
       title: t('email.batch.delete_title'),
-      description: t('email.batch.delete_hint'),
+      description: t('email.batch.delete_hint', { days: trashRetentionDays }),
       confirmLabel: t('email.detail.delete'),
       tone: 'danger',
     })

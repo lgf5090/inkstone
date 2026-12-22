@@ -2,7 +2,7 @@
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import type { EmailAccount, EmailMessage, EmailScheduledSend } from '@shared/email/model'
-import { api } from '../../src/client/lib/api'
+import { api, ApiError } from '../../src/client/lib/api'
 import { renderElement, type RenderedElement } from '../../src/client/lib/test-render'
 import { t } from '../../src/client/lib/i18n'
 import { useUi } from '../../src/client/store/ui'
@@ -135,13 +135,20 @@ let cancelScheduledSend: MockInstance
 beforeEach(() => {
   // The undo window is a queued server send; these cases measure the panel, not the route.
   scheduleDraftSend = vi.spyOn(api.email, 'scheduleDraftSend').mockResolvedValue(scheduledJob)
-  cancelScheduledSend = vi.spyOn(api.email, 'cancelScheduledSend').mockResolvedValue(undefined)
+  cancelScheduledSend = vi.spyOn(api.email, 'cancelScheduledSend').mockResolvedValue({
+    jobId: 'job-1',
+    status: 'cancelled',
+    attempts: 0,
+    lastError: null,
+    changed: true,
+  })
 })
 
 afterEach(() => {
   document.body.innerHTML = ''
   vi.restoreAllMocks()
   vi.useRealTimers()
+  localStorage.clear()
   useUi.setState({ toasts: [] })
 })
 
@@ -352,6 +359,27 @@ describe('the compose panel undo send window', () => {
     view.unmount()
   })
 
+  it('sends bare recipients extracted from display names with commas and semicolons', async () => {
+    vi.useFakeTimers()
+    const saveDraft = vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1' })
+    const view = panel()
+    const to = inputFor(t('email.compose.to'))
+    const event = new Event('paste', { bubbles: true })
+    Object.defineProperty(event, 'clipboardData', {
+      value: { getData: () => '"Doe, John" <john@example.com>; "Semi; Colon" <semi@example.com>' },
+    })
+    act(() => { to.dispatchEvent(event) })
+    await act(async () => { button(t('email.compose.send')).click() })
+    await flush()
+
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    expect(saveDraft.mock.calls[0]![1]).toMatchObject({
+      to: 'john@example.com, semi@example.com',
+    })
+    saveDraft.mockRestore()
+    view.unmount()
+  })
+
   it('shows a failed send after the window instead of closing the panel', async () => {
     vi.useFakeTimers()
     const saveDraft = vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1' })
@@ -370,6 +398,170 @@ describe('the compose panel undo send window', () => {
     saveDraft.mockRestore()
     sendDraft.mockRestore()
     view.unmount()
+  })
+it('keeps the job persisted and offers retry cancel after an undo failure', async () => {
+    vi.useFakeTimers()
+    const saveDraft = vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1' })
+    const sendDraft = vi.spyOn(api.email, 'sendDraft').mockResolvedValue({ id: 'd1', status: 'sent' })
+    cancelScheduledSend.mockRejectedValueOnce(new ApiError(500, 'internal', 'Cancel failed'))
+    const view = panel()
+    completeRecipient()
+    await act(async () => { button(t('email.compose.send')).click() })
+    await flush()
+
+    act(() => { useUi.getState().toasts.find((toast) => toast.action)?.action?.run() })
+    await flush()
+
+    expect(sendDraft).not.toHaveBeenCalled()
+    expect(localStorage.length).toBe(1)
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(t('email.compose.pending_cancel_failed'))
+    expect(button(t('email.compose.retry_cancel'))).toBeTruthy()
+    expect(button(t('email.compose.view_status'))).toBeTruthy()
+    expect(useUi.getState().toasts.some((toast) => toast.title === t('email.compose.send_cancel_failed'))).toBe(true)
+
+    cancelScheduledSend.mockResolvedValueOnce({
+      jobId: 'job-1',
+      status: 'cancelled',
+      attempts: 0,
+      lastError: null,
+      changed: false,
+    })
+    await act(async () => { button(t('email.compose.retry_cancel')).click() })
+    await flush()
+    expect(cancelScheduledSend).toHaveBeenCalledTimes(2)
+    expect(localStorage.length).toBe(0)
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    expect(button(t('email.compose.send')).disabled).toBe(false)
+    saveDraft.mockRestore()
+    sendDraft.mockRestore()
+    view.unmount()
+  })
+
+  it('queries the job state when cancel returns 404 instead of clearing it', async () => {
+    vi.useFakeTimers()
+    const saveDraft = vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1' })
+    const sendDraft = vi.spyOn(api.email, 'sendDraft').mockResolvedValue({ id: 'd1', status: 'sent' })
+    const state = vi.spyOn(api.email, 'getScheduledSendState').mockResolvedValue({
+      jobId: 'job-1',
+      status: 'sent',
+      attempts: 1,
+      lastError: null,
+    })
+    const onSent = vi.fn()
+    const view = panel(onSent)
+    completeRecipient()
+    await act(async () => { button(t('email.compose.send')).click() })
+    await flush()
+    cancelScheduledSend.mockRejectedValueOnce(new ApiError(404, 'scheduled_send_not_found', 'Not found'))
+
+    act(() => { useUi.getState().toasts.find((toast) => toast.action)?.action?.run() })
+    await flush()
+
+    expect(state).toHaveBeenCalledWith(account.id, 'job-1')
+    expect(sendDraft).not.toHaveBeenCalled()
+    expect(onSent).toHaveBeenCalledTimes(1)
+    expect(localStorage.length).toBe(0)
+    expect(useUi.getState().toasts.map(({ title }) => title)).toContain(t('email.compose.sent'))
+    saveDraft.mockRestore()
+    sendDraft.mockRestore()
+    view.unmount()
+  })
+
+  it('keeps the persistent banner when both cancel and the state lookup return 404', async () => {
+    vi.useFakeTimers()
+    const saveDraft = vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1' })
+    const sendDraft = vi.spyOn(api.email, 'sendDraft').mockResolvedValue({ id: 'd1', status: 'sent' })
+    vi.spyOn(api.email, 'getScheduledSendState').mockRejectedValue(new ApiError(404, 'scheduled_send_not_found', 'Not found'))
+    const view = panel()
+    completeRecipient()
+    await act(async () => { button(t('email.compose.send')).click() })
+    await flush()
+    cancelScheduledSend.mockRejectedValueOnce(new ApiError(404, 'scheduled_send_not_found', 'Not found'))
+
+    act(() => { useUi.getState().toasts.find((toast) => toast.action)?.action?.run() })
+    await flush()
+
+    expect(sendDraft).not.toHaveBeenCalled()
+    expect(localStorage.length).toBe(1)
+    expect(button(t('email.compose.retry_cancel'))).toBeTruthy()
+    expect(button(t('email.compose.view_status'))).toBeTruthy()
+    saveDraft.mockRestore()
+    sendDraft.mockRestore()
+    view.unmount()
+  })
+
+  it('does not send from the tab when the deadline cancel fails', async () => {
+    vi.useFakeTimers()
+    const saveDraft = vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1' })
+    const sendDraft = vi.spyOn(api.email, 'sendDraft').mockResolvedValue({ id: 'd1', status: 'sent' })
+    cancelScheduledSend.mockRejectedValueOnce(new ApiError(500, 'internal', 'Cancel failed'))
+    const view = panel()
+    completeRecipient()
+    await act(async () => { button(t('email.compose.send')).click() })
+    await flush()
+
+    await settle(9000)
+
+    expect(cancelScheduledSend).toHaveBeenCalledTimes(1)
+    expect(sendDraft).not.toHaveBeenCalled()
+    expect(localStorage.length).toBe(1)
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(t('email.compose.pending_cancel_failed'))
+    expect(button(t('email.compose.retry_cancel')).disabled).toBe(false)
+    saveDraft.mockRestore()
+    sendDraft.mockRestore()
+    view.unmount()
+  })
+
+  it('still treats a confirmed cancel as success when clearing local storage throws', async () => {
+    vi.useFakeTimers()
+    const saveDraft = vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1' })
+    const sendDraft = vi.spyOn(api.email, 'sendDraft').mockResolvedValue({ id: 'd1', status: 'sent' })
+    const view = panel()
+    completeRecipient()
+    await act(async () => { button(t('email.compose.send')).click() })
+    await flush()
+    expect(localStorage.length).toBe(1)
+    const removeItem = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('storage blocked')
+    })
+
+    act(() => { useUi.getState().toasts.find((toast) => toast.action)?.action?.run() })
+    await flush()
+
+    expect(sendDraft).not.toHaveBeenCalled()
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    expect(useUi.getState().toasts.map(({ title }) => title)).toContain(t('email.compose.send_cancelled'))
+    removeItem.mockRestore()
+    saveDraft.mockRestore()
+    sendDraft.mockRestore()
+    view.unmount()
+  })
+
+  it('restores an unconfirmed job banner after the panel remounts', async () => {
+    vi.useFakeTimers()
+    const saveDraft = vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1' })
+    cancelScheduledSend.mockRejectedValueOnce(new ApiError(500, 'internal', 'Cancel failed'))
+    const state = vi.spyOn(api.email, 'getScheduledSendState').mockResolvedValue({
+      jobId: 'job-1',
+      status: 'sending',
+      attempts: 0,
+      lastError: null,
+    })
+    const first = panel()
+    completeRecipient()
+    await act(async () => { button(t('email.compose.send')).click() })
+    await flush()
+    act(() => { useUi.getState().toasts.find((toast) => toast.action)?.action?.run() })
+    await flush()
+    first.unmount()
+
+    const second = panel()
+    await flush()
+    expect(state).toHaveBeenCalledWith(account.id, 'job-1')
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(t('email.compose.pending_cancel_failed'))
+    expect(button(t('email.compose.retry_cancel'))).toBeTruthy()
+    saveDraft.mockRestore()
+    second.unmount()
   })
 })
 

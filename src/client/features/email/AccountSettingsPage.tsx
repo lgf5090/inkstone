@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
-import { Bot, CalendarOff, Download, Inbox, Mail, Pencil, PenLine, Plug, Save, Search, Server, Trash2, UserRound, X } from 'lucide-react'
-import type { EmailAccountSettings, EmailInboxSettings, EmailSignature } from '@shared/email/model'
+import { Save, X } from 'lucide-react'
+import type { EmailAccount, EmailAccountSettings, EmailInboxSettings, EmailSignature } from '@shared/email/model'
 import {
   isValidReplyTo,
 } from '@shared/email/deployment'
@@ -9,118 +9,23 @@ import {
   EMAIL_SIGNATURES_MAX,
   normalizeEmailInbox,
   normalizeEmailRemoteImages,
-  normalizeEmailSignatures,
-  normalizeEmailVacation,
 } from '@shared/email/model'
 import { Button, IconButton } from '../../components/primitives'
 import { Empty, LoadingBlock } from '../../components/feedback'
-import { Field, Input, SettingRow, Switch, Textarea, useRovingRadio } from '../../components/form'
+import { useRovingRadio } from '../../components/form'
 import { confirm } from '../../components/overlay'
 import { t } from '../../lib/i18n'
 import type { MessageKey } from '@shared/locales/en-US'
-import { compileQuery, queryKeeps } from '../../lib/query-match'
-import { usePinyinVersion } from '../../lib/pinyin'
-import { cn } from '../../lib/cn'
 import { navigateToPath } from '../../lib/app-history'
 import { api, ApiError } from '../../lib/api'
 import { useUi } from '../../store/ui'
 import { emailErrorText } from './errors'
 import { emailFolderPath } from './email-address'
-import { DeploymentSettingsPanel } from './DeploymentSettings'
 import { EmailInboxSection, EmailSignaturesSection, EmailVacationSection, EmailExportSection } from './EmailSettingsSections'
+import { AccountSettingsGeneralSections } from './AccountSettingsGeneralSections'
+import { AccountSettingsNav, EMAIL_SETTINGS_SECTIONS, useAccountSettingsSearch, type EmailSettingsSection } from './AccountSettingsNav'
+import { mcpEndpoint, readAccountSettingsForm, serializeSettingsDraft, vacationInputTimestamp } from './account-settings-form'
 import { useEmailStore } from './store'
-
-type EmailSettingsSection =
-  | 'account'
-  | 'inbox'
-  | 'signatures'
-  | 'assistant'
-  | 'autoDraft'
-  | 'focused'
-  | 'vacation'
-  | 'delivery'
-  | 'mcp'
-  | 'export'
-  | 'danger'
-
-const EMAIL_SETTINGS_SECTIONS: { id: EmailSettingsSection, labelKey: MessageKey, icon: React.ReactNode }[] = [
-  { id: 'account', labelKey: 'email.settings.account', icon: <UserRound size={14} /> },
-  { id: 'inbox', labelKey: 'email.settings.inbox', icon: <Mail size={14} /> },
-  { id: 'signatures', labelKey: 'email.settings.signatures', icon: <PenLine size={14} /> },
-  { id: 'assistant', labelKey: 'email.settings.agent', icon: <Bot size={14} /> },
-  { id: 'autoDraft', labelKey: 'email.settings.auto_draft', icon: <Pencil size={14} /> },
-  { id: 'focused', labelKey: 'email.settings.focused_inbox', icon: <Inbox size={14} /> },
-  { id: 'vacation', labelKey: 'email.settings.vacation', icon: <CalendarOff size={14} /> },
-  { id: 'delivery', labelKey: 'email.settings.delivery', icon: <Server size={14} /> },
-  { id: 'mcp', labelKey: 'email.settings.mcp', icon: <Plug size={14} /> },
-  { id: 'export', labelKey: 'email.settings.export_title', icon: <Download size={14} /> },
-  { id: 'danger', labelKey: 'email.settings.danger', icon: <Trash2 size={14} /> },
-]
-
-const EMAIL_SETTINGS_SEARCH: { section: EmailSettingsSection, titleKey: MessageKey }[] = [
-  { section: 'account', titleKey: 'email.settings.display_name' },
-  { section: 'account', titleKey: 'email.settings.reply_to' },
-  { section: 'account', titleKey: 'email.settings.remote_images' },
-  { section: 'inbox', titleKey: 'email.settings.thread_view' },
-  { section: 'inbox', titleKey: 'email.settings.read_on_open' },
-  { section: 'inbox', titleKey: 'email.settings.undo_seconds' },
-  { section: 'inbox', titleKey: 'email.settings.trash_retention' },
-  { section: 'inbox', titleKey: 'email.settings.shortcuts' },
-  { section: 'signatures', titleKey: 'email.settings.signatures' },
-  { section: 'assistant', titleKey: 'email.settings.agent' },
-  { section: 'autoDraft', titleKey: 'email.settings.auto_draft' },
-  { section: 'focused', titleKey: 'email.settings.focused_inbox' },
-  { section: 'vacation', titleKey: 'email.settings.vacation' },
-  { section: 'vacation', titleKey: 'email.settings.vacation_start' },
-  { section: 'vacation', titleKey: 'email.settings.vacation_subject' },
-  { section: 'delivery', titleKey: 'email.settings.delivery_domains' },
-  { section: 'delivery', titleKey: 'email.settings.delivery_provider' },
-  { section: 'delivery', titleKey: 'email.settings.delivery_resend_from' },
-  { section: 'delivery', titleKey: 'email.settings.delivery_resend_key' },
-  { section: 'mcp', titleKey: 'email.settings.mcp' },
-  { section: 'export', titleKey: 'email.settings.export_title' },
-  { section: 'danger', titleKey: 'email.settings.delete_account' },
-]
-
-function mcpEndpoint(): string {
-  if (typeof window === 'undefined') return '/mcp'
-  return new URL('/mcp', window.location.origin).toString()
-}
-
-const VACATION_INPUT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
-
-function vacationInputValue(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  const pad = (part: number): string => String(part).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-function vacationInputTimestamp(value: string): number | null {
-  const text = value.trim()
-  if (!VACATION_INPUT_RE.test(text)) return null
-  const time = Date.parse(text)
-  return Number.isFinite(time) ? time : null
-}
-
-function serializeSettingsDraft(value: {
-  displayName: string
-  replyTo: string
-  signatures: EmailSignature[]
-  defaultSignatureId: string | null
-  agentPrompt: string
-  autoDraft: boolean
-  focusedInbox: boolean
-  vacationEnabled: boolean
-  vacationStart: string
-  vacationEnd: string
-  vacationSubject: string
-  vacationBody: string
-  inbox: EmailInboxSettings
-}): string {
-  return JSON.stringify(value)
-}
 
 export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
   accountId: string
@@ -168,21 +73,13 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
   const loadFolders = useEmailStore((state) => state.loadFolders)
   const [error, setError] = useState<string | null>(null)
   const [baseline, setBaseline] = useState('')
-  const conflictRef = useRef(false)
+  const [conflict, setConflict] = useState<{ server: EmailAccount | null } | null>(null)
+  const syncedAccountId = useRef<string | null>(null)
+  const applyingServerRef = useRef(false)
+  const expectedUpdatedAtOverride = useRef<number | null>(null)
   const [section, setSection] = useState<EmailSettingsSection>('account')
   const [query, setQuery] = useState('')
-  const pinyinVersion = usePinyinVersion()
-  const compiledQuery = useMemo(() => compileQuery(query), [query])
-  const searching = query.trim().length > 0
-  const searchHits = useMemo(() => {
-    if (!searching) return []
-    const sections = EMAIL_SETTINGS_SECTIONS
-      .filter((entry) => queryKeeps(compiledQuery, t(entry.labelKey)))
-      .map((entry) => ({ section: entry.id, titleKey: entry.labelKey }))
-    const fields = EMAIL_SETTINGS_SEARCH.filter((entry) => queryKeeps(compiledQuery, t(entry.titleKey)))
-    const seen = new Set(sections.map((entry) => `${entry.section}:${entry.titleKey}`))
-    return [...sections, ...fields.filter((entry) => !seen.has(`${entry.section}:${entry.titleKey}`))]
-  }, [compiledQuery, pinyinVersion, searching])
+  const { searching, hits: searchHits } = useAccountSettingsSearch(query)
   const endpoint = useMemo(mcpEndpoint, [])
   const currentSnapshot = serializeSettingsDraft({
     displayName,
@@ -200,6 +97,8 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
     inbox,
   })
   const dirty = currentSnapshot !== baseline
+  const dirtyRef = useRef(dirty)
+  dirtyRef.current = dirty
   const confirmClose = useCallback(async (): Promise<boolean> => {
     if (saving) return false
     if (!dirty) return true
@@ -242,49 +141,49 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
     return () => { cancelled = true }
   }, [account?.id])
 
+  const applyAccountForm = useCallback((target: EmailAccount): void => {
+    const form = readAccountSettingsForm(target)
+    setDisplayName(form.displayName)
+    setReplyTo(form.replyTo)
+    setSignatures(form.signatures)
+    setDefaultSignatureId(form.defaultSignatureId)
+    setEditingSignatureId(null)
+    setAgentPrompt(form.agentPrompt)
+    setAutoDraft(form.autoDraft)
+    setFocusedInbox(form.focusedInbox)
+    setVacationEnabled(form.vacationEnabled)
+    setVacationStart(form.vacationStart)
+    setVacationEnd(form.vacationEnd)
+    setVacationSubject(form.vacationSubject)
+    setVacationBody(form.vacationBody)
+    setInbox(form.inbox)
+    setBaseline(serializeSettingsDraft({
+      displayName: form.displayName,
+      replyTo: form.replyTo,
+      signatures: form.signatures,
+      defaultSignatureId: form.defaultSignatureId,
+      agentPrompt: form.agentPrompt,
+      autoDraft: form.autoDraft,
+      focusedInbox: form.focusedInbox,
+      vacationEnabled: form.vacationEnabled,
+      vacationStart: form.vacationStart,
+      vacationEnd: form.vacationEnd,
+      vacationSubject: form.vacationSubject,
+      vacationBody: form.vacationBody,
+      inbox: form.inbox,
+    }))
+  }, [])
+
   useEffect(() => {
     if (!account) return
-    const normalized = normalizeEmailSignatures(account.settings)
-    const vacation = normalizeEmailVacation(account.settings)
-    setDisplayName(account.displayName)
-    setReplyTo(account.settings.replyTo ?? '')
-    setSignatures(normalized.signatures.map((signature) => ({
-      ...signature,
-      name: signature.name || t('email.signatures.untitled'),
-    })))
-    setDefaultSignatureId(normalized.defaultId)
-    setEditingSignatureId(null)
-    setAgentPrompt(account.settings.agentSystemPrompt ?? '')
-    setAutoDraft(account.settings.autoDraft ?? true)
-    setFocusedInbox(account.settings.focusedInbox !== false)
-    setVacationEnabled(vacation.enabled)
-    setVacationStart(vacationInputValue(vacation.start))
-    setVacationEnd(vacationInputValue(vacation.end))
-    setVacationSubject(vacation.subject)
-    setVacationBody(vacation.body)
-    const storedInbox = normalizeEmailInbox(account.settings)
-    setInbox(storedInbox)
-    setBaseline(serializeSettingsDraft({
-      displayName: account.displayName,
-      replyTo: account.settings.replyTo ?? '',
-      signatures: normalized.signatures.map((signature) => ({
-        ...signature,
-        name: signature.name || t('email.signatures.untitled'),
-      })),
-      defaultSignatureId: normalized.defaultId,
-      agentPrompt: account.settings.agentSystemPrompt ?? '',
-      autoDraft: account.settings.autoDraft ?? true,
-      focusedInbox: account.settings.focusedInbox !== false,
-      vacationEnabled: vacation.enabled,
-      vacationStart: vacationInputValue(vacation.start),
-      vacationEnd: vacationInputValue(vacation.end),
-      vacationSubject: vacation.subject,
-      vacationBody: vacation.body,
-      inbox: storedInbox,
-    }))
-    if (conflictRef.current) conflictRef.current = false
-    else setError(null)
-  }, [account?.id, account?.updatedAt])
+    if (syncedAccountId.current === account.id && dirtyRef.current && !applyingServerRef.current) return
+    applyingServerRef.current = false
+    syncedAccountId.current = account.id
+    applyAccountForm(account)
+    expectedUpdatedAtOverride.current = null
+    setConflict(null)
+    setError(null)
+  }, [account?.id, account?.updatedAt, applyAccountForm])
 
   const updateSignature = (id: string, patch: Partial<EmailSignature>): void => {
     setSignatures((current) => current.map((signature) => signature.id === id ? { ...signature, ...patch } : signature))
@@ -328,6 +227,7 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
 
   const save = async (): Promise<void> => {
     if (!account) return
+    setError(null)
     const cleaned = signatures.map((signature) => ({
       ...signature,
       name: signature.name.trim(),
@@ -376,21 +276,50 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
       await updateAccount(account.id, {
         ...(displayName.trim() ? { displayName: displayName.trim() } : {}),
         settings,
-        expectedUpdatedAt: Date.parse(account.updatedAt),
+        expectedUpdatedAt: expectedUpdatedAtOverride.current ?? Date.parse(account.updatedAt),
       })
+      expectedUpdatedAtOverride.current = null
+      setConflict(null)
       setBaseline(currentSnapshot)
       useUi.getState().toast({ title: t('email.settings.saved'), tone: 'success' })
     } catch (reason) {
       if (reason instanceof ApiError ? reason.isConflict : Boolean(reason && typeof reason === 'object' && 'status' in reason && reason.status === 409)) {
-        conflictRef.current = true
+        const serverFromError = reason instanceof ApiError
+          ? (reason.details as { server?: EmailAccount } | undefined)?.server ?? null
+          : null
         setError(t('email.settings.conflict'))
         await loadAccounts()
+        const latest = serverFromError
+          ?? useEmailStore.getState().accounts.find((entry) => entry.id === account.id)
+          ?? null
+        if (latest) expectedUpdatedAtOverride.current = Date.parse(latest.updatedAt)
+        setConflict({ server: latest })
       } else {
         setError(emailErrorText(reason))
       }
     } finally {
       setSaving(false)
     }
+  }
+
+  const keepMySettings = async (): Promise<void> => {
+    if (saving || !account) return
+    setConflict(null)
+    setError(null)
+    await save()
+  }
+
+  const loadServerSettings = (): void => {
+    if (!account) return
+    const latest = conflict?.server
+      ?? useEmailStore.getState().accounts.find((entry) => entry.id === account.id)
+      ?? account
+    applyingServerRef.current = true
+    syncedAccountId.current = latest.id
+    expectedUpdatedAtOverride.current = Date.parse(latest.updatedAt)
+    applyAccountForm(latest)
+    setConflict(null)
+    setError(null)
   }
 
   const exportMailbox = async (): Promise<void> => {
@@ -497,48 +426,13 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
   }
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--bg-base)] md:flex-row">
-      <aside className="flex w-full shrink-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-2 md:w-[224px] md:border-r md:border-b-0">
-        <div className="px-2 py-1 text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
-          {t('email.settings.title')}
-        </div>
-        <div className="relative mb-2">
-          <Search size={13} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-[var(--text-quaternary)]" />
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t('email.settings.search_placeholder')}
-            aria-label={t('email.settings.search_placeholder')}
-            className="pl-7"
-          />
-          {query && (
-            <IconButton label={t('common.clear')} size="sm" className="absolute top-1/2 right-1 -translate-y-1/2" onClick={() => setQuery('')}>
-              <X size={12} />
-            </IconButton>
-          )}
-        </div>
-        <nav aria-label={t('email.settings.title')} className="flex gap-1 overflow-x-auto md:min-h-0 md:flex-col md:overflow-y-auto md:overflow-x-visible">
-          {EMAIL_SETTINGS_SECTIONS.map((entry) => {
-            const active = !searching && section === entry.id
-            return (
-              <button
-                key={entry.id}
-                type="button"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => chooseSection(entry.id)}
-                className={cn(
-                  'flex h-9 shrink-0 items-center gap-2 rounded-[var(--r-md)] px-2.5 text-left text-[length:var(--text-12-5)] md:w-full',
-                  active
-                    ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
-                )}
-              >
-                <span className={cn('shrink-0', active ? 'text-[var(--accent)]' : 'text-[var(--text-tertiary)]')}>{entry.icon}</span>
-                <span className="min-w-0 flex-1 truncate">{t(entry.labelKey)}</span>
-              </button>
-            )
-          })}
-        </nav>
-      </aside>
+      <AccountSettingsNav
+        section={section}
+        query={query}
+        searching={searching}
+        onQueryChange={setQuery}
+        onChooseSection={chooseSection}
+      />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-4">
           <div className="min-w-0 flex-1">
@@ -556,7 +450,20 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-2xl px-4 py-4">
-            {error && (
+            {conflict && (
+              <div role="alert" className="mb-3 rounded-[var(--r-sm)] bg-[var(--danger-soft)] px-2.5 py-1.5 text-[length:var(--text-11-5)] text-[var(--danger)]">
+                <p className="m-0">{t('email.settings.conflict')}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button size="sm" variant="primary" loading={saving} onClick={() => { void keepMySettings() }}>
+                    {t('email.settings.conflict_keep_mine')}
+                  </Button>
+                  <Button size="sm" variant="secondary" disabled={saving} onClick={loadServerSettings}>
+                    {t('email.settings.conflict_load_server')}
+                  </Button>
+                </div>
+              </div>
+            )}
+            {!conflict && error && (
               <p role="alert" className="mb-3 rounded-[var(--r-sm)] bg-[var(--danger-soft)] px-2.5 py-1.5 text-[length:var(--text-11-5)] text-[var(--danger)]">
                 {error}
               </p>
@@ -627,107 +534,26 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
             importInput={importInput}
             onImportFile={(file) => { void importEml(file) }}
           />
-          <section hidden={section !== 'account'} aria-label={t('email.settings.account')} className="space-y-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-            <h2 className="m-0 text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('email.settings.account')}</h2>
-            <div className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{account.address}</div>
-            <Field label={t('email.settings.display_name')} hint={t('email.settings.display_name_hint')}>
-              <Input value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="off" />
-            </Field>
-            <Field label={t('email.settings.reply_to')} hint={t('email.settings.reply_to_hint')}>
-              <Input value={replyTo} onChange={(event) => setReplyTo(event.target.value)} autoComplete="off" placeholder={account.address} />
-            </Field>
-            <SettingRow title={t('email.settings.remote_images')} description={t('email.settings.remote_images_hint')}>
-              <div className="flex items-center gap-2">
-                <span className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
-                  {t('email.settings.remote_images_count', { count: trustedImageSenders.length })}
-                </span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={trustedImageSenders.length === 0}
-                  onClick={() => { void clearTrustedImageSenders(account.id) }}
-                >
-                  {t('common.clear')}
-                </Button>
-              </div>
-            </SettingRow>
-          </section>
-
-          <section hidden={section !== 'assistant'} aria-label={t('email.settings.agent')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <h2 className="m-0 text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('email.settings.agent')}</h2>
-              <Button size="sm" variant="ghost" onClick={() => setAgentPrompt('')}>{t('email.settings.agent_reset')}</Button>
-            </div>
-            <Field label={t('email.settings.agent')} hint={t('email.settings.agent_hint')}>
-              <Textarea
-                value={agentPrompt}
-                onChange={(event) => setAgentPrompt(event.target.value)}
-                rows={5}
-                placeholder={t('email.settings.agent_placeholder')}
-              />
-            </Field>
-          </section>
-
-          <section hidden={section !== 'autoDraft'} aria-label={t('email.settings.auto_draft')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4">
-            <SettingRow
-              title={t('email.settings.auto_draft')}
-              description={autoDraftAvailable ? t('email.settings.auto_draft_hint') : t('email.settings.auto_draft_unavailable')}
-            >
-              <Switch
-                checked={autoDraft}
-                onChange={setAutoDraft}
-                disabled={!autoDraftAvailable}
-                label={t('email.settings.auto_draft')}
-              />
-            </SettingRow>
-            <p role="status" className="pb-3 text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">
-              {t('email.settings.auto_draft_status')} {autoDraftStatusText}
-            </p>
-          </section>
-
-          <section hidden={section !== 'focused'} aria-label={t('email.settings.focused_inbox')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4">
-            <SettingRow title={t('email.settings.focused_inbox')} description={t('email.settings.focused_inbox_hint')}>
-              <Switch
-                checked={focusedInbox}
-                onChange={setFocusedInbox}
-                label={t('email.settings.focused_inbox')}
-              />
-            </SettingRow>
-          </section>
-
-          <section hidden={section !== 'delivery'} aria-label={t('email.settings.delivery')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-            <DeploymentSettingsPanel />
-          </section>
-
-          <section hidden={section !== 'mcp'} aria-label={t('email.settings.mcp')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-            <div className="flex items-center gap-2">
-              <Plug size={14} aria-hidden="true" className="text-[var(--text-tertiary)]" />
-              <h2 className="m-0 text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('email.settings.mcp')}</h2>
-            </div>
-            <p className="mt-1 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{t('email.settings.mcp_hint')}</p>
-            <div className="mt-2 rounded-[var(--r-sm)] bg-[var(--bg-inset)] px-2.5 py-1.5">
-              <div className="text-[length:var(--text-10-5)] font-medium uppercase tracking-[var(--tracking-label)] text-[var(--text-quaternary)]">
-                {t('email.settings.mcp_endpoint')}
-              </div>
-              <code className="break-all text-[length:var(--text-11-5)] text-[var(--text-secondary)]">{endpoint}</code>
-            </div>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="mt-2"
-              onClick={() => useUi.getState().openPanel('settings')}
-            >
-              {t('email.settings.mcp_open')}
-            </Button>
-          </section>
-
-          <section hidden={section !== 'danger'} aria-label={t('email.settings.danger')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--danger-soft)] bg-[var(--bg-surface)] p-4">
-            <h2 className="m-0 text-[length:var(--text-13)] font-semibold text-[var(--danger)]">{t('email.settings.danger')}</h2>
-            <p className="mt-1 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{t('email.settings.delete_hint')}</p>
-            <Button size="sm" variant="danger" className="mt-2" icon={<Trash2 size={14} />} onClick={() => { void remove() }}>
-              {t('email.settings.delete_account')}
-            </Button>
-          </section>
+          <AccountSettingsGeneralSections
+            section={section}
+            accountAddress={account.address}
+            displayName={displayName}
+            onDisplayNameChange={setDisplayName}
+            replyTo={replyTo}
+            onReplyToChange={setReplyTo}
+            trustedImageSenderCount={trustedImageSenders.length}
+            onClearTrustedImageSenders={() => { void clearTrustedImageSenders(account.id) }}
+            agentPrompt={agentPrompt}
+            onAgentPromptChange={setAgentPrompt}
+            autoDraftAvailable={autoDraftAvailable}
+            autoDraft={autoDraft}
+            onAutoDraftChange={setAutoDraft}
+            autoDraftStatusText={autoDraftStatusText}
+            focusedInbox={focusedInbox}
+            onFocusedInboxChange={setFocusedInbox}
+            endpoint={endpoint}
+            onDelete={() => { void remove() }}
+          />
             </div>
           </div>
         </div>

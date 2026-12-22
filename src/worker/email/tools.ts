@@ -65,6 +65,7 @@ export function toEmailSummary(row: EmailRow & { thread_count?: number; thread_u
     hasAttachment: Boolean(row.has_attachment),
     snippet: row.snippet ?? null,
     deliveryStatus: row.delivery_status as EmailSummary['deliveryStatus'],
+    ...(row.deleted_at !== null && row.deleted_at !== undefined ? { deletedAt: iso(row.deleted_at) } : {}),
   }
 }
 
@@ -141,8 +142,10 @@ export async function listEmailToolMessages(
   },
 ): Promise<EmailSummary[]> {
   const account = await resolveEmailAccount(env, userId, input.accountId)
+  const folder = input.folder?.trim() || 'inbox'
   const rows = await emailMailbox(env, account.id).getEmails({
-    folder: input.folder ?? 'inbox',
+    folder,
+    deletedOnly: folder.toLowerCase() === 'trash',
     tag: input.tag,
     important: input.important,
     focused: input.focused,
@@ -159,7 +162,7 @@ export async function getEmailToolMessage(
   input: { accountId?: string; emailId: string },
 ): Promise<EmailMessage | null> {
   const account = await resolveEmailAccount(env, userId, input.accountId)
-  const row = await emailMailbox(env, account.id).getEmail(input.emailId)
+  const row = await emailMailbox(env, account.id).getEmail(input.emailId, { includeDeleted: true })
   if (!row) return null
   const attachments = (await loadEmailAttachments(env.DB, userId, [row.id])).get(row.id) ?? []
   return toEmailMessage(row, attachments)
@@ -171,7 +174,7 @@ export async function getEmailToolThread(
   input: { accountId?: string; threadId: string },
 ): Promise<{ threadId: string; messages: EmailMessage[] }> {
   const account = await resolveEmailAccount(env, userId, input.accountId)
-  const rows = await emailMailbox(env, account.id).getThreadEmails(input.threadId)
+  const rows = await emailMailbox(env, account.id).getThreadEmails(input.threadId, undefined, { includeDeleted: true })
   const attachments = await loadEmailAttachments(env.DB, userId, rows.map((row) => row.id))
   return {
     threadId: input.threadId,
@@ -204,12 +207,12 @@ export interface EmailDraftToolResult {
 export async function draftEmailReplyTool(
   env: Env,
   userId: string,
-  input: { accountId?: string; originalEmailId: string; to: string; subject: string; body: string },
+  input: { accountId?: string; draftId?: string; originalEmailId: string; to: string; subject: string; body: string },
 ): Promise<EmailDraftToolResult | null> {
   const account = await resolveEmailAccount(env, userId, input.accountId)
   const original = await emailMailbox(env, account.id).getEmail(input.originalEmailId)
   if (!original) return null
-  const draftId = newId()
+  const draftId = input.draftId ?? newId()
   const quoteMarkdown = buildEmailQuoteMarkdown(iso(original.date) ?? undefined, original.sender, original.body)
   const quoteHtml = buildEmailQuoteHtml(iso(original.date) ?? undefined, original.sender, original.body)
   const bodySource = `${input.body.trim()}${quoteMarkdown}`
@@ -232,10 +235,10 @@ export async function draftEmailReplyTool(
 export async function draftEmailTool(
   env: Env,
   userId: string,
-  input: { accountId?: string; to: string; subject: string; body: string },
+  input: { accountId?: string; draftId?: string; to: string; subject: string; body: string },
 ): Promise<EmailDraftToolResult> {
   const account = await resolveEmailAccount(env, userId, input.accountId)
-  const draftId = newId()
+  const draftId = input.draftId ?? newId()
   await emailMailbox(env, account.id).createEmail('draft', {
     id: draftId,
     subject: input.subject,

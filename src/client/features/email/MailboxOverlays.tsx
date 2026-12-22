@@ -43,6 +43,7 @@ export function MailboxOverlays({
   scheduledOpen,
   onCloseScheduled,
   trashOpen,
+  trashRetentionDays,
   onCloseTrash,
   accountsOpen,
   onCloseAccounts,
@@ -67,6 +68,7 @@ export function MailboxOverlays({
   scheduledOpen: boolean
   onCloseScheduled: () => void
   trashOpen: boolean
+  trashRetentionDays: number
   onCloseTrash: () => void
   accountsOpen: boolean
   onCloseAccounts: () => void
@@ -94,7 +96,7 @@ export function MailboxOverlays({
         </Drawer>
       )}
       <ScheduledSendPanel open={scheduledOpen} accountId={accountId} onClose={onCloseScheduled} />
-      <TrashPanel open={trashOpen} accountId={accountId} onClose={onCloseTrash} />
+      <TrashPanel open={trashOpen} accountId={accountId} retentionDays={trashRetentionDays} onClose={onCloseTrash} />
       <AccountManagerDialog
         open={accountsOpen}
         onClose={onCloseAccounts}

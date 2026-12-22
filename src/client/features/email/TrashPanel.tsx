@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { RotateCcw, Trash2 } from 'lucide-react'
-import { EMAIL_PAGE_SIZE, EMAIL_TRASH_RETENTION_DAYS, type EmailSummary } from '@shared/email/model'
+import { EMAIL_PAGE_SIZE, type EmailSummary } from '@shared/email/model'
 import { Button, IconButton } from '../../components/primitives'
 import { Modal, confirm } from '../../components/overlay'
 import { t } from '../../lib/i18n'
@@ -14,9 +14,10 @@ function reportFailure(error: unknown): void {
   useUi.getState().toast({ title: t('email.toast.failed'), description: emailErrorText(error), tone: 'danger' })
 }
 
-export function TrashPanel({ open, accountId, onClose }: {
+export function TrashPanel({ open, accountId, retentionDays, onClose }: {
   open: boolean
   accountId: string
+  retentionDays: number
   onClose: () => void
 }) {
   const trash = useEmailStore((state) => state.trash)
@@ -93,7 +94,7 @@ export function TrashPanel({ open, accountId, onClose }: {
       open={open}
       onClose={onClose}
       title={t('email.trash.title')}
-      description={t('email.trash.description', { days: EMAIL_TRASH_RETENTION_DAYS })}
+      description={t('email.trash.description', { days: retentionDays })}
       width={560}
       footer={(
         <>

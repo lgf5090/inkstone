@@ -23,6 +23,7 @@ export const EMAIL_THREAD_MAX_MESSAGES = 50
 export const EMAIL_SQLITE_MAX_IDS_PER_QUERY = 90
 export const EMAIL_SEARCH_LIKE_MAX_BYTES = 50
 export const EMAIL_BATCH_MAX_MESSAGES = 100
+export const EMAIL_MATCH_MAX_MESSAGES = 500
 export const EMAIL_SNOOZE_MAX_MS = 365 * 24 * 60 * 60 * 1000
 export const EMAIL_SNOOZE_WAKE_BATCH = 200
 export const EMAIL_FOLLOW_UP_MAX_MS = 365 * 24 * 60 * 60 * 1000
@@ -64,6 +65,56 @@ export interface EmailBatchInput {
 
 export interface EmailBatchResult {
   updated: number
+  undoToken?: string
+}
+
+export const EMAIL_BATCH_ORGANIZE_ACTIONS = ['tag', 'untag', 'important', 'unimportant', 'snooze'] as const
+
+export type EmailBatchOrganizeAction = (typeof EMAIL_BATCH_ORGANIZE_ACTIONS)[number]
+
+export const EMAIL_BATCH_ORGANIZE_MAX_MESSAGES = 500
+
+export interface EmailBatchOrganizeInput {
+  ids: string[]
+  action: EmailBatchOrganizeAction
+  tagId?: string
+  until?: string | number
+}
+
+export interface EmailBatchOrganizeResult {
+  updated: number
+  failedIds: string[]
+}
+
+export interface EmailUndoInput {
+  tokens: string[]
+}
+
+export interface EmailUndoResult {
+  restored: number
+}
+
+export type EmailMatchReadFilter = 'all' | 'unread' | 'read'
+export type EmailMatchFocusFilter = 'all' | 'focused' | 'other'
+
+export interface EmailMatchScope {
+  mode: 'folder' | 'search'
+  folderId?: string | null
+  query?: string
+  readFilter?: EmailMatchReadFilter
+  focusFilter?: EmailMatchFocusFilter
+  threaded?: boolean
+}
+
+export interface EmailMatchInput {
+  scope: EmailMatchScope
+  limit?: number
+}
+
+export interface EmailMatchResult {
+  ids: string[]
+  totalCount: number
+  capped: boolean
 }
 
 export interface EmailSnoozeResult {
@@ -98,7 +149,7 @@ export const EMAIL_FOLDER_SEED_NAMES: Record<EmailSystemFolder, string> = {
   spam: 'Spam',
 }
 
-export type EmailDeliveryStatus = 'pending' | 'sent' | 'failed'
+export type EmailDeliveryStatus = 'pending' | 'sent' | 'failed' | 'unknown'
 
 export type EmailAutoDraftStatus = 'queued' | 'running' | 'done' | 'skipped' | 'failed'
 
@@ -366,6 +417,21 @@ export interface EmailMailboxStats {
   folders: EmailFolderStats[]
   receivedLast7Days: EmailDailyCount[]
   sentLast7Days: EmailDailyCount[]
+  deliveryMetrics?: EmailDeliveryMetrics
+}
+
+export interface EmailDeliveryEvent {
+  status: string
+  errorCategory: string | null
+  providerMessageId: string | null
+  attempt: number
+  operationId: string | null
+  at: string
+}
+
+export interface EmailDeliveryMetrics {
+  statuses: Record<string, number>
+  errorCategories: Record<string, number>
 }
 
 export interface EmailAttachment {
@@ -406,6 +472,7 @@ export interface EmailSummary {
   hasAttachment?: boolean
   snippet?: string | null
   deliveryStatus?: EmailDeliveryStatus | null
+  deletedAt?: string | null
 }
 
 export interface EmailMessage extends EmailSummary {
@@ -419,13 +486,19 @@ export interface EmailMessage extends EmailSummary {
   rawHeaders: { key: string; value: string }[]
   attachments: EmailAttachment[]
   deliveryError?: string | null
+  deliveryOperationId?: string | null
+  deliveryEvents?: EmailDeliveryEvent[]
   attachmentsSkipped?: boolean
-  deletedAt?: string | null
 }
 
 export interface EmailListResponse {
   emails: EmailSummary[]
   totalCount: number
+}
+
+export interface EmailDraftAttachmentRef {
+  id: string
+  version?: string
 }
 
 export interface EmailDraftInput {
@@ -445,6 +518,7 @@ export interface EmailDraftInput {
    * unconditional write the agent and import paths have always made.
    */
   expectedUpdatedAt?: number | null
+  expectedAttachments?: EmailDraftAttachmentRef[]
 }
 
 export interface EmailSendInput extends EmailDraftInput {
@@ -465,6 +539,7 @@ export interface EmailScheduledSend {
   id: string
   accountId: string
   draftId: string
+  operationId?: string
   /** The subject the snapshot will send, so a list of jobs is readable instead of a row of ids. */
   subject: string
   /** The snapshot's recipients, already joined for display. */
@@ -482,6 +557,17 @@ export interface EmailScheduledSendInput {
   operationId?: string
 }
 
+export type EmailScheduledSendState = 'cancelled' | 'sending' | 'sent' | 'failed' | 'unknown'
+
+export interface EmailScheduledSendStateResult {
+  jobId: string
+  status: EmailScheduledSendState
+  attempts: number
+  lastError: string | null
+  operationId?: string
+  changed?: boolean
+}
+
 export interface EmailConfig {
   domains: string[]
   addresses: string[]
@@ -489,7 +575,13 @@ export interface EmailConfig {
   sendingAvailable: boolean
   autoDraftAvailable: boolean
   canCreate: boolean
+  timeZone?: string
 }
+
+export type EmailSearchExclusion =
+  | { field: 'from' | 'to' | 'cc' | 'subject' | 'folder' | 'tag'; value: string }
+  | { field: 'isRead' | 'isStarred' | 'important' | 'muted' | 'focused' | 'followUp' | 'snoozed' | 'hasAttachment'; value: boolean }
+  | { field: 'dateStart' | 'dateEnd'; value: string }
 
 export interface EmailSearchQuery {
   query: string
@@ -509,6 +601,7 @@ export interface EmailSearchQuery {
   tag?: string
   dateStart?: string
   dateEnd?: string
+  exclude?: EmailSearchExclusion[]
 }
 
 export type EmailErrorCode =

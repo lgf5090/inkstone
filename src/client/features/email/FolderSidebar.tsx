@@ -96,9 +96,7 @@ export function FolderSidebar({
   onClose,
   onCollapse,
   accountSwitcher,
-  favoritesTab,
-  contactsTab,
-  groupsTab,
+  tabs,
   footer,
 }: {
   accountId: string
@@ -133,9 +131,7 @@ export function FolderSidebar({
   onClose?: () => void
   onCollapse?: () => void
   accountSwitcher?: ReactNode
-  favoritesTab?: ReactNode
-  contactsTab?: ReactNode
-  groupsTab?: ReactNode
+  tabs?: Partial<Record<'favorites' | 'contacts' | 'groups', ReactNode>>
   footer?: ReactNode
 }) {
   const { expanded, toggle, setMany, setExpanded } = useExpandedSet()
@@ -471,9 +467,9 @@ export function FolderSidebar({
             onDropMessages={onDropTagMessages}
           />
         )}
-        {tab === 'favorites' && favoritesTab}
-        {tab === 'contacts' && contactsTab}
-        {tab === 'groups' && groupsTab}
+        {tab === 'favorites' && tabs?.favorites}
+        {tab === 'contacts' && tabs?.contacts}
+        {tab === 'groups' && tabs?.groups}
         {tab === 'searches' && (
           <SavedSearchList
             searches={searches}

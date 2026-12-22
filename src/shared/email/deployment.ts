@@ -1,4 +1,10 @@
-import { isValidEmailAddress } from './format'
+import {
+  formatEmailAddress,
+  isValidEmailAddress,
+  isValidEmailDisplayName,
+  isValidEmailHeaderText,
+  parseEmailAddressList,
+} from './format'
 
 export const EMAIL_DEPLOYMENT_DOMAINS_MAX = 10
 export const EMAIL_RESEND_FROM_MAX_CHARS = 320
@@ -50,9 +56,14 @@ export function isValidDeploymentDomain(value: string): boolean {
 export function isValidResendFrom(value: string): boolean {
   const text = value.trim()
   if (!text || text.length > EMAIL_RESEND_FROM_MAX_CHARS) return false
-  const match = /^(.*?)<([^<>]+)>$/.exec(text)
-  const address = (match ? match[2]! : text).trim()
-  return isValidEmailAddress(address)
+  if (!isValidEmailHeaderText(text)) return false
+  if ((/[<>]/.test(text)) && !/^[^<>]*<[^<>]+>$/.test(text)) return false
+  const parsed = parseEmailAddressList(text)
+  if (parsed.length !== 1) return false
+  const entry = parsed[0]!
+  if (!isValidEmailAddress(entry.address)) return false
+  if (entry.name && !isValidEmailDisplayName(entry.name)) return false
+  return Boolean(formatEmailAddress(entry.name, entry.address))
 }
 
 export function isValidReplyTo(value: string): boolean {

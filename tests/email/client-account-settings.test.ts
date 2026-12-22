@@ -345,7 +345,7 @@ describe('the mailbox settings page', () => {
     })
   })
 
-  it('loads the latest settings after a revision conflict', async () => {
+  it('keeps local edits and offers a choice after a revision conflict', async () => {
     const latest = { ...account, displayName: 'Latest owner', updatedAt: '2026-01-02T00:00:00.000Z' }
     vi.spyOn(api.email, 'getConfig').mockResolvedValue({
       domains: ['example.com'],
@@ -367,7 +367,76 @@ describe('the mailbox settings page', () => {
     expect(update).toHaveBeenCalled()
     expect(load).toHaveBeenCalled()
     expect(document.body.textContent).toContain(t('email.settings.conflict'))
+    expect(inputFor(t('email.settings.display_name')).value).toBe('My stale edit')
+    expect(buttonIn(document.body, t('email.settings.conflict_keep_mine'))).toBeTruthy()
+    expect(buttonIn(document.body, t('email.settings.conflict_load_server'))).toBeTruthy()
     expect(useEmailStore.getState().accounts[0]?.displayName).toBe('Latest owner')
+  })
+
+  it('retries a conflicted save with the latest revision and the local edits', async () => {
+    const latest = { ...account, displayName: 'Latest owner', updatedAt: '2026-01-02T00:00:00.000Z' }
+    vi.spyOn(api.email, 'getConfig').mockResolvedValue({
+      domains: ['example.com'],
+      addresses: [],
+      attachmentsAvailable: true,
+      sendingAvailable: true,
+      autoDraftAvailable: true,
+      canCreate: true,
+    })
+    vi.spyOn(api.email, 'listAccounts').mockResolvedValue([latest])
+    const update = vi.spyOn(api.email, 'updateAccount')
+      .mockRejectedValueOnce(new ApiError(409, 'conflict', 'Settings changed', { server: latest }))
+      .mockImplementationOnce(async (id, body) => ({
+        ...latest,
+        id,
+        displayName: body.displayName ?? latest.displayName,
+        settings: body.settings as EmailAccountSettings,
+        updatedAt: '2026-01-03T00:00:00.000Z',
+      }))
+    view = renderElement(createElement(AccountSettingsPage, { accountId: 'a1' }))
+    await settle()
+
+    change(inputFor(t('email.settings.display_name')), 'My unsaved edit')
+    act(() => { button(t('email.settings.save')).click() })
+    await settle()
+    expect(inputFor(t('email.settings.display_name')).value).toBe('My unsaved edit')
+
+    act(() => { button(t('email.settings.conflict_keep_mine')).click() })
+    await settle()
+
+    expect(update).toHaveBeenCalledTimes(2)
+    expect(update.mock.calls[1]?.[1]).toMatchObject({
+      displayName: 'My unsaved edit',
+      expectedUpdatedAt: Date.parse(latest.updatedAt),
+    })
+    expect(inputFor(t('email.settings.display_name')).value).toBe('My unsaved edit')
+    expect(document.body.textContent).not.toContain(t('email.settings.conflict'))
+  })
+
+  it('loads the server version only after the reader chooses it', async () => {
+    const latest = { ...account, displayName: 'Latest owner', updatedAt: '2026-01-02T00:00:00.000Z' }
+    vi.spyOn(api.email, 'getConfig').mockResolvedValue({
+      domains: ['example.com'],
+      addresses: [],
+      attachmentsAvailable: true,
+      sendingAvailable: true,
+      autoDraftAvailable: true,
+      canCreate: true,
+    })
+    vi.spyOn(api.email, 'listAccounts').mockResolvedValue([latest])
+    vi.spyOn(api.email, 'updateAccount').mockRejectedValue(new ApiError(409, 'conflict', 'Settings changed'))
+    view = renderElement(createElement(AccountSettingsPage, { accountId: 'a1' }))
+    await settle()
+
+    change(inputFor(t('email.settings.display_name')), 'My stale edit')
+    act(() => { button(t('email.settings.save')).click() })
+    await settle()
+    expect(inputFor(t('email.settings.display_name')).value).toBe('My stale edit')
+
+    act(() => { button(t('email.settings.conflict_load_server')).click() })
+    await settle()
+    expect(inputFor(t('email.settings.display_name')).value).toBe('Latest owner')
+    expect(document.body.textContent).not.toContain(t('email.settings.conflict'))
   })
 
   it('saves a signature list and its default without the legacy signature field', async () => {

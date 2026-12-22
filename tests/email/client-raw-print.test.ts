@@ -46,9 +46,9 @@ function message(patch: Partial<EmailMessage> = {}): EmailMessage {
   }
 }
 
-function pane(thread: EmailMessage[] = []): RenderedElement {
+function pane(thread: EmailMessage[] = [], accountOverride: EmailAccount = account): RenderedElement {
   return renderElement(createElement(MessagePane, {
-    account,
+    account: accountOverride,
     folderId: 'inbox',
     summary: message(),
     thread,
@@ -163,6 +163,56 @@ describe('the message raw actions', () => {
     expect(html).not.toContain('report.pdf')
     expect(html).not.toContain(t('email.detail.source_title'))
     frame!.remove()
+    view.unmount()
+  })
+
+  it('blocks remote images in printed documents without issuing direct requests', () => {
+    printEmailMessages([message({
+      body: '<p>Body</p><img src="https://images.example.com/pixel.png" alt="pixel"><img src="//tracker.example.com/b.gif" alt="tracker">',
+    })])
+    const frame = document.querySelector<HTMLIFrameElement>('iframe[data-email-print]')
+    const html = frame!.srcdoc
+    expect(html).toContain("img-src 'self' data: blob:")
+    expect(html).not.toContain('img-src http:')
+    expect(html).not.toContain('images.example.com')
+    expect(html).not.toContain('tracker.example.com')
+    expect(html).not.toMatch(/<img[^>]+src=["'](?:https?:)?\/\//i)
+    expect(html).toContain('alt="pixel"')
+    frame!.remove()
+  })
+
+  it('prints trusted-sender remote images through the proxy only', () => {
+    printEmailMessages([message({
+      sender: 'Ada <ada@example.com>',
+      body: '<img src="https://images.example.com/pixel.png" alt="pixel">',
+    })], { remoteImages: { senders: ['ada@example.com'] } })
+    const frame = document.querySelector<HTMLIFrameElement>('iframe[data-email-print]')
+    const html = frame!.srcdoc
+    expect(html).toContain("img-src 'self' data: blob:")
+    expect(html).toContain('/api/email/images?url=')
+    expect(html).toContain(encodeURIComponent('https://images.example.com/pixel.png'))
+    expect(html).not.toContain('src="https://images.example.com')
+    frame!.remove()
+  })
+
+  it('respects account remote-image trust when printing from the message pane', async () => {
+    const trusted: EmailAccount = {
+      ...account,
+      settings: { remoteImages: { senders: ['ada@example.com'] } },
+    }
+    const view = pane([message({ body: '<img src="https://images.example.com/pixel.png" alt="pixel">' })], trusted)
+    await act(async () => {
+      buttonByLabel(t('email.detail.more')).click()
+    })
+    await act(async () => {
+      const print = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+        .find((node) => node.textContent?.trim() === t('email.raw.print'))
+      print!.click()
+    })
+    const html = document.querySelector<HTMLIFrameElement>('iframe[data-email-print]')!.srcdoc
+    expect(html).toContain('/api/email/images?url=')
+    expect(html).not.toContain('src="https://images.example.com')
+    document.querySelector('iframe[data-email-print]')!.remove()
     view.unmount()
   })
 

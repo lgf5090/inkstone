@@ -1,3 +1,5 @@
+import { addressParser } from 'postal-mime'
+
 const QUOTED_DATE = new Intl.DateTimeFormat('en-US', {
   weekday: 'short',
   month: 'short',
@@ -64,10 +66,95 @@ export function emailSnippet(html: string | null | undefined, maxLength = 100): 
   return clean.length > maxLength ? `${clean.slice(0, maxLength)}...` : clean
 }
 
+export interface EmailAddressLike {
+  name?: string
+  address?: string
+  group?: readonly EmailAddressLike[]
+}
+
+export interface ParsedEmailAddress {
+  name: string
+  address: string
+}
+
+const QUOTED_DISPLAY_NAME_RE = /[()<>\[\]:;@\\,."]/
+const HEADER_UNSAFE_RE = /[\x00-\x08\x0a-\x1f\x7f]/
+
+export const EMAIL_DISPLAY_NAME_MAX_CHARS = 120
+
+export function isValidEmailHeaderText(value: string): boolean {
+  return !HEADER_UNSAFE_RE.test(value)
+}
+
+export function isValidEmailDisplayName(value: string): boolean {
+  const text = value.trim()
+  if (!text || text.length > EMAIL_DISPLAY_NAME_MAX_CHARS) return false
+  if (!isValidEmailHeaderText(text)) return false
+  if (/[<>]/.test(text)) return false
+  let quoted = false
+  let escaped = false
+  for (const character of text) {
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (character === '\\') {
+      escaped = true
+      continue
+    }
+    if (character === '"') quoted = !quoted
+  }
+  return !quoted && !escaped
+}
+
+function normalizeDisplayName(value: string | undefined): string {
+  return (value ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').trim()
+}
+
+export function formatEmailAddress(name: string | undefined, address: string): string {
+  const mailbox = address.trim()
+  const display = normalizeDisplayName(name)
+  if (!mailbox) return display
+  if (!display) return mailbox
+  const formattedName = QUOTED_DISPLAY_NAME_RE.test(display)
+    ? `"${display.replace(/([\\"])/g, '\\$1')}"`
+    : display
+  return `${formattedName} <${mailbox}>`
+}
+
+export function formatEmailAddressList(addresses: readonly EmailAddressLike[] | undefined): string {
+  if (!addresses?.length) return ''
+  return addresses
+    .flatMap((address) => address.group ? [...address.group] : [address])
+    .map((address) => formatEmailAddress(address.name, address.address ?? ''))
+    .filter(Boolean)
+    .join(', ')
+}
+
+export function parseEmailAddressList(value: string | null | undefined): ParsedEmailAddress[] {
+  if (!value?.trim()) return []
+  try {
+    return addressParser(value, { flatten: true })
+      .map((entry) => ({
+        name: normalizeDisplayName(entry.name),
+        address: (entry.address ?? '').trim(),
+      }))
+      .filter((entry) => Boolean(entry.address || entry.name))
+  } catch (error) {
+    console.warn('[inkstone] Email address list could not be parsed:', error instanceof Error ? error.message : error)
+    return []
+  }
+}
+
 export function splitEmailList(value: string | null | undefined): string[] {
-  return (value ?? '')
-    .split(/[,;]/)
-    .map((entry) => entry.trim())
+  return parseEmailAddressList(value)
+    .map((entry) => formatEmailAddress(entry.name, entry.address))
+    .filter(Boolean)
+}
+
+export function parseEmailAddresses(value: string | null | undefined): string[] {
+  return parseEmailAddressList(value)
+    .map((entry) => entry.address)
     .filter(Boolean)
 }
 

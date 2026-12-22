@@ -13,6 +13,7 @@ export const composeService = {
   scheduleDraftSend: (accountId: string, draftId: string, input: EmailScheduledSendInput) =>
     api.email.scheduleDraftSend(accountId, draftId, input),
   cancelScheduledSend: (accountId: string, jobId: string) => api.email.cancelScheduledSend(accountId, jobId),
+  scheduledSendState: (accountId: string, jobId: string) => api.email.getScheduledSendState(accountId, jobId),
   linkAttachment: (
     accountId: string,
     draftId: string,

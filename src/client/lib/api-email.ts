@@ -5,7 +5,7 @@ import { getLocale, t } from './i18n'
 import { CLIENT_HEADER } from '@shared/constants'
 import type { EmailContact, EmailContactInput, EmailContactPatch, EmailGroup, EmailGroupInput, EmailGroupPatch, EmailGroupWithMembers } from '@shared/email/contacts'
 import type { EmailDeploymentPatch, EmailDeploymentSettings } from '@shared/email/deployment'
-import type { EmailAccount, EmailBatchInput, EmailBatchResult, EmailConfig, EmailDraftInput, EmailFolder, EmailListResponse, EmailMailboxStats, EmailMessage, EmailMessageTagInput, EmailScheduledSend, EmailScheduledSendInput, EmailSendInput, EmailSendResult, EmailSnoozeResult, EmailTag, EmailTagInput, EmailTagPatch } from '@shared/email/model'
+import type { EmailAccount, EmailBatchInput, EmailBatchOrganizeInput, EmailBatchOrganizeResult, EmailBatchResult, EmailConfig, EmailDraftInput, EmailFolder, EmailListResponse, EmailMailboxStats, EmailMatchInput, EmailMatchResult, EmailMessage, EmailMessageTagInput, EmailScheduledSend, EmailScheduledSendInput, EmailScheduledSendStateResult, EmailSendInput, EmailSendResult, EmailSnoozeResult, EmailTag, EmailTagInput, EmailTagPatch, EmailUndoInput, EmailUndoResult } from '@shared/email/model'
 import type { EmailBlockSenderResult, EmailBlockedSender, EmailFilter, EmailFilterInput, EmailFilterPatch } from '@shared/email/rules'
 import type { EmailSavedSearch, EmailSavedSearchInput, EmailSavedSearchPatch } from '@shared/email/searches'
 import type { EmailTemplate, EmailTemplateInput, EmailTemplatePatch } from '@shared/email/templates'
@@ -130,6 +130,12 @@ export const emailApi = {
       }),
     batchEmails: (id: string, input: EmailBatchInput) =>
       request<EmailBatchResult>(`/api/email/accounts/${id}/emails/batch`, { method: 'POST', body: input }),
+    batchOrganizeEmails: (id: string, input: EmailBatchOrganizeInput) =>
+      request<EmailBatchOrganizeResult>(`/api/email/accounts/${id}/emails/batch-organize`, { method: 'POST', body: input }),
+    undoEmails: (id: string, input: EmailUndoInput) =>
+      request<EmailUndoResult>(`/api/email/accounts/${id}/emails/undo`, { method: 'POST', body: input }),
+    matchEmails: (id: string, input: EmailMatchInput) =>
+      request<EmailMatchResult>(`/api/email/accounts/${id}/emails/match`, { method: 'POST', body: input }),
     deleteEmail: (id: string, messageId: string, permanent = false) =>
       request<void>(`/api/email/accounts/${id}/emails/${messageId}${permanent ? '?permanent=true' : ''}`, { method: 'DELETE' }),
     moveEmail: (id: string, messageId: string, folderId: string) =>
@@ -156,13 +162,15 @@ export const emailApi = {
     forward: (id: string, messageId: string, body: EmailSendInput) =>
       request<EmailSendResult>(`/api/email/accounts/${id}/emails/${messageId}/forward`, { method: 'POST', body }),
     saveDraft: (id: string, draft: EmailDraftInput) =>
-      request<{ draftId: string; updatedAt?: number }>(`/api/email/accounts/${id}/drafts`, { method: 'POST', body: draft }),
+      request<{ draftId: string; updatedAt?: number; scheduledInvalidated?: boolean }>(`/api/email/accounts/${id}/drafts`, { method: 'POST', body: draft }),
     sendDraft: (id: string, draftId: string, body: EmailSendInput) =>
       request<EmailSendResult>(`/api/email/accounts/${id}/drafts/${draftId}/send`, { method: 'POST', body }),
     scheduleDraftSend: (id: string, draftId: string, body: EmailScheduledSendInput) =>
       request<EmailScheduledSend>(`/api/email/accounts/${id}/drafts/${draftId}/schedule`, { method: 'POST', body }),
     cancelScheduledSend: (id: string, jobId: string) =>
-      request<void>(`/api/email/accounts/${id}/scheduled/${jobId}`, { method: 'DELETE' }),
+      request<EmailScheduledSendStateResult>(`/api/email/accounts/${id}/scheduled/${encodeURIComponent(jobId)}`, { method: 'DELETE' }),
+    getScheduledSendState: (id: string, jobId: string) =>
+      request<EmailScheduledSendStateResult>(`/api/email/accounts/${id}/scheduled/${encodeURIComponent(jobId)}`),
     listScheduledSends: (id: string, params: { status?: 'active' | 'history', cursor?: string, limit?: number } = {}) =>
       request<EmailScheduledSendPage>(`/api/email/accounts/${id}/scheduled${toQuery(params)}`),
     rescheduleScheduledSend: (id: string, jobId: string, sendAt: string | number) =>
@@ -178,12 +186,19 @@ export const emailApi = {
       attachmentId: string,
       options: { inline?: boolean; contentId?: string } = {},
     ) =>
-      request<{ attachmentId: string; contentId: string | null; disposition: string | null }>(
+      request<{
+        attachmentId: string
+        contentId: string | null
+        disposition: string | null
+        createdAt?: string
+        updatedAt?: number
+        scheduledInvalidated?: boolean
+      }>(
         `/api/email/accounts/${id}/drafts/${draftId}/attachments`,
         { method: 'POST', body: { attachmentId, ...options } },
       ),
     unlinkAttachment: (id: string, draftId: string, attachmentId: string) =>
-      request<void>(`/api/email/accounts/${id}/drafts/${draftId}/attachments/${attachmentId}`, { method: 'DELETE' }),
+      request<{ scheduledInvalidated?: boolean; updatedAt?: number }>(`/api/email/accounts/${id}/drafts/${draftId}/attachments/${attachmentId}`, { method: 'DELETE' }),
     search: (id: string, params: Record<string, string | number | undefined>, signal?: AbortSignal) =>
       request<EmailListResponse>(`/api/email/accounts/${id}/search${toQuery(params)}`, { signal }),
     attachmentUrl: (attachmentId: string) => `/api/email/files/${attachmentId}`,

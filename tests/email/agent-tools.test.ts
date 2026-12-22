@@ -185,6 +185,63 @@ describe('the agent send and schedule tools', () => {
     expect(result.to).toBe('grace@example.com')
   })
 
+  it('reuses the same draft and send when a new-message operation is retried', async () => {
+    const prepared = await prepareSendEmailAgent(env, owner, {
+      accountId,
+      mode: 'new',
+      to: 'grace@example.com',
+      subject: 'Hello',
+      body: 'A short note.',
+    })
+    const input = {
+      accountId,
+      mode: 'new' as const,
+      to: 'grace@example.com',
+      subject: 'Hello',
+      body: 'A short note.',
+      operationId: `agent-send:${prepared.targetId}`,
+    }
+
+    const first = await sendEmailAgent(env, owner, input)
+    const replay = await sendEmailAgent(env, owner, input)
+
+    expect(first.status).toBe('sent')
+    expect(replay.status).toBe('sent')
+    expect(replay.draftId).toBe(first.draftId)
+    expect(env.EMAIL!.send).toHaveBeenCalledTimes(1)
+    expect(boxes.store(accountId).getEmails({ folder: 'draft', limit: 100 })).toHaveLength(0)
+    expect(boxes.store(accountId).getEmails({ folder: 'sent', limit: 100 })).toHaveLength(1)
+  })
+
+  it('reuses the same draft and scheduled job when a schedule operation is retried', async () => {
+    const sendAt = new Date(Date.now() + 60_000).toISOString()
+    const prepared = await prepareScheduleEmailAgent(env, owner, {
+      accountId,
+      action: 'schedule',
+      mode: 'new',
+      to: 'grace@example.com',
+      subject: 'Later',
+      body: 'A scheduled note.',
+      sendAt,
+    })
+    const input = {
+      accountId,
+      action: 'schedule' as const,
+      mode: 'new' as const,
+      to: 'grace@example.com',
+      subject: 'Later',
+      body: 'A scheduled note.',
+      sendAt,
+    }
+
+    const first = await scheduleEmailAgent(env, owner, input, { operationId: `agent-schedule:${prepared.targetId}` })
+    const replay = await scheduleEmailAgent(env, owner, input, { operationId: `agent-schedule:${prepared.targetId}` })
+
+    expect(replay).toMatchObject({ scheduledId: first.scheduledId, draftId: first.draftId })
+    expect(boxes.store(accountId).getEmails({ folder: 'draft', limit: 100 })).toHaveLength(1)
+    expect((await listScheduledSends(env, owner, accountId))).toHaveLength(1)
+  })
+
   it('names a scheduled send in local time', async () => {
     const d1 = newId()
     seedMessage(d1, { folder: 'draft' })

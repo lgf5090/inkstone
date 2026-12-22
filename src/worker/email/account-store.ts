@@ -1,5 +1,6 @@
 import type { EmailAccount, EmailAccountSettings } from '@shared/email/model'
 import { EMAIL_AUTO_DRAFT_LEASE_MS } from '@shared/email/model'
+import { isValidEmailDisplayName } from '@shared/email/format'
 import { storedObject } from '../lib/json'
 import { newId } from '../lib/id'
 
@@ -108,6 +109,8 @@ export async function createEmailAccount(
   const id = input.id ?? newId()
   const now = input.now ?? Date.now()
   const address = input.address.trim().toLowerCase()
+  const displayName = input.displayName.trim() || address.split('@')[0] || address
+  if (!isValidEmailDisplayName(displayName)) throw new Error('The email display name is not valid')
   await db.prepare(
     `INSERT INTO email_accounts (
        id, user_id, address, address_normalized, display_name, settings, created_at, updated_at
@@ -116,7 +119,7 @@ export async function createEmailAccount(
     id,
     input.userId,
     address,
-    input.displayName.trim() || address.split('@')[0] || address,
+    displayName,
     JSON.stringify(input.settings ?? {}),
     now,
   ).run()
@@ -138,11 +141,15 @@ export async function updateEmailAccount(
   const settings = input.settings === undefined
     ? readAccountSettings(current.settings)
     : { ...readAccountSettings(current.settings), ...input.settings }
+  const displayName = input.displayName?.trim() || current.display_name
+  if (input.displayName?.trim() && !isValidEmailDisplayName(displayName)) {
+    throw new Error('The email display name is not valid')
+  }
   const result = await db.prepare(
     `UPDATE email_accounts SET display_name = ?1, settings = ?2, updated_at = ?3
       WHERE user_id = ?4 AND id = ?5 AND (?6 IS NULL OR updated_at = ?6)`,
   ).bind(
-    input.displayName?.trim() || current.display_name,
+    displayName,
     JSON.stringify(settings),
     now,
     userId,

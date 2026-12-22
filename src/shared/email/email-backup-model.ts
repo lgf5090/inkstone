@@ -197,6 +197,5 @@ export interface EmailBackupBundle {
   contacts: EmailBackupContact[]
   groups: EmailBackupGroup[]
   groupMembers: EmailBackupGroupMember[]
-  /** v1 is normalized to the v2 shape; this names everything the old file could not carry. */
   missingFields: string[]
 }

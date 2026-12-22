@@ -1,6 +1,6 @@
 import type { EmailAccount, EmailMessage, EmailSignature } from '@shared/email/model'
 import { normalizeEmailSignatures } from '@shared/email/model'
-import { buildEmailQuoteMarkdown, formatEmailQuotedDate, splitEmailList, stripEmailHtmlToText } from '@shared/email/format'
+import { buildEmailQuoteMarkdown, formatEmailQuotedDate, parseEmailAddresses, parseEmailAddressList, splitEmailList, stripEmailHtmlToText } from '@shared/email/format'
 import { t } from '../../lib/i18n'
 import { ApiError } from './compose-service'
 import type { EmailComposeMode } from './email-address'
@@ -12,6 +12,7 @@ export interface ComposeAttachment {
   size: number
   contentId?: string | null
   disposition?: string | null
+  version?: string
 }
 
 /** The other device's copy of this draft, as a save refused it. */
@@ -23,6 +24,7 @@ export interface DraftConflict {
   body: string
   bodySource: string | null
   updatedAt: number
+  attachments: ComposeAttachment[]
 }
 
 export interface ComposedSignature {
@@ -33,6 +35,8 @@ export interface ComposedSignature {
 export type SchedulePreset = 'hour' | 'tomorrow' | 'week'
 
 export const AUTO_SAVE_DELAY_MS = 1600
+export const AUTO_SAVE_RETRY_BASE_MS = 2000
+export const AUTO_SAVE_RETRY_MAX_MS = 30000
 export const UNDO_TICK_MS = 1000
 export const INLINE_IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp'
 export const INLINE_IMAGE_TYPES = new Set(INLINE_IMAGE_ACCEPT.split(','))
@@ -44,6 +48,10 @@ const NO_SIGNATURE: ComposedSignature = { id: null, block: '' }
 
 export function isOfflineFailure(reason: unknown): boolean {
   return reason instanceof ApiError && reason.isOffline || reason instanceof TypeError
+}
+
+export function isRetryableSaveFailure(reason: unknown): boolean {
+  return reason instanceof ApiError && (reason.status >= 500 || reason.status === 429)
 }
 
 /** A drag carrying files, as opposed to a dragged message row or a text selection. */
@@ -97,13 +105,12 @@ export function insertSignatureBlock(body: string, block: string): string {
 }
 
 export function recipientAddresses(value: string): string {
-  return splitEmailList(value)
-    .map((entry) => {
-      const match = /^(.*?)<([^<>]+)>$/.exec(entry)
-      return (match?.[2] ?? entry).trim()
-    })
-    .filter(Boolean)
-    .join(', ')
+  return parseEmailAddresses(value).join(', ')
+}
+
+function recipientIdentity(value: string): string {
+  const parsed = parseEmailAddressList(value)[0]
+  return (parsed?.address || value).trim().toLowerCase()
 }
 
 function replyAllRecipients(original: EmailMessage, self: string): { to: string; cc: string } {
@@ -111,7 +118,7 @@ function replyAllRecipients(original: EmailMessage, self: string): { to: string;
   const to: string[] = []
   const seen = new Set<string>()
   const push = (address: string) => {
-    const normalized = address.trim().toLowerCase()
+    const normalized = recipientIdentity(address)
     if (!normalized || normalized === selfAddress || seen.has(normalized)) return
     seen.add(normalized)
     to.push(address.trim())
@@ -120,7 +127,7 @@ function replyAllRecipients(original: EmailMessage, self: string): { to: string;
   for (const address of splitEmailList(original.recipient)) push(address)
   const cc: string[] = []
   for (const address of splitEmailList(original.cc)) {
-    const normalized = address.trim().toLowerCase()
+    const normalized = recipientIdentity(address)
     if (!normalized || normalized === selfAddress || seen.has(normalized)) continue
     seen.add(normalized)
     cc.push(address.trim())

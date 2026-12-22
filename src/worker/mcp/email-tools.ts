@@ -25,7 +25,7 @@ export function registerEmailTools(server: McpServer, options: InkstoneMcpServer
     'email_list',
     {
       title: 'List email',
-      description: 'List messages in one mailbox folder, newest first. Use email_get for a body and email_thread for a conversation. Requires email:read.',
+      description: 'List messages in one mailbox folder, newest first; folder trash lists trashed messages with deleted_at. Use email_get for a body and email_thread for a conversation. Requires email:read.',
       inputSchema: z.object({
         account_id: mailboxId,
         folder: emailFolder.default('inbox').describe('Folder id or name: inbox, sent, draft, archive, trash, spam, or a folder the reader made'),
@@ -49,7 +49,7 @@ export function registerEmailTools(server: McpServer, options: InkstoneMcpServer
     'email_get',
     {
       title: 'Read email',
-      description: 'Read one email with its full body, headers, and attachment metadata. Attachment contents are not returned. Requires email:read.',
+      description: 'Read one email with its full body, headers, and attachment metadata, including a message in Trash (deleted_at is set until restored). Attachment contents are not returned. Requires email:read.',
       inputSchema: z.object({ account_id: mailboxId, email_id: emailMessageId }),
       outputSchema: generalOutputSchema,
       annotations: readOnlyAnnotations(),
@@ -63,7 +63,7 @@ export function registerEmailTools(server: McpServer, options: InkstoneMcpServer
     'email_thread',
     {
       title: 'Read email thread',
-      description: 'Read every message in one conversation, oldest first. Requires email:read.',
+      description: 'Read every message in one conversation, oldest first, including messages currently in Trash. Requires email:read.',
       inputSchema: z.object({
         account_id: mailboxId,
         thread_id: z.string().trim().min(1).max(128),
@@ -238,7 +238,7 @@ export function registerEmailTools(server: McpServer, options: InkstoneMcpServer
           to: input.to,
           subject: input.subject,
           body: input.body,
-        }),
+        }, { operationId: input.operation_id }),
       })
       return result
     }),
@@ -278,7 +278,7 @@ export function registerEmailTools(server: McpServer, options: InkstoneMcpServer
           emailId: input.email_id,
           subject: input.subject,
           body: input.body,
-        }),
+        }, { operationId: input.operation_id }),
       })
       return result
     }),

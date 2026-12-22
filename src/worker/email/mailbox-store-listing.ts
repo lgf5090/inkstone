@@ -1,10 +1,14 @@
 
-import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_FOLLOW_UP_MAX_MS, EMAIL_FOLLOW_UP_WAKE_BATCH, EMAIL_PAGE_SIZE, EMAIL_MAX_PAGE_SIZE, EMAIL_SNOOZE_MAX_MS, EMAIL_SNOOZE_WAKE_BATCH, EMAIL_THREAD_MAX_MESSAGES } from '@shared/email/model'
-import type { EmailBatchAction } from '@shared/email/model'
+import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_BATCH_ORGANIZE_MAX_MESSAGES, EMAIL_FOLLOW_UP_MAX_MS, EMAIL_FOLLOW_UP_WAKE_BATCH, EMAIL_PAGE_SIZE, EMAIL_MAX_PAGE_SIZE, EMAIL_SNOOZE_MAX_MS, EMAIL_SNOOZE_WAKE_BATCH, EMAIL_THREAD_MAX_MESSAGES } from '@shared/email/model'
+import type { EmailBatchAction, EmailBatchOrganizeAction, EmailBatchOrganizeResult, EmailBatchResult, EmailMatchResult, EmailUndoResult } from '@shared/email/model'
+import { newId } from '../lib/id'
 import { chunkIds, pushFlagFilters, pushSnoozeFilter } from './mailbox-store-helpers'
 import { EMAIL_LIST_COLUMNS, NORMALIZED_SUBJECT_SQL, SORT_COLUMNS } from './mailbox-store-types'
-import type { EmailRow, ListOptions } from './mailbox-store-types'
+import type { EmailRow, ListOptions, SearchOptions } from './mailbox-store-types'
 import { MailboxStoreFolders } from './mailbox-store-folders'
+
+const EMAIL_UNDO_TTL_MS = 24 * 60 * 60 * 1000
+
 export abstract class MailboxStoreListing extends MailboxStoreFolders {
 
   getEmails(options: ListOptions = {}): EmailRow[] {
@@ -12,7 +16,7 @@ export abstract class MailboxStoreListing extends MailboxStoreFolders {
     const limit = Math.min(Math.max(Math.trunc(options.limit ?? EMAIL_PAGE_SIZE), 1), EMAIL_MAX_PAGE_SIZE)
     const sortColumn = SORT_COLUMNS[options.sortColumn ?? 'date'] ?? 'date'
     const direction = options.sortDirection === 'ASC' ? 'ASC' : 'DESC'
-    const clauses = ['deleted_at IS NULL']
+    const clauses = [options.deletedOnly ? 'deleted_at IS NOT NULL' : options.includeDeleted ? '1 = 1' : 'deleted_at IS NULL']
     const bindings: unknown[] = []
     pushSnoozeFilter(clauses, bindings, options.snoozed)
     if (options.folder) {
@@ -39,7 +43,7 @@ export abstract class MailboxStoreListing extends MailboxStoreFolders {
   }
 
   countEmails(options: ListOptions = {}): number {
-    const clauses = ['deleted_at IS NULL']
+    const clauses = [options.deletedOnly ? 'deleted_at IS NOT NULL' : options.includeDeleted ? '1 = 1' : 'deleted_at IS NULL']
     const bindings: unknown[] = []
     pushSnoozeFilter(clauses, bindings, options.snoozed)
     if (options.folder) {
@@ -176,6 +180,48 @@ export abstract class MailboxStoreListing extends MailboxStoreFolders {
     )
   }
 
+  findMatchingListIds(options: ListOptions, grouped: boolean, limit: number): EmailMatchResult {
+    return this.collectMatchingIds(
+      limit,
+      grouped ? this.countThreadedEmails(options.folder ?? '') : this.countEmails(options),
+      (page, pageSize) => (grouped
+        ? this.getThreadedEmails({ ...options, page, limit: pageSize })
+        : this.getEmails({ ...options, page, limit: pageSize }))
+        .map((entry) => String(entry.id)),
+    )
+  }
+
+  findMatchingSearchIds(options: SearchOptions, limit: number): EmailMatchResult {
+    return this.collectMatchingIds(
+      limit,
+      this.countSearchResults(options),
+      (page, pageSize) => this.searchEmails({ ...options, page, limit: pageSize }).map((entry) => entry.id),
+    )
+  }
+
+  private collectMatchingIds(
+    limit: number,
+    totalCount: number,
+    pageIds: (page: number, pageSize: number) => string[],
+  ): EmailMatchResult {
+    const cap = Math.max(1, Math.min(Math.trunc(limit), EMAIL_MAX_PAGE_SIZE * 10))
+    const ids: string[] = []
+    for (let page = 1; ids.length < cap; page += 1) {
+      const rows = pageIds(page, EMAIL_MAX_PAGE_SIZE)
+      const before = ids.length
+      for (const id of rows) {
+        if (!ids.includes(id)) ids.push(id)
+      }
+      if (rows.length < EMAIL_MAX_PAGE_SIZE || ids.length === before) break
+      if (ids.length >= totalCount) break
+    }
+    return {
+      ids: ids.slice(0, cap),
+      totalCount,
+      capped: totalCount > cap || ids.length > cap,
+    }
+  }
+
   countThreadedEmails(folder: string): number {
     const now = Date.now()
     if (folder === 'draft') {
@@ -214,16 +260,19 @@ export abstract class MailboxStoreListing extends MailboxStoreFolders {
     return Number(row?.total ?? 0)
   }
 
-  getEmail(id: string): EmailRow | null {
-    return this.one<EmailRow>(`SELECT * FROM email_messages WHERE id = ?1 AND deleted_at IS NULL`, id)
+  getEmail(id: string, options: { includeDeleted?: boolean } = {}): EmailRow | null {
+    return options.includeDeleted
+      ? this.one<EmailRow>(`SELECT * FROM email_messages WHERE id = ?1`, id)
+      : this.one<EmailRow>(`SELECT * FROM email_messages WHERE id = ?1 AND deleted_at IS NULL`, id)
   }
 
-  getThreadEmails(threadId: string, limit = EMAIL_THREAD_MAX_MESSAGES): EmailRow[] {
+  getThreadEmails(threadId: string, limit = EMAIL_THREAD_MAX_MESSAGES, options: { includeDeleted?: boolean } = {}): EmailRow[] {
     const capped = Math.max(1, Math.min(Math.trunc(limit) || EMAIL_THREAD_MAX_MESSAGES, EMAIL_MAX_PAGE_SIZE * 2))
+    const deletedClause = options.includeDeleted ? '' : ' AND deleted_at IS NULL'
     return this.rows<EmailRow>(
       `SELECT * FROM (
          SELECT * FROM email_messages
-          WHERE thread_id = ?1 AND deleted_at IS NULL
+          WHERE thread_id = ?1${deletedClause}
           ORDER BY date DESC, id DESC LIMIT ?2
        ) ORDER BY date ASC, id ASC`,
       threadId,
@@ -537,7 +586,117 @@ export abstract class MailboxStoreListing extends MailboxStoreFolders {
     return true
   }
 
-  batchUpdate(ids: string[], action: EmailBatchAction, folderId?: string): { updated: number } {
+  batchOrganize(
+    ids: string[],
+    action: EmailBatchOrganizeAction,
+    params: { tagId?: string; until?: number } = {},
+  ): EmailBatchOrganizeResult {
+    const unique = [...new Set(ids)]
+    if (unique.length === 0 || unique.length > EMAIL_BATCH_ORGANIZE_MAX_MESSAGES) {
+      return { updated: 0, failedIds: unique }
+    }
+    if ((action === 'tag' || action === 'untag') && (!params.tagId || !this.getTag(params.tagId))) {
+      return { updated: 0, failedIds: unique }
+    }
+    const now = Date.now()
+    const until = action === 'snooze' ? params.until : undefined
+    if (action === 'snooze' && (
+      until === undefined
+      || !Number.isSafeInteger(until)
+      || until <= now
+      || until > now + EMAIL_SNOOZE_MAX_MS
+    )) {
+      return { updated: 0, failedIds: unique }
+    }
+    const run = (): EmailBatchOrganizeResult => {
+      const failedIds: string[] = []
+      let updated = 0
+      for (const chunk of chunkIds(unique)) {
+        const placeholders = chunk.map(() => '?').join(', ')
+        const rows = this.rows<{ id: string; folder_id: string }>(
+          `SELECT id, folder_id FROM email_messages WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
+          ...chunk,
+        )
+        const byId = new Map(rows.map((row) => [row.id, row]))
+        if (action === 'tag') {
+          for (const id of chunk) {
+            if (!byId.has(id)) {
+              failedIds.push(id)
+              continue
+            }
+            this.sql.exec(
+              `INSERT OR IGNORE INTO email_message_tags (message_id, tag_id, created_at) VALUES (?1, ?2, ?3)`,
+              id,
+              params.tagId,
+              now,
+            )
+            updated += 1
+          }
+          continue
+        }
+        if (action === 'untag') {
+          for (const id of chunk) {
+            if (!byId.has(id)) {
+              failedIds.push(id)
+              continue
+            }
+            this.sql.exec(
+              `DELETE FROM email_message_tags WHERE message_id = ?1 AND tag_id = ?2`,
+              id,
+              params.tagId,
+            )
+            updated += 1
+          }
+          continue
+        }
+        if (action === 'important' || action === 'unimportant') {
+          const important = action === 'important' ? 1 : 0
+          this.sql.exec(
+            `UPDATE email_messages SET important = ?1, updated_at = ?2
+              WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
+            important,
+            now,
+            ...chunk,
+          )
+          for (const id of chunk) {
+            if (!byId.has(id)) {
+              failedIds.push(id)
+              continue
+            }
+            updated += 1
+          }
+          continue
+        }
+        const customFolders = new Set(
+          this.rows<{ id: string }>(`SELECT id FROM email_folders WHERE is_deletable = 1`).map((row) => row.id),
+        )
+        for (const id of chunk) {
+          const row = byId.get(id)
+          const allowed = row !== undefined && (
+            row.folder_id === 'inbox'
+            || row.folder_id === 'archive'
+            || customFolders.has(row.folder_id)
+          )
+          if (!allowed) {
+            failedIds.push(id)
+            continue
+          }
+          this.sql.exec(
+            `UPDATE email_messages SET snoozed_until = ?1, updated_at = ?2
+              WHERE id = ?3 AND deleted_at IS NULL`,
+            until,
+            now,
+            id,
+          )
+          updated += 1
+        }
+      }
+      return { updated, failedIds }
+    }
+    return this.storage ? this.storage.transactionSync(run) : run()
+  }
+
+  batchUpdate(ids: string[], action: EmailBatchAction, folderId?: string): EmailBatchResult {
     if (ids.length === 0 || ids.length > EMAIL_BATCH_MAX_MESSAGES) return { updated: 0 }
     const unique = [...new Set(ids)]
     let targetFolder: string | null = null
@@ -555,17 +714,45 @@ export abstract class MailboxStoreListing extends MailboxStoreFolders {
       `SELECT id FROM email_folders WHERE id = ?1`,
       targetFolder,
     )) return { updated: 0 }
-    const run = (): { updated: number } => {
+    const trackUndo = action === 'move' || action === 'archive' || action === 'trash'
+      || action === 'spam' || action === 'notspam'
+    const undoToken = trackUndo ? newId() : null
+    const undoExpiresAt = Date.now() + EMAIL_UNDO_TTL_MS
+    const run = (): EmailBatchResult => {
       const scope = action === 'restore' ? 'deleted_at IS NOT NULL' : 'deleted_at IS NULL'
       const now = Date.now()
       let updated = 0
+      let recorded = 0
       for (const chunk of chunkIds(unique)) {
         const placeholders = chunk.map(() => '?').join(', ')
-        const matched = this.rows<{ id: string }>(
-          `SELECT id FROM email_messages WHERE id IN (${placeholders}) AND ${scope}`,
+        const matched = this.rows<{
+          id: string
+          folder_id: string
+          deleted_at: number | null
+          deleted_folder_id: string | null
+          snoozed_until: number | null
+        }>(
+          `SELECT id, folder_id, deleted_at, deleted_folder_id, snoozed_until
+             FROM email_messages WHERE id IN (${placeholders}) AND ${scope}`,
           ...chunk,
-        ).length
-        if (matched === 0) continue
+        )
+        if (matched.length === 0) continue
+        if (undoToken) {
+          for (const row of matched) {
+            this.sql.exec(
+              `INSERT OR REPLACE INTO email_undo_entries
+                 (token, message_id, folder_id, deleted_at, deleted_folder_id, snoozed_until)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
+              undoToken,
+              row.id,
+              row.folder_id,
+              row.deleted_at,
+              row.deleted_folder_id,
+              row.snoozed_until,
+            )
+          }
+          recorded += matched.length
+        }
         if (action === 'read' || action === 'unread') {
           this.sql.exec(
             `UPDATE email_messages SET read = ?, updated_at = ? WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
@@ -620,9 +807,70 @@ export abstract class MailboxStoreListing extends MailboxStoreFolders {
         } else {
           return { updated: 0 }
         }
-        updated += matched
+        updated += matched.length
+      }
+      if (undoToken && recorded > 0) {
+        this.sql.exec(
+          `INSERT INTO email_undo_operations (token, expires_at, created_at) VALUES (?1, ?2, ?3)`,
+          undoToken,
+          undoExpiresAt,
+          now,
+        )
+        this.sql.exec(`DELETE FROM email_undo_entries WHERE token IN
+          (SELECT token FROM email_undo_operations WHERE expires_at < ?1)`, now)
+        this.sql.exec(`DELETE FROM email_undo_operations WHERE expires_at < ?1`, now)
+        return { updated, undoToken }
       }
       return { updated }
+    }
+    return this.storage ? this.storage.transactionSync(run) : run()
+  }
+
+  undoBatch(tokens: readonly string[]): EmailUndoResult {
+    const unique = [...new Set(tokens.filter(Boolean))]
+    if (unique.length === 0) return { restored: 0 }
+    const run = (): EmailUndoResult => {
+      const now = Date.now()
+      let restored = 0
+      for (const token of unique) {
+        const operation = this.one<{ expires_at: number }>(
+          `SELECT expires_at FROM email_undo_operations WHERE token = ?1`,
+          token,
+        )
+        if (!operation || operation.expires_at < now) continue
+        const entries = this.rows<{
+          message_id: string
+          folder_id: string
+          deleted_at: number | null
+          deleted_folder_id: string | null
+          snoozed_until: number | null
+        }>(
+          `SELECT message_id, folder_id, deleted_at, deleted_folder_id, snoozed_until
+             FROM email_undo_entries WHERE token = ?1`,
+          token,
+        )
+        for (const entry of entries) {
+          const exists = this.one<{ id: string }>(`SELECT id FROM email_messages WHERE id = ?1`, entry.message_id)
+          if (!exists) continue
+          this.sql.exec(
+            `UPDATE email_messages
+                SET folder_id = CASE WHEN EXISTS (SELECT 1 FROM email_folders WHERE id = ?1)
+                  THEN ?1 ELSE 'inbox' END,
+                    deleted_at = ?2, deleted_folder_id = ?3, snoozed_until = ?4, updated_at = ?5
+              WHERE id = ?6`,
+            entry.folder_id,
+            entry.deleted_at,
+            entry.deleted_folder_id,
+            entry.snoozed_until,
+            now,
+            entry.message_id,
+          )
+          restored += 1
+        }
+        this.sql.exec(`DELETE FROM email_undo_entries WHERE token = ?1`, token)
+        this.sql.exec(`DELETE FROM email_undo_operations WHERE token = ?1`, token)
+      }
+      return { restored }
     }
     return this.storage ? this.storage.transactionSync(run) : run()
   }

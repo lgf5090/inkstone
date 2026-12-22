@@ -19,7 +19,7 @@ import {
   type TagRestoreData,
   type TemplateRestoreData,
 } from './mailbox-store'
-import type { EmailBatchAction } from '@shared/email/model'
+import type { EmailBatchAction, EmailBatchOrganizeAction } from '@shared/email/model'
 import type { EmailSavedSearchInput, EmailSavedSearchPatch } from '@shared/email/searches'
 import type { EmailFilterInput, EmailFilterPatch } from '@shared/email/rules'
 import type { EmailTemplateInput, EmailTemplatePatch } from '@shared/email/templates'
@@ -88,8 +88,16 @@ export class EmailMailbox extends DurableObject<Env> {
   countEmails(options: ListOptions = {}) { return this.store.countEmails(options) }
   getThreadedEmails(options: ListOptions = {}) { return this.store.getThreadedEmails(options) }
   countThreadedEmails(folder: string) { return this.store.countThreadedEmails(folder) }
-  getEmail(id: string) { return this.store.getEmail(id) }
-  getThreadEmails(threadId: string) { return this.store.getThreadEmails(threadId) }
+  findMatchingListIds(options: ListOptions, grouped: boolean, limit: number) {
+    return this.store.findMatchingListIds(options, grouped, limit)
+  }
+  findMatchingSearchIds(options: SearchOptions, limit: number) {
+    return this.store.findMatchingSearchIds(options, limit)
+  }
+  getEmail(id: string, options: { includeDeleted?: boolean } = {}) { return this.store.getEmail(id, options) }
+  getThreadEmails(threadId: string, limit?: number, options: { includeDeleted?: boolean } = {}) {
+    return this.store.getThreadEmails(threadId, limit, options)
+  }
   hasThread(threadId: string) { return this.store.hasThread(threadId) }
   hasSenderHistory(address: string) { return this.store.hasSenderHistory(address) }
   updateEmail(id: string, patch: { read?: boolean; starred?: boolean; important?: boolean; muted?: boolean; focused?: boolean }) {
@@ -114,6 +122,10 @@ export class EmailMailbox extends DurableObject<Env> {
   batchUpdate(ids: string[], action: EmailBatchAction, folderId?: string) {
     return this.store.batchUpdate(ids, action, folderId)
   }
+  batchOrganize(ids: string[], action: EmailBatchOrganizeAction, params: { tagId?: string; until?: number } = {}) {
+    return this.store.batchOrganize(ids, action, params)
+  }
+  undoBatch(tokens: readonly string[]) { return this.store.undoBatch(tokens) }
   searchEmails(options: SearchOptions) { return this.store.searchEmails(options) }
   countSearchResults(options: SearchOptions) { return this.store.countSearchResults(options) }
   findThreadBySubject(subject: string, sender?: string) { return this.store.findThreadBySubject(subject, sender) }
@@ -129,6 +141,8 @@ export class EmailMailbox extends DurableObject<Env> {
   updateDelivery(id: string, status: string, error: string | null, providerMessageId: string | null = null) {
     return this.store.updateDelivery(id, status, error, providerMessageId)
   }
+  deliveryEvents(id: string) { return this.store.deliveryEvents(id) }
+  deliveryMetrics() { return this.store.deliveryMetrics() }
   claimDeliveryRetry(id: string) { return this.store.claimDeliveryRetry(id) }
   claimInbound(messageKey: string, now?: number) { return this.store.claimInbound(messageKey, now) }
   completeInbound(messageKey: string) { return this.store.completeInbound(messageKey) }
@@ -136,5 +150,6 @@ export class EmailMailbox extends DurableObject<Env> {
   claimOperation(operationId: string, requestHash: string, messageId: string) {
     return this.store.claimOperation(operationId, requestHash, messageId)
   }
+  deliveryOperationId(messageId: string) { return this.store.deliveryOperationId(messageId) }
   deleteAll() { return this.store.deleteAll() }
 }

@@ -1,6 +1,6 @@
 import type { EmailMessage, EmailSummary } from '@shared/email/model'
 import { EMAIL_BODY_MAX_BYTES, EMAIL_SUBJECT_MAX_CHARS } from '@shared/email/model'
-import { normalizeSubject, stripEmailHtmlToText, textToEmailHtml } from '@shared/email/format'
+import { formatEmailAddress, isValidEmailHeaderText, normalizeSubject, stripEmailHtmlToText, textToEmailHtml } from '@shared/email/format'
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { isValidId, newId } from '../lib/id'
@@ -18,8 +18,9 @@ import {
   normalizeRecipients,
   outgoingMessageId,
   replyToHeader,
-  sendViaProvider,
 } from '../email/outbound'
+import { deliverStoredMessage } from '../email/send-service'
+import { invalidateScheduledSendsForDraft } from '../email/scheduled-send'
 import {
   draftEmailReplyTool,
   draftEmailTool,
@@ -45,10 +46,33 @@ export interface McpEmailAccountSummary {
 }
 
 export interface McpEmailSendResult {
-  status: 'sent'
+  status: 'sent' | 'unknown'
   messageId: string
-  deliveryStatus: 'sent'
+  deliveryStatus: 'sent' | 'unknown'
   verified: boolean
+  error?: string
+}
+
+async function deliverMcpMessage(
+  context: McpEmailContext,
+  mailbox: ReturnType<typeof emailMailbox>,
+  messageId: string,
+  params: Parameters<typeof deliverStoredMessage>[4],
+): Promise<McpEmailSendResult> {
+  const result = await deliverStoredMessage(context.env, context.userId, mailbox, messageId, params)
+  if (result.status === 'failed') {
+    throw new ApiError(502, 'email_send_failed', result.error ?? 'The email could not be sent')
+  }
+  if (result.status === 'unknown') {
+    return {
+      status: 'unknown',
+      messageId,
+      deliveryStatus: 'unknown',
+      verified: false,
+      error: result.error ?? 'Delivery status is unknown; do not resend without checking the sent folder',
+    }
+  }
+  return { status: 'sent', messageId, deliveryStatus: 'sent', verified: false }
 }
 
 export interface McpEmailSendInput {
@@ -106,7 +130,7 @@ function sentHeaders(
 ): string {
   const replyTo = readAccountSettings(account.settings).replyTo
   return JSON.stringify([
-    { key: 'from', value: `${account.display_name} <${account.address}>` },
+    { key: 'from', value: formatEmailAddress(account.display_name, account.address) },
     { key: 'to', value: recipients.join(', ') },
     { key: 'subject', value: subject },
     { key: 'date', value: new Date().toISOString() },
@@ -190,6 +214,7 @@ export async function draftMcpEmailReply(
   input: { accountId: string; emailId: string; to: string; subject: string; body: string },
 ): Promise<EmailDraftToolResult> {
   requireOwner(context)
+  if (!isValidEmailHeaderText(input.subject)) throw ApiError.badRequest('The subject contains invalid characters')
   const draft = await draftEmailReplyTool(context.env, context.userId, {
     accountId: mailboxId(input.accountId),
     originalEmailId: emailId(input.emailId),
@@ -206,6 +231,7 @@ export async function createMcpEmailDraft(
   input: { accountId: string; to: string; subject: string; body: string },
 ): Promise<EmailDraftToolResult> {
   requireOwner(context)
+  if (!isValidEmailHeaderText(input.subject)) throw ApiError.badRequest('The subject contains invalid characters')
   assertBodyFits(textToEmailHtml(input.body))
   return draftEmailTool(context.env, context.userId, {
     accountId: mailboxId(input.accountId),
@@ -223,6 +249,9 @@ export async function updateMcpEmailDraft(
   if (input.to === undefined && input.subject === undefined && input.body === undefined) {
     throw ApiError.badRequest('Name at least one of to, subject, or body to change')
   }
+  if (input.subject !== undefined && !isValidEmailHeaderText(input.subject)) {
+    throw ApiError.badRequest('The subject contains invalid characters')
+  }
   const account = await resolveEmailAccount(context.env, context.userId, mailboxId(input.accountId))
   const draftId = emailId(input.draftId)
   const mailbox = emailMailbox(context.env, account.id)
@@ -234,6 +263,8 @@ export async function updateMcpEmailDraft(
   assertBodyFits(bodyHtml)
   const recipient = input.to === undefined ? draft.recipient : normalizeRecipients(input.to, 'to').join(', ')
   const subject = input.subject ?? draft.subject
+  const mutation = await invalidateScheduledSendsForDraft(context.env.DB, context.userId, account.id, draftId)
+  if (mutation.sending) throw new ApiError(409, 'email_scheduled_sending', 'The scheduled send is already being delivered')
   const saved = await mailbox.saveDraft(draftId, {
     id: draftId,
     subject,
@@ -322,17 +353,19 @@ export async function moveMcpEmail(
 export async function sendMcpEmail(
   context: McpEmailContext,
   input: McpEmailSendInput,
+  options: { operationId?: string } = {},
 ): Promise<McpEmailSendResult> {
   requireOwner(context)
   if (input.draftId) {
     if (input.to !== undefined || input.subject !== undefined || input.body !== undefined) {
       throw ApiError.badRequest('Name either draft_id or the message fields, not both')
     }
-    return sendStoredDraft(context, mailboxId(input.accountId), emailId(input.draftId))
+    return sendStoredDraft(context, mailboxId(input.accountId), emailId(input.draftId), options)
   }
   if (input.to === undefined || input.subject === undefined || input.body === undefined) {
     throw ApiError.badRequest('A recipient, subject, and body are required when no draft_id is named')
   }
+  if (!isValidEmailHeaderText(input.subject)) throw ApiError.badRequest('The subject contains invalid characters')
   const account = await resolveEmailAccount(context.env, context.userId, mailboxId(input.accountId))
   const mailbox = emailMailbox(context.env, account.id)
   const rate = await reserveEmailSendBudget(context.env, context.userId)
@@ -358,27 +391,21 @@ export async function sendMcpEmail(
     size: new TextEncoder().encode(html).byteLength,
   })
   if (!created) throw new ApiError(500, 'internal', 'The sent message could not be stored')
-  try {
-    const sent = await sendViaProvider(context.env, context.userId, {
-      to: sendParams(to),
-      from: senderValue(account),
-      subject: input.subject,
-      html,
-      text: input.body.trim(),
-      headers,
-    })
-    await mailbox.updateDelivery(messageId, 'sent', null, sent.messageId)
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : 'The email could not be sent'
-    await mailbox.updateDelivery(messageId, 'failed', reason)
-    throw new ApiError(502, 'email_send_failed', reason)
-  }
-  return { status: 'sent', messageId, deliveryStatus: 'sent', verified: false }
+  return deliverMcpMessage(context, mailbox, messageId, {
+    to: sendParams(to),
+    from: senderValue(account),
+    subject: input.subject,
+    html,
+    text: input.body.trim(),
+    headers,
+    idempotencyKey: options.operationId?.trim() || undefined,
+  })
 }
 
 export async function sendMcpEmailReply(
   context: McpEmailContext,
   input: McpEmailReplyInput,
+  options: { operationId?: string } = {},
 ): Promise<McpEmailSendResult> {
   requireOwner(context)
   const account = await resolveEmailAccount(context.env, context.userId, mailboxId(input.accountId))
@@ -390,6 +417,7 @@ export async function sendMcpEmailReply(
   const to = normalizeRecipients(recipientAddress(original.sender), 'to')
   if (!to.length) throw ApiError.badRequest('The original message has no sender to reply to')
   const subject = input.subject?.trim() || replySubject(original.subject)
+  if (!isValidEmailHeaderText(subject)) throw ApiError.badRequest('The subject contains invalid characters')
   const html = textToEmailHtml(input.body.trim())
   assertBodyFits(html)
   const messageId = newId()
@@ -419,29 +447,24 @@ export async function sendMcpEmailReply(
     size: new TextEncoder().encode(html).byteLength,
   })
   if (!created) throw new ApiError(500, 'internal', 'The sent message could not be stored')
-  try {
-    const sent = await sendViaProvider(context.env, context.userId, {
-      to: sendParams(to),
-      from: senderValue(account),
-      subject,
-      html,
-      text: input.body.trim(),
-      headers,
-    })
-    await mailbox.updateDelivery(messageId, 'sent', null, sent.messageId)
-    await mailbox.markThreadRead(threadId)
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : 'The email could not be sent'
-    await mailbox.updateDelivery(messageId, 'failed', reason)
-    throw new ApiError(502, 'email_send_failed', reason)
-  }
-  return { status: 'sent', messageId, deliveryStatus: 'sent', verified: false }
+  const result = await deliverMcpMessage(context, mailbox, messageId, {
+    to: sendParams(to),
+    from: senderValue(account),
+    subject,
+    html,
+    text: input.body.trim(),
+    headers,
+    idempotencyKey: options.operationId?.trim() || undefined,
+  })
+  if (result.status === 'sent') await mailbox.markThreadRead(threadId)
+  return result
 }
 
 async function sendStoredDraft(
   context: McpEmailContext,
   accountId: string,
   draftId: string,
+  options: { operationId?: string } = {},
 ): Promise<McpEmailSendResult> {
   const account = await resolveEmailAccount(context.env, context.userId, accountId)
   const mailbox = emailMailbox(context.env, account.id)
@@ -497,24 +520,18 @@ async function sendStoredDraft(
   })
   if (!moved) throw new ApiError(404, 'email_message_not_found', 'Draft not found')
   await lockEmailAttachments(context.env.DB, context.userId, draftId)
-  try {
-    const sent = await sendViaProvider(context.env, context.userId, {
-      to: sendParams(to),
-      cc: cc.length ? sendParams(cc) : undefined,
-      bcc: bcc.length ? sendParams(bcc) : undefined,
-      from: senderValue(account),
-      subject: draft.subject,
-      html,
-      text,
-      ...(attachments.length ? { attachments } : {}),
-      headers,
-    })
-    await mailbox.updateDelivery(draftId, 'sent', null, sent.messageId)
-    if (inReplyTo) await mailbox.markThreadRead(threadId)
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : 'The email could not be sent'
-    await mailbox.updateDelivery(draftId, 'failed', reason)
-    throw new ApiError(502, 'email_send_failed', reason)
-  }
-  return { status: 'sent', messageId: draftId, deliveryStatus: 'sent', verified: false }
+  const result = await deliverMcpMessage(context, mailbox, draftId, {
+    to: sendParams(to),
+    cc: cc.length ? sendParams(cc) : undefined,
+    bcc: bcc.length ? sendParams(bcc) : undefined,
+    from: senderValue(account),
+    subject: draft.subject,
+    html,
+    text,
+    ...(attachments.length ? { attachments } : {}),
+    headers,
+    idempotencyKey: options.operationId?.trim() || undefined,
+  })
+  if (result.status === 'sent' && inReplyTo) await mailbox.markThreadRead(threadId)
+  return result
 }

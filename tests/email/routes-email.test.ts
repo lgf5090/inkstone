@@ -2,9 +2,9 @@
 import { DatabaseSync } from 'node:sqlite'
 import { unzipSync } from 'fflate'
 import { Hono } from 'hono'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EMAIL_ATTACHMENT_TOTAL_MAX_BYTES, EMAIL_BODY_MAX_BYTES, EMAIL_FOLLOW_UP_MAX_MS, EMAIL_LEGACY_SIGNATURE_ID, EMAIL_SIGNATURES_MAX, EMAIL_SIGNATURE_NAME_MAX_CHARS, EMAIL_SIGNATURE_TEXT_MAX_CHARS, EMAIL_SNOOZE_MAX_MS, EMAIL_SUBJECT_MAX_CHARS, EMAIL_THREAD_MAX_MESSAGES, EMAIL_TRASH_RETENTION_MAX_DAYS, EMAIL_TRASH_RETENTION_MIN_DAYS, EMAIL_UNDO_SECONDS_MAX, EMAIL_VACATION_BODY_MAX_CHARS, EMAIL_VACATION_SUBJECT_MAX_CHARS } from '../../src/shared/email/model'
-import type { EmailAccount, EmailFolder, EmailListResponse, EmailMailboxStats, EmailMessage, EmailTag } from '../../src/shared/email/model'
+import type { EmailAccount, EmailFolder, EmailListResponse, EmailMailboxStats, EmailMatchResult, EmailMessage, EmailTag } from '../../src/shared/email/model'
 import type { EmailFilter } from '../../src/shared/email/rules'
 import { SCHEMA_STATEMENTS } from '../../src/worker/db/schema'
 import { CredentialVault } from '../../src/worker/durable/credential-vault'
@@ -12,7 +12,7 @@ import { claimAutoDraftJobs, createEmailAccount, finishAutoDraftJob, queueAutoDr
 import { applyMailboxMigrations, type SqlExec } from '../../src/worker/email/mailbox-schema'
 import { MailboxStore, type EmailData } from '../../src/worker/email/mailbox-store'
 import type { AppBindings, Env } from '../../src/worker/env'
-import { errorResponse } from '../../src/worker/lib/errors'
+import { ApiError, errorResponse } from '../../src/worker/lib/errors'
 import { newId } from '../../src/worker/lib/id'
 import { emailRoutes } from '../../src/worker/routes/email'
 import { getEmailRawMimeMetadata, saveEmailRawMime } from '../../src/worker/email/raw-mime'
@@ -174,13 +174,15 @@ function mailboxNamespace(store: MailboxStore): DurableObjectNamespace {
           ids: string[],
           action: Parameters<MailboxStore['batchUpdate']>[1],
           folderId?: string,
-        ) => { updated: number }
+        ) => ReturnType<MailboxStore['batchUpdate']>
+        undoBatch: (tokens: readonly string[]) => ReturnType<MailboxStore['undoBatch']>
         snoozeEmail: (id: string, until: number) => ReturnType<MailboxStore['snoozeEmail']>
         wakeSnoozed: (now?: number, limit?: number) => string[]
         muteThread: (threadId: string, muted: boolean) => number
         setFollowUp: (id: string, at: number | null) => ReturnType<MailboxStore['setFollowUp']>
       }
       stub.batchUpdate = (ids, action, folderId) => store.batchUpdate(ids, action, folderId)
+      stub.undoBatch = (tokens) => store.undoBatch(tokens)
       stub.snoozeEmail = (id: string, until: number) => store.snoozeEmail(id, until)
       stub.wakeSnoozed = (now?: number, limit?: number) => store.wakeSnoozed(now, limit)
       stub.muteThread = (threadId: string, muted: boolean) => store.muteThread(threadId, muted)
@@ -228,6 +230,10 @@ beforeEach(async () => {
     address: 'owner@example.com',
     displayName: 'Owner',
   })).id
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe('email deployment settings', () => {
@@ -437,6 +443,22 @@ describe('email account settings', () => {
       expect(rejected.status).toBe(400)
       expect((await errorOf(rejected)).code).toBe('email_settings_invalid')
     }
+  })
+
+  it('rejects invalid mailbox display names and keeps control characters out of subjects', async () => {
+    for (const displayName of ['Bad\r\nName', 'Bad <Name>', '"Unclosed', 'x'.repeat(121), 42]) {
+      const rejected = await call('PATCH', `/accounts/${accountId}`, { displayName })
+      expect(rejected.status).toBe(400)
+    }
+    const created = await call('POST', '/accounts', { localPart: 'badname', domain: 'example.com', displayName: 'Bad\r\nName' })
+    expect(created.status).toBe(400)
+
+    const rejectedDraft = await call('POST', `/accounts/${accountId}/drafts`, {
+      subject: 'Hello\r\nBcc: evil@example.com',
+      body: 'Body',
+      to: 'alice@example.com',
+    })
+    expect(rejectedDraft.status).toBe(400)
   })
 
   it('imports an .eml file into the chosen folder', async () => {
@@ -1152,7 +1174,7 @@ describe('email batch actions', () => {
       action: 'move',
       folderId: 'archive',
     })
-    expect(await json<{ updated: number }>(moved)).toEqual({ updated: 2 })
+    expect(await json<{ updated: number }>(moved)).toEqual({ updated: 2, undoToken: expect.any(String) })
     expect(store.getEmail(first)?.folder_id).toBe('archive')
     expect(store.getEmail(second)?.folder_id).toBe('archive')
 
@@ -1160,14 +1182,14 @@ describe('email batch actions', () => {
       ids: [first, second],
       action: 'archive',
     })
-    expect(await json<{ updated: number }>(archived)).toEqual({ updated: 2 })
+    expect(await json<{ updated: number }>(archived)).toEqual({ updated: 2, undoToken: expect.any(String) })
     expect(store.getEmail(first)?.folder_id).toBe('archive')
 
     const trashed = await call('POST', `/accounts/${accountId}/emails/batch`, {
       ids: [first, second],
       action: 'trash',
     })
-    expect(await json<{ updated: number }>(trashed)).toEqual({ updated: 2 })
+    expect(await json<{ updated: number }>(trashed)).toEqual({ updated: 2, undoToken: expect.any(String) })
     expect(store.getEmail(first)).toBeNull()
     expect(store.countTrash()).toBe(2)
 
@@ -1180,6 +1202,40 @@ describe('email batch actions', () => {
     expect(store.getEmail(second)?.deleted_at).toBeNull()
   })
 
+  it('undoes a mixed-folder archive through the server record', async () => {
+    const first = newId()
+    const second = newId()
+    seedMessage(first)
+    seedMessage(second)
+    const work = store.createFolder('Work')!.id
+    expect(store.moveEmail(second, work)).toBe(true)
+
+    const archived = await call('POST', `/accounts/${accountId}/emails/batch`, {
+      ids: [first, second],
+      action: 'archive',
+    })
+    const body = await json<{ updated: number, undoToken?: string }>(archived)
+    expect(body.updated).toBe(2)
+    expect(body.undoToken).toBeTruthy()
+
+    const undone = await call('POST', `/accounts/${accountId}/emails/undo`, { tokens: [body.undoToken] })
+    expect(undone.status).toBe(200)
+    expect(await json<{ restored: number }>(undone)).toEqual({ restored: 2 })
+    expect(store.getEmail(first)?.folder_id).toBe('inbox')
+    expect(store.getEmail(second)?.folder_id).toBe(work)
+
+    const repeated = await call('POST', `/accounts/${accountId}/emails/undo`, { tokens: [body.undoToken] })
+    expect(repeated.status).toBe(404)
+    expect((await errorOf(repeated)).code).toBe('email_undo_not_found')
+  })
+
+  it('validates undo tokens', async () => {
+    const empty = await call('POST', `/accounts/${accountId}/emails/undo`, { tokens: [] })
+    expect(empty.status).toBe(400)
+    const invalid = await call('POST', `/accounts/${accountId}/emails/undo`, { tokens: ['nope'] })
+    expect(invalid.status).toBe(400)
+  })
+
   it('moves reported mail to spam and back to the inbox', async () => {
     const first = newId()
     const second = newId()
@@ -1190,7 +1246,7 @@ describe('email batch actions', () => {
       ids: [first, second],
       action: 'spam',
     })
-    expect(await json<{ updated: number }>(reported)).toEqual({ updated: 2 })
+    expect(await json<{ updated: number }>(reported)).toEqual({ updated: 2, undoToken: expect.any(String) })
     expect(store.getEmail(first)?.folder_id).toBe('spam')
     expect(store.getEmail(second)?.deleted_at).toBeNull()
     const spamList = await json<EmailListResponse>(await call('GET', `/accounts/${accountId}/emails?folder=spam`))
@@ -1200,7 +1256,7 @@ describe('email batch actions', () => {
       ids: [first, second],
       action: 'notspam',
     })
-    expect(await json<{ updated: number }>(cleared)).toEqual({ updated: 2 })
+    expect(await json<{ updated: number }>(cleared)).toEqual({ updated: 2, undoToken: expect.any(String) })
     expect(store.getEmail(first)?.folder_id).toBe('inbox')
     expect(store.getEmail(second)?.folder_id).toBe('inbox')
   })
@@ -1295,6 +1351,178 @@ describe('email batch actions', () => {
   })
 })
 
+describe('email batch organize actions', () => {
+  it('applies tag, important and snooze to 100 messages through one batch call', async () => {
+    const ids = Array.from({ length: 100 }, () => newId())
+    for (const id of ids) seedMessage(id)
+    const tag = store.createTag('work', '#336699')!
+    const batch = vi.spyOn(store, 'batchOrganize')
+
+    const tagged = await call('POST', `/accounts/${accountId}/emails/batch-organize`, {
+      ids,
+      action: 'tag',
+      tagId: tag.id,
+    })
+    expect(tagged.status).toBe(200)
+    expect(await json<{ updated: number; failedIds: string[] }>(tagged)).toEqual({ updated: 100, failedIds: [] })
+    expect(batch).toHaveBeenCalledTimes(1)
+    expect(count('SELECT COUNT(*) AS n FROM email_message_tags WHERE tag_id = ?', tag.id)).toBe(100)
+
+    const important = await call('POST', `/accounts/${accountId}/emails/batch-organize`, {
+      ids,
+      action: 'important',
+    })
+    expect(important.status).toBe(200)
+    expect(await json<{ updated: number; failedIds: string[] }>(important)).toEqual({ updated: 100, failedIds: [] })
+    expect(count('SELECT COUNT(*) AS n FROM email_messages WHERE important = 1')).toBe(100)
+
+    const until = Date.now() + 60 * 60 * 1000
+    const snoozed = await call('POST', `/accounts/${accountId}/emails/batch-organize`, {
+      ids,
+      action: 'snooze',
+      until,
+    })
+    expect(snoozed.status).toBe(200)
+    expect(await json<{ updated: number; failedIds: string[] }>(snoozed)).toEqual({ updated: 100, failedIds: [] })
+    expect(count('SELECT COUNT(*) AS n FROM email_messages WHERE snoozed_until = ?', until)).toBe(100)
+
+    const untagged = await call('POST', `/accounts/${accountId}/emails/batch-organize`, {
+      ids,
+      action: 'untag',
+      tagId: tag.id,
+    })
+    expect(untagged.status).toBe(200)
+    expect(count('SELECT COUNT(*) AS n FROM email_message_tags WHERE tag_id = ?', tag.id)).toBe(0)
+  })
+
+  it('returns deterministic partial failures and validates inputs', async () => {
+    const first = newId()
+    const second = newId()
+    seedMessage(first)
+    seedMessage(second)
+    expect(store.trashEmail(second)).toBe('inbox')
+    const missing = newId()
+    const label = store.createTag('labels', null)!
+
+    const partial = await call('POST', `/accounts/${accountId}/emails/batch-organize`, {
+      ids: [first, second, missing],
+      action: 'important',
+    })
+    expect(partial.status).toBe(200)
+    expect(await json<{ updated: number; failedIds: string[] }>(partial)).toEqual({
+      updated: 1,
+      failedIds: [second, missing],
+    })
+    const snoozeUntil = Date.now() + 60 * 60 * 1000
+    const snooze = await call('POST', `/accounts/${accountId}/emails/batch-organize`, {
+      ids: [first, second, missing],
+      action: 'snooze',
+      until: snoozeUntil,
+    })
+    expect(await json<{ updated: number; failedIds: string[] }>(snooze)).toEqual({
+      updated: 1,
+      failedIds: [second, missing],
+    })
+    const tagged = await call('POST', `/accounts/${accountId}/emails/batch-organize`, {
+      ids: [first, missing],
+      action: 'tag',
+      tagId: label.id,
+    })
+    expect(await json<{ updated: number; failedIds: string[] }>(tagged)).toEqual({
+      updated: 1,
+      failedIds: [missing],
+    })
+
+    expect((await call('POST', `/accounts/${accountId}/emails/batch-organize`, { ids: [], action: 'important' })).status).toBe(400)
+    expect((await call('POST', `/accounts/${accountId}/emails/batch-organize`, { ids: [first], action: 'tag' })).status).toBe(400)
+    expect((await call('POST', `/accounts/${accountId}/emails/batch-organize`, { ids: [first], action: 'tag', tagId: newId() })).status).toBe(404)
+    expect((await call('POST', `/accounts/${accountId}/emails/batch-organize`, { ids: [first], action: 'snooze', until: Date.now() - 1 })).status).toBe(400)
+    expect((await call('POST', `/accounts/${accountId}/emails/batch-organize`, {
+      ids: Array.from({ length: 501 }, () => newId()),
+      action: 'important',
+    })).status).toBe(400)
+  })
+})
+
+describe('email selection matching', () => {
+  it('resolves folder selections with the same filters and thread rules as the visible list', async () => {
+    const unreadFocused = newId()
+    const readFocused = newId()
+    const unreadOther = newId()
+    const threadFirst = newId()
+    const threadSecond = newId()
+    seedMessage(unreadFocused, { subject: 'Alpha', read: false, focused: true, date: 4_000 })
+    seedMessage(readFocused, { subject: 'Beta', read: true, focused: true, date: 3_000 })
+    seedMessage(unreadOther, { subject: 'Gamma', read: false, focused: false, date: 2_000 })
+    seedMessage(threadFirst, { subject: 'Delta', read: true, focused: true, threadId: 'conversation-a', date: 1_000 })
+    seedMessage(threadSecond, { subject: 'Delta', read: true, focused: true, threadId: 'conversation-a', date: 1_500 })
+
+    const unread = await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'folder', folderId: 'inbox', readFilter: 'unread', focusFilter: 'all', threaded: true },
+    })
+    expect(unread.status).toBe(200)
+    const unreadResult = await json<EmailMatchResult>(unread)
+    expect(new Set(unreadResult.ids)).toEqual(new Set([unreadFocused, unreadOther]))
+    expect(unreadResult.totalCount).toBe(2)
+    expect(unreadResult.capped).toBe(false)
+
+    const focused = await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'folder', folderId: 'inbox', readFilter: 'read', focusFilter: 'focused', threaded: false },
+    })
+    const focusedResult = await json<EmailMatchResult>(focused)
+    expect(new Set(focusedResult.ids)).toEqual(new Set([readFocused, threadFirst, threadSecond]))
+
+    const threaded = await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'folder', folderId: 'inbox', readFilter: 'all', focusFilter: 'all', threaded: true },
+    })
+    const threadedResult = await json<EmailMatchResult>(threaded)
+    expect(threadedResult.ids).toHaveLength(4)
+    expect(new Set(threadedResult.ids)).toEqual(new Set([unreadFocused, readFocused, unreadOther, threadSecond]))
+    expect(threadedResult.totalCount).toBe(4)
+
+    const capped = await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'folder', folderId: 'inbox', readFilter: 'all', focusFilter: 'all', threaded: false },
+      limit: 2,
+    })
+    const cappedResult = await json<EmailMatchResult>(capped)
+    expect(cappedResult.ids).toHaveLength(2)
+    expect(cappedResult.totalCount).toBe(5)
+    expect(cappedResult.capped).toBe(true)
+  })
+
+  it('resolves search scopes and validates the selection request', async () => {
+    const invoice = newId()
+    const other = newId()
+    const readInvoice = newId()
+    seedMessage(invoice, { subject: 'Invoice March', read: false, date: 2_000 })
+    seedMessage(other, { subject: 'Lunch plans', read: false, date: 1_000 })
+    seedMessage(readInvoice, { subject: 'Invoice Paid', read: true, date: 3_000 })
+
+    const matched = await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'search', query: 'Invoice is:unread' },
+    })
+    expect(matched.status).toBe(200)
+    expect(await json<EmailMatchResult>(matched)).toEqual({
+      ids: [invoice],
+      totalCount: 1,
+      capped: false,
+    })
+
+    expect((await call('POST', `/accounts/${accountId}/emails/match`, { scope: { mode: 'search', query: 42 } })).status).toBe(400)
+    expect((await call('POST', `/accounts/${accountId}/emails/match`, { scope: { mode: 'folder' } })).status).toBe(400)
+    expect((await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'folder', folderId: 'inbox', readFilter: 'spam' },
+    })).status).toBe(400)
+    expect((await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'folder', folderId: 'missing' },
+    })).status).toBe(404)
+    expect((await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'folder', folderId: 'inbox' },
+      limit: 0,
+    })).status).toBe(400)
+  })
+})
+
 describe('email threads and search', () => {
   it('returns every message in a thread with attachments and marks it read', async () => {
     const first = newId()
@@ -1371,6 +1599,24 @@ describe('email threads and search', () => {
     const invalidImportant = await call('GET', `/accounts/${accountId}/search?is_important=maybe`)
     expect(invalidImportant.status).toBe(400)
 
+    const excluded = await call(
+      'GET',
+      `/accounts/${accountId}/search?exclude=${encodeURIComponent(JSON.stringify([{ field: 'hasAttachment', value: false }]))}`,
+    )
+    expect(excluded.status).toBe(200)
+    const excludedResult = await json<EmailListResponse>(excluded)
+    expect(excludedResult.emails.some((email) => email.id === invoice)).toBe(false)
+    expect(excludedResult.totalCount).toBe(1)
+    expect((await call('GET', `/accounts/${accountId}/search?exclude=not-json`)).status).toBe(400)
+    expect((await call(
+      'GET',
+      `/accounts/${accountId}/search?exclude=${encodeURIComponent(JSON.stringify([{ field: 'unknown', value: true }]))}`,
+    )).status).toBe(400)
+    expect((await call(
+      'GET',
+      `/accounts/${accountId}/search?exclude=${encodeURIComponent(JSON.stringify([{ field: 'isRead', value: 'yes' }]))}`,
+    )).status).toBe(400)
+
     const at = Date.now() + 60 * 60 * 1000
     const flagged = newId()
     seedMessage(flagged, { subject: 'Tracked' })
@@ -1381,6 +1627,30 @@ describe('email threads and search', () => {
     )
     expect(filtered.emails.map((email) => email.id)).toEqual([flagged])
     expect(filtered.totalCount).toBe(1)
+  })
+
+  it('uses the account time zone for search day bounds and bulk match', async () => {
+    sqlite.prepare('INSERT INTO chat_settings (user_id, config, updated_at) VALUES (?, ?, ?)')
+      .run(userId, JSON.stringify({ timezone: 'Asia/Shanghai' }), 1)
+    const config = await json<{ timeZone?: string }>(await call('GET', '/config'))
+    expect(config.timeZone).toBe('Asia/Shanghai')
+    const localDay = newId()
+    seedMessage(localDay, { subject: 'Local day', date: Date.parse('2026-12-21T16:30:00Z') })
+    const priorDay = newId()
+    seedMessage(priorDay, { subject: 'Prior day', date: Date.parse('2026-12-21T15:59:59Z') })
+
+    const searched = await json<EmailListResponse>(
+      await call('GET', `/accounts/${accountId}/search?date_start=2026-12-22&date_end=2026-12-23`),
+    )
+    expect(searched.emails.map((email) => email.id)).toEqual([localDay])
+
+    const matched = await json<EmailMatchResult>(await call('POST', `/accounts/${accountId}/emails/match`, {
+      scope: { mode: 'search', query: 'after:2026-12-22 before:2026-12-23' },
+    }))
+    expect(matched.ids).toEqual([localDay])
+
+    const invalidDay = await call('GET', `/accounts/${accountId}/search?date_start=2026-02-30`)
+    expect(invalidDay.status).toBe(400)
   })
 
   it('requires every word, honours -exclusions and keeps quoted phrases exact', async () => {
@@ -1586,7 +1856,13 @@ describe('email drafts and attachments', () => {
 
     const linked = await call('POST', `/accounts/${accountId}/drafts/${draftId}/attachments`, { attachmentId })
     expect(linked.status).toBe(200)
-    expect(await json(linked)).toEqual({ attachmentId, contentId: null, disposition: 'attachment' })
+    expect(await json(linked)).toMatchObject({
+      attachmentId,
+      contentId: null,
+      disposition: 'attachment',
+      createdAt: expect.any(String),
+      updatedAt: expect.any(Number),
+    })
     const row = sqlite.prepare('SELECT email_id, account_id FROM email_attachments WHERE id = ?').get(attachmentId) as {
       email_id: string
       account_id: string
@@ -1595,10 +1871,105 @@ describe('email drafts and attachments', () => {
     expect(store.getEmail(draftId)?.has_attachment).toBe(1)
 
     const detached = await call('DELETE', `/accounts/${accountId}/drafts/${draftId}/attachments/${attachmentId}`)
-    expect(detached.status).toBe(204)
+    expect(detached.status).toBe(200)
+    expect(await json(detached)).toMatchObject({ scheduledInvalidated: false, updatedAt: expect.any(Number) })
     expect(count('SELECT COUNT(*) AS n FROM email_attachments WHERE id = ?', attachmentId)).toBe(0)
     expect(bucket.objects.has(key)).toBe(false)
     expect(store.getEmail(draftId)?.has_attachment).toBe(0)
+  })
+
+  it('rejects a save whose attachment set or version differs from the server draft', async () => {
+    const { draftId } = await json<{ draftId: string }>(await call('POST', `/accounts/${accountId}/drafts`, {
+      to: 'bob@example.com',
+      subject: 'With file',
+      body: 'Hello',
+      bodyHtml: '<p>Hello</p>',
+    }))
+    const attachmentId = await seedAttachment({ emailId: null, account: null })
+    const linked = await json<{ createdAt: string; updatedAt: number }>(await call(
+      'POST',
+      `/accounts/${accountId}/drafts/${draftId}/attachments`,
+      { attachmentId },
+    ))
+    const save = (expectedAttachments: unknown) => call('POST', `/accounts/${accountId}/drafts`, {
+      draftId,
+      to: 'bob@example.com',
+      subject: 'Edited',
+      body: 'Hello again',
+      bodyHtml: '<p>Hello again</p>',
+      expectedUpdatedAt: linked.updatedAt,
+      expectedAttachments,
+    })
+
+    const staleSet = await save([])
+    expect(staleSet.status).toBe(409)
+    const staleBody = await json<{ error: { code: string; details?: { server?: { updatedAt: number; attachments: unknown[] } } } }>(staleSet)
+    expect(staleBody.error.code).toBe('conflict')
+    expect(staleBody.error.details?.server?.attachments).toEqual([expect.objectContaining({
+      id: attachmentId,
+      filename: 'report.pdf',
+      version: linked.createdAt,
+    })])
+
+    const staleVersion = await save([{ id: attachmentId, version: 'old-version' }])
+    expect(staleVersion.status).toBe(409)
+
+    const invalidList = await save('not-a-list')
+    expect(invalidList.status).toBe(400)
+
+    const fresh = await save([{ id: attachmentId, version: linked.createdAt }])
+    expect(fresh.status).toBe(200)
+    expect(store.getEmail(draftId)?.subject).toBe('Edited')
+  })
+
+  it('invalidates a scheduled send when the draft is edited or an attachment changes', async () => {
+    const { draftId } = await json<{ draftId: string }>(await call('POST', `/accounts/${accountId}/drafts`, {
+      to: 'bob@example.com',
+      subject: 'Scheduled',
+      body: 'Hello',
+      bodyHtml: '<p>Hello</p>',
+    }))
+    const insertJob = (id: string, status: string): void => {
+      sqlite.prepare(
+        `INSERT INTO email_scheduled_sends (
+           id, user_id, account_id, draft_id, operation_id, send_at, snapshot_json, status, attempts, claimed_at, last_error, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 0, NULL, NULL, ?, ?)`,
+      ).run(id, userId, accountId, draftId, newId(), Date.now() + 60_000, status, Date.now(), Date.now())
+    }
+    const jobId = newId()
+    insertJob(jobId, 'queued')
+    const saved = await call('POST', `/accounts/${accountId}/drafts`, {
+      draftId,
+      to: 'bob@example.com',
+      subject: 'Edited',
+      body: 'New body',
+      bodyHtml: '<p>New body</p>',
+    })
+    expect(saved.status).toBe(200)
+    expect(await json(saved)).toMatchObject({ draftId, scheduledInvalidated: true })
+    expect(sqlite.prepare('SELECT status, last_error FROM email_scheduled_sends WHERE id = ?').get(jobId))
+      .toEqual({ status: 'cancelled', last_error: 'draft_changed' })
+
+    const attachmentId = await seedAttachment({ emailId: draftId, account: accountId })
+    const secondJob = newId()
+    insertJob(secondJob, 'queued')
+    const detached = await call('DELETE', `/accounts/${accountId}/drafts/${draftId}/attachments/${attachmentId}`)
+    expect(await json(detached)).toMatchObject({ scheduledInvalidated: true, updatedAt: expect.any(Number) })
+    expect(sqlite.prepare('SELECT status, last_error FROM email_scheduled_sends WHERE id = ?').get(secondJob))
+      .toEqual({ status: 'cancelled', last_error: 'draft_changed' })
+
+    const runningJob = newId()
+    insertJob(runningJob, 'running')
+    const refused = await call('POST', `/accounts/${accountId}/drafts`, {
+      draftId,
+      to: 'bob@example.com',
+      subject: 'Too late',
+      body: 'Should not save',
+      bodyHtml: '<p>Should not save</p>',
+    })
+    expect(refused.status).toBe(409)
+    expect((await errorOf(refused)).code).toBe('email_scheduled_sending')
+    expect(store.getEmail(draftId)?.subject).toBe('Edited')
   })
 
   it('refuses to link a locked attachment or one from another draft', async () => {
@@ -1671,10 +2042,12 @@ describe('email drafts and attachments', () => {
       contentId: '<photo@inkstone>',
     })
     expect(accepted.status).toBe(200)
-    expect(await json(accepted)).toEqual({
+    expect(await json(accepted)).toMatchObject({
       attachmentId: supplied,
       contentId: 'photo@inkstone',
       disposition: 'inline',
+      createdAt: expect.any(String),
+      updatedAt: expect.any(Number),
     })
 
     const unsafe = await seedAttachment({
@@ -1979,6 +2352,84 @@ describe('email send idempotency', () => {
     sqlite.prepare('UPDATE email_messages SET delivery_status = NULL WHERE id = ?').run(id)
     expect((await call('POST', `/accounts/${accountId}/emails`, input)).status).toBe(409)
     expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('stores an uncertain provider outcome as unknown and never resends it automatically', async () => {
+    const send = useEmailProvider('unknown-provider-1')
+    send.mockRejectedValueOnce(new ApiError(502, 'email_send_failed', 'provider timeout', { sendDisposition: 'unknown' }))
+    const input = sendInput('unknown-delivery')
+
+    const first = await call('POST', `/accounts/${accountId}/emails`, input)
+    expect(first.status).toBe(202)
+    const body = await json<{ id: string; status: string; error?: string }>(first)
+    expect(body).toMatchObject({ status: 'unknown', error: expect.stringContaining('provider timeout') })
+    expect(store.getEmail(body.id)?.delivery_status).toBe('unknown')
+
+    const replay = await call('POST', `/accounts/${accountId}/emails`, input)
+    expect(replay.status).toBe(200)
+    expect(await json(replay)).toEqual(body)
+
+    const retry = await call('POST', `/accounts/${accountId}/emails/${body.id}/retry`)
+    expect(retry.status).toBe(409)
+    expect((await errorOf(retry)).code).toBe('email_not_retryable')
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('recovers when storing the sent status fails once after the provider accepted', async () => {
+    const send = useEmailProvider('sent-after-retry')
+    const update = vi.spyOn(store, 'updateDelivery')
+      .mockRejectedValueOnce(new Error('Durable Object busy'))
+
+    const response = await call('POST', `/accounts/${accountId}/emails`, sendInput('store-retry'))
+    const body = await json<{ id: string; status: string; messageId?: string }>(response)
+
+    expect(response.status).toBe(202)
+    expect(body).toMatchObject({ status: 'sent', messageId: 'sent-after-retry' })
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(update.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(store.getEmail(body.id)?.delivery_status).toBe('sent')
+  })
+
+  it('reuses the original operation id as the provider idempotency key when retrying a refusal', async () => {
+    env = testBindings(db, {
+      FILES: bucket,
+      EMAIL_MAILBOX: mailboxNamespace(store),
+      DO_AUTH_KEY: 'test-internal-key',
+      CREDENTIAL_VAULT: testDurableObjectNamespace(
+        async (request) => await new CredentialVault(fakeVaultState(), env).fetch(request),
+      ),
+    })
+    const configured = await call('PATCH', '/deployment', {
+      domains: [],
+      provider: 'resend',
+      resendFrom: 'Inkstone <mail@example.com>',
+      resendApiKey: 're_live_12345678',
+    })
+    expect(configured.status).toBe(200)
+    const keys: string[] = []
+    let calls = 0
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      keys.push((init.headers as Record<string, string>)['Idempotency-Key'] ?? '')
+      calls += 1
+      if (calls === 1) return new Response('sender rejected', { status: 422 })
+      return new Response(JSON.stringify({ id: 'resend-retry-1' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    })
+
+    const input = sendInput('op-stable-key')
+    const first = await call('POST', `/accounts/${accountId}/emails`, input)
+    expect(first.status).toBe(502)
+    const failed = await json<{ id: string; status: string }>(first)
+    expect(failed.status).toBe('failed')
+    expect(store.getEmail(failed.id)?.delivery_status).toBe('failed')
+
+    const retried = await call('POST', `/accounts/${accountId}/emails/${failed.id}/retry`)
+    expect(retried.status).toBe(202)
+    expect(await json(retried)).toMatchObject({ id: failed.id, status: 'sent', messageId: 'resend-retry-1' })
+    expect(keys).toEqual(['op-stable-key', 'op-stable-key'])
+    expect(store.getEmail(failed.id)?.delivery_status).toBe('sent')
   })
 })
 
@@ -2395,6 +2846,31 @@ describe('email stats route', () => {
     expect(stats.sentLast7Days.at(-1)?.count).toBe(1)
     expect(count('SELECT COUNT(*) AS n FROM email_attachments WHERE id = ?', attachmentId)).toBe(1)
   })
+
+  it('exposes delivery history on message detail and error metrics on stats', async () => {
+    const messageId = newId()
+    seedMessage(messageId, { folder: 'sent' })
+    store.claimOperation('op-route-obs', 'hash', messageId)
+    store.updateDelivery(messageId, 'pending', null)
+    store.updateDelivery(messageId, 'failed', 'provider timeout')
+
+    const detail = await call('GET', `/accounts/${accountId}/emails/${messageId}`)
+    expect(detail.status).toBe(200)
+    const message = await json<EmailMessage>(detail)
+    expect(message.deliveryOperationId).toBe('op-route-obs')
+    expect(message.deliveryEvents).toMatchObject([
+      { status: 'pending', errorCategory: null, attempt: 1, operationId: 'op-route-obs' },
+      { status: 'failed', errorCategory: 'timeout', attempt: 2, operationId: 'op-route-obs' },
+    ])
+
+    const statsResponse = await call('GET', `/accounts/${accountId}/stats`)
+    expect(statsResponse.status).toBe(200)
+    const stats = await json<EmailMailboxStats>(statsResponse)
+    expect(stats.deliveryMetrics).toEqual({
+      statuses: { pending: 1, failed: 1 },
+      errorCategories: { timeout: 1 },
+    })
+  })
 })
 
 describe('email snooze route', () => {
@@ -2592,6 +3068,36 @@ describe('email attachment archive', () => {
   })
 })
 
+const DOH_ENDPOINT = 'https://cloudflare-dns.com/dns-query'
+const PUBLIC_IMAGE_ADDRESS = '93.184.216.34'
+
+function stubRemoteFetch(
+  respond: (url: URL, init?: RequestInit) => Response | Promise<Response>,
+  addresses: Record<string, { A?: string[]; AAAA?: string[] }> = {},
+) {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const raw = input instanceof Request ? input.url : String(input)
+    if (raw.startsWith(`${DOH_ENDPOINT}?`)) {
+      const url = new URL(raw)
+      const hostname = url.searchParams.get('name') ?? ''
+      const type = url.searchParams.get('type') === 'AAAA' ? 'AAAA' : 'A'
+      const data = addresses[hostname]?.[type] ?? (type === 'A' ? [PUBLIC_IMAGE_ADDRESS] : [])
+      const answerType = type === 'A' ? 1 : 28
+      return new Response(JSON.stringify({ Answer: data.map((entry) => ({ type: answerType, data: entry })) }), {
+        status: 200,
+        headers: { 'content-type': 'application/dns-json' },
+      })
+    }
+    return respond(new URL(raw), init)
+  })
+}
+
+function targetFetchCalls(fetchMock: ReturnType<typeof vi.fn>): Array<[URL, RequestInit?]> {
+  return fetchMock.mock.calls
+    .filter(([input]) => !String(input).startsWith(DOH_ENDPOINT))
+    .map(([input, init]) => [new URL(String(input)), init as RequestInit | undefined])
+}
+
 describe('email one-click unsubscribe', () => {
   const LIST_URL = 'https://lists.example.com/u/1'
 
@@ -2607,26 +3113,28 @@ describe('email one-click unsubscribe', () => {
   it('posts the one-click body to the address the message names', async () => {
     const messageId = newId()
     seedUnsubscribable(messageId)
-    const fetchMock = vi.fn().mockResolvedValue(new Response('ok', { status: 200 }))
+    const fetchMock = stubRemoteFetch(vi.fn().mockResolvedValue(new Response('ok', { status: 200 })))
     vi.stubGlobal('fetch', fetchMock)
     try {
       const response = await call('POST', `/accounts/${accountId}/emails/${messageId}/unsubscribe`, { url: LIST_URL })
       expect(response.status).toBe(200)
       expect(await json<{ ok: boolean }>(response)).toEqual({ ok: true })
-      expect(fetchMock).toHaveBeenCalledTimes(1)
-      const [target, init] = fetchMock.mock.calls[0]! as [URL, RequestInit]
+      const targetCalls = targetFetchCalls(fetchMock)
+      expect(targetCalls).toHaveLength(1)
+      const [target, init] = targetCalls[0]!
       expect(target.toString()).toBe(LIST_URL)
-      expect(init.method).toBe('POST')
-      expect(init.body).toBe('List-Unsubscribe=One-Click')
-      expect(init.redirect).toBe('manual')
-      expect((init.headers as Record<string, string>)['Content-Type']).toBe('application/x-www-form-urlencoded')
+      expect(init?.method).toBe('POST')
+      expect(init?.body).toBe('List-Unsubscribe=One-Click')
+      expect(init?.redirect).toBe('manual')
+      expect((init?.headers as Record<string, string>)['Content-Type']).toBe('application/x-www-form-urlencoded')
     } finally {
       vi.unstubAllGlobals()
     }
   })
 
-  it('refuses an address the message does not offer, a missing one-click header and private hosts', async () => {
-    const fetchMock = vi.fn()
+  it('refuses an address the message does not offer, unsafe addresses and private DNS answers', async () => {
+    const respond = vi.fn().mockResolvedValue(new Response('ok', { status: 200 }))
+    const fetchMock = stubRemoteFetch(respond, { 'lists.example.com': { A: ['10.0.0.8'] } })
     vi.stubGlobal('fetch', fetchMock)
     try {
       const messageId = newId()
@@ -2641,8 +3149,14 @@ describe('email one-click unsubscribe', () => {
       seedUnsubscribable(privateId, 'https://127.0.0.1/u/1')
       expect((await call('POST', `/accounts/${accountId}/emails/${privateId}/unsubscribe`, { url: 'https://127.0.0.1/u/1' })).status).toBe(400)
 
+      const customPortId = newId()
+      const customPortUrl = 'https://lists.example.com:8443/u/1'
+      seedUnsubscribable(customPortId, customPortUrl)
+      expect((await call('POST', `/accounts/${accountId}/emails/${customPortId}/unsubscribe`, { url: customPortUrl })).status).toBe(400)
+
+      expect((await call('POST', `/accounts/${accountId}/emails/${messageId}/unsubscribe`, { url: LIST_URL })).status).toBe(400)
+      expect(respond).not.toHaveBeenCalled()
       expect((await call('POST', `/accounts/${accountId}/emails/${messageId}/unsubscribe`, {})).status).toBe(400)
-      expect(fetchMock).not.toHaveBeenCalled()
     } finally {
       vi.unstubAllGlobals()
     }
@@ -2651,7 +3165,7 @@ describe('email one-click unsubscribe', () => {
   it('reports a refused unsubscribe request', async () => {
     const messageId = newId()
     seedUnsubscribable(messageId)
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('nope', { status: 403 })))
+    vi.stubGlobal('fetch', stubRemoteFetch(vi.fn().mockResolvedValue(new Response('nope', { status: 403 }))))
     try {
       const response = await call('POST', `/accounts/${accountId}/emails/${messageId}/unsubscribe`, { url: LIST_URL })
       expect(response.status).toBe(502)
@@ -2663,21 +3177,31 @@ describe('email one-click unsubscribe', () => {
 })
 
 describe('email remote image proxy', () => {
-  it('refuses plain http, private hosts and addresses without a host', async () => {
-    for (const target of [
-      'http://images.example.com/a.png',
-      'https://127.0.0.1/a.png',
-      'https://localhost/a.png',
-      'https://intranet/a.png',
-    ]) {
-      const response = await call('GET', `/images?url=${encodeURIComponent(target)}`)
-      expect(response.status, target).toBe(400)
+  it('refuses plain http, private hosts, non-default ports and private DNS answers', async () => {
+    const respond = vi.fn()
+    vi.stubGlobal('fetch', stubRemoteFetch(respond, { 'private.example.com': { A: ['10.0.0.9'] } }))
+    try {
+      for (const target of [
+        'http://images.example.com/a.png',
+        'https://127.0.0.1/a.png',
+        'https://localhost/a.png',
+        'https://intranet/a.png',
+        'https://images.example.com:8443/a.png',
+        'https://user:pass@images.example.com/a.png',
+        'https://private.example.com/a.png',
+      ]) {
+        const response = await call('GET', `/images?url=${encodeURIComponent(target)}`)
+        expect(response.status, target).toBe(400)
+      }
+      expect(respond).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
     }
   })
 
   it('streams an image through the server and rejects other content', async () => {
     const bytes = new Uint8Array([137, 80, 78, 71])
-    const fetchMock = vi.fn()
+    const fetchMock = stubRemoteFetch(vi.fn()
       .mockResolvedValueOnce(new Response(bytes, {
         status: 200,
         headers: { 'content-type': 'image/png', 'content-length': '4' },
@@ -2685,7 +3209,7 @@ describe('email remote image proxy', () => {
       .mockResolvedValueOnce(new Response('<html></html>', {
         status: 200,
         headers: { 'content-type': 'text/html' },
-      }))
+      })))
     vi.stubGlobal('fetch', fetchMock)
     try {
       const ok = await call('GET', `/images?url=${encodeURIComponent('https://images.example.com/a.png')}`)
@@ -2696,6 +3220,27 @@ describe('email remote image proxy', () => {
 
       const wrong = await call('GET', `/images?url=${encodeURIComponent('https://images.example.com/a.html')}`)
       expect(wrong.status).toBe(415)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('revalidates every redirect target at the DNS layer', async () => {
+    const respond = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: 'https://private.example.com/a.png' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: 'https://cdn.example.com/b.png' } }))
+      .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/png' } }))
+    const fetchMock = stubRemoteFetch(respond, { 'private.example.com': { A: ['169.254.169.254'] } })
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const denied = await call('GET', `/images?url=${encodeURIComponent('https://images.example.com/a.png')}`)
+      expect(denied.status).toBe(502)
+      expect(respond).toHaveBeenCalledTimes(1)
+
+      const allowed = await call('GET', `/images?url=${encodeURIComponent('https://images.example.com/a.png')}`)
+      expect(allowed.status).toBe(200)
+      expect(respond).toHaveBeenCalledTimes(3)
+      expect(respond.mock.calls[2]?.[0].toString()).toBe('https://cdn.example.com/b.png')
     } finally {
       vi.unstubAllGlobals()
     }

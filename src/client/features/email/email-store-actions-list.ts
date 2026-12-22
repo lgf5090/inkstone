@@ -96,7 +96,7 @@ loadList: async (accountId, folderId, page = 1, options) => {
     }
     try {
       const result = await api.email.search(accountId, {
-        ...emailSearchParams(parseEmailSearchQuery(trimmed)),
+        ...emailSearchParams(parseEmailSearchQuery(trimmed, get().config?.timeZone ?? 'UTC')),
         page,
         limit: EMAIL_PAGE_SIZE,
       }, abort.signal)
@@ -134,6 +134,9 @@ loadList: async (accountId, folderId, page = 1, options) => {
     if (state.folderId) await get().loadList(state.accountId, state.folderId, page)
   },
 
-  setFocusFilter: (filter) => set({ focusFilter: filter }),
+  setFocusFilter: (filter) => set((state) => ({
+    focusFilter: filter,
+    ...(filter === state.focusFilter ? {} : { selectedIds: new Set<string>(), selectionAnchorId: null }),
+  })),
   }
 }

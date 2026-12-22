@@ -4,9 +4,46 @@ export interface EmailAuthenticationStatus {
   dmarc?: string
 }
 
+export const EMAIL_TRUSTED_AUTH_HEADER = 'x-inkstone-authentication-results'
+
+const UNTRUSTED_AUTH_HEADERS = new Set([
+  'authentication-results',
+  'received-spf',
+  'arc-authentication-results',
+])
+
+const INTERNAL_HEADER_PREFIX = 'x-inkstone-'
+
+export function isUntrustedAuthHeader(key: string): boolean {
+  const normalized = key.trim().toLowerCase()
+  return UNTRUSTED_AUTH_HEADERS.has(normalized) || normalized.startsWith(INTERNAL_HEADER_PREFIX)
+}
+
+export function stripUntrustedAuthHeaders<T extends { key: string }>(headers: readonly T[]): T[] {
+  return headers.filter((header) => !isUntrustedAuthHeader(header.key))
+}
+
+export function sanitizeStoredRawHeaders(raw: string | null | undefined): string | null {
+  if (!raw) return raw ?? null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return null
+    const headers = parsed.flatMap((entry) => {
+      if (!entry || typeof entry !== 'object') return []
+      const row = entry as Record<string, unknown>
+      const key = typeof row.key === 'string' ? row.key : typeof row.name === 'string' ? row.name : ''
+      if (!key || isUntrustedAuthHeader(key)) return []
+      return [{ key, value: String(row.value ?? '') }]
+    })
+    return JSON.stringify(headers)
+  } catch {
+    return null
+  }
+}
+
 export function emailAuthenticationStatus(headers: readonly { key: string, value: string }[]): EmailAuthenticationStatus {
   const value = headers
-    .filter((header) => header.key.toLowerCase() === 'authentication-results')
+    .filter((header) => header.key.toLowerCase() === EMAIL_TRUSTED_AUTH_HEADER)
     .map((header) => header.value)
     .join(';')
   const status: EmailAuthenticationStatus = {}
@@ -47,6 +84,6 @@ export type EmailSenderRisk = 'display-name' | 'authentication'
 /** Why a message header deserves care in the reader, or null when nothing stands out. */
 export function emailSenderRisk(status: EmailAuthenticationStatus, sender: string): EmailSenderRisk | null {
   if (emailSenderNameMismatch(sender)) return 'display-name'
-  if (status.spf === 'fail' || status.dkim === 'fail') return 'authentication'
+  if (status.spf === 'fail' || status.dkim === 'fail' || status.dmarc === 'fail') return 'authentication'
   return null
 }

@@ -23,8 +23,8 @@ import {
   Trash2,
 } from 'lucide-react'
 import { escapeEmailHtml, stripEmailHtmlToText, textToEmailHtml } from '@shared/email/format'
-import type { EmailAccount, EmailFolder, EmailMessage } from '@shared/email/model'
-import { normalizeEmailRemoteImages } from '@shared/email/model'
+import type { EmailAccount, EmailFolder, EmailMessage, EmailRemoteImageSettings } from '@shared/email/model'
+import { EMAIL_TRASH_RETENTION_DAYS, normalizeEmailRemoteImages } from '@shared/email/model'
 import { Button, Badge, IconButton } from '../../components/primitives'
 import { Empty, LoadingBlock } from '../../components/feedback'
 import { Menu, MenuSubmenuList, Tooltip, confirm, type MenuItem } from '../../components/overlay'
@@ -35,6 +35,7 @@ import type { EmailComposeMode } from './email-address'
 import { useEmailStore, type EmailLoadStatus } from './store'
 import { emailErrorText } from './errors'
 import { sanitizeEmailHtml } from './email-markdown'
+import { EMAIL_DOCUMENT_IMAGE_SOURCES, applyEmailRemoteImagePolicy } from './EmailFrame'
 import { emailAddresses, folderLabel, messageFullDate, messageSubject, messageRecipients, senderLabel } from './format'
 import { emailMarkdownSource, looksLikeMarkdown } from './markdown-reading'
 import { SourceDialog } from './SourceDialog'
@@ -63,9 +64,10 @@ const PRINT_STYLE = [
   'article + article{break-before:page}',
 ].join('')
 
-function printBodyHtml(body: string): string {
+function printBodyHtml(body: string, loadRemoteImages: boolean): string {
   const source = PRINT_HTML_TAG.test(body) ? body : textToEmailHtml(body)
-  return sanitizeEmailHtml(source) || `<p>${escapeEmailHtml(t('email.detail.empty_body'))}</p>`
+  const allowed = applyEmailRemoteImagePolicy(source, loadRemoteImages)
+  return sanitizeEmailHtml(allowed) || `<p>${escapeEmailHtml(t('email.detail.empty_body'))}</p>`
 }
 
 function printMeta(message: EmailMessage): string {
@@ -81,22 +83,27 @@ function printMeta(message: EmailMessage): string {
     .join('')
 }
 
-function printDocument(messages: readonly EmailMessage[]): string {
+function printDocument(messages: readonly EmailMessage[], remoteImages?: EmailRemoteImageSettings): string {
   const title = messageSubject(messages[0]!)
-  const articles = messages.map((message) => [
-    '<article class="message">',
-    `<h1>${escapeEmailHtml(messageSubject(message))}</h1>`,
-    `<div class="meta">${printMeta(message)}</div>`,
-    `<div class="body">${printBodyHtml(message.body)}</div>`,
-    '</article>',
-  ].join(''))
+  const trustedSenders = remoteImages?.senders ?? []
+  const articles = messages.map((message) => {
+    const senderAddress = emailAddresses(message.sender)[0]?.toLowerCase() ?? ''
+    const loadRemoteImages = senderAddress !== '' && trustedSenders.includes(senderAddress)
+    return [
+      '<article class="message">',
+      `<h1>${escapeEmailHtml(messageSubject(message))}</h1>`,
+      `<div class="meta">${printMeta(message)}</div>`,
+      `<div class="body">${printBodyHtml(message.body, loadRemoteImages)}</div>`,
+      '</article>',
+    ].join('')
+  })
   return [
     '<!doctype html>',
     `<html lang="${escapeEmailHtml(document.documentElement.lang || 'en')}">`,
     '<head>',
     '<meta charset="utf-8">',
     '<meta name="referrer" content="no-referrer">',
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src http: https: data: blob:; style-src 'unsafe-inline'">`,
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${EMAIL_DOCUMENT_IMAGE_SOURCES}; style-src 'unsafe-inline'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">`,
     `<title>${escapeEmailHtml(title)}</title>`,
     `<style>${PRINT_STYLE}</style>`,
     '</head>',
@@ -107,7 +114,10 @@ function printDocument(messages: readonly EmailMessage[]): string {
   ].join('')
 }
 
-export function printEmailMessages(messages: readonly EmailMessage[]): void {
+export function printEmailMessages(
+  messages: readonly EmailMessage[],
+  options: { remoteImages?: EmailRemoteImageSettings } = {},
+): void {
   if (messages.length === 0) return
   const frame = document.createElement('iframe')
   frame.setAttribute('aria-hidden', 'true')
@@ -118,7 +128,7 @@ export function printEmailMessages(messages: readonly EmailMessage[]): void {
   frame.style.height = '0'
   frame.style.border = '0'
   frame.style.visibility = 'hidden'
-  frame.srcdoc = printDocument(messages)
+  frame.srcdoc = printDocument(messages, options.remoteImages)
   let removed = false
   let timer = 0
   const cleanup = (): void => {
@@ -160,6 +170,7 @@ export function MessagePane({
   onSnooze,
   onBack,
   tools,
+  trashRetentionDays = EMAIL_TRASH_RETENTION_DAYS,
 }: {
   account: EmailAccount
   folderId: string | null
@@ -180,6 +191,7 @@ export function MessagePane({
   onSnooze: (messageId: string, until: string) => Promise<boolean>
   onBack?: () => void
   tools?: ReactNode
+  trashRetentionDays?: number
 }) {
   const toggleStar = useEmailStore((state) => state.toggleStar)
   const setRead = useEmailStore((state) => state.setRead)
@@ -273,7 +285,7 @@ export function MessagePane({
   const remove = async (): Promise<void> => {
     const ok = await confirm({
       title: t(permanent ? 'email.detail.delete_forever_title' : 'email.detail.delete_title', { subject: messageSubject(summary) }),
-      description: t(permanent ? 'email.detail.delete_forever_hint' : 'email.detail.delete_hint'),
+      description: t(permanent ? 'email.detail.delete_forever_hint' : 'email.detail.delete_hint', { days: trashRetentionDays }),
       confirmLabel: t(permanent ? 'email.detail.delete_forever' : 'email.detail.delete'),
       tone: 'danger',
     })
@@ -444,7 +456,10 @@ export function MessagePane({
       id: 'print',
       label: t('email.raw.print'),
       icon: <Printer size={13} />,
-      onSelect: () => { setMoreOpen(false); printEmailMessages(messages) },
+      onSelect: () => {
+        setMoreOpen(false)
+        printEmailMessages(messages, { remoteImages: normalizeEmailRemoteImages(account.settings) })
+      },
     },
     {
       id: 'source',

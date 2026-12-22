@@ -1,15 +1,6 @@
 import type { EmailSendInput, EmailSendResult } from '@shared/email/model'
-import {
-  buildOutgoingHeaders,
-  buildThreadingHeaders,
-  formatMessageId,
-  loadOutgoingAttachments,
-  normalizeRecipients,
-  outgoingMessageId,
-  replyToHeader,
-  sendViaProvider,
-  validateBody,
-} from './outbound'
+import { buildOutgoingHeaders, buildThreadingHeaders, formatMessageId, loadOutgoingAttachments, normalizeRecipients, outgoingMessageId, replyToHeader, sendViaProvider, sendFailureDisposition, validateBody, type SendBindingParams } from './outbound'
+import { formatEmailAddress } from '@shared/email/format'
 import { ApiError } from '../lib/errors'
 import { sha256Hex } from '../lib/encoding'
 import type { Env } from '../env'
@@ -40,7 +31,7 @@ export function headerList(
     ...replyToHeader(readAccountSettings(account.settings)),
   }
   return JSON.stringify([
-    { key: 'from', value: `${account.display_name} <${account.address}>` },
+    { key: 'from', value: formatEmailAddress(account.display_name, account.address) },
     { key: 'to', value: to.join(', ') },
     ...(cc.length ? [{ key: 'cc', value: cc.join(', ') }] : []),
     ...(bcc.length ? [{ key: 'bcc', value: bcc.join(', ') }] : []),
@@ -54,14 +45,64 @@ export function headerList(
 export async function alreadySent(env: Env, accountId: string, messageId: string): Promise<EmailSendResult | null> {
   const row = await emailMailbox(env, accountId).getEmail(messageId)
   if (!row) return null
-  if (row.delivery_status !== 'sent' && row.delivery_status !== 'pending' && row.delivery_status !== 'failed') {
+  if (row.delivery_status !== 'sent' && row.delivery_status !== 'pending' && row.delivery_status !== 'failed' && row.delivery_status !== 'unknown') {
     throw ApiError.conflict('The email delivery status is unconfirmed')
   }
   return {
     id: messageId,
     status: row.delivery_status,
     ...(row.delivery_status === 'sent' && row.provider_message_id ? { messageId: row.provider_message_id } : {}),
-    ...(row.delivery_status === 'failed' && row.delivery_error ? { error: row.delivery_error } : {}),
+    ...((row.delivery_status === 'failed' || row.delivery_status === 'unknown') && row.delivery_error ? { error: row.delivery_error } : {}),
+  }
+}
+
+interface DeliveryMailbox {
+  updateDelivery(id: string, status: string, error: string | null, providerMessageId?: string | null): Promise<void>
+}
+
+async function persistDelivery(
+  mailbox: DeliveryMailbox,
+  messageId: string,
+  status: 'sent' | 'failed' | 'unknown',
+  error: string | null,
+  providerMessageId: string | null,
+): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await mailbox.updateDelivery(messageId, status, error, providerMessageId)
+      return true
+    } catch (cause) {
+      if (attempt === 2) {
+        console.error('[inkstone] email delivery status could not be stored:', status, (cause as Error).message)
+        return false
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)))
+    }
+  }
+  return false
+}
+
+function deliveryFailure(error: unknown): { status: 'failed' | 'unknown'; message: string } {
+  const message = error instanceof Error ? error.message : 'The email could not be sent'
+  if (sendFailureDisposition(error) === 'rejected') return { status: 'failed', message }
+  return { status: 'unknown', message: `Delivery status is unknown: ${message}` }
+}
+
+export async function deliverStoredMessage(
+  env: Env,
+  userId: string,
+  mailbox: DeliveryMailbox,
+  messageId: string,
+  params: SendBindingParams,
+): Promise<EmailSendResult> {
+  try {
+    const sent = await sendViaProvider(env, userId, params)
+    await persistDelivery(mailbox, messageId, 'sent', null, sent.messageId)
+    return { id: messageId, status: 'sent', messageId: sent.messageId }
+  } catch (error) {
+    const failure = deliveryFailure(error)
+    await persistDelivery(mailbox, messageId, failure.status, failure.message, null)
+    return { id: messageId, status: failure.status, error: failure.message }
   }
 }
 
@@ -91,9 +132,10 @@ export async function sendDraftEmail(
       ? []
       : ((await loadEmailAttachments(env.DB, userId, [draftId])).get(draftId) ?? []).map((entry) => entry.id)),
   ])], true)
+  const operationId = input.operationId.trim()
   let attachments: Awaited<ReturnType<typeof loadAttachments>> | undefined
   const requestHash = await sha256Hex(JSON.stringify({ mode: 'draft', account: account.id, draftId, input }))
-  const claim = await mailbox.claimOperation(input.operationId.trim(), requestHash, draftId)
+  const claim = await mailbox.claimOperation(operationId, requestHash, draftId)
   if (claim.status === 'conflict') throw ApiError.conflict('operationId was already used with different arguments')
   if (claim.status === 'duplicate') {
     const current = await mailbox.getEmail(draftId)
@@ -148,34 +190,23 @@ export async function sendDraftEmail(
     subject: input.subject,
   })
   if (!moved) throw ApiError.notFound('Draft not found')
-  let sent: Awaited<ReturnType<typeof sendViaProvider>>
-  try {
-    sent = await sendViaProvider(env, userId, {
-      to: to.length === 1 ? to[0]! : to,
-      cc: cc.length ? (cc.length === 1 ? cc[0]! : cc) : undefined,
-      bcc: bcc.length ? (bcc.length === 1 ? bcc[0]! : bcc) : undefined,
-      from: sender(account),
-      subject: input.subject,
-      html: body.html,
-      text: body.text,
-      ...(attachments.length ? { attachments } : {}),
-      ...(hasHeaders ? { headers } : {}),
-      idempotencyKey: input.operationId,
-    })
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'The email could not be sent'
-    await mailbox.updateDelivery(draftId, 'failed', message)
-    return { result: { id: draftId, status: 'failed', error: message }, replayed: false }
-  }
+  const result = await deliverStoredMessage(env, userId, mailbox, draftId, {
+    to: to.length === 1 ? to[0]! : to,
+    cc: cc.length ? (cc.length === 1 ? cc[0]! : cc) : undefined,
+    bcc: bcc.length ? (bcc.length === 1 ? bcc[0]! : bcc) : undefined,
+    from: sender(account),
+    subject: input.subject,
+    html: body.html,
+    text: body.text,
+    ...(attachments.length ? { attachments } : {}),
+    ...(hasHeaders ? { headers } : {}),
+    idempotencyKey: operationId,
+  })
+  if (result.status !== 'sent') return { result, replayed: false }
   try {
     await lockEmailAttachments(env.DB, userId, draftId)
   } catch (error) {
     console.warn('[inkstone] sent attachments could not be locked:', (error as Error).message)
-  }
-  try {
-    await mailbox.updateDelivery(draftId, 'sent', null, sent.messageId)
-  } catch (error) {
-    console.warn('[inkstone] sent delivery status could not be stored:', (error as Error).message)
   }
   void rememberRecipientAddresses(env.DB, userId, [...to, ...cc, ...bcc]).catch((error) => {
     console.warn('[inkstone] sent recipients could not be saved as contacts:', (error as Error).message)
@@ -187,7 +218,7 @@ export async function sendDraftEmail(
       console.warn('[inkstone] sent thread could not be marked read:', (error as Error).message)
     }
   }
-  return { result: { id: draftId, status: 'sent', messageId: sent.messageId }, replayed: false }
+  return { result, replayed: false }
 }
 
 export async function sendStoredEmail(
@@ -227,32 +258,23 @@ export async function sendStoredEmail(
   if (!(await mailbox.claimDeliveryRetry(row.id))) {
     throw new ApiError(409, 'email_not_retryable', 'Only a failed send can be retried')
   }
-  let sent: Awaited<ReturnType<typeof sendViaProvider>>
-  try {
-    sent = await sendViaProvider(env, userId, {
-      to: to.length === 1 ? to[0]! : to,
-      cc: cc.length ? (cc.length === 1 ? cc[0]! : cc) : undefined,
-      bcc: bcc.length ? (bcc.length === 1 ? bcc[0]! : bcc) : undefined,
-      from: sender(account),
-      subject: row.subject,
-      html: row.body,
-      text: validateBody({ to: row.recipient, subject: row.subject, body: row.body_source ?? '', bodyHtml: row.body, operationId: 'retry' }).text,
-      ...(attachments.length ? { attachments } : {}),
-      ...(hasHeaders ? { headers } : {}),
-      idempotencyKey: `email-retry:${row.id}`,
-    })
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'The email could not be sent'
-    await mailbox.updateDelivery(row.id, 'failed', message)
-    return { id: row.id, status: 'failed', error: message }
-  }
-  try {
-    await mailbox.updateDelivery(row.id, 'sent', null, sent.messageId)
-  } catch (error) {
-    console.warn('[inkstone] retried delivery status could not be stored:', (error as Error).message)
-  }
-  void rememberRecipientAddresses(env.DB, userId, [...to, ...cc, ...bcc]).catch((error) => {
-    console.warn('[inkstone] sent recipients could not be saved as contacts:', (error as Error).message)
+  const idempotencyKey = (await mailbox.deliveryOperationId(row.id)) ?? `email-retry:${row.id}`
+  const result = await deliverStoredMessage(env, userId, mailbox, row.id, {
+    to: to.length === 1 ? to[0]! : to,
+    cc: cc.length ? (cc.length === 1 ? cc[0]! : cc) : undefined,
+    bcc: bcc.length ? (bcc.length === 1 ? bcc[0]! : bcc) : undefined,
+    from: sender(account),
+    subject: row.subject,
+    html: row.body,
+    text: validateBody({ to: row.recipient, subject: row.subject, body: row.body_source ?? '', bodyHtml: row.body, operationId: 'retry' }).text,
+    ...(attachments.length ? { attachments } : {}),
+    ...(hasHeaders ? { headers } : {}),
+    idempotencyKey,
   })
-  return { id: row.id, status: 'sent', messageId: sent.messageId }
+  if (result.status === 'sent') {
+    void rememberRecipientAddresses(env.DB, userId, [...to, ...cc, ...bcc]).catch((error) => {
+      console.warn('[inkstone] sent recipients could not be saved as contacts:', (error as Error).message)
+    })
+  }
+  return result
 }

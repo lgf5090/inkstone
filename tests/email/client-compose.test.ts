@@ -10,7 +10,7 @@ import { renderElement, stubWideShow, type RenderedElement } from '../../src/cli
 import { t } from '../../src/client/lib/i18n'
 import { useUi } from '../../src/client/store/ui'
 import { ComposePanel } from '../../src/client/features/email/ComposePanel'
-import { readEmailOfflineDraft, removeEmailOfflineDraft } from '../../src/client/features/email/offline-outbox'
+import { readEmailOfflineDraft, removeEmailOfflineDraft, saveEmailOfflineDraft } from '../../src/client/features/email/offline-outbox'
 import { ConfirmHost } from '../../src/client/components/overlay'
 import { MessagePane } from '../../src/client/features/email/MessagePane'
 import { MailboxPage } from '../../src/client/features/email/MailboxPage'
@@ -185,12 +185,13 @@ function panel(
   mode: 'new' | 'reply' | 'reply-all' | 'forward',
   draftId: string | null = null,
   accountOverride: EmailAccount = account,
+  originalOverride: EmailMessage = original,
 ): RenderedElement {
   return renderElement(createElement(ComposePanel, {
     account: accountOverride,
     mode,
     draftId,
-    original: mode === 'new' ? null : original,
+    original: mode === 'new' ? null : originalOverride,
     onClose: vi.fn(),
     onSent: vi.fn(),
   }))
@@ -235,7 +236,13 @@ beforeEach(() => {
     updatedAt: new Date().toISOString(),
   }
   vi.spyOn(api.email, 'scheduleDraftSend').mockResolvedValue(scheduledJob)
-  vi.spyOn(api.email, 'cancelScheduledSend').mockResolvedValue(undefined)
+  vi.spyOn(api.email, 'cancelScheduledSend').mockResolvedValue({
+    jobId: 'job-1',
+    status: 'cancelled',
+    attempts: 0,
+    lastError: null,
+    changed: true,
+  })
 })
 
 afterEach(() => {
@@ -323,6 +330,24 @@ describe('the compose panel', () => {
     const view = panel('reply-all')
     expect(recipientChip('grace@example.com').textContent).toContain('Grace Hopper')
     expect(recipientChip('team@example.com')).toBeTruthy()
+    view.unmount()
+  })
+
+  it('replying to all keeps display names containing commas and semicolons intact', () => {
+    const tricky: EmailMessage = {
+      ...original,
+      sender: '"Doe, Jane" <jane@example.com>',
+      recipient: 'ada@example.com',
+      cc: '"Semi; Colon" <semi@example.com>, Doe, Jane <jane@example.com>, "Quote \\"Q\\"" <quote@example.com>',
+    }
+    const view = panel('reply-all', null, account, tricky)
+    const chipTexts = [...document.querySelectorAll<HTMLButtonElement>('button')]
+      .map((node) => node.textContent?.trim() ?? '')
+      .filter(Boolean)
+    expect(chipTexts).toContain('Doe, Jane')
+    expect(chipTexts).toContain('Semi; Colon')
+    expect(chipTexts).toContain('Quote "Q"')
+    expect(chipTexts.filter((text) => text === 'Doe, Jane')).toHaveLength(1)
     view.unmount()
   })
 
@@ -696,6 +721,127 @@ describe('the compose panel', () => {
     view.unmount()
   })
 
+  it('keeps an offline draft edit when the server still holds the copy it was based on', async () => {
+    vi.useFakeTimers()
+    const serverDraft = {
+      ...original,
+      id: 'd1',
+      folderId: 'draft',
+      subject: 'Hello',
+      recipient: 'grace@example.com',
+      cc: null,
+      bcc: null,
+      body: 'Hello there',
+      bodySource: 'Hello there',
+      inReplyTo: null,
+      threadId: null,
+      updatedAt: 100,
+    }
+    vi.spyOn(api.email, 'getEmail').mockResolvedValue(serverDraft)
+    const saveDraft = vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1', updatedAt: 300 })
+    saveEmailOfflineDraft('draft:a1:d1', {
+      to: 'grace@example.com',
+      cc: '',
+      bcc: '',
+      subject: 'Offline edit',
+      body: 'Hello there, edited offline',
+    }, { inReplyTo: null, threadId: null }, {
+      to: 'grace@example.com',
+      cc: '',
+      bcc: '',
+      subject: 'Hello',
+      body: 'Hello there',
+    }, 100)
+
+    const view = panel('new', 'd1')
+    await flush()
+    expect(inputFor(t('email.compose.subject')).value).toBe('Offline edit')
+    expect(editorText()).toContain('edited offline')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    await settle(2000)
+
+    expect(saveDraft).toHaveBeenCalledWith('a1', expect.objectContaining({
+      draftId: 'd1',
+      subject: 'Offline edit',
+      body: 'Hello there, edited offline',
+      expectedUpdatedAt: 100,
+    }))
+    view.unmount()
+  })
+
+  it('merges server changes made to fields the offline edit left alone', async () => {
+    vi.spyOn(api.email, 'getEmail').mockResolvedValue({
+      ...original,
+      id: 'd1',
+      folderId: 'draft',
+      subject: 'Hello',
+      recipient: 'grace@example.com',
+      cc: null,
+      bcc: null,
+      body: 'Server moved the body',
+      bodySource: 'Server moved the body',
+      inReplyTo: null,
+      threadId: null,
+      updatedAt: 200,
+    })
+    saveEmailOfflineDraft('draft:a1:d1', {
+      to: 'grace@example.com',
+      cc: '',
+      bcc: '',
+      subject: 'Offline subject',
+      body: 'Hello there',
+    }, { inReplyTo: null, threadId: null }, {
+      to: 'grace@example.com',
+      cc: '',
+      bcc: '',
+      subject: 'Hello',
+      body: 'Hello there',
+    }, 100)
+
+    const view = panel('new', 'd1')
+    await flush()
+    expect(inputFor(t('email.compose.subject')).value).toBe('Offline subject')
+    expect(editorText()).toContain('Server moved the body')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    view.unmount()
+  })
+
+  it('opens the conflict dialog and keeps the offline edit when the server changed the same field', async () => {
+    vi.spyOn(api.email, 'getEmail').mockResolvedValue({
+      ...original,
+      id: 'd1',
+      folderId: 'draft',
+      subject: 'Server subject',
+      recipient: 'grace@example.com',
+      cc: null,
+      bcc: null,
+      body: 'Hello there',
+      bodySource: 'Hello there',
+      inReplyTo: null,
+      threadId: null,
+      updatedAt: 200,
+    })
+    saveEmailOfflineDraft('draft:a1:d1', {
+      to: 'grace@example.com',
+      cc: '',
+      bcc: '',
+      subject: 'Offline subject',
+      body: 'Hello there',
+    }, { inReplyTo: null, threadId: null }, {
+      to: 'grace@example.com',
+      cc: '',
+      bcc: '',
+      subject: 'Hello',
+      body: 'Hello there',
+    }, 100)
+
+    const view = panel('new', 'd1')
+    await flush()
+    expect(inputFor(t('email.compose.subject')).value).toBe('Offline subject')
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(t('email.compose.draft_conflict_title'))
+    view.unmount()
+  })
+
   it('asks which copy to keep when another device wrote the draft', async () => {
     vi.useFakeTimers()
     vi.spyOn(api.email, 'getEmail').mockResolvedValue({
@@ -710,8 +856,20 @@ describe('the compose panel', () => {
       inReplyTo: null,
       threadId: null,
       updatedAt: 100,
+      attachments: [{
+        id: 'old-att',
+        filename: 'old.pdf',
+        mime: 'application/pdf',
+        size: 3,
+        width: null,
+        height: null,
+        contentId: null,
+        disposition: 'attachment',
+        url: '/api/email/files/old-att',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      }],
     })
-    vi.spyOn(api.email, 'saveDraft').mockRejectedValueOnce(new ApiError(409, 'conflict', 'conflict', {
+    const saveDraft = vi.spyOn(api.email, 'saveDraft').mockRejectedValueOnce(new ApiError(409, 'conflict', 'conflict', {
       server: {
         subject: 'Written elsewhere',
         recipient: 'grace@example.com',
@@ -720,6 +878,15 @@ describe('the compose panel', () => {
         body: '<p>Other text</p>',
         bodySource: 'Other text',
         updatedAt: 200,
+        attachments: [{
+          id: 'server-att',
+          filename: 'server.pdf',
+          mime: 'application/pdf',
+          size: 5,
+          contentId: null,
+          disposition: 'attachment',
+          version: 'server-version',
+        }],
       },
     }))
     const view = panel('new', 'd1')
@@ -729,9 +896,15 @@ describe('the compose panel', () => {
 
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(t('email.compose.draft_conflict_title'))
     expect(document.querySelector('[role="dialog"] button[aria-label="' + t('common.close') + '"]')).toBeNull()
+    expect(saveDraft).toHaveBeenCalledWith('a1', expect.objectContaining({
+      expectedAttachments: [{ id: 'old-att', version: '2026-01-01T00:00:00.000Z' }],
+    }))
+    expect(document.body.textContent).toContain('old.pdf')
     act(() => { button(t('email.compose.use_server_version')).click() })
     expect(inputFor(t('email.compose.subject')).value).toBe('Written elsewhere')
     expect(editorText()).toContain('Other text')
+    expect(document.body.textContent).toContain('server.pdf')
+    expect(document.body.textContent).not.toContain('old.pdf')
     view.unmount()
   })
 
@@ -825,6 +998,115 @@ describe('the compose panel', () => {
     expect(upload).toHaveBeenCalledTimes(2)
     expect([...view.container.querySelectorAll('li')].filter((item) => item.textContent?.includes('.bin'))).toHaveLength(2)
     expect(useUi.getState().toasts.map(({ title }) => title)).toContain(t('email.compose.attachments_total_too_large'))
+    view.unmount()
+  })
+
+  it('retries a failed auto-save with backoff and reports the retrying state', async () => {
+    vi.useFakeTimers()
+    const saveDraft = vi.spyOn(api.email, 'saveDraft')
+      .mockRejectedValueOnce(new ApiError(503, 'unavailable', 'Service unavailable'))
+      .mockResolvedValueOnce({ draftId: 'd1', updatedAt: 500 })
+    const view = panel('new')
+    change(inputFor(t('email.compose.subject')), 'Retry me')
+    await flush()
+    await settle(1600)
+    await flush()
+
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[role="status"]')?.textContent).toContain(t('email.compose.save_failed_retrying'))
+    await settle(1999)
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    await settle(1)
+    await flush()
+
+    expect(saveDraft).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('[role="status"]')?.textContent).toContain(t('email.compose.saved'))
+    view.unmount()
+  })
+
+  it('does not silently drop dragged, pasted or chosen attachments while a save is in flight', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(api.email, 'getEmail').mockResolvedValue({
+      ...original,
+      id: 'd1',
+      folderId: 'draft',
+      subject: 'Hello',
+      recipient: 'grace@example.com',
+      cc: null,
+      body: 'Hello there',
+      bodySource: 'Hello there',
+      inReplyTo: null,
+      threadId: null,
+      updatedAt: 100,
+    })
+    let resolveSave!: (value: { draftId: string; updatedAt: number }) => void
+    const saveDraft = vi.spyOn(api.email, 'saveDraft').mockImplementationOnce(() => new Promise((resolve) => {
+      resolveSave = resolve
+    }))
+    const upload = vi.spyOn(attachmentHubApi, 'upload').mockResolvedValue(hubAttachment())
+    const view = panel('new', 'd1')
+    await flush()
+    change(inputFor(t('email.compose.subject')), 'Saving')
+    await settle(1600)
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+
+    const root = view.container.firstElementChild!
+    dropFiles(root, [new File(['a'], 'a.txt')])
+    pasteFiles(view.container.querySelector('.cm-content')!, [new File([new Uint8Array([1])], 'shot.png', { type: 'image/png' })])
+    await flush()
+
+    expect(upload).not.toHaveBeenCalled()
+    expect(useUi.getState().toasts.filter(({ title }) => title === t('email.compose.attachments_busy')).length)
+      .toBeGreaterThanOrEqual(2)
+    expect(fileInput(t('email.compose.add_attachment')).disabled).toBe(true)
+    expect(fileInput(t('email.compose.insert_image')).disabled).toBe(true)
+
+    await act(async () => {
+      resolveSave({ draftId: 'd1', updatedAt: 500 })
+      await Promise.resolve()
+    })
+    await flush()
+    view.unmount()
+  })
+
+  it('refuses attachments while a draft conflict waits for a choice', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(api.email, 'getEmail').mockResolvedValue({
+      ...original,
+      id: 'd1',
+      folderId: 'draft',
+      subject: 'Hello',
+      recipient: 'grace@example.com',
+      cc: null,
+      body: 'Hello there',
+      bodySource: 'Hello there',
+      inReplyTo: null,
+      threadId: null,
+      updatedAt: 100,
+    })
+    vi.spyOn(api.email, 'saveDraft').mockRejectedValueOnce(new ApiError(409, 'conflict', 'conflict', {
+      server: {
+        subject: 'Other',
+        recipient: 'grace@example.com',
+        cc: null,
+        bcc: null,
+        body: '<p>Other</p>',
+        bodySource: 'Other',
+        updatedAt: 200,
+        attachments: [],
+      },
+    }))
+    const upload = vi.spyOn(attachmentHubApi, 'upload')
+    const view = panel('new', 'd1')
+    await flush()
+    change(inputFor(t('email.compose.subject')), 'Mine')
+    await settle(1600)
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+
+    dropFiles(view.container.firstElementChild!, [new File(['a'], 'a.txt')])
+    await flush()
+    expect(upload).not.toHaveBeenCalled()
+    expect(useUi.getState().toasts.map(({ title }) => title)).toContain(t('email.compose.attachments_busy'))
     view.unmount()
   })
 
@@ -1020,6 +1302,7 @@ describe('the mailbox scheduled send manager', () => {
     }))
     const cancel = vi.spyOn(api.email, 'cancelScheduledSend').mockImplementation(async () => {
       active.status = 'cancelled'
+      return { jobId: active.id, status: 'cancelled', attempts: 0, lastError: null, changed: true }
     })
     const reschedule = vi.spyOn(api.email, 'rescheduleScheduledSend').mockResolvedValue(active)
     const view = renderElement(createElement(MailboxPage, {

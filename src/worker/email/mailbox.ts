@@ -8,7 +8,7 @@ import {
   normalizeEmailVacation,
 } from '@shared/email/model'
 import type { EmailVacationSettings } from '@shared/email/model'
-import { normalizeSubject, textToEmailHtml } from '@shared/email/format'
+import { formatEmailAddressList, normalizeSubject, textToEmailHtml } from '@shared/email/format'
 import { normalizeEmailSenderAddress } from '@shared/email/rules'
 import { utf8ByteLength } from '@shared/text-utils'
 import { deleteAttachmentObjects, selectAttachmentStorage } from '../attachments/backend'
@@ -283,17 +283,7 @@ export async function handleMailboxInbound(
 }
 
 export function formatAddressList(addresses: readonly AddressLike[] | undefined): string {
-  if (!addresses?.length) return ''
-  return addresses
-    .flatMap((address) => address.group ?? [address])
-    .map((address) => {
-      const mailbox = (address.address ?? '').trim()
-      const name = (address.name ?? '').trim()
-      if (!mailbox) return name
-      return name ? `${name} <${mailbox}>` : mailbox
-    })
-    .filter(Boolean)
-    .join(', ')
+  return formatEmailAddressList(addresses)
 }
 
 function headerValue(headers: readonly { key: string; value: string }[], name: string): string | null {

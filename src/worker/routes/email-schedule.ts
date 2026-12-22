@@ -7,8 +7,9 @@ import { requireAuth, requireOwner } from '../middleware/auth'
 import type { AppBindings } from '../env'
 import { getEmailAccount, type EmailAccountRow } from '../email/account-store'
 import {
-  cancelScheduledSend,
+  cancelScheduledSendState,
   cleanupScheduledSends,
+  getScheduledSendState,
   listScheduledSendPage,
   rescheduleScheduledSend,
   scheduleDraftSend,
@@ -120,11 +121,20 @@ emailScheduleRoutes.post('/accounts/:id/drafts/:draftId/schedule', async (c) => 
   return c.json(job, 201)
 })
 
+emailScheduleRoutes.get('/accounts/:id/scheduled/:jobId', async (c) => {
+  const account = await requireAccount(c)
+  const jobId = c.req.param('jobId') ?? ''
+  if (!isValidId(jobId)) throw ApiError.notFound('Scheduled send not found')
+  const state = await getScheduledSendState(c.env, c.get('userId'), jobId, account.id)
+  if (!state) throw ApiError.notFound('Scheduled send not found')
+  return c.json(state)
+})
+
 emailScheduleRoutes.delete('/accounts/:id/scheduled/:jobId', async (c) => {
   const account = await requireAccount(c)
   const jobId = c.req.param('jobId') ?? ''
   if (!isValidId(jobId)) throw ApiError.notFound('Scheduled send not found')
-  const cancelled = await cancelScheduledSend(c.env, c.get('userId'), jobId, account.id)
-  if (!cancelled) throw ApiError.notFound('Scheduled send not found')
-  return c.body(null, 204)
+  const state = await cancelScheduledSendState(c.env, c.get('userId'), jobId, account.id)
+  if (!state) throw ApiError.notFound('Scheduled send not found')
+  return c.json(state)
 })

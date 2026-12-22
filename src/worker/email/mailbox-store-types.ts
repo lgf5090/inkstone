@@ -1,5 +1,5 @@
 /** Mailbox rows, write inputs, filters and restore contracts. */
-import type { EmailFolderPatch, EmailMailboxStats, EmailTagPatch } from '@shared/email/model'
+import type { EmailFolderPatch, EmailMailboxStats, EmailSearchExclusion, EmailTagPatch } from '@shared/email/model'
 import { type EmailFilterAction, type EmailFilterCondition, type EmailFilterMatchMode } from '@shared/email/rules'
 export interface EmailData {
   id: string
@@ -234,6 +234,8 @@ export interface ListOptions {
   limit?: number
   sortColumn?: string
   sortDirection?: 'ASC' | 'DESC'
+  deletedOnly?: boolean
+  includeDeleted?: boolean
 }
 
 /** The columns free text and `-word` exclusions look at, in the order their bindings are pushed. */
@@ -264,6 +266,7 @@ export interface SearchOptions {
   followUp?: boolean
   snoozed?: boolean
   hasAttachment?: boolean
+  exclude?: EmailSearchExclusion[]
   page?: number
   limit?: number
 }

@@ -4,7 +4,7 @@ import { InMemoryTransport, type JSONObject } from '@modelcontextprotocol/server
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Env } from '../src/worker/env'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
-import { createEmailAccount } from '../src/worker/email/account-store'
+import { createEmailAccount, updateEmailAccount } from '../src/worker/email/account-store'
 import { persistEmailAttachment } from '../src/worker/attachments/storage'
 import { applyMailboxMigrations } from '../src/worker/email/mailbox-schema'
 import { MailboxStore, type EmailData } from '../src/worker/email/mailbox-store'
@@ -18,6 +18,7 @@ import {
   putMcpPreferences,
 } from '../src/worker/mcp/settings'
 import { newId } from '../src/worker/lib/id'
+import { ApiError } from '../src/worker/lib/errors'
 import { makeD1 } from './doubles/d1-sqlite'
 import { makeSqlExec } from './doubles/do-sqlite'
 import { fakeEmailMailboxNamespace } from './doubles/email-mailbox'
@@ -258,6 +259,46 @@ describe('email tools answer under email scopes', () => {
     expect(refused).toMatchObject({ code: 'not_found', status: 404 })
   })
 
+  it('lists and reads trashed mail, keeps search clean, and reflects restore', async () => {
+    await switchPreferences({ email: true, write: true })
+    const messageId = newId()
+    seedMessage(messageId, 'inbox', { subject: 'Trash me', threadId: 'thread-trash-mcp' })
+    const trashed = await callTool(owner(EMAIL_WRITE), 'email_delete', {
+      account_id: ownerAccountId,
+      email_id: messageId,
+    })
+    expect(trashed.ok).toBe(true)
+
+    const listed = await callTool(owner(EMAIL_READ), 'email_list', { account_id: ownerAccountId, folder: 'trash' })
+    expect(listed.ok).toBe(true)
+    expect(listed.body as { emails: { id: string; deletedAt?: string }[] }).toMatchObject({
+      emails: [{ id: messageId, deletedAt: expect.any(String) }],
+    })
+    const inbox = await callTool(owner(EMAIL_READ), 'email_list', { account_id: ownerAccountId })
+    expect((inbox.body as { emails: { id: string }[] }).emails).toEqual([])
+
+    const read = await callTool(owner(EMAIL_READ), 'email_get', { account_id: ownerAccountId, email_id: messageId })
+    expect(read.ok).toBe(true)
+    expect(read.body).toMatchObject({ email: { id: messageId, deletedAt: expect.any(String) } })
+    const thread = await callTool(owner(EMAIL_READ), 'email_thread', {
+      account_id: ownerAccountId,
+      thread_id: 'thread-trash-mcp',
+    })
+    expect(thread.ok).toBe(true)
+    expect((thread.body as { messages: { id: string }[] }).messages.map((message) => message.id)).toEqual([messageId])
+
+    const searched = await callTool(owner(EMAIL_READ), 'email_search', {
+      account_id: ownerAccountId,
+      query: 'Trash me',
+    })
+    expect((searched.body as { emails: { id: string }[] }).emails).toEqual([])
+
+    expect(store.restoreEmail(messageId)).toBe(true)
+    const restored = await callTool(owner(EMAIL_READ), 'email_get', { account_id: ownerAccountId, email_id: messageId })
+    expect(restored.body).toMatchObject({ email: { id: messageId, folderId: 'inbox', deletedAt: null } })
+    expect(store.getEmail(messageId)?.folder_id).toBe('inbox')
+  })
+
   it('refuses a member even when the grant carries the scopes', async () => {
     await putMcpPreferences(env.DB, MEMBER, {
       writeEnabled: true,
@@ -329,6 +370,42 @@ describe('sending needs the reader’s explicit confirmation', () => {
     })
   })
 
+  it('accepts a quoted separator display name and rejects header line breaks', async () => {
+    await switchPreferences({ email: true, write: true })
+    await updateEmailAccount(env.DB, OWNER, ownerAccountId, { displayName: 'Doe, "Owner"' })
+    const sentWithName = await callTool(owner(EMAIL_SEND), 'email_send', {
+      operation_id: 'op-send-display-name-1',
+      account_id: ownerAccountId,
+      confirm: true,
+      to: 'alice@example.com',
+      subject: 'Hello',
+      body: 'A short note.',
+    })
+    expect(sentWithName.ok).toBe(true)
+    const stored = await store.getEmail(sentWithName.body.messageId as string)
+    const rawHeaders = JSON.parse(stored?.raw_headers ?? '[]') as { key: string; value: string }[]
+    expect(rawHeaders.find((header) => header.key === 'from')?.value).toBe('"Doe, \\"Owner\\"" <owner@example.com>')
+
+    const rejectedSend = await callTool(owner(EMAIL_SEND), 'email_send', {
+      operation_id: 'op-send-crlf-1',
+      account_id: ownerAccountId,
+      confirm: true,
+      to: 'alice@example.com',
+      subject: 'Hello\r\nBcc: evil@example.com',
+      body: 'A short note.',
+    })
+    expect(rejectedSend.ok).toBe(false)
+    expect((rejectedSend.body.error as { code: string }).code).toBe('bad_request')
+
+    const rejectedDraft = await callTool(owner(EMAIL_WRITE), 'email_create_draft', {
+      account_id: ownerAccountId,
+      to: 'alice@example.com',
+      subject: 'Draft\r\nBcc: evil@example.com',
+      body: 'For your review.',
+    })
+    expect(rejectedDraft.ok).toBe(false)
+  })
+
   it('answers a retry with the first result instead of sending twice', async () => {
     await switchPreferences({ email: true, write: true })
     const args = {
@@ -350,6 +427,70 @@ describe('sending needs the reader’s explicit confirmation', () => {
     expect(changed.ok).toBe(false)
     expect((changed.body.error as { code: string }).code).toBe('conflict')
     expect(sent).toHaveLength(1)
+  })
+
+  it('caches an uncertain provider outcome so a retry does not send twice', async () => {
+    await switchPreferences({ email: true, write: true })
+    let attempts = 0
+    env.EMAIL = {
+      send: async () => {
+        attempts += 1
+        throw new ApiError(502, 'email_send_failed', 'provider timeout', { sendDisposition: 'unknown' })
+      },
+    } as unknown as NonNullable<Env['EMAIL']>
+    const args = {
+      operation_id: 'op-send-unknown-1',
+      account_id: ownerAccountId,
+      confirm: true,
+      to: 'alice@example.com',
+      subject: 'Hello',
+      body: 'A short note.',
+    }
+
+    const first = await callTool(owner(EMAIL_SEND), 'email_send', args)
+    const again = await callTool(owner(EMAIL_SEND), 'email_send', args)
+
+    expect(first.ok).toBe(true)
+    expect(first.body).toMatchObject({ status: 'unknown', deliveryStatus: 'unknown', verified: false })
+    expect(again.ok).toBe(true)
+    expect(again.body).toEqual(first.body)
+    expect(attempts).toBe(1)
+    expect(await store.getEmail(first.body.messageId as string)).toMatchObject({
+      folder_id: 'sent',
+      delivery_status: 'unknown',
+    })
+  })
+
+  it('allows the same operation id to retry after an explicit provider refusal', async () => {
+    await switchPreferences({ email: true, write: true })
+    const emailBinding = env.EMAIL!
+    env.EMAIL = {
+      send: async (message: unknown) => {
+        sent.push(message as Record<string, unknown>)
+        if (sent.length === 1) throw new Error('The mail service refused the message')
+        return { messageId: 'provider-retry-1' }
+      },
+    } as unknown as NonNullable<Env['EMAIL']>
+    const args = {
+      operation_id: 'op-send-refused-1',
+      account_id: ownerAccountId,
+      confirm: true,
+      to: 'alice@example.com',
+      subject: 'Hello',
+      body: 'A short note.',
+    }
+
+    const refused = await callTool(owner(EMAIL_SEND), 'email_send', args)
+    expect(refused.ok).toBe(false)
+    expect(await store.getEmails({ folder: 'sent', limit: 10 })).toEqual([
+      expect.objectContaining({ delivery_status: 'failed' }),
+    ])
+
+    const retried = await callTool(owner(EMAIL_SEND), 'email_send', args)
+    expect(retried.ok).toBe(true)
+    expect(retried.body).toMatchObject({ status: 'sent', deliveryStatus: 'sent' })
+    expect(sent).toHaveLength(2)
+    env.EMAIL = emailBinding
   })
 
   it('refuses while the account write switch is off', async () => {

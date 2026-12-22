@@ -1,6 +1,6 @@
 import { utf8ByteLength } from '../text-utils'
 import { EMAIL_EXPORT_MAX_BYTES, EMAIL_EXPORT_MAX_MESSAGES } from './model'
-import { isValidEmailAddress } from './format'
+import { isValidEmailAddress, isValidEmailDisplayName } from './format'
 import { EMAIL_BACKUP_FORMAT, EMAIL_BACKUP_VERSION, EMAIL_BACKUP_V1_MISSING_FIELDS, type EmailBackupAccount, type EmailBackupBundle } from './email-backup-model'
 import { ID_RE, STAMP_RE, isRecord, isTimestamp } from './email-backup-helpers'
 import { parseFolders, parseMessages } from './email-backup-messages'
@@ -25,7 +25,7 @@ export function parseEmailBackupBundle(value: unknown): EmailBackupBundle | null
     if (typeof raw.address !== 'string' || !isValidEmailAddress(raw.address)) return null
     const normalizedAddress = raw.address.trim().toLowerCase()
     if (accountAddresses.has(normalizedAddress)) return null
-    if (typeof raw.displayName !== 'string' || raw.displayName.length > 255) return null
+    if (typeof raw.displayName !== 'string' || !isValidEmailDisplayName(raw.displayName)) return null
     const settings = accountSettings(raw.settings)
     if (!settings) return null
     if (!isTimestamp(raw.createdAt) || !isTimestamp(raw.updatedAt)) return null

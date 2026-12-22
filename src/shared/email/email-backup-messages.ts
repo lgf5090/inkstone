@@ -105,7 +105,7 @@ export function parseMessages(
       !isNullableString(raw.deliveryError) ||
       !isNullableString(raw.providerMessageId)
     ) return null
-    if (raw.deliveryStatus !== null && raw.deliveryStatus !== 'pending' && raw.deliveryStatus !== 'sent' && raw.deliveryStatus !== 'failed') {
+    if (raw.deliveryStatus !== null && raw.deliveryStatus !== 'pending' && raw.deliveryStatus !== 'sent' && raw.deliveryStatus !== 'failed' && raw.deliveryStatus !== 'unknown') {
       return null
     }
     if (typeof raw.body !== 'string' || utf8ByteLength(raw.body) > EMAIL_BODY_MAX_BYTES) return null

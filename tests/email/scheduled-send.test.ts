@@ -9,12 +9,14 @@ import {
   cancelScheduledSend,
   claimScheduledSends,
   cleanupScheduledSends,
+  invalidateScheduledSendsForDraft,
   listScheduledSendPage,
   listScheduledSends,
   rescheduleScheduledSend,
   runScheduledSends,
   scheduleDraftSend,
 } from '../../src/worker/email/scheduled-send'
+import { ApiError } from '../../src/worker/lib/errors'
 import { newId } from '../../src/worker/lib/id'
 import { testBindings, testR2Bucket, type TestR2Bucket } from '../doubles/bindings'
 import { makeD1 } from '../doubles/d1-sqlite'
@@ -189,7 +191,7 @@ describe('scheduled send store', () => {
       .rejects.toMatchObject({ status: 404 })
   })
 
-  it('sends the queued snapshot after the draft body or attachments change', async () => {
+  it('fails a queued job after the draft body or attachments change instead of sending a stale snapshot', async () => {
     const now = Date.now()
     const draftId = newId()
     seedDraft(draftId)
@@ -209,23 +211,44 @@ describe('scheduled send store', () => {
 
     expect(await runScheduledSends(env, now + 2 * MINUTE_MS, 5)).toEqual({
       started: 1,
-      sent: 1,
+      sent: 0,
       retried: 0,
-      failed: 0,
+      failed: 1,
     })
-    expect(sentMessage(0)).toMatchObject({
-      subject: 'Hello',
-      html: '<p>Hello <strong>there</strong></p>',
-      text: 'Hello there',
-    })
-    expect(sentMessage(0)).not.toHaveProperty('attachments')
+    expect(provider).not.toHaveBeenCalled()
+    expect(jobRow(job.id)).toMatchObject({ status: 'failed', last_error: 'draft_changed' })
     expect(harness.store(accountId).getEmail(draftId)).toMatchObject({
-      folder_id: 'sent',
-      subject: 'Hello',
-      body: '<p>Hello <strong>there</strong></p>',
-      delivery_status: 'sent',
+      folder_id: 'draft',
+      subject: 'Edited subject',
+      body: '<p>Edited body</p>',
     })
-    expect(jobRow(job.id).status).toBe('sent')
+  })
+
+  it('cancels a queued send when its draft changes and refuses edits while sending', async () => {
+    const draftId = newId()
+    seedDraft(draftId)
+    const job = await scheduleDraftSend(env, OWNER, accountId, draftId, Date.now() + HOUR_MS)
+
+    expect(await invalidateScheduledSendsForDraft(db, OWNER, accountId, draftId)).toEqual({
+      cancelled: 1,
+      sending: false,
+    })
+    expect(jobRow(job.id)).toMatchObject({ status: 'cancelled', last_error: 'draft_changed' })
+    expect(await invalidateScheduledSendsForDraft(db, OWNER, accountId, draftId)).toEqual({
+      cancelled: 0,
+      sending: false,
+    })
+    await runScheduledSends(env, Date.now() + HOUR_MS + 1)
+    expect(provider).not.toHaveBeenCalled()
+
+    const runningDraft = newId()
+    seedDraft(runningDraft)
+    const running = await scheduleDraftSend(env, OWNER, accountId, runningDraft, Date.now() + HOUR_MS)
+    sqlite.prepare(`UPDATE email_scheduled_sends SET status = 'running' WHERE id = ?`).run(running.id)
+    expect(await invalidateScheduledSendsForDraft(db, OWNER, accountId, runningDraft)).toEqual({
+      cancelled: 0,
+      sending: true,
+    })
   })
 
   it('cancels only a queued job', async () => {
@@ -414,6 +437,21 @@ describe('scheduled send cron sweep', () => {
     expect(attachments.map((entry) => entry.filename)).toEqual(['report.pdf'])
     expect(harness.store(accountId).getEmail(draftId)?.delivery_status).toBe('sent')
     expect(jobRow(job.id)).toMatchObject({ status: 'sent', attempts: 2, last_error: null })
+  })
+
+  it('fails an uncertain scheduled send without requeuing it', async () => {
+    const now = Date.now()
+    const draftId = newId()
+    seedDraft(draftId)
+    const job = await scheduleDraftSend(env, OWNER, accountId, draftId, now + MINUTE_MS)
+    provider.mockRejectedValueOnce(new ApiError(502, 'email_send_failed', 'provider timeout', { sendDisposition: 'unknown' }))
+
+    const sweep = await runScheduledSends(env, now + 2 * MINUTE_MS, 5)
+
+    expect(sweep).toEqual({ started: 1, sent: 0, retried: 0, failed: 1 })
+    expect(jobRow(job.id)).toMatchObject({ status: 'failed', attempts: 1, last_error: 'delivery_unconfirmed' })
+    expect(harness.store(accountId).getEmail(draftId)?.delivery_status).toBe('unknown')
+    expect(provider).toHaveBeenCalledTimes(1)
   })
 
   it('defers a 429 to the mailbox window without consuming an ordinary attempt', async () => {

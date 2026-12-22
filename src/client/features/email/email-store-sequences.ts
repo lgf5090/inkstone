@@ -1,4 +1,3 @@
-/** Shared request sequence counters and abort controllers for the email store. */
 export const emailSequences = {
   overview: 0,
   list: 0,
