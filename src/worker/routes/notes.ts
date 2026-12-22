@@ -1,56 +1,28 @@
 import { Hono } from 'hono'
-import type { Context } from 'hono'
+
 import { LIMITS } from '@shared/constants'
 import { parseNoteLockNote } from '@shared/crypto'
 import { countText, deriveExcerpt, normalizeLinkKey } from '@shared/markdown-utils'
-import { duplicateNoteTitle, truncateText, utf8ByteLength } from '@shared/text-utils'
-import type {
-  CreateNoteBody,
-  ListNotesResponse,
-  MergeNotesBody,
-  Note,
-  PatchNoteBody,
-  SortKey,
-  SortOrder,
-  ViewKind,
-} from '@shared/types'
+import { duplicateNoteTitle, utf8ByteLength } from '@shared/text-utils'
+import type { CreateNoteBody, ListNotesResponse, MergeNotesBody,  PatchNoteBody, SortKey, SortOrder, ViewKind } from '@shared/types'
 import type { AppBindings } from '../env'
-import { toNote, toNoteSummary, type NoteRow } from '../db/rows'
+import { toNote, toNoteSummary } from '../db/rows'
 import { assertNoteQuota } from '../db/quota'
 import { rebuildDerivedFields, pruneOrphanTags } from '../db/writes'
-import {
-  NotesStore,
-  findLinkedBacklinks,
-  findUnlinkedMentions,
-  linkMentionInNote,
-  rewriteInboundWikiLinks,
-  type NotePatchColumns,
-  type NotesListCursor,
-  type NoteWriteResult,
-  type ParsedNotesListCursor,
-} from '../notes/store'
+import { findLinkedBacklinks, findUnlinkedMentions, linkMentionInNote, rewriteInboundWikiLinks, type NotePatchColumns, type NoteWriteResult } from '../notes/store'
 import { acquireLease } from '../lib/lease'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
-import { fromBase64Url, fromUtf8, sha256Hex, toBase64Url, utf8 } from '../lib/encoding'
+import { sha256Hex } from '../lib/encoding'
 import { ApiError } from '../lib/errors'
 import { isValidId, newId } from '../lib/id'
 import { broadcastCursor, scheduleFtsDrain } from '../lib/notify'
 import { assertContentSize, clampInt, JSON_BODY_LIMITS, readJson, readOptionalJson } from '../lib/request'
 import { requireAuth } from '../middleware/auth'
 import { scheduleAiDrainForNote } from '../mcp/ai-search'
-import { syncBlogPostFromNote, unpublishPost } from '../blog/store'
-import { findPostByNoteId } from '../blog/post-read-store'
-import { blogOwnerUserId } from '../blog/settings-store'
-import { recordBlogAudit } from '../blog/audit-store'
-import { syncBlogPageFromNote } from '../blog/pages'
-import {
-  createNoteWebhook,
-  deleteNoteWebhook,
-  listNoteWebhooks,
-  regenerateNoteWebhookSecret,
-  updateNoteWebhook,
-} from '../notes/webhooks'
-import type { BlogNoteInput } from '../blog/store'
+
+import { createNoteWebhook, deleteNoteWebhook, listNoteWebhooks, regenerateNoteWebhookSecret, updateNoteWebhook } from '../notes/webhooks'
+import { encodeNotesListCursor, loadNote, loadNoteRow, parseNotesListCursor, resolveFolderId, resolveNoteTitle, restoredVersionTitle, store, syncBlogForNote } from './notes-route-support'
+export { encodeNotesListCursor, parseNotesListCursor, resolveNoteTitle, restoredVersionTitle } from './notes-route-support'
 
 /**
  * The link and trash panels' shared SQL helpers, kept addressable from this module because
@@ -59,7 +31,6 @@ import type { BlogNoteInput } from '../blog/store'
 export const notesRoutes = new Hono<AppBindings>()
 
 notesRoutes.use('*', requireAuth)
-
 
 const SNAPSHOT_DIFF_THRESHOLD = 400
 
@@ -70,41 +41,6 @@ const TRASH_EMPTY_BATCH = 500
 /** Bounded work per empty-trash request so a huge trash cannot exhaust a Worker's statement budget. */
 const TRASH_EMPTY_DEFAULT_BATCHES = 4
 const TRASH_EMPTY_MAX_BATCHES = 10
-
-/**
- * The persistence layer for these routes, bound to the account the request authenticated as.
- *
- * Same shape as `assistant.ts`: the route parses and validates, asks the store for a record, and
- * turns that record into a response; no statement is built here.
- */
-function store(c: Context<AppBindings>): NotesStore {
-  return new NotesStore(c.env.DB, c.get('userId'), c.get('database').ftsEnabled)
-}
-
-/**
- * Keep the blog projection in step with the note that owns it. A failure here must not fail the
- * note write: the note is the source of truth, and the admin can retry the projection. It is still
- * recorded as an audit row so the failure is visible rather than silently swallowed.
- */
-async function syncBlogForNote(c: Context<AppBindings>, note: BlogNoteInput): Promise<void> {
-  const userId = c.get('userId')
-  try {
-    if (await blogOwnerUserId(c.env.DB) !== userId) return
-    const page = await syncBlogPageFromNote(c.env.DB, userId, note)
-    if (page) {
-      const post = await findPostByNoteId(c.env.DB, userId, note.id)
-      if (post && post.status !== 'withdrawn') await unpublishPost(c.env.DB, userId, post.id)
-    } else {
-      await syncBlogPostFromNote(c.env.DB, userId, note)
-    }
-  } catch (error) {
-    console.warn('[inkstone] blog projection failed:', error)
-    await recordBlogAudit(c.env.DB, userId, 'post.sync_failed', 'note', note.id, {
-      message: error instanceof Error ? error.message : String(error),
-    }).catch((auditError) => console.warn('[inkstone] blog sync audit failed:', auditError))
-  }
-}
-
 
 notesRoutes.get('/', async (c) => {
   const requestedView = c.req.query('view') as ViewKind | undefined
@@ -147,7 +83,6 @@ notesRoutes.get('/', async (c) => {
   }
   return c.json(body)
 })
-
 
 notesRoutes.post('/trash/empty', async (c) => {
   const userId = c.get('userId')
@@ -619,7 +554,6 @@ notesRoutes.post('/:id/duplicate', async (c) => {
   return c.json(note, 201)
 })
 
-
 notesRoutes.post('/:id/merge', async (c) => {
   const userId = c.get('userId')
   const id = c.req.param('id')
@@ -659,7 +593,6 @@ notesRoutes.post('/:id/merge', async (c) => {
   await syncBlogForNote(c, { id: note.id, title: note.title, content: note.content, deleted_at: null })
   return c.json({ note, merged: outcome.merged })
 })
-
 
 notesRoutes.get('/:id/versions', async (c) => {
   const versions = await store(c).versions(c.req.param('id'))
@@ -745,7 +678,6 @@ notesRoutes.post('/:id/versions/:versionId/restore', async (c) => {
   return c.json(toNote(row!))
 })
 
-
 notesRoutes.get('/:id/backlinks', async (c) => {
   const userId = c.get('userId')
   const id = c.req.param('id')
@@ -758,7 +690,6 @@ notesRoutes.get('/:id/backlinks', async (c) => {
     unlinked: await findUnlinkedMentions(c.env.DB, userId, note, ftsEnabled, LIMITS.mentionLimit),
   })
 })
-
 
 /**
  * Link one bare mention: the button beside a row of the panel's "mentions" half.
@@ -794,92 +725,6 @@ notesRoutes.post('/:id/link-mention', async (c) => {
   scheduleAiDrainForNote(c, userId)
   return c.json({ status: outcome.status, note: toNote(outcome.row) })
 })
-
-async function loadNote(store: NotesStore, id: string): Promise<Note> {
-  return toNote(await loadNoteRow(store, id))
-}
-
-async function loadNoteRow(store: NotesStore, id: string): Promise<NoteRow> {
-  const row = await store.noteRow(id)
-  if (!row) throw ApiError.notFound('Note not found')
-  return row
-}
-
-export function restoredVersionTitle(title: string): string {
-  return resolveNoteTitle(title)
-}
-
-export function resolveNoteTitle(title: string | undefined, current = ''): string {
-  return title === undefined ? current : truncateText(title.trim(), LIMITS.titleMaxLength)
-}
-
-export function encodeNotesListCursor(
-  row: NoteRow,
-  view: ViewKind,
-  sort: SortKey,
-  order: SortOrder,
-): string {
-  const value = view === 'trash'
-    ? row.deleted_at
-    : sort === 'created'
-      ? row.created_at
-      : sort === 'title'
-        ? row.title
-        : row.updated_at
-  const payload: NotesListCursor = {
-    view,
-    sort,
-    order,
-    pinned: view === 'trash' ? 0 : row.is_pinned,
-    value: value ?? 0,
-    id: row.id,
-  }
-  return `n1.${toBase64Url(utf8(JSON.stringify(payload)))}`
-}
-
-export function parseNotesListCursor(
-  raw: string | undefined,
-  view: ViewKind,
-  sort: SortKey,
-  order: SortOrder,
-): ParsedNotesListCursor {
-  if (!raw) return { kind: 'first' }
-  if (/^\d+$/.test(raw)) {
-    return { kind: 'legacy', offset: clampInt(raw, 0, 1_000_000, 0) }
-  }
-  if (raw.length > 4096 || !raw.startsWith('n1.')) throw ApiError.badRequest('Invalid notes cursor')
-  try {
-    const value = JSON.parse(fromUtf8(fromBase64Url(raw.slice(3)))) as Partial<NotesListCursor>
-    const expectedTitle = view !== 'trash' && sort === 'title'
-    const validValue = expectedTitle
-      ? typeof value.value === 'string' && value.value.length <= LIMITS.titleMaxLength
-      : typeof value.value === 'number' && Number.isSafeInteger(value.value) && value.value >= 0
-    if (
-      value.view !== view ||
-      value.sort !== sort ||
-      value.order !== order ||
-      (value.pinned !== 0 && value.pinned !== 1) ||
-      !validValue ||
-      typeof value.id !== 'string' ||
-      value.id.length < 1 ||
-      value.id.length > 128
-    ) {
-      throw new Error('invalid')
-    }
-    return { kind: 'keyset', cursor: value as NotesListCursor }
-  } catch {
-    throw ApiError.badRequest('Invalid notes cursor')
-  }
-}
-
-async function resolveFolderId(
-  c: Context<AppBindings>,
-  folderId: string | null | undefined,
-): Promise<string | null> {
-  if (!folderId) return null
-  if (!await store(c).folderExists(folderId)) throw ApiError.badRequest('Folder not found')
-  return folderId
-}
 
 notesRoutes.post('/rebuild-derived', async (c) => {
   const userId = c.get('userId')
