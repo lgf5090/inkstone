@@ -54,7 +54,7 @@ vi.mock('../../store/session', () => ({
   useSession: (selector: (state: { user: { id: string } | null, settings: { preview: object } }) => unknown) => selector({ user: { id: 'u1' }, settings: { preview: {} } }),
 }))
 
-vi.mock('../chat/editor-ai', () => ({
+vi.mock('../assistant-client', () => ({
   sendForAnswerDetailed: vi.fn(),
 }))
 
@@ -544,7 +544,7 @@ describe('subtask progress (UI-2)', () => {
 
 describe('AI card capabilities', () => {
   it('renders AI split button and generates subtasks via sendForAnswerDetailed', async () => {
-    const { sendForAnswerDetailed } = await import('../chat/editor-ai')
+    const { sendForAnswerDetailed } = await import('../assistant-client')
     vi.mocked(sendForAnswerDetailed).mockResolvedValue({
       status: 'ok',
       text: '- Task 1\n- Task 2\n- Task 3',

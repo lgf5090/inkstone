@@ -14166,7 +14166,7 @@ const allowed = new Map([
     "/**\n * The card's right-click menu, built once so the board, the table, the list and the gallery all offer\n * the same actions.\n *\n * A menu that only opens and deletes is a menu the reader stops using. The edits they reach for most —\n * rename, status, priority, a date — belong here as one click each, with the destructive action last\n * and behind a separator.\n */",
     "/** The colour swatches an option can wear, as a submenu the column and tag menus share. */",
   ]],
-  ["src/client/features/project/notification-link.ts", [
+  ["src/shared/project/notification-link.ts", [
     "/** The card a project notice points at, or null when the tail is not this app's pair. */",
   ]],
   ["src/client/features/project/offline-outbox.ts", [

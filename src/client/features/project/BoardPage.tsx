@@ -11,8 +11,7 @@ import { PROJECT_OUTBOX_CHANGED_EVENT, PROJECT_OUTBOX_FLUSHED_EVENT } from '../.
 import { discardProjectWriteConflict, pendingProjectWrites, projectWriteConflicts } from './offline-outbox'
 import type { OutboxItem } from '../../lib/db'
 
-import { useAssistant } from '../chat/assistant-store'
-import { AssistantDock } from '../chat/AssistantDock'
+import { AssistantDock, useAssistant, useAssistantToolRefresh } from '../assistant-client'
 import { useUi } from '../../store/ui'
 import { Button, IconButton, Avatar } from '../../components/primitives'
 import { Input } from '../../components/form'
@@ -42,7 +41,6 @@ import { ShareDialog } from './ShareDialog'
 import { MembersDialog } from './MembersDialog'
 import { TrashDialog } from './TrashDialog'
 import { useProjectWatch } from './use-watch'
-import { useAssistantToolRefresh } from '../chat/tool-refresh'
 import { PROJECT_WRITE_TOOL_NAMES } from '@shared/project/assistant-tools'
 
 import type { Status } from './board-page-helpers'

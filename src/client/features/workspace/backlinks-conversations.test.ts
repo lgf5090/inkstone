@@ -40,7 +40,7 @@ vi.mock('../../lib/api', () => ({
   },
 }))
 
-vi.mock('../project/api', () => ({
+vi.mock('../../lib/project-note-cards', () => ({
   fetchNoteProjectCards: vi.fn(async () => []),
 }))
 

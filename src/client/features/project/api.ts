@@ -17,7 +17,6 @@ import type {
   ProjectCardLink,
   ProjectCardMarks,
   ProjectCardNoteLink,
-  ProjectNoteCardLink,
   ProjectCalendarLink,
   ProjectIntegration,
   ProjectExternalLink,
@@ -292,10 +291,6 @@ export async function unlinkCardNote(cardId: string, noteId: string): Promise<vo
   await request<{ ok: true }>(`/api/project/cards/${encodeURIComponent(cardId)}/notes/${encodeURIComponent(noteId)}`, { method: 'DELETE' })
 }
 
-export async function fetchNoteProjectCards(noteId: string, signal?: AbortSignal): Promise<ProjectNoteCardLink[]> {
-  const body = await request<{ cards: ProjectNoteCardLink[] }>(`/api/project/notes/${encodeURIComponent(noteId)}/cards`, { signal })
-  return body.cards
-}
 
 export async function searchLinkableNotes(query: string, signal?: AbortSignal): Promise<SearchResponse> {
   return request<SearchResponse>(`/api/search?q=${encodeURIComponent(query)}&limit=20`, { signal })
