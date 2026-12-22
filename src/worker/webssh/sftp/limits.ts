@@ -3,6 +3,11 @@
 
 export const WEBSSH_SFTP_MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
 export const WEBSSH_SFTP_MAX_BLOCK_BYTES = 64 * 1024 * 1024
+/**
+ * Upload blocks are capped far lower than 64 MiB reads: the Worker buffers one PUT body per
+ * request, so four concurrent 4 MiB blocks stay well inside the isolate memory budget.
+ */
+export const WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES = 4 * 1024 * 1024
 export const WEBSSH_SFTP_WIRE_CHUNK_BYTES = 64 * 1024
 /** Keep enough requests in flight to hide SSH round-trip latency without unbounded buffering. */
 export const WEBSSH_SFTP_PIPELINE_DEPTH = 8

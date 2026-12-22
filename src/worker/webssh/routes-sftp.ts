@@ -21,6 +21,7 @@ import {
   WEBSSH_SFTP_MAX_FILE_BYTES,
   WEBSSH_SFTP_MAX_STAGED_BYTES,
   WEBSSH_SFTP_MAX_UPLOAD_PARTS,
+  WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES,
   WEBSSH_SFTP_UPLOAD_PREFIX,
 } from './sftp/limits'
 import { normalizeSftpPath, SftpPathError } from './sftp/paths'
@@ -179,13 +180,15 @@ function requireCompleteCoverage(parts: R2Object[], prefix: string, size: number
   }
 }
 
+const UPLOAD_BLOCK_ERROR = `An upload block may not exceed ${WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES / (1024 * 1024)} MiB`
+
 async function readUploadBody(body: ReadableStream<Uint8Array> | null, contentLength: string | null): Promise<Uint8Array> {
   if (!body) throw new ApiError(400, 'bad_request', 'An upload block may not be empty')
   const expected = Number(contentLength)
-  if (Number.isSafeInteger(expected) && expected > WEBSSH_SFTP_MAX_BLOCK_BYTES) {
-    throw new ApiError(413, 'block_too_large', 'An upload block may not exceed 64 MiB')
+  if (Number.isSafeInteger(expected) && expected > WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES) {
+    throw new ApiError(413, 'block_too_large', UPLOAD_BLOCK_ERROR)
   }
-  const preallocated = Number.isSafeInteger(expected) && expected > 0 && expected <= WEBSSH_SFTP_MAX_BLOCK_BYTES
+  const preallocated = Number.isSafeInteger(expected) && expected > 0 && expected <= WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES
     ? new Uint8Array(expected)
     : null
   const reader = body.getReader()
@@ -196,9 +199,8 @@ async function readUploadBody(body: ReadableStream<Uint8Array> | null, contentLe
       const { done, value } = await reader.read()
       if (done) break
       received += value.byteLength
-      if (received > WEBSSH_SFTP_MAX_BLOCK_BYTES) {
-        await reader.cancel().catch(() => undefined)
-        throw new ApiError(413, 'block_too_large', 'An upload block may not exceed 64 MiB')
+      if (received > WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES) {
+        throw new ApiError(413, 'block_too_large', UPLOAD_BLOCK_ERROR)
       }
       if (preallocated) {
         if (received > preallocated.byteLength) throw new ApiError(400, 'size_mismatch', 'The upload body does not match its content length')
@@ -207,6 +209,9 @@ async function readUploadBody(body: ReadableStream<Uint8Array> | null, contentLe
         chunks.push(value)
       }
     }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined)
+    throw error
   } finally {
     reader.releaseLock()
   }
@@ -403,7 +408,7 @@ websshSftpRoutes.post('/sessions/:id/sftp/uploads', async (c) => {
   return c.json<WebsshSftpUploadCreated>({
     transferId,
     size,
-    chunkSize: WEBSSH_SFTP_MAX_BLOCK_BYTES,
+    chunkSize: WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES,
   }, 201)
 })
 
@@ -426,8 +431,8 @@ websshSftpRoutes.put('/sessions/:id/sftp/uploads/:transferId', async (c) => {
     if (!/^\d+$/.test(declaredLength) || !Number.isSafeInteger(Number(declaredLength))) {
       throw new ApiError(400, 'invalid_range', 'The content length must be a non-negative integer')
     }
-    if (Number(declaredLength) > WEBSSH_SFTP_MAX_BLOCK_BYTES) {
-      throw new ApiError(413, 'block_too_large', 'An upload block may not exceed 64 MiB')
+    if (Number(declaredLength) > WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES) {
+      throw new ApiError(413, 'block_too_large', UPLOAD_BLOCK_ERROR)
     }
   }
   if (offset >= meta.size) throw new ApiError(409, 'size_mismatch', 'The upload block starts past the declared file size')
