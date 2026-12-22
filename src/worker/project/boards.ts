@@ -5,7 +5,9 @@ import type {
   ProjectProperty,
   ProjectPropertyType,
 } from '@shared/project/model'
+import { emptyProjectViewFields } from '@shared/project/model'
 import { newProjectId, PROJECT_LIMITS } from '@shared/project/limits'
+import { defaultProjectViewTitle } from '@shared/project/defaults'
 import { applyProjectPropertyPatch } from '@shared/project/property-patch'
 import { parseProjectPropertyConfig, serializeProjectPropertyConfig } from '@shared/project/property-config'
 import type { ProjectBoardCreateInput, ProjectBoardPatchInput } from '@shared/project/validation'
@@ -116,6 +118,7 @@ export async function createProjectBoard(
   userId: string,
   input: ProjectBoardCreateInput,
   now: number,
+  options: { defaultView?: boolean } = {},
 ): Promise<ProjectBoardSummary> {
   const id = input.id ?? newProjectId('board')
   const statements: D1PreparedStatement[] = [
@@ -133,6 +136,13 @@ export async function createProjectBoard(
     ).bind(id, userId, 'admin', now),
     ...propertyStatements(db, id, input.cardProperties, now),
   ]
+  if (options.defaultView !== false) {
+    statements.push(db.prepare(
+      `INSERT INTO project_views
+         (id, board_id, title, view_type, fields, position, created_by, modified_by, create_at, update_at, delete_at)
+       VALUES (?1, ?2, ?3, 'board', ?4, 0, ?5, ?5, ?6, ?6, 0)`,
+    ).bind(newProjectId('view'), id, defaultProjectViewTitle(input.locale), JSON.stringify(emptyProjectViewFields()), userId, now))
+  }
   await db.batch(statements)
   const board: ProjectBoard = {
     id,

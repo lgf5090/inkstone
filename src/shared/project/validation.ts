@@ -161,6 +161,7 @@ export const ProjectBoardCreateSchema = z.object({
   minimumRole: ProjectMinimumRoleSchema.default(''),
   isTemplate: z.boolean().default(false),
   cardProperties: z.array(ProjectPropertySchema).max(PROJECT_LIMITS.propertiesPerBoard).default([]),
+  locale: z.string().max(16).optional(),
 })
 export type ProjectBoardCreateInput = z.infer<typeof ProjectBoardCreateSchema>
 

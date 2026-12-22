@@ -106,6 +106,15 @@ describe('creating a board', () => {
     expect(board).toMatchObject({ title: '', description: '', icon: '', showDescription: false, isTemplate: false, minimumRole: '' })
   })
 
+  it('creates a localized default board view together with the board', async () => {
+    const zh = await createBoard('alice', { title: '中文', locale: 'zh-CN' })
+    const zhViews = sqlite.prepare('SELECT title, view_type, position FROM project_views WHERE board_id = ?').all(zh.id)
+    expect(zhViews.map((row) => ({ ...row }))).toEqual([{ title: '看板', view_type: 'board', position: 0 }])
+    const en = await createBoard('alice', { title: 'EN', locale: 'en-US' })
+    const enViews = sqlite.prepare('SELECT title, view_type, position FROM project_views WHERE board_id = ?').all(en.id)
+    expect(enViews.map((row) => ({ ...row }))).toEqual([{ title: 'Board', view_type: 'board', position: 0 }])
+  })
+
   it('rejects an invalid board type and an over-long title with a 400', async () => {
     expect((await req('alice', 'POST', '/boards', { type: 'X' })).status).toBe(400)
     expect((await req('alice', 'POST', '/boards', { title: 'a'.repeat(16384) })).status).toBe(400)
@@ -258,7 +267,7 @@ describe('board metadata', () => {
     ).run(board.id)
     const response = await req('alice', 'GET', `/boards/${board.id}/metadata`)
     expect(response.status).toBe(200)
-    expect((await response.json()) as ProjectBoardMetadata).toEqual({ cardCount: 1, propertyCount: 2, viewCount: 1 })
+    expect((await response.json()) as ProjectBoardMetadata).toEqual({ cardCount: 1, propertyCount: 2, viewCount: 2 })
   })
 })
 describe('the board list card count (R4-4)', () => {
