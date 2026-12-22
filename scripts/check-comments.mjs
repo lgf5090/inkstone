@@ -10352,9 +10352,11 @@ const allowed = new Map([
     "// The handler closes over `openEditor`, which is rebuilt every render, so the latest one is parked in a",
     "// ref and the listener itself is registered exactly once. It used to be re-added on every render, which",
     "// meant a keypress per keystroke in the search box.",
-    "/* Named for what it actually switches: which search Enter submits to. Filtering the list is\n                always on, so the old pair read as a scope filter over the bookmarks themselves. */",
     "// The toggle belongs to the account whose session is loaded, so an account switch reads that account's",
     "// own value instead of inheriting the one left on the screen.",
+  ]],
+  ["src/client/features/nav/NavAppView.tsx", [
+    "/* Named for what it actually switches: which search Enter submits to. Filtering the list is\n                always on, so the old pair read as a scope filter over the bookmarks themselves. */",
   ]],
   ["src/client/features/nav/NavBackupPanel.tsx", [
     "/**\n * The storage layer answers in English whatever the interface language is, and the shared catalogue\n * already keys those sentences by their exact text. Re-deriving a navigation-only list of regular\n * expressions here meant two tables to keep in step — and the panel's own \"last failure\" line bypassed\n * both and printed the raw English.\n */",
@@ -10366,16 +10368,11 @@ const allowed = new Map([
     "/**\n * One comparator for both places that order categories by name.\n *\n * The drag-sort button persisted a `zh-CN` collation while the list rendered with the runtime default, so\n * an English reader got pinyin order and then saw the stored sequence disagree with what was drawn.\n * `Intl.Collator` is cached because building one per comparison is measurably slower on a large tree.\n */",
   ]],
   ["src/client/features/nav/NavChecker.tsx", [
-    "/** The reference implementation scans eight links per request and keeps three requests in flight. */",
-    "/**\n * The link checker: every bookmark scanned in small batches, filtered and selectively acted on.\n *\n * The panel only holds what the reader is looking at — results live in a per-user cache keyed by link\n * id, so a refresh within a day brings the last verdicts back without touching the network.\n */",
-    "/** A 429 is a window, not a verdict: wait it out rather than cancel a long scan. */",
-    "/** One tree or the other, never both: the table and the list used to mount the same rows twice. */",
     "// A verdict still inside the cache window is the answer already. Re-fetching every link on each",
     "// press is how a ten-thousand bookmark scan reaches its own rate limit before it finishes.",
     "// The per-minute budget is shared with the rest of the account's traffic, so a full scan of a",
     "// large library will touch it. Waiting the window out keeps the results gathered so far and",
     "// resumes the same chunk instead of cancelling the run.",
-    "/* A scan runs for minutes behind a modal; without a live region a reader gets no progress\n                  at all until the one line that happens to be marked as a status arrives. */",
     "// A worker owns its chunk until it finishes with it. Reading the cursor and only advancing it",
     "// after the await let all three workers claim the same chunk: those bookmarks were fetched three",
     "// times while the skipped chunks were never checked at all, and the progress bar ran past 100%.",
@@ -10384,8 +10381,6 @@ const allowed = new Map([
     "// one outage and neither rescan button would ever retry it.",
     "// Only when there is something to show: a fifth segment would crowd the phone header for",
     "// a state most scans never produce.",
-    "// A bookmark's icon URL is reader-typed and rots; the card grid already answers that with the",
-    "// initial, and this row was painting the browser's torn-image glyph instead. Same rule, same fallback.",
   ]],
   ["src/client/features/nav/NavImport.tsx", [
     "// Nothing to resolve against: the panel still shows exactly what it was handed.",
@@ -10419,8 +10414,16 @@ const allowed = new Map([
     "/**\n * Codes whose localised line already says everything the route said.\n *\n * `nav_webdav_failed` rides along with the server's sentence because it names the path that refused. The\n * limit answer restates a number the reader's own line already carries, so printing both turned a Chinese\n * interface back into a bilingual one — the thing U2-02 was about. The text stays on the wire for the\n * status strip and the console, where the numbers are the point.\n */",
   ]],
   ["src/client/features/nav/nav-app-support.tsx", [
-    "/** 导航应用共享常量、搜索匹配与侧栏行组件。 */",
     "// A reader who deliberately tabbed elsewhere during the write keeps their new focus.",
+    "/** Shared constants, search matching and sidebar row components for the nav app. */",
+  ]],
+  ["src/client/features/nav/nav-checker-support.tsx", [
+    "/** The reference implementation scans eight links per request and keeps three requests in flight. */",
+    "/** A 429 is a window, not a verdict: wait it out rather than cancel a long scan. */",
+    "/** One tree or the other, never both: the table and the list used to mount the same rows twice. */",
+    "// A bookmark's icon URL is reader-typed and rots; the card grid already answers that with the",
+    "// initial, and this row was painting the browser's torn-image glyph instead. Same rule, same fallback.",
+    "/**\n * The link checker: every bookmark scanned in small batches, filtered and selectively acted on.\n *\n * The panel only holds what the reader is looking at — results live in a per-user cache keyed by link\n * id, so a refresh within a day brings the last verdicts back without touching the network.\n */",
   ]],
   ["src/client/features/nav/nav-store.ts", [
     "// The store is a module singleton, so this listener is intentionally never removed; a page is the",
@@ -45752,6 +45755,13 @@ const allowed = new Map([
   ]],
   ["src/worker/nav/nav-store-read.ts", [
     "/** Links of one category with their tags, read through `(user_id, category_id)` instead of the tenant list. */",
+  ]],
+  ["src/worker/nav/nav-store-support.ts", [
+    "/** Shared types and helpers for the navigation store. */",
+    "/**\n * Statements per `db.batch()` call.\n *\n * D1 bounds how much one batch may carry, and this repo cannot see that bound from its tests: the\n * node:sqlite double happily accepts a batch of any size, so an unbounded `batch()` stays green here and\n * fails in the field. Every write path whose length follows the user's data chunks through this number —\n * including the ones that already look safe at a few dozen bookmarks.\n */",
+    "/** Two requests naming the same id is a conflict the reader can be told about, not a database fault. */",
+    "// Without this line a damaged row and an unset one look identical from the outside: the reader finds",
+    "// their preferences quietly back at their defaults with no way to tell which happened.",
   ]],
   ["src/worker/nav/routes.ts", [
     "// Renaming a protected folder discloses nothing its name was not already doing, but changing its password",
