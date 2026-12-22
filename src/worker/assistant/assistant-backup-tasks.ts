@@ -6,14 +6,14 @@ import { isTaskOpen } from '@shared/todos/status'
 import { AUTOMATION_KINDS } from '@shared/assistant'
 import { AssistantStore } from './store'
 
-import type { ImportSummary } from './backup'
+import type { AssistantImportSummary } from '@shared/assistant'
 import { counterAmount, counterGoal, dateValue, dayValue, fileReminders, idValue, notificationLinkValue, numberOrNull, numberValue, oneOf, rows, storedRepeatRule, targetIdValue, textValue } from './assistant-backup-support'
 
 /** Import task lists, tasks, tags, attachments, time entries and habit counters. */
 export async function importTodoBackup(
   store: AssistantStore,
   data: Record<string, unknown>,
-  summary: ImportSummary,
+  summary: AssistantImportSummary,
   skipped: string[],
   knownProjects: Set<string>,
 ): Promise<void> {
@@ -276,7 +276,7 @@ export async function importTodoBackup(
 export async function importNotificationAutomationBackup(
   store: AssistantStore,
   data: Record<string, unknown>,
-  summary: ImportSummary,
+  summary: AssistantImportSummary,
   skipped: string[],
 ): Promise<void> {
   skipped.push('calendar feed links and the mail inbox address are not part of a backup — regenerate them in Settings')
