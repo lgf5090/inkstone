@@ -4,7 +4,7 @@
  * Every repository works on rows already scoped by the store's `user_id`; keeping the shapes and
  * converters here lets the facade and each repository module agree without duplicating column maps.
  */
-import type { MusicAccount, MusicAiLyric, MusicAiLyricKind, MusicArtist, MusicFavorite, MusicHistoryEntry, MusicLyric, MusicMount, MusicMountKind, MusicMountStatus, MusicPlaylist, MusicPlaylistFolder, MusicPlaylistItem, MusicProviderId, MusicRecentEntry, MusicSubscription, MusicTrack, MusicTrackKind } from '@shared/music/model'
+import type { MusicAccount, MusicAiLyric, MusicAiLyricKind, MusicArtist, MusicFavorite, MusicHistoryEntry, MusicLyric, MusicMount, MusicMountKind, MusicMountStatus, MusicPlaylist, MusicPlaylistFolder, MusicPlaylistItem, MusicProviderId, MusicRecentEntry, MusicSourceOverride, MusicSubscription, MusicTrack, MusicTrackKind } from '@shared/music/model'
 import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { MusicPage } from '@shared/music/api'
 import { logger } from '../lib/logger'
@@ -585,4 +585,36 @@ export function toLyric(row: LyricRow): MusicLyric {
     yrc: row.yrc,
     fetchedAt: row.fetched_at,
   }
+}
+
+/** Store methods the repository modules call back into; keeps repos independent of the facade module. */
+export interface MusicStoreContext {
+  readonly db: D1Database
+  readonly userId: string
+  getTrack(id: string, includeDeleted?: boolean): Promise<MusicTrack | null>
+  getTracks(ids: readonly string[]): Promise<MusicTrack[]>
+  deleteTracks(ids: readonly string[]): Promise<{
+    removed: string[]
+    skipped: Array<{ id: string; reason: 'missing' }>
+    queuedObjects: string[]
+  }>
+  getPlaylist(id: string): Promise<MusicPlaylist | null>
+  getPlaylistFolder(id: string): Promise<MusicPlaylistFolder | null>
+  isFavorite(trackId: string): Promise<boolean>
+  getAccount(provider?: MusicAccount['provider']): Promise<MusicAccount | null>
+  getAiLyric(trackKey: string, kind: MusicAiLyricKind, lang: string): Promise<MusicAiLyric | null>
+  getMount(id: string): Promise<MusicMount | null>
+  isObjectReferenced(r2Key: string): Promise<boolean>
+  objectReferenceCount(r2Key: string): Promise<number>
+  trackRow(id: string, includeDeleted?: boolean): Promise<TrackRow | null>
+  trackRowByProvider(provider: MusicProviderId, providerId: string, includeDeleted?: boolean): Promise<TrackRow | null>
+  playlistRow(id: string): Promise<PlaylistRow | null>
+  playlistExists(id: string): Promise<boolean>
+  playlistItemRow(playlistId: string, trackId: string): Promise<MusicPlaylistItem | null>
+  accountRow(provider: MusicAccount['provider']): Promise<AccountRow | null>
+  mountRow(id: string): Promise<MountRow | null>
+  toSourceOverride(row: SourceOverrideRow): MusicSourceOverride
+  trimHistoryStatement(): D1PreparedStatement
+  trimRecentStatement(): D1PreparedStatement
+  runStatements(statements: readonly D1PreparedStatement[]): Promise<number>
 }

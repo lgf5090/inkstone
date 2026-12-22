@@ -1,10 +1,10 @@
 /**
  * Music settings and the Netease account row, including cookie and status bookkeeping.
  *
- * Each function takes the owning `MusicStore` as its first argument; the facade methods in
+ * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in
  * `store.ts` delegate here so database access stays scoped to the store's `user_id`.
  */
-import type { MusicStore } from '../store'
+import type { MusicStoreContext } from '../store-shared'
 import type { MusicAccount, MusicSettings } from '@shared/music/model'
 import { MUSIC_LIMITS } from '@shared/music/constants'
 import { utf8ByteLength } from '@shared/text-utils'
@@ -14,7 +14,7 @@ import { logger } from '../../lib/logger'
 import { parseStoredObject, toAccount } from '../store-shared'
 import type { MusicAccountInput } from '../store-shared'
 
-export async function getSettings(store: MusicStore): Promise<MusicSettings | null> {
+export async function getSettings(store: MusicStoreContext): Promise<MusicSettings | null> {
   const row = await store.db.prepare(
     `SELECT settings FROM music_setting WHERE user_id = ?1`,
   ).bind(store.userId).first<{ settings: string }>()
@@ -29,7 +29,7 @@ export async function getSettings(store: MusicStore): Promise<MusicSettings | nu
   }
 }
 
-export async function saveSettings(store: MusicStore, settings: MusicSettings): Promise<MusicSettings> {
+export async function saveSettings(store: MusicStoreContext, settings: MusicSettings): Promise<MusicSettings> {
   const json = JSON.stringify(settings)
   if (utf8ByteLength(json) > MUSIC_LIMITS.settingsMaxBytes) {
     throw ApiError.tooLarge(`Music settings exceed the ${MUSIC_LIMITS.settingsMaxBytes / 1024} KB limit`)
@@ -41,19 +41,19 @@ export async function saveSettings(store: MusicStore, settings: MusicSettings): 
   return settings
 }
 
-export async function getAccount(store: MusicStore, provider: MusicAccount['provider'] = 'netease'): Promise<MusicAccount | null> {
+export async function getAccount(store: MusicStoreContext, provider: MusicAccount['provider'] = 'netease'): Promise<MusicAccount | null> {
   const row = await store.accountRow(provider)
   return row ? toAccount(row) : null
 }
 
-export async function getAccountCookie(store: MusicStore, provider: MusicAccount['provider'] = 'netease'): Promise<string | null> {
+export async function getAccountCookie(store: MusicStoreContext, provider: MusicAccount['provider'] = 'netease'): Promise<string | null> {
   const row = await store.db.prepare(
     `SELECT cookie_ciphertext FROM music_account WHERE user_id = ?1 AND provider = ?2`,
   ).bind(store.userId, provider).first<{ cookie_ciphertext: string }>()
   return row?.cookie_ciphertext || null
 }
 
-export async function saveAccount(store: MusicStore, input: MusicAccountInput): Promise<MusicAccount> {
+export async function saveAccount(store: MusicStoreContext, input: MusicAccountInput): Promise<MusicAccount> {
   const provider = input.provider ?? 'netease'
   const cookie = input.cookieCiphertext === undefined ? null : input.cookieCiphertext
   const status = input.status ?? null
@@ -84,7 +84,7 @@ export async function saveAccount(store: MusicStore, input: MusicAccountInput): 
   return saved
 }
 
-export async function markAccountStatus(store: MusicStore, 
+export async function markAccountStatus(store: MusicStoreContext, 
   status: MusicAccount['status'],
   provider: MusicAccount['provider'] = 'netease',
 ): Promise<boolean> {
@@ -94,7 +94,7 @@ export async function markAccountStatus(store: MusicStore,
   return (result.meta.changes ?? 0) > 0
 }
 
-export async function deleteAccount(store: MusicStore, provider: MusicAccount['provider'] = 'netease'): Promise<boolean> {
+export async function deleteAccount(store: MusicStoreContext, provider: MusicAccount['provider'] = 'netease'): Promise<boolean> {
   const result = await store.db.prepare(
     `DELETE FROM music_account WHERE user_id = ?1 AND provider = ?2`,
   ).bind(store.userId, provider).run()
