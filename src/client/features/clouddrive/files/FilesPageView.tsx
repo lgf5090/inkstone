@@ -93,7 +93,6 @@ export interface FilesPageViewProps {
   sortItems: MenuItem[];
   columnItems: MenuItem[];
   status: "loading" | "ready" | "error";
-  Array: ArrayConstructor;
   listing: CloudDriveListing | null;
   error: string | null;
   load: (mode?: "reset" | "more") => Promise<void>;
@@ -122,7 +121,6 @@ export interface FilesPageViewProps {
   pageContext: AssistantPageContext;
   writableSelection: boolean;
   rememberClipboard: (mode: "copy" | "cut", ids: string[]) => void;
-  Boolean: BooleanConstructor;
   requestDelete: (targets: CloudDriveEntry[]) => void;
   focusFirstEntry: () => void;
   contextTarget: ContextMenuTarget | null;
@@ -131,7 +129,6 @@ export interface FilesPageViewProps {
   setMenuTarget: Dispatch<SetStateAction<ContextMenuTarget | null>>;
   pasteClipboard: () => Promise<void>;
   dialog: DialogState;
-  Promise: PromiseConstructor;
   primaryMounts: CloudDriveMountSummary[];
   mountId: string;
   refreshVersions: (ids: string[]) => void;
@@ -205,7 +202,6 @@ export function FilesPageView({
   sortItems,
   columnItems,
   status,
-  Array,
   listing,
   error,
   load,
@@ -234,7 +230,6 @@ export function FilesPageView({
   pageContext,
   writableSelection,
   rememberClipboard,
-  Boolean,
   requestDelete,
   focusFirstEntry,
   contextTarget,
@@ -243,7 +238,6 @@ export function FilesPageView({
   setMenuTarget,
   pasteClipboard,
   dialog,
-  Promise,
   primaryMounts,
   mountId,
   refreshVersions,
