@@ -18,6 +18,7 @@ import { LoadingBlock } from '../../components/feedback'
 import { useAssistant, type AssistantView } from './assistant-store'
 import { ASSISTANT_VIEWS } from './assistant-store'
 import { ChatView } from './ChatView'
+import { useChatAddressSync } from './chat-address'
 import { MemoryView } from './MemoryView'
 import { TasksView } from './TasksView'
 import { AutomationsView } from './AutomationsView'
@@ -95,6 +96,8 @@ export function ChatApp() {
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false)
   const [pending, setPending] = useState(() => offlineQueueSize())
+  // The surface and the open thread live in the address bar while this container is on screen.
+  useChatAddressSync(loaded)
 
   useEffect(() => {
     void bootstrap()
