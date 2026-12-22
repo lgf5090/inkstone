@@ -10346,15 +10346,6 @@ const allowed = new Map([
     "// One tab stop for the whole grid: a few hundred buttons in the tab ring made the keyboard walk out of",
     "// the dialog before reaching the fields below it. Arrows move the cursor inside the grid instead.",
   ]],
-  ["src/client/features/nav/NavApp.tsx", [
-    "// A locked folder's size is not sent to this client at all, so say nothing rather than show a confident",
-    "// zero — an empty-looking protected folder reads as a bug.",
-    "// The handler closes over `openEditor`, which is rebuilt every render, so the latest one is parked in a",
-    "// ref and the listener itself is registered exactly once. It used to be re-added on every render, which",
-    "// meant a keypress per keystroke in the search box.",
-    "// The toggle belongs to the account whose session is loaded, so an account switch reads that account's",
-    "// own value instead of inheriting the one left on the screen.",
-  ]],
   ["src/client/features/nav/NavAppView.tsx", [
     "/* Named for what it actually switches: which search Enter submits to. Filtering the list is\n                always on, so the old pair read as a scope filter over the bookmarks themselves. */",
   ]],
@@ -10401,6 +10392,9 @@ const allowed = new Map([
     "// dialog stayed open.",
     "// Invalidate at the input boundary, before a request can settle in the same event turn.",
   ]],
+  ["src/client/features/nav/NavLinkGrid.tsx", [
+    "// Move just one estimated row so the next overscan row mounts without jumping a whole viewport.",
+  ]],
   ["src/client/features/nav/NavSettings.tsx", [
     "// The field label is not a reason: say the rule the row broke, the one the inline error gives.",
   ]],
@@ -10439,6 +10433,7 @@ const allowed = new Map([
     "// While the feature is loaded it cleans its own memory; the shell's static handler is what reaches",
     "// storage when navigation was never opened. Both are idempotent, and neither waits on a chunk the",
     "// other is still fetching.",
+    "/** Next position after the largest value in a collection, without spreading a large array into Math.max. */",
   ]],
   ["src/client/features/nav/session-storage.ts", [
     "// Nav's own storage footprint, in a module small enough to import from the app shell.",
@@ -10450,6 +10445,16 @@ const allowed = new Map([
     "// The check cache is, in effect, a list of the reader's bookmarks with the address each one finally",
     "// landed on. It exists to save a rescan, not to keep a record, so it goes with the session — the",
     "// departed account's copy included, which nobody is left to read it.",
+  ]],
+  ["src/client/features/nav/useNavAppController.tsx", [
+    "/** State, data and event wiring for the navigation app shell. */",
+    "// The toggle belongs to the account whose session is loaded, so an account switch reads that account's",
+    "// own value instead of inheriting the one left on the screen.",
+    "// The handler closes over `openEditor`, which is rebuilt every render, so the latest one is parked in a",
+    "// ref and the listener itself is registered exactly once. It used to be re-added on every render, which",
+    "// meant a keypress per keystroke in the search box.",
+    "// A locked folder's size is not sent to this client at all, so say nothing rather than show a confident",
+    "// zero — an empty-looking protected folder reads as a bug.",
   ]],
   ["src/client/features/notes/LockedNoteView.tsx", [
     "/** The workspace surface for a sealed note that has not been unlocked in this session. */",

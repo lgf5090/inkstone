@@ -17,17 +17,35 @@ function userId(c: Context<AppBindings>): string {
   return id
 }
 
+const MAX_TOKEN_DAYS = 365
+const DAY_MS = 24 * 60 * 60 * 1000
+
+function tokenResponse(token: { id: string; name: string; created_at: number; last_used_at: number | null; scope: 'read' | 'read_write'; expires_at: number | null }) {
+  return { id: token.id, name: token.name, createdAt: token.created_at, lastUsedAt: token.last_used_at, scope: token.scope, expiresAt: token.expires_at }
+}
+
 export const navTokenRoutes = new Hono<AppBindings>()
 navTokenRoutes.get('/tokens', requireAuth, withNavWriteLease, async (c) => {
   const tokens = await listNavApiTokens(c.env.DB, userId(c))
-  return c.json({ tokens: tokens.map((token) => ({ id: token.id, name: token.name, createdAt: token.created_at, lastUsedAt: token.last_used_at })) })
+  return c.json({ tokens: tokens.map(tokenResponse) })
 })
 navTokenRoutes.post('/tokens', requireAuth, withNavWriteLease, async (c) => {
   const raw: unknown = await c.req.json().catch(() => null)
-  const name = raw && typeof raw === 'object' && 'name' in raw && typeof raw.name === 'string' ? raw.name.trim().slice(0, 60) : ''
+  const body = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, 60) : ''
   if (!name) throw ApiError.badRequest('A token name is required')
-  const { token, tokenInfo } = await createNavApiToken(c.env.DB, userId(c), name)
-  return c.json({ token, tokenInfo: { id: tokenInfo.id, name: tokenInfo.name, createdAt: tokenInfo.created_at, lastUsedAt: null } }, 201)
+  const scope = body.scope === undefined ? 'read' : body.scope
+  if (scope !== 'read' && scope !== 'read_write') throw ApiError.badRequest('Invalid token scope')
+  const now = Date.now()
+  let expiresAt: number | null = null
+  if (body.expiresAt !== undefined && body.expiresAt !== null) {
+    if (typeof body.expiresAt !== 'number' || !Number.isSafeInteger(body.expiresAt) || body.expiresAt <= now || body.expiresAt > now + MAX_TOKEN_DAYS * DAY_MS) {
+      throw ApiError.badRequest('Token expiry must be in the next 365 days')
+    }
+    expiresAt = body.expiresAt
+  }
+  const { token, tokenInfo } = await createNavApiToken(c.env.DB, userId(c), name, scope, expiresAt)
+  return c.json({ token, tokenInfo: tokenResponse(tokenInfo) }, 201)
 })
 navTokenRoutes.delete('/tokens/:id', requireAuth, withNavWriteLease, async (c) => {
   const id = c.req.param('id')
@@ -47,6 +65,7 @@ async function authenticateToken(c: Context<AppBindings>, next: () => Promise<vo
     { key: `nav-api-token:${row.id}`, maxAttempts: 600, windowMs: 60_000 },
   ]))
   c.set('userId', row.user_id)
+  c.set('navTokenScope', row.scope)
   c.set('user', { id: row.user_id, username: 'api-token', login: 'api-token', name: 'API token', avatarUrl: '', role: 'member', createdAt: 0, settingsRaw: '{}' })
   if (row.last_used_at === null || Date.now() - row.last_used_at >= NAV_API_TOKEN_TOUCH_INTERVAL_MS) {
     await touchNavApiToken(c.env.DB, row.user_id, row.id)
@@ -62,6 +81,13 @@ function pageOffset(raw: string | undefined): number {
 
 export const navPublicApiRoutes = new Hono<AppBindings>()
 navPublicApiRoutes.use('*', authenticateToken)
+navPublicApiRoutes.use('*', async (c, next) => {
+  const method = c.req.method.toUpperCase()
+  if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS' && c.get('navTokenScope') !== 'read_write') {
+    throw new ApiError(403, 'insufficient_scope', 'This API token only allows reading')
+  }
+  await next()
+})
 navPublicApiRoutes.use('*', withNavWriteLease)
 navPublicApiRoutes.get('/categories', async (c) => {
   const categories = await new NavStore(c.env.DB, userId(c)).categories()

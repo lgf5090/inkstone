@@ -467,5 +467,15 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     version: 578,
     skipIfColumnExists: { table: 'cloudflare_account_trash', column: 'purge_after' },
     statements: [`ALTER TABLE cloudflare_account_trash ADD COLUMN purge_after INTEGER`],
+  },
+  {
+    // Existing tokens keep full access so a migration never silently disables automation that already
+    // runs; tokens created from now on pick their scope explicitly and default to read-only.
+    version: 579,
+    skipIfColumnExists: { table: 'nav_api_tokens', column: 'scope' },
+    statements: [
+      `ALTER TABLE nav_api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read_write'`,
+      `ALTER TABLE nav_api_tokens ADD COLUMN expires_at INTEGER`,
+    ],
   }
 ]

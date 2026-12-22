@@ -65,6 +65,7 @@ const ERROR_KEYS: Record<string, string> = {
   nav_order_mismatch: 'nav.error.order_mismatch',
   nav_lease_busy: 'nav.error.lease_busy',
   nav_locked_categories: 'nav.error.locked_categories',
+  insufficient_scope: 'nav.error.insufficient_scope',
 }
 
 function localizedError(code: string, fallback: string): string {
@@ -81,7 +82,7 @@ export interface NavRequestOptions {
   keepalive?: boolean
 }
 
-export async function navFetch<T>(path: string, options: NavRequestOptions = {}): Promise<T> {
+async function navRequest(path: string, options: NavRequestOptions = {}): Promise<Response> {
   const headers: Record<string, string> = {
     [CLIENT_HEADER]: '1',
     'Accept-Language': getLocale(),
@@ -105,8 +106,18 @@ export async function navFetch<T>(path: string, options: NavRequestOptions = {})
     const code = body?.error?.code ?? 'internal'
     throw new ApiError(response.status, code, localizedError(code, body?.error?.message ?? ''), undefined, body?.error?.message)
   }
+  return response
+}
+
+export async function navFetch<T>(path: string, options: NavRequestOptions = {}): Promise<T> {
+  const response = await navRequest(path, options)
   if (response.status === 204) return undefined as T
   return await response.json() as T
+}
+
+export async function navFetchText(path: string, options: NavRequestOptions = {}): Promise<string> {
+  const response = await navRequest(path, options)
+  return await response.text()
 }
 
 export const navApi = {
@@ -125,6 +136,7 @@ export const navApi = {
   updateCategory: (id: string, body: unknown, unlocks?: readonly string[]) => navFetch<NavCategoryResponse>(`/api/nav/categories/${id}`, { method: 'PATCH', body, unlocks }),
   deleteCategory: (id: string, fallbackCategoryId: string, unlocks?: readonly string[]) => navFetch<{ ok: true }>(`/api/nav/categories/${id}`, { method: 'DELETE', body: { fallbackCategoryId }, unlocks }),
   orderCategories: (parentId: string | null, orderedIds: string[], unlocks?: readonly string[]) => navFetch<{ ok: true }>('/api/nav/categories/order', { method: 'POST', body: { parentId, orderedIds }, unlocks }),
+  orderCategoryGroups: (groups: { parentId: string | null; orderedIds: string[] }[], unlocks?: readonly string[]) => navFetch<{ ok: true }>('/api/nav/categories/order-batch', { method: 'POST', body: { groups }, unlocks }),
   unlockCategory: (id: string, password: string) => navFetch<{ token: string; expiresAt: number }>(`/api/nav/categories/${id}/unlock`, { method: 'POST', body: { password } }),
   createLink: (body: unknown, unlocks?: readonly string[]) => navFetch<NavLinkResponse>('/api/nav/links', { method: 'POST', body, unlocks }),
   updateLink: (id: string, body: unknown, unlocks?: readonly string[]) => navFetch<NavLinkResponse>(`/api/nav/links/${id}`, { method: 'PATCH', body, unlocks }),
@@ -143,6 +155,7 @@ export const navApi = {
     : navFetch<NavWebdavBackupsResponse>('/api/nav/webdav/backups'),
   webdavRestore: (body: { filename?: string; url?: string; username?: string; password?: string }, unlocks?: readonly string[]) => navFetch<NavRestoreResponse>('/api/nav/webdav/restore', { method: 'POST', body, unlocks }),
   exportBackup: (unlocks?: readonly string[]) => navFetch<NavBackup>('/api/nav/backup', { unlocks }),
+  exportBookmarkHtml: (unlocks?: readonly string[]) => navFetchText('/api/nav/export/bookmark-html', { unlocks }),
   restoreBackup: (body: NavBackup, unlocks?: readonly string[]) => navFetch<NavRestoreResponse>('/api/nav/backup/restore', { method: 'POST', body, unlocks }),
   webdavForget: () => navFetch<{ ok: true }>('/api/nav/webdav/forget', { method: 'POST' }),
   uploadIcon: (file: File) => {
@@ -157,7 +170,7 @@ export const navApi = {
   cacheFavicon: (domain: string, icon: string) => navFetch<{ ok: true }>('/api/nav/favicon', { method: 'POST', body: { domain, icon } }),
   aiModels: () => navFetch<NavAiModelsResponse>('/api/nav/ai/models'),
   listApiTokens: () => navFetch<{ tokens: NavApiToken[] }>('/api/nav/tokens'),
-  createApiToken: (name: string) => navFetch<NavApiTokenCreated>('/api/nav/tokens', { method: 'POST', body: { name } }),
+  createApiToken: (name: string, options: { scope?: 'read' | 'read_write'; expiresAt?: number | null } = {}) => navFetch<NavApiTokenCreated>('/api/nav/tokens', { method: 'POST', body: { name, ...options } }),
   revokeApiToken: (id: string) => navFetch<{ ok: true }>(`/api/nav/tokens/${id}`, { method: 'DELETE' }),
   listCollections: (unlocks?: readonly string[]) => navFetch<{ collections: NavCollection[] }>('/api/nav/collections', { unlocks }),
   saveCollection: (body: Omit<NavCollection, 'id' | 'createdAt' | 'updatedAt'>, id?: string, unlocks?: readonly string[]) => navFetch<{ collection: NavCollection }>(id ? `/api/nav/collections/${id}` : '/api/nav/collections', { method: id ? 'PUT' : 'POST', body, unlocks }),

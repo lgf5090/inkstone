@@ -44,12 +44,15 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
   const [modelsError, setModelsError] = useState<string | null>(null)
   const [apiTokens, setApiTokens] = useState<NavApiToken[]>([])
   const [tokenName, setTokenName] = useState('')
+  const [tokenScope, setTokenScope] = useState<'read' | 'read_write'>('read')
+  const [tokenExpiry, setTokenExpiry] = useState('0')
   const [createdToken, setCreatedToken] = useState<string | null>(null)
   const [tokensLoading, setTokensLoading] = useState(false)
   const [tokensError, setTokensError] = useState<string | null>(null)
   const [collections, setCollections] = useState<NavCollection[]>([])
   const [collectionForm, setCollectionForm] = useState({ title: '', slug: '', description: '', categoryId: '', enabled: true })
   const [collectionsError, setCollectionsError] = useState<string | null>(null)
+  const [collectionBusy, setCollectionBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   const initial = useMemo(() => JSON.stringify({ display: settings.display, search: settings.search, modelId: settings.ai.modelId }), [settings])
   const dirty = JSON.stringify({ display, search, modelId }) !== initial
@@ -166,10 +169,14 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
   }
 
   async function createToken(): Promise<void> {
-    if (!tokenName.trim()) return
+    if (!tokenName.trim() || tokensLoading) return
     setTokensLoading(true)
     try {
-      const result = await navApi.createApiToken(tokenName.trim())
+      const days = Number(tokenExpiry)
+      const result = await navApi.createApiToken(tokenName.trim(), {
+        scope: tokenScope,
+        expiresAt: days > 0 ? Date.now() + days * 24 * 60 * 60 * 1000 : null,
+      })
       setApiTokens((current) => [result.tokenInfo, ...current])
       setCreatedToken(result.token)
       setTokenName('')
@@ -181,42 +188,57 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
   }
 
   async function revokeToken(id: string): Promise<void> {
+    if (tokensLoading) return
     if (!(await confirm({ title: t('nav.settings.token_revoke'), confirmLabel: t('nav.delete'), tone: 'danger' }))) return
+    setTokensLoading(true)
     try {
       await navApi.revokeApiToken(id)
       setApiTokens((current) => current.filter((token) => token.id !== id))
     } catch (error) {
       toast({ ...navErrorToast(error), tone: 'danger' })
+    } finally {
+      setTokensLoading(false)
     }
   }
 
   async function createCollection(): Promise<void> {
-    if (!collectionForm.title.trim() || !collectionForm.slug.trim() || !collectionForm.categoryId) return
+    if (collectionBusy || !collectionForm.title.trim() || !collectionForm.slug.trim() || !collectionForm.categoryId) return
+    setCollectionBusy(true)
     try {
       const result = await navApi.saveCollection({ ...collectionForm, title: collectionForm.title.trim(), slug: collectionForm.slug.trim().toLowerCase() }, undefined, requestTokens(useNavStore.getState().unlocks))
       setCollections((current) => [result.collection, ...current])
       setCollectionForm({ title: '', slug: '', description: '', categoryId: categories[0]?.id ?? '', enabled: true })
     } catch (error) {
       toast({ ...navErrorToast(error), tone: 'danger' })
+    } finally {
+      setCollectionBusy(false)
     }
   }
 
   async function toggleCollection(collection: NavCollection): Promise<void> {
+    if (collectionBusy) return
+    setCollectionBusy(true)
     try {
       const result = await navApi.saveCollection({ slug: collection.slug, title: collection.title, description: collection.description, categoryId: collection.categoryId, enabled: !collection.enabled }, collection.id, requestTokens(useNavStore.getState().unlocks))
       setCollections((current) => current.map((item) => item.id === collection.id ? result.collection : item))
     } catch (error) {
       toast({ ...navErrorToast(error), tone: 'danger' })
+    } finally {
+      setCollectionBusy(false)
     }
   }
 
   async function removeCollection(collection: NavCollection): Promise<void> {
+    if (collectionBusy) return
     if (!(await confirm({ title: t('nav.collections.delete_confirm'), description: collection.title, confirmLabel: t('nav.delete'), tone: 'danger' }))) return
+    setCollectionBusy(true)
     try {
       await navApi.deleteCollection(collection.id)
       setCollections((current) => current.filter((item) => item.id !== collection.id))
     } catch (error) {
       toast({ ...navErrorToast(error), tone: 'danger' })
+    } finally {
+      setCollectionBusy(false)
     }
   }
 
@@ -371,7 +393,7 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
             </Field>
             <div className="flex items-center justify-between gap-2">
               <Checkbox checked={collectionForm.enabled} onChange={(enabled) => setCollectionForm((current) => ({ ...current, enabled }))} label={t('nav.collections.enabled')} />
-              <Button size="sm" variant="primary" disabled={!collectionForm.title.trim() || !collectionForm.slug.trim() || !collectionForm.categoryId} onClick={() => void createCollection()}>{t('nav.collections.create')}</Button>
+              <Button size="sm" variant="primary" loading={collectionBusy} disabled={collectionBusy || !collectionForm.title.trim() || !collectionForm.slug.trim() || !collectionForm.categoryId} onClick={() => void createCollection()}>{t('nav.collections.create')}</Button>
             </div>
             {collectionsError && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{collectionsError}</p>}
             {collections.map((collection) => (
@@ -382,9 +404,9 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
                     <p className="truncate text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{[origin, 'nav-collections', collection.slug].join('/')}</p>
                   </div>
                   <div className="flex items-center gap-1">
-                    <Checkbox checked={collection.enabled} onChange={() => void toggleCollection(collection)} label={t('nav.collections.enabled')} />
+                    <Checkbox checked={collection.enabled} disabled={collectionBusy} onChange={() => void toggleCollection(collection)} label={t('nav.collections.enabled')} />
                     <Button size="sm" variant="ghost" onClick={() => void copyEntry([origin, 'nav-collections', collection.slug].join('/'), t('nav.settings.copied'))}>{t('nav.copy')}</Button>
-                    <Button size="sm" variant="ghost" onClick={() => void removeCollection(collection)}>{t('nav.delete')}</Button>
+                    <Button size="sm" variant="ghost" disabled={collectionBusy} onClick={() => void removeCollection(collection)}>{t('nav.delete')}</Button>
                   </div>
                 </div>
               </div>
@@ -397,8 +419,18 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
               <Input readOnly value={`${origin}/api/public/nav`} aria-label={t('nav.settings.token_base')} />
             </Field>
             <Field label={t('nav.settings.token_name')}>
-              <div className="flex gap-2">
-                <Input value={tokenName} onChange={(event) => setTokenName(event.target.value)} maxLength={60} placeholder={t('nav.settings.token_name')} />
+              <div className="flex flex-wrap gap-2">
+                <Input value={tokenName} onChange={(event) => setTokenName(event.target.value)} maxLength={60} placeholder={t('nav.settings.token_name')} className="min-w-0 flex-1" />
+                <Select aria-label={t('nav.settings.token_scope')} value={tokenScope} onChange={(event) => setTokenScope(event.target.value === 'read_write' ? 'read_write' : 'read')}>
+                  <option value="read">{t('nav.settings.token_scope_read')}</option>
+                  <option value="read_write">{t('nav.settings.token_scope_write')}</option>
+                </Select>
+                <Select aria-label={t('nav.settings.token_expiry')} value={tokenExpiry} onChange={(event) => setTokenExpiry(event.target.value)}>
+                  <option value="0">{t('nav.settings.token_expiry_never')}</option>
+                  <option value="30">{t('nav.settings.token_expiry_30')}</option>
+                  <option value="90">{t('nav.settings.token_expiry_90')}</option>
+                  <option value="365">{t('nav.settings.token_expiry_365')}</option>
+                </Select>
                 <Button size="sm" variant="primary" loading={tokensLoading} disabled={!tokenName.trim()} onClick={() => void createToken()}>{t('nav.settings.token_create')}</Button>
               </div>
             </Field>
@@ -416,9 +448,12 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
                 <div key={token.id} className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2">
                   <div className="min-w-0">
                     <p className="truncate text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{token.name}</p>
-                    <p className="text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{new Date(token.createdAt).toLocaleDateString()}</p>
+                    <p className="text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">
+                      {new Date(token.createdAt).toLocaleDateString()} · {t(token.scope === 'read_write' ? 'nav.settings.token_scope_write' : 'nav.settings.token_scope_read')}
+                      {token.expiresAt ? ` · ${t('nav.settings.token_expires', { date: new Date(token.expiresAt).toLocaleDateString() })}` : ''}
+                    </p>
                   </div>
-                  <Button size="sm" variant="ghost" onClick={() => void revokeToken(token.id)}>{t('nav.settings.token_revoke')}</Button>
+                  <Button size="sm" variant="ghost" disabled={tokensLoading} onClick={() => void revokeToken(token.id)}>{t('nav.settings.token_revoke')}</Button>
                 </div>
               ))}
             </div>

@@ -183,6 +183,8 @@ export const NAV_SCHEMA_STATEMENTS: readonly string[] = [
     token_hash TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     last_used_at INTEGER,
+    scope TEXT NOT NULL DEFAULT 'read',
+    expires_at INTEGER,
     PRIMARY KEY (user_id, id),
     UNIQUE (token_hash)
   )`,
@@ -248,7 +250,7 @@ export const NAV_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> =
   nav_link_tags: ['user_id', 'link_id', 'tag'],
   nav_link_health: ['user_id', 'link_id', 'level', 'status', 'error_code', 'checked_at'],
   nav_health_runs: ['user_id', 'last_run_at', 'cursor'],
-  nav_api_tokens: ['user_id', 'id', 'name', 'token_hash', 'created_at', 'last_used_at'],
+  nav_api_tokens: ['user_id', 'id', 'name', 'token_hash', 'created_at', 'last_used_at', 'scope', 'expires_at'],
   nav_collections: ['user_id', 'id', 'slug', 'title', 'description', 'category_id', 'enabled', 'created_at', 'updated_at'],
   nav_archives: ['user_id', 'link_id', 'title', 'object_key', 'content_type', 'content_text', 'byte_size', 'created_at'],
   nav_highlights: ['user_id', 'id', 'link_id', 'quote', 'note', 'created_at'],

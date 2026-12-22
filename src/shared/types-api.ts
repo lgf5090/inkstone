@@ -217,6 +217,7 @@ export type ApiErrorCode =
   | 'nav_icon_not_found'
   | 'nav_order_mismatch'
   | 'nav_lease_busy'
+  | 'insufficient_scope'
   | 'nav_locked_categories'
   | 'nav_import_limit'
   | 'apitester_state_conflict'
