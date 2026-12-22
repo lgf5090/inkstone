@@ -433,7 +433,7 @@ describe('cloud drive mounts', () => {
     })
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 201 }))
     vi.stubGlobal('fetch', fetchMock)
-    const uploaded = await raw('POST', `/api/clouddrive/external/${mount.body.mount.id}/upload?path=${encodeURIComponent('/ok.txt')}`, 'hello', { 'content-type': 'text/plain' })
+    const uploaded = await raw('POST', `/api/clouddrive/external/${mount.body.mount.id}/upload?path=${encodeURIComponent('/ok.txt')}&conflict=overwrite`, 'hello', { 'content-type': 'text/plain' })
     expect(uploaded.status).toBe(201)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect((fetchMock.mock.calls[0]![1] as RequestInit).method).toBe('PUT')
@@ -451,8 +451,10 @@ describe('cloud drive mounts', () => {
     const mountId = mount.body.mount.id
     const uploaded = await raw('POST', `/api/clouddrive/external/${mountId}/upload?path=${encodeURIComponent('/a.txt')}`, 'hello', { 'content-type': 'text/plain' })
     expect(uploaded.status).toBe(201)
-    expect(fetchMock.mock.calls[0]![0]).toBe('https://dav.example.com/dav/a.txt')
-    expect((fetchMock.mock.calls[0]![1] as RequestInit).method).toBe('PUT')
+    // The default conflict mode is rename, so the mount is listed before the PUT.
+    expect((fetchMock.mock.calls[0]![1] as RequestInit).method).toBe('PROPFIND')
+    expect(fetchMock.mock.calls[1]![0]).toBe('https://dav.example.com/dav/a.txt')
+    expect((fetchMock.mock.calls[1]![1] as RequestInit).method).toBe('PUT')
     expect((await raw('POST', `/api/clouddrive/external/${mountId}/folders`, JSON.stringify({ path: '/folder' }))).status).toBe(201)
     expect((fetchMock.mock.calls.at(-1)![1] as RequestInit).method).toBe('MKCOL')
     expect((await raw('POST', `/api/clouddrive/external/${mountId}/move`, JSON.stringify({ from: '/a.txt', to: '/folder/a.txt' }))).status).toBe(200)
@@ -463,5 +465,45 @@ describe('cloud drive mounts', () => {
     expect((fetchMock.mock.calls.at(-1)![1] as RequestInit).method).toBe('DELETE')
     await call('PATCH', `/api/clouddrive/mounts/${mountId}`, { readOnly: true })
     expect((await raw('POST', `/api/clouddrive/external/${mountId}/folders`, JSON.stringify({ path: '/x' }))).status).toBe(403)
+  })
+
+  it('honours the conflict mode for external uploads and moves', async () => {
+    const storage = await call('POST', '/api/clouddrive/storages', {
+      name: 'dav-conflict', type: 'webdav', config: { baseUrl: 'https://dav.example.com/dav' }, credentials: {},
+    })
+    const mount = await call('POST', '/api/clouddrive/mounts', {
+      name: 'dav-conflict', storageId: storage.body.storage.id, mountPath: '/dav-conflict', readOnly: false,
+    })
+    const propfind = `<D:multistatus xmlns:D="DAV:"><D:response><D:href>/dav/a.txt</D:href>
+      <D:propstat><D:prop><D:getcontentlength>5</D:getcontentlength></D:prop></D:propstat></D:response></D:multistatus>`
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PROPFIND') return new Response(propfind, { status: 207 })
+      return new Response(null, { status: 201 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const mountId = mount.body.mount.id
+
+    const skippedUpload = await raw('POST', `/api/clouddrive/external/${mountId}/upload?path=${encodeURIComponent('/a.txt')}&conflict=skip`, 'hello', { 'content-type': 'text/plain' })
+    expect(skippedUpload.status).toBe(200)
+    expect(await skippedUpload.json()).toMatchObject({ ok: true, path: '/a.txt', skipped: true, size: 0 })
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+
+    const renamedUpload = await raw('POST', `/api/clouddrive/external/${mountId}/upload?path=${encodeURIComponent('/a.txt')}`, 'hello', { 'content-type': 'text/plain' })
+    expect(renamedUpload.status).toBe(201)
+    expect(await renamedUpload.json()).toMatchObject({ ok: true, path: '/a (1).txt', skipped: false, size: 5 })
+    expect(fetchMock.mock.calls.at(-1)?.[1]?.method).toBe('PUT')
+
+    const skippedMove = await raw('POST', `/api/clouddrive/external/${mountId}/move`, JSON.stringify({ from: '/b.txt', to: '/a.txt', conflict: 'skip' }))
+    expect(skippedMove.status).toBe(200)
+    expect(await skippedMove.json()).toMatchObject({ ok: true, from: '/b.txt', to: '/a.txt', path: '/a.txt', skipped: true })
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'MOVE')).toBe(false)
+
+    const renamedMove = await raw('POST', `/api/clouddrive/external/${mountId}/move`, JSON.stringify({ from: '/b.txt', to: '/a.txt', conflict: 'rename' }))
+    expect(renamedMove.status).toBe(200)
+    expect(await renamedMove.json()).toMatchObject({ ok: true, from: '/b.txt', to: '/a (1).txt', path: '/a (1).txt', skipped: false })
+    expect(fetchMock.mock.calls.at(-1)?.[1]?.method).toBe('MOVE')
+
+    const rejected = await raw('POST', `/api/clouddrive/external/${mountId}/move`, JSON.stringify({ from: '/b.txt', to: '/c.txt', conflict: 'replace' }))
+    expect(rejected.status).toBe(400)
   })
 })

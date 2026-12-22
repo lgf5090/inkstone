@@ -152,16 +152,16 @@ export async function moveExternalPath(
   from: string,
   to: string,
   conflict: 'rename' | 'skip' | 'overwrite' = 'overwrite',
-): Promise<void> {
+): Promise<{ path: string; skipped: boolean }> {
   const target = await resolveExternalWritePath(env, db, mount, to, conflict)
-  if (target.skipped) return
+  if (target.skipped) return { path: target.path, skipped: true }
   const storage = await storageFor(db, mount.id, mount.storageId)
   if (!storage) throw new ApiError(502, 'clouddrive_mount_unavailable', 'The mount configuration is missing')
   const driver = await createStorageDriver(env, storage, driverMountContext(mount))
   if (driver) {
     try {
       await driver.move(from, target.path)
-      return
+      return { path: target.path, skipped: false }
     } catch (error) {
       rethrowDriver(error)
     }
@@ -196,14 +196,14 @@ export async function moveExternalPath(
       }
       throw error
     }
-    return
+    return { path: target.path, skipped: false }
   }
   if (storage.type === 'webdav') {
     const headers = await webdavHeaders(env, storage)
     const response = await webdavWriteRequest(webdavUrl(storage, from), { method: 'MOVE', headers: { ...headers, Destination: webdavUrl(storage, target.path), Overwrite: 'T' } })
     await discard(response)
     if (!response.ok) throw new ApiError(502, 'clouddrive_mount_unavailable', `WebDAV move failed (${response.status})`)
-    return
+    return { path: target.path, skipped: false }
   }
   throw new ApiError(403, 'clouddrive_read_only', 'This storage type does not support moves')
 }

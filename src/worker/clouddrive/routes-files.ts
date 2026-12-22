@@ -131,9 +131,13 @@ cloudDriveFilesRoutes.post('/external/:mountId/upload', async (c) => {
     })
   }
   const mime = (c.req.header('content-type') ?? 'application/octet-stream').split(';')[0]!.trim().slice(0, 120) || 'application/octet-stream'
-  await writeExternalFile(c.env, c.env.DB, mount, path, bytes, mime)
+  const conflict = parseConflict(c.req.query('conflict')).mode
+  const written = await writeExternalFile(c.env, c.env.DB, mount, path, bytes, mime, conflict)
   invalidateExternalListing(mount.id)
-  return c.json({ ok: true, path, size: bytes.byteLength }, 201)
+  return c.json(
+    { ok: true, path: written.path, skipped: written.skipped, size: written.skipped ? 0 : bytes.byteLength },
+    written.skipped ? 200 : 201,
+  )
 })
 
 cloudDriveFilesRoutes.post('/external/:mountId/folders', async (c) => {
@@ -150,15 +154,16 @@ cloudDriveFilesRoutes.post('/external/:mountId/folders', async (c) => {
 cloudDriveFilesRoutes.post('/external/:mountId/move', async (c) => {
   const userId = userIdOf(c)
   const mount = await writableExternalMount(c, userId, c.req.param('mountId'))
-  const body = await readJson<{ from?: unknown; to?: unknown }>(c, BODY_LIMIT)
+  const body = await readJson<{ from?: unknown; to?: unknown; conflict?: unknown }>(c, BODY_LIMIT)
   const from = parsePath(body.from ?? '', { allowRoot: false })
   const to = parsePath(body.to ?? '', { allowRoot: false })
   if (from === to) throw ApiError.badRequest('The source and destination are the same')
   await assertMetaAccess(c, userId, mount.id, parentPathOf(from))
   await assertMetaAccess(c, userId, mount.id, parentPathOf(to))
-  await moveExternalPath(c.env, c.env.DB, mount, from, to)
+  const conflict = parseConflict(body.conflict).mode
+  const moved = await moveExternalPath(c.env, c.env.DB, mount, from, to, conflict)
   invalidateExternalListing(mount.id)
-  return c.json({ ok: true, from, to })
+  return c.json({ ok: true, from, to: moved.path, path: moved.path, skipped: moved.skipped })
 })
 
 cloudDriveFilesRoutes.delete('/external/:mountId/files', async (c) => {
