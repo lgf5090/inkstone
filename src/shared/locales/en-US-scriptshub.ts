@@ -305,6 +305,7 @@ export const EN_US_SCRIPTSHUB = {
   "scriptshub.import.description": "Read a masscode, VS Code or generic JSON export without changing the file.",
   "scriptshub.import.pick": "Choose a JSON file",
   "scriptshub.import.reading": "Reading the file…",
+  "scriptshub.import.too_large": "The file is larger than the 8 MB limit",
   "scriptshub.import.formats": "masscode, VS Code snippets, or this app's own export",
   "scriptshub.import.source": "Format",
   "scriptshub.import.source_auto": "Detect automatically",

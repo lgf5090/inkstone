@@ -22,6 +22,8 @@ import { scriptshubApi } from './api'
 import { folderPathOf } from './store'
 import { asNotebookFolders } from './sidebar'
 
+const MAX_IMPORT_FILE_BYTES = 8 * 1024 * 1024
+
 export function ImportDialog({
   open,
   folders,
@@ -59,10 +61,16 @@ export function ImportDialog({
 
   const pick = async (file: File | undefined) => {
     if (!file) return
-    setReading(true)
     setError(null)
     setText('')
     setFileName('')
+    // The server refuses bodies over 8 MB; checking here keeps an oversized file from being read
+    // into memory whole before that refusal arrives.
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      setError(t('scriptshub.import.too_large'))
+      return
+    }
+    setReading(true)
     try {
       setText(await file.text())
       setFileName(file.name)
@@ -135,8 +143,15 @@ export function ImportDialog({
             ref={input}
             type="file"
             accept="application/json,.json"
+            tabIndex={-1}
+            aria-hidden="true"
             className="sr-only"
-            onChange={(event) => void pick(event.target.files?.[0])}
+            onChange={(event) => {
+              const chosen = event.target.files?.[0]
+              // Clearing the value lets the same file be chosen again after a failed read.
+              event.target.value = ''
+              void pick(chosen)
+            }}
           />
           <button
             type="button"

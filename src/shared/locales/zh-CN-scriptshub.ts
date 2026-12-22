@@ -305,6 +305,7 @@ export const ZH_CN_SCRIPTSHUB = {
   "scriptshub.import.description": "读取 masscode、VS Code 或通用 JSON 导出文件，不改动原文件。",
   "scriptshub.import.pick": "选择 JSON 文件",
   "scriptshub.import.reading": "正在读取文件…",
+  "scriptshub.import.too_large": "文件超过 8 MB 上限，无法读取",
   "scriptshub.import.formats": "支持 masscode、VS Code 片段和本应用自己的导出",
   "scriptshub.import.source": "格式",
   "scriptshub.import.source_auto": "自动识别",

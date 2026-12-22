@@ -107,9 +107,10 @@ describe('ScriptsHub import reads', () => {
   it('clears the previous preview and disables import when the next file cannot be read', async () => {
     view = renderElement(createElement(ImportDialog, { open: true, folders: [], onClose: vi.fn(), onImported: vi.fn() }))
     const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
-    await pickFile(input, file('good.json', async () => JSON.stringify([
+    const text = vi.fn(async () => JSON.stringify([
       { title: 'Good', description: '', tags: [], files: [{ name: 'good.sh', language: 'shell', content: 'echo good' }] },
-    ])))
+    ]))
+    await pickFile(input, { name: 'good.json', size: 120, text } as unknown as File)
     await vi.waitFor(() => expect(document.body.textContent).toContain('good.json'))
     expect(button(t('scriptshub.import.run')).disabled).toBe(false)
 
@@ -118,6 +119,18 @@ describe('ScriptsHub import reads', () => {
     expect(document.body.textContent).not.toContain('good.json')
     expect(button(t('scriptshub.import.run')).disabled).toBe(true)
     expect(mocks.importEntries).not.toHaveBeenCalled()
+  })
+
+  it('rejects an oversized file before reading it and clears the input value after picking', async () => {
+    view = renderElement(createElement(ImportDialog, { open: true, folders: [], onClose: vi.fn(), onImported: vi.fn() }))
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    expect(input.getAttribute('tabindex')).toBe('-1')
+    const oversizedText = vi.fn(async () => '{}')
+    await pickFile(input, { name: 'huge.json', size: 9 * 1024 * 1024, text: oversizedText } as unknown as File)
+    await vi.waitFor(() => expect(document.body.textContent).toContain(t('scriptshub.import.too_large')))
+    expect(oversizedText).not.toHaveBeenCalled()
+    expect(button(t('scriptshub.import.run')).disabled).toBe(true)
+    expect(input.value).toBe('')
   })
 })
 
