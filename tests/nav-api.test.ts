@@ -2571,11 +2571,32 @@ describe('navigation pagination and server search', () => {
 
 describe('navigation write lease', () => {
   it('rejects an ordinary write while another navigation write holds the tenant lease', async () => {
-    const release = await acquireLease(env.DB, navWriteLeaseKey(USER_A), 30_000, 'held')
+    const release = await acquireLease(env.DB, navWriteLeaseKey(USER_A), 30_000, 'held', 'nav_lease_busy')
     const blocked = await call('POST', '/api/nav/categories', { body: { name: 'Blocked', icon: 'folder' } })
     expect(blocked.status).toBe(409)
+    expect(await blocked.json()).toMatchObject({ error: { code: 'nav_lease_busy' } })
     await release()
     const accepted = await call('POST', '/api/nav/categories', { body: { name: 'Accepted', icon: 'folder' } })
     expect(accepted.status).toBe(200)
+  })
+
+  it('serves reads without waiting for a held write lease', async () => {
+    const release = await acquireLease(env.DB, navWriteLeaseKey(USER_A), 30_000, 'held', 'nav_lease_busy')
+    try {
+      expect((await call('GET', '/api/nav')).status).toBe(200)
+      expect((await call('GET', '/api/nav/trash')).status).toBe(200)
+      expect((await call('GET', '/api/nav/settings')).status).toBe(200)
+    } finally {
+      await release()
+    }
+  })
+
+  it('serves concurrent reads while a write is still running', async () => {
+    const results = await Promise.all([
+      call('GET', '/api/nav'),
+      call('GET', '/api/nav/trash'),
+      call('GET', '/api/nav/settings'),
+    ])
+    expect(results.map((response) => response.status)).toEqual([200, 200, 200])
   })
 })

@@ -1,8 +1,7 @@
 import { ApiError } from '../lib/errors'
-import { acquireLease } from '../lib/lease'
 import { newId } from '../lib/id'
 import { normalizeLinkUrl, normalizeNavTags, semanticUrlKey, type NavBackup, type NavImportCategory, type NavImportLink, type NavLink, type NavTrashEntry } from '@shared/nav/model'
-import { navWriteLeaseKey } from './lease'
+import { acquireNavWriteLease } from './lease'
 import { type NavLinkRow } from './selectors'
 import { MAX_BATCH_STATEMENTS, inChunks } from './nav-store-support'
 
@@ -288,10 +287,9 @@ export class NavStore extends NavStoreLinks {
    * on the entry point that writes.
    */
   async restore(backup: NavBackup): Promise<{ restoredLinks: number; restoredCategories: number; restoredVisits: number; unlockedCategoryNames: string[] }> {
-    const release = await acquireLease(
+    const release = await acquireNavWriteLease(
       this.db,
-      navWriteLeaseKey(this.userId),
-      30 * 60_000,
+      this.userId,
       'A navigation restore is already running',
     )
     try {

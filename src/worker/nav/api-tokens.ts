@@ -60,10 +60,7 @@ function pageOffset(raw: string | undefined): number {
 
 export const navPublicApiRoutes = new Hono<AppBindings>()
 navPublicApiRoutes.use('*', authenticateToken)
-navPublicApiRoutes.use('*', async (c, next) => {
-  if (c.req.method === 'GET') await next()
-  else await withNavWriteLease(c, next)
-})
+navPublicApiRoutes.use('*', withNavWriteLease)
 navPublicApiRoutes.get('/categories', async (c) => {
   const categories = await new NavStore(c.env.DB, userId(c)).categories()
   const behind = categoriesBehindLock(categories, new Set())

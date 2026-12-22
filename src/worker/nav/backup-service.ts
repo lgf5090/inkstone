@@ -2,7 +2,6 @@ import { parseDocument, DomUtils } from 'htmlparser2'
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { decryptNavSecret } from '../lib/crypto'
-import { acquireLease } from '../lib/lease'
 import { parseBackupEndpoint } from '../backup/validation'
 import { authHeader, baseUrl, childUrl, ensureDirs, webdavFetch } from '../backup/webdav'
 import { readResponseBytesWithinLimit } from '../backup/common'
@@ -11,7 +10,7 @@ import { NavBackupSchema } from '@shared/nav/validation'
 import type { NavBackup, NavBackupState } from '@shared/nav/model'
 import type { WebdavConfig } from '@shared/types'
 import { NavStore } from './store'
-import { navWriteLeaseKey, withNavWriteLeaseForUser } from './lease'
+import { acquireNavWriteLease, withNavWriteLeaseForUser } from './lease'
 import { getNavObject, selectNavStorage } from './storage'
 import { restoreNavIcon } from './icon-store'
 
@@ -235,11 +234,11 @@ export async function navBackupStatus(nav: NavStore): Promise<ReturnType<typeof 
 
 export async function performNavBackup(env: Env, userId: string, options: { timestamped: boolean }): Promise<NavBackupResult> {
   const nav = new NavStore(env.DB, userId)
-  const release = await acquireLease(
+  const release = await acquireNavWriteLease(
     env.DB,
-    navWriteLeaseKey(userId),
-    30 * 60_000,
+    userId,
     'A navigation backup is already running',
+    30 * 60_000,
   )
   try {
     const connection = await loadConnection(env, userId, nav)

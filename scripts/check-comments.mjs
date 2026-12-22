@@ -45716,6 +45716,9 @@ const allowed = new Map([
     "// the guard's decisions as an absence, which is the same oracle the literal check exists to remove.",
     "/** HEAD is enough to learn a path exists; most sites answer 404 quickly for the ones that do not. */",
   ]],
+  ["src/worker/nav/lease.ts", [
+    "/** Reads never contend for the write lease; only mutations are serialised per account. */",
+  ]],
   ["src/worker/nav/routes.ts", [
     "// Renaming a protected folder discloses nothing its name was not already doing, but changing its password",
     "// mode is the lock itself — so that one patch, and only that one, has to prove the key. Without this the",

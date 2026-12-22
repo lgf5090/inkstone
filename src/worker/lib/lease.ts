@@ -1,6 +1,7 @@
 import { ApiError } from './errors'
 import { sha256Hex } from './encoding'
 import { newId } from './id'
+import type { ApiErrorCode } from '@shared/types'
 
 
 export type LeaseRelease = (() => Promise<void>) & {
@@ -12,6 +13,7 @@ export async function acquireLease(
   key: string,
   ttlMs: number,
   conflictMessage: string,
+  conflictCode: ApiErrorCode = 'conflict',
 ): Promise<LeaseRelease> {
   const token = newId()
   const now = Date.now()
@@ -24,7 +26,7 @@ export async function acquireLease(
          '$.expiresAt'
        ) AS INTEGER), 0) < ?3`,
   ).bind(key, value, now).run()
-  if (!acquired.meta.changes) throw ApiError.conflict(conflictMessage)
+  if (!acquired.meta.changes) throw new ApiError(409, conflictCode, conflictMessage)
 
   let released = false
   const renew = async (): Promise<boolean> => {

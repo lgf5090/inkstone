@@ -63,6 +63,7 @@ const ERROR_KEYS: Record<string, string> = {
   nav_webdav_failed: 'nav.error.webdav',
   internal: 'nav.error.internal',
   nav_order_mismatch: 'nav.error.order_mismatch',
+  nav_lease_busy: 'nav.error.lease_busy',
   nav_locked_categories: 'nav.error.locked_categories',
 }
 
