@@ -6,8 +6,11 @@ import { imgbedFileScope, requireImgbedActor } from './auth'
 import { parseShareExpiry } from './share-access'
 import { createFileShare, listFileShares, revokeFileShare, rotateFileShare } from './shares'
 import { getFile } from './store'
+import { imgbedNoStoreMiddleware } from './response-headers'
 
 export const imgbedShareRoutes = new Hono<AppBindings>()
+
+imgbedShareRoutes.use('*', imgbedNoStoreMiddleware)
 
 imgbedShareRoutes.get('/manage/shares', async (c) => {
   const actor = await requireImgbedActor(c, 'manage')
