@@ -4,6 +4,7 @@ import { Button, IconButton } from '../../components/primitives'
 import { Input } from '../../components/form'
 import { t } from '../../lib/i18n'
 import { api } from '../../lib/api'
+import { useSession } from '../../store/session'
 
 interface Rule {
   id: string
@@ -19,6 +20,7 @@ export function RssRules(): ReactElement {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const refreshOff = useSession(state => state.settings.rss.refreshIntervalMinutes === 0)
 
   useEffect(() => {
     void api.rss.rules().then(result => setRules(result.rules)).catch((cause: unknown) => {
@@ -61,6 +63,9 @@ export function RssRules(): ReactElement {
     <section>
       <h3 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('rss.rules.title')}</h3>
       <p className="mt-1 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{t('rss.rules.desc')}</p>
+      {refreshOff && (
+        <p className="mt-1 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{t('rss.rules.cloud_hint')}</p>
+      )}
       <form className="mt-3 flex items-center gap-2" onSubmit={event => void add(event)}>
         <Input value={keyword} onChange={event => setKeyword(event.target.value.slice(0, 80))} placeholder={t('rss.rules.placeholder')} aria-label={t('rss.rules.placeholder')} />
         <Button type="submit" size="sm" loading={busy} disabled={!keyword.trim()}>{t('rss.rules.add')}</Button>

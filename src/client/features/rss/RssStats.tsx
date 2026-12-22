@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { t } from '../../lib/i18n'
 import { api } from '../../lib/api'
+import { useSession } from '../../store/session'
 
 interface Stats {
   total: number
@@ -14,6 +15,7 @@ interface Stats {
 export function RssStats(): ReactElement {
   const [stats, setStats] = useState<Stats | null>(null)
   const [error, setError] = useState(false)
+  const refreshOff = useSession(state => state.settings.rss.refreshIntervalMinutes === 0)
 
   useEffect(() => {
     void api.rss.stats().then(setStats).catch((cause: unknown) => {
@@ -35,6 +37,9 @@ export function RssStats(): ReactElement {
   return (
     <section>
       <h3 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('rss.stats.title')}</h3>
+      {refreshOff && (
+        <p className="mt-1 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{t('rss.stats.cloud_hint')}</p>
+      )}
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
         {cards.map(([label, value]) => (
           <div key={label} className="rounded-[var(--r-md)] bg-[var(--bg-sunken)] px-2 py-2">
