@@ -1,13 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { Copy, GitBranch, KeyRound, Link2, Pencil, Table2, Trash2 } from 'lucide-react'
 import type { ParsedTable, SchemaModel } from '@shared/development/database/types'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
-import { isImeComposing, isEnterKey } from '../../../lib/ime'
-import { useUi } from '../../../store/ui'
+import { confirm } from '../../../components/overlay'
 import { Button } from '../../../components/primitives'
-import { Field, Input } from '../../../components/form'
-import { Menu, Modal, type MenuItem, confirm } from '../../../components/overlay'
 import {
   ERD_NODE_HEADER_HEIGHT,
   ERD_NODE_ROW_HEIGHT,
@@ -39,11 +35,15 @@ import { schemaToMarkdown, schemaToMermaid } from './export-doc'
 import { documentLabels } from './export-doc-labels'
 import { buildDiagramDdl, type DiagramDdlPlan } from './diagram-ddl'
 import { validateDiagram, type DiagramIssue } from './diagram-issues'
-import { SvgFlow, type FlowExportNode, type Viewport } from './SvgFlow'
+import { type FlowExportNode, type Viewport } from './SvgFlow'
 import { ErdToolbar } from './ErdToolbar'
-import { RelationshipDialog, type RelationshipInput } from './RelationshipDialog'
-import { TableCreateDialog, type CreateTableColumn } from './TableCreateDialog'
-import { DdlPreviewDialog } from './DdlPreviewDialog'
+import { ErdCanvas } from './ErdCanvas'
+import { ErdDialogs } from './ErdDialogs'
+import { renderErdNode } from './ErdNodeCard'
+import { manualWarning, notify, tableSignature, uniqueTableName, withTables, type ErdMenuState, type RelationDrag } from './erd-view-support'
+import { buildErdMenuItems } from './erd-view-menu'
+import { type RelationshipInput } from './RelationshipDialog'
+import { type CreateTableColumn } from './TableCreateDialog'
 
 export interface ErdViewProps {
   tables: ParsedTable[]
@@ -57,63 +57,6 @@ export interface ErdViewProps {
   remote?: boolean
   onOpenData?: (table: string) => void
   onOpenSchema?: (table: string) => void
-}
-
-interface ErdMenuState {
-  table: string
-  x: number
-  y: number
-}
-
-interface RelationDrag {
-  sourceTable: string
-  sourceColumn: string
-  startClientX: number
-  startClientY: number
-  screenX: number
-  screenY: number
-  currentX: number
-  currentY: number
-  moved: boolean
-}
-
-const EMPTY_SCHEMA: SchemaModel = { tables: [], views: [], triggers: [], indexes: [] }
-
-function uniqueTableName(draft: DiagramDraft, base: string): string {
-  const taken = new Set(draft.tables.map((table) => table.name.toLowerCase()))
-  if (!taken.has(base.toLowerCase())) return base
-  let index = 2
-  while (taken.has(`${base}_${index}`.toLowerCase())) index += 1
-  return `${base}_${index}`
-}
-
-function tableSignature(schema: SchemaModel): string {
-  return JSON.stringify([
-    schema.tables.map((table) => [table.name, table.sql, table.columns.length]),
-    schema.indexes.map((index) => [index.name, index.sql, index.table]),
-    schema.views.map((view) => view.sql),
-    schema.triggers.map((trigger) => trigger.sql),
-  ])
-}
-
-function notify(message: string, tone: 'success' | 'danger' | 'warning'): void {
-  useUi.getState().toast({ title: message, tone })
-}
-
-function manualWarning(plan: DiagramDdlPlan): string {
-  const reason = plan.manualReasons[0]
-  if (!reason) return t('development.database.diagram.no_changes')
-  if (reason.code === 'incomplete_schema') return t('development.database.app.schema_truncated')
-  if (reason.code === 'remote_inbound_foreign_keys' || reason.code === 'foreign_keys_required') {
-    return `${t('development.database.diagram.remote_warning')} ${reason.target}`
-  }
-  if (reason.code === 'unsupported_dependency') {
-    return t('development.database.ddl.warning_dependents', {
-      target: reason.target,
-      columns: (reason.columns ?? []).join(', '),
-    })
-  }
-  return t('development.database.ddl.warning_unknown_constraint', { target: reason.target })
 }
 
 export function ErdView({
@@ -685,65 +628,17 @@ ${schemaToMermaid(exportSchema())}
     return { title: table.name, lines, highlightLines }
   }, [draft, fkColumns, fullSchema.tables, mode, viewLayout.fkColumns])
 
-  const menuItems: MenuItem[] = []
-  if (menu) {
-    const table = menu.table
-    if (onOpenData) {
-      menuItems.push({
-        id: 'view-data',
-        label: t('development.database.erd.view_data'),
-        icon: <Table2 size={13} aria-hidden="true" />,
-        onSelect: () => {
-          onOpenData(table)
-          setMenu(null)
-        },
-      })
-    }
-    if (onOpenSchema) {
-      menuItems.push({
-        id: 'edit-schema',
-        label: t('development.database.erd.edit_schema'),
-        icon: <Pencil size={13} aria-hidden="true" />,
-        onSelect: () => {
-          onOpenSchema(table)
-          setMenu(null)
-        },
-      })
-    }
-    if (mode === 'edit') {
-      menuItems.push(
-        {
-          id: 'rename',
-          label: t('development.database.diagram.rename'),
-          icon: <Pencil size={13} aria-hidden="true" />,
-          onSelect: () => {
-            const current = findTable(activeDraft!, table)
-            setRename({ tableId: table, value: current?.name ?? table })
-            setMenu(null)
-          },
-        },
-        {
-          id: 'duplicate',
-          label: t('development.database.diagram.duplicate'),
-          icon: <Copy size={13} aria-hidden="true" />,
-          onSelect: () => {
-            duplicate(table)
-            setMenu(null)
-          },
-        },
-        {
-          id: 'delete',
-          label: t('development.database.diagram.delete_table'),
-          icon: <Trash2 size={13} aria-hidden="true" />,
-          tone: 'danger',
-          onSelect: () => {
-            void deleteTables(new Set([table]))
-            setMenu(null)
-          },
-        },
-      )
-    }
-  }
+  const menuItems = buildErdMenuItems({
+    table: menu?.table ?? null,
+    mode,
+    activeDraft,
+    onOpenData,
+    onOpenSchema,
+    onClose: () => setMenu(null),
+    onRename: setRename,
+    onDuplicate: duplicate,
+    onDelete: (ids) => void deleteTables(ids),
+  })
 
   const openContextMenu = useCallback((id: string, point: { x: number; y: number }) => {
     setSelectedIds(new Set([id]))
@@ -787,235 +682,57 @@ ${schemaToMermaid(exportSchema())}
         </div>
       )}
 
-      <div ref={wrapperRef} className="relative min-h-0 flex-1">
-        {mode === 'view' && canEdit && (
-          <div className="absolute top-3 left-3 z-10">
-            <Button variant="secondary" size="sm" className="bg-[var(--bg-overlay)] shadow-[var(--shadow-sm)]" onClick={enterEdit}>
-              <Pencil size={13} />
-              {t('development.database.diagram.edit')}
-            </Button>
-          </div>
-        )}
-
-        <SvgFlow
-          nodes={nodes}
-          edges={edges}
-          selectedIds={selectedIds}
-          onSelectionChange={setSelectedIds}
-          selectionMode={mode === 'edit' ? 'marquee' : 'pan'}
-          snapGrid={mode === 'edit' ? 24 : undefined}
-          onNodesChange={moveNode}
-          onNodeContextMenu={openContextMenu}
-          onDeleteSelection={mode === 'edit' ? deleteSelection : undefined}
-          onNodeDoubleClick={onOpenSchema}
-          selectedEdgeId={selectedEdgeId}
-          onEdgeSelect={mode === 'edit' ? setSelectedEdgeId : undefined}
-          edgeLabel={(edge) => {
-            const source = tableById.get(edge.source)?.name ?? edge.source
-            const target = tableById.get(edge.target)?.name ?? edge.target
-            return `${t('development.database.diagram.relation_title')}: ${edge.label ?? edge.id} (${source} → ${target})`
-          }}
-          onEdgeEdit={mode === 'edit' ? editRelation : undefined}
-          onEdgeDelete={mode === 'edit' ? deleteEdge : undefined}
-          viewport={viewport}
-          onViewportChange={setViewport}
-          nodeLabel={(id) => t('development.database.erd.node_label', { table: id })}
-          exportNode={exportNode}
-          exportName="inkstone-erd"
-          onError={(message) => notify(message, 'danger')}
-          renderOverlay={() => {
-            if (!relationDrag) return null
-            return (
-              <svg className="absolute inset-0 size-full" aria-hidden="true">
-                <line
-                  x1={relationDrag.screenX}
-                  y1={relationDrag.screenY}
-                  x2={relationDrag.currentX}
-                  y2={relationDrag.currentY}
-                  stroke="var(--accent)"
-                  strokeWidth={1.5}
-                  strokeDasharray="4 3"
-                />
-              </svg>
-            )
-          }}
-          renderNode={(id) => {
-            const table = mode === 'edit' && draft
-              ? tableById.get(id) ?? null
-              : fullSchema.tables.find((entry) => entry.name === id) ?? null
-            if (!table) return null
-            const tableId = 'id' in table ? table.id : table.name
-            const foreign = fkColumns.get(id) ?? viewLayout.fkColumns.get(id) ?? new Set<string>()
-            return (
-              <div className="flex h-full w-full flex-col overflow-hidden rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-raised)] shadow-[var(--shadow-pop)]">
-                <div
-                  className="flex shrink-0 items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-hover)] px-2.5"
-                  style={{ height: ERD_NODE_HEADER_HEIGHT }}
-                >
-                  <Table2 size={12} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-11)] font-semibold text-[var(--text-primary)]">
-                    {table.name}
-                  </span>
-                </div>
-                <div className="min-h-0 flex-1">
-                  {table.columns.map((column) => {
-                    const isForeignKey = foreign.has(column.name)
-                    return (
-                      <div
-                        key={'id' in column ? column.id : column.name}
-                        data-erd-table={table.name}
-                        data-erd-column={column.name}
-                        data-fk={isForeignKey ? 'true' : undefined}
-                        className={cn(
-                          'group flex items-center gap-1.5 px-2.5 font-mono text-[length:var(--text-11)]',
-                          isForeignKey && 'bg-[var(--accent-soft)]',
-                        )}
-                        style={{ height: ERD_NODE_ROW_HEIGHT }}
-                      >
-                        <span className="flex w-3 shrink-0 justify-center text-[var(--accent)]">
-                          {column.pk && (
-                            <KeyRound
-                              size={10}
-                              role="img"
-                              aria-label={t('development.database.erd.primary_key')}
-                            />
-                          )}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-[var(--text-primary)]">{column.name}</span>
-                        <span className="max-w-[42%] shrink-0 truncate text-[length:var(--text-9-5)] text-[var(--text-tertiary)]">
-                          {column.type}
-                        </span>
-                        {isForeignKey && (
-                          <Link2
-                            size={9}
-                            role="img"
-                            aria-label={t('development.database.erd.foreign_key')}
-                            className="shrink-0 text-[var(--accent)]"
-                          />
-                        )}
-                        {mode === 'edit' && (
-                          <button
-                            type="button"
-                            aria-label={t('development.database.diagram.column_handle', { column: column.name })}
-                            className="shrink-0 rounded p-0.5 text-[var(--text-tertiary)] opacity-0 hover:bg-[var(--bg-hover)] hover:text-[var(--accent)] focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-[var(--accent)] group-hover:opacity-100"
-                            onPointerDown={(event) => startRelationDrag(tableId, column.name, event)}
-                            onKeyDown={(event) => {
-                              if (event.key !== 'Enter' && event.key !== ' ') return
-                              event.preventDefault()
-                              setRelationDialog({ initial: { startTableId: tableId, startColumns: [column.name] } })
-                            }}
-                          >
-                            <Link2 size={9} aria-hidden="true" />
-                          </button>
-                        )}
-                      </div>
-                    )
-                  })}
-                  {table.columns.length === 0 && (
-                    <div
-                      className="flex items-center px-2.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]"
-                      style={{ height: ERD_NODE_ROW_HEIGHT }}
-                    >
-                      {t('development.database.erd.no_columns')}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )
-          }}
-        />
-
-        <div
-          data-erd-stats="true"
-          data-tables={mode === 'edit' && draft ? draft.tables.length : fullSchema.tables.length}
-          data-foreign-keys={edges.length}
-          className="pointer-events-none absolute top-3 left-1/2 z-[var(--z-sticky)] flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--bg-overlay)] px-3 py-1 text-[length:var(--text-11)] text-[var(--text-tertiary)] shadow-[var(--shadow-sm)]"
-        >
-          <GitBranch size={12} aria-hidden="true" />
-          {t('development.database.erd.stats', {
-            tables: mode === 'edit' && draft ? draft.tables.length : fullSchema.tables.length,
-            foreignKeys: edges.length,
-          })}
-        </div>
-
-        {fullSchema.tables.length === 0 && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[length:var(--text-13)] text-[var(--text-tertiary)]">
-            {t('development.database.erd.empty')}
-          </div>
-        )}
-      </div>
-
-      <Menu
-        anchor={{ x: menu?.x ?? 0, y: menu?.y ?? 0 }}
-        open={menu !== null}
-        onClose={() => setMenu(null)}
-        items={menuItems}
-        label={t('development.database.erd.actions')}
-        width={192}
+      <ErdCanvas
+        wrapperRef={wrapperRef}
+        mode={mode}
+        canEdit={canEdit}
+        onEnterEdit={enterEdit}
+        nodes={nodes}
+        edges={edges}
+        selectedIds={selectedIds}
+        onSelectionChange={setSelectedIds}
+        onNodesChange={moveNode}
+        onNodeContextMenu={openContextMenu}
+        onDeleteSelection={mode === 'edit' ? deleteSelection : undefined}
+        onNodeDoubleClick={onOpenSchema}
+        selectedEdgeId={selectedEdgeId}
+        onEdgeSelect={mode === 'edit' ? setSelectedEdgeId : undefined}
+        tableById={tableById}
+        onEdgeEdit={mode === 'edit' ? editRelation : undefined}
+        onEdgeDelete={mode === 'edit' ? deleteEdge : undefined}
+        viewport={viewport}
+        onViewportChange={setViewport}
+        exportNode={exportNode}
+        relationDrag={relationDrag}
+        renderNode={(id) => renderErdNode({ id, mode, draft, tableById, tables: fullSchema.tables, fkColumns, viewFkColumns: viewLayout.fkColumns, onStartRelationDrag: startRelationDrag, onRequestRelation: (tableId, column) => setRelationDialog({ initial: { startTableId: tableId, startColumns: [column] } }) })}
+        tableCount={mode === 'edit' && draft ? draft.tables.length : fullSchema.tables.length}
+        edgeCount={edges.length}
+        isEmpty={fullSchema.tables.length === 0}
       />
 
-      <TableCreateDialog
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        onConfirm={createTable}
-      />
-
-      <Modal
-        open={rename !== null}
-        onClose={() => setRename(null)}
-        title={t('development.database.diagram.rename_title', { table: rename?.tableId ?? '' })}
-        width={420}
-        footer={
-          <>
-            <Button variant="ghost" size="sm" onClick={() => setRename(null)}>
-              {t('development.database.common.cancel')}
-            </Button>
-            <Button size="sm" onClick={confirmRename}>
-              {t('development.database.diagram.rename')}
-            </Button>
-          </>
-        }
-      >
-        <Field label={t('development.database.schema.table_name')} required>
-          <Input
-            value={rename?.value ?? ''}
-            onChange={(event) => setRename((current) => current ? { ...current, value: event.target.value } : current)}
-            onKeyDown={(event) => {
-              if (isImeComposing(event)) return
-              if (isEnterKey(event)) {
-                event.preventDefault()
-                confirmRename()
-              }
-            }}
-            aria-label={t('development.database.schema.table_name')}
-          />
-        </Field>
-      </Modal>
-
-      {relationDialog && (
-        <RelationshipDialog
-          draft={activeDraft ?? { tables: [], relationships: [] }}
-          initial={relationDialog.initial}
-          onClose={() => setRelationDialog(null)}
-          onSubmit={applyRelationship}
-          onDelete={(constraintId, startTableId) => {
-            deleteRelation(constraintId, startTableId)
-            setRelationDialog(null)
-          }}
-        />
-      )}
-
-      <DdlPreviewDialog
-        plan={preview}
+      <ErdDialogs
+        menu={menu}
+        menuItems={menuItems}
+        onMenuClose={() => setMenu(null)}
+        createOpen={createOpen}
+        onCreateClose={() => setCreateOpen(false)}
+        onCreateTable={createTable}
+        rename={rename}
+        setRename={setRename}
+        onConfirmRename={confirmRename}
+        relationDialog={relationDialog}
+        onRelationClose={() => setRelationDialog(null)}
+        activeDraft={activeDraft}
+        onApplyRelationship={applyRelationship}
+        onDeleteRelation={deleteRelation}
+        preview={preview}
         remote={remote}
-        executing={saving}
-        onClose={() => setPreview(null)}
+        saving={saving}
+        onPreviewClose={() => setPreview(null)}
         onExecute={() => void execute()}
       />
+
     </div>
   )
 }
 
-function withTables(tables: ParsedTable[]): SchemaModel {
-  return { tables, views: [], triggers: [], indexes: EMPTY_SCHEMA.indexes }
-}
