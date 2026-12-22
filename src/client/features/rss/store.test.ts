@@ -56,6 +56,7 @@ let fetchActive = 0
 let fetchMaxActive = 0
 let failedArticleFeed = ''
 let serverArticles: RssEntry[] = []
+const sessionMock = vi.hoisted(() => ({ id: '' }))
 
 vi.mock('../../lib/db', () => ({
   localDb: {
@@ -137,11 +138,10 @@ vi.mock('../../lib/api', () => ({
   },
 }))
 
-vi.mock('../../store/session', () => ({
-  useSession: Object.assign(() => ({ settings: { rss: RSS_SETTINGS } }), {
-    getState: () => ({ settings: { rss: RSS_SETTINGS } }),
-  }),
-}))
+vi.mock('../../store/session', () => {
+  const state = () => ({ user: sessionMock.id ? { id: sessionMock.id } : undefined, settings: { rss: RSS_SETTINGS } })
+  return { useSession: Object.assign(() => state(), { getState: state }) }
+})
 
 const RSS_SETTINGS = {
   refreshIntervalMinutes: 0,
@@ -177,7 +177,8 @@ function reset(): void {
   fetchActive = 0
   fetchMaxActive = 0
   failedArticleFeed = ''
-  serverArticles = []
+  serverArticles.length = 0
+  sessionMock.id = ''
   RSS_SETTINGS.refreshIntervalMinutes = 0
   fetchResults = []
   cache.set('library', JSON.parse(JSON.stringify(saved)))
@@ -339,6 +340,23 @@ describe('loading on a device', () => {
     await useRss.getState().load()
     expect(useRss.getState().articles.f1?.[0]?.title).toBe('From another device')
     expect(cache.get('articles:f1')).toBeTruthy()
+  })
+
+  it('drops the previous account library and pending save when the session user changes', async () => {
+    sessionMock.id = 'alice'
+    await boot()
+    expect(useRss.getState().ownerId).toBe('alice')
+    useRss.getState().setFeedTags('f1', ['alice'])
+    calls.length = 0
+    sessionMock.id = 'bob'
+    await useRss.getState().flush()
+    expect(calls.filter(call => call.path === 'save' || call.path === 'patch')).toHaveLength(0)
+    cache.set('library', JSON.parse(JSON.stringify({ ...saved, feeds: [{ ...feed, id: 'f2', url: 'https://bob.example/feed.xml', title: 'Bob' }] })))
+    await boot()
+    expect(useRss.getState().ownerId).toBe('bob')
+    expect(useRss.getState().library.feeds.map(item => item.id)).toEqual(['f2'])
+    expect(useRss.getState().articles).toEqual({})
+    expect(calls.filter(call => call.path === 'save' || call.path === 'patch').every(call => !JSON.stringify(call.body).includes('alice'))).toBe(true)
   })
 
   it('asks a feed for its articles when this device holds none', async () => {

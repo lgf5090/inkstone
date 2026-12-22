@@ -51,6 +51,14 @@ let saveTimer = 0
 
   /** The one place a library is written out: never twice at once, and retried by the next action. */
   function flushSave(keepalive = false): Promise<void> {
+    // A session switch must not write the previous account's pending library into the next account.
+    const owner = useSession.getState().user?.id ?? ''
+    if (get().ownerId !== owner) {
+      if (saveTimer) window.clearTimeout(saveTimer)
+      saveTimer = 0
+      dirty = false
+      return Promise.resolve()
+    }
     // Asked for while another write is still out: queue behind it rather than dropping the
     // change. Returning the in-flight promise alone left the newest library unsaved until the
     // reader did something else, which is how a debounce can lose the last keystroke.
@@ -161,9 +169,10 @@ let saveTimer = 0
   function writeIndex(): void {
     if (get().status === 'ready') {
       const current = structuredClone(get().library)
+      const ownerId = get().ownerId
       index = dirty
-        ? { ...index, pendingLibrary: current }
-        : { ...index, library: current, pendingLibrary: undefined, savedAt: get().savedAt }
+        ? { ...index, ownerId, pendingLibrary: current }
+        : { ...index, ownerId, library: current, pendingLibrary: undefined, savedAt: get().savedAt }
     }
     const pending = dirty
     const generation = saveGeneration

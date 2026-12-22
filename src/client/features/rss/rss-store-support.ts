@@ -57,6 +57,8 @@ export interface RssCacheMeta {
 
 export interface RssState {
   status: 'idle' | 'loading' | 'ready' | 'error'
+  /** The account whose library is loaded; a different session user forces a fresh load. */
+  ownerId: string
   offline: boolean
   library: RssLibrary
   /** feedId → the articles this device holds, newest first as the feed sent them. */
@@ -179,6 +181,8 @@ export const FEED_PREPARE_BATCH = 20
 export interface CacheIndex {
   articles: Record<string, RssCacheMeta>
   views: Record<string, RssChannelView>
+  /** Which account's library and pending save this device holds. */
+  ownerId?: string
   library?: RssLibrary
   pendingLibrary?: RssLibrary
   savedAt?: number
@@ -231,7 +235,8 @@ export function normaliseResults(value: unknown): Record<string, RssAiResult> {
 export function normaliseIndex(value: unknown): CacheIndex {
   const out = emptyIndex()
   if (!value || typeof value !== 'object') return out
-  const source = value as { articles?: unknown, views?: unknown, library?: unknown, pendingLibrary?: unknown, savedAt?: unknown }
+  const source = value as { articles?: unknown, views?: unknown, ownerId?: unknown, library?: unknown, pendingLibrary?: unknown, savedAt?: unknown }
+  if (typeof source.ownerId === 'string' && source.ownerId) out.ownerId = source.ownerId.slice(0, 80)
   if (source.library) out.library = parseRssLibrary(source.library).data ?? undefined
   if (source.pendingLibrary) out.pendingLibrary = parseRssLibrary(source.pendingLibrary).data ?? undefined
   out.savedAt = typeof source.savedAt === 'number' && Number.isFinite(source.savedAt) ? Math.max(0, source.savedAt) : undefined

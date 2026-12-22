@@ -35,6 +35,7 @@ export const useRss = create<RssState>((set, get) => {
 
 return {
     status: 'idle',
+    ownerId: '',
     offline: false,
     library: emptyLibrary(),
     articles: {},
@@ -50,10 +51,13 @@ return {
     savedAt: 0,
 
     async load() {
-      if (get().status === 'loading' || get().status === 'ready') return
-      set({ status: 'loading' })
+      const userId = useSession.getState().user?.id ?? ''
+      if (get().ownerId !== userId) get().reset()
+      else if (get().status === 'loading' || get().status === 'ready') return
+      set({ status: 'loading', ownerId: userId })
       const [storedIndex, storedResults] = await Promise.all([localDb.loadRssCacheIndex(), localDb.loadRssResults()])
-      runtime.index = normaliseIndex(storedIndex)
+      const owned = storedIndex && (!storedIndex.ownerId || storedIndex.ownerId === userId) ? storedIndex : null
+      runtime.index = normaliseIndex(owned)
       runtime.publishCache()
       set({ results: normaliseResults(storedResults) })
       let library: RssLibrary
@@ -126,6 +130,7 @@ return {
     },
 
     async reconcile() {
+      if (get().ownerId !== (useSession.getState().user?.id ?? '')) return
       await get().flush()
       if (runtime.dirty || runtime.saveInFlight) return
       await get().reloadFromServer()
@@ -149,6 +154,7 @@ return {
       runtime.loading.clear()
       set({
         status: 'idle',
+        ownerId: '',
         offline: false,
         library: emptyLibrary(),
         articles: {},
