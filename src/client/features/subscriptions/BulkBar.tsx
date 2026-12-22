@@ -15,7 +15,6 @@ import { Button, IconButton } from '../../components/primitives'
 import { Input } from '../../components/form'
 import { confirm } from '../../components/overlay'
 import { useUi } from '../../store/ui'
-import { isImeComposing, isEnterKey } from '../../lib/ime'
 import type { SubscriptionItem } from '@shared/subscriptions/model'
 import { DEFAULT_TIMEZONE, IMPORT_LIMIT, IMPORT_MAX_BYTES } from '@shared/subscriptions/model'
 import { CSV_BOM, csvFilename, parseCsv, rowToInput, toCsv, type RowInputError } from './csv'
@@ -175,7 +174,10 @@ export function BulkBar({ items }: { items: readonly SubscriptionItem[] }): Reac
             <XCircle size={13} />
           </IconButton>
           {categoryDraft !== null && (
-            <span className="flex w-full items-center gap-1.5">
+            <form
+              className="flex w-full items-center gap-1.5"
+              onSubmit={(event) => { event.preventDefault(); void applyCategory() }}
+            >
               <Input
                 className="min-w-0 flex-1"
                 autoFocus
@@ -185,16 +187,14 @@ export function BulkBar({ items }: { items: readonly SubscriptionItem[] }): Reac
                 placeholder={t('subscriptions.bulk.category_placeholder')}
                 onChange={(event) => setCategoryDraft(event.target.value)}
                 onKeyDown={(event) => {
-                  if (isImeComposing(event)) return
-                  if (isEnterKey(event)) void applyCategory()
                   if (event.key === 'Escape') setCategoryDraft(null)
                 }}
               />
-              <Button size="sm" variant="primary" disabled={!categoryDraft.trim() || working} onClick={() => void applyCategory()}>
+              <Button type="submit" size="sm" variant="primary" disabled={!categoryDraft.trim() || working}>
                 {t('subscriptions.bulk.apply')}
               </Button>
               <Button size="sm" variant="ghost" disabled={working} onClick={() => setCategoryDraft(null)}>{t('subscriptions.cancel')}</Button>
-            </span>
+            </form>
           )}
         </>
       )}
@@ -214,13 +214,16 @@ export function BulkBar({ items }: { items: readonly SubscriptionItem[] }): Reac
         {t('subscriptions.import')}
       </Button>
       {pending && (
-        <div className="flex w-full items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] px-2 py-1.5">
+        <form
+          className="flex w-full items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] px-2 py-1.5"
+          onSubmit={(event) => { event.preventDefault(); void confirmImport() }}
+        >
           <span className="min-w-0 flex-1 truncate text-[length:var(--text-11-5)] text-[var(--text-secondary)]">
             {t('subscriptions.import.confirm', { filename: pending.filename, count: pending.rows.length })}
           </span>
           <Button size="sm" variant="ghost" disabled={working} onClick={() => setPending(null)}>{t('subscriptions.cancel')}</Button>
-          <Button size="sm" variant="primary" loading={working} onClick={() => void confirmImport()}>{t('subscriptions.import.go')}</Button>
-        </div>
+          <Button type="submit" size="sm" variant="primary" loading={working}>{t('subscriptions.import.go')}</Button>
+        </form>
       )}
       {skipped && (
         <details className="w-full rounded-[var(--r-md)] border border-[var(--border-subtle)] px-2 py-1.5 text-[length:var(--text-11-5)]">

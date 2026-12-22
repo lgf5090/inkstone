@@ -5,7 +5,7 @@
  * billed next", and making them save to find out is how a wrong renewal gets recorded. It runs the same
  * arithmetic the worker will — the cycle from the current expiry, or from the payment date in reset mode.
  */
-import { useMemo, useState, type ReactElement } from 'react'
+import { useId, useMemo, useState, type ReactElement } from 'react'
 import { t } from '../../lib/i18n'
 import { Button } from '../../components/primitives'
 import { Field, Input } from '../../components/form'
@@ -32,6 +32,7 @@ export function RenewDialog({
   onSubmit: (options: { paymentDate: string; amount: number; periodMultiplier: number; note: string }) => Promise<boolean>
 }): ReactElement {
   const today = formatDateInputInTimezone(Date.now(), timezone)
+  const formId = useId()
   const [date, setDate] = useState(today)
   const [amount, setAmount] = useState(detail.item.amount === null ? '' : String(detail.item.amount))
   const [multiplier, setMultiplier] = useState('1')
@@ -78,11 +79,15 @@ export function RenewDialog({
       footer={(
         <div className="flex w-full items-center justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>{t('subscriptions.cancel')}</Button>
-          <Button variant="primary" loading={saving} onClick={() => void submit()}>{t('subscriptions.renew.confirm')}</Button>
+          <Button variant="primary" type="submit" form={formId} loading={saving}>{t('subscriptions.renew.confirm')}</Button>
         </div>
       )}
     >
-      <div className="space-y-3">
+      <form
+        id={formId}
+        onSubmit={(event) => { event.preventDefault(); void submit() }}
+        className="space-y-3"
+      >
         <div className="grid grid-cols-2 gap-2.5">
           <Field label={t('subscriptions.renew.date')}>
             <DatePicker label={t('subscriptions.renew.date')} value={date} onChange={setDate} timezone={timezone} />
@@ -104,7 +109,7 @@ export function RenewDialog({
             {formatAmount((amount === '' ? 0 : Number(amount)) * Math.max(1, Math.trunc(Number(multiplier) || 1)), detail.item.currency)}
           </p>
         </div>
-      </div>
+      </form>
     </Modal>
   )
 }
