@@ -349,6 +349,50 @@ describe('the mailbox store', () => {
     expect(useEmailStore.getState().messages.every((row) => row.read)).toBe(true)
   })
 
+  it('undoes batches through the server endpoint and refreshes the list', async () => {
+    useEmailStore.setState({
+      accountId: 'a1',
+      folderId: 'inbox',
+      listMode: 'folder',
+      page: 1,
+      listStatus: 'ready',
+    })
+    const undoTokens = ['token-1', 'token-2']
+    const undo = vi.spyOn(api.email, 'undoEmails').mockResolvedValue({ restored: 2 })
+    const listFolders = vi.spyOn(api.email, 'listFolders').mockResolvedValue([])
+    const listEmails = vi.spyOn(api.email, 'listEmails').mockResolvedValue({ emails: [], totalCount: 0 })
+    await expect(useEmailStore.getState().undoEmails('a1', undoTokens)).resolves.toBe(true)
+    expect(undo).toHaveBeenCalledWith('a1', { tokens: undoTokens })
+    expect(listFolders).toHaveBeenCalledWith('a1')
+    expect(listEmails).toHaveBeenCalled()
+  })
+
+  it('collects one server undo token per chunk for a cross-page move', async () => {
+    const ids = Array.from({ length: 101 }, (_, index) => `m${index}`)
+    useEmailStore.setState({
+      accountId: 'a1',
+      folderId: 'inbox',
+      listMode: 'folder',
+      page: 1,
+      listStatus: 'ready',
+      selectedIds: new Set(ids),
+      selectionAnchorId: ids[0]!,
+    })
+    const batch = vi.spyOn(api.email, 'batchEmails')
+      .mockResolvedValueOnce({ updated: 100, undoToken: 'token-chunk-1' })
+      .mockResolvedValueOnce({ updated: 1, undoToken: 'token-chunk-2' })
+    vi.spyOn(api.email, 'listFolders').mockResolvedValue([])
+    vi.spyOn(api.email, 'listEmails').mockResolvedValue({ emails: [], totalCount: 0 })
+
+    await expect(useEmailStore.getState().batchEmailsWithUndo('a1', 'archive', undefined, ids)).resolves.toEqual({
+      updated: 101,
+      undoTokens: ['token-chunk-1', 'token-chunk-2'],
+    })
+    expect(batch).toHaveBeenCalledTimes(2)
+    expect(batch.mock.calls[0]?.[1]).toEqual({ ids: ids.slice(0, 100), action: 'archive' })
+    expect(batch.mock.calls[1]?.[1]).toEqual({ ids: ids.slice(100), action: 'archive' })
+  })
+
   it('resolves a cross-page selection with the active list filters', async () => {
     const account: EmailAccount = {
       id: 'a1',

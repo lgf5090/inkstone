@@ -1,5 +1,5 @@
 
-import type { EmailBatchAction, EmailMatchResult } from '@shared/email/model'
+import type { EmailBatchAction, EmailBatchResult, EmailMatchResult, EmailUndoResult } from '@shared/email/model'
 import { type EmailFolderLike } from '@shared/email/folders'
 import { type EmailFilterInput, type EmailFilterPatch } from '@shared/email/rules'
 import { type EmailSavedSearchInput, type EmailSavedSearchPatch } from '@shared/email/searches'
@@ -57,7 +57,8 @@ export abstract class MailboxStoreBase {
   abstract purgeExpiredTrash(cutoff: number): string[];
   abstract deleteEmail(id: string): boolean;
   abstract moveEmail(id: string, folderId: string): boolean;
-  abstract batchUpdate(ids: string[], action: EmailBatchAction, folderId?: string): { updated: number };
+  abstract batchUpdate(ids: string[], action: EmailBatchAction, folderId?: string): EmailBatchResult;
+  abstract undoBatch(tokens: readonly string[]): EmailUndoResult;
   abstract listTags(): TagRow[];
   abstract listMessageTags(): MessageTagRestoreData[];
   abstract getTag(id: string): TagRow | null;

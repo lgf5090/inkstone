@@ -9,7 +9,7 @@ import { adjustFolderUnread, beginMutation, findSummary, isCurrentMutation, sort
 import type { EmailState, EmailStoreGet, EmailStoreSet } from './email-store-support'
 import { emailSequences } from './email-store-sequences'
 
-export function createEmailMessageActions(set: EmailStoreSet, get: EmailStoreGet): Pick<EmailState, 'openMessage' | 'clearOpenMessage' | 'toggleSelected' | 'selectRange' | 'selectAll' | 'clearSelection' | 'batchEmails' | 'tagEmails' | 'setEmailsImportant' | 'collectMatchingIds' | 'markThreadRead' | 'setRead' | 'toggleStar' | 'toggleImportant' | 'setFocused' | 'muteThread' | 'setFollowUp' | 'moveMessage' | 'deleteMessage' | 'snoozeMessage' | 'unsnoozeMessage' | 'retrySend'> {
+export function createEmailMessageActions(set: EmailStoreSet, get: EmailStoreGet): Pick<EmailState, 'openMessage' | 'clearOpenMessage' | 'toggleSelected' | 'selectRange' | 'selectAll' | 'clearSelection' | 'batchEmails' | 'batchEmailsWithUndo' | 'undoEmails' | 'tagEmails' | 'setEmailsImportant' | 'collectMatchingIds' | 'markThreadRead' | 'setRead' | 'toggleStar' | 'toggleImportant' | 'setFocused' | 'muteThread' | 'setFollowUp' | 'moveMessage' | 'deleteMessage' | 'snoozeMessage' | 'unsnoozeMessage' | 'retrySend'> {
   return {
 openMessage: async (accountId, messageId) => {
     const sequence = ++emailSequences.message
@@ -115,20 +115,40 @@ openMessage: async (accountId, messageId) => {
 
   clearSelection: () => set({ selectedIds: new Set<string>(), selectionAnchorId: null }),
 
-  batchEmails: async (accountId, action, folderId, ids) => {
+  batchEmailsWithUndo: async (accountId, action, folderId, ids) => {
     const targets = ids && ids.length > 0 ? [...new Set(ids)] : [...get().selectedIds]
-    if (targets.length === 0) return false
+    if (targets.length === 0) return null
     set({ actionError: null })
     try {
       // The route refuses more than EMAIL_BATCH_MAX_MESSAGES ids, so a cross-page selection travels
-      // as several requests; a failure part-way leaves the chunks already applied in place.
+      // as several requests; a failure part-way leaves the chunks already applied in place. Each
+      // chunk returns its own undo token and the server restores every token in one transaction.
+      let updated = 0
+      const undoTokens: string[] = []
       for (let offset = 0; offset < targets.length; offset += EMAIL_BATCH_MAX_MESSAGES) {
         const chunk = targets.slice(offset, offset + EMAIL_BATCH_MAX_MESSAGES)
-        await api.email.batchEmails(accountId, folderId ? { ids: chunk, action, folderId } : { ids: chunk, action })
+        const result = await api.email.batchEmails(accountId, folderId ? { ids: chunk, action, folderId } : { ids: chunk, action })
+        updated += result.updated
+        if (result.undoToken) undoTokens.push(result.undoToken)
       }
       set({ selectedIds: new Set<string>(), selectionAnchorId: null })
       await get().refresh()
-      return true
+      return { updated, undoTokens }
+    } catch (reason) {
+      set({ actionError: emailErrorText(reason) })
+      return null
+    }
+  },
+
+  batchEmails: async (accountId, action, folderId, ids) => (await get().batchEmailsWithUndo(accountId, action, folderId, ids)) !== null,
+
+  undoEmails: async (accountId, tokens) => {
+    if (tokens.length === 0) return false
+    set({ actionError: null })
+    try {
+      const result = await api.email.undoEmails(accountId, { tokens: [...new Set(tokens)] })
+      await get().refresh()
+      return result.restored > 0
     } catch (reason) {
       set({ actionError: emailErrorText(reason) })
       return false

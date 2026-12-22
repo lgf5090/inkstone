@@ -174,13 +174,15 @@ function mailboxNamespace(store: MailboxStore): DurableObjectNamespace {
           ids: string[],
           action: Parameters<MailboxStore['batchUpdate']>[1],
           folderId?: string,
-        ) => { updated: number }
+        ) => ReturnType<MailboxStore['batchUpdate']>
+        undoBatch: (tokens: readonly string[]) => ReturnType<MailboxStore['undoBatch']>
         snoozeEmail: (id: string, until: number) => ReturnType<MailboxStore['snoozeEmail']>
         wakeSnoozed: (now?: number, limit?: number) => string[]
         muteThread: (threadId: string, muted: boolean) => number
         setFollowUp: (id: string, at: number | null) => ReturnType<MailboxStore['setFollowUp']>
       }
       stub.batchUpdate = (ids, action, folderId) => store.batchUpdate(ids, action, folderId)
+      stub.undoBatch = (tokens) => store.undoBatch(tokens)
       stub.snoozeEmail = (id: string, until: number) => store.snoozeEmail(id, until)
       stub.wakeSnoozed = (now?: number, limit?: number) => store.wakeSnoozed(now, limit)
       stub.muteThread = (threadId: string, muted: boolean) => store.muteThread(threadId, muted)
@@ -1156,7 +1158,7 @@ describe('email batch actions', () => {
       action: 'move',
       folderId: 'archive',
     })
-    expect(await json<{ updated: number }>(moved)).toEqual({ updated: 2 })
+    expect(await json<{ updated: number }>(moved)).toEqual({ updated: 2, undoToken: expect.any(String) })
     expect(store.getEmail(first)?.folder_id).toBe('archive')
     expect(store.getEmail(second)?.folder_id).toBe('archive')
 
@@ -1164,14 +1166,14 @@ describe('email batch actions', () => {
       ids: [first, second],
       action: 'archive',
     })
-    expect(await json<{ updated: number }>(archived)).toEqual({ updated: 2 })
+    expect(await json<{ updated: number }>(archived)).toEqual({ updated: 2, undoToken: expect.any(String) })
     expect(store.getEmail(first)?.folder_id).toBe('archive')
 
     const trashed = await call('POST', `/accounts/${accountId}/emails/batch`, {
       ids: [first, second],
       action: 'trash',
     })
-    expect(await json<{ updated: number }>(trashed)).toEqual({ updated: 2 })
+    expect(await json<{ updated: number }>(trashed)).toEqual({ updated: 2, undoToken: expect.any(String) })
     expect(store.getEmail(first)).toBeNull()
     expect(store.countTrash()).toBe(2)
 
@@ -1184,6 +1186,40 @@ describe('email batch actions', () => {
     expect(store.getEmail(second)?.deleted_at).toBeNull()
   })
 
+  it('undoes a mixed-folder archive through the server record', async () => {
+    const first = newId()
+    const second = newId()
+    seedMessage(first)
+    seedMessage(second)
+    const work = store.createFolder('Work')!.id
+    expect(store.moveEmail(second, work)).toBe(true)
+
+    const archived = await call('POST', `/accounts/${accountId}/emails/batch`, {
+      ids: [first, second],
+      action: 'archive',
+    })
+    const body = await json<{ updated: number, undoToken?: string }>(archived)
+    expect(body.updated).toBe(2)
+    expect(body.undoToken).toBeTruthy()
+
+    const undone = await call('POST', `/accounts/${accountId}/emails/undo`, { tokens: [body.undoToken] })
+    expect(undone.status).toBe(200)
+    expect(await json<{ restored: number }>(undone)).toEqual({ restored: 2 })
+    expect(store.getEmail(first)?.folder_id).toBe('inbox')
+    expect(store.getEmail(second)?.folder_id).toBe(work)
+
+    const repeated = await call('POST', `/accounts/${accountId}/emails/undo`, { tokens: [body.undoToken] })
+    expect(repeated.status).toBe(404)
+    expect((await errorOf(repeated)).code).toBe('email_undo_not_found')
+  })
+
+  it('validates undo tokens', async () => {
+    const empty = await call('POST', `/accounts/${accountId}/emails/undo`, { tokens: [] })
+    expect(empty.status).toBe(400)
+    const invalid = await call('POST', `/accounts/${accountId}/emails/undo`, { tokens: ['nope'] })
+    expect(invalid.status).toBe(400)
+  })
+
   it('moves reported mail to spam and back to the inbox', async () => {
     const first = newId()
     const second = newId()
@@ -1194,7 +1230,7 @@ describe('email batch actions', () => {
       ids: [first, second],
       action: 'spam',
     })
-    expect(await json<{ updated: number }>(reported)).toEqual({ updated: 2 })
+    expect(await json<{ updated: number }>(reported)).toEqual({ updated: 2, undoToken: expect.any(String) })
     expect(store.getEmail(first)?.folder_id).toBe('spam')
     expect(store.getEmail(second)?.deleted_at).toBeNull()
     const spamList = await json<EmailListResponse>(await call('GET', `/accounts/${accountId}/emails?folder=spam`))
@@ -1204,7 +1240,7 @@ describe('email batch actions', () => {
       ids: [first, second],
       action: 'notspam',
     })
-    expect(await json<{ updated: number }>(cleared)).toEqual({ updated: 2 })
+    expect(await json<{ updated: number }>(cleared)).toEqual({ updated: 2, undoToken: expect.any(String) })
     expect(store.getEmail(first)?.folder_id).toBe('inbox')
     expect(store.getEmail(second)?.folder_id).toBe('inbox')
   })

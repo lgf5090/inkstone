@@ -78,6 +78,7 @@ export function fakeEmailMailboxNamespace(store: MailboxStore): DurableObjectNam
     clearSnooze: (id: string) => store.clearSnooze(id),
     wakeSnoozed: (now?: number, limit?: number) => store.wakeSnoozed(now, limit),
     batchUpdate: (ids: string[], action: EmailBatchAction, folderId?: string) => store.batchUpdate(ids, action, folderId),
+    undoBatch: (tokens: readonly string[]) => store.undoBatch(tokens),
     listTemplates: () => store.listTemplates(),
     countTemplates: () => store.countTemplates(),
     getTemplate: (id: string) => store.getTemplate(id),

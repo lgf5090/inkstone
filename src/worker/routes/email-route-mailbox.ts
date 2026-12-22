@@ -1,7 +1,7 @@
 /** 邮件文件夹、标签、列表与消息操作路由注册。 */
 import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
-import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_MATCH_MAX_MESSAGES, EmailBatchResult, EmailListResponse, EmailMailboxStats, EmailMatchResult, EmailSnoozeResult } from '@shared/email/model'
+import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_MATCH_MAX_MESSAGES, EmailBatchResult, EmailListResponse, EmailMailboxStats, EmailMatchResult, EmailSnoozeResult, EmailUndoResult } from '@shared/email/model'
 import { emailFolderDepthAllowed, emailFolderNameTaken, emailFolderSubtreeHeight, emailFolderWouldCycle } from '@shared/email/folders'
 import { emailUnsubscribeAction } from '@shared/email/unsubscribe'
 import { ApiError } from '../lib/errors'
@@ -443,7 +443,26 @@ emailRoutes.post('/accounts/:id/emails/batch', async (c) => {
     folderId = (await resolveFolder(mailbox, body.folderId)).id
   }
   const result = await mailbox.batchUpdate(ids, action, folderId)
-  return c.json({ updated: result.updated } satisfies EmailBatchResult)
+  return c.json({ updated: result.updated, ...(result.undoToken ? { undoToken: result.undoToken } : {}) } satisfies EmailBatchResult)
+})
+
+emailRoutes.post('/accounts/:id/emails/undo', async (c) => {
+  const row = await requireAccount(c, c.req.param('id') ?? '')
+  const body = await readJson<{ tokens?: unknown }>(c, JSON_BODY_LIMITS.small)
+  if (!Array.isArray(body.tokens) || body.tokens.length === 0) {
+    throw ApiError.badRequest('A non-empty list of undo tokens is required')
+  }
+  if (body.tokens.length > 100) {
+    throw ApiError.badRequest('At most 100 undo tokens can be restored at once')
+  }
+  const tokens: string[] = []
+  for (const value of body.tokens) {
+    if (!isValidId(value)) throw ApiError.badRequest('Every undo token must be valid')
+    if (!tokens.includes(value)) tokens.push(value)
+  }
+  const result = await emailMailbox(c.env, row.id).undoBatch(tokens)
+  if (result.restored === 0) throw new ApiError(404, 'email_undo_not_found', 'The undo record is missing or expired')
+  return c.json(result satisfies EmailUndoResult)
 })
 
 emailRoutes.get('/accounts/:id/trash', async (c) => {

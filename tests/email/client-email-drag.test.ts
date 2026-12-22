@@ -141,7 +141,8 @@ beforeEach(() => {
   vi.spyOn(api.email, 'listTags').mockResolvedValue(tags)
   vi.spyOn(api.email, 'listSearches').mockResolvedValue([])
   vi.spyOn(api.email, 'listEmails').mockResolvedValue({ emails: messages, totalCount: messages.length })
-  vi.spyOn(api.email, 'batchEmails').mockResolvedValue({ updated: 1 })
+  vi.spyOn(api.email, 'batchEmails').mockResolvedValue({ updated: 1, undoToken: 'undo-token-1' })
+  vi.spyOn(api.email, 'undoEmails').mockResolvedValue({ restored: 1 })
   vi.spyOn(api.email, 'updateFolder').mockResolvedValue(folders[8]!)
   vi.spyOn(api.email, 'attachTag').mockResolvedValue(undefined)
 })
@@ -274,7 +275,7 @@ describe('undoing a move', () => {
     await act(async () => { lastToast().action!.run() })
     await settle()
 
-    expect(api.email.batchEmails).toHaveBeenLastCalledWith('a1', { ids: ['m1'], action: 'move', folderId: 'inbox' })
+    expect(api.email.undoEmails).toHaveBeenLastCalledWith('a1', { tokens: ['undo-token-1'] })
     expect(lastToast().title).toBe(t('email.undo.restored'))
     view.unmount()
   })
@@ -292,7 +293,7 @@ describe('undoing a move', () => {
     await act(async () => { lastToast().action!.run() })
     await settle()
 
-    expect(api.email.batchEmails).toHaveBeenLastCalledWith('a1', { ids: ['m1', 'm2'], action: 'restore' })
+    expect(api.email.undoEmails).toHaveBeenLastCalledWith('a1', { tokens: ['undo-token-1'] })
     view.unmount()
   })
 })

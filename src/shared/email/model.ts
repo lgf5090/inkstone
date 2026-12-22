@@ -65,6 +65,16 @@ export interface EmailBatchInput {
 
 export interface EmailBatchResult {
   updated: number
+  /** Opaque server record that can atomically put the moved messages back. */
+  undoToken?: string
+}
+
+export interface EmailUndoInput {
+  tokens: string[]
+}
+
+export interface EmailUndoResult {
+  restored: number
 }
 
 export type EmailMatchReadFilter = 'all' | 'unread' | 'read'

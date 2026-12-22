@@ -176,6 +176,8 @@ export interface EmailState {
   selectAll: (ids: readonly string[], selected: boolean) => void
   clearSelection: () => void
   batchEmails: (accountId: string, action: EmailBatchAction, folderId?: string, ids?: readonly string[]) => Promise<boolean>
+  batchEmailsWithUndo: (accountId: string, action: EmailBatchAction, folderId?: string, ids?: readonly string[]) => Promise<{ updated: number, undoTokens: string[] } | null>
+  undoEmails: (accountId: string, tokens: readonly string[]) => Promise<boolean>
   tagEmails: (accountId: string, ids: readonly string[], tagId: string) => Promise<boolean>
   setEmailsImportant: (accountId: string, ids: readonly string[], important: boolean) => Promise<boolean>
   collectMatchingIds: (accountId: string, limit: number) => Promise<EmailMatchResult>

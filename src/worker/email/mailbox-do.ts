@@ -120,6 +120,7 @@ export class EmailMailbox extends DurableObject<Env> {
   batchUpdate(ids: string[], action: EmailBatchAction, folderId?: string) {
     return this.store.batchUpdate(ids, action, folderId)
   }
+  undoBatch(tokens: readonly string[]) { return this.store.undoBatch(tokens) }
   searchEmails(options: SearchOptions) { return this.store.searchEmails(options) }
   countSearchResults(options: SearchOptions) { return this.store.countSearchResults(options) }
   findThreadBySubject(subject: string, sender?: string) { return this.store.findThreadBySubject(subject, sender) }

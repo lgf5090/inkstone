@@ -273,4 +273,25 @@ export const EMAIL_MAILBOX_MIGRATIONS: readonly MailboxMigration[] = [
       }
     },
   },
+  {
+    name: '11_batch_undo',
+    apply: (sql) => {
+      sql.exec(`CREATE TABLE IF NOT EXISTS email_undo_operations (
+        token TEXT PRIMARY KEY,
+        expires_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      )`)
+      sql.exec(`CREATE INDEX IF NOT EXISTS idx_email_undo_operations_expires
+        ON email_undo_operations(expires_at)`)
+      sql.exec(`CREATE TABLE IF NOT EXISTS email_undo_entries (
+        token TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        folder_id TEXT NOT NULL,
+        deleted_at INTEGER,
+        deleted_folder_id TEXT,
+        snoozed_until INTEGER,
+        PRIMARY KEY (token, message_id)
+      )`)
+    },
+  },
 ]

@@ -500,7 +500,7 @@ export abstract class MailboxStoreSearch extends MailboxStoreOrganize {
   }
 
   deleteAll(): void {
-    for (const table of ['email_message_tags', 'email_tags', 'email_messages', 'email_folders', 'email_inbound_claims', 'email_operations', 'email_filters', 'email_blocked_senders', 'email_templates', 'email_saved_searches']) {
+    for (const table of ['email_undo_entries', 'email_undo_operations', 'email_message_tags', 'email_tags', 'email_messages', 'email_folders', 'email_inbound_claims', 'email_operations', 'email_filters', 'email_blocked_senders', 'email_templates', 'email_saved_searches']) {
       this.sql.exec(`DELETE FROM ${table}`)
     }
   }

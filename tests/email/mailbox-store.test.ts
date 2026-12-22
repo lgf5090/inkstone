@@ -308,12 +308,12 @@ describe('mailbox store', () => {
     expect(store.batchUpdate(['m1', 'm2'], 'unstar')).toEqual({ updated: 2 })
     expect(store.getEmail('m2')?.starred).toBe(0)
 
-    expect(store.batchUpdate(['m1', 'm2'], 'move', 'archive')).toEqual({ updated: 2 })
+    expect(store.batchUpdate(['m1', 'm2'], 'move', 'archive')).toEqual({ updated: 2, undoToken: expect.any(String) })
     expect(store.getEmail('m1')?.folder_id).toBe('archive')
-    expect(store.batchUpdate(['m1', 'm2'], 'archive')).toEqual({ updated: 2 })
+    expect(store.batchUpdate(['m1', 'm2'], 'archive')).toEqual({ updated: 2, undoToken: expect.any(String) })
     expect(store.getEmail('m2')?.folder_id).toBe('archive')
 
-    expect(store.batchUpdate(['m1', 'm2'], 'trash')).toEqual({ updated: 2 })
+    expect(store.batchUpdate(['m1', 'm2'], 'trash')).toEqual({ updated: 2, undoToken: expect.any(String) })
     expect(store.getEmail('m1')).toBeNull()
     expect(store.listTrash().map((row) => row.id).sort()).toEqual(['m1', 'm2'])
     expect(store.batchUpdate(['m1', 'm2'], 'trash')).toEqual({ updated: 0 })
@@ -323,9 +323,51 @@ describe('mailbox store', () => {
     expect(store.getEmail('m2')).toMatchObject({ folder_id: 'archive', deleted_at: null, deleted_folder_id: null })
     expect(store.batchUpdate(['m1', 'm2'], 'restore')).toEqual({ updated: 0 })
 
-    expect(store.batchUpdate(['m1'], 'move', 'trash')).toEqual({ updated: 1 })
+    expect(store.batchUpdate(['m1'], 'move', 'trash')).toEqual({ updated: 1, undoToken: expect.any(String) })
     expect(store.getEmail('m1')).toBeNull()
     expect(store.getEmail('m2')?.folder_id).toBe('archive')
+  })
+
+  it('records mixed source folders and restores them atomically on undo', () => {
+    store.createEmail('inbox', message('m1'))
+    store.createEmail('archive', message('m2'))
+    store.createFolder('Work')
+    const work = store.getFolders().find((folder) => folder.name === 'Work')!.id
+    store.moveEmail('m2', work)
+
+    const archived = store.batchUpdate(['m1', 'm2'], 'archive')
+    expect(archived.updated).toBe(2)
+    expect(archived.undoToken).toBeTruthy()
+    expect(store.getEmail('m1')?.folder_id).toBe('archive')
+    expect(store.getEmail('m2')?.folder_id).toBe('archive')
+
+    expect(store.undoBatch([archived.undoToken!])).toEqual({ restored: 2 })
+    expect(store.getEmail('m1')?.folder_id).toBe('inbox')
+    expect(store.getEmail('m2')?.folder_id).toBe(work)
+    expect(store.undoBatch([archived.undoToken!])).toEqual({ restored: 0 })
+  })
+
+  it('restores trashed messages to the folder and deleted state they had before', () => {
+    store.createEmail('inbox', message('plain'))
+    store.createEmail('inbox', message('snoozed'))
+    const snoozedUntil = Date.now() + 60_000
+    store.snoozeEmail('snoozed', snoozedUntil)
+
+    const trashed = store.batchUpdate(['plain', 'snoozed'], 'trash')
+    expect(trashed.updated).toBe(2)
+    expect(store.listTrash()).toHaveLength(2)
+
+    expect(store.undoBatch([trashed.undoToken!])).toEqual({ restored: 2 })
+    expect(store.getEmail('plain')).toMatchObject({ folder_id: 'inbox', deleted_at: null, deleted_folder_id: null })
+    expect(store.getEmail('snoozed')).toMatchObject({ folder_id: 'inbox', snoozed_until: snoozedUntil })
+  })
+
+  it('ignores expired or unknown undo tokens and leaves the message untouched', () => {
+    store.createEmail('inbox', message('m1'))
+    const archived = store.batchUpdate(['m1'], 'archive')
+    sqlite.exec(`UPDATE email_undo_operations SET expires_at = 0 WHERE token = '${archived.undoToken!}'`)
+    expect(store.undoBatch([archived.undoToken!, 'missing'])).toEqual({ restored: 0 })
+    expect(store.getEmail('m1')?.folder_id).toBe('archive')
   })
 
   it.each(EMAIL_BATCH_ACTIONS)('chunks every %s query and update to at most 90 ids', (action) => {
@@ -336,7 +378,13 @@ describe('mailbox store', () => {
     }
     resetSqlCalls()
 
-    expect(store.batchUpdate(ids, action, action === 'move' ? 'archive' : undefined)).toEqual({ updated: 100 })
+    const result = store.batchUpdate(ids, action, action === 'move' ? 'archive' : undefined)
+    expect(result.updated).toBe(100)
+    if (action === 'move' || action === 'archive' || action === 'trash' || action === 'spam' || action === 'notspam') {
+      expect(result.undoToken).toBeTruthy()
+    } else {
+      expect(result).toEqual({ updated: 100 })
+    }
 
     const inQueries = sqlCalls.filter((call) => /\bIN\s*\(/.test(call.query))
     const selects = inQueries.filter((call) => /^\s*SELECT\b/i.test(call.query))

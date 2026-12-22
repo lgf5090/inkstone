@@ -14,45 +14,20 @@ export interface EmailMoveActions {
 }
 
 /**
- * Moves messages and offers to take the move back. Undo is another batch call with the inverse
- * action, so "restored" means exactly what the server says it means.
+ * Moves messages and offers to take the move back. The server records where every moved message
+ * came from, so undo restores those records atomically instead of the client guessing a folder.
  */
 export function useEmailMoveActions(accountId: string, folderId: string | null): EmailMoveActions {
-  const messages = useEmailStore((state) => state.messages)
-  const thread = useEmailStore((state) => state.thread)
-  const selectedMessage = useEmailStore((state) => state.selectedMessage)
   const selectedIds = useEmailStore((state) => state.selectedIds)
   const batchEmails = useEmailStore((state) => state.batchEmails)
+  const batchEmailsWithUndo = useEmailStore((state) => state.batchEmailsWithUndo)
+  const undoEmails = useEmailStore((state) => state.undoEmails)
 
-  /** Where each message sits right now, so an undo can put it back rather than guess a folder. */
-  const foldersById = (ids: readonly string[]): Map<string, string[]> => {
-    const sources = new Map<string, string[]>()
-    for (const id of ids) {
-      const row = messages.find((entry) => entry.id === id)
-        ?? thread.find((entry) => entry.id === id)
-        ?? (selectedMessage?.id === id ? selectedMessage : null)
-      const source = row?.folderId ?? folderId ?? 'inbox'
-      const group = sources.get(source) ?? []
-      group.push(id)
-      sources.set(source, group)
-    }
-    return sources
-  }
-
-  const undoMove = async (action: 'archive' | 'trash' | 'move', sources: Map<string, string[]>): Promise<void> => {
-    let failed = false
-    if (action === 'trash') {
-      // The server recorded the folder each message left, so restore is its decision, not ours.
-      failed = !(await batchEmails(accountId, 'restore', undefined, [...sources.values()].flat()))
-    } else {
-      for (const [sourceFolder, group] of sources) {
-        const restored = await batchEmails(accountId, 'move', sourceFolder, group)
-        if (!restored) failed = true
-      }
-    }
+  const undoMove = async (tokens: readonly string[]): Promise<void> => {
+    const restored = await undoEmails(accountId, tokens)
     useUi.getState().toast({
-      title: t(failed ? 'email.undo.failed' : 'email.undo.restored'),
-      tone: failed ? 'danger' : 'success',
+      title: t(restored ? 'email.undo.restored' : 'email.undo.failed'),
+      tone: restored ? 'success' : 'danger',
     })
   }
 
@@ -63,16 +38,19 @@ export function useEmailMoveActions(accountId: string, folderId: string | null):
   ): Promise<boolean> => {
     const unique = [...new Set(ids)]
     if (unique.length === 0) return false
-    const sources = foldersById(unique)
-    const moved = await batchEmails(accountId, action, action === 'move' ? targetFolderId : undefined, unique)
-    if (!moved) return false
+    const result = await batchEmailsWithUndo(accountId, action, action === 'move' ? targetFolderId : undefined, unique)
+    if (!result) return false
     const count = unique.length
     const key = action === 'archive'
       ? count === 1 ? 'email.undo.archived_one' : 'email.undo.archived_other'
       : action === 'trash'
         ? count === 1 ? 'email.undo.trashed_one' : 'email.undo.trashed_other'
         : count === 1 ? 'email.undo.moved_one' : 'email.undo.moved_other'
-    toastWithUndo(t(key, { count }), () => { void undoMove(action, sources) }, { duration: UNDO_TOAST_MS })
+    if (result.undoTokens.length === 0) {
+      useUi.getState().toast({ title: t(key, { count }), tone: 'success' })
+      return true
+    }
+    toastWithUndo(t(key, { count }), () => { void undoMove(result.undoTokens) }, { duration: UNDO_TOAST_MS })
     return true
   }
 
