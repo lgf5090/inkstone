@@ -1,27 +1,30 @@
-import { t } from '../../i18n'
+import { convertYAMLStringToArray } from './yaml-format'
+
 import type { Position } from 'unist';
 import { escapeDollarSigns, multipleBlankLinesRegex, yamlRegex } from './regex';
-import { isNumeric } from './strings';
-import { parse, parseDocument, Document, stringify, CST, YAMLMap, isMap, visit, Scalar } from 'yaml';
-import { NormalArrayFormats, SpecialArrayFormats, TagSpecificArrayFormats } from '@shared/linter';
+
+import { parse, parseDocument, Document, CST, YAMLMap, isMap, visit, Scalar } from 'yaml'
+
 import type { YamlNode } from './yaml-types';
 
-export { NormalArrayFormats, SpecialArrayFormats, TagSpecificArrayFormats };
+export * from './yaml-format'
 
 export const OBSIDIAN_TAG_KEY_SINGULAR = 'tag';
+
 export const OBSIDIAN_TAG_KEY_PLURAL = 'tags';
+
 export const OBSIDIAN_TAG_KEYS = [OBSIDIAN_TAG_KEY_SINGULAR, OBSIDIAN_TAG_KEY_PLURAL];
+
 export const OBSIDIAN_ALIAS_KEY_SINGULAR = 'alias';
+
 export const OBSIDIAN_ALIAS_KEY_PLURAL = 'aliases';
+
 export const OBSIDIAN_ALIASES_KEYS = [OBSIDIAN_ALIAS_KEY_SINGULAR, OBSIDIAN_ALIAS_KEY_PLURAL];
+
 export const DEFAULT_LINTER_ALIASES_HELPER_KEY = 'linter-yaml-title-alias';
+
 export const DISABLED_RULES_KEY = 'disabled rules';
 
-/**
- * Adds an empty YAML block to the text if it doesn't already have one.
- * @param {string} text - The text to process
- * @return {string} The processed text with a YAML block
- */
 export function initYAML(text: string): string {
   if (text.match(yamlRegex) === null) {
     text = '---\n---\n' + text;
@@ -189,14 +192,6 @@ function getLineEnd(text: string, offset: number): number {
   return newline === -1 ? text.length : newline;
 }
 
-/**
- * Finds the colon separating a YAML key from its value.
- *
- * The colon inside a quoted key is ignored:
- *
- *   "key:with:colons": value
- *   'key:with:colons': value
- */
 function findKeyColon(line: string, keyStartInLine: number,): number {
   let quote: '"' | '\'' | null = null;
 
@@ -337,17 +332,10 @@ function getYamlSectionRange(yaml: string, pair: YamlPair): { start: number; end
   return { start, end };
 }
 
-/** The value of a key the caller has already confirmed is in the document. */
 export function requireYamlSectionValue(yaml: string, rawKey: string, allowNestedKey: boolean = true): string {
   return getYamlSectionValue(yaml, rawKey, allowNestedKey) ?? '';
 }
 
-/**
- * A key's value, already split the way it is written. A key with nothing in it — `key:` with no
- * value, or `key: []` — answers `null` rather than an empty string: an empty string is a one-item
- * array holding nothing, which is how a forced multi-line style ended up writing `key:` plus an empty
- * list item where the reference leaves the key empty.
- */
 export function splitRequiredYamlSection(yaml: string, rawKey: string): string | string[] | null {
   return splitValueIfSingleOrMultilineArray(requireYamlSectionValue(yaml, rawKey));
 }
@@ -414,11 +402,6 @@ export function removeYamlSection(yaml: string, rawKey: string, allowNestedKey: 
   return yaml.substring(0, sectionRange.start) + yaml.substring(sectionRange.end);
 }
 
-/**
- * getBlockScalarPositions returns the postions of the actual block scalars in the YAML
- * @param yaml the YAML text without the indicators
- * @returns Positions that only have their offsets set in the actual position info
- */
 function getBlockScalarPositions(yamlText: string): Position[] {
   const doc = parseDocument(yamlText, {
     keepSourceTokens: true,
@@ -543,126 +526,7 @@ export function astToString(ast: Document): string {
   return CST.stringify(ast.contents.srcToken);
 }
 
-export type QuoteCharacter = '\'' | '"';
 
-/**
- * Formats the YAML array value passed in with the specified format.
- * @param {string | string[]} value The value(s) that will be used as the parts of the array that is assumed to already be broken down into the appropriate format to be put in the array.
- * @param {NormalArrayFormats | SpecialArrayFormats | TagSpecificArrayFormats} format The format that the array should be converted into.
- * @param {string} defaultEscapeCharacter The character escape to use around the value if a specific escape character is not needed.
- * @param {boolean} removeEscapeCharactersIfPossibleWhenGoingToMultiLine Whether or not to remove no longer needed escape values when converting to a multi-line format.
- * @param {boolean} escapeNumericValues Whether or not to escape any numeric values found in the array.
- * @return {string} The formatted array in the specified YAML/obsidian YAML format.
- */
-export function formatYamlArrayValue(value: string | string[] | null, format: NormalArrayFormats | SpecialArrayFormats | TagSpecificArrayFormats, defaultEscapeCharacter: QuoteCharacter, removeEscapeCharactersIfPossibleWhenGoingToMultiLine: boolean, escapeNumericValues: boolean = false): string {
-  if (typeof value === 'string') {
-    value = [value];
-  }
-
-  // handle default values here
-  if (value == null || value.length === 0) {
-    return getDefaultYAMLArrayValue(format);
-  }
-
-  // handle escaping numeric values and the removal of escape characters where applicable for multiline arrays
-  const shouldRemoveEscapeCharactersIfPossible = removeEscapeCharactersIfPossibleWhenGoingToMultiLine && (format == NormalArrayFormats.MultiLine || (format == SpecialArrayFormats.SingleStringToMultiLine && value.length > 1));
-  if (escapeNumericValues || shouldRemoveEscapeCharactersIfPossible) {
-    for (let i = 0; i < value.length; i++) {
-      let currentValue = value[i];
-      const valueIsEscaped = isValueEscapedAlready(currentValue);
-      if (valueIsEscaped) {
-        currentValue = currentValue.substring(1, currentValue.length - 1);
-      }
-
-      const shouldRequireEscapeOfCurrentValue = escapeNumericValues && isNumeric(currentValue);
-      if (valueIsEscaped && shouldRequireEscapeOfCurrentValue) {
-        continue; // when dealing with numbers that we need escaped, we don't want to remove that escaping for multiline arrays
-      } else if (shouldRequireEscapeOfCurrentValue || (valueIsEscaped && shouldRemoveEscapeCharactersIfPossible)) {
-        value[i] = escapeStringIfNecessaryAndPossible(currentValue, defaultEscapeCharacter, shouldRequireEscapeOfCurrentValue);
-      }
-    }
-  }
-
-  // handle the values that are present based on the format of the array
-  const asSingleLine = (): string => {
-    // make sure that any values with a comma get properly escaped first
-    for (let i = 0; i < value.length; i++) {
-      if (value[i].includes(',') && !isValueEscapedAlready(value[i])) {
-        value[i] = escapeStringIfNecessaryAndPossible(value[i], defaultEscapeCharacter, true);
-      }
-    }
-
-    return ' ' + convertStringArrayToSingleLineArray(value);
-  };
-
-  const asMultiLine = (): string => convertStringArrayToMultilineArray(value);
-
-  switch (format) {
-    case SpecialArrayFormats.SingleStringToSingleLine:
-      return value.length === 1 ? ' ' + value[0] : asSingleLine();
-    case NormalArrayFormats.SingleLine:
-      return asSingleLine();
-    case SpecialArrayFormats.SingleStringToMultiLine:
-      return value.length === 1 ? ' ' + value[0] : asMultiLine();
-    case NormalArrayFormats.MultiLine:
-      return asMultiLine();
-    case TagSpecificArrayFormats.SingleStringSpaceDelimited:
-      return value.length === 1 ? ' ' + value[0] : ' ' + value.join(' ');
-    case SpecialArrayFormats.SingleStringCommaDelimited: {
-      // make sure that any values with a comma get properly escaped first
-      for (let i = 0; i < value.length; i++) {
-        if (value[i].includes(',') && !isValueEscapedAlready(value[i])) {
-          value[i] = escapeStringIfNecessaryAndPossible(value[i], defaultEscapeCharacter, true);
-        }
-      }
-
-      return value.length === 1 ? ' ' + value[0] : ' ' + value.join(', ');
-    }
-    case TagSpecificArrayFormats.SingleLineSpaceDelimited:
-      return value.length === 1 ? ' ' + value[0] : ' ' + convertStringArrayToSingleLineArray(value).replaceAll(', ', ' ');
-  }
-
-  throw new Error(`Unknown YAML array style: ${String(format)}`)
-}
-
-function getDefaultYAMLArrayValue(format: NormalArrayFormats | SpecialArrayFormats | TagSpecificArrayFormats): string {
-
-  switch (format) {
-    case NormalArrayFormats.SingleLine:
-    case TagSpecificArrayFormats.SingleLineSpaceDelimited:
-    case NormalArrayFormats.MultiLine:
-      return ' []';
-    case SpecialArrayFormats.SingleStringToSingleLine:
-    case SpecialArrayFormats.SingleStringToMultiLine:
-    case TagSpecificArrayFormats.SingleStringSpaceDelimited:
-    case SpecialArrayFormats.SingleStringCommaDelimited:
-      return ' ';
-  }
-
-  throw new Error(`Unknown YAML array style: ${String(format)}`)
-}
-
-function convertStringArrayToSingleLineArray(arrayItems: string[]): string {
-  if (arrayItems == null || arrayItems.length === 0) {
-    return '[]';
-  }
-
-  return '[' + arrayItems.join(', ') + ']';
-}
-
-function convertStringArrayToMultilineArray(arrayItems: string[]): string {
-  if (arrayItems == null || arrayItems.length === 0) {
-    return '[]';
-  }
-
-  return '\n  - ' + arrayItems.join('\n  - ');
-}
-
-/**
- * Parses single-line and multi-line arrays into an array that can be used for formatting down the line
- * @param {string} value The value to see about parsing if it is a sing-line or multi-line array
- * @return {null|string|string[]} The original value if it was not a single or multi-line array or the an array of the values from the array (multi-line arrays will have empty values removed)
- */
 export function splitValueIfSingleOrMultilineArray(value: string): null | string | string[] {
   if (value == null || value.length === 0) {
     return null;
@@ -704,180 +568,6 @@ export function splitValueIfSingleOrMultilineArray(value: string): null | string
   }
 
   return value;
-}
-
-/**
- * Converts the tag string to the proper split up values based on whether or not it is already an array and if it has delimiters.
- * @param {string | string[]} value The value that is already good to go or needs to be split on a comma or spaces.
- * @return {string} The converted tag key value that should account for its obsidian formats.
- */
-export function convertTagValueToStringOrStringArray(value: string | string[] | null): string[] {
-  if (value == null) {
-    return [];
-  }
-
-  const tags: string[] = [];
-  let originalTagValues: string[];
-  if (Array.isArray(value)) {
-    originalTagValues = value;
-  } else if (value.includes(',')) {
-    originalTagValues = convertYAMLStringToArray(value, ',') ?? [];
-  } else {
-    originalTagValues = convertYAMLStringToArray(value, ' ') ?? [];
-  }
-
-  for (const tagValue of originalTagValues) {
-    tags.push(tagValue.trim());
-  }
-
-  return tags;
-}
-
-/**
- * Converts the alias over to the appropriate array items for formatting taking into account obsidian formats.
- * @param {string | string[]} value The value of the aliases key that may need to be split into the appropriate parts.
- * @return {string} The alias value converted to the appropriate array items for formatting.
- */
-export function convertAliasValueToStringOrStringArray(value: string | string[] | null): string[] {
-  if (value == null) {
-    return [];
-  }
-
-  if (typeof value === 'string') {
-    return convertYAMLStringToArray(value, ',') ?? [];
-  }
-
-  return value;
-}
-
-export function convertYAMLStringToArray(value: string | null, delimiter: string = ','): null | string[] {
-  if (value == '' || value == null) {
-    return null;
-  }
-
-  if (delimiter.length > 1) {
-    throw new Error(t('linter.logs.invalid_delimiter_error_message'));
-  }
-
-  const arrayItems: string[] = [];
-  let currentItem = '';
-  let index = 0;
-  while (index < value.length) {
-    const currentChar = value.charAt(index);
-
-    if (currentChar === delimiter) {
-      // case where you find a delimiter
-      arrayItems.push(currentItem.trim());
-      currentItem = '';
-    } else if (currentChar === '"' || currentChar === '\'') {
-      // if there is an escape character check to see if there is a closing escape character and if so, skip to it as the next part of the value
-      const endOfEscapedValue = value.indexOf(currentChar, index + 1);
-      if (endOfEscapedValue != -1) {
-        currentItem += value.substring(index, endOfEscapedValue + 1);
-        index = endOfEscapedValue;
-      } else {
-        currentItem += currentChar;
-      }
-    } else {
-      currentItem += currentChar;
-    }
-
-    index++;
-  }
-
-  if (currentItem.trim() != '') {
-    arrayItems.push(currentItem.trim());
-  }
-
-  return arrayItems;
-}
-
-/**
- * Returns whether or not the YAML string value is already escaped
- * @param {string} value The YAML string to check if it is already escaped
- * @return {boolean} Whether or not the YAML string value is already escaped
- */
-export function isValueEscapedAlready(value: string): boolean {
-  return value.length > 1 && ((value.startsWith('\'') && value.endsWith('\'')) ||
-    (value.startsWith('"') && value.endsWith('"')));
-}
-
-/**
- * Escapes the provided string value if it has a colon with a space after it, a single quote, or a double quote, but not a single and double quote.
- * @param {string} value The value to escape if possible
- * @param {string} defaultEscapeCharacter The character escape to use around the value if a specific escape character is not needed.
- * @param {boolean} forceEscape Whether or not to force the escaping of the value provided.
- * @param {boolean} skipValidation Whether or not to ensure that the result string could be unescaped back to the value.
- * @return {string} The escaped value if it is either necessary or forced and the provided value if it cannot be escaped, is escaped,
- * or does not need escaping and the force escape is not used.
- */
-export function escapeStringIfNecessaryAndPossible(value: string, defaultEscapeCharacter: QuoteCharacter, forceEscape: boolean = false, skipValidation: boolean = false): string {
-  const basicEscape = basicEscapeString(value, defaultEscapeCharacter, forceEscape);
-  if (skipValidation) {
-    return basicEscape;
-  }
-
-  try {
-    const unescaped = parse(basicEscape, { logLevel: 'error' }) as string;
-    if (unescaped === value) {
-      return basicEscape;
-    }
-  } catch {
-    // invalid YAML
-  }
-
-  const escapeWithDefaultCharacter = quoteWithStringifier(value, defaultEscapeCharacter, forceEscape);
-
-  const escapeWithOtherCharacter = quoteWithStringifier(value, defaultEscapeCharacter == '"' ? '\'' : '"', forceEscape);
-
-  if (escapeWithOtherCharacter === value || escapeWithOtherCharacter.length < escapeWithDefaultCharacter.length) {
-    return escapeWithOtherCharacter;
-  }
-
-  return escapeWithDefaultCharacter;
-}
-
-/**
- * Quote a scalar the way YAML would write it, without the trailing newline.
- *
- * yaml 2.9 selects a style with `defaultStringType` rather than the `quotingType`/`forceQuotes`
- * pair, so a forced quote becomes the matching quote style and an optional one stays `PLAIN`,
- * which still quotes whatever the value requires.
- */
-function quoteWithStringifier(value: string, quotingType: QuoteCharacter, forceQuotes: boolean): string {
-  const style: 'QUOTE_DOUBLE' | 'QUOTE_SINGLE' | 'PLAIN' = forceQuotes
-    ? (quotingType === '"' ? 'QUOTE_DOUBLE' : 'QUOTE_SINGLE')
-    : 'PLAIN';
-
-  return stringify(value, { lineWidth: -1, defaultStringType: style, defaultKeyType: style }).slice(0, -1);
-}
-
-function basicEscapeString(value: string, defaultEscapeCharacter: QuoteCharacter, forceEscape: boolean = false): string {
-  if (isValueEscapedAlready(value)) {
-    return value;
-  }
-
-  // if there is no single quote, double quote, or colon to escape, skip this substring
-  const substringHasSingleQuote = value.includes('\'');
-  const substringHasDoubleQuote = value.includes('"');
-  const substringHasColonWithSpaceAfterIt = value.includes(': ');
-  if (!substringHasSingleQuote && !substringHasDoubleQuote && !substringHasColonWithSpaceAfterIt && !forceEscape) {
-    return value;
-  }
-
-  // if the substring already has a single quote and a double quote, there is nothing that can be done to escape the substring
-  if (substringHasSingleQuote && substringHasDoubleQuote) {
-    return value;
-  }
-
-  if (substringHasSingleQuote) {
-    return `"${value}"`;
-  } else if (substringHasDoubleQuote) {
-    return `'${value}'`;
-  }
-
-  // the line must have a colon with a space
-  return `${defaultEscapeCharacter}${value}${defaultEscapeCharacter}`;
 }
 
 export function getExactDisabledRuleValue(yaml_text: string): string[] {
