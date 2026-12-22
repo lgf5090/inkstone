@@ -244,7 +244,7 @@ export function FolderNode({
             event.stopPropagation()
             onToggle(node.folder.id)
           }}
-          className={cn('flex size-6 shrink-0 items-center justify-center text-[var(--text-quaternary)] md:size-4', isOpen && 'rotate-90', !hasChildren && 'invisible')}
+          className={cn('flex size-6 shrink-0 items-center justify-center text-[var(--text-quaternary)]', isOpen && 'rotate-90', !hasChildren && 'invisible')}
         >
           <ChevronRight size={11} aria-hidden="true" />
         </button>
@@ -408,7 +408,7 @@ export function TagNode({
             event.stopPropagation()
             onToggle(node.tag.id)
           }}
-          className={cn('flex size-5 shrink-0 items-center justify-center text-[var(--text-quaternary)]', isOpen && 'rotate-90', node.children.length === 0 && 'invisible')}
+          className={cn('flex size-6 shrink-0 items-center justify-center text-[var(--text-quaternary)]', isOpen && 'rotate-90', node.children.length === 0 && 'invisible')}
         >
           <ChevronRight size={10} aria-hidden="true" />
         </button>

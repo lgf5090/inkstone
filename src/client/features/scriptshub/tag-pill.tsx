@@ -42,7 +42,7 @@ export function TagPills({ tags, max = 3, onFilter }: {
       ))}
       {hidden.length > 0 && (
         <>
-          <Button ref={overflowAnchor} size="sm" variant="ghost" className="h-5 shrink-0 px-1 text-[length:var(--text-10)]" onClick={() => setOverflowOpen(true)}>
+          <Button ref={overflowAnchor} size="sm" variant="ghost" className="h-6 shrink-0 px-1 text-[length:var(--text-10)]" onClick={() => setOverflowOpen(true)}>
             +{hidden.length}
           </Button>
           <Menu anchor={overflowAnchor} open={overflowOpen} onClose={() => setOverflowOpen(false)} items={overflowItems} width={180} />
@@ -149,7 +149,7 @@ export function TagPill({ tag, onFilter }: { tag: ScriptTag; onFilter: (tagId: s
                 setRenaming(false)
               }
             }}
-            className="h-5 min-w-0 flex-1 px-0.5 text-[length:var(--text-10-5)]"
+            className="h-6 min-w-0 flex-1 px-0.5 text-[length:var(--text-10-5)]"
           />
         ) : (
           <button
