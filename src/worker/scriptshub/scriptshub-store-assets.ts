@@ -406,13 +406,15 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
         source_url: string; notes: string; is_favorite: number; is_pinned: number; is_deprecated: number
       }>(),
       this.db.prepare(
-        `SELECT snippet_id, name, language, content FROM scriptshub_files
-          WHERE user_id = ? ORDER BY snippet_id, position, created_at`,
+        `SELECT f.snippet_id, f.name, f.language, f.content FROM scriptshub_files f
+           JOIN scriptshub_snippets s ON s.user_id = f.user_id AND s.id = f.snippet_id
+          WHERE f.user_id = ? AND s.deleted_at IS NULL ORDER BY f.snippet_id, f.position, f.created_at`,
       ).bind(this.user).all<{ snippet_id: string; name: string; language: string; content: string }>(),
       this.db.prepare(
         `SELECT st.snippet_id, t.name FROM scriptshub_snippet_tags st
-          JOIN scriptshub_tags t ON t.user_id = st.user_id AND t.id = st.tag_id
-          WHERE st.user_id = ? ORDER BY t.name COLLATE NOCASE`,
+           JOIN scriptshub_snippets s ON s.user_id = st.user_id AND s.id = st.snippet_id
+           JOIN scriptshub_tags t ON t.user_id = st.user_id AND t.id = st.tag_id
+          WHERE st.user_id = ? AND s.deleted_at IS NULL ORDER BY t.name COLLATE NOCASE`,
       ).bind(this.user).all<{ snippet_id: string; name: string }>(),
     ])
     const folders = await this.listFolders()
