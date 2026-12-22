@@ -362,6 +362,36 @@ describe('the sweep', () => {
     const log = schedules('u1')[0]!
     expect(log.status).toBe('error')
   })
+
+  it('stores only the error message and the first 20 stack lines', async () => {
+    await seed('u1', { days: 7 })
+    sqlite.prepare(`UPDATE sub_reminder_rule SET value = 7, enabled = 1`).run()
+    await enableGotify('u1')
+    const failure = new Error('vault unavailable')
+    failure.stack = Array.from({ length: 40 }, (_, index) => `at frame${index} (worker.js:${index}:1)`).join('\n')
+    let prepares = 0
+    const failingDb = new Proxy(db, {
+      get(target, property) {
+        if (property === 'prepare') {
+          return (query: string) => {
+            prepares++
+            if (prepares === 3) throw failure
+            return target.prepare(query)
+          }
+        }
+        const value = Reflect.get(target, property, target)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const result = await sweepSubscriptions(testBindings(failingDb), NOW)
+    expect(result.sent).toBe(0)
+    const log = sqlite.prepare(`SELECT reason, detail FROM sub_schedule_log WHERE user_id = 'u1'`).get() as { reason: string; detail: string }
+    expect(log.reason).toBe('vault unavailable')
+    const lines = log.detail.split('\n')
+    expect(lines[0]).toBe('vault unavailable')
+    expect(lines).toHaveLength(21)
+    expect(log.detail).not.toContain('frame20')
+  })
 })
 
 describe('the trash', () => {

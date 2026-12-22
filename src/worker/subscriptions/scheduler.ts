@@ -40,6 +40,13 @@ interface Candidate {
 }
 
 const CANDIDATE_GRACE_MS = 2 * 86_400_000
+const MAX_ERROR_STACK_LINES = 20
+
+function errorDetail(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  if (!(error instanceof Error) || !error.stack) return message
+  return [message, ...error.stack.split(/\r?\n/).slice(0, MAX_ERROR_STACK_LINES)].join('\n')
+}
 
 export async function sweepSubscriptions(env: Env, now = Date.now()): Promise<SweepResult> {
   const result: SweepResult = { accounts: 0, renewed: 0, matched: 0, deduped: 0, sent: 0, failed: 0, digested: 0 }
@@ -102,7 +109,7 @@ export async function sweepSubscriptions(env: Env, now = Date.now()): Promise<Sw
         renewedCount: 0,
         status: 'error',
         reason: error instanceof Error ? error.message : String(error),
-        detail: error instanceof Error ? error.stack ?? '' : '',
+        detail: errorDetail(error),
       })
     }
   }
