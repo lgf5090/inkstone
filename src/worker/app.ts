@@ -239,6 +239,8 @@ export function createApp() {
   app.get('/api/health', async (c) => {
     const database = c.get('database')
     if (!c.get('userId')) return c.json({ ok: true })
+    const behindCloudflare = Boolean((c.req.raw as Request & { cf?: unknown }).cf)
+    const trustedProxy = Boolean(c.env.TRUSTED_PROXY_CIDRS)
     return c.json({
       ok: true,
       database: 'ready',
@@ -249,6 +251,9 @@ export function createApp() {
       realtime: Boolean(c.env.SYNC_HUB),
       credentialVault: Boolean(c.env.CREDENTIAL_VAULT),
       mcp: Boolean(c.env.OAUTH_KV),
+      clientIpWarning: behindCloudflare || trustedProxy
+        ? null
+        : 'TRUSTED_PROXY_CIDRS is not configured; self-hosted visitors share the local rate-limit key',
       time: Date.now(),
     })
   })
