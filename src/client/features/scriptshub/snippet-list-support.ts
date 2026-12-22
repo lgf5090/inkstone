@@ -6,15 +6,20 @@ export type Density = 'comfortable' | 'compact'
 export type Layout = 'list' | 'grid'
 export type PanelKind = 'history' | 'publish'
 
-export function downloadJson(text: string, fileName: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }))
+export function downloadTextFile(text: string, fileName: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type }))
   const anchor = document.createElement('a')
   anchor.href = url
   anchor.download = fileName
   document.body.append(anchor)
   anchor.click()
   anchor.remove()
-  URL.revokeObjectURL(url)
+  // A same-task revoke can cancel the download in Firefox and Safari.
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
+export function downloadJson(text: string, fileName: string): void {
+  downloadTextFile(text, fileName, 'application/json;charset=utf-8')
 }
 
 export function commandFor(path: string, fileName: string, language: string, token?: string): string {
