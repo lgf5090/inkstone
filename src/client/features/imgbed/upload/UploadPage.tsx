@@ -10,7 +10,7 @@ import { isImeComposing } from '../../../lib/ime'
 import { renderMarkdown } from '../../../lib/markdown/renderer'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import { findImgbedUploadSession, imgbedApi, imgbedExternalUpload, imgbedFetchUrl, imgbedUpload, type ImgbedConfigResponse } from '../api'
+import { findImgbedUploadSession, imgbedApi, imgbedExternalUpload, imgbedFetchUrl, imgbedUpload, ImgbedUploadError, type ImgbedConfigResponse } from '../api'
 import { formatImgbedLink, imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
 import type { MessageKey } from '@shared/locales/en-US'
 import { applyUploadWatermark } from './watermark'
@@ -231,7 +231,11 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
       if (controller.signal.aborted) {
         setItems((current) => current.map((entry) => entry.key === item.key ? { ...entry, status: 'waiting', progress: 0, error: t('imgbed.upload.cancelled'), controller: undefined } : entry))
       } else {
-        setItems((current) => current.map((entry) => entry.key === item.key ? { ...entry, status: 'failed', error: error instanceof Error ? error.message : t('imgbed.upload.failed'), controller: undefined } : entry))
+        const unrecoverable = error instanceof ImgbedUploadError && !error.resumable
+        setItems((current) => current.map((entry) => entry.key === item.key ? {
+          ...entry, status: 'failed', error: error instanceof Error ? error.message : t('imgbed.upload.failed'), controller: undefined,
+          ...(unrecoverable ? { resumeId: undefined } : {}),
+        } : entry))
       }
     }
   }

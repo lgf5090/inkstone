@@ -15,11 +15,12 @@ function setup() {
   const sqlite = new DatabaseSync(':memory:')
   for (const statement of SCHEMA_STATEMENTS) sqlite.exec(statement)
   const db = makeD1(sqlite)
-  const env = testBindings(db, { FILES: testR2Bucket(), TRUSTED_PROXY_CIDRS: '127.0.0.1' })
+  const bucket = testR2Bucket()
+  const env = testBindings(db, { FILES: bucket, TRUSTED_PROXY_CIDRS: '127.0.0.1' })
   const app = new Hono<AppBindings>()
   app.onError((error, c) => errorResponse(c, error))
   app.route('/api/imgbed', imgbedUploadRoutes)
-  return { db, env, app }
+  return { db, env, app, bucket }
 }
 
 async function token(db: D1Database) {
@@ -59,7 +60,7 @@ describe('imgbed upload guard', () => {
   })
 
   it('rejects a completed multipart upload whose bytes do not match the declared size', async () => {
-    const { db, env, app } = setup()
+    const { db, env, app, bucket } = setup()
     const bearer = await token(db)
     const init = await app.request('/api/imgbed/uploads/init', {
       method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
@@ -75,6 +76,37 @@ describe('imgbed upload guard', () => {
     }, env)
     expect(complete.status).toBe(400)
     expect(await complete.json()).toMatchObject({ error: { code: 'size_mismatch' } })
+    expect(bucket.objects.size).toBe(0)
+    const failed = await app.request(`/api/imgbed/uploads/${upload.uploadId}`, { headers: { authorization: `Bearer ${bearer}` } }, env)
+    expect(failed.status).toBe(410)
+    expect(await failed.json()).toMatchObject({ error: { code: 'upload_session_failed' } })
+    const retried = await app.request(`/api/imgbed/uploads/${upload.uploadId}/complete`, {
+      method: 'POST', headers: { authorization: `Bearer ${bearer}` },
+    }, env)
+    expect(retried.status).toBe(410)
+  })
+
+  it('replays a completed upload with channel and size fields', async () => {
+    const { db, env, app } = setup()
+    const bearer = await token(db)
+    const headers = { authorization: `Bearer ${bearer}`, 'x-forwarded-for': '198.51.100.204' }
+    const init = await app.request('/api/imgbed/uploads/init', {
+      method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ fileName: 'chunk.txt', fileType: 'text/plain', size: 5, channel: 'cfr2' }),
+    }, env)
+    const upload = await init.json() as { uploadId: string }
+    const part = await app.request(`/api/imgbed/uploads/${upload.uploadId}/parts/0`, {
+      method: 'PUT', headers, body: new TextEncoder().encode('hello'),
+    }, env)
+    expect(part.status).toBe(200)
+    const complete = await app.request(`/api/imgbed/uploads/${upload.uploadId}/complete`, { method: 'POST', headers }, env)
+    expect(complete.status).toBe(200)
+    const replay = await app.request(`/api/imgbed/uploads/${upload.uploadId}/complete`, { method: 'POST', headers }, env)
+    expect(replay.status).toBe(200)
+    const first = await complete.json() as { id: string; size: number; channel: string; channelName: string }
+    expect(await replay.json()).toEqual(first)
+    expect(first).toMatchObject({ size: 5, channel: 'CloudflareR2' })
+    expect(first.channelName).toBeTruthy()
   })
 
   it('caps request bodies while streaming', async () => {

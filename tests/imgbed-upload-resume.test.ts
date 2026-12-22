@@ -99,7 +99,7 @@ beforeEach(() => {
     if (url.endsWith('/uploads/gone')) return json({ ok: true })
     if (url.endsWith('/uploads/session-1')) {
       if (method === 'DELETE') return json({ ok: true })
-      if (sessionStatus !== 200) return json({ error: { code: sessionStatus === 403 ? 'forbidden' : 'expired', message: sessionStatus === 403 ? 'Forbidden' : 'Upload session expired' } }, sessionStatus)
+      if (sessionStatus !== 200) return json({ error: { code: sessionStatus === 403 ? 'forbidden' : sessionStatus === 410 ? 'upload_session_failed' : 'expired', message: sessionStatus === 403 ? 'Forbidden' : sessionStatus === 410 ? 'Upload session failed' : 'Upload session expired' } }, sessionStatus)
       return json({ uploadId: 'session-1', partSize: 2, totalParts: 2, fileName: 'large.txt', size: 4, folder: '', nameType: 'default', channel: 'cfr2', channelName: 'R2', uploadedParts: statusParts })
     }
     if (url.endsWith('/complete')) return json({ src: '/imgbed/file/large.txt', id: 'large.txt' }, completeStatus)
@@ -172,6 +172,21 @@ describe('imgbed resumable upload client contract', () => {
     expect(listImgbedUploadSessions()[0]).toMatchObject({ status: 'forbidden', uploadedParts: [0] })
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false)
     expect(initCount).toBe(1)
+  })
+
+  it('forgets a failed resume session so clicking retry starts a fresh upload', async () => {
+    failPart = 1
+    await upload().catch(() => undefined)
+    expect(listImgbedUploadSessions()[0]).toMatchObject({ uploadId: 'session-1', status: 'interrupted' })
+    sessionStatus = 410
+    await expect(upload()).rejects.toMatchObject({ status: 410, resumable: false })
+    expect(listImgbedUploadSessions()).toEqual([])
+    expect(initCount).toBe(1)
+    sessionStatus = 200
+    failPart = null
+    const result = await upload()
+    expect(initCount).toBe(2)
+    expect(result).toEqual([{ src: '/imgbed/file/large.txt', id: 'large.txt' }])
   })
 
   it('exposes explicit cleanup and treats 207 as a successful partial-result response', async () => {

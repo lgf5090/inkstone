@@ -276,10 +276,13 @@ async function imgbedChunkedUpload(
       init = await imgbedApi(`/api/imgbed/uploads/${encodeURIComponent(resumeId)}`)
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 0
+      const expired = status === 404 || status === 410 || (error instanceof ApiError && ['upload_session_expired', 'upload_session_failed'].includes(error.code))
+        || (error instanceof Error && /expired/i.test(error.message))
       const existing = readUploadSessions().find((entry) => entry.uploadId === resumeId)
-      if (existing) saveUploadSession({
+      if (expired) removeUploadSession(resumeId)
+      else if (existing) saveUploadSession({
         ...existing,
-        status: status === 401 || status === 403 ? 'forbidden' : status === 404 || status === 410 || (error instanceof Error && /expired/i.test(error.message)) ? 'expired' : 'interrupted',
+        status: status === 401 || status === 403 ? 'forbidden' : 'interrupted',
         lastError: error instanceof Error ? error.message : String(error),
       })
       throw error instanceof ApiError ? new ImgbedUploadError(error, resumeId, false) : error
@@ -364,11 +367,13 @@ async function imgbedChunkedUpload(
     return [result]
   } catch (error) {
     const status = error instanceof ApiError ? error.status : 0
-    const terminal = status === 401 || status === 403 || status === 404 || status === 410
+    const sessionGone = status === 404 || status === 410 || (error instanceof ApiError && ['upload_session_expired', 'upload_session_failed'].includes(error.code))
+    const terminal = status === 401 || status === 403 || sessionGone
       || (error instanceof ApiError && (error.code === 'upload_session_mismatch' || /expired/i.test(error.message)))
-    saveUploadSession({
+    if (sessionGone) removeUploadSession(uploadId)
+    else saveUploadSession({
       ...stored,
-      status: terminal ? status === 401 || status === 403 ? 'forbidden' : status === 404 || status === 410 || /expired/i.test(error instanceof Error ? error.message : '') ? 'expired' : 'mismatch'
+      status: terminal ? status === 401 || status === 403 ? 'forbidden' : /expired/i.test(error instanceof Error ? error.message : '') ? 'expired' : 'mismatch'
         : completeStarted ? 'failed' : 'interrupted',
       lastError: error instanceof Error ? error.message : String(error),
     })

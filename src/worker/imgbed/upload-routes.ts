@@ -172,10 +172,15 @@ interface SessionRow {
   expires_at: number
 }
 
-async function session(c: { env: AppBindings['Bindings'] }, id: string): Promise<SessionRow> {
+async function session(
+  c: { env: AppBindings['Bindings'] },
+  id: string,
+  options: { allowFailed?: boolean } = {},
+): Promise<SessionRow> {
   const row = await c.env.DB.prepare('SELECT * FROM imgbed_upload_sessions WHERE id = ?1').bind(id).first<SessionRow>()
   if (!row) throw ApiError.notFound('Upload session not found')
-  if (row.expires_at < Date.now()) throw ApiError.badRequest('Upload session expired')
+  if (!options.allowFailed && row.status === 'failed') throw new ApiError(410, 'upload_session_failed', 'Upload session failed')
+  if (row.expires_at < Date.now()) throw new ApiError(410, 'upload_session_expired', 'Upload session expired')
   return row
 }
 
@@ -332,13 +337,21 @@ imgbedUploadRoutes.put('/uploads/:id/parts/:index', async (c) => {
 
 imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
   let claimedSessionId: string | null = null
+  let objectCommitted = false
   try {
     const actor = await requireUploadActor(c)
     const ip = await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
     const row = await session(c, c.req.param('id'))
     if (row.actor_key !== actor?.actorKey) throw ApiError.forbidden('This upload belongs to another actor')
     if (row.status === 'completed' && row.file_id) {
-      return c.json({ src: `/imgbed/file/${row.file_id}`, url: `/imgbed/file/${row.file_id}`, id: row.file_id })
+      return c.json({
+        src: `/imgbed/file/${row.file_id}`,
+        url: `/imgbed/file/${row.file_id}`,
+        id: row.file_id,
+        size: row.declared_size,
+        channel: canonical(row.channel),
+        channelName: row.channel_name,
+      })
     }
     if (row.status !== 'uploading') throw ApiError.conflict('Upload session is already being completed')
     const claim = await c.env.DB.prepare("UPDATE imgbed_upload_sessions SET status = 'completing' WHERE id = ?1 AND status = 'uploading'")
@@ -349,14 +362,20 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
     assertUploadFileType(row.file_name, row.file_type, upload.allowedFileTypes)
     const parts = await listUploadParts(c.env.DB, row.id)
     if (parts.length !== row.total_parts) throw ApiError.badRequest(`Expected ${row.total_parts} parts, received ${parts.length}`)
+    const size = parts.reduce((sum, part) => sum + part.size, 0)
+    if (!upload.stripMetadata && size !== row.declared_size) throw new StorageError('Uploaded size does not match the declared size', 400, 'size_mismatch')
     const channel = await resolveSessionChannel(c.env, c.env.DB, { channel: row.channel, channelName: row.channel_name, channelId: row.channel_id })
     if (!channel) throw new StorageError('The upload channel is no longer configured', 503)
+    const security = parseSecuritySettings(await getSettingsGroup(c.env.DB, 'security'))
+    const address = await lookupAddress(security, ip)
+    const now = Date.now()
     let objectKey = row.object_key
     let storedParts: ImgbedPart[] | null = null
     if (channel.type === 'cfr2' || channel.type === 's3') {
       const multipartParts = parts.map((part) => ({ partNumber: part.partNumber ?? part.index + 1, etag: part.etag ?? '' }))
       if (multipartParts.some((part) => !part.etag)) throw new StorageError('A multipart part is incomplete', 400)
       const metadata = await completeMultipart(c.env, channel, { uploadId: row.remote_upload_id, objectKey: row.object_key }, multipartParts)
+      objectCommitted = true
       objectKey = row.object_key
       if (metadata.S3FileKey) objectKey = metadata.S3FileKey
     } else {
@@ -365,12 +384,8 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
         ...(part.fileId ? { fileId: part.fileId } : {}),
         ...(part.messageId ? { messageId: part.messageId } : {}),
       }))
+      objectCommitted = true
     }
-    const size = parts.reduce((sum, part) => sum + part.size, 0)
-    if (!upload.stripMetadata && size !== row.declared_size) throw new StorageError('Uploaded size does not match the declared size', 400, 'size_mismatch')
-    const security = parseSecuritySettings(await getSettingsGroup(c.env.DB, 'security'))
-    const address = await lookupAddress(security, ip)
-    const now = Date.now()
     const fileRecord = {
       id: row.file_id!, objectKey, thumbnailKey: '', fileName: row.file_name, fileType: row.file_type, sizeBytes: size, sha256: null,
       width: null, height: null, uploadIp: ip, uploadAddress: address,
@@ -403,7 +418,9 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
     return c.json({ src: `/imgbed/file/${row.file_id}`, url: `/imgbed/file/${row.file_id}`, id: row.file_id, size, channel: canonical(channel.type), channelName: channel.name })
   } catch (error) {
     if (claimedSessionId) {
-      await c.env.DB.prepare("UPDATE imgbed_upload_sessions SET status = 'failed' WHERE id = ?1").bind(claimedSessionId).run()
+      const status = error instanceof ApiError ? error.status : error instanceof StorageError ? error.status : 500
+      const nextStatus = objectCommitted || (status >= 400 && status < 500) ? 'failed' : 'uploading'
+      await c.env.DB.prepare("UPDATE imgbed_upload_sessions SET status = ?2 WHERE id = ?1 AND status = 'completing'").bind(claimedSessionId, nextStatus).run()
         .catch((cleanupError) => imgbedMetric('warn', 'maintenance.failure', { stage: 'upload-session-fail', error: (cleanupError as Error).message }))
     }
     return uploadFailure(c, error)
@@ -414,7 +431,7 @@ imgbedUploadRoutes.delete('/uploads/:id', async (c) => {
   try {
     const actor = await requireUploadActor(c)
     await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
-    const row = await session(c, c.req.param('id'))
+    const row = await session(c, c.req.param('id'), { allowFailed: true })
     if (row.actor_key !== actor?.actorKey) throw ApiError.forbidden('This upload belongs to another actor')
     if (row.status === 'completing') throw ApiError.conflict('Upload session is being completed')
     if (row.remote_upload_id) {
