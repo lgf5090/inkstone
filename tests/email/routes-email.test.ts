@@ -445,6 +445,22 @@ describe('email account settings', () => {
     }
   })
 
+  it('rejects invalid mailbox display names and keeps control characters out of subjects', async () => {
+    for (const displayName of ['Bad\r\nName', 'Bad <Name>', '"Unclosed', 'x'.repeat(121), 42]) {
+      const rejected = await call('PATCH', `/accounts/${accountId}`, { displayName })
+      expect(rejected.status).toBe(400)
+    }
+    const created = await call('POST', '/accounts', { localPart: 'badname', domain: 'example.com', displayName: 'Bad\r\nName' })
+    expect(created.status).toBe(400)
+
+    const rejectedDraft = await call('POST', `/accounts/${accountId}/drafts`, {
+      subject: 'Hello\r\nBcc: evil@example.com',
+      body: 'Body',
+      to: 'alice@example.com',
+    })
+    expect(rejectedDraft.status).toBe(400)
+  })
+
   it('imports an .eml file into the chosen folder', async () => {
     const eml = [
       'From: "Alice" <alice@example.com>',

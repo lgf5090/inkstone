@@ -1,5 +1,6 @@
 /** Email agent draft, send and schedule preparation actions. */
 import { EMAIL_SUBJECT_MAX_CHARS } from '@shared/email/model'
+import { isValidEmailHeaderText } from '@shared/email/format'
 import { ApiError } from '../lib/errors'
 import { sha256Hex } from '../lib/encoding'
 import { isValidId, newId } from '../lib/id'
@@ -41,6 +42,7 @@ export async function createDraftForSend(
     const subject = (input.subject ?? '').trim()
     if (!to) throw ApiError.badRequest('A recipient is required')
     if (subject.length > EMAIL_SUBJECT_MAX_CHARS) throw ApiError.badRequest('The subject is too long')
+    if (!isValidEmailHeaderText(subject)) throw ApiError.badRequest('The subject contains invalid characters')
     const draftId = await claimDraftId()
     if (draftId && await mailbox.getEmail(draftId)) return draftId
     return (await draftEmailTool(env, userId, { accountId: account.id, draftId, to, subject, body })).draftId
@@ -52,6 +54,7 @@ export async function createDraftForSend(
   const to = bareAddress(input.to ?? original.sender)
   const prefix = input.mode === 'forward' ? 'Fwd:' : 'Re:'
   const subject = (input.subject ?? `${prefix} ${original.subject}`).trim().slice(0, EMAIL_SUBJECT_MAX_CHARS)
+  if (!isValidEmailHeaderText(subject)) throw ApiError.badRequest('The subject contains invalid characters')
   const draftId = await claimDraftId()
   if (draftId && await mailbox.getEmail(draftId)) return draftId
   return (await draftEmailReplyTool(env, userId, {

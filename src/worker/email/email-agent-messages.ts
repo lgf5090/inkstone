@@ -1,11 +1,12 @@
 /** Email agent message update, batch and draft actions. */
 import type { EmailBatchAction, EmailSummary } from '@shared/email/model'
 import { EMAIL_BATCH_ACTIONS, EMAIL_BATCH_MAX_MESSAGES, EMAIL_BODY_MAX_BYTES, EMAIL_SUBJECT_MAX_CHARS } from '@shared/email/model'
-import { textToEmailHtml } from '@shared/email/format'
+import { isValidEmailHeaderText, textToEmailHtml } from '@shared/email/format'
 import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
 import type { Env } from '../env'
 import { emailMailbox } from './mailbox-stub'
+import { invalidateScheduledSendsForDraft } from './scheduled-send'
 import { resolveEmailAccount, toEmailSummary } from './tools'
 import { matchFolder, timestamp } from './email-agent-views'
 import type { EmailAgentMessageUpdate } from './email-agent-types'
@@ -101,9 +102,12 @@ export async function updateEmailDraftAgent(
   const bcc = input.bcc === undefined ? draft.bcc : input.bcc?.trim() || null
   const subject = input.subject === undefined ? draft.subject : input.subject
   if (subject.length > EMAIL_SUBJECT_MAX_CHARS) throw ApiError.badRequest('The subject is too long')
+  if (!isValidEmailHeaderText(subject)) throw ApiError.badRequest('The subject contains invalid characters')
   const bodySource = input.body === undefined ? draft.body_source ?? '' : input.body.trim()
   const body = input.body === undefined ? draft.body : textToEmailHtml(bodySource)
   if (new TextEncoder().encode(body).byteLength > EMAIL_BODY_MAX_BYTES) throw ApiError.tooLarge('The draft body exceeds the 5 MB limit')
+  const mutation = await invalidateScheduledSendsForDraft(env.DB, userId, account.id, draft.id)
+  if (mutation.sending) throw new ApiError(409, 'email_scheduled_sending', 'The scheduled send is already being delivered')
   const saved = await mailbox.saveDraft(draft.id, {
     id: draft.id,
     subject,

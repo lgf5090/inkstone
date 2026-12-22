@@ -1,6 +1,6 @@
 import type { EmailMessage, EmailSummary } from '@shared/email/model'
 import { EMAIL_BODY_MAX_BYTES, EMAIL_SUBJECT_MAX_CHARS } from '@shared/email/model'
-import { normalizeSubject, stripEmailHtmlToText, textToEmailHtml } from '@shared/email/format'
+import { formatEmailAddress, isValidEmailHeaderText, normalizeSubject, stripEmailHtmlToText, textToEmailHtml } from '@shared/email/format'
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { isValidId, newId } from '../lib/id'
@@ -20,6 +20,7 @@ import {
   replyToHeader,
 } from '../email/outbound'
 import { deliverStoredMessage } from '../email/send-service'
+import { invalidateScheduledSendsForDraft } from '../email/scheduled-send'
 import {
   draftEmailReplyTool,
   draftEmailTool,
@@ -129,7 +130,7 @@ function sentHeaders(
 ): string {
   const replyTo = readAccountSettings(account.settings).replyTo
   return JSON.stringify([
-    { key: 'from', value: `${account.display_name} <${account.address}>` },
+    { key: 'from', value: formatEmailAddress(account.display_name, account.address) },
     { key: 'to', value: recipients.join(', ') },
     { key: 'subject', value: subject },
     { key: 'date', value: new Date().toISOString() },
@@ -213,6 +214,7 @@ export async function draftMcpEmailReply(
   input: { accountId: string; emailId: string; to: string; subject: string; body: string },
 ): Promise<EmailDraftToolResult> {
   requireOwner(context)
+  if (!isValidEmailHeaderText(input.subject)) throw ApiError.badRequest('The subject contains invalid characters')
   const draft = await draftEmailReplyTool(context.env, context.userId, {
     accountId: mailboxId(input.accountId),
     originalEmailId: emailId(input.emailId),
@@ -229,6 +231,7 @@ export async function createMcpEmailDraft(
   input: { accountId: string; to: string; subject: string; body: string },
 ): Promise<EmailDraftToolResult> {
   requireOwner(context)
+  if (!isValidEmailHeaderText(input.subject)) throw ApiError.badRequest('The subject contains invalid characters')
   assertBodyFits(textToEmailHtml(input.body))
   return draftEmailTool(context.env, context.userId, {
     accountId: mailboxId(input.accountId),
@@ -246,6 +249,9 @@ export async function updateMcpEmailDraft(
   if (input.to === undefined && input.subject === undefined && input.body === undefined) {
     throw ApiError.badRequest('Name at least one of to, subject, or body to change')
   }
+  if (input.subject !== undefined && !isValidEmailHeaderText(input.subject)) {
+    throw ApiError.badRequest('The subject contains invalid characters')
+  }
   const account = await resolveEmailAccount(context.env, context.userId, mailboxId(input.accountId))
   const draftId = emailId(input.draftId)
   const mailbox = emailMailbox(context.env, account.id)
@@ -257,6 +263,8 @@ export async function updateMcpEmailDraft(
   assertBodyFits(bodyHtml)
   const recipient = input.to === undefined ? draft.recipient : normalizeRecipients(input.to, 'to').join(', ')
   const subject = input.subject ?? draft.subject
+  const mutation = await invalidateScheduledSendsForDraft(context.env.DB, context.userId, account.id, draftId)
+  if (mutation.sending) throw new ApiError(409, 'email_scheduled_sending', 'The scheduled send is already being delivered')
   const saved = await mailbox.saveDraft(draftId, {
     id: draftId,
     subject,
@@ -357,6 +365,7 @@ export async function sendMcpEmail(
   if (input.to === undefined || input.subject === undefined || input.body === undefined) {
     throw ApiError.badRequest('A recipient, subject, and body are required when no draft_id is named')
   }
+  if (!isValidEmailHeaderText(input.subject)) throw ApiError.badRequest('The subject contains invalid characters')
   const account = await resolveEmailAccount(context.env, context.userId, mailboxId(input.accountId))
   const mailbox = emailMailbox(context.env, account.id)
   const rate = await reserveEmailSendBudget(context.env, context.userId)
@@ -408,6 +417,7 @@ export async function sendMcpEmailReply(
   const to = normalizeRecipients(recipientAddress(original.sender), 'to')
   if (!to.length) throw ApiError.badRequest('The original message has no sender to reply to')
   const subject = input.subject?.trim() || replySubject(original.subject)
+  if (!isValidEmailHeaderText(subject)) throw ApiError.badRequest('The subject contains invalid characters')
   const html = textToEmailHtml(input.body.trim())
   assertBodyFits(html)
   const messageId = newId()

@@ -1,6 +1,6 @@
 import type { EmailAccountSettings, EmailSendInput } from '@shared/email/model'
 import { EMAIL_ATTACHMENT_TOTAL_MAX_BYTES, EMAIL_BODY_MAX_BYTES, EMAIL_RECIPIENTS_MAX } from '@shared/email/model'
-import { stripEmailHtmlToText } from '@shared/email/format'
+import { formatEmailAddress, isValidEmailDisplayName, isValidEmailHeaderText, isValidEmailAddress, parseEmailAddressList, stripEmailHtmlToText } from '@shared/email/format'
 import { ApiError } from '../lib/errors'
 import { decryptEmailSecret } from '../lib/crypto'
 import type { Env } from '../env'
@@ -68,12 +68,17 @@ export function normalizeRecipients(value: string | undefined, field: string): s
 export function validateFrom(accountAddress: string, from: string): { address: string; name: string | null } {
   const value = from.trim()
   if (!value) throw ApiError.badRequest('A sender address is required')
-  const match = /^(.*?)<([^<>]+)>$/.exec(value)
-  const address = (match ? match[2]! : value).trim().toLowerCase()
+  if (!isValidEmailHeaderText(value)) throw ApiError.badRequest('The sender contains invalid characters')
+  const parsed = parseEmailAddressList(value)
+  if (parsed.length !== 1) throw ApiError.badRequest('The sender must be the mailbox address')
+  const entry = parsed[0]!
+  const address = entry.address.trim().toLowerCase()
   if (address !== accountAddress.toLowerCase()) {
     throw ApiError.badRequest('The sender must be the mailbox address')
   }
-  const name = match?.[1]?.trim().replace(/^"|"$/g, '') || null
+  if (!isValidEmailAddress(address)) throw ApiError.badRequest('The sender address is not valid')
+  const name = entry.name.trim() || null
+  if (name && !isValidEmailDisplayName(name)) throw ApiError.badRequest('The sender name is not valid')
   return { address, name }
 }
 
@@ -114,6 +119,9 @@ export function outgoingMessageId(id: string, address: string): string {
 }
 
 export function validateBody(input: EmailSendInput): { html: string; text: string } {
+  if (typeof input.subject !== 'string' || !isValidEmailHeaderText(input.subject)) {
+    throw ApiError.badRequest('The subject contains invalid characters')
+  }
   const html = input.bodyHtml ?? ''
   const text = stripEmailHtmlToText(html)
   if (!html.trim() && !text.trim()) throw ApiError.badRequest('The message is empty')
@@ -196,7 +204,9 @@ export async function sendViaBinding(env: Env, params: SendBindingParams): Promi
 }
 
 function resendFrom(value: string | { email: string; name: string }): string {
-  return typeof value === 'string' ? value : `${value.name} <${value.email}>`
+  if (typeof value === 'string') return value.trim()
+  if (!isValidEmailDisplayName(value.name)) throw ApiError.badRequest('The sender name is not valid')
+  return formatEmailAddress(value.name, value.email)
 }
 
 async function sendViaResend(apiKey: string, from: string, params: SendBindingParams): Promise<{ messageId: string }> {

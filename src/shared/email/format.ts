@@ -78,9 +78,38 @@ export interface ParsedEmailAddress {
 }
 
 const QUOTED_DISPLAY_NAME_RE = /[()<>\[\]:;@\\,."]/
+const HEADER_UNSAFE_RE = /[\x00-\x08\x0a-\x1f\x7f]/
+
+export const EMAIL_DISPLAY_NAME_MAX_CHARS = 120
+
+/** Header text must stay on one line: CR, LF and other control characters enable header injection. */
+export function isValidEmailHeaderText(value: string): boolean {
+  return !HEADER_UNSAFE_RE.test(value)
+}
+
+export function isValidEmailDisplayName(value: string): boolean {
+  const text = value.trim()
+  if (!text || text.length > EMAIL_DISPLAY_NAME_MAX_CHARS) return false
+  if (!isValidEmailHeaderText(text)) return false
+  if (/[<>]/.test(text)) return false
+  let quoted = false
+  let escaped = false
+  for (const character of text) {
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (character === '\\') {
+      escaped = true
+      continue
+    }
+    if (character === '"') quoted = !quoted
+  }
+  return !quoted && !escaped
+}
 
 function normalizeDisplayName(value: string | undefined): string {
-  return (value ?? '').replace(/[\r\n]+/g, ' ').trim()
+  return (value ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').trim()
 }
 
 export function formatEmailAddress(name: string | undefined, address: string): string {

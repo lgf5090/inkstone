@@ -4,7 +4,7 @@ import { InMemoryTransport, type JSONObject } from '@modelcontextprotocol/server
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Env } from '../src/worker/env'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
-import { createEmailAccount } from '../src/worker/email/account-store'
+import { createEmailAccount, updateEmailAccount } from '../src/worker/email/account-store'
 import { persistEmailAttachment } from '../src/worker/attachments/storage'
 import { applyMailboxMigrations } from '../src/worker/email/mailbox-schema'
 import { MailboxStore, type EmailData } from '../src/worker/email/mailbox-store'
@@ -328,6 +328,42 @@ describe('sending needs the reader’s explicit confirmation', () => {
       delivery_status: 'sent',
       recipient: 'alice@example.com',
     })
+  })
+
+  it('accepts a quoted separator display name and rejects header line breaks', async () => {
+    await switchPreferences({ email: true, write: true })
+    await updateEmailAccount(env.DB, OWNER, ownerAccountId, { displayName: 'Doe, "Owner"' })
+    const sentWithName = await callTool(owner(EMAIL_SEND), 'email_send', {
+      operation_id: 'op-send-display-name-1',
+      account_id: ownerAccountId,
+      confirm: true,
+      to: 'alice@example.com',
+      subject: 'Hello',
+      body: 'A short note.',
+    })
+    expect(sentWithName.ok).toBe(true)
+    const stored = await store.getEmail(sentWithName.body.messageId as string)
+    const rawHeaders = JSON.parse(stored?.raw_headers ?? '[]') as { key: string; value: string }[]
+    expect(rawHeaders.find((header) => header.key === 'from')?.value).toBe('"Doe, \\"Owner\\"" <owner@example.com>')
+
+    const rejectedSend = await callTool(owner(EMAIL_SEND), 'email_send', {
+      operation_id: 'op-send-crlf-1',
+      account_id: ownerAccountId,
+      confirm: true,
+      to: 'alice@example.com',
+      subject: 'Hello\r\nBcc: evil@example.com',
+      body: 'A short note.',
+    })
+    expect(rejectedSend.ok).toBe(false)
+    expect((rejectedSend.body.error as { code: string }).code).toBe('bad_request')
+
+    const rejectedDraft = await callTool(owner(EMAIL_WRITE), 'email_create_draft', {
+      account_id: ownerAccountId,
+      to: 'alice@example.com',
+      subject: 'Draft\r\nBcc: evil@example.com',
+      body: 'For your review.',
+    })
+    expect(rejectedDraft.ok).toBe(false)
   })
 
   it('answers a retry with the first result instead of sending twice', async () => {

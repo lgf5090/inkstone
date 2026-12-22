@@ -5,6 +5,7 @@ import PostalMime from 'postal-mime'
 import { EMAIL_ATTACHMENT_TOTAL_MAX_BYTES, EMAIL_BODY_MAX_BYTES, EmailConfig } from '@shared/email/model'
 import { formatAddressList } from '../email/mailbox'
 import { EMAIL_RESEND_KEY_MAX_CHARS, isValidDeploymentDomain, isValidResendFrom, normalizeDeploymentDomains, type EmailDeploymentPatch, type EmailSendingProvider } from '@shared/email/deployment'
+import { isValidEmailDisplayName } from '@shared/email/format'
 import { utf8ByteLength } from '@shared/text-utils'
 import { createBackupArchive } from '../backup/archive'
 import { buildEmailExportSnapshot } from '../backup/snapshot'
@@ -114,6 +115,13 @@ emailRoutes.post('/accounts', async (c) => {
     throw ApiError.badRequest('A local part and a domain are required')
   }
   const address = buildAddress(body.localPart, body.domain, await effectiveEmailDomains(c.env, c.env.DB), c.env)
+  if (body.displayName !== undefined && typeof body.displayName !== 'string') {
+    throw ApiError.badRequest('The display name must be a string')
+  }
+  const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : ''
+  if (displayName && !isValidEmailDisplayName(displayName)) {
+    throw ApiError.badRequest('The display name is not valid')
+  }
   if (await findEmailAccountByAddress(c.env.DB, address)) {
     throw new ApiError(409, 'email_account_exists', 'That address is already in use')
   }
@@ -121,7 +129,7 @@ emailRoutes.post('/accounts', async (c) => {
   const row = await createEmailAccount(c.env.DB, {
     userId: c.get('userId'),
     address,
-    displayName: typeof body.displayName === 'string' ? body.displayName : address.split('@')[0]!,
+    displayName: displayName || address.split('@')[0]!,
     settings: { ...settings, autoDraft: settings.autoDraft ?? true },
   })
   return c.json(toEmailAccount(row), 201)
@@ -294,6 +302,13 @@ emailRoutes.patch('/accounts/:id', async (c) => {
     }
     expectedUpdatedAt = body.expectedUpdatedAt
   }
+  if (body.displayName !== undefined && typeof body.displayName !== 'string') {
+    throw ApiError.badRequest('The display name must be a string')
+  }
+  const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : undefined
+  if (displayName && !isValidEmailDisplayName(displayName)) {
+    throw ApiError.badRequest('The display name is not valid')
+  }
   const updated = await withEmailSettingsLock(c.env, row.id, async () => {
     const fresh = await getEmailAccount(c.env.DB, c.get('userId'), row.id)
     if (!fresh) throw mailboxNotFound()
@@ -305,7 +320,7 @@ emailRoutes.patch('/accounts/:id', async (c) => {
       ? undefined
       : { ...readAccountSettings(fresh.settings), ...patch }
     const saved = await updateEmailAccount(c.env.DB, c.get('userId'), row.id, {
-      displayName: typeof body.displayName === 'string' ? body.displayName : undefined,
+      displayName,
       settings,
       expectedUpdatedAt,
     })

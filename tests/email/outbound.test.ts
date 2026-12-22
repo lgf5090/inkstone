@@ -14,7 +14,10 @@ import { testBindings, testDurableObjectNamespace, testR2Bucket } from '../doubl
 describe('outbound helpers', () => {
   it('accepts only the mailbox sender', () => {
     expect(validateFrom('me@example.com', 'Me <me@example.com>')).toEqual({ address: 'me@example.com', name: 'Me' })
+    expect(validateFrom('me@example.com', '"Doe, Me" <me@example.com>')).toEqual({ address: 'me@example.com', name: 'Doe, Me' })
     expect(() => validateFrom('me@example.com', 'other@example.com')).toThrow('mailbox address')
+    expect(() => validateFrom('me@example.com', 'Me\r\nBcc: evil@example.com <me@example.com>')).toThrow('invalid characters')
+    expect(() => validateFrom('me@example.com', 'Bad <Name> <me@example.com>')).toThrow()
   })
 
   it('normalizes and bounds recipients', () => {
@@ -60,9 +63,11 @@ describe('outbound helpers', () => {
     expect(buildEmailQuoteMarkdown(undefined, 'Alice', '<p>first</p><p>second</p>')).toContain('> first\n> second')
   })
 
-  it('rejects an empty body', () => {
+  it('rejects an empty body and line breaks in the subject', () => {
     expect(() => validateBody({ to: 'a@x.com', subject: 's', body: '', bodyHtml: '', operationId: 'op' }))
       .toThrow('empty')
+    expect(() => validateBody({ to: 'a@x.com', subject: 'Hi\r\nBcc: evil@example.com', body: 'x', bodyHtml: '<p>x</p>', operationId: 'op' }))
+      .toThrow('invalid characters')
   })
 
   it('stops at the recipient limit', () => {
@@ -231,7 +236,7 @@ describe('outbound provider selection', () => {
 
     const result = await sendViaProvider(env, userId, {
       to: 'a@example.com',
-      from: { email: 'owner@example.com', name: 'Owner' },
+      from: { email: 'owner@example.com', name: 'Doe, "Owner"' },
       subject: 'Hi',
       html: '<p>Hi</p>',
       headers: buildOutgoingHeaders('local@example.com', {
@@ -250,7 +255,7 @@ describe('outbound provider selection', () => {
     expect((calls[0]!.init.headers as Record<string, string>)['Idempotency-Key']).toBe('retry-one')
     const body = JSON.parse(String(calls[0]!.init.body)) as Record<string, unknown>
     expect(body).toMatchObject({
-      from: 'Owner <owner@example.com>',
+      from: '"Doe, \\"Owner\\"" <owner@example.com>',
       to: ['a@example.com'],
       subject: 'Hi',
       reply_to: 'support@example.com',

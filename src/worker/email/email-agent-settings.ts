@@ -1,5 +1,6 @@
 /** Email agent settings update and deletion actions. */
 import { EMAIL_VACATION_BODY_MAX_CHARS, EMAIL_VACATION_SUBJECT_MAX_CHARS, normalizeEmailSignatures, normalizeEmailVacation } from '@shared/email/model'
+import { isValidEmailDisplayName } from '@shared/email/format'
 import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
 import type { Env } from '../env'
@@ -70,6 +71,7 @@ export async function updateEmailSettingsAgent(
   }
   if (!changed) throw ApiError.badRequest('No mailbox settings were supplied')
   const displayName = input.displayName?.trim()
+  if (displayName && !isValidEmailDisplayName(displayName)) throw ApiError.badRequest('The display name is not valid')
   const saved = await updateEmailAccount(env.DB, userId, fresh.id, {
     ...(displayName ? { displayName } : {}),
     settings,

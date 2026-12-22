@@ -4,6 +4,7 @@ import type { EmailAccount, EmailAccountSettings, EmailInboxSettings, EmailSigna
 import {
   isValidReplyTo,
 } from '@shared/email/deployment'
+import { EMAIL_DISPLAY_NAME_MAX_CHARS } from '@shared/email/format'
 import {
   EMAIL_INBOX_DEFAULTS,
   EMAIL_SIGNATURES_MAX,
@@ -719,7 +720,7 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
             <h2 className="m-0 text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('email.settings.account')}</h2>
             <div className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{account.address}</div>
             <Field label={t('email.settings.display_name')} hint={t('email.settings.display_name_hint')}>
-              <Input value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="off" />
+              <Input value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="off" maxLength={EMAIL_DISPLAY_NAME_MAX_CHARS} />
             </Field>
             <Field label={t('email.settings.reply_to')} hint={t('email.settings.reply_to_hint')}>
               <Input value={replyTo} onChange={(event) => setReplyTo(event.target.value)} autoComplete="off" placeholder={account.address} />

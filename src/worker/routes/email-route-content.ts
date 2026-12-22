@@ -2,6 +2,7 @@
 import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
 import { makeZip } from 'client-zip'
+import { isValidEmailHeaderText } from '@shared/email/format'
 import { EMAIL_BODY_MAX_BYTES, EMAIL_SUBJECT_MAX_CHARS } from '@shared/email/model'
 import { utf8ByteLength } from '@shared/text-utils'
 import { ApiError } from '../lib/errors'
@@ -35,6 +36,7 @@ emailRoutes.post('/accounts/:id/drafts', async (c) => {
     throw ApiError.tooLarge('The draft body exceeds the 1 MiB limit')
   }
   if (body.subject.length > EMAIL_SUBJECT_MAX_CHARS) throw draftInvalid('The subject is too long')
+  if (!isValidEmailHeaderText(body.subject)) throw draftInvalid('The subject contains invalid characters')
   let draftId: string | null = null
   if (body.draftId !== undefined && body.draftId !== null && body.draftId !== '') {
     if (typeof body.draftId !== 'string' || !isValidId(body.draftId)) throw draftInvalid('The draft id is not valid')

@@ -9,6 +9,7 @@ import {
   normalizeEmailInbox,
 } from './model'
 import { emailSearchParams, parseEmailSearchQuery, parseEmailSearchTerms } from './search'
+import { isValidResendFrom } from './deployment'
 import {
   buildEmailQuoteMarkdown,
   emailSnippet,
@@ -16,6 +17,9 @@ import {
   formatEmailAddressList,
   formatEmailQuotedDate,
   isValidEmailAddress,
+  isValidEmailDisplayName,
+  isValidEmailHeaderText,
+  parseEmailAddressList,
   parseEmailAddresses,
   splitEmailList,
   stripEmailHtmlToText,
@@ -143,6 +147,34 @@ describe('email formatting', () => {
       '张三 <z@example.com>',
     ])
     expect(parseEmailAddresses('Doe, John <john@example.com>')).toEqual(['john@example.com'])
+  })
+
+  it('validates display names and single-line headers before they reach outbound headers', () => {
+    expect(isValidEmailHeaderText('Quarterly report')).toBe(true)
+    expect(isValidEmailHeaderText('Hello\r\nBcc: evil@example.com')).toBe(false)
+    expect(isValidEmailDisplayName('Doe, John')).toBe(true)
+    expect(isValidEmailDisplayName('张三')).toBe(true)
+    expect(isValidEmailDisplayName('Doe\r\nBcc: evil@example.com')).toBe(false)
+    expect(isValidEmailDisplayName('Bad <name>')).toBe(false)
+    expect(isValidEmailDisplayName('"Unclosed')).toBe(false)
+    expect(isValidEmailDisplayName('Trailing\\')).toBe(false)
+    expect(isValidEmailDisplayName('x'.repeat(121))).toBe(false)
+    expect(formatEmailAddress('Doe,\r\n"John"', 'john@example.com')).toBe('"Doe, \\"John\\"" <john@example.com>')
+    expect(parseEmailAddressList('"Doe, John" <john@example.com>, 张三 <z@example.com>')).toEqual([
+      { name: 'Doe, John', address: 'john@example.com' },
+      { name: '张三', address: 'z@example.com' },
+    ])
+  })
+
+  it('accepts only one valid sender in the Resend From setting', () => {
+    expect(isValidResendFrom('Inkstone <mail@example.com>')).toBe(true)
+    expect(isValidResendFrom('"Doe, John" <john@example.com>')).toBe(true)
+    expect(isValidResendFrom('张三 <z@example.com>')).toBe(true)
+    expect(isValidResendFrom('mail@example.com')).toBe(true)
+    expect(isValidResendFrom('a@example.com, b@example.com')).toBe(false)
+    expect(isValidResendFrom('Inkstone\r\nBcc: evil@example.com <mail@example.com>')).toBe(false)
+    expect(isValidResendFrom('Bad <name> <mail@example.com>')).toBe(false)
+    expect(isValidResendFrom('Inkstone <not-an-address>')).toBe(false)
   })
 })
 

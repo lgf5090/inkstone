@@ -1,17 +1,6 @@
 import type { EmailSendInput, EmailSendResult } from '@shared/email/model'
-import {
-  buildOutgoingHeaders,
-  buildThreadingHeaders,
-  formatMessageId,
-  loadOutgoingAttachments,
-  normalizeRecipients,
-  outgoingMessageId,
-  replyToHeader,
-  sendViaProvider,
-  sendFailureDisposition,
-  validateBody,
-  type SendBindingParams,
-} from './outbound'
+import { buildOutgoingHeaders, buildThreadingHeaders, formatMessageId, loadOutgoingAttachments, normalizeRecipients, outgoingMessageId, replyToHeader, sendViaProvider, sendFailureDisposition, validateBody, type SendBindingParams } from './outbound'
+import { formatEmailAddress } from '@shared/email/format'
 import { ApiError } from '../lib/errors'
 import { sha256Hex } from '../lib/encoding'
 import type { Env } from '../env'
@@ -42,7 +31,7 @@ export function headerList(
     ...replyToHeader(readAccountSettings(account.settings)),
   }
   return JSON.stringify([
-    { key: 'from', value: `${account.display_name} <${account.address}>` },
+    { key: 'from', value: formatEmailAddress(account.display_name, account.address) },
     { key: 'to', value: to.join(', ') },
     ...(cc.length ? [{ key: 'cc', value: cc.join(', ') }] : []),
     ...(bcc.length ? [{ key: 'bcc', value: bcc.join(', ') }] : []),
