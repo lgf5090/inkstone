@@ -40,4 +40,12 @@ describe('shortlinkActive on publication summaries', () => {
     expect(cleared?.shortSlug).toBeNull()
     expect(cleared?.shortlinkActive).toBe(false)
   })
+
+  it('omits publications of snippets in the trash from the management list', async () => {
+    const created = await store.createSnippet({ title: 'Trash me', language: 'shell' })
+    const publication = await store.createPublication(created.id, { fileId: created.files[0]!.id, path: 'ops/trash.sh', visibility: 'public' })
+    expect((await store.listPublications()).map((entry) => entry.id)).toContain(publication.id)
+    await store.deleteSnippet(created.id)
+    expect((await store.listPublications()).map((entry) => entry.id)).not.toContain(publication.id)
+  })
 })

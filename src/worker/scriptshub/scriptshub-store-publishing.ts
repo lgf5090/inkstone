@@ -139,7 +139,7 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
             WHERE user_id = ? AND kind = 'download'
             GROUP BY publication_id
          ) e ON e.publication_id = p.id
-        WHERE p.user_id = ?
+        WHERE p.user_id = ? AND s.deleted_at IS NULL
         ORDER BY p.created_at DESC`,
     ).bind(this.user, this.user).all<Parameters<typeof publicationRow>[0] & {
       snippet_title: string

@@ -95,8 +95,21 @@ function streamLanguage(id: ScriptLanguageId, CodeMirrorLanguage: typeof import(
   return []
 }
 
-async function languageExtension(id: ScriptLanguageId, name: string) {
-  const [state, view, commands, language, javascript, sql, markdown] = await Promise.all([
+type CoreModules = {
+  state: typeof import('@codemirror/state')
+  view: typeof import('@codemirror/view')
+  commands: typeof import('@codemirror/commands')
+  language: typeof import('@codemirror/language')
+  javascript: typeof import('@codemirror/lang-javascript')
+  sql: typeof import('@codemirror/lang-sql')
+  markdown: typeof import('@codemirror/lang-markdown')
+}
+
+let coreModules: Promise<CoreModules> | null = null
+const extensionCache = new Map<string, import('@codemirror/state').Extension>()
+
+function loadCoreModules(): Promise<CoreModules> {
+  coreModules ??= Promise.all([
     import('@codemirror/state'),
     import('@codemirror/view'),
     import('@codemirror/commands'),
@@ -104,20 +117,32 @@ async function languageExtension(id: ScriptLanguageId, name: string) {
     import('@codemirror/lang-javascript'),
     import('@codemirror/lang-sql'),
     import('@codemirror/lang-markdown'),
-  ])
-  let extension: unknown = streamLanguage(id, language)
-  if (id === 'javascript' && name.toLowerCase().endsWith('.ts')) extension = javascript.javascript({ typescript: true })
-  else if (id === 'javascript') extension = javascript.javascript()
-  else if (id === 'typescript') extension = javascript.javascript({ typescript: true })
-  else if (id === 'sql') extension = sql.sql()
-  else if (id === 'markdown') extension = markdown.markdown()
-  return {
-    state: state,
-    view: view,
-    commands: commands,
-    language: language,
-    extension: extension as import('@codemirror/state').Extension,
+  ]).then(([state, view, commands, language, javascript, sql, markdown]) => ({
+    state, view, commands, language, javascript, sql, markdown,
+  })).catch((error: unknown) => {
+    // A failed chunk must not poison the cache: the next retry gets a fresh import.
+    coreModules = null
+    throw error
+  })
+  return coreModules
+}
+
+async function languageExtension(id: ScriptLanguageId, name: string) {
+  const modules = await loadCoreModules()
+  const typescript = id === 'javascript' && name.toLowerCase().endsWith('.ts')
+  const key = `${id}:${typescript ? 'ts' : ''}`
+  let extension = extensionCache.get(key)
+  if (!extension) {
+    extension = (id === 'javascript' && typescript
+      ? modules.javascript.javascript({ typescript: true })
+      : id === 'javascript' ? modules.javascript.javascript()
+        : id === 'typescript' ? modules.javascript.javascript({ typescript: true })
+          : id === 'sql' ? modules.sql.sql()
+            : id === 'markdown' ? modules.markdown.markdown()
+              : streamLanguage(id, modules.language)) as import('@codemirror/state').Extension
+    extensionCache.set(key, extension)
   }
+  return { ...modules, extension }
 }
 
 export function ScriptCodeEditor({
