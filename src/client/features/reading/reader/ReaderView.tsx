@@ -43,7 +43,7 @@ import { CommentCard } from './CommentCard'
 import { LookupCard } from './LookupCard'
 import { useReadingTimer } from './useReadingTimer'
 import { useAutoReadingNote } from './use-auto-reading-note'
-import { shortcutAllowedWhilePanelOpen, shortcutFor } from './shortcuts'
+import { ownsKey, shortcutAllowedWhilePanelOpen, shortcutFor } from './shortcuts'
 import { ShortcutsPanel } from './ShortcutsPanel'
 import { SpeechPanel } from './SpeechPanel'
 import { useReadAloud } from './use-read-aloud'
@@ -325,13 +325,14 @@ export function ReaderView({ book }: { book: BookRecord }) {
    */
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      const inField = Boolean(target?.isContentEditable) || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? '')
+      // Another handler already acted on this keystroke — respecting that is how a widget inside the
+      // reader (a menu, a dialog's own shortcuts) keeps its keys.
+      if (event.defaultPrevented) return
       // A field owns its keystrokes. The exception is Escape while something is open over the page:
       // that is the reader saying "get me out of here", and without it the search box would be a trap.
       // With nothing open, Escape belongs to the field itself — the page-number box uses it to cancel.
       const overlayUp = Boolean(footnote || panel || lookup || comment || selection)
-      if (inField && !(event.key === 'Escape' && overlayUp)) return
+      if (ownsKey(event.target, event.key) && !(event.key === 'Escape' && overlayUp)) return
       if (event.metaKey || event.ctrlKey || event.altKey) return
       const entry = shortcutFor(event.key)
       if (!entry) return

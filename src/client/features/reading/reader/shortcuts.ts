@@ -65,3 +65,24 @@ export function shortcutAllowedWhilePanelOpen(entry: ShortcutEntry, openPanel: S
     || entry.action === 'close'
     || (entry.panel !== undefined && entry.panel === openPanel)
 }
+
+/** Keys that activate, scroll or move focus inside a focused control rather than turning the page. */
+const CONTROL_KEYS = new Set([' ', 'enter', 'home', 'end', 'pageup', 'pagedown', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'])
+const CONTROL_SELECTOR = 'button, a[href], summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [contenteditable="true"]'
+
+/**
+ * Whether the focused element — not the reader's page — is the one answering this keystroke.
+ *
+ * A text field owns every key. A button, link or other interactive control owns the keys that are how a
+ * keyboard user presses it or moves within it (Space, Enter, Home/End, PgUp/PgDn and arrows): a reader
+ * tabbed onto the back button and pressing Space means "go back", not "next page". Letters are left to
+ * the reader, so switching a panel with T still works while a button has focus.
+ */
+export function ownsKey(target: EventTarget | null, key: string): boolean {
+  const element = target as HTMLElement | null
+  if (!element || typeof element.closest !== 'function') return false
+  if (element.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(element.tagName)) return true
+  const pressed = key.toLowerCase()
+  if (!CONTROL_KEYS.has(pressed)) return false
+  return Boolean(element.closest(CONTROL_SELECTOR))
+}
