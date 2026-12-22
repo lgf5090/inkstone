@@ -8,7 +8,7 @@ import type { LibraryState } from './library'
 
 /** Build one domain slice of the reading library store. */
 export function createLibraryEntryActions(ctx: LibraryActionContext): Pick<LibraryState, 'renameBook' | 'updateBookMetadata' | 'setProgress' | 'markFinished' | 'addHighlight' | 'updateHighlight' | 'removeHighlight' | 'addMark' | 'removeMark' | 'recordSeconds' | 'linkNote' | 'linkVocabulary' | 'bookById' | 'highlightsOf'> {
-  const { set, get, nextTimestamp, withTombstone, withoutTombstone, schedulePersist } = ctx
+  const { set, get, nextTimestamp, withTombstone, withoutTombstone, schedulePersist, scheduleStatsPersist } = ctx
   return {
     renameBook(id, title) {
       set((state) => ({
@@ -125,7 +125,9 @@ export function createLibraryEntryActions(ctx: LibraryActionContext): Pick<Libra
           deleted: withoutTombstone(state.deleted, 'stats', bookId),
         }
       })
-      schedulePersist(get)
+      // Reading time ticks every 15 seconds; each tick still lands on disk at once, but the cloud copy
+      // only follows on its own slow timer — a full-shelf PUT per tick was 240 PUTs an hour.
+      scheduleStatsPersist(get)
     },
     linkNote(bookId, noteId) {
       set((state) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyDeletions, mergeRemoteLibrary, tombstonePayload, type LibraryData } from '../src/client/features/reading/sync-merge'
+import { emptyDeletions, libraryFingerprint, mergeRemoteLibrary, tombstonePayload, type LibraryData } from '../src/client/features/reading/sync-merge'
 import type { BookRecord, Highlight } from '../src/client/features/reading/types'
 
 function book(id: string, updatedAt: number): BookRecord {
@@ -78,6 +78,32 @@ describe('mergeRemoteLibrary', () => {
     const remote = data({ settings: { fontSize: 24 }, settingsUpdatedAt: 20 })
     expect(mergeRemoteLibrary(local, remote).settings).toEqual({ fontSize: 24 })
     expect(mergeRemoteLibrary(remote, local).settings).toEqual({ fontSize: 24 })
+  })
+
+  it('fingerprints the shelf by content so an unchanged push is skipped and a single edit is not', () => {
+    const base = {
+      books: [{ id: 'b1', title: 'Book', author: '', updatedAt: 10 } as never],
+      progress: { b1: { bookId: 'b1', position: null, fraction: 0.2, updatedAt: 10, finishedAt: null } },
+      highlights: { b1: [{ id: 'h1', bookId: 'b1', color: 'yellow', comment: '', updatedAt: 10 } as never] },
+      marks: {},
+      stats: { b1: { bookId: 'b1', seconds: 30, days: {}, updatedAt: 10 } },
+      notes: { byBook: { b1: 'n1' }, updatedAt: { b1: 10 }, vocabulary: null, vocabularyUpdatedAt: null },
+      groups: [],
+      deleted: emptyDeletions(),
+      settings: {},
+      settingsUpdatedAt: 0,
+    }
+    expect(libraryFingerprint(base)).toBe(libraryFingerprint(structuredClone(base)))
+    // A map rebuilt in another key order is still the same shelf.
+    expect(libraryFingerprint({ ...base, notes: { ...base.notes, byBook: { b1: 'n1' }, updatedAt: { b1: 10 } } }))
+      .toBe(libraryFingerprint(base))
+
+    const edited = structuredClone(base)
+    edited.highlights.b1[0]!.comment = 'changed'
+    expect(libraryFingerprint(edited)).not.toBe(libraryFingerprint(base))
+    const timed = structuredClone(base)
+    timed.stats.b1.seconds = 45
+    expect(libraryFingerprint(timed)).not.toBe(libraryFingerprint(base))
   })
 
   it('sends each tombstone with its own timestamp, keeping the legacy summary for older servers', () => {

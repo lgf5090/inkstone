@@ -114,6 +114,34 @@ export function tombstonePayload(deletions: LibraryDeletions): {
 export type TombstonePayload = ReturnType<typeof tombstonePayload>
 
 /**
+ * A cheap summary of everything a push would send, used to skip a push that would change nothing.
+ *
+ * Every field a push carries contributes its id, version and user-visible payload; list order does not
+ * matter (parts are sorted), so a map rebuilt in a different order is not mistaken for a change.
+ */
+export function libraryFingerprint(data: LibraryData): string {
+  const parts: string[] = []
+  for (const book of data.books) parts.push(`b:${book.id}:${book.updatedAt}:${book.title}:${book.author}`)
+  for (const [id, one] of Object.entries(data.progress)) parts.push(`p:${id}:${one.updatedAt}:${one.fraction}:${one.finishedAt ?? ''}`)
+  for (const [bookId, rows] of Object.entries(data.highlights)) {
+    for (const one of rows) parts.push(`h:${bookId}:${one.id}:${one.updatedAt}:${one.color}:${one.comment}`)
+  }
+  for (const [bookId, rows] of Object.entries(data.marks)) {
+    for (const one of rows) parts.push(`m:${bookId}:${one.id}:${one.updatedAt}:${one.label}`)
+  }
+  for (const [id, one] of Object.entries(data.stats)) parts.push(`s:${id}:${one.updatedAt}:${one.seconds}`)
+  for (const [id, noteId] of Object.entries(data.notes.byBook)) parts.push(`n:${id}:${noteId}:${data.notes.updatedAt[id] ?? 0}`)
+  if (data.notes.vocabulary) parts.push(`v:${data.notes.vocabulary}:${data.notes.vocabularyUpdatedAt ?? 0}`)
+  for (const group of data.groups) parts.push(`g:${group.id}:${group.updatedAt}:${group.name}:${group.bookIds.join(',')}`)
+  for (const entity of LIBRARY_DELETION_ENTITIES) {
+    for (const one of data.deleted[entity]) parts.push(`d:${entity}:${one.id}:${one.updatedAt}`)
+  }
+  if (data.deleted.vocabulary) parts.push(`dv:${data.deleted.vocabulary.updatedAt}`)
+  if (data.settingsUpdatedAt) parts.push(`set:${data.settingsUpdatedAt}:${JSON.stringify(data.settings ?? {})}`)
+  return parts.sort().join('|')
+}
+
+/**
  * Merge a server shelf into the device's shelf.
  *
  * The server is a merge of snapshots, not a authoritative replacement: omitted rows stay on the device,

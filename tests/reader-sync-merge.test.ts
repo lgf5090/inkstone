@@ -211,6 +211,12 @@ describe('reader snapshot merging', () => {
     expect((await store.shelf()).books.map((row) => row.id)).toEqual(['book-1'])
   })
 
+  it('refuses a push that would need more statements than one D1 batch allows', async () => {
+    const many = Array.from({ length: 500 }, (_, index) => highlight({ id: `h-${index}`, bookId: 'book-1', updatedAt: 200 }))
+    await expect(store.merge(snapshot({ highlights: many }))).rejects.toThrow(/more writes than one sync allows/)
+    expect((await store.shelf()).highlights).toEqual([])
+  })
+
   it('preserves server blob facts for the same format and clears them when the format changes', async () => {
     await store.merge(snapshot({ books: [book({ wantsCover: true })] }))
     sqlite.prepare("UPDATE reader_books SET r2_key = ?, has_blob = 1, cover_key = ?, cover_size = 99 WHERE id = 'book-1'")

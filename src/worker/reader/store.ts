@@ -14,6 +14,7 @@
  * batch, which is how they run today: a batch would serialize reads that have nothing to do with each
  * other.
  */
+import { ApiError } from '../lib/errors'
 
 /**
  * The shelf rows, one per table, listing exactly the columns `shelf()` reads.
@@ -295,11 +296,49 @@ function emptyDeleted(): ShelfDeletedInput {
   }
 }
 
+/** Statements one push may generate; D1 caps statements per invocation, so an oversized merge is refused. */
+const MAX_MERGE_STATEMENTS = 900
+/** Bound parameters one lookup query may carry (D1 allows 100; leave room for the user id). */
+const LOOKUP_CHUNK = 80
+
+function* chunks<T>(items: readonly T[], size: number): Generator<T[]> {
+  for (let at = 0; at < items.length; at += size) yield items.slice(at, at + size)
+}
+
 export class ReaderLibraryStore {
   constructor(
     private readonly db: D1Database,
     readonly userId: string,
   ) {}
+
+  /**
+   * Which book each of the given child rows belongs to, looking only at rows this merge will touch.
+   *
+   * The old query loaded every highlight and mark of the account on every push, which grew with the
+   * shelf instead of with the change being pushed.
+   */
+  private async bookRefsFor(
+    table: 'reader_highlights' | 'reader_marks',
+    ids: readonly string[],
+    bookIds: readonly string[],
+  ): Promise<{ id: string; book_id: string }[]> {
+    const out: { id: string; book_id: string }[] = []
+    const byId = [...new Set(ids)]
+    for (const batch of chunks(byId, LOOKUP_CHUNK)) {
+      const marks = batch.map((_, index) => `?${index + 2}`).join(', ')
+      const found = await this.db.prepare(`SELECT id, book_id FROM ${table} WHERE user_id = ?1 AND id IN (${marks})`)
+        .bind(this.userId, ...batch).all<{ id: string; book_id: string }>()
+      out.push(...found.results)
+    }
+    const byBook = [...new Set(bookIds)]
+    for (const batch of chunks(byBook, LOOKUP_CHUNK)) {
+      const marks = batch.map((_, index) => `?${index + 2}`).join(', ')
+      const found = await this.db.prepare(`SELECT id, book_id FROM ${table} WHERE user_id = ?1 AND book_id IN (${marks})`)
+        .bind(this.userId, ...batch).all<{ id: string; book_id: string }>()
+      out.push(...found.results)
+    }
+    return out
+  }
 
   /** The whole shelf's reading state, rows only; the route decides the shape the device gets back. */
   async shelf(): Promise<ReaderShelfRows> {
@@ -366,6 +405,7 @@ export class ReaderLibraryStore {
    * and cover because their keys and contents belong to the previous format.
    */
   async merge(input: ShelfMergeInput): Promise<ShelfMergeResult> {
+    const deletedBookIds = input.deleted.books.items.map((one) => one.id)
     const [existing, versionRows, highlightRows, markRows, knowledgeIndex] = await Promise.all([
       this.db.prepare(
         'SELECT id, format, r2_key, has_blob, cover_key, cover_size, size FROM reader_books WHERE user_id = ?1',
@@ -373,10 +413,8 @@ export class ReaderLibraryStore {
       this.db.prepare(
         'SELECT entity, entity_id, book_id, updated_at, deleted FROM reader_sync_versions WHERE user_id = ?1',
       ).bind(this.userId).all<ReaderSyncVersionRow>(),
-      this.db.prepare('SELECT id, book_id FROM reader_highlights WHERE user_id = ?1').bind(this.userId)
-        .all<{ id: string; book_id: string }>(),
-      this.db.prepare('SELECT id, book_id FROM reader_marks WHERE user_id = ?1').bind(this.userId)
-        .all<{ id: string; book_id: string }>(),
+      this.bookRefsFor('reader_highlights', input.deleted.highlights.items.map((one) => one.id), deletedBookIds),
+      this.bookRefsFor('reader_marks', input.deleted.marks.items.map((one) => one.id), deletedBookIds),
       this.db.prepare(
         `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'chat_reader_embeddings'`,
       ).first(),
@@ -384,8 +422,8 @@ export class ReaderLibraryStore {
 
     const books = new Map(existing.results.map((row) => [row.id, row]))
     const versions = new Map(versionRows.results.map((row) => [versionKey(row.entity, row.entity_id), row]))
-    const highlightBooks = new Map(highlightRows.results.map((row) => [row.id, row.book_id]))
-    const markBooks = new Map(markRows.results.map((row) => [row.id, row.book_id]))
+    const highlightBooks = new Map(highlightRows.map((row) => [row.id, row.book_id]))
+    const markBooks = new Map(markRows.map((row) => [row.id, row.book_id]))
     const statements: D1PreparedStatement[] = []
     const queueDeletion = (objectKey: string, bytes: number): void => {
       statements.push(this.db.prepare(
@@ -612,7 +650,7 @@ export class ReaderLibraryStore {
         const updatedAt = Math.max(deletedAt, current?.updated_at ?? 0)
         if (!current || current.deleted !== 1 || updatedAt > current.updated_at) writeVersion(entity, bookId, bookId, updatedAt, true, true)
       }
-      for (const [entity, rows] of [['highlights', highlightRows.results], ['marks', markRows.results]] as const) {
+      for (const [entity, rows] of [['highlights', highlightRows], ['marks', markRows]] as const) {
         for (const row of rows) {
           if (row.book_id !== bookId) continue
           const current = versions.get(versionKey(entity, row.id))
@@ -637,6 +675,9 @@ export class ReaderLibraryStore {
       }
     }
 
+    if (statements.length > MAX_MERGE_STATEMENTS) {
+      throw ApiError.tooLarge('This shelf change needs more writes than one sync allows; split it and send again')
+    }
     if (statements.length) await this.db.batch(statements)
     return { missingBlobs, missingCovers }
   }

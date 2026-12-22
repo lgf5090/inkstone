@@ -16,7 +16,7 @@ import { LIMITS, READER_COVER_TYPES } from '@shared/constants'
 import { deleteBookOnServer, downloadBookBytes, IDLE_SYNC, pullLibrary, pushLibrary, uploadBookBytes, uploadCoverBytes, type SyncState } from './cloud'
 import { pruneGroups, type GroupResult } from '../book-groups'
 import type { ReaderUsage } from '@shared/types'
-import { clearTombstone, mergeRemoteLibrary, tombstonePayload, type LibraryDeletionEntity, type LibraryDeletions, type LibraryTombstone } from '../sync-merge'
+import { clearTombstone, libraryFingerprint, mergeRemoteLibrary, tombstonePayload, type LibraryData, type LibraryDeletionEntity, type LibraryDeletions, type LibraryTombstone } from '../sync-merge'
 import type { BookRecord, Highlight, ImportFailure, LocationMark, ReadingProgress } from '../types'
 import { EMPTY, isLocalOnly, keyFor, libraryStore as store, loadLibrary, numberOr, persistLibrary, type PersistedLibrary } from './library-persistence'
 import type { LibraryActionContext } from './library-actions-context'
@@ -67,6 +67,38 @@ function cloudBooks(books: BookRecord[]): BookRecord[] {
   return books.filter((book) => !isLocalOnly(book))
 }
 
+/** The shelf as the server wants it: everything the cloud copy holds and nothing that stays local. */
+function pushPayloadOf(state: LibraryState) {
+  return {
+    books: cloudBooks(state.books),
+    progress: state.progress,
+    highlights: state.highlights,
+    marks: state.marks,
+    stats: state.stats,
+    notes: state.notes,
+    groups: state.groups,
+    settings: state.settings,
+    settingsUpdatedAt: state.settingsUpdatedAt,
+    deleted: tombstonePayload(state.deleted),
+  }
+}
+
+function fingerprintOf(state: LibraryState): string {
+  const data: LibraryData = {
+    books: cloudBooks(state.books),
+    progress: state.progress,
+    highlights: state.highlights,
+    marks: state.marks,
+    stats: state.stats,
+    notes: state.notes,
+    groups: state.groups,
+    settings: state.settings,
+    settingsUpdatedAt: state.settingsUpdatedAt,
+    deleted: state.deleted,
+  }
+  return libraryFingerprint(data)
+}
+
 export interface LibraryState extends PersistedLibrary {
   status: 'idle' | 'loading' | 'ready'
   /** Blob URLs for covers, minted when the shelf loads and revoked when a book is deleted. */
@@ -101,7 +133,7 @@ export interface LibraryState extends PersistedLibrary {
   /** The account's storage figure, as the server last counted it. */
   usage: ReaderUsage | null
   /** Send the reading state up. Called on a debounce after a write, and by the shelf's sync button. */
-  syncPush: () => Promise<void>
+  syncPush: (force?: boolean) => Promise<void>
   /** Take the server's shelf. Only ever adopted when this device has nothing of its own. */
   syncPull: () => Promise<number>
   saveReaderSettings: (settings: Record<string, unknown>) => void
@@ -117,6 +149,14 @@ let accountEpoch = 0
 let pushInFlight: { epoch: number; promise: Promise<void> } | null = null
 let pullInFlight: { epoch: number; promise: Promise<number> } | null = null
 let initialPull: { epoch: number; promise: Promise<void> } | null = null
+/** Fingerprint of the last shelf that reached the server; a matching shelf is not sent again. */
+let lastPushedFingerprint: string | null = null
+/** Epoch of an account that was written to while its push was on the wire. */
+let pushDirtyEpoch: number | null = null
+let lastPullAt = 0
+/** Reading time is synced on its own slower cadence than a highlight or a note. */
+const STATS_CLOUD_PUSH_MS = 60_000
+const PULL_MIN_INTERVAL_MS = 30_000
 
 /**
  * The write is debounced because a comment edit is one keystroke at a time, but the debounce is also a
@@ -124,6 +164,15 @@ let initialPull: { epoch: number; promise: Promise<void> } | null = null
  * document goes away rather than being left to the timer.
  */
 function schedulePersist(getState: () => LibraryState): void {
+  armPersist(getState, true)
+}
+
+function scheduleStatsPersist(getState: () => LibraryState): void {
+  armPersist(getState, false)
+  scheduleStatsCloudPush(getState)
+}
+
+function armPersist(getState: () => LibraryState, push: boolean): void {
   if (pendingUser === undefined) return
   writeNow = () => {
     const user = pendingUser
@@ -146,11 +195,21 @@ function schedulePersist(getState: () => LibraryState): void {
   window.clearTimeout(writeTimer)
   writeTimer = window.setTimeout(() => {
     writeNow?.()
-    scheduleCloudPush(getState)
+    if (push) scheduleCloudPush(getState)
   }, 400)
 }
 
 let pushTimer = 0
+let statsPushTimer = 0
+
+function scheduleStatsCloudPush(getState: () => LibraryState): void {
+  if (!pendingUser || statsPushTimer) return
+  statsPushTimer = window.setTimeout(() => {
+    statsPushTimer = 0
+    const state = getState()
+    if (state.userId) void state.syncPush()
+  }, STATS_CLOUD_PUSH_MS)
+}
 
 /**
  * The server copy trails the local one by a few seconds.
@@ -178,6 +237,8 @@ function scheduleCloudPush(getState: () => LibraryState): void {
 function flushPendingWrites(): void {
   window.clearTimeout(writeTimer)
   window.clearTimeout(pushTimer)
+  window.clearTimeout(statsPushTimer)
+  statsPushTimer = 0
   writeNow?.()
   const state = useLibrary.getState()
   if (state.userId) void state.syncPush()
@@ -191,6 +252,10 @@ if (typeof document !== 'undefined') {
     if (document.visibilityState !== 'visible') return
     const state = useLibrary.getState()
     if (!state.userId || state.status !== 'ready') return
+    // Coming back to the tab is frequent; pulling the whole shelf each time is not free, so a pull
+    // only follows when the last one is older than the interval.
+    if (Date.now() - lastPullAt < PULL_MIN_INTERVAL_MS) return
+    lastPullAt = Date.now()
     void state.syncPull().catch((err) => {
       // The store has already put the failure on the sync line; this only prevents an unhandled rejection.
       console.warn('[reading] background pull failed', err)
@@ -230,7 +295,7 @@ function identityOf(record: { filename: string; size: number }): string {
 }
 
 export const useLibrary = create<LibraryState>((set, get) => {
-  const context: LibraryActionContext = { set, get, schedulePersist, nextTimestamp, withTombstone, withoutTombstone }
+  const context: LibraryActionContext = { set, get, schedulePersist, scheduleStatsPersist, nextTimestamp, withTombstone, withoutTombstone }
 
   return {
     ...EMPTY,
@@ -248,6 +313,11 @@ export const useLibrary = create<LibraryState>((set, get) => {
       const epoch = ++accountEpoch
       pendingUser = userId
       initialPull = null
+      lastPushedFingerprint = null
+      pushDirtyEpoch = null
+      lastPullAt = 0
+      window.clearTimeout(statsPushTimer)
+      statsPushTimer = 0
       revokeCovers(current.covers)
       set({ status: 'loading', userId, covers: {}, sync: { ...IDLE_SYNC } })
       const data = await loadLibrary(userId)
@@ -347,6 +417,7 @@ export const useLibrary = create<LibraryState>((set, get) => {
                 deleted: tombstonePayload(now.deleted),
               })
               if (!isCurrentAccount(epoch, userId)) return { added, failed }
+              lastPushedFingerprint = fingerprintOf(get())
               await uploadBookBytes(record, new Blob([imported.bytes as unknown as BlobPart]), (sent, total) => {
                 if (isCurrentAccount(epoch, userId)) set((state) => ({ sync: { ...state.sync, sent, total } }))
               })
@@ -433,7 +504,7 @@ export const useLibrary = create<LibraryState>((set, get) => {
       })
       schedulePersist(get)
     },
-    syncPush() {
+    syncPush(force = false) {
       const epoch = accountEpoch
       const userId = get().userId
       if (!userId) return Promise.resolve()
@@ -442,25 +513,23 @@ export const useLibrary = create<LibraryState>((set, get) => {
         if (waitForInitialPull?.epoch === epoch) await waitForInitialPull.promise
         if (!isCurrentAccount(epoch, userId)) return
         const existing = pushInFlight
-        if (existing?.epoch === epoch) return existing.promise
+        if (existing?.epoch === epoch) {
+          // Something was written while this push is on the wire: the push re-runs once it lands so the
+          // new state is not left waiting for the next debounce.
+          pushDirtyEpoch = epoch
+          return existing.promise
+        }
+        const fingerprint = fingerprintOf(get())
+        if (!force && fingerprint === lastPushedFingerprint) return
 
+        let pushed = false
         const task = (async () => {
           set({ sync: { ...get().sync, phase: 'pushing', message: null } })
           try {
-            const state = get()
-            const answer = await pushLibrary({
-              books: cloudBooks(state.books),
-              progress: state.progress,
-              highlights: state.highlights,
-              marks: state.marks,
-              stats: state.stats,
-              notes: state.notes,
-              groups: state.groups,
-              settings: state.settings,
-              settingsUpdatedAt: state.settingsUpdatedAt,
-              deleted: tombstonePayload(state.deleted),
-            })
+            const answer = await pushLibrary(pushPayloadOf(get()))
             if (!isCurrentAccount(epoch, userId)) return
+            lastPushedFingerprint = fingerprint
+            pushed = true
             // The server says which files it never received: a shelf that predates the sync, or a book whose
             // upload failed while the reader was offline, catches up here rather than staying local forever.
             await uploadMissingFiles(get, answer.missingBlobs, answer.missingCovers, epoch, userId)
@@ -476,6 +545,10 @@ export const useLibrary = create<LibraryState>((set, get) => {
         pushInFlight = entry
         const clear = () => {
           if (pushInFlight === entry) pushInFlight = null
+          if (pushDirtyEpoch === epoch) {
+            pushDirtyEpoch = null
+            if (pushed && isCurrentAccount(epoch, userId)) void get().syncPush()
+          }
         }
         void task.then(clear, clear)
         return task
