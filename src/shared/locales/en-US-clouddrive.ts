@@ -368,6 +368,7 @@ export const EN_US_CLOUDDRIVE = {
   'clouddrive.toolbar.new_folder': 'New folder',
   'clouddrive.toolbar.new_file': 'New file',
   'clouddrive.toolbar.menu': 'Menu',
+  'clouddrive.toolbar.sidebar_toggle': 'Toggle sidebar',
   'clouddrive.toolbar.search': 'Search files',
   'clouddrive.toolbar.view': 'View',
   'clouddrive.toolbar.view_icon': 'Icon view',

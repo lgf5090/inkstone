@@ -368,6 +368,7 @@ export const ZH_CN_CLOUDDRIVE = {
   'clouddrive.toolbar.new_folder': '新建文件夹',
   'clouddrive.toolbar.new_file': '新建文件',
   'clouddrive.toolbar.menu': '菜单',
+  'clouddrive.toolbar.sidebar_toggle': '显示或隐藏侧栏',
   'clouddrive.toolbar.search': '搜索文件',
   'clouddrive.toolbar.view': '视图',
   'clouddrive.toolbar.view_icon': '图标视图',

@@ -569,10 +569,6 @@ export async function chunkedBatch(
 }
 
 /**
- * The owner's member switches, enforced at the doors a member can knock on. Reading them from the
- * owner's row is what makes the setting on the page a policy instead of a personal preference.
- */
-/**
  * Best-effort cleanup for the object a failed write has already orphaned. The caller is reporting a
  * bigger failure, and a bucket that will not delete is not worth replacing that message with.
  */
@@ -591,6 +587,10 @@ export async function requireBucket(c: Context<AppBindings>): Promise<R2Bucket> 
   return bucket
 }
 
+/**
+ * The owner's member switches, enforced at the doors a member can knock on. Reading them from the
+ * owner's row is what makes the setting on the page a policy instead of a personal preference.
+ */
 export async function assertMemberAllowed(
   db: D1Database,
   userId: string,

@@ -142,7 +142,7 @@ export async function  isMetaOpen(
   return open
 }
 
-export async function  filterMetaVisible<T extends { name: string; path: string }>(
+export async function filterMetaVisible<T extends { name: string; path: string }>(
   c: Context<AppBindings>,
   userId: string,
   mountId: string,

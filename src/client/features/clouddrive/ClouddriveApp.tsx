@@ -248,6 +248,7 @@ export function ClouddriveApp() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-3">
           <IconButton className="md:hidden" label={t('clouddrive.toolbar.menu')} onClick={() => setMobileNav(true)}><PanelLeft size={15} /></IconButton>
+          <IconButton className="max-md:hidden" label={t('clouddrive.toolbar.sidebar_toggle')} active={prefs.sidebarVisible} onClick={() => setPrefs({ sidebarVisible: !prefs.sidebarVisible })}><PanelLeft size={15} /></IconButton>
           <IconButton label={t('clouddrive.toolbar.refresh')} onClick={() => void refreshEverything()}>
             <RefreshCw size={15} className={refreshing ? 'animate-spin' : undefined} />
           </IconButton>
@@ -268,7 +269,7 @@ export function ClouddriveApp() {
                   mountId={address.mountId}
                   mountName={mounts.find((mount) => mount.id === address.mountId)?.name}
                   path={address.path}
-                  readOnly={!activeMount || (activeMount.storageId !== 'primary' && activeMount.readOnly)}
+                  readOnly={!activeMount || activeMount.readOnly}
                   external={!!activeMount && activeMount.storageId !== 'primary'}
                   folderSummary={activeMount?.folderSummary ?? false}
                   onNavigate={(nextPath) => navigate(cloudDrivePath('files', address.mountId, nextPath))}
