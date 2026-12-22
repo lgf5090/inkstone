@@ -23,7 +23,7 @@ describe('navigation grid windowing', () => {
   it('uses one column in list layout even when four columns are configured', async () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
-    const links: NavLink[] = Array.from({ length: 100 }, (_, index) => ({
+    const links: NavLink[] = Array.from({ length: 160 }, (_, index) => ({
       id: String(index).padStart(26, '0'), title: `Link ${index}`, url: `https://example.com/${index}`,
       icon: null, description: null, categoryId: 'a'.repeat(26), tags: [], pinned: false, pinnedOrder: 0,
       sortOrder: index, createdAt: index + 1, updatedAt: index + 1,

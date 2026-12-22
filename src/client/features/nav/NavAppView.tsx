@@ -1,5 +1,5 @@
 
-import { Bot, ChevronRight, Cloud, ChevronsDown, ChevronsUp, Copy, FolderCog, GripVertical, History, LayoutGrid, List, Lock, PanelLeft, Pin, Plus, Rows3, Search, Settings, Trash2, TrendingUp, Unplug, Upload } from 'lucide-react'
+import { Bot, ChevronRight, Cloud, ChevronsDown, ChevronsUp, Copy, FolderCog, GripVertical, History, LayoutGrid, List, Lock, MoreHorizontal, PanelLeft, Pin, Plus, Rows3, Search, Settings, Trash2, TrendingUp, Unplug, Upload } from 'lucide-react'
 import { type Query } from '../../lib/query-match'
 import { t } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
@@ -51,7 +51,6 @@ export interface NavAppViewProps {
   searchRef: RefObject<HTMLInputElement | null>;
   query: string;
   setQuery: (query: string) => void;
-  Boolean: BooleanConstructor;
   handleSearchKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => void;
   compiledQuery: Query;
   suggestionsOpen: boolean;
@@ -83,7 +82,6 @@ export interface NavAppViewProps {
   bulkMove: () => Promise<void>;
   bulkDelete: () => Promise<void>;
   setSelectedLinks: Dispatch<SetStateAction<Set<string>>>;
-  Set: SetConstructor;
   sidebarWidth: number;
   openCategoryMenu: (event: React.MouseEvent, category: NavCategory | null) => void;
   expandableRoots: NavCategory[];
@@ -189,7 +187,6 @@ export function NavAppView({
   searchRef,
   query,
   setQuery,
-  Boolean,
   handleSearchKeyDown,
   compiledQuery,
   suggestionsOpen,
@@ -221,7 +218,6 @@ export function NavAppView({
   bulkMove,
   bulkDelete,
   setSelectedLinks,
-  Set,
   sidebarWidth,
   openCategoryMenu,
   expandableRoots,
@@ -307,6 +303,14 @@ export function NavAppView({
   setCategoryMenu,
   categoryMenuItemsFor,
 }: NavAppViewProps) {
+  const offlineDiscarded = useNavStore((state) => state.offlineDiscarded)
+  const offlineDiscardError = useNavStore((state) => state.offlineDiscardError)
+  const clearOfflineQueue = useNavStore((state) => state.clearOfflineQueue)
+  const dismissOfflineDiscarded = useNavStore((state) => state.dismissOfflineDiscarded)
+  const pinnedIds = new Set(pinned.map((link) => link.id))
+  const recentVisible = recent.filter((link) => !pinnedIds.has(link.id))
+  const recentIds = new Set(recentVisible.map((link) => link.id))
+  const frequentVisible = frequent.filter(({ link }) => !pinnedIds.has(link.id) && !recentIds.has(link.id))
   return (<div className="flex h-full min-h-0 flex-col bg-[var(--bg-base)]" data-nav-app="">
       <header className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-base)] px-2 py-2 sm:px-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -392,22 +396,28 @@ export function NavAppView({
           </form>
           <SyncBadge status={sync} />
           <div className="ml-auto flex items-center gap-1">
-            <Button size="sm" variant="secondary" className="hidden sm:inline-flex" icon={<FolderCog size={14} />} onClick={() => openCategoryManager()} title={t('nav.category_manager')}><span className="hidden sm:inline">{t('nav.category_manager')}</span></Button>
-            <Button size="sm" variant="secondary" className="hidden sm:inline-flex" icon={<Cloud size={14} />} onClick={() => setBackupOpen(true)} title={t('nav.backup.title')}><span className="hidden sm:inline">{t('nav.backup.title')}</span></Button>
-            <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={detailed ? <Rows3 size={14} /> : <LayoutGrid size={14} />} onClick={toggleCardStyle} title={!detailed && settings.display.density === 'compact' ? t('nav.card_switch_detailed_hint') : t('nav.card_style')}><span className="hidden sm:inline">{detailed ? t('nav.card_switch_simple') : t('nav.card_switch_detailed')}</span></Button>
-            <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={<Unplug size={14} />} onClick={() => setCheckerOpen(true)} title={t('nav.checker')}><span className="hidden sm:inline">{t('nav.checker')}</span></Button>
-            <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={<Copy size={14} />} onClick={() => setDuplicatesOpen(true)} title={t('nav.duplicates.title')}><span className="hidden sm:inline">{t('nav.duplicates.title')}</span></Button>
-            <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={<Trash2 size={14} />} onClick={() => setTrashOpen(true)} title={t('nav.trash.title')}><span className="hidden sm:inline">{t('nav.trash.title')}</span></Button>
+            <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={detailed ? <Rows3 size={14} /> : <LayoutGrid size={14} />} onClick={toggleCardStyle} title={!detailed && settings.display.density === 'compact' ? t('nav.card_switch_detailed_hint') : t('nav.card_style')} aria-label={detailed ? t('nav.card_switch_simple') : t('nav.card_switch_detailed')}>{detailed ? t('nav.card_switch_simple') : t('nav.card_switch_detailed')}</Button>
             <Button size="sm" variant="primary" className="min-h-11 md:min-h-0" icon={<Plus size={14} />} trailing={<span className="hidden md:inline-flex"><Kbd keys={['n']} /></span>} onClick={() => openEditor()}>{t('nav.add')}</Button>
-            <IconButton label={t('nav.ai.open')} className="min-h-11 min-w-11 md:min-h-0 md:min-w-0" active={assistantDockOpen} onClick={() => setAssistantDock(!assistantDockOpen)}><Bot size={15} /></IconButton>
-            <IconButton ref={settingsAnchor} label={t('nav.settings')} className="min-h-11 min-w-11 md:min-h-0 md:min-w-0" onClick={() => setSettingsMenuOpen(true)}><Settings size={15} /></IconButton>
+            <Button ref={settingsAnchor} size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={<MoreHorizontal size={14} />} onClick={() => setSettingsMenuOpen(true)}>{t('nav.more')}</Button>
           </div>
         </div>
       </header>
       {(error === 'offline' || error === 'offline_queue') && (
-        <p role="status" className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--warning-soft)] px-3 py-1.5 text-center text-[length:var(--text-11-5)] text-[var(--warning)]">
-          {t(error === 'offline' ? 'nav.offline.active' : 'nav.offline.queued')}
-        </p>
+        <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--warning-soft)] px-3 py-1.5 text-center text-[length:var(--text-11-5)] text-[var(--warning)]">
+          <span>{t(error === 'offline' ? 'nav.offline.active' : 'nav.offline.queued')}</span>
+          {error === 'offline_queue' && (
+            <Button size="sm" variant="ghost" onClick={clearOfflineQueue}>{t('nav.offline.clear_queue')}</Button>
+          )}
+        </div>
+      )}
+      {offlineDiscarded > 0 && (
+        <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--danger-soft)] px-3 py-1.5 text-center text-[length:var(--text-11-5)] text-[var(--danger)]">
+          <span>
+            {t('nav.offline.discarded', { count: offlineDiscarded })}
+            {offlineDiscardError ? ` · ${offlineDiscardError}` : ''}
+          </span>
+          <Button size="sm" variant="ghost" onClick={dismissOfflineDiscarded}>{t('nav.close')}</Button>
+        </div>
       )}
       {loadMoreError && (
         <div role="alert" className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-11-5)] text-[var(--danger)]">
@@ -506,19 +516,19 @@ export function NavAppView({
             </div>
           )}
 
-          {showSmart && recent.length > 0 && (
+          {showSmart && recentVisible.length > 0 && (
             <section className="mb-5">
-              <SectionTitle icon={<History size={14} />} title={t('nav.recent')} count={recent.length} action={<span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('nav.recent_quota', { shown: recent.length, quota: settings.display.recentLinksCount })}</span>} />
+              <SectionTitle icon={<History size={14} />} title={t('nav.recent')} count={recentVisible.length} />
               <div className={cn('grid items-stretch [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
-                {recent.map((link) => <LinkCard key={link.id} link={link} detailed={detailed} openInNewTab={settings.display.openInNewTab} sorting={false} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={() => {}} onDropOn={() => {}} />)}
+                {recentVisible.map((link) => <LinkCard key={link.id} link={link} detailed={detailed} openInNewTab={settings.display.openInNewTab} sorting={false} hidePinnedBadge onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={() => {}} onDropOn={() => {}} />)}
               </div>
             </section>
           )}
-          {showSmart && frequent.length > 0 && (
+          {showSmart && frequentVisible.length > 0 && (
             <section className="mb-5">
-              <SectionTitle icon={<TrendingUp size={14} />} title={t('nav.frequent')} count={frequent.length} action={<span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('nav.frequent_quota', { shown: frequent.length, quota: settings.display.frequentLinksCount })}</span>} />
+              <SectionTitle icon={<TrendingUp size={14} />} title={t('nav.frequent')} count={frequentVisible.length} />
               <div className={cn('grid items-stretch [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
-                {frequent.map(({ link, count }) => <LinkCard key={link.id} link={link} detailed={detailed} openInNewTab={settings.display.openInNewTab} visitCount={count} sorting={false} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={() => {}} onDropOn={() => {}} />)}
+                {frequentVisible.map(({ link, count }) => <LinkCard key={link.id} link={link} detailed={detailed} openInNewTab={settings.display.openInNewTab} visitCount={count} sorting={false} hidePinnedBadge onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={() => {}} onDropOn={() => {}} />)}
               </div>
             </section>
           )}
@@ -636,12 +646,15 @@ export function NavAppView({
           { id: 'categories', label: t('nav.category_manager'), icon: <FolderCog size={13} />, onSelect: () => openCategoryManager() },
           { id: 'import', label: t('nav.import_export'), icon: <Upload size={13} />, onSelect: () => setImportOpen(true) },
           { id: 'checker', label: t('nav.checker'), icon: <Unplug size={13} />, onSelect: () => setCheckerOpen(true) },
+          { id: 'duplicates', label: t('nav.duplicates.title'), icon: <Copy size={13} />, onSelect: () => setDuplicatesOpen(true) },
+          { id: 'trash', label: t('nav.trash.title'), icon: <Trash2 size={13} />, onSelect: () => setTrashOpen(true) },
           { id: 'webdav', label: t('nav.backup.title'), icon: <Cloud size={13} />, onSelect: () => setBackupOpen(true) },
+          { id: 'ai', label: t('nav.ai.open'), icon: <Bot size={13} />, onSelect: () => setAssistantDock(!assistantDockOpen) },
           { id: 'settings', label: t('nav.settings'), icon: <Settings size={13} />, separatorBefore: true, onSelect: () => setSettingsOpen(true) },
         ]}
         align="end"
         width={210}
-        label={t('nav.settings')}
+        label={t('nav.more')}
         className="nav-surface"
       />
       <Menu

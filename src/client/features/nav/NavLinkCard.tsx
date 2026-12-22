@@ -16,6 +16,7 @@ interface CardProps {
   detailed: boolean
   openInNewTab?: boolean
   visitCount?: number
+  hidePinnedBadge?: boolean
   sorting: boolean
   selected?: boolean
   onSelect?: (link: NavLink) => void
@@ -27,6 +28,16 @@ interface CardProps {
   onDropOn: (target: NavLink) => void
   onDragStart?: (link: NavLink) => void
   onDragEnd?: () => void
+}
+
+const HEALTH_LABEL_KEYS: Record<string, 'nav.health.broken' | 'nav.health.warning' | 'nav.health.skipped'> = {
+  broken: 'nav.health.broken',
+  warning: 'nav.health.warning',
+  skipped: 'nav.health.skipped',
+}
+
+function healthLabelKey(level: string): 'nav.health.broken' | 'nav.health.warning' | 'nav.health.skipped' {
+  return HEALTH_LABEL_KEYS[level] ?? 'nav.health.warning'
 }
 
 function LinkIcon({ link, size = 40 }: { link: NavLink; size?: number }) {
@@ -45,7 +56,7 @@ function LinkIcon({ link, size = 40 }: { link: NavLink; size?: number }) {
   )
 }
 
-export function LinkCard({ link, detailed, openInNewTab = true, visitCount, sorting, selected, onSelect, onOpen, onEdit, onDelete, onMenu, onMove, onDropOn, onDragStart, onDragEnd }: CardProps) {
+export function LinkCard({ link, detailed, openInNewTab = true, visitCount, hidePinnedBadge = false, sorting, selected, onSelect, onOpen, onEdit, onDelete, onMenu, onMove, onDropOn, onDragStart, onDragEnd }: CardProps) {
   const titleId = `nav-title-${link.id}`
   const anchorProps = isHttpUrl(link.url)
     ? { href: link.url, target: openInNewTab ? '_blank' : undefined, rel: openInNewTab ? 'noopener noreferrer' : undefined }
@@ -69,7 +80,7 @@ export function LinkCard({ link, detailed, openInNewTab = true, visitCount, sort
         <LinkIcon link={link} size={detailed ? 40 : 32} />
         <div className="flex min-w-0 flex-1 items-center gap-1.5 pr-24 [@media(hover:hover)]:pr-0">
           <span id={titleId} className={cn('min-w-0 truncate font-medium text-[var(--text-primary)]', detailed ? 'text-[length:var(--text-14)]' : 'text-[length:var(--text-13)]')}>{link.title}</span>
-          {link.pinned && <Pin size={11} className="shrink-0 text-[var(--warning)]" aria-label={t('nav.pinned')} role="img" />}
+          {link.pinned && !hidePinnedBadge && <Pin size={11} className="shrink-0 text-[var(--warning)]" aria-label={t('nav.pinned')} role="img" />}
           {typeof visitCount === 'number' && visitCount > 0 && <Badge tone="neutral" className="shrink-0 whitespace-nowrap">{tCount('nav.visit_count', visitCount)}</Badge>}
         </div>
         <div className={cn('pointer-events-auto absolute right-0.5 top-0.5 z-20 flex items-center gap-0.5', !sorting && !selected && 'opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100')}>
@@ -86,11 +97,11 @@ export function LinkCard({ link, detailed, openInNewTab = true, visitCount, sort
         <p className="pointer-events-none relative z-10 mt-0.5 line-clamp-1 text-[length:var(--text-12)] leading-relaxed text-[var(--text-tertiary)]">{link.description || '\u00A0'}</p>
       )}
       {detailed && (
-        <p className="pointer-events-none relative z-10 truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{link.url}</p>
+        <p title={link.url} className="pointer-events-none relative z-10 truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{link.url.replace(/^https?:\/\//i, '')}</p>
       )}
       {link.health && link.health.level !== 'ok' && (
         <Badge tone={link.health.level === 'broken' ? 'danger' : link.health.level === 'warning' ? 'warning' : 'neutral'} className="relative z-10 mt-1 w-fit">
-          <AlertTriangle size={11} aria-hidden="true" /> {t(`nav.health.${link.health.level}`)}
+          <AlertTriangle size={11} aria-hidden="true" /> {t(healthLabelKey(link.health.level))}
         </Badge>
       )}
       {link.tags?.length ? (

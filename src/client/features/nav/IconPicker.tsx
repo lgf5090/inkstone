@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { isEmojiIcon, normalizeIconName } from '@shared/nav/model'
 import { NAV_ICON_NAMES } from '@shared/nav/icon-catalog'
 import { Input, Segmented } from '../../components/form'
-import { IconButton } from '../../components/primitives'
+import { Button, IconButton } from '../../components/primitives'
 import { t } from '../../lib/i18n'
 import { EMOJI_ICON_ENTRIES } from '../../lib/emoji-catalog-data'
 import { searchEmojiIn } from '../../lib/emoji-catalog-core'
@@ -10,27 +10,39 @@ import { usePinyinVersion } from '../../lib/pinyin'
 import { NavIcon } from './nav-icons'
 
 type IconTab = 'emoji' | 'lucide'
+const ICON_BATCH_SIZE = 80
 
 export function IconPicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const [tab, setTab] = useState<IconTab>(() => (isEmojiIcon(value) ? 'emoji' : 'lucide'))
   const [query, setQuery] = useState('')
+  const [limit, setLimit] = useState(ICON_BATCH_SIZE)
+  const gridRef = useRef<HTMLDivElement>(null)
   const pinyinVersion = usePinyinVersion()
   const normalized = normalizeIconName(value)
   const emojiEntries = useMemo(
     () => (query.trim() ? searchEmojiIn(EMOJI_ICON_ENTRIES, query) : EMOJI_ICON_ENTRIES),
     [query, pinyinVersion],
   )
+  const emojiIndex = useMemo(() => new Map(emojiEntries.map((entry, index) => [entry.char, index])), [emojiEntries])
   const lucideNames = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return needle ? NAV_ICON_NAMES.filter((name) => name.includes(needle)) : NAV_ICON_NAMES
   }, [query])
+  const lucideIndex = useMemo(() => new Map(lucideNames.map((name, index) => [name, index])), [lucideNames])
   const total = tab === 'emoji' ? emojiEntries.length : lucideNames.length
+  const visibleEmoji = emojiEntries.slice(0, limit)
+  const visibleLucide = lucideNames.slice(0, limit)
+
+  useEffect(() => {
+    setLimit(ICON_BATCH_SIZE)
+    if (gridRef.current) gridRef.current.scrollTop = 0
+  }, [tab, query])
 
   // One tab stop for the whole grid: a few hundred buttons in the tab ring made the keyboard walk out of
   // the dialog before reaching the fields below it. Arrows move the cursor inside the grid instead.
   const gridEntryIndex = tab === 'emoji'
-    ? emojiEntries.findIndex((entry) => entry.char === value)
-    : lucideNames.indexOf(normalized)
+    ? emojiIndex.get(value) ?? -1
+    : lucideIndex.get(normalized) ?? -1
   const roving = (index: number, selected: boolean): number => (selected || index === Math.max(gridEntryIndex, 0) ? 0 : -1)
 
   function moveWithinGrid(event: React.KeyboardEvent<HTMLDivElement>): void {
@@ -90,20 +102,21 @@ export function IconPicker({ value, onChange }: { value: string; onChange: (valu
         </p>
       ) : (
         <div
+          ref={gridRef}
           role="group"
           aria-label={tab === 'emoji' ? t('nav.icon.emoji') : t('nav.icon.lucide')}
           onKeyDown={moveWithinGrid}
           className="grid max-h-56 grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] content-start gap-1 overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5"
         >
           {tab === 'emoji'
-            ? emojiEntries.map((entry) => {
+            ? visibleEmoji.map((entry) => {
                 const active = value === entry.char
                 return (
                   <IconButton
                     key={entry.char}
                     label={entry.char}
                     active={active}
-                    tabIndex={roving(emojiEntries.findIndex((item) => item.char === entry.char), active)}
+                    tabIndex={roving(emojiIndex.get(entry.char) ?? -1, active)}
                     onClick={() => onChange(entry.char)}
                     className="text-[length:var(--text-15)] leading-none"
                   >
@@ -111,14 +124,14 @@ export function IconPicker({ value, onChange }: { value: string; onChange: (valu
                   </IconButton>
                 )
               })
-            : lucideNames.map((name) => {
+            : visibleLucide.map((name) => {
                 const active = normalized === name
                 return (
                   <IconButton
                     key={name}
                     label={name}
                     active={active}
-                    tabIndex={roving(lucideNames.indexOf(name), active)}
+                    tabIndex={roving(lucideIndex.get(name) ?? -1, active)}
                     onClick={() => onChange(name)}
                   >
                     <NavIcon name={name} size={17} />
@@ -126,6 +139,11 @@ export function IconPicker({ value, onChange }: { value: string; onChange: (valu
                 )
               })}
         </div>
+      )}
+      {total > limit && (
+        <Button size="sm" variant="ghost" onClick={() => setLimit((current) => current + ICON_BATCH_SIZE)}>
+          {t('nav.icon.load_more')}
+        </Button>
       )}
     </div>
   )

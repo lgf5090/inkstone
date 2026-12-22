@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, 
 import { cn } from '../../lib/cn'
 import type { NavColumns, NavLayout, NavLink } from '@shared/nav/model'
 
-const VIRTUAL_THRESHOLD = 80
+const VIRTUAL_THRESHOLD = 150
 const MIN_CARD_WIDTH = 220
 const OVERSCAN_ROWS = 2
 const CARD_DETAILED_ROW_HEIGHT = 86
@@ -119,10 +119,9 @@ export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferr
     const backward = row === range.start && viewport.top > 0
     if (!forward && !backward) return
     advancedFocusRow.current = row
-    const top = forward
-      ? offsets[row] ?? viewport.top
-      : Math.max(0, (offsets[row + 1] ?? viewport.top) - root.clientHeight)
-    root.scrollTop += top - viewport.top
+    // Move just one estimated row so the next overscan row mounts without jumping a whole viewport.
+    const top = Math.max(0, viewport.top + (forward ? estimatedRow : -estimatedRow))
+    root.scrollTop = top
     setViewport((current) => ({ ...current, top }))
   }
 
@@ -147,13 +146,15 @@ export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferr
       <div
         key={items[0]?.id ?? row}
         data-nav-grid-row={row}
+        role="row"
+        aria-rowindex={row + 1}
         onFocusCapture={() => keepFocusVisible(row)}
         className="absolute inset-x-0 grid items-stretch"
         style={{ top: offsets[row], gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap }}
       >
-        {items.map(renderLink)}
+        {items.map((link) => <div key={link.id} role="gridcell" className="min-w-0">{renderLink(link)}</div>)}
       </div>,
     )
   }
-  return <div ref={gridRef} className="relative w-full" style={{ height: range.total }}>{rows}</div>
+  return <div ref={gridRef} role="grid" aria-rowcount={rowCount} className="relative w-full" style={{ height: range.total }}>{rows}</div>
 }
