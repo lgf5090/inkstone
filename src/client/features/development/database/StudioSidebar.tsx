@@ -6,15 +6,16 @@ import { cn } from '../../../lib/cn'
 import { isImeComposing } from '../../../lib/ime'
 import { t } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
-import { Field, Input } from '../../../components/form'
-import { Modal, Menu, Tooltip } from '../../../components/overlay'
+import { Input } from '../../../components/form'
+import { Menu, Tooltip } from '../../../components/overlay'
 import { GuardPanel } from './GuardPanel'
 import { getDatabaseCapabilities } from './drivers'
 import { databaseCapabilitySummary } from './capability-text'
-import { CONNECTION_COLORS, CONNECTION_ENVIRONMENT_MAX_CHARS, CONNECTION_GROUP_MAX_CHARS, CONNECTION_HEALTH_EVENT, metadataFor, readConnectionMetadata, writeConnectionMetadata, type ConnectionMetadataMap } from './connection-metadata'
+import { CONNECTION_ENVIRONMENT_MAX_CHARS, CONNECTION_GROUP_MAX_CHARS, CONNECTION_HEALTH_EVENT, metadataFor, readConnectionMetadata, writeConnectionMetadata, type ConnectionMetadataMap } from './connection-metadata'
 import { consumePendingStudioObjectLocation, STUDIO_OBJECT_LOCATION_EVENT, type StudioObjectLocation } from './types'
-import { CONNECTION_COLOR_LABEL, ConnectionIcon, ConnectionItem, LocalFileItem, SIDEBAR_OBJECT_LIMIT, SchemaGroup, isStudioObjectLocation } from './studio-sidebar-support'
+import { ConnectionIcon, ConnectionItem, LocalFileItem, SIDEBAR_OBJECT_LIMIT, SchemaGroup, isStudioObjectLocation } from './studio-sidebar-support'
 import type { ConnectionMetadataDraft, StudioSidebarProps } from './studio-sidebar-support'
+import { ConnectionMetadataModal, metadataDraftFor } from './ConnectionMetadataModal'
 export type { ConnectionFilter, StudioSidebarProps } from './studio-sidebar-support'
 export function StudioSidebar(props: StudioSidebarProps) {
   const {
@@ -140,11 +141,7 @@ export function StudioSidebar(props: StudioSidebarProps) {
     return () => window.removeEventListener(STUDIO_OBJECT_LOCATION_EVENT, locate)
   }, [collapsed, onExpand])
 
-  const openConnectionMetadata = (connection: DatabaseConnectionView) => {
-    const metadata = metadataFor(connection, connectionMetadata)
-    setCustomizingConnection({ connection, group: metadata.group, color: metadata.color, environment: metadata.environment })
-  }
-
+  const openConnectionMetadata = (connection: DatabaseConnectionView) => setCustomizingConnection(metadataDraftFor(connection, connectionMetadata))
   const saveConnectionMetadata = () => {
     if (!customizingConnection) return
     const { connection, group, color, environment } = customizingConnection
@@ -789,56 +786,13 @@ export function StudioSidebar(props: StudioSidebarProps) {
         </div>
       </div>
     </aside>
-    <Modal
-      open={customizingConnection !== null}
+    <ConnectionMetadataModal
+      draft={customizingConnection}
+      onChange={setCustomizingConnection}
       onClose={() => setCustomizingConnection(null)}
-      title={`${t('common.settings')} · ${customizingConnection?.connection.name ?? ''}`}
-      width={420}
-      footer={
-        <>
-          <Button variant="ghost" size="sm" onClick={() => setCustomizingConnection(null)}>{t('common.cancel')}</Button>
-          <Button size="sm" onClick={saveConnectionMetadata}>{t('common.save')}</Button>
-        </>
-      }
-    >
-      <div className="space-y-3">
-        <Field label={t('development.database.connection.group')} hint={t('development.database.connection.group_placeholder')}>
-          <Input
-            aria-label={t('development.database.connection.group')}
-            value={customizingConnection?.group ?? ''}
-            onChange={(event) => setCustomizingConnection((current) => current ? { ...current, group: event.target.value } : current)}
-            maxLength={CONNECTION_GROUP_MAX_CHARS}
-            placeholder={t('development.database.connection.group_placeholder')}
-          />
-        </Field>
-        <Field label={t('development.database.connection.environment')} hint={t('development.database.connection.environment_placeholder')}>
-          <Input
-            aria-label={t('development.database.connection.environment')}
-            value={customizingConnection?.environment ?? ''}
-            onChange={(event) => setCustomizingConnection((current) => current ? { ...current, environment: event.target.value } : current)}
-            maxLength={CONNECTION_ENVIRONMENT_MAX_CHARS}
-            placeholder={t('development.database.connection.environment_placeholder')}
-          />
-        </Field>
-        <div role="group" aria-label={t('development.database.connection.color')} className="flex items-center gap-2">
-          {CONNECTION_COLORS.map((color) => (
-            <button
-              key={color}
-              type="button"
-              aria-label={t(CONNECTION_COLOR_LABEL[color])}
-              aria-pressed={customizingConnection?.color === color}
-              title={t(CONNECTION_COLOR_LABEL[color])}
-              onClick={() => setCustomizingConnection((current) => current ? { ...current, color } : current)}
-              className={cn(
-                'size-8 rounded-full border-2 border-[var(--bg-overlay)] ring-1 ring-[var(--border-default)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]',
-                customizingConnection?.color === color && 'ring-2 ring-[var(--accent)]',
-              )}
-              style={{ backgroundColor: `var(--${color})` }}
-            />
-          ))}
-        </div>
-      </div>
-    </Modal>
+      onSave={saveConnectionMetadata}
+    />
     </>
   )
 }
+
