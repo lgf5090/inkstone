@@ -10,6 +10,13 @@ import { normalizeScriptStatsTimeZone, parseScriptStatsRange, scriptStatsLocalDa
 import { countRows, parseFilesJson, publicationVisibility, revisionDiff, revisionSource, validExpiresAt } from './scriptshub-revision-helpers'
 import { DAY_MS, publicationRow } from './scriptshub-store-support'
 import { ScriptsHubStoreSnippets } from './scriptshub-store-snippets'
+
+const PATH_CONFLICT_MESSAGE = 'That distribution path is already in use'
+
+function isPathUniqueConflict(error: unknown): boolean {
+  return error instanceof Error && /UNIQUE constraint failed: scriptshub_publications\.path/i.test(error.message)
+}
+
 export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets {
 
   // -------------------------------------------------------------- revisions
@@ -159,26 +166,32 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
     if (already) throw ApiError.conflict('This file already has a distribution; edit it instead')
     const visibility = publicationVisibility(input.visibility)
     const taken = await this.db.prepare(
-      'SELECT 1 AS present FROM scriptshub_publications WHERE lower(path) = lower(?) LIMIT 1',
+      'SELECT 1 AS present FROM scriptshub_publications WHERE path = ? COLLATE NOCASE LIMIT 1',
     ).bind(input.path).first<{ present: number }>()
-    if (taken) throw ApiError.conflict('That distribution path is already in use')
+    if (taken) throw ApiError.conflict(PATH_CONFLICT_MESSAGE)
     const expires = validExpiresAt(input.expiresAt)
     const now = Date.now()
     const id = newId()
     const token = visibility === 'token' ? newSlug() : null
     const tokenHash = token ? await sha256Hex(token) : null
-    const inserted = await this.db.prepare(
-      `INSERT INTO scriptshub_publications
-        (user_id, id, snippet_id, file_id, path, is_enabled, visibility, allow_versions, token_hash, expires_at, created_at, updated_at)
-       SELECT ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?
-        WHERE EXISTS (
-          SELECT 1 FROM scriptshub_snippets
-           WHERE user_id = ? AND id = ? AND deleted_at IS NULL AND content_safe = 1
-             AND (? = 0 OR history_safe = 1)
-        )
-       RETURNING id`,
-    ).bind(this.user, id, snippetId, input.fileId, input.path, visibility, input.allowVersions ? 1 : 0, tokenHash, expires, now, now, this.user, snippetId, input.allowVersions ? 1 : 0)
-      .first<{ id: string }>()
+    let inserted: { id: string } | null
+    try {
+      inserted = await this.db.prepare(
+        `INSERT INTO scriptshub_publications
+          (user_id, id, snippet_id, file_id, path, is_enabled, visibility, allow_versions, token_hash, expires_at, created_at, updated_at)
+         SELECT ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?
+          WHERE EXISTS (
+            SELECT 1 FROM scriptshub_snippets
+             WHERE user_id = ? AND id = ? AND deleted_at IS NULL AND content_safe = 1
+               AND (? = 0 OR history_safe = 1)
+          )
+         RETURNING id`,
+      ).bind(this.user, id, snippetId, input.fileId, input.path, visibility, input.allowVersions ? 1 : 0, tokenHash, expires, now, now, this.user, snippetId, input.allowVersions ? 1 : 0)
+        .first<{ id: string }>()
+    } catch (error) {
+      if (isPathUniqueConflict(error)) throw ApiError.conflict(PATH_CONFLICT_MESSAGE)
+      throw error
+    }
     if (!inserted) throw ApiError.badRequest('The file appears to contain credentials. Remove them before publishing')
     const publication = (await this.listPublications()).find((entry) => entry.id === id)
     if (!publication) throw ApiError.notFound('Publication not found')
@@ -206,9 +219,9 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
       const problem = publicationPathProblem(patch.path)
       if (problem) throw ApiError.badRequest(problem)
       const taken = await this.db.prepare(
-        'SELECT 1 AS present FROM scriptshub_publications WHERE lower(path) = lower(?) AND id <> ? LIMIT 1',
+        'SELECT 1 AS present FROM scriptshub_publications WHERE path = ? COLLATE NOCASE AND id <> ? LIMIT 1',
       ).bind(patch.path, id).first<{ present: number }>()
-      if (taken) throw ApiError.conflict('That distribution path is already in use')
+      if (taken) throw ApiError.conflict(PATH_CONFLICT_MESSAGE)
       sets.push('path = ?')
       binds.push(patch.path)
     }
@@ -239,10 +252,15 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
     if (!sets.length) throw ApiError.badRequest('Nothing to change')
     sets.push('updated_at = ?')
     binds.push(Date.now())
-    await this.db.prepare(
-      `UPDATE scriptshub_publications SET ${sets.join(', ')} WHERE user_id = ? AND id = ?
-       ${safetyColumn ? `AND EXISTS (SELECT 1 FROM scriptshub_snippets WHERE user_id = ? AND id = ? AND ${safetyColumn} = 1)` : ''}`,
-    ).bind(...binds, this.user, id, ...(safetyColumn ? [this.user, existing.snippet_id] : [])).run()
+    try {
+      await this.db.prepare(
+        `UPDATE scriptshub_publications SET ${sets.join(', ')} WHERE user_id = ? AND id = ?
+         ${safetyColumn ? `AND EXISTS (SELECT 1 FROM scriptshub_snippets WHERE user_id = ? AND id = ? AND ${safetyColumn} = 1)` : ''}`,
+      ).bind(...binds, this.user, id, ...(safetyColumn ? [this.user, existing.snippet_id] : [])).run()
+    } catch (error) {
+      if (isPathUniqueConflict(error)) throw ApiError.conflict(PATH_CONFLICT_MESSAGE)
+      throw error
+    }
     if (safetyColumn) {
       const stillSafe = await this.snippetState(existing.snippet_id)
       if (!stillSafe || stillSafe[safetyColumn] !== 1) {

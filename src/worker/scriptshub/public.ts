@@ -135,7 +135,7 @@ async function publicationByPath(db: D1Database, path: string): Promise<Publicat
        FROM scriptshub_publications p
        JOIN scriptshub_snippets s ON s.user_id = p.user_id AND s.id = p.snippet_id
         AND s.deleted_at IS NULL
-      WHERE p.path = ?`,
+      WHERE p.path = ? COLLATE NOCASE`,
   ).bind(path).first<PublicationRow>()
 }
 

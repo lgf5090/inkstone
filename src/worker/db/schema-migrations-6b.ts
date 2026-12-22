@@ -3,6 +3,7 @@ import { CHAT_ATTACHMENT_QUOTA_BYTES, CHAT_ATTACHMENT_QUOTA_COUNT } from '@share
 import { DEVELOPMENT_GITHUB_GIST_SEARCH_COLUMN_MIGRATION, DEVELOPMENT_GITHUB_GIST_SEARCH_FTS_MIGRATION } from '../development/github/schema'
 import { DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS } from '../development/xget/schema'
 import { IMGBED_TAG_SCHEMA_STATEMENTS, IMGBED_GUEST_CLAIM_STATEMENTS } from '../imgbed/schema'
+import { SCRIPTSHUB_PUBLICATION_PATH_NOCASE_MIGRATION } from '../scriptshub/schema'
 
 import type { SchemaMigration } from './schema-types'
 
@@ -477,5 +478,12 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
       `ALTER TABLE nav_api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read_write'`,
       `ALTER TABLE nav_api_tokens ADD COLUMN expires_at INTEGER`,
     ],
+  },
+  {
+    // The store checks publication paths with `lower(path)` while the original unique index was
+    // case-sensitive, letting two rows that differ only in case coexist. Rebuild the index with
+    // COLLATE NOCASE so the database enforces the same rule the store already promises.
+    version: 580,
+    statements: SCRIPTSHUB_PUBLICATION_PATH_NOCASE_MIGRATION,
   }
 ]
