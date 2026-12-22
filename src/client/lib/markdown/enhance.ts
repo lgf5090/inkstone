@@ -6,6 +6,7 @@ import { renderStaticKanbans, type KanbanSnapshotShape } from './kanban/static';
 import { showKanbanSourceAll } from './kanban/view';
 import { MAX_PANEL_COLUMNS, isTrackValue } from './panel-options';
 import { applyMediaLayouts } from './media-layout-view';
+export { applyMediaLayouts };
 import { t } from "../i18n"
 import { getLocale } from "../i18n";
 import { renderStaticMindmaps } from './mindmap/static';
