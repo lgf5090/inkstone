@@ -1,4 +1,4 @@
-/** 待办编辑器的优先级、列表、日期、计划时长与提醒预设字段。 */
+/** Priority, list, dates, time estimate and reminder preset fields of the to-do editor. */
 import { t } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
 import { Field, Segmented, Switch } from '../../components/form'

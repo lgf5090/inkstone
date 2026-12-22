@@ -1,4 +1,4 @@
-/** 待办编辑器的重复规则与重复序列字段。 */
+/** Repeat rule and repeat series fields of the to-do editor. */
 import { X } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { Button } from '../../components/primitives'

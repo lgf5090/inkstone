@@ -1,4 +1,4 @@
-/** 待办状态存储的领域辅助模块聚合导出。 */
+/** Barrel for the to-do store's domain helper modules. */
 export type { TaskListEntry } from '../../lib/api'
 export * from './todos-store-errors'
 export * from './todos-store-undo'

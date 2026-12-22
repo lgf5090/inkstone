@@ -1,4 +1,4 @@
-/** 待办编辑器内联向 AI 提问并展示回答的面板。 */
+/** Inline panel in the to-do editor that asks the assistant and shows the answer. */
 import { Sparkles, X } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { Button } from '../../components/primitives'

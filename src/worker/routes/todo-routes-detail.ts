@@ -1,4 +1,4 @@
-/** 待办详情与步骤路由注册。 */
+/** To-do detail and step route registration. */
 import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
@@ -11,7 +11,6 @@ import { syncTodoCompletionToCard } from '../project/enhance'
 import { listTaskEvents } from '../todos/events'
 import { BODY_LIMIT, DESCRIPTION_MAX, TITLE_MAX, asBoolean, asPriority, asRepeat, asStatus, asTimeEstimate, assertTaskDateOrder, colorValue, iconValue, listRef, optionalFlag, optionalId, optionalText, parseDue, parseDueOn, projectRef, reminderTimes, requestRevision, requiredId, revisionConflict, stepPlacement, store, tagNames, taskDepends, taskParent, text } from './todos-support'
 
-/** 待办详情与步骤路由注册。 */
 export function registerTodoDetailRoutes(todoRoutes: Hono<AppBindings>): void {
 todoRoutes.get('/:id', async (c) => {
   const s = store(c)

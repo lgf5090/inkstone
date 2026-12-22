@@ -1,4 +1,4 @@
-/** 待办总览、统计、专注与回收站路由注册。 */
+/** To-do overview, stats, focus and trash route registration. */
 import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
@@ -14,7 +14,6 @@ import { loadTrackedTotals, loadWorklog } from '../todos/worklog'
 import { focusRunProblem, focusTaskOwned, loadFocusStats, recordFocusRun } from '../todos/focus'
 import { BODY_LIMIT, finishBucket, finishDayLimit, finishDayQuery, listingQuery, numberField, optionalId, readerDayEnd, requiredId, statsRange, statsWindow, store, trashPageQuery } from './todos-support'
 
-/** 待办总览、统计、专注与回收站路由注册。 */
 export function registerTodoOverviewRoutes(todoRoutes: Hono<AppBindings>): void {
 todoRoutes.get('/', async (c) => {
   const s = store(c)
