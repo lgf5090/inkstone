@@ -38,6 +38,8 @@ export const PROJECT_AUX_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_project_subscriptions_subscriber
      ON project_subscriptions(subscriber_id, delete_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_project_subscriptions_block
+     ON project_subscriptions(block_type, block_id, delete_at)`,
 
   `CREATE TABLE IF NOT EXISTS project_shares (
     slug TEXT PRIMARY KEY,

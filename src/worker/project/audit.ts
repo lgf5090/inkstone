@@ -18,7 +18,7 @@ const AUDIT_FIELDS: Record<ProjectAuditEntity, readonly string[]> = {
 }
 
 const MAX_AUDIT_VALUE_CHARS = 2_000
-const MAX_AUDIT_CHANGES = 50
+export const MAX_AUDIT_CHANGES = 50
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -55,7 +55,22 @@ function parseAuditValue(raw: string | null): { value?: unknown } {
 }
 
 function pushChange(changes: ProjectActivityChange[], change: ProjectActivityChange): void {
-  if (changes.length < MAX_AUDIT_CHANGES && !sameValue(change.oldValue, change.newValue)) changes.push(change)
+  if (!sameValue(change.oldValue, change.newValue)) changes.push(change)
+}
+
+export function capProjectAuditChanges(changes: ProjectActivityChange[]): ProjectActivityChange[] {
+  if (changes.length <= MAX_AUDIT_CHANGES) return changes
+  const kept = changes.slice(0, MAX_AUDIT_CHANGES - 1)
+  const dropped = changes.length - kept.length
+  const first = changes[0]!
+  kept.push({
+    entity: first.entity,
+    entityId: first.entityId,
+    field: 'changes_truncated',
+    newValue: { dropped },
+  })
+  console.warn('[inkstone] project audit changes truncated:', dropped)
+  return kept
 }
 
 export function diffProjectAuditSnapshot(
@@ -140,7 +155,8 @@ export async function recordProjectActivityChanges(
   now: number,
 ): Promise<void> {
   if (changes.length === 0) return
-  await db.batch(changes.slice(0, MAX_AUDIT_CHANGES).map((change) => db.prepare(
+  const stored = capProjectAuditChanges([...changes])
+  await db.batch(stored.map((change) => db.prepare(
     `INSERT INTO project_activity_changes
       (id, activity_id, board_id, actor_id, entity_type, entity_id, field_key, old_value, new_value, created_at)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,

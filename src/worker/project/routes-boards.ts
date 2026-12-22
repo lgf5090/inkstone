@@ -189,7 +189,9 @@ projectRoutes.delete('/cards/:id/time/:entryId', async (c) => {
 
 projectRoutes.delete('/cards/:id/links/:toId', async (c) => {
   const { card } = await requireCard(c, c.req.param('id'), 'editor')
-  const kind = (c.req.query('kind') ?? 'blocks') as 'blocks' | 'parent'
+  const rawKind = c.req.query('kind') ?? 'blocks'
+  if (rawKind !== 'blocks' && rawKind !== 'parent') throw ApiError.badRequest('Invalid link kind')
+  const kind: 'blocks' | 'parent' = rawKind
   await removeCardLink(c.env.DB, card.id, c.req.param('toId'), kind)
   return c.json({ ok: true })
 })

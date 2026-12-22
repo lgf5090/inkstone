@@ -90,6 +90,16 @@ export interface CommentRow {
   delete_at: number
 }
 
+function parseProjectContentOrder(raw: string, cardId: string): ProjectCard['contentOrder'] {
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    return Array.isArray(parsed) ? parsed as ProjectCard['contentOrder'] : []
+  } catch {
+    console.warn('[inkstone] project card content_order is corrupt:', cardId)
+    return []
+  }
+}
+
 export function rowToCard(row: CardRow, values: Record<string, string>): ProjectCard {
   return {
     id: row.id,
@@ -98,7 +108,7 @@ export function rowToCard(row: CardRow, values: Record<string, string>): Project
     title: row.title,
     icon: row.icon,
     isTemplate: row.is_template === 1,
-    contentOrder: JSON.parse(row.content_order) as ProjectCard['contentOrder'],
+    contentOrder: parseProjectContentOrder(row.content_order, row.id),
     recurrence: parseProjectRecurrence(row.recurrence),
     ...(row.completed_at ? { completedAt: row.completed_at } : {}),
     values,

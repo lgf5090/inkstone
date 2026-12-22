@@ -6,7 +6,7 @@ import { ApiError } from '../lib/errors'
 import { JSON_BODY_LIMITS, readStreamTextWithinLimit } from '../lib/request'
 import { projectUserId, requireBoard } from './auth'
 import type { ProjectActivityChange } from '@shared/project/model'
-import { createProjectAuditChanges, diffProjectAuditSnapshot, type ProjectAuditEntity } from './audit'
+import { capProjectAuditChanges, createProjectAuditChanges, diffProjectAuditSnapshot, type ProjectAuditEntity } from './audit'
 import { type ProjectWriteReceipt } from './idempotency'
 import { prepareProjectCardVersions, saveProjectCardVersions, type ProjectCardVersionDraft } from './versions'
 import { readBoardProperties } from './boards'
@@ -214,7 +214,7 @@ export async function collectProjectAuditChanges(c: Context<AppBindings>, payloa
     if (!isAuditRecord(value) || typeof value.id !== 'string' || before.some((snapshot) => snapshot.entity === entity && snapshot.id === value.id)) continue
     changes.push(...createProjectAuditChanges(entity, value.id, input, value))
   }
-  return changes.slice(0, 50)
+  return capProjectAuditChanges(changes)
 }
 
 export function projectWriteOwnerRequired(c: Context<AppBindings>, body: string): boolean {

@@ -8,6 +8,7 @@ import type { Env } from '../src/worker/env'
 import type { ProjectBoard } from '../src/shared/project/model'
 import { testBindings } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
+import { capProjectAuditChanges } from '../src/worker/project/audit'
 
 const app = createApp()
 let sqlite: DatabaseSync
@@ -128,5 +129,18 @@ describe('project audit integrity', () => {
     })
     const titleChanges = afterSecond.activity.flatMap((entry) => entry.changes ?? []).filter((change) => change.entityId === card.id && change.field === 'title')
     expect(titleChanges.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('caps audit changes with an explicit summary instead of silent truncation', () => {
+    const changes = Array.from({ length: 60 }, (_, index) => ({
+      entity: 'card' as const,
+      entityId: 'c1',
+      field: `f${index}`,
+      newValue: index,
+    }))
+    const capped = capProjectAuditChanges(changes)
+    expect(capped).toHaveLength(50)
+    expect(capped.slice(0, 49).map((change) => change.field)).toEqual(changes.slice(0, 49).map((change) => change.field))
+    expect(capped[49]).toEqual({ entity: 'card', entityId: 'c1', field: 'changes_truncated', newValue: { dropped: 11 } })
   })
 })

@@ -254,6 +254,13 @@ describe('what a bundle leaves out', () => {
     expect(await csv.text()).not.toContain('still here')
   })
 
+  it('degrades a corrupt content_order to an empty list', async () => {
+    const board = await createBoard('alice', {})
+    seedCard(board.id, 'corrupt-order', { content_order: '{not-json' })
+    const result = await bundle('alice', board.id)
+    expect(result.cards.find((card) => card.id === 'corrupt-order')!.contentOrder).toEqual([])
+  })
+
   it('orders views and contents by position and comments by creation', async () => {
     const board = await createBoard('alice', {})
     seedCard(board.id, 'c1')

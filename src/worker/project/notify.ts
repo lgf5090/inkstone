@@ -85,7 +85,10 @@ export async function notifyProjectComment(
      LEFT JOIN users u ON u.id = m.user_id
      WHERE m.board_id = ?1`,
   ).bind(input.boardId).all<{ user_id: string, name: string | null, username: string | null }>()
-  const watchers = await db.prepare('SELECT subscriber_id FROM project_subscriptions WHERE (block_id = ?1 OR block_id = ?2) AND delete_at = 0').bind(input.cardId, input.boardId).all<{ subscriber_id: string }>()
+  const watchers = await db.prepare(
+    `SELECT subscriber_id FROM project_subscriptions
+     WHERE block_type IN ('card','board') AND block_id IN (?1, ?2) AND delete_at = 0`,
+  ).bind(input.cardId, input.boardId).all<{ subscriber_id: string }>()
   const names = Object.fromEntries(members.results.map((row) => [row.user_id, row.name || row.username || '']))
   const memberIds = members.results.map((row) => row.user_id)
   const mentioned = new Set(projectCommentMentionedIds(memberIds, input.body, names))

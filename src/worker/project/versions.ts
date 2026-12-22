@@ -163,7 +163,13 @@ export async function listProjectCardVersions(db: D1Database, cardId: string): P
 export async function getProjectCardVersion(db: D1Database, cardId: string, versionId: string): Promise<ProjectCardVersionDetail | null> {
   const row = await db.prepare('SELECT * FROM project_card_versions WHERE card_id = ?1 AND id = ?2').bind(cardId, versionId).first<VersionRow>()
   if (!row) return null
-  const parsed = ProjectCardVersionSnapshotSchema.safeParse(JSON.parse(row.payload) as unknown)
+  let payload: unknown
+  try {
+    payload = JSON.parse(row.payload) as unknown
+  } catch {
+    throw ApiError.conflict('Card version snapshot is invalid')
+  }
+  const parsed = ProjectCardVersionSnapshotSchema.safeParse(payload)
   if (!parsed.success) throw ApiError.conflict('Card version snapshot is invalid')
   return { ...toVersion(row), snapshot: parsed.data }
 }

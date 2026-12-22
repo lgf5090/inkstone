@@ -133,4 +133,15 @@ describe('card version history', () => {
     expect((await req('bob', 'GET', `/cards/${card.id}/versions`)).status).toBe(200)
     expect((await req('bob', 'POST', `/cards/${card.id}/versions/${version.id}/restore`, { expectedUpdateAt: stale.updateAt })).status).toBe(403)
   })
+
+  it('returns a conflict when a stored version payload is corrupt', async () => {
+    const board = await createBoard()
+    const card = await createCard(board.id, { title: 'Corrupt' })
+    expect((await req('alice', 'PATCH', `/cards/${card.id}`, { title: 'Changed' })).status).toBe(200)
+    await waitForVersions(card.id, 1)
+    const version = (await versions(card.id))[0]!
+    sqlite.prepare('UPDATE project_card_versions SET payload = ? WHERE card_id = ? AND id = ?').run('{broken', card.id, version.id)
+    const response = await req('alice', 'GET', `/cards/${card.id}/versions/${version.id}`)
+    expect(response.status).toBe(409)
+  })
 })

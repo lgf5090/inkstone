@@ -73,9 +73,10 @@ projectRoutes.get('/cards/:id/external-links', async (c) => {
 })
 
 projectRoutes.post('/cards/:id/external-links/:provider', async (c) => {
-  const { card } = await requireCard(c, c.req.param('id'), 'editor')
+  const { card, userId } = await requireCard(c, c.req.param('id'), 'editor')
   const provider = c.req.param('provider')
   if (provider !== 'github' && provider !== 'jira') throw ApiError.badRequest('Unsupported integration provider')
+  await consumeAttemptBudget(c.env.DB, [{ key: `project-external-link:${userId}`, maxAttempts: 30, windowMs: 60 * 60 * 1000 }])
   const link = await createProjectExternalIssue(c.env.DB, c.env, card, provider)
   return c.json({ link }, 201)
 })
@@ -219,7 +220,8 @@ projectRoutes.get('/boards/:id/metadata', async (c) => {
 })
 
 projectRoutes.get('/boards/:id/archive', async (c) => {
-  const { board, role } = await requireBoard(c, c.req.param('id'), 'viewer')
+  const { board, role, userId } = await requireBoard(c, c.req.param('id'), 'viewer')
+  await consumeAttemptBudget(c.env.DB, [{ key: `project-board-archive:${userId}`, maxAttempts: 30, windowMs: 60 * 60 * 1000 }])
   const archive = await exportProjectBoardArchive(c.env.DB, { r2: c.env.FILES, kv: c.env.FILES_KV }, board, role, projectUserId(c))
   return new Response(archive.body, {
     headers: {
