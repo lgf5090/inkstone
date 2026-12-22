@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { emptyLibrary, newFeed } from '../src/shared/rss/model'
+import { emptyLibrary, newFeed, rssHash } from '../src/shared/rss/model'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { parseServerFeed } from '../src/worker/lib/rss-parse'
 import { runRssSchedulerTick } from '../src/worker/lib/rss-scheduler'
@@ -97,10 +97,50 @@ describe('scheduled server refresh', () => {
     await createRssRule(db, USER, 'f1', 'Fresh')
     vi.stubGlobal('fetch', vi.fn(async () => new Response('<rss><channel><title>Example</title><item><title>Fresh</title><link>https://example.com/fresh</link></item></channel></rss>', { headers: { 'content-type': 'application/rss+xml' } })))
     expect(await runRssSchedulerTick(db, now)).toEqual({ refreshed: 1, failed: 0 })
+    expect(sqlite.prepare('SELECT fails FROM login_attempts WHERE key = ?1')
+      .get(`rss-fetch-url:${USER}:${rssHash('https://example.com/feed.xml')}`)).toEqual({ fails: 1 })
     expect((await loadServerRssArticles(db, USER, 'f1')).map(entry => entry.title)).toEqual(['Fresh'])
+    const stored = await loadServerRssArticles(db, USER, 'f1')
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM chat_notifications WHERE user_id = ?').get(USER)).toMatchObject({ count: 1 })
+    expect(sqlite.prepare('SELECT link FROM chat_notifications WHERE user_id = ?').get(USER)).toEqual({ link: `rss:${stored[0]!.id}` })
     expect(await runRssSchedulerTick(db, now + 1000)).toEqual({ refreshed: 0, failed: 0 })
     expect(await runRssSchedulerTick(db, now + 6 * 60_000)).toEqual({ refreshed: 1, failed: 0 })
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM chat_notifications WHERE user_id = ?').get(USER)).toMatchObject({ count: 1 })
+  })
+
+  it('treats 304 Not Modified as a successful refresh and clears an earlier error', async () => {
+    const now = Date.UTC(2026, 10, 27, 12)
+    sqlite.prepare('UPDATE users SET settings = ?1 WHERE id = ?2').run(JSON.stringify({ rss: { refreshIntervalMinutes: 5 } }), USER)
+    const feed = {
+      ...newFeed('f1', 'https://example.com/feed.xml', 'Example', 0),
+      lastAttemptAt: now - 6 * 60_000,
+      updatedAt: 100,
+      etag: 'W/"v1"',
+      lastModified: 'Tue, 01 Dec 2026 00:00:00 GMT',
+      error: 'unreachable',
+      errorCount: 2,
+      lastErrorAt: 50,
+    }
+    await storeRssLibrary(db, USER, { ...emptyLibrary(), feeds: [feed] }, 1)
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const headers = init?.headers as Record<string, string>
+      expect(headers['if-none-match']).toBe('W/"v1"')
+      expect(headers['if-modified-since']).toBe('Tue, 01 Dec 2026 00:00:00 GMT')
+      return new Response(null, { status: 304 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await runRssSchedulerTick(db, now)).toEqual({ refreshed: 1, failed: 0 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const row = sqlite.prepare('SELECT error, error_count, last_error_at, updated_at, etag, last_modified FROM rss_feed WHERE user_id = ? AND id = ?').get(USER, 'f1')
+    expect(row).toMatchObject({
+      error: '',
+      error_count: 0,
+      last_error_at: 0,
+      updated_at: now,
+      etag: 'W/"v1"',
+      last_modified: 'Tue, 01 Dec 2026 00:00:00 GMT',
+    })
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM rss_article WHERE user_id = ?').get(USER)).toMatchObject({ count: 0 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM chat_notifications WHERE user_id = ?').get(USER)).toMatchObject({ count: 0 })
   })
 })

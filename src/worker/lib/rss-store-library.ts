@@ -157,6 +157,7 @@ export async function storeRssPatch(
     ...deletes(TAG_ROW, userId, patch.tags.remove.map(key => [key.feedId, key.tag])),
     ...upserts(TAG_ROW, userId, patch.tags.upsert.map(key => [key.feedId, key.tag])),
     ...deletes(FEED_ROW, userId, patch.feeds.remove.map(id => [id])),
+    ...patch.feeds.remove.map(id => ({ sql: 'DELETE FROM rss_feed_tag WHERE user_id = ?1 AND feed_id = ?2', params: [userId, id] })),
     ...patch.feeds.remove.map(id => ({ sql: 'DELETE FROM rss_article WHERE user_id = ?1 AND feed_id = ?2', params: [userId, id] })),
     ...deletes(GROUP_ROW, userId, patch.groups.remove.map(id => [id])),
     ...deletes(MARK_ROW, userId, patch.marks.remove.map(row => [row.kind, row.entryId])),

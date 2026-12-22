@@ -18,7 +18,7 @@ import { Hono } from 'hono'
 import { emptyLibrary, parseRssLibrary, rssHash, RSS_LIMITS, safeHttpUrl, type RssFeed, type RssFetchResult } from '@shared/rss/model'
 import { applyLibraryPatch, parseRssPatch, patchChars, patchIsEmpty, patchIsMarksOnly } from '@shared/rss/patch'
 import { exportRssBackup, parseRssBackupValue, RSS_BACKUP_MAX_BYTES } from '@shared/rss/backup'
-import { accountExists, createRssRule, deleteRssRule, listRssRules, loadRssLibrary, loadRssReadingStats, loadServerRssArticleBackup, loadServerRssArticles, queryServerRssArticles, restoreServerRssArticles, rssFeedExists, rssMarkPatchFits, storeRssLibrary, storeRssPatch, type RssArticleField, type RssArticleMarkFilter, type RssRowPatch } from '../lib/rss-store'
+import { accountExists, createRssRule, deleteRssRule, listRssRules, loadRssLibrary, setRssRuleEnabled, loadRssReadingStats, loadServerRssArticleBackup, loadServerRssArticles, queryServerRssArticles, restoreServerRssArticles, rssFeedExists, rssMarkPatchFits, storeRssLibrary, storeRssPatch, type RssArticleField, type RssArticleMarkFilter, type RssRowPatch } from '../lib/rss-store'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { NO_REDIRECT, isRedirectResponse } from '../lib/no-redirect'
@@ -73,19 +73,52 @@ async function spendFetchBudget(db: D1Database, userId: string, queue: FeedReque
   ]), 'Too many feed requests')
 }
 
-function capMediaBody(body: ReadableStream<Uint8Array>, maxBytes: number, abort: () => void): ReadableStream<Uint8Array> {
+function capMediaBody(
+  body: ReadableStream<Uint8Array>,
+  maxBytes: number,
+  abort: () => void,
+  done?: () => void,
+  touch?: () => void,
+): ReadableStream<Uint8Array> {
   let bytes = 0
-  return body.pipeThrough(new TransformStream({
-    transform(chunk, controller) {
-      bytes += chunk.byteLength
-      if (bytes <= maxBytes) {
-        controller.enqueue(chunk)
-        return
+  let settled = false
+  const finish = (): void => {
+    if (settled) return
+    settled = true
+    done?.()
+  }
+  const reader = body.getReader()
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const chunk = await reader.read()
+        if (chunk.done) {
+          finish()
+          controller.close()
+          return
+        }
+        touch?.()
+        bytes += chunk.value.byteLength
+        if (bytes <= maxBytes) {
+          controller.enqueue(chunk.value)
+          return
+        }
+        abort()
+        finish()
+        void reader.cancel().catch(() => {})
+        controller.error(new Error('media_too_large'))
       }
-      abort()
-      controller.error(new Error('media_too_large'))
+      catch (error) {
+        finish()
+        controller.error(error)
+      }
     },
-  }))
+    async cancel(reason) {
+      finish()
+      abort()
+      await reader.cancel(reason).catch(() => {})
+    },
+  })
 }
 
 function htmlAttribute(tag: string, name: string): string {
@@ -166,6 +199,15 @@ rssRoutes.post('/rules', async (c) => {
   return c.json({ rule }, 201)
 })
 
+rssRoutes.patch('/rules/:id', async (c) => {
+  const userId = c.get('userId')
+  const body = await readJson<{ enabled?: unknown }>(c, 8 * 1024)
+  if (typeof body.enabled !== 'boolean') throw ApiError.badRequest('An enabled flag is required')
+  const rule = await setRssRuleEnabled(c.env.DB, userId, c.req.param('id').slice(0, 80), body.enabled)
+  if (!rule) throw ApiError.notFound('Rule not found')
+  return c.json({ rule })
+})
+
 rssRoutes.delete('/rules/:id', async (c) => {
   await deleteRssRule(c.env.DB, c.get('userId'), c.req.param('id').slice(0, 80))
   return c.json({ ok: true })
@@ -215,10 +257,11 @@ rssRoutes.get('/backup', async (c) => {
   const stored = await loadRssLibrary(c.env.DB, userId)
   if (!stored.library) throw ApiError.notFound('No RSS library to export')
   const includeContent = c.req.query('includeContent') === '1'
-  const articles = await loadServerRssArticleBackup(c.env.DB, userId, includeContent)
+  const page = await loadServerRssArticleBackup(c.env.DB, userId, includeContent)
+  if (page.truncated) throw ApiError.tooLarge('The RSS backup exceeds the 10 MB limit')
   let body: string
   try {
-    body = exportRssBackup(stored.library, articles, { includeContent })
+    body = exportRssBackup(stored.library, page.entries, { includeContent })
   }
   catch (error) {
     throw ApiError.tooLarge(error instanceof Error ? error.message : 'The RSS backup is too large')
@@ -335,9 +378,34 @@ rssRoutes.post('/patch', async (c) => {
  * seeking a two-hour episode does not download it first.
  */
 const RELAY_TYPES = /^(image\/(?!svg)|audio\/|video\/mp4|video\/webm|application\/ogg)/i
+const RELAY_CACHE_TTL_SECONDS = 86_400
+const RELAY_MISS_TTL_SECONDS = 600
+const RELAY_CF_CACHE = {
+  cacheEverything: true,
+  cacheTtlByStatus: { '200-299': RELAY_CACHE_TTL_SECONDS, '404': RELAY_MISS_TTL_SECONDS },
+} as const
 /** Repeated Range requests for one episode share a short-lived local budget receipt. */
 const relayBudgetReceipts = new Map<string, number>()
 const RELAY_RECEIPT_MS = 60_000
+
+function relayCache(): Cache | null {
+  const storage = (globalThis as { caches?: { default?: Cache } }).caches
+  return storage?.default ?? null
+}
+
+function relayResponseHeaders(contentType: string, upstreamHeaders: Headers): Headers {
+  const out = new Headers()
+  for (const [name, value] of [
+    ['content-type', contentType],
+    ['content-length', upstreamHeaders.get('content-length') || ''],
+    ['content-range', upstreamHeaders.get('content-range') || ''],
+    ['accept-ranges', upstreamHeaders.get('accept-ranges') || 'bytes'],
+    ['cache-control', 'private, no-store'],
+  ] as const) {
+    if (value) out.set(name, value)
+  }
+  return out
+}
 
 async function spendRelayBudget(db: D1Database, userId: string, url: string): Promise<void> {
   const key = `${userId}\u0000${url}`
@@ -369,12 +437,44 @@ rssRoutes.get('/relay', async (c) => {
   const headers: Record<string, string> = { 'user-agent': READER_AGENT, accept: 'image/*, audio/*, video/*, */*' }
   const range = headerOnly(c.req.header('range'), 200)
   if (range) headers.range = range
+  const cache = range ? null : relayCache()
+  const cacheKey = cache ? new Request(url.href, { method: 'GET' }) : null
+  if (cache && cacheKey) {
+    const hit = await cache.match(cacheKey).catch((error: unknown) => {
+      console.warn('[inkstone] RSS relay cache read failed', error)
+      return undefined
+    })
+    if (hit) {
+      const hitType = hit.headers.get('content-type') || ''
+      if (RELAY_TYPES.test(hitType)) {
+        return new Response(hit.body, { status: 200, headers: relayResponseHeaders(hitType, hit.headers) })
+      }
+      void cache.delete(cacheKey).catch(() => {})
+    }
+  }
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const armDeadline = (): void => {
+    if (timer !== undefined) clearTimeout(timer)
+    timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+  }
+  const disarmDeadline = (): void => {
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+  }
+  armDeadline()
+  const fetchInit = {
+    headers,
+    redirect: NO_REDIRECT,
+    signal: controller.signal,
+    cf: RELAY_CF_CACHE,
+  }
   let upstream: Response
   try {
     for (let hop = 0;; hop++) {
-      upstream = await fetch(url.href, { headers, redirect: NO_REDIRECT, signal: controller.signal })
+      upstream = await fetch(url.href, fetchInit)
       if (!isRedirectResponse(upstream) || upstream.status === 304) break
       const location = upstream.headers.get('location')
       if (!location || hop >= MAX_HOPS) {
@@ -390,9 +490,10 @@ rssRoutes.get('/relay', async (c) => {
     throw ApiError.badRequest('The media could not be reached')
   }
   finally {
-    // Cleared once the headers are in: the body keeps streaming for as long as the listener
-    // plays, and a timer that outlives this function would cut it off mid-episode.
-    clearTimeout(timer)
+    // The header deadline only guards the handshake; the body gets an idle deadline that is
+    // refreshed on every chunk, so a stalled source cannot hold the request forever while an
+    // actively playing episode can stream as long as the listener stays connected.
+    disarmDeadline()
   }
   const contentType = upstream.headers.get('content-type') || ''
   if (!upstream.ok) {
@@ -408,16 +509,22 @@ rssRoutes.get('/relay', async (c) => {
     controller.abort()
     throw ApiError.tooLarge('That file is too large to relay')
   }
-  const out = new Headers()
-  for (const [name, value] of [
-    ['content-type', contentType],
-    ['content-length', upstream.headers.get('content-length') || ''],
-    ['content-range', upstream.headers.get('content-range') || ''],
-    ['accept-ranges', upstream.headers.get('accept-ranges') || 'bytes'],
-    ['cache-control', 'private, no-store'],
-  ] as const) {
-    if (value) out.set(name, value)
+  let bodySource = upstream.body
+  if (cache && cacheKey && upstream.status === 200 && bodySource) {
+    const [toClient, toCache] = bodySource.tee()
+    bodySource = toClient
+    const storedHeaders = new Headers()
+    storedHeaders.set('content-type', contentType)
+    const length = upstream.headers.get('content-length')
+    if (length) storedHeaders.set('content-length', length)
+    storedHeaders.set('accept-ranges', upstream.headers.get('accept-ranges') || 'bytes')
+    storedHeaders.set('cache-control', `public, max-age=${RELAY_CACHE_TTL_SECONDS}`)
+    void cache.put(cacheKey, new Response(toCache, { status: 200, headers: storedHeaders })).catch((error: unknown) => {
+      console.warn('[inkstone] RSS relay cache write failed', error)
+    })
   }
-  const body = upstream.body ? capMediaBody(upstream.body, MAX_RELAY_BYTES, () => controller.abort()) : null
-  return new Response(body, { status: upstream.status, headers: out })
+  armDeadline()
+  const body = bodySource ? capMediaBody(bodySource, MAX_RELAY_BYTES, () => controller.abort(), disarmDeadline, armDeadline) : null
+  if (!body) disarmDeadline()
+  return new Response(body, { status: upstream.status, headers: relayResponseHeaders(contentType, upstream.headers) })
 })

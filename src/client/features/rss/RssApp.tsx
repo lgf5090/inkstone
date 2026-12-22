@@ -10,7 +10,7 @@
  * Loading is deliberately on mount rather than at boot. A reader who never opens this tab should not
  * pay for a library they will not read, and the Worker should not answer for it either.
  */
-import { useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { CircleHelp, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Rss, Search, Settings, Sparkles } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
@@ -57,9 +57,12 @@ export function RssApp(): ReactElement {
   const keyboardShortcuts = useSession(state => state.settings.rss.keyboardShortcuts)
   const listWidth = useSession(state => state.settings.rss.listWidth)
   const [pane, setPane] = useState<Pane>('list')
+  const railPanelRef = useRef<HTMLDivElement>(null)
+  const railTriggerRef = useRef<HTMLButtonElement>(null)
   const [railHidden, setRailHidden] = useState(false)
   const [center, setCenter] = useState<'manage' | 'add' | 'discover' | null>(null)
   const [addUrl, setAddUrl] = useState('')
+  const [deepEntry, setDeepEntry] = useState('')
   const [preferences, setPreferences] = useState(false)
   const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches)
   const [viewportWidth, setViewportWidth] = useState(() => typeof window !== 'undefined' ? window.innerWidth : 0)
@@ -68,7 +71,10 @@ export function RssApp(): ReactElement {
   const [dockable, setDockable] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches)
   const assistantDockOpen = useUi(state => state.assistantDockOpen)
   const assistantDockWidth = useUi(state => state.assistantDockWidth)
-  const views = useRss(state => state.views)
+  const viewKey = channelKey(channel)
+  const viewFilter = useRss(state => state.views[viewKey]?.filter ?? 'all')
+  const viewQuery = useRss(state => state.views[viewKey]?.query ?? '')
+  const viewEntryId = useRss(state => state.views[viewKey]?.entryId ?? '')
 
   useEffect(() => {
     const query = window.matchMedia('(min-width: 1024px)')
@@ -85,9 +91,19 @@ export function RssApp(): ReactElement {
   }, [])
 
   useEffect(() => {
-    const onResize = (): void => setViewportWidth(window.innerWidth)
+    let frame = 0
+    const onResize = (): void => {
+      if (frame) return
+      frame = window.requestAnimationFrame(() => {
+        frame = 0
+        setViewportWidth(window.innerWidth)
+      })
+    }
     window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      if (frame) window.cancelAnimationFrame(frame)
+    }
   }, [])
 
   // Below the three-pane breakpoint the rail is a pane of its own — a full screen on a phone, a
@@ -107,6 +123,24 @@ export function RssApp(): ReactElement {
   const [keys, setKeys] = useState(false)
   const boundedListWidth = Math.min(MAX_LIST_WIDTH, Math.max(MIN_LIST_WIDTH, listWidth))
   const railWidth = wide && !railHidden && !focus ? RAIL_WIDTH : 0
+  const railOverlay = !wide && dockable && pane === 'rail' && !railHidden && !focus
+  const closeRailOverlay = (): void => {
+    setPane('list')
+    railTriggerRef.current?.focus()
+  }
+
+  useEffect(() => {
+    if (!railOverlay) return
+    railPanelRef.current?.focus()
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented || hasOpenLayer()) return
+      event.preventDefault()
+      setPane('list')
+      railTriggerRef.current?.focus()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [railOverlay])
   const dockWidth = assistantDockOpen && dockable ? assistantDockWidth : 0
   const listHiddenForDock = assistantDockOpen && dockable && !focus
     && viewportWidth - railWidth - boundedListWidth - dockWidth < MIN_READER_WIDTH
@@ -122,15 +156,35 @@ export function RssApp(): ReactElement {
     const section = takeRssSection()
     const params = new URLSearchParams(window.location.search)
     const incomingUrl = params.get('add')?.slice(0, RSS_LIMITS.urlChars) ?? ''
-    if (incomingUrl) {
-      setAddUrl(incomingUrl)
-      setCenter('add')
+    const incomingEntry = params.get('entry')?.slice(0, 80) ?? ''
+    if (incomingUrl || incomingEntry) {
+      if (incomingUrl) {
+        setAddUrl(incomingUrl)
+        setCenter('add')
+      }
+      if (incomingEntry) setDeepEntry(incomingEntry)
       params.delete('add')
+      params.delete('entry')
       window.history.replaceState(null, '', `${window.location.pathname}${params.size ? `?${params}` : ''}`)
     }
     else if (section === 'manage' || section === 'add' || section === 'discover') setCenter(section)
     else if (section === 'health') setPreferences(true)
   }, [])
+
+  // A notification pointing at one article: load its channel, then open the row the notice named.
+  useEffect(() => {
+    if (!deepEntry || status !== 'ready') return
+    let cancelled = false
+    void (async () => {
+      await useRss.getState().open({ kind: 'all' })
+      if (cancelled) return
+      const current = useRss.getState()
+      if (!findEntry({ library: current.library, articles: current.articles }, deepEntry)) return
+      current.openEntry(deepEntry)
+      setPane('reader')
+    })()
+    return () => { cancelled = true }
+  }, [deepEntry, status])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -173,28 +227,27 @@ export function RssApp(): ReactElement {
   // filter, the counts and the article under their eyes, so "summarise this" has an id to resolve
   // and "what is unread today" does not need a second round trip to discover the channel.
   const assistantPageContext = useMemo<AssistantPageContext>(() => {
-    const view = views[channelKey(channel)]
     const read = new Set(library.readIds)
     const hidden = new Set(library.hiddenIds)
     const counts = unreadCounts({ library, articles }, { merged: false })
     const listed = channelEntries({ library, articles }, channel)
     const unreadHere = listed.filter(entry => !read.has(entry.id) && !hidden.has(entry.id)).length
-    const open = view?.entryId ? findEntry({ library, articles }, view.entryId) : undefined
+    const open = viewEntryId ? findEntry({ library, articles }, viewEntryId) : undefined
     return {
       surface: 'rss',
       label: title,
       facts: [
         `channel: ${title}`,
-        `filter: ${view?.filter ?? 'all'}`,
+        `filter: ${viewFilter}`,
         `feeds: ${library.feeds.length}`,
         `unread in this channel: ${unreadHere}`,
         `unread everywhere: ${counts.total}`,
-        ...(view?.query ? [`search: ${view.query}`] : []),
+        ...(viewQuery ? [`search: ${viewQuery}`] : []),
         ...(open ? [`open article: ${open.title.slice(0, 90)} · id ${open.id}`] : []),
         `time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
       ],
     }
-  }, [views, channel, library, articles, title])
+  }, [viewEntryId, viewFilter, viewQuery, channel, library, articles, title])
 
   // The assistant marks articles through the account rows this reader syncs. After a turn beside
   // this page, re-read those rows once so the unread badge moves without a manual refresh. The
@@ -210,6 +263,7 @@ export function RssApp(): ReactElement {
       <header data-print="hide" className="rss-tap-target flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3">
         <Tooltip label={railOpen ? t('rss.collapse') : t('rss.expand')}>
           <IconButton
+            ref={railTriggerRef}
             label={railOpen ? t('rss.collapse') : t('rss.expand')}
             size="sm"
             onClick={toggleRail}
@@ -295,16 +349,36 @@ export function RssApp(): ReactElement {
           )
         : (
             <div className="relative flex min-h-0 flex-1">
+              {railOverlay && (
+                <button
+                  type="button"
+                  aria-label={t('rss.collapse')}
+                  tabIndex={-1}
+                  onClick={closeRailOverlay}
+                  className="absolute inset-0 z-30 cursor-default bg-[var(--scrim)] lg:hidden"
+                />
+              )}
               {!railHidden && !focus && (
-                <div data-print="hide" className={cn(
-                  'min-h-0',
-                  pane === 'rail'
-                    // A phone gets the rail as its one pane; a tablet gets it laid over the list it
-                    // is already showing, because 768px is wide enough for two and not for three.
-                    ? 'z-40 block w-full md:absolute md:inset-y-0 md:left-0 md:w-60 md:shadow-[var(--shadow-pop)] lg:static lg:w-auto lg:shadow-none'
-                    : 'hidden lg:block',
-                )}>
-                  <RssChannelRail onPick={() => setPane('list')} />
+                <div
+                  ref={railPanelRef}
+                  data-print="hide"
+                  role={railOverlay ? 'dialog' : undefined}
+                  aria-modal={railOverlay ? true : undefined}
+                  aria-label={railOverlay ? t('rss.subscriptions') : undefined}
+                  tabIndex={railOverlay ? -1 : undefined}
+                  className={cn(
+                    'min-h-0 outline-none',
+                    pane === 'rail'
+                      // A phone gets the rail as its one pane; a tablet gets it laid over the list it
+                      // is already showing, because 768px is wide enough for two and not for three.
+                      ? 'z-40 block w-full md:absolute md:inset-y-0 md:left-0 md:w-60 md:shadow-[var(--shadow-pop)] lg:static lg:w-auto lg:shadow-none'
+                      : 'hidden lg:block',
+                  )}
+                >
+                  <RssChannelRail onPick={() => {
+                    setPane('list')
+                    if (railOverlay) railTriggerRef.current?.focus()
+                  }} />
                 </div>
               )}
               {!focus && !listHiddenForDock && (

@@ -311,8 +311,9 @@ export async function buildSnapshot(env: Env, userId: string, options: SnapshotO
   if (includeAuxiliary) {
     const rss = await loadRssLibrary(env.DB, userId)
     if (rss.library) {
-      const articles = await loadServerRssArticleBackup(env.DB, userId, false)
-      rssText = exportRssBackup(rss.library, articles)
+      const { entries, truncated } = await loadServerRssArticleBackup(env.DB, userId, false)
+      if (truncated) throw new Error('The RSS backup exceeds the 10 MB limit')
+      rssText = exportRssBackup(rss.library, entries)
     }
   }
   const rssFile = rssText === null

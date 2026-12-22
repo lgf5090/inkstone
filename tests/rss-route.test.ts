@@ -198,8 +198,14 @@ describe('the library', () => {
     expect(created.status).toBe(201)
     const { rule } = await created.json() as { rule: { id: string, keyword: string } }
     expect(rule.keyword).toBe('release')
-    const listed = await (await request('/rules')).json() as { rules: Array<{ id: string }> }
+    const listed = await (await request('/rules')).json() as { rules: Array<{ id: string, enabled: boolean }> }
     expect(listed.rules.map(item => item.id)).toContain(rule.id)
+    const paused = await request(`/rules/${rule.id}`, { ...json({ enabled: false }), method: 'PATCH' })
+    expect(paused.status).toBe(200)
+    expect((await paused.json() as { rule: { enabled: boolean } }).rule.enabled).toBe(false)
+    expect((await request('/rules')).json()).resolves.toMatchObject({ rules: [{ id: rule.id, enabled: false }] })
+    expect((await request(`/rules/${rule.id}`, { ...json({ enabled: 'no' }), method: 'PATCH' })).status).toBe(400)
+    expect((await request('/rules/missing', { ...json({ enabled: true }), method: 'PATCH' })).status).toBe(404)
     expect((await request(`/rules/${rule.id}`, { method: 'DELETE' })).status).toBe(200)
     const after = await (await request('/rules')).json() as { rules: unknown[] }
     expect(after.rules).toEqual([])
@@ -622,6 +628,49 @@ describe('the media relay', () => {
     const res = await relay('https://cdn.example.com/stream.mp3')
     expect(res.status).toBe(200)
     await expect(res.arrayBuffer()).rejects.toThrow()
+  })
+
+  it('serves repeated full media requests from the edge cache', async () => {
+    const store = new Map<string, Response>()
+    vi.stubGlobal('caches', {
+      default: {
+        match: async (key: Request) => store.get(key.url)?.clone(),
+        put: async (key: Request, value: Response) => { store.set(key.url, value) },
+        delete: async (key: Request) => store.delete(key.url),
+      },
+    })
+    const calls = stubFetch(() => new Response('image-bytes', { headers: { 'content-type': 'image/png' } }))
+    const url = 'https://cdn.example.com/cached.png'
+    const first = await relay(url)
+    expect(await first.text()).toBe('image-bytes')
+    const second = await relay(url)
+    expect(await second.text()).toBe('image-bytes')
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.init).toMatchObject({ cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': 86400, '404': 600 } } })
+    expect(second.headers.get('cache-control')).toContain('no-store')
+  })
+
+  it('aborts a media body that stalls after the headers arrive', async () => {
+    vi.useFakeTimers()
+    try {
+      let signal: AbortSignal | undefined
+      stubFetch((_url, init) => {
+        signal = init?.signal as AbortSignal
+        return new Response(new ReadableStream({
+          start(controller) {
+            signal?.addEventListener('abort', () => controller.error(new Error('aborted')))
+          },
+        }), { headers: { 'content-type': 'audio/mpeg' } })
+      })
+      const res = await relay('https://cdn.example.com/stalled.mp3')
+      expect(res.status).toBe(200)
+      const failed = res.arrayBuffer().then(() => null, (error: unknown) => error)
+      await Promise.resolve()
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(signal?.aborted).toBe(true)
+      expect(await failed).toBeInstanceOf(Error)
+    }
+    finally { vi.useRealTimers() }
   })
 
   it('says unreachable rather than leaking the failure', async () => {

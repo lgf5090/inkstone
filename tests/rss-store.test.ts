@@ -11,7 +11,7 @@ import {
 } from '../src/shared/rss/model'
 import { SCHEMA_MIGRATIONS, SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { diffLibrary } from '../src/shared/rss/patch'
-import { loadRssLibrary, loadServerRssArticles, queryServerRssArticles, rssFeedExists, rssMarkPatchFits, saveServerRssArticles, storeRssLibrary, storeRssPatch } from '../src/worker/lib/rss-store'
+import { articleScope, loadRssLibrary, loadServerRssArticles, loadServerRssArticleBackup, queryServerRssArticles, rssFeedExists, rssMarkPatchFits, saveServerRssArticles, storeRssLibrary, storeRssPatch, type RssRowPatch } from '../src/worker/lib/rss-store'
 import { makeD1 } from './doubles/d1-sqlite'
 
 const USER = 'user-store'
@@ -178,6 +178,20 @@ describe('the row store', () => {
     expect(got.feeds.map(feed => feed.id)).toEqual(['f2'])
   })
 
+  it('clears tag rows when a patch removes a feed without listing its tags', async () => {
+    await storeRssLibrary(db, USER, library(), 1)
+    const patch: RssRowPatch = {
+      groups: { upsert: [], remove: [] },
+      feeds: { upsert: [], remove: ['f1'] },
+      tags: { upsert: [], remove: [] },
+      marks: { upsert: [], remove: [] },
+      state: null,
+    }
+    await storeRssPatch(db, USER, patch, 2)
+    expect(count('rss_feed')).toBe(1)
+    expect(count('rss_feed_tag')).toBe(0)
+  })
+
   it('loses a saved-note key that names no note kind', async () => {
     const bad = library()
     bad.savedNotes['e3|bogus'] = 'n3'
@@ -325,6 +339,38 @@ describe('the server article store', () => {
     expect((await queryServerRssArticles(db, USER, { query: 'Body a', field: 'content' })).total).toBe(1)
     expect((await queryServerRssArticles(db, USER, { mark: 'unread' })).total).toBe(2)
     expect((await queryServerRssArticles(db, USER, { query: 'other' })).total).toBe(0)
+  })
+
+  it('stops the backup reader at its byte budget and reports truncation', async () => {
+    await storeRssLibrary(db, USER, library(), 1)
+    await saveServerRssArticles(db, USER, 'f1', [entry('newer', 'f1', 300), entry('older', 'f1', 200)], 2)
+    const page = await loadServerRssArticleBackup(db, USER, true, '', 200)
+    expect(page.truncated).toBe(true)
+    expect(page.entries.map(item => item.id)).toEqual(['newer'])
+    const whole = await loadServerRssArticleBackup(db, USER, true, '', 10_000)
+    expect(whole.truncated).toBe(false)
+    expect(whole.entries.map(item => item.id)).toEqual(['newer', 'older'])
+  })
+
+  it('matches search text regardless of case and reuses one bound parameter for any-field queries', async () => {
+    await storeRssLibrary(db, USER, library(), 1)
+    await saveServerRssArticles(db, USER, 'f1', [entry('apple', 'f1', 100, 'Apple Author')], 2)
+    expect((await queryServerRssArticles(db, USER, { query: 'APPLE' })).entries.map(item => item.id)).toEqual(['apple'])
+    expect((await queryServerRssArticles(db, USER, { query: 'APPLE AUTHOR', field: 'author' })).entries.map(item => item.id)).toEqual(['apple'])
+    const scope = articleScope({ query: 'Apple', field: 'any' })
+    const placeholders = [...scope.sql.matchAll(/\?(\d+)/g)].map(match => Number(match[1]))
+    expect(scope.sql.match(/ OR /g)).toHaveLength(3)
+    expect(placeholders).toEqual([2, 2, 2, 2])
+    expect(Math.max(...placeholders)).toBe(scope.params.length + 1)
+    const bounded = articleScope({ query: 'Apple', field: 'any', author: 'Apple', from: 10 })
+    expect(Math.max(...[...bounded.sql.matchAll(/\?(\d+)/g)].map(match => Number(match[1])))).toBe(bounded.params.length + 1)
+  })
+
+  it('treats articles at or before a feed read watermark as read in unread queries', async () => {
+    await storeRssLibrary(db, USER, library(), 1)
+    await saveServerRssArticles(db, USER, 'f1', [entry('old', 'f1', 100), entry('new', 'f1', 300)], 2)
+    sqlite.prepare("UPDATE rss_feed SET read_before = ?1 WHERE user_id = ?2 AND id = 'f1'").run(200, USER)
+    expect((await queryServerRssArticles(db, USER, { mark: 'unread' })).entries.map(item => item.id)).toEqual(['new'])
   })
 
   it('keeps each feed inside its own article ceiling', async () => {

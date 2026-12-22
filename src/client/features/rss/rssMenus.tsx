@@ -15,7 +15,7 @@ import { appendToDailyNote, openSavedNote, savedNoteId, saveArticleAsNote } from
 import { useRss } from './store'
 import { Menu, prompt, submenuFor, type MenuItem } from '../../components/overlay'
 import { safeHttpUrl, type RssEntry, type RssFeed, type RssGroup, type RssLibrary } from '@shared/rss/model'
-import { descendantGroupIds, findFeed } from '@shared/rss/reading'
+import { descendantGroupIds, findFeed, isEntryRead } from '@shared/rss/reading'
 import { tagKey } from '@shared/markdown-utils'
 
 /** The folders a feed or another folder may be dropped into, as an indented list. */
@@ -190,10 +190,10 @@ export function reloadEntry(entry: RssEntry): void {
  */
 export function entryMenuItems(entry: RssEntry, library: RssLibrary, actions: { onOpen: () => void, hidden?: boolean }): MenuItem[] {
   const state = useRss.getState()
-  const read = state.library.readIds.includes(entry.id)
+  const feed = findFeed(library, entry.feedId)
+  const read = isEntryRead(entry, new Set(state.library.readIds), feed?.readBefore ?? 0)
   const starred = state.library.favorites.includes(entry.id)
   const later = state.library.readLater.includes(entry.id)
-  const feed = findFeed(library, entry.feedId)
   const noteId = savedNoteId(library, entry.id)
   const toast = (input: ToastInput): void => {
     useUi.getState().toast(input)

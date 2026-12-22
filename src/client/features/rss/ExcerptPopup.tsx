@@ -10,7 +10,7 @@
  * shift-arrow gets it too, and a click that lands on one of its own buttons does not dismiss it
  * before the click arrives, which is the failure mode a "hide on any pointer-down" rule has.
  */
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Copy, FileType2, NotebookPen, Sparkles, X } from 'lucide-react'
 import { t } from '../../lib/i18n'
@@ -41,6 +41,10 @@ interface Ask {
 
 /** How long a finished selection is left to settle before the popup is placed, so a drag does not open it mid-way. */
 const SELECTION_SETTLE_MS = 120
+/** The ask card's ceiling, matching its `max-h-[46vh]`, used to keep the card on screen before layout. */
+const ASK_MAX_HEIGHT_RATIO = 0.46
+const ASK_EDGE_GAP = 8
+const ASK_BAR_OFFSET = 46
 
 export function ExcerptPopup({ rootRef }: { rootRef: RefObject<HTMLElement | null> }): ReactNode {
   const [placed, setPlaced] = useState<Placed | null>(null)
@@ -50,9 +54,40 @@ export function ExcerptPopup({ rootRef }: { rootRef: RefObject<HTMLElement | nul
   const barRef = useRef<HTMLDivElement | null>(null)
   const askRef = useRef<HTMLDivElement | null>(null)
   const abortRef = useRef<(() => void) | null>(null)
+  const askTopRef = useRef(0)
   const aiOn = useSession(state => state.settings.rss.aiEnabled)
 
+  const closeAsk = useCallback((): void => {
+    abortRef.current?.()
+    abortRef.current = null
+    setAsk(null)
+    rootRef.current?.focus({ preventScroll: true })
+  }, [rootRef])
+  const askOpen = ask !== null
+
   useEffect(() => () => abortRef.current?.(), [])
+
+  useEffect(() => {
+    if (!askOpen) return
+    const card = askRef.current
+    if (!card) return
+    card.querySelector<HTMLButtonElement>('button')?.focus()
+    const height = card.offsetHeight || Math.min(window.innerHeight * ASK_MAX_HEIGHT_RATIO, 360)
+    const top = Math.min(askTopRef.current, window.innerHeight - height - ASK_EDGE_GAP)
+    setAsk(current => (current ? { ...current, top } : current))
+  }, [askOpen])
+
+  useEffect(() => {
+    if (!askOpen) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      closeAsk()
+    }
+    document.addEventListener('keydown', onKeyDown, true)
+    return () => document.removeEventListener('keydown', onKeyDown, true)
+  }, [askOpen, closeAsk])
 
   useEffect(() => {
     const hide = (): void => setPlaced(null)
@@ -165,7 +200,8 @@ export function ExcerptPopup({ rootRef }: { rootRef: RefObject<HTMLElement | nul
     }
     const feed = state.library.feeds.find(item => item.id === entry.feedId)
     abortRef.current?.()
-    setAsk({ question: asked, text: '', running: true, error: '', top: from.top + 46, left: Math.min(from.left, Math.max(8, window.innerWidth - 440)) })
+    askTopRef.current = from.top + ASK_BAR_OFFSET
+    setAsk({ question: asked, text: '', running: true, error: '', top: Math.min(askTopRef.current, window.innerHeight - ASK_EDGE_GAP), left: Math.min(from.left, Math.max(8, window.innerWidth - 440)) })
     const run = runExcerptAi(entry, feed, asked, from.text, useSession.getState().settings.rss.aiLanguage, text => {
       setAsk(current => (current ? { ...current, text } : current))
     })
@@ -198,12 +234,6 @@ export function ExcerptPopup({ rootRef }: { rootRef: RefObject<HTMLElement | nul
           : { title: t('rss.daily_note_missing'), tone: 'danger' })
   }
 
-  const closeAsk = (): void => {
-    abortRef.current?.()
-    abortRef.current = null
-    setAsk(null)
-  }
-
   return (
     <>
       {placed && createPortal(
@@ -225,6 +255,7 @@ export function ExcerptPopup({ rootRef }: { rootRef: RefObject<HTMLElement | nul
         <div
           ref={askRef}
           role="dialog"
+          aria-modal="true"
           aria-label={t('rss.excerpt_ask')}
           className="fixed z-[var(--z-hover-card)] flex max-h-[46vh] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] shadow-[var(--shadow-pop)]"
           style={{ top: ask.top, left: ask.left }}

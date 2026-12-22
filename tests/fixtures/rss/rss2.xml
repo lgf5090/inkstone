@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <title>Golden RSS</title>
+    <link>https://golden.example/</link>
+    <image><url>https://golden.example/logo.png</url></image>
+    <item>
+      <title>First &amp; Best</title>
+      <link>https://golden.example/first</link>
+      <guid isPermaLink="false">golden-1</guid>
+      <pubDate>Tue, 02 Sep 2025 08:30:00 GMT</pubDate>
+      <dc:creator>Ada</dc:creator>
+      <description>Teaser text</description>
+      <content:encoded>&lt;p&gt;Body &lt;em&gt;one&lt;/em&gt;&lt;/p&gt;</content:encoded>
+      <enclosure url="https://cdn.golden.example/audio.mp3" type="audio/mpeg"/>
+      <media:thumbnail url="https://golden.example/cover.png"/>
+    </item>
+  </channel>
+</rss>

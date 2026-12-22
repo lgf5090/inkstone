@@ -57,6 +57,8 @@ export interface RssCacheMeta {
 
 export interface RssState {
   status: 'idle' | 'loading' | 'ready' | 'error'
+  /** The account whose library is loaded; a different session user forces a fresh load. */
+  ownerId: string
   offline: boolean
   library: RssLibrary
   /** feedId → the articles this device holds, newest first as the feed sent them. */
@@ -88,8 +90,8 @@ export interface RssState {
   open: (channel: RssChannel) => Promise<void>
   setFilter: (filter: RssFilter) => void
   setQuery: (query: string) => void
-  setListTop: (top: number) => void
-  setReaderTop: (top: number) => void
+  setListTop: (top: number, key?: string) => void
+  setReaderTop: (top: number, key?: string) => void
   setSort: (sort: RssSort) => void
   /** Show one platform of this channel — its videos, its bridged posts — or all of it. */
   setPlatform: (platform: LinkPlatform | 'all') => void
@@ -116,6 +118,8 @@ export interface RssState {
   markReadBefore: (feedIds: string[], before: number) => void
   toggleFavorite: (entryId: string) => void
   toggleLater: (entryId: string) => void
+  /** Set favourites or read-later for many rows in one library update and one save. */
+  markEntries: (entryIds: string[], patch: { favorite?: boolean, later?: boolean }) => void
   markOpened: (entryId: string) => void
   rememberSavedNote: (entryId: string, kind: string, noteId: string) => void
   refresh: (feedIds?: string[], options?: { force?: boolean, staleMs?: number }) => Promise<RssRefreshSummary>
@@ -179,6 +183,8 @@ export const FEED_PREPARE_BATCH = 20
 export interface CacheIndex {
   articles: Record<string, RssCacheMeta>
   views: Record<string, RssChannelView>
+  /** Which account's library and pending save this device holds. */
+  ownerId?: string
   library?: RssLibrary
   pendingLibrary?: RssLibrary
   savedAt?: number
@@ -231,7 +237,8 @@ export function normaliseResults(value: unknown): Record<string, RssAiResult> {
 export function normaliseIndex(value: unknown): CacheIndex {
   const out = emptyIndex()
   if (!value || typeof value !== 'object') return out
-  const source = value as { articles?: unknown, views?: unknown, library?: unknown, pendingLibrary?: unknown, savedAt?: unknown }
+  const source = value as { articles?: unknown, views?: unknown, ownerId?: unknown, library?: unknown, pendingLibrary?: unknown, savedAt?: unknown }
+  if (typeof source.ownerId === 'string' && source.ownerId) out.ownerId = source.ownerId.slice(0, 80)
   if (source.library) out.library = parseRssLibrary(source.library).data ?? undefined
   if (source.pendingLibrary) out.pendingLibrary = parseRssLibrary(source.pendingLibrary).data ?? undefined
   out.savedAt = typeof source.savedAt === 'number' && Number.isFinite(source.savedAt) ? Math.max(0, source.savedAt) : undefined

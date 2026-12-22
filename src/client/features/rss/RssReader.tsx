@@ -51,13 +51,14 @@ import { TooltipIconButton } from '../../components/tooltip-icon-button'
 import { Drawer, Tooltip } from '../../components/overlay'
 import { Field, Input, Segmented, Select, Slider } from '../../components/form'
 import { fullTime, shortSince } from '../../lib/time'
+import { RSS_LIMITS } from '@shared/rss/model'
 import { RSS_COLUMN_WIDTHS, RSS_FONT_SIZE_RANGE, RSS_LINE_HEIGHT_RANGE } from '@shared/constants'
 import { readingMinutes, wordCount } from './sanitize'
 import { channelEntries, channelKey, findFeed, isEntryRead, remoteContentKey, stepIndex } from '@shared/rss/reading'
 import { api } from '../../lib/api'
 import { articleDisplayHtml } from './sanitize'
 import { appendToDailyNote, dailyNoteTitle, openSavedNote, savedNoteId, saveArticleAsNote } from './notes'
-import { runArticleAi, type RssAiKind } from './ai'
+import { isAbortError, runArticleAi, type RssAiKind } from './ai'
 import { useAssistant } from '../chat/assistant-store'
 import { usePinyinVersion } from '../../lib/pinyin'
 import { useRss, type RssReadingVersion } from './store'
@@ -69,6 +70,8 @@ import { playableAudio, videoLinkOf } from './media'
 import { PodcastPlayer } from './PodcastPlayer'
 
 const FONTS = ['ui', 'serif', 'sans', 'songti', 'kaiti', 'fangsong', 'mono', 'custom'] as const
+/** How long after the last scroll event the reader's position is written to the store. */
+const READER_TOP_SAVE_MS = 250
 /** [id, paper, ink] — the sample a reader clicks is the colour the page will actually take. */
 const THEME_SWATCHES: Array<[RssReadingTheme, string, string]> = [
   ['auto', 'var(--bg-base)', 'var(--text-primary)'],
@@ -84,13 +87,11 @@ export function RssReader({ onBack, focus, onToggleFocus, forceBack }: { onBack?
   const library = useRss(state => state.library)
   const articles = useRss(state => state.articles)
   const channel = useRss(state => state.channel)
-  const views = useRss(state => state.views)
   const openEntry = useRss(state => state.openEntry)
   const closeEntry = useRss(state => state.closeEntry)
   const markRead = useRss(state => state.markRead)
   const toggleFavorite = useRss(state => state.toggleFavorite)
   const toggleLater = useRss(state => state.toggleLater)
-  const setReaderTop = useRss(state => state.setReaderTop)
   const setVersion = useRss(state => state.setVersion)
   const forgetResult = useRss(state => state.forgetResult)
   const results = useRss(state => state.results)
@@ -99,6 +100,7 @@ export function RssReader({ onBack, focus, onToggleFocus, forceBack }: { onBack?
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const readerFrame = useRef(0)
   const pendingReaderTop = useRef(0)
+  const topSaveTimer = useRef(0)
   const barRef = useRef<HTMLDivElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const abortRef = useRef<(() => void) | null>(null)
@@ -110,24 +112,33 @@ export function RssReader({ onBack, focus, onToggleFocus, forceBack }: { onBack?
 
   const key = channelKey(channel)
   const pinyinVersion = usePinyinVersion()
-  const view = views[key] ?? { entryId: '', filter: 'all' as const, query: '', sort: 'newest' as const, version: 'original' as const, platform: 'all' as const, listTop: 0, readerTop: 0 }
+  // Each field of the view is subscribed on its own: the scroll position is no longer held here,
+  // and a change to any other channel's view must not re-render this pane.
+  const viewEntryId = useRss(state => state.views[key]?.entryId ?? '')
+  const viewFilter = useRss(state => state.views[key]?.filter ?? 'all')
+  const viewSort = useRss(state => state.views[key]?.sort ?? 'newest')
+  const viewQuery = useRss(state => state.views[key]?.query ?? '')
+  const viewPlatform = useRss(state => state.views[key]?.platform ?? 'all')
+  const viewVersion = useRss(state => state.views[key]?.version ?? 'original')
   const channelItems = useMemo(() => channelEntries({ library, articles }, channel), [library, articles, channel])
-  const entries = useMemo(() => selectRssArticles(library, articles, channel, view).entries, [library, articles, channel, view.filter, view.sort, view.query, view.platform, pinyinVersion])
+  const entries = useMemo(() => selectRssArticles(library, articles, channel, {
+    entryId: viewEntryId, filter: viewFilter, query: viewQuery, sort: viewSort, version: viewVersion, platform: viewPlatform, listTop: 0, readerTop: 0,
+  }).entries, [library, articles, channel, viewFilter, viewSort, viewQuery, viewPlatform, pinyinVersion])
   // The channel list is a filter, and an open article can leave it: marking the only unread article
   // read, unstarring the only starred one, hiding it. That article is still the page the reader is
   // looking at, so it is resolved from what this device holds rather than from what still matches —
   // while previous/next keep stepping through the list the reader was actually browsing.
   const entry = useMemo(() => {
-    const listed = entries.find(item => item.id === view.entryId)
+    const listed = entries.find(item => item.id === viewEntryId)
     if (listed) return listed
-    const left = channelItems.find(item => item.id === view.entryId)
+    const left = channelItems.find(item => item.id === viewEntryId)
     if (left) return left
     for (const list of Object.values(articles)) {
-      const held = list.find(item => item.id === view.entryId)
+      const held = list.find(item => item.id === viewEntryId)
       if (held) return held
     }
     return null
-  }, [entries, channelItems, articles, view.entryId])
+  }, [entries, channelItems, articles, viewEntryId])
   const feed = entry ? findFeed(library, entry.feedId) : undefined
   const audioQueue = useMemo(() => {
     const playable = channelItems.filter(item => playableAudio(item.audioUrl))
@@ -138,27 +149,45 @@ export function RssReader({ onBack, focus, onToggleFocus, forceBack }: { onBack?
   const read = entry ? isEntryRead(entry, new Set(library.readIds), feed?.readBefore) : false
   const starred = entry ? library.favorites.includes(entry.id) : false
   const later = entry ? library.readLater.includes(entry.id) : false
-  const version: RssReadingVersion = view.version
+  const version: RssReadingVersion = viewVersion
   const stored = entry ? results[entry.id] : undefined
 
-      useEffect(() => {
+  // Leaving the article — another article or another channel — drops the run in flight, the
+  // per-article state, and saves how far the reader got. The stored scroll position is not a
+  // dependency: it changes while the page scrolls, and reacting to it cancelled the answer in
+  // flight and undid the reader's "show images" choice each time the page moved.
+  useEffect(() => {
+    const entryId = entry?.id ?? ''
     if (readerFrame.current) window.cancelAnimationFrame(readerFrame.current)
     readerFrame.current = 0
     abortRef.current?.()
     abortRef.current = null
     setAi(null)
     setImagesOn(false)
+    return () => {
+      if (topSaveTimer.current) window.clearTimeout(topSaveTimer.current)
+      topSaveTimer.current = 0
+      const state = useRss.getState()
+      if (entryId && state.views[key]?.entryId === entryId) state.setReaderTop(pendingReaderTop.current, key)
+    }
+  }, [entry?.id, key])
+
+  // Puts the scroll back where this article was left. The position is read once per article rather
+  // than subscribed to, for the same reason the effect above does not depend on it.
+  useEffect(() => {
+    const top = useRss.getState().view().readerTop
+    pendingReaderTop.current = top
     const host = scrollRef.current
-    if (host) host.scrollTop = view.readerTop
-  }, [entry?.id, key, view.readerTop])
+    if (host) host.scrollTop = top
+  }, [entry?.id, key])
 
   useEffect(() => {
     if (settings.aiEnabled) return
     abortRef.current?.()
     abortRef.current = null
     setAi(null)
-    if (view.version !== 'original') setVersion('original')
-  }, [settings.aiEnabled, setVersion, view.version])
+    if (viewVersion !== 'original') setVersion('original')
+  }, [settings.aiEnabled, setVersion, viewVersion])
 
   const display = useMemo(() => (entry
     ? articleDisplayHtml(entry.content, {
@@ -197,16 +226,26 @@ export function RssReader({ onBack, focus, onToggleFocus, forceBack }: { onBack?
         // Kept against the article that was asked about, not whichever one is on screen now: a
         // reader who moves on mid-stream should still find the answer where they left it.
         useRss.getState().rememberResult(asked.id, kind, text)
+        if (abortRef.current !== run.abort) return
         setAi(current => (current ? { ...current, text, running: false } : current))
       })
-      .catch((error: unknown) => setAi({
-        kind,
-        text: '',
-        running: false,
-        error: error instanceof Error && error.message ? error.message : t('rss.ai.failed'),
-      }))
+      .catch((error: unknown) => {
+        // A run that was superseded by leaving the article or by a newer ask must not write into
+        // the pane that replaced it; a run the reader stopped keeps its streamed text and settles.
+        if (abortRef.current !== run.abort) return
+        if (isAbortError(error)) {
+          setAi(current => (current ? { ...current, running: false } : current))
+          return
+        }
+        setAi({
+          kind,
+          text: '',
+          running: false,
+          error: error instanceof Error && error.message ? error.message : t('rss.ai.failed'),
+        })
+      })
       .finally(() => {
-        abortRef.current = null
+        if (abortRef.current === run.abort) abortRef.current = null
       })
   }
 
@@ -399,15 +438,24 @@ export function RssReader({ onBack, focus, onToggleFocus, forceBack }: { onBack?
         onScroll={(event) => {
           const node = event.currentTarget
           pendingReaderTop.current = node.scrollTop
+          // The position is written to the store once the scroll settles instead of on every frame,
+          // and the progress bar is drawn before paint rather than through React state.
+          if (topSaveTimer.current) window.clearTimeout(topSaveTimer.current)
+          topSaveTimer.current = window.setTimeout(() => {
+            topSaveTimer.current = 0
+            const state = useRss.getState()
+            if (state.views[key]?.entryId === entry.id) state.setReaderTop(pendingReaderTop.current, key)
+          }, READER_TOP_SAVE_MS)
           if (!readerFrame.current) {
             readerFrame.current = window.requestAnimationFrame(() => {
               readerFrame.current = 0
-              setReaderTop(pendingReaderTop.current)
+              const host = scrollRef.current
+              const bar = barRef.current
+              if (!host || !bar) return
+              const span = host.scrollHeight - host.clientHeight
+              bar.style.width = `${span > 0 ? Math.min(100, (host.scrollTop / span) * 100) : 0}%`
             })
           }
-          const span = node.scrollHeight - node.clientHeight
-          const bar = barRef.current
-          if (bar) bar.style.width = `${span > 0 ? Math.min(100, (node.scrollTop / span) * 100) : 0}%`
         }}
       >
         <article
@@ -467,9 +515,9 @@ export function RssReader({ onBack, focus, onToggleFocus, forceBack }: { onBack?
             <>
               {entry.contentReleased && <p role="status" className="mb-4 rounded-[var(--r-md)] border border-[var(--border-default)] bg-[var(--bg-sunken)] px-3 py-2 text-[0.75em] leading-relaxed text-[var(--text-secondary)]">{t('rss.article_body_released')}</p>}
               {display
-                ? <div ref={bodyRef} dangerouslySetInnerHTML={{ __html: display }} />
+                ? <div ref={bodyRef} tabIndex={-1} className="outline-none" dangerouslySetInnerHTML={{ __html: display }} />
                 : <p className="text-[0.9em] text-[var(--text-tertiary)]">{entry.summary || t('rss.article_no_content')}</p>}
-              {settings.images === 'off' && entry.imageUrl && (
+              {settings.images === 'off' && !imagesOn && entry.imageUrl && (
                 <button
                   type="button"
                   onClick={() => setImagesOn(true)}
@@ -478,7 +526,7 @@ export function RssReader({ onBack, focus, onToggleFocus, forceBack }: { onBack?
                   {t('rss.show_images')}
                 </button>
               )}
-              {entry.content.length >= 99_000 && (
+              {entry.content.length >= RSS_LIMITS.contentChars && (
                 <p className="mt-6 text-[0.72em] text-[var(--text-quaternary)]">{t('rss.article_truncated')}</p>
               )}
             </>

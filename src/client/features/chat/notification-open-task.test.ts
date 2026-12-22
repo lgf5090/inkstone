@@ -145,6 +145,18 @@ describe('pressing a notification', () => {
     expect(document.body.textContent).toContain(t('assistant.notifications.open_email_followups'))
   })
 
+  it('opens the article named by an RSS keyword rule notification', () => {
+    mount([notice({ link: 'rss:e0123456789abcdef' })])
+
+    const button = rowButton()
+    act(() => { button!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+
+    expect(harness.paths).toEqual(['/rss?entry=e0123456789abcdef'])
+    expect(onClose).toHaveBeenCalled()
+    expect(button!.hasAttribute('aria-expanded')).toBe(false)
+    expect(document.body.textContent).toContain(t('assistant.notifications.open_rss'))
+  })
+
   it('reads the rest of a notice that names no task, in place', () => {
     mount([notice({ link: null })])
 

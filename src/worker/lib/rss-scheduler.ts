@@ -1,8 +1,8 @@
-import { fetchFeed } from './rss-fetch'
+import { fetchFeed, assertFeedUrl } from './rss-fetch'
 import { parseServerFeed } from './rss-parse'
 import { saveServerRssArticles, listRssRules } from './rss-store'
 import { consumeAttemptBudget } from './throttle'
-import type { RssEntry } from '@shared/rss/model'
+import { rssHash, type RssEntry } from '@shared/rss/model'
 
 interface DueFeed {
   user_id: string
@@ -26,9 +26,9 @@ async function notifyMatchingRules(db: D1Database, userId: string, feedId: strin
       const haystack = `${entry.title}\n${entry.summary}\n${entry.content}`.toLocaleLowerCase()
       if (!haystack.includes(keyword)) continue
       statements.push(db.prepare(`INSERT OR IGNORE INTO chat_notifications (id, user_id, title, body, automation_id, link, created_at)
-        VALUES (?1, ?2, ?3, ?4, ?5, '/rss', ?6)`).bind(
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`).bind(
           `rss:${rule.id}:${entry.id}`, userId, entry.title || rule.keyword, entry.summary.slice(0, 240),
-          `rss-rule:${rule.id}:${entry.id}`, now,
+          `rss-rule:${rule.id}:${entry.id}`, `rss:${entry.id}`, now,
         ))
     }
   }
@@ -56,31 +56,42 @@ export async function runRssSchedulerTick(db: D1Database, now = Date.now()): Pro
       const feed = feeds[cursor++]
       if (!feed) return
       try {
+        // Manual and scheduled fetches share one per-URL bucket, keyed the same way the route
+        // keys it, so a feed cannot be fetched twice as often by alternating the two paths.
+        const url = assertFeedUrl(feed.url)
         await consumeAttemptBudget(db, [
           { key: `rss-fetch:${feed.user_id}`, maxAttempts: 1500, windowMs: 600_000, lockMs: 120_000 },
-          { key: `rss-fetch-url:${feed.user_id}:${feed.id}`, maxAttempts: 30, windowMs: 600_000, lockMs: 120_000 },
+          { key: `rss-fetch-url:${feed.user_id}:${rssHash(url.href)}`, maxAttempts: 30, windowMs: 600_000, lockMs: 120_000 },
         ])
-        const result = await fetchFeed({ url: feed.url, etag: feed.etag, lastModified: feed.last_modified })
-        if (!result.ok || !result.xml) {
+        const result = await fetchFeed({ url: url.href, etag: feed.etag, lastModified: feed.last_modified })
+        if (!result.ok) {
           failed++
           await db.prepare(`UPDATE rss_feed SET error = ?1, error_count = error_count + 1, last_error_at = ?2 WHERE user_id = ?3 AND id = ?4`)
             .bind((result.reason ?? 'unreachable').slice(0, 240), now, feed.user_id, feed.id).run()
           continue
         }
-        if (result.status !== 304) {
-          const parsed = parseServerFeed(result.xml, feed.id, result.finalUrl ?? feed.url)
-          const prior = await db.prepare('SELECT entry_id FROM rss_article WHERE user_id = ?1 AND feed_id = ?2').bind(feed.user_id, feed.id).all<{ entry_id: string }>()
-          const known = new Set(prior.results.map(row => row.entry_id))
-          const fresh = parsed.entries.filter(entry => !known.has(entry.id))
-          await saveServerRssArticles(db, feed.user_id, feed.id, parsed.entries, now)
-          await notifyMatchingRules(db, feed.user_id, feed.id, fresh, now)
-          await db.prepare(`UPDATE rss_feed SET title = ?1, site_url = ?2, image_url = ?3, url = ?4, etag = ?5, last_modified = ?6,
-            updated_at = ?7, error = '', error_count = 0, last_error_at = 0 WHERE user_id = ?8 AND id = ?9 AND title_locked = 0`)
-            .bind(parsed.title || feed.title, parsed.siteUrl, parsed.imageUrl, result.finalUrl ?? feed.url, result.etag ?? '', result.lastModified ?? '', now, feed.user_id, feed.id).run()
-          await db.prepare(`UPDATE rss_feed SET url = ?1, etag = ?2, last_modified = ?3, updated_at = ?4, error = '', error_count = 0, last_error_at = 0
-            WHERE user_id = ?5 AND id = ?6 AND title_locked = 1`)
-            .bind(result.finalUrl ?? feed.url, result.etag ?? '', result.lastModified ?? '', now, feed.user_id, feed.id).run()
+        if (result.status === 304) {
+          // A validator answered as still current: that is the conditional GET working, not a failure.
+          // Clear whatever error an earlier attempt left behind and move the refresh clock without
+          // touching titles or articles; the validators the request sent stay in place.
+          await db.prepare(`UPDATE rss_feed SET error = '', error_count = 0, last_error_at = 0, updated_at = ?1, url = ?2, etag = ?3, last_modified = ?4
+            WHERE user_id = ?5 AND id = ?6`)
+            .bind(now, result.finalUrl ?? feed.url, result.etag ?? feed.etag, result.lastModified ?? feed.last_modified, feed.user_id, feed.id).run()
+          refreshed++
+          continue
         }
+        const parsed = parseServerFeed(result.xml ?? '', feed.id, result.finalUrl ?? feed.url)
+        const prior = await db.prepare('SELECT entry_id FROM rss_article WHERE user_id = ?1 AND feed_id = ?2').bind(feed.user_id, feed.id).all<{ entry_id: string }>()
+        const known = new Set(prior.results.map(row => row.entry_id))
+        const fresh = parsed.entries.filter(entry => !known.has(entry.id))
+        await saveServerRssArticles(db, feed.user_id, feed.id, parsed.entries, now)
+        await notifyMatchingRules(db, feed.user_id, feed.id, fresh, now)
+        await db.prepare(`UPDATE rss_feed SET title = ?1, site_url = ?2, image_url = ?3, url = ?4, etag = ?5, last_modified = ?6,
+          updated_at = ?7, error = '', error_count = 0, last_error_at = 0 WHERE user_id = ?8 AND id = ?9 AND title_locked = 0`)
+          .bind(parsed.title || feed.title, parsed.siteUrl, parsed.imageUrl, result.finalUrl ?? feed.url, result.etag ?? '', result.lastModified ?? '', now, feed.user_id, feed.id).run()
+        await db.prepare(`UPDATE rss_feed SET url = ?1, etag = ?2, last_modified = ?3, updated_at = ?4, error = '', error_count = 0, last_error_at = 0
+          WHERE user_id = ?5 AND id = ?6 AND title_locked = 1`)
+          .bind(result.finalUrl ?? feed.url, result.etag ?? '', result.lastModified ?? '', now, feed.user_id, feed.id).run()
         refreshed++
       }
       catch (error) {

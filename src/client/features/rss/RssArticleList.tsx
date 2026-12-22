@@ -27,6 +27,7 @@ import { Segmented } from '../../components/form'
 import { Menu, Tooltip, hasOpenLayer, useContextMenu } from '../../components/overlay'
 import { isEditableTarget } from '../../lib/hotkeys'
 import {
+  channelKey,
   feedsForChannel,
   findFeed,
   isEntryRead,
@@ -38,7 +39,7 @@ import { entryMenuItems } from './rssMenus'
 import { ArticlePreviewCard } from './ArticlePreviewCard'
 import { BulkBar, EmptyRow, EntryRows, ListDivider, MAX_LIST_WIDTH, MIN_LIST_WIDTH, PlatformButton, SortButton } from './RssListParts'
 import { platformCounts } from '@shared/rss/platform'
-import { useRss } from './store'
+import { DEFAULT_VIEW, useRss, type RssChannelView } from './store'
 import { channelCachedSince } from './cacheLine'
 import { selectRssArticles } from './selection'
 import { vaultEntries } from './vault'
@@ -51,7 +52,15 @@ import { isEnterKey } from '../../lib/ime'
 const PAGE = 60
 
 export function RssArticleList({ onOpen, onManage }: { onOpen: () => void, onManage: () => void }) {
-  const state = useRss()
+  // Subscribe to the slices the list draws rather than the whole store: a scroll in the article
+  // pane updates only the durable scroll record, and must not repaint the list beside it.
+  const channel = useRss(slice => slice.channel)
+  const library = useRss(slice => slice.library)
+  const articles = useRss(slice => slice.articles)
+  const cache = useRss(slice => slice.cache)
+  const refreshingIds = useRss(slice => slice.refreshing)
+  const viewRecord = useRss(slice => slice.views[channelKey(slice.channel)])
+  const state = { ...useRss.getState(), channel, library, articles, cache, refreshing: refreshingIds }
   const settings = useSession(session => session.settings.rss)
   const update = useSession(session => session.updateSettings)
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -61,7 +70,11 @@ export function RssArticleList({ onOpen, onManage }: { onOpen: () => void, onMan
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [lastPicked, setLastPicked] = useState('')
   const [preview, setPreview] = useState<{ entry: RssEntry, feed?: RssFeed, rect: DOMRect } | null>(null)
-  const view = state.view()
+  const view: RssChannelView = viewRecord ?? {
+    ...DEFAULT_VIEW,
+    filter: settings.defaultFilter === 'unread' || settings.defaultFilter === 'starred' ? settings.defaultFilter : 'all',
+    sort: settings.sortOrder,
+  }
   const pinyinVersion = usePinyinVersion()
   const query = useMemo(() => compileQuery(parseRssSearchQuery(view.query).text), [view.query, pinyinVersion])
   // A note folder read as a channel: the rows are the folder's notes, newest first, and the filters
@@ -133,8 +146,8 @@ export function RssArticleList({ onOpen, onManage }: { onOpen: () => void, onMan
   useEffect(() => {
     const host = listRef.current
     if (!host) return
-    host.scrollTop = view.listTop
-  }, [state.channel])
+    host.scrollTop = useRss.getState().view().listTop
+  }, [channel])
 
   useEffect(() => {
     return () => {

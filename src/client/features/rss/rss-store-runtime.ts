@@ -51,6 +51,14 @@ let saveTimer = 0
 
   /** The one place a library is written out: never twice at once, and retried by the next action. */
   function flushSave(keepalive = false): Promise<void> {
+    // A session switch must not write the previous account's pending library into the next account.
+    const owner = useSession.getState().user?.id ?? ''
+    if (get().ownerId !== owner) {
+      if (saveTimer) window.clearTimeout(saveTimer)
+      saveTimer = 0
+      dirty = false
+      return Promise.resolve()
+    }
     // Asked for while another write is still out: queue behind it rather than dropping the
     // change. Returning the in-flight promise alone left the newest library unsaved until the
     // reader did something else, which is how a debounce can lose the last keystroke.
@@ -161,9 +169,10 @@ let saveTimer = 0
   function writeIndex(): void {
     if (get().status === 'ready') {
       const current = structuredClone(get().library)
+      const ownerId = get().ownerId
       index = dirty
-        ? { ...index, pendingLibrary: current }
-        : { ...index, library: current, pendingLibrary: undefined, savedAt: get().savedAt }
+        ? { ...index, ownerId, pendingLibrary: current }
+        : { ...index, ownerId, library: current, pendingLibrary: undefined, savedAt: get().savedAt }
     }
     const pending = dirty
     const generation = saveGeneration
@@ -241,7 +250,9 @@ let saveTimer = 0
           try {
             const remote = await api.rss.articles(feedId)
             if (remote.articles.length) {
-              await storeArticles(feedId, remote.articles)
+              // A server row is a preview: mark it as not freshly fetched from the feed so the next
+              // refresh still pulls the full document and any body the server released.
+              await storeArticles(feedId, remote.articles, 0)
               return
             }
           }
@@ -299,7 +310,14 @@ let saveTimer = 0
 
   function readView(key: string): RssChannelView {
     const stored = get().views[key]
-    if (stored) return stored
+    const durable = index.views[key]
+    if (stored) {
+      // Scroll positions are kept in the index without a state write, so the stored record can be
+      // one update behind the durable copy.
+      if (!durable || (durable.readerTop === stored.readerTop && durable.listTop === stored.listTop)) return stored
+      return { ...stored, readerTop: durable.readerTop, listTop: durable.listTop }
+    }
+    if (durable) return durable
     const rss = useSession.getState().settings.rss
     return {
       ...DEFAULT_VIEW,
@@ -319,11 +337,35 @@ let saveTimer = 0
     }, VIEW_WRITE_DEBOUNCE_MS)
   }
 
+  /**
+   * A scroll position, kept out of the reactive view record.
+   *
+   * Scroll events arrive once per frame; writing them through {@link writeView} replaced `views`
+   * on every frame and re-rendered every component subscribed to the store. The durable index
+   * still gets the whole view, debounced, and {@link readView} hands the position back when an
+   * article or channel is opened again.
+   */
+  function rememberViewPosition(key: string, patch: Partial<Pick<RssChannelView, 'readerTop' | 'listTop'>>): void {
+    const current = readView(key)
+    const next = { ...current, ...patch }
+    if (next.readerTop === current.readerTop && next.listTop === current.listTop) return
+    index = { ...index, views: { ...index.views, [key]: next } }
+    if (viewTimer) window.clearTimeout(viewTimer)
+    viewTimer = window.setTimeout(() => {
+      viewTimer = 0
+      writeIndex()
+    }, VIEW_WRITE_DEBOUNCE_MS)
+  }
+
   /** The feeds a channel is made of, with their articles read into memory first. */
   async function prepare(channel: RssChannel): Promise<void> {
     const members = feedsForChannel(get().library, channel)
     for (let offset = 0; offset < members.length; offset += FEED_PREPARE_BATCH) {
       await Promise.all(members.slice(offset, offset + FEED_PREPARE_BATCH).map(feed => ensureArticles(feed.id)))
+    }
+    if (navigator.onLine !== false) {
+      const preview = members.filter(feed => !feed.paused && index.articles[feed.id]?.fetchedAt === 0).map(feed => feed.id)
+      if (preview.length) void get().refresh(preview)
     }
   }
 
@@ -547,6 +589,7 @@ let saveTimer = 0
     viewKey,
     readView,
     writeView,
+    rememberViewPosition,
     prepare,
     parseArticle,
     groupForName,

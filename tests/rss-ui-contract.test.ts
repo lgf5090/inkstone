@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 const css = fs.readFileSync(path.join('src', 'client', 'styles', 'rss.css'), 'utf8')
 const reader = fs.readFileSync(path.join('src', 'client', 'features', 'rss', 'RssReader.tsx'), 'utf8')
 const rail = fs.readFileSync(path.join('src', 'client', 'features', 'rss', 'RssChannelRail.tsx'), 'utf8')
-const overlay = fs.readFileSync(path.join('src', 'client', 'components', 'overlay.tsx'), 'utf8')
+const overlay = fs.readFileSync(path.join('src', 'client', 'components', 'overlay-tooltip.tsx'), 'utf8')
 const listParts = fs.readFileSync(path.join('src', 'client', 'features', 'rss', 'RssListParts.tsx'), 'utf8')
 const sourceHealth = fs.readFileSync(path.join('src', 'client', 'features', 'rss', 'SourceHealth.tsx'), 'utf8')
 const app = fs.readFileSync(path.join('src', 'client', 'features', 'rss', 'RssApp.tsx'), 'utf8')
@@ -92,5 +92,18 @@ describe('RSS responsive layout contract', () => {
     expect(rule(".rss-tap-target [role='radio'][aria-checked='true']")).toContain('font-weight: 600')
     expect(rule(".rss-tap-target [role='radio'][aria-checked='false']")).toContain('font-weight: 400')
     expect(listParts).toContain('ring-1 ring-inset ring-[var(--accent)]')
+  })
+
+  it('reads the truncation threshold from the shared RSS limit', () => {
+    expect(reader).not.toContain('99_000')
+    expect(reader).toContain('entry.content.length >= RSS_LIMITS.contentChars')
+  })
+
+  it('treats the tablet rail as a modal overlay with scrim, Escape and focus return', () => {
+    expect(app).toContain("role={railOverlay ? 'dialog' : undefined}")
+    expect(app).toContain("aria-modal={railOverlay ? true : undefined}")
+    expect(app).toContain('bg-[var(--scrim)]')
+    expect(app).toContain("event.key !== 'Escape'")
+    expect(app).toContain('railTriggerRef.current?.focus()')
   })
 })

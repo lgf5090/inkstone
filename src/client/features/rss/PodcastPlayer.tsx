@@ -5,10 +5,12 @@ import { Button, IconButton } from '../../components/primitives'
 import { Slider } from '../../components/form'
 import { t } from '../../lib/i18n'
 import { api } from '../../lib/api'
+import { useSession } from '../../store/session'
 import { playableAudio } from './media'
 
 const SPEEDS = [1, 1.25, 1.5, 2]
 const SAVE_EVERY_MS = 5000
+const PROGRESS_PREFIX = 'rss-audio-progress:'
 
 interface SavedProgress {
   time: number
@@ -17,8 +19,26 @@ interface SavedProgress {
 }
 
 function progressKey(id: string): string {
-  return `rss-audio-progress:${id}`
+  const owner = useSession.getState().user?.id ?? 'guest'
+  return `${PROGRESS_PREFIX}${owner}:${id}`
 }
+
+/** Drop every account's playback positions when a session ends on this browser. */
+export function clearRssAudioProgress(): void {
+  try {
+    const keys: string[] = []
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index)
+      if (key?.startsWith(PROGRESS_PREFIX)) keys.push(key)
+    }
+    for (const key of keys) localStorage.removeItem(key)
+  }
+  catch (error) {
+    console.warn('[inkstone] RSS playback progress could not be cleared', error)
+  }
+}
+
+if (typeof window !== 'undefined') window.addEventListener('inkstone:session-cleared', clearRssAudioProgress)
 
 function readProgress(id: string): SavedProgress | null {
   try {

@@ -127,24 +127,51 @@ export async function loadServerRssArticles(db: D1Database, userId: string, feed
   return results.map(articleFromRow).filter((entry): entry is RssEntry => entry !== null)
 }
 
+/**
+ * Raw article bytes a backup export may read from D1 before it stops accumulating rows.
+ *
+ * Kept below the backup's 10 MB JSON ceiling so the library, JSON punctuation and escaping still
+ * fit, and so the worker's memory stays bounded when an account holds far more than one backup.
+ */
+export const RSS_BACKUP_ROW_BUDGET_BYTES = 6 * 1024 * 1024
+
+export interface RssArticleBackupPage {
+  entries: RssEntry[]
+  /** True when the account holds more rows than the byte budget or the backup ceiling allows. */
+  truncated: boolean
+}
+
 export async function loadServerRssArticleBackup(
   db: D1Database,
   userId: string,
   includeContent: boolean,
   feedId = '',
-): Promise<RssEntry[]> {
-  const content = includeContent ? 'content' : "'' AS content"
+  rowBudget = RSS_BACKUP_ROW_BUDGET_BYTES,
+): Promise<RssArticleBackupPage> {
+  const content = includeContent ? 'a.content' : "'' AS content"
   const scope = feedId ? 'AND a.feed_id = ?2' : ''
+  const budget = feedId ? '?3' : '?2'
   const { results } = await db.prepare(
-    `SELECT a.feed_id, a.entry_id, a.title, a.link, a.author, a.published_ts, a.summary,
-            ${content}, a.content_released, a.image_url, a.audio_url, a.duration, a.episode, a.season, a.fetched_at
-       FROM rss_article a
-       JOIN rss_feed f ON f.user_id = a.user_id AND f.id = a.feed_id
-      WHERE a.user_id = ?1 ${scope}
-      ORDER BY a.feed_id ASC, a.published_ts DESC, a.fetched_at DESC, a.entry_id ASC
-      LIMIT ${RSS_LIMITS.feeds * RSS_LIMITS.entriesPerFeed + 1}`,
-  ).bind(...(feedId ? [userId, feedId] : [userId])).all<ArticleRow>()
-  return results.map(articleFromRow).filter((entry): entry is RssEntry => entry !== null)
+    `WITH sized AS (
+       SELECT a.feed_id, a.entry_id, a.title, a.link, a.author, a.published_ts, a.summary,
+              ${content}, a.content_released, a.image_url, a.audio_url, a.duration, a.episode, a.season, a.fetched_at,
+              SUM(length(CAST(a.content AS BLOB)) + length(CAST(a.summary AS BLOB)) + length(CAST(a.title AS BLOB)) + 128) OVER (
+                ORDER BY a.feed_id ASC, a.published_ts DESC, a.fetched_at DESC, a.entry_id ASC ROWS UNBOUNDED PRECEDING
+              ) AS running_bytes,
+              COUNT(*) OVER () AS total_rows
+         FROM rss_article a
+         JOIN rss_feed f ON f.user_id = a.user_id AND f.id = a.feed_id
+        WHERE a.user_id = ?1 ${scope}
+     )
+     SELECT feed_id, entry_id, title, link, author, published_ts, summary, content, content_released, image_url, audio_url, duration, episode, season, fetched_at, total_rows
+       FROM sized
+      WHERE running_bytes <= ${budget}
+      ORDER BY feed_id ASC, published_ts DESC, fetched_at DESC, entry_id ASC
+      LIMIT ${RSS_LIMITS.feeds * RSS_LIMITS.entriesPerFeed}`,
+  ).bind(...(feedId ? [userId, feedId, rowBudget] : [userId, rowBudget])).all<ArticleRow & { total_rows: number }>()
+  const entries = results.map(articleFromRow).filter((entry): entry is RssEntry => entry !== null)
+  const total = Number(results[0]?.total_rows ?? 0)
+  return { entries, truncated: total > results.length }
 }
 
 /** Replace one account's articles without publishing restore rows as new-article webhooks. */
@@ -194,11 +221,11 @@ export interface RssArticlePage {
 
 export const ARTICLE_COLUMNS = 'feed_id, entry_id, title, link, author, published_ts, summary, content, content_released, image_url, audio_url, duration, episode, season, fetched_at'
 export const ARTICLE_FIELDS: Record<RssArticleField, string> = {
-  any: "(instr(title, ?) > 0 OR instr(summary, ?) > 0 OR instr(content, ?) > 0 OR instr(author, ?) > 0)",
-  title: 'instr(title, ?) > 0',
-  summary: 'instr(summary, ?) > 0',
-  content: 'instr(content, ?) > 0',
-  author: 'instr(author, ?) > 0',
+  any: '(instr(lower(title), lower(?)) > 0 OR instr(lower(summary), lower(?)) > 0 OR instr(lower(content), lower(?)) > 0 OR instr(lower(author), lower(?)) > 0)',
+  title: 'instr(lower(title), lower(?)) > 0',
+  summary: 'instr(lower(summary), lower(?)) > 0',
+  content: 'instr(lower(content), lower(?)) > 0',
+  author: 'instr(lower(author), lower(?)) > 0',
 }
 
 export function articleScope(query: RssArticleQuery): { sql: string, params: SqlValue[] } {
@@ -213,17 +240,19 @@ export function articleScope(query: RssArticleQuery): { sql: string, params: Sql
   if (term) {
     const field = query.field && ARTICLE_FIELDS[query.field] ? query.field : 'any'
     const expression = ARTICLE_FIELDS[field]
-    const count = field === 'any' ? 4 : 1
-    for (let index = 0; index < count; index++) clauses.push(expression.replaceAll('?', bind(term)))
+    // One clause and one bound parameter, reused at every `?` of the any-field expression.
+    clauses.push(expression.replaceAll('?', bind(term)))
   }
   const author = query.author?.trim().slice(0, 120) ?? ''
-  if (author) clauses.push(`instr(author, ${bind(author)}) > 0`)
+  if (author) clauses.push(`instr(lower(author), lower(${bind(author)})) > 0`)
   if (typeof query.from === 'number' && Number.isFinite(query.from)) clauses.push(`published_ts >= ${bind(Math.trunc(query.from))}`)
   if (typeof query.to === 'number' && Number.isFinite(query.to)) clauses.push(`published_ts <= ${bind(Math.trunc(query.to))}`)
   clauses.push(`EXISTS (SELECT 1 FROM rss_feed feed WHERE feed.user_id = rss_article.user_id AND feed.id = rss_article.feed_id)`)
   clauses.push(`NOT EXISTS (SELECT 1 FROM rss_mark hidden WHERE hidden.user_id = rss_article.user_id AND hidden.kind = 'hidden' AND hidden.entry_id = rss_article.entry_id)`)
   if (query.mark === 'unread') {
     clauses.push(`NOT EXISTS (SELECT 1 FROM rss_mark read WHERE read.user_id = rss_article.user_id AND read.kind = 'read' AND read.entry_id = rss_article.entry_id)`)
+    // A feed's read watermark marks everything at or before it read, the same rule the reader applies.
+    clauses.push(`NOT EXISTS (SELECT 1 FROM rss_feed feed WHERE feed.user_id = rss_article.user_id AND feed.id = rss_article.feed_id AND feed.read_before > 0 AND rss_article.published_ts IS NOT NULL AND rss_article.published_ts <= feed.read_before)`)
   }
   else if (query.mark) {
     const kind = query.mark === 'starred' ? 'star' : 'later'

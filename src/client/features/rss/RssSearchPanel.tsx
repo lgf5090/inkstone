@@ -17,6 +17,7 @@ import type { RssEntry } from '@shared/rss/model'
 import { parseRssSearchQuery, rssEntryMatchesAdvancedQuery } from '@shared/rss/query'
 import { searchEntries, type ScoredEntry } from './search'
 import { api } from '../../lib/api'
+import { useSession } from '../../store/session'
 import { useRss } from './store'
 
 export function RssSearchPanel({ open, onClose, onPick }: {
@@ -30,6 +31,7 @@ export function RssSearchPanel({ open, onClose, onPick }: {
   const library = useRss(state => state.library)
   const loadAllCached = useRss(state => state.loadAllCached)
   const index = useRss(state => state.allCached)
+  const refreshOff = useSession(state => state.settings.rss.refreshIntervalMinutes === 0)
   const pinyinVersion = usePinyinVersion()
   const advanced = useMemo(() => parseRssSearchQuery(term), [term])
   const query = useMemo(() => compileQuery(advanced.text), [advanced.text, pinyinVersion])
@@ -110,6 +112,9 @@ export function RssSearchPanel({ open, onClose, onPick }: {
         {advanced.error && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{t('rss.search_invalid')}</p>}
         {searching && !advanced.error && !query.error && remoteStatus === 'loading' && <p role="status" className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('rss.search_pending')}</p>}
         {searching && !advanced.error && !query.error && remoteStatus === 'error' && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{t('rss.search_server_failed')}</p>}
+        {searching && !advanced.error && !query.error && refreshOff && remoteStatus === 'ready' && !remote.length && (
+          <p className="text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{t('rss.search_remote_hint')}</p>
+        )}
         {searching && !advanced.error && !query.error && (
           <ul className="max-h-[52vh] min-h-0 space-y-1 overflow-y-auto">
             {results.map(({ entry }) => (

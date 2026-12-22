@@ -35,6 +35,7 @@ export const useRss = create<RssState>((set, get) => {
 
 return {
     status: 'idle',
+    ownerId: '',
     offline: false,
     library: emptyLibrary(),
     articles: {},
@@ -50,10 +51,16 @@ return {
     savedAt: 0,
 
     async load() {
-      if (get().status === 'loading' || get().status === 'ready') return
-      set({ status: 'loading' })
+      const userId = useSession.getState().user?.id ?? ''
+      if (get().ownerId !== userId) get().reset()
+      else if (get().status === 'loading' || get().status === 'ready') return
+      set({ status: 'loading', ownerId: userId })
       const [storedIndex, storedResults] = await Promise.all([localDb.loadRssCacheIndex(), localDb.loadRssResults()])
-      runtime.index = normaliseIndex(storedIndex)
+      const storedOwner = storedIndex && typeof storedIndex === 'object' && 'ownerId' in storedIndex && typeof storedIndex.ownerId === 'string'
+        ? storedIndex.ownerId
+        : ''
+      const owned = storedIndex && (!storedOwner || storedOwner === userId) ? storedIndex : null
+      runtime.index = normaliseIndex(owned)
       runtime.publishCache()
       set({ results: normaliseResults(storedResults) })
       let library: RssLibrary
@@ -126,6 +133,7 @@ return {
     },
 
     async reconcile() {
+      if (get().ownerId !== (useSession.getState().user?.id ?? '')) return
       await get().flush()
       if (runtime.dirty || runtime.saveInFlight) return
       await get().reloadFromServer()
@@ -149,6 +157,7 @@ return {
       runtime.loading.clear()
       set({
         status: 'idle',
+        ownerId: '',
         offline: false,
         library: emptyLibrary(),
         articles: {},
@@ -180,12 +189,12 @@ return {
       runtime.writeView(runtime.viewKey(), { query })
     },
 
-    setListTop(listTop) {
-      runtime.writeView(runtime.viewKey(), { listTop })
+    setListTop(listTop, key) {
+      runtime.rememberViewPosition(key ?? runtime.viewKey(), { listTop })
     },
 
-    setReaderTop(readerTop) {
-      runtime.writeView(runtime.viewKey(), { readerTop })
+    setReaderTop(readerTop, key) {
+      runtime.rememberViewPosition(key ?? runtime.viewKey(), { readerTop })
     },
 
     setSort(sort) {
@@ -350,6 +359,29 @@ return {
           ? state.library.readLater.filter(id => id !== entryId)
           : [entryId, ...state.library.readLater].slice(0, RSS_LIMITS.readLater)
         return { library: { ...state.library, readLater } }
+      })
+      runtime.scheduleSave()
+    },
+
+    markEntries(entryIds, patch) {
+      if (!entryIds.length || (patch.favorite === undefined && patch.later === undefined)) return
+      set((state) => {
+        const ids = new Set(entryIds)
+        const unique = entryIds.filter((id, index) => entryIds.indexOf(id) === index)
+        let library = state.library
+        if (patch.favorite !== undefined) {
+          const current = library.favorites
+          const added = unique.filter(id => !current.includes(id))
+          const favorites = (patch.favorite ? [...added.reverse(), ...current] : current.filter(id => !ids.has(id))).slice(0, RSS_LIMITS.favorites)
+          library = { ...library, favorites }
+        }
+        if (patch.later !== undefined) {
+          const current = library.readLater
+          const added = unique.filter(id => !current.includes(id))
+          const readLater = (patch.later ? [...added.reverse(), ...current] : current.filter(id => !ids.has(id))).slice(0, RSS_LIMITS.readLater)
+          library = { ...library, readLater }
+        }
+        return { library }
       })
       runtime.scheduleSave()
     },

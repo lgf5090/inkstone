@@ -56,6 +56,7 @@ let fetchActive = 0
 let fetchMaxActive = 0
 let failedArticleFeed = ''
 let serverArticles: RssEntry[] = []
+const sessionMock = vi.hoisted(() => ({ id: '' }))
 
 vi.mock('../../lib/db', () => ({
   localDb: {
@@ -137,11 +138,10 @@ vi.mock('../../lib/api', () => ({
   },
 }))
 
-vi.mock('../../store/session', () => ({
-  useSession: Object.assign(() => ({ settings: { rss: RSS_SETTINGS } }), {
-    getState: () => ({ settings: { rss: RSS_SETTINGS } }),
-  }),
-}))
+vi.mock('../../store/session', () => {
+  const state = () => ({ user: sessionMock.id ? { id: sessionMock.id } : undefined, settings: { rss: RSS_SETTINGS } })
+  return { useSession: Object.assign(() => state(), { getState: state }) }
+})
 
 const RSS_SETTINGS = {
   refreshIntervalMinutes: 0,
@@ -177,7 +177,8 @@ function reset(): void {
   fetchActive = 0
   fetchMaxActive = 0
   failedArticleFeed = ''
-  serverArticles = []
+  serverArticles.length = 0
+  sessionMock.id = ''
   RSS_SETTINGS.refreshIntervalMinutes = 0
   fetchResults = []
   cache.set('library', JSON.parse(JSON.stringify(saved)))
@@ -339,6 +340,56 @@ describe('loading on a device', () => {
     await useRss.getState().load()
     expect(useRss.getState().articles.f1?.[0]?.title).toBe('From another device')
     expect(cache.get('articles:f1')).toBeTruthy()
+  })
+
+  it('treats server articles as a preview and refreshes the full feed when the channel opens', async () => {
+    serverArticles = [{ id: 'remote', feedId: 'f1', title: 'From another device', link: 'https://example.com/remote', author: '', publishedTs: 1, summary: '', content: '', imageUrl: '', audioUrl: '' }]
+    fetchResults = [{ url: feed.url, status: 200, ok: true, xml: atom }]
+    let releaseFetch = (): void => {}
+    fetchWait = new Promise<void>((resolve) => { releaseFetch = resolve })
+    await useRss.getState().load()
+    expect(useRss.getState().articles.f1?.[0]?.title).toBe('From another device')
+    expect(useRss.getState().fetchedAt.f1).toBe(0)
+    const index = cache.get('index') as { articles: Record<string, { fetchedAt: number }> }
+    expect(index.articles.f1?.fetchedAt).toBe(0)
+    expect(fetchCalls()).toHaveLength(1)
+    releaseFetch()
+    await vi.waitFor(() => expect(useRss.getState().articles.f1?.map(entry => entry.title)).toEqual(['First', 'Second']))
+    expect(useRss.getState().fetchedAt.f1).toBeGreaterThan(0)
+  })
+
+  it('drops the previous account library and pending save when the session user changes', async () => {
+    sessionMock.id = 'alice'
+    await boot()
+    expect(useRss.getState().ownerId).toBe('alice')
+    useRss.getState().setFeedTags('f1', ['alice'])
+    calls.length = 0
+    sessionMock.id = 'bob'
+    await useRss.getState().flush()
+    expect(calls.filter(call => call.path === 'save' || call.path === 'patch')).toHaveLength(0)
+    cache.set('library', JSON.parse(JSON.stringify({ ...saved, feeds: [{ ...feed, id: 'f2', url: 'https://bob.example/feed.xml', title: 'Bob' }] })))
+    await boot()
+    expect(useRss.getState().ownerId).toBe('bob')
+    expect(useRss.getState().library.feeds.map(item => item.id)).toEqual(['f2'])
+    expect(useRss.getState().articles).toEqual({})
+    expect(calls.filter(call => call.path === 'save' || call.path === 'patch').every(call => !JSON.stringify(call.body).includes('alice'))).toBe(true)
+  })
+
+  it('marks many entries as favourites and read later in one state update and one save', async () => {
+    await boot()
+    const ids = Array.from({ length: 60 }, (_, index) => `e${index}`)
+    const listener = vi.fn()
+    const unsubscribe = useRss.subscribe(listener)
+    const writesBefore = indexWrites
+    useRss.getState().markEntries(ids, { favorite: true, later: true })
+    unsubscribe()
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(indexWrites - writesBefore).toBe(1)
+    expect(useRss.getState().library.favorites.slice(0, 3)).toEqual(['e59', 'e58', 'e57'])
+    expect(useRss.getState().library.readLater).toHaveLength(60)
+    useRss.getState().markEntries(['e0', 'e1'], { favorite: false, later: false })
+    expect(useRss.getState().library.favorites).not.toContain('e0')
+    expect(useRss.getState().library.readLater).not.toContain('e1')
   })
 
   it('asks a feed for its articles when this device holds none', async () => {
@@ -810,6 +861,27 @@ describe('saving', () => {
     useRss.getState().closeEntry()
     expect(useRss.getState().view().entryId).toBe('')
     expect(useRss.getState().view().readerTop).toBe(0)
+  })
+
+  it('records scroll positions without publishing a new view to subscribers', async () => {
+    fetchResults = [{ url: feed.url, status: 304, ok: true }]
+    await boot()
+    useRss.getState().openEntry('e1')
+    const views = useRss.getState().views
+    let updates = 0
+    const unsubscribe = useRss.subscribe(() => { updates++ })
+    try {
+      useRss.getState().setReaderTop(140)
+      useRss.getState().setListTop(32)
+      expect(useRss.getState().view().readerTop).toBe(140)
+      expect(useRss.getState().view().listTop).toBe(32)
+      expect(useRss.getState().views).toBe(views)
+      expect(updates).toBe(0)
+    }
+    finally { unsubscribe() }
+    useRss.getState().setFilter('unread')
+    expect(useRss.getState().view().readerTop).toBe(140)
+    expect(useRss.getState().view().listTop).toBe(32)
   })
 
   it('keeps a refused library pending and retries it with the next change', async () => {

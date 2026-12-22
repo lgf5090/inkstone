@@ -1,9 +1,11 @@
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react'
 import { Trash2 } from 'lucide-react'
 import { Button, IconButton } from '../../components/primitives'
-import { Input } from '../../components/form'
+import { Input, Select, Switch } from '../../components/form'
 import { t } from '../../lib/i18n'
 import { api } from '../../lib/api'
+import { useSession } from '../../store/session'
+import { useRss } from './store'
 
 interface Rule {
   id: string
@@ -16,9 +18,13 @@ interface Rule {
 export function RssRules(): ReactElement {
   const [rules, setRules] = useState<Rule[]>([])
   const [keyword, setKeyword] = useState('')
+  const [feedId, setFeedId] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
+  const feeds = useRss(state => state.library.feeds)
+  const refreshOff = useSession(state => state.settings.rss.refreshIntervalMinutes === 0)
 
   useEffect(() => {
     void api.rss.rules().then(result => setRules(result.rules)).catch((cause: unknown) => {
@@ -34,7 +40,7 @@ export function RssRules(): ReactElement {
     setBusy(true)
     setError('')
     try {
-      const result = await api.rss.addRule(term)
+      const result = await api.rss.addRule(term, feedId)
       setRules(current => [result.rule, ...current])
       setKeyword('')
     }
@@ -43,6 +49,20 @@ export function RssRules(): ReactElement {
       setError(t('rss.rules.save_failed'))
     }
     finally { setBusy(false) }
+  }
+
+  const toggle = async (id: string, enabled: boolean): Promise<void> => {
+    setError('')
+    setBusyId(id)
+    try {
+      const result = await api.rss.updateRule(id, enabled)
+      setRules(current => current.map(rule => (rule.id === id ? result.rule : rule)))
+    }
+    catch (cause) {
+      console.warn('[inkstone] RSS rule could not be updated', cause)
+      setError(t('rss.rules.save_failed'))
+    }
+    finally { setBusyId('') }
   }
 
   const remove = async (id: string): Promise<void> => {
@@ -61,8 +81,15 @@ export function RssRules(): ReactElement {
     <section>
       <h3 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('rss.rules.title')}</h3>
       <p className="mt-1 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{t('rss.rules.desc')}</p>
-      <form className="mt-3 flex items-center gap-2" onSubmit={event => void add(event)}>
-        <Input value={keyword} onChange={event => setKeyword(event.target.value.slice(0, 80))} placeholder={t('rss.rules.placeholder')} aria-label={t('rss.rules.placeholder')} />
+      {refreshOff && (
+        <p className="mt-1 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{t('rss.rules.cloud_hint')}</p>
+      )}
+      <form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={event => void add(event)}>
+        <Input className="min-w-0 flex-1" value={keyword} onChange={event => setKeyword(event.target.value.slice(0, 80))} placeholder={t('rss.rules.placeholder')} aria-label={t('rss.rules.placeholder')} />
+        <Select wrapperClassName="w-36 shrink-0" density="sm" value={feedId} aria-label={t('rss.rules.source')} onChange={event => setFeedId(event.target.value)}>
+          <option value="">{t('rss.rules.all_feeds')}</option>
+          {feeds.map(feed => <option key={feed.id} value={feed.id}>{feed.title || feed.url}</option>)}
+        </Select>
         <Button type="submit" size="sm" loading={busy} disabled={!keyword.trim()}>{t('rss.rules.add')}</Button>
       </form>
       {error && <p role="alert" className="mt-2 text-[length:var(--text-11-5)] text-[var(--danger)]">{error}</p>}
@@ -72,7 +99,13 @@ export function RssRules(): ReactElement {
         <ul className="mt-3 space-y-1">
           {rules.map(rule => (
             <li key={rule.id} className="flex items-center gap-2 rounded-[var(--r-md)] bg-[var(--bg-sunken)] px-2 py-1.5">
-              <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-secondary)]">{rule.keyword}</span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[length:var(--text-12)] text-[var(--text-secondary)]">{rule.keyword}</p>
+                <p className="truncate text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">
+                  {rule.feedId ? feeds.find(feed => feed.id === rule.feedId)?.title || t('rss.rules.all_feeds') : t('rss.rules.all_feeds')}
+                </p>
+              </div>
+              <Switch checked={rule.enabled} disabled={busyId === rule.id} onChange={next => void toggle(rule.id, next)} label={t('rss.rules.toggle', { keyword: rule.keyword })} />
               <IconButton label={t('rss.rules.delete', { keyword: rule.keyword })} size="xs" onClick={() => void remove(rule.id)}>
                 <Trash2 size={13} />
               </IconButton>
