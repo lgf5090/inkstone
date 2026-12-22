@@ -4,49 +4,36 @@ import { Button } from '../../components/primitives'
 import { t } from '../../lib/i18n'
 import { useYoutubeStore, type MetadataRefreshState } from './store'
 
-export function MetadataRefreshButton({
-  videoIds,
-  batch = false,
-  all = false,
-}: {
-  videoIds: readonly string[]
-  batch?: boolean
-  all?: boolean
-}) {
+export function MetadataRefreshButton({ videoIds }: { videoIds: readonly string[] }) {
   const refreshMetadata = useYoutubeStore((state) => state.refreshMetadata)
-  const refreshAllMetadata = useYoutubeStore((state) => state.refreshAllMetadata)
   const active = useYoutubeStore((state) => state.metadataRefresh.status === 'loading')
   const progress = useYoutubeStore((state) => state.metadataRefresh)
   const [running, setRunning] = useState(false)
   const [summary, setSummary] = useState<MetadataRefreshState | null>(null)
-  const label = batch ? t('youtube.metadata.refresh_library') : t('youtube.metadata.refresh')
+  const label = t('youtube.metadata.refresh')
 
   const run = async () => {
     if (running || active) return
     setRunning(true)
     setSummary(null)
     try {
-      await (all ? refreshAllMetadata() : refreshMetadata(videoIds))
+      await refreshMetadata(videoIds)
       setSummary(useYoutubeStore.getState().metadataRefresh)
     } catch (error) {
-      setSummary({
-        ...useYoutubeStore.getState().metadataRefresh,
-        status: 'error',
-        error: error instanceof Error ? error.message : String(error),
-      })
+      setSummary(errorSummary(error))
     } finally {
       setRunning(false)
     }
   }
 
   const status = running ? progress : summary
-  const message = status ? statusMessage(status) : ''
+  const message = status ? metadataRefreshMessage(status) : ''
 
   return (
     <div className="flex min-w-0 flex-col items-start gap-[var(--sp-1)]">
       <Button
         size="sm"
-        variant={batch ? 'ghost' : 'secondary'}
+        variant="secondary"
         icon={<RefreshCw size={13} />}
         loading={running}
         disabled={active && !running}
@@ -68,7 +55,15 @@ export function MetadataRefreshButton({
   )
 }
 
-function statusMessage(status: MetadataRefreshState): string {
+export function errorSummary(error: unknown): MetadataRefreshState {
+  return {
+    ...useYoutubeStore.getState().metadataRefresh,
+    status: 'error',
+    error: error instanceof Error ? error.message : String(error),
+  }
+}
+
+export function metadataRefreshMessage(status: MetadataRefreshState): string {
   if (status.status === 'loading') {
     return t('youtube.metadata.loading', { completed: status.completed, total: status.total })
   }

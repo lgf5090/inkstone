@@ -61,9 +61,7 @@ export function VideoDetail({
 
 function VideoBody({ video: selectedVideo, showComments }: { video: YouTubeVideo; showComments: boolean }) {
   const refreshedVideo = useYoutubeStore((state) => state.refreshedVideos[selectedVideo.id])
-  const libraryVideos = useYoutubeStore((state) => state.library.videos)
   const video = refreshedVideo ?? selectedVideo
-  const libraryVideoIds = libraryVideos.map((entry) => entry.id)
   const title = video.title?.trim() || video.id
   const channelTitle = video.channelTitle?.trim() || ''
   const channelId = video.channelId?.trim() || ''
@@ -192,7 +190,6 @@ function VideoBody({ video: selectedVideo, showComments }: { video: YouTubeVideo
 
         <div className="mt-[var(--sp-3)] flex flex-wrap items-start gap-[var(--sp-2)]">
           <MetadataRefreshButton videoIds={[video.id]} />
-          {libraryVideoIds.length > 0 && <MetadataRefreshButton videoIds={libraryVideoIds} batch all />}
         </div>
 
         <NotesEditor video={video} />

@@ -275,7 +275,7 @@ describe('VideoDetail', () => {
     expect(view.container.querySelector('[role="alert"]')?.textContent).toContain('Offline')
   })
 
-  it('offers a library-wide refresh and reports partial success', async () => {
+  it('keeps the library-wide refresh out of the video detail panel', async () => {
     const subject = video()
     const secondVideo = video({ id: 'def456', title: 'Second video' })
     useYoutubeStore.setState({
@@ -287,22 +287,16 @@ describe('VideoDetail', () => {
         truncated: false,
       },
     })
-    api.fetchVideo.mockImplementation(async (id: string) => {
-      if (id === secondVideo.id) throw new Error('Not found')
-      return { video: { ...subject, title: 'First refreshed' } }
-    })
     view = renderElement(createElement(VideoDetail, { video: subject, showComments: false }))
     await flush()
 
-    act(() => {
-      metadataButton(true).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    })
-    await flush()
-
-    expect(api.fetchVideo).toHaveBeenCalledTimes(2)
-    expect(view.container.textContent).toMatch(/部分刷新成功|partly refreshed/)
-    expect(useYoutubeStore.getState().library.videos[0]?.data.title).toBe('First refreshed')
-    expect(useYoutubeStore.getState().library.videos[1]?.data.title).toBe('Second video')
+    expect(metadataButton()).toBeDefined()
+    const refreshButtons = Array.from(view.container.querySelectorAll('button')).filter((button) =>
+      /刷新元数据|刷新全库元数据|Refresh metadata|Refresh library metadata/i.test(button.textContent ?? ''),
+    )
+    expect(refreshButtons).toHaveLength(1)
+    expect(view.container.textContent).not.toContain(t('youtube.metadata.refresh_library_count', { count: 2 }))
+    expect(api.fetchVideo).not.toHaveBeenCalled()
   })
 
   it('saves notes through the store and keeps the editor available', async () => {

@@ -11,6 +11,7 @@ import { useUi } from '../../../store/ui'
 import { fetchChannelVideos, fetchDiscover, fetchPlaylistVideos } from '../api'
 import { messageOf } from '../errors'
 import { useYoutubeStore } from '../store'
+import { LibraryMetadataRefreshButton } from '../LibraryMetadataRefreshButton'
 import { filterPopular, matchesVideoQuery } from './popular-filter'
 import { VideoRow } from './VideoRow'
 
@@ -406,9 +407,14 @@ export function VideoList({
           </Button>
         </>
       ) : (
-        <Button size="sm" variant="ghost" icon={<CheckSquare size={13} />} onClick={() => setSelectionActive(true)}>
-          {t('youtube.batch.select_action')}
-        </Button>
+        <>
+          <Button size="sm" variant="ghost" icon={<CheckSquare size={13} />} onClick={() => setSelectionActive(true)}>
+            {t('youtube.batch.select_action')}
+          </Button>
+          {(library.videos.length > 0 || library.channels.length > 0 || library.playlists.length > 0) && (
+            <LibraryMetadataRefreshButton />
+          )}
+        </>
       )}
       {tagMenuOpen && (
         <Menu anchor={tagMenuAnchor} open onClose={() => setTagMenuOpen(false)} items={tagItems} />
