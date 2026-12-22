@@ -701,6 +701,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
       }}
       onManageTrash={openTrash}
       onCompose={() => compose('new')}
+      restoreFocusOnMount={!desktop}
       />
       <MessageBatchBar
         selectedCount={selectedIds.size}

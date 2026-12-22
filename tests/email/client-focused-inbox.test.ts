@@ -214,6 +214,29 @@ describe('the focused inbox list control', () => {
     expect(list.mock.calls.at(-1)?.[1]?.is_read).toBeUndefined()
   })
 
+  it('restores list scroll after the page data is ready and the list remounts', () => {
+    const messages = [message(), message({ id: 'm2', subject: 'Second message' })]
+    view = renderElement(createElement(MessageList, listProps({ messages, total: 2 })))
+    const list = document.querySelector('ul')!
+    list.scrollTop = 140
+    act(() => { list.dispatchEvent(new Event('scroll', { bubbles: true })) })
+    view.unmount()
+    view = renderElement(createElement(MessageList, listProps({ messages: [], total: 0, status: 'loading' })))
+    view.rerender(createElement(MessageList, listProps({ messages, total: 2, status: 'ready' })))
+    expect(document.querySelector('ul')!.scrollTop).toBe(140)
+  })
+
+  it('restores focus to the last focused row after a single-column remount', () => {
+    const messages = [message(), message({ id: 'm2', subject: 'Second message' })]
+    view = renderElement(createElement(MessageList, listProps({ messages, total: 2, restoreFocusOnMount: true })))
+    const rows = [...document.querySelectorAll<HTMLButtonElement>('[data-email-open]')]
+    rows[1]!.focus()
+    act(() => { rows[1]!.dispatchEvent(new FocusEvent('focusin', { bubbles: true })) })
+    view.unmount()
+    view = renderElement(createElement(MessageList, listProps({ messages, total: 2, restoreFocusOnMount: true })))
+    expect(document.activeElement).toBe(document.querySelectorAll('[data-email-open]')[1])
+  })
+
   it('passes the focus filter to the list call and resets it outside the inbox', async () => {
     const list = vi.spyOn(api.email, 'listEmails').mockResolvedValue({ emails: [], totalCount: 0 })
     useEmailStore.getState().setFocusFilter('focused')

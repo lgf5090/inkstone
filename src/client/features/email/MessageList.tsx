@@ -1,7 +1,7 @@
 import { PenLine, Trash2 } from 'lucide-react'
 import type { EmailFolder, EmailSummary, EmailTag } from '@shared/email/model'
 import { EMAIL_PAGE_SIZE } from '@shared/email/model'
-import { useEffect, useId, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Tooltip } from '../../components/overlay'
 import { Segmented } from '../../components/form'
@@ -15,6 +15,8 @@ import type { EmailFocusFilter, EmailLoadStatus, EmailReadFilter } from './store
 
 /** Where the reader had scrolled to, per folder/search page, across pane remounts. */
 const listScrollPositions = new Map<string, number>()
+/** The last focused message per list key, so single-column view switches return to the same row. */
+const listFocusTargets = new Map<string, string>()
 const SKELETON_ROWS = 7
 
 function MessageListSkeleton({ compact }: { compact: boolean }) {
@@ -74,6 +76,7 @@ export function MessageList({
   onReload,
   onManageTrash,
   onCompose,
+  restoreFocusOnMount = false,
 }: {
   messages: EmailSummary[]
   total: number
@@ -111,6 +114,7 @@ export function MessageList({
   onReload: () => void
   onManageTrash: () => void
   onCompose: () => void
+  restoreFocusOnMount?: boolean
 }) {
   const pageCount = Math.max(1, Math.ceil(total / EMAIL_PAGE_SIZE))
   const title = searchMode ? t('email.search.title') : folderLabel(folderId, folders)
@@ -129,12 +133,31 @@ export function MessageList({
   const focusFilterLabelId = useId()
 
   const listKey = `${searchMode ? `search:${query}` : `folder:${folderId ?? ''}`}:${page}`
-  useEffect(() => {
+  const restoredKeyRef = useRef<string | null>(null)
+  const restoredFocusKeyRef = useRef<string | null>(null)
+  useLayoutEffect(() => {
     const list = listRef.current
-    if (!list) return
-    const saved = listScrollPositions.get(listKey)
-    if (saved) list.scrollTop = saved
-  }, [listKey])
+    if (!list || status !== 'ready' || messages.length === 0) return
+    if (restoredKeyRef.current === listKey) return
+    restoredKeyRef.current = listKey
+    list.scrollTop = listScrollPositions.get(listKey) ?? 0
+  }, [listKey, messages.length, status])
+
+  useEffect(() => {
+    if (!restoreFocusOnMount || status !== 'ready' || messages.length === 0) return
+    if (restoredFocusKeyRef.current === listKey) return
+    const targetId = listFocusTargets.get(listKey)
+    if (!targetId) return
+    const active = document.activeElement
+    if (active && active !== document.body && !active.closest('[data-email-list-region]')) return
+    const buttons = [...listRef.current?.querySelectorAll<HTMLButtonElement>('[data-email-open]') ?? []]
+    const index = buttons.findIndex((button) => button.dataset.emailId === targetId)
+    const target = index >= 0 ? buttons[index] : undefined
+    restoredFocusKeyRef.current = listKey
+    if (!target) return
+    lastFocusedIndex.current = index
+    target.focus({ preventScroll: true })
+  }, [listKey, messages, restoreFocusOnMount, status])
 
   useEffect(() => {
     const index = lastFocusedIndex.current
@@ -147,8 +170,11 @@ export function MessageList({
   const focusRow = (index: number): void => {
     const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>('[data-email-open]')
     if (!buttons?.length) return
-    const target = buttons[Math.max(0, Math.min(buttons.length - 1, index))]
-    lastFocusedIndex.current = Math.max(0, Math.min(buttons.length - 1, index))
+    const clamped = Math.max(0, Math.min(buttons.length - 1, index))
+    const target = buttons[clamped]
+    lastFocusedIndex.current = clamped
+    const targetId = target?.dataset.emailId
+    if (targetId) listFocusTargets.set(listKey, targetId)
     target?.focus()
     target?.scrollIntoView({ block: 'nearest' })
   }
@@ -305,7 +331,11 @@ export function MessageList({
             onFocusCapture={() => {
               const buttons = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[data-email-open]') ?? [])]
               const index = buttons.findIndex((button) => button === document.activeElement)
-              if (index >= 0) lastFocusedIndex.current = index
+              if (index >= 0) {
+                lastFocusedIndex.current = index
+                const focused = buttons[index]
+                if (focused?.dataset.emailId) listFocusTargets.set(listKey, focused.dataset.emailId)
+              }
             }}
             className="m-0 min-h-0 list-none overflow-y-auto p-0"
           >

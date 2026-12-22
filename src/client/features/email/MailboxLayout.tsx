@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import type { EmailAccount, EmailFolder } from '@shared/email/model'
 import type { EmailAssistantContext } from '@shared/email/assistant-context'
@@ -12,6 +12,23 @@ import { EmailAccountCard } from './AccountCard'
 import { FolderSidebarRail } from './FolderSidebar'
 
 const NAV_RAIL_WIDTH = 48
+
+function focusFirstElement(root: HTMLElement): void {
+  const heading = root.querySelector<HTMLElement>('[data-email-pane-heading], h1, h2, h3')
+  if (heading) {
+    if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1')
+    heading.focus({ preventScroll: true })
+    return
+  }
+  const focusable = root.querySelector<HTMLElement>(
+    'button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  )
+  if (focusable) {
+    focusable.focus({ preventScroll: true })
+    return
+  }
+  root.focus({ preventScroll: true })
+}
 
 export function MailboxLayout({
   actionError,
@@ -66,6 +83,26 @@ export function MailboxLayout({
   assistantContext: EmailAssistantContext
   overlays: ReactNode
 }) {
+  const paneRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const previousShowPane = useRef(showPane)
+
+  useEffect(() => {
+    if (desktop) {
+      previousShowPane.current = showPane
+      return
+    }
+    if (previousShowPane.current === showPane) return
+    previousShowPane.current = showPane
+    const root = showPane ? paneRef.current : listRef.current
+    if (!root) return
+    if (!showPane) {
+      const active = document.activeElement
+      if (active && active !== root && root.contains(active)) return
+    }
+    focusFirstElement(root)
+  }, [desktop, showPane])
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--bg-base)]">
       {actionError && (
@@ -138,7 +175,15 @@ export function MailboxLayout({
           </>
         ) : (
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            {showPane ? pane : listPane}
+            {showPane ? (
+              <div ref={paneRef} tabIndex={-1} data-email-pane="" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-none">
+                {pane}
+              </div>
+            ) : (
+              <div ref={listRef} tabIndex={-1} data-email-list-region="" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-none">
+                {listPane}
+              </div>
+            )}
           </div>
         )}
         {assistantDockOpen && <AssistantDock surface="email" email={assistantContext} />}
