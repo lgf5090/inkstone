@@ -61,6 +61,7 @@ export function toEmailScheduledSend(row: EmailScheduledSendRow): EmailScheduled
     id: row.id,
     accountId: row.account_id,
     draftId: row.draft_id,
+    operationId: row.operation_id,
     subject: snapshot?.subject ?? '',
     recipients: snapshot?.to ?? '',
     sendAt: new Date(row.send_at).toISOString(),
@@ -227,6 +228,7 @@ function scheduledStateResult(row: EmailScheduledSendRow, changed?: boolean): Em
     status: scheduledSendState(row),
     attempts: row.attempts,
     lastError: row.last_error,
+    operationId: row.operation_id,
     ...(changed === undefined ? {} : { changed }),
   }
 }

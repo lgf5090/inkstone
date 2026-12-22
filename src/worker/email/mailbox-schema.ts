@@ -294,4 +294,21 @@ export const EMAIL_MAILBOX_MIGRATIONS: readonly MailboxMigration[] = [
       )`)
     },
   },
+  {
+    name: '12_delivery_events',
+    apply: (sql) => {
+      sql.exec(`CREATE TABLE IF NOT EXISTS email_delivery_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        message_id TEXT NOT NULL,
+        operation_id TEXT,
+        status TEXT NOT NULL,
+        error_category TEXT,
+        provider_message_id TEXT,
+        attempt INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      )`)
+      sql.exec(`CREATE INDEX IF NOT EXISTS idx_email_delivery_events_message
+        ON email_delivery_events(message_id, id)`)
+    },
+  },
 ]

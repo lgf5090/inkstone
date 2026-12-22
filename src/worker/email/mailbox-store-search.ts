@@ -1,5 +1,7 @@
 
 import { EMAIL_AUTO_DRAFT_LEASE_MS, EMAIL_PAGE_SIZE, EMAIL_MAX_PAGE_SIZE, EMAIL_SEND_RATE_LIMIT_DAY, EMAIL_SEND_RATE_LIMIT_HOUR } from '@shared/email/model'
+import type { EmailDeliveryEvent, EmailDeliveryMetrics } from '@shared/email/model'
+import { deliveryErrorCategory, deliveryEventFromRow, emptyDeliveryMetrics } from './delivery-observability'
 import { parseEmailSearchTerms } from '@shared/email/search'
 import { sanitizeStoredRawHeaders } from '@shared/email/authentication'
 import { emailSnippet, normalizeSubject } from '@shared/email/format'
@@ -406,15 +408,63 @@ export abstract class MailboxStoreSearch extends MailboxStoreOrganize {
   }
 
   updateDelivery(id: string, status: string, error: string | null, providerMessageId: string | null = null): void {
+    const now = Date.now()
     this.sql.exec(
       `UPDATE email_messages SET delivery_status = ?1, delivery_error = ?2,
          provider_message_id = COALESCE(?3, provider_message_id), updated_at = ?4 WHERE id = ?5`,
       status,
       error,
       providerMessageId,
-      Date.now(),
+      now,
       id,
     )
+    const previous = this.one<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM email_delivery_events WHERE message_id = ?1`,
+      id,
+    )
+    const attempt = Number(previous?.count ?? 0) + 1
+    this.sql.exec(
+      `INSERT INTO email_delivery_events
+        (message_id, operation_id, status, error_category, provider_message_id, attempt, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+      id,
+      this.deliveryOperationId(id),
+      status,
+      deliveryErrorCategory(status, error),
+      providerMessageId,
+      attempt,
+      now,
+    )
+  }
+
+  deliveryEvents(messageId: string): EmailDeliveryEvent[] {
+    return this.rows<{
+      status: string
+      error_category: string | null
+      provider_message_id: string | null
+      attempt: number
+      operation_id: string | null
+      created_at: number
+    }>(
+      `SELECT status, error_category, provider_message_id, attempt, operation_id, created_at
+         FROM email_delivery_events WHERE message_id = ?1 ORDER BY id ASC`,
+      messageId,
+    ).map(deliveryEventFromRow)
+  }
+
+  deliveryMetrics(): EmailDeliveryMetrics {
+    const metrics = emptyDeliveryMetrics()
+    const rows = this.rows<{ status: string; error_category: string | null; count: number }>(
+      `SELECT status, error_category, COUNT(*) AS count FROM email_delivery_events GROUP BY status, error_category`,
+    )
+    for (const row of rows) {
+      const count = Number(row.count)
+      metrics.statuses[row.status] = (metrics.statuses[row.status] ?? 0) + count
+      if (row.error_category) {
+        metrics.errorCategories[row.error_category] = (metrics.errorCategories[row.error_category] ?? 0) + count
+      }
+    }
+    return metrics
   }
 
   claimDeliveryRetry(id: string): boolean {

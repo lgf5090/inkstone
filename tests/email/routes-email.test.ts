@@ -2846,6 +2846,31 @@ describe('email stats route', () => {
     expect(stats.sentLast7Days.at(-1)?.count).toBe(1)
     expect(count('SELECT COUNT(*) AS n FROM email_attachments WHERE id = ?', attachmentId)).toBe(1)
   })
+
+  it('exposes delivery history on message detail and error metrics on stats', async () => {
+    const messageId = newId()
+    seedMessage(messageId, { folder: 'sent' })
+    store.claimOperation('op-route-obs', 'hash', messageId)
+    store.updateDelivery(messageId, 'pending', null)
+    store.updateDelivery(messageId, 'failed', 'provider timeout')
+
+    const detail = await call('GET', `/accounts/${accountId}/emails/${messageId}`)
+    expect(detail.status).toBe(200)
+    const message = await json<EmailMessage>(detail)
+    expect(message.deliveryOperationId).toBe('op-route-obs')
+    expect(message.deliveryEvents).toMatchObject([
+      { status: 'pending', errorCategory: null, attempt: 1, operationId: 'op-route-obs' },
+      { status: 'failed', errorCategory: 'timeout', attempt: 2, operationId: 'op-route-obs' },
+    ])
+
+    const statsResponse = await call('GET', `/accounts/${accountId}/stats`)
+    expect(statsResponse.status).toBe(200)
+    const stats = await json<EmailMailboxStats>(statsResponse)
+    expect(stats.deliveryMetrics).toEqual({
+      statuses: { pending: 1, failed: 1 },
+      errorCategories: { timeout: 1 },
+    })
+  })
 })
 
 describe('email snooze route', () => {

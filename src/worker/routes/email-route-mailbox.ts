@@ -188,9 +188,13 @@ emailRoutes.delete('/accounts/:id/emails/:messageId/tags/:tagId', async (c) => {
 
 emailRoutes.get('/accounts/:id/stats', async (c) => {
   const row = await requireAccount(c, c.req.param('id') ?? '')
-  const stats = await emailMailbox(c.env, row.id).mailboxStats(Date.now())
+  const mailbox = emailMailbox(c.env, row.id)
+  const [stats, deliveryMetrics] = await Promise.all([
+    mailbox.mailboxStats(Date.now()),
+    mailbox.deliveryMetrics(),
+  ])
   const attachmentBytes = await sumEmailAttachmentBytes(c.env.DB, c.get('userId'), row.id)
-  return c.json({ ...stats, attachmentBytes } satisfies EmailMailboxStats)
+  return c.json({ ...stats, attachmentBytes, deliveryMetrics } satisfies EmailMailboxStats)
 })
 
 emailRoutes.get('/accounts/:id/emails', async (c) => {
@@ -239,9 +243,19 @@ emailRoutes.get('/accounts/:id/emails', async (c) => {
 emailRoutes.get('/accounts/:id/emails/:messageId', async (c) => {
   const row = await requireAccount(c, c.req.param('id') ?? '')
   const id = messageIdParam(c.req.param('messageId') ?? '')
-  const message = await emailMailbox(c.env, row.id).getEmail(id)
+  const mailbox = emailMailbox(c.env, row.id)
+  const message = await mailbox.getEmail(id)
   if (!message) throw messageNotFound()
-  return c.json(toMessage(message, await messageAttachments(c.env, c.get('userId'), message)))
+  const [attachments, deliveryOperationId, deliveryEvents] = await Promise.all([
+    messageAttachments(c.env, c.get('userId'), message),
+    mailbox.deliveryOperationId(id),
+    mailbox.deliveryEvents(id),
+  ])
+  return c.json({
+    ...toMessage(message, attachments),
+    deliveryOperationId,
+    deliveryEvents,
+  })
 })
 
 emailRoutes.get('/accounts/:id/emails/:messageId/raw', rawMimeResponse)

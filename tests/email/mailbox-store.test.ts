@@ -346,6 +346,29 @@ describe('mailbox store', () => {
     expect(store.claimOperation('op', 'other', 'm3').status).toBe('conflict')
   })
 
+  it('records delivery attempts, provider ids and error category metrics', () => {
+    store.createEmail('sent', message('m1'))
+    store.createEmail('sent', message('m2'))
+    store.claimOperation('op-obs', 'hash', 'm1')
+    store.updateDelivery('m1', 'pending', null)
+    store.updateDelivery('m1', 'failed', 'provider timeout')
+    store.updateDelivery('m1', 'sent', null, 'provider-1')
+    store.updateDelivery('m2', 'failed', 'HTTP 429 rate limit exceeded')
+
+    expect(store.deliveryEvents('m1')).toMatchObject([
+      { status: 'pending', errorCategory: null, providerMessageId: null, attempt: 1, operationId: 'op-obs' },
+      { status: 'failed', errorCategory: 'timeout', providerMessageId: null, attempt: 2, operationId: 'op-obs' },
+      { status: 'sent', errorCategory: null, providerMessageId: 'provider-1', attempt: 3, operationId: 'op-obs' },
+    ])
+    expect(store.deliveryEvents('m2')).toMatchObject([
+      { status: 'failed', errorCategory: 'rate_limited', attempt: 1, operationId: null },
+    ])
+    expect(store.deliveryMetrics()).toEqual({
+      statuses: { pending: 1, failed: 2, sent: 1 },
+      errorCategories: { timeout: 1, rate_limited: 1 },
+    })
+  })
+
   it('enforces the send rate limit', () => {
     for (let index = 0; index < 20; index++) {
       store.createEmail('sent', message(`s${index}`, { date: Date.now() }))

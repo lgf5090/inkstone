@@ -417,6 +417,21 @@ export interface EmailMailboxStats {
   folders: EmailFolderStats[]
   receivedLast7Days: EmailDailyCount[]
   sentLast7Days: EmailDailyCount[]
+  deliveryMetrics?: EmailDeliveryMetrics
+}
+
+export interface EmailDeliveryEvent {
+  status: string
+  errorCategory: string | null
+  providerMessageId: string | null
+  attempt: number
+  operationId: string | null
+  at: string
+}
+
+export interface EmailDeliveryMetrics {
+  statuses: Record<string, number>
+  errorCategories: Record<string, number>
 }
 
 export interface EmailAttachment {
@@ -471,6 +486,8 @@ export interface EmailMessage extends EmailSummary {
   rawHeaders: { key: string; value: string }[]
   attachments: EmailAttachment[]
   deliveryError?: string | null
+  deliveryOperationId?: string | null
+  deliveryEvents?: EmailDeliveryEvent[]
   attachmentsSkipped?: boolean
 }
 
@@ -522,6 +539,7 @@ export interface EmailScheduledSend {
   id: string
   accountId: string
   draftId: string
+  operationId?: string
   /** The subject the snapshot will send, so a list of jobs is readable instead of a row of ids. */
   subject: string
   /** The snapshot's recipients, already joined for display. */
@@ -546,6 +564,7 @@ export interface EmailScheduledSendStateResult {
   status: EmailScheduledSendState
   attempts: number
   lastError: string | null
+  operationId?: string
   changed?: boolean
 }
 
