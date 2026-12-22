@@ -418,7 +418,6 @@ export function FilesPageView({
                   onFocusEntry={setFocusedId}
                   onSelect={selectEntry}
                   onOpen={openEntry}
-                  onPreview={previewEntry}
                   onSelectAll={selectAll}
                   onClearSelection={clearSelection}
                   onContextMenu={handleContextMenu}

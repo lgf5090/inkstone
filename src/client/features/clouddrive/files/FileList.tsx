@@ -11,7 +11,7 @@ import { entryKindLabel, formatEntryDate, formatEntrySize } from './format'
 import { selectModeFor, type FileViewProps } from './types'
 import './render-budget.css'
 
-export interface FileListProps extends FileViewProps {
+export interface FileListProps extends Omit<FileViewProps, 'onPreview'> {
   /** The column the server sorted by; `null` when the order is not a column's (a ranked search). */
   sortKey: CloudDriveSortKey | null
   sortDir: CloudDriveSortDirection
@@ -33,7 +33,6 @@ export function FileList({
   onFocusEntry,
   onSelect,
   onOpen,
-  onPreview,
   onSelectAll,
   onClearSelection,
   onContextMenu,
@@ -68,12 +67,6 @@ export function FileList({
   }
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLTableRowElement>, entry: CloudDriveEntry, index: number) => {
-    const target = event.target as HTMLElement
-    if (event.key === ' ' && !(target instanceof HTMLInputElement)) {
-      event.preventDefault()
-      onPreview(entry)
-      return
-    }
     if (onKeyCommand(event, entry)) return
     if (event.key === 'ArrowDown') focusAt(index + 1, event)
     else if (event.key === 'ArrowUp') focusAt(index - 1, event)
