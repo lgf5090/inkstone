@@ -121,6 +121,12 @@ export abstract class CalendarStoreEventsWrite extends CalendarStoreEventsBase {
       // Keep the stored source/external id rather than turning a remote event into a local one.
       const existingRows = await this.eventRowsByIds(resolved.map((entry) => entry.id))
       const existingById = new Map(existingRows.map((row) => [row.id, row]))
+      if (existingRows.length > 0 && options.allowReadOnly !== true && !readOnlySources) {
+        // An upsert rewrites the whole row and replaces its memberships, so the calendars it is
+        // leaving must be writable too — checking only the requested targets would let a client
+        // pull an event out of a read-only calendar by overwriting it by id.
+        await this.assertEventsWritable(existingRows.map((row) => row.id))
+      }
       for (const entry of resolved) {
         const row = existingById.get(entry.id)
         if (!row) continue

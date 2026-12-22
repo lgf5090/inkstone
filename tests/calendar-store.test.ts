@@ -581,6 +581,42 @@ describe('batch writes', () => {
     })
   })
 
+  it('refuses a client upsert that overwrites an event held by a read-only calendar', async () => {
+    const readOnly = await store.createCalendar({ name: 'Provider feed', readOnly: true })
+    const synced = await store.createEvents([eventInput({
+      calendarId: readOnly.id,
+      source: 'caldav',
+      externalId: 'remote-locked',
+      title: 'Synced',
+    })], 'create')
+    const event = synced[0]!
+    await expect(store.createEvents([eventInput({
+      id: event.id,
+      title: 'Hijacked',
+      calendarIds: [calendar.id],
+      rev: event.rev,
+    })], 'upsert')).rejects.toMatchObject({ status: 403 })
+    expect(await store.getEvent(event.id)).toMatchObject({
+      title: 'Synced', calendarIds: [readOnly.id], rev: event.rev,
+    })
+
+    const mixed = await store.createEvents([eventInput({
+      calendarIds: [calendar.id, readOnly.id],
+      source: 'caldav',
+      externalId: 'remote-mixed',
+      title: 'Mixed',
+    })], 'create')
+    await expect(store.createEvents([eventInput({
+      id: mixed[0]!.id,
+      title: 'Hijacked mixed',
+      calendarIds: [calendar.id],
+      rev: mixed[0]!.rev,
+    })], 'upsert')).rejects.toMatchObject({ status: 403 })
+    expect(await store.getEvent(mixed[0]!.id)).toMatchObject({
+      title: 'Mixed', calendarIds: [calendar.id, readOnly.id], rev: mixed[0]!.rev,
+    })
+  })
+
   it('scopes an external id to its calendar so two accounts cannot overwrite each other', async () => {
     const second = await store.createCalendar({ name: 'Second Google' })
     const firstEvent = await store.createEvent(eventInput({
