@@ -330,6 +330,8 @@ export const ZH_CN_IMGBED = {
   'imgbed.album.empty': '还没有相册',
   'imgbed.album.add_files': '添加文件',
   'imgbed.album.add_selected': '添加 {count} 个文件',
+  'imgbed.album.load_more': '加载更多',
+  'imgbed.album.already_added': '已在相册',
   'imgbed.album.files_added': '已添加 {count} 个文件',
   'imgbed.album.files_empty': '相册中还没有文件',
   'imgbed.album.remove_file': '从相册移除',

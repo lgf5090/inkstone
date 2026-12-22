@@ -330,6 +330,8 @@ export const EN_US_IMGBED = {
   'imgbed.album.empty': 'No albums yet',
   'imgbed.album.add_files': 'Add files',
   'imgbed.album.add_selected': 'Add {count} files',
+  'imgbed.album.load_more': 'Load more',
+  'imgbed.album.already_added': 'Already in album',
   'imgbed.album.files_added': 'Added {count} files',
   'imgbed.album.files_empty': 'This album has no files yet',
   'imgbed.album.remove_file': 'Remove from album',
