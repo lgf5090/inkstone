@@ -142,5 +142,6 @@ export class EmailMailbox extends DurableObject<Env> {
   claimOperation(operationId: string, requestHash: string, messageId: string) {
     return this.store.claimOperation(operationId, requestHash, messageId)
   }
+  deliveryOperationId(messageId: string) { return this.store.deliveryOperationId(messageId) }
   deleteAll() { return this.store.deleteAll() }
 }

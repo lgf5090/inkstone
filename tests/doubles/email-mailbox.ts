@@ -118,6 +118,7 @@ export function fakeEmailMailboxNamespace(store: MailboxStore): DurableObjectNam
     releaseInbound: (messageKey: string) => store.releaseInbound(messageKey),
     claimOperation: (operationId: string, requestHash: string, messageId: string) =>
       store.claimOperation(operationId, requestHash, messageId),
+    deliveryOperationId: (messageId: string) => store.deliveryOperationId(messageId),
     deleteAll: () => store.deleteAll(),
   }
   const id = {

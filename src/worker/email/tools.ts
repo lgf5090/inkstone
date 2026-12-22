@@ -204,12 +204,12 @@ export interface EmailDraftToolResult {
 export async function draftEmailReplyTool(
   env: Env,
   userId: string,
-  input: { accountId?: string; originalEmailId: string; to: string; subject: string; body: string },
+  input: { accountId?: string; draftId?: string; originalEmailId: string; to: string; subject: string; body: string },
 ): Promise<EmailDraftToolResult | null> {
   const account = await resolveEmailAccount(env, userId, input.accountId)
   const original = await emailMailbox(env, account.id).getEmail(input.originalEmailId)
   if (!original) return null
-  const draftId = newId()
+  const draftId = input.draftId ?? newId()
   const quoteMarkdown = buildEmailQuoteMarkdown(iso(original.date) ?? undefined, original.sender, original.body)
   const quoteHtml = buildEmailQuoteHtml(iso(original.date) ?? undefined, original.sender, original.body)
   const bodySource = `${input.body.trim()}${quoteMarkdown}`
@@ -232,10 +232,10 @@ export async function draftEmailReplyTool(
 export async function draftEmailTool(
   env: Env,
   userId: string,
-  input: { accountId?: string; to: string; subject: string; body: string },
+  input: { accountId?: string; draftId?: string; to: string; subject: string; body: string },
 ): Promise<EmailDraftToolResult> {
   const account = await resolveEmailAccount(env, userId, input.accountId)
-  const draftId = newId()
+  const draftId = input.draftId ?? newId()
   await emailMailbox(env, account.id).createEmail('draft', {
     id: draftId,
     subject: input.subject,

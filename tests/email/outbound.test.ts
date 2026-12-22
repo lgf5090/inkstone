@@ -294,4 +294,48 @@ describe('outbound provider selection', () => {
     expect(result).toEqual({ messageId: 'cf-1' })
     expect(send).toHaveBeenCalledOnce()
   })
+
+  it('classifies Resend network, server and malformed-success failures as unknown', async () => {
+    const setup = async () => {
+      const db = deploymentDb()
+      const env = deploymentEnv(db)
+      const userId = newId()
+      const ciphertext = await encryptEmailSecret(env, userId, 're_live_abcdef')
+      await writeEmailDeployment(db, {
+        domains: [],
+        provider: 'resend',
+        resendFrom: 'Inkstone <mail@example.com>',
+        resendKeyCiphertext: ciphertext,
+        resendKeyHint: 'cdef',
+      })
+      return { env, userId }
+    }
+    const params = {
+      to: 'a@example.com',
+      from: 'owner@example.com',
+      subject: 'Hi',
+      html: '<p>Hi</p>',
+      idempotencyKey: 'stable-key',
+    }
+
+    const network = await setup()
+    vi.stubGlobal('fetch', async () => { throw new TypeError('network timeout') })
+    await expect(sendViaProvider(network.env, network.userId, params)).rejects
+      .toMatchObject({ status: 502, details: { sendDisposition: 'unknown' } })
+
+    const server = await setup()
+    vi.stubGlobal('fetch', async () => new Response('unavailable', { status: 503 }))
+    await expect(sendViaProvider(server.env, server.userId, params)).rejects
+      .toMatchObject({ status: 502, details: { sendDisposition: 'unknown' } })
+
+    const malformed = await setup()
+    vi.stubGlobal('fetch', async () => new Response('{"ok":true}', { status: 200 }))
+    await expect(sendViaProvider(malformed.env, malformed.userId, params)).rejects
+      .toMatchObject({ status: 502, details: { sendDisposition: 'unknown' } })
+
+    const refused = await setup()
+    vi.stubGlobal('fetch', async () => new Response('bad request', { status: 422 }))
+    await expect(sendViaProvider(refused.env, refused.userId, params)).rejects
+      .toMatchObject({ status: 502, details: { sendDisposition: 'rejected' } })
+  })
 })

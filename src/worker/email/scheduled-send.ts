@@ -120,7 +120,6 @@ export async function scheduleDraftSend(
 ): Promise<EmailScheduledSend> {
   if (!isValidId(draftId)) throw ApiError.notFound('Draft not found')
   const now = Date.now()
-  validateSendAt(sendAt, now)
   const requestedOperation = (operationId ?? '').trim()
   if (requestedOperation.length > EMAIL_SCHEDULE_OPERATION_MAX_CHARS) {
     throw ApiError.badRequest('The operation id is too long')
@@ -141,6 +140,7 @@ export async function scheduleDraftSend(
     }
     throw ApiError.conflict('operationId was already used with different arguments')
   }
+  validateSendAt(sendAt, now)
   const draft = await emailMailbox(env, account.id).getEmail(draftId)
   if (!draft || draft.folder_id !== 'draft') throw ApiError.notFound('Draft not found')
   const pending = await env.DB.prepare(
@@ -411,6 +411,11 @@ export async function runScheduledSends(
           result.sent++
           continue
         }
+        if (stored.status === 'unknown') {
+          await failScheduledSend(env, job, 'delivery_unconfirmed', now)
+          result.failed++
+          continue
+        }
         const message = stored.error ?? 'email_send_failed'
         const outcome = await retryScheduledSend(env, job, message, now, isRateLimited(message))
         if (outcome === 'retried') result.retried++
@@ -449,6 +454,11 @@ export async function runScheduledSends(
       if (send.result.status === 'sent') {
         await completeScheduledSend(env, job, now)
         result.sent++
+        continue
+      }
+      if (send.result.status === 'unknown') {
+        await failScheduledSend(env, job, 'delivery_unconfirmed', now)
+        result.failed++
         continue
       }
       const message = send.result.error ?? 'email_send_failed'

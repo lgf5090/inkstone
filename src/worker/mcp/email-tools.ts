@@ -238,7 +238,7 @@ export function registerEmailTools(server: McpServer, options: InkstoneMcpServer
           to: input.to,
           subject: input.subject,
           body: input.body,
-        }),
+        }, { operationId: input.operation_id }),
       })
       return result
     }),
@@ -278,7 +278,7 @@ export function registerEmailTools(server: McpServer, options: InkstoneMcpServer
           emailId: input.email_id,
           subject: input.subject,
           body: input.body,
-        }),
+        }, { operationId: input.operation_id }),
       })
       return result
     }),

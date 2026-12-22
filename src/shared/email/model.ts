@@ -123,7 +123,7 @@ export const EMAIL_FOLDER_SEED_NAMES: Record<EmailSystemFolder, string> = {
   spam: 'Spam',
 }
 
-export type EmailDeliveryStatus = 'pending' | 'sent' | 'failed'
+export type EmailDeliveryStatus = 'pending' | 'sent' | 'failed' | 'unknown'
 
 export type EmailAutoDraftStatus = 'queued' | 'running' | 'done' | 'skipped' | 'failed'
 

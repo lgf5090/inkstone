@@ -18,6 +18,7 @@ import {
   putMcpPreferences,
 } from '../src/worker/mcp/settings'
 import { newId } from '../src/worker/lib/id'
+import { ApiError } from '../src/worker/lib/errors'
 import { makeD1 } from './doubles/d1-sqlite'
 import { makeSqlExec } from './doubles/do-sqlite'
 import { fakeEmailMailboxNamespace } from './doubles/email-mailbox'
@@ -350,6 +351,70 @@ describe('sending needs the reader’s explicit confirmation', () => {
     expect(changed.ok).toBe(false)
     expect((changed.body.error as { code: string }).code).toBe('conflict')
     expect(sent).toHaveLength(1)
+  })
+
+  it('caches an uncertain provider outcome so a retry does not send twice', async () => {
+    await switchPreferences({ email: true, write: true })
+    let attempts = 0
+    env.EMAIL = {
+      send: async () => {
+        attempts += 1
+        throw new ApiError(502, 'email_send_failed', 'provider timeout', { sendDisposition: 'unknown' })
+      },
+    } as unknown as NonNullable<Env['EMAIL']>
+    const args = {
+      operation_id: 'op-send-unknown-1',
+      account_id: ownerAccountId,
+      confirm: true,
+      to: 'alice@example.com',
+      subject: 'Hello',
+      body: 'A short note.',
+    }
+
+    const first = await callTool(owner(EMAIL_SEND), 'email_send', args)
+    const again = await callTool(owner(EMAIL_SEND), 'email_send', args)
+
+    expect(first.ok).toBe(true)
+    expect(first.body).toMatchObject({ status: 'unknown', deliveryStatus: 'unknown', verified: false })
+    expect(again.ok).toBe(true)
+    expect(again.body).toEqual(first.body)
+    expect(attempts).toBe(1)
+    expect(await store.getEmail(first.body.messageId as string)).toMatchObject({
+      folder_id: 'sent',
+      delivery_status: 'unknown',
+    })
+  })
+
+  it('allows the same operation id to retry after an explicit provider refusal', async () => {
+    await switchPreferences({ email: true, write: true })
+    const emailBinding = env.EMAIL!
+    env.EMAIL = {
+      send: async (message: unknown) => {
+        sent.push(message as Record<string, unknown>)
+        if (sent.length === 1) throw new Error('The mail service refused the message')
+        return { messageId: 'provider-retry-1' }
+      },
+    } as unknown as NonNullable<Env['EMAIL']>
+    const args = {
+      operation_id: 'op-send-refused-1',
+      account_id: ownerAccountId,
+      confirm: true,
+      to: 'alice@example.com',
+      subject: 'Hello',
+      body: 'A short note.',
+    }
+
+    const refused = await callTool(owner(EMAIL_SEND), 'email_send', args)
+    expect(refused.ok).toBe(false)
+    expect(await store.getEmails({ folder: 'sent', limit: 10 })).toEqual([
+      expect.objectContaining({ delivery_status: 'failed' }),
+    ])
+
+    const retried = await callTool(owner(EMAIL_SEND), 'email_send', args)
+    expect(retried.ok).toBe(true)
+    expect(retried.body).toMatchObject({ status: 'sent', deliveryStatus: 'sent' })
+    expect(sent).toHaveLength(2)
+    env.EMAIL = emailBinding
   })
 
   it('refuses while the account write switch is off', async () => {

@@ -487,8 +487,13 @@ export const EMAIL_TOOLS: ToolDefinition[] = [
         { timezone: ctx.timezone, locale: ctx.settings.language },
       ))
     },
-    async commit(_targetId, ctx, args) {
-      return emailToolCall(() => scheduleEmailAgent(ctx.env, ctx.store.userId, args as unknown as Parameters<typeof scheduleEmailAgent>[2]))
+    async commit(targetId, ctx, args) {
+      return emailToolCall(() => scheduleEmailAgent(
+        ctx.env,
+        ctx.store.userId,
+        args as unknown as Parameters<typeof scheduleEmailAgent>[2],
+        { operationId: `agent-schedule:${targetId}` },
+      ))
     },
   },
   tool({

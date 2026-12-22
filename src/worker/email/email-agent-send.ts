@@ -1,6 +1,7 @@
 /** Email agent draft, send and schedule preparation actions. */
 import { EMAIL_SUBJECT_MAX_CHARS } from '@shared/email/model'
 import { ApiError } from '../lib/errors'
+import { sha256Hex } from '../lib/encoding'
 import { isValidId, newId } from '../lib/id'
 import type { Env } from '../env'
 import { emailMailbox } from './mailbox-stub'
@@ -14,6 +15,7 @@ export async function createDraftForSend(
   userId: string,
   accountId: string,
   input: EmailAgentSendInput,
+  options: { operationId?: string } = {},
 ): Promise<string> {
   const account = await resolveEmailAccount(env, userId, accountId)
   if (input.mode === 'draft') {
@@ -22,6 +24,16 @@ export async function createDraftForSend(
     if (!draft || draft.folder_id !== 'draft') throw new ApiError(404, 'email_message_not_found', 'Draft not found')
     return draft.id
   }
+  const mailbox = emailMailbox(env, account.id)
+  const claimDraftId = async (): Promise<string | undefined> => {
+    if (!options.operationId?.trim()) return undefined
+    const operationId = `agent-draft:${options.operationId.trim()}`
+    const requestHash = await sha256Hex(JSON.stringify({ accountId: account.id, input }))
+    const candidateId = newId()
+    const claim = await mailbox.claimOperation(operationId, requestHash, candidateId)
+    if (claim.status === 'conflict') throw ApiError.conflict('operationId was already used with different arguments')
+    return claim.messageId
+  }
   const body = (input.body ?? '').trim()
   if (!body) throw ApiError.badRequest('A message body is required')
   if (input.mode === 'new') {
@@ -29,17 +41,22 @@ export async function createDraftForSend(
     const subject = (input.subject ?? '').trim()
     if (!to) throw ApiError.badRequest('A recipient is required')
     if (subject.length > EMAIL_SUBJECT_MAX_CHARS) throw ApiError.badRequest('The subject is too long')
-    return (await draftEmailTool(env, userId, { accountId: account.id, to, subject, body })).draftId
+    const draftId = await claimDraftId()
+    if (draftId && await mailbox.getEmail(draftId)) return draftId
+    return (await draftEmailTool(env, userId, { accountId: account.id, draftId, to, subject, body })).draftId
   }
   const originalId = input.emailId
   if (!originalId) throw ApiError.badRequest('The original email id is required')
-  const original = await emailMailbox(env, account.id).getEmail(originalId)
+  const original = await mailbox.getEmail(originalId)
   if (!original) throw new ApiError(404, 'email_message_not_found', 'Email not found')
   const to = bareAddress(input.to ?? original.sender)
   const prefix = input.mode === 'forward' ? 'Fwd:' : 'Re:'
   const subject = (input.subject ?? `${prefix} ${original.subject}`).trim().slice(0, EMAIL_SUBJECT_MAX_CHARS)
+  const draftId = await claimDraftId()
+  if (draftId && await mailbox.getEmail(draftId)) return draftId
   return (await draftEmailReplyTool(env, userId, {
     accountId: account.id,
+    draftId,
     originalEmailId: original.id,
     to,
     subject,
@@ -53,7 +70,7 @@ export async function sendEmailAgent(
   input: EmailAgentSendInput & { operationId: string },
 ): Promise<{ status: string; messageId?: string; draftId: string; to: string; subject: string; error?: string }> {
   const account = await resolveEmailAccount(env, userId, input.accountId)
-  const draftId = await createDraftForSend(env, userId, account.id, input)
+  const draftId = await createDraftForSend(env, userId, account.id, input, { operationId: input.operationId })
   const mailbox = emailMailbox(env, account.id)
   const draft = await mailbox.getEmail(draftId)
   if (!draft) throw new ApiError(404, 'email_message_not_found', 'Draft not found')
@@ -82,6 +99,7 @@ export async function scheduleEmailAgent(
   env: Env,
   userId: string,
   input: EmailAgentScheduleInput,
+  options: { operationId?: string } = {},
 ): Promise<Record<string, unknown>> {
   const account = await resolveEmailAccount(env, userId, input.accountId)
   if (input.action === 'cancel') {
@@ -101,8 +119,15 @@ export async function scheduleEmailAgent(
     to: input.to,
     subject: input.subject,
     body: input.body,
-  })
-  const scheduled = await scheduleDraftSend(env, userId, account.id, draftId, at, `agent-schedule:${draftId}`)
+  }, { operationId: options.operationId })
+  const scheduled = await scheduleDraftSend(
+    env,
+    userId,
+    account.id,
+    draftId,
+    at,
+    options.operationId?.trim() || `agent-schedule:${draftId}`,
+  )
   return {
     status: 'scheduled',
     scheduledId: scheduled.id,

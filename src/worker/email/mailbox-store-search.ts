@@ -389,6 +389,14 @@ export abstract class MailboxStoreSearch extends MailboxStoreOrganize {
     this.sql.exec(`DELETE FROM email_inbound_claims WHERE message_key = ?1`, messageKey)
   }
 
+  deliveryOperationId(messageId: string): string | null {
+    const row = this.one<{ operation_id: string }>(
+      `SELECT operation_id FROM email_operations WHERE message_id = ?1 ORDER BY created_at DESC LIMIT 1`,
+      messageId,
+    )
+    return row?.operation_id ?? null
+  }
+
   claimOperation(operationId: string, requestHash: string, messageId: string): OperationClaim {
     const existing = this.one<{ request_hash: string; message_id: string }>(
       `SELECT request_hash, message_id FROM email_operations WHERE operation_id = ?1`,

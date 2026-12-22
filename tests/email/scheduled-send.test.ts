@@ -15,6 +15,7 @@ import {
   runScheduledSends,
   scheduleDraftSend,
 } from '../../src/worker/email/scheduled-send'
+import { ApiError } from '../../src/worker/lib/errors'
 import { newId } from '../../src/worker/lib/id'
 import { testBindings, testR2Bucket, type TestR2Bucket } from '../doubles/bindings'
 import { makeD1 } from '../doubles/d1-sqlite'
@@ -414,6 +415,21 @@ describe('scheduled send cron sweep', () => {
     expect(attachments.map((entry) => entry.filename)).toEqual(['report.pdf'])
     expect(harness.store(accountId).getEmail(draftId)?.delivery_status).toBe('sent')
     expect(jobRow(job.id)).toMatchObject({ status: 'sent', attempts: 2, last_error: null })
+  })
+
+  it('fails an uncertain scheduled send without requeuing it', async () => {
+    const now = Date.now()
+    const draftId = newId()
+    seedDraft(draftId)
+    const job = await scheduleDraftSend(env, OWNER, accountId, draftId, now + MINUTE_MS)
+    provider.mockRejectedValueOnce(new ApiError(502, 'email_send_failed', 'provider timeout', { sendDisposition: 'unknown' }))
+
+    const sweep = await runScheduledSends(env, now + 2 * MINUTE_MS, 5)
+
+    expect(sweep).toEqual({ started: 1, sent: 0, retried: 0, failed: 1 })
+    expect(jobRow(job.id)).toMatchObject({ status: 'failed', attempts: 1, last_error: 'delivery_unconfirmed' })
+    expect(harness.store(accountId).getEmail(draftId)?.delivery_status).toBe('unknown')
+    expect(provider).toHaveBeenCalledTimes(1)
   })
 
   it('defers a 429 to the mailbox window without consuming an ordinary attempt', async () => {

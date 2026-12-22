@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { unzipSync } from 'fflate'
 import { Hono } from 'hono'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EMAIL_ATTACHMENT_TOTAL_MAX_BYTES, EMAIL_BODY_MAX_BYTES, EMAIL_FOLLOW_UP_MAX_MS, EMAIL_LEGACY_SIGNATURE_ID, EMAIL_SIGNATURES_MAX, EMAIL_SIGNATURE_NAME_MAX_CHARS, EMAIL_SIGNATURE_TEXT_MAX_CHARS, EMAIL_SNOOZE_MAX_MS, EMAIL_SUBJECT_MAX_CHARS, EMAIL_THREAD_MAX_MESSAGES, EMAIL_TRASH_RETENTION_MAX_DAYS, EMAIL_TRASH_RETENTION_MIN_DAYS, EMAIL_UNDO_SECONDS_MAX, EMAIL_VACATION_BODY_MAX_CHARS, EMAIL_VACATION_SUBJECT_MAX_CHARS } from '../../src/shared/email/model'
 import type { EmailAccount, EmailFolder, EmailListResponse, EmailMailboxStats, EmailMatchResult, EmailMessage, EmailTag } from '../../src/shared/email/model'
 import type { EmailFilter } from '../../src/shared/email/rules'
@@ -12,7 +12,7 @@ import { claimAutoDraftJobs, createEmailAccount, finishAutoDraftJob, queueAutoDr
 import { applyMailboxMigrations, type SqlExec } from '../../src/worker/email/mailbox-schema'
 import { MailboxStore, type EmailData } from '../../src/worker/email/mailbox-store'
 import type { AppBindings, Env } from '../../src/worker/env'
-import { errorResponse } from '../../src/worker/lib/errors'
+import { ApiError, errorResponse } from '../../src/worker/lib/errors'
 import { newId } from '../../src/worker/lib/id'
 import { emailRoutes } from '../../src/worker/routes/email'
 import { getEmailRawMimeMetadata, saveEmailRawMime } from '../../src/worker/email/raw-mime'
@@ -228,6 +228,10 @@ beforeEach(async () => {
     address: 'owner@example.com',
     displayName: 'Owner',
   })).id
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe('email deployment settings', () => {
@@ -2058,6 +2062,84 @@ describe('email send idempotency', () => {
     sqlite.prepare('UPDATE email_messages SET delivery_status = NULL WHERE id = ?').run(id)
     expect((await call('POST', `/accounts/${accountId}/emails`, input)).status).toBe(409)
     expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('stores an uncertain provider outcome as unknown and never resends it automatically', async () => {
+    const send = useEmailProvider('unknown-provider-1')
+    send.mockRejectedValueOnce(new ApiError(502, 'email_send_failed', 'provider timeout', { sendDisposition: 'unknown' }))
+    const input = sendInput('unknown-delivery')
+
+    const first = await call('POST', `/accounts/${accountId}/emails`, input)
+    expect(first.status).toBe(202)
+    const body = await json<{ id: string; status: string; error?: string }>(first)
+    expect(body).toMatchObject({ status: 'unknown', error: expect.stringContaining('provider timeout') })
+    expect(store.getEmail(body.id)?.delivery_status).toBe('unknown')
+
+    const replay = await call('POST', `/accounts/${accountId}/emails`, input)
+    expect(replay.status).toBe(200)
+    expect(await json(replay)).toEqual(body)
+
+    const retry = await call('POST', `/accounts/${accountId}/emails/${body.id}/retry`)
+    expect(retry.status).toBe(409)
+    expect((await errorOf(retry)).code).toBe('email_not_retryable')
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('recovers when storing the sent status fails once after the provider accepted', async () => {
+    const send = useEmailProvider('sent-after-retry')
+    const update = vi.spyOn(store, 'updateDelivery')
+      .mockRejectedValueOnce(new Error('Durable Object busy'))
+
+    const response = await call('POST', `/accounts/${accountId}/emails`, sendInput('store-retry'))
+    const body = await json<{ id: string; status: string; messageId?: string }>(response)
+
+    expect(response.status).toBe(202)
+    expect(body).toMatchObject({ status: 'sent', messageId: 'sent-after-retry' })
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(update.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(store.getEmail(body.id)?.delivery_status).toBe('sent')
+  })
+
+  it('reuses the original operation id as the provider idempotency key when retrying a refusal', async () => {
+    env = testBindings(db, {
+      FILES: bucket,
+      EMAIL_MAILBOX: mailboxNamespace(store),
+      DO_AUTH_KEY: 'test-internal-key',
+      CREDENTIAL_VAULT: testDurableObjectNamespace(
+        async (request) => await new CredentialVault(fakeVaultState(), env).fetch(request),
+      ),
+    })
+    const configured = await call('PATCH', '/deployment', {
+      domains: [],
+      provider: 'resend',
+      resendFrom: 'Inkstone <mail@example.com>',
+      resendApiKey: 're_live_12345678',
+    })
+    expect(configured.status).toBe(200)
+    const keys: string[] = []
+    let calls = 0
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      keys.push((init.headers as Record<string, string>)['Idempotency-Key'] ?? '')
+      calls += 1
+      if (calls === 1) return new Response('sender rejected', { status: 422 })
+      return new Response(JSON.stringify({ id: 'resend-retry-1' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    })
+
+    const input = sendInput('op-stable-key')
+    const first = await call('POST', `/accounts/${accountId}/emails`, input)
+    expect(first.status).toBe(502)
+    const failed = await json<{ id: string; status: string }>(first)
+    expect(failed.status).toBe('failed')
+    expect(store.getEmail(failed.id)?.delivery_status).toBe('failed')
+
+    const retried = await call('POST', `/accounts/${accountId}/emails/${failed.id}/retry`)
+    expect(retried.status).toBe(202)
+    expect(await json(retried)).toMatchObject({ id: failed.id, status: 'sent', messageId: 'resend-retry-1' })
+    expect(keys).toEqual(['op-stable-key', 'op-stable-key'])
+    expect(store.getEmail(failed.id)?.delivery_status).toBe('sent')
   })
 })
 

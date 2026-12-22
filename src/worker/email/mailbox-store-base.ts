@@ -123,6 +123,7 @@ export abstract class MailboxStoreBase {
   abstract completeInbound(messageKey: string): void;
   abstract releaseInbound(messageKey: string): void;
   abstract claimOperation(operationId: string, requestHash: string, messageId: string): OperationClaim;
+  abstract deliveryOperationId(messageId: string): string | null;
   abstract mailboxStats(now?: number): MailboxStats;
   abstract dailyCounts(condition: string, start: number, end: number, now: number): { date: string; count: number }[];
   abstract deleteAll(): void;
