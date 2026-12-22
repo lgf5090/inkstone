@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { AlertTriangle, ArrowLeft, Bell, CloudOff, FileDown, History, PanelLeft, Plus, Settings2, Share2, Sparkles, SquareKanban, Trash2, Users } from 'lucide-react'
-import type { ProjectActivityEntry, ProjectCard, ProjectProperty, ProjectView, ProjectViewPatch, ProjectViewType } from '@shared/project/model'
+import type { ProjectActivityEntry, ProjectProperty, ProjectViewPatch, ProjectViewType } from '@shared/project/model'
 import { projectRoleAtLeast, emptyProjectViewFields, projectPersonLabel } from '@shared/project/model'
 import { projectFilterPrefill } from '@shared/project/view-eval'
 import { buildProjectAssistantFacts } from '@shared/project/assistant-context'
@@ -10,7 +10,7 @@ import { navigateToPath } from '../../lib/app-history'
 import { PROJECT_OUTBOX_CHANGED_EVENT, PROJECT_OUTBOX_FLUSHED_EVENT } from '../../lib/runtime'
 import { discardProjectWriteConflict, pendingProjectWrites, projectWriteConflicts } from './offline-outbox'
 import type { OutboxItem } from '../../lib/db'
-import { ApiError } from '../../lib/api'
+
 import { useAssistant } from '../chat/assistant-store'
 import { AssistantDock } from '../chat/AssistantDock'
 import { useUi } from '../../store/ui'
@@ -18,7 +18,7 @@ import { Button, IconButton, Avatar } from '../../components/primitives'
 import { Input } from '../../components/form'
 import { SelectMenu } from '../../components/select-menu'
 import { Empty, LoadingBlock } from '../../components/feedback'
-import { confirm, Drawer, Modal } from '../../components/overlay'
+import { confirm, Drawer } from '../../components/overlay'
 import { batchPatchProjectBoard, createCardFromTemplate, createProjectCard, createProjectView, deleteProjectCard, deleteProjectView, duplicateProjectCard, duplicateProjectView, fetchBoardActivity, fetchBoardCursor, patchProjectBoard, patchProjectCard, patchProjectView, undeleteProjectCard, undeleteProjectView } from './api'
 import { createUndoStack } from './undo'
 import { useBoardSession } from './use-board-session'
@@ -26,7 +26,7 @@ import { useBoardPresence } from './use-board-presence'
 import { PROJECT_REALTIME_EVENT, type ProjectRealtimeDetail } from './realtime-events'
 import { newProjectId, PROJECT_LIMITS } from '@shared/project/limits'
 import type { SkinTone } from '@shared/types'
-import { EmojiPicker } from '../emoji/EmojiPicker'
+
 import { randomProjectIcon, readRandomIconPref } from './project-icon'
 import { readSidebarOpenPref, writeSidebarOpenPref } from './project-prefs'
 import { useSession } from '../../store/session'
@@ -45,47 +45,9 @@ import { useProjectWatch } from './use-watch'
 import { useAssistantToolRefresh } from '../chat/tool-refresh'
 import { PROJECT_WRITE_TOOL_NAMES } from '@shared/project/assistant-tools'
 
-type Status = 'loading' | 'ready' | 'error' | 'notfound'
-
-function isOfflineReadFailure(reason: unknown): boolean {
-  if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403 || reason.status === 404)) return false
-  return (typeof navigator !== 'undefined' && !navigator.onLine)
-    || (reason instanceof ApiError && (reason.isOffline || reason.status === 429 || reason.status >= 500))
-}
-
-function formatActivityValue(value: unknown): string {
-  if (value === undefined) return '—'
-  const text = typeof value === 'string' ? value : JSON.stringify(value)
-  return text.length > 120 ? `${text.slice(0, 120)}…` : text
-}
-
-const ACTIVITY_VERB: Record<string, Parameters<typeof t>[0]> = {
-  post: 'project.dashboard.act_created',
-  patch: 'project.dashboard.act_updated',
-  delete: 'project.dashboard.act_deleted',
-  reminder: 'project.dashboard.act_reminder',
-}
-
-function viewPatchSnapshot(view: ProjectView): ProjectViewPatch {
-  return { title: view.title, viewType: view.viewType, fields: view.fields, position: view.position }
-}
-
-function cardPatchSnapshot(card: ProjectCard, valuePatch?: Record<string, unknown>): Record<string, unknown> {
-  const values: Record<string, string | null> = { ...card.values }
-  const touched = valuePatch?.values
-  if (touched && typeof touched === 'object') {
-    for (const propertyId of Object.keys(touched)) if (!(propertyId in values)) values[propertyId] = null
-  }
-  return {
-    title: card.title,
-    values,
-    icon: card.icon,
-    parentId: card.parentId,
-    contentOrder: card.contentOrder,
-    recurrence: card.recurrence ?? null,
-  }
-}
-
+import type { Status } from './board-page-helpers'
+import { isOfflineReadFailure, viewPatchSnapshot, cardPatchSnapshot } from './board-page-helpers'
+import { BoardActivityModal, BoardIconModal } from './BoardModals'
 export function BoardPage({ boardId }: { boardId: string }): ReactElement {
   const [openCardId, setOpenCardId] = useState<string | null>(null)
   const {
@@ -800,51 +762,8 @@ export function BoardPage({ boardId }: { boardId: string }): ReactElement {
           })}
         />
       )}
-      {iconOpen && (
-        <Modal open onClose={() => setIconOpen(false)} title={t('project.board.change_icon')} width={420}>
-          <div className="space-y-2">
-            <EmojiPicker tone={iconTone} onTone={setIconTone} onInsert={(glyph) => { void setIcon(glyph); setIconOpen(false) }} />
-            <div className="flex gap-2">
-              <Button size="sm" onClick={() => { void randomProjectIcon().then((glyph) => { void setIcon(glyph); setIconOpen(false) }) }}>{t('project.board.random_icon')}</Button>
-              <Button size="sm" variant="ghost" onClick={() => { void setIcon(''); setIconOpen(false) }}>{t('project.board.remove_icon')}</Button>
-            </div>
-          </div>
-        </Modal>
-      )}
-      {showActivity && (
-        <Modal open onClose={() => setShowActivity(false)} title={t('project.board.activity')} width={480}>
-          {activityStatus === 'loading'
-            ? <LoadingBlock />
-            : activityStatus === 'error'
-              ? (
-                  <div role="alert" className="flex flex-wrap items-center gap-2 text-[length:var(--text-12)] text-[var(--danger)]">
-                    {t('project.boards.load_failed')}
-                    <Button size="sm" variant="ghost" onClick={openActivity}>{t('project.common.retry')}</Button>
-                  </div>
-                )
-              : (
-                <ul className="space-y-2">
-                  {activity.map((entry) => {
-                    const verb = ACTIVITY_VERB[entry.type]
-                    const target = bundle.cards.find((card) => card.id === entry.targetId)
-                    return (
-                      <li key={entry.id} className="text-[length:var(--text-12)] text-[var(--text-secondary)]">
-                        <span className="text-[var(--text-tertiary)]">{new Date(entry.createdAt).toLocaleString(locale)}</span> — {verb
-                          ? `${t(verb)}${target ? ` ${target.title || t('project.board.untitled_card')}` : ''}`
-                          : entry.summary}
-                        {entry.changes?.map((change, index) => (
-                          <p key={`${change.entity}:${change.entityId}:${change.field}:${index}`} className="mt-1 break-words pl-3 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                            <code>{change.field}</code>: {formatActivityValue(change.oldValue)} → {formatActivityValue(change.newValue)}
-                          </p>
-                        ))}
-                      </li>
-                    )
-                  })}
-                  {activity.length === 0 && <li className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('project.value.empty')}</li>}
-                </ul>
-              )}
-        </Modal>
-      )}
+      {iconOpen && <BoardIconModal tone={iconTone} onTone={setIconTone} onClose={() => setIconOpen(false)} onPick={(glyph) => { void setIcon(glyph); setIconOpen(false) }} />}
+      {showActivity && <BoardActivityModal status={activityStatus} activity={activity} cards={bundle.cards} locale={locale} onClose={() => setShowActivity(false)} onRetry={openActivity} />}
       {showConflicts && (
         <ProjectConflictsDialog items={conflicts} onDiscard={(item) => void discardConflict(item)} onClose={() => setShowConflicts(false)} />
       )}
