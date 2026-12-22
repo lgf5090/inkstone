@@ -6558,7 +6558,6 @@ const allowed = new Map([
     "/** A folder accepts the drag unless it is where the rows already are, or is one of them, or is inside one. */",
     "/**\n   * A picked directory arrives as a flat list whose relative paths hold the shape. The folders are\n   * created first — reusing the ones that already exist — and only then are the files queued into\n   * the folder each one came from.\n   */",
     "/** Both pointer routes agree on this: the rows leave the selection and one move is asked for. */",
-    "/** The browser still delivers a click after a handled tap; that click would select instead of open. */",
     "/**\n   * What the dock is told about this screen: which drive, which folder, and how much is in it.\n   *\n   * The facts are the page's own words rather than a summary of the listing, so \"move these into\n   * Archive\" can name the folder the reader is actually looking at. A search narrows the listing, and\n   * saying so keeps the model from reporting the whole drive's contents as the screen's.\n   */",
     "// Establish the row as the preview's return caret before the overlay takes focus. The one-shot",
     "// capture below then discards only the browser's matching synthetic click, not a later real tap.",
@@ -34621,6 +34620,8 @@ const allowed = new Map([
     "// Raw URL pathnames are the one encoded source; `parseEncodedPath()` in the worker decodes those once.",
     "/**\n * Existing `webdav` keys stay read/write during migration. New keys should choose the narrower scopes.\n */",
     "/** Optional list columns; name and the selection control are always present. */",
+    "// `btoa` only accepts Latin-1 code units, so a cursor whose sort value holds a Chinese name or an",
+    "// emoji has to travel as UTF-8 bytes first; otherwise every second page of a Chinese listing throws.",
   ]],
   ["src/shared/clouddrive/settings.ts", [
     "/** Defaults and validation for the CloudDrive settings stored as `CloudDrive_settings` rows. */",
@@ -42424,6 +42425,10 @@ const allowed = new Map([
     "/** Read at most the thumbnail ceiling so a lying or absent Content-Length cannot allocate unbounded memory. */",
     "// Do not forward upstream cookies, CSP, disposition or other active headers. This endpoint only",
     "// returns inert raster bytes under a policy that permits nothing to execute or load.",
+    "// An SVG opened directly is a same-origin document, and the fallback below serves original bytes;",
+    "// those files keep their file icon instead of ever making a thumbnail request succeed.",
+    "// `<img>` ignores the disposition, a top-level navigation downloads instead of rendering, and the",
+    "// sandbox CSP keeps any document that still reaches a tab inert.",
   ]],
   ["src/worker/clouddrive/routes-dav-support.ts", [
     "/** Is any account advertising WebDAV? Only used to pick 503 over 401 for an unauthenticated probe. */",
@@ -44998,6 +45003,7 @@ const allowed = new Map([
     "// A header that reads as an image but does not survive the walk is a truncated or hostile file,",
     "// and `null` is the answer the caller was already built for: it fails the dimension check and the",
     "// attachment is stored as `application/octet-stream`, so the sniffing result is the handling.",
+    "/**\n * Formats an image resize can thumbnail without handing back the original document. SVG is excluded:\n * an SVG opened directly is a same-origin document, so those files keep their file icon instead.\n */",
   ]],
   ["src/worker/lib/internal-auth.ts", [
     "/**\n * The Durable Object guard is opt-in, but a secret that was created and left blank reads\n * as falsy, which silently switches the guard off. Say so instead.\n */",
