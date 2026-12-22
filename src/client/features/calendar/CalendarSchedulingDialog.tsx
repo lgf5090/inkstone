@@ -149,7 +149,7 @@ export function CalendarSchedulingDialog({
           aria-describedby={error ? 'calendar-scheduling-form-error' : undefined}
           onSubmit={(event) => { event.preventDefault(); void create() }}
         >
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Field label={t('calendar.scheduling.link_title')} className="col-span-2">
               <Input
                 value={title}
@@ -186,7 +186,7 @@ export function CalendarSchedulingDialog({
               ))}
             </div>
           </fieldset>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Field label={t('calendar.scheduling.from_hour')}>
               <Select value={String(startHour)} onChange={(event) => setStartHour(Number(event.target.value))}>
                 {HOURS_START.map(hour => <option key={hour} value={hour}>{`${String(hour).padStart(2, '0')}:00`}</option>)}

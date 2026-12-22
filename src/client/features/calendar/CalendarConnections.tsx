@@ -163,7 +163,7 @@ export function CalendarConnections({ open, onClose, connections, onChanged }: C
           <h3 className="text-[length:var(--text-11)] font-semibold uppercase tracking-[var(--tracking-section)] text-[var(--text-quaternary)]">
             {t('calendar.connections.add')}
           </h3>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label={t('calendar.connections.provider')}>
               <Select value={preset} onChange={event => setPreset(event.target.value as Preset)}>
                 {presets.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -187,7 +187,7 @@ export function CalendarConnections({ open, onClose, connections, onChanged }: C
               />
             </Field>
           )}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label={t('calendar.connections.username')}>
               <Input
                 autoComplete="username"

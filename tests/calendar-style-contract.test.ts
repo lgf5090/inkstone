@@ -12,6 +12,15 @@ function sources(): string[] {
 }
 
 describe('calendar style contracts', () => {
+  it('keeps dialog form grids single-column on narrow screens', () => {
+    for (const name of ['CalendarConnections.tsx', 'CalendarSchedulingDialog.tsx', 'CalendarEventDialog.tsx']) {
+      const code = fs.readFileSync(path.join(calendarDir, name), 'utf8')
+      for (const match of code.matchAll(/className="([^"]*\bgrid-cols-2\b[^"]*)"/g)) {
+        expect(match[1], `${name} forces two columns on narrow screens`).toContain('sm:grid-cols-2')
+      }
+    }
+  })
+
   it('uses named tokens for repeated calendar utility values', () => {
     const code = sources().join('\n')
     for (const arbitrary of ['mt-[2px]', 'tracking-[0.07em]', 'max-h-[45vh]', 'gap-[3px]', 'rounded-[2px]']) {
