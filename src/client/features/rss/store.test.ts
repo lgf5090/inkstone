@@ -342,6 +342,22 @@ describe('loading on a device', () => {
     expect(cache.get('articles:f1')).toBeTruthy()
   })
 
+  it('treats server articles as a preview and refreshes the full feed when the channel opens', async () => {
+    serverArticles = [{ id: 'remote', feedId: 'f1', title: 'From another device', link: 'https://example.com/remote', author: '', publishedTs: 1, summary: '', content: '', imageUrl: '', audioUrl: '' }]
+    fetchResults = [{ url: feed.url, status: 200, ok: true, xml: atom }]
+    let releaseFetch = (): void => {}
+    fetchWait = new Promise<void>((resolve) => { releaseFetch = resolve })
+    await useRss.getState().load()
+    expect(useRss.getState().articles.f1?.[0]?.title).toBe('From another device')
+    expect(useRss.getState().fetchedAt.f1).toBe(0)
+    const index = cache.get('index') as { articles: Record<string, { fetchedAt: number }> }
+    expect(index.articles.f1?.fetchedAt).toBe(0)
+    expect(fetchCalls()).toHaveLength(1)
+    releaseFetch()
+    await vi.waitFor(() => expect(useRss.getState().articles.f1?.map(entry => entry.title)).toEqual(['First', 'Second']))
+    expect(useRss.getState().fetchedAt.f1).toBeGreaterThan(0)
+  })
+
   it('drops the previous account library and pending save when the session user changes', async () => {
     sessionMock.id = 'alice'
     await boot()

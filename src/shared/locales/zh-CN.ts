@@ -7483,6 +7483,7 @@ console.log(\`Hello, \${name}!\`)
     "rss.paused": "已暂停",
     "rss.last_updated": "更新于 {time}",
     "rss.never_fetched": "尚未读取",
+    "rss.cached_preview": "云端预览",
     "rss.select_all": "全选",
     "rss.selected_n": "已选 {n} 项",
     "rss.clear_selection": "取消选择",

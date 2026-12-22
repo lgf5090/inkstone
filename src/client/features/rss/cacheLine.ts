@@ -15,6 +15,7 @@ const STALE_AFTER_MS = 12 * 60 * 60 * 1000
 
 export function feedCacheLine(meta: RssCacheMeta | undefined): string {
   if (!meta) return t('rss.never_fetched')
+  if (meta.fetchedAt <= 0) return t('rss.cached_preview')
   const parts = [t('rss.last_updated', { time: shortSince(meta.fetchedAt) })]
   if (meta.count !== undefined) parts.unshift(t('rss.storage.articles_n', { n: meta.count }))
   return parts.join(' · ')
@@ -27,7 +28,7 @@ export function feedCacheLine(meta: RssCacheMeta | undefined): string {
  * list, and a notice that fires anyway teaches the reader to ignore the notice.
  */
 export function channelCachedSince(metas: Array<RssCacheMeta | undefined>, now = Date.now()): number | null {
-  const held = metas.filter((meta): meta is RssCacheMeta => !!meta)
+  const held = metas.filter((meta): meta is RssCacheMeta => !!meta && meta.fetchedAt > 0)
   if (!held.length) return null
   const newest = Math.max(...held.map(meta => meta.fetchedAt))
   return now - newest > STALE_AFTER_MS ? newest : null

@@ -7492,6 +7492,7 @@ const CORE_MESSAGES_TAIL_A = {
     "rss.paused": "Paused",
     "rss.last_updated": "Updated {time}",
     "rss.never_fetched": "Never fetched",
+    "rss.cached_preview": "Server preview",
     "rss.select_all": "Select all",
     "rss.selected_n": "{n} selected",
     "rss.clear_selection": "Clear selection",

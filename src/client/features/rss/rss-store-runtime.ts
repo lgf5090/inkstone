@@ -250,7 +250,9 @@ let saveTimer = 0
           try {
             const remote = await api.rss.articles(feedId)
             if (remote.articles.length) {
-              await storeArticles(feedId, remote.articles)
+              // A server row is a preview: mark it as not freshly fetched from the feed so the next
+              // refresh still pulls the full document and any body the server released.
+              await storeArticles(feedId, remote.articles, 0)
               return
             }
           }
@@ -360,6 +362,10 @@ let saveTimer = 0
     const members = feedsForChannel(get().library, channel)
     for (let offset = 0; offset < members.length; offset += FEED_PREPARE_BATCH) {
       await Promise.all(members.slice(offset, offset + FEED_PREPARE_BATCH).map(feed => ensureArticles(feed.id)))
+    }
+    if (navigator.onLine !== false) {
+      const preview = members.filter(feed => !feed.paused && index.articles[feed.id]?.fetchedAt === 0).map(feed => feed.id)
+      if (preview.length) void get().refresh(preview)
     }
   }
 
