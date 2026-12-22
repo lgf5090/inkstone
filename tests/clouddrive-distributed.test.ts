@@ -218,6 +218,25 @@ describe('distributed upload and read', () => {
     expect(h.s3Objects.size).toBe(0)
     expect(h.bucket.objects.size).toBe(0)
   }, 60_000)
+it('removes part objects when a distributed upload session expires', async () => {
+    const size = 9 * MIB
+    const init = await request(h, 'POST', '/api/clouddrive/uploads', JSON.stringify({
+      parentPath: '/', name: 'expiring.bin', size, mime: 'application/octet-stream',
+    }), { 'Content-Type': 'application/json' })
+    const session = await init.json() as { session: { id: string; strategy: string } }
+    expect(session.session.strategy).toBe('distributed')
+    const upload = await request(h, 'PUT', `/api/clouddrive/uploads/${session.session.id}/parts/1`, new Uint8Array(size).fill(5) as unknown as BodyInit)
+    expect(upload.status).toBe(200)
+    expect(h.sqlite.prepare('SELECT COUNT(*) AS count FROM CloudDrive_upload_part_objects WHERE session_id = ?').get(session.session.id)).toEqual({ count: 1 })
+
+    h.sqlite.prepare('UPDATE CloudDrive_upload_sessions SET expires_at = ? WHERE id = ?').run(Date.now() - 1000, session.session.id)
+    const expired = await request(h, 'GET', `/api/clouddrive/uploads/${session.session.id}`)
+    expect(expired.status).toBe(400)
+    expect(await expired.json()).toMatchObject({ error: { code: 'clouddrive_upload_expired' } })
+    expect(h.sqlite.prepare('SELECT COUNT(*) AS count FROM CloudDrive_upload_part_objects WHERE session_id = ?').get(session.session.id)).toEqual({ count: 0 })
+    expect(h.s3Objects.size).toBe(0)
+    expect(h.bucket.objects.size).toBe(0)
+  }, 60_000)
 })
 
 describe('distributed read backpressure', () => {

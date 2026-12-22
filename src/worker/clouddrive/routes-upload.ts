@@ -92,6 +92,9 @@ async function sessionById(
 async function expireSession(c: Context<AppBindings>, session: UploadSessionRow): Promise<void> {
   await abortMultipart(c.env.FILES, session)
   await discardDirectObject(c.env.FILES, session)
+  if (session.strategy === 'distributed') {
+    await deleteUploadPartObjects(c.env, c.env.DB, session.user_id, session.id)
+  }
   const now = Date.now()
   await c.env.DB.batch([
     c.env.DB.prepare('DELETE FROM CloudDrive_upload_parts WHERE session_id = ?1').bind(session.id),
