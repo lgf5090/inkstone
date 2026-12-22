@@ -454,7 +454,7 @@ export abstract class CalendarStoreEvents extends CalendarStoreEventsWrite {
         attendees,
         icon: input.icon ?? null,
         color: input.color ?? null,
-        recurrenceRule: input.recurrenceRule ?? metaRule,
+        recurrenceRule: input.recurrenceRule === undefined ? metaRule : input.recurrenceRule,
         recurrenceParentId: input.recurrenceParentId ?? null,
         recurrenceId: input.recurrenceId ?? null,
         recurrenceCancelled: input.recurrenceCancelled === true,

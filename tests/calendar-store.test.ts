@@ -534,6 +534,22 @@ describe('batch writes', () => {
     })
   })
 
+  it('clears a mirrored recurrence rule when an input sends null explicitly', async () => {
+    const legacy = eventInput({ title: 'Legacy', meta: { recurrenceRule: 'FREQ=DAILY' } })
+    expect(legacy.recurrenceRule).toBe('FREQ=DAILY')
+
+    const copy = eventInput({
+      title: 'Standalone copy',
+      recurrenceRule: null,
+      meta: { recurrenceRule: 'FREQ=WEEKLY', exdates: ['2026-11-02T09:00:00'] },
+    })
+    expect(copy.recurrenceRule).toBeNull()
+    expect(copy.meta.recurrenceRule).toBeUndefined()
+    const saved = await store.createEvent(copy)
+    expect(saved.recurrenceRule).toBeNull()
+    expect(saved.meta.recurrenceRule).toBeUndefined()
+  })
+
   it('upserts by id and by external id', async () => {
     const created = await store.createEvent(eventInput({ id: 'remote-1', externalId: 'remote-1', source: 'caldav' }))
     const byId = await store.createEvents([eventInput({ id: created.id, title: 'By id' })], 'upsert')
