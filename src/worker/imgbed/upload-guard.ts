@@ -11,6 +11,7 @@ export const IMGBED_SINGLE_UPLOAD_MAX_BYTES = IMGBED_SINGLE_UPLOAD_MAX_MB * 1024
 export const IMGBED_SINGLE_REQUEST_MAX_BYTES = 51 * 1024 * 1024
 export const IMGBED_FETCH_URL_MAX_BYTES = 10 * 1024 * 1024
 export const IMGBED_JSON_MAX_BYTES = 16 * 1024
+export const IMGBED_RESTORE_JSON_MAX_BYTES = 1024 * 1024
 
 export interface UploadGuardOptions {
   /** Multipart PUT checks blocking and signature without spending upload-entry rate limit quota. */
@@ -37,8 +38,8 @@ export async function readUploadBody(request: Request, maxBytes: number): Promis
   return bytes
 }
 
-export async function readUploadJson<T>(request: Request): Promise<T> {
-  const bytes = await readUploadBody(request, IMGBED_JSON_MAX_BYTES)
+export async function readUploadJson<T>(request: Request, maxBytes = IMGBED_JSON_MAX_BYTES): Promise<T> {
+  const bytes = await readUploadBody(request, maxBytes)
   try {
     return JSON.parse(new TextDecoder().decode(bytes)) as T
   } catch {

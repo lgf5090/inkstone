@@ -1,8 +1,10 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import {
   IMGBED_LINK_FORMATS,
+  isKnownImgbedChannel,
+  isKnownImgbedMimeType,
   channelPublicUrlFor,
   fileBaseUrl,
   fileIdentity,
@@ -55,6 +57,9 @@ import { clientPublicFileUrl, getWholeFile, moveWholeFile, StorageError } from '
 import { purgeFiles } from './trash'
 import { readBackupExtras, restoreBackupExtras, type ImgbedBackupExtras } from './backup'
 import { deleteTagColor, listAllTagColors, listTagColors, upsertTagColor } from './tags'
+import { assertExternalHttpUrl } from './url-guard'
+import { IMGBED_RESTORE_JSON_MAX_BYTES, readUploadJson } from './upload-guard'
+import { imgbedNoStoreMiddleware } from './response-headers'
 
 export function actorCanManage(actor: ImgbedActor | null): boolean {
   if (!actor) return false
@@ -67,6 +72,8 @@ export function redactImgbedFile(file: ImgbedFile, privileged: boolean): ImgbedF
 }
 
 export const imgbedManageRoutes = new Hono<AppBindings>()
+
+imgbedManageRoutes.use('*', imgbedNoStoreMiddleware)
 
 function queryList(c: { req: { url: string } }): ImgbedListQuery {
   const url = new URL(c.req.url)
@@ -120,9 +127,11 @@ function fileForBackup(file: ImgbedFile) {
   }
 }
 
-function directoryTree(directories: string[]): { name: string; path: string; children: unknown[] } {
-  const root: { name: string; path: string; children: any[] } = { name: '/', path: '', children: [] }
-  const nodes = new Map<string, { name: string; path: string; children: any[] }>([['', root]])
+interface DirectoryNode { name: string; path: string; children: DirectoryNode[] }
+
+function directoryTree(directories: string[]): DirectoryNode {
+  const root: DirectoryNode = { name: '/', path: '', children: [] }
+  const nodes = new Map<string, DirectoryNode>([['', root]])
   for (const directory of directories.toSorted()) {
     const parts = directory.split('/').filter(Boolean)
     let parent = root
@@ -232,7 +241,7 @@ imgbedManageRoutes.patch('/manage/files', async (c) => {
        updated_at = ?4
      WHERE id = ?1`,
   ).bind(body.id, fileName ?? null, fileType ?? null, Date.now()).run()
-  const updated = await getFile(c.env.DB, body.id)
+  const updated = await getFile(c.env.DB, body.id, false, imgbedFileScope(actor))
   return c.json(updated ? redactImgbedFile(updated, actorCanManage(actor)) : null)
 })
 
@@ -502,17 +511,15 @@ async function applyTags(c: { env: AppBindings['Bindings']; req: { json: () => P
   return ids.map((id) => ({ id, tags: owned.has(id) ? finalTags.get(id) ?? [] : [], ok: owned.has(id) }))
 }
 
-imgbedManageRoutes.post('/manage/tags', async (c) => {
+async function applyTagsRoute(c: Context<AppBindings>): Promise<Response> {
   const actor = await requireImgbedActor(c, 'delete')
   const results = await applyTags(c, actor)
   return c.json({ results }, results.every((result) => result.ok) ? 200 : 207)
-})
+}
 
-imgbedManageRoutes.post('/manage/tags/batch', async (c) => {
-  const actor = await requireImgbedActor(c, 'delete')
-  const results = await applyTags(c, actor)
-  return c.json({ results }, results.every((result) => result.ok) ? 200 : 207)
-})
+imgbedManageRoutes.post('/manage/tags', applyTagsRoute)
+// Kept for clients that still call the batch path; remove after one compatibility release.
+imgbedManageRoutes.post('/manage/tags/batch', applyTagsRoute)
 
 imgbedManageRoutes.get('/manage/tags/autocomplete', async (c) => {
   const actor = await requireImgbedActor(c, 'list')
@@ -678,12 +685,18 @@ imgbedManageRoutes.get('/manage/backup/object', async (c) => {
 
 imgbedManageRoutes.post('/manage/restore', async (c) => {
   await requireImgbedActor(c, 'manage')
-  const body = await c.req.json().catch(() => null) as {
+  type RestoreBody = {
     format?: string; version?: number; files?: Record<string, unknown>[]; settings?: Record<string, unknown>
     shares?: Record<string, unknown>[]; albums?: Record<string, unknown>[]; albumFiles?: Record<string, unknown>[]
     davDirectories?: Record<string, unknown>[]; davProperties?: Record<string, unknown>[]
     tagColors?: Record<string, unknown>
-  } | null
+  }
+  let body: RestoreBody | null = null
+  try {
+    body = await readUploadJson<RestoreBody>(c.req.raw, IMGBED_RESTORE_JSON_MAX_BYTES)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 413) throw error
+  }
   if (body?.format !== 'inkstone-imgbed-backup' || (body.version !== 1 && body.version !== 2)) throw ApiError.badRequest('Unsupported backup format')
   if (body.files !== undefined && !Array.isArray(body.files)) throw ApiError.badRequest('files must be an array')
   if (body.settings !== undefined && (!body.settings || typeof body.settings !== 'object' || Array.isArray(body.settings))) throw ApiError.badRequest('settings must be an object')
@@ -705,12 +718,25 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
         ? null
         : typeof raw.sha256 === 'string' && /^[a-f0-9]{64}$/.test(raw.sha256) ? raw.sha256 : null
       if (raw.sha256 !== null && raw.sha256 !== undefined && sha256 === null) throw new Error('invalid sha256')
+      const fileType = String(raw.fileType ?? 'application/octet-stream')
+      if (!isKnownImgbedMimeType(fileType)) throw new Error('invalid file type')
+      const channel = String(raw.channel ?? 'CloudflareR2')
+      if (!isKnownImgbedChannel(channel)) throw new Error('invalid channel')
+      const listType = String(raw.listType ?? 'None')
+      if (!['None', 'White', 'Block'].includes(listType)) throw new Error('invalid list type')
+      const label = String(raw.label ?? 'None')
+      if (!['None', 'everyone', 'teen', 'adult'].includes(label)) throw new Error('invalid label')
+      let externalLink: string | null = null
+      if (raw.externalLink !== null && raw.externalLink !== undefined && raw.externalLink !== '') {
+        if (typeof raw.externalLink !== 'string') throw new Error('invalid external link')
+        externalLink = (await assertExternalHttpUrl(raw.externalLink)).href
+      }
       await insertFile(c.env.DB, {
         id,
         objectKey: String(raw.objectKey ?? ''),
         thumbnailKey: String(raw.thumbnailKey ?? ''),
         fileName: String(raw.fileName ?? id.split('/').pop() ?? id),
-        fileType: String(raw.fileType ?? 'application/octet-stream'),
+        fileType,
         category: typeof raw.category === 'string' && ['images', 'videos', 'audios', 'txt', 'documents', 'archives', 'other'].includes(raw.category) ? raw.category : undefined,
         sizeBytes: Number(raw.sizeBytes ?? 0),
         sha256,
@@ -718,11 +744,11 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
         height: raw.height === null || raw.height === undefined ? null : Number(raw.height),
         uploadIp: typeof raw.uploadIp === 'string' ? raw.uploadIp : null,
         uploadAddress: typeof raw.uploadAddress === 'string' ? raw.uploadAddress : null,
-        listType: String(raw.listType ?? 'None'),
-        label: String(raw.label ?? 'None'),
+        listType,
+        label,
         source: String(raw.source ?? 'upload'),
-        externalLink: typeof raw.externalLink === 'string' ? raw.externalLink : null,
-        channel: String(raw.channel ?? 'CloudflareR2'),
+        externalLink,
+        channel,
         channelName: String(raw.channelName ?? 'R2'),
         channelId: String(raw.channelId ?? ''),
         isChunked: raw.isChunked === true || raw.isChunked === 1,

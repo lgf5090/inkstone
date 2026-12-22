@@ -151,6 +151,15 @@ const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
 }
 
 export const IMGBED_KNOWN_EXTENSIONS: readonly string[] = Object.freeze(Object.keys(MIME_BY_EXTENSION))
+const IMGBED_KNOWN_MIME_TYPES = new Set([...Object.values(MIME_BY_EXTENSION), 'application/octet-stream'])
+
+export function isKnownImgbedMimeType(value: string): boolean {
+  return IMGBED_KNOWN_MIME_TYPES.has(value)
+}
+
+export function isKnownImgbedChannel(value: string): boolean {
+  return Object.prototype.hasOwnProperty.call(IMGBED_CHANNEL_LABELS, value)
+}
 
 export function extensionOf(fileName: string): string {
   return /\.([A-Za-z0-9]{1,8})$/.exec(fileName)?.[1]?.toLowerCase() ?? ''
