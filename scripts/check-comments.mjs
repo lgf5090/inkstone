@@ -6024,6 +6024,10 @@ const allowed = new Map([
     "// look at: recorded here because it is the reason the pager above is the only version case there is.",
     "/* The send is still in flight while these assertions run; what it settles into is read off the store, so this promise's own outcome is nobody's evidence here. */",
   ]],
+  ["src/client/features/chat/stream-reconnect.test.ts", [
+    "/** A live stream that sent its start frame and then broke, leaving the turn to replay. */",
+    "// 3 minutes at the 500ms poll pace: the replay kept asking, and then stopped on its own.",
+  ]],
   ["src/client/features/chat/stream-refusal.test.ts", [
     "/** A refusal shaped the way the worker shapes one: a code, a sentence, and what the validator named. */",
     "/** Ask for one turn against a stubbed transport and hand back the error it threw. */",
@@ -6123,6 +6127,16 @@ const allowed = new Map([
     "// The fetch signal closes the connection, but the reader still holds the lock on the decoder's",
     "// stream. Releasing it lets both be collected with the turn instead of with the connection.",
     "// The stream was torn down by the abort, so there is no lock left to release.",
+    "/** How long a replay may keep asking before the turn is called interrupted: the remote watch's own limit. */",
+    "/** The longest a replay waits between two attempts; a doubling backoff has to stop somewhere. */",
+    "/** Consecutive failed attempts after which the connection is treated as gone rather than retried. */",
+    "/**\n * The most one unterminated SSE frame may buffer before the stream counts as broken.\n *\n * The worker's frames are bounded far below this; the cap is for a stream that never sends the blank line\n * that ends a frame, which would otherwise grow the string for as long as the connection stays open.\n */",
+    "/** Waits `ms`, or until `signal` aborts, whichever comes first. */",
+    "/**\n * Reads a broken turn's remaining events from the worker's replay log until the run ends.\n *\n * Bounded in both directions: a total deadline so a run that never writes a terminal frame still ends the\n * turn, and an exponential backoff on network failures so a dead connection is not polled five times a\n * second. Exhausting either bound throws the stream's own interrupted error, which the store turns into\n * the same failure line a dropped connection gets, with the text already received kept on screen.\n */",
+    "// A frame this large is not one the worker writes. The stream is treated as broken — the reader is",
+    "// cancelled and the turn moves to replay — rather than letting the buffer grow without bound.",
+    "// Best-effort: the stream is being abandoned either way, and a cancel that rejects must not hide",
+    "// the reason the reader is being dropped.",
   ]],
   ["src/client/features/chat/tag-attach.test.ts", [
     "/**\n * A new tag has to reach the conversation it was made for, or say why it did not.\n *\n * `createTag` is optimistic — it validates the name, answers a duplicate with the tag that already\n * exists, seeds the local cache and posts the row without waiting — so its id is in hand before the\n * server has a row to point at, and the attach route refuses an unknown tag. The old path caught that\n * refusal and threw the answer away: the reader typed a name, nothing appeared, and no one said so.\n * What is pinned here is the two honest outcomes: the conversation is filed once the row is back, or a\n * danger toast says it was not.\n */",
@@ -39109,6 +39123,7 @@ const allowed = new Map([
     "// The habits and their days. A habit hangs off nothing, so the file needs no other row to make",
     "// sense of it; the days do hang off a habit, and a day whose habit the file does not carry is a",
     "// record of a habit nobody can name, which is what the import refuses to write.",
+    "/**\n   * What a replay from a cursor still has to know when nothing after the cursor says the run ended.\n   *\n   * Two facts decide it and neither can be read off the cursor alone: whether the run already wrote its\n   * terminal frame at or before the cursor (the reader's cursor moved past it), and whether the run is\n   * still the live claim this conversation holds. A run that finished, or whose claim is gone or expired,\n   * has nothing left to replay; answering `false` for it would leave the reader polling a run that ended.\n   * The run's terminal frame is its newest event, so the last row answers the first question without\n   * scanning the log. Only the lease window and token are read: the partial text is not this question's.\n   */",
   ]],
   ["src/worker/assistant/assistant-store-task-contracts.ts", [
     "/** Notification, task and automation write contracts and ordering helpers. */",
@@ -46632,6 +46647,9 @@ const allowed = new Map([
     "// The thread's project, re-read rather than remembered: an approved memory write must land in the",
     "// same scope the proposal was made in, and a thread moved between projects since then has moved.",
     "/**\n * The context an approved action runs in.\n *\n * It is built here rather than reused from a turn because the turn that proposed the action has long\n * finished: the note may have been edited since, and the reader's settings may have changed. The scope\n * is re-read from settings for the same reason — an exclusion added after the proposal must hold.\n */",
+    "// The cursor alone cannot say the run ended: it may already have moved past the terminal frame, or the",
+    "// run may have died without writing one. The store answers both — a terminal frame at or before the",
+    "// cursor, or no live claim for this run — so a replay always converges instead of polling forever.",
   ]],
   ["src/worker/routes/assistant-conversation-extra-routes.ts", [
     "// Checked here and only here: this is the one request where the ids came from the reader's screen, so a",
@@ -51799,6 +51817,9 @@ const allowed = new Map([
     "/**\n * The attempt log, and the three scopes that read it.\n *\n * One line per attempt is the point: a turn that rotated through two keys has to show both, or the log\n * cannot answer the only question it exists for — which key the provider refused.\n */",
     "// A prompt is the reader's own writing: the column stays null unless they asked for it.",
     "// Off again: the column goes back to null rather than being written and hidden.",
+    "// The lease is still held on purpose: the terminal frame at or before the cursor settles it on its own.",
+    "// The worker died mid-answer: the lease row is there, but its window has run out.",
+    "// A released claim is just as final: there is no run left to replay.",
   ]],
   ["tests/assistant-routing.test.ts", [
     "/**\n * Which model answers a turn when the reader asked the assistant to choose.\n *\n * The rule is a policy, so it is tested as one: what may be picked at all (tools, a window that fits\n * with room to answer), and which of the eligible models wins (the smallest declared window, with an\n * undeclared one treated as the reader's default rather than as a small model).\n */",

@@ -129,6 +129,35 @@ export abstract class AssistantStoreRuns extends AssistantStoreUsage {
     return rows.map((row) => ({ seq: row.seq, event: parseStoredJson(row.event) }))
   }
 
+  /**
+   * What a replay from a cursor still has to know when nothing after the cursor says the run ended.
+   *
+   * Two facts decide it and neither can be read off the cursor alone: whether the run already wrote its
+   * terminal frame at or before the cursor (the reader's cursor moved past it), and whether the run is
+   * still the live claim this conversation holds. A run that finished, or whose claim is gone or expired,
+   * has nothing left to replay; answering `false` for it would leave the reader polling a run that ended.
+   * The run's terminal frame is its newest event, so the last row answers the first question without
+   * scanning the log. Only the lease window and token are read: the partial text is not this question's.
+   */
+  async runReplayState(conversationId: string, runId: number, now = Date.now()): Promise<{ finished: boolean, active: boolean }> {
+    const last = await this.one<{ event: string }>(
+      `SELECT event FROM chat_run_events
+        WHERE user_id = ?1 AND conversation_id = ?2 AND run_id = ?3
+        ORDER BY seq DESC LIMIT 1`,
+      this.userId, conversationId, runId,
+    )
+    const lastEvent = last ? parseStoredJson(last.event) : null
+    const type = lastEvent && typeof lastEvent === 'object' ? (lastEvent as { type?: unknown }).type : null
+    const lease = await this.one<{ lease_until: number, started_at: number }>(
+      `SELECT lease_until, started_at FROM chat_active_runs WHERE conversation_id = ?1 AND user_id = ?2`,
+      conversationId, this.userId,
+    )
+    return {
+      finished: type === 'done' || type === 'error',
+      active: !!lease && lease.lease_until > now && lease.started_at === runId,
+    }
+  }
+
   async getResearchRun(): Promise<AssistantResearchRun | null> {
     const row = await this.one<{ payload: string }>(
       `SELECT payload FROM chat_research_runs WHERE user_id = ?1`,

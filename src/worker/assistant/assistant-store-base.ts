@@ -727,6 +727,7 @@ export abstract class AssistantStoreBase {
   abstract touchRun(conversationId: string, token: number, now?: unknown, partialText?: string | null): Promise<boolean>;
   abstract appendRunEvents(conversationId: string, runId: number, events: readonly { seq: number, event: unknown }[]): Promise<void>;
   abstract listRunEvents(conversationId: string, runId: number, after: number, limit?: number): Promise<{ seq: number, event: unknown }[]>;
+  abstract runReplayState(conversationId: string, runId: number, now?: number): Promise<{ finished: boolean, active: boolean }>;
   abstract getResearchRun(): Promise<AssistantResearchRun | null>;
   abstract saveResearchRun(value: unknown): Promise<AssistantResearchRun>;
   abstract deleteResearchRun(): Promise<void>;

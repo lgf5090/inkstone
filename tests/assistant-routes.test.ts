@@ -2098,6 +2098,56 @@ describe('lease and streaming turn', () => {
     expect(await store.listRunEvents(created.conversation.id, runId!, 0)).toEqual([])
   })
 
+  it('reports a run as done when the cursor already passed its terminal frame', async () => {
+    const created = await call<{ conversation: AssistantConversation }>('POST', '/api/assistant/conversations', { title: 'Replay cursor' })
+    const store = new AssistantStore(env.DB as D1Database, USER, env)
+    const runId = await store.claimRun(created.conversation.id)
+    expect(runId).not.toBeNull()
+    await store.appendRunEvents(created.conversation.id, runId!, [
+      { seq: 1, event: { type: 'start', conversationId: created.conversation.id, runToken: runId } },
+      { seq: 2, event: { type: 'text', delta: 'the answer' } },
+      { seq: 3, event: { type: 'done' } },
+    ])
+    // The lease is still held on purpose: the terminal frame at or before the cursor settles it on its own.
+    const response = await app.fetch(new Request(
+      `http://localhost/api/assistant/chat/runs/${created.conversation.id}/${runId}/events`,
+      { headers: { 'Last-Event-ID': '3' } },
+    ), env, ctx)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ events: [], done: true })
+    await store.deleteConversation(created.conversation.id)
+  })
+
+  it('reports a run as done when its claim is gone or expired without a terminal frame', async () => {
+    const created = await call<{ conversation: AssistantConversation }>('POST', '/api/assistant/conversations', { title: 'Dead run' })
+    const store = new AssistantStore(env.DB as D1Database, USER, env)
+    const runId = await store.claimRun(created.conversation.id)
+    expect(runId).not.toBeNull()
+    await store.appendRunEvents(created.conversation.id, runId!, [
+      { seq: 1, event: { type: 'start', conversationId: created.conversation.id, runToken: runId } },
+      { seq: 2, event: { type: 'text', delta: 'half an answer' } },
+    ])
+    // The worker died mid-answer: the lease row is there, but its window has run out.
+    await env.DB.prepare(`UPDATE chat_active_runs SET lease_until = ? WHERE conversation_id = ?`)
+      .bind(Date.now() - 1_000, created.conversation.id).run()
+    const expired = await app.fetch(new Request(
+      `http://localhost/api/assistant/chat/runs/${created.conversation.id}/${runId}/events`,
+      { headers: { 'Last-Event-ID': '1' } },
+    ), env, ctx)
+    expect(await expired.json()).toEqual({
+      events: [{ seq: 2, event: { type: 'text', delta: 'half an answer' } }],
+      done: true,
+    })
+    // A released claim is just as final: there is no run left to replay.
+    await store.releaseRun(created.conversation.id)
+    const released = await app.fetch(new Request(
+      `http://localhost/api/assistant/chat/runs/${created.conversation.id}/${runId}/events`,
+      { headers: { 'Last-Event-ID': '2' } },
+    ), env, ctx)
+    expect(await released.json()).toEqual({ events: [], done: true })
+    await store.deleteConversation(created.conversation.id)
+  })
+
   it('logs an unexpected stream failure with context and without credentials', async () => {
     const created = await call<{ conversation: AssistantConversation }>('POST', '/api/assistant/conversations', { title: 'Failure log' })
     const failure = new Error('provider https://api.example.org/v1 failed token=secret-value')

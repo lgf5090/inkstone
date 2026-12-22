@@ -99,6 +99,49 @@ export interface StreamTurnOptions {
 
 const RUN_REPLAY_POLL_MS = 500
 
+/** How long a replay may keep asking before the turn is called interrupted: the remote watch's own limit. */
+const RUN_REPLAY_MAX_MS = 3 * 60 * 1000
+
+/** The longest a replay waits between two attempts; a doubling backoff has to stop somewhere. */
+const RUN_REPLAY_BACKOFF_MAX_MS = 5_000
+
+/** Consecutive failed attempts after which the connection is treated as gone rather than retried. */
+const RUN_REPLAY_MAX_FAILURES = 10
+
+/**
+ * The most one unterminated SSE frame may buffer before the stream counts as broken.
+ *
+ * The worker's frames are bounded far below this; the cap is for a stream that never sends the blank line
+ * that ends a frame, which would otherwise grow the string for as long as the connection stays open.
+ */
+const MAX_SSE_BUFFER_CHARS = 4 * 1024 * 1024
+
+/** Waits `ms`, or until `signal` aborts, whichever comes first. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve()
+      return
+    }
+    let timer: ReturnType<typeof setTimeout>
+    const finish = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', finish)
+      resolve()
+    }
+    timer = setTimeout(finish, Math.max(0, ms))
+    signal.addEventListener('abort', finish, { once: true })
+  })
+}
+
+/**
+ * Reads a broken turn's remaining events from the worker's replay log until the run ends.
+ *
+ * Bounded in both directions: a total deadline so a run that never writes a terminal frame still ends the
+ * turn, and an exponential backoff on network failures so a dead connection is not polled five times a
+ * second. Exhausting either bound throws the stream's own interrupted error, which the store turns into
+ * the same failure line a dropped connection gets, with the text already received kept on screen.
+ */
 async function replayRunEvents(
   conversationId: string,
   runId: number,
@@ -106,7 +149,19 @@ async function replayRunEvents(
   onEvent: (event: ChatStreamEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {
+  const deadlineAt = Date.now() + RUN_REPLAY_MAX_MS
+  const remaining = () => deadlineAt - Date.now()
+  const giveUp = (cause: unknown): StreamDisconnectedError => new StreamDisconnectedError('The assistant stream ended before the turn was answered.', { cause })
+  let failures = 0
+  let delay = RUN_REPLAY_POLL_MS
+  const backOff = async (error: unknown): Promise<void> => {
+    failures += 1
+    if (failures >= RUN_REPLAY_MAX_FAILURES) throw giveUp(error)
+    await pause(Math.min(delay, Math.max(0, remaining())), signal)
+    delay = Math.min(delay * 2, RUN_REPLAY_BACKOFF_MAX_MS)
+  }
   while (!signal.aborted) {
+    if (remaining() <= 0) throw giveUp(new Error('The run replay deadline passed before the answer finished.'))
     let response: Response
     try {
       response = await fetch(`/api/assistant/chat/runs/${encodeURIComponent(conversationId)}/${runId}/events`, {
@@ -116,11 +171,20 @@ async function replayRunEvents(
       })
     } catch (error) {
       if (signal.aborted) throw error
-      await new Promise((resolve) => setTimeout(resolve, RUN_REPLAY_POLL_MS))
+      await backOff(error)
       continue
     }
     if (!response.ok) throw new ApiError(502, 'internal', t('assistant.chat.stream_reader_unavailable'))
-    const body = await response.json() as { events?: { seq: number, event: ChatStreamEvent }[], done?: boolean }
+    let body: { events?: { seq: number, event: ChatStreamEvent }[], done?: boolean }
+    try {
+      body = await response.json() as { events?: { seq: number, event: ChatStreamEvent }[], done?: boolean }
+    } catch (error) {
+      if (signal.aborted) throw error
+      await backOff(error)
+      continue
+    }
+    failures = 0
+    delay = RUN_REPLAY_POLL_MS
     for (const entry of body.events ?? []) {
       if (entry.seq <= after) continue
       after = entry.seq
@@ -128,7 +192,8 @@ async function replayRunEvents(
       if (entry.event.type === 'done' || entry.event.type === 'error') return
     }
     if (body.done) return
-    await new Promise((resolve) => setTimeout(resolve, RUN_REPLAY_POLL_MS))
+    if (remaining() <= 0) throw giveUp(new Error('The run replay deadline passed before the answer finished.'))
+    await pause(Math.min(delay, remaining()), signal)
   }
 }
 
@@ -310,6 +375,22 @@ export async function streamAssistantTurn(
       }
       const { value, done } = chunk
       if (done) break
+      if (buffer.length + value.length > MAX_SSE_BUFFER_CHARS) {
+        // A frame this large is not one the worker writes. The stream is treated as broken — the reader is
+        // cancelled and the turn moves to replay — rather than letting the buffer grow without bound.
+        batch?.flush()
+        try {
+          await reader.cancel('sse-frame-too-large')
+        } catch {
+          // Best-effort: the stream is being abandoned either way, and a cancel that rejects must not hide
+          // the reason the reader is being dropped.
+        }
+        if (conversationId && runId !== null) {
+          await replayRunEvents(conversationId, runId, lastSeq, emit, signal)
+          return
+        }
+        throw new StreamDisconnectedError('The assistant stream ended before the turn was answered.', { cause: new Error('An assistant stream frame exceeded the buffer limit.') })
+      }
       buffer += value
       let boundary = buffer.indexOf('\n\n')
       while (boundary !== -1) {

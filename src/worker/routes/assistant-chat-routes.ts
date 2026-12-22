@@ -148,11 +148,19 @@ chatRoutes.get('/chat/runs/:conversationId/:runId/events', async (c) => {
   const after = Number(rawAfter)
   if (!Number.isSafeInteger(after) || after < 0) throw ApiError.badRequest('Unknown event cursor.')
   const events = await s.listRunEvents(conversationId, runId, after)
-  const done = events.some((entry) => {
+  const terminal = (entry: { event: unknown }): boolean => {
     if (!entry.event || typeof entry.event !== 'object') return false
     const type = (entry.event as { type?: unknown }).type
     return type === 'done' || type === 'error'
-  })
+  }
+  let done = events.some(terminal)
+  if (!done) {
+    // The cursor alone cannot say the run ended: it may already have moved past the terminal frame, or the
+    // run may have died without writing one. The store answers both — a terminal frame at or before the
+    // cursor, or no live claim for this run — so a replay always converges instead of polling forever.
+    const replay = await s.runReplayState(conversationId, runId)
+    done = replay.finished || !replay.active
+  }
   return c.json({ events, done })
 })
 
