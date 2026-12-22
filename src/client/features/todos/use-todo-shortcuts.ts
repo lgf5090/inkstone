@@ -93,9 +93,9 @@ export const TODO_SHORTCUT_GROUPS: readonly { id: TodoShortcutGroup; label: Mess
  * The first batch, and deliberately not a configurable map: the reference app carries around fifty
  * bindings because it owes its old users their old keys, and this surface owes nobody anything.
  *
- * `x` — "not doing this any more" — is the notable absence. It has nowhere to land until the cancelled
- * state R2-2 introduces exists, and a table row that answered nothing would be the one thing a
- * keyboard surface must not ship. It comes back with the state.
+ * `x` — "not doing this any more" — is the notable absence. The cancelled state exists on rows, but
+ * this keyboard surface has no binding for it yet; a table row that answered nothing would be the one
+ * thing a keyboard surface must not ship, so it joins when the action does.
  */
 export const TODO_SHORTCUT_ROWS: readonly TodoShortcutRow[] = [
   { id: 'new-task', keys: ['n'], group: 'browse', label: 'todo.action.new_task' },

@@ -3,13 +3,12 @@
  *
  * ## Why this exists at all
  *
- * The task rows live in `todos_tasks` and its companions, and nothing in the product wrote them out:
- * the statistics file is an aggregate of the work, not the work, and the scheduled backup covers notes,
- * folders, tags, settings, attachments and QuickAdd — it never reads a `todos_*` table. So a reader who
- * trusted "I have a backup" was keeping every other app in the vault and losing this one. This module is
- * the smallest honest answer: read every live row and serialise it. The backup half of that gap is a
- * restore-design question (idempotency, the foreign-key order of eight tables) and is deliberately left
- * to its own round rather than half-solved here.
+ * The task rows live in `todos_tasks` and its companions. The statistics file is an aggregate of the
+ * work rather than the work itself, and the scheduled backup now carries the to-do tables too but
+ * lives behind the backup system rather than as a file the reader asks for on demand. So a reader who
+ * wanted their own copy of the list — one file, either lossless JSON or importable CSV — had no way to
+ * ask for it. This module is that answer: read every live row and serialise it, with the ceiling below
+ * keeping a large account inside a request's query budget.
  *
  * ## The two formats are not two spellings of one thing
  *
