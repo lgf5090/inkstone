@@ -27,6 +27,7 @@ vi.mock('../../store/session', () => {
 })
 
 import { useRss } from './store'
+import { DEFAULT_VIEW } from './rss-store-support'
 import { ExcerptPopup } from './ExcerptPopup'
 
 const feed = newFeed('f1', 'https://example.com/feed.xml', 'Example', 0)
@@ -51,7 +52,7 @@ describe('ExcerptPopup answer card', () => {
     useRss.setState({
       library: { ...emptyLibrary(), feeds: [feed] },
       articles: { f1: [entry] },
-      view: () => ({ entryId: entry.id }) as ReturnType<typeof useRss.getState>['view'],
+      view: () => ({ ...DEFAULT_VIEW, entryId: entry.id }),
     })
     const root = document.createElement('div')
     root.tabIndex = -1

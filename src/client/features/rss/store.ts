@@ -56,7 +56,10 @@ return {
       else if (get().status === 'loading' || get().status === 'ready') return
       set({ status: 'loading', ownerId: userId })
       const [storedIndex, storedResults] = await Promise.all([localDb.loadRssCacheIndex(), localDb.loadRssResults()])
-      const owned = storedIndex && (!storedIndex.ownerId || storedIndex.ownerId === userId) ? storedIndex : null
+      const storedOwner = storedIndex && typeof storedIndex === 'object' && 'ownerId' in storedIndex && typeof storedIndex.ownerId === 'string'
+        ? storedIndex.ownerId
+        : ''
+      const owned = storedIndex && (!storedOwner || storedOwner === userId) ? storedIndex : null
       runtime.index = normaliseIndex(owned)
       runtime.publishCache()
       set({ results: normaliseResults(storedResults) })
