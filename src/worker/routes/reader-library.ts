@@ -18,7 +18,7 @@ import { requireAuth } from '../middleware/auth'
 import { readJson } from '../lib/request'
 import { readerBookKey, readerCoverKey } from '../db/reader-schema'
 import { ReaderLibraryStore, type ReaderSyncEntity, type ShelfBookInput, type ShelfDeletedInput, type ShelfGroupInput, type ShelfHighlightInput, type ShelfMarkInput, type ShelfNoteInput, type ShelfProgressInput, type ShelfStatInput } from '../reader/store'
-import { readerUsage, releaseReaderUpload, reserveReaderUpload } from '../db/quota'
+import { pruneExpiredReaderUploads, readerUsage, releaseReaderUpload, reserveReaderUpload } from '../db/quota'
 import { LIMITS, READER_COVER_TYPES } from '@shared/constants'
 import { MAX_ROWS, type DeletedEntity, requireId, asRecord, idOf, textOf, numberOf, updatedAtOf, requiredUpdatedAt, isPosition, positionJsonOf, requireBookReference, parseDeleted, downloadFilename, contentDisposition } from './reader-library-support'
 
@@ -70,6 +70,9 @@ function store(c: Context<AppBindings>, userId: string): ReaderLibraryStore {
 
 async function drainStorageDeletions(c: Context<AppBindings>, userId: string): Promise<void> {
   const library = store(c, userId)
+  // An upload that died mid-request left its reservation behind; past its lifetime the bytes are not
+  // coming and the quota it holds has to go back to the reader.
+  await pruneExpiredReaderUploads(c.env.DB, userId)
   for (const row of await library.storageDeletions()) {
     try {
       await c.env.FILES?.delete(row.object_key)
@@ -454,6 +457,13 @@ readerLibraryRoutes.put('/library', async (c) => {
         groups: { items: [] }, vocabulary: null,
       }
     : parseDeleted(library.deleted, knownBooks, liveIds)
+  // The cap is on the shelf after the merge, not on the snapshot alone: devices that each stay under
+  // the cap must not be able to push the union over it.
+  const removedBySnapshot = new Set(deleted.books.items.map((one) => one.id))
+  const keptOnServer = current.books.filter((row) => !bookIds.has(row.id) && !removedBySnapshot.has(row.id)).length
+  if (bookIds.size + keptOnServer > LIMITS.readerBooksMaxPerUser) {
+    throw ApiError.badRequest(`A shelf holds at most ${LIMITS.readerBooksMaxPerUser} books`)
+  }
 
   const { missingBlobs, missingCovers } = await store(c, userId).merge({
     books: bookRows, progress, highlights, marks, stats, notes, groups,
@@ -492,6 +502,31 @@ function bookUploadStream(body: ReadableStream<Uint8Array>, format: BookFormat, 
   return { stream: body.pipeThrough(stream).pipeThrough(new FixedLengthStream(declared)), size: () => size }
 }
 
+/** Read a body that declared no length, refusing the moment it grows past the ceiling. */
+async function readCappedBody(body: ReadableStream<Uint8Array>, limit: number): Promise<Uint8Array> {
+  const reader = body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > limit) {
+      await reader.cancel().catch(() => {})
+      throw new ApiError(413, 'reader_book_too_large', `A book may be at most ${limit} bytes`)
+    }
+    chunks.push(value)
+  }
+  if (!total) throw ApiError.badRequest('The upload was empty')
+  const out = new Uint8Array(total)
+  let at = 0
+  for (const chunk of chunks) {
+    out.set(chunk, at)
+    at += chunk.byteLength
+  }
+  return out
+}
+
 /**
  * The book's bytes. The row decides the extension, so the only thing a client can name is an id.
  */
@@ -509,37 +544,38 @@ readerLibraryRoutes.put('/books/:id/blob', async (c) => {
   if (!r2) throw ApiError.notFound('R2 storage is not configured')
   const reservation = `blob:${id}`
   const key = readerBookKey(userId, id, EXTENSIONS[format])
-  const streaming = declared > 0 && c.req.raw.body ? bookUploadStream(c.req.raw.body, format, declared) : null
+  const body = c.req.raw.body
+  if (!body) throw ApiError.badRequest('The upload was empty')
+  // A request without Content-Length is still streamed through the same size ceiling instead of being
+  // buffered whole first — a chunked client could otherwise make the Worker hold the full body before
+  // the limit is checked.
+  const streaming = declared > 0 && body ? bookUploadStream(body, format, declared) : null
   if (!streaming) {
-    const bytes = await c.req.arrayBuffer()
-    if (!bytes.byteLength) throw ApiError.badRequest('The upload was empty')
-    if (bytes.byteLength > MAX_BOOK_BYTES) throw new ApiError(413, 'reader_book_too_large', `A book may be at most ${MAX_BOOK_BYTES} bytes`)
+    if (!body) throw ApiError.badRequest('The upload was empty')
+    // A body with no declared length is read through the same ceiling chunk by chunk, so a chunked
+    // client cannot make the Worker buffer past the limit before being refused. The reservation then
+    // takes the real size, keeping the concurrent-upload accounting exact.
+    const bytes = await readCappedBody(body, MAX_BOOK_BYTES)
     if (!hasBookMagic(format, new Uint8Array(bytes))) throw ApiError.badRequest('The upload does not match the book format')
     await reserveReaderUpload(c.env.DB, userId, reservation, bytes.byteLength, row.size ?? 0)
-    let stored = false
     try {
       await r2.put(key, bytes, { httpMetadata: { contentType: CONTENT_TYPES[format] } })
-      stored = true
       await library.markBlobStored(id, key, bytes.byteLength)
-      await releaseReaderUpload(c.env.DB, userId, reservation)
       return c.json({ ok: true as const, size: bytes.byteLength, key })
-    } catch (error) {
-      if (!stored) await releaseReaderUpload(c.env.DB, userId, reservation)
-      throw error
+    } finally {
+      await releaseReaderUpload(c.env.DB, userId, reservation)
     }
   }
   await reserveReaderUpload(c.env.DB, userId, reservation, declared, row.size ?? 0)
-  let stored = false
   try {
     await r2.put(key, streaming.stream, { httpMetadata: { contentType: CONTENT_TYPES[format] } })
-    stored = true
     const size = streaming.size()
     await library.markBlobStored(id, key, size)
-    await releaseReaderUpload(c.env.DB, userId, reservation)
     return c.json({ ok: true as const, size, key })
-  } catch (error) {
-    if (!stored) await releaseReaderUpload(c.env.DB, userId, reservation)
-    throw error
+  } finally {
+    // Released on every path: a failure after the bytes landed must not leave the reservation holding
+    // the reader's quota until it expires.
+    await releaseReaderUpload(c.env.DB, userId, reservation)
   }
 })
 
@@ -641,18 +677,15 @@ readerLibraryRoutes.put('/books/:id/cover', async (c) => {
   const reservation = `cover:${id}`
   await reserveReaderUpload(c.env.DB, userId, reservation, buffer.byteLength, row.cover_size ?? 0)
   const key = readerCoverKey(userId, id, extension)
-  let stored = false
   try {
     await r2.put(key, buffer, { httpMetadata: { contentType: type } })
-    stored = true
     await library.setCover(id, key, buffer.byteLength)
     if (row.cover_key && row.cover_key !== key) await library.queueStorageDeletion(row.cover_key, row.cover_size)
-    await releaseReaderUpload(c.env.DB, userId, reservation)
     await drainStorageDeletions(c, userId)
     return c.json({ ok: true as const, size: buffer.byteLength, key })
-  } catch (error) {
-    if (!stored) await releaseReaderUpload(c.env.DB, userId, reservation)
-    throw error
+  } finally {
+    // Released on every path, including a failure after the cover object landed.
+    await releaseReaderUpload(c.env.DB, userId, reservation)
   }
 })
 

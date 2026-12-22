@@ -51,7 +51,11 @@ const r2 = {
   async put(key: string, value: unknown, options?: { httpMetadata?: { contentType?: string } }) {
     const bytes = value instanceof ReadableStream
       ? new Uint8Array(await new Response(value).arrayBuffer())
-      : value instanceof ArrayBuffer ? new Uint8Array(value) : new TextEncoder().encode(String(value))
+      : value instanceof ArrayBuffer
+        ? new Uint8Array(value)
+        : ArrayBuffer.isView(value)
+          ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+          : new TextEncoder().encode(String(value))
     buckets.set(key, bytes)
     if (options?.httpMetadata?.contentType) types.set(key, options.httpMetadata.contentType)
     return { key }
@@ -713,5 +717,84 @@ describe('the groupings on the shelf', () => {
     const listed = await response.json() as { library: any }
     expect(listed.library.books[0].toc).toEqual([])
     expect(listed.library.books[0].metadata).toEqual({})
+  })
+})
+
+describe('reader upload quota accounting', () => {
+  const insertBook = sqliteStatementForBook()
+
+  function sqliteStatementForBook() {
+    return (id: string) => sqlite.prepare(
+      `INSERT INTO reader_books (id,user_id,title,author,format,filename,language,publisher,size,unit_count,r2_key,has_cover,toc,added_at,updated_at,has_blob)
+       VALUES (?, ?, 'B', '', 'epub', ?, '', '', 0, 1, ?, 0, '[]', 1, 1, 0)`,
+    ).run(id, ALICE, `${id}.epub`, `reader/${ALICE}/${id}.epub`)
+  }
+
+  it('releases the upload reservation even when recording the stored blob fails', async () => {
+    await send('PUT', '/library', { library: library() })
+    buckets.clear()
+    sqlite.exec(`CREATE TRIGGER fail_mark BEFORE UPDATE OF r2_key ON reader_books BEGIN SELECT RAISE(ABORT, 'boom'); END;`)
+    const failed = await send('PUT', '/books/book-1/blob', undefined, BOOK_BYTES)
+    expect(failed.status).toBeGreaterThanOrEqual(500)
+    const reservations = sqlite.prepare('SELECT COUNT(*) AS count FROM reader_upload_reservations').get() as { count: number }
+    expect(reservations.count).toBe(0)
+  })
+
+  it('refuses a chunked body that crosses the book ceiling as soon as it does', async () => {
+    await send('PUT', '/library', { library: library() })
+    buckets.clear()
+    const chunk = new Uint8Array(1024 * 1024)
+    let sent = 0
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent === 0) {
+          controller.enqueue(new Uint8Array([0x50, 0x4b, 0x03, 0x04]))
+          sent += 1
+          return
+        }
+        if (sent > 45) {
+          controller.close()
+          return
+        }
+        sent += 1
+        controller.enqueue(chunk)
+      },
+    })
+    const response = await app.request('/api/reader/books/book-1/blob', {
+      method: 'PUT', body, duplex: 'half',
+    } as RequestInit, env())
+    expect(response.status).toBe(413)
+    expect(buckets.size).toBe(0)
+    const reservations = sqlite.prepare('SELECT COUNT(*) AS count FROM reader_upload_reservations').get() as { count: number }
+    expect(reservations.count).toBe(0)
+  })
+
+  it('counts books already on the server toward the shelf cap when a snapshot arrives', async () => {
+    for (let index = 0; index < LIMITS.readerBooksMaxPerUser; index++) insertBook(`old-${index}`)
+    const extra = await send('PUT', '/library', { library: library({ progress: {}, highlights: {}, marks: {}, stats: {}, notes: {} }) })
+    expect(extra.status).toBe(400)
+    // Removing one of the stored books in the same snapshot makes room for the new one.
+    const replaced = await send('PUT', '/library', {
+      library: library({
+        progress: {}, highlights: {}, marks: {}, stats: {}, notes: {},
+        deleted: {
+          books: { ids: ['old-0'], updatedAt: 5000 },
+          progress: { ids: [], updatedAt: 0 }, highlights: { ids: [], updatedAt: 0 }, marks: { ids: [], updatedAt: 0 },
+          stats: { ids: [], updatedAt: 0 }, notes: { ids: [], updatedAt: 0 }, groups: { ids: [], updatedAt: 0 },
+          vocabulary: { deleted: false, updatedAt: 0 },
+        },
+      }),
+    })
+    expect(replaced.status).toBe(200)
+  })
+
+  it('drops upload reservations left behind by uploads that never finished', async () => {
+    sqlite.prepare('INSERT INTO reader_upload_reservations (user_id, id, bytes, created_at) VALUES (?, ?, ?, ?)')
+      .run(ALICE, 'abandoned', 123, Date.now() - 2 * 60 * 60 * 1000)
+    sqlite.prepare('INSERT INTO reader_upload_reservations (user_id, id, bytes, created_at) VALUES (?, ?, ?, ?)')
+      .run(ALICE, 'in-flight', 456, Date.now())
+    expect((await send('GET', '/library')).status).toBe(200)
+    const ids = sqlite.prepare('SELECT id FROM reader_upload_reservations ORDER BY id').all().map((row) => (row as { id: string }).id)
+    expect(ids).toEqual(['in-flight'])
   })
 })
