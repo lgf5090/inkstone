@@ -246,6 +246,9 @@ export function YoutubeApp() {
   )
 
   const busy = listBusy || libraryStatus === 'loading'
+  // Phones swap the list for the detail screen; the toolbar, range chips and list headings would act
+  // on a list that is not on screen, so they only render while the list or a split view is visible.
+  const showListChrome = !isMobile || !address.videoId
 
   if (IS_DEMO_MODE) {
     return (
@@ -392,42 +395,46 @@ export function YoutubeApp() {
             </div>
           )}
 
-          <DiscoverToolbar
-            address={address}
-            busy={busy}
-            onQueryChange={changeQuery}
-            onSortChange={changeSort}
-            onCategoryChange={changeCategory}
-            onRefresh={refresh}
-            onOpenQuota={() => setQuotaOpen(true)}
-          />
-          {view.kind === 'explore' && <RangeChips value={address.range} onChange={changeRange} />}
-          <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--border-subtle)] px-3 py-1.5">
-            <h2 className="min-w-0 truncate text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
-              {viewTitle}
-            </h2>
-            {externalLink && (
-              <a
-                href={externalLink.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex shrink-0 items-center gap-1 text-[length:var(--text-11)] text-[var(--accent)] hover:underline"
-              >
-                <ExternalLink size={11} aria-hidden="true" />
-                {externalLink.label}
-              </a>
-            )}
-            {summary !== null && (
-              <span className="tabular ml-auto text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                {t('youtube.view.count', { count: summary.shown })}
-                {summary.total > summary.shown && ` · ${t('youtube.view.total', { count: summary.total })}`}
-              </span>
-            )}
-          </div>
-          {view.kind === 'explore' && !address.q.trim() && (
-            <p className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-              {t('youtube.popular_limit')}
-            </p>
+          {showListChrome && (
+            <>
+              <DiscoverToolbar
+                address={address}
+                busy={busy}
+                onQueryChange={changeQuery}
+                onSortChange={changeSort}
+                onCategoryChange={changeCategory}
+                onRefresh={refresh}
+                onOpenQuota={() => setQuotaOpen(true)}
+              />
+              {view.kind === 'explore' && <RangeChips value={address.range} onChange={changeRange} />}
+              <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--border-subtle)] px-3 py-1.5">
+                <h2 className="min-w-0 truncate text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
+                  {viewTitle}
+                </h2>
+                {externalLink && (
+                  <a
+                    href={externalLink.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1 text-[length:var(--text-11)] text-[var(--accent)] hover:underline"
+                  >
+                    <ExternalLink size={11} aria-hidden="true" />
+                    {externalLink.label}
+                  </a>
+                )}
+                {summary !== null && (
+                  <span className="tabular ml-auto text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                    {t('youtube.view.count', { count: summary.shown })}
+                    {summary.total > summary.shown && ` · ${t('youtube.view.total', { count: summary.total })}`}
+                  </span>
+                )}
+              </div>
+              {view.kind === 'explore' && !address.q.trim() && (
+                <p className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                  {t('youtube.popular_limit')}
+                </p>
+              )}
+            </>
           )}
 
           <div className="min-h-0 flex-1">
