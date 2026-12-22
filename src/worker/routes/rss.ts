@@ -18,7 +18,7 @@ import { Hono } from 'hono'
 import { emptyLibrary, parseRssLibrary, rssHash, RSS_LIMITS, safeHttpUrl, type RssFeed, type RssFetchResult } from '@shared/rss/model'
 import { applyLibraryPatch, parseRssPatch, patchChars, patchIsEmpty, patchIsMarksOnly } from '@shared/rss/patch'
 import { exportRssBackup, parseRssBackupValue, RSS_BACKUP_MAX_BYTES } from '@shared/rss/backup'
-import { accountExists, createRssRule, deleteRssRule, listRssRules, loadRssLibrary, loadRssReadingStats, loadServerRssArticleBackup, loadServerRssArticles, queryServerRssArticles, restoreServerRssArticles, rssFeedExists, rssMarkPatchFits, storeRssLibrary, storeRssPatch, type RssArticleField, type RssArticleMarkFilter, type RssRowPatch } from '../lib/rss-store'
+import { accountExists, createRssRule, deleteRssRule, listRssRules, loadRssLibrary, setRssRuleEnabled, loadRssReadingStats, loadServerRssArticleBackup, loadServerRssArticles, queryServerRssArticles, restoreServerRssArticles, rssFeedExists, rssMarkPatchFits, storeRssLibrary, storeRssPatch, type RssArticleField, type RssArticleMarkFilter, type RssRowPatch } from '../lib/rss-store'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { NO_REDIRECT, isRedirectResponse } from '../lib/no-redirect'
@@ -197,6 +197,15 @@ rssRoutes.post('/rules', async (c) => {
   if (feedId && !(await rssFeedExists(c.env.DB, userId, feedId))) throw ApiError.notFound('Subscription not found')
   const rule = await createRssRule(c.env.DB, userId, feedId, keyword)
   return c.json({ rule }, 201)
+})
+
+rssRoutes.patch('/rules/:id', async (c) => {
+  const userId = c.get('userId')
+  const body = await readJson<{ enabled?: unknown }>(c, 8 * 1024)
+  if (typeof body.enabled !== 'boolean') throw ApiError.badRequest('An enabled flag is required')
+  const rule = await setRssRuleEnabled(c.env.DB, userId, c.req.param('id').slice(0, 80), body.enabled)
+  if (!rule) throw ApiError.notFound('Rule not found')
+  return c.json({ rule })
 })
 
 rssRoutes.delete('/rules/:id', async (c) => {

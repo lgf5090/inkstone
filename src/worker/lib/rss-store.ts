@@ -21,5 +21,5 @@ export { storeRssLibrary, rssMarkPatchFits, storeRssPatch, loadRssLibrary, accou
 export type { RssWriteReport, RssRowPatch } from './rss-store-library'
 export { articleScope, saveServerRssArticles, loadServerRssArticles, loadServerRssArticleBackup, restoreServerRssArticles, queryServerRssArticles, searchServerRssArticles, loadServerRssArticle, loadServerRssArticleCounts } from './rss-store-articles'
 export type { RssArticleField, RssArticleMarkFilter, RssArticleQuery, RssArticlePage, RssArticleBackupPage } from './rss-store-articles'
-export { listRssRules, createRssRule, deleteRssRule, loadRssReadingStats } from './rss-store-rules'
+export { listRssRules, createRssRule, setRssRuleEnabled, deleteRssRule, loadRssReadingStats } from './rss-store-rules'
 export type { RssRule, RssReadingStats } from './rss-store-rules'

@@ -161,6 +161,7 @@ function NotificationRow({
   const emailLink = /^email:([^:]+):([^:]+)$/.exec(notification.link ?? '')
   const emailFollowUps = /^email-followups:([^:]+)$/.exec(notification.link ?? '')
   const podcastId = /^podcast:([^:]+)$/.exec(notification.link ?? '')?.[1]
+  const rssEntryId = /^rss:([^:]+)$/.exec(notification.link ?? '')?.[1]
   const html = useMemo(() => ({ __html: renderMarkdown(notification.body).html }), [notification.body])
   // Only a notice that points at a task can be snoozed: the others have nothing to remind about. The
   // rows come from the card menu's own builder, so the durations and the custom length are the same
@@ -210,9 +211,14 @@ function NotificationRow({
                 navigateToPath(`/music/podcast/${encodeURIComponent(podcastId)}`)
                 return
               }
+              if (rssEntryId) {
+                onClose()
+                navigateToPath(`/rss?entry=${encodeURIComponent(rssEntryId)}`)
+                return
+              }
               setExpanded((value) => !value)
             }}
-            aria-expanded={taskId || noteLink || calendarDate || projectCard || emailLink || emailFollowUps || podcastId ? undefined : expanded}
+            aria-expanded={taskId || noteLink || calendarDate || projectCard || emailLink || emailFollowUps || podcastId || rssEntryId ? undefined : expanded}
             className="min-w-0 flex-1 text-left"
           >
             <p className={cn(
@@ -242,6 +248,9 @@ function NotificationRow({
             )}
             {podcastId && (
               <p className="mt-0.5 text-[length:var(--text-10-5)] font-medium text-[var(--accent)]">{t('assistant.notifications.open_podcast')}</p>
+            )}
+            {rssEntryId && (
+              <p className="mt-0.5 text-[length:var(--text-10-5)] font-medium text-[var(--accent)]">{t('assistant.notifications.open_rss')}</p>
             )}
           </button>
           {/* A delivery about a plan can be opened; one from a routine cannot, and the control is not

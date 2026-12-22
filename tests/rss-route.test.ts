@@ -198,8 +198,14 @@ describe('the library', () => {
     expect(created.status).toBe(201)
     const { rule } = await created.json() as { rule: { id: string, keyword: string } }
     expect(rule.keyword).toBe('release')
-    const listed = await (await request('/rules')).json() as { rules: Array<{ id: string }> }
+    const listed = await (await request('/rules')).json() as { rules: Array<{ id: string, enabled: boolean }> }
     expect(listed.rules.map(item => item.id)).toContain(rule.id)
+    const paused = await request(`/rules/${rule.id}`, { ...json({ enabled: false }), method: 'PATCH' })
+    expect(paused.status).toBe(200)
+    expect((await paused.json() as { rule: { enabled: boolean } }).rule.enabled).toBe(false)
+    expect((await request('/rules')).json()).resolves.toMatchObject({ rules: [{ id: rule.id, enabled: false }] })
+    expect((await request(`/rules/${rule.id}`, { ...json({ enabled: 'no' }), method: 'PATCH' })).status).toBe(400)
+    expect((await request('/rules/missing', { ...json({ enabled: true }), method: 'PATCH' })).status).toBe(404)
     expect((await request(`/rules/${rule.id}`, { method: 'DELETE' })).status).toBe(200)
     const after = await (await request('/rules')).json() as { rules: unknown[] }
     expect(after.rules).toEqual([])

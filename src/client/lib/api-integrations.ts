@@ -26,6 +26,8 @@ export const integrationsApi = {
     rules: () => request<{ rules: Array<{ id: string, feedId: string, keyword: string, enabled: boolean, createdAt: number }> }>('/api/rss/rules'),
     addRule: (keyword: string, feedId = '') =>
       request<{ rule: { id: string, feedId: string, keyword: string, enabled: boolean, createdAt: number } }>('/api/rss/rules', { method: 'POST', body: { keyword, feedId } }),
+    updateRule: (id: string, enabled: boolean) =>
+      request<{ rule: { id: string, feedId: string, keyword: string, enabled: boolean, createdAt: number } }>(`/api/rss/rules/${encodeURIComponent(id)}`, { method: 'PATCH', body: { enabled } }),
     deleteRule: (id: string) => request<{ ok: true }>(`/api/rss/rules/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     stats: () => request<{ total: number, read: number, unread: number, favorites: number, later: number, feeds: Array<{ feedId: string, total: number, read: number }>, daily: Array<{ date: string, count: number }> }>('/api/rss/stats'),
     exportBackup: (includeContent = false) =>

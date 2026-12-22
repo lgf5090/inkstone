@@ -26,9 +26,9 @@ async function notifyMatchingRules(db: D1Database, userId: string, feedId: strin
       const haystack = `${entry.title}\n${entry.summary}\n${entry.content}`.toLocaleLowerCase()
       if (!haystack.includes(keyword)) continue
       statements.push(db.prepare(`INSERT OR IGNORE INTO chat_notifications (id, user_id, title, body, automation_id, link, created_at)
-        VALUES (?1, ?2, ?3, ?4, ?5, '/rss', ?6)`).bind(
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`).bind(
           `rss:${rule.id}:${entry.id}`, userId, entry.title || rule.keyword, entry.summary.slice(0, 240),
-          `rss-rule:${rule.id}:${entry.id}`, now,
+          `rss-rule:${rule.id}:${entry.id}`, `rss:${entry.id}`, now,
         ))
     }
   }

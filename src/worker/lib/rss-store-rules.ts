@@ -30,6 +30,16 @@ export async function createRssRule(db: D1Database, userId: string, feedId: stri
   return rule
 }
 
+export async function setRssRuleEnabled(db: D1Database, userId: string, id: string, enabled: boolean): Promise<RssRule | null> {
+  const outcome = await db.prepare('UPDATE rss_rule SET enabled = ?1 WHERE user_id = ?2 AND id = ?3')
+    .bind(enabled ? 1 : 0, userId, id).run()
+  if (!outcome.meta.changes) return null
+  const row = await db.prepare('SELECT id, feed_id, keyword, enabled, created_at FROM rss_rule WHERE user_id = ?1 AND id = ?2')
+    .bind(userId, id).first<RuleRow>()
+  if (!row) return null
+  return { id: row.id, feedId: row.feed_id, keyword: row.keyword, enabled: row.enabled === 1, createdAt: row.created_at }
+}
+
 export async function deleteRssRule(db: D1Database, userId: string, id: string): Promise<void> {
   await db.prepare('DELETE FROM rss_rule WHERE user_id = ?1 AND id = ?2').bind(userId, id).run()
 }

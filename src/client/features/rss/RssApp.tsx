@@ -60,6 +60,7 @@ export function RssApp(): ReactElement {
   const [railHidden, setRailHidden] = useState(false)
   const [center, setCenter] = useState<'manage' | 'add' | 'discover' | null>(null)
   const [addUrl, setAddUrl] = useState('')
+  const [deepEntry, setDeepEntry] = useState('')
   const [preferences, setPreferences] = useState(false)
   const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches)
   const [viewportWidth, setViewportWidth] = useState(() => typeof window !== 'undefined' ? window.innerWidth : 0)
@@ -135,15 +136,35 @@ export function RssApp(): ReactElement {
     const section = takeRssSection()
     const params = new URLSearchParams(window.location.search)
     const incomingUrl = params.get('add')?.slice(0, RSS_LIMITS.urlChars) ?? ''
-    if (incomingUrl) {
-      setAddUrl(incomingUrl)
-      setCenter('add')
+    const incomingEntry = params.get('entry')?.slice(0, 80) ?? ''
+    if (incomingUrl || incomingEntry) {
+      if (incomingUrl) {
+        setAddUrl(incomingUrl)
+        setCenter('add')
+      }
+      if (incomingEntry) setDeepEntry(incomingEntry)
       params.delete('add')
+      params.delete('entry')
       window.history.replaceState(null, '', `${window.location.pathname}${params.size ? `?${params}` : ''}`)
     }
     else if (section === 'manage' || section === 'add' || section === 'discover') setCenter(section)
     else if (section === 'health') setPreferences(true)
   }, [])
+
+  // A notification pointing at one article: load its channel, then open the row the notice named.
+  useEffect(() => {
+    if (!deepEntry || status !== 'ready') return
+    let cancelled = false
+    void (async () => {
+      await useRss.getState().open({ kind: 'all' })
+      if (cancelled) return
+      const current = useRss.getState()
+      if (!findEntry({ library: current.library, articles: current.articles }, deepEntry)) return
+      current.openEntry(deepEntry)
+      setPane('reader')
+    })()
+    return () => { cancelled = true }
+  }, [deepEntry, status])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
