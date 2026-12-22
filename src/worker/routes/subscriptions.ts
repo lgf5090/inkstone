@@ -30,6 +30,12 @@ import {
   LABEL_MAX,
   NAME_MAX,
   NOTES_MAX,
+  REPEAT_INTERVAL_MAX,
+  REPEAT_UNTIL,
+  REMINDER_KINDS,
+  REMINDER_UNITS,
+  RULES_LIMIT,
+  RULE_VALUE_MAX,
   PAYMENT_NOTE_MAX,
   PERIOD_MULTIPLIER_MAX,
   PERIOD_VALUE_MAX,
@@ -37,6 +43,7 @@ import {
   type SubscriptionSettings,
   type LabelKind,
   type BulkAction,
+  type ReminderRuleInput,
 } from '@shared/subscriptions/model'
 import { buildNotificationBody, subjectOf } from '../subscriptions/notify-content'
 import { normalizeColor, normalizeIcon } from '@shared/subscriptions/identity'
@@ -114,6 +121,7 @@ function fail(error: unknown): never {
   if (message === 'invalid_digest_hour') throw ApiError.badRequest('Digest hour must be 00 through 23')
   if (message === 'invalid_base_currency') throw ApiError.badRequest('That currency is not supported')
   if (message === 'invalid_category_budgets') throw ApiError.badRequest('The category budgets are a list of names and numbers')
+  if (message === 'too_many_rules') throw ApiError.conflict(`A subscription may hold at most ${RULES_LIMIT} reminder rules`)
   if (message.startsWith('invalid_category_budget:')) throw ApiError.badRequest(`The budget for "${message.slice(24)}" is not an amount above zero`)
   throw error
 }
@@ -133,17 +141,14 @@ function requireDate(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) throw ApiError.badRequest(`${field} is required`)
   const trimmed = value.trim()
   const bare = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed)
-  if (bare) {
-    const year = Number(bare[1])
-    const month = Number(bare[2])
-    const day = Number(bare[3])
-    const probe = new Date(Date.UTC(year, month - 1, day))
-    if (probe.getUTCFullYear() !== year || probe.getUTCMonth() + 1 !== month || probe.getUTCDate() !== day) {
-      throw ApiError.badRequest(`${field} is not a date`)
-    }
-    return trimmed
+  if (!bare) throw ApiError.badRequest(`${field} is not a date`)
+  const year = Number(bare[1])
+  const month = Number(bare[2])
+  const day = Number(bare[3])
+  const probe = new Date(Date.UTC(year, month - 1, day))
+  if (probe.getUTCFullYear() !== year || probe.getUTCMonth() + 1 !== month || probe.getUTCDate() !== day) {
+    throw ApiError.badRequest(`${field} is not a date`)
   }
-  if (!Number.isFinite(Date.parse(trimmed))) throw ApiError.badRequest(`${field} is not a date`)
   return trimmed
 }
 
@@ -158,7 +163,7 @@ function amountOf(value: unknown): number | null | undefined {
   if (value === null || value === '') return null
   const numeric = Number(value)
   if (!Number.isFinite(numeric) || numeric < 0 || numeric > AMOUNT_MAX) {
-    throw ApiError.badRequest('The amount must be a positive number')
+    throw ApiError.badRequest(`The amount must be a number from 0 to ${AMOUNT_MAX}`)
   }
   return Math.round(numeric * 100) / 100
 }
@@ -167,7 +172,31 @@ function positiveInt(value: unknown, max: number): number | undefined {
   if (value === undefined) return undefined
   const numeric = Math.trunc(Number(value))
   if (!Number.isFinite(numeric) || numeric < 1) throw ApiError.badRequest('That number must be at least 1')
-  return Math.min(max, numeric)
+  if (numeric > max) throw ApiError.badRequest(`That number must be at most ${max}`)
+  return numeric
+}
+
+function isReminderRuleInput(value: unknown, requireCore: boolean): value is ReminderRuleInput {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const rule = value as Record<string, unknown>
+  if (requireCore || rule.type !== undefined) {
+    if (typeof rule.type !== 'string' || !(REMINDER_KINDS as readonly string[]).includes(rule.type)) return false
+  }
+  if (requireCore || rule.value !== undefined) {
+    if (typeof rule.value !== 'number' || !Number.isFinite(rule.value) || rule.value < 0 || rule.value > RULE_VALUE_MAX) return false
+  }
+  if (requireCore || rule.unit !== undefined) {
+    if (typeof rule.unit !== 'string' || !(REMINDER_UNITS as readonly string[]).includes(rule.unit)) return false
+  }
+  if (rule.repeatInterval !== undefined && rule.repeatInterval !== null) {
+    if (typeof rule.repeatInterval !== 'number' || !Number.isFinite(rule.repeatInterval) || rule.repeatInterval < 1 || rule.repeatInterval > REPEAT_INTERVAL_MAX) return false
+  }
+  if (rule.repeatUntil !== undefined && (typeof rule.repeatUntil !== 'string' || !(REPEAT_UNTIL as readonly string[]).includes(rule.repeatUntil))) return false
+  if (rule.isEnabled !== undefined && typeof rule.isEnabled !== 'boolean') return false
+  if (rule.acknowledgedAt !== undefined && rule.acknowledgedAt !== null && (typeof rule.acknowledgedAt !== 'string' || !Number.isFinite(Date.parse(rule.acknowledgedAt)))) return false
+  if (rule.id !== undefined && typeof rule.id !== 'string') return false
+  if (rule.createdAt !== undefined && typeof rule.createdAt !== 'string') return false
+  return true
 }
 
 function optionalUrl(value: unknown): string | undefined {
@@ -211,8 +240,16 @@ function inputOf(raw: Record<string, unknown>): SubscriptionInput {
     pausedUntil: optionalDate(raw.pausedUntil, 'Pause until'),
     fixedTerm: raw.fixedTerm === undefined ? undefined : raw.fixedTerm === true,
     introPrice: amountOf(raw.introPrice),
-    reminderRules: Array.isArray(raw.reminderRules) ? raw.reminderRules as SubscriptionInput['reminderRules'] : undefined,
+    reminderRules: reminderRulesOf(raw.reminderRules),
   }
+}
+
+function reminderRulesOf(value: unknown): ReminderRuleInput[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.length > RULES_LIMIT || !value.every((rule) => isReminderRuleInput(rule, true))) {
+    throw ApiError.badRequest(`Rules must be a list of at most ${RULES_LIMIT} valid reminder rules`)
+  }
+  return value
 }
 
 function rowFailureReason(error: unknown, row: number): string {
@@ -685,21 +722,26 @@ subscriptionRoutes.post('/:id/reminders', async (c) => {
     if (!rules) throw ApiError.notFound('That subscription does not exist')
     return c.json({ rules })
   }
-  const rule = await store.addRule(id, raw)
-  if (!rule) throw ApiError.badRequest('That subscription does not exist, or already holds the maximum number of rules')
-  return c.json({ rule })
+  if (!isReminderRuleInput(raw, true)) throw ApiError.badRequest('That is not a valid reminder rule')
+  const added = await store.addRule(id, raw)
+  if (added === 'not_found') throw ApiError.notFound('That subscription does not exist')
+  if (added === 'limit') throw ApiError.conflict(`A subscription may hold at most ${RULES_LIMIT} reminder rules`)
+  return c.json({ rule: added })
 })
 
 subscriptionRoutes.put('/:id/reminders', async (c) => {
   const raw = await readJson<{ rules?: unknown }>(c, 16384)
   if (!Array.isArray(raw.rules)) throw ApiError.badRequest('Rules must be a list')
-  const rules = await storeOf(c).replaceRules(c.req.param('id'), raw.rules as never)
+  if (raw.rules.length > RULES_LIMIT) throw ApiError.badRequest(`A subscription may hold at most ${RULES_LIMIT} reminder rules`)
+  if (!raw.rules.every((rule) => isReminderRuleInput(rule, true))) throw ApiError.badRequest('Rules must be valid reminder rules')
+  const rules = await storeOf(c).replaceRules(c.req.param('id'), raw.rules)
   if (!rules) throw ApiError.notFound('That subscription does not exist')
   return c.json({ rules })
 })
 
 subscriptionRoutes.put('/:id/reminders/:ruleId', async (c) => {
   const raw = await readJson<Record<string, unknown>>(c, 8192)
+  if (!isReminderRuleInput(raw, false)) throw ApiError.badRequest('That is not a valid reminder rule')
   const rule = await storeOf(c).updateRule(c.req.param('id'), c.req.param('ruleId'), raw)
   if (!rule) throw ApiError.notFound('That rule does not exist')
   return c.json({ rule })

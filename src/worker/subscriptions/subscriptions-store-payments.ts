@@ -258,7 +258,8 @@ export abstract class SubscriptionsStorePayments extends SubscriptionsStoreItems
   async replaceRules(id: string, rules: readonly ReminderRuleInput[]): Promise<ReminderRule[] | null> {
     const existing = await this.itemRow(id)
     if (!existing) return null
-    const normalized = rules.slice(0, RULES_LIMIT).map((rule) => normalizeRule(rule, newId))
+    if (rules.length > RULES_LIMIT) throw new Error('too_many_rules')
+    const normalized = rules.map((rule) => normalizeRule(rule, newId))
     await this.db.batch([
       this.db.prepare(`DELETE FROM sub_reminder_rule WHERE user_id = ?1 AND subscription_id = ?2`).bind(this.userId, id),
       ...normalized.map((rule) => this.insertRuleStatement(id, rule)),
@@ -266,11 +267,11 @@ export abstract class SubscriptionsStorePayments extends SubscriptionsStoreItems
     return normalized
   }
 
-  async addRule(id: string, input: ReminderRuleInput): Promise<ReminderRule | null> {
+  async addRule(id: string, input: ReminderRuleInput): Promise<'not_found' | 'limit' | ReminderRule> {
     const existing = await this.itemRow(id)
-    if (!existing) return null
+    if (!existing) return 'not_found'
     const current = await this.ruleRows(id)
-    if (current.length >= RULES_LIMIT) return null
+    if (current.length >= RULES_LIMIT) return 'limit'
     const rule = normalizeRule(input, newId)
     await this.insertRuleStatement(id, rule).run()
     return rule

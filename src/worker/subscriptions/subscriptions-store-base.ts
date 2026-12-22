@@ -33,7 +33,7 @@ export abstract class SubscriptionsStoreBase {
   abstract updatePayment(id: string, paymentId: string, patch: { date?: string; amount?: number; currency?: string; note?: string }, context: StoreContext): Promise<SubscriptionDetail | null>;
   abstract deletePayment(id: string, paymentId: string, context: StoreContext): Promise<SubscriptionDetail | null>;
   abstract replaceRules(id: string, rules: readonly ReminderRuleInput[]): Promise<ReminderRule[] | null>;
-  abstract addRule(id: string, input: ReminderRuleInput): Promise<ReminderRule | null>;
+  abstract addRule(id: string, input: ReminderRuleInput): Promise<'not_found' | 'limit' | ReminderRule>;
   abstract updateRule(id: string, ruleId: string, patch: ReminderRuleInput): Promise<ReminderRule | null>;
   abstract acknowledgeRule(id: string, ruleId: string, context: StoreContext): Promise<ReminderRule | null>;
   abstract clearAcknowledgementsStatement(subscriptionId: string): D1PreparedStatement;

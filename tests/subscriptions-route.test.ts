@@ -8,6 +8,7 @@ import type { AppBindings } from '../src/worker/env'
 import { subscriptionRoutes } from '../src/worker/routes/subscriptions'
 import { enabledChannels } from '../src/worker/subscriptions/settings'
 import { BULK_LIMIT, NAME_MAX, TREND_MONTHS } from '../src/shared/subscriptions/model'
+import { formatDateInputInTimezone, parseDateInputInTimezone } from '../src/shared/subscriptions/time'
 import { makeD1 } from './doubles/d1-sqlite'
 
 const ALICE = 'user-alice'
@@ -118,7 +119,7 @@ function instrumentDb(inner: D1Database) {
 const DAY = 86_400_000
 
 function inDays(days: number): string {
-  return new Date(Date.now() + days * DAY).toISOString()
+  return formatDateInputInTimezone(Date.now() + days * DAY, 'Asia/Shanghai')
 }
 
 async function create(overrides: Record<string, unknown> = {}) {
@@ -187,6 +188,25 @@ describe('creating a subscription', () => {
     expect(response.status).toBe(400)
   })
 
+  it('refuses dates that are not strict calendar days', async () => {
+    for (const expiryDate of ['2026-1-1', 'Dec 1 2026', '2026-02-30']) {
+      const response = await send('POST', '/', { name: 'Bad date', expiryDate })
+      expect(response.status).toBe(400)
+    }
+  })
+
+  it('refuses a period past the cap instead of clamping it', async () => {
+    const response = await send('POST', '/', { name: 'Long cycle', expiryDate: inDays(5), periodValue: 9999 })
+    expect(response.status).toBe(400)
+  })
+
+  it('accepts a zero amount and keeps the amount error accurate', async () => {
+    const detail = await create({ amount: 0 })
+    expect(detail.item.amount).toBe(0)
+    const response = await send('POST', '/', { name: 'Too much', expiryDate: inDays(5), amount: 2_000_000_000 })
+    expect(response.status).toBe(400)
+  })
+
   it('refuses an unknown currency', async () => {
     const response = await send('POST', '/', { name: 'X', expiryDate: inDays(3), currency: 'BTC' })
     expect(response.status).toBe(400)
@@ -195,7 +215,7 @@ describe('creating a subscription', () => {
   it('refuses a lunar date outside the table', async () => {
     const response = await send('POST', '/', {
       name: 'Old',
-      expiryDate: '1850-01-01T00:00:00.000Z',
+      expiryDate: '1850-01-01',
       useLunar: true,
       periodValue: 1,
       periodUnit: 'year',
@@ -281,7 +301,7 @@ describe('updating', () => {
     const detail = await json<any>(await send('PUT', `/${created.item.id}`, {
       name: 'Netflix',
       amount: 88,
-      expiryDate: created.item.expiryDate,
+      expiryDate: formatDateInputInTimezone(created.item.expiryDate, 'Asia/Shanghai'),
     }))
     expect(detail.item.amount).toBe(88)
     expect(detail.payments).toHaveLength(1)
@@ -291,13 +311,14 @@ describe('updating', () => {
   it('keeps an expired subscription expired when only its metadata is edited', async () => {
     const created = await create()
     const past = inDays(-5)
-    sqlite.prepare('UPDATE sub_item SET expiry_date = ? WHERE id = ?').run(Date.parse(past), created.item.id)
+    const pastMs = parseDateInputInTimezone(past, 'Asia/Shanghai').getTime()
+    sqlite.prepare('UPDATE sub_item SET expiry_date = ? WHERE id = ?').run(pastMs, created.item.id)
     const detail = await json<any>(await send('PUT', `/${created.item.id}`, {
       name: 'Netflix renamed',
       amount: 60,
       expiryDate: past,
     }))
-    expect(detail.item.expiryDate).toBe(new Date(past).toISOString())
+    expect(detail.item.expiryDate).toBe(new Date(pastMs).toISOString())
     expect(detail.payments).toHaveLength(1)
   })
 
@@ -397,6 +418,42 @@ describe('reminder rules', () => {
   it('refuses a rule that does not exist', async () => {
     const created = await create()
     expect((await send('DELETE', `/${created.item.id}/reminders/nope`)).status).toBe(404)
+  })
+
+  it('refuses malformed rule lists instead of normalising them', async () => {
+    const created = await create()
+    for (const rules of [
+      [null],
+      [42],
+      [{ type: 'bogus', value: 1, unit: 'days' }],
+      [{ type: 'before_expiry', value: -1, unit: 'days' }],
+      [{ type: 'before_expiry', value: 1, unit: 'weeks' }],
+    ]) {
+      const response = await send('PUT', `/${created.item.id}/reminders`, { rules })
+      expect(response.status).toBe(400)
+    }
+    const detail = await json<any>(await send('GET', `/${created.item.id}`))
+    expect(detail.rules).toHaveLength(4)
+  })
+
+  it('refuses more rules than the cap instead of truncating them', async () => {
+    const created = await create()
+    const rules = Array.from({ length: 13 }, (_, index) => ({ type: 'before_expiry', value: index + 1, unit: 'days' }))
+    expect((await send('PUT', `/${created.item.id}/reminders`, { rules })).status).toBe(400)
+    expect((await send('PUT', `/${created.item.id}/reminders`, { rules: rules.slice(0, 10) })).status).toBe(200)
+    expect((await send('POST', `/${created.item.id}/reminders`, { type: 'on_expiry', value: 0, unit: 'days' })).status).toBe(409)
+  })
+
+  it('separates a missing subscription from a full rule list', async () => {
+    const missing = await send('POST', '/sub-missing/reminders', { type: 'on_expiry', value: 0, unit: 'days' })
+    expect(missing.status).toBe(404)
+  })
+
+  it('refuses an invalid rule on the single-rule endpoints', async () => {
+    const created = await create()
+    expect((await send('POST', `/${created.item.id}/reminders`, { type: 'bogus' })).status).toBe(400)
+    const [rule] = (await json<any>(await send('GET', `/${created.item.id}/reminders`))).rules
+    expect((await send('PUT', `/${created.item.id}/reminders/${rule.id}`, { value: -3 })).status).toBe(400)
   })
 })
 
