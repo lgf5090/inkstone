@@ -6517,6 +6517,13 @@ const allowed = new Map([
     "// Establish the row as the preview's return caret before the overlay takes focus. The one-shot",
     "// capture below then discards only the browser's matching synthetic click, not a later real tap.",
   ]],
+  ["src/client/features/clouddrive/files/FilesPageHeader.tsx", [
+    "// The directory attribute is non-standard but universal; TS does not name it.",
+  ]],
+  ["src/client/features/clouddrive/files/FilesPageView.tsx", [
+    "/** Presentation view for FilesPage. */",
+    "/* The chip rides the finger. It leaves the page's own stacking contexts by going to the body.\n      */",
+  ]],
   ["src/client/features/clouddrive/files/Inspector.tsx", [
     "// Whether an item is already shared is only answerable from the share list, so the panel reads",
     "// it when it first opens instead of claiming \"not shared\" for files it never looked at.",
@@ -6533,14 +6540,14 @@ const allowed = new Map([
     "/**\n * Every proposed name, each judged against the same two rules the server applies to the rename: the\n * name itself has to be one CloudDrive stores, and it has to be free among the rows staying put.\n */",
   ]],
   ["src/client/features/clouddrive/files/files-page-keyboard.ts", [
-    "/** 云盘文件页键盘操作与检查器快捷键辅助。 */",
+    "/** Cloud Drive files page keyboard actions and inspector shortcut helpers. */",
   ]],
   ["src/client/features/clouddrive/files/files-page-support.tsx", [
-    "/** 云盘文件页共享类型、常量、懒加载 Markdown 与状态占位组件。 */",
-    "/**\n * The folder note is rendered with the Markdown stack, which drags the whole note renderer in.\n * Most folders have no note at all, so the module is fetched when a note exists rather than when the\n * drive opens.\n */",
     "/** The private `dataTransfer` type that marks an in-app move, as opposed to a file dropped from the OS. */",
     "/** The chip a long-press drag carries: a name that fits, and how many more rows ride with it. */",
     "/** Opens the preview/Quick Look surface. The shell owns the renderer. */",
+    "/** Cloud Drive files page shared types, constants, lazy Markdown and state placeholder components. */",
+    "/**\r\n * The folder note is rendered with the Markdown stack, which drags the whole note renderer in.\r\n * Most folders have no note at all, so the module is fetched when a note exists rather than when the\r\n * drive opens.\r\n */",
   ]],
   ["src/client/features/clouddrive/files/files.css", [
     "/* CloudDrive file browser surfaces. Every colour is a theme token; the only runtime colours\n   are the folder tint and tag dots, which arrive as data from the server. */",
@@ -6596,6 +6603,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/clouddrive/mounts/shared.ts", [
     "/** The selectable types come from the shared driver registry, never from a local list. */",
+  ]],
+  ["src/client/features/clouddrive/mounts/storage-page-support.tsx", [
+    "/** Values of the fields a driver declares in the shared registry, keyed by field key. */",
   ]],
   ["src/client/features/clouddrive/offline/OfflinePage.tsx", [
     "/** Hand the local copy to the same preview layer the drive uses, rather than a bare browser tab. */",
@@ -34402,16 +34412,13 @@ const allowed = new Map([
     "// formatter throw, so it falls back to the default zone instead of failing the whole read.",
   ]],
   ["src/shared/clouddrive/clouddrive-driver-definitions.ts", [
-    "/** 各云盘驱动元数据注册表。 */",
+    "/** Registry of Cloud Drive driver metadata. */",
   ]],
   ["src/shared/clouddrive/clouddrive-driver-fields.ts", [
-    "/** 各云盘驱动的配置字段定义。 */",
     "/** Batch A schemas. Secrets live in the credential vault, never in `config`. */",
+    "/** Configuration field definitions for each cloud drive driver. */",
   ]],
   ["src/shared/clouddrive/clouddrive-driver-types.ts", [
-    "/** 云盘驱动分组、能力与字段构造定义。 */",
-    "/**\n * The single declaration of every storage driver the CloudDrive can mount.\n *\n * The admin UI and the worker read this table, so a driver cannot appear as an option without a\n * definition and a configuration schema. `implemented` gates the dropdown: the 70 drivers that are\n * still to be ported are listed in the roadmap view with the reason instead of becoming dead options.\n *\n * Field labels and driver names are i18n keys. A driver's `fields` describe where each value lives:\n * `config` is returned to the client, `credentials` is encrypted in the vault and never echoed.\n */",
-    "/**\n * The drivers that complete authorization through the shared OAuth callback. The list is duplicated\n * from the worker provider table on purpose: the client only needs to know which buttons to show and\n * which callback path to print, never a client secret or a token endpoint.\n */",
     "/** `clouddrive.driver.field.<key>` */",
     "/** A secret is stored through the credential vault and never returned to the client. */",
     "/** `clouddrive.driver.field.<key>_hint` */",
@@ -34421,6 +34428,9 @@ const allowed = new Map([
     "/** The credential combinations that satisfy authentication; empty means no authentication. */",
     "/** `clouddrive.driver.reason.<id>` when an implemented driver has a platform limit. */",
     "/** `directLink` is the one capability whose id is not already a message-key segment. */",
+    "/** Cloud Drive driver groups, capabilities and field builder definitions. */",
+    "/**\r\n * The single declaration of every storage driver the CloudDrive can mount.\r\n *\r\n * The admin UI and the worker read this table, so a driver cannot appear as an option without a\r\n * definition and a configuration schema. `implemented` gates the dropdown: the 70 drivers that are\r\n * still to be ported are listed in the roadmap view with the reason instead of becoming dead options.\r\n *\r\n * Field labels and driver names are i18n keys. A driver's `fields` describe where each value lives:\r\n * `config` is returned to the client, `credentials` is encrypted in the vault and never echoed.\r\n */",
+    "/**\r\n * The drivers that complete authorization through the shared OAuth callback. The list is duplicated\r\n * from the worker provider table on purpose: the client only needs to know which buttons to show and\r\n * which callback path to print, never a client secret or a token endpoint.\r\n */",
   ]],
   ["src/shared/clouddrive/drivers.ts", [
     "/**\n * The single declaration of every storage driver the CloudDrive can mount.\n *\n * The admin UI and the worker read this table, so a driver cannot appear as an option without a\n * definition and a configuration schema. `implemented` gates the dropdown: the 70 drivers that are\n * still to be ported are listed in the roadmap view with the reason instead of becoming dead options.\n *\n * Field labels and driver names are i18n keys. A driver's `fields` describe where each value lives:\n * `config` is returned to the client, `credentials` is encrypted in the vault and never echoed.\n */",
@@ -34443,6 +34453,8 @@ const allowed = new Map([
     "// Raw URL pathnames are the one encoded source; `parseEncodedPath()` in the worker decodes those once.",
     "/**\n * Existing `webdav` keys stay read/write during migration. New keys should choose the narrower scopes.\n */",
     "/** Optional list columns; name and the selection control are always present. */",
+    "// `btoa` only accepts Latin-1 code units, so a cursor whose sort value holds a Chinese name or an",
+    "// emoji has to travel as UTF-8 bytes first; otherwise every second page of a Chinese listing throws.",
   ]],
   ["src/shared/clouddrive/settings.ts", [
     "/** Defaults and validation for the CloudDrive settings stored as `CloudDrive_settings` rows. */",
@@ -41638,6 +41650,9 @@ const allowed = new Map([
     "// A URL without the params wrapper is already the real address.",
     "// Login once before the first call; the reference driver does this in init().",
   ]],
+  ["src/worker/clouddrive/drivers/189-support.ts", [
+    "/** Encoding, crypto and parsing helpers for the 189 cloud drive driver. */",
+  ]],
   ["src/worker/clouddrive/drivers/189-tv.ts", [
     "/**\n * China Telecom Cloud TV / family-cloud driver.\n *\n * Ported from the reference implementation at `OpenList-Worker/src/backend/drivers/189_tv`:\n * the TV client signs every request with the session key it obtains from the access token, and the\n * family variant uses a separate family session. The access token is issued out of band, so this\n * driver never runs a refresh flow; a rejected token marks the storage for re-authorization instead.\n */",
     "// The API returns int64 ids as bare numbers; JSON.parse would round them past 2^53.",
@@ -41886,9 +41901,13 @@ const allowed = new Map([
     "/**\n * Google Photos driver.\n *\n * The Photos Library has no folder hierarchy: the mount root lists the account's media items and a\n * first-level path segment names an album. `mediaItems:search` is the only listing endpoint and it\n * paginates with a `pageToken`. Reads stream from the item's `baseUrl` with the `=d` suffix; the same\n * signed address is what the reference implementation returns as `raw_url`, so it is the direct link.\n */",
     "/** Resolves one folder segment (an album title) to its album id. */",
   ]],
+  ["src/worker/clouddrive/drivers/guangyapan-support.ts", [
+    "/** Pure protocol helpers and payload parsing for the GuangYaPan driver. */",
+  ]],
   ["src/worker/clouddrive/drivers/guangyapan.ts", [
     "/**\n * GuangYaPan driver.\n *\n * Ported from the reference implementation at `OpenList-Worker/src/backend/drivers/guangyapan`.\n * A stored access token wins; otherwise a refresh token is rotated through the account endpoint.\n * When the owner has neither token, the SMS verification handshake (`captcha init` → send code →\n * verify code → sign in) completes the login. Writes use the resource API and uploads go through\n * the instant-upload handshake followed by signed OSS requests.\n */",
     "/**\n * Verifies the SMS code, signs in and persists the access/refresh token pair. The verification id\n * comes from `ctx.credentials`, which `requestGuangYaPanVerification` just wrote.\n */",
+    "/**\n * Sends an SMS verification code and returns the `verification_id` needed to finish signing in.\n * The captcha token and the verification id are persisted so a later `completeGuangYaPanLogin`\n * call does not have to resend the code.\n */",
   ]],
   ["src/worker/clouddrive/drivers/halalcloud-open.ts", [
     "/**\n * HalalCloud Open driver.\n *\n * Ported from `OpenList-Worker/src/backend/drivers/halalcloud_open`. Every request is a JSON POST\n * signed with the HL6-HMAC-SHA256 variant of AWS SigV4 (WebCrypto). The access token is rotated from\n * the refresh token; concurrent callers share one single flight and write back with a compare-and-swap.\n */",
@@ -41912,6 +41931,9 @@ const allowed = new Map([
   ["src/worker/clouddrive/drivers/kodbox.ts", [
     "/**\n * KodBox storage driver.\n *\n * Ported from `OpenList-Worker/src/backend/drivers/kodbox`: form-based login that returns an\n * `accessToken`, explorer form endpoints for listing and mutations, the `fileOut` download URL,\n * and multipart uploads. KodBox answers HTTP 200 with a JSON `code`, so token expiry and request\n * failures are classified from the body as well as the status.\n */",
   ]],
+  ["src/worker/clouddrive/drivers/lanzou-support.ts", [
+    "/** Pure parsing and helper utilities for the Lanzou driver. */",
+  ]],
   ["src/worker/clouddrive/drivers/lanzou.ts", [
     "/**\n * Lanzou cloud drive driver.\n *\n * Ported from `OpenList-Worker/src/backend/drivers/lanzou`: the personal-disk `doupload.php` task\n * protocol, the share-page HTML/JS scraping (`filemoreajax.php`, `ajaxfile.php`, the `/fn?` iframe),\n * and the Alibaba WAF `acw_sc__v2` challenge solver all follow it.\n *\n * The WAF cookie is domain scoped, so it is kept per host and replayed; the personal cookie is\n * merged from every `Set-Cookie` and written back through the vault. Lanzou has no upload API a\n * Worker can use, so `upload` is explicitly unsupported.\n */",
     "/** The Alibaba WAF acw_sc__v2 solver, identical to the reference helper. */",
@@ -41932,6 +41954,11 @@ const allowed = new Map([
   ]],
   ["src/worker/clouddrive/drivers/mediatrack.ts", [
     "/**\n * MediaTrack asset library driver, Bearer (`access_token`) authenticated.\n *\n * Ported from `OpenList-Worker/src/backend/drivers/mediatrack`: assets live in a project-scoped\n * folder tree (`/v4/assets/<parent>/children`), uploads reserve a COS object through\n * `/v3/storage/tokens/asset` and then register the resulting child, and downloads are resolved\n * through a short-lived token plus its redirect.\n */",
+  ]],
+  ["src/worker/clouddrive/drivers/mega-crypto.ts", [
+    "/** MEGA protocol crypto, encoding and payload helpers. */",
+    "/** Raw (decrypted) MEGA node key: 16 bytes for folders, 32 bytes for files. */",
+    "// Fall through to the raw body.",
   ]],
   ["src/worker/clouddrive/drivers/mega.ts", [
     "/**\n * MEGA account driver.\n *\n * Ported from `OpenList-Worker/src/backend/drivers/mega` plus the public MEGA protocol as\n * implemented by megajs. The upstream reference only listed nodes with the server-provided\n * (still encrypted) names and had no crypto; this driver performs the real client-side crypto:\n *\n *   login:  PBKDF2-SHA512 (v2) or the 65536-round AES-ECB key loop (v1)\n *           -> user hash / session id (RSA-1024 PKCS#1 block) / master key\n *   nodes:  master key -> folder key -> file key chain (AES-ECB key wrapping)\n *           -> AES-CBC attributes (\"MEGA{...json}\")\n *   read:   AES-CTR (key = k[0..16] XOR k[16..32], nonce = k[16..24]) over the `g` URL\n *   write:  AES-CTR + MEGA MAC, node key wrapped with the parent folder key\n *\n * Only WebCrypto and the pure-JS `@noble/ciphers` / `@noble/hashes` primitives are used; no\n * Node-only APIs (no `node:crypto`, no Buffer).\n */",
@@ -42013,8 +42040,10 @@ const allowed = new Map([
     "// The MD5 chain the PikPak web client uses to sign its captcha request.",
     "// HttpOptions has no PATCH; this one call does its own status mapping.",
   ]],
+  ["src/worker/clouddrive/drivers/proton-drive-crypto-primitives.ts", [
+    "/** Proton Drive crypto primitives, encoding helpers and login protocol helpers. */",
+  ]],
   ["src/worker/clouddrive/drivers/proton-drive-crypto.ts", [
-    "/** Proton Drive 加密、PGP 解析与 SRP 辅助。 */",
     "/** Node-key creation is the only place that needs the full OpenPGP encoder; keep it off the boot path. */",
     "// ---------- SRP-6a (Proton variant) ----------",
     "/** The printable bcrypt digest Proton uses as the OpenPGP key passphrase. */",
@@ -42028,6 +42057,7 @@ const allowed = new Map([
     "// Try the next compatibility variant.",
     "// A different key in the ring can still decrypt the packet.",
     "// Keep looking for a literal packet.",
+    "/** Proton Drive encryption, PGP parsing and SRP helpers. */",
   ]],
   ["src/worker/clouddrive/drivers/proton_drive.ts", [
     "// ---------- driver ----------",
@@ -42090,6 +42120,9 @@ const allowed = new Map([
     "/** RFC 1321 MD5; SubtleCrypto has no MD5 and the upload manifest requires it. */",
     "/** The RC4-shaped obfuscation TeraBox uses for its download signature. */",
   ]],
+  ["src/worker/clouddrive/drivers/thunder-config.ts", [
+    "/** Endpoint addresses, client identifiers and limits for the Xunlei / Thunder driver. */",
+  ]],
   ["src/worker/clouddrive/drivers/thunder.ts", [
     "/**\n * Xunlei / Thunder driver.\n *\n * Ported from the reference implementation at `OpenList-Worker/src/backend/drivers/thunder`. The\n * access token is renewable through the `xluser` token endpoint, or through the account/password\n * handshake when the owner supplies credentials. Refresh is single-flighted and written back with\n * the observed access/refresh pair so concurrent rotations cannot clobber each other.\n */",
     "/**\n * The Xunlei content hash: SHA1 over the per-chunk SHA1 digests, with the chunk size doubling\n * between 256 KiB and 2 MiB so that a large file does not produce an unbounded digest list.\n */",
@@ -42120,6 +42153,10 @@ const allowed = new Map([
   ]],
   ["src/worker/clouddrive/drivers/virtual.ts", [
     "/**\n * Virtual driver — a placeholder storage used to exercise the CloudDrive surface.\n *\n * Ported from `OpenList-Worker/src/backend/drivers/virtual`. It has no upstream: listings are\n * synthesised from `numFile` / `numFolder`, and each read streams random bytes. Sizes are derived\n * deterministically from the path so a `stat` and the following `read` agree on the length.\n */",
+  ]],
+  ["src/worker/clouddrive/drivers/weiyun-support.ts", [
+    "/** Protocol constants, payload types and encoding helpers for the Tencent Weiyun driver. */",
+    "/** A pure-TS SHA-1 whose intermediate state is exposed for the FTN block manifest. */",
   ]],
   ["src/worker/clouddrive/drivers/weiyun.ts", [
     "/**\n * Tencent Weiyun driver.\n *\n * Ported from `OpenList-Worker/src/backend/drivers/weiyun`: the API is a JSON envelope posted to\n * `weiyunQdisk`/`weiyunQdiskClient` endpoints, folders are listed with `start`/`count` offsets,\n * download URLs come with their own cookie pair, and uploads use the FTN protocol (pre-upload with\n * SHA-1 block state, `UploadPiece` chunks, and the server's own completion state).\n */",
@@ -42155,14 +42192,14 @@ const allowed = new Map([
     "// ---- Mutations -------------------------------------------------------------------------",
   ]],
   ["src/worker/clouddrive/drivers/yun139-driver-support.ts", [
-    "/** 共享类型、常量与辅助函数。 */",
+    "/** Shared types, constants and helper functions. */",
   ]],
   ["src/worker/clouddrive/drivers/yun139-driver-upload.ts", [
-    "/** 文件上传与连通性测试方法。 */",
     "// ---- Upload -----------------------------------------------------------------------------",
     "/** personal_new plus the group/family `/dynamic/file` upload API. */",
     "// ---- Mail/password sign-in ----------------------------------------------------------------",
     "/** 139 Mail password sign-in; the result is the `pc:<account>:<token>` Authorization value. */",
+    "/** File upload and connectivity test methods. */",
   ]],
   ["src/worker/clouddrive/exif.test.ts", [
     "/**\n * Assembles a JPEG whose APP1 holds a real (if minimal) TIFF: one IFD0 and, when asked, one ExifSubIFD\n * reachable through tag 0x8769. ASCII values longer than four bytes go after the IFDs, which is what a\n * camera does, so the reader has to follow the pointer rather than read the field inline.\n */",
@@ -42180,21 +42217,20 @@ const allowed = new Map([
     "// The magic 42 is stored in the block's own byte order, so it has to be read in that order.",
   ]],
   ["src/worker/clouddrive/external-listing.ts", [
-    "/** 外部云盘缓存、列表读取、直链与代理辅助。 */",
-    "/**\n * Per-isolate listing cache and request coalescing.\n *\n * OpenList deduplicates concurrent listings of the same directory so one page view cannot fan out\n * into several upstream requests. The mount's `cache_ttl` turns that into a short-lived cache as\n * well: an external driver is queried again only after the window the reader configured. The cache\n * never crosses isolates, so it is a saving, not a consistency promise; a write clears the mount's\n * entries in the isolate that performed it.\n */",
     "// A pathologically large listing is served but not kept: one cached page must not hold",
     "// millions of objects for every reader in this isolate.",
     "// The browser is told to fetch this address, so it goes through the same guard as a request the",
     "// worker would make itself: a stored 127.0.0.1 would otherwise turn a share link into a probe.",
+    "/** External drive cache, listing, direct link and proxy helpers. */",
+    "/**\r\n * Per-isolate listing cache and request coalescing.\r\n *\r\n * OpenList deduplicates concurrent listings of the same directory so one page view cannot fan out\r\n * into several upstream requests. The mount's `cache_ttl` turns that into a short-lived cache as\r\n * well: an external driver is queried again only after the window the reader configured. The cache\r\n * never crosses isolates, so it is a saving, not a consistency promise; a write clears the mount's\r\n * entries in the isolate that performed it.\r\n */",
   ]],
   ["src/worker/clouddrive/external-mutate.ts", [
-    "/** 外部云盘 S3 键管理、复制、删除与移动。 */",
+    "/** External drive S3 key management, copy, delete and move helpers. */",
   ]],
   ["src/worker/clouddrive/external-providers.ts", [
-    "/** 外部云盘 GitHub、HuggingFace、Discord、OneDrive 与 Google 读取。 */",
+    "/** External drive readers for GitHub, HuggingFace, Discord, OneDrive and Google. */",
   ]],
   ["src/worker/clouddrive/external-storage.ts", [
-    "/** 外部云盘存储读取、S3 与 WebDAV 基础访问。 */",
     "// The remaining drivers hand back a whole listing in one answer, so they cannot be truncated.",
     "// `list-type=2` answers one page at a time. Reading only the first page made a bucket with more",
     "// than a thousand names look like it had lost files, so the token is followed until the listing is",
@@ -42202,16 +42238,17 @@ const allowed = new Map([
     "// A token still standing means either the entry ceiling or the page ceiling stopped the walk.",
     "// The ceiling is reported, not swallowed: a server with more names than this is telling the",
     "// reader the folder is only partly shown rather than letting it look like files went missing.",
+    "/** External drive storage reads and low-level S3 and WebDAV access. */",
   ]],
   ["src/worker/clouddrive/external-support.ts", [
-    "/** 外部云盘共享类型、路径与条目辅助。 */",
     "/** A driver-native item id used to read the entry without resolving its display path again. */",
     "/** One directory's worth of driver entries, plus whether the driver had more than the ceiling allows. */",
     "/** True when the driver had more names than one listing may return. */",
     "/** How many `list-type=2` pages one S3 folder may cost before the listing gives up. */",
+    "/** External drive shared types, path and entry helpers. */",
   ]],
   ["src/worker/clouddrive/external-write.ts", [
-    "/** 外部云盘对象写入、创建目录与 WebDAV 写入。 */",
+    "/** External drive object writes, directory creation and WebDAV writes. */",
   ]],
   ["src/worker/clouddrive/external.ts", [
     "/** Read-only browsing and byte reads for the external storage drivers. */",
@@ -42312,30 +42349,34 @@ const allowed = new Map([
     "/** Read at most the thumbnail ceiling so a lying or absent Content-Length cannot allocate unbounded memory. */",
     "// Do not forward upstream cookies, CSP, disposition or other active headers. This endpoint only",
     "// returns inert raster bytes under a policy that permits nothing to execute or load.",
+    "// An SVG opened directly is a same-origin document, and the fallback below serves original bytes;",
+    "// those files keep their file icon instead of ever making a thumbnail request succeed.",
+    "// `<img>` ignores the disposition, a top-level navigation downloads instead of rendering, and the",
+    "// sandbox CSP keeps any document that still reaches a tab inert.",
   ]],
   ["src/worker/clouddrive/routes-dav-support.ts", [
-    "/** 云盘 WebDAV 路由的认证、路径、XML 与复制辅助。 */",
     "/** Is any account advertising WebDAV? Only used to pick 503 over 401 for an unauthenticated probe. */",
-    "/**\n * Settings are per user and a DAV request only carries a username, so the username lookup is the\n * one pre-authentication query in this module; every query after the owner is known binds `user_id`.\n */",
-    "/**\n * A DAV client sends the same Basic credentials on every PROPFIND. Remember only a digest of those\n * credentials, never the password, and re-read the current hash before accepting a hit. That read is\n * what makes a password rotation or WebDAV disable revoke the session immediately, including after\n * another isolate handled the settings write.\n */",
     "// Every branch below can spend a scrypt derivation, so one client gets one attempt budget for this",
     "// endpoint; a successful check clears it, and the lock answers 429 the way the rest of the app does.",
     "// An empty configuration answers 503; a wrong password against a configured account is a 401.",
     "/** `c.req.path` is still percent-encoded; `parseEncodedPath` decodes it exactly once. */",
-    "/**\n * The folder lock and the hidden rules are one control, not a browser-only one: a directory the web\n * declines to list must not stay readable to a DAV client, and a name hidden from it must not\n * reappear here. The caller passes the directory that governs the path — the folder itself when a\n * collection is addressed, its parent when a file is.\n */",
-    "/**\n * One scan of the mount's metadata rows for the whole request. `effectiveMeta` reads every rule of\n * that mount to resolve a single path, so a PROPFIND that governs the addressed directory and its\n * children would otherwise pay for the same table twice or three times.\n */",
     "/** Where a path lives, which is whose rules hide and lock it. */",
     "/** Create every missing folder on the way to `path`, the way a DAV PUT is allowed to. */",
     "// Another request may have created the same folder between the lookup and the insert.",
-    "/**\n * The locks a client can see on one resource. Answering with an empty element while a write is\n * being held elsewhere is what made the old stateless LOCK a lie, so the rows are reported here.\n */",
     "/** A DAV error body, because a client parses this XML rather than reading the status alone. */",
     "/** The `LOCK` answer: the lock in the body, and the token header the client has to keep. */",
     "// A refresh hands back the lock the caller already named, so it gets no new token.",
     "/** Tokens the client says it holds, from `If` and `Lock-Token`. */",
-    "/**\n * The 423 a mutating method must answer with when a lock covers the path, or null to let it run.\n * Checked on both ends of a MOVE and at the destination of a COPY, which is where a lock earns it.\n */",
     "// A PROPFIND reports the virtual path, while locks are claimed inside the mount that owns them.",
     "/** Resolve the `Destination` header on the same origin to a virtual path. */",
     "// A copy shares the immutable object with its source; only the last row may delete it.",
+    "/** Authentication, path, XML and copy helpers for Cloud Drive WebDAV routes. */",
+    "/**\r\n * Settings are per user and a DAV request only carries a username, so the username lookup is the\r\n * one pre-authentication query in this module; every query after the owner is known binds `user_id`.\r\n */",
+    "/**\r\n * A DAV client sends the same Basic credentials on every PROPFIND. Remember only a digest of those\r\n * credentials, never the password, and re-read the current hash before accepting a hit. That read is\r\n * what makes a password rotation or WebDAV disable revoke the session immediately, including after\r\n * another isolate handled the settings write.\r\n */",
+    "/**\r\n * The folder lock and the hidden rules are one control, not a browser-only one: a directory the web\r\n * declines to list must not stay readable to a DAV client, and a name hidden from it must not\r\n * reappear here. The caller passes the directory that governs the path — the folder itself when a\r\n * collection is addressed, its parent when a file is.\r\n */",
+    "/**\r\n * One scan of the mount's metadata rows for the whole request. `effectiveMeta` reads every rule of\r\n * that mount to resolve a single path, so a PROPFIND that governs the addressed directory and its\r\n * children would otherwise pay for the same table twice or three times.\r\n */",
+    "/**\r\n * The locks a client can see on one resource. Answering with an empty element while a write is\r\n * being held elsewhere is what made the old stateless LOCK a lie, so the rows are reported here.\r\n */",
+    "/**\r\n * The 423 a mutating method must answer with when a lock covers the path, or null to let it run.\r\n * Checked on both ends of a MOVE and at the destination of a COPY, which is where a lock earns it.\r\n */",
   ]],
   ["src/worker/clouddrive/routes-dav.ts", [
     "// `substr`, not `LIKE`: a folder named `100%` must not rewrite `100x`.",
@@ -42352,6 +42393,16 @@ const allowed = new Map([
     "/**\n * Write locks: stored, enforced by every mutating method until they expire, and reported by\n * PROPFIND. A body carrying `<D:lockinfo>` takes a lock; an empty body refreshes one the caller\n * already holds. `Depth: 0` locks a single resource, anything else the whole subtree under it.\n */",
     "// A token that names no lock on this resource is a conflict, not a success that changed nothing.",
     "// The row id is stable, so tags, stars, ACL grants and share tokens keep pointing at it.",
+  ]],
+  ["src/worker/clouddrive/routes-files-support.ts", [
+    "/** Helpers shared by CloudDrive file routes: capability checks, entry parsing and visibility filtering. */",
+    "/** The reading of a folder nobody has annotated: no rules, no header, no password. */",
+    "// One query resolved every path that names a live row; `resolveEntry` still answers the root and",
+    "// the unknown paths, which is where the same 404 this loop used to raise comes from.",
+    "/**\n * Whether this reader may see inside a directory that carries a password. `cache` holds the answer per\n * locked path for the request, because a hundred rows can sit under the same lock and each check is a\n * D1 read plus a hash comparison.\n */",
+    "// A folder's rules live in two places — the metadata table the mount-path view writes and the row's",
+    "// own JSON the inspector writes — and the directory listing honours both, so anything that shows a",
+    "// list has to as well or the same file hides in one view and not another.",
   ]],
   ["src/worker/clouddrive/routes-files.ts", [
     "/**\n * The authenticated CloudDrive file API.\n *\n * Every route resolves the mount and the entry through `lib.ts`, validates its inputs, and asks\n * `store-files.ts` for rows. Errors are `ApiError`s, so the app-level handler answers with the same\n * envelope as the rest of the product.\n */",
@@ -42410,8 +42461,16 @@ const allowed = new Map([
     "// able to spend the worker guessing: the budget is per client and per folder.",
     "/**\n * The same check for a caller that already resolved the effective metadata, so one request pays for\n * one scan of the meta table instead of two.\n */",
   ]],
-  ["src/worker/clouddrive/routes-mounts.ts", [
+  ["src/worker/clouddrive/routes-mounts-validation.ts", [
+    "/** Validation and normalization helpers for CloudDrive storage and mount inputs. */",
+    "/**\n * An address the reader's own browser will be sent to. A storage endpoint may live on a private\n * network — that is the point of a NAS — but a redirect handed to a visitor goes through the same\n * guard as every other outbound call, so a share link cannot become a scan of somebody's LAN.\n */",
     "/** The config fields a batch-A driver cannot work without; credentials are checked by the driver. */",
+  ]],
+  ["src/worker/clouddrive/routes-mounts.ts", [
+    "// A test response has no body worth reading once its status is known.",
+    "// A failed fetch quotes the URL and the headers it was given, and for these mounts either can carry",
+    "// the bot token, so every credential value — plain and percent-encoded — is struck out before the",
+    "// message reaches the response or a log line.",
   ]],
   ["src/worker/clouddrive/routes-oauth.ts", [
     "/**\n * The single OAuth callback every authorization-code driver shares.\n *\n * Workers cannot bind a localhost redirect, so the address registered with each provider is this\n * deployment's own `/api/clouddrive/oauth/<driver>/callback`. A random state in `OAUTH_KV` binds the\n * callback to the storage that started the flow, and the code exchange writes tokens through the\n * credential vault exactly like a manual token edit would.\n */",
@@ -42426,6 +42485,15 @@ const allowed = new Map([
   ]],
   ["src/worker/clouddrive/routes-settings.ts", [
     "/**\n * CloudDrive user settings and the capacity card.\n *\n * Settings are per-user key/value rows. The WebDAV password arrives as plain text, is hashed here\n * with the same scrypt helper the login flow uses, and only the hash is stored — the response is the\n * public projection, which has no hash field at all.\n */",
+  ]],
+  ["src/worker/clouddrive/routes-shares-acl.ts", [
+    "/** Share row shapes and access/statistics helpers for CloudDrive share links. */",
+    "// The budget was already spent by this visitor's counted view; a link that has since run out must",
+    "// still refuse them, and the row this caller handed over already says whether it has.",
+    "// A browser asks for the same object again when a preview reloads or a range request follows the",
+    "// first one. Charge one visitor/file/window, not one HTTP request; another file in a folder link is",
+    "// still a separate download. The marker insert and counter update share one transaction, so two",
+    "// simultaneous requests cannot both pass a read-then-write dedupe check.",
   ]],
   ["src/worker/clouddrive/routes-shares.ts", [
     "// A locked link is a name, a path and a size the owner never agreed to hand to whoever holds the URL,",
@@ -42513,9 +42581,59 @@ const allowed = new Map([
     "/** Search every enabled primary-R2 mount with FTS5 plus substring/initials fallbacks. */",
     "/** Capture time from metadata, falling back to upload time for a missing or corrupt stamp. */",
   ]],
+  ["src/worker/clouddrive/store-files-support.ts", [
+    "/** Shared row lookups, path helpers and batched queries for cloud drive files. */",
+    "/**\n * The hiding rules each of these folders carries in its own `metadata` JSON. The metadata table keeps\n * the rules a mount-path view sets, the folder row keeps the ones the inspector sets, and a caller\n * that shows a list has to honour both — otherwise the same rule hides a file in one view and not\n * another.\n */",
+    "/** `name`, then `name (1)`, … and a random tail after a hundred attempts. */",
+    "/** Look a row up by id alone; the route then resolves its mount for the entry view. */",
+    "// `substr` rather than `LIKE`: a folder named `100%` must not match `100x`.",
+    "/**\n * Move every path-scoped policy row with the entry that owns the path. These updates must travel in\n * the same D1 batch as `CloudDrive_files`: a committed file move with stale locks, request targets or\n * sync roots would silently change what those controls mean.\n * API key prefixes are global across mounts, so they are intentionally not migrated here.\n */",
+    "/** The same lookup by virtual path, so a batch call hands over one query per chunk. */",
+  ]],
   ["src/worker/clouddrive/store-files-tags.ts", [
     "/** File-tag assignments and their visible aggregates. */",
     "/**\n * Every tag assignment with the folder it hangs on, so the caller can drop the rows a locked or\n * hidden directory took off the listing before it counts them.\n */",
+  ]],
+  ["src/worker/clouddrive/store-files-transfer.ts", [
+    "/** Move and copy operations with conflict resolution. */",
+    "/** A cross-mount move copied the row but could not trash the source; the caller can retry safely. */",
+    "// The conflicting row is live, so the first `name (1)` candidate is the first free one.",
+    "/** Keep only selected roots so a folder and one of its descendants are not transferred twice. */",
+    "// A selection can contain a folder and one of its descendants. Moving both would tear the child",
+    "// out of the folder after the folder's subtree had already moved; keep only the selected roots.",
+    "// A copy shares the object with its source; only the last row reference may delete it.",
+    "// Folder policy is path-scoped rather than stored on the file row. Copy it with the tree so a",
+    "// cross-mount copy cannot turn hidden or password-protected content into an open directory.",
+    "// A renamed or overwritten destination may carry policy left by an older folder at the same",
+    "// path. Remove that subtree's policy and unlocks before installing the source's current rules.",
+    "// Policies are written first: if a later file chunk fails, any partial copy is still hidden or",
+    "// locked rather than briefly exposed without the source folder's access rules.",
+    "// A chunk that failed leaves the earlier chunks applied, so report it against this root instead",
+    "// of failing the request and hiding which copy is half-done.",
+  ]],
+  ["src/worker/clouddrive/store-files-trash.ts", [
+    "/** Trash listing, restore, purge targets and storage cleanup. */",
+    "/**\n * Trash is one page of *deleted roots*: a folder that went to the trash with its contents is listed\n * once, with `descendant_trashed` saying there is more under it, because restoring the folder restores\n * them too. A child whose own parent is still live — the reader deleted one file out of a live folder —\n * is its own root and stays visible.\n */",
+    "/** True when the folder holds more trashed items than the row itself; restoring it restores them. */",
+    "/** Move the requested roots and their subtrees to the trash under one batch id. */",
+    "// A share points at a live target; once that target is in the trash the public face must not",
+    "// resolve it, so every affected id (including descendants) revokes its shares in the same batch.",
+    "// The trash lists one root for a whole subtree, so restoring that root brings its contents back",
+    "// with it. Paths have already been rewritten above, so the prefix is the restored one.",
+    "/** Restore each row after its trashed ancestors, renaming on a path conflict. */",
+    "/**\n * Whether any live row or stored version still points at an object.\n *\n * Deliberately not scoped to one account: a saved shared item is another user's row over the same\n * bytes, so a per-user check would let the owner's purge delete data the reader can still open.\n */",
+    "// A purged file must stop authorising: an ACL grant or a share link that outlives its row is a ghost",
+    "// that reads as a live permission to anything that joins on the id alone.",
+    "// The row is already gone, so the object is now an orphan rather than a failed delete of a",
+    "// referenced object. Report it in `failed` instead of pretending the purge completed.",
+    "// Every trashed row is already a target, so one read of them beats expanding each root's subtree",
+    "// and de-duplicating the same folders back out again.",
+  ]],
+  ["src/worker/clouddrive/store-files-write.ts", [
+    "/** File and folder creation, rename, view marking and flags. */",
+    "/**\n * The row for a file the drive created itself, once its (empty) object is already in the bucket. The\n * caller mints the id and writes the object under it, because the storage key names that id; a\n * rejected name reports a conflict instead of writing a second row, and `UNIQUE` does the same later.\n */",
+    "/**\n * Record that a file was just opened. The recent-view page is ordered by this column, so a writer\n * it stays empty forever; only the read route knows a view actually happened.\n */",
+    "// `null` and the empty string both mean \"no colour\"; the route has already validated the rest.",
   ]],
   ["src/worker/clouddrive/store-files.ts", [
     "/** `name`, then `name (1)`, … and a random tail after a hundred attempts. */",

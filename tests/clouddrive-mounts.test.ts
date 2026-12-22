@@ -451,7 +451,6 @@ describe('cloud drive mounts', () => {
     const mountId = mount.body.mount.id
     const uploaded = await raw('POST', `/api/clouddrive/external/${mountId}/upload?path=${encodeURIComponent('/a.txt')}`, 'hello', { 'content-type': 'text/plain' })
     expect(uploaded.status).toBe(201)
-    // The default conflict mode is rename, so the mount is listed before the PUT.
     expect((fetchMock.mock.calls[0]![1] as RequestInit).method).toBe('PROPFIND')
     expect(fetchMock.mock.calls[1]![0]).toBe('https://dav.example.com/dav/a.txt')
     expect((fetchMock.mock.calls[1]![1] as RequestInit).method).toBe('PUT')
