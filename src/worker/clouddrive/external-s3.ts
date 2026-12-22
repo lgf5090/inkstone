@@ -5,7 +5,7 @@ import { checkTarget } from '../lib/outbound'
 import type { CloudDriveMountInfo } from './lib'
 import { s3RequestUrl } from './storage-urls'
 import { configOf, credentialsOf, storageFor } from './external-config'
-import { discard } from './external-support'
+import { discard, externalAwsFetch } from './external-support'
 
 export function bucketName(config: Record<string, unknown>): string {
   return String(config.bucketName ?? '')
@@ -41,7 +41,7 @@ export async function putS3Key(
   contentType: string,
 ): Promise<void> {
   const { aws, config, endpoint } = await s3AbsoluteClient(env, db, mount)
-  const response = await aws.fetch(s3RequestUrl(endpoint, config, key).toString(), {
+  const response = await externalAwsFetch(aws, s3RequestUrl(endpoint, config, key).toString(), {
     method: 'PUT', headers: { 'Content-Type': contentType }, body: bytes.slice().buffer,
   })
   await discard(response)

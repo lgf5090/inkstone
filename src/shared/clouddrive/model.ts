@@ -308,13 +308,45 @@ export interface CloudDriveBootstrap {
   prefsVersion: 1
 }
 
+function encodeBase64Url(text: string): string {
+  // `btoa` only accepts Latin-1 code units, so a cursor whose sort value holds a Chinese name or an
+  // emoji has to travel as UTF-8 bytes first; otherwise every second page of a Chinese listing throws.
+  const bytes = new TextEncoder().encode(text)
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')
+}
+
+function decodeBase64Url(cursor: string): string {
+  const base64 = cursor.replace(/-/g, '+').replace(/_/g, '/')
+  const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
+  let binary: string
+  try {
+    binary = atob(padded)
+  } catch {
+    throw new Error('invalid_cursor')
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false })
+      .decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)))
+  } catch {
+    throw new Error('invalid_cursor')
+  }
+}
+
 export function encodeCloudDriveCursor(value: { v: string | number | null; id: string }): string {
-  return btoa(JSON.stringify(value)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')
+  return encodeBase64Url(JSON.stringify(value))
 }
 
 export function decodeCloudDriveCursor(cursor: string): { v: string | number | null; id: string } {
-  const padded = cursor.replace(/-/g, '+').replace(/_/g, '/')
-  const parsed = JSON.parse(atob(padded)) as { v?: unknown; id?: unknown }
+  let raw: unknown
+  try {
+    raw = JSON.parse(decodeBase64Url(cursor))
+  } catch {
+    throw new Error('invalid_cursor')
+  }
+  if (!raw || typeof raw !== 'object') throw new Error('invalid_cursor')
+  const parsed = raw as { v?: unknown; id?: unknown }
   if ((typeof parsed.v !== 'string' && typeof parsed.v !== 'number' && parsed.v !== null)
     || typeof parsed.id !== 'string') {
     throw new Error('invalid_cursor')

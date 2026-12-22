@@ -4,7 +4,7 @@ import { getCookie } from 'hono/cookie'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { sha256Hex } from '../lib/encoding'
-import { requestClientIp } from '../lib/request'
+import { readJson as readBoundedJson, requestClientIp } from '../lib/request'
 import { newId } from '../lib/id'
 
 export interface  ShareRow {
@@ -199,8 +199,8 @@ export function  positiveIntOrNull(value: unknown): number | null {
   return Number.isSafeInteger(number) && number > 0 ? number : null
 }
 
+const SHARE_JSON_MAX_BYTES = 64 * 1024
+
 export async function  readJson(c: Context<AppBindings>): Promise<Record<string, unknown>> {
-  const body = await c.req.json().catch(() => null)
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw ApiError.badRequest('A JSON object is required')
-  return body as Record<string, unknown>
+  return await readBoundedJson<Record<string, unknown>>(c, SHARE_JSON_MAX_BYTES)
 }

@@ -34,7 +34,7 @@ export function entityTagOf(file: Pick<ContentDescriptor, 'id' | 'size' | 'etag'
   return `"${raw}"`
 }
 
-function matchesEntityTag(header: string, etag: string): boolean {
+export function matchesEntityTag(header: string, etag: string): boolean {
   const target = etag.replace(/^W\//i, '').replace(/^"|"$/g, '')
   return header.split(',').some((item) => {
     const trimmed = item.trim().replace(/^W\//i, '').replace(/^"|"$/g, '')

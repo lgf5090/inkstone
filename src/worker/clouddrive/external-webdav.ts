@@ -2,7 +2,9 @@
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { checkTarget } from '../lib/outbound'
-import { configOf, credentialsOf, discard, encodeKey, type StorageRow } from './external-support'
+import { configOf, credentialsOf } from './external-config'
+import { encodeKey } from './external-encoding'
+import { discard, externalFetch, type StorageRow } from './external-support'
 
 export function webdavBase(storage: StorageRow): string {
   const config = configOf(storage)
@@ -28,12 +30,12 @@ export async function webdavHeaders(env: Env, storage: StorageRow): Promise<Reco
 }
 
 export async function webdavWriteRequest(url: string, init: RequestInit): Promise<Response> {
-  const response = await fetch(url, { ...init, redirect: 'manual' })
+  const response = await externalFetch(url, { ...init, redirect: 'manual' })
   if (![301, 302, 303, 307, 308].includes(response.status)) return response
   const location = response.headers.get('location')
   if (!location) return response
   const target = new URL(location, url)
   if (target.origin !== new URL(url).origin) return response
   await discard(response)
-  return await fetch(target.toString(), { ...init, redirect: 'manual' })
+  return await externalFetch(target.toString(), { ...init, redirect: 'manual' })
 }

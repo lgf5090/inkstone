@@ -182,9 +182,9 @@ describe('clouddrive direct upload', () => {
     expect(h.bucket.types.get(upload.key)).toBe('text/plain')
 
     const session = h.sqlite.prepare(
-      'SELECT id FROM CloudDrive_upload_sessions WHERE user_id = ? AND id = ?',
-    ).get(USER_A, upload.session.session.id)
-    expect(session).toBeUndefined()
+      'SELECT status FROM CloudDrive_upload_sessions WHERE user_id = ? AND id = ?',
+    ).get(USER_A, upload.session.session.id) as { status: string } | undefined
+    expect(session?.status).toBe('completed')
   })
 
   it('streams direct content and rejects a short body without storing an object', async () => {
@@ -497,6 +497,54 @@ describe('clouddrive content', () => {
     expect(thumbnail.status).toBe(200)
     expect(thumbnail.headers.get('x-clouddrive-thumbnail')).toBe('fallback')
     expect(thumbnail.headers.get('content-type')).toBe('image/png')
+    expect(thumbnail.headers.get('content-disposition')).toBe('attachment')
+    expect(thumbnail.headers.get('content-security-policy')).toContain("default-src 'none'")
+  })
+
+  it('refuses svg thumbnails instead of serving the raw document', async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+    const init = await initUpload(h, {
+      parentPath: '/', name: 'vector.svg', size: svg.length, mime: 'image/svg+xml',
+    })
+    const session = await init.json() as UploadSessionResponse
+    const put = await request(h, 'PUT', `/api/clouddrive/uploads/${session.session.id}/content`, { body: svg })
+    expect(put.status).toBe(200)
+    const complete = await request(h, 'POST', `/api/clouddrive/uploads/${session.session.id}/complete`, {
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    })
+    const body = await complete.json() as CompleteResponse
+
+    const thumbnail = await request(h, 'GET', `/api/clouddrive/files/${body.entry.id}/thumbnail?w=320`)
+    expect(thumbnail.status).toBe(415)
+    expect((await thumbnail.json() as { error: { code: string } }).error.code).toBe('invalid_file_type')
+
+    const listing = await request(h, 'GET', '/api/clouddrive/files')
+    const listed = await listing.json() as { files: { id: string; hasThumbnail: boolean }[] }
+    expect(listed.files.find((file) => file.id === body.entry.id)?.hasThumbnail).toBe(false)
+  })
+
+  it('caches thumbnails only with a matching v and answers 304 for If-None-Match', async () => {
+    const content = 'not-a-real-png'
+    const init = await initUpload(h, { parentPath: '/', name: 'thumb.png', size: content.length, mime: 'image/png' })
+    const session = await init.json() as UploadSessionResponse
+    await request(h, 'PUT', `/api/clouddrive/uploads/${session.session.id}/content`, { body: content })
+    const complete = await request(h, 'POST', `/api/clouddrive/uploads/${session.session.id}/complete`, {
+      headers: { 'Content-Type': 'application/json' }, body: '{}',
+    })
+    const body = await complete.json() as CompleteResponse
+    const url = `/api/clouddrive/files/${body.entry.id}/thumbnail?w=320`
+    const plain = await request(h, 'GET', url)
+    expect(plain.status).toBe(200)
+    expect(plain.headers.get('cache-control')).toBe('private, no-store')
+    const versionedUrl = `${url}&v=${body.entry.modifiedAt}`
+    const cached = await request(h, 'GET', versionedUrl)
+    expect(cached.status).toBe(200)
+    expect(cached.headers.get('cache-control')).toBe('private, max-age=86400')
+    const etag = cached.headers.get('etag')
+    expect(etag).toBeTruthy()
+    const notModified = await request(h, 'GET', versionedUrl, { headers: { 'If-None-Match': etag! } })
+    expect(notModified.status).toBe(304)
   })
 
   it('authorizes external thumbnails before reading and replaces unsafe upstream headers', async () => {
@@ -644,6 +692,40 @@ describe('clouddrive upload validation', () => {
     })
     expect(response.status).toBe(403)
     expect((await response.json() as { error: { code: string } }).error.code).toBe('clouddrive_quota_exceeded')
+  })
+
+  it('completes an upload once when two requests race and both answer with the same entry', async () => {
+    const init = await initUpload(h, { parentPath: '/', name: 'race.txt', size: 5, mime: 'text/plain' })
+    const session = await init.json() as UploadSessionResponse
+    const put = await request(h, 'PUT', `/api/clouddrive/uploads/${session.session.id}/content`, { body: 'hello' })
+    expect(put.status).toBe(200)
+    const complete = (): Promise<Response> => request(h, 'POST', `/api/clouddrive/uploads/${session.session.id}/complete`, {
+      headers: { 'Content-Type': 'application/json' }, body: '{}',
+    })
+    const [first, second] = await Promise.all([complete(), complete()])
+    expect([first.status, second.status]).toEqual([200, 200])
+    const entries = await Promise.all([first.json(), second.json()]) as CompleteResponse[]
+    expect(entries[0]!.entry.id).toBe(entries[1]!.entry.id)
+    const count = h.sqlite.prepare('SELECT COUNT(*) AS count FROM CloudDrive_files WHERE user_id = ?').get(USER_A) as { count: number }
+    expect(count.count).toBe(1)
+  })
+
+  it('refuses a completed upload that would exceed the quota and releases its session', async () => {
+    const init = await initUpload(h, { parentPath: '/', name: 'late.txt', size: 5, mime: 'text/plain' })
+    const session = await init.json() as UploadSessionResponse
+    const put = await request(h, 'PUT', `/api/clouddrive/uploads/${session.session.id}/content`, { body: 'hello' })
+    expect(put.status).toBe(200)
+    h.sqlite.prepare(
+      `INSERT INTO CloudDrive_settings (user_id, key, value, updated_at)
+       VALUES (?, 'quota.defaultUserBytes', '4', ?)`,
+    ).run(USER_A, Date.now())
+    const complete = await request(h, 'POST', `/api/clouddrive/uploads/${session.session.id}/complete`, {
+      headers: { 'Content-Type': 'application/json' }, body: '{}',
+    })
+    expect(complete.status).toBe(409)
+    expect((await complete.json() as { error: { code: string } }).error.code).toBe('clouddrive_quota_exceeded')
+    expect(h.bucket.objects.size).toBe(0)
+    expect(h.sqlite.prepare('SELECT COUNT(*) AS count FROM CloudDrive_upload_sessions WHERE id = ?').get(session.session.id)).toEqual({ count: 0 })
   })
 })
 

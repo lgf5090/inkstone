@@ -27,8 +27,8 @@ import { VersionsDialog } from './VersionsDialog'
 import { type FileListChange, type ShareOptions } from './useFileActions'
 import { totalEntryBytes } from './format'
 import './files.css'
-import { DRAG_MIME, EmptyState, ErrorState, LoadingSkeleton, MarkdownBody } from './files-page-support'
-import type { DialogState, ViewMode } from './files-page-support'
+import { DRAG_MIME, EmptyState, ErrorState, LoadingSkeleton, MarkdownBody, isMatchingTapClick } from './files-page-support'
+import type { DialogState, SwallowedTapClick, ViewMode } from './files-page-support'
 
 import type { RefObject, Dispatch, SetStateAction, PointerEvent } from 'react'
 import type { CloudDrivePrefs, CloudDriveListing, CloudDriveMountSummary } from '@shared/clouddrive/model'
@@ -39,7 +39,7 @@ export interface FilesPageViewProps {
   rootRef: RefObject<HTMLDivElement | null>;
   prefs: CloudDrivePrefs;
   handleRootKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
-  swallowTapClick: RefObject<boolean>;
+  swallowTapClick: RefObject<SwallowedTapClick | null>;
   swallowTapClickTimer: RefObject<number | null>;
   backButtonRef: RefObject<HTMLButtonElement | null>;
   toolbarIconClass: "size-9 shrink-0 md:size-9";
@@ -93,7 +93,6 @@ export interface FilesPageViewProps {
   sortItems: MenuItem[];
   columnItems: MenuItem[];
   status: "loading" | "ready" | "error";
-  Array: ArrayConstructor;
   listing: CloudDriveListing | null;
   error: string | null;
   load: (mode?: "reset" | "more") => Promise<void>;
@@ -122,7 +121,6 @@ export interface FilesPageViewProps {
   pageContext: AssistantPageContext;
   writableSelection: boolean;
   rememberClipboard: (mode: "copy" | "cut", ids: string[]) => void;
-  Boolean: BooleanConstructor;
   requestDelete: (targets: CloudDriveEntry[]) => void;
   focusFirstEntry: () => void;
   contextTarget: ContextMenuTarget | null;
@@ -131,7 +129,6 @@ export interface FilesPageViewProps {
   setMenuTarget: Dispatch<SetStateAction<ContextMenuTarget | null>>;
   pasteClipboard: () => Promise<void>;
   dialog: DialogState;
-  Promise: PromiseConstructor;
   primaryMounts: CloudDriveMountSummary[];
   mountId: string;
   refreshVersions: (ids: string[]) => void;
@@ -147,117 +144,98 @@ export interface FilesPageViewProps {
   announcement: string;
 }
 
-export function FilesPageView({
-  rootRef,
-  prefs,
-  handleRootKeyDown,
-  swallowTapClick,
-  swallowTapClickTimer,
-  backButtonRef,
-  toolbarIconClass,
-  onNavigate,
-  path,
-  searchInputRef,
-  search,
-  setSearch,
-  query,
-  searchSummaryId,
-  clearSearch,
-  external,
-  searchScope,
-  setSearchScope,
-  viewMode,
-  setPrefs,
-  sortButtonRef,
-  toolbarControlClass,
-  sortOpen,
-  setSortOpen,
-  columnsButtonRef,
-  columnsOpen,
-  setColumnsOpen,
-  writable,
-  actions,
-  fileInputRef,
-  setDialog,
-  conflictButtonRef,
-  conflictOpen,
-  setConflictOpen,
-  folderInputRef,
-  inspectorButtonRef,
-  assistantDockOpen,
-  toggleAssistantDock,
-  toolbarOverflowRef,
-  toolbarOverflowOpen,
-  setToolbarOverflowOpen,
-  toolbarOverflowItems,
-  handleUploadPicked,
-  handleFolderPicked,
-  setQuery,
-  searchSummary,
-  crumbDrop,
-  setCrumbDrop,
-  dragOverTarget,
-  dropOnTarget,
-  mountName,
-  pathSegments,
-  readOnly,
-  conflictItems,
-  sortItems,
-  columnItems,
-  status,
-  Array,
-  listing,
-  error,
-  load,
-  entries,
-  emptyStateRef,
-  selected,
-  focusedId,
-  entryIndicators,
-  driveSearch,
-  sortBy,
-  setFocusedId,
-  selectEntry,
-  openEntry,
-  previewEntry,
-  selectAll,
-  clearSelection,
-  handleContextMenu,
-  handleKeyCommand,
-  startDrag,
-  onPointerDownEntry,
-  nextCursor,
-  more,
-  selectedEntries,
-  folderSummary,
-  requestShare,
-  pageContext,
-  writableSelection,
-  rememberClipboard,
-  Boolean,
-  requestDelete,
-  focusFirstEntry,
-  contextTarget,
-  menuTargets,
-  canPaste,
-  setMenuTarget,
-  pasteClipboard,
-  dialog,
-  Promise,
-  primaryMounts,
-  mountId,
-  refreshVersions,
-  applyLocalChange,
-  shareTargets,
-  lockPath,
-  setLockPath,
-  setLockPassword,
-  lockBusy,
-  unlockFolder,
-  lockPassword,
-  touchGhost,
-  announcement,
-}: FilesPageViewProps) {
+export function FilesPageView({ controller }: { controller: FilesPageViewProps }) {
+  const {
+    rootRef,
+    prefs,
+    handleRootKeyDown,
+    swallowTapClick,
+    swallowTapClickTimer,
+    onNavigate,
+    path,
+    setSearch,
+    query,
+    searchSummaryId,
+    external,
+    viewMode,
+    setPrefs,
+    sortButtonRef,
+    sortOpen,
+    setSortOpen,
+    columnsButtonRef,
+    columnsOpen,
+    setColumnsOpen,
+    writable,
+    actions,
+    fileInputRef,
+    setDialog,
+    conflictButtonRef,
+    conflictOpen,
+    setConflictOpen,
+    assistantDockOpen,
+    setQuery,
+    searchSummary,
+    crumbDrop,
+    setCrumbDrop,
+    dragOverTarget,
+    dropOnTarget,
+    mountName,
+    pathSegments,
+    readOnly,
+    conflictItems,
+    sortItems,
+    columnItems,
+    status,
+    listing,
+    error,
+    load,
+    entries,
+    emptyStateRef,
+    selected,
+    focusedId,
+    entryIndicators,
+    driveSearch,
+    sortBy,
+    setFocusedId,
+    selectEntry,
+    openEntry,
+    previewEntry,
+    selectAll,
+    clearSelection,
+    handleContextMenu,
+    handleKeyCommand,
+    startDrag,
+    onPointerDownEntry,
+    nextCursor,
+    more,
+    selectedEntries,
+    folderSummary,
+    requestShare,
+    pageContext,
+    writableSelection,
+    rememberClipboard,
+    requestDelete,
+    focusFirstEntry,
+    contextTarget,
+    menuTargets,
+    canPaste,
+    setMenuTarget,
+    pasteClipboard,
+    dialog,
+    primaryMounts,
+    mountId,
+    refreshVersions,
+    applyLocalChange,
+    shareTargets,
+    lockPath,
+    setLockPath,
+    setLockPassword,
+    lockBusy,
+    unlockFolder,
+    lockPassword,
+    touchGhost,
+    announcement,
+  } = controller
   return (<div
       ref={rootRef}
       data-clouddrive-files=""
@@ -265,8 +243,9 @@ export function FilesPageView({
       style={cloudDriveCssVars(prefs) as CSSProperties}
       onKeyDown={handleRootKeyDown}
       onClickCapture={(event) => {
-        if (!swallowTapClick.current) return
-        swallowTapClick.current = false
+        const tap = swallowTapClick.current
+        if (!tap || !isMatchingTapClick(tap, event)) return
+        swallowTapClick.current = null
         if (swallowTapClickTimer.current !== null) {
           window.clearTimeout(swallowTapClickTimer.current)
           swallowTapClickTimer.current = null
@@ -275,7 +254,7 @@ export function FilesPageView({
         event.stopPropagation()
       }}
     >
-      <FilesPageHeader backButtonRef={backButtonRef} toolbarIconClass={toolbarIconClass} onNavigate={onNavigate} path={path} searchInputRef={searchInputRef} search={search} setSearch={setSearch} query={query} searchSummaryId={searchSummaryId} clearSearch={clearSearch} external={external} searchScope={searchScope} setSearchScope={setSearchScope} viewMode={viewMode} setPrefs={setPrefs} sortButtonRef={sortButtonRef} toolbarControlClass={toolbarControlClass} sortOpen={sortOpen} setSortOpen={setSortOpen} columnsButtonRef={columnsButtonRef} columnsOpen={columnsOpen} setColumnsOpen={setColumnsOpen} writable={writable} actions={actions} fileInputRef={fileInputRef} setDialog={setDialog} conflictButtonRef={conflictButtonRef} conflictOpen={conflictOpen} setConflictOpen={setConflictOpen} folderInputRef={folderInputRef} inspectorButtonRef={inspectorButtonRef} prefs={prefs} assistantDockOpen={assistantDockOpen} toggleAssistantDock={toggleAssistantDock} toolbarOverflowRef={toolbarOverflowRef} toolbarOverflowOpen={toolbarOverflowOpen} setToolbarOverflowOpen={setToolbarOverflowOpen} toolbarOverflowItems={toolbarOverflowItems} handleUploadPicked={handleUploadPicked} handleFolderPicked={handleFolderPicked} />
+      <FilesPageHeader controller={controller} />
 
       {query.length > 0 && (
         <div className="cd-search-strip">
@@ -424,7 +403,6 @@ export function FilesPageView({
                   onFocusEntry={setFocusedId}
                   onSelect={selectEntry}
                   onOpen={openEntry}
-                  onPreview={previewEntry}
                   onSelectAll={selectAll}
                   onClearSelection={clearSelection}
                   onContextMenu={handleContextMenu}

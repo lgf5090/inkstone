@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import type { CloudDriveEntry } from '@shared/clouddrive/model'
+import { cloudDriveErrorKey, contentUrlFor } from './api'
 import {
   Activity,
   ArchiveRestore,
@@ -147,7 +148,7 @@ export function ClouddriveApp() {
     } catch (caught) {
       useUi.getState().toast({
         title: t('clouddrive.failed'),
-        description: caught instanceof Error ? caught.message : String(caught),
+        description: t(cloudDriveErrorKey(caught) as MessageKey),
         tone: 'danger',
       })
     } finally {
@@ -247,6 +248,7 @@ export function ClouddriveApp() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-3">
           <IconButton className="md:hidden" label={t('clouddrive.toolbar.menu')} onClick={() => setMobileNav(true)}><PanelLeft size={15} /></IconButton>
+          <IconButton className="max-md:hidden" label={t('clouddrive.toolbar.sidebar_toggle')} active={prefs.sidebarVisible} onClick={() => setPrefs({ sidebarVisible: !prefs.sidebarVisible })}><PanelLeft size={15} /></IconButton>
           <IconButton label={t('clouddrive.toolbar.refresh')} onClick={() => void refreshEverything()}>
             <RefreshCw size={15} className={refreshing ? 'animate-spin' : undefined} />
           </IconButton>
@@ -267,7 +269,7 @@ export function ClouddriveApp() {
                   mountId={address.mountId}
                   mountName={mounts.find((mount) => mount.id === address.mountId)?.name}
                   path={address.path}
-                  readOnly={!activeMount || (activeMount.storageId !== 'primary' && activeMount.readOnly)}
+                  readOnly={!activeMount || activeMount.readOnly}
                   external={!!activeMount && activeMount.storageId !== 'primary'}
                   folderSummary={activeMount?.folderSummary ?? false}
                   onNavigate={(nextPath) => navigate(cloudDrivePath('files', address.mountId, nextPath))}
@@ -353,7 +355,7 @@ export function ClouddriveApp() {
             }}
             policy={previewPolicy}
             file={preview.target ?? {
-              url: `/api/clouddrive/files/${encodeURIComponent(preview.entries[preview.index]!.id)}/content`,
+              url: contentUrlFor(preview.entries[preview.index]!),
               filename: preview.entries[preview.index]!.name,
               mime: preview.entries[preview.index]!.mime,
               size: preview.entries[preview.index]!.size,

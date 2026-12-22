@@ -18,6 +18,7 @@ import {
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
+import { supportsThumbnail } from '../lib/image'
 import { readJson } from '../lib/request'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { assertMetaAccess } from './routes-meta'
@@ -33,7 +34,7 @@ import {
   uniqueName,
   usedPrimaryBytes,
 } from './upload-finalize'
-import { failRemoteTask, probeRemote, runRemoteUploadTask, type RemoteTaskRow } from './remote'
+import { REMOTE_TRANSFER_TIMEOUT_MS, failRemoteTask, probeRemote, runRemoteUploadTask, type RemoteTaskRow } from './remote'
 
 export const clouddriveUploadUrlRoutes = new Hono<AppBindings>()
 
@@ -41,7 +42,7 @@ const JSON_MAX_BYTES = 64 * 1024
 const MAX_URL_LENGTH = 4096
 const MIME_MAX_LENGTH = 255
 /** A task owns its lock while the request that started it is still working. */
-const TASK_LOCK_MS = 120_000
+const TASK_LOCK_MS = REMOTE_TRANSFER_TIMEOUT_MS + 30_000
 /** Bound outbound probe/transfer work per account before any remote request is made. */
 const URL_UPLOAD_RATE_MAX = 5
 const URL_UPLOAD_RATE_WINDOW_MS = 60 * 60 * 1000
@@ -112,7 +113,7 @@ clouddriveUploadUrlRoutes.post('/uploads/url', async (c) => {
   const existing = await findLiveSibling(c.env.DB, userId, mountId, parentId, foldedName(name))
   const mountName = await mountNameFor(c.env.DB, userId, mountId)
   const mime = probe.mime.slice(0, MIME_MAX_LENGTH)
-  const hasThumbnail = Boolean(c.env.IMAGES) && mime.startsWith('image/')
+  const hasThumbnail = Boolean(c.env.IMAGES) && supportsThumbnail(mime)
   if (existing && conflict === 'skip') {
     return c.json({
       skipped: true,

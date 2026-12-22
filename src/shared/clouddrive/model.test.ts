@@ -45,6 +45,19 @@ describe('cloud drive paths', () => {
     const cursor = encodeCloudDriveCursor({ v: 'alpha', id: '01abc' })
     expect(decodeCloudDriveCursor(cursor)).toEqual({ v: 'alpha', id: '01abc' })
   })
+
+  it('round-trips sort values holding Chinese names and emoji', () => {
+    const value = JSON.stringify({ k: 'name', v: '报告 🚀.pdf' })
+    const cursor = encodeCloudDriveCursor({ v: value, id: '01abc' })
+    expect(cursor).toMatch(/^[A-Za-z0-9_-]+$/)
+    expect(decodeCloudDriveCursor(cursor)).toEqual({ v: value, id: '01abc' })
+  })
+
+  it('rejects cursors that are not valid base64url, UTF-8 or JSON', () => {
+    expect(() => decodeCloudDriveCursor('@@@')).toThrow('invalid_cursor')
+    expect(() => decodeCloudDriveCursor(btoa('not json'))).toThrow('invalid_cursor')
+    expect(() => decodeCloudDriveCursor(btoa(JSON.stringify({ v: {}, id: 'x' })))).toThrow('invalid_cursor')
+  })
 })
 
 describe('cloud drive names and categories', () => {

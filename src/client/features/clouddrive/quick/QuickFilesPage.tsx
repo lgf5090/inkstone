@@ -5,7 +5,7 @@ import { formatBytes } from '@shared/byte-format'
 import { t } from '../../../lib/i18n'
 import type { MessageKey } from '@shared/locales/en-US'
 import { Button, Spinner } from '../../../components/primitives'
-import { clouddriveApi, cloudDriveErrorKey } from '../api'
+import { clouddriveApi, cloudDriveErrorKey, contentUrlFor } from '../api'
 import { useCloudDriveStore } from '../store'
 import { useUi } from '../../../store/ui'
 
@@ -73,7 +73,7 @@ export function QuickFilesPage({ mode }: { mode: 'recent' | 'starred' }) {
               <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-primary)]">{file.name}</span>
               <span className="min-w-0 max-w-[240px] truncate text-[length:var(--text-10)] text-[var(--text-tertiary)]">{file.path}</span>
               <span className="shrink-0 text-[length:var(--text-10)] tabular text-[var(--text-tertiary)]">{formatBytes(file.size)}</span>
-              <a className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]" href={clouddriveApi.contentUrl(file.id, true)} aria-label={t('clouddrive.action.download')}><Download size={13} /></a>
+              <a className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]" href={contentUrlFor(file, true)} aria-label={t('clouddrive.action.download')}><Download size={13} /></a>
             </li>
           ))}
         </ul>

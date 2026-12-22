@@ -13,7 +13,8 @@ import { getCookie } from 'hono/cookie'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { contentDisposition } from '../lib/http-range'
-import { entityTagOf, headResponse, planContentResponse } from './content-response'
+import { supportsThumbnail } from '../lib/image'
+import { entityTagOf, headResponse, matchesEntityTag, planContentResponse } from './content-response'
 import { filenameOf, parentPathOf } from '@shared/clouddrive/model'
 import { parseExternalEntryId, externalDirectUrl, externalProxyLocation, readExternal } from './external'
 import { distributedStream, fileParts } from './distributed'
@@ -144,10 +145,16 @@ clouddriveContentRoutes.on(['GET', 'HEAD'], '/files/:id/content', async (c) => {
     }
     const response = await readExternal(c.env, c.env.DB, mount, external.path, c.req.header('range') ?? null, external.ref)
     if (!response) throw ApiError.notFound('File not found')
-    const headers = new Headers(response.headers)
+    const headers = new Headers()
+    for (const name of ['Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges', 'ETag', 'Last-Modified']) {
+      const value = response.headers.get(name)
+      if (value !== null) headers.set(name, value)
+    }
     headers.set('Cache-Control', 'private, no-store')
     const disposition = contentDisposition(headers.get('content-type') ?? 'application/octet-stream', filenameOf(external.path))
     headers.set('Content-Disposition', c.req.query('download') === '1' ? disposition.replace(/^inline/, 'attachment') : disposition)
+    headers.set('X-Content-Type-Options', 'nosniff')
+    headers.set('Content-Security-Policy', "default-src 'none'; sandbox")
     return new Response(c.req.method === 'HEAD' ? null : response.body, { status: response.status, headers })
   }
   const file = await findLiveFile(c, userId, c.req.param('id'))
@@ -213,21 +220,39 @@ clouddriveContentRoutes.get('/files/:id/thumbnail', async (c) => {
   const file = await findLiveFile(c, userId, c.req.param('id'))
   await assertMetaAccess(c, userId, file.mount_id, parentPathOf(file.path))
   if (!file.mime.startsWith('image/')) throw ApiError.badRequest('Only images have thumbnails')
+  // An SVG opened directly is a same-origin document, and the fallback below serves original bytes;
+  // those files keep their file icon instead of ever making a thumbnail request succeed.
+  if (!supportsThumbnail(file.mime)) {
+    throw new ApiError(415, 'invalid_file_type', 'SVG files are shown with an icon instead of a thumbnail')
+  }
   if (file.storage_kind !== 'r2' || !file.storage_key) {
     throw new ApiError(503, 'clouddrive_mount_unavailable', 'This file is not on the primary mount')
   }
   const bucket = await requireBucket(c)
 
+  const version = Number(c.req.query('v'))
+  const versioned = Number.isSafeInteger(version) && (version === file.modified_at || version === file.uploaded_at)
+  const cacheControl = versioned ? THUMBNAIL_CACHE : AUTHENTICATED_CACHE
+  const etag = entityTagOf(file)
+  const ifNoneMatch = c.req.header('if-none-match')
+  if (versioned && ifNoneMatch && matchesEntityTag(ifNoneMatch, etag)) {
+    return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': cacheControl } })
+  }
+
   const fallbackHeaders = (): Headers => new Headers({
     'Content-Type': file.mime,
     'Content-Length': String(file.size),
-    'ETag': entityTagOf(file),
-    'Cache-Control': THUMBNAIL_CACHE,
+    'ETag': etag,
+    'Cache-Control': cacheControl,
     'X-Content-Type-Options': 'nosniff',
+    // `<img>` ignores the disposition, a top-level navigation downloads instead of rendering, and the
+    // sandbox CSP keeps any document that still reaches a tab inert.
+    'Content-Disposition': 'attachment',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
     'X-CloudDrive-Thumbnail': 'fallback',
   })
 
-  if (!c.env.IMAGES || file.mime === 'image/svg+xml') {
+  if (!c.env.IMAGES) {
     const object = await bucket.get(file.storage_key)
     if (!object) throw ApiError.notFound('File data is missing')
     return new Response(object.body, { headers: fallbackHeaders() })
@@ -243,7 +268,8 @@ clouddriveContentRoutes.get('/files/:id/thumbnail', async (c) => {
     const transformed = output.response()
     if (!transformed.ok) throw new Error(`image resizing answered ${transformed.status}`)
     const headers = new Headers(transformed.headers)
-    headers.set('Cache-Control', THUMBNAIL_CACHE)
+    headers.set('Cache-Control', cacheControl)
+    headers.set('ETag', etag)
     headers.set('X-Content-Type-Options', 'nosniff')
     return new Response(transformed.body, { status: transformed.status, headers })
   } catch (error) {

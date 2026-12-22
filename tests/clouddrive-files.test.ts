@@ -174,6 +174,26 @@ describe('clouddrive file API', () => {
     expect(byName.body.files.map((entry) => entry.name)).toEqual(['alpha.txt', 'beta.txt', 'gamma.txt'])
   })
 
+  it('pages Chinese file names without failing to encode the cursor', async () => {
+    const names = ['报告.pdf', '总结.md', '预算 🚀.xlsx']
+    for (const name of names) await insertEntry({ path: `/${name}`, name })
+
+    const first = await call<{ files: CloudDriveEntry[]; cursor: string | null }>(
+      USER, 'GET', '/api/clouddrive/files?sort=name&dir=asc&limit=2',
+    )
+    expect(first.status).toBe(200)
+    expect(first.body.files).toHaveLength(2)
+    expect(first.body.cursor).toBeTruthy()
+
+    const second = await call<{ files: CloudDriveEntry[]; cursor: string | null }>(
+      USER, 'GET', `/api/clouddrive/files?sort=name&dir=asc&limit=2&cursor=${encodeURIComponent(first.body.cursor!)}`,
+    )
+    expect(second.status).toBe(200)
+    const seen = [...first.body.files, ...second.body.files].map((entry) => entry.name).sort()
+    expect(seen).toEqual([...names].sort())
+    expect(second.body.cursor).toBeNull()
+  })
+
   it('counts only visible files when row and metadata hide patterns both apply', async () => {
     const folder = await call<{ entry: CloudDriveEntry }>(USER, 'POST', '/api/clouddrive/folders', {
       parentPath: '/', name: 'Docs',
@@ -513,6 +533,21 @@ describe('clouddrive file API', () => {
     expect(back.body.files.map((entry) => entry.name)).toEqual(['note.txt'])
     const stillGone = await call<{ folders: CloudDriveEntry[] }>(USER, 'GET', '/api/clouddrive/trash')
     expect(stillGone.body.folders).toEqual([])
+  })
+
+  it('refuses to restore a trashed child whose ancestor row is gone', async () => {
+    const folderId = await insertEntry({ path: '/Gone', name: 'Gone', kind: 'folder' })
+    const childId = await insertEntry({ parentId: folderId, path: '/Gone/child.txt', name: 'child.txt' })
+    await db.prepare('UPDATE CloudDrive_files SET deleted_at = ? WHERE id IN (?, ?)').bind(Date.now(), folderId, childId).run()
+    await db.prepare('DELETE FROM CloudDrive_files WHERE id = ?').bind(folderId).run()
+
+    const restored = await call<{ results: { id: string; ok: boolean; error?: string }[] }>(
+      USER, 'POST', '/api/clouddrive/files/restore', { ids: [childId] },
+    )
+    expect(restored.status).toBe(207)
+    expect(restored.body.results[0]).toMatchObject({ id: childId, ok: false, error: 'parent_missing' })
+    const row = await db.prepare('SELECT deleted_at FROM CloudDrive_files WHERE id = ?').bind(childId).first() as { deleted_at: number | null }
+    expect(row.deleted_at).not.toBeNull()
   })
 
   it('restores under a free name when the original path was taken', async () => {

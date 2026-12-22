@@ -8,7 +8,7 @@ import { localeTag, useLocale } from '../../../lib/i18n'
 import { formatBytes } from '../../../lib/time'
 import { cn } from '../../../lib/cn'
 import { useUi } from '../../../store/ui'
-import { clouddriveApi, cloudDriveErrorKey } from '../api'
+import { clouddriveApi, cloudDriveErrorKey, contentUrlFor, thumbnailUrlFor } from '../api'
 import { ct, type CloudDriveMessageKey } from '../media-i18n'
 import { useCloudDriveStore } from '../store'
 import { useTransferStore } from '../transfers/useTransferStore'
@@ -327,7 +327,7 @@ function MediaTile({ entry, selecting, selected, onOpen, onToggle }: {
 }) {
   const [stage, setStage] = useState<'thumbnail' | 'content' | 'failed'>('thumbnail')
   const isVideo = entry.category === 'videos' || entry.mime.startsWith('video/')
-  const src = stage === 'thumbnail' ? clouddriveApi.thumbnailUrl(entry.id, 320) : clouddriveApi.contentUrl(entry.id)
+  const src = stage === 'thumbnail' ? thumbnailUrlFor(entry, 320) : contentUrlFor(entry)
 
   return (
     <li className="min-w-0">

@@ -12,6 +12,7 @@ import { organizerColorOrNull } from '@shared/organizer-colors'
 
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
+import { readBoundedBytes } from '../lib/body-stream'
 import { deleteExternalPath, externalCapacityBytes, externalFolderSize, invalidateExternalListing, listExternal, mkdirExternal, moveExternalPath, parseExternalEntryId, writeExternalFile } from './external'
 import { isValidId, newId } from '../lib/id'
 import { readJson } from '../lib/request'
@@ -118,8 +119,10 @@ cloudDriveFilesRoutes.post('/external/:mountId/upload', async (c) => {
     if (!Number.isSafeInteger(length) || length < 0) throw ApiError.badRequest('Content-Length is not a byte count')
     if (length > EXTERNAL_UPLOAD_MAX_BYTES) throw ApiError.tooLarge('The file is larger than the external upload limit')
   }
-  const bytes = new Uint8Array(await c.req.arrayBuffer())
-  if (bytes.byteLength > EXTERNAL_UPLOAD_MAX_BYTES) throw ApiError.tooLarge('The file is larger than the external upload limit')
+  const bytes = await readBoundedBytes(c.req.raw.body, {
+    maxBytes: EXTERNAL_UPLOAD_MAX_BYTES,
+    tooLarge: () => ApiError.tooLarge('The file is larger than the external upload limit'),
+  })
   const capacity = await externalCapacityBytes(c.env.DB, mount)
   // Adding the mount up folder by folder is a background job's work: in front of every write it costs
   // a hundred driver round trips and times a large store out. What one upload can overshoot is the
@@ -131,9 +134,13 @@ cloudDriveFilesRoutes.post('/external/:mountId/upload', async (c) => {
     })
   }
   const mime = (c.req.header('content-type') ?? 'application/octet-stream').split(';')[0]!.trim().slice(0, 120) || 'application/octet-stream'
-  await writeExternalFile(c.env, c.env.DB, mount, path, bytes, mime)
+  const conflict = parseConflict(c.req.query('conflict')).mode
+  const written = await writeExternalFile(c.env, c.env.DB, mount, path, bytes, mime, conflict)
   invalidateExternalListing(mount.id)
-  return c.json({ ok: true, path, size: bytes.byteLength }, 201)
+  return c.json(
+    { ok: true, path: written.path, skipped: written.skipped, size: written.skipped ? 0 : bytes.byteLength },
+    written.skipped ? 200 : 201,
+  )
 })
 
 cloudDriveFilesRoutes.post('/external/:mountId/folders', async (c) => {
@@ -150,15 +157,16 @@ cloudDriveFilesRoutes.post('/external/:mountId/folders', async (c) => {
 cloudDriveFilesRoutes.post('/external/:mountId/move', async (c) => {
   const userId = userIdOf(c)
   const mount = await writableExternalMount(c, userId, c.req.param('mountId'))
-  const body = await readJson<{ from?: unknown; to?: unknown }>(c, BODY_LIMIT)
+  const body = await readJson<{ from?: unknown; to?: unknown; conflict?: unknown }>(c, BODY_LIMIT)
   const from = parsePath(body.from ?? '', { allowRoot: false })
   const to = parsePath(body.to ?? '', { allowRoot: false })
   if (from === to) throw ApiError.badRequest('The source and destination are the same')
   await assertMetaAccess(c, userId, mount.id, parentPathOf(from))
   await assertMetaAccess(c, userId, mount.id, parentPathOf(to))
-  await moveExternalPath(c.env, c.env.DB, mount, from, to)
+  const conflict = parseConflict(body.conflict).mode
+  const moved = await moveExternalPath(c.env, c.env.DB, mount, from, to, conflict)
   invalidateExternalListing(mount.id)
-  return c.json({ ok: true, from, to })
+  return c.json({ ok: true, from, to: moved.path, path: moved.path, skipped: moved.skipped })
 })
 
 cloudDriveFilesRoutes.delete('/external/:mountId/files', async (c) => {
@@ -610,7 +618,7 @@ cloudDriveFilesRoutes.get('/search', async (c) => {
       q,
       files: await entriesOf(c.env.DB, userId, mount, files),
       cursor: result.cursor,
-      total: result.total === null ? null : Math.max(0, result.total - (result.files.length - files.length)),
+      total: result.total === null || files.length !== result.files.length ? null : result.total,
     })
   }
 
@@ -637,7 +645,7 @@ cloudDriveFilesRoutes.get('/search', async (c) => {
       return entry ? [entry] : []
     }),
     cursor: result.cursor,
-    total: result.total === null ? null : Math.max(0, result.total - hidden),
+    total: result.total === null || hidden > 0 ? null : result.total,
     indexedMountIds: mounts.filter((mount) => mount.storageId === 'primary' && mount.enabled).map((mount) => mount.id),
     skippedMounts: mounts.filter((mount) => mount.storageId !== 'primary' && mount.enabled).map((mount) => mount.name),
   })
@@ -654,6 +662,8 @@ cloudDriveFilesRoutes.post('/files/:id/view', async (c) => {
   const row = await getFileById(c.env.DB, userId, id)
   if (!row || row.kind !== 'file') throw ApiError.notFound('File not found')
   await assertMetaAccess(c, userId, row.mount_id, parentPathOf(row.path))
+  const visible = await filterMetaVisible(c, userId, row.mount_id, [{ name: row.name, path: row.path }])
+  if (visible.length === 0) throw ApiError.notFound('File not found')
   await markViewed(c.env.DB, userId, id, Date.now())
   return c.json({ ok: true })
 })

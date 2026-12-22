@@ -17,7 +17,7 @@ import { Modal } from '../../../components/overlay'
 import { formatBytes } from '../../../lib/time'
 import { localeTag, useLocale } from '../../../lib/i18n'
 import { cn } from '../../../lib/cn'
-import { clouddriveApi } from '../api'
+import { contentUrlFor } from '../api'
 import { useSession } from '../../../store/session'
 import { mediaProgressSaveInterval, readMediaProgress, saveMediaProgress } from './media-progress'
 import { ct, type CloudDriveMessageKey } from '../media-i18n'
@@ -87,8 +87,8 @@ export function MediaViewer({ open, entries, index, onIndexChange, onClose, onDo
   const isHeic = /^image\/(heic|heif)$/i.test(entry.mime)
   const isVideo = entry.category === 'videos' || entry.mime.startsWith('video/')
   const isAudio = entry.category === 'audios' || entry.mime.startsWith('audio/')
-  const contentUrl = clouddriveApi.contentUrl(entry.id)
-  const downloadUrl = clouddriveApi.contentUrl(entry.id, true)
+  const contentUrl = contentUrlFor(entry)
+  const downloadUrl = contentUrlFor(entry, true)
   const kindLabel = ct(`clouddrive.kind.${entry.category}` as CloudDriveMessageKey)
   const counter = ct('clouddrive.viewer.counter', { index: index + 1, count: entries.length })
 

@@ -125,7 +125,7 @@ describe('clouddrive URL upload', () => {
     expect(task.status).toBe('completed')
     expect(JSON.parse(task.progress)).toMatchObject({ done: 1, bytes: 11 })
     expect(task.error).toBeNull()
-    expect(h.sqlite.prepare('SELECT id FROM CloudDrive_upload_sessions WHERE user_id = ?').get(USER_A)).toBeUndefined()
+    expect(h.sqlite.prepare('SELECT status FROM CloudDrive_upload_sessions WHERE user_id = ?').get(USER_A)).toEqual({ status: 'completed' })
   })
 
   it('downloads a file larger than the direct ceiling in ranged parts', async () => {

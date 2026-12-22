@@ -37,6 +37,7 @@ function item(id: string, status: TransferItem['status'], name: string): Transfe
 beforeEach(() => {
   localStorage.clear()
   useTransferStore.setState({ items: [] })
+  vi.spyOn(useCloudDriveStore.getState(), 'refresh').mockResolvedValue()
 })
 
 afterEach(() => {
@@ -67,6 +68,7 @@ describe('CloudDrive upload scheduling', () => {
     expect(session).not.toHaveBeenCalled()
     expect(complete).not.toHaveBeenCalled()
     expect(abort).not.toHaveBeenCalled()
+    expect(useCloudDriveStore.getState().refresh).toHaveBeenCalledOnce()
   })
 
   it.each([

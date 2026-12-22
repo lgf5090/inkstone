@@ -186,6 +186,22 @@ export interface RestoreResult {
   error?: string
 }
 
+async function hasMissingAncestor(
+  db: D1Database,
+  userId: string,
+  mountId: string,
+  row: CloudDriveFileRow,
+): Promise<boolean> {
+  let parentId = row.parent_id
+  for (let depth = 0; parentId; depth++) {
+    if (depth > CLOUDDRIVE_LIMITS.depthMax) return true
+    const parent = await getRowById(db, userId, mountId, parentId)
+    if (!parent) return true
+    parentId = parent.parent_id
+  }
+  return false
+}
+
 /** Restore each row after its trashed ancestors, renaming on a path conflict. */
 export async function restoreEntries(
   db: D1Database,
@@ -199,6 +215,10 @@ export async function restoreEntries(
     const row = await getRowById(db, userId, mountId, id)
     if (!row || row.deleted_at === null) {
       results.push({ id, ok: false, error: 'not_found' })
+      continue
+    }
+    if (await hasMissingAncestor(db, userId, mountId, row)) {
+      results.push({ id, ok: false, error: 'parent_missing' })
       continue
     }
     const chain: string[] = []

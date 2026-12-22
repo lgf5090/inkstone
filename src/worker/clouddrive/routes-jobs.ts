@@ -38,7 +38,7 @@ const MAX_INTERVAL_SEC = 365 * 86_400
 const RUN_PAGE_LIMIT = 50
 const MAX_RUN_PAGE_LIMIT = 100
 const MAX_CONFIG_BYTES = 4096
-const PURGE_BATCH = 5000
+const PURGE_BATCH = 200
 const SHARE_VISIT_RETENTION_MS = 90 * 86_400_000
 
 interface JobRow {
@@ -479,6 +479,9 @@ async function cleanupUploadSessions(env: Env, userId: string, now: number): Pro
   for (let offset = 0; offset < statements.length; offset += 90) {
     await env.DB.batch(statements.slice(offset, offset + 90))
   }
+  await env.DB.prepare(
+    `DELETE FROM CloudDrive_upload_sessions WHERE user_id = ? AND status = 'completed' AND expires_at <= ?`,
+  ).bind(userId, now).run()
   return { sessions: sessions.length }
 }
 

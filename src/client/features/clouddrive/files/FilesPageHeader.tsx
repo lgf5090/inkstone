@@ -1,5 +1,5 @@
 
-import { type ChangeEvent } from 'react'
+import { useState, type ChangeEvent } from 'react'
 import { ArrowLeft, ArrowUpDown, Columns3, Database, FolderPlus, FolderSearch, FolderUp, FilePlus, GalleryHorizontal, Globe, LayoutGrid, Link2, List, MoreHorizontal, PanelRight, Replace, Search, Sparkles, Upload, X } from 'lucide-react'
 import { parentPathOf } from '@shared/clouddrive/model'
 import { t } from '../../../lib/i18n'
@@ -55,53 +55,56 @@ export interface FilesPageHeaderProps {
   handleFolderPicked: (event: ChangeEvent<HTMLInputElement>) => Promise<void>;
 }
 
-export function FilesPageHeader({
-  backButtonRef,
-  toolbarIconClass,
-  onNavigate,
-  path,
-  searchInputRef,
-  search,
-  setSearch,
-  query,
-  searchSummaryId,
-  clearSearch,
-  external,
-  searchScope,
-  setSearchScope,
-  viewMode,
-  setPrefs,
-  sortButtonRef,
-  toolbarControlClass,
-  sortOpen,
-  setSortOpen,
-  columnsButtonRef,
-  columnsOpen,
-  setColumnsOpen,
-  writable,
-  actions,
-  fileInputRef,
-  setDialog,
-  conflictButtonRef,
-  conflictOpen,
-  setConflictOpen,
-  folderInputRef,
-  inspectorButtonRef,
-  prefs,
-  assistantDockOpen,
-  toggleAssistantDock,
-  toolbarOverflowRef,
-  toolbarOverflowOpen,
-  setToolbarOverflowOpen,
-  toolbarOverflowItems,
-  handleUploadPicked,
-  handleFolderPicked,
-}: FilesPageHeaderProps) {
+export function FilesPageHeader({ controller }: { controller: FilesPageHeaderProps }) {
+  const {
+    backButtonRef,
+    toolbarIconClass,
+    onNavigate,
+    path,
+    searchInputRef,
+    search,
+    setSearch,
+    query,
+    searchSummaryId,
+    clearSearch,
+    external,
+    searchScope,
+    setSearchScope,
+    viewMode,
+    setPrefs,
+    sortButtonRef,
+    toolbarControlClass,
+    sortOpen,
+    setSortOpen,
+    columnsButtonRef,
+    columnsOpen,
+    setColumnsOpen,
+    writable,
+    actions,
+    fileInputRef,
+    setDialog,
+    conflictButtonRef,
+    conflictOpen,
+    setConflictOpen,
+    folderInputRef,
+    inspectorButtonRef,
+    prefs,
+    assistantDockOpen,
+    toggleAssistantDock,
+    toolbarOverflowRef,
+    toolbarOverflowOpen,
+    setToolbarOverflowOpen,
+    toolbarOverflowItems,
+    handleUploadPicked,
+    handleFolderPicked,
+  } = controller
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
+  const searchExpanded = mobileSearchOpen || query.length > 0
   return (<header className="flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-[var(--border-subtle)] px-2 py-1.5">
         <div
           role="group"
           aria-label={t('clouddrive.toolbar.group_navigation')}
-          className="flex min-w-[200px] flex-1 items-center gap-1.5 sm:max-w-[440px]"
+          className="flex min-w-0 flex-1 items-center gap-1.5 sm:max-w-[440px]"
         >
           <IconButton
             ref={backButtonRef}
@@ -112,7 +115,7 @@ export function FilesPageHeader({
           >
             <ArrowLeft size={15} />
           </IconButton>
-          <div className="min-w-0 flex-1">
+          <div className={`min-w-0 flex-1 ${searchExpanded ? 'block' : 'hidden md:block'}`}>
             <Input
               ref={searchInputRef}
               type="search"
@@ -145,6 +148,30 @@ export function FilesPageHeader({
               ]}
               onChange={(scope) => setSearchScope(scope)}
             />
+          )}
+          {!searchExpanded && (
+            <IconButton
+              label={t('clouddrive.toolbar.search')}
+              className={`${toolbarIconClass} ml-auto md:hidden`}
+              onClick={() => {
+                setMobileSearchOpen(true)
+                window.requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }))
+              }}
+            >
+              <Search size={15} />
+            </IconButton>
+          )}
+          {searchExpanded && (
+            <IconButton
+              label={t('clouddrive.search.clear')}
+              className={`${toolbarIconClass} md:hidden`}
+              onClick={() => {
+                setMobileSearchOpen(false)
+                if (query.length === 0) setSearch('')
+              }}
+            >
+              <X size={15} />
+            </IconButton>
           )}
         </div>
         <div

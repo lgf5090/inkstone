@@ -8,7 +8,7 @@ import type { MessageKey } from '@shared/locales/en-US'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { MenuSubmenuList, type MenuItem } from '../../../components/overlay'
-import { clouddriveApi, cloudDriveErrorKey } from '../api'
+import { clouddriveApi, cloudDriveErrorKey, contentUrlFor } from '../api'
 import { useCloudDriveStore } from '../store'
 import { createFolderTree, planFolderUpload } from '../transfers/folder-upload'
 import { type ContextMenuTarget } from './ContextMenu'
@@ -21,8 +21,8 @@ import type { FileClipboard } from './types'
 import './files.css'
 import { DRAG_LABEL_MAX, DRAG_MIME } from './files-page-support'
 import { handleInspectorShortcut, runFileEntryKeyCommand } from './files-page-keyboard'
-import type { DialogState, FilesPageProps, ViewMode } from './files-page-support'
-import { FilesPageView } from './FilesPageView'
+import type { DialogState, FilesPageProps, SwallowedTapClick, ViewMode } from './files-page-support'
+import { FilesPageView, type FilesPageViewProps } from './FilesPageView'
 export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMount, readOnly = false, external = false, folderSummary = false, onPreview }: FilesPageProps) {
   const prefs = useCloudDriveStore((state) => state.prefs)
   const setPrefs = useCloudDriveStore((state) => state.setPrefs)
@@ -60,6 +60,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
   const viewMode: ViewMode = prefs.viewMode === 'column' ? 'icon' : prefs.viewMode
   useEffect(() => () => {
     if (swallowTapClickTimer.current !== null) window.clearTimeout(swallowTapClickTimer.current)
+    swallowTapClick.current = null
   }, [])
   useEffect(() => {
     setMenuTarget(null)
@@ -242,8 +243,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
       : entry.name
     return count > 1 ? `${name} +${count - 1}` : name
   }, [])
-  /** The browser still delivers a click after a handled tap; that click would select instead of open. */
-  const swallowTapClick = useRef(false)
+  const swallowTapClick = useRef<SwallowedTapClick | null>(null)
   const swallowTapClickTimer = useRef<number | null>(null)
 
   const { ghost: touchGhost, onPointerDownEntry } = useTouchDrag({
@@ -251,13 +251,18 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
     payloadFor,
     accepts,
     onDrop: completeMove,
-    onTap: (entry) => {
+    onTap: (entry, pointer) => {
       // Establish the row as the preview's return caret before the overlay takes focus. The one-shot
       // capture below then discards only the browser's matching synthetic click, not a later real tap.
-      swallowTapClick.current = true
+      swallowTapClick.current = {
+        timeStamp: pointer.timeStamp,
+        clientX: pointer.clientX,
+        clientY: pointer.clientY,
+        target: pointer.target,
+      }
       if (swallowTapClickTimer.current !== null) window.clearTimeout(swallowTapClickTimer.current)
       swallowTapClickTimer.current = window.setTimeout(() => {
-        swallowTapClick.current = false
+        swallowTapClick.current = null
         swallowTapClickTimer.current = null
       }, 600)
       setFocusedId(entry.id)
@@ -286,7 +291,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
       onPreview(entry, { entries: siblings, index: index >= 0 ? index : 0 })
       return
     }
-    window.open(clouddriveApi.contentUrl(entry.id), '_blank', 'noopener,noreferrer')
+    window.open(contentUrlFor(entry), '_blank', 'noopener,noreferrer')
   }, [actions, entries, navigateEntry, onPreview])
 
   const openEntry = useCallback((entry: CloudDriveEntry) => {
@@ -386,7 +391,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
     const resolved = await createFolderTree(clouddriveApi, mountId, path, plan, (directory, error) => {
       useUi.getState().toast({
         title: t('clouddrive.transfers.folder_failed', { value0: directory }),
-        description: error instanceof Error ? error.message : String(error),
+        description: t(cloudDriveErrorKey(error) as MessageKey),
         tone: 'danger',
       })
     })
@@ -501,5 +506,113 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
     ? t('clouddrive.selection.count', { count: selected.size })
     : t('clouddrive.selection.none')}`
 
-  return <FilesPageView rootRef={rootRef} prefs={prefs} handleRootKeyDown={handleRootKeyDown} swallowTapClick={swallowTapClick} swallowTapClickTimer={swallowTapClickTimer} backButtonRef={backButtonRef} toolbarIconClass={toolbarIconClass} onNavigate={onNavigate} path={path} searchInputRef={searchInputRef} search={search} setSearch={setSearch} query={query} searchSummaryId={searchSummaryId} clearSearch={clearSearch} external={external} searchScope={searchScope} setSearchScope={setSearchScope} viewMode={viewMode} setPrefs={setPrefs} sortButtonRef={sortButtonRef} toolbarControlClass={toolbarControlClass} sortOpen={sortOpen} setSortOpen={setSortOpen} columnsButtonRef={columnsButtonRef} columnsOpen={columnsOpen} setColumnsOpen={setColumnsOpen} writable={writable} actions={actions} fileInputRef={fileInputRef} setDialog={setDialog} conflictButtonRef={conflictButtonRef} conflictOpen={conflictOpen} setConflictOpen={setConflictOpen} folderInputRef={folderInputRef} inspectorButtonRef={inspectorButtonRef} assistantDockOpen={assistantDockOpen} toggleAssistantDock={toggleAssistantDock} toolbarOverflowRef={toolbarOverflowRef} toolbarOverflowOpen={toolbarOverflowOpen} setToolbarOverflowOpen={setToolbarOverflowOpen} toolbarOverflowItems={toolbarOverflowItems} handleUploadPicked={handleUploadPicked} handleFolderPicked={handleFolderPicked} setQuery={setQuery} searchSummary={searchSummary} crumbDrop={crumbDrop} setCrumbDrop={setCrumbDrop} dragOverTarget={dragOverTarget} dropOnTarget={dropOnTarget} mountName={mountName} pathSegments={pathSegments} readOnly={readOnly} conflictItems={conflictItems} sortItems={sortItems} columnItems={columnItems} status={status} Array={Array} listing={listing} error={error} load={load} entries={entries} emptyStateRef={emptyStateRef} selected={selected} focusedId={focusedId} entryIndicators={entryIndicators} driveSearch={driveSearch} sortBy={sortBy} setFocusedId={setFocusedId} selectEntry={selectEntry} openEntry={openEntry} previewEntry={previewEntry} selectAll={selectAll} clearSelection={clearSelection} handleContextMenu={handleContextMenu} handleKeyCommand={handleKeyCommand} startDrag={startDrag} onPointerDownEntry={onPointerDownEntry} nextCursor={nextCursor} more={more} selectedEntries={selectedEntries} folderSummary={folderSummary} requestShare={requestShare} pageContext={pageContext} writableSelection={writableSelection} rememberClipboard={rememberClipboard} Boolean={Boolean} requestDelete={requestDelete} focusFirstEntry={focusFirstEntry} contextTarget={contextTarget} menuTargets={menuTargets} canPaste={canPaste} setMenuTarget={setMenuTarget} pasteClipboard={pasteClipboard} dialog={dialog} Promise={Promise} primaryMounts={primaryMounts} mountId={mountId} refreshVersions={refreshVersions} applyLocalChange={applyLocalChange} shareTargets={shareTargets} lockPath={lockPath} setLockPath={setLockPath} setLockPassword={setLockPassword} lockBusy={lockBusy} unlockFolder={unlockFolder} lockPassword={lockPassword} touchGhost={touchGhost} announcement={announcement} />;
+  const controller: FilesPageViewProps = {
+    rootRef: rootRef,
+    prefs: prefs,
+    handleRootKeyDown: handleRootKeyDown,
+    swallowTapClick: swallowTapClick,
+    swallowTapClickTimer: swallowTapClickTimer,
+    backButtonRef: backButtonRef,
+    toolbarIconClass: toolbarIconClass,
+    onNavigate: onNavigate,
+    path: path,
+    searchInputRef: searchInputRef,
+    search: search,
+    setSearch: setSearch,
+    query: query,
+    searchSummaryId: searchSummaryId,
+    clearSearch: clearSearch,
+    external: external,
+    searchScope: searchScope,
+    setSearchScope: setSearchScope,
+    viewMode: viewMode,
+    setPrefs: setPrefs,
+    sortButtonRef: sortButtonRef,
+    toolbarControlClass: toolbarControlClass,
+    sortOpen: sortOpen,
+    setSortOpen: setSortOpen,
+    columnsButtonRef: columnsButtonRef,
+    columnsOpen: columnsOpen,
+    setColumnsOpen: setColumnsOpen,
+    writable: writable,
+    actions: actions,
+    fileInputRef: fileInputRef,
+    setDialog: setDialog,
+    conflictButtonRef: conflictButtonRef,
+    conflictOpen: conflictOpen,
+    setConflictOpen: setConflictOpen,
+    folderInputRef: folderInputRef,
+    inspectorButtonRef: inspectorButtonRef,
+    assistantDockOpen: assistantDockOpen,
+    toggleAssistantDock: toggleAssistantDock,
+    toolbarOverflowRef: toolbarOverflowRef,
+    toolbarOverflowOpen: toolbarOverflowOpen,
+    setToolbarOverflowOpen: setToolbarOverflowOpen,
+    toolbarOverflowItems: toolbarOverflowItems,
+    handleUploadPicked: handleUploadPicked,
+    handleFolderPicked: handleFolderPicked,
+    setQuery: setQuery,
+    searchSummary: searchSummary,
+    crumbDrop: crumbDrop,
+    setCrumbDrop: setCrumbDrop,
+    dragOverTarget: dragOverTarget,
+    dropOnTarget: dropOnTarget,
+    mountName: mountName,
+    pathSegments: pathSegments,
+    readOnly: readOnly,
+    conflictItems: conflictItems,
+    sortItems: sortItems,
+    columnItems: columnItems,
+    status: status,
+    listing: listing,
+    error: error,
+    load: load,
+    entries: entries,
+    emptyStateRef: emptyStateRef,
+    selected: selected,
+    focusedId: focusedId,
+    entryIndicators: entryIndicators,
+    driveSearch: driveSearch,
+    sortBy: sortBy,
+    setFocusedId: setFocusedId,
+    selectEntry: selectEntry,
+    openEntry: openEntry,
+    previewEntry: previewEntry,
+    selectAll: selectAll,
+    clearSelection: clearSelection,
+    handleContextMenu: handleContextMenu,
+    handleKeyCommand: handleKeyCommand,
+    startDrag: startDrag,
+    onPointerDownEntry: onPointerDownEntry,
+    nextCursor: nextCursor,
+    more: more,
+    selectedEntries: selectedEntries,
+    folderSummary: folderSummary,
+    requestShare: requestShare,
+    pageContext: pageContext,
+    writableSelection: writableSelection,
+    rememberClipboard: rememberClipboard,
+    requestDelete: requestDelete,
+    focusFirstEntry: focusFirstEntry,
+    contextTarget: contextTarget,
+    menuTargets: menuTargets,
+    canPaste: canPaste,
+    setMenuTarget: setMenuTarget,
+    pasteClipboard: pasteClipboard,
+    dialog: dialog,
+    primaryMounts: primaryMounts,
+    mountId: mountId,
+    refreshVersions: refreshVersions,
+    applyLocalChange: applyLocalChange,
+    shareTargets: shareTargets,
+    lockPath: lockPath,
+    setLockPath: setLockPath,
+    setLockPassword: setLockPassword,
+    lockBusy: lockBusy,
+    unlockFolder: unlockFolder,
+    lockPassword: lockPassword,
+    touchGhost: touchGhost,
+    announcement: announcement,
+  }
+  return <FilesPageView controller={controller} />
 }

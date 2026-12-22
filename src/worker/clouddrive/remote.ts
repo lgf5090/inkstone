@@ -28,7 +28,7 @@ export const REMOTE_PROBE_TIMEOUT_MS = 10_000
 /** One task invocation may stream for this long; the six-second soft budget still hands parts off. */
 export const REMOTE_TRANSFER_TIMEOUT_MS = 120_000
 const TIME_BUDGET_MS = 6_000
-const LOCK_MS = 90_000
+const LOCK_MS = REMOTE_TRANSFER_TIMEOUT_MS + 30_000
 const USER_AGENT = 'inkstone-clouddrive'
 const MIME_MAX_LENGTH = 255
 
@@ -369,9 +369,14 @@ export async function runRemoteUploadTask(env: Env, task: RemoteTaskRow, now = D
   })
 
   if (payload.mode === 'direct') {
+    if (await taskStatus(env.DB, task.user_id, task.id) === 'cancelled') {
+      await abandonSession(env, task, session, 'aborted')
+      return 'cancelled'
+    }
     const { stream, completed } = await fetchWhole(payload.url, payload.size, deadline)
-    const status = await taskStatus(env.DB, task.user_id, task.id)
-    if (status === 'cancelled') {
+    if (await taskStatus(env.DB, task.user_id, task.id) === 'cancelled') {
+      await stream.cancel().catch(() => undefined)
+      await completed.catch(() => undefined)
       await abandonSession(env, task, session, 'aborted')
       return 'cancelled'
     }
@@ -413,6 +418,12 @@ export async function runRemoteUploadTask(env: Env, task: RemoteTaskRow, now = D
     const end = Math.min(start + session.part_size - 1, session.size - 1)
     const expected = end - start + 1
     const { stream, completed } = await fetchRange(payload.url, start, end, expected, deadline)
+    if (await taskStatus(env.DB, task.user_id, task.id) === 'cancelled') {
+      await stream.cancel().catch(() => undefined)
+      await completed.catch(() => undefined)
+      await abandonSession(env, task, session, 'aborted')
+      return 'cancelled'
+    }
     const [part] = await Promise.all([
       multipart.uploadPart(partNumber, stream),
       completed,
@@ -447,10 +458,13 @@ async function failRemoteTask(env: Env, task: RemoteTaskRow, error: unknown): Pr
   const message = error instanceof Error ? error.message.slice(0, 500) : 'The remote upload failed'
   if (session && session.status === 'active') {
     await discardSessionObjects(env, session)
-    await env.DB.prepare(
-      `UPDATE CloudDrive_upload_sessions SET status = 'failed', updated_at = ?
-        WHERE user_id = ? AND id = ? AND status = 'active'`,
-    ).bind(Date.now(), task.user_id, session.id).run()
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM CloudDrive_upload_parts WHERE session_id = ?1').bind(session.id),
+      env.DB.prepare(
+        `UPDATE CloudDrive_upload_sessions SET status = 'failed', updated_at = ?
+          WHERE user_id = ? AND id = ? AND status = 'active'`,
+      ).bind(Date.now(), task.user_id, session.id),
+    ])
   }
   await writeTask(env.DB, task, 'failed', { done: 0, total: session?.total_parts ?? 0 }, message, null)
 }

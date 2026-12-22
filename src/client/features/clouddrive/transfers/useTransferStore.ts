@@ -468,6 +468,12 @@ async function runTransfer(id: string): Promise<void> {
       ? await runUpload(item, controller.signal)
       : await runDownload(item, controller.signal)
     patchItem(id, { status: 'success', transferred, finishedAt: Date.now() })
+    if (item.kind === 'upload') {
+      useCloudDriveStore.getState().bumpRefresh()
+      void useCloudDriveStore.getState().refresh().catch((error: unknown) => {
+        console.warn('[inkstone] CloudDrive refresh after upload completion failed', error)
+      })
+    }
   } catch (error) {
     if (controller.signal.aborted || isAbort(error)) {
       patchItem(id, { status: 'cancelled', finishedAt: Date.now() })

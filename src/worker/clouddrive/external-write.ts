@@ -10,7 +10,11 @@ import { listExternal } from './external-listing'
 import { encodeKey } from './external-encoding'
 import { putS3Key } from './external-s3'
 import { configOf, credentialsOf, joinPath, storageFor } from './external-config'
-import { discard, driverMountContext } from './external-support'
+import { discard, driverMountContext, externalAwsFetch, externalFetch } from './external-support'
+import { webdavHeaders, webdavUrl, webdavWriteRequest } from './external-webdav'
+import { resolveExternalWritePath } from './external-paths'
+export { resolveExternalWritePath } from './external-paths'
+export { webdavBase, webdavHeaders, webdavUrl, webdavWriteRequest } from './external-webdav'
 import type { StorageRow } from './external-support'
 export async function s3ObjectRequest(
   env: Env,
@@ -52,7 +56,7 @@ export async function writeExternalObject(
   contentType: string,
 ): Promise<string | null> {
   const { aws, url } = await s3ObjectRequest(env, db, mount, key)
-  const response = await aws.fetch(url, {
+  const response = await externalAwsFetch(aws, url, {
     method: 'PUT',
     headers: { 'Content-Type': contentType },
     body: bytes.slice().buffer,
@@ -69,11 +73,12 @@ export async function readExternalObject(
   mount: CloudDriveMountInfo,
   key: string,
   range: string | null,
+  signal?: AbortSignal,
 ): Promise<Response | null> {
   const { aws, url } = await s3ObjectRequest(env, db, mount, key)
   const headers: Record<string, string> = {}
   if (range) headers.Range = range
-  const response = await aws.fetch(url, { method: 'GET', headers, redirect: 'manual' })
+  const response = await externalAwsFetch(aws, url, { method: 'GET', headers, redirect: 'manual', signal })
   if (response.status === 404) { await discard(response); return null }
   if (!response.ok && response.status !== 206) {
     await discard(response)
@@ -89,7 +94,7 @@ export async function deleteExternalObject(
   key: string,
 ): Promise<void> {
   const { aws, url } = await s3ObjectRequest(env, db, mount, key)
-  const response = await aws.fetch(url, { method: 'DELETE', redirect: 'manual' })
+  const response = await externalAwsFetch(aws, url, { method: 'DELETE', redirect: 'manual' })
   await discard(response)
   if (!response.ok && response.status !== 404) {
     throw new ApiError(502, 'clouddrive_mount_unavailable', `S3 part delete failed (${response.status})`)

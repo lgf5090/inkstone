@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import type { CloudDriveEntry } from '@shared/clouddrive/model'
 import { formatBytes } from '@shared/byte-format'
 import { t } from '../../../lib/i18n'
-import { clouddriveApi, type CloudDriveAclGrant, type CloudDriveAclRole } from '../api'
+import { clouddriveApi, thumbnailUrlFor, type CloudDriveAclGrant, type CloudDriveAclRole } from '../api'
 import { Button, IconButton, Spinner } from '../../../components/primitives'
 import { DatePicker } from '../../../components/date-picker'
 import { Input, Select, Textarea } from '../../../components/form'
@@ -400,7 +400,7 @@ export function Inspector({
           <div className="flex flex-col gap-3">
             <div className="flex min-w-0 items-center gap-3">
               {single.kind === 'file' && single.hasThumbnail
-                ? <img src={clouddriveApi.thumbnailUrl(single.id, 320)} alt={single.name} className="size-12 shrink-0 rounded-[var(--r-sm)] object-cover" />
+                ? <img src={thumbnailUrlFor(single, 320)} alt={single.name} className="size-12 shrink-0 rounded-[var(--r-sm)] object-cover" />
                 : <FileIcon entry={single} size={40} />}
               <div className="min-w-0">
                 <p className="break-words text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{single.name}</p>

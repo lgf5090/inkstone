@@ -1,6 +1,6 @@
 import { useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { CloudDriveEntry } from '@shared/clouddrive/model'
-import { clouddriveApi } from '../api'
+import { thumbnailUrlFor } from '../api'
 import { FileIcon } from './FileIcon'
 import { EntryBadges } from './EntryBadges'
 import { selectModeFor, type FileViewProps } from './types'
@@ -62,7 +62,7 @@ export function FileGallery({
           onFocus={() => onFocusEntry(active.id)}
         >
           {canShowThumbnail(active)
-            ? <img className="cd-gallery-image" src={clouddriveApi.thumbnailUrl(active.id, 1280)} alt={active.name} />
+            ? <img className="cd-gallery-image" src={thumbnailUrlFor(active, 1280)} alt={active.name} />
             : <FileIcon entry={active} size={96} />}
           <span className="max-w-full truncate text-[length:var(--text-13)] text-[var(--text-primary)]">{active.name}</span>
           {showBadges && <EntryBadges entry={active} indicators={indicators} className="cd-gallery-badges" />}
@@ -110,7 +110,7 @@ export function FileGallery({
                 onFocus={() => onFocusEntry(entry.id)}
               >
                 {canShowThumbnail(entry)
-                  ? <img src={clouddriveApi.thumbnailUrl(entry.id, 160)} alt="" loading="lazy" />
+                  ? <img src={thumbnailUrlFor(entry, 160)} alt="" loading="lazy" />
                   : <FileIcon entry={entry} size={24} />}
                 <span className="w-full truncate text-[length:var(--text-10)] text-[var(--text-tertiary)]">{entry.name}</span>
               </button>

@@ -164,3 +164,11 @@ export function safeAttachmentMime(bytes: Uint8Array, reportedMime: string): str
 export function isInlineSafe(mime: string): boolean {
   return mime.startsWith('image/') && mime !== 'image/svg+xml'
 }
+
+/**
+ * Formats an image resize can thumbnail without handing back the original document. SVG is excluded:
+ * an SVG opened directly is a same-origin document, so those files keep their file icon instead.
+ */
+export function supportsThumbnail(mime: string): boolean {
+  return isInlineSafe(mime.toLowerCase())
+}

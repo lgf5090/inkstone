@@ -4,7 +4,7 @@ import { ApiError } from '../lib/errors'
 import { encryptCloudDriveCredentials } from '../lib/crypto'
 import { encodeKey } from './external-encoding'
 import { configOf, credentialsOf, joinPath, stringValue } from './external-config'
-import { discard } from './external-support'
+import { discard, externalFetch } from './external-support'
 import type { DriverEntry, StorageRow } from './external-support'
 export function requireConfig(config: Record<string, unknown>, key: string, label: string): string {
   const value = stringValue(config[key])
@@ -37,7 +37,7 @@ export async function listGithub(env: Env, storage: StorageRow, path: string): P
   const branch = stringValue(config.branch)
   const relative = joinPath(stringValue(config.rootPath), path)
   const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents${relative ? `/${encodeKey(relative)}` : ''}${branch ? `?ref=${encodeURIComponent(branch)}` : ''}`
-  const response = await fetch(url, { headers: githubHeaders(stringValue(credentials.token)), redirect: 'follow' })
+  const response = await externalFetch(url, { headers: githubHeaders(stringValue(credentials.token)), redirect: 'follow' })
   if (response.status === 404) { await discard(response); return [] }
   if (!response.ok) {
     await discard(response)
@@ -70,7 +70,7 @@ export async function readGithub(env: Env, storage: StorageRow, path: string, ra
   const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodeKey(relative)}${branch ? `?ref=${encodeURIComponent(branch)}` : ''}`
   const headers: Record<string, string> = { ...githubHeaders(stringValue(credentials.token)), Accept: 'application/vnd.github.raw' }
   if (range) headers.Range = range
-  const response = await fetch(url, { headers, redirect: 'follow' })
+  const response = await externalFetch(url, { headers, redirect: 'follow' })
   if (response.status === 404) { await discard(response); return null }
   if (!response.ok) {
     await discard(response)
@@ -99,7 +99,7 @@ export async function listHuggingFace(env: Env, storage: StorageRow, path: strin
   const url = `https://huggingface.co/api/${kind}/${repo}/tree/${encodeURIComponent(revision)}${relative ? `/${encodeKey(relative)}` : ''}`
   const headers: Record<string, string> = {}
   if (stringValue(credentials.token)) headers.Authorization = `Bearer ${stringValue(credentials.token)}`
-  const response = await fetch(url, { headers })
+  const response = await externalFetch(url, { headers })
   if (response.status === 404) { await discard(response); return [] }
   if (!response.ok) {
     await discard(response)
@@ -135,7 +135,7 @@ export async function readHuggingFace(env: Env, storage: StorageRow, path: strin
   const headers: Record<string, string> = {}
   if (stringValue(credentials.token)) headers.Authorization = `Bearer ${stringValue(credentials.token)}`
   if (range) headers.Range = range
-  const response = await fetch(url, { headers, redirect: 'follow' })
+  const response = await externalFetch(url, { headers, redirect: 'follow' })
   if (response.status === 404) { await discard(response); return null }
   if (!response.ok && response.status !== 206) {
     await discard(response)
@@ -156,7 +156,7 @@ export async function listDiscord(env: Env, storage: StorageRow): Promise<Driver
   const channelId = discordCredential(config, credentials, 'channelId')
   if (!/^\d{5,32}$/.test(channelId)) throw new ApiError(502, 'clouddrive_mount_unavailable', 'The Discord channel id is invalid')
   const token = requireConfig(credentials, 'botToken', 'Discord bot token')
-  const response = await fetch(`${DISCORD_API}/channels/${channelId}/messages?limit=100`, {
+  const response = await externalFetch(`${DISCORD_API}/channels/${channelId}/messages?limit=100`, {
     headers: { Authorization: `Bot ${token}`, 'User-Agent': 'inkstone-clouddrive' },
   })
   if (!response.ok) {
@@ -199,7 +199,7 @@ export interface DiscordAttachment {
 export async function discordAttachments(env: Env, storage: StorageRow, channelId: string, messageId: string): Promise<DiscordAttachment[]> {
   const credentials = await credentialsOf(env, storage)
   const token = requireConfig(credentials, 'botToken', 'Discord bot token')
-  const response = await fetch(`${DISCORD_API}/channels/${channelId}/messages/${messageId}`, {
+  const response = await externalFetch(`${DISCORD_API}/channels/${channelId}/messages/${messageId}`, {
     headers: { Authorization: `Bot ${token}`, 'User-Agent': 'inkstone-clouddrive' },
   })
   if (!response.ok) {
@@ -229,7 +229,7 @@ export async function readDiscord(env: Env, storage: StorageRow, path: string, r
     const credentials = await credentialsOf(env, storage)
     channelId = discordCredential(config, credentials, 'channelId')
     const token = requireConfig(credentials, 'botToken', 'Discord bot token')
-    const response = await fetch(`${DISCORD_API}/channels/${channelId}/messages?limit=100`, {
+    const response = await externalFetch(`${DISCORD_API}/channels/${channelId}/messages?limit=100`, {
       headers: { Authorization: `Bot ${token}`, 'User-Agent': 'inkstone-clouddrive' },
     })
     if (!response.ok) {
@@ -257,7 +257,7 @@ export async function readDiscord(env: Env, storage: StorageRow, path: string, r
   if (!attachment) return null
   const headers: Record<string, string> = {}
   if (range) headers.Range = range
-  const response = await fetch(attachment.url, { headers })
+  const response = await externalFetch(attachment.url, { headers })
   if (!response.ok && response.status !== 206) {
     await discard(response)
     throw new ApiError(502, 'clouddrive_mount_unavailable', `Discord download failed (${response.status})`)
@@ -293,7 +293,7 @@ export async function oauthAccessToken(
   const tokenUrl = provider === 'onedrive'
     ? 'https://login.microsoftonline.com/common/oauth2/v2.0/token'
     : 'https://oauth2.googleapis.com/token'
-  const response = await fetch(tokenUrl, {
+  const response = await externalFetch(tokenUrl, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: params.toString(),
@@ -344,7 +344,7 @@ export async function listOneDrive(
     $select: 'id,name,size,lastModifiedDateTime,file,folder',
     $orderby: 'name',
   })
-  const response = await fetch(`${url}?${search.toString()}`, {
+  const response = await externalFetch(`${url}?${search.toString()}`, {
     headers: { Authorization: `Bearer ${token}` },
     redirect: 'manual',
   })
@@ -389,7 +389,7 @@ export async function readOneDrive(
     : `${base}/root:/${encodeKey(relative)}:/content`
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` }
   if (range) headers.Range = range
-  const response = await fetch(url, { headers, redirect: 'follow' })
+  const response = await externalFetch(url, { headers, redirect: 'follow' })
   if (response.status === 404) { await discard(response); return null }
   if (!response.ok && response.status !== 206) {
     await discard(response)
@@ -411,7 +411,7 @@ export async function googleChildren(env: Env, db: D1Database, storage: StorageR
     supportsAllDrives: 'true',
     includeItemsFromAllDrives: 'true',
   })
-  const response = await fetch(`https://www.googleapis.com/drive/v3/files?${search.toString()}`, {
+  const response = await externalFetch(`https://www.googleapis.com/drive/v3/files?${search.toString()}`, {
     headers: { Authorization: `Bearer ${token}` },
     redirect: 'manual',
   })
@@ -480,7 +480,7 @@ export async function readGoogleDrive(
   const token = await oauthAccessToken(env, db, storage, 'googledrive')
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` }
   if (range) headers.Range = range
-  const response = await fetch(
+  const response = await externalFetch(
     `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
     { headers, redirect: 'follow' },
   )

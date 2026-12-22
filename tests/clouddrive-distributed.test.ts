@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/worker/app'
 import { hashToken } from '../src/worker/lib/session-store'
-import { assignParts, type PartMount } from '../src/worker/clouddrive/distributed'
+import { assignParts, distributedStream, type FilePartRow, type PartMount } from '../src/worker/clouddrive/distributed'
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings, testR2Bucket, type TestR2Bucket } from './doubles/bindings'
 import type { Env } from '../src/worker/env'
@@ -218,4 +218,56 @@ describe('distributed upload and read', () => {
     expect(h.s3Objects.size).toBe(0)
     expect(h.bucket.objects.size).toBe(0)
   }, 60_000)
+it('removes part objects when a distributed upload session expires', async () => {
+    const size = 9 * MIB
+    const init = await request(h, 'POST', '/api/clouddrive/uploads', JSON.stringify({
+      parentPath: '/', name: 'expiring.bin', size, mime: 'application/octet-stream',
+    }), { 'Content-Type': 'application/json' })
+    const session = await init.json() as { session: { id: string; strategy: string } }
+    expect(session.session.strategy).toBe('distributed')
+    const upload = await request(h, 'PUT', `/api/clouddrive/uploads/${session.session.id}/parts/1`, new Uint8Array(size).fill(5) as unknown as BodyInit)
+    expect(upload.status).toBe(200)
+    expect(h.sqlite.prepare('SELECT COUNT(*) AS count FROM CloudDrive_upload_part_objects WHERE session_id = ?').get(session.session.id)).toEqual({ count: 1 })
+
+    h.sqlite.prepare('UPDATE CloudDrive_upload_sessions SET expires_at = ? WHERE id = ?').run(Date.now() - 1000, session.session.id)
+    const expired = await request(h, 'GET', `/api/clouddrive/uploads/${session.session.id}`)
+    expect(expired.status).toBe(400)
+    expect(await expired.json()).toMatchObject({ error: { code: 'clouddrive_upload_expired' } })
+    expect(h.sqlite.prepare('SELECT COUNT(*) AS count FROM CloudDrive_upload_part_objects WHERE session_id = ?').get(session.session.id)).toEqual({ count: 0 })
+    expect(h.s3Objects.size).toBe(0)
+    expect(h.bucket.objects.size).toBe(0)
+  }, 60_000)
+})
+
+describe('distributed read backpressure', () => {
+  it('reads parts lazily and cancels the active part stream', async () => {
+    let pulls = 0
+    let cancelled = false
+    const get = vi.fn(async () => ({
+      body: new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulls += 1
+          controller.enqueue(new Uint8Array(1024).fill(1))
+        },
+        cancel() {
+          cancelled = true
+        },
+      }),
+      size: 100 * 1024,
+      httpMetadata: { contentType: 'application/octet-stream' },
+    }))
+    const parts: FilePartRow[] = [
+      { part_number: 1, mount_id: 'primary', storage_key: 'part/1', size: 100 * 1024, etag: null },
+      { part_number: 2, mount_id: 'primary', storage_key: 'part/2', size: 100 * 1024, etag: null },
+    ]
+    const env = { ...h.env, FILES: { get } as unknown as Env['FILES'] }
+    const reader = (await distributedStream(env, h.env.DB, USER, parts)).getReader()
+    const first = await reader.read()
+    expect(first.done).toBe(false)
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(pulls).toBeLessThanOrEqual(4)
+    await reader.cancel()
+    expect(cancelled).toBe(true)
+    expect(get).toHaveBeenCalledTimes(1)
+  })
 })

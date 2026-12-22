@@ -140,7 +140,7 @@ export function useFileListing({ mountId, path, external, sortKey, sortDir, refr
       setLockPassword('')
       await load()
     } catch (error) {
-      useUi.getState().toast({ title: t('clouddrive.meta.unlock'), description: error instanceof Error ? error.message : '', tone: 'danger' })
+      useUi.getState().toast({ title: t('clouddrive.meta.unlock'), description: t(cloudDriveErrorKey(error) as MessageKey), tone: 'danger' })
     } finally {
       setLockBusy(false)
     }
