@@ -127,24 +127,51 @@ export async function loadServerRssArticles(db: D1Database, userId: string, feed
   return results.map(articleFromRow).filter((entry): entry is RssEntry => entry !== null)
 }
 
+/**
+ * Raw article bytes a backup export may read from D1 before it stops accumulating rows.
+ *
+ * Kept below the backup's 10 MB JSON ceiling so the library, JSON punctuation and escaping still
+ * fit, and so the worker's memory stays bounded when an account holds far more than one backup.
+ */
+export const RSS_BACKUP_ROW_BUDGET_BYTES = 6 * 1024 * 1024
+
+export interface RssArticleBackupPage {
+  entries: RssEntry[]
+  /** True when the account holds more rows than the byte budget or the backup ceiling allows. */
+  truncated: boolean
+}
+
 export async function loadServerRssArticleBackup(
   db: D1Database,
   userId: string,
   includeContent: boolean,
   feedId = '',
-): Promise<RssEntry[]> {
-  const content = includeContent ? 'content' : "'' AS content"
+  rowBudget = RSS_BACKUP_ROW_BUDGET_BYTES,
+): Promise<RssArticleBackupPage> {
+  const content = includeContent ? 'a.content' : "'' AS content"
   const scope = feedId ? 'AND a.feed_id = ?2' : ''
+  const budget = feedId ? '?3' : '?2'
   const { results } = await db.prepare(
-    `SELECT a.feed_id, a.entry_id, a.title, a.link, a.author, a.published_ts, a.summary,
-            ${content}, a.content_released, a.image_url, a.audio_url, a.duration, a.episode, a.season, a.fetched_at
-       FROM rss_article a
-       JOIN rss_feed f ON f.user_id = a.user_id AND f.id = a.feed_id
-      WHERE a.user_id = ?1 ${scope}
-      ORDER BY a.feed_id ASC, a.published_ts DESC, a.fetched_at DESC, a.entry_id ASC
-      LIMIT ${RSS_LIMITS.feeds * RSS_LIMITS.entriesPerFeed + 1}`,
-  ).bind(...(feedId ? [userId, feedId] : [userId])).all<ArticleRow>()
-  return results.map(articleFromRow).filter((entry): entry is RssEntry => entry !== null)
+    `WITH sized AS (
+       SELECT a.feed_id, a.entry_id, a.title, a.link, a.author, a.published_ts, a.summary,
+              ${content}, a.content_released, a.image_url, a.audio_url, a.duration, a.episode, a.season, a.fetched_at,
+              SUM(length(CAST(a.content AS BLOB)) + length(CAST(a.summary AS BLOB)) + length(CAST(a.title AS BLOB)) + 128) OVER (
+                ORDER BY a.feed_id ASC, a.published_ts DESC, a.fetched_at DESC, a.entry_id ASC ROWS UNBOUNDED PRECEDING
+              ) AS running_bytes,
+              COUNT(*) OVER () AS total_rows
+         FROM rss_article a
+         JOIN rss_feed f ON f.user_id = a.user_id AND f.id = a.feed_id
+        WHERE a.user_id = ?1 ${scope}
+     )
+     SELECT feed_id, entry_id, title, link, author, published_ts, summary, content, content_released, image_url, audio_url, duration, episode, season, fetched_at, total_rows
+       FROM sized
+      WHERE running_bytes <= ${budget}
+      ORDER BY feed_id ASC, published_ts DESC, fetched_at DESC, entry_id ASC
+      LIMIT ${RSS_LIMITS.feeds * RSS_LIMITS.entriesPerFeed}`,
+  ).bind(...(feedId ? [userId, feedId, rowBudget] : [userId, rowBudget])).all<ArticleRow & { total_rows: number }>()
+  const entries = results.map(articleFromRow).filter((entry): entry is RssEntry => entry !== null)
+  const total = Number(results[0]?.total_rows ?? 0)
+  return { entries, truncated: total > results.length }
 }
 
 /** Replace one account's articles without publishing restore rows as new-article webhooks. */

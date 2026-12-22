@@ -215,10 +215,11 @@ rssRoutes.get('/backup', async (c) => {
   const stored = await loadRssLibrary(c.env.DB, userId)
   if (!stored.library) throw ApiError.notFound('No RSS library to export')
   const includeContent = c.req.query('includeContent') === '1'
-  const articles = await loadServerRssArticleBackup(c.env.DB, userId, includeContent)
+  const page = await loadServerRssArticleBackup(c.env.DB, userId, includeContent)
+  if (page.truncated) throw ApiError.tooLarge('The RSS backup exceeds the 10 MB limit')
   let body: string
   try {
-    body = exportRssBackup(stored.library, articles, { includeContent })
+    body = exportRssBackup(stored.library, page.entries, { includeContent })
   }
   catch (error) {
     throw ApiError.tooLarge(error instanceof Error ? error.message : 'The RSS backup is too large')

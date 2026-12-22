@@ -11,7 +11,7 @@ import {
 } from '../src/shared/rss/model'
 import { SCHEMA_MIGRATIONS, SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { diffLibrary } from '../src/shared/rss/patch'
-import { loadRssLibrary, loadServerRssArticles, queryServerRssArticles, rssFeedExists, rssMarkPatchFits, saveServerRssArticles, storeRssLibrary, storeRssPatch, type RssRowPatch } from '../src/worker/lib/rss-store'
+import { loadRssLibrary, loadServerRssArticles, loadServerRssArticleBackup, queryServerRssArticles, rssFeedExists, rssMarkPatchFits, saveServerRssArticles, storeRssLibrary, storeRssPatch, type RssRowPatch } from '../src/worker/lib/rss-store'
 import { makeD1 } from './doubles/d1-sqlite'
 
 const USER = 'user-store'
@@ -339,6 +339,17 @@ describe('the server article store', () => {
     expect((await queryServerRssArticles(db, USER, { query: 'Body a', field: 'content' })).total).toBe(1)
     expect((await queryServerRssArticles(db, USER, { mark: 'unread' })).total).toBe(2)
     expect((await queryServerRssArticles(db, USER, { query: 'other' })).total).toBe(0)
+  })
+
+  it('stops the backup reader at its byte budget and reports truncation', async () => {
+    await storeRssLibrary(db, USER, library(), 1)
+    await saveServerRssArticles(db, USER, 'f1', [entry('newer', 'f1', 300), entry('older', 'f1', 200)], 2)
+    const page = await loadServerRssArticleBackup(db, USER, true, '', 200)
+    expect(page.truncated).toBe(true)
+    expect(page.entries.map(item => item.id)).toEqual(['newer'])
+    const whole = await loadServerRssArticleBackup(db, USER, true, '', 10_000)
+    expect(whole.truncated).toBe(false)
+    expect(whole.entries.map(item => item.id)).toEqual(['newer', 'older'])
   })
 
   it('keeps each feed inside its own article ceiling', async () => {
