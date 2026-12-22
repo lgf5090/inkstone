@@ -97,10 +97,10 @@ projectRoutes.post('/cards/:id/duplicate', async (c) => {
 projectRoutes.post('/cards/:id/move', async (c) => {
   const { card, userId, role } = await requireCard(c, c.req.param('id'), 'editor')
   const input = await projectBody(c, ProjectCardMoveSchema, JSON_BODY_LIMITS.small)
-  await requireBoard(c, input.targetBoardId, 'editor')
-  const moved = await moveProjectCard(c.env.DB, card, input.targetBoardId, userId, Date.now(), role)
+  const target = await requireBoard(c, input.targetBoardId, 'editor')
+  const moved = await moveProjectCard(c.env.DB, card, input.targetBoardId, userId, Date.now(), role, target.role)
   const properties = await readBoardProperties(c.env.DB, moved.boardId)
-  return c.json({ card: projectCardForRole(moved, properties, role) })
+  return c.json({ card: projectCardForRole(moved, properties, target.role) })
 })
 
 projectRoutes.post('/cards/:id/save-as-template', async (c) => {

@@ -10,7 +10,7 @@
 import type { ProjectCard, ProjectProperty, ProjectPropertyConfig, ProjectPropertyType, ProjectRole } from '@shared/project/model'
 import { projectMultiValueIds } from '@shared/project/model'
 import { PROJECT_LIMITS, newProjectId } from '@shared/project/limits'
-import { projectPropertyVisibleTo, serializeProjectPropertyConfig } from '@shared/project/property-config'
+import { projectPropertyEditableBy, projectPropertyVisibleTo, serializeProjectPropertyConfig } from '@shared/project/property-config'
 import { ApiError } from '../lib/errors'
 import { readBoardProperties } from './boards'
 import { getProjectCard } from './cards'
@@ -106,6 +106,7 @@ export async function moveProjectCard(
   userId: string,
   now: number,
   role: ProjectRole,
+  targetRole: ProjectRole,
 ): Promise<ProjectCard> {
   if (card.boardId === targetBoardId) throw ApiError.badRequest('The card is already on that board')
 
@@ -180,6 +181,15 @@ export async function moveProjectCard(
   const used = sourceProperties.filter((property) => usedIds.has(property.id)
     || (projectPropertyVisibleTo(property, role) && (property.type === 'formula' || property.type === 'rollup' || dependencyIds.has(property.id))))
   const plan = planProperties(used, targetProperties)
+  const targetByExistingId = new Map(targetProperties.map((property) => [property.id, property]))
+  for (const source of used) {
+    if (!usedIds.has(source.id)) continue
+    const targetId = plan.propertyIds.get(source.id)
+    const existing = targetId ? targetByExistingId.get(targetId) : undefined
+    if (existing && !projectPropertyEditableBy(existing, targetRole)) {
+      throw ApiError.forbidden('Cannot move a card with fields this role cannot edit on the target board')
+    }
+  }
   const sourceById = new Map(sourceProperties.map((property) => [property.id, property]))
   const createdProperties = plan.newPropertySources.map(({ source, target }) => ({
     ...target,

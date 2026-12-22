@@ -177,4 +177,37 @@ describe('field-level permissions', () => {
     const contents = sqlite.prepare('SELECT title FROM project_card_contents WHERE card_id = ? AND delete_at = 0').all(createdCard.id) as { title: string }[]
     expect(contents.map((row) => row.title)).toEqual(['Template block'])
   })
+
+  it('filters the move response by target role and refuses target fields the editor cannot write', async () => {
+    const { board, card } = await setup()
+    sqlite.prepare('UPDATE project_board_members SET role = ? WHERE board_id = ? AND user_id = ?').run('admin', board.id, 'bob')
+    const hideTargetResponse = await req('alice', 'POST', '/boards', {
+      title: 'Hidden Target',
+      cardProperties: [
+        { id: pid(5), name: 'Public', type: 'text', options: [] },
+        { id: pid(6), name: 'Salary', type: 'number', options: [], config: { viewRoles: ['admin'] } },
+      ],
+    })
+    const hideTarget = ((await hideTargetResponse.json()) as { board: ProjectBoard }).board
+    sqlite.prepare('INSERT INTO project_board_members (board_id, user_id, role, created_at, updated_at) VALUES (?, ?, ?, 1, 1)').run(hideTarget.id, 'bob', 'editor')
+    const movedResponse = await req('bob', 'POST', `/cards/${card.id}/move`, { targetBoardId: hideTarget.id })
+    expect(movedResponse.status, await movedResponse.clone().text()).toBe(200)
+    const movedCard = ((await movedResponse.json()) as { card: ProjectCard }).card
+    expect(movedCard.values).toEqual({ [pid(5)]: 'visible' })
+    const asAdmin = await bundle('alice', hideTarget.id)
+    expect(asAdmin.cards.find((entry) => entry.id === card.id)!.values[pid(6)]).toBe('100')
+
+    const locked = await setup()
+    sqlite.prepare('UPDATE project_board_members SET role = ? WHERE board_id = ? AND user_id = ?').run('admin', locked.board.id, 'bob')
+    const lockedTargetResponse = await req('alice', 'POST', '/boards', {
+      title: 'Locked Target',
+      cardProperties: [
+        { id: pid(7), name: 'Public', type: 'text', options: [] },
+        { id: pid(8), name: 'Salary', type: 'number', options: [], config: { editRoles: ['admin'] } },
+      ],
+    })
+    const lockedTarget = ((await lockedTargetResponse.json()) as { board: ProjectBoard }).board
+    sqlite.prepare('INSERT INTO project_board_members (board_id, user_id, role, created_at, updated_at) VALUES (?, ?, ?, 1, 1)').run(lockedTarget.id, 'bob', 'editor')
+    expect((await req('bob', 'POST', `/cards/${locked.card.id}/move`, { targetBoardId: lockedTarget.id })).status).toBe(403)
+  })
 })
