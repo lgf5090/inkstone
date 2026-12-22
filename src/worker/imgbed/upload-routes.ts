@@ -4,7 +4,7 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { requireImgbedActor, resolveImgbedActor, type ImgbedActor } from './auth'
 import { assertGuestClaimQuota, GUEST_CLAIM_COOKIE, releaseGuestClaimReservation, reserveGuestClaimQuota } from './guest-claims'
-import { StorageError } from './storage'
+import { StorageError, createR2Thumbnail, getWholeFile } from './storage'
 import { moderateUploadedImage, uploadSingle, type UploadQuery, type UploadResult } from './upload-service'
 import { buildFileId, resolveFileType, sanitizeFileName, sanitizeFolderPath, type ImgbedFile, type ImgbedPart, type ImgbedChannelType } from '@shared/imgbed/model'
 import { deleteFileRow, deleteUploadParts, fileExists, getSettingsGroup, insertFile, listUploadParts, upsertUploadPart } from './store'
@@ -19,7 +19,7 @@ import { ImgbedSettingsError } from '@shared/imgbed/settings'
 import { imgbedMetric } from './metrics'
 import { UrlGuardError, assertPublicHttpUrl } from './url-guard'
 import { stripImageMetadata } from './metadata'
-import { requestClientIp } from '../lib/request'
+import { readStreamWithinLimit, requestClientIp } from '../lib/request'
 import { isImgbedClientProfile } from '@shared/imgbed/client-profiles'
 import { profileFiles, profileSuccess, profileUploadForm } from './client-profiles'
 
@@ -385,17 +385,31 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
       }))
       objectCommitted = true
     }
-    const fileRecord = {
-      id: row.file_id!, objectKey, thumbnailKey: '', fileName: row.file_name, fileType: row.file_type, sizeBytes: size, sha256: null,
-      width: null, height: null, uploadIp: ip, uploadAddress: address,
+    const previewFile = {
+      id: row.file_id!, objectKey, thumbnailKey: '', fileName: row.file_name, fileType: row.file_type, category: 'images',
+      sizeBytes: size, sha256: null, width: null, height: null, uploadIp: ip, uploadAddress: address,
       listType: 'None' as const, label: 'None' as const, directory: '', source: channel.type,
       externalLink: null, channel: canonical(channel.type), channelName: channel.name, channelId: channel.id,
       isChunked: Boolean(storedParts), parts: storedParts, uploaderId: actor!.userId,
-      favorite: false, pinned: false, deletedAt: null, viewCount: 0, bandwidthBytes: 0, createdAt: now, updatedAt: now, tags: [],
+      galleryPublished: true, favorite: false, pinned: false, deletedAt: null, viewCount: 0, bandwidthBytes: 0,
+      createdAt: now, updatedAt: now, tags: [],
+    } satisfies ImgbedFile
+    let thumbnailKey = ''
+    if (['image/jpeg', 'image/png', 'image/webp'].includes(row.file_type) && size <= 10 * 1024 * 1024) {
+      try {
+        const response = await getWholeFile(c.env, channel, previewFile)
+        const bytes = response?.body ? await readStreamWithinLimit(response.body, 10 * 1024 * 1024) : null
+        if (bytes) thumbnailKey = await createR2Thumbnail(c.env, row.file_id!, row.file_type, bytes)
+      } catch (error) {
+        imgbedMetric('warn', 'maintenance.failure', { stage: 'chunk-thumbnail', error: error instanceof Error ? error.message : 'failed' })
+      }
+    }
+    const fileRecord = {
+      ...previewFile, thumbnailKey,
     } satisfies ImgbedFile
     try {
       await insertFile(c.env.DB, {
-        id: fileRecord.id, objectKey, fileName: row.file_name, fileType: row.file_type, sizeBytes: size, sha256: null,
+        id: fileRecord.id, objectKey, thumbnailKey, fileName: row.file_name, fileType: row.file_type, sizeBytes: size, sha256: null,
         width: null, height: null, uploadIp: ip, uploadAddress: address, source: channel.type,
         channel: canonical(channel.type), channelName: channel.name, channelId: channel.id, isChunked: Boolean(storedParts),
         parts: storedParts, uploaderId: actor!.userId, createdAt: now,

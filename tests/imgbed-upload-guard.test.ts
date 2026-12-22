@@ -9,6 +9,8 @@ import { testBindings, testR2Bucket } from './doubles/bindings'
 import { blockIp, createToken } from '../src/worker/imgbed/tokens'
 import { imgbedUploadRoutes } from '../src/worker/imgbed/upload-routes'
 import { assertUploadAllowed, readUploadBody } from '../src/worker/imgbed/upload-guard'
+import { IMGBED_SETTINGS_DEFAULTS } from '../src/shared/imgbed/settings'
+import { saveSettingsGroup } from '../src/worker/imgbed/store'
 import type { AppBindings } from '../src/worker/env'
 
 function setup() {
@@ -159,5 +161,43 @@ describe('imgbed upload guard', () => {
     const guestRequest = new Request('https://example.com/upload', { headers: { 'x-forwarded-for': '198.51.100.203' } })
     for (let attempt = 0; attempt < 10; attempt++) await expect(assertUploadAllowed(env, guestRequest, true)).resolves.toBe('198.51.100.203')
     await expect(assertUploadAllowed(env, guestRequest, true)).rejects.toMatchObject({ status: 429 })
+  })
+
+  it('creates a thumbnail after completing a chunked image upload', async () => {
+    const { db, env, app, bucket } = setup()
+    const images = {
+      input: () => ({
+        transform: () => ({
+          output: () => ({
+            response: () => new Response('thumb-bytes', { status: 200, headers: { 'content-type': 'image/webp' } }),
+          }),
+        }),
+      }),
+    }
+    const envWithImages = { ...env, IMAGES: images } as unknown as Env
+    const bearer = await token(db)
+    await saveSettingsGroup(db, 'upload', { ...IMGBED_SETTINGS_DEFAULTS.upload, partSizeMB: 5 })
+    const headers = { authorization: `Bearer ${bearer}`, 'x-forwarded-for': '198.51.100.205' }
+    const partSize = 5 * 1024 * 1024
+    const total = partSize + 10
+    const init = await app.request('/api/imgbed/uploads/init', {
+      method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ fileName: 'large.png', fileType: 'image/png', size: total, channel: 'cfr2' }),
+    }, env)
+    const upload = await init.json() as { uploadId: string; partSize: number; totalParts: number }
+    expect(upload).toMatchObject({ partSize, totalParts: 2 })
+    const first = new Uint8Array(partSize)
+    first.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0)
+    for (let index = 0; index < 2; index++) {
+      const part = await app.request(`/api/imgbed/uploads/${upload.uploadId}/parts/${index}`, {
+        method: 'PUT', headers, body: index === 0 ? first : new Uint8Array(10),
+      }, env)
+      expect(part.status).toBe(200)
+    }
+    const complete = await app.request(`/api/imgbed/uploads/${upload.uploadId}/complete`, { method: 'POST', headers }, envWithImages)
+    expect(complete.status).toBe(200)
+    const row = await db.prepare('SELECT id, thumbnail_key FROM imgbed_files').first<{ id: string; thumbnail_key: string }>()
+    expect(row?.thumbnail_key).toBe(`imgbed/thumbnails/${row?.id}.webp`)
+    expect(bucket.objects.get(row!.thumbnail_key)?.byteLength).toBeGreaterThan(0)
   })
 })

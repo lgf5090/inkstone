@@ -219,6 +219,37 @@ describe('imgbed serve integration', () => {
     expect(calls.at(-1)?.output.format).toBe('webp')
   })
 
+  it('renders thumbnail fallback through image transform only when enabled', async () => {
+    const { db, bucket } = serveEnvironment()
+    let calls = 0
+    const images = {
+      input: () => ({
+        transform: () => ({
+          output: () => ({
+            response: () => {
+              calls += 1
+              return new Response('thumb', { status: 200, headers: { 'content-type': 'image/webp', 'content-length': '5' } })
+            },
+          }),
+        }),
+      }),
+    }
+    const env = testBindings(db, { FILES: bucket, IMAGES: images as unknown as Env['IMAGES'] })
+    const app = appFor('/imgbed', imgbedServeRoutes)
+    await seedFile(db, bucket, 'photo.png')
+    await saveSettingsGroup(db, 'security', { access: { imageTransformEnabled: true } })
+    const thumb = await app.request('/imgbed/file/photo.png?thumbnail=1', {}, env)
+    expect(thumb.status).toBe(200)
+    expect(thumb.headers.get('content-type')).toBe('image/webp')
+    expect(await thumb.text()).toBe('thumb')
+    expect(calls).toBe(1)
+    await saveSettingsGroup(db, 'security', { access: { imageTransformEnabled: false } })
+    const original = await app.request('/imgbed/file/photo.png?thumbnail=1', { headers: { accept: 'image/webp' } }, env)
+    expect(original.status).toBe(200)
+    expect(await original.text()).toBe('images-bytes')
+    expect(calls).toBe(1)
+  })
+
   it('negotiates formats only when enabled and keeps range, 304 and fallback semantics', async () => {
     const { db, bucket } = serveEnvironment()
     let calls = 0

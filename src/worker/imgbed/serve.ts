@@ -313,6 +313,8 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   if (!transform.ok) return new Response(transform.message, { status: transform.status, headers: { 'Cache-Control': 'no-store' } })
   const range = c.req.header('range') ?? null
   if (transform.policy.requested && range) return new Response('Image transformation cannot be combined with a range request', { status: 400, headers: { 'Cache-Control': 'no-store' } })
+  const thumbnailFallback = url.searchParams.get('thumbnail') === '1' && !file.thumbnailKey && !range && !transform.policy.requested
+    && security.access.imageTransformEnabled && Boolean(c.env.IMAGES) && ['image/jpeg', 'image/png', 'image/webp'].includes(file.fileType)
 
   const channel = await resolveChannel(c.env, db, file)
   if (!channel) return new Response('Channel is not configured', { status: 503 })
@@ -325,6 +327,10 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   if (file.isChunked) {
     const reconstructed = await chunkedResponse(file, channel, range, headers)
     if (!reconstructed) return new Response('Chunked file is incomplete', { status: 502 })
+    if (thumbnailFallback) {
+      reconstructed.headers.set('Vary', 'Range, Accept')
+      return respond(await transformResponse(c.env, reconstructed, file.fileType, { requested: true, width: 480, height: 360, fit: 'cover', fallback: true }, reconstructed.headers, c.req.method === 'HEAD', 'webp'))
+    }
     if (transform.policy.requested) {
       const transformed = await transformResponse(c.env, reconstructed, file.fileType, transform.policy, reconstructed.headers, c.req.method === 'HEAD')
       if (transformed !== reconstructed) return respond(transformed)
@@ -359,7 +365,7 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   if (!response) return new Response('File not found', { status: 404 })
   const etag = response.headers.get('etag') ?? `"${file.createdAt}-${file.sizeBytes}"`
   const accept = c.req.header('accept') ?? ''
-  const negotiatedFormat = !transform.policy.requested && security.access.imageTransformEnabled && !range && c.env.IMAGES
+  const negotiatedFormat = !transform.policy.requested && !thumbnailFallback && security.access.imageTransformEnabled && !range && c.env.IMAGES
     && ['image/jpeg', 'image/png', 'image/webp'].includes(file.fileType)
     ? negotiatedImageFormat(accept, file.fileType)
     : ''
@@ -367,7 +373,7 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   headers.set('ETag', responseEtag)
   if (negotiatedFormat) headers.set('Vary', 'Range, Accept')
   const inm = c.req.header('if-none-match')
-  if (inm && inm === responseEtag) {
+  if (!thumbnailFallback && inm && inm === responseEtag) {
     await response.body?.cancel().catch(warnBodyCleanup)
     return new Response(null, { status: 304, headers })
   }
@@ -375,6 +381,10 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   const contentLength = response.headers.get('content-length')
   if (contentRange) headers.set('Content-Range', contentRange)
   if (contentLength) headers.set('Content-Length', contentLength)
+  if (thumbnailFallback) {
+    headers.set('Vary', headers.get('Vary') ? `${headers.get('Vary')}, Accept` : 'Accept')
+    return respond(await transformResponse(c.env, response, file.fileType, { requested: true, width: 480, height: 360, fit: 'cover', fallback: true }, headers, c.req.method === 'HEAD', 'webp'))
+  }
   if (negotiatedFormat) {
     return transformResponse(c.env, response, file.fileType, { requested: false, fallback: true }, headers, c.req.method === 'HEAD', negotiatedFormat)
   }
