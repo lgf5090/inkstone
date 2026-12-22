@@ -107,6 +107,7 @@ export function ReaderView({ book }: { book: BookRecord }) {
   const scrubbing = useRef(false)
   const [page, setPage] = useState({ page: 1, pages: 1 })
   const progress = useLibrary((state) => state.progress[book.id])
+  const secondsRead = useLibrary((state) => state.stats[book.id]?.seconds ?? 0)
   const setProgress = useLibrary((state) => state.setProgress)
   /**
    * A `?p=` in the address wins over the saved position, because the reader followed a link that named
@@ -225,11 +226,11 @@ export function ReaderView({ book }: { book: BookRecord }) {
    */
   const minutesLeft = useMemo(() => {
     if (!settings.estimateTimeLeft) return null
-    const spent = useLibrary.getState().stats[book.id]?.seconds ?? 0
+    const spent = secondsRead
     const fraction = progress?.fraction ?? 0
     if (spent < 60 || fraction < 0.03) return null
     return Math.max(1, Math.round((spent / 60) * (1 - fraction) / fraction))
-  }, [book.id, progress?.fraction, settings.estimateTimeLeft])
+  }, [progress?.fraction, secondsRead, settings.estimateTimeLeft])
 
   /**
    * The slider follows the book, but not while the reader is holding it: a page turn that lands
