@@ -260,14 +260,14 @@ export const useSubscriptions = create<SubscriptionsState>()((set, get) => ({
     }
   },
 
-  openDetail(id) {
+  async openDetail(id) {
     set({ detailDrawerOpen: true })
-    return get().select(id)
+    await get().select(id)
   },
 
-  closeDetail() {
+  async closeDetail() {
     set({ detailDrawerOpen: false })
-    return get().select(null)
+    await get().select(null)
   },
 
   setDetailDrawerOpen(open) {
