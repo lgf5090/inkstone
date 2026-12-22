@@ -1,4 +1,4 @@
-/** Markdown 标签解析、匹配与替换工具。 */
+/** Markdown tag parsing, matching and replacement utilities. */
 import { parseFrontMatter } from './markdown-frontmatter'
 /** Obsidian's `|600` / `|600x400` suffix: a size, never a label. */
 export const EMBED_SIZE_RE = /^\d{1,5}(?:[xX]\d{1,5})?$/

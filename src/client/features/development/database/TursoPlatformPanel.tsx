@@ -1,4 +1,4 @@
-/** Turso 平台数据库令牌与数据库实例面板。 */
+/** Turso platform database token and database instance panel. */
 import { useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import type { DatabaseConnectionView, TursoPlatformAccessInput, TursoPlatformCreateResult, TursoPlatformDatabase, TursoPlatformOverview, TursoPlatformToken } from '@shared/development/database/types'

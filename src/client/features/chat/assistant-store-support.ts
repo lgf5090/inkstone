@@ -1,4 +1,4 @@
-/** 聊天助手状态存储的共享常量、草稿队列、流式接管与附件辅助。 */
+/** Chat assistant store constants, draft queue, stream takeover and attachment helpers. */
 import type { AssistantConversationOrigin, AssistantMessage, AssistantModel, AssistantProvider } from '@shared/assistant'
 import { DEBOUNCE } from '@shared/constants'
 import { formatBytes } from '@shared/byte-format'

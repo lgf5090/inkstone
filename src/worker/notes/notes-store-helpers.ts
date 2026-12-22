@@ -1,4 +1,4 @@
-/** NotesStore 内部共享的辅助函数与常量。 */
+/** Shared helper functions and constants for NotesStore internals. */
 import { LIMITS } from '@shared/constants'
 
 export const SNAPSHOT_INTERVAL_MS = LIMITS.versionSnapshotIntervalMs

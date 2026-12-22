@@ -1,4 +1,4 @@
-/** Markdown 渲染的 Frontmatter、属性面板、Callout 与块引用辅助。 */
+/** Markdown render frontmatter, property panel, callout and blockquote helpers. */
 import MarkdownIt from 'markdown-it'
 import type Token from 'markdown-it/lib/token.mjs'
 import type { PropertyImageValue } from '@shared/property-decorations'

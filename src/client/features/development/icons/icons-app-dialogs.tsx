@@ -1,4 +1,4 @@
-/** 图标应用的统计、失败记录、导出与格式转换对话框。 */
+/** Icon app stats, failure records, export and format conversion dialogs. */
 import { useState } from 'react'
 import { Download, Images, Loader2 } from 'lucide-react'
 import type { IconCollection, IconCollectionStats, IconImportItem } from '@shared/development/icons/types'

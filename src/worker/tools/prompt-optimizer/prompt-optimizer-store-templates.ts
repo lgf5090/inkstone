@@ -1,4 +1,4 @@
-/** 模板、分类与标签方法。 */
+/** Template, category and tag methods. */
 import { type FavoriteCategory, type PromptTemplate } from '@shared/tools/prompt-optimizer/types'
 import type { CategoryInput } from '@shared/tools/prompt-optimizer/schemas'
 import { newId } from '../../lib/id'

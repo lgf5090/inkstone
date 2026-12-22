@@ -1,4 +1,4 @@
-/** 项目路由的令牌权限、审计、权限校验与导出辅助。 */
+/** Project route token permissions, audit, permission checks and export helpers. */
 import { type Context } from 'hono'
 import { PROJECT_LIMITS } from '@shared/project/limits'
 import type { ProjectRole } from '@shared/project/model'

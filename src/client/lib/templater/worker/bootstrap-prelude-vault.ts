@@ -1,4 +1,4 @@
-/** 模板沙箱预置脚本：仓库索引、元数据缓存、编辑器与 YAML 辅助。 */
+/** Template sandbox prelude: vault index, metadata cache, editor and YAML helpers. */
 export const PRELUDE_VAULT = `  // The editor the run began with, as far as a template may see it, in the shape Obsidian gives it:
   // \`activeEditor.file\` and \`activeEditor.editor\`. Reading is real — the selection the page took, and the
   // text of the note when the snapshot carries it. Writing is not this object's job: the run's output and

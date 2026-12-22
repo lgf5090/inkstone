@@ -1,4 +1,4 @@
-/** Unicode 15 表情数据分组：nature。 */
+/** Unicode 15 emoji data group: nature. */
 import type { EmojiUnicodeGroup } from './emoji-unicode'
 
 export const EMOJI_UNICODE_NATURE: EmojiUnicodeGroup = { id: 'nature', entries: [

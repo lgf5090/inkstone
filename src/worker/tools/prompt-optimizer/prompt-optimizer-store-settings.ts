@@ -1,4 +1,4 @@
-/** 设置、历史链与记录方法。 */
+/** Settings, history chain and record methods. */
 import { DEFAULT_SETTINGS, PROMPT_OPTIMIZER_LIMITS, type PromptOptimizerSettings, type PromptRecord, type PromptRecordChain, type RecordType, type Workspace } from '@shared/tools/prompt-optimizer/types'
 import type { SettingsPatch } from '@shared/tools/prompt-optimizer/schemas'
 import { newId } from '../../lib/id'

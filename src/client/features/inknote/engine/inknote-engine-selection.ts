@@ -1,4 +1,4 @@
-/** 墨记引擎的内容、历史、选择与剪贴板方法。 */
+/** Inknote engine content, history, selection and clipboard methods. */
 import { INKNOTE_LIMITS } from '@shared/inknote/constants'
 import { serializePageContent } from '@shared/inknote/parse'
 import type { InknotePageContent, InknoteStroke } from '@shared/inknote/types'

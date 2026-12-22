@@ -1,4 +1,4 @@
-/** 计算器命令输入、模式分发与重置方法。 */
+/** Calculator command input, mode dispatch and reset methods. */
 import { CMD } from '../contract'
 import type { CalculatorCommand } from '../contract'
 import { FIXED_E, FIXED_PI, fixedToRational } from './bigmath'

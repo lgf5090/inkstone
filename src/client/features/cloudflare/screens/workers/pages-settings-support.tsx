@@ -1,4 +1,4 @@
-/** Pages 设置抽屉的共享类型、环境变量解析与弹窗外壳。 */
+/** Shared types, env var parsing and dialog shell for the Pages settings drawer. */
 import { type ReactNode } from 'react'
 import { Drawer, Modal } from '../../../../components/overlay'
 import { type PagesDeploymentConfig } from '../../api/workers'

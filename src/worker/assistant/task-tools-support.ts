@@ -1,4 +1,4 @@
-/** 助手任务工具的解析、展示与提醒辅助函数。 */
+/** Assistant task tool parsing, presentation and reminder helper functions. */
 import { MAX_LIST_NAME_CHARS, MAX_REMINDERS_PER_TASK, REPEAT_FREQUENCIES, REPEAT_MONTHLY_MODES, parseRepeatRule, withPreviousSeries, type RepeatRule, type TaskCounts, type TaskStep, type TaskTag, type TodoTask } from '@shared/todos/model'
 import { getCounter, listCounters } from '../todos/counters'
 import type { TodoCounter } from '@shared/todos/model'

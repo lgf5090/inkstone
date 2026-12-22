@@ -1,4 +1,4 @@
-/** 助手数据库 schema statements（第 3 分片，顺序不可调整）。 */
+/** Assistant database schema statements (slice 3; order is significant). */
 export const ASSISTANT_SCHEMA_STATEMENTS_3: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_chat_automations_due
      ON chat_automations(enabled, next_run)`,

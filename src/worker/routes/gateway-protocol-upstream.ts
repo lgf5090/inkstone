@@ -1,6 +1,5 @@
 import { MAX_ATTEMPTS, classifyUpstream, openAiJson, upstreamBody, upstreamMessage } from './gateway-protocol-http'
-/** 网关协议的上游账户调用、用量统计、收尾与日志。 */
-/** OpenAI 兼容网关的错误、鉴权、上游调用与流式协议转换辅助。 */
+/** Upstream account calls, usage accounting, finalization, and logging for the gateway protocol. */
 import { type Context } from 'hono'
 import type { AppBindings, Env } from '../env'
 import { ApiError } from '../lib/errors'

@@ -1,4 +1,4 @@
-/** 图标库导入导出与缩略图维护方法。 */
+/** Icon library import/export and thumbnail maintenance methods. */
 import type { IconExport, IconImport } from '@shared/development/icons/types'
 import { newId } from '../../lib/id'
 import { nullableNumber, number, text } from './icons-store-support'

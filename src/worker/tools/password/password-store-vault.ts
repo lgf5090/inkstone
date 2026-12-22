@@ -1,4 +1,4 @@
-/** 密码库初始化、主密码与清空方法。 */
+/** Password vault init, master password and clear methods. */
 import type { PasswordVaultState } from '@shared/tools/password/types'
 import { ApiError } from '../../lib/errors'
 import { runBatched } from './password-store-support'

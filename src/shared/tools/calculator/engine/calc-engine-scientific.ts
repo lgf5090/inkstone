@@ -1,4 +1,4 @@
-/** 科学计算表达式解析与求值方法。 */
+/** Scientific calculator expression parser and evaluator methods. */
 import { CMD } from '../contract'
 import { acosValue, acoshValue, asinValue, asinhValue, atanValue, atanhValue, cosValue, coshValue, cbrtValue, dmsValue, expValue, factorialValue, lnValue, log10Value, logBaseValue, powerValue, rootValue, secValue, cscValue, cotValue, sinValue, sinhValue, sqrtValue, tanValue, tanhValue } from './bigmath'
 import { Rational } from './rational'

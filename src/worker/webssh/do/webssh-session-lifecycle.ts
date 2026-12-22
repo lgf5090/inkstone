@@ -1,4 +1,4 @@
-/** 会话最终化、帧处理、心跳与审计方法。 */
+/** Session finalization, frame handling, heartbeat and audit methods. */
 import type { WebsshServerFrame, WebsshSessionStatus } from '@shared/webssh/types'
 import { normalizeTerminalSize } from '../ssh/types'
 import { WEBSSH_ACTIVITY_PERSIST_MS, WEBSSH_IDLE_TIMEOUT_MS, WEBSSH_MAX_FRAME_BYTES, WEBSSH_MAX_SESSION_LIFETIME_MS } from '../constants'

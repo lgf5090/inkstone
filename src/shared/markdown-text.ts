@@ -1,4 +1,4 @@
-/** Markdown 标题、摘要与纯文本统计工具。 */
+/** Markdown heading, excerpt and plain-text statistics utilities. */
 import { truncateText } from './text-utils'
 import { splitFrontMatter } from './markdown-frontmatter'
 import { wikiLinkText } from './markdown-tags'

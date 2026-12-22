@@ -1,5 +1,5 @@
 import type { StoreApi } from 'zustand'
-/** 聊天助手的共享类型、状态接口与常量。 */
+/** Shared chat assistant types, state interface and constants. */
 import type { AssistantArtifact, AssistantArtifactVersion, AssistantConversation, AssistantConversationOrigin, AssistantConversationSettings, AssistantQuestionAnswers, AssistantQuestionRow, AssistantCursorCommand, ChatFolderNode, ChatProjectNode, ConversationTag, AssistantMemory, AssistantMessage, AssistantAnswerVersion, AssistantContextBreakdown, KnowledgeBase, AssistantMcpCatalogEntry, AssistantMcpProblem, AssistantMcpServerDetail, AssistantMcpServer, AssistantModel, AssistantNotification, AssistantProvider, AssistantSettings, AssistantSource, AssistantVendorModel, Automation as AssistantAutomation, AutomationRun as AssistantAutomationRun, ChatStreamEvent, MemoryReview, Project, ToolActivity, MessageFeedback, AssistantDockSurface, AssistantPageContext } from '@shared/assistant'
 import type { AssistantSkill } from '@shared/assistant'
 import type { TodoAssistantContext } from '@shared/todos/assistant-context'

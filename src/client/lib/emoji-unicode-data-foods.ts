@@ -1,4 +1,4 @@
-/** Unicode 15 表情数据分组：foods。 */
+/** Unicode 15 emoji data group: foods. */
 import type { EmojiUnicodeGroup } from './emoji-unicode'
 
 export const EMOJI_UNICODE_FOODS: EmojiUnicodeGroup = { id: 'foods', entries: [

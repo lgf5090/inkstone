@@ -1,4 +1,4 @@
-/** 共享类型、常量与辅助函数。 */
+/** Shared types, constants and helper functions. */
 import type { PasswordAccount, PasswordGroup } from '@shared/tools/password/types'
 import { ApiError } from '../../lib/errors'
 

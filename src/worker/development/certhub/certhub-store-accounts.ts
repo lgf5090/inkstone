@@ -1,4 +1,4 @@
-/** 证书中心账户、订单与域名写入方法。 */
+/** Cert hub account, order and domain write methods. */
 import type { CerthubCa } from '@shared/development/certhub/types'
 import { ACCOUNT_SELECT, DOMAIN_SELECT, ORDER_SELECT, assertId } from './certhub-store-support'
 import type { AccountRow, DomainRow, OrderRow } from './certhub-store-support'

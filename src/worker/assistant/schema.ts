@@ -1,4 +1,4 @@
-/** 助手数据库 schema 与契约公共出口。 */
+/** Assistant database schema and contract public exports. */
 export { ASSISTANT_SCHEMA_STATEMENTS_1 } from './schema-statements-1'
 export { ASSISTANT_SCHEMA_STATEMENTS_2 } from './schema-statements-2'
 export { ASSISTANT_SCHEMA_STATEMENTS_3 } from './schema-statements-3'

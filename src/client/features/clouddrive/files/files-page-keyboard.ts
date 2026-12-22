@@ -1,4 +1,4 @@
-/** 云盘文件页键盘操作与检查器快捷键辅助。 */
+/** Cloud drive file page keyboard and inspector shortcut helpers. */
 import type { KeyboardEvent as ReactKeyboardEvent, Dispatch, SetStateAction } from 'react'
 import { isImeComposing } from '../../../lib/ime'
 import type { CloudDriveEntry } from '@shared/clouddrive/model'

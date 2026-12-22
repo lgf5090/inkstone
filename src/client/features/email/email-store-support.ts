@@ -1,6 +1,6 @@
 import type { StoreApi } from 'zustand'
 import { emailStore } from './email-store-ref'
-/** 邮箱状态存储的共享类型、初始状态、请求序列、轮询与变更辅助。 */
+/** Email store shared types, initial state, request sequence, polling and mutation helpers. */
 import type { EmailAccount, EmailAccountSettings, EmailBatchAction, EmailConfig, EmailFolder, EmailMailboxStats, EmailMessage, EmailScheduledSend, EmailSummary, EmailTag } from '@shared/email/model'
 import type { EmailSavedSearch } from '@shared/email/searches'
 import type { EmailContact, EmailGroupWithMembers } from '@shared/email/contacts'

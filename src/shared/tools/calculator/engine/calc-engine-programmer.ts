@@ -1,4 +1,4 @@
-/** 程序员模式进制、位运算与字长方法。 */
+/** Programmer mode radix, bitwise and word-size methods. */
 import { CMD } from '../contract'
 import type { Radix, WordSize } from '../contract'
 import { Rational } from './rational'

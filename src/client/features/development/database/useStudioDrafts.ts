@@ -1,4 +1,4 @@
-/** 数据库工作室查询草稿、标签页会话与持久化状态。 */
+/** Database studio query drafts, tab sessions and persistence state. */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { saveStudioLayout, DRAFT_MAX_CHARS } from './layout'
 import { saveStudioSession } from './session'

@@ -1,4 +1,4 @@
-/** 数据表单元格右键菜单项构建。 */
+/** Data table cell context menu item builders. */
 import { FileJson, FileText, Filter, Link2, Plus, Wand2 } from 'lucide-react'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'

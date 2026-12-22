@@ -1,4 +1,4 @@
-/** 图标应用共享常量、字节格式化与网格骨架屏。 */
+/** Icon app shared constants, byte formatting and grid skeleton components. */
 import type { IconBootstrap } from '@shared/development/icons/types'
 import { t } from '../../../lib/i18n'
 import { Skeleton } from '../../../components/feedback'

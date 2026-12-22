@@ -1,4 +1,4 @@
-/** 演示后端的笔记、文件夹、标签、搜索与图谱路由。 */
+/** Demo backend routes for notes, folders, tags, search and graphs. */
 import { Hono } from 'hono'
 import { LIMITS } from '@shared/constants'
 import { duplicateNoteTitle, utf8ByteLength } from '@shared/text-utils'

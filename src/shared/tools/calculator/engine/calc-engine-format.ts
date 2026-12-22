@@ -1,4 +1,4 @@
-/** 计算器显示文本与状态格式化方法。 */
+/** Calculator display text and state formatting methods. */
 import { CMD } from '../contract'
 import type { CalculatorMode } from '../contract'
 import type { CalculatorDisplayState, ExpressionToken } from '../types'

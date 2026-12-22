@@ -1,4 +1,4 @@
-/** 图床资料库筛选、相册、标签、二维码与行组件对话框。 */
+/** Image bed library filter, album, tag, QR code and row dialog components. */
 import { useEffect, useState, type ReactElement } from 'react'
 import { Copy, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'

@@ -1,4 +1,4 @@
-/** 助手数据库 schema statements（第 1 分片，顺序不可调整）。 */
+/** Assistant database schema statements (slice 1; order is significant). */
 export const ASSISTANT_SCHEMA_STATEMENTS_1: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS chat_settings (
     user_id TEXT PRIMARY KEY,

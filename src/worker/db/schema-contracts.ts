@@ -1,4 +1,4 @@
-/** 数据库必需表、索引与列的契约元数据。 */
+/** Database required table, index and column contract metadata. */
 
 import { ASSISTANT_REQUIRED_COLUMNS, ASSISTANT_REQUIRED_INDEXES, ASSISTANT_REQUIRED_TABLES } from '../assistant/schema'
 import { SUBSCRIPTIONS_REQUIRED_COLUMNS, SUBSCRIPTIONS_REQUIRED_INDEXES, SUBSCRIPTIONS_REQUIRED_TABLES } from '../subscriptions/schema'

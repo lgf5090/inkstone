@@ -1,4 +1,3 @@
-/** 云盘驱动分组、能力与字段构造定义。 */
 /**
  * The single declaration of every storage driver the CloudDrive can mount.
  *

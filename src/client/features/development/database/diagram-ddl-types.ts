@@ -1,4 +1,4 @@
-/** 数据库图 DDL 计划、汇总与原因类型。 */
+/** Database diagram DDL plan, summary and reason types. */
 import type { ParsedTable } from '@shared/development/database/types'
 import type { DiagramTable } from './diagram'
 import type { DdlWarning } from './ddl'

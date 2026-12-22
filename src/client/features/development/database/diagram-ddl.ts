@@ -1,4 +1,4 @@
-/** 数据库图 DDL 的编排、校验与定义变更构建。 */
+/** Database diagram DDL orchestration, validation and definition change builders. */
 import type { ParsedTable, SchemaModel } from '@shared/development/database/types'
 import { quoteIdent } from '@shared/development/database/sql-utils'
 import type { DiagramConstraint } from './constraints'

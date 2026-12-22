@@ -1,4 +1,4 @@
-/** 墨记引擎的笔画、形状、擦除与套索方法。 */
+/** Inknote engine stroke, shape, eraser and lasso methods. */
 import { INKNOTE_LIMITS, SHAPE_SNAP_SIZE } from '@shared/inknote/constants'
 import type { InknoteShapeKind, InknoteStroke } from '@shared/inknote/types'
 import { fromContentPoint as contentToDisplayPoint, pointInPolygon, type Point } from '../../../lib/inknote/geometry'

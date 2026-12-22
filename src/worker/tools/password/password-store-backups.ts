@@ -1,4 +1,4 @@
-/** 密码库备份记录与清理方法。 */
+/** Password vault backup record and cleanup methods. */
 import type { PasswordBackupRecord } from '@shared/tools/password/types'
 import { BACKUP_RETENTION, runBatched } from './password-store-support'
 import type { BackupRow } from './password-store-support'

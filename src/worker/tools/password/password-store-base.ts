@@ -1,4 +1,4 @@
-/** 密码存储共享状态与领域方法契约。 */
+/** Shared password store state and domain method contracts. */
 import type { PasswordAccount, PasswordAuditEntry, PasswordBackupRecord, PasswordGroup, PasswordSettings, PasswordVaultState } from '@shared/tools/password/types'
 export abstract class PasswordStoreBase {
 

@@ -1,4 +1,4 @@
-/** SQL 查询标签页的历史、收藏查询与限制错误辅助。 */
+/** SQL query tab history, saved query and limit error helpers. */
 import type { DatabaseCapabilities, QueryHistoryEntry, SavedQuery, SchemaModel } from '@shared/development/database/types'
 import { MAX_SAVED_QUERIES, MAX_SAVED_SQL_LENGTH } from '@shared/development/database/types'
 import { t } from '../../../lib/i18n'

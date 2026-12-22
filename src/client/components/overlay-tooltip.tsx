@@ -1,4 +1,4 @@
-/** 悬停提示组件与定位计算辅助。 */
+/** Tooltip component and positioning helpers. */
 import { cloneElement, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type ReactElement } from 'react'
 import { createPortal } from 'react-dom'
 import { Kbd } from './primitives'

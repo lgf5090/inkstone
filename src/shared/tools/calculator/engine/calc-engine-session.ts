@@ -1,4 +1,4 @@
-/** 计算器历史、内存与快照持久化方法。 */
+/** Calculator history, memory and snapshot persistence methods. */
 import { HISTORY_LIMIT, MEMORY_LIMIT, isReplayableCommand } from '../contract'
 import type { AngleMode, CalculatorMode } from '../contract'
 import type { EngineSnapshot, HistoryEntry, MemoryEntry } from '../types'

@@ -1,4 +1,4 @@
-/** 提示词优化存储共享状态与领域方法契约。 */
+/** Shared prompt optimizer storage state and domain method contracts. */
 import { type ArenaState, type AssetRecord, type BackupRecord, type ContextPackage, type EvaluationRecord, type FavoriteCategory, type FavoritePrompt, type FavoriteStats, type FavoriteVersion, type PromptOptimizerSettings, type PromptOptimizerStats, type PromptRecord, type PromptRecordChain, type PromptTemplate, type RecordType, type VariableEntry, type Workspace, type WorkspaceSession } from '@shared/tools/prompt-optimizer/types'
 import type { ArenaSaveInput, CategoryInput, ContextInput, FavoriteInput, SettingsPatch, VariableInput } from '@shared/tools/prompt-optimizer/schemas'
 export abstract class PromptOptimizerStoreBase {

@@ -1,4 +1,4 @@
-/** 提示词优化客户端状态类型、草稿与消息辅助。 */
+/** Prompt optimizer client state types, draft and message helpers. */
 import type { ConversationMessage, PromptRecord, ToolDefinition, Workspace } from '@shared/tools/prompt-optimizer/types'
 import { PROMPT_OPTIMIZER_NAV_VIEWS, WORKSPACES, type PromptOptimizerNavView } from '@shared/tools/prompt-optimizer/types'
 import { type EvaluateResult, type ModelCatalogue } from './api'

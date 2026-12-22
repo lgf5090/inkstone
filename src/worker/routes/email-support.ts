@@ -1,4 +1,4 @@
-/** 邮箱路由的类型、远程抓取校验、响应转换与 EML 辅助。 */
+/** Email route types, remote fetch validation, response conversion and EML helpers. */
 import { type Context } from 'hono'
 import { LIMITS } from '@shared/constants'
 import { EMAIL_BATCH_ACTIONS, EMAIL_FOLDER_SEED_NAMES, EMAIL_FOLLOW_UP_MAX_MS, EMAIL_MAX_PAGE_SIZE, EMAIL_PAGE_SIZE, EMAIL_SNOOZE_MAX_MS, EMAIL_SYSTEM_FOLDERS } from '@shared/email/model'

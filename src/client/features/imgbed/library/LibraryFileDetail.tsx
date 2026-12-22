@@ -1,4 +1,4 @@
-/** 图床资料库文件详情与状态胶囊组件。 */
+/** Image bed library file detail and status pill components. */
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react'
 import { Copy, Download, FileText, Image, Images, Link2, Maximize2, Pin, QrCode, ScanLine, Star, X } from 'lucide-react'
 import type { ImgbedFile } from '@shared/imgbed/model'

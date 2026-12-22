@@ -1,4 +1,4 @@
-/** 菜单、子菜单、右键菜单与嵌套菜单面板组件。 */
+/** Menu, submenu, context menu and nested menu panel components. */
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronRight, Search, X } from 'lucide-react'

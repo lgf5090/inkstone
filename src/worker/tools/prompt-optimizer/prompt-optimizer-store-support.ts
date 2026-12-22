@@ -1,4 +1,4 @@
-/** 共享类型、常量与辅助函数。 */
+/** Shared types, constants and helper functions. */
 import { type AssetRecord, type FavoriteCategory, type FavoritePrompt, type PromptRecord, type RecordType, type Workspace, type WorkspaceSession } from '@shared/tools/prompt-optimizer/types'
 
 export function parseJson<T>(raw: unknown, fallback: T): T {

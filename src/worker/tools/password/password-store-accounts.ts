@@ -1,4 +1,4 @@
-/** 密码账户查询、增删改与批量操作方法。 */
+/** Password account query, CRUD and bulk operation methods. */
 import type { PasswordAccount } from '@shared/tools/password/types'
 import { ApiError } from '../../lib/errors'
 import { MAX_ACCOUNT_PAGE, encodeAccountCursor, decodeAccountCursor, runBatched, toAccount } from './password-store-support'

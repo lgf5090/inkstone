@@ -1,4 +1,4 @@
-/** 外部云盘 S3 键管理、复制、删除与移动。 */
+/** External cloud drive S3 key management, copy, delete and move. */
 import { AwsClient } from 'aws4fetch'
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'

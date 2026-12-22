@@ -1,4 +1,4 @@
-/** Cloudflare 部署输入解析与校验辅助。 */
+/** Cloudflare deploy input parsing and validation helpers. */
 import { ApiError } from '../lib/errors'
 import { assertBindingName, assertWorkerName } from './workers'
 import type { LoadedAccount } from './accounts'

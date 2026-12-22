@@ -1,4 +1,4 @@
-/** 云盘文件页共享类型、常量、懒加载 Markdown 与状态占位组件。 */
+/** Cloud drive file page shared types, constants, lazy Markdown and status placeholder components. */
 import { lazy, type RefObject } from 'react'
 import { AlertTriangle, FolderOpen, Upload } from 'lucide-react'
 import { type CloudDriveEntry } from '@shared/clouddrive/model'

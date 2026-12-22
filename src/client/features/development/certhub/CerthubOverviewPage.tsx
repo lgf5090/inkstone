@@ -1,4 +1,4 @@
-/** 证书中心概览页与引导卡片。 */
+/** Cert hub overview page and onboarding cards. */
 import { useEffect, useState } from 'react'
 import { CalendarClock, CircleAlert, CircleCheck, CircleHelp, Clock3, History, Plus, type LucideIcon } from 'lucide-react'
 import { navigateToPath } from '../../../lib/app-history'

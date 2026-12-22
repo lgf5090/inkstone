@@ -1,4 +1,4 @@
-/** RSS 客户端状态类型、结果归一化与视图辅助。 */
+/** RSS client state types, result normalization and view helpers. */
 import { parseRssLibrary, type RssEntry, type RssFeed, type RssLibrary } from '@shared/rss/model'
 import { type RssChannel, type RssFilter, type RssSort } from '@shared/rss/reading'
 import type { RssBackup } from '@shared/rss/backup'

@@ -1,4 +1,4 @@
-/** 证书中心 DNS 解析页。 */
+/** Cert hub DNS resolution page. */
 import { useEffect, useState } from 'react'
 import { RefreshCw, Trash2 } from 'lucide-react'
 import { t } from '../../../lib/i18n'

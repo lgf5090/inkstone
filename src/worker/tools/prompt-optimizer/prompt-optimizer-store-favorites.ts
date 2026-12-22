@@ -1,4 +1,4 @@
-/** 收藏、版本与统计方法。 */
+/** Favorite, version and stats methods. */
 import { PROMPT_OPTIMIZER_LIMITS, type FavoritePrompt, type FavoriteStats, type FavoriteVersion } from '@shared/tools/prompt-optimizer/types'
 import type { FavoriteInput } from '@shared/tools/prompt-optimizer/schemas'
 import { newId } from '../../lib/id'

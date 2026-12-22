@@ -1,4 +1,4 @@
-/** 网关路由的上游请求、协议转换与流式响应辅助。 */
+/** Gateway route upstream request, protocol conversion and streaming response helpers. */
 import { type Context } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'

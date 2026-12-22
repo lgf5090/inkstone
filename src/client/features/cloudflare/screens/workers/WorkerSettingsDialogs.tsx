@@ -1,4 +1,4 @@
-/** Worker 设置抽屉的变量、批量导入、域名与路由弹窗。 */
+/** Worker settings dialogs for vars, bulk import, domains and routes. */
 import { Field, Input, Segmented, Textarea } from '../../../../components/form'
 import { Badge, Button } from '../../../../components/primitives'
 import { SelectMenu } from '../../../../components/select-menu'

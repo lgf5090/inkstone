@@ -1,4 +1,4 @@
-/** 外部云盘共享类型、路径与条目辅助。 */
+/** External cloud drive shared types, path and entry helpers. */
 import { type CloudDriveEntry } from '@shared/clouddrive/model'
 import type { CloudDriveMountInfo } from './lib'
 import { base64Url, base64UrlDecode } from './external-mutate'

@@ -1,4 +1,4 @@
-/** SSH 会话共享状态与领域方法契约。 */
+/** Shared SSH session state and domain method contracts. */
 import { type SSHConnectionConfig, type SSHPacket, type SSHSessionSink, type SSHTransportSocket, type SessionKeys, normalizeConnectionConfig } from './types'
 import { SSHTransport } from './transport'
 import { SSHPacketParser } from './packet'

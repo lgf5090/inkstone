@@ -1,4 +1,4 @@
-/** 回答版本翻页、统计脚注、后续建议与分支切换组件。 */
+/** Answer version pager, stats footnote, follow-up suggestions and branch switcher components. */
 import { useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, GitBranch } from 'lucide-react'
 import { t } from '../../lib/i18n'

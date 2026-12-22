@@ -1,4 +1,4 @@
-/** Markdown 链接、附件引用与提及工具。 */
+/** Markdown link, attachment reference and mention utilities. */
 import { isSeq, parseDocument, Scalar } from 'yaml'
 import { isPlainRecord, parseFrontMatter, splitFrontMatter, stringifyFrontMatter } from './markdown-frontmatter'
 import { blankTabLabels, bodyTagOccurrences, frontMatterTags } from './markdown-tags'

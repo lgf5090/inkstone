@@ -1,4 +1,4 @@
-/** 数据库导入的插入语句生成、分块与预算控制。 */
+/** Database import insert generation, chunking and budget control. */
 import { sqlLiteral } from './export-utils'
 import { quoteIdent } from '@shared/development/database/sql-utils'
 import { MAX_TRANSACTION_STATEMENTS } from '@shared/development/database/types'

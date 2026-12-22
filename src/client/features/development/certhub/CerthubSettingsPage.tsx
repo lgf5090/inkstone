@@ -1,4 +1,4 @@
-/** 证书中心设置页。 */
+/** Cert hub settings page. */
 import { useEffect, useState } from 'react'
 import { t } from '../../../lib/i18n'
 import { cn } from '../../../lib/cn'

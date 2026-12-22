@@ -1,4 +1,4 @@
-/** 导航应用共享常量、搜索匹配与侧栏行组件。 */
+/** Nav app shared constants, search matching and sidebar row components. */
 import { useEffect, useRef } from 'react'
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Lock } from 'lucide-react'
 import { queryMatches, type Query } from '../../lib/query-match'

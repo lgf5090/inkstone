@@ -1,4 +1,4 @@
-/** SQL 查询标签页的片段弹窗、历史记录与收藏查询面板。 */
+/** SQL query tab snippet dialog, history and saved query panels. */
 import type { RefObject } from 'react'
 import { Bookmark, Download, FolderPen, Settings, Star, Trash2, Upload } from 'lucide-react'
 import { t } from '../../../lib/i18n'

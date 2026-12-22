@@ -1,4 +1,4 @@
-/** 数据库传输与恢复公共出口。 */
+/** Database transfer and restore public exports. */
 export * from './transfer-insert'
 export * from './transfer-plan'
 export * from './transfer-restore'

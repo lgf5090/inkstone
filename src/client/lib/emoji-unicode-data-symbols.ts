@@ -1,4 +1,4 @@
-/** Unicode 15 表情数据分组：symbols。 */
+/** Unicode 15 emoji data group: symbols. */
 import type { EmojiUnicodeGroup } from './emoji-unicode'
 
 export const EMOJI_UNICODE_SYMBOLS: EmojiUnicodeGroup = { id: 'symbols', entries: [

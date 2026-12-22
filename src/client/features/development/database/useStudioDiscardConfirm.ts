@@ -1,4 +1,4 @@
-/** 数据库工作室切换、关闭、丢弃未保存内容时的确认流程。 */
+/** Database studio confirmation flow when switching, closing or discarding unsaved content. */
 import { t } from '../../../lib/i18n'
 import { confirm } from '../../../components/overlay'
 import type { QueryDraftState } from './QueryTab'

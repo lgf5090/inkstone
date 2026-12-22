@@ -1,4 +1,3 @@
-/** 助手模型列表、供应商卡片与预设选择组件。 */
 /**
  * The model tab: which provider answers, and which of its models are on.
  *

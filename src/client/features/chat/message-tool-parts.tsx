@@ -1,4 +1,4 @@
-/** 聊天助手工具调用、待办草稿与审批卡片组件。 */
+/** Chat assistant tool call, todo draft and approval card components. */
 import { useEffect, useMemo, useState } from 'react'
 import { approvalOffersAlways } from './approval-policy'
 import { AlertTriangle, Check, ChevronDown, CheckCheck, Copy, Download, FileText, Loader2, PanelRight, Play, ShieldAlert, Sparkles, SquareCheck, Wrench, XCircle } from 'lucide-react'

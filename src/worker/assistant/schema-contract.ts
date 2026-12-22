@@ -1,4 +1,4 @@
-/** 助手数据库必需表、索引与列的契约定义。 */
+/** Assistant database required table, index and column contract definitions. */
 
 export const ASSISTANT_REQUIRED_TABLES: readonly string[] = [
   'chat_settings',

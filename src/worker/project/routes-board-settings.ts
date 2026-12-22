@@ -1,4 +1,4 @@
-/** 项目看板协作、集成、自动化与成员路由注册。 */
+/** Project board collaboration, integration, automation and member route registrations. */
 import type { Hono } from 'hono'
 import type { AppBindings } from '../env'
 import { projectBoardToCsv } from '@shared/project/csv'
@@ -21,7 +21,7 @@ import { projectPropertiesForRole } from './visibility'
 import { createProjectExternalIssue, deleteProjectIntegration, listProjectExternalLinks, listProjectIntegrations, patchProjectIntegration, saveProjectIntegration } from './integrations'
 import { projectExportFilename } from './routes-support'
 
-/** 项目看板协作、集成、自动化与成员路由注册。 */
+/** Project board collaboration, integration, automation, and member route registration. */
 export function registerProjectBoardSettingsRoutes(projectRoutes: Hono<AppBindings>): void {
 projectRoutes.get('/boards/:id/share', async (c) => {
   const { board, userId } = await requireBoardOwner(c, c.req.param('id'))

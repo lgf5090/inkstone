@@ -1,4 +1,4 @@
-/** 日历界面辅助：视图转换、折叠存储与 FullCalendar 配置。 */
+/** Calendar surface helpers: view conversion, collapse storage and FullCalendar config. */
 import '@dayflow/core/dist/styles.components.css'
 import '@dayflow/plugin-sidebar/dist/styles.components.css'
 import './calendar.css'

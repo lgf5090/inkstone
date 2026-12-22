@@ -1,4 +1,4 @@
-/** 外部云盘对象写入、创建目录与 WebDAV 写入。 */
+/** External cloud drive object writes, directory creation and WebDAV writes. */
 import { AwsClient } from 'aws4fetch'
 import { filenameOf, foldedName, parentPathOf } from '@shared/clouddrive/model'
 import type { Env } from '../env'

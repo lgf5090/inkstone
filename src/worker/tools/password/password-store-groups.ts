@@ -1,4 +1,4 @@
-/** 密码分组查询与维护方法。 */
+/** Password group query and maintenance methods. */
 import type { PasswordGroup } from '@shared/tools/password/types'
 import { ApiError } from '../../lib/errors'
 import { MAX_GROUP_DEPTH, groupDepth, subtreeHeight, toGroup } from './password-store-support'

@@ -1,4 +1,4 @@
-/** 模式编辑器辅助：标签、签名、索引与 SQL 对象计划。 */
+/** Schema editor helpers: tabs, signatures, indexes and SQL object plans. */
 import type { ParsedTable, SchemaModel } from '@shared/development/database/types'
 import { quoteIdent } from '@shared/development/database/sql-utils'
 import { t } from '../../../lib/i18n'

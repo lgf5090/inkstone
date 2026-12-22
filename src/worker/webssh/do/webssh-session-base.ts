@@ -1,4 +1,4 @@
-/** WebSSH 会话共享状态与领域方法契约。 */
+/** Shared WebSSH session state and domain method contracts. */
 import type { WebsshEgressFailure, WebsshEgressMode, WebsshEgressPhase, WebsshEgressTestResult, WebsshForwardGrant, WebsshMonitorSnapshot, WebsshRegionHint, WebsshServerFrame, WebsshSessionStatus } from '@shared/webssh/types'
 import type { Env } from '../../env'
 import { SSHSession, type SSHSubsystemChannel } from '../ssh/session'

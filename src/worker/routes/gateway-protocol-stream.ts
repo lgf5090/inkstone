@@ -1,7 +1,6 @@
 import { MAX_ATTEMPTS, OpenAiError, classifyUpstream, corsHeaders, upstreamMessage } from './gateway-protocol-http'
 import { acquireAccount, fallbackUsage, finalize, readUsage, type Acquired, type Usage } from './gateway-protocol-upstream'
-/** 网关协议的流式代理、SSE 解析与嵌入请求。 */
-/** OpenAI 兼容网关的错误、鉴权、上游调用与流式协议转换辅助。 */
+/** Streaming proxy, SSE parsing, and embedding requests for the gateway protocol. */
 import { type Context } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'

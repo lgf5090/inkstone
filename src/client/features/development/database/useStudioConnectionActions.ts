@@ -1,4 +1,4 @@
-/** 数据库工作室连接收藏、置顶与排序动作。 */
+/** Database studio connection favorite, pin and sort actions. */
 import { moveItem, sortConnections } from './studio-app-support'
 import { saveConnectionOrder, updateConnectionFlags } from './api'
 import type { DatabaseConnectionView } from '@shared/development/database/types'

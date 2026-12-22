@@ -1,4 +1,4 @@
-/** 密码库审计记录方法。 */
+/** Password vault audit record methods. */
 import type { PasswordAuditEntry } from '@shared/tools/password/types'
 import { AUDIT_RETENTION } from './password-store-support'
 import { PasswordStoreSettings } from './password-store-settings'

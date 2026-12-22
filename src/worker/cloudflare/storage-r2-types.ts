@@ -1,4 +1,4 @@
-/** R2 存储桶与对象元数据类型。 */
+/** R2 bucket and object metadata types. */
 
 export interface R2Bucket {
   name: string

@@ -1,4 +1,4 @@
-/** 浮层共享的焦点、滚动锁定、Escape 与点击外部等交互辅助。 */
+/** Shared overlay interaction helpers for focus, scroll lock, Escape and outside clicks. */
 import { createContext, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { isImeComposing } from '../lib/ime'
 export const escStack: (() => void)[] = [];

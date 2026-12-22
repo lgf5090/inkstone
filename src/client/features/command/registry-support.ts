@@ -1,4 +1,4 @@
-/** 命令面板的命令结构与列表运行辅助。 */
+/** Command palette command structure and list runner helpers. */
 import type { ComponentType } from 'react'
 import { t } from '../../lib/i18n'
 import type { Command } from '@codemirror/view'

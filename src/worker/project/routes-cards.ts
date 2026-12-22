@@ -1,4 +1,4 @@
-/** 项目卡片关联、评论与订阅路由注册。 */
+/** Project card relations, comments and subscription route registrations. */
 import { ProjectCommentCreateSchema, ProjectCommentPatchSchema, ProjectCalendarLinkSchema, ProjectSubscriptionCreateSchema } from '@shared/project/validation'
 import { ApiError } from '../lib/errors'
 import { JSON_BODY_LIMITS } from '../lib/request'

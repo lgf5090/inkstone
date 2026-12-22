@@ -1,4 +1,4 @@
-/** GitHub 路由的预算、校验 Schema 与请求解析辅助。 */
+/** GitHub route budgets, validation schemas and request parsing helpers. */
 import { type Context } from 'hono'
 import { z } from 'zod'
 import { MAX_GIST_DATA_BYTES, MAX_GIST_FILES, MAX_GIST_FILENAME, MAX_GIST_FILE_BYTES, MAX_NOTES, MAX_REPO_DATA_BYTES, MAX_TAG_IDS, BOOTSTRAP_ITEMS_LIMIT, BOOTSTRAP_FIRST_PAGE, GITHUB_PAGE_SIZE } from '@shared/development/github/limits'
