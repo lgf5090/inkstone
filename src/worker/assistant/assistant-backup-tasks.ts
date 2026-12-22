@@ -1,19 +1,18 @@
 
-import { TASK_PRIORITIES, TASK_STATUSES } from '@shared/assistant'
+import { TASK_PRIORITIES, TASK_STATUSES, type AssistantImportSummary } from '@shared/assistant'
 import { parseScheduleSpec } from '@shared/assistant-schedule'
 import { taskColorOrNull, taskIconOrNull, COUNTER_KINDS, TIME_ENTRY_SOURCES } from '@shared/todos/model'
 import { isTaskOpen } from '@shared/todos/status'
 import { AUTOMATION_KINDS } from '@shared/assistant'
 import { AssistantStore } from './store'
 
-import type { ImportSummary } from './backup'
 import { counterAmount, counterGoal, dateValue, dayValue, fileReminders, idValue, notificationLinkValue, numberOrNull, numberValue, oneOf, rows, storedRepeatRule, targetIdValue, textValue } from './assistant-backup-support'
 
 /** Import task lists, tasks, tags, attachments, time entries and habit counters. */
 export async function importTodoBackup(
   store: AssistantStore,
   data: Record<string, unknown>,
-  summary: ImportSummary,
+  summary: AssistantImportSummary,
   skipped: string[],
   knownProjects: Set<string>,
 ): Promise<void> {

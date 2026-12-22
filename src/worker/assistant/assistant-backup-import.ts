@@ -6,7 +6,7 @@ import { chatAttachmentKind, chatObjectKey, chatSizeLimit, putChatObject, delete
 import { mergeImportedSettings, PRESERVED_IMPORT_SETTINGS } from './settings-policy'
 import { dateValue, idValue, importProjectNotes, importProjectScope, importProjectSkills, numberOrNull, numberValue, oneOf, projectToolNames, projectToolOverrides, rows, textValue, uniqueProjectName } from './assistant-backup-support'
 import { importNotificationAutomationBackup, importTodoBackup } from './assistant-backup-tasks'
-import type { ImportSummary } from './backup'
+import type { AssistantImportSummary } from '@shared/assistant'
 export function decodeBase64(value: string): Uint8Array | null {
   try {
     const binary = atob(value)
@@ -18,7 +18,7 @@ export function decodeBase64(value: string): Uint8Array | null {
   }
 }
 
-export async function restoreBackupAttachments(store: AssistantStore, data: Record<string, unknown>, summary: ImportSummary): Promise<Set<string>> {
+export async function restoreBackupAttachments(store: AssistantStore, data: Record<string, unknown>, summary: AssistantImportSummary): Promise<Set<string>> {
   const entries = rows(data.chat_attachments)
   const encoded = data.attachment_data && typeof data.attachment_data === 'object' && !Array.isArray(data.attachment_data)
     ? data.attachment_data as Record<string, unknown>
@@ -92,7 +92,7 @@ export async function restoreBackupAttachments(store: AssistantStore, data: Reco
  * The order is the dependency order, and it is load-bearing: a thread has to be here before its drafts,
  * messages and tag links can be, and a fork's parent before the parent column can point at it.
  */
-export async function mergeBackup(store: AssistantStore, data: Record<string, unknown>, summary: ImportSummary): Promise<void> {
+export async function mergeBackup(store: AssistantStore, data: Record<string, unknown>, summary: AssistantImportSummary): Promise<void> {
   const { skipped } = summary
   const availableAttachments = await restoreBackupAttachments(store, data, summary)
 
