@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
 import type { ExecutionContext } from 'hono'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CalendarDto, CalendarMetaDto } from '../src/shared/calendar/model'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { errorResponse } from '../src/worker/lib/errors'
@@ -34,8 +34,8 @@ app.route('/api/calendar', calendarRoutes)
 app.route('/api/public/calendar', calendarBookingRoutes)
 app.route('/schedule', calendarBookingPageRoutes)
 
-function env(): AppBindings['Bindings'] {
-  return { DB: db } as unknown as AppBindings['Bindings']
+function env(overrides: Record<string, unknown> = {}): AppBindings['Bindings'] {
+  return { DB: db, ...overrides } as unknown as AppBindings['Bindings']
 }
 
 async function call(method: string, path: string, body?: unknown): Promise<Response> {
@@ -151,6 +151,56 @@ describe('public booking quotas and page forms', () => {
       name: 'Eli',
     })
     expect(refused.status).toBe(429)
+  })
+
+  it('renders the public booking page in Chinese when requested', async () => {
+    const calendar = await defaultCalendar()
+    const link = await bookingLink(calendar.id)
+    const response = await app.fetch(new Request(`http://localhost/schedule/${link.slug}`, {
+      headers: { 'accept-language': 'zh-CN,zh;q=0.9' },
+    }), env(), ctx)
+    const html = await response.text()
+    expect(response.status).toBe(200)
+    expect(html).toContain('lang="zh-CN"')
+    expect(html).toContain('您的姓名')
+    expect(html).toContain('预约此时间')
+    expect(html).not.toContain('Book this time')
+  })
+
+  it('sends a localized confirmation email with an ICS attachment when email is configured', async () => {
+    const calendar = await defaultCalendar()
+    const link = await bookingLink(calendar.id)
+    const startMs = slotFromHtml(await (await pageCall(`/schedule/${link.slug}`)).text())
+    const send = vi.fn(async () => ({ messageId: 'mail-1' }))
+    const form = new URLSearchParams({
+      startMs: String(startMs),
+      name: 'Dana',
+      email: 'dana@example.com',
+    })
+    const booked = await app.fetch(new Request(`http://localhost/schedule/${link.slug}/book`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        'accept-language': 'zh-CN',
+      },
+      body: form.toString(),
+    }), env({ EMAIL: { send }, EMAIL_DOMAINS: 'example.com' }), ctx)
+    expect(booked.status).toBe(200)
+    expect(await booked.text()).toContain('已预约')
+    expect(send).toHaveBeenCalledTimes(1)
+    const message = send.mock.calls[0]![0] as {
+      to: string
+      from: string
+      subject: string
+      text: string
+      attachments: Array<{ filename: string; type: string; content: string }>
+    }
+    expect(message.to).toBe('dana@example.com')
+    expect(message.from).toBe('calendar@example.com')
+    expect(message.subject).toContain('预约确认')
+    expect(message.text).toContain('您已成功预约')
+    expect(message.attachments[0]).toMatchObject({ filename: 'booking.ics', type: 'text/calendar' })
+    expect(message.attachments[0]!.content.length).toBeGreaterThan(0)
   })
 
   it('rejects an oversized public page form before booking', async () => {

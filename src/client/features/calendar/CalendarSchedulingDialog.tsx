@@ -216,8 +216,8 @@ export function CalendarSchedulingDialog({
                     <Link2 size={13} className="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[length:var(--text-12)] text-[var(--text-primary)]">{link.title}</span>
-                      <span className="block truncate text-[length:var(--text-10)] text-[var(--text-quaternary)]">
-                        {`/schedule/${link.slug}`}
+                      <span className="block truncate text-[length:var(--text-10)] text-[var(--text-quaternary)]" title={`${window.location.origin}/schedule/${link.slug}`}>
+                        {`${window.location.origin}/schedule/${link.slug}`}
                       </span>
                     </span>
                     <Switch label={link.title} checked={link.enabled} onChange={() => void toggle(link)} />
