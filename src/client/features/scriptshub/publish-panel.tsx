@@ -114,7 +114,7 @@ export function PublishPanel({ detail, activeFileId }: {
         if (path !== editing.path) patch.path = path
         if (visibility !== editing.visibility) patch.visibility = visibility
         if (allowVersions !== editing.allowVersions) patch.allowVersions = allowVersions
-        if (editing.visibility === 'public' && !editing.shortSlug && shortlink) patch.createShortlink = true
+        if (visibility === 'public' && !editing.shortSlug && shortlink) patch.createShortlink = true
         if (expiresAt !== editing.expiresAt) patch.expiresAt = expiresAt
         if (Object.keys(patch).length === 0) {
           setOpen(false)
