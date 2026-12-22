@@ -467,6 +467,11 @@ export function listingQuery(c: Ctx, timezone: string, dayEnd: number, today: st
   const tag = c.req.query('tag')
   const priority = c.req.query('priority')
   const namedView = c.req.query('view')
+  // A view word this build does not know is refused like any other unreadable filter: falling back to
+  // the unfiltered listing would answer a different question than the one the caller asked.
+  if (namedView !== undefined && namedView !== '' && !isTaskView(namedView)) {
+    throw ApiError.badRequest('Unknown task view.')
+  }
   const view = isTaskView(namedView) ? namedView : 'all'
   const completedFrom = completionDay(c.req.query('completedFrom'), 'completedFrom')
   const completedTo = completionDay(c.req.query('completedTo'), 'completedTo')

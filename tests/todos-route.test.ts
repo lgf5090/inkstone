@@ -137,6 +137,20 @@ describe('the task endpoints', () => {
     expect(done.tasks.map((entry) => entry.id)).toContain(task.id)
   })
 
+  it('refuses a view the listing does not know instead of answering for every task', async () => {
+    const task = await create({ title: 'Still here' })
+
+    const bogus = await send('GET', '?view=bogus')
+
+    expect(bogus.status).toBe(400)
+    expect(await json<{ error: { code: string, message: string } }>(bogus)).toMatchObject({
+      error: { code: 'bad_request', message: 'Unknown task view.' },
+    })
+    // An empty parameter is the same as naming none: both ask for the unfiltered listing.
+    const all = await json<{ tasks: TodoTask[] }>(await send('GET', '?view='))
+    expect(all.tasks.map((entry) => entry.id)).toContain(task.id)
+  })
+
   it.each(['cancelled', 'done'] as const)('refuses a combined edit whose %s move lost the row to a write made between the two writes', async (status) => {
     const task = await create({ title: 'Combined' })
     const original = AssistantStore.prototype.updateTask
