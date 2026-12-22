@@ -14,6 +14,7 @@
  * request may be judged by — who owns the feed, whether it still lives, and what guards it. The
  * owner's listing goes one step further and never selects the hash at all, only whether there is one.
  */
+import { LIMITS } from '@shared/constants'
 import { MAX_TASKS_PER_QUERY, parseRepeatRule } from '@shared/todos/model'
 import { SQL_TASK_OPEN } from '@shared/todos/status'
 import { TASK_VISIBLE_PREDICATE } from '../assistant/store'
@@ -69,21 +70,43 @@ export async function findFeed(db: D1Database, slug: string): Promise<FeedRow | 
 }
 
 /**
- * Publish one feed under a freshly minted slug.
+ * How many live (non-revoked) feeds one account holds, the number the creation ceiling counts.
+ *
+ * Expired rows still count: they are visible in the owner's list and can be revoked there, which is
+ * what frees a slot before the hourly sweep removes them.
+ */
+export async function countActiveFeeds(db: D1Database, userId: string): Promise<number> {
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS n FROM todos_feeds WHERE user_id = ?1 AND revoked_at IS NULL`)
+    .bind(userId)
+    .first<{ n: number | null }>()
+  return row?.n ?? 0
+}
+
+/**
+ * Publish one feed under a freshly minted slug, unless the account already holds its ceiling.
  *
  * A plain insert rather than an upsert over `(user_id, slug)`: every mint is a new address, and the
  * random slug is the primary key's other half, so there is no earlier row this write could mean to
  * replace. A collision is left to the unique index and fails loudly instead of silently rotating the
- * address the caller is about to copy.
+ * address the caller is about to copy. The ceiling rides the same statement as a conditional insert,
+ * so two concurrent creates cannot both squeeze past a separate count; `false` means the account is
+ * at its limit.
  */
-export async function insertFeed(db: D1Database, feed: NewFeed): Promise<void> {
-  await db
+export async function insertFeed(
+  db: D1Database,
+  feed: NewFeed,
+  maxPerUser = LIMITS.todoFeedsPerAccount,
+): Promise<boolean> {
+  const result = await db
     .prepare(
       `INSERT INTO todos_feeds (slug, user_id, password_hash, expires_at, revoked_at, created_at)
-       VALUES (?1, ?2, ?3, ?4, NULL, ?5)`,
+       SELECT ?1, ?2, ?3, ?4, NULL, ?5
+        WHERE (SELECT COUNT(*) FROM todos_feeds WHERE user_id = ?2 AND revoked_at IS NULL) < ?6`,
     )
-    .bind(feed.slug, feed.userId, feed.passwordHash, feed.expiresAt, feed.now)
+    .bind(feed.slug, feed.userId, feed.passwordHash, feed.expiresAt, feed.now, maxPerUser)
     .run()
+  return (result.meta?.changes ?? 0) > 0
 }
 
 /** The feeds an account can still manage, newest first; revoked rows stay in the table but leave this list. */
@@ -122,6 +145,41 @@ export async function revokeFeed(
     .bind(userId, slug, now)
     .run()
   return (result.meta?.changes ?? 0) > 0
+}
+
+/** How long an expired feed row is kept before the hourly sweep removes it. */
+export const FEED_EXPIRED_RETENTION_DAYS = 30
+
+/** The most expired feed rows one sweep removes, so a backlog drains across several fires. */
+export const FEED_PURGE_LIMIT = 200
+
+/**
+ * Deletes feeds that expired past the retention window.
+ *
+ * A revoked feed is kept on purpose (its slug keeps answering 404), but an expired one no longer
+ * serves a calendar and keeping it forever only grows the table the public route reads. The sweep is
+ * bounded and cross-account because the hourly cron is; `slug` is unique so the subselect names rows
+ * one-to-one. Re-running is harmless: an empty page deletes nothing.
+ */
+export async function purgeExpiredTodoFeeds(
+  db: D1Database,
+  now = Date.now(),
+  limit = FEED_PURGE_LIMIT,
+): Promise<number> {
+  const cutoff = now - FEED_EXPIRED_RETENTION_DAYS * 24 * 60 * 60 * 1000
+  const capped = Math.min(FEED_PURGE_LIMIT, Math.max(1, Math.trunc(limit)))
+  const result = await db
+    .prepare(
+      `DELETE FROM todos_feeds
+        WHERE slug IN (
+          SELECT slug FROM todos_feeds
+           WHERE expires_at IS NOT NULL AND revoked_at IS NULL AND expires_at < ?1
+           ORDER BY expires_at ASC LIMIT ?2
+        )`,
+    )
+    .bind(cutoff, capped)
+    .run()
+  return result.meta?.changes ?? 0
 }
 
 /**

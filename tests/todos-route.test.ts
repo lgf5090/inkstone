@@ -88,6 +88,7 @@ interface FeedAnswer {
   url: string
   hasPassword: boolean
   expiresAt: number | null
+  expired: boolean
   createdAt: number
 }
 
@@ -1196,6 +1197,31 @@ describe('calendar subscriptions', () => {
     expect((await send('DELETE', '/feed/short')).status).toBe(404)
     const count = sqlite.prepare('SELECT COUNT(*) AS n FROM todos_feeds').get() as { n: number }
     expect(count.n).toBe(0)
+  })
+
+  it('caps live feeds per account and frees a slot when one is revoked', async () => {
+    const feeds: FeedAnswer[] = []
+    for (let index = 0; index < LIMITS.todoFeedsPerAccount; index++) feeds.push(await createFeed())
+    expect(feeds.every((feed) => feed.expired === false)).toBe(true)
+
+    const over = await send('POST', '/feed', { password: 'correct horse battery' })
+    expect(over.status).toBe(400)
+    expect((await json<{ error: { message: string } }>(over)).error.message).toContain(String(LIMITS.todoFeedsPerAccount))
+    const stored = sqlite.prepare('SELECT COUNT(*) AS n FROM todos_feeds').get() as { n: number }
+    expect(stored.n).toBe(LIMITS.todoFeedsPerAccount)
+
+    expect((await send('DELETE', `/feed/${feeds[0]!.slug}`)).status).toBe(200)
+    const replacement = await createFeed()
+    expect(replacement.slug).not.toBe(feeds[0]!.slug)
+  })
+
+  it('marks an expired feed in the owner listing', async () => {
+    const feed = await createFeed({ expiresIn: DAY })
+    sqlite.prepare('UPDATE todos_feeds SET expires_at = ? WHERE slug = ?').run(Date.now() - 1_000, feed.slug)
+
+    const listed = await json<{ feeds: FeedAnswer[] }>(await send('GET', '/feed'))
+    expect(listed.feeds).toHaveLength(1)
+    expect(listed.feeds[0]).toMatchObject({ slug: feed.slug, expired: true })
   })
 })
 

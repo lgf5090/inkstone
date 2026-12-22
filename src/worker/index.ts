@@ -10,6 +10,7 @@ import { purgeExpiredNotesTrash } from './notes/notes-purge'
 import { pruneProjectWriteReceipts } from './project/idempotency'
 import { runPushCatchUp } from './assistant/push-fanout'
 import { purgeExpiredChatAttachments, purgeExpiredEphemeralConversations, purgeExpiredTodoTrash } from './assistant/store'
+import { purgeExpiredTodoFeeds } from './todos/feeds'
 import type { Env } from './env'
 import { initializeDatabase } from './db/schema'
 import { drainAllFtsQueues } from './db/fts'
@@ -297,6 +298,7 @@ export default {
             purgeExpiredEphemeralConversations(env.DB, env),
             purgeExpiredChatAttachments(env.DB, env),
             purgeExpiredTodoTrash(env.DB),
+            purgeExpiredTodoFeeds(env.DB, event.scheduledTime),
             runEmailTrashCleanup(env),
             runNavMaintenance(env).catch((error) => {
               console.warn('[inkstone] Navigation maintenance sweep failed:', (error as Error).message)

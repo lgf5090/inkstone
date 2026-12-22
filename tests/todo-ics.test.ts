@@ -11,6 +11,7 @@ import type { AppBindings } from '../src/worker/env'
 import { todoFeedRoutes } from '../src/worker/routes/todo-feeds'
 import { todoRoutes } from '../src/worker/routes/todos'
 import { buildIcsCalendar, rruleFor, type IcsCalendarOptions, type IcsTask } from '../src/worker/todos/ics'
+import { FEED_EXPIRED_RETENTION_DAYS, purgeExpiredTodoFeeds } from '../src/worker/todos/feeds'
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings } from './doubles/bindings'
 
@@ -388,6 +389,29 @@ describe('the owner’s feed endpoints', () => {
       expect(response.status).toBe(401)
     }
     expect((sqlite.prepare('SELECT COUNT(*) AS n FROM todos_feeds').get() as { n: number }).n).toBe(0)
+  })
+})
+
+describe('expired feed cleanup', () => {
+  it('removes only feeds expired past retention, leaving revoked and recent rows alone', async () => {
+    const now = Date.now()
+    const old = now - (FEED_EXPIRED_RETENTION_DAYS + 1) * DAY
+    insertFeed({ slug: 'aaaaaaaaaabbbbbbbbbb', userId: USER, expiresAt: old })
+    insertFeed({ slug: 'bbbbbbbbbbcccccccccc', userId: USER, expiresAt: now - DAY })
+    insertFeed({ slug: 'ccccccccccdddddddddd', userId: USER, expiresAt: old, revokedAt: old })
+    insertFeed({ slug: 'ddddddddddvvvvvvvvvv', userId: USER, expiresAt: now + DAY })
+    insertFeed({ slug: 'eeeeeeeeeeffffffffff', userId: USER })
+
+    expect(await purgeExpiredTodoFeeds(env.DB, now)).toBe(1)
+    expect(await purgeExpiredTodoFeeds(env.DB, now)).toBe(0)
+    const left = (sqlite.prepare('SELECT slug FROM todos_feeds ORDER BY slug').all() as { slug: string }[])
+      .map((row) => row.slug)
+    expect(left).toEqual([
+      'bbbbbbbbbbcccccccccc',
+      'ccccccccccdddddddddd',
+      'ddddddddddvvvvvvvvvv',
+      'eeeeeeeeeeffffffffff',
+    ])
   })
 })
 

@@ -514,6 +514,8 @@ export interface TodoFeedInfo {
   url: string
   hasPassword: boolean
   expiresAt: number | null
+  /** Whether the server already reads this feed as expired, so the list marks it without a clock guess. */
+  expired?: boolean
   createdAt: number
 }
 
