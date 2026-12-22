@@ -9,7 +9,8 @@
  */
 import type { NotePort, NoteRef, QuickAddRunStatus } from './context'
 import type { Note, NoteTemplate } from '@shared/types'
-import { findNoteByTitle, useNotes } from '../../store/notes'
+import { useNotes } from '../../store/notes'
+import { findNoteByTitle } from '../../store/notes-selectors'
 import { useUi } from '../../store/ui'
 import type { ToastInput } from '../../store/ui'
 import { useNoteTemplates } from '../../store/note-templates'

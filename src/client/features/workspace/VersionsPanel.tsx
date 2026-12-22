@@ -9,7 +9,8 @@ import { Button, IconButton } from '../../components/primitives';
 import { Menu, Modal, Tooltip, confirm, type MenuItem } from '../../components/overlay';
 import { Empty, LoadingBlock } from '../../components/feedback';
 import { useUi } from '../../store/ui';
-import { useActiveNote, useNotes } from '../../store/notes';
+import { useNotes } from '../../store/notes';
+import { useActiveNote } from '../../store/notes-selectors';
 import { t } from "../../lib/i18n";
 export function VersionsPanel({ onClose }: {
     onClose: () => void;

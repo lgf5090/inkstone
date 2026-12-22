@@ -7,7 +7,8 @@ import { downloadBlob, safeFileName } from '../../lib/export-note';
 import { decodeDataValue } from '../../lib/markdown/data-attr';
 import { parseWikiTarget } from '../../lib/markdown/renderer';
 import { MINDMAP_NODE_LINK_ATTR, captureMindmapFocus, subscribeMindmaps, type MindmapMode, type MindmapSession } from '../../lib/markdown/mindmap';
-import { findNoteByTitle, useNotes } from '../../store/notes';
+import { useNotes } from '../../store/notes';
+import { findNoteByTitle } from '../../store/notes-selectors';
 import { useUi } from '../../store/ui';
 import { writeMindmapOutline, type MindmapOutlinePlacement } from './mindmap-outline';
 

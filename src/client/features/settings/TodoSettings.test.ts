@@ -300,7 +300,7 @@ describe('the daily-plan row', () => {
     await act(async () => { button.click() })
     await settle()
 
-    expect(importJsonMock).toHaveBeenCalledWith(file, 'duplicate', expect.stringMatching(/^todo-json-/))
+    expect(importJsonMock).toHaveBeenCalledWith(file, 'duplicate', expect.stringMatching(/^todo-json-/), expect.any(Function))
     expect(row.textContent).toContain(t('settings.todo_import_json_result', { created: 1, skipped: 0, failed: 1 }))
     expect(row.textContent).toContain(t('settings.todo_import_json_row', { row: 2, reason: 'task.status is invalid' }))
   })

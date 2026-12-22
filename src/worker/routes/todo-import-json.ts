@@ -20,6 +20,17 @@
  * A row failure is reported in `errors` with its one-based row number. If failure happens after the task
  * row was created (for example while applying dependencies), `taskId` says so explicitly. Earlier rows
  * stay committed: this endpoint has partial-success semantics, not an all-or-nothing transaction.
+ *
+ * A document of the ceiling cannot finish inside one Worker invocation: every row costs several D1
+ * statements, and D1 bounds how many statements one call may run. The caller therefore walks the
+ * document in slices: `offset` and `limit` name the rows this request writes, in the order parents and
+ * dependencies come before the tasks that name them, and `nextOffset` says where the next call starts
+ * (`null` when the document is done). A row whose parent or dependency was written by an earlier slice
+ * is linked through the `resolved` map: the answer carries every source id handled so far mapped to the
+ * task it became (or `null` when the row failed and left no task), and the next call echoes that map
+ * back in the document's top-level `resolved` field. Without the echo the server cannot know which task
+ * an earlier slice created for a source id, so a reference that crosses a slice fails as unresolvable.
+ * Document-level validation errors travel with the first slice only, and every row is answered once.
  */
 
 import { Hono } from 'hono'
@@ -57,7 +68,14 @@ import { runIdempotent } from '../mcp/operations'
 import { createMinuteBudget } from '../lib/rate-limit'
 import { readJson } from '../lib/request'
 import { requireAuth } from '../middleware/auth'
+import {
+  creationOrder,
+  resolvedTargets,
+  sliceLimit,
+  sliceOffset,
+} from '../todos/json-import-slice'
 import { isStatsDay } from '../todos/stats'
+import { todoD1Budget } from './todo-d1-budget'
 
 /** A bounded write unit: large exports are refused rather than partially walked without saying so. */
 export const MAX_TODO_JSON_IMPORT_TASKS = 500
@@ -112,6 +130,21 @@ interface ImportResult {
   imported: Array<{ row: number, sourceId: string, taskId: string }>
   errors: ImportError[]
   warnings: ImportWarning[]
+  /** Where the next slice starts in creation order, or `null` when this call handled the last row. */
+  nextOffset: number | null
+  /**
+   * Every document source id handled so far, mapped to the task it became. `null` means the row was
+   * handled without leaving a task (its parent failed, or its own write did). The next slice echoes
+   * this map back as the document's `resolved` field.
+   */
+  resolved: Record<string, string | null>
+}
+
+interface ImportSlice {
+  offset: number
+  limit: number
+  /** Source ids handled by earlier slices, echoed back by the caller. */
+  resolved: Map<string, string | null>
 }
 
 function record(value: unknown, label: string): RawRecord {
@@ -434,24 +467,6 @@ function cycleNodes(rows: ImportRow[], valid: Set<number>, edges: (row: ImportRo
   return cycles
 }
 
-function parentCreationOrder(rows: ImportRow[], pending: Set<number>): number[] {
-  const bySource = new Map(rows.map((row) => [row.sourceId, row]))
-  const byIndex = new Map(rows.map((row) => [row.index, row]))
-  const state = new Map<number, 0 | 1 | 2>()
-  const order: number[] = []
-  const visit = (index: number): void => {
-    if (!pending.has(index) || state.get(index) === 2) return
-    state.set(index, 1)
-    const parentId = byIndex.get(index)!.input.parentId
-    const parent = parentId ? bySource.get(parentId) : undefined
-    if (parent && pending.has(parent.index)) visit(parent.index)
-    state.set(index, 2)
-    order.push(index)
-  }
-  for (const row of rows) visit(row.index)
-  return order
-}
-
 function errorReason(error: unknown): string {
   return error instanceof Error ? error.message : 'The task could not be imported'
 }
@@ -460,6 +475,7 @@ async function importDocument(
   store: AssistantStore,
   tasks: RawRecord[],
   conflict: Conflict,
+  slice: ImportSlice,
 ): Promise<ImportResult> {
   const rows: ImportRow[] = []
   const errors: ImportError[] = []
@@ -566,11 +582,25 @@ async function importDocument(
     }
   }
 
+  // Everything rejected so far describes the document as a whole. It is answered by the first slice
+  // (offset 0) only: a later slice reports the rows it writes and nothing that was already answered.
+  if (slice.offset !== 0) errors.length = 0
+
+  // `resolved` carries what earlier slices handled: the source ids still missing from it are the ones
+  // this document still owes. `null` marks a row handled without a task (it failed), so a later slice
+  // does not try it again and a child naming it fails as unresolvable.
+  const resolved = new Map<string, string | null>(slice.resolved)
   const existing = conflict === 'skip' ? await existingByFingerprint(store) : new Map<string, string>()
-  const sourceToTarget = new Map<string, string>()
-  const pending = new Set<number>()
-  for (const row of rows) {
-    if (!valid.has(row.index)) continue
+  let created = 0
+  let skipped = 0
+  const imported: ImportResult['imported'] = []
+  const order = creationOrder(rows, valid)
+  const sliceIndexes = order.slice(slice.offset, slice.offset + slice.limit)
+  const settings = await store.getSettings()
+  const createdRows: ImportRow[] = []
+  for (const index of sliceIndexes) {
+    const row = byIndex.get(index)!
+    if (resolved.has(row.sourceId)) continue
     if (row.steps === null && row.stepTotal > 0) {
       warnings.push({
         row: row.index + 1,
@@ -580,30 +610,24 @@ async function importDocument(
     }
     const match = conflict === 'skip' ? existing.get(taskFingerprint(row.input)) : undefined
     if (match) {
-      sourceToTarget.set(row.sourceId, match)
-    } else {
-      pending.add(row.index)
+      resolved.set(row.sourceId, match)
+      skipped++
+      continue
     }
-  }
-
-  let created = 0
-  let skipped = 0
-  const imported: ImportResult['imported'] = []
-  const settings = await store.getSettings()
-  const createdRows: ImportRow[] = []
-  for (const index of parentCreationOrder(rows, pending)) {
-    const row = byIndex.get(index)!
+    const mappedParent = row.input.parentId ? resolved.get(row.input.parentId) : undefined
     const parentId = row.input.parentId
-      ? sourceToTarget.get(row.input.parentId!)
-        ?? (bySource.has(row.input.parentId!) ? null : row.input.parentId!)
+      ? typeof mappedParent === 'string'
+        ? mappedParent
+        : bySource.has(row.input.parentId) ? null : row.input.parentId
       : null
-    if (row.input.parentId && bySource.has(row.input.parentId!) && parentId === null) {
+    if (row.input.parentId && bySource.has(row.input.parentId) && parentId === null) {
       fail(row, row.index, row.sourceId, 'The parent task could not be imported')
+      resolved.set(row.sourceId, null)
       continue
     }
     try {
       const task = await store.createTask({ ...row.input, parentId }, settings.timezone)
-      sourceToTarget.set(row.sourceId, task.id)
+      resolved.set(row.sourceId, task.id)
       createdRows.push(row)
       if (row.steps?.some((step) => step.done)) {
         const steps = await store.listSteps(task.id)
@@ -617,21 +641,23 @@ async function importDocument(
       created++
       imported.push({ row: row.index + 1, sourceId: row.sourceId, taskId: task.id })
     } catch (error) {
-      const taskId = sourceToTarget.get(row.sourceId)
-      fail(row, row.index, row.sourceId, errorReason(error), taskId)
-      // A failed post-create step must not leave a supposedly usable parent/dependency target behind.
-      sourceToTarget.delete(row.sourceId)
+      const written = resolved.get(row.sourceId)
+      fail(row, row.index, row.sourceId, errorReason(error), typeof written === 'string' ? written : undefined)
+      // A failed post-create step must not leave a supposedly usable parent/dependency target behind:
+      // the row is remembered as handled, with no task for later rows to link to.
+      resolved.set(row.sourceId, null)
       console.error('[inkstone] JSON todo import row failed:', row.index + 1, error)
     }
   }
 
   for (const row of createdRows) {
     if (failed.has(row.index)) continue
-    const taskId = sourceToTarget.get(row.sourceId)!
+    const taskId = resolved.get(row.sourceId)
+    if (!taskId) continue
     try {
       const dependsOn = row.dependsOn.map((id) => {
-        const mapped = sourceToTarget.get(id)
-        if (mapped) return mapped
+        const mapped = resolved.get(id)
+        if (typeof mapped === 'string') return mapped
         if (bySource.has(id)) throw new Error('A dependency task could not be imported')
         return id
       })
@@ -644,10 +670,9 @@ async function importDocument(
       console.error('[inkstone] JSON todo dependency import failed:', row.index + 1, error)
     }
   }
-  for (const row of rows) {
-    if (valid.has(row.index) && !pending.has(row.index)) skipped++
-  }
 
+  const end = slice.offset + sliceIndexes.length
+  const nextOffset = end < order.length ? end : null
   errors.sort((a, b) => a.row - b.row)
   return {
     total: tasks.length,
@@ -658,12 +683,15 @@ async function importDocument(
     imported,
     errors,
     warnings,
+    nextOffset,
+    resolved: Object.fromEntries(resolved),
   }
 }
 
 export const todoImportJsonRoutes = new Hono<AppBindings>()
 
 todoImportJsonRoutes.use('*', requireAuth)
+todoImportJsonRoutes.use('*', todoD1Budget)
 todoImportJsonRoutes.use('*', async (c, next) => {
   takeBudget(c.get('userId'))
   await next()
@@ -673,17 +701,21 @@ todoImportJsonRoutes.post('/', async (c) => {
   const document = await readJson<RawRecord>(c, MAX_TODO_JSON_IMPORT_BYTES)
   const tasks = validateDocument(document)
   const conflict = conflictValue(c.req.query('conflict'))
+  const offset = sliceOffset(c.req.query('offset'))
+  const limit = sliceLimit(c.req.query('limit'))
+  const slice: ImportSlice = { offset, limit, resolved: resolvedTargets(document, tasks) }
   const store = new AssistantStore(c.env.DB, c.get('userId'), c.env)
   const key = c.req.header('idempotency-key')?.trim()
+  const execute = () => importDocument(store, tasks, conflict, slice)
   const result = key
     ? await runIdempotent<ImportResult>({
       db: c.env.DB,
       userId: c.get('userId'),
       operationId: key,
       tool: 'http.todos.import-json',
-      request: { document, conflict },
-      execute: () => importDocument(store, tasks, conflict),
+      request: { document, conflict, offset, limit },
+      execute,
     })
-    : await importDocument(store, tasks, conflict)
+    : await execute()
   return c.json(result)
 })

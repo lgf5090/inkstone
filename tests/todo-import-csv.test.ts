@@ -264,6 +264,36 @@ async function tasksOf(userId: string): Promise<TodoTask[]> {
   return await new AssistantStore(env.DB, userId, env).listTasks({ status: 'all', sort: 'created' })
 }
 
+/** A unique 26-character account id so one case's import budget does not spend another's. */
+function freshUser(seed: string): string {
+  return `${seed}${'0'.repeat(26)}`.slice(0, 26)
+}
+
+/** The D1 double with a tally of the statements that actually execute. */
+function countingD1(inner: D1Database): { db: D1Database; count: () => number } {
+  let statements = 0
+  const db = {
+    prepare(sql: string) {
+      const statement = inner.prepare(sql)
+      const wrapped = {
+        bind(...values: unknown[]) {
+          statement.bind(...values)
+          return wrapped
+        },
+        async first<T>() { statements++; return statement.first<T>() },
+        async all<T>() { statements++; return statement.all<T>() },
+        async run<T>() { statements++; return statement.run<T>() },
+        async raw<T>() { statements++; return statement.raw<T>() },
+      }
+      return wrapped
+    },
+    async batch(prepared: D1PreparedStatement[]) {
+      return inner.batch(prepared as never)
+    },
+  } as unknown as D1Database
+  return { db, count: () => statements }
+}
+
 beforeEach(async () => {
   mocks.userId = USER
   sqlite = new DatabaseSync(':memory:')
@@ -275,6 +305,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   sqlite.close()
 })
 
@@ -495,5 +526,71 @@ describe('the sliced CSV import', () => {
     expect(body.created).toBe(100)
     expect(body.nextOffset).toBe(100)
     expect((await importCsv(csv, { offset: -1 })).status).toBe(400)
+  })
+
+  it('recognises existing rows without loading their details, once per slice', async () => {
+    const user = freshUser('scanskip')
+    mocks.userId = user
+    const insert = sqlite.prepare(
+      `INSERT INTO todos_tasks (user_id, id, title, status, priority, created_at, updated_at)
+       VALUES (?1, ?2, ?3, 'todo', 'medium', ?4, ?4)`,
+    )
+    for (let index = 0; index < ROWS; index++) {
+      insert.run(user, `existing${String(index).padStart(18, '0')}`, titles[index]!, index + 1)
+    }
+    const candidateScan = vi.spyOn(AssistantStore.prototype, 'listImportCandidates')
+    const fullList = vi.spyOn(AssistantStore.prototype, 'listTasks')
+    const fullRead = vi.spyOn(AssistantStore.prototype, 'getTask')
+
+    const answers = await importAll(csv, { conflict: 'skip', limit: 50 })
+
+    expect(answers.map((slice) => slice.skipped)).toEqual([50, 50, 20])
+    expect(candidateScan).toHaveBeenCalledTimes(3)
+    expect(fullList, 'the importer loaded every existing task with its details').not.toHaveBeenCalled()
+    expect(fullRead, 'skip read full rows it never compared').not.toHaveBeenCalled()
+  })
+
+  it('loads a full existing row only when conflict newer has to compare fields', async () => {
+    const user = freshUser('newerscan')
+    mocks.userId = user
+    const before = await new AssistantStore(env.DB, user, env).createTask({ title: 'Task 0', description: 'first' })
+    const fullRead = vi.spyOn(AssistantStore.prototype, 'getTask')
+
+    const response = await importCsv('title,notes\nTask 0,second\nTask 1,fresh', { conflict: 'newer' })
+
+    expect(await answer(response)).toMatchObject({ created: 1, updated: 1 })
+    expect(fullRead.mock.calls.some(([id]) => id === before.id), 'the matched row was never loaded').toBe(true)
+    expect((await tasksOf(user)).find((task) => task.title === 'Task 0')!.description).toBe('second')
+  })
+
+  it('does not scan existing rows at all with conflict duplicate', async () => {
+    mocks.userId = freshUser('dupescan')
+    const candidateScan = vi.spyOn(AssistantStore.prototype, 'listImportCandidates')
+
+    const response = await importCsv('title\nOne\nTwo', { conflict: 'duplicate' })
+
+    expect(await answer(response)).toMatchObject({ created: 2 })
+    expect(candidateScan).not.toHaveBeenCalled()
+  })
+
+  it('keeps a three-slice walk over a large account inside the query budget', async () => {
+    const user = freshUser('bigaccount')
+    mocks.userId = user
+    const insert = sqlite.prepare(
+      `INSERT INTO todos_tasks (user_id, id, title, status, priority, created_at, updated_at)
+       VALUES (?1, ?2, ?3, 'todo', 'medium', ?4, ?4)`,
+    )
+    for (let index = 0; index < 600; index++) {
+      insert.run(user, `existing${String(index).padStart(18, '0')}`, `Task ${index}`, index + 1)
+    }
+    const counted = countingD1(env.DB)
+    env = testBindings(counted.db, { PUBLIC_URL: 'http://localhost' })
+
+    const answers = await importAll(csv, { conflict: 'skip', limit: 50 })
+
+    expect(answers.map((slice) => slice.skipped)).toEqual([50, 50, 20])
+    // Three slices, each scanning two pages of identity columns and writing nothing. Loading every
+    // existing row with its details instead cost a detail read per row per slice.
+    expect(counted.count()).toBeLessThan(80)
   })
 })

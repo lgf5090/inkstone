@@ -18,6 +18,7 @@ import { registerTodoManageRoutes } from './todo-routes-manage'
 import { registerTodoDetailRoutes } from './todo-routes-detail'
 
 import { spendTodoWriteBudget } from './todo-budget'
+import { todoD1Budget } from './todo-d1-budget'
 
 import { requireAuth } from '../middleware/auth'
 
@@ -40,6 +41,7 @@ export { WRITE_BUDGET_PER_MINUTE } from './todo-budget'
 export const todoRoutes = new Hono<AppBindings>()
 
 todoRoutes.use('*', requireAuth)
+todoRoutes.use('*', todoD1Budget)
 
 /**
  * Spends the caller's write budget before any mutation runs.

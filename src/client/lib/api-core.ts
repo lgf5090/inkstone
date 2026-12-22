@@ -514,6 +514,8 @@ export interface TodoFeedInfo {
   url: string
   hasPassword: boolean
   expiresAt: number | null
+  /** Whether the server already reads this feed as expired, so the list marks it without a clock guess. */
+  expired?: boolean
   createdAt: number
 }
 
@@ -736,6 +738,17 @@ export interface TodoJsonImportResult {
   imported: Array<{ row: number, sourceId: string, taskId: string }>
   errors: Array<{ row: number, sourceId: string | null, reason: string, taskId?: string }>
   warnings: Array<{ row: number, sourceId: string, reason: string }>
+}
+
+/** How many task rows one JSON import request writes; the route's own default, named here so the loop is explicit. */
+export const TODO_JSON_IMPORT_SLICE = 50
+
+/** One slice of a JSON import, as the route answers it. */
+export interface TodoJsonImportSlice extends TodoJsonImportResult {
+  /** Where the next slice starts, or null when this one finished the document. */
+  nextOffset: number | null
+  /** Every source id handled so far mapped to the task it became (null when the row failed); echoed back on the next slice. */
+  resolved: Record<string, string | null>
 }
 
 

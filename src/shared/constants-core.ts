@@ -69,6 +69,14 @@ export const LIMITS = {
   shareFoldersMaxPerUser: 500,
   shareTagsMaxPerUser: 1_000,
   shareCollectionsMaxPerUser: 200,
+  /**
+   * Calendar subscription feeds one to-do account may keep live at once.
+   *
+   * Each feed is a public address that spends a D1 read per poll and holds its own credential row, so
+   * ten is already more addresses than a calendar list can stay readable with. Revoked feeds leave
+   * the count; expired ones still count until they are revoked or swept.
+   */
+  todoFeedsPerAccount: 10,
   /** Rows a visit-log page answers with, and the ceiling on how deep paging may walk. */
   shareVisitsPerPage: 100,
   shareVisitsPageMax: 100,

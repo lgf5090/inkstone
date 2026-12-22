@@ -10,15 +10,14 @@
  * it, the other is a read that did not arrive.
  */
 
-import { useMemo, useRef } from 'react'
-import { localDate } from '@shared/assistant-time'
+import { useMemo } from 'react'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import { useMediaQuery } from '../../lib/hooks'
 import { Button } from '../../components/primitives'
 import { Empty } from '../../components/feedback'
-import { SelectMenu } from '../../components/select-menu'
 import { TodoPageFooter } from './TodoPageFooter'
+import { dayHeading } from './todo-ui'
 import { OverdueShift } from './OverdueShift'
 import { useTodos } from './store'
 import {
@@ -229,23 +228,8 @@ export function UpcomingView() {
 
 export function CompletedView() {
   const completed = useTodos((state) => state.completed)
-  const lists = useTodos((state) => state.lists)
   const timezone = useTodos((state) => state.timezone)
-  const listId = useTodos((state) => state.listId)
   const sort = useTodos((state) => state.sort)
-  const completedFrom = useTodos((state) => state.completedFrom)
-  const setCompletedRange = useTodos((state) => state.setCompletedRange)
-  const setView = useTodos((state) => state.setView)
-
-  const activeYear = completedFrom ? completedFrom.slice(0, 4) : 'all'
-  // Every year this screen has seen, not only the ones on the current page: once a year is chosen the
-  // answer no longer carries the years it excluded, and a select that lost them could not go back.
-  const seenYears = useRef(new Set<string>())
-  for (const task of completed) {
-    seenYears.current.add(localDate(task.completedAt ?? task.updatedAt, timezone).slice(0, 4))
-  }
-  if (completedFrom) seenYears.current.add(completedFrom.slice(0, 4))
-  const years = Array.from(seenYears.current).sort((a, b) => (a < b ? 1 : -1))
 
   const groups = useMemo(() => {
     const { done, abandoned } = groupCompletedAndAbandoned(completed, timezone)
@@ -256,50 +240,10 @@ export function CompletedView() {
     return abandoned.length ? [...doneGroups, { key: 'abandoned', tasks: abandoned }] : doneGroups
   }, [completed, sort, timezone])
 
-  const label = (key: string): string => {
-    if (key === 'abandoned') return t('todo.group.cancelled')
-    const [y, m, d] = key.split('-')
-    return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(Number(y), Number(m) - 1, Number(d)))
-  }
+  const label = (key: string): string => key === 'abandoned' ? t('todo.group.cancelled') : dayHeading(key)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 pt-2 md:px-5">
-        <SelectMenu
-          size="sm"
-          className="w-auto min-w-[112px]"
-          label={t('todo.view.completed')}
-          value={activeYear}
-          onChange={(year) => {
-            // A year is the half-open window 1 January → next 1 January on the day the task was
-            // finished, which is what the route bounds; it is asked again rather than filtered here.
-            setCompletedRange(year === 'all'
-              ? { from: null, to: null }
-              : { from: `${year}-01-01`, to: `${Number(year) + 1}-01-01` })
-          }}
-          options={[
-            { value: 'all', label: t('todo.completed.year_all') },
-            ...years.map((entry) => ({ value: entry, label: entry })),
-          ]}
-        />
-        {/* The collection is part of the question, so it is asked again rather than filtered here:
-            a page of finished work cannot be narrowed to a list it never received the rows of. */}
-        <SelectMenu
-          size="sm"
-          className="w-auto min-w-[132px]"
-          label={t('todo.task.list_label')}
-          value={listId ?? 'all'}
-          onChange={(next) => {
-            // Moving to another collection starts over at all years; `setView` clears the window.
-            setView('completed', { listId: next === 'all' ? undefined : next })
-          }}
-          options={[
-            { value: 'all', label: t('todo.filter.all_lists') },
-            { value: 'inbox', label: t('todo.smart.inbox') },
-            ...lists.map((list) => ({ value: list.id, label: list.name })),
-          ]}
-        />
-      </div>
       <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
         <GroupedTaskList
           groups={groups}

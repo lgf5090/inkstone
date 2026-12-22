@@ -36,6 +36,7 @@ import { BatchBar } from './BatchBar'
 import { TaskEditor } from './TaskEditor'
 import { ListEditor } from './OrganizerEditors'
 import { useViewTitle } from './TaskViews'
+import { CompletedFilters } from './CompletedFilters'
 import { TodoFilters } from './TodoFilters'
 import { ListIcon } from './list-icons'
 import { RunningTimerBar } from './running-timer'
@@ -583,8 +584,10 @@ export function TodosApp() {
           {/* The order is a question about the tasks, not about one view: the bar stays above every
               list, and the lists page is a different screen with no listing behind it. The statistics,
               the calendar and the close-out read their own rows, so their own controls replace this bar
-              rather than join it — a filter that narrowed nothing would be a control that lies. */}
-          {page === 'main' && !readsOwnRows(view) && <TodoFilters />}
+              rather than join it — a filter that narrowed nothing would be a control that lies. The
+              finished list reads a listing too, but one whose axes are the completion year and the
+              collection, so it draws its own single bar in place of the due window. */}
+          {page === 'main' && !readsOwnRows(view) && (view === 'completed' ? <CompletedFilters /> : <TodoFilters />)}
           {status === 'error' ? (
             <div role="alert" className="px-4 py-10">
               <Empty

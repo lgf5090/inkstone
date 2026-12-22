@@ -33,10 +33,24 @@ export function defaultSortFor(view: TodoView): TaskSort {
   return view === 'completed' ? 'completed' : 'due'
 }
 
-export function TodoFilters() {
+/** The order control both listing toolbars share, showing the server's default when none is chosen. */
+export function SortSelect() {
   const view = useTodos((state) => state.view)
   const sort = useTodos((state) => state.sort)
   const setSort = useTodos((state) => state.setSort)
+  return (
+    <SelectMenu
+      size="sm"
+      label={t('todo.filter.sort')}
+      value={sort ?? defaultSortFor(view)}
+      onChange={(next) => setSort(next as TaskSort)}
+      className="w-auto min-w-[116px]"
+      options={TASK_SORTS.map((key) => ({ value: key, label: t(SORT_LABELS[key]) }))}
+    />
+  )
+}
+
+export function TodoFilters() {
   const timezone = useTodos((state) => state.timezone)
   const dueFrom = useTodos((state) => state.dueFrom)
   const dueTo = useTodos((state) => state.dueTo)
@@ -55,14 +69,7 @@ export function TodoFilters() {
 
   return (
     <div data-todo-filters="" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] px-3 py-1.5 md:px-5">
-      <SelectMenu
-        size="sm"
-        label={t('todo.filter.sort')}
-        value={sort ?? defaultSortFor(view)}
-        onChange={(next) => setSort(next as TaskSort)}
-        className="w-auto min-w-[116px]"
-        options={TASK_SORTS.map((key) => ({ value: key, label: t(SORT_LABELS[key]) }))}
-      />
+      <SortSelect />
       <SelectMenu
         size="sm"
         label={t('todo.filter.due')}

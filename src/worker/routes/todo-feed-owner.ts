@@ -1,21 +1,27 @@
 import type { Hono } from 'hono'
+import { LIMITS } from '@shared/constants'
 import { sharePasscodeProblem } from '@shared/share-passcode'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { isValidSlug, newSlug } from '../lib/id'
 import { hashPassword } from '../lib/password'
 import { JSON_BODY_LIMITS, readJson } from '../lib/request'
-import { insertFeed, listFeeds, revokeFeed, type OwnFeedRow } from '../todos/feeds'
+import { countActiveFeeds, insertFeed, listFeeds, revokeFeed, type OwnFeedRow } from '../todos/feeds'
 
 const BODY_LIMIT = JSON_BODY_LIMITS.settings
 const FEED_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000
 
-function feedInfo(row: OwnFeedRow, origin: string) {
+function feedLimitMessage(): string {
+  return `An account can keep at most ${LIMITS.todoFeedsPerAccount} calendar feeds.`
+}
+
+function feedInfo(row: OwnFeedRow, origin: string, now = Date.now()) {
   return {
     slug: row.slug,
     url: `${origin}/feeds/${row.slug}.ics`,
     hasPassword: row.has_password !== 0,
     expiresAt: row.expires_at,
+    expired: row.expires_at !== null && row.expires_at <= now,
     createdAt: row.created_at,
   }
 }
@@ -43,15 +49,24 @@ export function registerTodoFeedOwnerRoutes(routes: Hono<AppBindings>): void {
     const passcodeProblem = sharePasscodeProblem(body.password)
     if (passcodeProblem) throw ApiError.badRequest(passcodeProblem)
     const expiresAt = feedExpiry(body.expiresIn)
+    const userId = c.get('userId')
+    // Checked before the passcode is hashed so a full account does not spend scrypt work on a mint
+    // that cannot land; the insert below checks again under the same statement as the write.
+    if (await countActiveFeeds(c.env.DB, userId) >= LIMITS.todoFeedsPerAccount) {
+      throw ApiError.badRequest(feedLimitMessage())
+    }
     const passwordHash = typeof body.password === 'string' && body.password
       ? await hashPassword(body.password)
       : null
     const now = Date.now()
     const slug = newSlug()
-    await insertFeed(c.env.DB, { slug, userId: c.get('userId'), passwordHash, expiresAt, now })
+    if (!(await insertFeed(c.env.DB, { slug, userId, passwordHash, expiresAt, now }))) {
+      throw ApiError.badRequest(feedLimitMessage())
+    }
     const feed = feedInfo(
       { slug, has_password: passwordHash ? 1 : 0, expires_at: expiresAt, created_at: now },
       new URL(c.req.url).origin,
+      now,
     )
     return c.json({ feed }, 201)
   })

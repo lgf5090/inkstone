@@ -2,6 +2,7 @@
 import { categoryFor } from '@shared/imgbed/model'
 import type { ImgbedFile, ImgbedPart } from '@shared/imgbed/model'
 import { rowToFile } from './imgbed-store-support'
+export { getFileTags } from './imgbed-store-support'
 import type { FileRow, FileScope } from './imgbed-store-support'
 export interface InsertFileInput {
   id: string

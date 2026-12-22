@@ -42,6 +42,7 @@ import {
   unlinkTodoAttachment,
   type TodoAttachmentRow,
 } from '../todos/schema'
+import { todoD1Budget } from './todo-d1-budget'
 
 export const todoAttachmentRoutes = new Hono<AppBindings>()
 
@@ -81,7 +82,7 @@ function toAttachmentRow(row: TodoAttachmentRow): Attachment {
   })
 }
 
-todoAttachmentRoutes.post('/:id/attachments', requireAuth, async (c) => {
+todoAttachmentRoutes.post('/:id/attachments', requireAuth, todoD1Budget, async (c) => {
   const userId = c.get('userId')
   const taskId = taskIdParam(c.req.param('id'))
   // Proven before the body is read: a task this account cannot see is a 404 even when the caller
@@ -132,7 +133,7 @@ todoAttachmentRoutes.post('/:id/attachments', requireAuth, async (c) => {
   return c.json({ attachment: toAttachment(stored) }, 201)
 })
 
-todoAttachmentRoutes.get('/:id/attachments', requireAuth, async (c) => {
+todoAttachmentRoutes.get('/:id/attachments', requireAuth, todoD1Budget, async (c) => {
   const userId = c.get('userId')
   const taskId = taskIdParam(c.req.param('id'))
   // A trashed task is not a list this app answers; its links stay, but they are not shown anywhere.
@@ -142,7 +143,7 @@ todoAttachmentRoutes.get('/:id/attachments', requireAuth, async (c) => {
   return c.json({ attachments: rows.map(toAttachmentRow) })
 })
 
-todoAttachmentRoutes.delete('/:id/attachments/:attachmentId', requireAuth, async (c) => {
+todoAttachmentRoutes.delete('/:id/attachments/:attachmentId', requireAuth, todoD1Budget, async (c) => {
   const userId = c.get('userId')
   const taskId = taskIdParam(c.req.param('id'))
   const attachmentId = c.req.param('attachmentId')

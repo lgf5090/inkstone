@@ -26,8 +26,9 @@ import {
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings } from './doubles/bindings'
 
-const USER = '0123456789abcdefghjkmnpqrs'
+let USER = '0123456789abcdefghjkmnpqrs'
 const OTHER = '0123456789abcdefghjkmnpqrt'
+let account = 0
 
 const mocks = vi.hoisted(() => ({ userId: '', settingsRaw: '{}' }))
 
@@ -88,6 +89,7 @@ interface FeedAnswer {
   url: string
   hasPassword: boolean
   expiresAt: number | null
+  expired: boolean
   createdAt: number
 }
 
@@ -108,6 +110,9 @@ async function create(body: Record<string, unknown>): Promise<TodoTask> {
 }
 
 beforeEach(() => {
+  account += 1
+  // Every case gets its own account so spent writes in the isolate-wide budget stay with this case.
+  USER = `routeuser${String(account).padStart(17, '0')}`
   mocks.userId = USER
   mocks.settingsRaw = '{}'
   sqlite = new DatabaseSync(':memory:')
@@ -135,6 +140,72 @@ describe('the task endpoints', () => {
     expect(open.tasks.map((entry) => entry.id)).not.toContain(task.id)
     const done = await json<{ tasks: TodoTask[] }>(await send('GET', '?view=completed'))
     expect(done.tasks.map((entry) => entry.id)).toContain(task.id)
+  })
+
+  it('reports the finished years by collection and keeps them off the open listing', async () => {
+    const work = await json<{ list: TaskList }>(await send('POST', '/lists', { name: 'Work' })).then((body) => body.list)
+    const home = await create({ title: 'Home task', listId: null })
+    const office = await create({ title: 'Office task', listId: work.id })
+    for (const task of [home, office]) {
+      expect((await send('PATCH', `/${task.id}`, { status: 'done' })).status).toBe(200)
+    }
+    // The completion day is written in the account's zone, so the years are set on the day column
+    // directly to cover two calendar years without waiting for the clock to move.
+    sqlite.prepare('UPDATE todos_tasks SET completed_on = ? WHERE id = ?').run('2024-03-09', home.id)
+    sqlite.prepare('UPDATE todos_tasks SET completed_on = ? WHERE id = ?').run('2026-01-02', office.id)
+
+    const all = await json<{ completedYears?: string[]; tasks: TodoTask[] }>(await send('GET', '?view=completed'))
+    expect(all.completedYears).toEqual(['2026', '2024'])
+    expect(all.tasks.map((entry) => entry.id).sort()).toEqual([home.id, office.id].sort())
+
+    const scoped = await json<{ completedYears?: string[] }>(await send('GET', `?view=completed&list=${work.id}`))
+    expect(scoped.completedYears).toEqual(['2026'])
+    const inbox = await json<{ completedYears?: string[] }>(await send('GET', '?view=completed&list=none'))
+    expect(inbox.completedYears).toEqual(['2024'])
+
+    const open = await json<{ completedYears?: string[] }>(await send('GET', '?status=open'))
+    expect(open.completedYears).toBeUndefined()
+  })
+
+  it('refuses a view the listing does not know instead of answering for every task', async () => {
+    const task = await create({ title: 'Still here' })
+
+    const bogus = await send('GET', '?view=bogus')
+
+    expect(bogus.status).toBe(400)
+    expect(await json<{ error: { code: string, message: string } }>(bogus)).toMatchObject({
+      error: { code: 'bad_request', message: 'Unknown task view.' },
+    })
+    // An empty parameter is the same as naming none: both ask for the unfiltered listing.
+    const all = await json<{ tasks: TodoTask[] }>(await send('GET', '?view='))
+    expect(all.tasks.map((entry) => entry.id)).toContain(task.id)
+  })
+
+  it.each(['cancelled', 'done'] as const)('refuses a combined edit whose %s move lost the row to a write made between the two writes', async (status) => {
+    const task = await create({ title: 'Combined' })
+    const original = AssistantStore.prototype.updateTask
+    const spy = vi.spyOn(AssistantStore.prototype, 'updateTask').mockImplementationOnce(async function (
+      this: AssistantStore,
+      id,
+      patch,
+      timeZone,
+      expectedRev,
+    ) {
+      const updated = await original.call(this, id, patch, timeZone, expectedRev)
+      // Another writer moves the same row after this request's field write and before its status move.
+      await original.call(new AssistantStore(env.DB as D1Database, USER, env), id, { priority: 'low' }, 'UTC')
+      return updated
+    })
+
+    const response = await send('PATCH', `/${task.id}`, { title: 'Renamed', status })
+
+    expect(response.status).toBe(409)
+    expect(await json<{ error: { details: { id: string, rev: number } } }>(response)).toMatchObject({
+      error: { details: { id: task.id, rev: 3 } },
+    })
+    const after = await new AssistantStore(env.DB as D1Database, USER, env).getTask(task.id)
+    expect(after).toMatchObject({ title: 'Renamed', priority: 'low', status: 'todo', rev: 3 })
+    spy.mockRestore()
   })
 
   it('files the next occurrence when a repeating task is finished from the app', async () => {
@@ -403,6 +474,33 @@ describe('lists', () => {
     const again = await json<{ list: TaskList }>(await send('POST', '/lists', { name: 'work' }))
     expect(again.list.id).toBe(first.list.id)
   })
+
+  it('refuses to rename a list onto a name another list already uses', async () => {
+    const first = await json<{ list: TaskList }>(await send('POST', '/lists', { name: 'Alpha' }))
+    const second = await json<{ list: TaskList }>(await send('POST', '/lists', { name: 'Beta' }))
+
+    const clash = await send('PATCH', `/lists/${second.list.id}`, { name: 'ALPHA' })
+    expect(clash.status).toBe(409)
+    expect(await json<{ error: { code: string; message: string } }>(clash)).toMatchObject({
+      error: { code: 'conflict', message: 'A list with that name already exists.' },
+    })
+    const kept = await json<{ lists: TaskList[] }>(await send('GET', '/lists'))
+    expect(kept.lists.find((list) => list.id === second.list.id)?.name).toBe('Beta')
+
+    // Changing only the casing of a list's own name is not a collision with itself.
+    const recased = await send('PATCH', `/lists/${first.list.id}`, { name: 'alpha' })
+    expect(recased.status).toBe(200)
+  })
+
+  it('answers a list rename that loses the race to another writer with 409', async () => {
+    await send('POST', '/lists', { name: 'Alpha' })
+    const second = await json<{ list: TaskList }>(await send('POST', '/lists', { name: 'Beta' }))
+    const store = new AssistantStore(env.DB as D1Database, USER, env)
+    // The pre-check misses the other row as if it appeared between the read and the write; the UNIQUE
+    // index still refuses the UPDATE, and the store reports that refusal as the same 409.
+    vi.spyOn(store, 'findTaskListByName').mockResolvedValueOnce(null)
+    await expect(store.updateTaskList(second.list.id, { name: 'ALPHA' })).rejects.toMatchObject({ status: 409 })
+  })
 })
 
 describe('list position validation', () => {
@@ -579,6 +677,33 @@ describe('tags', () => {
     const detail = await json<{ task: TodoTask }>(await send('GET', `/${task.id}`))
     expect(detail.task.tags).toEqual([])
   })
+
+  it('refuses to rename a tag onto a name another tag already uses', async () => {
+    const first = await json<{ tag: TaskTag }>(await send('POST', '/tags', { name: 'Focus' }))
+    const second = await json<{ tag: TaskTag }>(await send('POST', '/tags', { name: 'Home' }))
+
+    const clash = await send('PATCH', `/tags/${second.tag.id}`, { name: 'FOCUS' })
+    expect(clash.status).toBe(409)
+    expect(await json<{ error: { code: string; message: string } }>(clash)).toMatchObject({
+      error: { code: 'conflict', message: 'A tag with that name already exists.' },
+    })
+    const tags = await json<{ tags: TaskTag[] }>(await send('GET', '/tags'))
+    expect(tags.tags.find((tag) => tag.id === second.tag.id)?.name).toBe('Home')
+
+    // A tag changing only its own casing is not a collision with itself.
+    const recased = await send('PATCH', `/tags/${first.tag.id}`, { name: 'focus' })
+    expect(recased.status).toBe(200)
+  })
+
+  it('answers a tag rename that loses the race to another writer with 409', async () => {
+    await send('POST', '/tags', { name: 'Focus' })
+    const second = await json<{ tag: TaskTag }>(await send('POST', '/tags', { name: 'Home' }))
+    const store = new AssistantStore(env.DB as D1Database, USER, env)
+    // The pre-check misses the other row as if it appeared between the read and the write; the UNIQUE
+    // index still refuses the batch, and the store reports that refusal as the same 409.
+    vi.spyOn(store, 'findTaskTagByName').mockResolvedValueOnce(null)
+    await expect(store.updateTaskTag(second.tag.id, { name: 'FOCUS' })).rejects.toMatchObject({ status: 409 })
+  })
 })
 
 describe('steps', () => {
@@ -725,7 +850,7 @@ describe('a batch of tasks', () => {
     expect((await json<{ task: TodoTask }>(await send('GET', `/${theirs.id}`))).task.priority).toBe('medium')
   })
 
-  it('refuses more than a hundred ids, an empty list and an operation it does not know', async () => {
+  it('refuses more than the batch ceiling, an empty list and an operation it does not know', async () => {
     const tooMany = Array.from({ length: MAX_BATCH_TASKS + 1 }, (_, index) => `batch-task-${index}`)
     expect((await send('POST', '/batch', { ids: tooMany, op: 'complete' })).status).toBe(400)
     expect((await send('POST', '/batch', { ids: [], op: 'complete' })).status).toBe(400)
@@ -1076,6 +1201,31 @@ describe('calendar subscriptions', () => {
     expect((await send('DELETE', '/feed/short')).status).toBe(404)
     const count = sqlite.prepare('SELECT COUNT(*) AS n FROM todos_feeds').get() as { n: number }
     expect(count.n).toBe(0)
+  })
+
+  it('caps live feeds per account and frees a slot when one is revoked', async () => {
+    const feeds: FeedAnswer[] = []
+    for (let index = 0; index < LIMITS.todoFeedsPerAccount; index++) feeds.push(await createFeed())
+    expect(feeds.every((feed) => feed.expired === false)).toBe(true)
+
+    const over = await send('POST', '/feed', { password: 'correct horse battery' })
+    expect(over.status).toBe(400)
+    expect((await json<{ error: { message: string } }>(over)).error.message).toContain(String(LIMITS.todoFeedsPerAccount))
+    const stored = sqlite.prepare('SELECT COUNT(*) AS n FROM todos_feeds').get() as { n: number }
+    expect(stored.n).toBe(LIMITS.todoFeedsPerAccount)
+
+    expect((await send('DELETE', `/feed/${feeds[0]!.slug}`)).status).toBe(200)
+    const replacement = await createFeed()
+    expect(replacement.slug).not.toBe(feeds[0]!.slug)
+  })
+
+  it('marks an expired feed in the owner listing', async () => {
+    const feed = await createFeed({ expiresIn: DAY })
+    sqlite.prepare('UPDATE todos_feeds SET expires_at = ? WHERE slug = ?').run(Date.now() - 1_000, feed.slug)
+
+    const listed = await json<{ feeds: FeedAnswer[] }>(await send('GET', '/feed'))
+    expect(listed.feeds).toHaveLength(1)
+    expect(listed.feeds[0]).toMatchObject({ slug: feed.slug, expired: true })
   })
 })
 

@@ -229,7 +229,7 @@ export function FeedSettings() {
             <div className="mt-2 divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-base)]">
               {feeds.map((feed) => {
                 const url = feedUrl(feed.slug)
-                const expired = feed.expiresAt !== null && feed.expiresAt <= Date.now()
+                const expired = feed.expired ?? (feed.expiresAt !== null && feed.expiresAt <= Date.now())
                 return (
                   <div key={feed.slug} className="px-3 py-3">
                     <div className="flex items-center gap-1.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">

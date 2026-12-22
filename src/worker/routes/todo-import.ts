@@ -28,6 +28,7 @@ import { ApiError } from '../lib/errors'
 import { createMinuteBudget } from '../lib/rate-limit'
 import { readFormDataWithinLimit } from '../lib/request'
 import { requireAuth } from '../middleware/auth'
+import { todoD1Budget } from './todo-d1-budget'
 import {
   DEFAULT_TODO_CSV_SLICE,
   MAX_TODO_CSV_BYTES,
@@ -147,21 +148,34 @@ function errorsInSlice(
  *
  * One page at a time because a listing is capped, and a bounded number of pages because the point is
  * to recognise rows from a file of at most 1000, not to mirror a vault of any size. A task beyond the
- * scan is simply not matched — the import creates a row rather than guessing.
+ * scan is simply not matched — the import creates a row rather than guessing. The scan reads only
+ * identity columns; a full task is loaded when a row actually matches, so `skip` never pays for tags
+ * or steps and `newer` pays only for the rows it updates.
  */
-async function loadExistingTasks(store: AssistantStore): Promise<Map<string, TodoTask>> {
-  const byKey = new Map<string, TodoTask>()
+async function loadExistingTaskIds(store: AssistantStore): Promise<Map<string, string>> {
+  const byKey = new Map<string, string>()
   for (let offset = 0; offset < MATCH_SCAN_TASKS; offset += MAX_TASKS_PER_QUERY) {
-    const page = await store.listTasks({
-      status: 'all',
-      sort: 'created',
-      limit: MAX_TASKS_PER_QUERY,
-      offset,
-    })
-    for (const task of page) byKey.set(taskKey(task.title, task.dueAt), task)
+    const page = await store.listImportCandidates(MAX_TASKS_PER_QUERY, offset)
+    for (const task of page) byKey.set(taskKey(task.title, task.dueAt), task.id)
     if (page.length < MAX_TASKS_PER_QUERY) break
   }
   return byKey
+}
+
+/** Loads and caches the full row behind a candidate id, or undefined when it is no longer live. */
+async function matchedTask(
+  store: AssistantStore,
+  candidateIds: Map<string, string>,
+  matched: Map<string, TodoTask>,
+  key: string,
+): Promise<TodoTask | undefined> {
+  const cached = matched.get(key)
+  if (cached) return cached
+  const id = candidateIds.get(key)
+  if (!id) return undefined
+  const task = await store.getTask(id)
+  if (task) matched.set(key, task)
+  return task ?? undefined
 }
 
 function sameImportedFields(
@@ -183,6 +197,7 @@ function sameImportedFields(
 export const todoImportRoutes = new Hono<AppBindings>()
 
 todoImportRoutes.use('*', requireAuth)
+todoImportRoutes.use('*', todoD1Budget)
 todoImportRoutes.use('*', async (c, next) => {
   takeBudget(c.get('userId'))
   await next()
@@ -225,7 +240,8 @@ todoImportRoutes.post('/', async (c) => {
   const nextOffset = end < parsed.rows.length ? end : null
   const errors = errorsInSlice(parsed.rows, parsed.errors, offset, end)
 
-  const existing = conflict === 'duplicate' ? new Map<string, TodoTask>() : await loadExistingTasks(store)
+  const candidateIds = conflict === 'duplicate' ? new Map<string, string>() : await loadExistingTaskIds(store)
+  const matched = new Map<string, TodoTask>()
   const listIds = new Map<string, string | null>()
   let created = 0
   let updated = 0
@@ -234,14 +250,16 @@ todoImportRoutes.post('/', async (c) => {
 
   for (const row of rows) {
     const key = taskKey(row.title, row.dueAt)
-    const match = conflict === 'duplicate' ? undefined : existing.get(key)
-    if (match && conflict === 'skip') {
+    if (conflict === 'skip' && (matched.has(key) || candidateIds.has(key))) {
       skipped++
       continue
     }
 
     const list = await resolveList(store, listIds, row.listName)
-    if (match && conflict === 'newer') {
+    const match = conflict === 'newer'
+      ? await matchedTask(store, candidateIds, matched, key)
+      : undefined
+    if (match) {
       if (sameImportedFields(match, row, list.id, list.missing)) {
         skipped++
         continue
@@ -266,9 +284,9 @@ todoImportRoutes.post('/', async (c) => {
       if (finishing) {
         const done = await store.completeTask(written.id, settings.timezone)
         if (!done) throw ApiError.conflict('That task disappeared while it was being imported.')
-        existing.set(key, done.task)
+        matched.set(key, done.task)
       } else {
-        existing.set(key, written)
+        matched.set(key, written)
       }
       updated++
       if (list.missing) missingLists++
@@ -286,7 +304,7 @@ todoImportRoutes.post('/', async (c) => {
       tags: row.tags,
     }, settings.timezone)
     created++
-    if (conflict !== 'duplicate') existing.set(key, task)
+    if (conflict !== 'duplicate') matched.set(key, task)
   }
 
   return c.json({

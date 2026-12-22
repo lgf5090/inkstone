@@ -30,6 +30,7 @@ const service = vi.hoisted(() => ({
     if (typeof params.list === 'string') {
       matched = matched.filter((task) => (params.list === 'none' ? task.listId === null : task.listId === params.list))
     }
+    const listed = matched
     // The completion window is the server's too. The stub answers in UTC, which is the zone it reports,
     // and applies the same half-open comparison the route does.
     if (typeof params.completedFrom === 'string' || typeof params.completedTo === 'string') {
@@ -43,12 +44,19 @@ const service = vi.hoisted(() => ({
     }
     const limit = Number(params.limit ?? 0)
     const offset = Number(params.offset ?? 0)
+    // The years the finished page offers are the account's, scoped by collection, not the years of
+    // the page itself; a stand-in that read them off the page would hide the bug the menu exists for.
+    const finished = listed.filter((row) => row.status === 'done' || row.status === 'cancelled')
+    const years = [...new Set(finished.map((row) => new Date(row.completedAt ?? row.updatedAt).toISOString().slice(0, 4)))]
+      .sort()
+      .reverse()
     return {
       tasks: matched.slice(offset, offset + limit),
       total: matched.length,
       counts: service.counts,
       dayEnd: Date.now() + 3_600_000,
       timezone: 'UTC',
+      ...(params.view === 'completed' ? { completedYears: years } : {}),
     }
   },
 }))
@@ -476,5 +484,67 @@ describe('the finished list’s own two filters', () => {
     expect(lastRequest().completedTo).toBe('2026-01-01')
     expect(selectedLabel(container, t('todo.view.completed'))).toBe('2025')
     expect(openIds(container)).toEqual(['a'])
+  })
+
+  it('draws one toolbar for the finished list, without the due window', async () => {
+    stubBreakpoint(true)
+    service.rows = [done('a', '2026-10-18')]
+    const container = await mount('/todo?view=completed')
+
+    const bars = container.querySelectorAll('[data-todo-filters]')
+    expect(bars, 'the finished list drew more than one toolbar').toHaveLength(1)
+    expect(selectTrigger(container, t('todo.filter.due')), 'the finished list kept a due window').toBeNull()
+    expect(selectTrigger(container, t('todo.filter.sort'))).not.toBeNull()
+    expect(selectTrigger(container, t('todo.view.completed'))).not.toBeNull()
+    expect(selectTrigger(container, t('todo.task.list_label'))).not.toBeNull()
+    expect(bars[0]!.querySelectorAll('button[aria-haspopup="menu"]')).toHaveLength(3)
+  })
+
+  it('keeps the finished toolbar controls on one wrapping row on a phone', async () => {
+    stubBreakpoint(false)
+    service.rows = [done('a', '2026-10-18')]
+    const container = await mount('/todo?view=completed')
+
+    const bar = container.querySelector('[data-todo-filters]')
+    expect(bar, 'the phone has no finished toolbar').not.toBeNull()
+    expect(bar!.className).toContain('flex-wrap')
+    expect(bar!.querySelectorAll('button[aria-haspopup="menu"]')).toHaveLength(3)
+  })
+
+  it('replaces the year menu with the years of the collection the reader switched to', async () => {
+    stubBreakpoint(true)
+    service.rows = [
+      done('l1-row', '2026-10-18', 'L1'),
+      done('l2-row', '2024-05-02', 'L2'),
+    ]
+    const container = await mount('/todo?view=completed')
+    const yearMenu = async (): Promise<string[]> => {
+      await act(async () => {
+        selectTrigger(container, t('todo.view.completed'))!.click()
+        await Promise.resolve()
+      })
+      const labels = [...document.querySelectorAll('[role="menu"] button')].map((node) => (node.textContent ?? '').trim())
+      await act(async () => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        await Promise.resolve()
+      })
+      return labels
+    }
+
+    expect(await yearMenu()).toEqual(expect.arrayContaining([t('todo.completed.year_all'), '2026', '2024']))
+
+    await chooseOption(container, t('todo.task.list_label'), 'Work')
+    await settle()
+    const workYears = await yearMenu()
+    expect(workYears).toContain('2026')
+    expect(workYears, 'a year from the collection left behind stayed in the menu').not.toContain('2024')
+
+    await chooseOption(container, t('todo.view.completed'), '2026')
+    await settle()
+    expect(useTodos.getState().completedFrom).toBe('2026-01-01')
+    await chooseOption(container, t('todo.task.list_label'), t('todo.smart.inbox'))
+    await settle()
+    expect(useTodos.getState().completedFrom, 'the year choice survived the collection switch').toBeNull()
+    expect(lastRequest().list).toBe('none')
   })
 })

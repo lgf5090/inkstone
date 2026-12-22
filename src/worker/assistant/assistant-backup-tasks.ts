@@ -1,5 +1,5 @@
 
-import { TASK_PRIORITIES, TASK_STATUSES } from '@shared/assistant'
+import { TASK_PRIORITIES, TASK_STATUSES, type AssistantImportSummary } from '@shared/assistant'
 import { parseScheduleSpec } from '@shared/assistant-schedule'
 import { taskColorOrNull, taskIconOrNull, COUNTER_KINDS, TIME_ENTRY_SOURCES } from '@shared/todos/model'
 import { isTaskOpen } from '@shared/todos/status'

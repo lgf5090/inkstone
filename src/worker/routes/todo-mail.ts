@@ -22,6 +22,7 @@ import { createMinuteBudget } from '../lib/rate-limit'
 import { requireAuth } from '../middleware/auth'
 import { mailAddress, mailDomain, newMailToken } from '../email/inbound'
 import { loadMailToken, revokeMailToken, saveMailToken } from '../todos/schema'
+import { todoD1Budget } from './todo-d1-budget'
 
 /** How many address changes one account may make in a minute; the same ceiling a task write rides. */
 export const MAIL_TOKEN_BUDGET_PER_MINUTE = 60
@@ -45,6 +46,7 @@ function requiredMailDomain(env: AppBindings['Bindings']): string {
 export const todoMailRoutes = new Hono<AppBindings>()
 
 todoMailRoutes.use('*', requireAuth)
+todoMailRoutes.use('*', todoD1Budget)
 
 todoMailRoutes.get('/', async (c) => {
   const domain = requiredMailDomain(c.env)

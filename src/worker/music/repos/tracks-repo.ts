@@ -1,7 +1,7 @@
 /**
  * Track rows and the R2-aware delete and merge operations for the music library.
  *
- * Each function takes the owning `MusicStore` as its first argument; the facade methods in
+ * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in
  * `store.ts` delegate here so database access stays scoped to the store's `user_id`.
  */
 import type { MusicStoreContract as MusicStore } from '../store-contract'
@@ -16,12 +16,12 @@ import { logger } from '../../lib/logger'
 import { TRACK_COLUMNS, TRACK_COLUMNS_T, parseArtists, parseStoredObject, toTrack } from '../store-shared'
 import type { MusicTrackInput, MusicTrackDeleteResult, TrackRow } from '../store-shared'
 
-export async function getTrack(store: MusicStore, id: string, includeDeleted = false): Promise<MusicTrack | null> {
+export async function getTrack(store: MusicStoreContext, id: string, includeDeleted = false): Promise<MusicTrack | null> {
   const row = await store.trackRow(id, includeDeleted)
   return row ? toTrack(row) : null
 }
 
-export async function updateTrackMetadata(store: MusicStore, 
+export async function updateTrackMetadata(store: MusicStoreContext, 
   id: string,
   patch: { title?: string; artists?: MusicArtist[]; album?: string; coverUrl?: string },
 ): Promise<MusicTrack | null> {
@@ -43,7 +43,7 @@ export async function updateTrackMetadata(store: MusicStore,
   return store.getTrack(id)
 }
 
-export async function attachEmbeddedMetadata(store: MusicStore, 
+export async function attachEmbeddedMetadata(store: MusicStoreContext, 
   id: string,
   patch: {
     title: string
@@ -81,7 +81,7 @@ export async function attachEmbeddedMetadata(store: MusicStore,
   return store.getTrack(id)
 }
 
-export async function listTracksByProvider(store: MusicStore, 
+export async function listTracksByProvider(store: MusicStoreContext, 
   provider: MusicProviderId,
   limit: number = MUSIC_LIMITS.trackListMax,
   offset = 0,
@@ -94,14 +94,14 @@ export async function listTracksByProvider(store: MusicStore,
   return results.map(toTrack)
 }
 
-export async function countTracksByProvider(store: MusicStore, provider: MusicProviderId): Promise<number> {
+export async function countTracksByProvider(store: MusicStoreContext, provider: MusicProviderId): Promise<number> {
   const row = await store.db.prepare(
     `SELECT COUNT(*) AS count FROM music_track WHERE user_id = ?1 AND provider = ?2 AND deleted_at IS NULL`,
   ).bind(store.userId, provider).first<{ count: number }>()
   return row?.count ?? 0
 }
 
-export async function listDownloadedTracks(store: MusicStore, 
+export async function listDownloadedTracks(store: MusicStoreContext, 
   limit: number = MUSIC_LIMITS.trackListMax,
   offset = 0,
 ): Promise<MusicTrack[]> {
@@ -114,7 +114,7 @@ export async function listDownloadedTracks(store: MusicStore,
   return results.map(toTrack)
 }
 
-export async function countDownloadedTracks(store: MusicStore): Promise<number> {
+export async function countDownloadedTracks(store: MusicStoreContext): Promise<number> {
   const row = await store.db.prepare(
     `SELECT COUNT(*) AS count FROM music_track
       WHERE user_id = ?1 AND r2_key IS NOT NULL AND r2_key <> '' AND provider <> 'upload' AND deleted_at IS NULL`,
@@ -122,7 +122,7 @@ export async function countDownloadedTracks(store: MusicStore): Promise<number> 
   return row?.count ?? 0
 }
 
-export async function getTracks(store: MusicStore, ids: readonly string[]): Promise<MusicTrack[]> {
+export async function getTracks(store: MusicStoreContext, ids: readonly string[]): Promise<MusicTrack[]> {
   const unique = [...new Set(ids)].filter(Boolean)
   if (!unique.length) return []
   const found = new Map<string, MusicTrack>()
@@ -139,7 +139,7 @@ export async function getTracks(store: MusicStore, ids: readonly string[]): Prom
   })
 }
 
-export async function getPlaybackTrack(store: MusicStore, id: string, accountUserId = store.userId): Promise<{ track: MusicTrack; cookieCiphertext: string | null; settings: MusicSettings | null; sourceOverride: string | null } | null> {
+export async function getPlaybackTrack(store: MusicStoreContext, id: string, accountUserId = store.userId): Promise<{ track: MusicTrack; cookieCiphertext: string | null; settings: MusicSettings | null; sourceOverride: string | null } | null> {
   const row = await store.db.prepare(
     `SELECT ${TRACK_COLUMNS_T},
             (SELECT cookie_ciphertext FROM music_account
@@ -166,12 +166,12 @@ export async function getPlaybackTrack(store: MusicStore, id: string, accountUse
   return { track: toTrack(row), cookieCiphertext: row.account_cookie, settings, sourceOverride: row.override_source }
 }
 
-export async function findTrack(store: MusicStore, provider: MusicProviderId, providerId: string): Promise<MusicTrack | null> {
+export async function findTrack(store: MusicStoreContext, provider: MusicProviderId, providerId: string): Promise<MusicTrack | null> {
   const row = await store.trackRowByProvider(provider, providerId)
   return row ? toTrack(row) : null
 }
 
-export async function upsertTrack(store: MusicStore, input: MusicTrackInput): Promise<MusicTrack> {
+export async function upsertTrack(store: MusicStoreContext, input: MusicTrackInput): Promise<MusicTrack> {
   const existing = await store.trackRowByProvider(input.provider, input.providerId, true)
   const now = Date.now()
 
@@ -282,7 +282,7 @@ export async function upsertTrack(store: MusicStore, input: MusicTrackInput): Pr
   return created
 }
 
-export async function upsertTracks(store: MusicStore, inputs: readonly MusicTrackInput[]): Promise<MusicTrack[]> {
+export async function upsertTracks(store: MusicStoreContext, inputs: readonly MusicTrackInput[]): Promise<MusicTrack[]> {
   if (inputs.length === 0) return []
   const identities = JSON.stringify(inputs.map((input) => ({ provider: input.provider, providerId: input.providerId })))
   const { results } = await store.db.prepare(
@@ -393,7 +393,7 @@ export async function upsertTracks(store: MusicStore, inputs: readonly MusicTrac
   })
 }
 
-export async function deleteTrack(store: MusicStore, id: string): Promise<MusicTrackDeleteResult> {
+export async function deleteTrack(store: MusicStoreContext, id: string): Promise<MusicTrackDeleteResult> {
   const row = await store.trackRow(id)
   if (!row) return { deleted: false, queuedObjects: [] }
 
@@ -472,7 +472,7 @@ export async function deleteTrack(store: MusicStore, id: string): Promise<MusicT
   return { deleted: true, queuedObjects: queued }
 }
 
-export async function deleteTracks(store: MusicStore, ids: readonly string[]): Promise<{
+export async function deleteTracks(store: MusicStoreContext, ids: readonly string[]): Promise<{
   removed: string[]
   skipped: Array<{ id: string; reason: 'missing' }>
   queuedObjects: string[]
@@ -575,7 +575,7 @@ export async function deleteTracks(store: MusicStore, ids: readonly string[]): P
   return { removed: foundIds, skipped, queuedObjects: queued }
 }
 
-export async function mergeTracks(store: MusicStore, keeperId: string, duplicateIds: readonly string[]): Promise<{ removed: string[]; queuedObjects: string[] }> {
+export async function mergeTracks(store: MusicStoreContext, keeperId: string, duplicateIds: readonly string[]): Promise<{ removed: string[]; queuedObjects: string[] }> {
   const duplicates = [...new Set(duplicateIds.filter((id) => id && id !== keeperId))]
   if (!duplicates.length) throw new ApiError(400, 'bad_request', 'Name at least one duplicate track')
   if (duplicates.length > MUSIC_LIMITS.trackBatchMax) {

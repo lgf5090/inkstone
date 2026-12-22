@@ -1,7 +1,7 @@
 /**
  * Play history persistence, paged history with track rows and the listening summary.
  *
- * Each function takes the owning `MusicStore` as its first argument; the facade methods in
+ * Each function takes the owning `MusicStoreContext` as its first argument; the facade methods in
  * `store.ts` delegate here so database access stays scoped to the store's `user_id`.
  */
 import type { MusicStoreContract as MusicStore } from '../store-contract'
@@ -12,7 +12,7 @@ import { newId } from '../../lib/id'
 import { TRACK_COLUMNS_T, normalizeMusicPage, normalizeMusicLimit, musicPageOffset, pageOf, toTrack } from '../store-shared'
 import type { MusicListOptions, MusicHistoryInput, MusicHistoryEntryWithTrack, HistoryTrackRow } from '../store-shared'
 
-export async function recordHistory(store: MusicStore, input: MusicHistoryInput): Promise<MusicHistoryEntry | null> {
+export async function recordHistory(store: MusicStoreContext, input: MusicHistoryInput): Promise<MusicHistoryEntry | null> {
   if (!(await store.getTrack(input.trackId))) return null
   const playedAt = input.playedAt ?? Date.now()
   const durationPlayed = Math.max(0, Math.trunc(input.durationPlayed ?? 0))
@@ -94,7 +94,7 @@ export async function recordHistory(store: MusicStore, input: MusicHistoryInput)
   return entry
 }
 
-export async function listHistory(store: MusicStore, options: MusicListOptions = {}): Promise<MusicPage<MusicHistoryEntryWithTrack>> {
+export async function listHistory(store: MusicStoreContext, options: MusicListOptions = {}): Promise<MusicPage<MusicHistoryEntryWithTrack>> {
   const page = normalizeMusicPage(options.page)
   const limit = normalizeMusicLimit(options.limit)
   const offset = musicPageOffset(page, limit)
@@ -137,7 +137,7 @@ export async function listHistory(store: MusicStore, options: MusicListOptions =
   return pageOf(items, total, offset)
 }
 
-export async function historySummary(store: MusicStore, timezoneOffsetMinutes = 0): Promise<MusicHistorySummary> {
+export async function historySummary(store: MusicStoreContext, timezoneOffsetMinutes = 0): Promise<MusicHistorySummary> {
   void timezoneOffsetMinutes
   const { results } = await store.db.prepare(
     `SELECT day, track_id, plays, duration_ms
@@ -190,7 +190,7 @@ export async function historySummary(store: MusicStore, timezoneOffsetMinutes = 
   }
 }
 
-export async function deleteHistoryForTrack(store: MusicStore, trackId: string): Promise<number> {
+export async function deleteHistoryForTrack(store: MusicStoreContext, trackId: string): Promise<number> {
   const results = await store.db.batch([
     store.db.prepare(`DELETE FROM music_history WHERE user_id = ?1 AND track_id = ?2`).bind(store.userId, trackId),
     store.db.prepare(`DELETE FROM music_play_daily WHERE user_id = ?1 AND track_id = ?2`).bind(store.userId, trackId),
@@ -198,7 +198,7 @@ export async function deleteHistoryForTrack(store: MusicStore, trackId: string):
   return results[0]?.meta.changes ?? 0
 }
 
-export async function deleteHistory(store: MusicStore, id: string): Promise<boolean> {
+export async function deleteHistory(store: MusicStoreContext, id: string): Promise<boolean> {
   const row = await store.db.prepare(
     `SELECT track_id, day, duration_played FROM music_history WHERE user_id = ?1 AND id = ?2`,
   ).bind(store.userId, id).first<{ track_id: string; day: string; duration_played: number }>()
@@ -216,7 +216,7 @@ export async function deleteHistory(store: MusicStore, id: string): Promise<bool
   return (results[0]?.meta.changes ?? 0) > 0
 }
 
-export async function clearHistory(store: MusicStore): Promise<number> {
+export async function clearHistory(store: MusicStoreContext): Promise<number> {
   const results = await store.db.batch([
     store.db.prepare(`DELETE FROM music_history WHERE user_id = ?1`).bind(store.userId),
     store.db.prepare(`DELETE FROM music_play_daily WHERE user_id = ?1`).bind(store.userId),

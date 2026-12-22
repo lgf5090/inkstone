@@ -153,9 +153,44 @@ async completeTask(
     expectedRev?: number,
     existing?: TodoTask,
   ): Promise<{ task: TodoTask; next: TodoTask | null } | null> {
+    const written = await this.completeTaskRow(id, timeZone, expectedRev, existing)
+    if (!written) return null
+    const task = written.finished ?? await this.getTask(id)
+    if (!task) return null
+    const next = written.nextId ? await this.getTask(written.nextId) : null
+    return { task, next }
+  }
+
+  /**
+   * The batch door's completion: same write as `completeTask`, answering only with the occurrence it
+   * filed. The batch route already read every row it names and never returns the finished row, so
+   * reading it back here would spend a full task read per row for an answer nobody reads.
+   */
+  async completeTaskForBatch(
+    id: string,
+    timeZone: string,
+    expectedRev?: number,
+    existing?: TodoTask,
+  ): Promise<{ next: TodoTask | null } | null> {
+    const written = await this.completeTaskRow(id, timeZone, expectedRev, existing)
+    if (!written) return null
+    return { next: written.nextId ? await this.getTask(written.nextId) : null }
+  }
+
+  /**
+   * The write half of `completeTask`: moves the row to done, files a repeating task's next occurrence
+   * in the same batch, and says which row was written. `finished` carries the row only when it was
+   * already done before this call (the idempotent answer); otherwise the caller reads the fresh row.
+   */
+  private async completeTaskRow(
+    id: string,
+    timeZone: string,
+    expectedRev?: number,
+    existing?: TodoTask,
+  ): Promise<{ finished: TodoTask | null; nextId: string | null } | null> {
     const row = existing ?? await this.getTask(id)
     if (!row) return null
-    if (isTaskDone(row.status)) return { task: row, next: null }
+    if (isTaskDone(row.status)) return { finished: row, nextId: null }
     const at = Date.now()
     const completedAt = row.status === 'cancelled' ? at : (row.completedAt ?? at)
     const completedOn = await this.taskDay(completedAt, timeZone)
@@ -267,13 +302,11 @@ async completeTask(
     const results = await this.db.batch(statements)
     if (!(Number(results[0]?.meta?.changes ?? 0) > 0)) {
       const current = await this.getTask(id)
-      if (current && isTaskDone(current.status)) return { task: current, next: null }
-      return await this.missingOrConflict(id)
+      if (current && isTaskDone(current.status)) return { finished: current, nextId: null }
+      await this.missingOrConflict(id)
+      return null
     }
-    const task = await this.getTask(id)
-    if (!task) return null
-    const next = nextId ? await this.getTask(nextId) : null
-    return { task, next }
+    return { finished: null, nextId }
   }
 
 async resolveTask(ref: string): Promise<TodoTask | null> {

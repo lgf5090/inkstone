@@ -40,6 +40,7 @@ export const useTodos = create<TodosState>((set, get) => ({
   fetched: 0,
   completed: [],
   completedTotal: 0,
+  completedYears: [],
   loadingMore: false,
   lists: [],
   archivedLists: [],

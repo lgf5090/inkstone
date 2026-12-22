@@ -449,6 +449,50 @@ export abstract class AssistantStoreTaskQueries extends AssistantStoreMemory {
     return await this.tasksWithDetails(await this.taskRows(query))
   }
 
+  /**
+   * The identities a CSV import compares against, without steps, tags or dependencies.
+   *
+   * Recognising a row is a title and a due instant, so loading every existing task with its details
+   * spent a detail read per row on every slice. This reads just the three columns the match needs,
+   * newest first like `sort=created`; the caller loads a full task only when a row actually matches.
+   */
+  async listImportCandidates(limit: number, offset: number): Promise<Pick<TodoTask, 'id' | 'title' | 'dueAt'>[]> {
+    const q = this.visibleTaskQuery()
+    const pageSize = q.add(Math.min(limit, MAX_TASKS_PER_QUERY))
+    const skip = offset > 0 ? ` OFFSET ${q.add(Math.trunc(offset))}` : ''
+    const rows = await this.rows<{ id: string; title: string; due_at: number | null }>(
+      `SELECT id, title, due_at FROM todos_tasks WHERE ${q.where}
+        ORDER BY created_at DESC, id DESC LIMIT ${pageSize}${skip}`,
+      ...q.binds,
+    )
+    return rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      dueAt: row.due_at === null ? null : Number(row.due_at),
+    }))
+  }
+
+  /**
+   * The account-zone years in which finished work was filed, newest first.
+   *
+   * The finished page's year menu cannot be read from one page of rows: an older year appears only
+   * after loading far enough to reach it, and a year a collection filter excludes should not stay in
+   * the menu. This asks the table's own day column instead, narrowed by the same collection the page
+   * is narrowed to.
+   */
+  async completedYears(query: Pick<TaskQuery, 'listId'> = {}): Promise<string[]> {
+    const q = this.visibleTaskQuery()
+    q.inList('status', COMPLETED_VIEW_STATUSES)
+    q.raw('completed_on IS NOT NULL')
+    if (query.listId === null) q.raw('list_id IS NULL')
+    else if (query.listId) q.eq('list_id', query.listId)
+    const rows = await this.rows<{ year: string }>(
+      `SELECT DISTINCT substr(completed_on, 1, 4) AS year FROM todos_tasks WHERE ${q.where} ORDER BY year DESC`,
+      ...q.binds,
+    )
+    return rows.map((row) => row.year)
+  }
+
   async getTask(id: string): Promise<TodoTask | null> {
     const q = this.taskQuery().eq('id', id)
     const row = await this.one<TaskRow>(

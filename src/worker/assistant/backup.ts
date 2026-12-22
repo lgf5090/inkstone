@@ -30,8 +30,6 @@ export interface AssistantBackup {
   } & Record<string, unknown>
 }
 
-export type ImportSummary = AssistantImportSummary
-
 export async function exportAssistant(store: AssistantStore): Promise<AssistantBackup> {
   const tables = await store.exportTables()
   const attachmentData: Record<string, string> = {}
@@ -61,7 +59,7 @@ export async function exportAssistant(store: AssistantStore): Promise<AssistantB
   }
 }
 
-export async function importAssistant(store: AssistantStore, raw: Record<string, unknown>): Promise<ImportSummary> {
+export async function importAssistant(store: AssistantStore, raw: Record<string, unknown>): Promise<AssistantImportSummary> {
   if (raw.format !== ASSISTANT_BACKUP_FORMAT) throw ApiError.badRequest('That is not an Inkstone assistant backup.')
   const version = numberValue(raw.version, 1)
   if (version > ASSISTANT_BACKUP_VERSION) throw ApiError.badRequest(`Unsupported assistant backup version ${version}.`)
@@ -69,7 +67,7 @@ export async function importAssistant(store: AssistantStore, raw: Record<string,
     ? raw.data as Record<string, unknown>
     : {}
   const skipped: string[] = []
-  const summary: ImportSummary = {
+  const summary: AssistantImportSummary = {
     conversations: 0,
     artifacts: 0,
     artifactVersions: 0,
@@ -98,13 +96,13 @@ export async function importAssistant(store: AssistantStore, raw: Record<string,
 }
 
 /** The summary's counts, said the way a reader needs them after a restore that stopped. */
-const LANDED_LABELS: readonly [key: keyof Omit<ImportSummary, 'skipped'>, label: string][] = [
+const LANDED_LABELS: readonly [key: keyof Omit<AssistantImportSummary, 'skipped'>, label: string][] = [
   ['projects', 'project'], ['conversations', 'conversation'], ['messages', 'message'],
   ['answerVersions', 'answer'], ['attachments', 'attachment'], ['artifacts', 'draft'], ['artifactVersions', 'draft version'], ['memories', 'memory'],
   ['tasks', 'task'], ['automations', 'schedule'], ['notifications', 'notification'],
 ]
 
-function landed(summary: ImportSummary): string {
+function landed(summary: AssistantImportSummary): string {
   const parts = LANDED_LABELS
     .map(([key, label]) => [summary[key], label] as const)
     .filter(([count]) => count > 0)

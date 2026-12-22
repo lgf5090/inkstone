@@ -83,6 +83,13 @@ export interface TodosState {
   completed: TodoTask[]
   /** The same count for the finished page, which is the rows the completed view pages through. */
   completedTotal: number
+  /**
+   * The account-wide (or collection-scoped) years finished work was filed in, newest first.
+   *
+   * Kept beside the finished rows rather than derived from them: one page holds only the newest rows,
+   * so the year menu would be missing every earlier year until the reader loaded their way back to it.
+   */
+  completedYears: string[]
   loadingMore: boolean
   lists: TaskListEntry[]
   /** The put-away lists, read only when the archive shelf is opened. */
