@@ -187,6 +187,7 @@ export const ZH_CN_CALENDAR = {
   'calendar.event.exported': '已导出日程',
   'calendar.event.export_failed': '无法导出日程',
   'calendar.event.move_to': '移动到其他日历',
+  'calendar.event.more_actions': '更多操作',
   'calendar.event.copy': '复制',
   'calendar.event.move': '移动',
   'calendar.event.copied': '已复制日程',
