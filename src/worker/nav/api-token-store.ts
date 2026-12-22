@@ -27,10 +27,20 @@ export async function revokeNavApiToken(db: D1Database, userId: string, id: stri
   await db.prepare('DELETE FROM nav_api_tokens WHERE user_id = ?1 AND id = ?2').bind(userId, id).run()
 }
 
-export async function findNavApiToken(db: D1Database, hash: string): Promise<{ user_id: string; id: string } | null> {
-  return await db.prepare('SELECT user_id, id FROM nav_api_tokens WHERE token_hash = ?1').bind(hash).first<{ user_id: string; id: string }>()
+export const NAV_API_TOKEN_TOUCH_INTERVAL_MS = 60_000
+
+export interface NavApiTokenLookup {
+  user_id: string
+  id: string
+  last_used_at: number | null
+}
+
+export async function findNavApiToken(db: D1Database, hash: string): Promise<NavApiTokenLookup | null> {
+  return await db.prepare('SELECT user_id, id, last_used_at FROM nav_api_tokens WHERE token_hash = ?1').bind(hash).first<NavApiTokenLookup>()
 }
 
 export async function touchNavApiToken(db: D1Database, userId: string, id: string): Promise<void> {
-  await db.prepare('UPDATE nav_api_tokens SET last_used_at = ?1 WHERE user_id = ?2 AND id = ?3').bind(Date.now(), userId, id).run()
+  const now = Date.now()
+  await db.prepare('UPDATE nav_api_tokens SET last_used_at = ?1 WHERE user_id = ?2 AND id = ?3 AND (last_used_at IS NULL OR last_used_at < ?4)')
+    .bind(now, userId, id, now - NAV_API_TOKEN_TOUCH_INTERVAL_MS).run()
 }

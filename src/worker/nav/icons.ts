@@ -141,15 +141,18 @@ navIconRoutes.get('/icons/:id', async (c) => {
   if (!kind) throw new ApiError(503, 'storage_unavailable', 'Icon storage is not configured')
   const object = await getNavObject(c.env, kind, row.object_key)
   if (!object) throw ApiError.notFound('Icon not found')
-  if (object.etag && c.req.header('if-none-match') === object.etag) return new Response(null, { status: 304 })
   const headers = new Headers({
     'Content-Type': row.content_type,
     'X-Content-Type-Options': 'nosniff',
     'Content-Disposition': 'inline',
-    'Cache-Control': 'private, no-cache',
+    'Cache-Control': 'private, max-age=31536000, immutable',
   })
   if (object.size !== null) headers.set('Content-Length', String(object.size))
   if (object.etag) headers.set('ETag', object.etag)
+  if (object.etag && c.req.header('if-none-match') === object.etag) {
+    headers.delete('Content-Length')
+    return new Response(null, { status: 304, headers })
+  }
   return new Response(object.body as BodyInit, { headers })
 })
 
@@ -163,7 +166,8 @@ navIconRoutes.delete('/icons/:id', async (c) => {
 navIconRoutes.get('/favicon', async (c) => {
   const domain = (c.req.query('domain') ?? '').trim().toLowerCase()
   if (!/^[a-z0-9.-]{1,253}$/.test(domain)) throw ApiError.badRequest('Invalid domain')
-  return c.json({ icon: await getNavFavicon(c.env, userId(c), domain) })
+  const icon = await getNavFavicon(c.env, userId(c), domain)
+  return c.json({ icon }, 200, { 'Cache-Control': icon ? 'private, max-age=600' : 'no-store' })
 })
 
 navIconRoutes.post('/favicon', async (c) => {

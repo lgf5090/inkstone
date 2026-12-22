@@ -79,6 +79,22 @@ describe('navigation REST API tokens', () => {
     expect((await publicApi('/links', 'GET', undefined, payload.token)).status).toBe(401)
   })
 
+  it('throttles last_used_at writes to once a minute per token', async () => {
+    const created = await management('/tokens', 'POST', { name: 'Throttled' })
+    const { token, tokenInfo } = await created.json() as { token: string; tokenInfo: { id: string } }
+    expect((await publicApi('/links', 'GET', undefined, token)).status).toBe(200)
+    const first = sqlite.prepare('SELECT last_used_at FROM nav_api_tokens WHERE id = ?').get(tokenInfo.id) as { last_used_at: number | null }
+    expect(first.last_used_at).not.toBeNull()
+    expect((await publicApi('/links', 'GET', undefined, token)).status).toBe(200)
+    const second = sqlite.prepare('SELECT last_used_at FROM nav_api_tokens WHERE id = ?').get(tokenInfo.id) as { last_used_at: number | null }
+    expect(second.last_used_at).toBe(first.last_used_at)
+    const stale = Date.now() - 120_000
+    sqlite.prepare('UPDATE nav_api_tokens SET last_used_at = ? WHERE id = ?').run(stale, tokenInfo.id)
+    expect((await publicApi('/links', 'GET', undefined, token)).status).toBe(200)
+    const third = sqlite.prepare('SELECT last_used_at FROM nav_api_tokens WHERE id = ?').get(tokenInfo.id) as { last_used_at: number | null }
+    expect(third.last_used_at!).toBeGreaterThan(stale)
+  })
+
   it('rejects missing tokens and hides protected categories', async () => {
     expect((await publicApi('/links')).status).toBe(401)
     const created = await management('/tokens', 'POST', { name: 'Reader' })

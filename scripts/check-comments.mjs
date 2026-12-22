@@ -45710,6 +45710,9 @@ const allowed = new Map([
     "// The declared header is the client's own account of its body — a chunked request carries no",
     "// `content-length` at all — so measuring the bytes is the only way the limit means anything.",
   ]],
+  ["src/worker/nav/icon-store.ts", [
+    "/** Positive favicon lookups are cached per isolate; changed favicons drop their entry on save. */",
+  ]],
   ["src/worker/nav/icons.ts", [
     "/**\n * Find the site's own logo by asking the candidate paths from here instead of from the reader's browser.\n *\n * The client used to walk the whole candidate list with `new Image()`, which meant up to 76 requests\n * straight from the reader to a third-party origin: their IP and browsing exposed, no way to cancel, and —\n * because a browser request never passes the host guard — a free intranet port probe for anyone who typed\n * a private address into the URL field. Doing it here puts every candidate behind the same resolver check\n * and budget as the rest of the outbound surface, and answers in one round trip.\n */",
     "// A refusal is not a miss: answering \"no icon found\" for a blocked address would let a caller read",

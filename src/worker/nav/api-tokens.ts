@@ -9,7 +9,7 @@ import { NavLinkCreateSchema, NavLinkPatchSchema } from '@shared/nav/validation'
 import { NavStore } from './store'
 import { categoriesBehindLock, hiddenCategories } from './selectors'
 import { withNavWriteLease } from './lease'
-import { createNavApiToken, findNavApiToken, listNavApiTokens, revokeNavApiToken, touchNavApiToken } from './api-token-store'
+import { createNavApiToken, findNavApiToken, listNavApiTokens, NAV_API_TOKEN_TOUCH_INTERVAL_MS, revokeNavApiToken, touchNavApiToken } from './api-token-store'
 
 function userId(c: Context<AppBindings>): string {
   const id = c.get('userId') ?? c.get('user')?.id
@@ -48,7 +48,9 @@ async function authenticateToken(c: Context<AppBindings>, next: () => Promise<vo
   ]))
   c.set('userId', row.user_id)
   c.set('user', { id: row.user_id, username: 'api-token', login: 'api-token', name: 'API token', avatarUrl: '', role: 'member', createdAt: 0, settingsRaw: '{}' })
-  await touchNavApiToken(c.env.DB, row.user_id, row.id)
+  if (row.last_used_at === null || Date.now() - row.last_used_at >= NAV_API_TOKEN_TOUCH_INTERVAL_MS) {
+    await touchNavApiToken(c.env.DB, row.user_id, row.id)
+  }
   await next()
 }
 
