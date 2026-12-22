@@ -225,6 +225,10 @@ export function publicationRow(row: {
     hasToken: Boolean(row.token_hash),
     expiresAt: row.expires_at,
     shortSlug: row.short_slug,
+    shortlinkActive: Boolean(row.short_slug)
+      && row.visibility === 'public'
+      && row.is_enabled === 1
+      && (row.expires_at === null || row.expires_at > Date.now()),
     fileId: row.file_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

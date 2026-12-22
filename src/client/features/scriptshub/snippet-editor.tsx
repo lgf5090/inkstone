@@ -36,7 +36,7 @@ import { scriptshubApi, assetUrl } from './api'
 import type { ScriptAsset } from '@shared/scriptshub/types'
 
 import { clearStoredDraft, confirmScriptsHubDraftDiscard, draftFromDetail, fileNameFor, lineCount, localFileKey, readStoredDraft, type Draft, type DraftFile } from './snippet-editor-draft'
-import { commandFor, publicationUrl, tokenCopyBlocked } from './snippet-list-support'
+import { commandFor, publicationUrl, publicationLive, tokenCopyBlocked } from './snippet-list-support'
 export { clearStoredDraft, confirmScriptsHubDraftDiscard }
 import { FileDialog } from './SnippetEditorFeedback'
 export { EditorError, EditorLoading, EditorPlaceholder } from './SnippetEditorFeedback'
@@ -512,7 +512,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
             <div className="mt-2.5 flex min-h-0 flex-1 flex-col">
               <div role="tablist" aria-label={t('scriptshub.editor.files')} className="flex items-center gap-0.5 overflow-x-auto border-b border-[var(--border-subtle)] pb-1">
                 {draft.files.map((file, index) => {
-                  const publication = detail.publications.find((entry) => entry.fileId === file.id) ?? null
+                  const publication = detail.publications.find((entry) => entry.fileId === file.id && publicationLive(entry)) ?? null
                   return (
                   <div
                     key={file.key}

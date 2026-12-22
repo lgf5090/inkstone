@@ -250,6 +250,8 @@ export const ZH_CN_SCRIPTSHUB = {
   "scriptshub.publish.rotated": "已生成新令牌",
   "scriptshub.publish.token_once": "请现在复制令牌，之后不会再显示。",
   "scriptshub.publish.token_missing": "访问令牌只在生成时显示一次，请先轮换令牌再复制",
+  "scriptshub.publish.token_set": "已设访问令牌",
+  "scriptshub.publish.token_unset": "未设令牌",
   "scriptshub.publish.copy_token": "复制访问令牌",
   "scriptshub.publish.copy_short": "复制短链",
   "scriptshub.publish.unpublish": "取消发布",

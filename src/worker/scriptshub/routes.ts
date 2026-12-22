@@ -242,6 +242,7 @@ scriptshubRoutes.post('/snippets/:id/publications', async (c) => {
       const slug = await createScriptsHubShortlink(c.env, c.get('userId'), new URL(c.req.url).origin, created.path)
       await s.setShortSlug(created.id, slug)
       created.shortSlug = slug
+      created.shortlinkActive = true
       shortUrl = `/l/${slug}`
     } catch (error) {
       // The publication is the durable promise; a short code is a convenience beside it. The route
@@ -260,6 +261,10 @@ scriptshubRoutes.patch('/publications/:id', async (c) => {
   try {
     if (before?.shortSlug && updated.visibility === 'token') {
       await disableScriptsHubShortlink(c.env, c.get('userId'), before.shortSlug)
+      // The upstream short link is gone; drop the slug so the summary stops advertising it.
+      await s.setShortSlug(updated.id, null)
+      updated.shortSlug = null
+      updated.shortlinkActive = false
     } else if (before?.shortSlug) {
       if (before.path !== updated.path) {
         await updateScriptsHubShortlink(c.env, c.get('userId'), before.shortSlug, new URL(c.req.url).origin, updated.path)
@@ -272,6 +277,7 @@ scriptshubRoutes.patch('/publications/:id', async (c) => {
       const slug = await createScriptsHubShortlink(c.env, c.get('userId'), new URL(c.req.url).origin, updated.path)
       await s.setShortSlug(updated.id, slug)
       updated.shortSlug = slug
+      updated.shortlinkActive = true
     }
   } catch (error) {
     // The publication update has already committed; a shortlink sync failure is logged for repair
@@ -284,12 +290,15 @@ scriptshubRoutes.patch('/publications/:id', async (c) => {
 scriptshubRoutes.post('/publications/:id/token', async (c) => {
   const id = routeId(c)
   parse(emptyBodySchema, await readOptionalJson(c, JSON_BODY_LIMITS.small, {}))
-  const result = await store(c).rotatePublicationToken(id)
+  const s = store(c)
+  const result = await s.rotatePublicationToken(id)
   if (result.publication.shortSlug) {
-    await disableScriptsHubShortlink(c.env, c.get('userId'), result.publication.shortSlug).catch((error: unknown) => {
+    await disableScriptsHubShortlink(c.env, c.get('userId'), result.publication.shortSlug).then(() => s.setShortSlug(id, null)).catch((error: unknown) => {
       console.warn('[inkstone] scriptshub shortlink disable failed:', error instanceof Error ? error.message : error)
     })
   }
+  result.publication.shortSlug = null
+  result.publication.shortlinkActive = false
   const absolute = new URL(publicationUrlPath(result.publication.path), c.req.url).toString()
   return c.json({ ...result, tokenUrl: `${absolute}?token=${encodeURIComponent(result.token)}` })
 })

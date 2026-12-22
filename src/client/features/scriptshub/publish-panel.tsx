@@ -19,7 +19,7 @@ import { CopyButton } from '../../components/copy-button'
 import { useUi } from '../../store/ui'
 import { useScriptsHub } from './store'
 import { LanguageIcon } from './language-icon'
-import { commandFor, publicationUrl, tokenCopyBlocked } from './snippet-list-support'
+import { activePublicationCount, commandFor, publicationLive, publicationUrl, tokenCopyBlocked } from './snippet-list-support'
 import type { ScriptSnippetDetail } from '@shared/scriptshub/types'
 
 function slugify(text: string): string {
@@ -89,7 +89,7 @@ export function PublishPanel({ detail, activeFileId }: {
     setVisibility(publication.visibility)
     setAllowVersions(publication.allowVersions)
     setExpiresOn(publication.expiresAt ? new Date(publication.expiresAt).toISOString().slice(0, 10) : '')
-    setShortlink(Boolean(publication.shortSlug))
+    setShortlink(Boolean(publication.shortlinkActive))
     setError(null)
     setOpen(true)
   }
@@ -109,7 +109,7 @@ export function PublishPanel({ detail, activeFileId }: {
         if (path !== editing.path) patch.path = path
         if (visibility !== editing.visibility) patch.visibility = visibility
         if (allowVersions !== editing.allowVersions) patch.allowVersions = allowVersions
-        if (visibility === 'public' && !editing.shortSlug && shortlink) patch.createShortlink = true
+        if (visibility === 'public' && !editing.shortlinkActive && shortlink) patch.createShortlink = true
         if (expiresAt !== editing.expiresAt) patch.expiresAt = expiresAt
         if (Object.keys(patch).length === 0) {
           setOpen(false)
@@ -206,7 +206,7 @@ export function PublishPanel({ detail, activeFileId }: {
             {t('scriptshub.publish.title')}
           </h2>
           <span className="shrink-0 tabular text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
-            {t('scriptshub.publish.published_count', { published: detail.publications.length, total: detail.files.length })}
+            {t('scriptshub.publish.published_count', { published: activePublicationCount(detail.publications), total: detail.files.length })}
           </span>
         </div>
 
@@ -225,9 +225,14 @@ export function PublishPanel({ detail, activeFileId }: {
                   <span className="min-w-0 flex-1 truncate text-[length:var(--text-11)] font-medium text-[var(--text-secondary)]">{file.name}</span>
                   {publication ? (
                     <>
-                      <Badge tone={publication.isEnabled ? 'success' : 'neutral'} className="shrink-0">
-                        {publication.isEnabled ? t('scriptshub.publish.active') : t('scriptshub.publish.paused')}
+                      <Badge tone={publicationLive(publication) ? 'success' : 'neutral'} className="shrink-0">
+                        {publicationLive(publication) ? t('scriptshub.publish.active') : t('scriptshub.publish.paused')}
                       </Badge>
+                      {publication.visibility === 'token' && (
+                        <Badge tone={publication.hasToken ? 'neutral' : 'warning'} className="shrink-0">
+                          {publication.hasToken ? t('scriptshub.publish.token_set') : t('scriptshub.publish.token_unset')}
+                        </Badge>
+                      )}
                       <Tooltip label={publication.visibility === 'token' ? t('scriptshub.publish.token') : t('scriptshub.publish.public')} side="left">
                         <span className="shrink-0 text-[length:var(--text-10)] text-[var(--text-quaternary)]">
                           {publication.visibility === 'token' ? <KeyRound size={10} aria-hidden="true" /> : <Link2 size={10} aria-hidden="true" />}
@@ -282,7 +287,7 @@ export function PublishPanel({ detail, activeFileId }: {
                         <Trash2 size={11} aria-hidden="true" />
                       </IconButton>
                     </div>
-                    {publication.shortSlug && (
+                    {publication.shortlinkActive && publication.shortSlug && (
                       <div className="flex min-w-0 items-center gap-1.5 text-[length:var(--text-10)] text-[var(--text-tertiary)]">
                         <Link2 size={10} aria-hidden="true" />
                         <a href={`/l/${publication.shortSlug}`} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate text-[var(--accent)] hover:underline">
@@ -372,7 +377,7 @@ export function PublishPanel({ detail, activeFileId }: {
             </span>
           </label>
           <label className="flex items-start gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2.5">
-            <Switch checked={visibility === 'public' && (editing?.shortSlug ? true : shortlink)} disabled={visibility !== 'public' || Boolean(editing?.shortSlug)} label={t('scriptshub.publish.shortlink')} onChange={setShortlink} className="mt-0.5" />
+            <Switch checked={visibility === 'public' && (editing?.shortSlug ? true : shortlink)} disabled={visibility !== 'public' || Boolean(editing?.shortlinkActive)} label={t('scriptshub.publish.shortlink')} onChange={setShortlink} className="mt-0.5" />
               <span className="min-w-0">
                 <span className="block text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">{t('scriptshub.publish.shortlink')}</span>
                 <span className="block text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">

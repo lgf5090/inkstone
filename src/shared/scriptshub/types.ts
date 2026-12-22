@@ -84,6 +84,8 @@ export interface ScriptPublicationSummary {
   hasToken: boolean
   expiresAt: number | null
   shortSlug: string | null
+  /** True only when the short link is truly reachable: public, enabled, unexpired and minted. */
+  shortlinkActive: boolean
   fileId: string
   createdAt: number
   updatedAt: number

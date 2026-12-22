@@ -31,3 +31,12 @@ export function publicationUrl(publication: Pick<ScriptPublicationSummary, 'path
 export function tokenCopyBlocked(publication: Pick<ScriptPublicationSummary, 'visibility'>, token?: string): boolean {
   return publication.visibility === 'token' && !token
 }
+
+/** Enabled and not past its expiry: the only state that counts as live in badges and dots. */
+export function publicationLive(publication: Pick<ScriptPublicationSummary, 'isEnabled' | 'expiresAt'>): boolean {
+  return publication.isEnabled && (publication.expiresAt === null || publication.expiresAt > Date.now())
+}
+
+export function activePublicationCount(publications: readonly ScriptPublicationSummary[]): number {
+  return publications.filter(publicationLive).length
+}

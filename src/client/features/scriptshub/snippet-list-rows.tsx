@@ -23,7 +23,7 @@ import { TagPills } from './tag-pill'
 import { exportCodeCard } from './code-image'
 import type { ScriptFolder, ScriptSnippetSummary, ScriptTag } from '@shared/scriptshub/types'
 import type { Density, Layout, PanelKind } from './snippet-list-support'
-import { downloadJson, commandFor, publicationUrl, tokenCopyBlocked } from './snippet-list-support'
+import { downloadJson, commandFor, publicationUrl, tokenCopyBlocked, activePublicationCount } from './snippet-list-support'
 
 export function SnippetRows({ snippets, layout, density, chosen, selectedId, onDuplicate, folders, tags, onOpen, onToggle, onOpenPanel, onListChanged }: {
   snippets: ScriptSnippetSummary[]
@@ -118,7 +118,7 @@ export function SnippetRow({ snippet, layout, density, on, active, onDuplicate, 
   const renameRef = useRef<HTMLInputElement>(null)
   const tagList = snippet.tags
   const publications = snippet.publications
-  const publishedCount = publications.length
+  const publishedCount = activePublicationCount(publications)
   const folderChoices = useMemo(() => asNotebookFolders(folders), [folders])
   const folderLabel = folderPathOf(folders, snippet.folderId).map((folder) => folder.name).join(' / ')
 

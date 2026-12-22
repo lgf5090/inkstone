@@ -336,8 +336,8 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
     ])
   }
 
-  /** Attach a short link's slug once, so a publication has one stable short address. */
-  async setShortSlug(publicationId: string, slug: string): Promise<void> {
+  /** Attach a short link's slug once, or clear it when the short link has been disabled upstream. */
+  async setShortSlug(publicationId: string, slug: string | null): Promise<void> {
     await this.db.prepare(
       'UPDATE scriptshub_publications SET short_slug = ? WHERE user_id = ? AND id = ?',
     ).bind(slug, this.user, publicationId).run()

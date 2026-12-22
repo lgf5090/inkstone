@@ -250,6 +250,8 @@ export const EN_US_SCRIPTSHUB = {
   "scriptshub.publish.rotated": "A new token was minted",
   "scriptshub.publish.token_once": "Copy this token now. It is never shown again.",
   "scriptshub.publish.token_missing": "Access tokens are shown only once; rotate the token before copying",
+  "scriptshub.publish.token_set": "Token protected",
+  "scriptshub.publish.token_unset": "No token set",
   "scriptshub.publish.copy_token": "Copy the gate token",
   "scriptshub.publish.copy_short": "Copy the short link",
   "scriptshub.publish.unpublish": "Unpublish",
