@@ -15,6 +15,7 @@ import {
   tagDepth,
   tagSubtreeIds,
   wouldCreateTagCycle,
+  nextSiblingOrder,
   youtubeSearchDailyLimit,
   youtubeSearchParams,
   youtubeViewPath,
@@ -145,6 +146,17 @@ describe('the time-range cutoff', () => {
     expect(youtubeSearchDailyLimit(2_000)).toBe(20)
     expect(youtubeSearchDailyLimit(99)).toBe(0)
     expect(youtubeSearchDailyLimit(1_000_000)).toBe(100)
+  })
+
+  it('computes the next sibling order from the largest sibling order', () => {
+    const tags = [
+      { id: 'a', name: 'A', color: '#000000', parentId: null, sortOrder: 5, pinned: false, createdAt: 1 },
+      { id: 'b', name: 'B', color: '#000000', parentId: null, sortOrder: 9, pinned: false, createdAt: 2 },
+      { id: 'c', name: 'C', color: '#000000', parentId: 'a', sortOrder: 2, pinned: false, createdAt: 3 },
+    ]
+    expect(nextSiblingOrder(tags, null)).toBe(10)
+    expect(nextSiblingOrder(tags, 'a')).toBe(3)
+    expect(nextSiblingOrder(tags, 'missing')).toBe(0)
   })
 })
 

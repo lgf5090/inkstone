@@ -427,6 +427,15 @@ export interface YouTubeTagNode extends YouTubeTag {
  * build) is shown at the root instead of disappearing: silently dropping a tag is worse than
  * drawing one at the wrong depth.
  */
+export function nextSiblingOrder(tags: readonly YouTubeTag[], parentId: string | null): number {
+  let next = 0
+  for (const tag of tags) {
+    if ((tag.parentId ?? null) !== parentId) continue
+    next = Math.max(next, tag.sortOrder + 1)
+  }
+  return next
+}
+
 export function buildTagTree(tags: readonly YouTubeTag[]): YouTubeTagNode[] {
   const byId = new Map<string, YouTubeTagNode>()
   for (const tag of tags) byId.set(tag.id, { ...tag, children: [] })

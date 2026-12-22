@@ -19,6 +19,7 @@ import {
   buildTagTree,
   countVideosRemovedByTag,
   wouldCreateTagCycle,
+  nextSiblingOrder,
   youtubeSearchParams,
   youtubeViewPath,
 } from '@shared/youtube/model'
@@ -253,7 +254,7 @@ export function YoutubeSidebar({
       useUi.getState().toast({ title: t('youtube.failed'), description: t('youtube.tags.cycle_hint'), tone: 'danger' })
       return
     }
-    const nextOrder = siblingsByParent.get(targetId)?.length ?? 0
+    const nextOrder = nextSiblingOrder(library.tags, targetId)
     void editTag(sourceId, { parentId: targetId, sortOrder: nextOrder })
       .then(() => {
         if (targetId) expandTag(targetId)

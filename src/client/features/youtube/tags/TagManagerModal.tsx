@@ -4,6 +4,7 @@ import { ORGANIZER_COLORS } from '@shared/organizer-colors'
 import {
   buildTagTree,
   countVideosRemovedByTag,
+  nextSiblingOrder,
   tagSubtreeIds,
   wouldCreateTagCycle,
   type SavedYouTubeVideo,
@@ -138,9 +139,16 @@ export function TagManagerModal({
     if (wouldCreateTagCycle(tags, editingId, nextParentId)) return
     const current = generation.current
     const id = editingId
+    const currentTag = tagsById.get(id)
+    const parentChanged = currentTag !== undefined && currentTag.parentId !== nextParentId
     setSaving(true)
     try {
-      await editTag(id, { name: trimmed, color: editColor, parentId: nextParentId })
+      await editTag(id, {
+        name: trimmed,
+        color: editColor,
+        parentId: nextParentId,
+        ...(parentChanged ? { sortOrder: nextSiblingOrder(tags, nextParentId) } : {}),
+      })
       if (current === generation.current) setEditingId(null)
     } catch (error) {
       if (current === generation.current) fail(error)
