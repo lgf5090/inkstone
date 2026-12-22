@@ -24,6 +24,7 @@ import type {
 } from '@shared/scriptshub/types'
 import { scriptshubApi } from './api'
 import { t } from '../../lib/i18n'
+import { navigateToAddress } from '../../lib/app-history'
 
 export interface ScriptsHubState {
   overview: ScriptsHubOverview | null
@@ -336,6 +337,7 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
       const selected = get().selectedId
       if (selected && input.ids.includes(selected) && input.action === 'delete') {
         set({ selectedId: null, detail: null })
+        navigateToAddress('/scripts')
       }
       await Promise.all([get().loadList(), get().refreshOverview()])
     } catch (error) {

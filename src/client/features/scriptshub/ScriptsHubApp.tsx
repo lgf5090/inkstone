@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bot, Download, Menu as MenuIcon, PanelLeft, Upload } from 'lucide-react'
 import { t } from '../../lib/i18n'
-import { navigateToAddress, usePathname } from '../../lib/app-history'
+import { navigateToAddress, replaceAddress, usePathname } from '../../lib/app-history'
 import { useBreakpoint, useMediaQuery } from '../../lib/hooks'
 import { useUi } from '../../store/ui'
 import { Button, IconButton } from '../../components/primitives'
@@ -85,10 +85,16 @@ export function ScriptsHubApp() {
 
   const guardSelect = useCallback(async (id: string | null) => {
     if (id === selectedId) return
-    if (!await discardCurrentDraft()) return
+    if (!await discardCurrentDraft()) {
+      // The address has already moved (back/forward or a pasted link) while the reader chose to stay
+      // on the open snippet; put the address back so a refresh does not lose the selection.
+      const kept = useScriptsHub.getState().selectedId
+      replaceAddress(kept ? `/scripts/${encodeURIComponent(kept)}` : '/scripts')
+      return
+    }
     await select(id)
     navigateToAddress(id ? `/scripts/${encodeURIComponent(id)}` : '/scripts')
-  }, [discardCurrentDraft, navigateToAddress, select, selectedId])
+  }, [discardCurrentDraft, select, selectedId])
   const guardSelectRef = useRef(guardSelect)
   guardSelectRef.current = guardSelect
 
