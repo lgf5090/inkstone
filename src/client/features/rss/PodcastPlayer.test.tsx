@@ -2,8 +2,9 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import type { RssEntry } from '@shared/rss/model'
 import { initI18n, t } from '../../lib/i18n'
+import { useSession } from '../../store/session'
 import { renderElement } from '../../lib/test-render'
-import { PodcastPlayer } from './PodcastPlayer'
+import { clearRssAudioProgress, PodcastPlayer } from './PodcastPlayer'
 
 const entry: RssEntry = {
   id: 'e1', feedId: 'f1', title: 'Episode one', link: 'https://example.com/1', author: '',
@@ -33,5 +34,27 @@ describe('podcast controls', () => {
     expect(onSelect).toHaveBeenCalledWith('e2')
     expect(rendered.container.querySelector('input[type="range"]')).not.toBeNull()
     rendered.unmount()
+  })
+
+  it('names playback progress by account and clears every prefix on session end', () => {
+    useSession.setState({ user: { id: 'alice' } as never })
+    localStorage.removeItem('rss-audio-progress:e1')
+    localStorage.removeItem('rss-audio-progress:alice:e1')
+    const rendered = renderElement(createElement(PodcastPlayer, { entry, queue: [entry], onSelect: vi.fn() }))
+    const audio = rendered.container.querySelector('audio')!
+    Object.defineProperty(audio, 'currentTime', { value: 12, writable: true, configurable: true })
+    act(() => { audio.dispatchEvent(new Event('timeupdate')) })
+    rendered.unmount()
+    expect(localStorage.getItem('rss-audio-progress:alice:e1')).not.toBeNull()
+    expect(localStorage.getItem('rss-audio-progress:e1')).toBeNull()
+    localStorage.setItem('rss-audio-progress:bob:e2', JSON.stringify({ time: 5 }))
+    localStorage.setItem('inkstone-unrelated', 'keep')
+    window.dispatchEvent(new Event('inkstone:session-cleared'))
+    expect(clearRssAudioProgress).toBeTypeOf('function')
+    expect(localStorage.getItem('rss-audio-progress:alice:e1')).toBeNull()
+    expect(localStorage.getItem('rss-audio-progress:bob:e2')).toBeNull()
+    expect(localStorage.getItem('inkstone-unrelated')).toBe('keep')
+    localStorage.removeItem('inkstone-unrelated')
+    useSession.setState({ user: null })
   })
 })
