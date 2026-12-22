@@ -23,25 +23,8 @@ const R2_KEY_MAX_LENGTH = 1024
 const R2_LIST_LIMIT = 100
 const R2_TRANSFER_TIMEOUT_MS = 300_000
 
-export interface R2Bucket {
-  name: string
-  creation_date?: string
-  location?: string
-}
-
-export interface R2ObjectInfo {
-  key: string
-  size: number
-  etag: string
-  last_modified: string
-  content_type: string
-}
-
-export interface R2ListPage {
-  objects: R2ObjectInfo[]
-  delimited_prefixes: string[]
-  cursor: string | null
-}
+import type { R2Bucket, R2ListPage, R2ObjectInfo } from './storage-r2-types'
+export type { R2Bucket, R2ListPage, R2ObjectInfo } from './storage-r2-types'
 
 interface CfBucket {
   name?: unknown
