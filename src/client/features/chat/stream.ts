@@ -116,6 +116,20 @@ const RUN_REPLAY_MAX_FAILURES = 10
  */
 const MAX_SSE_BUFFER_CHARS = 4 * 1024 * 1024
 
+/**
+ * Where an answer becomes long enough that re-parsing it on every text window stops being free.
+ *
+ * A live turn hands its text to the markdown renderer once per window, and that renderer parses,
+ * sanitises and runs the formula and diagram passes over the whole answer each time. Under this many
+ * characters the caller's window is imperceptible; past it the window widens to
+ * `STREAM_LONG_TEXT_BATCH_MS` so a long answer re-parses about five times a second instead of sixteen,
+ * while the words still arrive steadily. Short replies keep their snappier cadence.
+ */
+export const STREAM_LONG_TEXT_CHARS = 4_000
+
+/** The text window used once an answer passes `STREAM_LONG_TEXT_CHARS`. */
+export const STREAM_LONG_TEXT_BATCH_MS = 200
+
 /** Waits `ms`, or until `signal` aborts, whichever comes first. */
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -209,8 +223,11 @@ function textBatcher(sink: (event: ChatStreamEvent) => void, windowMs: number) {
   let text = ''
   let reasoning = ''
   let timer: ReturnType<typeof setTimeout> | null = null
+  let timerMs = 0
+  /** Text characters pushed in this turn so far; decides whether the long-answer window applies. */
+  let written = 0
   const flush = () => {
-    if (timer !== null) { clearTimeout(timer); timer = null }
+    if (timer !== null) { clearTimeout(timer); timer = null; timerMs = 0 }
     if (text) {
       const delta = text
       text = ''
@@ -222,15 +239,26 @@ function textBatcher(sink: (event: ChatStreamEvent) => void, windowMs: number) {
       sink({ type: 'reasoning', delta })
     }
   }
+  const schedule = (nextMs: number) => {
+    if (timer !== null) {
+      // Crossing the long-answer ceiling widens the window for the batch that crossed it; a shorter
+      // window never cuts a longer one short.
+      if (nextMs <= timerMs) return
+      clearTimeout(timer)
+    }
+    timerMs = nextMs
+    timer = setTimeout(flush, nextMs)
+  }
   const push = (event: ChatStreamEvent) => {
     if (event.type === 'text' && event.delta) {
       text += event.delta
-      timer ??= setTimeout(flush, windowMs)
+      written += event.delta.length
+      schedule(written >= STREAM_LONG_TEXT_CHARS ? Math.max(windowMs, STREAM_LONG_TEXT_BATCH_MS) : windowMs)
       return
     }
     if (event.type === 'reasoning' && event.delta) {
       reasoning += event.delta
-      timer ??= setTimeout(flush, windowMs)
+      schedule(windowMs)
       return
     }
     flush()
