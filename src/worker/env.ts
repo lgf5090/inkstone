@@ -1,5 +1,6 @@
 
 import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider'
+import type { ProjectRealtimeEntity } from '@shared/types'
 
 export interface Env {
 
@@ -299,6 +300,15 @@ export interface Variables {
     id: string
     value: Record<string, unknown> | null
   }>
+  projectWriteTarget?: {
+    boardId: string
+    path: string
+    targetId: string
+    entity: ProjectRealtimeEntity
+    cardId?: string
+  }
+  projectWriteNow?: number
+  projectWritePayload?: Record<string, unknown> | null
 
   sessionId: string
 

@@ -46052,15 +46052,17 @@ const allowed = new Map([
     "/** Shared token permission, audit, authorization and export helpers for project routes. */",
   ]],
   ["src/worker/project/routes.ts", [
-    "/**\n * After any successful board-scoped write, tell every member's sync hub so open boards refetch. The\n * board id comes from the path for /boards/:id and from a row lookup for the child entities; routes\n * that own no board (categories, subscriptions, import) fall through untouched.\n */",
-    "// Best-effort: the test harness fetches without an ExecutionContext, whose getter throws.",
-    "/* no ExecutionContext in tests */",
-    "// Every board-scoped write advances the board's stamp, which is the cursor open tabs poll. Child",
-    "// edits, deletes and moves would otherwise leave it behind and a second tab would never converge.",
     "/**\n * Machine clients authenticate with a hashed, board-scoped token instead of a cookie. Setting\n * `userId` lets every existing route reuse `requireBoard`; the scope and board checks below are the\n * extra boundaries a token needs, and the management endpoints stay session-only so a token can\n * never mint another token or add an outbound target.\n */",
-    "// Per-reader preferences are not board content: bumping the cursor would make every other tab",
-    "// refetch, and recording them would fill the activity feed with the act of choosing a tab.",
     "/**\n * A queued offline write replays under the key it was minted with. A pending claim prevents concurrent\n * duplicate execution; a completed receipt is replayed only after its original resource role is checked\n * again, and only for the same method, path and request body.\n */",
+  ]],
+  ["src/worker/project/audit-middleware.ts", [
+    "/* no ExecutionContext in tests */",
+  ]],
+  ["src/worker/project/realtime-middleware.ts", [
+    "/* no ExecutionContext in tests */",
+  ]],
+  ["src/worker/project/webhook-middleware.ts", [
+    "/* no ExecutionContext in tests */",
   ]],
   ["src/worker/project/scheduler.ts", [
     "/**\n * Card due reminders (F-10), fired from the shared every-minute cron. A date property whose `from`\n * falls inside the next day reminds the card's subscribers once; `notified_at` is the dedupe stamp so\n * a per-minute sweep never repeats a reminder. The scan is bounded per fire so one cron tick stays cheap.\n */",

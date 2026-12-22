@@ -7,30 +7,16 @@ import { Hono } from 'hono'
 
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
-import { JSON_BODY_LIMITS, readStreamTextWithinLimit } from '../lib/request'
 import { requireAuth } from '../middleware/auth'
-
-import { originOf } from '../lib/notify'
-import { broadcastProjectChange } from './realtime'
-
 import { projectUserId } from './auth'
-import { projectWebhookEvent } from '@shared/project/integrations'
-import type { ProjectRealtimeEntity } from '@shared/types'
-import { recordProjectActivityChanges, type ProjectAuditSnapshot } from './audit'
 import { claimProjectWriteReceipt, completeProjectWriteReceipt, discardProjectWriteReceipt, projectWriteFingerprint, PROJECT_WRITE_CLAIM_TTL_MS, readProjectWriteReceipt } from './idempotency'
 import { projectTokenFromAuthorization, verifyProjectApiToken } from './tokens'
-import { deliverProjectWebhook, enqueueProjectWebhookEvents } from './webhooks'
-
-import { PROJECT_D1_BATCH_STATEMENT_LIMIT } from './d1'
-
-import { touchProjectBoard } from './bundle'
-
-import { recordProjectActivity } from './enhance'
-
-import { dispatchProjectSlackEvent } from './integrations'
-import { TOKEN_ACCOUNT_EXPORT_PATH, TOKEN_SESSION_ONLY_PATH, assertProjectReceiptAccess, assertProjectTokenBodyScope, collectProjectAuditChanges, isAuditRecord, projectAuditTargets, projectWriteBoardId, projectWriteOwnerRequired, projectWriteRequiredRole } from './routes-support'
+import { TOKEN_ACCOUNT_EXPORT_PATH, TOKEN_SESSION_ONLY_PATH, assertProjectReceiptAccess, assertProjectTokenBodyScope, projectWriteBoardId, projectWriteOwnerRequired, projectWriteRequiredRole } from './routes-support'
 import { projectD1Budget } from './d1-budget'
-import { readProjectAuditSnapshots } from './audit-snapshots'
+import { projectAuditMiddleware } from './audit-middleware'
+import { projectBoardCursorMiddleware } from './board-cursor-middleware'
+import { projectRealtimeMiddleware } from './realtime-middleware'
+import { projectWebhookMiddleware } from './webhook-middleware'
 export const projectRoutes = new Hono<AppBindings>()
 
 projectRoutes.use('*', projectD1Budget)
@@ -194,135 +180,10 @@ projectRoutes.use('*', async (c, next) => {
   }
 })
 
-projectRoutes.use('*', async (c, next) => {
-  const method = c.req.method.toUpperCase()
-  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || /^\/api\/project\/(boards\/import(?:-account)?$|boards\/[^/]+\/files$)/.test(c.req.path)) {
-    await next()
-    return
-  }
-  const raw = await readStreamTextWithinLimit(c.req.raw.clone().body, JSON_BODY_LIMITS.project)
-  let input: unknown
-  try {
-    input = raw ? JSON.parse(raw) as unknown : undefined
-  } catch {
-    input = undefined
-  }
-  c.set('projectAuditInput', input)
-  let batchTooLarge = false
-  if (/^\/api\/project\/boards\/[^/]+\/batch$/.test(c.req.path) && isAuditRecord(input)) {
-    const cards = Array.isArray(input.cards) ? input.cards : []
-    const statementCount = cards.reduce((count, row) => {
-      if (!isAuditRecord(row) || !isAuditRecord(row.patch)) return count
-      const values = isAuditRecord(row.patch.values) ? row.patch.values : {}
-      return count + 1 + Object.keys(values).length
-    }, 0) + (Array.isArray(input.contents) ? input.contents.length : 0) + (Array.isArray(input.views) ? input.views.length : 0)
-    batchTooLarge = statementCount > PROJECT_D1_BATCH_STATEMENT_LIMIT
-  }
-  const oversized = raw === null || new TextEncoder().encode(raw).byteLength > JSON_BODY_LIMITS.project
-  const targets = oversized || batchTooLarge ? [] : projectAuditTargets(c.req.path, method, input)
-  const snapshots: ProjectAuditSnapshot[] = await readProjectAuditSnapshots(c, targets)
-  c.set('projectAuditBefore', snapshots)
-  await next()
-})
-
-/**
- * After any successful board-scoped write, tell every member's sync hub so open boards refetch. The
- * board id comes from the path for /boards/:id and from a row lookup for the child entities; routes
- * that own no board (categories, subscriptions, import) fall through untouched.
- */
-projectRoutes.use('*', async (c, next) => {
-  await next()
-  const method = c.req.method.toUpperCase()
-  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || !c.res.ok) return
-  const path = c.req.path
-  let boardId: string | undefined
-  let targetId = ''
-  let entity: ProjectRealtimeEntity = 'card'
-  let cardId: string | undefined
-  const boardMatch = /^\/api\/project\/boards\/([^/]+)(?:\/|$)/.exec(path)
-  if (boardMatch && boardMatch[1] !== 'import' && boardMatch[1] !== 'from-template') {
-    boardId = boardMatch[1]
-    targetId = boardMatch[1]
-    entity = 'board'
-  } else {
-    const child = /^\/api\/project\/(cards|views|contents|comments)\/([^/]+)/.exec(path)
-    if (child) {
-      const table = { cards: 'project_cards', views: 'project_views', contents: 'project_card_contents', comments: 'project_comments' }[child[1] as 'cards' | 'views' | 'contents' | 'comments']
-      const row = await c.env.DB.prepare(`SELECT board_id FROM ${table} WHERE id = ?1`).bind(child[2]).first<{ board_id: string }>()
-      boardId = row?.board_id
-      targetId = child[2]
-      if (child[1] === 'cards') cardId = child[2]
-      if (child[1] === 'comments') entity = 'comment'
-      else if (child[1] === 'contents') entity = 'content'
-      else if (child[1] === 'views') entity = 'view'
-    }
-  }
-  if (!boardId) return
-  if (/\/presence$/.test(path)) return
-  const cardMatch = /^\/api\/project\/cards\/([^/]+)/.exec(path)
-  if (cardMatch) cardId = cardMatch[1]
-  if (path.includes('/comments')) entity = 'comment'
-  else if (path.includes('/contents')) entity = 'content'
-  else if (path.includes('/views')) entity = 'view'
-  else if (path.includes('/cards')) entity = 'card'
-  // Per-reader preferences are not board content: bumping the cursor would make every other tab
-  // refetch, and recording them would fill the activity feed with the act of choosing a tab.
-  if (/\/(default-view|card-marks)$/.test(path)) return
-  const now = Date.now()
-  // Every board-scoped write advances the board's stamp, which is the cursor open tabs poll. Child
-  // edits, deletes and moves would otherwise leave it behind and a second tab would never converge.
-  await touchProjectBoard(c.env.DB, boardId, now).catch((error: unknown) => {
-    console.warn('[inkstone] project board cursor bump failed:', error instanceof Error ? error.message : error)
-  })
-  const actor = c.get('userId') ?? c.get('user')?.id ?? ''
-  let payload: Record<string, unknown> | null = null
-  if ((c.res.headers.get('content-type') ?? '').includes('application/json')) {
-    payload = await c.res.clone().json().catch((error: unknown) => {
-      console.warn('[inkstone] project activity response read failed:', error instanceof Error ? error.message : error)
-      return null
-    }) as Record<string, unknown> | null
-    for (const value of Object.values(payload ?? {})) {
-      if (value && typeof value === 'object') {
-        if (typeof (value as { id?: unknown }).id === 'string') targetId = (value as { id: string }).id
-        if (typeof (value as { cardId?: unknown }).cardId === 'string') cardId = (value as { cardId: string }).cardId
-      }
-    }
-  }
-  const record = (async () => {
-    const changes = await collectProjectAuditChanges(c, payload).catch((error: unknown) => {
-      console.warn('[inkstone] project activity diff failed:', error instanceof Error ? error.message : error)
-      return []
-    })
-    const activityId = await recordProjectActivity(c.env.DB, boardId, actor, method.toLowerCase(), targetId, `${method} ${path} board=${boardId} target=${targetId}`, now)
-    await recordProjectActivityChanges(c.env.DB, activityId, boardId, actor, changes, now)
-  })()
-  record.catch((error: unknown) => console.warn('[inkstone] project activity record failed:', error instanceof Error ? error.message : error))
-  try { c.executionCtx?.waitUntil(record) } catch { /* no ExecutionContext in tests */ }
-  const task = broadcastProjectChange(c.env, boardId, now, originOf(c), {
-    entity,
-    ...(cardId ? { cardId } : {}),
-    ...(entity === 'comment' ? { commentId: targetId } : {}),
-  }, (t) => {
-    // Best-effort: the test harness fetches without an ExecutionContext, whose getter throws.
-    try { c.executionCtx?.waitUntil(t) } catch { /* no ExecutionContext in tests */ }
-  })
-  task.catch((error: unknown) => console.warn('[inkstone] project fan-out failed:', error instanceof Error ? error.message : error))
-  if (!path.includes('/webhooks') && !path.includes('/tokens')) {
-    const event = projectWebhookEvent(method, path)
-    const delivery = enqueueProjectWebhookEvents(c.env.DB, boardId, event, {
-      boardId, event, targetId, method, path, at: now,
-    }, now).then((ids) => Promise.all(ids.map((id) => deliverProjectWebhook(c.env.DB, c.env, id, Date.now()))))
-    delivery.catch((error: unknown) => {
-      console.warn('[inkstone] project webhook dispatch failed:', error instanceof Error ? error.message : error)
-    })
-    try { c.executionCtx?.waitUntil(delivery) } catch { /* no ExecutionContext in tests */ }
-    if (event.startsWith('card.')) {
-      const slack = dispatchProjectSlackEvent(c.env.DB, c.env, boardId, event, targetId)
-      slack.catch((error: unknown) => console.warn('[inkstone] project Slack dispatch failed:', error instanceof Error ? error.message : error))
-      try { c.executionCtx?.waitUntil(slack) } catch { /* no ExecutionContext in tests */ }
-    }
-  }
-})
+projectRoutes.use('*', projectWebhookMiddleware)
+projectRoutes.use('*', projectRealtimeMiddleware)
+projectRoutes.use('*', projectAuditMiddleware)
+projectRoutes.use('*', projectBoardCursorMiddleware)
 
 export { projectPublicRoutes }
 registerProjectBoardRoutes(projectRoutes)
