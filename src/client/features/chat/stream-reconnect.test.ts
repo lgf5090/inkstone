@@ -136,7 +136,7 @@ describe('assistant stream replay bounds', () => {
   it('gives up after a bounded number of failed attempts and backs off between them', async () => {
     vi.useFakeTimers()
     const attempts: number[] = []
-    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+    vi.stubGlobal('fetch', vi.fn(async (_input: string | URL, init?: RequestInit) => {
       if (init?.method === 'POST') return brokenLiveStream()
       attempts.push(Date.now())
       throw new TypeError('Failed to fetch')
@@ -158,7 +158,7 @@ describe('assistant stream replay bounds', () => {
   it('ends the turn at the deadline when the run never reports a terminal frame', async () => {
     vi.useFakeTimers()
     let polls = 0
-    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+    vi.stubGlobal('fetch', vi.fn(async (_input: string | URL, init?: RequestInit) => {
       if (init?.method === 'POST') return brokenLiveStream()
       polls += 1
       return new Response(JSON.stringify({ events: [], done: false }), { headers: { 'content-type': 'application/json' } })
@@ -179,7 +179,7 @@ describe('assistant stream replay bounds', () => {
     const encoder = new TextEncoder()
     const start: ChatStreamEvent = { type: 'start', conversationId: 'c1', runToken: 42, runId: 42 }
     let cancelled = false
-    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+    vi.stubGlobal('fetch', vi.fn(async (_input: string | URL, init?: RequestInit) => {
       if (init?.method === 'POST') {
         let sent = 0
         return new Response(new ReadableStream<Uint8Array>({
