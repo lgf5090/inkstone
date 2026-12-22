@@ -6,16 +6,9 @@
  * `app.reorderCalendars`; the surface's callbacks persist them, which keeps one write per gesture.
  */
 import { useEffect, useReducer, useState, type ReactNode } from 'react'
-import { ChevronDown, Keyboard, Lock, MoreHorizontal, Plus, Printer, Redo2, RefreshCw, Rss, Search, Settings, Sparkles, Star, Trash2, Undo2, Users } from 'lucide-react'
-import type { CalendarType, ICalendarApp } from '@dayflow/react'
-import {
-  parseSharedCalendarId,
-  type CalendarDto,
-  type CalendarGroupDto,
-  type CalendarMetaDto,
-  type CalendarPreferences,
-  type CalendarSubscriptionDto,
-} from '@shared/calendar/model'
+import { ChevronDown, Keyboard, MoreHorizontal, Printer, Redo2, RefreshCw, Rss, Search, Settings, Sparkles, Trash2, Undo2 } from 'lucide-react'
+import type { CalendarType } from '@dayflow/react'
+import { parseSharedCalendarId, type CalendarDto, type CalendarGroupDto, type CalendarMetaDto, type CalendarSubscriptionDto } from '@shared/calendar/model'
 import { cn } from '../../lib/cn'
 import { fullTime } from '../../lib/time'
 import { t, useLocaleRepaint } from '../../lib/i18n'
@@ -37,117 +30,8 @@ import {
 } from './CalendarDialogs'
 import * as api from './api'
 
-type DialogState =
-  | { kind: 'create-calendar'; groupId: string | null }
-  | { kind: 'edit-calendar'; calendar: CalendarDto }
-  | { kind: 'delete-calendar'; calendar: CalendarDto }
-  | { kind: 'share'; calendar: CalendarDto }
-  | { kind: 'create-group' }
-  | { kind: 'rename-group'; group: CalendarGroupDto }
-  | null
-
-interface CalendarSidebarProps {
-  app: ICalendarApp
-  meta: CalendarMetaDto
-  preferences: CalendarPreferences
-  variant: 'inline' | 'drawer'
-  collapsed: boolean
-  onToggleCollapsed: () => void
-  onClose: () => void
-  onOpenSettings: () => void
-  onOpenFilteredSearch: () => void
-  /** The single natural-language entry, owned by the surface so the header "+" can open it too. */
-  onOpenQuickAdd?: () => void
-  onOpenTemplates?: () => void
-  onOpenContacts?: () => void
-  onOpenFreeBusy?: () => void
-  onOpenResources?: () => void
-  onOpenScheduling?: () => void
-  onAddHolidays?: () => void
-  /** Refresh meta and the DayFlow registry; `reloadEvents` also refetches the visible range. */
-  onRefresh: (reloadEvents: boolean) => Promise<void>
-  onSelectDate: (date: Date) => void
-  onRequestRange?: (from: number, to: number) => void
-  /** Per-event settings the DayFlow editor cannot host; shown above the footer in the full sidebar. */
-  extras?: ReactNode
-  /** The task checklist for the loaded range. */
-  tasks?: ReactNode
-  /** The countdown card; its own table and its own read, so it is handed in rather than derived here. */
-  countdowns?: ReactNode
-  /** The yearly activity grid, handed in for the same reason: it reads a server aggregate. */
-  activity?: ReactNode
-  /** Hand the current period to the browser's print dialogue. */
-  onPrint?: () => void
-  onUndo?: () => void
-  onRedo?: () => void
-  canUndo?: boolean
-  canRedo?: boolean
-  onOpenShortcuts?: () => void
-  /** The assistant's column is open beside this calendar. */
-  assistantOpen?: boolean
-  /** Opens or closes the assistant dock; absent on a phone, where chat has a tab of its own. */
-  onToggleAssistant?: () => void
-}
-
-function toastFailure(title: string, error: unknown): void {
-  useUi.getState().toast({
-    title,
-    description: error instanceof Error && error.message ? error.message : undefined,
-    tone: 'danger',
-  })
-}
-
-function AddMenu({ onPick, compact }: { onPick: (kind: 'calendar' | 'group' | 'import' | 'subscribe' | 'quick' | 'templates' | 'contacts' | 'holidays' | 'free-busy' | 'resources' | 'scheduling') => void; compact?: boolean }) {
-  const [point, setPoint] = useState<{ x: number; y: number } | null>(null)
-  const items: MenuItem[] = [
-    { id: 'quick-add', label: t('calendar.quick_add.menu'), onSelect: () => onPick('quick') },
-    { id: 'new-calendar', label: t('calendar.sidebar.new_calendar'), onSelect: () => onPick('calendar') },
-    { id: 'new-group', label: t('calendar.sidebar.new_group'), onSelect: () => onPick('group') },
-    { id: 'templates', label: t('calendar.sidebar.templates'), separatorBefore: true, onSelect: () => onPick('templates') },
-    { id: 'contacts', label: t('calendar.sidebar.contacts'), onSelect: () => onPick('contacts') },
-    { id: 'holidays', label: t('calendar.sidebar.holidays'), onSelect: () => onPick('holidays') },
-    { id: 'free-busy', label: t('calendar.sidebar.free_busy'), onSelect: () => onPick('free-busy') },
-    { id: 'resources', label: t('calendar.sidebar.resources'), onSelect: () => onPick('resources') },
-    { id: 'scheduling', label: t('calendar.sidebar.scheduling'), onSelect: () => onPick('scheduling') },
-    { id: 'import', label: t('calendar.sidebar.import'), separatorBefore: true, onSelect: () => onPick('import') },
-    { id: 'subscribe', label: t('calendar.sidebar.subscribe'), onSelect: () => onPick('subscribe') },
-  ]
-  return (
-    <>
-      <Tooltip label={t('calendar.sidebar.add')} side={compact ? 'right' : 'bottom'}>
-        <IconButton
-          size="sm"
-          label={t('calendar.sidebar.add')}
-          aria-haspopup="menu"
-          aria-expanded={point !== null}
-          onClick={(event) => {
-            const rect = event.currentTarget.getBoundingClientRect()
-            setPoint({ x: rect.left, y: rect.bottom + 4 })
-          }}
-        >
-          <Plus size={15} />
-        </IconButton>
-      </Tooltip>
-      <Menu
-        open={point !== null}
-        anchor={point ?? { x: 0, y: 0 }}
-        onClose={() => setPoint(null)}
-        items={items}
-        label={t('calendar.sidebar.add')}
-      />
-    </>
-  )
-}
-
-function groupItems(canUp: boolean, canDown: boolean, onAction: (action: 'rename' | 'new' | 'up' | 'down' | 'delete') => void): MenuItem[] {
-  return [
-    { id: 'rename', label: t('calendar.group.rename'), onSelect: () => onAction('rename') },
-    { id: 'new', label: t('calendar.sidebar.new_calendar'), onSelect: () => onAction('new') },
-    { id: 'up', label: t('calendar.sidebar.move_up'), disabled: !canUp, separatorBefore: true, onSelect: () => onAction('up') },
-    { id: 'down', label: t('calendar.sidebar.move_down'), disabled: !canDown, onSelect: () => onAction('down') },
-    { id: 'delete', label: t('calendar.group.delete'), tone: 'danger', separatorBefore: true, onSelect: () => onAction('delete') },
-  ]
-}
+import { AddMenu, groupItems, toastFailure, type CalendarSidebarProps, type DialogState } from './calendar-sidebar-support'
+import { CalendarRow } from './calendar-sidebar-row'
 
 export function CalendarSidebar({
   app,
@@ -503,6 +387,28 @@ export function CalendarSidebar({
     ]
     return items
   }
+
+  const renderCalendar = (calendar: CalendarType): ReactNode => (
+    <CalendarRow
+      key={calendar.id}
+      calendar={calendar}
+      meta={meta}
+      color={calendarColor(calendar)}
+      menu={menu}
+      dragId={dragId}
+      dropId={dropId}
+      menuItems={calendarMenu(calendar)}
+      onDragStart={setDragId}
+      onDragEnd={() => { setDragId(null); setDropId(null) }}
+      onDragEnter={setDropId}
+      onDragLeave={(id) => setDropId(current => (current === id ? null : current))}
+      onDrop={dropCalendar}
+      onKeyMove={moveCalendar}
+      onToggleVisible={(id, next) => app.updateCalendar(id, { isVisible: next })}
+      onOpenMenu={(id, x, y) => setMenu({ id, x, y })}
+      onCloseMenu={() => setMenu(null)}
+    />
+  )
 
   if (collapsed && variant === 'inline') {
     return (
@@ -881,133 +787,4 @@ export function CalendarSidebar({
     </aside>
   )
 
-  function renderCalendar(calendar: CalendarType): ReactNode {
-    const visible = calendar.isVisible !== false
-    const readOnly = calendar.readOnly === true
-    const shared = parseSharedCalendarId(calendar.id)
-    const sharedDto = shared ? metaById.get(calendar.id) : undefined
-    const subscribed = subscriptionFor(calendar.id)
-    const menuOpen = menu?.id === calendar.id
-    return (
-      <li
-        key={calendar.id}
-        onDragOver={(event) => {
-          if (dragId && dragId !== calendar.id) {
-            event.preventDefault()
-            setDropId(calendar.id)
-          }
-        }}
-        onDragLeave={() => setDropId(current => (current === calendar.id ? null : current))}
-        onDrop={(event) => {
-          event.preventDefault()
-          dropCalendar(calendar.id)
-        }}
-        className={cn('rounded-[var(--r-sm)]', dropId === calendar.id && 'ring-1 ring-[var(--accent)]')}
-      >
-        <div className="group flex items-center gap-0.5 rounded-[var(--r-sm)] pr-0.5 hover:bg-[var(--bg-hover)]">
-          <button
-            type="button"
-            draggable={!shared}
-            disabled={Boolean(shared)}
-            aria-label={t('calendar.sidebar.reorder_calendar', { name: calendar.name })}
-            onDragStart={(event) => {
-              event.dataTransfer.effectAllowed = 'move'
-              event.dataTransfer.setData('text/plain', calendar.id)
-              setDragId(calendar.id)
-            }}
-            onDragEnd={() => {
-              setDragId(null)
-              setDropId(null)
-            }}
-            onKeyDown={(event) => {
-              if (shared) return
-              if (event.key === 'ArrowUp') {
-                event.preventDefault()
-                moveCalendar(calendar.id, -1)
-              } else if (event.key === 'ArrowDown') {
-                event.preventDefault()
-                moveCalendar(calendar.id, 1)
-              }
-            }}
-            className="flex size-6 shrink-0 cursor-grab items-center justify-center rounded text-[var(--text-quaternary)] opacity-40 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)] active:cursor-grabbing"
-          >
-            <span aria-hidden="true" className="text-[length:var(--text-10)] leading-none">⠿</span>
-          </button>
-          <Checkbox
-            checked={visible}
-            onChange={(next) => app.updateCalendar(calendar.id, { isVisible: next })}
-            className="min-w-0 flex-1"
-            label={(
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span
-                  className="size-2.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: calendarColor(calendar) }}
-                  aria-hidden="true"
-                />
-                <span className="max-w-[124px] truncate">{calendar.name}</span>
-                <span className="sr-only">{t('calendar.sidebar.visibility')}</span>
-                {readOnly && (
-                  <Tooltip label={t('calendar.sidebar.read_only')}>
-                    <span className="shrink-0 text-[var(--text-quaternary)]">
-                      <Lock size={10} aria-hidden="true" />
-                      <span className="sr-only">{t('calendar.sidebar.read_only')}</span>
-                    </span>
-                  </Tooltip>
-                )}
-                {sharedDto && (
-                  <Tooltip label={t('calendar.sidebar.shared_by', { owner: sharedDto.ownerName ?? '' })}>
-                    <span className="shrink-0 text-[var(--text-quaternary)]">
-                      <Users size={10} aria-hidden="true" />
-                      <span className="sr-only">{t('calendar.sidebar.shared_by', { owner: sharedDto.ownerName ?? '' })}</span>
-                    </span>
-                  </Tooltip>
-                )}
-                {subscribed && (
-                  <Tooltip label={t('calendar.sidebar.subscribed')}>
-                    <span className="shrink-0 text-[var(--text-quaternary)]">
-                      <Rss size={10} aria-hidden="true" />
-                      <span className="sr-only">{t('calendar.sidebar.subscribed')}</span>
-                    </span>
-                  </Tooltip>
-                )}
-                {calendar.isDefault && (
-                  <Tooltip label={t('calendar.sidebar.default')}>
-                    <span className="shrink-0 text-[var(--accent)]">
-                      <Star size={10} aria-hidden="true" />
-                      <span className="sr-only">{t('calendar.sidebar.default')}</span>
-                    </span>
-                  </Tooltip>
-                )}
-              </span>
-            )}
-          />
-          <IconButton
-            size="xs"
-            label={t('calendar.sidebar.more', { name: calendar.name })}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={(event) => {
-              const rect = event.currentTarget.getBoundingClientRect()
-              setMenu({ id: calendar.id, x: rect.right, y: rect.bottom })
-            }}
-          >
-            <MoreHorizontal size={13} />
-          </IconButton>
-        </div>
-        {menuOpen && (
-          <Menu
-            open
-            anchor={{ x: menu.x, y: menu.y }}
-            onClose={() => setMenu(null)}
-            label={t('calendar.sidebar.more', { name: calendar.name })}
-            items={calendarMenu(calendar)}
-          />
-        )}
-      </li>
-    )
-  }
-
-  function subscriptionFor(calendarId: string) {
-    return meta.subscriptions.find(subscription => subscription.calendarId === calendarId)
-  }
 }
