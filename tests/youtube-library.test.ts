@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
 import type { ExecutionContext } from 'hono'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SCHEMA_MIGRATIONS } from '../src/worker/db/schema'
 import type { AppBindings } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
 import { youtubeLibraryRoutes } from '../src/worker/youtube/routes-library'
@@ -185,9 +186,12 @@ describe('youtube library store', () => {
     expect(batch.mock.calls[0]?.[0]).toHaveLength(4)
   })
 
-  it('drops the retired channel index without weakening the required schema', () => {
+  it('drops the retired channel index through a migration without weakening the schema', () => {
+    const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 580)
+    expect(migration?.statements).toEqual(['DROP INDEX IF EXISTS idx_youtube_videos_user_channel'])
+    expect(YOUTUBE_SCHEMA_STATEMENTS.some((statement) => statement.includes('DROP INDEX'))).toBe(false)
     sqlite.exec('CREATE INDEX idx_youtube_videos_user_channel ON youtube_videos(user_id, channel_id, updated_at DESC)')
-    for (const statement of YOUTUBE_SCHEMA_STATEMENTS) sqlite.exec(statement)
+    for (const statement of [...YOUTUBE_SCHEMA_STATEMENTS, ...(migration?.statements ?? [])]) sqlite.exec(statement)
     const indexes = sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all() as Array<{ name: string }>
     const names = new Set(indexes.map((row) => row.name))
     expect(names.has('idx_youtube_videos_user_channel')).toBe(false)

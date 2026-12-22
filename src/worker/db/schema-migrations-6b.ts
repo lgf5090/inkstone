@@ -477,5 +477,9 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
       `ALTER TABLE nav_api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read_write'`,
       `ALTER TABLE nav_api_tokens ADD COLUMN expires_at INTEGER`,
     ],
+  },
+  {
+    version: 580,
+    statements: [`DROP INDEX IF EXISTS idx_youtube_videos_user_channel`],
   }
 ]

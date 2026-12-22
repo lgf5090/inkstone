@@ -5,7 +5,6 @@
  * All of these are new tables, so they ride in `SCHEMA_STATEMENTS` and need no numbered migration.
  */
 export const YOUTUBE_SCHEMA_STATEMENTS: readonly string[] = [
-  `DROP INDEX IF EXISTS idx_youtube_videos_user_channel`,
   `CREATE TABLE IF NOT EXISTS youtube_tags (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,
