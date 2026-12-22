@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono'
-import { getCookie } from 'hono/cookie'
+import { deleteCookie, getCookie } from 'hono/cookie'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { requireImgbedActor, resolveImgbedActor, type ImgbedActor } from './auth'
@@ -22,6 +22,8 @@ import { stripImageMetadata } from './metadata'
 import { readStreamWithinLimit, requestClientIp } from '../lib/request'
 import { isImgbedClientProfile } from '@shared/imgbed/client-profiles'
 import { profileFiles, profileSuccess, profileUploadForm } from './client-profiles'
+import { getImgbedCorsSecurity } from './cors-settings'
+import { signInternalToken, verifyInternalToken } from './internal-tokens'
 
 export const imgbedUploadRoutes = new Hono<AppBindings>()
 
@@ -49,15 +51,17 @@ function clientCorsHeaders(origin: string | undefined, allowedOrigins: readonly 
 }
 
 export async function imgbedCorsPreflight(c: Context<AppBindings>): Promise<Response> {
-  const security = parseSecuritySettings(await getSettingsGroup(c.env.DB, 'security'))
+  const security = await getImgbedCorsSecurity(c.env.DB)
   for (const [name, value] of Object.entries(clientCorsHeaders(c.req.header('origin'), security.access.allowedClientOrigins))) c.header(name, value)
   return c.body(null, 204)
 }
 
 imgbedUploadRoutes.use('*', async (c, next) => {
   await next()
-  const security = parseSecuritySettings(await getSettingsGroup(c.env.DB, 'security'))
-  for (const [name, value] of Object.entries(clientCorsHeaders(c.req.header('origin'), security.access.allowedClientOrigins))) c.header(name, value)
+  const origin = c.req.header('origin')
+  if (!origin) return
+  const security = await getImgbedCorsSecurity(c.env.DB)
+  for (const [name, value] of Object.entries(clientCorsHeaders(origin, security.access.allowedClientOrigins))) c.header(name, value)
 })
 
 imgbedUploadRoutes.options('*', imgbedCorsPreflight)
@@ -76,6 +80,17 @@ function uploadFailure(c: { json: (body: unknown, status?: number) => Response }
   return c.json({ error: { code: 'UPLOAD_FAILED', message: 'The upload failed' } }, 500)
 }
 
+function resumeTokenFromRequest(c: Context<AppBindings>): string | null {
+  return c.req.header('x-imgbed-resume-token') ?? new URL(c.req.url).searchParams.get('resumeToken')
+}
+
+async function assertSessionAccess(c: Context<AppBindings>, row: { id: string; actor_key: string }, actor: ImgbedActor): Promise<void> {
+  if (row.actor_key === actor.actorKey) return
+  if (row.actor_key.startsWith('guest:') && actor.kind === 'guest'
+    && await verifyInternalToken(c.env.DB, 'upload_resume_key', row.id, resumeTokenFromRequest(c))) return
+  throw ApiError.forbidden('This upload belongs to another actor')
+}
+
 async function requireUploadActor(c: Context<AppBindings>): Promise<ImgbedActor> {
   const actor = await resolveImgbedActor(c)
   if (actor) {
@@ -83,7 +98,10 @@ async function requireUploadActor(c: Context<AppBindings>): Promise<ImgbedActor>
     if (!authorized) throw ApiError.unauthenticated()
     return authorized
   }
-  if (c.req.header('authorization') || getCookie(c, GUEST_CLAIM_COOKIE)) throw ApiError.unauthenticated()
+  if (c.req.header('authorization')) throw ApiError.unauthenticated()
+  if (getCookie(c, GUEST_CLAIM_COOKIE)) {
+    deleteCookie(c, GUEST_CLAIM_COOKIE, { path: '/' })
+  }
   const upload = parseUploadSettings(await getSettingsGroup(c.env.DB, 'upload'))
   if (!upload.guestUpload.enabled) throw ApiError.unauthenticated()
   const ip = requestClientIp(c.req.raw, c.env.TRUSTED_PROXY_CIDRS)
@@ -257,7 +275,14 @@ imgbedUploadRoutes.post('/uploads/init', async (c) => {
       if (multipart) await abortMultipart(c.env, channel, { uploadId: multipart.uploadId, objectKey: multipart.objectKey })
       throw new ApiError(413, 'quota_exceeded', 'Guest upload quota exceeded')
     }
-    return c.json({ mode: channel.type === 'telegram' || channel.type === 'discord' ? 'chunked' : 'multipart', uploadId: id, partSize, totalParts, channel: channel.type, channelName: channel.name })
+    const resumeToken = actor.kind === 'guest' && !actor.guestClaim
+      ? await signInternalToken(c.env.DB, 'upload_resume_key', id, expiresAt)
+      : undefined
+    return c.json({
+      mode: channel.type === 'telegram' || channel.type === 'discord' ? 'chunked' : 'multipart',
+      uploadId: id, partSize, totalParts, channel: channel.type, channelName: channel.name,
+      ...(resumeToken ? { resumeToken } : {}),
+    })
   } catch (error) { return uploadFailure(c, error) }
 })
 
@@ -265,7 +290,7 @@ imgbedUploadRoutes.get('/uploads/:id', async (c) => {
   try {
     const actor = await requireUploadActor(c)
     const row = await session(c, c.req.param('id'))
-    if (row.actor_key !== actor?.actorKey) throw ApiError.forbidden('This upload belongs to another actor')
+    await assertSessionAccess(c, row, actor)
     const parts = await listUploadParts(c.env.DB, row.id)
     return c.json({
       uploadId: row.id,
@@ -290,7 +315,7 @@ imgbedUploadRoutes.put('/uploads/:id/parts/:index', async (c) => {
     const actor = await requireUploadActor(c)
     await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest', { rateLimit: false })
     const row = await session(c, c.req.param('id'))
-    if (row.actor_key !== actor?.actorKey) throw ApiError.forbidden('This upload belongs to another actor')
+    await assertSessionAccess(c, row, actor)
     if (row.status !== 'uploading') throw ApiError.conflict('Upload session is not accepting parts')
     const index = Number(c.req.param('index'))
     if (!Number.isInteger(index) || index < 0 || index >= row.total_parts) throw ApiError.badRequest('Invalid part index')
@@ -341,7 +366,7 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
     const actor = await requireUploadActor(c)
     const ip = await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
     const row = await session(c, c.req.param('id'))
-    if (row.actor_key !== actor?.actorKey) throw ApiError.forbidden('This upload belongs to another actor')
+    await assertSessionAccess(c, row, actor)
     if (row.status === 'completed' && row.file_id) {
       return c.json({
         src: `/imgbed/file/${row.file_id}`,
@@ -445,7 +470,7 @@ imgbedUploadRoutes.delete('/uploads/:id', async (c) => {
     const actor = await requireUploadActor(c)
     await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
     const row = await session(c, c.req.param('id'), { allowFailed: true })
-    if (row.actor_key !== actor?.actorKey) throw ApiError.forbidden('This upload belongs to another actor')
+    await assertSessionAccess(c, row, actor)
     if (row.status === 'completing') throw ApiError.conflict('Upload session is being completed')
     if (row.remote_upload_id) {
       const channel = await resolveSessionChannel(c.env, c.env.DB, { channel: row.channel, channelName: row.channel_name, channelId: row.channel_id })

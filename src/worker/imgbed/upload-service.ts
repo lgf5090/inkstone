@@ -30,6 +30,7 @@ import { newId } from '../lib/id'
 import { assertUploadAllowed, assertUploadFileType, detectUploadFileType, IMGBED_SINGLE_UPLOAD_MAX_BYTES, sha256 } from './upload-guard'
 import { decryptImgbedSecret, IMGBED_SETTINGS_SECRET_SCOPE } from '../lib/crypto'
 import { stripImageMetadata } from './metadata'
+import { signInternalToken } from './internal-tokens'
 
 export interface UploadQuery {
   uploadChannel?: string
@@ -170,7 +171,8 @@ export async function moderateUploadedImage(
       apiKey = typeof decrypted?.apiKey === 'string' ? decrypted.apiKey : ''
     }
   }
-  const url = `${new URL(request.url).origin}/imgbed/file/${file.id}`
+  const previewToken = await signInternalToken(db, 'moderation_preview_key', file.id, Date.now() + 10 * 60_000)
+  const url = `${new URL(request.url).origin}/imgbed/file/${file.id}?moderation=${encodeURIComponent(previewToken)}`
   const label = await moderateContent(security, url, apiKey)
   if (label !== 'None') await updateFileMetadata(db, file.id, { label })
 }
@@ -226,7 +228,7 @@ export async function uploadSingle(
   if (size > IMGBED_SINGLE_UPLOAD_MAX_BYTES) throw new StorageError('This request is too large for a single upload; use the chunked endpoint', 413, 'file_too_large')
 
   const checksum = external ? null : await sha256(bytes)
-  const duplicate = !external && !options.replaceId && checksum
+  const duplicate = !external && !options.replaceId && checksum && actor.kind !== 'guest'
     ? await findActiveFileBySha256(db, size, checksum, actor.kind === 'session' && actor.role === 'owner' ? undefined : { userId: actor.userId })
     : null
   if (duplicate) {

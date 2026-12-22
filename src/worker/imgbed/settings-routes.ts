@@ -33,6 +33,7 @@ import {
 import { createToken, listTokens, revokeToken, tokenScopes, updateToken } from './tokens'
 import { testChannel } from './storage'
 import { imgbedNoStoreMiddleware } from './response-headers'
+import { invalidateImgbedCorsSecurity } from './cors-settings'
 
 export const imgbedSettingsRoutes = new Hono<AppBindings>()
 
@@ -211,6 +212,7 @@ imgbedSettingsRoutes.put('/settings/:group', async (c) => {
       parsed = others as ImgbedSettingsMap[typeof group]
     }
     await saveSettingsGroup(c.env.DB, group, parsed)
+    if (group === 'security') invalidateImgbedCorsSecurity(c.env.DB)
     if (group === 'security') return c.json({ value: { ...(parsed as ImgbedSecuritySettings), moderate: { ...(parsed as ImgbedSecuritySettings).moderate, moderateContentApiKey: '' } } })
     if (group === 'others') return c.json({ value: { ...(parsed as ImgbedSettingsMap['others']), webDAV: { ...(parsed as ImgbedSettingsMap['others']).webDAV, passwordHash: '' } } })
     return c.json({ value: parsed })

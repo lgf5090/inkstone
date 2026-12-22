@@ -14,7 +14,6 @@ export const IMGBED_JSON_MAX_BYTES = 16 * 1024
 export const IMGBED_RESTORE_JSON_MAX_BYTES = 1024 * 1024
 
 export interface UploadGuardOptions {
-  /** Multipart PUT checks blocking and signature without spending upload-entry rate limit quota. */
   rateLimit?: boolean
 }
 

@@ -15,6 +15,7 @@ import { imgbedMetric } from './metrics'
 import { resolveFileShare } from './shares'
 import { isFileInAlbum, resolveAlbumShare } from './albums'
 import { isShareToken, readShareCookie, shareIsUnlocked } from './share-access'
+import { verifyInternalToken } from './internal-tokens'
 
 export const imgbedServeRoutes = new Hono<AppBindings>()
 
@@ -326,7 +327,8 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
     const status = actor && actor.kind !== 'guest' ? 404 : 401
     return new Response(status === 404 ? 'File not found' : 'Admin authentication required', { status, headers: { 'Cache-Control': 'no-store' } })
   }
-  const adminPrivileged = isImgbedPrivilegedActor(actor)
+  const moderationVerified = !actor && await verifyInternalToken(db, 'moderation_preview_key', id, url.searchParams.get('moderation'))
+  const adminPrivileged = isImgbedPrivilegedActor(actor) || moderationVerified
   const decision = fileAccessDecision({
     file, access: security.access,
     referer: c.req.header('referer') ?? null,
@@ -348,7 +350,7 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
       const headers = new Headers()
       thumbnail.writeHttpMetadata(headers)
       headers.set('Content-Type', 'image/webp')
-      headers.set('Cache-Control', sharedAccess ? 'private, no-store' : actor ? 'private, max-age=60' : 'public, max-age=300')
+      headers.set('Cache-Control', sharedAccess || moderationVerified ? 'private, no-store' : actor ? 'private, max-age=60' : 'public, max-age=300')
       headers.set('X-Content-Type-Options', 'nosniff')
       if (sharedAccess) headers.set('Vary', 'Cookie')
       if (c.req.method === 'HEAD') {
@@ -370,7 +372,7 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   const headers = imgbedResponseHeaders(file, {
     admin: Boolean(actor),
     download: url.searchParams.get('download') === '1',
-    cacheControl: sharedAccess ? 'private, no-store' : undefined,
+    cacheControl: sharedAccess || moderationVerified ? 'private, no-store' : undefined,
   })
   if (sharedAccess) headers.set('Vary', 'Range, Cookie')
   if (file.isChunked) {

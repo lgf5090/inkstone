@@ -60,6 +60,7 @@ import { deleteTagColor, listAllTagColors, listTagColors, upsertTagColor } from 
 import { assertExternalHttpUrl } from './url-guard'
 import { IMGBED_RESTORE_JSON_MAX_BYTES, readUploadJson } from './upload-guard'
 import { imgbedNoStoreMiddleware } from './response-headers'
+import { invalidateImgbedCorsSecurity } from './cors-settings'
 
 export function actorCanManage(actor: ImgbedActor | null): boolean {
   if (!actor) return false
@@ -371,9 +372,21 @@ imgbedManageRoutes.delete('/manage/files', async (c) => {
   const url = new URL(c.req.url)
   const id = url.searchParams.get('id') ?? ''
   if (!id) throw ApiError.badRequest('id is required')
-  const files = url.searchParams.get('folder') === 'true'
-    ? (await listFiles(c.env.DB, { dir: id, count: -1, recursive: true }, imgbedFileScope(actor))).files
-    : await getFile(c.env.DB, id, false, imgbedFileScope(actor)).then((file) => file ? [file] : [])
+  const folder = url.searchParams.get('folder') === 'true'
+  const scope = imgbedFileScope(actor)
+  let files: ImgbedFile[]
+  if (folder) {
+    const probe = await listFiles(c.env.DB, { dir: id, count: 1, recursive: true }, scope)
+    if (probe.totalCount > 2000) throw ApiError.tooLarge('Delete at most 2000 files from a folder at once')
+    files = []
+    for (let start = 0; start < probe.totalCount; start += 500) {
+      const page = await listFiles(c.env.DB, { dir: id, start, count: 500, recursive: true, skipDirectories: true }, scope)
+      files.push(...page.files)
+      if (page.files.length < 500) break
+    }
+  } else {
+    files = await getFile(c.env.DB, id, false, scope).then((file) => file ? [file] : [])
+  }
   if (!files.length) throw ApiError.notFound('File not found')
   const deleted = await softDeleteFiles(c.env.DB, files.map((file) => file.id))
   if (deleted) invalidateChannelUsage()
@@ -518,7 +531,6 @@ async function applyTagsRoute(c: Context<AppBindings>): Promise<Response> {
 }
 
 imgbedManageRoutes.post('/manage/tags', applyTagsRoute)
-// Kept for clients that still call the batch path; remove after one compatibility release.
 imgbedManageRoutes.post('/manage/tags/batch', applyTagsRoute)
 
 imgbedManageRoutes.get('/manage/tags/autocomplete', async (c) => {
@@ -796,6 +808,7 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
           next.webDAV.passwordHash = (previous as ImgbedOthersSettings).webDAV.passwordHash
         }
         await saveSettingsGroup(c.env.DB, group, parsed)
+        if (group === 'security') invalidateImgbedCorsSecurity(c.env.DB)
         restoredSettings++
       } catch (error) {
         settingErrors.push({ group, error: error instanceof Error ? error.message : 'restore_failed' })

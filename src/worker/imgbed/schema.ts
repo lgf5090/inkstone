@@ -362,7 +362,6 @@ export const IMGBED_REQUIRED_INDEXES = [
   'idx_imgbed_files_created',
   'idx_imgbed_files_sha256',
   'idx_imgbed_files_dir',
-  'idx_imgbed_files_type',
   'idx_imgbed_files_category',
   'idx_imgbed_files_access',
   'idx_imgbed_files_ip',
