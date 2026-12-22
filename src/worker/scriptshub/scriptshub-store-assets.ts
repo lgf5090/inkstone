@@ -10,6 +10,12 @@ import { cleanImportFiles, lineChanges, nextImportTitle, previewOf, revisionMatc
 import { DESCRIPTION_MAX, NOTES_MAX, TITLE_MAX, assertSnapshotFits, cleanFolderName, cleanSourceUrl, cleanTagName, clip } from './scriptshub-store-support'
 import type { ScriptAssetRow } from './scriptshub-store-support'
 import { ScriptsHubStorePublishing } from './scriptshub-store-publishing'
+// D1 bounds per-invocation statements; a large import is split into batches of at most this many
+// statements so one oversized batch cannot fail the whole request. With multi-row file and tag
+// inserts one snippet costs a handful of statements rather than one per file.
+const IMPORT_BATCH_STATEMENT_BUDGET = 400
+const NEW_TAG_ROWS_PER_INSERT = 24
+
 export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
 
   // ----------------------------------------------------------------- assets
@@ -243,7 +249,18 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
         publicationsBySnippet.set(publication.snippet_id, list)
       }
     }
-    const statements: D1PreparedStatement[] = [...folderStatements]
+    const statements: D1PreparedStatement[] = []
+    const newTags: Array<{ id: string; name: string; now: number }> = []
+    const insertFiles = (snippetId: string, snapshot: string, now: number) => this.db.prepare(
+      `INSERT INTO scriptshub_files (user_id, id, snippet_id, name, language, content, position, created_at, updated_at)
+       SELECT ?, json_extract(value, '$.id'), ?, json_extract(value, '$.name'), json_extract(value, '$.language'),
+              json_extract(value, '$.content'), json_extract(value, '$.position'), ?, ?
+         FROM json_each(?)`,
+    ).bind(this.user, snippetId, now, now, snapshot)
+    const insertTagLinks = (snippetId: string, tagIds: readonly string[]) => this.db.prepare(
+      `INSERT INTO scriptshub_snippet_tags (user_id, snippet_id, tag_id)
+       SELECT ?, ?, value FROM json_each(?)`,
+    ).bind(this.user, snippetId, JSON.stringify(tagIds))
     for (const plan of plans) {
       const tagIds: string[] = []
       for (const raw of plan.tags) {
@@ -253,10 +270,7 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
         if (!tag) {
           const id = newId()
           const now = Date.now()
-          statements.push(this.db.prepare(
-            `INSERT INTO scriptshub_tags (user_id, id, name, parent_id, color, created_at, updated_at)
-             VALUES (?, ?, ?, NULL, NULL, ?, ?)`,
-          ).bind(this.user, id, name, now, now))
+          newTags.push({ id, name, now })
           tag = { id, name, parentId: null, color: null, createdAt: now, updatedAt: now, snippetCount: 0 }
           knownTags.set(key, tag)
           result.tags += 1
@@ -320,16 +334,8 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
             'UPDATE scriptshub_publications SET is_enabled = 0 WHERE user_id = ? AND snippet_id = ? AND is_enabled = 1',
           ).bind(this.user, existing.id))
         }
-        for (const file of files) {
-          statements.push(this.db.prepare(
-            `INSERT INTO scriptshub_files (user_id, id, snippet_id, name, language, content, position, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          ).bind(this.user, file.id, existing.id, file.name, file.language, file.content, file.position, now, now))
-        }
-        for (const tagId of tagIds) {
-          statements.push(this.db.prepare('INSERT INTO scriptshub_snippet_tags (user_id, snippet_id, tag_id) VALUES (?, ?, ?)')
-            .bind(this.user, existing.id, tagId))
-        }
+        statements.push(insertFiles(existing.id, snapshot, now))
+        if (tagIds.length) statements.push(insertTagLinks(existing.id, tagIds))
         if (!contentSame) {
           statements.push(this.db.prepare(
             `INSERT INTO scriptshub_revisions
@@ -363,21 +369,23 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
            VALUES (?, ?, 1, ?, ?, ?, ?, ?, 'import', ?)`,
         ).bind(this.user, id, plan.title, plan.description, snapshot, files.length, charCount, now),
       )
-      for (const file of files) {
-        statements.push(this.db.prepare(
-          `INSERT INTO scriptshub_files (user_id, id, snippet_id, name, language, content, position, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(this.user, file.id, id, file.name, file.language, file.content, file.position, now, now))
-      }
-      for (const tagId of tagIds) {
-        statements.push(this.db.prepare('INSERT INTO scriptshub_snippet_tags (user_id, snippet_id, tag_id) VALUES (?, ?, ?)')
-          .bind(this.user, id, tagId))
-      }
+      statements.push(insertFiles(id, snapshot, now))
+      if (tagIds.length) statements.push(insertTagLinks(id, tagIds))
       result.created += 1
     }
-    if (statements.length) {
+    const tagStatements: D1PreparedStatement[] = []
+    for (let start = 0; start < newTags.length; start += NEW_TAG_ROWS_PER_INSERT) {
+      const chunk = newTags.slice(start, start + NEW_TAG_ROWS_PER_INSERT)
+      const placeholders = chunk.map(() => '(?, ?, ?, NULL, NULL, ?, ?)').join(', ')
+      tagStatements.push(this.db.prepare(
+        `INSERT INTO scriptshub_tags (user_id, id, name, parent_id, color, created_at, updated_at) VALUES ${placeholders}`,
+      ).bind(...chunk.flatMap((tag) => [this.user, tag.id, tag.name, tag.now, tag.now])))
+    }
+    const allStatements = [...folderStatements, ...tagStatements, ...statements]
+    for (let start = 0; start < allStatements.length; start += IMPORT_BATCH_STATEMENT_BUDGET) {
+      const batch = allStatements.slice(start, start + IMPORT_BATCH_STATEMENT_BUDGET)
       try {
-        await this.db.batch(statements)
+        await this.db.batch(batch)
       } catch (error) {
         if (error instanceof Error && error.message.includes('stale_revision')) {
           throw ApiError.conflict('This snippet changed in another session. Reload it before overwriting')
