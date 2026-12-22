@@ -19,7 +19,7 @@ import { CopyButton } from '../../components/copy-button'
 import { useUi } from '../../store/ui'
 import { useScriptsHub } from './store'
 import { LanguageIcon } from './language-icon'
-import { activePublicationCount, commandFor, publicationLive, publicationUrl, tokenCopyBlocked } from './snippet-list-support'
+import { activePublicationCount, commandFor, localDateInput, parseLocalDayEnd, publicationLive, publicationUrl, tokenCopyBlocked } from './snippet-list-support'
 import type { ScriptSnippetDetail } from '@shared/scriptshub/types'
 
 function slugify(text: string): string {
@@ -88,7 +88,7 @@ export function PublishPanel({ detail, activeFileId }: {
     setPath(publication.path)
     setVisibility(publication.visibility)
     setAllowVersions(publication.allowVersions)
-    setExpiresOn(publication.expiresAt ? new Date(publication.expiresAt).toISOString().slice(0, 10) : '')
+    setExpiresOn(publication.expiresAt ? localDateInput(publication.expiresAt) : '')
     setShortlink(Boolean(publication.shortlinkActive))
     setError(null)
     setOpen(true)
@@ -104,7 +104,7 @@ export function PublishPanel({ detail, activeFileId }: {
     setError(null)
     try {
       if (editing) {
-        const expiresAt = expiresOn ? Date.parse(`${expiresOn}T23:59:59`) : null
+        const expiresAt = expiresOn ? parseLocalDayEnd(expiresOn) : null
         const patch: Parameters<typeof updatePublication>[1] = {}
         if (path !== editing.path) patch.path = path
         if (visibility !== editing.visibility) patch.visibility = visibility
@@ -124,7 +124,7 @@ export function PublishPanel({ detail, activeFileId }: {
           path,
           visibility,
           allowVersions,
-          expiresAt: expiresOn ? Date.parse(`${expiresOn}T23:59:59`) : null,
+          expiresAt: expiresOn ? parseLocalDayEnd(expiresOn) : null,
           createShortlink: visibility === 'public' && shortlink,
         })
         if (created.token) toast({ title: t('scriptshub.publish.created'), description: t('scriptshub.publish.token_once'), tone: 'success' })
@@ -261,7 +261,7 @@ export function PublishPanel({ detail, activeFileId }: {
                       </Tooltip>
                       {publication.expiresAt && (
                         <span className="shrink-0 text-[length:var(--text-10)] text-[var(--text-quaternary)]">
-                          {t('scriptshub.publish.expires', { date: new Date(publication.expiresAt).toISOString().slice(0, 10) })}
+                          {t('scriptshub.publish.expires', { date: localDateInput(publication.expiresAt) })}
                         </span>
                       )}
                       <IconButton label={t('scriptshub.publish.edit')} size="xs" onClick={() => openEdit(publication)}>

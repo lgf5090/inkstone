@@ -40,3 +40,19 @@ export function publicationLive(publication: Pick<ScriptPublicationSummary, 'isE
 export function activePublicationCount(publications: readonly ScriptPublicationSummary[]): number {
   return publications.filter(publicationLive).length
 }
+
+/** Local calendar date (`YYYY-MM-DD`) for a timestamp, matching what `<input type="date">` shows. */
+export function localDateInput(ms: number): string {
+  const date = new Date(ms)
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
+/** Local end of the chosen day, so an expiry shown as 12-22 stays valid through 12-22 locally. */
+export function parseLocalDayEnd(value: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return null
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 23, 59, 59)
+  return Number.isNaN(date.getTime()) ? null : date.getTime()
+}
