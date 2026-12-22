@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type PointerEvent as ReactPointerEvent } from 'react'
-import { downloadZip } from 'client-zip'
+
 import { ArrowLeft, Check, Copy, Download, ExternalLink, Eye, FileText, Folder, FolderInput, Image, Images, Link2, ListFilter, MoreHorizontal, PanelLeft, Pencil, Pin, QrCode, RefreshCw, Save, Search, Star, Tag, Trash2, X } from 'lucide-react'
 import type { ImgbedFile, ImgbedListResult } from '@shared/imgbed/model'
 import { formatImgbedLink, imgbedChannelDisplayName, type ImgbedTagColor } from '@shared/imgbed/model'
@@ -9,19 +9,20 @@ import { TooltipIconButton } from '../../../components/tooltip-icon-button'
 import { Checkbox, Input, Select } from '../../../components/form'
 import { Empty, LoadingBlock } from '../../../components/feedback'
 import { Drawer, Menu, Modal, confirm, prompt, useContextMenu, type MenuItem } from '../../../components/overlay'
-import { copyText } from '../../../lib/clipboard'
-import { downloadBlob } from '../../../lib/export-note'
+
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import { imgbedApi, imgbedAddAlbumFiles, imgbedCopyLinks, imgbedDelete, imgbedDeleteMany, imgbedList, imgbedListAlbums, imgbedMove, imgbedRename, imgbedSetAccess, imgbedSetFlags, imgbedSetTags, imgbedSidebar, imgbedTagColors, imgbedTagMany, type ImgbedAlbum, type ImgbedSidebarResponse } from '../api'
+import { imgbedList, imgbedListAlbums, imgbedSidebar, imgbedTagColors, type ImgbedAlbum, type ImgbedSidebarResponse } from '../api'
 import { cn } from '../../../lib/cn'
 import { ImgbedSidebar, type ImgbedFilters } from './ImgbedSidebar'
 import { ShareDialog, type ShareTarget } from './ShareDialog'
 import { TagCapsule } from './tag-capsule'
-import { ACTIVE_VIEW_STORAGE_KEY, EMPTY_SMART_FILTERS, LONG_PRESS_MS, PAGE_SIZE, TYPE_LABELS, VIEWS_STORAGE_KEY, filePath, formatBytes, libraryText, mapWithConcurrency, readSavedViews, smartFilters } from './library-page-support'
+import { ACTIVE_VIEW_STORAGE_KEY, EMPTY_SMART_FILTERS, LONG_PRESS_MS, PAGE_SIZE, TYPE_LABELS, VIEWS_STORAGE_KEY, filePath, formatBytes, libraryText, readSavedViews, smartFilters } from './library-page-support'
 import { AlbumFileDialog, BulkAlbumDialog, FileQrDialog, FilterChip, GalleryStatusDialog, SmartFiltersDialog, TagColorDialog } from './LibraryDialogs'
 import { FileDetail } from './LibraryFileDetail'
 import type { LibraryFile, SavedImgbedView, SmartFilters } from './library-page-support'
+import { useLibraryBatchActions } from './library-batch-actions'
+import { useLibraryFileActions } from './library-file-actions'
 export function LibraryPage({ onContextChange }: { onContextChange?: (context: AssistantPageContext | null) => void } = {}): ReactElement {
   const [data, setData] = useState<ImgbedListResult | null>(null)
   const [savedViews, setSavedViews] = useState(readSavedViews)
@@ -282,6 +283,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     }
     finally { setSidebarLoading(false) }
   }, [])
+  const refresh = async (): Promise<void> => { await Promise.all([load(true), loadSidebar(true)]) }
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(searchInput.trim()), 280)
     return () => window.clearTimeout(timer)
@@ -344,253 +346,8 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
   const ids = [...selected]
   const allSelected = Boolean(data?.files.length) && data!.files.every((file) => selected.has(file.id))
 
-  const toggle = (id: string): void => {
-    setSelected((current) => {
-      const next = new Set(current)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-
-  const notifyBatch = (failed: string[], total: number): void => {
-    setBatchFailed(failed)
-    toast(failed.length
-      ? { title: t('imgbed.library.batch_partial', { failed: failed.length, total }), tone: 'warning' }
-      : { title: t('imgbed.library.batch_success', { count: total }), tone: 'success' })
-  }
-  const flagSelected = async (key: 'favorite' | 'pinned', value: boolean): Promise<void> => {
-    if (!ids.length || bulkBusy) return
-    setBulkBusy(true)
-    try {
-      const result = await imgbedSetFlags(ids, { [key]: value })
-      notifyBatch(result.results.filter((item) => !item.ok).map((item) => item.id), ids.length)
-      await refresh()
-    } catch (error) { toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' }) }
-    finally { setBulkBusy(false) }
-  }
-  const publishSelected = async (published: boolean): Promise<void> => {
-    if (!ids.length || bulkBusy) return
-    if (!await confirm({ title: t(published ? 'imgbed.library.publish_confirm' : 'imgbed.library.unpublish_confirm', { count: ids.length }), confirmLabel: t(published ? 'imgbed.library.gallery_publish' : 'imgbed.library.gallery_remove') })) return
-    setBulkBusy(true)
-    try {
-      const result = await imgbedApi<{ results: { id: string; ok: boolean }[] }>('/api/imgbed/manage/files/publish', { method: 'POST', body: { ids, published } })
-      notifyBatch(result.results.filter((item) => !item.ok).map((item) => item.id), ids.length)
-      await refresh()
-    } catch (error) { toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' }) }
-    finally { setBulkBusy(false) }
-  }
-  const addSelectedToAlbum = async (album: ImgbedAlbum): Promise<void> => {
-    if (!ids.length || bulkBusy) return
-    setBulkBusy(true)
-    try {
-      const added = await imgbedAddAlbumFiles(album.id, ids)
-      setBulkAlbumOpen(false)
-      toast({ title: t('imgbed.album.files_added', { count: added }), tone: 'success' })
-      await refresh()
-    } catch (error) { toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' }) }
-    finally { setBulkBusy(false) }
-  }
-  const deleteSelected = async (): Promise<void> => {
-    if (!ids.length) return
-    if (!(await confirm({ title: t('imgbed.library.confirm_delete'), tone: 'danger', confirmLabel: t('imgbed.library.delete') }))) return
-    try {
-      const result = await imgbedDeleteMany(ids)
-      setSelected(new Set())
-      if (result.failed.length) toast({ title: t('imgbed.common.error'), tone: 'danger' })
-      else toast({ title: t('imgbed.library.deleted'), tone: 'success' })
-      await refresh()
-    } catch (deleteError) {
-      toast({ title: deleteError instanceof Error ? deleteError.message : t('imgbed.common.error'), tone: 'danger' })
-    }
-  }
-
-  const moveSelected = async (): Promise<void> => {
-    if (!ids.length) return
-    const dist = await prompt({ title: t('imgbed.library.move'), description: t('imgbed.library.move_prompt'), defaultValue: dir })
-    if (dist === null) return
-    try {
-      await imgbedMove(ids, dist)
-      setSelected(new Set())
-      await load(true)
-    } catch (moveError) {
-      toast({ title: moveError instanceof Error ? moveError.message : t('imgbed.common.error'), tone: 'danger' })
-    }
-  }
-
-  const tagSelected = async (): Promise<void> => {
-    if (!ids.length) return
-    const value = await prompt({ title: t('imgbed.library.tags'), description: t('imgbed.library.tags_prompt'), defaultValue: '' })
-    if (value === null) return
-    const tags = value.split(',').map((tag) => tag.trim()).filter(Boolean)
-    try {
-      const result = await imgbedTagMany(ids, tags, 'add')
-      notifyBatch(result.results.filter((item) => !item.ok).map((item) => item.id), ids.length)
-      await refresh()
-    } catch (tagError) {
-      toast({ title: tagError instanceof Error ? tagError.message : t('imgbed.common.error'), tone: 'danger' })
-    }
-  }
-
-  const copySelected = async (format = 'originUrl'): Promise<void> => {
-    if (!ids.length) return
-    try {
-      const links = await imgbedCopyLinks(ids, format)
-      if (await copyText(links)) toast({ title: t('imgbed.upload.copied'), tone: 'success' })
-    } catch (copyError) {
-      toast({ title: copyError instanceof Error ? copyError.message : t('imgbed.common.error'), tone: 'danger' })
-    }
-  }
-
-  const downloadSelected = async (): Promise<void> => {
-    const files = (data?.files ?? []).filter((file) => selected.has(file.id))
-    if (!files.length) return
-    try {
-      const entries = await mapWithConcurrency(files, 4, async (file) => {
-        const response = await fetch(`/imgbed/file/${filePath(file.id)}?from=admin&v=${file.updatedAt}`)
-        if (!response.ok) throw new Error(t('imgbed.common.error'))
-        return { name: file.fileName, lastModified: new Date(file.createdAt), input: response }
-      })
-      downloadBlob(`imgbed-${Date.now()}.zip`, await downloadZip(entries).blob())
-    } catch (error) { toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' }) }
-  }
-
-  const accessSelected = async (listType: string): Promise<void> => {
-    if (!ids.length) return
-    try {
-      const result = await imgbedSetAccess(ids, listType)
-      notifyBatch(result.results.filter((item) => !item.ok).map((item) => item.id), ids.length)
-      await load(true)
-    } catch (accessError) {
-      toast({ title: accessError instanceof Error ? accessError.message : t('imgbed.common.error'), tone: 'danger' })
-    }
-  }
-
-  const refresh = async (): Promise<void> => { await Promise.all([load(true), loadSidebar(true)]) }
-  const patchFile = (id: string, patch: Partial<LibraryFile>): void => {
-    const update = (entry: ImgbedFile): ImgbedFile => entry.id === id ? { ...entry, ...patch } : entry
-    setData((current) => current ? { ...current, files: current.files.map(update) } : current)
-    setDetail((current) => current?.id === id ? update(current) : current)
-    setAlbumFile((current) => current?.id === id ? update(current) as LibraryFile : current)
-    setGalleryFile((current) => current?.id === id ? update(current) as LibraryFile : current)
-    setQrFile((current) => current?.id === id ? update(current) as LibraryFile : current)
-  }
-  const toggleFlag = async (file: ImgbedFile, key: 'favorite' | 'pinned'): Promise<void> => {
-    const busyKey = `${file.id}:${key}`
-    if (busyFlagsRef.current.has(busyKey)) return
-    const previous = file[key]
-    const next = !previous
-    busyFlagsRef.current.add(busyKey)
-    setBusyFlags(new Set(busyFlagsRef.current))
-    patchFile(file.id, { [key]: next })
-    try {
-      const result = await imgbedSetFlags([file.id], { [key]: next })
-      if (!result.ok) throw new Error(t('imgbed.common.error'))
-      setSidebar((current) => current ? {
-        ...current,
-        counts: { ...current.counts, [key]: Math.max(0, current.counts[key] + (next ? 1 : -1)) },
-      } : current)
-      if (quick !== 'all') await load(true)
-      toast({ title: t('imgbed.library.saved'), tone: 'success' })
-    } catch (error) {
-      patchFile(file.id, { [key]: previous })
-      toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' })
-    } finally {
-      busyFlagsRef.current.delete(busyKey)
-      setBusyFlags(new Set(busyFlagsRef.current))
-    }
-  }
-  const setFileAccess = async (file: ImgbedFile, listType: ImgbedFile['listType']): Promise<void> => {
-    if (file.listType === listType || busyFlagsRef.current.has(`${file.id}:access`)) return
-    const previous = file.listType
-    busyFlagsRef.current.add(`${file.id}:access`)
-    setBusyFlags(new Set(busyFlagsRef.current))
-    patchFile(file.id, { listType })
-    try {
-      const result = await imgbedSetAccess([file.id], listType)
-      if (!result.results.every((item) => item.ok)) throw new Error(t('imgbed.common.error'))
-      toast({ title: t('imgbed.library.saved'), tone: 'success' })
-      await load(true)
-    } catch (error) {
-      patchFile(file.id, { listType: previous })
-      toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' })
-    } finally {
-      busyFlagsRef.current.delete(`${file.id}:access`)
-      setBusyFlags(new Set(busyFlagsRef.current))
-    }
-  }
-  const setFileGallery = async (file: ImgbedFile, published?: boolean): Promise<void> => {
-    const busyKey = `${file.id}:gallery`
-    if (busyFlagsRef.current.has(busyKey)) return
-    const previous = (file as LibraryFile).galleryPublished ?? (file as LibraryFile).publicGalleryStatus?.published
-    const next = published ?? previous !== true
-    const previousStatus = (file as LibraryFile).publicGalleryStatus
-    busyFlagsRef.current.add(busyKey)
-    setBusyFlags(new Set(busyFlagsRef.current))
-    patchFile(file.id, {
-      galleryPublished: next,
-      publicGalleryStatus: previousStatus ? { ...previousStatus, published: next, visible: next ? previousStatus.visible : false } : previousStatus,
-    })
-    try {
-      const result = await imgbedApi<{ results: { id: string; ok: boolean }[] }>('/api/imgbed/manage/files/publish', { method: 'POST', body: { ids: [file.id], published: next } })
-      if (!result.results.every((entry) => entry.ok)) throw new Error(t('imgbed.common.error'))
-      toast({ title: t('imgbed.library.saved'), tone: 'success' })
-      await load(true)
-    } catch (error) {
-      patchFile(file.id, { galleryPublished: previous, publicGalleryStatus: previousStatus })
-      toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' })
-    } finally {
-      busyFlagsRef.current.delete(busyKey)
-      setBusyFlags(new Set(busyFlagsRef.current))
-    }
-  }
-  const absoluteFileUrl = (file: ImgbedFile): string => `${location.origin}/imgbed/file/${filePath(file.id)}?v=${file.updatedAt}`
-  const copyFileValue = async (value: string): Promise<void> => {
-    try {
-      const ok = await copyText(value)
-      toast({ title: ok ? t('imgbed.upload.copied') : t('imgbed.common.error'), tone: ok ? 'success' : 'danger' })
-    } catch (error) {
-      toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' })
-    }
-  }
-  const copyFileLink = async (file: ImgbedFile): Promise<void> => { await copyFileValue(absoluteFileUrl(file)) }
-  const copyFileMarkdown = async (file: ImgbedFile): Promise<void> => { await copyFileValue(formatImgbedLink(absoluteFileUrl(file), file.fileName, 'mdUrl')) }
-  const openFileInNewTab = (file: ImgbedFile): void => { window.open(absoluteFileUrl(file), '_blank', 'noopener,noreferrer') }
-  const downloadFile = (file: ImgbedFile, thumbnail = false): void => {
-    const anchor = document.createElement('a')
-    const path = `/imgbed/file/${filePath(file.id)}?from=admin&v=${file.updatedAt}${thumbnail ? '&thumbnail=1' : ''}`
-    anchor.href = `${location.origin}${path}${thumbnail ? '' : '&download=1'}`
-    anchor.download = thumbnail ? `${file.fileName.replace(/\.[^.]+$/, '') || file.id}-thumbnail.webp` : file.fileName
-    document.body.appendChild(anchor)
-    anchor.click()
-    anchor.remove()
-  }
-  const tagFile = async (file: ImgbedFile): Promise<void> => {
-    const value = await prompt({ title: t('imgbed.library.tags'), description: t('imgbed.library.tags_prompt'), defaultValue: file.tags.join(', ') })
-    if (value === null) return
-    try {
-      await imgbedSetTags(file.id, value.split(',').map((tag) => tag.trim()).filter(Boolean), 'set')
-      toast({ title: t('imgbed.library.saved'), tone: 'success' })
-      await refresh()
-    } catch (error) { toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' }) }
-  }
-  const renameFile = async (file: ImgbedFile): Promise<void> => {
-    const next = await prompt({ title: t('imgbed.library.rename'), description: t('imgbed.library.rename_prompt'), defaultValue: file.id })
-    if (!next) return
-    try { await imgbedRename(file.id, next); toast({ title: t('imgbed.library.saved'), tone: 'success' }); await refresh() }
-    catch (error) { toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' }) }
-  }
-  const moveFile = async (file: ImgbedFile): Promise<void> => {
-    const dist = await prompt({ title: t('imgbed.library.move'), description: t('imgbed.library.move_prompt'), defaultValue: dir })
-    if (dist === null) return
-    try { await imgbedMove([file.id], dist); await refresh() }
-    catch (error) { toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' }) }
-  }
-  const deleteFile = async (file: ImgbedFile): Promise<void> => {
-    if (!(await confirm({ title: t('imgbed.library.confirm_delete'), tone: 'danger', confirmLabel: t('imgbed.library.delete') }))) return
-    try { await imgbedDelete(file.id); toast({ title: t('imgbed.library.deleted'), tone: 'success' }); setDetail(null); await refresh() }
-    catch (error) { toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' }) }
-  }
+  const { toggle, flagSelected, publishSelected, addSelectedToAlbum, deleteSelected, moveSelected, tagSelected, copySelected, downloadSelected, accessSelected } = useLibraryBatchActions({ ids, selected, setSelected, data, dir, toast, bulkBusy, setBulkBusy, setBatchFailed, setBulkAlbumOpen, refresh, load })
+  const { toggleFlag, setFileAccess, setFileGallery, absoluteFileUrl, copyFileValue, copyFileLink, copyFileMarkdown, openFileInNewTab, downloadFile, tagFile, renameFile, moveFile, deleteFile } = useLibraryFileActions({ setData, setDetail, setAlbumFile, setGalleryFile, setQrFile, busyFlagsRef, setBusyFlags, setSidebar, quick, load, refresh, toast, dir })
   const closeCardMenu = (): void => { menu.close(); setMenuFile(null) }
   const openCardMenu = (file: ImgbedFile, at: { x: number; y: number }): void => {
     setMenuFile(file)
