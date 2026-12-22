@@ -201,16 +201,21 @@ describe('account sharing', () => {
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM calendar_reminder_snoozes WHERE user_id = ? AND event_id = ?')
       .get(ALICE, rawId)).toEqual({ n: 1 })
 
+    const writerExtras = await json<{ reminders: number[]; attendees: unknown[]; attachments: unknown[] }>(
+      await call('GET', `/api/calendar/events/${id}/extras`),
+    )
+    expect(writerExtras.reminders).toEqual([15])
+    expect(writerExtras.attendees).toHaveLength(1)
+    expect(writerExtras.attachments).toEqual([])
+
     user = CAROL
     await accept(ALICE, calendar.id)
-    expect((await call('GET', `/api/calendar/events/${id}/reminders`)).status).toBe(200)
-    expect(await (await call('GET', `/api/calendar/events/${id}/reminders`)).json()).toEqual({ minutes: [15] })
-    expect(await (await call('GET', `/api/calendar/events/${id}/attendees`)).json()).toEqual({
-      attendees: [{ email: 'guest@example.com', name: 'Guest', status: 'accepted' }],
-    })
-    const extras = await json<{ reminders: number[]; attendees: unknown[] }>(await call('GET', `/api/calendar/events/${id}/extras`))
-    expect(extras.reminders).toEqual([15])
-    expect(extras.attendees).toHaveLength(1)
+    expect(await (await call('GET', `/api/calendar/events/${id}/reminders`)).json()).toEqual({ minutes: [] })
+    expect(await (await call('GET', `/api/calendar/events/${id}/attendees`)).json()).toEqual({ attendees: [] })
+    const readerExtras = await json<{ reminders: number[]; attendees: unknown[]; attachments: unknown[] }>(
+      await call('GET', `/api/calendar/events/${id}/extras`),
+    )
+    expect(readerExtras).toMatchObject({ reminders: [], attendees: [], attachments: [] })
     expect((await call('POST', `/api/calendar/events/${id}/snooze`, { minutes: 5 })).status).toBe(403)
 
     user = BOB

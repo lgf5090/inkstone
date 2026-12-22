@@ -108,6 +108,18 @@ export async function sharedEventTarget(c: Ctx, id: string): Promise<SharedEvent
   return { ownerId: visible.ownerId, store, eventId: event.id, event }
 }
 
+export async function canReadSharedExtras(
+  c: Ctx,
+  ownerId: string,
+  eventId: string,
+): Promise<boolean> {
+  const raw = await new CalendarStore(c.env.DB, ownerId).getEvent(eventId)
+  if (!raw || raw.calendarIds.length === 0) return false
+  const writable = await new CalendarStore(c.env.DB, c.get('userId'))
+    .sharedWriterCalendarIds(ownerId, raw.calendarIds)
+  return raw.calendarIds.every(calendarId => writable.has(calendarId))
+}
+
 export async function assertSharedBatchUpsertWritable(
   c: Ctx,
   target: SharedWriterTarget,

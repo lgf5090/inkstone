@@ -17,6 +17,7 @@ import { CalendarStore, type CalendarEventWriteInput } from '../calendar/store'
 import {
   assertSharedBatchUpsertWritable,
   calendarPathId,
+  canReadSharedExtras,
   prepareSharedWrite,
   sharedEventDto,
   sharedEventDtosFor,
@@ -377,6 +378,9 @@ calendarRoutes.get('/events/:id/extras', async (c) => {
   const s = store(c)
   const shared = await s.sharedEvent(id)
   if (shared) {
+    if (!(await canReadSharedExtras(c, shared.ownerId, shared.eventId))) {
+      return c.json({ event: shared.event, reminders: [], attendees: [], attachments: [] })
+    }
     const owner = new CalendarStore(c.env.DB, shared.ownerId)
     const [reminders, attendees, attachments] = await Promise.all([
       owner.eventReminders([shared.eventId]),
@@ -423,6 +427,7 @@ calendarRoutes.get('/events/:id/reminders', async (c) => {
   const s = store(c)
   const shared = await s.sharedEvent(id)
   if (shared) {
+    if (!(await canReadSharedExtras(c, shared.ownerId, shared.eventId))) return c.json({ minutes: [] })
     const owner = new CalendarStore(c.env.DB, shared.ownerId)
     return c.json({ minutes: (await owner.eventReminders([shared.eventId])).get(shared.eventId) ?? [] })
   }
@@ -446,6 +451,7 @@ calendarRoutes.get('/events/:id/attendees', async (c) => {
   const s = store(c)
   const shared = await s.sharedEvent(id)
   if (shared) {
+    if (!(await canReadSharedExtras(c, shared.ownerId, shared.eventId))) return c.json({ attendees: [] })
     const owner = new CalendarStore(c.env.DB, shared.ownerId)
     return c.json({ attendees: await owner.eventAttendees(shared.eventId) })
   }
