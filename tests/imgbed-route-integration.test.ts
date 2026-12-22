@@ -218,6 +218,108 @@ describe('imgbed serve integration', () => {
     expect(negotiated.headers.get('vary')).toContain('Accept')
     expect(calls.at(-1)?.output.format).toBe('webp')
   })
+
+  it('negotiates formats only when enabled and keeps range, 304 and fallback semantics', async () => {
+    const { db, bucket } = serveEnvironment()
+    let calls = 0
+    const images = {
+      input: () => ({
+        transform: () => ({
+          output: () => ({
+            response: () => {
+              calls += 1
+              return new Response('resized', { status: 200, headers: { 'content-type': 'image/webp', 'content-length': '7' } })
+            },
+          }),
+        }),
+      }),
+    }
+    const env = testBindings(db, { FILES: bucket, IMAGES: images as unknown as Env['IMAGES'] })
+    const app = appFor('/imgbed', imgbedServeRoutes)
+    await seedFile(db, bucket, 'photo.png')
+
+    await saveSettingsGroup(db, 'security', { access: { imageTransformEnabled: false } })
+    const disabled = await app.request('/imgbed/file/photo.png', { headers: { accept: 'image/webp' } }, env)
+    expect(disabled.status).toBe(200)
+    expect(await disabled.text()).toBe('images-bytes')
+    expect(calls).toBe(0)
+
+    await saveSettingsGroup(db, 'security', { access: { imageTransformEnabled: true } })
+    const ranged = await app.request('/imgbed/file/photo.png', { headers: { accept: 'image/webp', range: 'bytes=0-3' } }, env)
+    expect(ranged.status).toBe(206)
+    expect(await ranged.text()).toBe('imag')
+    expect(ranged.headers.get('content-range')).toBe('bytes 0-3/12')
+    expect(ranged.headers.get('content-length')).toBe('4')
+    expect(calls).toBe(0)
+
+    const negotiated = await app.request('/imgbed/file/photo.png', { headers: { accept: 'image/webp' } }, env)
+    expect(negotiated.status).toBe(200)
+    expect(calls).toBe(1)
+    const etag = negotiated.headers.get('etag')!
+    expect(etag).toMatch(/-webp"$/)
+    const cached = await app.request('/imgbed/file/photo.png', { headers: { accept: 'image/webp', 'if-none-match': etag } }, env)
+    expect(cached.status).toBe(304)
+    expect(calls).toBe(1)
+  })
+
+  it('cancels the fallback clone on successful resize and returns original bytes when resize fails', async () => {
+    const { db, bucket } = serveEnvironment()
+    let cancelled = false
+    const originalClone = Response.prototype.clone
+    Response.prototype.clone = function patchedClone(this: Response): Response {
+      const cloned = originalClone.call(this)
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('images-bytes'))
+          controller.close()
+        },
+        cancel() {
+          cancelled = true
+        },
+      })
+      return new Response(body, { status: cloned.status, headers: cloned.headers })
+    }
+    try {
+      const env = testBindings(db, {
+        FILES: bucket,
+        IMAGES: {
+          input: () => ({
+            transform: () => ({
+              output: () => ({
+                response: () => new Response('resized', { status: 200, headers: { 'content-type': 'image/png' } }),
+              }),
+            }),
+          }),
+        } as unknown as Env['IMAGES'],
+      })
+      const app = appFor('/imgbed', imgbedServeRoutes)
+      await seedFile(db, bucket, 'photo.png')
+      await saveSettingsGroup(db, 'security', { access: { imageTransformEnabled: true, imageTransformAllowedSizes: '100x50' } })
+      const transformed = await app.request('/imgbed/file/photo.png?width=100&height=50&fallback=original', {}, env)
+      expect(transformed.status).toBe(200)
+      expect(await transformed.text()).toBe('resized')
+      expect(cancelled).toBe(true)
+    } finally {
+      Response.prototype.clone = originalClone
+    }
+
+    const failingEnv = testBindings(db, {
+      FILES: bucket,
+      IMAGES: {
+        input: () => ({
+          transform: () => ({
+            output: () => ({
+              response: () => { throw new Error('boom') },
+            }),
+          }),
+        }),
+      } as unknown as Env['IMAGES'],
+    })
+    const failingApp = appFor('/imgbed', imgbedServeRoutes)
+    const fallback = await failingApp.request('/imgbed/file/photo.png?width=100&height=50&fallback=original', {}, failingEnv)
+    expect(fallback.status).toBe(200)
+    expect(await fallback.text()).toBe('images-bytes')
+  })
 })
 
 describe('imgbed upload integration', () => {

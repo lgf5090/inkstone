@@ -140,19 +140,28 @@ async function transformResponse(
   head: boolean,
   outputFormat = fileType,
 ): Promise<Response> {
+  const originalFallback = async (): Promise<Response> => {
+    const contentRange = response.headers.get('content-range')
+    const contentLength = response.headers.get('content-length')
+    if (contentRange && !headers.has('Content-Range')) headers.set('Content-Range', contentRange)
+    if (contentLength && !headers.has('Content-Length')) headers.set('Content-Length', contentLength)
+    if (head) await response.body?.cancel().catch(warnBodyCleanup)
+    return new Response(head ? null : response.body, { status: response.status, headers })
+  }
   if (!env.IMAGES) {
-    if (policy.fallback) {
-      if (head) await response.body?.cancel()
-      return new Response(head ? null : response.body, { status: response.status, headers })
-    }
+    if (policy.fallback) return originalFallback()
+    await response.body?.cancel().catch(warnBodyCleanup)
     return new Response('Image resizing is not configured', { status: 503 })
   }
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(fileType)) {
-    if (policy.fallback) {
-      if (head) await response.body?.cancel()
-      return new Response(head ? null : response.body, { status: response.status, headers })
-    }
+    if (policy.fallback) return originalFallback()
+    await response.body?.cancel().catch(warnBodyCleanup)
     return new Response('Unsupported image type for resizing', { status: 415 })
+  }
+  if (response.status !== 200) {
+    if (policy.fallback) return originalFallback()
+    await response.body?.cancel().catch(warnBodyCleanup)
+    return new Response('Image resizing requires a full response', { status: 416 })
   }
   const fallback = policy.fallback ? response.clone() : null
   try {
@@ -164,11 +173,39 @@ async function transformResponse(
       .output({ format: outputFormat })
     const transformed = output.response()
     const merged = imgbedTransformHeaders(headers, transformed, policy)
+    if (outputFormat !== fileType) {
+      const negotiatedEtag = headers.get('ETag')
+      if (negotiatedEtag) merged.set('ETag', negotiatedEtag)
+    }
+    if (fallback) void fallback.body?.cancel().catch(warnBodyCleanup)
+    if (head) void transformed.body?.cancel().catch(warnBodyCleanup)
     return new Response(head ? null : transformed.body, { status: transformed.status, headers: merged })
   } catch (error) {
     console.warn('[inkstone] image resize failed:', error)
-    return fallback ?? new Response('Image resizing failed', { status: 422 })
+    if (!fallback) return new Response('Image resizing failed', { status: 422 })
+    if (head) {
+      void fallback.body?.cancel().catch(warnBodyCleanup)
+      return new Response(null, { status: fallback.status, headers })
+    }
+    return new Response(fallback.body, { status: fallback.status, headers })
   }
+}
+
+function acceptsImageType(accept: string, mime: string): boolean {
+  return accept.split(',').some((part) => {
+    const [type, ...params] = part.split(';').map((value) => value.trim().toLowerCase())
+    if (type !== mime) return false
+    const quality = params.find((param) => param.startsWith('q='))
+    return !quality || Number(quality.slice(2)) > 0
+  })
+}
+
+function negotiatedImageFormat(accept: string, fileType: string): string {
+  for (const mime of ['image/avif', 'image/webp']) {
+    if (mime === fileType) continue
+    if (acceptsImageType(accept, mime)) return mime.split('/')[1]!
+  }
+  return ''
 }
 
 imgbedServeRoutes.get('/file/*', handleFile)
@@ -299,25 +336,38 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
     return respond(reconstructed)
   }
   let response: Response | null
+  let fetchRange: string | null = range
+  if (range) {
+    const parsed = parseByteRange(range, file.sizeBytes)
+    if (!parsed) {
+      return new Response('Range Not Satisfiable', {
+        status: 416,
+        headers: { 'Content-Range': `bytes */${file.sizeBytes}`, 'Cache-Control': 'no-store' },
+      })
+    }
+    fetchRange = `bytes=${parsed.start}-${parsed.end}`
+  }
   try {
-    response = await getWholeFile(c.env, channel, file, range)
+    response = await getWholeFile(c.env, channel, file, fetchRange)
   } catch (error) {
-    if (error instanceof StorageError) return new Response(error.message, { status: error.status as 416, headers: { 'Cache-Control': 'no-store' } })
+    if (error instanceof StorageError) {
+      const status = error.status >= 400 && error.status < 600 ? error.status : 502
+      return new Response(error.message, { status, headers: { 'Cache-Control': 'no-store' } })
+    }
     throw error
   }
   if (!response) return new Response('File not found', { status: 404 })
   const etag = response.headers.get('etag') ?? `"${file.createdAt}-${file.sizeBytes}"`
-  headers.set('ETag', etag)
   const accept = c.req.header('accept') ?? ''
-  const negotiatedFormat = !transform.policy.requested && c.env.IMAGES && ['image/jpeg', 'image/png', 'image/webp'].includes(file.fileType)
-    ? (accept.includes('image/avif') ? 'avif' : accept.includes('image/webp') ? 'webp' : '')
+  const negotiatedFormat = !transform.policy.requested && security.access.imageTransformEnabled && !range && c.env.IMAGES
+    && ['image/jpeg', 'image/png', 'image/webp'].includes(file.fileType)
+    ? negotiatedImageFormat(accept, file.fileType)
     : ''
-  if (negotiatedFormat) {
-    headers.set('Vary', 'Range, Accept')
-    return transformResponse(c.env, response, file.fileType, { requested: false, fallback: true }, headers, c.req.method === 'HEAD', negotiatedFormat)
-  }
+  const responseEtag = negotiatedFormat ? `${etag.replace(/"$/, '')}-${negotiatedFormat}"` : etag
+  headers.set('ETag', responseEtag)
+  if (negotiatedFormat) headers.set('Vary', 'Range, Accept')
   const inm = c.req.header('if-none-match')
-  if (inm && inm === etag) {
+  if (inm && inm === responseEtag) {
     await response.body?.cancel().catch(warnBodyCleanup)
     return new Response(null, { status: 304, headers })
   }
@@ -325,6 +375,9 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   const contentLength = response.headers.get('content-length')
   if (contentRange) headers.set('Content-Range', contentRange)
   if (contentLength) headers.set('Content-Length', contentLength)
+  if (negotiatedFormat) {
+    return transformResponse(c.env, response, file.fileType, { requested: false, fallback: true }, headers, c.req.method === 'HEAD', negotiatedFormat)
+  }
   if (transform.policy.requested) {
     const transformed = await transformResponse(c.env, response, file.fileType, transform.policy, headers, c.req.method === 'HEAD')
     if (transformed !== response) return respond(transformed)
