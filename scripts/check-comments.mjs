@@ -1544,13 +1544,6 @@ const allowed = new Map([
     "/** A reusable draft; its fields seed the form and the dates still come from the grid. */",
     "// Keep the form copy stable while retaining the parsing or persistence cause in diagnostics.",
   ]],
-  ["src/client/features/calendar/CalendarEventExtras.tsx", [
-    "/**\n * The sidebar section for the event the reader just clicked.\n *\n * DayFlow's own editor owns the fields it renders, and it has no extension point that would let this\n * app add a row to it. Reminders are per event now, so they live here: the section reads the server's\n * row, writes back with its revision, and hands the new revision to the surface so the write queue\n * does not send a stale PATCH afterwards.\n */",
-    "/** The whole list is replaced on every edit, so a failed write puts the previous one back. */",
-    "/**\n   * Files go up one at a time: a hand of them fired together would race the account's hourly budget\n   * and report a failure count nobody could tie to a file. The size and the count are checked here only\n   * as a courtesy — the route decides both for real.\n   */",
-    "/* The address book is a suggestion, not a requirement. */",
-    "/**\n   * A copy is created a day later than the row it came from: duplicating onto the same slot would\n   * only stack two identical blocks and hide the one the reader just made.\n   */",
-  ]],
   ["src/client/features/calendar/CalendarEventTransferDialog.tsx", [
     "/**\n * Copy or move one event to another calendar.\n *\n * Copy creates a new row and carries the guest list and reminders; files stay with the original\n * because their bytes are account files, not event data. Move reuses the existing multi-calendar\n * membership write, so revisions and the server's write checks stay in one place.\n */",
   ]],
@@ -1887,6 +1880,9 @@ const allowed = new Map([
     "// Unlike DayFlow's other render-only fields, this is the stored rule temporarily hidden while",
     "// exceptions exist. In-memory refreshes, rollbacks and history replays must all carry it forward.",
     "/** Conference host controls and passwords must never enter localStorage snapshots or write queues. */",
+    "/**\n * Meta for a duplicated event: no DayFlow render keys and no trace of the source series, so a copy\n * of a recurring occurrence becomes one standalone row instead of another series or an exception.\n */",
+    "/** One event copied a day later as a create payload; guests come back awaiting a fresh reply. */",
+    "/** An event is editable only when every calendar that owns it is writable, matching the server. */",
   ]],
   ["src/client/features/calendar/offline-outbox.ts", [
     "/** One pending write per event: the newest intent replaces the older one. */",
@@ -1901,9 +1897,6 @@ const allowed = new Map([
     "// later reconnect from overwriting the reader's merged decision with the old payload.",
     "// A refusal this entry can never pass (gone, forbidden, invalid) is discarded rather than",
     "// replayed forever. The count makes the loss visible and asks the surface to reload.",
-  ]],
-  ["src/client/features/calendar/persistence.test.ts", [
-    "// The app echoes the repaint it was handed; the skip entries eat those two, not the reader's edit.",
   ]],
   ["src/client/features/calendar/persistence.ts", [
     "/**\n * The event write queue.\n *\n * DayFlow announces every mutation through `subscribeEventChanges`; this is the only place those\n * announcements become API calls. Changes for the same event coalesce over a short debounce and are\n * then written one at a time, so a fast sequence of edits lands as its final state instead of a race\n * of PATCHes. A rejected write refreshes the affected range (the server is authoritative) or is\n * retried once and then reported — never dropped silently. A write refused for staleness parks the\n * edit and asks the reader which parts of it survive; see `resolveConflict`.\n */",
@@ -1923,7 +1916,6 @@ const allowed = new Map([
     "// A transport failure or a 5xx may be transient: one retry, then the reader is told.",
     "/** The version the reader was working on, in the shape both the API and the merge dialog use. */",
     "/** Restore the last server-confirmed shape after a write that will not be retried. */",
-    "/** Put an optimistic change back; the skip entry keeps its echo out of the write queue. */",
     "/** An edit aimed at one occurrence, before it is turned into an exception or a split. */",
     "/** A single occurrence was edited or deleted; the reader picks the scope. */",
     "/** The write met a dead network; keeping it is the caller's call. */",
@@ -1936,6 +1928,9 @@ const allowed = new Map([
     "// A null revision also cancels a queued save for a row created only on this device.",
     "// A queued create may still be durable even though this device has no server revision. Delete",
     "// cancels that save; if cancellation failed, keep the row visible rather than claim it is gone.",
+    "/** Drop any skip token the synchronous remote apply did not consume. */",
+    "/** Run one synchronous DayFlow repaint whose change echoes belong to this queue, not the reader. */",
+    "/** Put an optimistic change back; the silence window keeps its echo out of the write queue. */",
   ]],
   ["src/client/features/calendar/print.ts", [
     "/**\n * The paper version of the calendar.\n *\n * Printing the live grid produces nothing usable: the columns are a fixed pixel height, the day bodies\n * scroll, and colour is the point of the screen rather than of the page. So the print surface is a\n * second document — one section per day, all-day items first, then the timed ones in order — built\n * from a range read of the server, which is why it does not depend on which view is showing.\n */",
@@ -8372,7 +8367,7 @@ const allowed = new Map([
   ["src/client/features/email/email-shortcuts.ts", [
     "/** False when the account's settings switch the mailbox shortcuts off. */",
   ]],
-    ["src/client/features/email/email-store-support.ts", [
+  ["src/client/features/email/email-store-support.ts", [
     "/** Shared types, initial state, request serialization, polling, and mutation helpers for the email store. */",
   ]],
   ["src/client/features/email/useEmailComposeSave.ts", [
@@ -22480,6 +22475,9 @@ const allowed = new Map([
     "/** A moment an AI search pointed at; the player opens paused there instead of at the start. */",
     "// The AI search's timestamp is applied once the slices are in memory: drawing before then would",
     "// start from an empty event list and show a blank terminal at the right second.",
+    "// 80 slices cap the replay cache at 40 MiB, which keeps long recordings from pinning 100 MiB.",
+    "// Seeking forward only appends what has not been written yet; jumping back rewinds from zero",
+    "// because terminal output is order dependent and the screen has already consumed later data.",
   ]],
   ["src/client/features/webssh/FileAiDialog.tsx", [
     "/**\n * Read-only AI over one remote text file.\n *\n * The file is fetched through the same bounded SFTP read the editor uses, then only a 48k window\n * leaves the browser: the beginning for a summary or a question, the end for log anomalies where\n * the failure is usually at the bottom. This call never proposes or applies an edit.\n */",
@@ -22487,6 +22485,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/webssh/HostDialog.tsx", [
     "/** A new host started from a folder row opens with that folder already chosen. */",
+    "/** Only UTF-8 is accepted by the worker today; preserved on edit so older rows keep their value. */",
+    "/** All saved hosts, used to pick a ProxyJump host other than this one. */",
+    "// Falling back to the server's default candidates still makes the probe usable.",
   ]],
   ["src/client/features/webssh/HostFiltersDialog.tsx", [
     "/**\n * The advanced filter sheet: provider, connection state, pinned, and two date ranges.\n *\n * Every value is a plain piece of the URL query, so the same screen can be shared as a link. The\n * dialog edits a draft and only writes it back on Apply, which keeps half-typed dates out of the list.\n */",
@@ -22500,6 +22501,7 @@ const allowed = new Map([
   ["src/client/features/webssh/HostList.tsx", [
     "/**\n * The host list between the rail and the details pane.\n *\n * Rows carry what a connection decision needs: the folder, tags, a star, and when it last connected.\n * The menu is the app's own `Menu`, so the same row is reachable by right click, Shift+F10 and the\n * trailing button; drag reordering has a menu equivalent because a keyboard cannot drag.\n */",
     "/** Row shortcuts belong to the row itself, never to a control drawn inside it. */",
+    "/** A known close reason or error code is shown as prose, not as the raw worker token. */",
   ]],
   ["src/client/features/webssh/HostSidebar.tsx", [
     "/**\n * The host rail: saved views, the folder tree and the tag tree.\n *\n * The shape follows the ScriptsHub rail so a reader who knows one organizer knows the other: views at\n * the top with their counts, then folders with inline counts, then tags. A host dragged onto a folder\n * row is moved there; the same move is reachable from the folder and row menus for keyboard users.\n */",
@@ -22531,6 +22533,9 @@ const allowed = new Map([
     "// Recording library (W6-02). Rows are grouped by host, newest first, and each row opens the same",
     "// replay/share dialog the terminal uses, so the share capability has one implementation.",
   ]],
+  ["src/client/features/webssh/SftpPanel.tsx", [
+    "/** Browsers without the File System Access API keep the whole file in memory as Blob chunks. */",
+  ]],
   ["src/client/features/webssh/SnippetsPanel.tsx", [
     "// The snippet library (plan W7-02). It is a dialog rather than a docked pane so the host list and",
     "// the terminal can both open it; `onInsert` is present only when a terminal tab is active, and the",
@@ -22551,6 +22556,8 @@ const allowed = new Map([
     "/**\n   * Typed input, with the line tracker, the cwd tracker and the danger gate on the way through.\n   *\n   * A full-screen program owns the alternate buffer and its keys are not shell commands, so the gate\n   * steps aside there. Everywhere else, a line that matches a destructive rule stops before the\n   * Enter reaches the host and asks in a dialog; cancelling leaves the command at the prompt to edit.\n   */",
     "// The visible line also carries a command recalled from history, which the tracker never saw.",
     "// The line has left the prompt: the notice about what it would do is no longer a decision.",
+    "// Only lines actually handed to the shell can move the tracked cwd.",
+    "// A quick command bypasses the keystroke path, so the AI/diagnose trackers are advanced here.",
   ]],
   ["src/client/features/webssh/TerminalTabs.tsx", [
     "/**\n * The session strip. A terminal tab carries a close control beside it, so the tab itself stays one\n * button and the row keeps a single tab stop, while arrow keys move the selection the way `Tabs`\n * does. The status dot repeats the connection phase without relying on colour alone: the dot's\n * tooltip and the status bar both say the phase in words.\n */",
@@ -22561,6 +22568,10 @@ const allowed = new Map([
     "// previous session left unfinished without spending the reader's quota to say so.",
     "// The card is a convenience; a failed read must not keep the terminal from opening, and the",
     "// assistant panel surfaces the same failure when the reader asks there.",
+    "// The shell's first OSC 7 report is the login directory. It is more trustworthy than guessing",
+    "// `/root` or `/home/<user>`, which breaks for accounts whose home lives elsewhere.",
+    "// On mobile every side panel is a full-screen overlay; only the topmost one is visible, so opening",
+    "// one closes the rest instead of leaving hidden overlays stacked under it.",
   ]],
   ["src/client/features/webssh/WebsshAiPanel.tsx", [
     "/**\n * The AI column beside one terminal session.\n *\n * Three jobs, each one press: turn a sentence into a command, explain why the last command failed,\n * and keep a handoff note for the next connection. The panel never runs a command by itself; a\n * proposed command is pasted at the prompt so the reader still decides to press Enter.\n *\n * The context is the terminal's own tail, read from the xterm buffer on demand. Nothing is captured\n * in the background and no transcript is stored on the server.\n */",
@@ -22570,11 +22581,19 @@ const allowed = new Map([
     "// The panel still opens: pressing a button reports the real failure with a readable code.",
     "// A missing handoff is not an error; a failed read is also kept quiet here because the tab",
     "// has a visible retry control and the reader may simply not have written one yet.",
+    "// Until the config request settles the panel must not assume the model is reachable; a failed",
+    "// read is reported as unavailable instead of letting every button fail one by one.",
   ]],
   ["src/client/features/webssh/WebsshApp.tsx", [
     "// The header badge is a convenience; the audit panel surfaces a failed health read.",
     "// A blocked history/storage API only costs the shareable URL, not the list state.",
     "/**\n   * What \"this page\" means to the global assistant.\n   *\n   * It names the host and the live session so \"what did I just run\" has an anchor, and it never\n   * carries a credential label, a password, a private key or a credential id: those live in tables\n   * this page never reads into a prompt.\n   */",
+    "// Tablet splits its width between the list and the detail pane, so the filter rail moves into a",
+    "// drawer there too instead of squeezing both columns into a 768px viewport.",
+    "// Keys and credentials are only needed by dialogs that show them; loading them on first open keeps",
+    "// the initial page load to the host list, overview, providers and audit badge.",
+    "// Closing is a teardown, not a hide: unmounting the workspace disposes every pane transport,",
+    "// which sends the close frame and ends the SSH sessions and any active recording.",
   ]],
   ["src/client/features/webssh/ai-client.ts", [
     "/**\n * The WebSSH AI calls, kept apart from `api.ts` so the terminal, SFTP and audit panels can import\n * only the surface they use.\n *\n * Every call is an explicit press. The shapes come from `@shared/webssh/ai`, which is also what the\n * worker validates, so a renamed field fails the type check on both sides rather than at runtime.\n */",
@@ -22607,6 +22626,17 @@ const allowed = new Map([
     "/**\n * Assess every submitted line through the same local gate. A pasted script is not one safe command\n * because its first line looked harmless, and callers can stop before the first dangerous line.\n */",
     "// Prompt markers are anchored to a prompt-shaped prefix. Looking for the last `$ ` anywhere in the",
     "// line truncates harmless commands such as `echo '$HOME'` and quoted strings containing `# `.",
+    "/** Keeps an identical notice referentially stable so a keystroke does not re-render the banner. */",
+  ]],
+  ["src/client/features/webssh/danger-gate.ts", [
+    "/**\n * Pure planning for the local danger gate: given one input chunk that submits at least one line,\n * decide whether the whole chunk may go to the shell or which bytes must wait for confirmation.\n *\n * Two invariants hold for every plan:\n * - `before + confirmPayload === data` (in the same order), so confirming never drops lines that\n *   followed the dangerous one and cancelling never leaves half a line behind;\n * - bracketed paste stays a single unit: a paste containing a dangerous line sends nothing until the\n *   reader confirms, then replays the original bytes with both `\\x1b[200~` and `\\x1b[201~` intact.\n */",
+    "/** Prompt line after applying the non-newline prefix of `data`, used for ordinary typing. */",
+    "/** The prompt line as the terminal renders it; may carry a command recalled from history. */",
+    "/** Prompt line before this chunk, used to rebuild the first line of a bracketed paste. */",
+    "/** Bytes that may be sent immediately. */",
+    "/** Bytes released only after the reader approves the dangerous line. */",
+    "/** Dangerous line shown in the dialog; empty for a send plan. */",
+    "/** First submitted line, for cwd and last-command tracking. */",
   ]],
   ["src/client/features/webssh/egress-error.ts", [
     "/**\n * A single sentence that names the stage, so a reader can tell a TCP failure from a handshake or an\n * authentication failure without reading the raw platform message first.\n */",
@@ -22625,6 +22655,7 @@ const allowed = new Map([
     "/**\n * Terminal preferences live in localStorage beside the reader, like the editor's own font size: they\n * are a property of this browser, not of an account, and nothing here is secret.\n */",
     "/** Tolerates a missing, truncated or hand-edited value; every rejected field falls back on its own. */",
     "/** A failed read must not be followed by a write that replaces the reader's stored value with defaults. */",
+    "/** xterm's accessibility tree; kept on by default and switchable for high-rate TUI output. */",
   ]],
   ["src/client/features/webssh/provider-brand-icons.ts", [
     "// Existing brand assets come from @lobehub/icons-static-svg (MIT). Huawei, DigitalOcean, Vultr and",
@@ -22662,11 +22693,13 @@ const allowed = new Map([
     "/**\n   * Consumes an escape sequence starting at `start` and returns how many characters it used:\n   * arrow keys drive the demo history, every other CSI/SS3 sequence is swallowed.\n   */",
     "// A CSI sequence ends with a byte in the range 0x40–0x7e.",
   ]],
+  ["src/client/features/webssh/transport/pending-input.ts", [
+    "/**\n * Keystrokes typed while the reconnect ladder is between sockets.\n *\n * They are held in order up to a fixed budget and flushed once the shell is ready again, instead of\n * vanishing because no socket was open at that instant. Input beyond the budget is dropped, and the\n * caller is told so it can surface the loss instead of leaving it silent.\n */",
+  ]],
   ["src/client/features/webssh/transport/region-retry.ts", [
     "/**\n * The one region move a terminal may make. The server only fills `retryRegion` in automatic mode,\n * and the Durable Object cannot move after creation, so the client opens a new session for it.\n */",
   ]],
   ["src/client/features/webssh/transport/types.ts", [
-    "/**\n * The replaceable transport layer between the terminal UI and a WebSSH session.\n *\n * The terminal never imports a concrete implementation directly — it receives a factory — so the\n * session wiring can change without touching the terminal, tabs or status surface.\n *\n * Wire contract (same-origin WebSocket, text frames, JSON):\n *\n *   GET /api/webssh/sessions/:sessionId/ws?ticket=<one-time ticket>\n *\n *   Client -> server\n *     { \"type\": \"input\",  \"data\": \"<raw terminal bytes>\" }\n *     { \"type\": \"resize\", \"cols\": 120, \"rows\": 32 }\n *     { \"type\": \"ping\" }\n *\n *   Server -> client\n *     { \"type\": \"ready\",  \"cols\": 120, \"rows\": 32 }\n *     { \"type\": \"output\", \"data\": \"<raw terminal bytes>\" }\n *     { \"type\": \"exit\",   \"reason\": \"eof\" | \"idle\" | \"error\", \"message\": \"<optional>\" }\n *     { \"type\": \"error\",  \"code\": \"<api error code>\", \"message\": \"<optional>\" }\n *     { \"type\": \"pong\" }\n *\n * `input` carries bytes exactly as xterm produced them (including control sequences and `\\r`),\n * so the server can write them to the SSH channel unchanged. `output` carries bytes exactly as the\n * SSH channel produced them. No terminal text is ever interpreted on the server.\n *\n * The ticket is minted over REST, consumed once on upgrade, and never reused by this client;\n * `WebSocketTerminalTransport` accepts the finished URL rather than a session id so the UI layer\n * does not need to know how tickets are issued.\n */",
     "/** What happened to the link, as the UI needs to hear it. */",
     "/** Server-provided code or reason, for the status text and diagnostics. */",
     "/** Raw bytes from the shell. They are written to xterm untouched. */",
@@ -22674,10 +22707,31 @@ const allowed = new Map([
     "/** Deliberate close: no reconnect should follow it. */",
     "/**\n   * Demo transports only: drop the link as if the server went away, so the reconnect path can be\n   * exercised before W2 exists. A real transport omits it and the UI hides the control.\n   */",
     "/** The session ended or cannot be retried; only an explicit reader action may reconnect. */",
+    "/**\n * The replaceable transport layer between the terminal UI and a WebSSH session.\n *\n * The terminal never imports a concrete implementation directly — it receives a factory — so the\n * session wiring can change without touching the terminal, tabs or status surface.\n *\n * Wire contract (same-origin WebSocket, text frames, JSON):\n *\n *   GET /api/webssh/sessions/:sessionId/ws   (one-time ticket in an HttpOnly cookie)\n *\n *   Client -> server\n *     { \"type\": \"input\",  \"data\": \"<raw terminal bytes>\" }\n *     { \"type\": \"resize\", \"cols\": 120, \"rows\": 32 }\n *     { \"type\": \"ping\" }\n *     { \"type\": \"close\" }\n *\n *   A socket that drops without a `close` frame is assumed to be a network interruption: the\n *   server keeps the shell for the reconnect grace window so a retry can reattach to the same\n *   session, and ends it when the window elapses. `close` is the deliberate teardown and ends the\n *   shell immediately.\n *\n *   Server -> client\n *     { \"type\": \"ready\",  \"cols\": 120, \"rows\": 32 }\n *     { \"type\": \"output\", \"data\": \"<raw terminal bytes>\" }\n *     { \"type\": \"exit\",   \"reason\": \"eof\" | \"idle\" | \"error\", \"message\": \"<optional>\" }\n *     { \"type\": \"error\",  \"code\": \"<api error code>\", \"message\": \"<optional>\" }\n *     { \"type\": \"pong\" }\n *\n * `input` carries bytes exactly as xterm produced them (including control sequences and `\\r`),\n * so the server can write them to the SSH channel unchanged. `output` carries bytes exactly as the\n * SSH channel produced them. No terminal text is ever interpreted on the server.\n *\n * The ticket is minted over REST, consumed once on upgrade, and never reused by this client;\n * `WebSocketTerminalTransport` accepts the finished URL rather than a session id so the UI layer\n * does not need to know how tickets are issued.\n */",
+    "/** On `open`: the transport reattached to the previous session instead of creating a new one. */",
+    "/** Fired when the transport spends the single region fallback allowed per reconnect ladder. */",
+    "/** The session the previous transport created, when this attempt should reattach to it. */",
+    "/** A region fallback was already spent earlier in the same retry ladder. */",
   ]],
   ["src/client/features/webssh/transport/websocket-transport.ts", [
     "/**\n * The real terminal transport: create a WebSSH session over REST, mint a one-time ticket, then\n * exchange JSON text frames on the same-origin socket. `open` is only reported after the server's\n * `ready` frame, so the status surface never claims a connection that has not finished its handshake.\n */",
     "// The old socket is already going away; the new session is the next attempt.",
+    "/** Existing session to reattach to first; only a session the server no longer keeps is replaced. */",
+    "/** A region fallback was already spent by an earlier transport in this retry ladder. */",
+    "// A 4xx means the server no longer offers that session (ended or grace elapsed); a",
+    "// transient failure must keep the retry ladder instead of silently opening a new shell.",
+    "/**\n   * Deliberate close: tell the server this socket is leaving for good so it ends the shell now\n   * instead of holding it for the reconnect grace a dropped socket is given.\n   */",
+    "// The socket is already going away; closing it below is all that is left to do.",
+    "/** Local teardown only: the server treats the resulting socket drop as a possible reconnect. */",
+  ]],
+  ["src/client/features/webssh/use-sftp-transfers.ts", [
+    "/** Directories already listed or created in this session, so later batches skip the probe. */",
+    "// Only a missing directory means \"create it\"; a closed session or network failure must",
+    "// surface as itself instead of being masked by a follow-up mkdir error.",
+  ]],
+  ["src/client/features/webssh/use-terminal-cwd.ts", [
+    "// `cd -` returns to a directory only the shell remembers, and `~user` names another account's",
+    "// home: neither can be resolved from the inputs here, so the tracked cwd stays as it was.",
   ]],
   ["src/client/features/webssh/use-terminal-session.ts", [
     "/**\n * Connects, hears drops, and runs the retry ladder. It owns no terminal and writes nothing except\n * the short ANSI status notes it puts in the scrollback, so the transport and the xterm surface stay\n * independent of each other.\n */",
@@ -22695,6 +22749,9 @@ const allowed = new Map([
     "/** The line under the cursor, prompt included; the caller strips the prompt. */",
     "/** True while a full-screen program (vim, less, top) owns the alternate buffer. */",
     "/** OSC 8 and visible URLs are handed to the caller instead of opening without consent. */",
+    "/** Defaults to true so existing accessibility behaviour is unchanged unless switched off. */",
+    "// A shortcut only belongs to the terminal when the surface actually provides a handler; a",
+    "// read-only replay leaves the browser's own copy/paste/find keystrokes alone.",
   ]],
   ["src/client/features/webssh/webssh-app-helpers.ts", [
     "// A blocked storage area only costs the preference, not the action that set it.",
@@ -34811,7 +34868,7 @@ const allowed = new Map([
     "/**\n * The address a `From` display name claims while the message came from another one.\n *\n * A name such as `\"Billing <billing@paypa1.com>\" <notice@paypal.com>` is the cheapest spoof there\n * is; the reader marks it instead of hiding the message.\n */",
     "/** Why a message header deserves care in the reader, or null when nothing stands out. */",
   ]],
-    ["src/shared/email/model.ts", [
+  ["src/shared/email/model.ts", [
     "/** The row's write time, the token a draft save compares before it overwrites another device. */",
     "/**\n   * The `updatedAt` this save was written against.\n   *\n   * Present, the save refuses to overwrite a draft another device wrote since; absent, it is the\n   * unconditional write the agent and import paths have always made.\n   */",
     "/** Senders whose remote images load without asking again. */",
@@ -37732,7 +37789,7 @@ const allowed = new Map([
     "/** The Durable Object location hint this session asked for; empty means no hint. */",
     "/** Empty when this session was not recorded (recording is off by default). */",
     "/** The concrete location hint the Worker will pass to the first `get()`; empty means none. */",
-    "/** The finished same-origin WebSocket URL, ticket included. */",
+    "/** The finished same-origin WebSocket URL; the ticket travels in an HttpOnly cookie, not the URL. */",
   ]],
   ["src/shared/webssh/types-egress.ts", [
     "/** Vault credential id; the password itself never reaches the host row. */",
@@ -37755,6 +37812,7 @@ const allowed = new Map([
     "/** Required for `tag`; added to each host's existing tags. */",
     "/** Required for `provider`. */",
     "/** First-seen host keys are trusted without a prompt when true (the default). */",
+    "/** Character set of the SSH session; the worker currently only accepts `'utf-8'`. */",
   ]],
   ["src/shared/webssh/types-monitor.ts", [
     "/** True when the remote `ps` output was longer than the exec channel's cap. */",
@@ -41385,6 +41443,9 @@ const allowed = new Map([
     "// sent us here, but it is worth a log line because a retry would collide with them.",
     "// The event row is deleted last, so its outcome is the one that says whether the rev still held.",
     "/**\n   * Apply an edit aimed at one occurrence of a series.\n   *\n   * \"This\" writes an override row and hides the master occurrence with EXDATE; \"following\" truncates\n   * the master and starts a new series at the occurrence; \"all\" edits or deletes the master itself.\n   */",
+    "// An upsert rewrites the whole row and replaces its memberships, so the calendars it is",
+    "// leaving must be writable too — checking only the requested targets would let a client",
+    "// pull an event out of a read-only calendar by overwriting it by id.",
   ]],
   ["src/worker/calendar/calendar-store-events.ts", [
     "/** Event listing, creation, patching, deletion and recurrence methods. */",
@@ -41395,6 +41456,7 @@ const allowed = new Map([
     "/**\n   * Every named calendar must belong to this account. A client-facing write also refuses a set whose\n   * calendars are all read-only (an imported/subscribed calendar), while import and sync paths may\n   * write into one because the server, not the reader, owns that change.\n   */",
     "/** Whether this event can be written at all: every calendar it is in must be writable. */",
     "/**\n   * Fill the fields a write needs but the shared input shape leaves optional.\n   *\n   * Validation already supplies all of them; import/sync callers may not. The account's zone is read\n   * only when a value without its own zone has to be placed on the timeline.\n   */",
+    "/** Batch form of {@link assertEventWritable}: none of the events may sit in a read-only calendar. */",
   ]],
   ["src/worker/calendar/calendar-store-helpers.ts", [
     "/** Pure calendar recurrence, metadata and DTO mapping helpers. */",
@@ -41592,6 +41654,7 @@ const allowed = new Map([
   ]],
   ["src/worker/calendar/store.ts", [
     "/**\n   * Read one event through a shared calendar membership.\n   *\n   * The synthetic id names the owner and the event; the event's own memberships decide whether the\n   * guest may see it, so a guessed id for an unshared calendar answers null instead of leaking rows.\n   */",
+    "/** Accepted memberships through which this account may see any of the named owner calendars. */",
   ]],
   ["src/worker/calendar/subscriptions.ts", [
     "/**\n * Refresh a few due ICS feeds on each cron fire.\n *\n * `last_sync_at` spaces successful runs; `last_error_at` holds the next exponential retry, and repeated\n * failures pause the feed. The limit keeps one slow feed from spending the whole scheduled budget.\n */",
@@ -41612,6 +41675,8 @@ const allowed = new Map([
     "// zone is the fallback: the event stays on the calendar instead of the whole request failing.",
     "// Guests have their own table. Old clients used to hide them in meta; that intermediate shape is",
     "// accepted at the boundary but never allowed to become a second source of truth.",
+    "// An explicit null/empty value clears the rule even when meta still carries a mirrored copy; only",
+    "// an omitted field falls back to meta so older payloads keep working.",
   ]],
   ["src/worker/calendar/validation-events.ts", [
     "/** One edit aimed at a single occurrence of a stored series. */",
@@ -44032,6 +44097,12 @@ const allowed = new Map([
     "// the purge queries fall back to `deleted_at + grace`.",
     "// Existing tokens keep full access so a migration never silently disables automation that already",
     "// runs; tokens created from now on pick their scope explicitly and default to read-only.",
+    "// Active-session counts filter by (user_id, status); the existing user index still has to walk",
+    "// every session a long-lived account ever opened.",
+    "// Durable per-minute budgets replace isolate-local counters so rate limits hold across PoPs and",
+    "// isolate restarts.",
+    "// Staged-upload quota accounting no longer lists R2 on each upload; declared transfer sizes live",
+    "// in D1 until the transfer completes, is cancelled, or ages out with the staging window.",
   ]],
   ["src/worker/db/schema-migrations.ts", [
     "/** Migration application, column repair and final schema assertions. */",
@@ -45011,6 +45082,7 @@ const allowed = new Map([
   ["src/worker/lib/rate-limit.ts", [
     "/**\n * Builds a per-caller, per-minute budget held in the isolate's memory.\n *\n * This is a brake on a runaway client, not a quota: it lives and dies with the isolate and every\n * deployment sees its own. Each caller gets `limit` spends per wall-clock minute; the next spend over\n * the limit answers `429` with `message`.\n */",
     "/** Per-isolate ceiling on tracked callers; expired windows are pruned and the oldest key is evicted. */",
+    "/**\n * Durable fixed-window minute budget stored in D1 so every isolate and PoP shares one counter.\n *\n * The table is also created by a migration; the lazy `IF NOT EXISTS` keeps route tests and freshly\n * bound databases working before the migration ledger catches up.\n */",
   ]],
   ["src/worker/lib/request.ts", [
     "/**\n * The one capped stream reader.\n *\n * The request-body reader, the chat attachment fetch, the RSS relay, the update check and the backup\n * transports each carried their own copy of the same loop — `getReader`, add up `byteLength`, cancel\n * once the total passes the ceiling, join the chunks back. The loop is the same in all five and only\n * the answer differs, so this holds the loop and answers with `null` when the ceiling is passed: the\n * caller turns that into its own status, its own message, or its own \"no body\" value.\n *\n * Counting while streaming is the point. Reading the whole body and checking its length afterwards\n * lets whoever is on the other side decide how much memory this request holds.\n */",
@@ -47080,6 +47152,8 @@ const allowed = new Map([
     "// ------------------------------------------------------------- public booking page",
     "// The existing unique external-id index is the atomic slot claim: concurrent requests may both",
     "// pass the busy read, but only one event/membership batch can commit this identity.",
+    "/** Opening a link or refreshing its slots only spends the caller-address read budget, never the owner's daily bookings. */",
+    "/** Spending an actual booking attempt charges both the caller address and the owner's daily quota. */",
   ]],
   ["src/worker/routes/calendar-shares.ts", [
     "/**\n * The owner's side of a public calendar link.\n *\n * Three calls: read the current state, publish, unpublish. The address itself is served by\n * `calendar-public.ts` under `/feeds/calendar/…`, which never comes through here and never needs a\n * session.\n */",
@@ -50153,12 +50227,14 @@ const allowed = new Map([
     "/** The host form's initial command limit; it is written once after the shell is ready. */",
     "/** Session recordings are opt-in per account and expire thirty days after they start. */",
     "/**\n * One cast event is split at this many UTF-16 code units so a single NDJSON line stays well inside a\n * replay slice; concatenating the decoded events still yields the original byte stream.\n */",
-    "/**\n * R2 multipart parts must be at least 5 MiB except the last one. The recorder only switches from a\n * single `put` to multipart once the buffered cast crosses this bound.\n */",
     "/** Replay slices are byte-addressed and bounded so one request never reads a whole recording. */",
     "/** How many expired recordings one retention fire processes. */",
     "/** The TCP open phase is bounded below the SSH handshake budget so a silent socket fails early. */",
     "/** A disconnected browser may resume the same Durable Object during this grace period. */",
     "/** Outbound abuse brakes; the auth-failure circuit is persisted through audit events. */",
+    "/** The one-time ticket rides an HttpOnly cookie scoped to that session's upgrade path. */",
+    "/**\n * R2 multipart parts must be at least 5 MiB except the last one. The recorder only switches from a\n * single `put` to multipart once the buffered cast crosses this bound — so the buffer ceiling must\n * leave room above it for output that keeps arriving while a part uploads.\n */",
+    "/** Output held while the recorder is still starting (before the start promise resolves). */",
   ]],
   ["src/worker/webssh/dashboards.ts", [
     "/** Turns one widget from a request or an imported file into a rectangle the grid can draw. */",
@@ -50169,6 +50245,7 @@ const allowed = new Map([
   ]],
   ["src/worker/webssh/do/webssh-session-base.ts", [
     "/** WebSSH session shared state and domain method contracts. */",
+    "/**\n * Session state machine owned by the Durable Object (see Lifecycle/Connection/Io mixins):\n *\n *   (D1 pending) --DO attach--> connecting --SSH ready--> active\n *   connecting/active --socket drop--> detached grace (alarm deadline, D1 row stays live)\n *   detached grace --client reconnects--> active (same SSH shell, queued input replayed)\n *   detached grace --alarm/expired--> closed (close_reason reconnect_timeout)\n *   connecting/active --client close frame / idle timeout / max lifetime--> closed\n *\n * Every terminal transition goes through `finalize`, which writes the D1 row once and notifies the\n * recorder; `alarm()` only handles the detach grace deadline so eviction still reaps the session.\n */",
   ]],
   ["src/worker/webssh/do/webssh-session-connection.ts", [
     "// A probe has no session row: it is a short-lived Durable Object created only to measure one",
@@ -50177,6 +50254,9 @@ const allowed = new Map([
     "// The probe owns no browser socket; a closed session needs no second teardown.",
     "/**\n   * Recording is opt-in and off unless the account's explicit setting says otherwise. With it off\n   * this method only reads one settings row: no recording row, no object, no extra write.\n   */",
     "/** Session connection setup, egress detection, and runtime config methods. */",
+    "// A detached session may only be reclaimed inside its grace window; the socket teardown",
+    "// persisted `last_activity_at` when the browser went away.",
+    "// Listeners ignore events from a socket that has already been replaced by a resume attach.",
   ]],
   ["src/worker/webssh/do/webssh-session-forward.ts", [
     "/** Session port forwarding authorization and management methods. */",
@@ -50192,8 +50272,15 @@ const allowed = new Map([
     "// Finish the recording before the runtime can be evicted; its own status row is authoritative.",
     "// The SSH core is idempotent; a second close is a no-op.",
     "// The browser may already be gone; the finalize row above is the authoritative end state.",
-    "// Same idempotent close as finalize.",
     "/** Session finalization, frame handling, heartbeat, and audit methods. */",
+    "/** Persisted between sockets: a detached browser may reattach until `deadline`. */",
+    "/**\n   * The browser socket went away. The shell is kept for the reconnect grace window instead of being\n   * torn down right away: the browser's retry ladder can mint a new ticket and reattach to the same\n   * DO and SSH session. An alarm persisted with the deadline finalizes the session if nobody returns.\n   */",
+    "/** The reconnect window elapsed without an attach: close the shell and settle the row. */",
+    "// The object was evicted while detached; the D1 row is the only state left to settle.",
+    "// UTF-8 bytes are never fewer than UTF-16 code units, so an oversized string is rejected before",
+    "// the encoder allocates a copy of it.",
+    "// Deliberate teardown: the browser is leaving for good, so the shell ends now rather than",
+    "// waiting out the reconnect grace a dropped socket gets.",
   ]],
   ["src/worker/webssh/do/webssh-session-monitor.ts", [
     "// ---- Monitor side channel ---------------------------------------------------------------",
@@ -50224,9 +50311,12 @@ const allowed = new Map([
     "/** The next hint to try after a retryable failure, or null when one retry is not allowed. */",
     "/** Exact host or host:port entries only; an empty list denies every proxy. */",
     "/** Validates all supported egress defaults and the account's exact proxy allowlist. */",
+    "// A bare IPv6 literal has more than one colon and cannot carry an unambiguous host:port split:",
+    "// require brackets instead of silently parsing `2001:db8::1` as a host with a garbage port.",
   ]],
   ["src/worker/webssh/hosts-normalize.ts", [
     "/** Normalization, validation constants and row mapping for WebSSH hosts. */",
+    "// A colon only belongs in an IPv6 literal; `host:port` is rejected because the port has its own field.",
   ]],
   ["src/worker/webssh/hosts.ts", [
     "/**\n   * Creates a host from an import without a credential or key. The row is deliberately usable only\n   * after the owner attaches a secret, so a bulk import never invents an authentication method.\n   */",
@@ -50292,6 +50382,8 @@ const allowed = new Map([
     "/** Only tests lower these bounds; production uses bounded constants. */",
     "/** Called once when the recording cannot continue, so the terminal can surface the failure. */",
     "// Aborting a partial object is best-effort and must not delay terminal output.",
+    "// Default ceiling always leaves room above the part floor; an explicit override (a test bound)",
+    "// is respected as given so quota behaviour stays directly testable.",
   ]],
   ["src/worker/webssh/recording/repository.ts", [
     "// The one read of a recording row. The owner-facing replay routes and the public share routes both",
@@ -50344,6 +50436,14 @@ const allowed = new Map([
     "// audit table is append-only from the session paths, and the health report is derived on request so",
     "// no cron or external notification channel is implied.",
   ]],
+  ["src/worker/webssh/routes-egress.ts", [
+    "// Each candidate runs in its own stub, so probing in parallel cuts the wait from three logins",
+    "// end-to-end to one; audit rows are still written below in the caller's region order.",
+  ]],
+  ["src/worker/webssh/routes-forward.ts", [
+    "// Stopping a grant lives under its own collection so a proxied DELETE from the forwarded page can",
+    "// never collide with it; `/forward/:token/*` is reserved for traffic to the target service.",
+  ]],
   ["src/worker/webssh/routes-hosts.ts", [
     "/** A valid OpenSSH block per host; the alias is derived from the display name and de-duplicated. */",
     "/** The list and export share one filter parser so a filtered export cannot drift from the screen. */",
@@ -50378,6 +50478,8 @@ const allowed = new Map([
     "// because output is quiet; the DO owns their input-idle and maximum-lifetime timers.",
     "// The slot check and insert share one SQL statement so concurrent requests cannot both take the",
     "// final slot. The generated id is returned only when the guarded insert actually happened.",
+    "// Keeping the ticket out of the URL keeps it out of access logs and browser history; the cookie",
+    "// is scoped to this one upgrade path and expires with the ticket itself.",
   ]],
   ["src/worker/webssh/routes-settings.ts", [
     "// The explicit switch that turns recording on. Absent or unreadable settings mean off, never a",
@@ -50464,6 +50566,7 @@ const allowed = new Map([
     "/** R2 staging prefix from plan §5.4 (`webssh/{kind}/...`); `documents` is the upload category. */",
     "/** Keep enough requests in flight to hide SSH round-trip latency without unbounded buffering. */",
     "/** R2 staging is scratch space, so one account cannot pin an unbounded number of transfers. */",
+    "/**\n * Upload blocks are capped far lower than 64 MiB reads: the Worker buffers one PUT body per\n * request, so four concurrent 4 MiB blocks stay well inside the isolate memory budget.\n */",
   ]],
   ["src/worker/webssh/sftp/operations.ts", [
     "// W5 SFTP operations shared by the Durable Object and the route tests: directory listing,",
@@ -50519,6 +50622,18 @@ const allowed = new Map([
   ["src/worker/webssh/ssh/algorithms.ts", [
     "// Derived from EdgeSSH 2026-11 snapshot (Apache-2.0) src/ssh/algorithms.ts, with Inkstone adaptations.",
     "// The negotiated algorithm set is deliberately narrow: only suites Workers WebCrypto can implement.",
+    "//",
+    "// Supported-server matrix (and failure hints for older servers):",
+    "//   key exchange : curve25519-sha256 (preferred), ecdh-sha2-nistp256, strict-kex extension",
+    "//   ciphers      : aes128/192/256-gcm@openssh.com, aes128/192/256-ctr",
+    "//   MACs         : hmac-sha2-256, hmac-sha2-512 (AEAD ciphers ignore the MAC)",
+    "//   host keys    : ssh-ed25519, ecdsa-sha2-nistp256/384/521, rsa-sha2-512/256 (SHA-1 ssh-rsa rejected)",
+    "//   auth         : password, keyboard-interactive (single password prompt), publickey",
+    "//   public keys  : ssh-ed25519, ecdsa-sha2-nistp256/384/521, rsa-sha2-256/512",
+    "//   compression  : none",
+    "// A server that only offers diffie-hellman-group14/group-exchange, chacha20-poly1305, hmac-sha1,",
+    "// ssh-rsa/SHA-1 signatures, 3des or zlib compression will fail negotiation; enable one of the suites",
+    "// above (OpenSSH 7.2+ defaults already include curve25519-sha256 and aes*-ctr, 8.8+ adds sntrup only).",
   ]],
   ["src/worker/webssh/ssh/auth-password.ts", [
     "// Derived from EdgeSSH 2026-11 snapshot (Apache-2.0) src/ssh/auth-password.ts, with Inkstone adaptations.",
@@ -50683,6 +50798,10 @@ const allowed = new Map([
     "/** `webssh/documents/uploads/<user>/<transfer>/...` -> the pair naming that transfer. */",
     "// An unreadable meta is treated like a missing one: the objects' own write time decides.",
     "/**\n * Removes abandoned staged uploads. Answers how many transfers were swept. A missing R2 binding is\n * answered with zero rather than an error: a deployment without staging has nothing to collect.\n */",
+  ]],
+  ["src/worker/webssh/upload-ledger.ts", [
+    "// A small D1 ledger of staged SFTP transfers. The quota check used to list every staged R2 object",
+    "// for the account on each new upload; summing declared sizes here is a single indexed query.",
   ]],
   ["src/worker/youtube/config.ts", [
     "/** Deployment-level YouTube configuration: the upstream base, region and local quota budget. */",
@@ -57016,6 +57135,10 @@ const allowed = new Map([
     "// W2 outbound gate: private/loopback/link-local/Cloudflare ranges, port 25, DNS answers and the",
     "// development-only switch that lets a local Docker sshd be used.",
   ]],
+  ["tests/webssh-danger-gate.test.ts", [
+    "// The danger gate planner: confirming must never drop trailing lines, and bracketed paste must stay",
+    "// one well-formed unit whenever it contains a dangerous line.",
+  ]],
   ["tests/webssh-egress-copy.test.ts", [
     "// The browser copy has to name the stage; a raw platform sentence does not tell a reader whether",
     "// the TCP connect, the SSH handshake, or the credentials failed.",
@@ -57061,9 +57184,8 @@ const allowed = new Map([
     "// owner's live-session ceiling.",
   ]],
   ["tests/webssh-schema.test.ts", [
-    "// Mainline migrations stay on their published numbers; chat reliability appends 542–551 after them.",
-    "// The project tables append 385–396 after this lane's own block; later migrations add assistant,",
-    "// email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, reader sync/storage, imgbed production hardening, ScriptsHub remediation, Memos remediation, Blog remediation and the Xget cache counters through 573.",
+    "// WebSSH's own block is anchored once; other lanes keep appending after it and must not break",
+    "// this test or reuse a WebSSH number.",
   ]],
   ["tests/webssh-session-routes.test.ts", [
     "// W2 REST surface against a real SQLite database: create, ticket, status, owner isolation and the",
