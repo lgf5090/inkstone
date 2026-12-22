@@ -27,6 +27,16 @@ interface SubagentJob {
 const JOB_KEY = 'job'
 const CANCELLED_KEY = 'cancelled'
 
+/**
+ * The longest one sub-agent job may run before it is closed as a failed task.
+ *
+ * A child is read-only and capped at a dozen steps, so ten minutes is well past any legitimate run. The
+ * deadline exists for the run that would never end: without it a hung upstream holds this object's alarm
+ * until the platform kills the isolate, and a killed isolate writes nothing — the task row stays
+ * "running" forever. Aborting ends the loop so the `finally` below closes the row like any other failure.
+ */
+export const SUBAGENT_MAX_MS = 10 * 60 * 1000
+
 export class SubagentRunner implements DurableObject {
   constructor(private readonly state: DurableObjectState, private readonly env: Env) {}
 
@@ -50,7 +60,7 @@ export class SubagentRunner implements DurableObject {
       await this.state.storage.delete(JOB_KEY)
       return
     }
-    const controller = new AbortController()
+    const deadline = AbortSignal.timeout(SUBAGENT_MAX_MS)
     const { ftsEnabled } = await initializeDatabase(this.env)
     const store = new AssistantStore(this.env.DB, job.userId, this.env)
     const settings: AssistantSettings = normalizeAssistantSettings(await store.getSettings())
@@ -69,7 +79,7 @@ export class SubagentRunner implements DurableObject {
         modelId: job.modelId,
         ephemeral: true,
         origin: 'subagent',
-        signal: controller.signal,
+        signal: deadline,
         subagent: true,
         allowedTools,
       })) {
@@ -81,10 +91,12 @@ export class SubagentRunner implements DurableObject {
         if (event.type === 'done' && event.finalMessage?.status === 'complete' && event.finalMessage.content) text = event.finalMessage.content
       }
     } catch (failure) {
-      error = failure instanceof Error ? failure.message : 'The sub-agent failed.'
+      error = deadline.aborted
+        ? `The sub-agent ran out of time after ${Math.round(SUBAGENT_MAX_MS / 60_000)} minutes.`
+        : failure instanceof Error ? failure.message : 'The sub-agent failed.'
     } finally {
       await store.finishSubagentTask(job.taskId, {
-        status: error ? (controller.signal.aborted ? 'cancelled' : 'error') : 'success',
+        status: error ? 'error' : 'success',
         result: error ? null : text.slice(0, 20_000),
         error,
         toolCalls: toolIds.size,

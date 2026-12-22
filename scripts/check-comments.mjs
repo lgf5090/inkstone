@@ -38423,7 +38423,6 @@ const allowed = new Map([
   ]],
   ["src/worker/assistant/assistant-runner-subagents.ts", [
     "/** Starts a child that outlives the turn; the task row is what the reader can find afterwards. */",
-    "// The object could not be reached; the in-isolate fallback below still gives the task one run.",
     "/**\n   * A scheduled routine: no conversation, read-only tools, and a reply that becomes a notification.\n   *\n   * The reader is not watching, so nothing here may write. That is enforced by the executor's mode\n   * rather than by the prompt, because a routine that has drifted is exactly the case where a model\n   * reaches for a write tool.\n   *\n   * `options.tools` narrows that further for a run whose prompt is built from untrusted text. `'none'`\n   * leaves the request with an empty tool list, and a list is the only set this run may reach — both\n   * are enforced where tools are offered, so a prompt asking the model to fetch something cannot turn\n   * into a call.\n   */",
     "// The same split a live turn uses: the standing instructions are the cached head, and the clock and",
     "// memories ride on the run's own message.",
@@ -38432,6 +38431,11 @@ const allowed = new Map([
     "// A routine runs unwatched, so a model the vendor has retired or a service that is down would fail it",
     "// silently. It walks the same fallback chain a turn does, for the same reason.",
     "/**\n   * Offline mode: an answer that costs nothing.\n   *\n   * It exists so the whole surface — conversations, tools, the settings screen — can be exercised\n   * before a key is configured, and it says plainly that no model was called rather than pretending.\n   */",
+    "// A refusal is not an acceptance: a non-2xx answer must not leave the task row saying \"running\"",
+    "// with nobody running it. The error body names the reason, and the fallback below finalizes the",
+    "// row with the in-isolate run instead of leaving it behind.",
+    "// The object could not be reached or refused the job; the in-isolate fallback below still gives the",
+    "// task one run and writes its final status to the row either way.",
   ]],
   ["src/worker/assistant/assistant-runner-tools.ts", [
     "/** Tool calls, model chain, attempts, leases, quotas and naming. */",
@@ -40540,6 +40544,7 @@ const allowed = new Map([
   ]],
   ["src/worker/assistant/subagent-do.ts", [
     "/**\n * A child agent that outlives the request which asked for it.\n *\n * The HTTP turn writes a task row and hands the job to this object by the task id. The object keeps the\n * job in its own storage, runs it from an alarm (so a closed tab, a failed response or an isolate restart\n * does not lose it), and writes progress back to the same row. One object per task, so two alarms can\n * never run the same job twice.\n */",
+    "/**\n * The longest one sub-agent job may run before it is closed as a failed task.\n *\n * A child is read-only and capped at a dozen steps, so ten minutes is well past any legitimate run. The\n * deadline exists for the run that would never end: without it a hung upstream holds this object's alarm\n * until the platform kills the isolate, and a killed isolate writes nothing — the task row stays\n * \"running\" forever. Aborting ends the loop so the `finally` below closes the row like any other failure.\n */",
   ]],
   ["src/worker/assistant/subscription-mentions.ts", [
     "/**\n * `[[sub:…]]` mentions resolved into the subscription's own facts.\n *\n * A subscription id is the same 26-character shape as a note id, so letting both resolvers claim a bare\n * `[[<id>]]` would mean whichever ran first could report the other's target as missing. The `sub:` prefix\n * is what keeps the two apart, and `note-mentions` skips anything carrying it rather than reporting it\n * as a note that has been deleted.\n *\n * What is quoted is the row's own fields — price, cycle, dates, what has been paid — never the notes\n * field, which is free text a reader may have used for anything. A note is the thing a mention exists to\n * bring words from; a subscription is a row, and the row is what the question is about.\n */",
@@ -52090,6 +52095,9 @@ const allowed = new Map([
     "// An interval that outlives the turn is a writer on a closed stream, forever.",
     "// This one is a deliberate exception to the cases below: the reader's question belongs to the thread",
     "// and the reason belongs under it, so the failure stays where they are already looking.",
+  ]],
+  ["tests/assistant-subagent-do.test.ts", [
+    "/**\n * What happens when the sub-agent object refuses a job, and when a job inside it never ends.\n *\n * The row in `chat_subagent_tasks` is the only thing the reader can find afterwards. A start that the\n * object refused used to be read as accepted, leaving that row \"running\" with nobody running it; a job\n * whose upstream hung held the object's alarm until the platform killed the isolate, which wrote nothing\n * at all. Both cases end with the row finalized and a notification written.\n */",
   ]],
   ["tests/assistant-subagent.test.ts", [
     "// The child's own context has no runner to call, so it cannot delegate again.",
