@@ -9,7 +9,7 @@ import { sha256Hex } from '../lib/encoding'
 import { normalizeScriptStatsTimeZone, parseScriptStatsRange, scriptStatsSince, scriptStatsSinceSeconds, scriptStatsZoneOffsetSeconds } from '@shared/scriptshub/stats'
 import { countRows, parseFilesJson, publicationVisibility, revisionDiff, revisionSource, validExpiresAt } from './scriptshub-revision-helpers'
 import { DAY_MS, publicationRow } from './scriptshub-store-support'
-import { ScriptsHubStoreSnippets } from './scriptshub-store-snippets'
+import type { ScriptsHubSnippetsRepository } from './scriptshub-store-snippets'
 
 const PATH_CONFLICT_MESSAGE = 'That distribution path is already in use'
 
@@ -20,7 +20,16 @@ function isPathUniqueConflict(error: unknown): boolean {
   return error instanceof Error && /UNIQUE constraint failed: scriptshub_publications\.path/i.test(error.message)
 }
 
-export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets {
+export class ScriptsHubPublishingRepository {
+  constructor(
+    protected readonly db: D1Database,
+    protected readonly userId: string,
+    private readonly snippets: ScriptsHubSnippetsRepository,
+  ) {}
+
+  get user(): string {
+    return this.userId
+  }
 
   // -------------------------------------------------------------- revisions
 
@@ -97,11 +106,11 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
   async restoreRevision(snippetId: string, version: number): Promise<ScriptSnippetDetail> {
     const [snapshot, state, metadata] = await Promise.all([
       this.readRevision(snippetId, version),
-      this.snippetState(snippetId),
-      this.saveState(snippetId),
+      this.snippets.snippetState(snippetId),
+      this.snippets.saveState(snippetId),
     ])
     if (!state || !metadata) throw ApiError.notFound('Snippet not found')
-    await this.saveSnippet(snippetId, {
+    await this.snippets.saveSnippet(snippetId, {
       title: snapshot.title,
       description: snapshot.description,
       folderId: metadata.folder_id,
@@ -117,7 +126,7 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
       })),
       expectedRev: state.rev,
     }, 'restore')
-    return this.getSnippet(snippetId)
+    return this.snippets.getSnippet(snippetId)
   }
 
   // ------------------------------------------------------------- publications
@@ -164,6 +173,42 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
     return row ? publicationRow(row) : null
   }
 
+  /** The full management view for one publication, used by create/update/rotate responses. */
+  private async publicationDetailById(id: string): Promise<ScriptPublication | null> {
+    const row = await this.db.prepare(
+      `SELECT p.id, p.snippet_id, p.file_id, p.path, p.is_enabled, p.visibility, p.allow_versions, p.token_hash, p.expires_at,
+              p.short_slug, p.created_at, p.updated_at, p.last_served_at,
+              s.title AS snippet_title,
+              f.name AS file_name,
+              COALESCE(e.downloads, 0) AS downloads,
+              COALESCE(e.visitors, 0) AS visitors
+         FROM scriptshub_publications p
+         JOIN scriptshub_snippets s ON s.user_id = p.user_id AND s.id = p.snippet_id
+         LEFT JOIN scriptshub_files f ON f.user_id = p.user_id AND f.id = p.file_id
+         LEFT JOIN (
+           SELECT publication_id, COUNT(*) AS downloads, COUNT(DISTINCT visitor_fp) AS visitors
+             FROM scriptshub_events
+            WHERE user_id = ? AND kind = 'download'
+            GROUP BY publication_id
+         ) e ON e.publication_id = p.id
+        WHERE p.user_id = ? AND p.id = ?`,
+    ).bind(this.user, this.user, id).first<Parameters<typeof publicationRow>[0] & {
+      snippet_title: string
+      file_name: string | null
+      downloads: number
+      visitors: number
+    }>()
+    if (!row) return null
+    return {
+      ...publicationRow(row),
+      snippetId: row.snippet_id,
+      snippetTitle: row.snippet_title,
+      fileName: row.file_name ?? '',
+      downloadCount: Number(row.downloads ?? 0),
+      uniqueVisitors: Number(row.visitors ?? 0),
+    }
+  }
+
   /** The light read for one snippet's distributions: no joins and no event aggregates. */
   async publicationsForSnippet(snippetId: string): Promise<ScriptPublicationSummary[]> {
     const { results } = await this.db.prepare(
@@ -184,7 +229,7 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
   }
 
   async createPublication(snippetId: string, input: ScriptPublicationInput): Promise<ScriptPublicationCreated> {
-    const state = await this.snippetState(snippetId)
+    const state = await this.snippets.snippetState(snippetId)
     if (!state) throw ApiError.notFound('Snippet not found')
     if (state.deleted_at !== null) throw ApiError.conflict('Restore the snippet before publishing it')
     const file = await this.db.prepare(
@@ -229,7 +274,7 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
       throw error
     }
     if (!inserted) throw ApiError.badRequest('The file appears to contain credentials. Remove them before publishing')
-    const publication = await this.publicationById(id)
+    const publication = await this.publicationDetailById(id)
     if (!publication) throw ApiError.notFound('Publication not found')
     return { ...publication, ...(token ? { token } : {}) }
   }
@@ -241,7 +286,7 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
     if (!existing) throw ApiError.notFound('Publication not found')
     let safetyColumn: 'content_safe' | 'history_safe' | null = null
     if (patch.allowVersions === true || patch.isEnabled === true) {
-      const state = await this.snippetState(existing.snippet_id)
+      const state = await this.snippets.snippetState(existing.snippet_id)
       const versionsAllowed = patch.allowVersions === true || existing.allow_versions === 1
       safetyColumn = versionsAllowed ? 'history_safe' : 'content_safe'
       if (!state || state[safetyColumn] !== 1) {
@@ -298,12 +343,12 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
       throw error
     }
     if (safetyColumn) {
-      const stillSafe = await this.snippetState(existing.snippet_id)
+      const stillSafe = await this.snippets.snippetState(existing.snippet_id)
       if (!stillSafe || stillSafe[safetyColumn] !== 1) {
         throw ApiError.badRequest('The file appears to contain credentials. Remove them before publishing')
       }
     }
-    const publication = await this.publicationById(id)
+    const publication = await this.publicationDetailById(id)
     if (!publication) throw ApiError.notFound('Publication not found')
     return { ...publication, ...(mintedToken ? { token: mintedToken } : {}) }
   }
@@ -320,7 +365,7 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
       `UPDATE scriptshub_publications SET visibility = 'token', token_hash = ?, updated_at = ?
         WHERE user_id = ? AND id = ?`,
     ).bind(tokenHash, Date.now(), this.user, id).run()
-    const publication = await this.publicationById(id)
+    const publication = await this.publicationDetailById(id)
     if (!publication) throw ApiError.notFound('Publication not found')
     return { publication, token }
   }
@@ -346,7 +391,7 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
   // --------------------------------------------------------------- analytics
 
   async recordCopy(snippetId: string, fileId: string | null, surface: string): Promise<void> {
-    const snippet = await this.snippetState(snippetId)
+    const snippet = await this.snippets.snippetState(snippetId)
     if (!snippet) throw ApiError.notFound('Snippet not found')
     if (snippet.deleted_at !== null) throw ApiError.conflict('Restore the snippet before copying from it')
     if (fileId) {

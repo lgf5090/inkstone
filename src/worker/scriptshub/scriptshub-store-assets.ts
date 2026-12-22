@@ -9,14 +9,25 @@ import { newId } from '../lib/id'
 import { cleanImportFiles, lineChanges, nextImportTitle, previewOf, revisionMatches } from './scriptshub-revision-helpers'
 import { DESCRIPTION_MAX, NOTES_MAX, TITLE_MAX, assertSnapshotFits, cleanFolderName, cleanSourceUrl, cleanTagName, clip } from './scriptshub-store-support'
 import type { ScriptAssetRow } from './scriptshub-store-support'
-import { ScriptsHubStorePublishing } from './scriptshub-store-publishing'
+import type { ScriptsHubFoldersRepository } from './scriptshub-store-folders'
+import type { ScriptsHubSnippetsRepository } from './scriptshub-store-snippets'
 // D1 bounds per-invocation statements; a large import is split into batches of at most this many
 // statements so one oversized batch cannot fail the whole request. With multi-row file and tag
 // inserts one snippet costs a handful of statements rather than one per file.
 const IMPORT_BATCH_STATEMENT_BUDGET = 400
 const NEW_TAG_ROWS_PER_INSERT = 24
 
-export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
+export class ScriptsHubAssetsRepository {
+  constructor(
+    protected readonly db: D1Database,
+    protected readonly userId: string,
+    private readonly folders: ScriptsHubFoldersRepository,
+    private readonly snippets: ScriptsHubSnippetsRepository,
+  ) {}
+
+  get user(): string {
+    return this.userId
+  }
 
   // ----------------------------------------------------------------- assets
 
@@ -80,10 +91,10 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
   ): Promise<ScriptImportResult> {
     const result: ScriptImportResult = { created: 0, overwritten: 0, skipped: 0, renamed: 0, tags: 0 }
     if (entries.length > MAX_IMPORT_ENTRIES) throw ApiError.badRequest(`An import may hold at most ${MAX_IMPORT_ENTRIES} snippets`)
-    if (folderId) await this.assertFolder(folderId)
-    const existingTags = await this.listTags()
+    if (folderId) await this.folders.assertFolder(folderId)
+    const existingTags = await this.folders.listTags()
     const knownTags = new Map(existingTags.filter((tag) => !tag.parentId).map((tag) => [tag.name.toLowerCase(), tag]))
-    const existingFolders = entries.some((entry) => entry.folder) ? await this.listFolders() : []
+    const existingFolders = entries.some((entry) => entry.folder) ? await this.folders.listFolders() : []
     const foldersByParentAndName = new Map<string, ScriptFolder>()
     const childCounts = new Map<string, number>()
     const folderKey = (parentId: string | null, name: string) => `${parentId ?? ''}\0${name.toLowerCase()}`
@@ -394,8 +405,8 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
       }
     }
     for (const id of overwriteIds) {
-      await this.pruneRevisions(id)
-      if (safetyBySnippet.get(id)?.history_safe !== 1) await this.refreshHistorySafety(id)
+      await this.snippets.pruneRevisions(id)
+      if (safetyBySnippet.get(id)?.history_safe !== 1) await this.snippets.refreshHistorySafety(id)
     }
     return result
   }
@@ -425,7 +436,7 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
           WHERE st.user_id = ? AND s.deleted_at IS NULL ORDER BY t.name COLLATE NOCASE`,
       ).bind(this.user).all<{ snippet_id: string; name: string }>(),
     ])
-    const folders = await this.listFolders()
+    const folders = await this.folders.listFolders()
     const foldersById = new Map(folders.map((folder) => [folder.id, folder]))
     const folderPaths = new Map<string, string>()
     const folderPath = (id: string): string => {

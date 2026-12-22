@@ -4,8 +4,11 @@ import { ApiError } from '../lib/errors'
 import { newId, isValidId } from '../lib/id'
 import { cleanColor, cleanFolderName, cleanTagName, clip, folderRow, tagRow } from './scriptshub-store-support'
 import type { TagRow } from './scriptshub-store-support'
-import { ScriptsHubStoreBase } from './scriptshub-store-base'
-export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
+export class ScriptsHubFoldersRepository {
+  constructor(
+    protected readonly db: D1Database,
+    protected readonly userId: string,
+  ) {}
 
   get user(): string {
     return this.userId

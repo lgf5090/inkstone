@@ -2,14 +2,23 @@
 import { searchTokens } from './scriptshub-store-support'
 import { defaultFileNames, languageFor } from '@shared/scriptshub/languages'
 import { sensitiveScriptKinds } from '@shared/scriptshub/sensitive'
-import type { ScriptBatchInput, ScriptListQuery, ScriptListResponse, ScriptPublicationSummary, ScriptRevisionSource, ScriptSnippetDetail, ScriptSnippetPatch, ScriptSnippetSaveInput, ScriptSnippetSummary, ScriptTag } from '@shared/scriptshub/types'
+import type { ScriptBatchInput, ScriptListQuery, ScriptListResponse, ScriptPublicationSummary, ScriptRevisionSource, ScriptSnippetDetail, ScriptSnippetInput, ScriptSnippetPatch, ScriptSnippetSaveInput, ScriptSnippetSummary, ScriptTag } from '@shared/scriptshub/types'
 import { ApiError } from '../lib/errors'
 import { newId, isValidId } from '../lib/id'
 import { lineChanges, parseFilesJson, previewOf, revisionMatches, sameIds } from './scriptshub-revision-helpers'
 import { DESCRIPTION_MAX, FILE_CHARS_MAX, FILE_MAX, LIST_LIMIT_MAX, MAX_BATCH, MAX_REVISIONS, NAME_MAX, NOTES_MAX, TOTAL_CHARS_MAX, assertSnapshotFits, cleanSourceUrl, cleanTitle, clip, listPagination, publicationRow, snippetRow, tagRow } from './scriptshub-store-support'
 import type { FileRow, SnippetRow, TagRow } from './scriptshub-store-support'
-import { ScriptsHubStoreFolders } from './scriptshub-store-folders'
-export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
+import type { ScriptsHubFoldersRepository } from './scriptshub-store-folders'
+export class ScriptsHubSnippetsRepository {
+  constructor(
+    protected readonly db: D1Database,
+    protected readonly userId: string,
+    private readonly folders: ScriptsHubFoldersRepository,
+  ) {}
+
+  get user(): string {
+    return this.userId
+  }
 
   // --------------------------------------------------------------- snippets
 
@@ -19,7 +28,7 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
     const where = ['s.user_id = ?', query.quick === 'trash' ? 's.deleted_at IS NOT NULL' : 's.deleted_at IS NULL']
     const binds: Array<string | number> = [this.user]
     if (query.folderId) {
-      const descendants = await this.folderDescendants(query.folderId)
+      const descendants = await this.folders.folderDescendants(query.folderId)
       if (!descendants.length) return { items: [], total: 0, limit, offset }
       where.push('s.folder_id IN (SELECT value FROM json_each(?))')
       binds.push(JSON.stringify(descendants))
@@ -150,7 +159,7 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
   async createSnippet(input: ScriptSnippetInput): Promise<ScriptSnippetDetail> {
     const title = cleanTitle(input.title)
     const language = input.language ?? 'shell'
-    if (input.folderId) await this.assertFolder(input.folderId)
+    if (input.folderId) await this.folders.assertFolder(input.folderId)
     const tagIds = await this.validTagIds(input.tags ?? [])
     const now = Date.now()
     const id = newId()
@@ -195,7 +204,7 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
     const sets: string[] = []
     const binds: Array<string | number | null> = []
     if (patch.folderId !== undefined) {
-      if (patch.folderId) await this.assertFolder(patch.folderId)
+      if (patch.folderId) await this.folders.assertFolder(patch.folderId)
       sets.push('folder_id = ?')
       binds.push(patch.folderId)
     }
@@ -270,7 +279,7 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
         throw ApiError.conflict('This snippet changed in another session. Reload it before saving')
       }
     }
-    if (input.folderId) await this.assertFolder(input.folderId)
+    if (input.folderId) await this.folders.assertFolder(input.folderId)
     const title = cleanTitle(input.title)
     if (!Array.isArray(input.files) || input.files.length === 0) throw ApiError.badRequest('A snippet needs at least one file')
     if (input.files.length > FILE_MAX) throw ApiError.badRequest(`A snippet may hold at most ${FILE_MAX} files`)
@@ -552,7 +561,7 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
         ).bind(Date.now(), this.user, foundIdsJson),
       ])
     } else if (input.action === 'move') {
-      if (input.folderId) await this.assertFolder(input.folderId)
+      if (input.folderId) await this.folders.assertFolder(input.folderId)
       await this.db.prepare(
         `UPDATE scriptshub_snippets SET folder_id = ?, updated_at = ?, row_version = row_version + 1
           WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`,
