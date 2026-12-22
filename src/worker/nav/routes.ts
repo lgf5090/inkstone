@@ -162,6 +162,13 @@ navDataRoutes.get('/duplicates', async (c) => {
   return c.json({ groups: await navDuplicateGroups(store(c), await unlocked(c)) }, 200, { 'Cache-Control': 'no-store' })
 })
 
+navDataRoutes.get('/links/duplicate', async (c) => {
+  const nav = store(c)
+  const url = normalizeLinkUrl(c.req.query('url') ?? '')
+  if (!url) throw ApiError.badRequest('Unsupported url')
+  return c.json({ link: await nav.findDuplicateLink(url, await hiddenFor(c, nav)) }, 200, { 'Cache-Control': 'no-store' })
+})
+
 navDataRoutes.get('/trash', async (c) => {
   const nav = store(c)
   const hidden = await hiddenFor(c, nav)

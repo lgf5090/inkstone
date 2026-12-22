@@ -36,6 +36,10 @@ export interface NavLinkResponse {
   link: NavLink
 }
 
+export interface NavLinkDuplicateResponse {
+  link: { id: string; title: string; url: string } | null
+}
+
 export interface NavIconsResponse {
   icon: { id: string; url: string; width: number | null; height: number | null }
 }

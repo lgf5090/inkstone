@@ -2553,6 +2553,21 @@ describe('navigation pagination and server search', () => {
     expect(result.groups[0]?.links.map((link) => link.title)).toEqual(['First', 'Second'])
   })
 
+  it('checks duplicate URLs on the server across the whole library and hides locked matches', async () => {
+    const open = await createCategory(USER_A, 'Open')
+    const locked = await createCategory(USER_A, 'Locked', { passwordMode: 'custom', password: '12345678' })
+    const headers = await seedUnlock(USER_A, locked.id, '12345678')
+    const visible = await createLink(USER_A, open.id, 'Visible', { url: 'https://example.com/path?utm_source=a' })
+    const secret = await createLink(USER_A, locked.id, 'Secret', { url: 'https://private.example.com/page' }, headers)
+
+    const found = await json<{ link: { id: string } | null }>(await call('GET', '/api/nav/links/duplicate?url=http%3A%2F%2Fexample.com%2Fpath'))
+    expect(found.link?.id).toBe(visible.id)
+    const hidden = await json<{ link: { id: string } | null }>(await call('GET', '/api/nav/links/duplicate?url=https%3A%2F%2Fprivate.example.com%2Fpage'))
+    expect(hidden.link).toBeNull()
+    const unlocked = await json<{ link: { id: string } | null }>(await call('GET', '/api/nav/links/duplicate?url=https%3A%2F%2Fprivate.example.com%2Fpage', { headers }))
+    expect(unlocked.link?.id).toBe(secret.id)
+  })
+
   it('ranks exact and prefix title matches ahead of description matches', async () => {
     const category = await createCategory(USER_A, 'Relevance')
     await createLink(USER_A, category.id, 'Alpha target', { description: 'target' })
