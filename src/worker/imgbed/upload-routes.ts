@@ -124,6 +124,7 @@ imgbedUploadRoutes.post('/profiles/:profile/upload', async (c) => {
   if (!isImgbedClientProfile(profile)) return c.json({ error: { code: 'UNKNOWN_PROFILE', message: 'Unknown client profile' } }, 404)
   try {
     const actor = await requireUploadActor(c)
+    await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
     const form = await readUploadForm(c.req.raw)
     const files = profileFiles(form, profile)
     if (!files.length) throw ApiError.badRequest('No file was uploaded')
@@ -131,7 +132,6 @@ imgbedUploadRoutes.post('/profiles/:profile/upload', async (c) => {
     const query = { ...await queryForActor(c, actor, queryFrom(c.req.url)), returnFormat: 'full' }
     const results: UploadResult[] = []
     for (const file of files) {
-      await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
       const reservation = actor.guestClaim ? await reserveGuestClaimQuota(c.env.DB, actor.guestClaim, file.size, file.name) : null
       try {
         results.push(await uploadSingle(c.env, c.env.DB, actor, c.req.raw, profileUploadForm(file), query, { skipUploadGuard: true }))
@@ -284,7 +284,7 @@ imgbedUploadRoutes.get('/uploads/:id', async (c) => {
 imgbedUploadRoutes.put('/uploads/:id/parts/:index', async (c) => {
   try {
     const actor = await requireUploadActor(c)
-    await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
+    await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest', { rateLimit: false })
     const row = await session(c, c.req.param('id'))
     if (row.actor_key !== actor?.actorKey) throw ApiError.forbidden('This upload belongs to another actor')
     if (row.status !== 'uploading') throw ApiError.conflict('Upload session is not accepting parts')
