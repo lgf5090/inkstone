@@ -320,7 +320,8 @@ subscriptionRoutes.get('/search', async (c) => {
   const { store, context } = await contextOf(c)
   const query = (c.req.query('q') ?? '').slice(0, SUBSCRIPTION_SEARCH_MAX)
   const limit = Number(c.req.query('limit') ?? SUBSCRIPTION_SEARCH_LIMIT)
-  const items = searchSubscriptions(await store.list(context), query, Number.isFinite(limit) ? limit : SUBSCRIPTION_SEARCH_LIMIT)
+  const capped = Number.isFinite(limit) ? limit : SUBSCRIPTION_SEARCH_LIMIT
+  const items = searchSubscriptions(await store.searchRows(context, query, capped), query, capped)
   return c.json({ items })
 })
 

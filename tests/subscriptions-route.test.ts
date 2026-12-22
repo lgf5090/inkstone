@@ -1115,6 +1115,24 @@ describe('the global search over subscriptions', () => {
     }
   })
 
+  it('treats LIKE wildcards literally and folds non-ASCII case', async () => {
+    await create({ name: '100% Plan' })
+    await create({ name: '1000 Plan' })
+    await create({ name: 'a_b' })
+    await create({ name: 'axb' })
+    await create({ name: 'C:\\temp' })
+    await create({ name: 'C: temp' })
+    await create({ name: 'Café Ünïque' })
+    const found = async (q: string) => {
+      const answer = await json<any>(await send('GET', `/search?q=${encodeURIComponent(q)}`))
+      return answer.items.map((item: any) => item.name)
+    }
+    expect(await found('100%')).toEqual(['100% Plan'])
+    expect(await found('a_b')).toEqual(['a_b'])
+    expect(await found('\\temp')).toEqual(['C:\\temp'])
+    expect(await found('üNÏQUE')).toEqual(['Café Ünïque'])
+  })
+
   it('answers nothing for an empty query, because the reader has not asked yet', async () => {
     await create()
     const answer = await json<any>(await send('GET', '/search?q='))

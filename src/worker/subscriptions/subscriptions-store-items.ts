@@ -2,6 +2,7 @@
 import type { SubscriptionDetail, SubscriptionExpiry, SubscriptionExpiryPage, SubscriptionItem, SubscriptionInput, ReminderRule } from '@shared/subscriptions/model'
 import { BULK_LIMIT, defaultPresetRules, normalizeRule, roundMoney, RULES_LIMIT, type BulkAction, type CurrencyCode } from '@shared/subscriptions/model'
 import { spendingByYear, type SpendingInput } from '@shared/subscriptions/currency'
+import { normalizeSearchText, SUBSCRIPTION_SEARCH_LIMIT, SUBSCRIPTION_SEARCH_MAX } from '@shared/subscriptions/search'
 import { getNextFireTime, soonestFire } from '@shared/subscriptions/reminder-engine'
 import { calendarDayBounds } from '@shared/calendar/day-bounds'
 import { newId } from '../lib/id'
@@ -39,29 +40,61 @@ export abstract class SubscriptionsStoreItems extends SubscriptionsStoreBase {
         .bind(this.userId).all<RuleRow>(),
     ])
 
+    return this.hydrateItems(items.results, payments.results, rules.results, context, now)
+  }
+
+  async searchRows(context: StoreContext, query: string, limit: number): Promise<SubscriptionItem[]> {
+    const wanted = normalizeSearchText(query.slice(0, SUBSCRIPTION_SEARCH_MAX))
+    if (!wanted) return []
+    const capped = Math.min(Math.max(1, Math.trunc(Number.isFinite(limit) ? limit : SUBSCRIPTION_SEARCH_LIMIT)), 20)
+    if (/[\u00c0-\u024f\u0370-\u03ff\u0400-\u04ff]/.test(wanted)) return this.list(context)
+    const now = context.now ?? Date.now()
+    const pattern = `%${wanted.replace(/[\\%_]/g, '\\$&')}%`
+    const { results } = await this.db.prepare(
+      `SELECT ${ITEM_COLUMNS} FROM sub_item
+        WHERE user_id = ?1 AND deleted_at IS NULL
+          AND (name LIKE ?2 ESCAPE '\\' OR custom_type LIKE ?2 ESCAPE '\\'
+            OR category LIKE ?2 ESCAPE '\\' OR notes LIKE ?2 ESCAPE '\\')
+        ORDER BY expiry_date, id LIMIT ?3`,
+    ).bind(this.userId, pattern, capped * 2).all<ItemRow>()
+    if (!results.length) return []
+    const ids = results.map((row) => row.id)
+    const placeholders = ids.map((_, index) => `?${index + 2}`).join(', ')
+    const [payments, rules] = await Promise.all([
+      this.db.prepare(
+        `SELECT subscription_id, currency, COUNT(*) AS count, SUM(amount) AS total
+           FROM sub_payment WHERE user_id = ?1 AND subscription_id IN (${placeholders}) GROUP BY subscription_id, currency`,
+      ).bind(this.userId, ...ids).all<{ subscription_id: string; currency: string; count: number; total: number | null }>(),
+      this.db.prepare(
+        `SELECT ${RULE_COLUMNS} FROM sub_reminder_rule WHERE user_id = ?1 AND subscription_id IN (${placeholders})`,
+      ).bind(this.userId, ...ids).all<RuleRow>(),
+    ])
+    return this.hydrateItems(results, payments.results, rules.results, context, now)
+  }
+
+  private hydrateItems(
+    items: readonly ItemRow[],
+    payments: ReadonlyArray<{ subscription_id: string; currency: string; count: number; total: number | null }>,
+    rules: readonly RuleRow[],
+    context: StoreContext,
+    now: number,
+  ): SubscriptionItem[] {
     // Per currency, never across them: a dollar receipt on a yuan plan is a second figure the reader has
     // to see, not an amount that belongs in the yuan total.
     const paid = new Map<string, PaidTotals>()
-    for (const row of payments.results) {
+    for (const row of payments) {
       const entry = paid.get(row.subscription_id) ?? { count: 0, byCurrency: [] }
       entry.count += row.count
       entry.byCurrency.push({ currency: row.currency as CurrencyCode, amount: roundMoney(row.total ?? 0) })
       paid.set(row.subscription_id, entry)
     }
     const bySubscription = new Map<string, ReminderRule[]>()
-    for (const row of rules.results) {
+    for (const row of rules) {
       const list = bySubscription.get(row.subscription_id) ?? []
       list.push(toRule(row))
       bySubscription.set(row.subscription_id, list)
     }
-
-    return items.results.map((row) => this.toItem(
-      row,
-      context,
-      now,
-      paid.get(row.id),
-      bySubscription.get(row.id) ?? [],
-    ))
+    return items.map((row) => this.toItem(row, context, now, paid.get(row.id), bySubscription.get(row.id) ?? []))
   }
 
   async listExpiring(
