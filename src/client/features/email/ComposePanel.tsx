@@ -146,13 +146,14 @@ export function ComposePanel({
     toast,
   })
 
-  const { send, schedule, forgetPendingSend } = useEmailComposeSend({
+  const { send, schedule, forgetPendingSend, pendingNotice } = useEmailComposeSend({
     account,
     fields,
     attachments,
     draftReady,
     sending,
     scheduling,
+    pendingKey: composeKey,
     setSending,
     setScheduling,
     setUndoSeconds,
@@ -577,6 +578,37 @@ export function ComposePanel({
         {error && (
           <div role="alert" className="rounded-[var(--r-sm)] border border-[var(--danger)] bg-[var(--danger-soft)] px-3 py-2 text-[length:var(--text-12)] text-[var(--danger)]">
             {error}
+          </div>
+        )}
+        {pendingNotice && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-sm)] border border-[var(--warning)] bg-[var(--warning-soft)] px-3 py-2 text-[length:var(--text-12)] text-[var(--warning)]"
+          >
+            <span className="min-w-0 flex-1">
+              {pendingNotice.message}
+              <span className="ml-1 opacity-80">
+                {t('email.compose.pending_status', { status: pendingNotice.statusLabel })}
+              </span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1">
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={pendingNotice.busy}
+                onClick={pendingNotice.retryCancel}
+              >
+                {t('email.compose.retry_cancel')}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={pendingNotice.busy}
+                onClick={pendingNotice.checkStatus}
+              >
+                {t('email.compose.view_status')}
+              </Button>
+            </span>
           </div>
         )}
       </fieldset>

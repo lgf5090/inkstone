@@ -1,4 +1,10 @@
-import type { EmailScheduledSend, EmailSendInput, EmailSendResult } from '@shared/email/model'
+import type {
+  EmailScheduledSend,
+  EmailScheduledSendState,
+  EmailScheduledSendStateResult,
+  EmailSendInput,
+  EmailSendResult,
+} from '@shared/email/model'
 import {
   EMAIL_SCHEDULE_LEASE_MS,
   EMAIL_SCHEDULE_MAX_ATTEMPTS,
@@ -169,12 +175,54 @@ export async function scheduleDraftSend(
   return toEmailScheduledSend(created)
 }
 
-export async function cancelScheduledSend(
+export function scheduledSendState(row: EmailScheduledSendRow): EmailScheduledSendState {
+  if (row.status === 'queued' || row.status === 'running') return 'sending'
+  if (row.status === 'cancelled') return 'cancelled'
+  if (row.status === 'sent') return 'sent'
+  if (row.status === 'failed') return row.last_error === 'delivery_unconfirmed' ? 'unknown' : 'failed'
+  return 'unknown'
+}
+
+function scheduledStateResult(row: EmailScheduledSendRow, changed?: boolean): EmailScheduledSendStateResult {
+  return {
+    jobId: row.id,
+    status: scheduledSendState(row),
+    attempts: row.attempts,
+    lastError: row.last_error,
+    ...(changed === undefined ? {} : { changed }),
+  }
+}
+
+async function findScheduledSend(
+  db: D1Database,
+  userId: string,
+  jobId: string,
+  accountId?: string,
+): Promise<EmailScheduledSendRow | null> {
+  if (accountId) {
+    return db.prepare(
+      `SELECT * FROM email_scheduled_sends WHERE user_id = ?1 AND id = ?2 AND account_id = ?3`,
+    ).bind(userId, jobId, accountId).first<EmailScheduledSendRow>()
+  }
+  return getScheduledSend(db, userId, jobId)
+}
+
+export async function getScheduledSendState(
   env: Env,
   userId: string,
   jobId: string,
   accountId?: string,
-): Promise<boolean> {
+): Promise<EmailScheduledSendStateResult | null> {
+  const row = await findScheduledSend(env.DB, userId, jobId, accountId)
+  return row ? scheduledStateResult(row) : null
+}
+
+export async function cancelScheduledSendState(
+  env: Env,
+  userId: string,
+  jobId: string,
+  accountId?: string,
+): Promise<EmailScheduledSendStateResult | null> {
   const now = Date.now()
   const result = accountId
     ? await env.DB.prepare(
@@ -185,7 +233,19 @@ export async function cancelScheduledSend(
       `UPDATE email_scheduled_sends SET status = 'cancelled', claimed_at = NULL, updated_at = ?1
         WHERE user_id = ?2 AND id = ?3 AND status = 'queued'`,
     ).bind(now, userId, jobId).run()
-  return Boolean(result.meta.changes)
+  const row = await findScheduledSend(env.DB, userId, jobId, accountId)
+  if (!row) return null
+  return scheduledStateResult(row, Boolean(result.meta.changes))
+}
+
+export async function cancelScheduledSend(
+  env: Env,
+  userId: string,
+  jobId: string,
+  accountId?: string,
+): Promise<boolean> {
+  const result = await cancelScheduledSendState(env, userId, jobId, accountId)
+  return Boolean(result?.changed && result.status === 'cancelled')
 }
 
 export async function rescheduleScheduledSend(

@@ -51,12 +51,18 @@ loadScheduledSends: async (accountId, options) => {
 
   cancelScheduledSend: async (accountId, jobId) => {
     try {
-      await api.email.cancelScheduledSend(accountId, jobId)
+      const result = await api.email.cancelScheduledSend(accountId, jobId)
       const cursor = get().scheduledHistoryRequestCursor
       await Promise.all([
         get().loadScheduledSends(accountId, { silent: true }),
         get().loadScheduledSends(accountId, { silent: true, history: true, ...(cursor ? { cursor } : {}), append: false }),
       ])
+      if (result.status !== 'cancelled') {
+        set({
+          scheduledActiveError: result.lastError ?? result.status,
+        })
+        return false
+      }
       return true
     } catch (reason) {
       set({ scheduledActiveError: emailErrorText(reason) })

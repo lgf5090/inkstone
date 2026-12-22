@@ -235,7 +235,13 @@ beforeEach(() => {
     updatedAt: new Date().toISOString(),
   }
   vi.spyOn(api.email, 'scheduleDraftSend').mockResolvedValue(scheduledJob)
-  vi.spyOn(api.email, 'cancelScheduledSend').mockResolvedValue(undefined)
+  vi.spyOn(api.email, 'cancelScheduledSend').mockResolvedValue({
+    jobId: 'job-1',
+    status: 'cancelled',
+    attempts: 0,
+    lastError: null,
+    changed: true,
+  })
 })
 
 afterEach(() => {
@@ -1020,6 +1026,7 @@ describe('the mailbox scheduled send manager', () => {
     }))
     const cancel = vi.spyOn(api.email, 'cancelScheduledSend').mockImplementation(async () => {
       active.status = 'cancelled'
+      return { jobId: active.id, status: 'cancelled', attempts: 0, lastError: null, changed: true }
     })
     const reschedule = vi.spyOn(api.email, 'rescheduleScheduledSend').mockResolvedValue(active)
     const view = renderElement(createElement(MailboxPage, {

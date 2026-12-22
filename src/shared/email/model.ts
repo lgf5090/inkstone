@@ -507,6 +507,16 @@ export interface EmailScheduledSendInput {
   operationId?: string
 }
 
+export type EmailScheduledSendState = 'cancelled' | 'sending' | 'sent' | 'failed' | 'unknown'
+
+export interface EmailScheduledSendStateResult {
+  jobId: string
+  status: EmailScheduledSendState
+  attempts: number
+  lastError: string | null
+  changed?: boolean
+}
+
 export interface EmailConfig {
   domains: string[]
   addresses: string[]

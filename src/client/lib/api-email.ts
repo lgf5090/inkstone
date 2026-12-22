@@ -5,7 +5,7 @@ import { getLocale, t } from './i18n'
 import { CLIENT_HEADER } from '@shared/constants'
 import type { EmailContact, EmailContactInput, EmailContactPatch, EmailGroup, EmailGroupInput, EmailGroupPatch, EmailGroupWithMembers } from '@shared/email/contacts'
 import type { EmailDeploymentPatch, EmailDeploymentSettings } from '@shared/email/deployment'
-import type { EmailAccount, EmailBatchInput, EmailBatchResult, EmailConfig, EmailDraftInput, EmailFolder, EmailListResponse, EmailMailboxStats, EmailMatchInput, EmailMatchResult, EmailMessage, EmailMessageTagInput, EmailScheduledSend, EmailScheduledSendInput, EmailSendInput, EmailSendResult, EmailSnoozeResult, EmailTag, EmailTagInput, EmailTagPatch } from '@shared/email/model'
+import type { EmailAccount, EmailBatchInput, EmailBatchResult, EmailConfig, EmailDraftInput, EmailFolder, EmailListResponse, EmailMailboxStats, EmailMatchInput, EmailMatchResult, EmailMessage, EmailMessageTagInput, EmailScheduledSend, EmailScheduledSendInput, EmailScheduledSendStateResult, EmailSendInput, EmailSendResult, EmailSnoozeResult, EmailTag, EmailTagInput, EmailTagPatch } from '@shared/email/model'
 import type { EmailBlockSenderResult, EmailBlockedSender, EmailFilter, EmailFilterInput, EmailFilterPatch } from '@shared/email/rules'
 import type { EmailSavedSearch, EmailSavedSearchInput, EmailSavedSearchPatch } from '@shared/email/searches'
 import type { EmailTemplate, EmailTemplateInput, EmailTemplatePatch } from '@shared/email/templates'
@@ -164,7 +164,9 @@ export const emailApi = {
     scheduleDraftSend: (id: string, draftId: string, body: EmailScheduledSendInput) =>
       request<EmailScheduledSend>(`/api/email/accounts/${id}/drafts/${draftId}/schedule`, { method: 'POST', body }),
     cancelScheduledSend: (id: string, jobId: string) =>
-      request<void>(`/api/email/accounts/${id}/scheduled/${jobId}`, { method: 'DELETE' }),
+      request<EmailScheduledSendStateResult>(`/api/email/accounts/${id}/scheduled/${encodeURIComponent(jobId)}`, { method: 'DELETE' }),
+    getScheduledSendState: (id: string, jobId: string) =>
+      request<EmailScheduledSendStateResult>(`/api/email/accounts/${id}/scheduled/${encodeURIComponent(jobId)}`),
     listScheduledSends: (id: string, params: { status?: 'active' | 'history', cursor?: string, limit?: number } = {}) =>
       request<EmailScheduledSendPage>(`/api/email/accounts/${id}/scheduled${toQuery(params)}`),
     rescheduleScheduledSend: (id: string, jobId: string, sendAt: string | number) =>
