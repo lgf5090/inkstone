@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent, type WheelEvent as ReactWheelEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, Copy, Download, FileText, Folder, Maximize2, Pause, Play, QrCode, RotateCw, Search, Share2, ZoomIn, ZoomOut } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { Button, IconButton } from '../../../components/primitives'
@@ -7,7 +7,8 @@ import { Empty, LoadingBlock } from '../../../components/feedback'
 import { Modal } from '../../../components/overlay'
 import { copyText } from '../../../lib/clipboard'
 import { t } from '../../../lib/i18n'
-import { usePathname } from '../../../lib/app-history'
+import { navigateToPath, usePathname } from '../../../lib/app-history'
+import { formatBytes } from '@shared/byte-format'
 import { SharedAlbumPage, SharedFilePage } from './SharedApp'
 import { GuestUploadPage } from './GuestUploadPage'
 import { TagCapsule } from '../library/tag-capsule'
@@ -23,6 +24,7 @@ interface PublicFile {
 interface PublicList {
   files: PublicFile[]
   directories: string[]
+  tags?: { tag: string; count: number }[]
   totalCount: number
   allowedDirs: string[]
   tagColors?: Record<string, ImgbedTagColor>
@@ -38,7 +40,9 @@ function filePath(id: string): string {
 }
 
 function formatSize(value?: string): string {
-  return value ? `${value} MB` : ''
+  if (!value) return ''
+  const megabytes = Number(value)
+  return Number.isFinite(megabytes) ? formatBytes(megabytes * 1024 * 1024) : `${value} MB`
 }
 
 export function ImagePreview({ url, alt, onPrev, onNext }: { url: string; alt: string; onPrev: () => void; onNext: () => void }): ReactElement {
@@ -49,8 +53,19 @@ export function ImagePreview({ url, alt, onPrev, onNext }: { url: string; alt: s
   const touch = useRef<{ x: number; y: number } | null>(null)
   const pinch = useRef<{ distance: number; zoom: number; panX: number; panY: number; midX: number; midY: number } | null>(null)
   const pinched = useRef(false)
+  const stageRef = useRef<HTMLDivElement>(null)
   const clamp = (value: number): number => Math.min(5, Math.max(0.5, value))
   const reset = (): void => { setZoom(1); setRotation(0); setPan({ x: 0, y: 0 }) }
+  useEffect(() => {
+    const node = stageRef.current
+    if (!node) return
+    const onWheel = (event: WheelEvent): void => {
+      event.preventDefault()
+      setZoom((current) => Math.min(5, Math.max(0.5, current * (event.deltaY < 0 ? 1.15 : 0.87))))
+    }
+    node.addEventListener('wheel', onWheel, { passive: false })
+    return () => node.removeEventListener('wheel', onWheel)
+  }, [])
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'ArrowLeft') onPrev()
@@ -70,10 +85,6 @@ export function ImagePreview({ url, alt, onPrev, onNext }: { url: string; alt: s
     setPan({ x: state.panX + event.clientX - state.startX, y: state.panY + event.clientY - state.startY })
   }
   const endDrag = (): void => { drag.current = null }
-  const onWheel = (event: ReactWheelEvent<HTMLDivElement>): void => {
-    event.preventDefault()
-    setZoom((current) => clamp(current * (event.deltaY < 0 ? 1.15 : 0.87)))
-  }
   const onTouchStart = (event: ReactTouchEvent<HTMLDivElement>): void => {
     const first = event.touches[0]
     const second = event.touches[1]
@@ -131,11 +142,11 @@ export function ImagePreview({ url, alt, onPrev, onNext }: { url: string; alt: s
     <div className="flex flex-col gap-2">
       <div
         className="flex max-h-[64vh] min-h-[240px] cursor-grab touch-pan-y items-center justify-center overflow-hidden overscroll-contain rounded-[var(--r-md)] bg-[var(--bg-inset)] active:cursor-grabbing"
+        ref={stageRef}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
-        onWheel={onWheel}
         onDoubleClick={reset}
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
@@ -167,6 +178,16 @@ export function ImgbedPublicApp(): ReactElement {
   const pathname = usePathname()
   const fileShare = /^\/imgbed\/share\/([A-Za-z0-9_-]+)\/?$/.exec(pathname)
   const albumShare = /^\/imgbed\/album\/([A-Za-z0-9_-]+)\/?$/.exec(pathname)
+  useEffect(() => {
+    const title = pathname === '/imgbed/guest' || pathname === '/imgbed/guest/'
+      ? t('imgbed.guest.title')
+      : fileShare?.[1]
+        ? t('imgbed.share.title')
+        : albumShare?.[1]
+          ? t('imgbed.album.title')
+          : t('imgbed.public.title')
+    document.title = title
+  }, [pathname, fileShare?.[1], albumShare?.[1]])
   if (pathname === '/imgbed/guest' || pathname === '/imgbed/guest/') return <GuestUploadPage />
   if (fileShare?.[1]) return <SharedFilePage token={fileShare[1]} />
   if (albumShare?.[1]) return <SharedAlbumPage token={albumShare[1]} />
@@ -201,7 +222,9 @@ export function PublicApp(): ReactElement {
       return files[(index + delta + files.length) % files.length] ?? current
     })
   }, [data])
-  const availableTags = useMemo(() => [...new Set(data?.files.flatMap((file) => file.tags ?? []) ?? [])].sort((left, right) => left.localeCompare(right)), [data])
+  const availableTags = useMemo(() => data?.tags?.length
+    ? data.tags.map((entry) => entry.tag)
+    : [...new Set(data?.files.flatMap((file) => file.tags ?? []) ?? [])].sort((left, right) => left.localeCompare(right)), [data])
   useEffect(() => {
     if (!slideshow || !preview) return
     const timer = window.setInterval(() => stepPreview(1), 3000)
@@ -224,8 +247,12 @@ export function PublicApp(): ReactElement {
       if (!response.ok) {
         const known = body?.error === 'Directory not allowed'
           ? t('imgbed.public.directory_denied')
-          : body?.error
-        throw new Error(known ?? t('imgbed.common.error'))
+          : body?.error === 'Public browse is disabled'
+            ? t('imgbed.public.disabled')
+            : body?.error === 'Too many requests'
+              ? t('imgbed.error.rate_limited')
+              : t('imgbed.common.error')
+        throw new Error(known)
       }
       if (sequence !== loadSeq.current) return
       if (reset) {
@@ -266,8 +293,7 @@ export function PublicApp(): ReactElement {
   const up = (): void => {
     const parts = dir.split('/').filter(Boolean)
     parts.pop()
-    window.history.pushState({}, '', `/imgbed/browse/${parts.join('/')}`)
-    window.dispatchEvent(new PopStateEvent('popstate'))
+    navigateToPath(`/imgbed/browse/${parts.join('/')}`)
   }
 
   if (configError) return <div className="flex h-full items-center justify-center p-8"><Empty art="search" title={configError} action={<Button onClick={loadConfig}>{t('imgbed.common.retry')}</Button>} /></div>
@@ -313,7 +339,11 @@ export function PublicApp(): ReactElement {
             {data?.directories.length ? (
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
                 {data.directories.map((directory) => (
-                  <a key={directory} href={`/imgbed/browse/${directory.replace(/\/$/, '')}`} className="flex min-h-[64px] items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3">
+                  <a key={directory} href={`/imgbed/browse/${directory.replace(/\/$/, '')}`} onClick={(event) => {
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+                    event.preventDefault()
+                    navigateToPath(`/imgbed/browse/${directory.replace(/\/$/, '')}`)
+                  }} className="flex min-h-[64px] items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3">
                     <Folder size={18} className="shrink-0 text-[var(--accent)]" />
                     <span className="min-w-0 flex-1 truncate text-[length:var(--text-11-5)] text-[var(--text-secondary)]">{directory.split('/').filter(Boolean).pop()}</span>
                   </a>

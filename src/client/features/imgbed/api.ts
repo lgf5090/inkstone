@@ -196,6 +196,7 @@ interface StoredUploadSession {
   channelName: string
   uploadedParts: number[]
   status: UploadSessionStatus
+  resumeToken?: string
   lastError?: string
 }
 
@@ -236,8 +237,9 @@ export function findImgbedUploadSession(file: File, folder: string, nameType: st
 }
 
 export async function cancelImgbedUpload(uploadId: string): Promise<void> {
+  const resumeToken = readUploadSessions().find((entry) => entry.uploadId === uploadId)?.resumeToken
   try {
-    await imgbedApi(`/api/imgbed/uploads/${encodeURIComponent(uploadId)}`, { method: 'DELETE' })
+    await imgbedApi(`/api/imgbed/uploads/${encodeURIComponent(uploadId)}${imgbedQuery({ resumeToken })}`, { method: 'DELETE' })
     removeUploadSession(uploadId)
   } catch (error) {
     if (error instanceof ApiError && (error.status === 404 || error.status === 410)) removeUploadSession(uploadId)
@@ -270,10 +272,11 @@ async function imgbedChunkedUpload(
   signal?: AbortSignal,
   resumeId?: string,
 ): Promise<{ src: string; url?: string; publicUrl?: string; id?: string }[]> {
-  let init: { mode?: string; uploadId?: string; partSize?: number; totalParts?: number; fileName?: string; size?: number; uploadedParts?: number[]; folder?: string; nameType?: string; channel?: string; channelName?: string }
+  let init: { mode?: string; uploadId?: string; partSize?: number; totalParts?: number; fileName?: string; size?: number; uploadedParts?: number[]; folder?: string; nameType?: string; channel?: string; channelName?: string; resumeToken?: string }
+  const resumedSession = resumeId ? readUploadSessions().find((entry) => entry.uploadId === resumeId) : undefined
   if (resumeId) {
     try {
-      init = await imgbedApi(`/api/imgbed/uploads/${encodeURIComponent(resumeId)}`)
+      init = await imgbedApi(`/api/imgbed/uploads/${encodeURIComponent(resumeId)}${imgbedQuery({ resumeToken: resumedSession?.resumeToken })}`)
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 0
       const expired = status === 404 || status === 410 || (error instanceof ApiError && ['upload_session_expired', 'upload_session_failed'].includes(error.code))
@@ -304,9 +307,11 @@ async function imgbedChunkedUpload(
     return uploadRequest(file, folder, nameType, channel, channelName, onProgress, signal)
   }
   const uploadId = init.uploadId
+  const resumeToken = init.resumeToken ?? resumedSession?.resumeToken
   const stored: StoredUploadSession = {
     uploadId, fileName: file.name, size: file.size, lastModified: file.lastModified,
     folder, nameType, channel, channelName, uploadedParts: [], status: 'uploading',
+    ...(resumeToken ? { resumeToken } : {}),
   }
   saveUploadSession(stored)
   const partSize = init.partSize
@@ -326,7 +331,7 @@ async function imgbedChunkedUpload(
     await new Promise<void>((resolve, reject) => {
       const xhr = new XMLHttpRequest()
       const abort = (): void => xhr.abort()
-      xhr.open('PUT', `/api/imgbed/uploads/${encodeURIComponent(uploadId)}/parts/${index}`)
+      xhr.open('PUT', `/api/imgbed/uploads/${encodeURIComponent(uploadId)}/parts/${index}${imgbedQuery({ resumeToken: stored.resumeToken })}`)
       xhr.setRequestHeader(CLIENT_HEADER, '1')
       xhr.upload.onprogress = (event) => { if (event.lengthComputable) { progress[index] = Math.round((event.loaded / event.total) * 100); update() } }
       xhr.onload = () => {
@@ -361,7 +366,7 @@ async function imgbedChunkedUpload(
     await Promise.all(workers)
     if (failure) throw failure
     completeStarted = true
-    const result = await imgbedApi<{ src: string; url?: string; id?: string; channel?: string; channelName?: string }>(`/api/imgbed/uploads/${encodeURIComponent(uploadId)}/complete`, { method: 'POST', signal })
+    const result = await imgbedApi<{ src: string; url?: string; id?: string; channel?: string; channelName?: string }>(`/api/imgbed/uploads/${encodeURIComponent(uploadId)}/complete${imgbedQuery({ resumeToken: stored.resumeToken })}`, { method: 'POST', signal })
     removeUploadSession(uploadId)
     onProgress(100)
     return [result]

@@ -5,6 +5,7 @@ import { Empty, LoadingBlock } from '../../../components/feedback'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { imgbedApi } from '../api'
+import { imgbedChannelLabel } from '@shared/imgbed/model'
 import type {
   ImgbedAiSettings,
   ImgbedOthersSettings,
@@ -96,7 +97,7 @@ export function PageSettingsForm(): ReactElement {
         </Field>
         <Field label={t('imgbed.settings.default_upload_channel')}>
           <Select value={value.defaultUploadChannel} onChange={(event) => set('defaultUploadChannel', event.target.value as ImgbedPageSettings['defaultUploadChannel'])}>
-            {['telegram', 'cfr2', 's3', 'discord', 'huggingface', 'webdav'].map((type) => <option key={type} value={type}>{type}</option>)}
+            {['telegram', 'cfr2', 's3', 'discord', 'huggingface', 'webdav'].map((type) => <option key={type} value={type}>{imgbedChannelLabel(type)}</option>)}
           </Select>
         </Field>
         <Field label={t('imgbed.settings.default_channel_name')}><Input value={value.defaultChannelName} onChange={(event) => set('defaultChannelName', event.target.value)} /></Field>
@@ -128,7 +129,8 @@ export function UploadSettingsForm(): ReactElement {
     <Panel>
       <div className="grid gap-3 md:grid-cols-2">
         <Field label={t('imgbed.settings.max_file_size')} hint={t('imgbed.settings.max_file_hint')}><Input type="number" value={value.maxFileSizeMB} onChange={(event) => setValue({ ...value, maxFileSizeMB: Number(event.target.value) })} /></Field>
-        <Field label={t('imgbed.settings.chunk_threshold')}><Input type="number" value={value.chunkThresholdMB} onChange={(event) => setValue({ ...value, chunkThresholdMB: Number(event.target.value) })} /></Field>
+        <Field label={t('imgbed.settings.chunk_threshold')}><Input type="number" min={5} max={1024} value={value.chunkThresholdMB} onChange={(event) => setValue({ ...value, chunkThresholdMB: Number(event.target.value) })} /></Field>
+        <Field label={t('imgbed.settings.part_size')} hint={t('imgbed.settings.part_size_hint')}><Input type="number" min={5} max={64} value={value.partSizeMB} onChange={(event) => setValue({ ...value, partSizeMB: Number(event.target.value) })} /></Field>
         <Field label={t('imgbed.settings.allowed_file_types')} hint={t('imgbed.settings.allowed_file_types_hint')} className="md:col-span-2"><Input value={allowedFileTypes} onChange={(event) => setAllowedFileTypes(event.target.value)} placeholder={t('imgbed.settings.allowed_file_types_placeholder')} /></Field>
         <Field label={t('imgbed.settings.strip_metadata')} hint={t('imgbed.settings.strip_metadata_hint')}><Switch checked={value.stripMetadata} onChange={(next) => setValue({ ...value, stripMetadata: next })} label={t('imgbed.settings.enabled')} /></Field>
         <Field label={t('imgbed.settings.watermark')} hint={t('imgbed.settings.watermark_hint')}><Switch checked={value.watermark.enabled} onChange={(next) => setWatermark('enabled', next)} label={t('imgbed.settings.enabled')} /></Field>
@@ -151,7 +153,7 @@ export function UploadSettingsForm(): ReactElement {
         <Field label={t('imgbed.settings.load_balance')} className="md:col-span-2">
           <div className="flex flex-wrap gap-3">
             {(['telegram', 'cfr2', 's3', 'discord', 'huggingface', 'webdav'] as const).map((type) => (
-              <Checkbox key={type} checked={value.loadBalance[type]} onChange={(next) => setValue({ ...value, loadBalance: { ...value.loadBalance, [type]: next } })} label={type} />
+              <Checkbox key={type} checked={value.loadBalance[type]} onChange={(next) => setValue({ ...value, loadBalance: { ...value.loadBalance, [type]: next } })} label={imgbedChannelLabel(type)} />
             ))}
           </div>
         </Field>
@@ -227,8 +229,19 @@ export function SecuritySettingsForm(): ReactElement {
   const { value, setValue, loaded, saving, save, extra, error, retry } = useGroup<ImgbedSecuritySettings>('security')
   const [apiKey, setApiKey] = useState('')
   const [clearKey, setClearKey] = useState(false)
+  const [ipParamsText, setIpParamsText] = useState('')
+  useEffect(() => {
+    if (value) setIpParamsText(value.ipQuery.customApi.params.map((param) => `${param.key}=${param.value}`).join('\n'))
+  }, [loaded])
   if (!loaded || !value) return <GroupLoad error={error} retry={retry} />
   const hasKey = Boolean(extra.hasModerateKey)
+  const parseIpParams = (text: string): { key: string; value: string }[] => text.split('\n').map((line) => {
+    const separator = line.indexOf('=')
+    if (separator <= 0) return null
+    const key = line.slice(0, separator).trim()
+    const paramValue = line.slice(separator + 1).trim()
+    return key ? { key, value: paramValue } : null
+  }).filter((param): param is { key: string; value: string } => param !== null)
   return (
     <Panel>
       <div className="grid gap-3 md:grid-cols-2">
@@ -244,6 +257,11 @@ export function SecuritySettingsForm(): ReactElement {
         <Field label={t('imgbed.settings.ip_query')}><Switch checked={value.ipQuery.enabled} onChange={(next) => setValue({ ...value, ipQuery: { ...value.ipQuery, enabled: next } })} label={t('imgbed.settings.enabled')} /></Field>
         <Field label={t('imgbed.settings.ip_query_url')}><Input value={value.ipQuery.customApi.url} onChange={(event) => setValue({ ...value, ipQuery: { ...value.ipQuery, customApi: { ...value.ipQuery.customApi, url: event.target.value } } })} placeholder="https://ip.example.com/?ip={ip}" /></Field>
         <Field label={t('imgbed.settings.ip_query_fields')}><Input value={value.ipQuery.customApi.responseFields.join(', ')} onChange={(event) => setValue({ ...value, ipQuery: { ...value.ipQuery, customApi: { ...value.ipQuery.customApi, responseFields: event.target.value.split(',').map((item) => item.trim()).filter(Boolean) } } })} placeholder={t('imgbed.settings.fields_placeholder')} /></Field>
+        <Field label={t('imgbed.settings.ip_query_params')} hint={t('imgbed.settings.ip_query_params_hint')} className="md:col-span-2"><Textarea rows={2} value={ipParamsText} onChange={(event) => {
+          const text = event.target.value
+          setIpParamsText(text)
+          setValue({ ...value, ipQuery: { ...value.ipQuery, customApi: { ...value.ipQuery.customApi, params: parseIpParams(text) } } })
+        }} placeholder={t('imgbed.settings.ip_params_placeholder')} /></Field>
       </div>
       <div className="mt-3"><SaveRow saving={saving} save={() => save({ ...value, moderate: { ...value.moderate, moderateContentApiKey: apiKey, ...(clearKey ? { clearApiKey: true } : {}) } }).then(() => { setApiKey(''); setClearKey(false) })} /></div>
     </Panel>
@@ -273,6 +291,10 @@ export function AiSettingsForm(): ReactElement {
         <Field label={t('imgbed.settings.ai_max_tags')}><Input type="number" value={value.maxTags} onChange={(event) => setValue({ ...value, maxTags: Number(event.target.value) })} /></Field>
         <Field label={t('imgbed.settings.ai_prompt')} className="md:col-span-2"><Textarea value={value.prompt} onChange={(event) => setValue({ ...value, prompt: event.target.value })} rows={5} /></Field>
         <Field label={t('imgbed.settings.preferred_tags')} className="md:col-span-2"><Input value={preferred} onChange={(event) => setPreferred(event.target.value)} placeholder={t('imgbed.settings.tags_placeholder')} /></Field>
+        <Field label={t('imgbed.settings.ai_request_deadline')}><Input type="number" min={5000} max={25000} step={1000} value={value.execution.requestDeadlineMs} onChange={(event) => setValue({ ...value, execution: { ...value.execution, requestDeadlineMs: Number(event.target.value) } })} /></Field>
+        <Field label={t('imgbed.settings.ai_provider_timeout')}><Input type="number" min={1000} max={20000} step={500} value={value.execution.providerTimeoutMs} onChange={(event) => setValue({ ...value, execution: { ...value.execution, providerTimeoutMs: Number(event.target.value) } })} /></Field>
+        <Field label={t('imgbed.settings.ai_max_batch')}><Input type="number" min={1} max={3} value={value.execution.maxBatchSize} onChange={(event) => setValue({ ...value, execution: { ...value.execution, maxBatchSize: Number(event.target.value) } })} /></Field>
+        <Field label={t('imgbed.settings.ai_concurrency')}><Input type="number" min={1} max={2} value={value.execution.concurrency} onChange={(event) => setValue({ ...value, execution: { ...value.execution, concurrency: Number(event.target.value) } })} /></Field>
       </div>
       <div className="mt-3"><SaveRow saving={saving} save={() => save({ ...value, preferredTags: preferred.split(',').map((item) => item.trim()).filter(Boolean) })} /></div>
     </Panel>

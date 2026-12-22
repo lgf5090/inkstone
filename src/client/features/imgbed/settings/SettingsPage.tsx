@@ -509,8 +509,8 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
     } catch (reason) { setError(reason instanceof Error ? reason.message : t('imgbed.common.error')) }
   }
   return (
-    <Modal open onClose={onClose} title={channel.id ? t('imgbed.settings.edit_channel') : t('imgbed.settings.add_channel')} width={560} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>{t('imgbed.common.cancel')}</Button><Button onClick={() => void save()}>{t('imgbed.library.save')}</Button></div>}>
-      <div className="flex flex-col gap-2">
+    <Modal open onClose={onClose} title={channel.id ? t('imgbed.settings.edit_channel') : t('imgbed.settings.add_channel')} width={560} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>{t('imgbed.common.cancel')}</Button><Button type="submit" form="imgbed-channel-form">{t('imgbed.library.save')}</Button></div>}>
+      <form id="imgbed-channel-form" className="flex flex-col gap-2" onSubmit={(event) => { event.preventDefault(); void save() }}>
         {error && <div role="alert" className="text-[length:var(--text-11-5)] text-[var(--danger)]">{error}</div>}
         <Field label={t('imgbed.settings.type')}><Select value={type} onChange={(event) => setType(event.target.value)} disabled={Boolean(channel.id)}>{['telegram', 'cfr2', 's3', 'discord', 'huggingface', 'webdav'].map((item) => <option key={item} value={item}>{imgbedChannelLabel(item)}</option>)}</Select></Field>
         <Field label={t('imgbed.settings.name')}><Input value={name} onChange={(event) => setName(event.target.value)} /></Field>
@@ -552,7 +552,7 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
         </div>
         {channel.hasCredentials && <Checkbox checked={clearSecrets} onChange={setClearSecrets} label={t('imgbed.channel.clear_credentials')} />}
         {quotaEnabled && <Field label={t('imgbed.channel.quota_limit')}><Input type="number" value={quotaLimit} onChange={(event) => setQuotaLimit(Number(event.target.value))} /></Field>}
-      </div>
+      </form>
     </Modal>
   )
 }
@@ -725,15 +725,15 @@ function TokensPanel(): ReactElement {
           ))}
         </ul>
       )}
-      <Modal open={creating} onClose={() => { setCreating(false); setFormError('') }} title={t('imgbed.settings.create_token')} width={420} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => { setCreating(false); setFormError('') }}>{t('imgbed.common.cancel')}</Button><Button loading={busy} onClick={() => void create()}>{t('imgbed.settings.create_token')}</Button></div>}>
-        <div className="flex flex-col gap-2">
+      <Modal open={creating} onClose={() => { setCreating(false); setFormError('') }} title={t('imgbed.settings.create_token')} width={420} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => { setCreating(false); setFormError('') }}>{t('imgbed.common.cancel')}</Button><Button type="submit" form="imgbed-token-form" loading={busy}>{t('imgbed.settings.create_token')}</Button></div>}>
+        <form id="imgbed-token-form" className="flex flex-col gap-2" onSubmit={(event) => { event.preventDefault(); void create() }}>
           {formError ? <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{formError}</p> : null}
           <Field label={t('imgbed.settings.token_name')}><Input required maxLength={80} invalid={Boolean(formError) && !name.trim()} value={name} onChange={(event) => setName(event.target.value)} /></Field>
           <Field label={t('imgbed.settings.token_expires_days')}><Input type="number" min={1} max={3650} value={expiresDays} onChange={(event) => setExpiresDays(event.target.value)} /></Field>
           <Field label={t('imgbed.settings.token_scopes')}>
             <div className="flex flex-wrap gap-2">{['list', 'upload', 'delete', 'manage'].map((scope) => <Checkbox key={scope} checked={scopes.includes(scope)} onChange={(next) => setScopes((current) => next ? [...current, scope] : current.filter((item) => item !== scope))} label={t(TOKEN_SCOPE_LABELS[scope] ?? 'imgbed.public.other')} />)}</div>
           </Field>
-        </div>
+        </form>
       </Modal>
     </div>
   )

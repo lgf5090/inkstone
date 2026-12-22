@@ -1,4 +1,5 @@
 /** Image bed library shared types, view storage, tags, and formatting helpers. */
+import { formatBytes as formatSharedBytes } from '@shared/byte-format'
 import type { ImgbedFile } from '@shared/imgbed/model'
 import type { MessageKey } from '@shared/locales/en-US'
 import { t } from '../../../lib/i18n'
@@ -142,7 +143,5 @@ export function fileUrl(file: ImgbedFile, admin = false): string {
 }
 
 export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  return formatSharedBytes(bytes)
 }

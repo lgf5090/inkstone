@@ -14,6 +14,7 @@ import { findImgbedUploadSession, imgbedApi, imgbedExternalUpload, imgbedFetchUr
 import { formatImgbedLink, absoluteImgbedUrl, imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
 import type { MessageKey } from '@shared/locales/en-US'
 import { applyUploadWatermark } from './watermark'
+import { formatBytes } from '@shared/byte-format'
 
 
 interface UploadItem {
@@ -64,11 +65,6 @@ async function compressToTarget(file: File, thresholdMB: number, targetMB: numbe
   }
 }
 
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
 
 async function toWebp(file: File): Promise<File> {
   if (!/^image\/(png|jpeg|webp)$/.test(file.type) || /\.gif$/i.test(file.name)) return file
@@ -332,9 +328,15 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
             {folderOpen && folderSuggestions.length > 0 && (
               <ul id="imgbed-directory-options" role="listbox" aria-label={t('imgbed.upload.folder')} className="absolute left-0 right-0 top-full z-[var(--z-pop)] mt-1 max-h-56 overflow-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-overlay)] p-1 shadow-[var(--shadow-pop)]">
                 {folderSuggestions.map((directory, index) => (
-                  <li key={directory} role="option" aria-selected={index === folderActive}>
-                    <button type="button" tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseFolder(directory)} className={cn('flex min-h-9 w-full items-center rounded-[var(--r-sm)] px-2 text-left text-[length:var(--text-11-5)]', index === folderActive ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')}>{directory}</button>
-                  </li>
+                  <li
+                    key={directory}
+                    id={`imgbed-folder-option-${index}`}
+                    role="option"
+                    aria-selected={index === folderActive}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => chooseFolder(directory)}
+                    className={cn('flex min-h-9 cursor-pointer items-center rounded-[var(--r-sm)] px-2 text-left text-[length:var(--text-11-5)]', index === folderActive ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')}
+                  >{directory}</li>
                 ))}
               </ul>
             )}
@@ -414,7 +416,7 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
             <li key={item.key} className="flex items-center gap-2 px-3 py-2">
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[length:var(--text-12)] text-[var(--text-primary)]">{item.name}</div>
-                <div className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{formatSize(item.file.size)} · {t(UPLOAD_STATUS_LABEL[item.status])}</div>
+                <div className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{formatBytes(item.file.size)} · {t(UPLOAD_STATUS_LABEL[item.status])}</div>
                 {item.status === 'uploading' && <div role="progressbar" aria-label={item.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.progress} aria-valuetext={`${item.progress}%`} className="mt-1 h-1 overflow-hidden rounded-full bg-[var(--bg-inset)]"><div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${item.progress}%` }} /></div>}
                 {item.error && <div className="text-[length:var(--text-11)] text-[var(--danger)]">{item.error}</div>}
               </div>
