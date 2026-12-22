@@ -34,9 +34,9 @@ export function etagMatches(ifNoneMatch: string | null | undefined, etag: string
 }
 
 /** `inline; filename="…"` with the RFC 5987 form for a name that is not ASCII. */
-export function contentDisposition(name: string): string {
+export function contentDisposition(name: string, disposition: 'inline' | 'attachment' = 'inline'): string {
   const plain = dispositionFileName(name).replace(/[^\x20-\x7e]/g, '_')
-  return `inline; filename="${plain.replace(/["\\]/g, '_')}"; filename*=UTF-8''${dispositionFileNameStar(name)}`
+  return `${disposition}; filename="${plain.replace(/["\\]/g, '_')}"; filename*=UTF-8''${dispositionFileNameStar(name)}`
 }
 
 /**

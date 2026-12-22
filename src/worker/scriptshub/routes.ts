@@ -10,6 +10,7 @@
 import { Hono, type Context } from 'hono'
 import type { ZodType } from 'zod'
 import { publicationUrlPath } from '@shared/scriptshub/path'
+import { contentDisposition } from '@shared/scriptshub/publication'
 import { serializeMasscodeExport, serializeScriptExport, serializeVsCodeExport } from '@shared/scriptshub/import'
 import {
   assetUploadSchema,
@@ -337,7 +338,7 @@ scriptshubRoutes.post('/snippets/:id/assets', async (c) => {
   await c.env.FILES.put(key, bytes, {
     httpMetadata: {
       contentType: type,
-      contentDisposition: `${type.startsWith('image/') ? 'inline' : 'attachment'}; filename="${name.replace(/["\\]/g, '_')}"`,
+      contentDisposition: contentDisposition(name, type.startsWith('image/') ? 'inline' : 'attachment'),
     },
   })
   try {
@@ -364,7 +365,7 @@ scriptshubRoutes.get('/assets/:id', async (c) => {
     headers: {
       'Content-Type': row.content_type,
       'Content-Length': String(row.byte_size),
-      'Content-Disposition': `${row.content_type.startsWith('image/') ? 'inline' : 'attachment'}; filename="${row.file_name.replace(/["\\]/g, '_')}"`,
+      'Content-Disposition': contentDisposition(row.file_name, row.content_type.startsWith('image/') ? 'inline' : 'attachment'),
       'Cache-Control': 'private, max-age=3600',
       'X-Content-Type-Options': 'nosniff',
     },

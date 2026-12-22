@@ -82,11 +82,12 @@ export function publicationDetailPath(id: string): string {
 
 /** A filename safe for `Content-Disposition`, without trusting the name a reader typed. */
 export function dispositionFileName(name: string): string {
-  const base = name.trim().replace(/[\r\n"]/g, '').replace(/[\\/]/g, '_')
+  const base = name.trim().replace(/[\u0000-\u001f\u007f"]/g, '').replace(/[\\/]/g, '_')
   return base || 'script.txt'
 }
 
 /** An RFC 5987 filename for names that are not plain ASCII. */
 export function dispositionFileNameStar(name: string): string {
   return encodeURIComponent(dispositionFileName(name))
+    .replace(/['()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)
 }
