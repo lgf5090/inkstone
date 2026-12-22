@@ -363,14 +363,37 @@ describe('versioned merge validation', () => {
     }
   })
 
+  it('rejects an invalid finishedAt timestamp', async () => {
+    for (const finishedAt of ['yesterday', -1, {}]) {
+      const progress = { 'book-1': { ...library().progress['book-1'], finishedAt } }
+      expect((await send('PUT', '/library', { library: library({ progress }) })).status, JSON.stringify(finishedAt)).toBe(400)
+    }
+    const progress = { 'book-1': { ...library().progress['book-1'], finishedAt: 2500.9 } }
+    expect((await send('PUT', '/library', { library: library({ progress }) })).status).toBe(200)
+  })
+
   it('does not let a group point at a tombstoned book', async () => {
     await send('PUT', '/library', { library: library() })
     const deleted = library().deleted as Record<string, unknown>
     await send('PUT', '/library', {
       library: library({ books: [], deleted: { ...deleted, books: { ids: ['book-1'], updatedAt: 3000 } } }),
     })
+    // Row references must name a live or newly-pushed book, not the tombstoned one.
     expect((await send('PUT', '/library', {
-      library: library({ books: [], groups: [shelfGroup({ updatedAt: 4000 })] }),
+      library: library({
+        books: [],
+        progress: { 'book-1': { bookId: 'book-1', position: { kind: 'epub', chapter: 0, offset: 0 }, fraction: 0.1, updatedAt: 6000, finishedAt: null } },
+        highlights: {}, marks: {}, stats: {},
+        notes: { byBook: {}, updatedAt: {}, vocabulary: null, vocabularyUpdatedAt: null },
+        deleted,
+      }),
+    })).status).toBe(400)
+    expect((await send('PUT', '/library', {
+      library: library({
+        books: [], groups: [shelfGroup({ updatedAt: 4000 })],
+        progress: {}, highlights: {}, marks: {}, stats: {},
+        notes: { byBook: {}, updatedAt: {}, vocabulary: null, vocabularyUpdatedAt: null },
+      }),
     })).status).toBe(200)
     const listed = await (await send('GET', '/library')).json() as { library: any }
     expect(listed.library.groups[0].bookIds).toEqual([])

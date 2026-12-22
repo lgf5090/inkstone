@@ -253,10 +253,9 @@ readerLibraryRoutes.put('/library', async (c) => {
   const fallbackUpdatedAt = Date.now()
   const current = await store(c, userId).shelf()
   const existingLiveBooks = new Set(current.books.map((row) => row.id))
-  const knownBooks = new Set([
-    ...existingLiveBooks,
-    ...current.syncVersions.filter((row) => row.entity === 'books').map((row) => row.entity_id),
-  ])
+  // Only books that are alive now or arrive in this snapshot can be referenced: a tombstoned id is
+// gone from the shelf, and accepting new child rows for it would resurrect orphaned state.
+  const knownBooks = new Set(current.books.map((row) => row.id))
 
   const books = Array.isArray(library.books) ? library.books.slice(0, MAX_ROWS) : []
   if (books.length > LIMITS.readerBooksMaxPerUser) {
@@ -319,12 +318,17 @@ readerLibraryRoutes.put('/library', async (c) => {
     requireBookReference(id, knownBooks, 'Progress')
     liveIds.progress.add(id)
     const row = asRecord(raw, 'progress')
+    const rawFinishedAt = row.finishedAt
+    if (rawFinishedAt !== undefined && rawFinishedAt !== null
+      && (typeof rawFinishedAt !== 'number' || !Number.isFinite(rawFinishedAt) || rawFinishedAt < 0)) {
+      throw ApiError.badRequest('finishedAt must be a non-negative timestamp')
+    }
     progress.push({
       bookId: id,
       positionJson: positionJsonOf(row.position ?? null, 'Progress position', true),
       fraction: Math.min(1, Math.max(0, numberOf(row, 'fraction') || Number(row.fraction) || 0)),
       updatedAt: updatedAtOf(row, fallbackUpdatedAt),
-      finishedAt: typeof row.finishedAt === 'number' ? row.finishedAt : null,
+      finishedAt: typeof rawFinishedAt === 'number' ? Math.trunc(rawFinishedAt) : null,
     })
   }
 
