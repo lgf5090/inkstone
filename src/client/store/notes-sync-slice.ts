@@ -1,5 +1,5 @@
 /** Coordinates the note cache, offline write-ahead log, optimistic updates, and server synchronization. */
-import { pickInitialNoteId, warnDuplicateTitle } from './notes-selectors';
+import { pickInitialNoteId, warnDuplicateTitle } from './notes-view-filter';
 import { LIMITS } from '@shared/constants';
 import type { SyncResponse } from '@shared/types';
 import { api, ApiError, CLIENT_ID } from '../lib/api';

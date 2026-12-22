@@ -1,48 +1,26 @@
 /** Coordinates the note cache, offline write-ahead log, optimistic updates, and server synchronization. */
-import { create } from 'zustand';
 import { CLIENT_ID } from '../lib/api';
 import { localDb, type BroadcastPayload } from '../lib/db';
 import { getInboxFolderId } from '../lib/folder-prefs';
 import { useUi } from './ui';
 import type { NotesState } from './notes-types';
+import { useNotes } from './notes-store';
 import { bumpTagStateGeneration, currentFolderId, dirty, scheduleShellSave, validatedRevisions, workspacePaneForNote } from './notes-runtime-state';
 import { advanceDependentOutboxWrites, advanceDirtyRevision, adoptNote } from './notes-mutation-runtime';
 import { showOfflineRecoveryToast } from './notes-outbox-runtime';
 import { pendingNoteCount, type OutboxResult } from './notes-outbox';
-import { createNotesSyncSlice } from './notes-sync-slice';
-import { createNotesOutboxSlice } from './notes-outbox-slice';
-import { createNotesMutationSlice } from './notes-mutation-slice';
-import { createNotesFolderSlice } from './notes-folder-slice';
 
+export { useNotes } from './notes-store';
 export { flushLocalDbWrites } from './notes-cache';
 export { adjustTagCountsForNoteEdit, buildFolderTree, dayWindow, inDayWindow } from './notes-view-utils';
 export type { DayWindow, FolderNode } from './notes-view-utils';
-export { useTodoNoteCount, useNavigationCounts, pickInitialNoteId, useFolderTree, useActiveNote, noteById, useVisibleNotes, findNoteByTitle } from './notes-selectors';
+export { pickInitialNoteId } from './notes-view-filter';
+export { useTodoNoteCount, useNavigationCounts, useFolderTree, useActiveNote, noteById, useVisibleNotes, findNoteByTitle } from './notes-selectors';
 export type { NoteGroup, NavigationCounts } from './notes-selectors';
 export type { SaveStatus } from './notes-types';
 export { subscribeNoteCreated } from './notes-runtime-state';
 export type { NoteCreatedListener } from './notes-runtime-state';
 
-export const useNotes = create<NotesState>((set, get) => ({
-    notes: {},
-    contents: {},
-    noteLoadErrors: {},
-    folders: [],
-    tags: [],
-    cursor: 0,
-    hydrated: false,
-    loading: false,
-    loadError: null,
-    saveStatus: 'idle',
-    lastSavedAt: 0,
-    pendingCount: 0,
-    failedOutbox: [],
-    online: typeof navigator === 'undefined' ? true : navigator.onLine,
-    ...createNotesSyncSlice(set, get),
-    ...createNotesOutboxSlice(set, get),
-    ...createNotesMutationSlice(set, get),
-    ...createNotesFolderSlice(set, get),
-}));
 type TagCacheState = Pick<NotesState, 'notes' | 'tags'>;
 
 export function setOptimisticTagCache(update: (state: NotesState) => Partial<TagCacheState>) {

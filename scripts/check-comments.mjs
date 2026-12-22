@@ -32972,9 +32972,6 @@ const allowed = new Map([
   ]],
   ["src/client/store/notes-selectors.ts", [
     "/** Selects visible notes, navigation counts and lookups from the notes store. */",
-    "/**\n * A second note under a name another note already carries.\n *\n * `[[name]]` resolves to one of them, and which one is a fact about the vault rather than about the\n * link, so the reader is told once per name at the moment they create the collision. The rename is\n * never blocked: two notes may legitimately share a title, and only the link is ambiguous.\n */",
-    "// The same window the list filters by: without it the editor can open on a note the list",
-    "// does not contain, leaving nothing focused and the arrow keys without a position.",
     "// `folders` only takes part in the folder and unfiled views, where a note's ownership is",
     "// resolved against the live folder set; without this the whole list re-derives whenever an",
     "// unrelated folder is renamed, reordered or created.",
@@ -33010,6 +33007,11 @@ const allowed = new Map([
     "/** Compute a closed note's next body from its current server copy; null refuses the write. */",
     "/** Caret offset for an explicitly supplied `content`; ignored when the template builds it. */",
     "/**\n         * Whether a template run is what made this note.\n         *\n         * The file-creation trigger must not fire on it, and this is the only place that can say so: the\n         * trigger listens for created notes, and a template that files a note through the ordinary path would\n         * otherwise trigger on its own output — the recursion upstream guards with a pending-template set.\n         */",
+  ]],
+  ["src/client/store/notes-view-filter.ts", [
+    "/**\n * A second note under a name another note already carries.\n *\n * `[[name]]` resolves to one of them, and which one is a fact about the vault rather than about the\n * link, so the reader is told once per name at the moment they create the collision. The rename is\n * never blocked: two notes may legitimately share a title, and only the link is ambiguous.\n */",
+    "// The same window the list filters by: without it the editor can open on a note the list",
+    "// does not contain, leaving nothing focused and the arrow keys without a position.",
   ]],
   ["src/client/store/notes-view-utils.ts", [
     "// The window is resolved to two instants once per recompute rather than to a day key",
