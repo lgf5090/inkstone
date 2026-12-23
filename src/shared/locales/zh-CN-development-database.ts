@@ -845,6 +845,8 @@ export const ZH_CN_DEVELOPMENT_DATABASE = {
   "development.database.table.text_editor": "全文编辑器",
   "development.database.table.total_rows": "共 {count} 行",
   "development.database.table.total_unknown": "共 ? 行",
+  "development.database.table.count_failed": "统计总行数失败：{message}",
+  "development.database.table.retry_count": "重试计数",
   "development.database.table.unix_timestamp": "Unix 时间戳",
   "development.database.table.value": "值",
   "development.database.table.visible_columns": "显示列（{shown}/{total}）",

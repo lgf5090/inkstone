@@ -65,6 +65,11 @@ export interface DataTableViewProps {
   setRefreshSeconds: Dispatch<SetStateAction<number>>;
   Number: NumberConstructor;
   total: number | null;
+  countError: string | null;
+  countLoading: boolean;
+  retryCount: () => Promise<void>;
+  submitSearch: () => Promise<void>;
+  applyPageSize: (nextSize: number) => Promise<void>;
   goPage: (next: number) => void;
   totalPages: number;
   hasMore: boolean;
@@ -174,6 +179,11 @@ export function DataTableView({
   setRefreshSeconds,
   Number,
   total,
+  countError,
+  countLoading,
+  retryCount,
+  submitSearch,
+  applyPageSize,
   goPage,
   totalPages,
   hasMore,
@@ -327,7 +337,7 @@ export function DataTableView({
             label={t('development.database.table.page_size')}
             value={String(pageSize)}
             options={PAGE_SIZES.map((size) => ({ value: String(size), label: `${size}/${t('development.database.table.page')}` }))}
-            onChange={(value) => void reload(0, Number(value), sort, where)}
+            onChange={(value) => void applyPageSize(Number(value))}
             className="w-24"
             size="sm"
           />
@@ -364,12 +374,7 @@ export function DataTableView({
             onKeyDown={(event) => {
               if (isImeComposing(event)) return
               if (isEnterKey(event)) {
-                if (searchTimer.current) clearTimeout(searchTimer.current)
-                void (async () => {
-                  if (!(await discardEditsIfConfirmed())) return
-                  setDebouncedSearch(search)
-                  await loadAfterDiscard(0, pageSize, sort, buildWhere(filters, search, textSearchColumns))
-                })()
+                void submitSearch()
               }
               if (event.key === 'Escape') setSearch('')
             }}
@@ -399,6 +404,17 @@ export function DataTableView({
               </button>
             </span>
           ))}
+        </div>
+      )}
+
+      {total === null && (
+        <div role="status" className="flex shrink-0 items-center gap-2 border-b border-[var(--warning)]/30 bg-[var(--warning-soft)] px-3 py-1.5 text-[length:var(--text-11)] text-[var(--warning)]">
+          <span className="min-w-0 flex-1 truncate" title={countError ?? undefined}>
+            {countError ? t('development.database.table.count_failed', { message: countError }) : t('development.database.table.total_unknown')}
+          </span>
+          <Button variant="secondary" size="sm" loading={countLoading} onClick={() => void retryCount()}>
+            {t('development.database.table.retry_count')}
+          </Button>
         </div>
       )}
 

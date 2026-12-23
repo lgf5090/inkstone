@@ -845,6 +845,8 @@ export const EN_US_DEVELOPMENT_DATABASE = {
   "development.database.table.text_editor": "Text editor",
   "development.database.table.total_rows": "{count} rows total",
   "development.database.table.total_unknown": "? rows total",
+  "development.database.table.count_failed": "Row count failed: {message}",
+  "development.database.table.retry_count": "Retry count",
   "development.database.table.unix_timestamp": "Unix timestamp",
   "development.database.table.value": "Value",
   "development.database.table.visible_columns": "Visible columns ({shown}/{total})",

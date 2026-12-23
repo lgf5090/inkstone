@@ -276,6 +276,64 @@ describe('DataTable rows without a usable key', () => {
   })
 })
 
+describe('DataTable search and count failures', () => {
+  it('uses the latest page size and search when page size changes during the debounce window', async () => {
+    vi.useFakeTimers()
+    const { query } = mount()
+    await settle()
+    const search = document.querySelector<HTMLInputElement>('input[placeholder*="items"]')!
+    typeInto(search, 'needle')
+    const select = document.querySelector(`select[aria-label="${t('development.database.table.page_size')}"]`) as unknown as HTMLSelectElement
+    act(() => {
+      select.value = '100'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await settle()
+    await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+    await settle()
+
+    const dataCalls = query.mock.calls.filter(([sql]) => /LIMIT \d+/i.test(sql))
+    expect(dataCalls).toHaveLength(2)
+    const [latestSql, latestParams] = dataCalls[1]!
+    expect(latestSql).toMatch(/LIMIT 101\b/i)
+    expect(latestSql).toMatch(/instr\(lower/i)
+    expect(latestParams).toContain('needle')
+    expect(query.mock.calls.filter(([sql]) => /COUNT\(\*\)/i.test(sql))).toHaveLength(2)
+  })
+
+  it('does not schedule a duplicate search after Enter submits immediately', async () => {
+    vi.useFakeTimers()
+    const { query } = mount()
+    await settle()
+    const search = document.querySelector<HTMLInputElement>('input[placeholder*="items"]')!
+    typeInto(search, 'needle')
+    act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+    await settle()
+    await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    await settle()
+
+    expect(query.mock.calls.filter(([sql]) => /LIMIT \d+/i.test(sql))).toHaveLength(2)
+    expect(query.mock.calls.filter(([sql]) => /COUNT\(\*\)/i.test(sql))).toHaveLength(2)
+  })
+
+  it('shows the COUNT failure reason and retries only the count query', async () => {
+    const { query } = mountPaging()
+    await settle()
+    const message = t('development.database.table.count_failed', { message: 'COUNT is not available' })
+    expect(document.body.textContent).toContain(message)
+    const isCount = ([sql]: [string]) => /COUNT\(\*\)/i.test(sql)
+    const isData = ([sql]: [string]) => /LIMIT \d+/i.test(sql)
+    const countBefore = query.mock.calls.filter(isCount).length
+    const dataBefore = query.mock.calls.filter(isData).length
+
+    await click(button(t('development.database.table.retry_count')))
+
+    expect(query.mock.calls.filter(isCount)).toHaveLength(countBefore + 1)
+    expect(query.mock.calls.filter(isData)).toHaveLength(dataBefore)
+    expect(document.body.textContent).toContain(message)
+  })
+})
+
 describe('DataTable pagination without COUNT', () => {
   it('keeps the next page usable when COUNT fails and disables it on the last page', async () => {
     const { query } = mountPaging()
