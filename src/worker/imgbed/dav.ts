@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { verifyPassword } from '../lib/password'
+import { fromBase64, timingSafeEqual } from '../lib/encoding'
 import { parseOthersSettings } from '@shared/imgbed/settings'
 import { baseNameOf } from '@shared/imgbed/model'
 import { insertFile, getSettingsGroup, getFile, listFiles, fileExists, getFileTags, setFileTags, renameFileRow, softDeleteFiles } from './store'
@@ -161,11 +162,14 @@ async function davSettings(c: { env: AppBindings['Bindings']; req: { header: (na
     return { settings: others, response: new Response('Authorization required', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="Image bed"' } }) }
   }
   let decoded = ''
-  try { decoded = atob(match[1]!) } catch { return { settings: others, response: new Response('Malformed authorization', { status: 400 }) } }
+  try {
+    decoded = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(fromBase64(match[1]!))
+  } catch { return { settings: others, response: new Response('Malformed authorization', { status: 400 }) } }
   const separator = decoded.indexOf(':')
   const username = separator < 0 ? decoded : decoded.slice(0, separator)
   const password = separator < 0 ? '' : decoded.slice(separator + 1)
-  if (username !== others.webDAV.username || !(await verifyPassword(password, others.webDAV.passwordHash))) {
+  const passwordValid = await verifyPassword(password, others.webDAV.passwordHash)
+  if (!passwordValid || !timingSafeEqual(username, others.webDAV.username)) {
     await recordLoginFailure(c.env.DB, [{ key, freeFails: 5 }]).catch((error) => console.warn('[inkstone] image-bed WebDAV throttle write failed:', (error as Error).message))
     return { settings: others, response: new Response('Invalid credentials', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="Image bed"' } }) }
   }

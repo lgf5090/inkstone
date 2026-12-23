@@ -69,6 +69,9 @@ function ImgbedAppContent(): ReactElement {
   useEffect(() => {
     if (page !== 'library') setLibraryContext(null)
   }, [page])
+  useEffect(() => {
+    document.title = `${t(PAGE_LABEL_KEYS[page])} · ${t('imgbed.title')}`
+  }, [page, locale])
   const pageContext = useMemo<AssistantPageContext>(() => libraryContext ?? {
     surface: 'imgbed',
     label: t(PAGE_LABEL_KEYS[page]),
@@ -143,7 +146,7 @@ function ImgbedAppContent(): ReactElement {
           {page === 'library' && <LibraryPage onContextChange={setLibraryContext} />}
           {page === 'albums' && (owner ? <AlbumsPage /> : <OwnerOnly />)}
           {page === 'trash' && (owner ? <TrashPage /> : <OwnerOnly />)}
-          {page === 'settings' && <SettingsPage />}
+          {page === 'settings' && (owner ? <SettingsPage /> : <OwnerOnly />)}
           {page === 'customers' && (owner ? <CustomersPage /> : <OwnerOnly />)}
         </main>
         {dockOpen && <AssistantDock surface="imgbed" pageContext={pageContext} />}

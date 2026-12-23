@@ -32,8 +32,12 @@ import {
 } from './channels'
 import { createToken, listTokens, revokeToken, tokenScopes, updateToken } from './tokens'
 import { testChannel } from './storage'
+import { imgbedNoStoreMiddleware } from './response-headers'
+import { invalidateImgbedCorsSecurity } from './cors-settings'
 
 export const imgbedSettingsRoutes = new Hono<AppBindings>()
+
+imgbedSettingsRoutes.use('*', imgbedNoStoreMiddleware)
 
 function settingsError(error: unknown): never {
   if (error instanceof ImgbedSettingsError) throw new ApiError(400, error.code, error.message)
@@ -55,7 +59,12 @@ imgbedSettingsRoutes.get('/config', async (c) => {
     getSettingsGroup(c.env.DB, 'upload'),
   ])
   const channels = (await listResolvedChannels(c.env, c.env.DB, false))
-    .map((channel) => ({ type: channel.type, name: channel.name, id: channel.id, fixed: channel.fixed }))
+    .map((channel) => {
+      const publicUrl = channel.config.directUrlEnabled === true
+        ? String(channel.config.publicUrl ?? channel.config.cdnDomain ?? '').trim().replace(/\/+$/, '')
+        : ''
+      return { type: channel.type, name: channel.name, id: channel.id, fixed: channel.fixed, ...(publicUrl ? { publicUrl } : {}) }
+    })
   return c.json({
     page,
     upload: { maxFileSizeMB: upload.maxFileSizeMB, chunkThresholdMB: upload.chunkThresholdMB, partSizeMB: upload.partSizeMB, allowedFileTypes: upload.allowedFileTypes, stripMetadata: upload.stripMetadata, watermark: upload.watermark, guestUpload: upload.guestUpload, loadBalance: upload.loadBalance },
@@ -109,10 +118,17 @@ imgbedSettingsRoutes.put('/channels/:id', async (c) => {
   } | null
   try {
     const type = existing.type as ImgbedChannelType
-    validateChannelConfig(type, record(body?.config), record(body?.credentials), true)
+    const existingConfig = (() => {
+      try { return record(JSON.parse(existing.config)) } catch { return {} }
+    })()
+    const config = body?.config === undefined ? existingConfig : record(body.config)
+    const credentials = record(body?.credentials)
+    const name = body?.name === undefined ? existing.name : String(body.name).trim()
+    if (!name || name.length > 128) throw new ImgbedSettingsError('A channel name is required')
+    validateChannelConfig(type, config, credentials, true)
     const channel = await saveChannel(c.env, c.env.DB, {
-      id, type, name: String(body?.name ?? existing.name).trim(), config: record(body?.config),
-      credentials: Object.keys(record(body?.credentials)).length ? record(body?.credentials) : undefined,
+      id, type, name, config,
+      credentials: Object.keys(credentials).length ? credentials : undefined,
       clearCredentials: body?.clearCredentials === true,
       enabled: body?.enabled ?? existing.enabled === 1,
       quota: { enabled: body?.quota?.enabled ?? existing.quota_enabled === 1, limitGB: body?.quota?.limitGB ?? existing.quota_limit_gb, threshold: body?.quota?.threshold ?? existing.quota_threshold },
@@ -196,6 +212,7 @@ imgbedSettingsRoutes.put('/settings/:group', async (c) => {
       parsed = others as ImgbedSettingsMap[typeof group]
     }
     await saveSettingsGroup(c.env.DB, group, parsed)
+    if (group === 'security') invalidateImgbedCorsSecurity(c.env.DB)
     if (group === 'security') return c.json({ value: { ...(parsed as ImgbedSecuritySettings), moderate: { ...(parsed as ImgbedSecuritySettings).moderate, moderateContentApiKey: '' } } })
     if (group === 'others') return c.json({ value: { ...(parsed as ImgbedSettingsMap['others']), webDAV: { ...(parsed as ImgbedSettingsMap['others']).webDAV, passwordHash: '' } } })
     return c.json({ value: parsed })
@@ -216,6 +233,7 @@ imgbedSettingsRoutes.post('/tokens', async (c) => {
   const scopes = tokenScopes(body?.scopes)
   if (!name || !scopes.length) throw ApiError.badRequest('A name and at least one scope are required')
   const expiresAt = typeof body?.expiresAt === 'number' && Number.isFinite(body.expiresAt) ? body.expiresAt : null
+  if (expiresAt !== null && expiresAt <= Date.now()) throw ApiError.badRequest('Token expiry must be in the future')
   const result = await createToken(c.env.DB, {
     name, scopes: scopes as ImgbedTokenScope[], expiresAt, autoDelete: body?.autoDelete === true,
     createdBy: actor!.userId,
@@ -226,8 +244,18 @@ imgbedSettingsRoutes.post('/tokens', async (c) => {
 imgbedSettingsRoutes.put('/tokens/:id', async (c) => {
   await requireImgbedActor(c, 'manage')
   const body = await c.req.json().catch(() => null) as { scopes?: string[]; expiresAt?: number | null; autoDelete?: boolean } | null
+  let scopes: ImgbedTokenScope[] | undefined
+  if (body?.scopes !== undefined) {
+    scopes = tokenScopes(body.scopes)
+    if (!scopes.length) throw ApiError.badRequest('At least one valid token scope is required')
+  }
+  if (body?.expiresAt !== undefined && body.expiresAt !== null) {
+    if (typeof body.expiresAt !== 'number' || !Number.isFinite(body.expiresAt) || body.expiresAt <= Date.now()) {
+      throw ApiError.badRequest('Token expiry must be in the future')
+    }
+  }
   const ok = await updateToken(c.env.DB, c.req.param('id'), {
-    scopes: body?.scopes ? tokenScopes(body.scopes) : undefined,
+    scopes,
     expiresAt: body?.expiresAt,
     autoDelete: body?.autoDelete,
   })
@@ -247,16 +275,17 @@ function record(value: unknown): Record<string, any> {
 
 function validateChannelConfig(type: ImgbedChannelType, config: Record<string, unknown>, credentials: Record<string, string | boolean>, partial = false): void {
   const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
-  const need = (value: unknown, label: string) => { if (!partial && !text(value)) throw new ImgbedSettingsError(`${label} is required`) }
-  if (type === 'telegram') { need(credentials.botToken, 'Bot token'); need(config.chatId, 'Chat id') }
+  const needConfig = (value: unknown, label: string) => { if (!text(value)) throw new ImgbedSettingsError(`${label} is required`) }
+  const needCredential = (value: unknown, label: string) => { if (!partial && !text(value)) throw new ImgbedSettingsError(`${label} is required`) }
+  if (type === 'telegram') { needCredential(credentials.botToken, 'Bot token'); needConfig(config.chatId, 'Chat id') }
   if (type === 's3') {
-    need(credentials.accessKeyId, 'Access key id'); need(credentials.secretAccessKey, 'Secret access key')
-    need(config.bucketName, 'Bucket name')
+    needCredential(credentials.accessKeyId, 'Access key id'); needCredential(credentials.secretAccessKey, 'Secret access key')
+    needConfig(config.bucketName, 'Bucket name')
   }
-  if (type === 'discord') { need(credentials.botToken, 'Bot token'); need(config.channelId, 'Channel id') }
-  if (type === 'huggingface') { need(credentials.token, 'Token'); need(config.repo, 'Repo') }
+  if (type === 'discord') { needCredential(credentials.botToken, 'Bot token'); needConfig(config.channelId, 'Channel id') }
+  if (type === 'huggingface') { needCredential(credentials.token, 'Token'); needConfig(config.repo, 'Repo') }
   if (type === 'webdav') {
-    need(config.baseUrl, 'Base URL'); need(credentials.username, 'Username'); need(credentials.password, 'Password')
+    needConfig(config.baseUrl, 'Base URL'); needCredential(credentials.username, 'Username'); needCredential(credentials.password, 'Password')
   }
   for (const [key, value] of Object.entries(config)) {
     if (key === 'headers') {

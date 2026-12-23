@@ -8,6 +8,7 @@ import { errorResponse } from '../src/worker/lib/errors'
 import { imgbedAlbumRoutes } from '../src/worker/imgbed/album-routes'
 import { imgbedPublicRoutes } from '../src/worker/imgbed/public-routes'
 import { insertFile } from '../src/worker/imgbed/store'
+import { deleteFileRows, restoreTrashFiles, softDeleteFiles } from '../src/worker/imgbed/imgbed-store-files'
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings, testR2Bucket } from './doubles/bindings'
 
@@ -76,5 +77,36 @@ describe('imgbed album cover and ordering', () => {
     await app.request(`/api/imgbed/manage/albums/${album.id}/files`, { method: 'DELETE', headers, body: JSON.stringify({ ids: ['one.png'] }) }, env)
     const cleared = await app.request(`/api/imgbed/manage/albums/${album.id}`, { headers }, env)
     expect((await cleared.json() as { album: { coverFileId: string | null } }).album.coverFileId).toBeNull()
+  })
+
+  it('clears dangling album covers and excludes soft-deleted files from counts', async () => {
+    const { db, bucket, env, app, headers } = setup()
+    await seed(db, bucket, 'one.png')
+    await seed(db, bucket, 'two.png')
+    const created = await app.request('/api/imgbed/manage/albums', { ...json({ name: 'Trip' }), headers }, env)
+    const { album } = await created.json() as { album: { id: string } }
+    await app.request(`/api/imgbed/manage/albums/${album.id}/files`, { ...json({ ids: ['one.png', 'two.png'] }), headers }, env)
+    await app.request(`/api/imgbed/manage/albums/${album.id}/cover`, { method: 'PUT', headers, body: JSON.stringify({ fileId: 'one.png' }) }, env)
+    const share = await app.request(`/api/imgbed/manage/albums/${album.id}/share`, { ...json({}), headers }, env)
+    const { token } = await share.json() as { token: string }
+
+    await softDeleteFiles(db, ['one.png'], Date.now())
+    const softDeleted = await app.request(`/api/imgbed/manage/albums/${album.id}`, { headers }, env)
+    const softAlbum = (await softDeleted.json() as { album: { coverFileId: string | null; fileCount: number } }).album
+    expect(softAlbum.coverFileId).toBeNull()
+    expect(softAlbum.fileCount).toBe(1)
+    const listed = await app.request('/api/imgbed/manage/albums', { headers }, env)
+    const listAlbum = (await listed.json() as { albums: { id: string; coverFileId: string | null; fileCount: number }[] }).albums.find((item) => item.id === album.id)
+    expect(listAlbum).toMatchObject({ coverFileId: null, fileCount: 1 })
+    const publicAlbum = await app.request(`/api/imgbed/public/album?token=${token}`, {}, env)
+    expect((await publicAlbum.json() as { album: { coverFileId: string | null } }).album.coverFileId).toBeNull()
+
+    await restoreTrashFiles(db, ['one.png'], Date.now())
+    const restored = await app.request(`/api/imgbed/manage/albums/${album.id}`, { headers }, env)
+    expect((await restored.json() as { album: { coverFileId: string | null; fileCount: number } }).album).toMatchObject({ coverFileId: null, fileCount: 2 })
+    await app.request(`/api/imgbed/manage/albums/${album.id}/cover`, { method: 'PUT', headers, body: JSON.stringify({ fileId: 'one.png' }) }, env)
+    await deleteFileRows(db, ['one.png'])
+    const purged = await app.request(`/api/imgbed/manage/albums/${album.id}`, { headers }, env)
+    expect((await purged.json() as { album: { coverFileId: string | null; fileCount: number } }).album).toMatchObject({ coverFileId: null, fileCount: 1 })
   })
 })

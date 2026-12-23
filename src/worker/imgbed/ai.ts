@@ -8,8 +8,11 @@ import { IMGBED_DEFAULT_TAG_PROMPT, IMGBED_TAG_OUTPUT_INSTRUCTION, parseAiSettin
 import { AssistantStore } from '../assistant/store'
 import { streamUpstream } from '../assistant/upstream'
 import { asciiAt } from '@shared/bytes'
+import { imgbedNoStoreMiddleware } from './response-headers'
 
 export const imgbedAiRoutes = new Hono<AppBindings>()
+
+imgbedAiRoutes.use('*', imgbedNoStoreMiddleware)
 
 const MAX_IMAGE_BYTES = 256 * 1024
 

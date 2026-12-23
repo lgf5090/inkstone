@@ -1,8 +1,12 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import {
   IMGBED_LINK_FORMATS,
+  isKnownImgbedChannel,
+  isKnownImgbedMimeType,
+  channelPublicUrlFor,
+  fileBaseUrl,
   fileIdentity,
   linkContentsFor,
   linkFor,
@@ -40,19 +44,23 @@ import {
   listFiles,
   listFilesForBackup,
   renameFileRow,
-  removeFileTags,
   replaceFileTags,
   restoreFileState,
   restoreTrashFiles,
   saveSettingsGroup,
   softDeleteFiles,
   customerRows,
+  tagsByFile,
 } from './store'
 import { blockedIps, blockIp, isIpBlockedByEntries, scopeAllows, unblockIp } from './tokens'
 import { clientPublicFileUrl, getWholeFile, moveWholeFile, StorageError } from './storage'
 import { purgeFiles } from './trash'
 import { readBackupExtras, restoreBackupExtras, type ImgbedBackupExtras } from './backup'
 import { deleteTagColor, listAllTagColors, listTagColors, upsertTagColor } from './tags'
+import { assertExternalHttpUrl } from './url-guard'
+import { IMGBED_RESTORE_JSON_MAX_BYTES, readUploadJson } from './upload-guard'
+import { imgbedNoStoreMiddleware } from './response-headers'
+import { invalidateImgbedCorsSecurity } from './cors-settings'
 
 export function actorCanManage(actor: ImgbedActor | null): boolean {
   if (!actor) return false
@@ -65,6 +73,8 @@ export function redactImgbedFile(file: ImgbedFile, privileged: boolean): ImgbedF
 }
 
 export const imgbedManageRoutes = new Hono<AppBindings>()
+
+imgbedManageRoutes.use('*', imgbedNoStoreMiddleware)
 
 function queryList(c: { req: { url: string } }): ImgbedListQuery {
   const url = new URL(c.req.url)
@@ -118,9 +128,11 @@ function fileForBackup(file: ImgbedFile) {
   }
 }
 
-function directoryTree(directories: string[]): { name: string; path: string; children: unknown[] } {
-  const root: { name: string; path: string; children: any[] } = { name: '/', path: '', children: [] }
-  const nodes = new Map<string, { name: string; path: string; children: any[] }>([['', root]])
+interface DirectoryNode { name: string; path: string; children: DirectoryNode[] }
+
+function directoryTree(directories: string[]): DirectoryNode {
+  const root: DirectoryNode = { name: '/', path: '', children: [] }
+  const nodes = new Map<string, DirectoryNode>([['', root]])
   for (const directory of directories.toSorted()) {
     const parts = directory.split('/').filter(Boolean)
     let parent = root
@@ -230,7 +242,7 @@ imgbedManageRoutes.patch('/manage/files', async (c) => {
        updated_at = ?4
      WHERE id = ?1`,
   ).bind(body.id, fileName ?? null, fileType ?? null, Date.now()).run()
-  const updated = await getFile(c.env.DB, body.id)
+  const updated = await getFile(c.env.DB, body.id, false, imgbedFileScope(actor))
   return c.json(updated ? redactImgbedFile(updated, actorCanManage(actor)) : null)
 })
 
@@ -241,16 +253,22 @@ imgbedManageRoutes.post('/manage/files/access', async (c) => {
   if (!ids.length) throw ApiError.badRequest('ids are required')
   const listType = ['None', 'White', 'Block'].includes(body?.listType ?? '') ? body!.listType! : undefined
   const label = ['None', 'everyone', 'teen', 'adult'].includes(body?.label ?? '') ? body!.label! : undefined
-  const results: { id: string; ok: boolean }[] = []
-  for (const id of ids) {
-    if (!await getFile(c.env.DB, id, false, imgbedFileScope(actor))) { results.push({ id, ok: false }); continue }
-    const result = await c.env.DB.prepare(
+  const uniqueIds = [...new Set(ids)]
+  const files = await getFilesByIds(c.env.DB, uniqueIds, false, imgbedFileScope(actor))
+  const owned = new Set(files.map((file) => file.id))
+  const okById = new Map<string, boolean>()
+  const ownedIds = uniqueIds.filter((id) => owned.has(id))
+  const now = Date.now()
+  for (let offset = 0; offset < ownedIds.length; offset += 50) {
+    const chunk = ownedIds.slice(offset, offset + 50)
+    const updated = await c.env.DB.batch(chunk.map((id) => c.env.DB.prepare(
       `UPDATE imgbed_files SET
          list_type = COALESCE(?2, list_type), label = COALESCE(?3, label), updated_at = ?4
-       WHERE id = ?1`,
-    ).bind(id, listType ?? null, label ?? null, Date.now()).run()
-    results.push({ id, ok: (result.meta.changes ?? 0) > 0 })
+       WHERE id = ?1 AND deleted_at IS NULL`,
+    ).bind(id, listType ?? null, label ?? null, now)))
+    chunk.forEach((id, index) => okById.set(id, (updated[index]?.meta.changes ?? 0) > 0))
   }
+  const results = ids.map((id) => ({ id, ok: okById.get(id) ?? false }))
   return c.json({ results }, results.every((result) => result.ok) ? 200 : 207)
 })
 
@@ -354,9 +372,21 @@ imgbedManageRoutes.delete('/manage/files', async (c) => {
   const url = new URL(c.req.url)
   const id = url.searchParams.get('id') ?? ''
   if (!id) throw ApiError.badRequest('id is required')
-  const files = url.searchParams.get('folder') === 'true'
-    ? (await listFiles(c.env.DB, { dir: id, count: -1, recursive: true }, imgbedFileScope(actor))).files
-    : await getFile(c.env.DB, id, false, imgbedFileScope(actor)).then((file) => file ? [file] : [])
+  const folder = url.searchParams.get('folder') === 'true'
+  const scope = imgbedFileScope(actor)
+  let files: ImgbedFile[]
+  if (folder) {
+    const probe = await listFiles(c.env.DB, { dir: id, count: 1, recursive: true }, scope)
+    if (probe.totalCount > 2000) throw ApiError.tooLarge('Delete at most 2000 files from a folder at once')
+    files = []
+    for (let start = 0; start < probe.totalCount; start += 500) {
+      const page = await listFiles(c.env.DB, { dir: id, start, count: 500, recursive: true, skipDirectories: true }, scope)
+      files.push(...page.files)
+      if (page.files.length < 500) break
+    }
+  } else {
+    files = await getFile(c.env.DB, id, false, scope).then((file) => file ? [file] : [])
+  }
   if (!files.length) throw ApiError.notFound('File not found')
   const deleted = await softDeleteFiles(c.env.DB, files.map((file) => file.id))
   if (deleted) invalidateChannelUsage()
@@ -409,14 +439,29 @@ imgbedManageRoutes.post('/manage/files/copy-links', async (c) => {
   const body = await c.req.json().catch(() => null) as { ids?: string[]; format?: string } | null
   const format = (IMGBED_LINK_FORMATS as readonly string[]).includes(body?.format ?? '') ? body!.format as ImgbedLinkFormat : 'originUrl'
   const page = await getSettingsGroup(c.env.DB, 'page')
-  const base = page.urlPrefix || `${new URL(c.req.url).origin}/imgbed/file`
+  const base = fileBaseUrl(page.urlPrefix, new URL(c.req.url).origin)
   const ids = Array.isArray(body?.ids) ? body.ids.filter((id) => typeof id === 'string') : []
   if (ids.length > 1000) throw ApiError.tooLarge('Copy at most 1000 links at once')
   const files = new Map((await getFilesByIds(c.env.DB, ids, false, imgbedFileScope(actor))).map((file) => [file.id, file]))
+  const channelCache = new Map<string, Awaited<ReturnType<typeof resolveFileChannel>>>()
   const links: string[] = []
   for (const id of ids) {
     const file = files.get(id)
-    if (file) links.push(linkFor(file, format, base))
+    if (!file) continue
+    let publicUrl = ''
+    if (format === 'publicUrl') {
+      const cacheKey = file.channelId ? `id:${file.channelId}` : `name:${file.source}:${file.channelName}`
+      let channel = channelCache.get(cacheKey)
+      if (channel === undefined) {
+        channel = await resolveFileChannel(c.env, c.env.DB, file)
+        channelCache.set(cacheKey, channel)
+      }
+      if (channel?.config.directUrlEnabled === true) {
+        const prefix = String(channel.config.publicUrl ?? channel.config.cdnDomain ?? '').trim()
+        publicUrl = channelPublicUrlFor(file, { type: channel.type, publicUrl: prefix })
+      }
+    }
+    links.push(linkFor(file, format, base, publicUrl))
   }
   return c.json({ links: links.join('\n'), count: links.length })
 })
@@ -437,31 +482,56 @@ async function applyTags(c: { env: AppBindings['Bindings']; req: { json: () => P
   const body = await c.req.json().catch(() => null) as { id?: string; ids?: string[]; tags?: string[]; action?: string } | null
   const action = actionOverride ?? (['set', 'add', 'remove'].includes(body?.action ?? '') ? body!.action as 'set' | 'add' | 'remove' : 'add')
   const tags = normalizeTags(Array.isArray(body?.tags) ? body!.tags : [])
-  const ids = Array.isArray(body?.ids) ? body!.ids : body?.id ? [body.id] : []
+  const rawIds = Array.isArray(body?.ids) ? body!.ids : body?.id ? [body.id] : []
+  const ids = [...new Set(rawIds.filter((id): id is string => typeof id === 'string').slice(0, 1000))]
   if (!ids.length) throw ApiError.badRequest('id is required')
-  const results: { id: string; tags: string[]; ok: boolean }[] = []
-  for (const id of ids.slice(0, 1000)) {
-    const file = await getFile(c.env.DB, id, false, imgbedFileScope(actor))
-    if (!file) { results.push({ id, tags: [], ok: false }); continue }
-    if (action === 'set') await replaceFileTags(c.env.DB, id, tags)
-    else if (action === 'add') await addFileTags(c.env.DB, id, tags)
-    else await removeFileTags(c.env.DB, id, tags)
-    results.push({ id, tags: await getFileTags(c.env.DB, id), ok: true })
+  const files = await getFilesByIds(c.env.DB, ids, false, imgbedFileScope(actor))
+  const owned = new Set(files.map((file) => file.id))
+  const ownedIds = ids.filter((id) => owned.has(id))
+  const existing = await tagsByFile(c.env.DB, ownedIds)
+  const finalTags = new Map<string, string[]>()
+  const batches: D1PreparedStatement[][] = []
+  let current: D1PreparedStatement[] = []
+  const flush = (): void => {
+    if (!current.length) return
+    batches.push(current)
+    current = []
   }
-  return results
+  const now = Date.now()
+  for (const id of ownedIds) {
+    const before = existing.get(id) ?? []
+    const next = action === 'set'
+      ? [...tags].sort()
+      : action === 'add'
+        ? [...new Set([...before, ...tags])].sort()
+        : before.filter((tag) => !tags.includes(tag))
+    finalTags.set(id, next)
+    const block: D1PreparedStatement[] = []
+    if (action === 'set') {
+      block.push(c.env.DB.prepare('DELETE FROM imgbed_file_tags WHERE file_id = ?1').bind(id))
+      for (const tag of next) block.push(c.env.DB.prepare('INSERT OR IGNORE INTO imgbed_file_tags (file_id, tag, created_at) VALUES (?1, ?2, ?3)').bind(id, tag, now))
+    } else if (action === 'add') {
+      for (const tag of next) if (!before.includes(tag)) block.push(c.env.DB.prepare('INSERT OR IGNORE INTO imgbed_file_tags (file_id, tag, created_at) VALUES (?1, ?2, ?3)').bind(id, tag, now))
+    } else {
+      for (const tag of tags) if (before.includes(tag)) block.push(c.env.DB.prepare('DELETE FROM imgbed_file_tags WHERE file_id = ?1 AND tag = ?2').bind(id, tag))
+    }
+    block.push(c.env.DB.prepare('UPDATE imgbed_files SET updated_at = ?2 WHERE id = ?1').bind(id, now))
+    if (current.length && current.length + block.length > 100) flush()
+    current.push(...block)
+  }
+  flush()
+  for (const batch of batches) await c.env.DB.batch(batch)
+  return ids.map((id) => ({ id, tags: owned.has(id) ? finalTags.get(id) ?? [] : [], ok: owned.has(id) }))
 }
 
-imgbedManageRoutes.post('/manage/tags', async (c) => {
+async function applyTagsRoute(c: Context<AppBindings>): Promise<Response> {
   const actor = await requireImgbedActor(c, 'delete')
   const results = await applyTags(c, actor)
   return c.json({ results }, results.every((result) => result.ok) ? 200 : 207)
-})
+}
 
-imgbedManageRoutes.post('/manage/tags/batch', async (c) => {
-  const actor = await requireImgbedActor(c, 'delete')
-  const results = await applyTags(c, actor)
-  return c.json({ results }, results.every((result) => result.ok) ? 200 : 207)
-})
+imgbedManageRoutes.post('/manage/tags', applyTagsRoute)
+imgbedManageRoutes.post('/manage/tags/batch', applyTagsRoute)
 
 imgbedManageRoutes.get('/manage/tags/autocomplete', async (c) => {
   const actor = await requireImgbedActor(c, 'list')
@@ -627,12 +697,18 @@ imgbedManageRoutes.get('/manage/backup/object', async (c) => {
 
 imgbedManageRoutes.post('/manage/restore', async (c) => {
   await requireImgbedActor(c, 'manage')
-  const body = await c.req.json().catch(() => null) as {
+  type RestoreBody = {
     format?: string; version?: number; files?: Record<string, unknown>[]; settings?: Record<string, unknown>
     shares?: Record<string, unknown>[]; albums?: Record<string, unknown>[]; albumFiles?: Record<string, unknown>[]
     davDirectories?: Record<string, unknown>[]; davProperties?: Record<string, unknown>[]
     tagColors?: Record<string, unknown>
-  } | null
+  }
+  let body: RestoreBody | null = null
+  try {
+    body = await readUploadJson<RestoreBody>(c.req.raw, IMGBED_RESTORE_JSON_MAX_BYTES)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 413) throw error
+  }
   if (body?.format !== 'inkstone-imgbed-backup' || (body.version !== 1 && body.version !== 2)) throw ApiError.badRequest('Unsupported backup format')
   if (body.files !== undefined && !Array.isArray(body.files)) throw ApiError.badRequest('files must be an array')
   if (body.settings !== undefined && (!body.settings || typeof body.settings !== 'object' || Array.isArray(body.settings))) throw ApiError.badRequest('settings must be an object')
@@ -654,12 +730,25 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
         ? null
         : typeof raw.sha256 === 'string' && /^[a-f0-9]{64}$/.test(raw.sha256) ? raw.sha256 : null
       if (raw.sha256 !== null && raw.sha256 !== undefined && sha256 === null) throw new Error('invalid sha256')
+      const fileType = String(raw.fileType ?? 'application/octet-stream')
+      if (!isKnownImgbedMimeType(fileType)) throw new Error('invalid file type')
+      const channel = String(raw.channel ?? 'CloudflareR2')
+      if (!isKnownImgbedChannel(channel)) throw new Error('invalid channel')
+      const listType = String(raw.listType ?? 'None')
+      if (!['None', 'White', 'Block'].includes(listType)) throw new Error('invalid list type')
+      const label = String(raw.label ?? 'None')
+      if (!['None', 'everyone', 'teen', 'adult'].includes(label)) throw new Error('invalid label')
+      let externalLink: string | null = null
+      if (raw.externalLink !== null && raw.externalLink !== undefined && raw.externalLink !== '') {
+        if (typeof raw.externalLink !== 'string') throw new Error('invalid external link')
+        externalLink = (await assertExternalHttpUrl(raw.externalLink)).href
+      }
       await insertFile(c.env.DB, {
         id,
         objectKey: String(raw.objectKey ?? ''),
         thumbnailKey: String(raw.thumbnailKey ?? ''),
         fileName: String(raw.fileName ?? id.split('/').pop() ?? id),
-        fileType: String(raw.fileType ?? 'application/octet-stream'),
+        fileType,
         category: typeof raw.category === 'string' && ['images', 'videos', 'audios', 'txt', 'documents', 'archives', 'other'].includes(raw.category) ? raw.category : undefined,
         sizeBytes: Number(raw.sizeBytes ?? 0),
         sha256,
@@ -667,11 +756,11 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
         height: raw.height === null || raw.height === undefined ? null : Number(raw.height),
         uploadIp: typeof raw.uploadIp === 'string' ? raw.uploadIp : null,
         uploadAddress: typeof raw.uploadAddress === 'string' ? raw.uploadAddress : null,
-        listType: String(raw.listType ?? 'None'),
-        label: String(raw.label ?? 'None'),
+        listType,
+        label,
         source: String(raw.source ?? 'upload'),
-        externalLink: typeof raw.externalLink === 'string' ? raw.externalLink : null,
-        channel: String(raw.channel ?? 'CloudflareR2'),
+        externalLink,
+        channel,
         channelName: String(raw.channelName ?? 'R2'),
         channelId: String(raw.channelId ?? ''),
         isChunked: raw.isChunked === true || raw.isChunked === 1,
@@ -719,6 +808,7 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
           next.webDAV.passwordHash = (previous as ImgbedOthersSettings).webDAV.passwordHash
         }
         await saveSettingsGroup(c.env.DB, group, parsed)
+        if (group === 'security') invalidateImgbedCorsSecurity(c.env.DB)
         restoredSettings++
       } catch (error) {
         settingErrors.push({ group, error: error instanceof Error ? error.message : 'restore_failed' })

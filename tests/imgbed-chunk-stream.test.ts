@@ -30,7 +30,7 @@ async function setup() {
   const app = new Hono<AppBindings>()
   app.onError((error, c) => errorResponse(c, error))
   app.route('/imgbed', imgbedServeRoutes)
-  return { app, env }
+  return { app, env, db }
 }
 
 function mockTelegram() {
@@ -67,6 +67,26 @@ describe('imgbed chunk streaming', () => {
     expect(response.status).toBe(200)
     expect(await response.text()).toBe('aaaabbbbcccc')
     expect(requested).toEqual(['f0', 'f1', 'f2'])
+    vi.unstubAllGlobals()
+  })
+
+  it('validates and slices ranges for single-object telegram files', async () => {
+    const { app, env, db } = await setup()
+    await insertFile(db, {
+      id: 'single.txt', objectKey: 'f0', fileName: 'single.txt', fileType: 'text/plain', sizeBytes: 4,
+      width: null, height: null, uploadIp: null, uploadAddress: null,
+      source: 'telegram', channel: 'TelegramNew', channelName: 'Telegram_env', channelId: 'env_telegram_0000000000000000',
+      uploaderId: null, createdAt: 1,
+    })
+    mockTelegram()
+    const ranged = await app.request('/imgbed/file/single.txt', { headers: { range: 'bytes=1-99' } }, env)
+    expect(ranged.status).toBe(206)
+    expect(await ranged.text()).toBe('aaa')
+    expect(ranged.headers.get('content-range')).toBe('bytes 1-3/4')
+    expect(ranged.headers.get('content-length')).toBe('3')
+    const beyond = await app.request('/imgbed/file/single.txt', { headers: { range: 'bytes=4-' } }, env)
+    expect(beyond.status).toBe(416)
+    expect(beyond.headers.get('content-range')).toBe('bytes */4')
     vi.unstubAllGlobals()
   })
 })

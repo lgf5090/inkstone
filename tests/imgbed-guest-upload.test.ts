@@ -38,7 +38,11 @@ describe('imgbed optional guest upload', () => {
     expect((await app.request('/api/imgbed/upload', { method: 'POST', body: form() }, env)).status).toBe(401)
     const config = await app.request('/api/imgbed/public/upload-config', {}, env)
     expect(config.status).toBe(200)
-    expect(await config.json()).toMatchObject({ enabled: false, folder: '', allowedFileTypes: expect.any(Array) })
+    const body = await config.json() as Record<string, unknown>
+    expect(body).toMatchObject({ enabled: false, claimInvalid: false })
+    expect(body).not.toHaveProperty('folder')
+    expect(body).not.toHaveProperty('allowedFileTypes')
+    expect(body).not.toHaveProperty('watermark')
     expect(config.headers.get('cache-control')).toBe('private, no-store')
   })
 

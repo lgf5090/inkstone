@@ -173,16 +173,49 @@ describe('imgbed F-1 upload type and metadata policy', () => {
     expect(files.objects.get(secondRow!.object_key)).toEqual(strippedPng)
   })
 
-  it('rejects multi-part metadata stripping instead of returning a partially stripped image', async () => {
-    const { db, env, app } = setup()
-    await saveSettingsGroup(db, 'upload', { ...IMGBED_SETTINGS_DEFAULTS.upload, stripMetadata: true })
+  it('strips leading metadata from the first part of a multi-part upload', async () => {
+    const { db, env, app, files } = setup()
+    const partSize = 5 * 1024 * 1024
+    await saveSettingsGroup(db, 'upload', { ...IMGBED_SETTINGS_DEFAULTS.upload, stripMetadata: true, partSizeMB: 5 })
     const bearer = await token(db)
-    const response = await app.request('/api/imgbed/uploads/init', {
+    const textChunk = pngChunk('tEXt', [...new TextEncoder().encode('Author\u0000secret')])
+    const head = concat(PNG_SIGNATURE, pngChunk('IHDR', new Array(13).fill(0)), textChunk)
+    const idatLength = partSize
+    const total = head.length + 12 + idatLength + 12
+    const bytes = new Uint8Array(total)
+    bytes.set(head, 0)
+    let cursor = head.length
+    bytes[cursor] = (idatLength >>> 24) & 0xff
+    bytes[cursor + 1] = (idatLength >>> 16) & 0xff
+    bytes[cursor + 2] = (idatLength >>> 8) & 0xff
+    bytes[cursor + 3] = idatLength & 0xff
+    bytes.set(new TextEncoder().encode('IDAT'), cursor + 4)
+    cursor += 12 + idatLength
+    bytes.set(new TextEncoder().encode('IEND'), cursor + 4)
+    expect(bytes.length).toBeGreaterThan(partSize)
+
+    const init = await app.request('/api/imgbed/uploads/init', {
       method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ fileName: 'large.png', fileType: 'image/png', size: IMGBED_SETTINGS_DEFAULTS.upload.partSizeMB * 1024 * 1024 + 1, channel: 'cfr2' }),
+      body: JSON.stringify({ fileName: 'large.png', fileType: 'image/png', size: bytes.length, channel: 'cfr2' }),
     }, env)
-    expect(response.status).toBe(400)
-    expect(await response.json()).toMatchObject({ error: { code: 'unsupported_metadata_strip' } })
+    expect(init.status).toBe(200)
+    const session = await init.json() as { uploadId: string; partSize: number; totalParts: number }
+    expect(session).toMatchObject({ partSize, totalParts: 2 })
+    for (let index = 0; index < session.totalParts; index++) {
+      const part = await app.request(`/api/imgbed/uploads/${session.uploadId}/parts/${index}`, {
+        method: 'PUT', headers: { authorization: `Bearer ${bearer}` }, body: bytes.slice(index * partSize, Math.min((index + 1) * partSize, bytes.length)),
+      }, env)
+      expect(part.status).toBe(200)
+    }
+    const complete = await app.request(`/api/imgbed/uploads/${session.uploadId}/complete`, {
+      method: 'POST', headers: { authorization: `Bearer ${bearer}` },
+    }, env)
+    expect(complete.status).toBe(200)
+    const row = await db.prepare('SELECT object_key, file_size_bytes FROM imgbed_files').first<{ object_key: string; file_size_bytes: number }>()
+    const stored = files.objects.get(row!.object_key)!
+    expect(row?.file_size_bytes).toBe(bytes.length - textChunk.length)
+    expect(stored.length).toBe(row!.file_size_bytes)
+    expect(new TextDecoder().decode(stored.subarray(0, 4096))).not.toContain('secret')
   })
 
   it('strips metadata from multipart bytes and records the stored size', async () => {

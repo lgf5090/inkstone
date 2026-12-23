@@ -52,6 +52,8 @@ export type ApiErrorCode =
   | 'size_mismatch'
   | 'upload_not_found'
   | 'upload_incomplete'
+  | 'upload_session_failed'
+  | 'upload_session_expired'
   | 'forward_blocked'
   | 'forward_expired'
   | 'forward_error'

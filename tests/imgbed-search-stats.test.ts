@@ -69,4 +69,24 @@ describe('imgbed search and statistics', () => {
     expect(stats.categoryStats.images).toBe(1)
     expect(sidebar.counts.images).toBe(1)
   })
+
+  it('aggregates upload trends by local day, category and directory in SQL', async () => {
+    const { db } = setup()
+    const day = (date: string) => Date.parse(`${date}T00:00:00.000Z`)
+    const add = (id: string, createdAt: number) => insertFile(db, {
+      id, objectKey: id, fileName: id, fileType: 'image/png', sizeBytes: 10,
+      width: null, height: null, uploadIp: null, uploadAddress: null,
+      source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2_env', channelId: 'env_cfr2_00000000000000000000',
+      uploaderId: 'owner', createdAt,
+    })
+    await add('a.png', day('2026-01-01') + 1000)
+    await add('b.png', day('2026-01-01') + 2000)
+    await add('dir/c.png', day('2026-01-02') + 1000)
+    await add('dir/d.png', day('2026-01-02') + 2000)
+    const stats = await getStats(db, { startDate: '2026-01-01', endDate: '2026-01-02', timezoneOffset: 0 })
+    expect(stats.uploadTrend.labels).toEqual(['2026-01-01', '2026-01-02'])
+    expect(stats.uploadTrend.total).toEqual([2, 2])
+    expect(stats.uploadTrend.groupBy.category.series.find((item) => item.name === 'images')?.data).toEqual([2, 2])
+    expect(stats.uploadTrend.groupBy.directory.series.find((item) => item.name === 'dir/')?.data).toEqual([0, 2])
+  })
 })

@@ -525,4 +525,8 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     skipIfColumnExists: { table: 'nav_api_tokens', column: 'expires_at' },
     statements: [`ALTER TABLE nav_api_tokens ADD COLUMN expires_at INTEGER`],
   },
+  {
+    version: 585,
+    statements: [`DROP INDEX IF EXISTS idx_imgbed_files_type`],
+  },
 ]

@@ -86,8 +86,10 @@ export function buildListWhere(query: ImgbedListQuery, dirPrefix: string, includ
   const channelNames = (query.channelName ?? []).filter(Boolean)
   if (channelNames.length) {
     const parts = channelNames.map((value) => {
-      if (value.includes(':')) {
-        const [type, name] = value.split(':', 2)
+      const separator = value.indexOf(':')
+      if (separator > 0) {
+        const type = value.slice(0, separator)
+        const name = value.slice(separator + 1)
         return `(f.channel = ${bind(type)} AND f.channel_name = ${bind(name)})`
       }
       return `f.channel_name = ${bind(value)}`
@@ -183,4 +185,40 @@ export async function listFiles(db: D1Database, query: ImgbedListQuery, scope?: 
     directFolderCount: directorySet.size,
     returnedCount: results?.length ?? 0,
   }
+}
+
+export async function listPublicTopTags(
+  db: D1Database,
+  allowedDirs: readonly string[],
+  whiteListMode: boolean,
+  limit = 100,
+): Promise<{ tag: string; count: number }[]> {
+  const entries = allowedDirs.map((entry) => entry.trim().replace(/^\/+|\/+$/g, '')).filter(Boolean)
+  if (!entries.length) return []
+  const base = buildListWhere({
+    accessStatus: ['normal'],
+    galleryPublishedOnly: true,
+    ...(whiteListMode ? { listType: ['White'] } : {}),
+  }, '', false)
+  const clauses: string[] = [base.where]
+  const binds: unknown[] = [...base.binds]
+  if (!entries.includes('*')) {
+    const dirClauses: string[] = []
+    for (const entry of entries) {
+      binds.push(likePrefix(`${entry}/`))
+      dirClauses.push(`f.directory LIKE ?${binds.length} ESCAPE '\\'`)
+    }
+    clauses.push(`(${dirClauses.join(' OR ')})`)
+  }
+  binds.push(limit)
+  const { results } = await db.prepare(
+    `SELECT t.tag AS tag, COUNT(*) AS n
+       FROM imgbed_file_tags t
+       JOIN imgbed_files f ON f.id = t.file_id AND f.deleted_at IS NULL
+      WHERE ${clauses.join(' AND ')}
+      GROUP BY t.tag
+      ORDER BY n DESC, t.tag ASC
+      LIMIT ?${binds.length}`,
+  ).bind(...binds).all<{ tag: string; n: number }>()
+  return (results ?? []).map((row) => ({ tag: row.tag, count: Number(row.n) }))
 }

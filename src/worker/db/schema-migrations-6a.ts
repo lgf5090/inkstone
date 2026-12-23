@@ -1,9 +1,35 @@
 
 
-import { IMGBED_SHARE_TOKEN_STATEMENTS, IMGBED_ALBUM_STATEMENTS, IMGBED_ALBUM_FILE_STATEMENTS, IMGBED_DAV_SCHEMA_STATEMENTS } from '../imgbed/schema'
+import { IMGBED_SHARE_TOKEN_STATEMENTS, IMGBED_DAV_SCHEMA_STATEMENTS } from '../imgbed/schema'
 import { NAV_ICON_DELETION_STATEMENTS } from '../nav/schema'
 import { WEBSSH_SECRET_LIFECYCLE_STATEMENTS } from '../webssh/schema'
 import type { SchemaMigration } from './schema-types'
+
+const IMGBED_ALBUM_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS imgbed_albums (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    share_token_hash TEXT UNIQUE,
+    share_password_hash TEXT NOT NULL DEFAULT '',
+    share_expires_at INTEGER,
+    share_revoked_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_imgbed_albums_updated
+     ON imgbed_albums(updated_at DESC, id)`,
+]
+const IMGBED_ALBUM_FILE_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS imgbed_album_files (
+    album_id TEXT NOT NULL REFERENCES imgbed_albums(id) ON DELETE CASCADE,
+    file_id TEXT NOT NULL REFERENCES imgbed_files(id) ON DELETE CASCADE ON UPDATE CASCADE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (album_id, file_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_imgbed_album_files_file
+     ON imgbed_album_files(file_id, album_id)`,
+]
 
 export const SCHEMA_MIGRATIONS_6_A: readonly SchemaMigration[] = [
 {

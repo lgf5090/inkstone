@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { makeD1 } from './doubles/d1-sqlite'
 import { IMGBED_SCHEMA_STATEMENTS } from '../src/worker/imgbed/schema'
-import { buildFileId, categoryFor, formatImgbedLink, normalizeTags, parseSearchQuery, sanitizeFolderPath, sanitizeFileName } from '../src/shared/imgbed/model'
+import { absoluteImgbedUrl, buildFileId, categoryFor, channelPublicUrlFor, fileBaseUrl, formatImgbedLink, linkFor, normalizeTags, parseSearchQuery, sanitizeFolderPath, sanitizeFileName } from '../src/shared/imgbed/model'
 import { fileAccessDecision, publicDirectoryAllowed } from '../src/worker/imgbed/access'
 import { scopeAllows } from '../src/worker/imgbed/tokens'
 import { deleteFileRow, deleteUploadParts, getSidebarData, insertFile, listFiles, getFileTags, listUploadParts, randomFile, renameFileRow, setFileFlags, setFileTags, addFileTags, removeFileTags, upsertUploadPart } from '../src/worker/imgbed/store'
@@ -69,6 +69,25 @@ describe('imgbed naming', () => {
   it('escapes HTML link attributes and quotes the width', () => {
     expect(formatImgbedLink('https://example.com/a?x=1&y=2', 'a"<b>.png', 'htmlUrl'))
       .toBe('<img src="https://example.com/a?x=1&amp;y=2" alt="a&quot;&lt;b&gt;.png" width="100%" />')
+  })
+
+  it('builds consistent file links with urlPrefix and channel CDN domains', () => {
+    const file = {
+      id: 'folder/a.png', objectKey: 'imgbed/images/folder/a.png', fileName: 'a.png', fileType: 'image/png', source: 'cfr2',
+    } as ImgbedFile
+    const base = fileBaseUrl('https://img.example.com/', 'https://app.example.com')
+    expect(base).toBe('https://img.example.com')
+    expect(fileBaseUrl('', 'https://app.example.com/')).toBe('https://app.example.com/imgbed/file')
+    expect(linkFor(file, 'originUrl', base)).toBe('https://img.example.com/folder/a.png')
+    expect(linkFor(file, 'mdUrl', base)).toBe('![a.png](https://img.example.com/folder/a.png)')
+    expect(linkFor(file, 'htmlUrl', base)).toBe('<img src="https://img.example.com/folder/a.png" alt="a.png" width="100%" />')
+    expect(linkFor(file, 'bbUrl', base)).toBe('[img]https://img.example.com/folder/a.png[/img]')
+    const publicUrl = channelPublicUrlFor(file, { type: 'cfr2', publicUrl: 'https://cdn.example.com/' })
+    expect(publicUrl).toBe('https://cdn.example.com/imgbed/images/folder/a.png')
+    expect(linkFor(file, 'publicUrl', base, publicUrl)).toBe(publicUrl)
+    expect(linkFor(file, 'publicUrl', base)).toBe('https://img.example.com/folder/a.png')
+    expect(absoluteImgbedUrl('/imgbed/file/folder/a.png', 'https://img.example.com/', 'https://app.example.com')).toBe('https://img.example.com/folder/a.png')
+    expect(absoluteImgbedUrl('/other/path', 'https://img.example.com', 'https://app.example.com')).toBe('https://app.example.com/other/path')
   })
 
   it('classifies files and normalizes tags', () => {
@@ -257,7 +276,7 @@ describe('imgbed flags, tag scope and sidebar', () => {
     const sidebar = await getSidebarData(db, { timezoneOffset: 0, days: 30 })
     expect(sidebar.counts).toMatchObject({ all: 3, favorite: 1, pinned: 1, images: 3, videos: 0, audios: 0, other: 0 })
     expect(sidebar.tags).toEqual([{ tag: '工作/会议', count: 1 }, { tag: '报告', count: 1 }])
-    expect(sidebar.channels).toEqual([{ channel: 'CloudflareR2', channelName: 'R2', count: 3 }])
+    expect(sidebar.channels).toEqual([{ channel: 'CloudflareR2', channelName: 'R2', channelId: 'env_cfr2_00000000000000000000', count: 3 }])
   })
 })
 

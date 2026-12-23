@@ -6,6 +6,7 @@ import { verifyPassword } from '../lib/password'
 import { parseSearchQuery, type ImgbedFile } from '@shared/imgbed/model'
 import { parseSecuritySettings, type ImgbedSecuritySettings } from '@shared/imgbed/settings'
 import { getFile, getSettingsGroup, listFiles, randomFile } from './store'
+import { listPublicTopTags } from './imgbed-store-query'
 import { requestClientIp } from '../lib/request'
 import { checkRateLimit } from '../lib/rate-limit'
 import { imgbedMetric } from './metrics'
@@ -55,11 +56,15 @@ imgbedPublicRoutes.get('/public/upload-config', async (c) => {
   ])
   const claim = await readGuestClaimCookie(c)
   const hasGuestCookie = Boolean(getCookie(c, GUEST_CLAIM_COOKIE))
+  const enabled = claim ? true : !hasGuestCookie && upload.guestUpload.enabled
+  if (!enabled) {
+    return c.json({ enabled: false, claimInvalid: hasGuestCookie && !claim }, 200, { 'Cache-Control': 'private, no-store' })
+  }
   return c.json({
-    enabled: claim ? true : !hasGuestCookie && upload.guestUpload.enabled,
+    enabled: true,
     folder: claim?.folder ?? upload.guestUpload.folder,
     guestClaim: claim ? { folder: claim.folder, quotaBytes: claim.quotaBytes, expiresAt: claim.expiresAt } : null,
-    claimInvalid: hasGuestCookie && !claim,
+    claimInvalid: false,
     maxFileSizeMB: upload.maxFileSizeMB,
     chunkThresholdMB: upload.chunkThresholdMB,
     allowedFileTypes: upload.allowedFileTypes,
@@ -196,12 +201,16 @@ imgbedPublicRoutes.get('/public/list', async (c) => {
   const hideRootFiles = root && allowed.length > 0 && !rootEntryAllowed
   const directories = result.directories.filter((entry) => publicDirectoryAllowed(entry.replace(/\/$/, ''), others.publicBrowse.allowedDir))
   const visibleFiles = hideRootFiles ? [] : result.files
+  const topTags = others.publicBrowse.showTags
+    ? await listPublicTopTags(c.env.DB, allowed, security.access.whiteListMode)
+    : []
   const tagColors = others.publicBrowse.showTags
-    ? await listTagColors(c.env.DB, visibleFiles.flatMap((file) => file.tags))
+    ? await listTagColors(c.env.DB, [...topTags.map((entry) => entry.tag), ...visibleFiles.flatMap((file) => file.tags)])
     : {}
   return c.json({
     files: visibleFiles.map((file) => publicFile(file, others.publicBrowse.showOriginalNames, others.publicBrowse.showTags)),
     directories,
+    tags: topTags,
     totalCount: hideRootFiles ? 0 : result.totalCount,
     returnedCount: hideRootFiles ? 0 : result.returnedCount,
     allowedDirs: allowed,

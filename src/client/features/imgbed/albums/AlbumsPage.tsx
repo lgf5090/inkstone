@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactElement } f
 import { FolderPlus, Images, Link2, Pencil, Plus, Search, Trash2, X, ArrowUp, ArrowDown, ImagePlus, Ticket, Copy } from 'lucide-react'
 import type { ImgbedFile } from '@shared/imgbed/model'
 import { Button, IconButton } from '../../../components/primitives'
-import { Checkbox, Input, Textarea } from '../../../components/form'
+import { Checkbox, Input, Select, Textarea } from '../../../components/form'
 import { Empty, LoadingBlock } from '../../../components/feedback'
 import { Modal, confirm } from '../../../components/overlay'
 import { DatePicker } from '../../../components/date-picker'
@@ -11,6 +11,7 @@ import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import {
   imgbedAddAlbumFiles,
+  imgbedApi,
   imgbedCreateAlbum,
   imgbedDeleteAlbum,
   imgbedGetAlbum,
@@ -224,7 +225,7 @@ export function AlbumsPage(): ReactElement {
 
       <GuestClaimsManager album={selected} open={claimsOpen} onClose={() => setClaimsOpen(false)} />
 
-      <AddAlbumFiles album={selected} open={adding} onClose={() => setAdding(false)} onAdded={async (_ids, added) => {
+      <AddAlbumFiles album={selected} existingIds={files.map((file) => file.id)} open={adding} onClose={() => setAdding(false)} onAdded={async (_ids, added) => {
         setAdding(false)
         if (!selected) return
         const detail = await imgbedGetAlbum(selected.id)
@@ -390,21 +391,67 @@ function AlbumEditor({ editor, onClose, onSaved }: { editor: { album: ImgbedAlbu
   )
 }
 
-function AddAlbumFiles({ album, open, onClose, onAdded }: { album: ImgbedAlbum | null; open: boolean; onClose: () => void; onAdded: (ids: string[], added: number) => Promise<void> }): ReactElement {
+const ADD_FILES_PAGE_SIZE = 50
+
+interface DirectoryTreeNode {
+  path: string
+  children?: DirectoryTreeNode[]
+}
+
+function flattenDirectoryTree(root: DirectoryTreeNode | null): string[] {
+  const paths: string[] = []
+  const walk = (node: DirectoryTreeNode): void => {
+    for (const child of node.children ?? []) {
+      if (child.path) paths.push(child.path)
+      walk(child)
+    }
+  }
+  if (root) walk(root)
+  return [...new Set(paths)].sort()
+}
+
+function AddAlbumFiles({
+  album,
+  existingIds = [],
+  open,
+  onClose,
+  onAdded,
+}: {
+  album: ImgbedAlbum | null
+  existingIds?: readonly string[]
+  open: boolean
+  onClose: () => void
+  onAdded: (ids: string[], added: number) => Promise<void>
+}): ReactElement {
   const toast = useUi((state) => state.toast)
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
+  const [dir, setDir] = useState('')
+  const [directories, setDirectories] = useState<string[]>([])
   const [files, setFiles] = useState<ImgbedFile[]>([])
+  const [start, setStart] = useState(0)
+  const [hasMore, setHasMore] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const existingSet = new Set(existingIds)
   useEffect(() => {
     if (!open) return
     setSearchInput('')
     setSearch('')
+    setDir('')
     setSelected(new Set())
     setError('')
+    let active = true
+    imgbedApi<{ tree: DirectoryTreeNode }>('/api/imgbed/directory-tree')
+      .then((result) => { if (active) setDirectories(flattenDirectoryTree(result.tree)) })
+      .catch((reason: unknown) => {
+        console.warn('[inkstone] Image bed directory tree could not be loaded for album picker', reason)
+        if (active) setDirectories([])
+      })
+    return () => { active = false }
   }, [open])
   useEffect(() => {
     if (!open) return
@@ -415,14 +462,38 @@ function AddAlbumFiles({ album, open, onClose, onAdded }: { album: ImgbedAlbum |
     if (!open) return
     let active = true
     setLoading(true)
-    imgbedList({ search, count: 50, recursive: true, skipDirectories: true })
-      .then((result) => { if (active) setFiles(result.files) })
+    setError('')
+    imgbedList({ search, dir, count: ADD_FILES_PAGE_SIZE, start: 0, recursive: true, skipDirectories: true })
+      .then((result) => {
+        if (!active) return
+        setFiles(result.files)
+        setStart(result.files.length)
+        setHasMore(result.files.length === ADD_FILES_PAGE_SIZE)
+      })
       .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : t('imgbed.common.error')) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [open, search])
+  }, [open, search, dir])
   if (!album) return <Modal open={false} onClose={onClose} title="">{null}</Modal>
+  const loadMore = async (): Promise<void> => {
+    if (loading || loadingMore || !hasMore) return
+    setLoadingMore(true)
+    setError('')
+    try {
+      const offset = start
+      const result = await imgbedList({ search, dir, count: ADD_FILES_PAGE_SIZE, start: offset, recursive: true, skipDirectories: true })
+      setFiles((current) => {
+        const seen = new Set(current.map((file) => file.id))
+        return [...current, ...result.files.filter((file) => !seen.has(file.id))]
+      })
+      setStart(offset + result.files.length)
+      setHasMore(result.files.length === ADD_FILES_PAGE_SIZE)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : t('imgbed.common.error'))
+    } finally { setLoadingMore(false) }
+  }
   const toggle = (id: string): void => {
+    if (existingSet.has(id)) return
     setSelected((current) => {
       const next = new Set(current)
       if (next.has(id)) next.delete(id)
@@ -431,11 +502,11 @@ function AddAlbumFiles({ album, open, onClose, onAdded }: { album: ImgbedAlbum |
     })
   }
   const add = async (): Promise<void> => {
-    if (!selected.size) return
+    const ids = [...selected].filter((id) => !existingSet.has(id))
+    if (!ids.length) return
     setBusy(true)
     setError('')
     try {
-      const ids = [...selected]
       const added = await imgbedAddAlbumFiles(album.id, ids)
       await onAdded(ids, added)
     } catch (reason) {
@@ -446,20 +517,38 @@ function AddAlbumFiles({ album, open, onClose, onAdded }: { album: ImgbedAlbum |
   }
   return (
     <Modal open={open} onClose={onClose} title={t('imgbed.album.add_files')} width={720} footer={
-      <div className="flex justify-end gap-2"><Button onClick={onClose}>{t('imgbed.common.cancel')}</Button><Button variant="primary" loading={busy} disabled={!selected.size} onClick={() => void add()}>{t('imgbed.album.add_selected', { count: selected.size })}</Button></div>
+      <div className="flex justify-end gap-2"><Button onClick={onClose}>{t('imgbed.common.cancel')}</Button><Button variant="primary" loading={busy} disabled={!selected.size} onClick={() => void add()}>{t('imgbed.album.add_selected', { count: [...selected].filter((id) => !existingSet.has(id)).length })}</Button></div>
     }>
       <div className="space-y-3">
-        <Input leading={<Search size={13} />} value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder={t('imgbed.library.search')} />
+        <div className="flex flex-wrap gap-2">
+          <Input className="min-w-0 flex-1" leading={<Search size={13} />} value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder={t('imgbed.library.search')} />
+          <Select aria-label={t('imgbed.upload.folder')} value={dir} onChange={(event) => setDir(event.target.value)} className="w-auto min-w-36">
+            <option value="">{t('imgbed.library.all_files')}</option>
+            {directories.map((directory) => <option key={directory} value={directory}>{directory}</option>)}
+          </Select>
+        </div>
         {error ? <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{error}</p> : null}
         {loading ? <LoadingBlock label={t('imgbed.common.loading')} /> : !files.length ? <Empty art="search" title={t('imgbed.library.empty')} /> : (
           <div className="max-h-[50vh] space-y-1 overflow-auto">
-            {files.map((file) => (
-              <div key={file.id} className="flex items-center gap-2 rounded-[var(--r-sm)] px-2 py-2 hover:bg-[var(--bg-hover)]">
-                <Checkbox checked={selected.has(file.id)} onChange={() => toggle(file.id)} ariaLabel={file.id} />
-                <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-secondary)]">{file.id}</span>
-                <span className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{file.fileType}</span>
-              </div>
-            ))}
+            {files.map((file) => {
+              const already = existingSet.has(file.id)
+              const image = file.fileType.startsWith('image/') && file.fileType !== 'image/svg+xml'
+              return (
+                <div key={file.id} className={`flex items-center gap-2 rounded-[var(--r-sm)] px-2 py-2 hover:bg-[var(--bg-hover)] ${already ? 'opacity-60' : ''}`}>
+                  <Checkbox checked={already || selected.has(file.id)} disabled={already} onChange={() => toggle(file.id)} ariaLabel={file.id} />
+                  {image
+                    ? <img src={`/imgbed/file/${filePath(file.id)}?from=admin&thumbnail=1`} alt="" loading="lazy" className="size-10 shrink-0 rounded-[var(--r-sm)] object-cover" />
+                    : <span className="flex size-10 shrink-0 items-center justify-center rounded-[var(--r-sm)] bg-[var(--bg-inset)] text-[var(--text-quaternary)]"><Images size={15} /></span>}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[length:var(--text-12)] text-[var(--text-secondary)]">{file.fileName || file.id}</span>
+                    <span className="block truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]" title={file.id}>{file.id}</span>
+                  </span>
+                  {already ? <span className="shrink-0 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{t('imgbed.album.already_added')}</span> : null}
+                  <span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{file.fileType}</span>
+                </div>
+              )
+            })}
+            {hasMore && <div className="flex justify-center pt-1"><Button size="sm" variant="secondary" loading={loadingMore} onClick={() => void loadMore()}>{t('imgbed.album.load_more')}</Button></div>}
           </div>
         )}
       </div>

@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactElement } from 'react'
-import { downloadZip } from 'client-zip'
 import { Check, Copy, KeyRound, Plus, RefreshCw, Trash2, X, Zap } from 'lucide-react'
 import { useRef } from 'react'
 import { Button, Badge, IconButton, buttonClass } from '../../../components/primitives'
@@ -7,7 +6,6 @@ import { Checkbox, Field, Input, Select, Switch, Textarea } from '../../../compo
 import { DatePicker } from '../../../components/date-picker'
 import { Tabs } from '../../../components/tabs'
 import { Empty, LoadingBlock } from '../../../components/feedback'
-import { confirm as confirmDialog } from '../../../components/overlay'
 import { Modal, confirm, prompt } from '../../../components/overlay'
 import { copyText } from '../../../lib/clipboard'
 import { downloadBlob } from '../../../lib/export-note'
@@ -22,6 +20,17 @@ import { formatBytes } from '@shared/byte-format'
 import type { MessageKey } from '@shared/locales/en-US'
 import { AiSettingsForm, OthersSettingsForm, PageSettingsForm, SecuritySettingsForm, UploadSettingsForm } from './forms'
 import { mwebConfig, picgoConfig, picListConfig, picListWebdavConfig, sharexConfig, upicConfig, uploadUrl } from '../client-config'
+import {
+  backupArchiveBytes,
+  downloadBackupMetadata,
+  exportBackupArchive,
+  isLargeBackupArchive,
+  loadBackupArchive,
+  type BackupExportFailure,
+  type BackupExportItem,
+  type BackupExportProgress,
+  type ImgbedBackupArchive,
+} from './backup-export'
 
 type Tab = 'status' | 'upload' | 'security' | 'page' | 'others' | 'ai'
 
@@ -61,29 +70,6 @@ export function SettingsPage(): ReactElement {
   )
 }
 
-interface ImgbedBackupArchive {
-  objects: { fileId: string; objectKey: string; thumbnailKey: string }[]
-}
-
-async function exportFullBackup(): Promise<void> {
-  const backup = await imgbedApi<ImgbedBackupArchive>('/api/imgbed/manage/backup')
-  const entries: { name: string; input: Response | string }[] = [{ name: 'metadata.json', input: JSON.stringify(backup) }]
-  for (const [index, object] of backup.objects.entries()) {
-    const base = `objects/${index.toString().padStart(6, '0')}/${encodeURIComponent(object.fileId)}`
-    if (object.objectKey) {
-      const response = await fetch(`/api/imgbed/manage/backup/object?${new URLSearchParams({ id: object.fileId })}`, { credentials: 'same-origin' })
-      if (!response.ok) throw new Error(t('imgbed.common.error'))
-      entries.push({ name: base, input: response })
-    }
-    if (object.thumbnailKey) {
-      const response = await fetch(`/api/imgbed/manage/backup/object?${new URLSearchParams({ id: object.fileId, thumbnail: '1' })}`, { credentials: 'same-origin' })
-      if (!response.ok) throw new Error(t('imgbed.common.error'))
-      entries.push({ name: `${base}.webp`, input: response })
-    }
-  }
-  downloadBlob(`imgbed-full-${new Date().toISOString().slice(0, 10)}.zip`, await downloadZip(entries).blob())
-}
-
 function StatusTab(): ReactElement {
   const [stats, setStats] = useState<ImgbedStatsResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -91,14 +77,86 @@ function StatusTab(): ReactElement {
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [exporting, setExporting] = useState(false)
+  const [exportProgress, setExportProgress] = useState<BackupExportProgress | null>(null)
+  const [exportFailures, setExportFailures] = useState<BackupExportFailure[]>([])
+  const exportAbortRef = useRef<AbortController | null>(null)
+  const lastArchiveRef = useRef<ImgbedBackupArchive | null>(null)
   const restoreRef = useRef<HTMLInputElement>(null)
   const toast = useUi((state) => state.toast)
+  const executeExport = async (archive: ImgbedBackupArchive, controller: AbortController, retryItems?: readonly BackupExportItem[]): Promise<void> => {
+    setExporting(true)
+    setExportFailures([])
+    try {
+      const result = await exportBackupArchive(archive, {
+        signal: controller.signal,
+        retryItems,
+        onProgress: setExportProgress,
+      })
+      setExportFailures(result.failures)
+      if (result.failures.length) toast({ title: t('imgbed.settings.backup_failed', { count: result.failures.length }), tone: 'warning' })
+      else toast({ title: t('imgbed.settings.backup_done'), tone: 'success' })
+    } catch (reason) {
+      if (reason instanceof Error && reason.name === 'AbortError') toast({ title: t('imgbed.settings.backup_cancelled'), tone: 'default' })
+      else toast({ title: reason instanceof Error ? reason.message : t('imgbed.common.error'), tone: 'danger' })
+    } finally {
+      setExporting(false)
+      setExportProgress(null)
+      exportAbortRef.current = null
+    }
+  }
+  const startFullExport = async (): Promise<void> => {
+    if (exporting) return
+    const controller = new AbortController()
+    exportAbortRef.current = controller
+    setExporting(true)
+    setExportProgress(null)
+    setExportFailures([])
+    try {
+      const archive = await loadBackupArchive(controller.signal)
+      lastArchiveRef.current = archive
+      if (isLargeBackupArchive(archive)) {
+        const metadataOnly = await confirm({
+          title: t('imgbed.settings.backup_too_large', { size: formatBytes(backupArchiveBytes(archive)) }),
+          description: t('imgbed.settings.backup_too_large_desc'),
+          confirmLabel: t('imgbed.settings.backup_metadata_only'),
+        })
+        if (controller.signal.aborted) {
+          setExporting(false)
+          exportAbortRef.current = null
+          return
+        }
+        if (metadataOnly) {
+          downloadBackupMetadata(archive)
+          toast({ title: t('imgbed.settings.backup_done'), tone: 'success' })
+        }
+        setExporting(false)
+        exportAbortRef.current = null
+        return
+      }
+      await executeExport(archive, controller)
+    } catch (reason) {
+      setExporting(false)
+      setExportProgress(null)
+      exportAbortRef.current = null
+      if (!(reason instanceof Error && reason.name === 'AbortError')) toast({ title: reason instanceof Error ? reason.message : t('imgbed.common.error'), tone: 'danger' })
+    }
+  }
+  const retryExportFailures = (): void => {
+    const archive = lastArchiveRef.current
+    if (!archive || !exportFailures.length || exporting) return
+    const controller = new AbortController()
+    exportAbortRef.current = controller
+    void executeExport(archive, controller, exportFailures.map((failure) => failure.item))
+  }
+  const cancelExport = (): void => {
+    exportAbortRef.current?.abort()
+  }
   const restore = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
     const input = event.currentTarget
     const file = input.files?.[0]
     input.value = ''
     if (!file) return
-    if (!(await confirmDialog({ title: t('imgbed.settings.restore_confirm'), tone: 'danger', confirmLabel: t('imgbed.settings.restore') }))) return
+    if (!(await confirm({ title: t('imgbed.settings.restore_confirm'), tone: 'danger', confirmLabel: t('imgbed.settings.restore') }))) return
     try {
       const payload = JSON.parse(await file.text()) as { files?: unknown[]; settings?: unknown; shares?: unknown[]; albums?: unknown[]; albumFiles?: unknown[]; davDirectories?: unknown[]; davProperties?: unknown[] }
       const files = Array.isArray(payload.files) ? payload.files : []
@@ -189,10 +247,27 @@ function StatusTab(): ReactElement {
       </div>
       <div className="flex flex-wrap gap-2">
         <a href="/api/imgbed/manage/backup" className={buttonClass({ size: 'sm' })}>{t('imgbed.settings.export')}</a>
-        <Button size="sm" variant="secondary" loading={exporting} onClick={() => { setExporting(true); void exportFullBackup().catch((reason: Error) => toast({ title: reason.message, tone: 'danger' })).finally(() => setExporting(false)) }}>{t('imgbed.settings.export_archive')}</Button>
+        <Button size="sm" variant="secondary" loading={exporting} onClick={() => void startFullExport()}>{t('imgbed.settings.export_archive')}</Button>
         <Button size="sm" variant="secondary" onClick={() => restoreRef.current?.click()}>{t('imgbed.settings.restore')}</Button>
         <input ref={restoreRef} type="file" accept="application/json,.json" hidden onChange={(event) => void restore(event)} />
       </div>
+      {exporting && (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[length:var(--text-11)] text-[var(--text-secondary)]">
+          <span>{exportProgress ? t('imgbed.settings.backup_progress', { done: exportProgress.completed, total: exportProgress.total }) : t('imgbed.common.loading')}</span>
+          {exportProgress && exportProgress.total > 0 && (
+            <div className="h-1 w-28 overflow-hidden rounded-full bg-[var(--bg-inset)]" aria-hidden="true">
+              <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${Math.round(exportProgress.completed / exportProgress.total * 100)}%` }} />
+            </div>
+          )}
+          <Button size="sm" variant="secondary" onClick={cancelExport}>{t('imgbed.settings.backup_cancel')}</Button>
+        </div>
+      )}
+      {!exporting && exportFailures.length > 0 && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[length:var(--text-11)] text-[var(--text-secondary)]">
+          <span>{t('imgbed.settings.backup_failed', { count: exportFailures.length })}</span>
+          <Button size="sm" variant="secondary" onClick={retryExportFailures}>{t('imgbed.settings.backup_retry')}</Button>
+        </div>
+      )}
     </div>
   )
 }
@@ -433,8 +508,8 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
     } catch (reason) { setError(reason instanceof Error ? reason.message : t('imgbed.common.error')) }
   }
   return (
-    <Modal open onClose={onClose} title={channel.id ? t('imgbed.settings.edit_channel') : t('imgbed.settings.add_channel')} width={560} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>{t('imgbed.common.cancel')}</Button><Button onClick={() => void save()}>{t('imgbed.library.save')}</Button></div>}>
-      <div className="flex flex-col gap-2">
+    <Modal open onClose={onClose} title={channel.id ? t('imgbed.settings.edit_channel') : t('imgbed.settings.add_channel')} width={560} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>{t('imgbed.common.cancel')}</Button><Button type="submit" form="imgbed-channel-form">{t('imgbed.library.save')}</Button></div>}>
+      <form id="imgbed-channel-form" className="flex flex-col gap-2" onSubmit={(event) => { event.preventDefault(); void save() }}>
         {error && <div role="alert" className="text-[length:var(--text-11-5)] text-[var(--danger)]">{error}</div>}
         <Field label={t('imgbed.settings.type')}><Select value={type} onChange={(event) => setType(event.target.value)} disabled={Boolean(channel.id)}>{['telegram', 'cfr2', 's3', 'discord', 'huggingface', 'webdav'].map((item) => <option key={item} value={item}>{imgbedChannelLabel(item)}</option>)}</Select></Field>
         <Field label={t('imgbed.settings.name')}><Input value={name} onChange={(event) => setName(event.target.value)} /></Field>
@@ -476,7 +551,7 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
         </div>
         {channel.hasCredentials && <Checkbox checked={clearSecrets} onChange={setClearSecrets} label={t('imgbed.channel.clear_credentials')} />}
         {quotaEnabled && <Field label={t('imgbed.channel.quota_limit')}><Input type="number" value={quotaLimit} onChange={(event) => setQuotaLimit(Number(event.target.value))} /></Field>}
-      </div>
+      </form>
     </Modal>
   )
 }
@@ -649,15 +724,15 @@ function TokensPanel(): ReactElement {
           ))}
         </ul>
       )}
-      <Modal open={creating} onClose={() => { setCreating(false); setFormError('') }} title={t('imgbed.settings.create_token')} width={420} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => { setCreating(false); setFormError('') }}>{t('imgbed.common.cancel')}</Button><Button loading={busy} onClick={() => void create()}>{t('imgbed.settings.create_token')}</Button></div>}>
-        <div className="flex flex-col gap-2">
+      <Modal open={creating} onClose={() => { setCreating(false); setFormError('') }} title={t('imgbed.settings.create_token')} width={420} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => { setCreating(false); setFormError('') }}>{t('imgbed.common.cancel')}</Button><Button type="submit" form="imgbed-token-form" loading={busy}>{t('imgbed.settings.create_token')}</Button></div>}>
+        <form id="imgbed-token-form" className="flex flex-col gap-2" onSubmit={(event) => { event.preventDefault(); void create() }}>
           {formError ? <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{formError}</p> : null}
           <Field label={t('imgbed.settings.token_name')}><Input required maxLength={80} invalid={Boolean(formError) && !name.trim()} value={name} onChange={(event) => setName(event.target.value)} /></Field>
           <Field label={t('imgbed.settings.token_expires_days')}><Input type="number" min={1} max={3650} value={expiresDays} onChange={(event) => setExpiresDays(event.target.value)} /></Field>
           <Field label={t('imgbed.settings.token_scopes')}>
             <div className="flex flex-wrap gap-2">{['list', 'upload', 'delete', 'manage'].map((scope) => <Checkbox key={scope} checked={scopes.includes(scope)} onChange={(next) => setScopes((current) => next ? [...current, scope] : current.filter((item) => item !== scope))} label={t(TOKEN_SCOPE_LABELS[scope] ?? 'imgbed.public.other')} />)}</div>
           </Field>
-        </div>
+        </form>
       </Modal>
     </div>
   )

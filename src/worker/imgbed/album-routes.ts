@@ -30,8 +30,11 @@ import {
   updateAlbum,
 } from './albums'
 import { parseShareExpiry } from './share-access'
+import { imgbedNoStoreMiddleware } from './response-headers'
 
 export const imgbedAlbumRoutes = new Hono<AppBindings>()
+
+imgbedAlbumRoutes.use('*', imgbedNoStoreMiddleware)
 
 function albumName(value: unknown): string | null {
   if (typeof value !== 'string') return null

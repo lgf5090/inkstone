@@ -77,13 +77,12 @@ export async function rotateFileShare(db: D1Database, id: string): Promise<{ sha
   const tokenHash = await shareTokenHash(token)
   const now = Date.now()
   const nextId = newSlug()
-  const result = await db.batch([
-    db.prepare('UPDATE imgbed_share_tokens SET revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL').bind(id, now),
-    db.prepare(`INSERT INTO imgbed_share_tokens
-      (id, token_hash, file_id, password_hash, expires_at, revoked_at, created_at)
-      VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6)`).bind(nextId, tokenHash, row.file_id, row.password_hash, row.expires_at, now),
-  ])
-  if ((result[0]?.meta.changes ?? 0) === 0) return null
+  const revoked = await db.prepare('UPDATE imgbed_share_tokens SET revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL')
+    .bind(id, now).run()
+  if ((revoked.meta.changes ?? 0) === 0) return null
+  await db.prepare(`INSERT INTO imgbed_share_tokens
+    (id, token_hash, file_id, password_hash, expires_at, revoked_at, created_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6)`).bind(nextId, tokenHash, row.file_id, row.password_hash, row.expires_at, now).run()
   return {
     token,
     share: { id: nextId, fileId: row.file_id, hasPassword: Boolean(row.password_hash), expiresAt: row.expires_at, revokedAt: null, createdAt: now },

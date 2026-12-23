@@ -245,19 +245,22 @@ export async function getStats(
       return start === end ? dayLabel(start) : `${dayLabel(start)}~${dayLabel(end)}`
     })
     const rows = await db.prepare(
-      `SELECT created_at, category, directory FROM imgbed_files WHERE deleted_at IS NULL AND created_at >= ?1 AND created_at < ?2${scope?.userId === undefined ? '' : ' AND uploader_id = ?3'}`,
-    ).bind(rangeStart * 86_400_000 + offset * 60_000, (rangeEnd + 1) * 86_400_000 + offset * 60_000, ...ownerBinds)
-      .all<{ created_at: number; category: string; directory: string }>()
+      `SELECT CAST((created_at - ?1) / 86400000 AS INTEGER) AS day, category, directory, COUNT(*) AS n
+         FROM imgbed_files WHERE deleted_at IS NULL AND created_at >= ?2 AND created_at < ?3${scope?.userId === undefined ? '' : ' AND uploader_id = ?4'}
+        GROUP BY day, category, directory`,
+    ).bind(offset * 60_000, rangeStart * 86_400_000 + offset * 60_000, (rangeEnd + 1) * 86_400_000 + offset * 60_000, ...ownerBinds)
+      .all<{ day: number; category: string; directory: string; n: number }>()
     const total = Array(buckets).fill(0) as number[]
     const groups = { category: new Map<string, number[]>(), directory: new Map<string, number[]>() }
     for (const row of rows.results ?? []) {
-      const index = Math.floor((localDay(row.created_at, offset) - rangeStart) / bucket)
+      const index = Math.floor((Number(row.day) - rangeStart) / bucket)
       if (index < 0 || index >= buckets) continue
-      total[index] += 1
+      const count = Number(row.n)
+      total[index] += count
       const categoryName = row.category
       for (const [map, name] of [[groups.category, categoryName], [groups.directory, row.directory || '/']] as const) {
         const data = map.get(name) ?? Array(buckets).fill(0)
-        data[index] += 1
+        data[index] += count
         map.set(name, data)
       }
     }

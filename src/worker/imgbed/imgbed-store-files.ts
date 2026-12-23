@@ -95,6 +95,7 @@ export async function deleteFileRows(db: D1Database, ids: readonly string[]): Pr
     statements.push(db.prepare(`DELETE FROM imgbed_file_tags WHERE file_id IN (${placeholders})`).bind(...chunk))
     statements.push(db.prepare(`DELETE FROM imgbed_share_tokens WHERE file_id IN (${placeholders})`).bind(...chunk))
     statements.push(db.prepare(`DELETE FROM imgbed_album_files WHERE file_id IN (${placeholders})`).bind(...chunk))
+    statements.push(db.prepare(`UPDATE imgbed_albums SET cover_file_id = NULL WHERE cover_file_id IN (${placeholders})`).bind(...chunk))
     statements.push(db.prepare(`DELETE FROM imgbed_files WHERE id IN (${placeholders})`).bind(...chunk))
   }
   await db.batch(statements)
@@ -110,10 +111,15 @@ export async function softDeleteFiles(db: D1Database, ids: readonly string[], no
   for (let offset = 0; offset < unique.length; offset += 90) {
     const chunk = unique.slice(offset, offset + 90)
     const placeholders = chunk.map((_, index) => `?${index + 2}`).join(',')
-    const result = await db.prepare(
-      `UPDATE imgbed_files SET deleted_at = ?1, updated_at = ?1 WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
-    ).bind(now, ...chunk).run()
-    deleted += result.meta.changes ?? 0
+    const results = await db.batch([
+      db.prepare(
+        `UPDATE imgbed_files SET deleted_at = ?1, updated_at = ?1 WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
+      ).bind(now, ...chunk),
+      db.prepare(
+        `UPDATE imgbed_albums SET cover_file_id = NULL, updated_at = ?1 WHERE cover_file_id IN (${placeholders})`,
+      ).bind(now, ...chunk),
+    ])
+    deleted += results[0]?.meta.changes ?? 0
   }
   return deleted
 }

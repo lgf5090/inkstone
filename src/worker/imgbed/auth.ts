@@ -82,10 +82,16 @@ export async function requireImgbedActor(
   return actor
 }
 
-export async function optionalAdminActor(c: ImgbedContext): Promise<ImgbedActor | null> {
-  const actor = await resolveImgbedActor(c)
-  if (!actor || actor.kind === 'guest') return null
-  if (actor.kind === 'session' && actor.role !== 'owner') return null
-  if (actor.kind === 'token' && !scopeAllows(actor.scopes, 'manage')) return null
-  return actor
+export function isImgbedPrivilegedActor(actor: ImgbedActor | null): boolean {
+  if (!actor) return false
+  if (actor.kind === 'session') return actor.role === 'owner'
+  if (actor.kind === 'token') return scopeAllows(actor.scopes, 'manage')
+  return false
+}
+
+export function canImgbedLibraryPreview(actor: ImgbedActor | null, file: { uploaderId: string | null }): boolean {
+  if (!actor || actor.kind === 'guest') return false
+  if (actor.kind === 'token' && !['list', 'delete', 'manage'].some((scope) => scopeAllows(actor.scopes, scope as ImgbedTokenScope))) return false
+  if (isImgbedPrivilegedActor(actor)) return true
+  return Boolean(actor.userId) && file.uploaderId === actor.userId
 }

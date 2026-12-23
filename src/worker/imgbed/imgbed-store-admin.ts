@@ -6,6 +6,7 @@ import type { FileRow, FileScope } from './imgbed-store-support'
 export interface ChannelUsageRow {
   channel: string
   channelName: string
+  channelId: string
   count: number
   usedMB: number
 }
@@ -70,7 +71,7 @@ export async function setFileFlags(
 
 export interface ImgbedSidebarData {
   counts: { all: number; favorite: number; pinned: number; images: number; videos: number; audios: number; other: number }
-  channels: { channel: string; channelName: string; count: number }[]
+  channels: { channel: string; channelName: string; channelId: string; count: number }[]
   tags: { tag: string; count: number }[]
   activity: { date: string; count: number }[]
 }
@@ -90,9 +91,9 @@ export async function getSidebarData(
        FROM imgbed_files WHERE deleted_at IS NULL${ownerClause} GROUP BY category`,
   ).bind(...ownerBinds).all<{ category: string; n: number; favorite: number; pinned: number }>()
   const channelRows = await db.prepare(
-    `SELECT channel, channel_name AS channelName, COUNT(*) AS n
-       FROM imgbed_files WHERE deleted_at IS NULL${ownerClause} GROUP BY channel, channel_name ORDER BY n DESC, channel, channel_name`,
-  ).bind(...ownerBinds).all<{ channel: string; channelName: string; n: number }>()
+    `SELECT channel, channel_name AS channelName, channel_id AS channelId, COUNT(*) AS n
+       FROM imgbed_files WHERE deleted_at IS NULL${ownerClause} GROUP BY channel, channel_name, channel_id ORDER BY n DESC, channel, channel_name, channel_id`,
+  ).bind(...ownerBinds).all<{ channel: string; channelName: string; channelId: string; n: number }>()
   const tagRows = await db.prepare(
     `SELECT tag, COUNT(*) AS n FROM imgbed_file_tags t
       JOIN imgbed_files f ON f.id = t.file_id AND f.deleted_at IS NULL AND (?1 IS NULL OR f.uploader_id = ?1)
@@ -124,7 +125,7 @@ export async function getSidebarData(
       images, videos, audios,
       other: Math.max(0, total - images - videos - audios),
     },
-    channels: (channelRows.results ?? []).map((row) => ({ channel: row.channel, channelName: row.channelName, count: Number(row.n) })),
+    channels: (channelRows.results ?? []).map((row) => ({ channel: row.channel, channelName: row.channelName, channelId: row.channelId, count: Number(row.n) })),
     tags: (tagRows.results ?? []).map((row) => ({ tag: row.tag, count: Number(row.n) })),
     activity: (activityRows.results ?? []).map((row) => ({ date: row.day, count: Number(row.n) })),
   }
@@ -133,11 +134,11 @@ export async function getSidebarData(
 export async function getChannelUsage(db: D1Database, scope?: FileScope): Promise<ChannelUsageRow[]> {
   const ownerClause = scope?.userId === undefined ? '' : ' WHERE uploader_id = ?'
   const { results } = await db.prepare(
-    `SELECT channel, channel_name AS channelName, COUNT(*) AS count,
+    `SELECT channel, channel_name AS channelName, channel_id AS channelId, COUNT(*) AS count,
             COALESCE(SUM(file_size_bytes), 0) / 1048576.0 AS usedMB
-       FROM imgbed_files${ownerClause} GROUP BY channel, channel_name ORDER BY channel, channel_name`,
+       FROM imgbed_files${ownerClause} GROUP BY channel, channel_name, channel_id ORDER BY channel, channel_name, channel_id`,
   ).bind(...(scope?.userId === undefined ? [] : [scope.userId])).all<ChannelUsageRow>()
-  return results ?? []
+  return (results ?? []).map((row) => ({ ...row, channelId: row.channelId ?? '' }))
 }
 
 export async function customerRows(db: D1Database, start: number, count: number): Promise<{

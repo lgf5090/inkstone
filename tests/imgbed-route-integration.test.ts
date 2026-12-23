@@ -24,6 +24,7 @@ function appFor(prefix: string, routes: Hono<AppBindings>): Hono<AppBindings> {
   const app = new Hono<AppBindings>()
   app.use('*', async (c, next) => {
     if (c.req.header('x-test-user') === 'owner') c.set('user', { id: 'owner', username: 'owner', name: 'owner', avatarUrl: '', login: 'owner', role: 'owner', createdAt: 1, settingsRaw: '' })
+    if (c.req.header('x-test-user') === 'member') c.set('user', { id: 'member-1', username: 'member', name: 'member', avatarUrl: '', login: 'member', role: 'member', createdAt: 1, settingsRaw: '' })
     await next()
   })
   app.onError((error, c) => errorResponse(c, error))
@@ -37,6 +38,7 @@ interface FileOptions {
   listType?: string
   label?: string
   body?: string
+  uploaderId?: string | null
 }
 
 async function seedFile(db: D1Database, bucket: ReturnType<typeof testR2Bucket>, id: string, options: FileOptions = {}): Promise<void> {
@@ -50,7 +52,7 @@ async function seedFile(db: D1Database, bucket: ReturnType<typeof testR2Bucket>,
     id, objectKey: key, fileName, fileType, sizeBytes: bytes.byteLength,
     width: null, height: null, uploadIp: null, uploadAddress: null,
     listType: options.listType ?? 'None', label: options.label ?? 'None',
-    source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2_env', channelId: 'env_cfr2_00000000000000000000', uploaderId: null, createdAt: 1,
+    source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2_env', channelId: 'env_cfr2_00000000000000000000', uploaderId: options.uploaderId ?? null, createdAt: 1,
   })
 }
 
@@ -105,6 +107,16 @@ describe('imgbed serve integration', () => {
     const download = await app.request('/imgbed/file/photo.png?download=1', {}, env)
     expect(download.headers.get('content-disposition')).toContain('attachment;')
 
+    const beyond = await app.request('/imgbed/file/photo.png', { headers: { range: 'bytes=999-' } }, env)
+    expect(beyond.status).toBe(416)
+    expect(beyond.headers.get('content-range')).toBe('bytes */12')
+    const huge = await app.request('/imgbed/file/photo.png', { headers: { range: 'bytes=0-999' } }, env)
+    expect(huge.status).toBe(206)
+    expect(await huge.text()).toBe('images-bytes')
+    expect(huge.headers.get('content-range')).toBe('bytes 0-11/12')
+    const malformed = await app.request('/imgbed/file/photo.png', { headers: { range: 'bytes=oops' } }, env)
+    expect(malformed.status).toBe(416)
+
     await db.prepare("UPDATE imgbed_files SET thumbnail_key = 'imgbed/thumbnails/photo.webp' WHERE id = 'photo.png'").run()
     bucket.objects.set('imgbed/thumbnails/photo.webp', new TextEncoder().encode('thumb'))
     bucket.types.set('imgbed/thumbnails/photo.webp', 'image/webp')
@@ -140,6 +152,22 @@ describe('imgbed serve integration', () => {
     expect(unauthenticated.status).toBe(401)
     const admin = await app.request('/imgbed/file/blocked.png?from=admin', { headers: { 'x-test-user': 'owner' } }, env)
     expect(admin.status).toBe(200)
+  })
+
+  it('lets members preview only their own files in library mode', async () => {
+    const { env, db, bucket, app } = serveEnvironment()
+    await seedFile(db, bucket, 'mine.png', { uploaderId: 'member-1' })
+    await seedFile(db, bucket, 'owner.png', { uploaderId: 'owner' })
+    const own = await app.request('/imgbed/file/mine.png?from=admin', { headers: { 'x-test-user': 'member' } }, env)
+    expect(own.status).toBe(200)
+    expect(await own.text()).toBe('images-bytes')
+    expect(own.headers.get('cache-control')).toBe('private, max-age=60')
+    const other = await app.request('/imgbed/file/owner.png?from=admin', { headers: { 'x-test-user': 'member' } }, env)
+    expect(other.status).toBe(404)
+    const anonymous = await app.request('/imgbed/file/mine.png?from=admin', {}, env)
+    expect(anonymous.status).toBe(401)
+    const owner = await app.request('/imgbed/file/owner.png?from=admin', { headers: { 'x-test-user': 'owner' } }, env)
+    expect(owner.status).toBe(200)
   })
 
   it('forces active content to an inert attachment and sandboxes SVG', async () => {
@@ -199,6 +227,139 @@ describe('imgbed serve integration', () => {
     expect(await negotiated.text()).toBe('resized')
     expect(negotiated.headers.get('vary')).toContain('Accept')
     expect(calls.at(-1)?.output.format).toBe('webp')
+  })
+
+  it('renders thumbnail fallback through image transform only when enabled', async () => {
+    const { db, bucket } = serveEnvironment()
+    let calls = 0
+    const images = {
+      input: () => ({
+        transform: () => ({
+          output: () => ({
+            response: () => {
+              calls += 1
+              return new Response('thumb', { status: 200, headers: { 'content-type': 'image/webp', 'content-length': '5' } })
+            },
+          }),
+        }),
+      }),
+    }
+    const env = testBindings(db, { FILES: bucket, IMAGES: images as unknown as Env['IMAGES'] })
+    const app = appFor('/imgbed', imgbedServeRoutes)
+    await seedFile(db, bucket, 'photo.png')
+    await saveSettingsGroup(db, 'security', { access: { imageTransformEnabled: true } })
+    const thumb = await app.request('/imgbed/file/photo.png?thumbnail=1', {}, env)
+    expect(thumb.status).toBe(200)
+    expect(thumb.headers.get('content-type')).toBe('image/webp')
+    expect(await thumb.text()).toBe('thumb')
+    expect(calls).toBe(1)
+    await saveSettingsGroup(db, 'security', { access: { imageTransformEnabled: false } })
+    const original = await app.request('/imgbed/file/photo.png?thumbnail=1', { headers: { accept: 'image/webp' } }, env)
+    expect(original.status).toBe(200)
+    expect(await original.text()).toBe('images-bytes')
+    expect(calls).toBe(1)
+  })
+
+  it('negotiates formats only when enabled and keeps range, 304 and fallback semantics', async () => {
+    const { db, bucket } = serveEnvironment()
+    let calls = 0
+    const images = {
+      input: () => ({
+        transform: () => ({
+          output: () => ({
+            response: () => {
+              calls += 1
+              return new Response('resized', { status: 200, headers: { 'content-type': 'image/webp', 'content-length': '7' } })
+            },
+          }),
+        }),
+      }),
+    }
+    const env = testBindings(db, { FILES: bucket, IMAGES: images as unknown as Env['IMAGES'] })
+    const app = appFor('/imgbed', imgbedServeRoutes)
+    await seedFile(db, bucket, 'photo.png')
+
+    await saveSettingsGroup(db, 'security', { access: { imageTransformEnabled: false } })
+    const disabled = await app.request('/imgbed/file/photo.png', { headers: { accept: 'image/webp' } }, env)
+    expect(disabled.status).toBe(200)
+    expect(await disabled.text()).toBe('images-bytes')
+    expect(calls).toBe(0)
+
+    await saveSettingsGroup(db, 'security', { access: { imageTransformEnabled: true } })
+    const ranged = await app.request('/imgbed/file/photo.png', { headers: { accept: 'image/webp', range: 'bytes=0-3' } }, env)
+    expect(ranged.status).toBe(206)
+    expect(await ranged.text()).toBe('imag')
+    expect(ranged.headers.get('content-range')).toBe('bytes 0-3/12')
+    expect(ranged.headers.get('content-length')).toBe('4')
+    expect(calls).toBe(0)
+
+    const negotiated = await app.request('/imgbed/file/photo.png', { headers: { accept: 'image/webp' } }, env)
+    expect(negotiated.status).toBe(200)
+    expect(calls).toBe(1)
+    const etag = negotiated.headers.get('etag')!
+    expect(etag).toMatch(/-webp"$/)
+    const cached = await app.request('/imgbed/file/photo.png', { headers: { accept: 'image/webp', 'if-none-match': etag } }, env)
+    expect(cached.status).toBe(304)
+    expect(calls).toBe(1)
+  })
+
+  it('cancels the fallback clone on successful resize and returns original bytes when resize fails', async () => {
+    const { db, bucket } = serveEnvironment()
+    let cancelled = false
+    const originalClone = Response.prototype.clone
+    Response.prototype.clone = function patchedClone(this: Response): Response {
+      const cloned = originalClone.call(this)
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('images-bytes'))
+          controller.close()
+        },
+        cancel() {
+          cancelled = true
+        },
+      })
+      return new Response(body, { status: cloned.status, headers: cloned.headers })
+    }
+    try {
+      const env = testBindings(db, {
+        FILES: bucket,
+        IMAGES: {
+          input: () => ({
+            transform: () => ({
+              output: () => ({
+                response: () => new Response('resized', { status: 200, headers: { 'content-type': 'image/png' } }),
+              }),
+            }),
+          }),
+        } as unknown as Env['IMAGES'],
+      })
+      const app = appFor('/imgbed', imgbedServeRoutes)
+      await seedFile(db, bucket, 'photo.png')
+      await saveSettingsGroup(db, 'security', { access: { imageTransformEnabled: true, imageTransformAllowedSizes: '100x50' } })
+      const transformed = await app.request('/imgbed/file/photo.png?width=100&height=50&fallback=original', {}, env)
+      expect(transformed.status).toBe(200)
+      expect(await transformed.text()).toBe('resized')
+      expect(cancelled).toBe(true)
+    } finally {
+      Response.prototype.clone = originalClone
+    }
+
+    const failingEnv = testBindings(db, {
+      FILES: bucket,
+      IMAGES: {
+        input: () => ({
+          transform: () => ({
+            output: () => ({
+              response: () => { throw new Error('boom') },
+            }),
+          }),
+        }),
+      } as unknown as Env['IMAGES'],
+    })
+    const failingApp = appFor('/imgbed', imgbedServeRoutes)
+    const fallback = await failingApp.request('/imgbed/file/photo.png?width=100&height=50&fallback=original', {}, failingEnv)
+    expect(fallback.status).toBe(200)
+    expect(await fallback.text()).toBe('images-bytes')
   })
 })
 

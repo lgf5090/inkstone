@@ -145,7 +145,7 @@ export function ImgbedSidebar({ data, loading, filters, onChange }: {
         {channelRows.length === 0 ? <p className="px-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('imgbed.settings.no_data')}</p> : (
           <div className="space-y-0.5">
             {channelRows.map((row, index) => (
-              <SidebarRow key={row.channelName} icon={<span className="size-2 rounded-full" style={{ background: CHART_STROKES[index % CHART_STROKES.length] }} />} label={imgbedChannelDisplayName(row.channelName)} count={row.count} active={filters.channelName === row.channelName} onClick={() => onChange({ channelName: filters.channelName === row.channelName ? '' : row.channelName })} />
+              <SidebarRow key={`${row.channelId}-${row.channelName}`} icon={<span className="size-2 rounded-full" style={{ background: CHART_STROKES[index % CHART_STROKES.length] }} />} label={imgbedChannelDisplayName(row.channelName)} count={row.count} active={filters.channelName === row.channelName} onClick={() => onChange({ channelName: filters.channelName === row.channelName ? '' : row.channelName })} />
             ))}
           </div>
         )}
