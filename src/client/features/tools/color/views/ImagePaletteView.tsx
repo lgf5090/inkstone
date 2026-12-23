@@ -46,11 +46,14 @@ export interface ImageFileRejection {
  * Why a file cannot become an extraction source, or null when it can.
  *
  * `accept` is a filter the picker offers, not a check the app runs: a dragged-in file never passes through
- * it at all. An SVG stays allowed because the sample picture this panel ships is one, and a file handed to
- * `<img>` runs no scripts — the byte ceiling is what stops a pathological drawing.
+ * it at all. Only raster formats the browser can decode without running a document are accepted — an SVG
+ * from outside stays refused (the shipped sample is trusted, inline markup). The byte ceiling is what stops
+ * a pathological drawing.
  */
+const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+
 export function imageFileRejection(file: { type: string; size: number }): ImageFileRejection | null {
-  if (!file.type.startsWith('image/')) return { key: 'tools.color.image.reject_not_image' }
+  if (!ALLOWED_IMAGE_TYPES.has(file.type)) return { key: 'tools.color.image.reject_not_image' }
   if (file.size > MAX_IMAGE_BYTES) {
     return {
       key: 'tools.color.image.reject_too_large',
@@ -77,6 +80,8 @@ export function ImagePaletteView() {
   // per step, and a slow decode of an earlier image could answer after a later one.
   const decodedRef = useRef<{ src: string; data: ImageData } | null>(null)
   const requestIdRef = useRef(0)
+  // Which pick is the latest one: a slow decode of an earlier file must not replace a later picture.
+  const selectionRef = useRef(0)
 
   const setCurrentHex = useColorStudioStore((s) => s.setCurrentHex)
   const copyColor = useColorStudioStore((s) => s.copyColor)
@@ -157,15 +162,25 @@ export function ImagePaletteView() {
       useUi.getState().toast({ title: t(rejection.key, rejection.params), tone: 'danger' })
       return
     }
+    const selection = ++selectionRef.current
     const reader = new FileReader()
     reader.onload = (event) => {
       const result = event.target?.result as string
-      if (result) {
+      if (!result) return
+      // Decode before swapping the preview: a file that cannot become pixels must leave the picture the
+      // reader was already working with in place, and say why instead of failing silently.
+      void decodeToPixels(result).then((data) => {
+        if (selection !== selectionRef.current) return
+        if (!data) {
+          useUi.getState().toast({ title: t('tools.color.image.decode_failed'), tone: 'danger' })
+          return
+        }
         setImageSrc(result)
         setInterpretations([])
-      }
+      })
     }
     reader.onerror = () => {
+      if (selection !== selectionRef.current) return
       useUi.getState().toast({ title: t('tools.color.toast.extract_failed'), tone: 'danger' })
     }
     reader.readAsDataURL(file)
@@ -315,7 +330,7 @@ export function ImagePaletteView() {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              accept="image/png,image/jpeg,image/webp,image/gif"
               onChange={handleFileChange}
               // Not `hidden`: a `display:none` input cannot open a picker in every engine, and the drop zone
               // above is the control the reader actually uses, so this stays out of the tab order and the tree.

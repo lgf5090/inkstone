@@ -936,8 +936,9 @@ export const EN_US_TOOLS = {
   'tools.color.image.centroid_desc': 'High-frequency visual centroid color',
   'tools.color.image.ai_namer': 'AI Poetic Namer',
   'tools.color.image.preview_alt': 'Extracted Source',
-  'tools.color.image.reject_not_image': 'Only image files can be extracted',
+  'tools.color.image.reject_not_image': 'Only PNG, JPEG, WebP or GIF images can be extracted',
   'tools.color.image.reject_too_large': 'Image is larger than {max} MB — pick a smaller one',
+  'tools.color.image.decode_failed': 'Could not decode that image — the previous picture stays in place',
 
   'tools.color.traditional.empty': 'No traditional colors match your criteria.',
 

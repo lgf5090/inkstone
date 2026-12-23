@@ -936,8 +936,9 @@ export const ZH_CN_TOOLS = {
   'tools.color.image.centroid_desc': '画面高频视觉质心主色',
   'tools.color.image.ai_namer': 'AI 诗意命名',
   'tools.color.image.preview_alt': '色彩提取源图',
-  'tools.color.image.reject_not_image': '只能选择图片文件',
+  'tools.color.image.reject_not_image': '只能选择 PNG、JPEG、WebP 或 GIF 图片',
   'tools.color.image.reject_too_large': '图片超过 {max} MB，换一张小一点的',
+  'tools.color.image.decode_failed': '无法解码这张图片，已保留上一张图片',
 
   'tools.color.traditional.empty': '未找到符合筛选条件的传统东方色',
 

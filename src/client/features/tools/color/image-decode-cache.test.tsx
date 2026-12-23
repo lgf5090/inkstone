@@ -165,4 +165,26 @@ describe('decode cache', () => {
     // The spinner is a promise the panel can no longer keep: leaving it spinning hides the message.
     expect(document.querySelector('[aria-busy="true"], .animate-spin')).toBeNull()
   })
+
+  it('keeps the previous picture and names the failure when a picked file cannot be decoded', async () => {
+    rendered = renderElement(createElement(ImagePaletteView))
+    await settle()
+    const before = document.querySelector('img')?.getAttribute('src')
+    expect(before).toBeTruthy()
+
+    FakeImage.fails = true
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    await act(async () => {
+      Object.defineProperty(input, 'files', {
+        value: [new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'bad.png', { type: 'image/png' })],
+        configurable: true,
+      })
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    await settle()
+
+    expect(toastTitles()).toContain(t('tools.color.image.decode_failed'))
+    expect(document.querySelector('img')?.getAttribute('src')).toBe(before)
+  })
 })
