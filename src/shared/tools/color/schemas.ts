@@ -57,9 +57,14 @@ export const CreateColorFavoriteSchema = z.object({
  * A move has to be one request: two writes for a swap would leave the collection sorted by whichever
  * arrived second, and a page of 200 saved colours cannot be renumbered 200 times per click.
  */
-export const ReorderColorCollectionSchema = z.object({
-  ids: z.array(AssetIdSchema).min(1).max(COLOR_LIST_LIMIT),
-})
+export const ReorderColorCollectionSchema = z
+  .object({
+    ids: z.array(AssetIdSchema).min(1).max(COLOR_LIST_LIMIT),
+  })
+  .refine((value) => new Set(value.ids).size === value.ids.length, {
+    message: 'ids must not repeat',
+    path: ['ids'],
+  })
 
 export const UpdateColorFavoriteSchema = z.object({
   name: z.string().max(100).optional(),

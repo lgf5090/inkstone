@@ -313,17 +313,43 @@ export class ColorStore {
   }
 
   /**
+   * The full order to write: the ids the reader put where they want them, then every other row of theirs
+   * in the order it already had.
+   *
+   * A reorder request describes the ids the client knew about; rows outside that list (another device
+   * added one, or the list was longer than the page) used to keep their old `sort` and collide with the
+   * new positions. Completing the list here keeps every row on a unique position.
+   */
+  private async completeOrder(
+    table: 'tools_color_favorites' | 'tools_color_palettes',
+    ids: string[],
+  ): Promise<string[]> {
+    const { results } = await this.db
+      .prepare(`SELECT id FROM ${table} WHERE user_id = ? ORDER BY sort ASC, created_at DESC`)
+      .bind(this.userId)
+      .all<{ id: string }>()
+    const own = results.map((row) => row.id)
+    const owned = new Set(own)
+    const listed = ids.filter((id) => owned.has(id))
+    const listedSet = new Set(listed)
+    return [...listed, ...own.filter((id) => !listedSet.has(id))]
+  }
+
+  /**
    * Write the reader's order into a collection: `sort` becomes the position in the list they just dragged.
    *
    * One batch, so a move either lands whole or not at all — two separate writes for the two swapped rows
    * could be applied in either order and leave the list sorted by arrival.
    */
   async reorderFavorites(ids: string[]): Promise<void> {
+    const order = await this.completeOrder('tools_color_favorites', ids)
+    if (order.length === 0) return
+    const now = Date.now()
     await this.db.batch(
-      ids.map((id, index) =>
+      order.map((id, index) =>
         this.db
           .prepare('UPDATE tools_color_favorites SET sort = ?, updated_at = ? WHERE user_id = ? AND id = ?')
-          .bind(index, Date.now(), this.userId, id),
+          .bind(index, now, this.userId, id),
       ),
     )
   }
@@ -533,11 +559,14 @@ export class ColorStore {
 
   /** The palette counterpart of `reorderFavorites`, for the same reason. */
   async reorderPalettes(ids: string[]): Promise<void> {
+    const order = await this.completeOrder('tools_color_palettes', ids)
+    if (order.length === 0) return
+    const now = Date.now()
     await this.db.batch(
-      ids.map((id, index) =>
+      order.map((id, index) =>
         this.db
           .prepare('UPDATE tools_color_palettes SET sort = ?, updated_at = ? WHERE user_id = ? AND id = ?')
-          .bind(index, Date.now(), this.userId, id),
+          .bind(index, now, this.userId, id),
       ),
     )
   }
