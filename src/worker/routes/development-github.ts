@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 
-import { GithubAccountTokenSchema, GithubAppsCheckSchema, GithubBatchDeleteSchema, GithubBatchUpdateSchema, GithubCollectionInputSchema, GithubDevProfileQuerySchema, GithubDiscoverQuerySchema, GithubGistListQuerySchema, GithubMirrorListSchema, GithubMirrorProbeSchema, GithubSearchQuerySchema, GithubStoreSearchQuerySchema, GithubTagInputSchema, GithubTrackedAppInputSchema, SavedGistInputSchema, SavedGithubRepoInputSchema } from '@shared/development/github/schemas'
+import { GithubAccountTokenSchema, GithubAppsCheckSchema, GithubBatchDeleteSchema, GithubBatchUpdateSchema, GithubBatchUpsertReposSchema, GithubCollectionInputSchema, GithubDevProfileQuerySchema, GithubDiscoverQuerySchema, GithubGistListQuerySchema, GithubMirrorListSchema, GithubMirrorProbeSchema, GithubSearchQuerySchema, GithubStoreSearchQuerySchema, GithubTagInputSchema, GithubTrackedAppInputSchema, SavedGistInputSchema, SavedGithubRepoInputSchema } from '@shared/development/github/schemas'
 import type { GithubRepoDetailPart, GithubTrackedApp } from '@shared/development/github/types'
 import { MAX_GITHUB_IMAGE_URL_CHARS, checkGithubImageUrl, normalizeGithubImageUrl } from '@shared/development/github/image'
 import type { AppBindings } from '../env'
@@ -18,8 +18,8 @@ import { createTrackedLookup, discoverRepositories, searchStoreRepositories } fr
 import { fetchRepoDetail, fetchRepository, fetchStarredRepos, parseRepoFullName, REPO_DETAIL_PARTS, searchRepositories } from '../development/github/github-repos'
 import { assertMirrorUrl, listMirrors, probeMirrors, replaceMirrors } from '../development/github/mirrors'
 
-import { batchUpdateGists, batchUpdateRepos, collectDescendantTagIds, countGists, countRepos, deleteGist, deleteGists, findCollection, findGist, findMissingRepoIds, findRepo, listCollections, listGistSummaries, listGistTags, listGistSummariesPage, listRepos, listReposPage, listTags, patchGist, searchGistIds, toGistSummary, upsertCollection, upsertGist, upsertGistTag, upsertRepo, upsertTag } from '../development/github/store'
-import { BATCH_BODY_LIMIT, BootstrapQuerySchema, GIST_BODY_LIMIT, GistDetailQuerySchema, GistSearchQuerySchema, GithubGistCreateSchema, GithubGistUpdateSchema, PageQuerySchema, REPO_BODY_LIMIT, REPO_ID_PATTERN, RepoDetailQuerySchema, RepoLookupQuerySchema, SMALL_BODY_LIMIT, SavedGistPatchSchema, StarredQuerySchema, accountPathId, accountQuery, anonymousDiscoverBudget, anonymousSearchBudget, appCheckBudget, assertCollectionParent, assertGistTags, assertRepoTags, assertSavedGistData, assertTagNameAvailable, assertTagParent, detailBudget, discoverBudget, gistPathId, githubNotFound, imageBudget, listBudget, parseBody, parseQuery, probeBudget, repoPathId, requireToken, resolveGistWriteToken, searchBudget, slugId, userIdOf, writeBudget } from './development-github-support'
+import { batchUpdateGists, batchUpdateRepos, batchUpsertRepos, collectDescendantTagIds, countGists, countRepos, deleteGist, deleteGists, findCollection, findGist, findMissingRepoIds, findRepo, listCollections, listGistSummaries, listGistTags, listGistSummariesPage, listRepos, listReposPage, listTags, patchGist, searchGistIds, toGistSummary, upsertCollection, upsertGist, upsertGistTag, upsertRepo, upsertTag } from '../development/github/store'
+import { BATCH_BODY_LIMIT, BootstrapQuerySchema, GIST_BODY_LIMIT, GistDetailQuerySchema, GistSearchQuerySchema, GithubGistCreateSchema, GithubGistUpdateSchema, PageQuerySchema, REPO_BODY_LIMIT, REPO_ID_PATTERN, RepoDetailQuerySchema, RepoLookupQuerySchema, SMALL_BODY_LIMIT, SavedGistPatchSchema, StarredQuerySchema, accountPathId, accountQuery, anonymousBudgetKey, anonymousDiscoverBudget, anonymousSearchBudget, appCheckBudget, assertCollectionParent, assertGistTags, assertRepoTags, assertSavedGistData, assertTagNameAvailable, assertTagParent, detailBudget, discoverBudget, gistPathId, githubNotFound, imageBudget, listBudget, parseBody, parseQuery, probeBudget, repoPathId, requireToken, resolveGistWriteToken, searchBudget, slugId, userIdOf, writeBudget } from './development-github-support'
 import { registerGithubExportRoutes } from './development-github-export-routes'
 export const developmentGithubRoutes = new Hono<AppBindings>()
 
@@ -61,6 +61,7 @@ developmentGithubRoutes.get('/image', async (c) => {
 
 developmentGithubRoutes.get('/bootstrap', async (c) => {
   const userId = userIdOf(c)
+  await listBudget.spend(c.env, userId)
   const query = parseQuery(c, BootstrapQuerySchema)
   const [tags, repos, collections, gistTags, gists, mirrors, accounts, apps, repoCount, gistCount] = await Promise.all([
     listTags(c.env.DB, userId),
@@ -93,7 +94,9 @@ developmentGithubRoutes.get('/bootstrap', async (c) => {
 })
 
 developmentGithubRoutes.get('/tags', async (c) => {
-  const tags = await listTags(c.env.DB, userIdOf(c))
+  const userId = userIdOf(c)
+  await listBudget.spend(c.env, userId)
+  const tags = await listTags(c.env.DB, userId)
   return c.json({ ok: true, data: { tags } })
 })
 
@@ -128,8 +131,12 @@ developmentGithubRoutes.delete('/tags/:id', async (c) => {
 })
 
 developmentGithubRoutes.get('/repos', async (c) => {
-  const repos = await listRepos(c.env.DB, userIdOf(c))
-  return c.json({ ok: true, data: { repos } })
+  const userId = userIdOf(c)
+  await listBudget.spend(c.env, userId)
+  const query = parseQuery(c, BootstrapQuerySchema)
+  const repos = await listRepos(c.env.DB, userId, query.limit)
+  const total = await countRepos(c.env.DB, userId)
+  return c.json({ ok: true, data: { repos, total, truncated: total > repos.length } })
 })
 
 developmentGithubRoutes.get('/repos/page', async (c) => {
@@ -172,6 +179,35 @@ developmentGithubRoutes.delete('/repos/:id', async (c) => {
   return c.json({ ok: true, data: { ok: true } })
 })
 
+developmentGithubRoutes.post('/repos/batch-upsert', async (c) => {
+  await writeBudget.spend(c.env, userIdOf(c))
+  const userId = userIdOf(c)
+  const body = await parseBody(c, GithubBatchUpsertReposSchema, BATCH_BODY_LIMIT * 16)
+  const ids = new Set<string>()
+  const tagIds = new Set<string>()
+  for (const entry of body.repos) {
+    if (ids.has(entry.id)) throw ApiError.badRequest('Repository ids must be unique')
+    ids.add(entry.id)
+    if (!parseRepoFullName(entry.repo.fullName)) {
+      throw ApiError.badRequest('A repository must be named owner/name')
+    }
+    for (const tagId of entry.repo.tagIds) tagIds.add(tagId)
+  }
+  await assertRepoTags(c, userId, Array.from(tagIds))
+  const repos = await batchUpsertRepos(c.env.DB, userId, body.repos.map((entry) => ({
+    id: entry.id,
+    fullName: entry.repo.fullName,
+    url: entry.repo.url,
+    data: entry.repo.data,
+    tagIds: Array.from(new Set(entry.repo.tagIds)),
+    pinned: entry.repo.pinned,
+    favorited: entry.repo.favorited,
+    notes: entry.repo.notes,
+    createdAt: entry.repo.createdAt,
+  })))
+  return c.json({ ok: true, data: { repos } })
+})
+
 developmentGithubRoutes.post('/repos/batch-delete', async (c) => {
   await writeBudget.spend(c.env, userIdOf(c))
   const userId = userIdOf(c)
@@ -200,7 +236,9 @@ developmentGithubRoutes.post('/repos/batch-update', async (c) => {
 })
 
 developmentGithubRoutes.get('/collections', async (c) => {
-  const collections = await listCollections(c.env.DB, userIdOf(c))
+  const userId = userIdOf(c)
+  await listBudget.spend(c.env, userId)
+  const collections = await listCollections(c.env.DB, userId)
   return c.json({ ok: true, data: { collections } })
 })
 
@@ -249,7 +287,9 @@ developmentGithubRoutes.delete('/collections/:id', async (c) => {
 })
 
 developmentGithubRoutes.get('/gist/tags', async (c) => {
-  const tags = await listGistTags(c.env.DB, userIdOf(c))
+  const userId = userIdOf(c)
+  await listBudget.spend(c.env, userId)
+  const tags = await listGistTags(c.env.DB, userId)
   return c.json({ ok: true, data: { tags } })
 })
 
@@ -382,7 +422,9 @@ developmentGithubRoutes.post('/gist/gists/batch-update', async (c) => {
 })
 
 developmentGithubRoutes.get('/mirrors', async (c) => {
-  const mirrors = await listMirrors(c.env.DB, userIdOf(c))
+  const userId = userIdOf(c)
+  await listBudget.spend(c.env, userId)
+  const mirrors = await listMirrors(c.env.DB, userId)
   return c.json({ ok: true, data: { mirrors } })
 })
 
@@ -407,7 +449,9 @@ developmentGithubRoutes.post('/mirrors/probe', async (c) => {
 })
 
 developmentGithubRoutes.get('/accounts', async (c) => {
-  const accounts = await listAccountViews(c.env.DB, userIdOf(c))
+  const userId = userIdOf(c)
+  await listBudget.spend(c.env, userId)
+  const accounts = await listAccountViews(c.env.DB, userId)
   return c.json({ ok: true, data: { accounts } })
 })
 
@@ -431,7 +475,7 @@ developmentGithubRoutes.get('/search', async (c) => {
   const query = parseQuery(c, GithubSearchQuerySchema)
   const token = await effectiveGithubToken(c.env, c.env.DB, userId)
   if (token) await searchBudget.spend(c.env, userId)
-  else await anonymousSearchBudget.spend(c.env, 'shared')
+  else await anonymousSearchBudget.spend(c.env, await anonymousBudgetKey(c))
   const result = await searchRepositories(
     {
       q: query.q,
@@ -453,7 +497,7 @@ developmentGithubRoutes.get('/discover', async (c) => {
   const account = await effectiveGithubAccount(c.env, c.env.DB, userId)
   const token = account?.token ?? null
   if (token) await discoverBudget.spend(c.env, userId)
-  else await anonymousDiscoverBudget.spend(c.env, 'shared')
+  else await anonymousDiscoverBudget.spend(c.env, await anonymousBudgetKey(c))
   const identity = {
     userId,
     accountId: account?.record.id ?? null,
@@ -490,7 +534,7 @@ developmentGithubRoutes.get('/search/store', async (c) => {
   const account = await effectiveGithubAccount(c.env, c.env.DB, userId)
   const token = account?.token ?? null
   if (token) await searchBudget.spend(c.env, userId)
-  else await anonymousSearchBudget.spend(c.env, 'shared')
+  else await anonymousSearchBudget.spend(c.env, await anonymousBudgetKey(c))
   const identity = {
     userId,
     accountId: account?.record.id ?? null,
@@ -529,7 +573,9 @@ developmentGithubRoutes.get('/dev-profile', async (c) => {
 })
 
 developmentGithubRoutes.get('/apps', async (c) => {
-  const apps = await listApps(c.env.DB, userIdOf(c))
+  const userId = userIdOf(c)
+  await listBudget.spend(c.env, userId)
+  const apps = await listApps(c.env.DB, userId)
   return c.json({ ok: true, data: { apps } })
 })
 

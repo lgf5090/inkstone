@@ -70,11 +70,13 @@ interface CallOptions {
   user?: string | null
   body?: unknown
   env?: Env
+  headers?: Record<string, string>
 }
 
 async function call(method: string, path: string, options: CallOptions = {}): Promise<Response> {
   const headers: Record<string, string> = {}
   if (options.user !== null) headers['x-test-user'] = options.user ?? USER_A
+  if (options.headers) Object.assign(headers, options.headers)
   let body: string | undefined
   if (options.body !== undefined) {
     headers['content-type'] = 'application/json'
@@ -236,6 +238,26 @@ describe('development github routes authentication and bootstrap', () => {
     const response = await call('GET', '/bootstrap', { env: testBindings(db) })
     const envelope = await bodyOf<{ capabilities: { exports: boolean } }>(response)
     expect(envelope.data?.capabilities.exports).toBe(false)
+  })
+
+  it('batch upserts repositories and rejects duplicate ids or missing tags', async () => {
+    const response = await call('POST', '/repos/batch-upsert', {
+      body: { repos: [{ id: '1', repo: repoBody(1) }, { id: '2', repo: repoBody(2) }] },
+    })
+    expect(response.status).toBe(200)
+    const envelope = await bodyOf<{ repos: Array<{ id: string }> }>(response)
+    expect(envelope.data?.repos.map((repo) => repo.id)).toEqual(['1', '2'])
+    expect((await bodyOf<{ total: number }>(await call('GET', '/repos'))).data?.total).toBe(2)
+
+    const duplicate = await call('POST', '/repos/batch-upsert', {
+      body: { repos: [{ id: '3', repo: repoBody(3) }, { id: '3', repo: repoBody(3) }] },
+    })
+    expect(duplicate.status).toBe(400)
+
+    const missingTag = await call('POST', '/repos/batch-upsert', {
+      body: { repos: [{ id: '4', repo: repoBody(4, ['missing-tag']) }] },
+    })
+    expect(missingTag.status).toBe(400)
   })
 
   it('walks saved repositories and gists with a keyset cursor', async () => {
@@ -634,13 +656,16 @@ describe('development github proxies', () => {
     expect(last).toBe(429)
   })
 
-  it('shares the anonymous search budget across application users', async () => {
+  it('isolates anonymous search budgets per client address', async () => {
     stubGithub(() => jsonResponse({ total_count: 0, items: [] }))
-    expect((await call('GET', '/search?q=x', { user: USER_A })).status).toBe(200)
-    for (let index = 0; index < 9; index += 1) {
-      expect((await call('GET', '/search?q=x', { user: USER_B })).status).toBe(200)
+    const first = { 'cf-connecting-ip': '203.0.113.10' }
+    const second = { 'cf-connecting-ip': '203.0.113.11' }
+    expect((await call('GET', '/search?q=x', { user: USER_A, headers: first })).status).toBe(200)
+    for (let index = 0; index < 19; index += 1) {
+      expect((await call('GET', '/search?q=x', { user: USER_A, headers: first })).status).toBe(200)
     }
-    expect((await call('GET', '/search?q=x', { user: USER_A })).status).toBe(429)
+    expect((await call('GET', '/search?q=x', { user: USER_A, headers: first })).status).toBe(429)
+    expect((await call('GET', '/search?q=x', { user: USER_B, headers: second })).status).toBe(200)
   })
 
   it('proxies README images and rejects non-images', async () => {

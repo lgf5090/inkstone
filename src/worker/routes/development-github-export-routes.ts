@@ -8,7 +8,7 @@ import { contentDisposition } from '../lib/http-range'
 import { newId } from '../lib/id'
 import { assertExportStorage, buildGistExport, cleanupExpiredExports, deleteExportObject, deleteExportObjectBestEffort, EXPORT_CONTENT_TYPES, exportFileView, gistExportFilename, putGistExport, readExportObject } from '../development/github/r2'
 import { deleteExport, findExport, findGist, insertExport, listExports, listGistTags } from '../development/github/store'
-import { SMALL_BODY_LIMIT, exportPathId, githubNotFound, gistPathId, parseBody, userIdOf, writeBudget } from './development-github-support'
+import { SMALL_BODY_LIMIT, exportPathId, githubNotFound, gistPathId, listBudget, parseBody, userIdOf, writeBudget } from './development-github-support'
 
 export function registerGithubExportRoutes(router: Hono<AppBindings>): void {
   router.post('/gists/:id/exports', async (c) => {
@@ -60,6 +60,7 @@ export function registerGithubExportRoutes(router: Hono<AppBindings>): void {
 
   router.get('/exports', async (c) => {
     const userId = userIdOf(c)
+    await listBudget.spend(c.env, userId)
     assertExportStorage(c.env)
     await cleanupExpiredExports(c.env, c.env.DB, userId)
     const exports = await listExports(c.env.DB, userId)
