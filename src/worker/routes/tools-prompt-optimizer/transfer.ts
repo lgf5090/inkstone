@@ -4,7 +4,8 @@ import type { AppBindings } from '../../env'
 import { ApiError } from '../../lib/errors'
 import { ImportDocumentSchema } from '@shared/tools/prompt-optimizer/schemas'
 import { PROMPT_OPTIMIZER_LIMITS } from '@shared/tools/prompt-optimizer/types'
-import { createBackup, deleteBackup, exportText, readBackup } from '../../tools/prompt-optimizer/export'
+import { deleteBackup, exportText, readBackup } from '../../tools/prompt-optimizer/export'
+import { deleteAsset } from '../../tools/prompt-optimizer/assets'
 import { createBackupWithRetention, getStore, getUserId, readBudget, writeBudget } from '../tools-prompt-optimizer-support'
 
 export const transferRoutes = new Hono<AppBindings>()

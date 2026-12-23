@@ -1,7 +1,8 @@
 /** Prompt optimizer evaluation run, rewrite feedback and variable generation helpers. */
 import { builtinTemplatesOfType, findBuiltinTemplate } from '@shared/tools/prompt-optimizer/builtin'
 import type { ExtractVariablesRequest, GenerateVariablesRequest } from '@shared/tools/prompt-optimizer/schemas'
-import { type EvaluationOutcome, type PromptOptimizerSettings, type PromptTemplate, type Workspace } from '@shared/tools/prompt-optimizer/types'
+import { type EvaluationOutcome, type MetricDefinition, type MetricResult, type OptimizationReport, type PromptOptimizerSettings, type PromptTemplate, type Workspace } from '@shared/tools/prompt-optimizer/types'
+import { parseRubricScore } from '@shared/tools/prompt-optimizer/evaluation-metrics'
 import { validateVariableName, variableNames } from '@shared/tools/prompt-optimizer/variables'
 import type { Env } from '../../env'
 import { ApiError } from '../../lib/errors'
@@ -610,6 +611,120 @@ export async function generateVariableValues(input: {
     return warnings.length ? { values, warnings } : { values }
   } catch (error) {
     if (error instanceof ApiError) throw error
+    aiErrorResponse(error)
+  }
+}
+
+
+/** Scores one llm_rubric metric with the evaluation model; deterministic metrics stay local. */
+export async function evaluateRubricMetric(input: {
+  env: Env
+  userId: string
+  settings: PromptOptimizerSettings
+  modelId?: string
+  metric: MetricDefinition
+  prompt: string
+  output: string
+  signal?: AbortSignal
+}): Promise<{ result: MetricResult; modelLabel: string; usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number } }> {
+  const name = input.metric.name?.trim() || 'rubric'
+  const call = await resolveCall(input.env, input.userId, input.settings, input.modelId, 'evaluation')
+  try {
+    const result = await collectCall({
+      call,
+      system: 'You grade an AI output against a rubric. Reply with strict JSON only: {"score":1-5,"reason":"short reason"}.',
+      turns: [{
+        role: 'user',
+        content: `Rubric: ${input.metric.rubric ?? ''}\n\nPrompt:\n${input.prompt.slice(0, 4000)}\n\nOutput:\n${input.output.slice(0, 8000)}\n\nReturn JSON.`,
+      }],
+      maxOutputTokens: 512,
+      temperature: 0.1,
+      structured: true,
+      signal: input.signal,
+    })
+    const parsed = parseRubricScore(result.text)
+    const score = parsed.score > 0 ? parsed.score / 5 : 0
+    return {
+      result: {
+        id: input.metric.id,
+        type: 'llm_rubric',
+        name,
+        passed: parsed.score >= 3,
+        score,
+        weight: input.metric.weight ?? 1,
+        reason: parsed.reason || (parsed.score > 0 ? `score ${parsed.score}/5` : 'unparseable rubric score'),
+      },
+      modelLabel: call.modelLabel,
+      usage: result.usage,
+    }
+  } catch (error) {
+    aiErrorResponse(error)
+  }
+}
+
+/** G7: turns failed cases + feedback + reference material into a structured optimization report. */
+export async function optimizeFromFeedback(input: {
+  env: Env
+  userId: string
+  settings: PromptOptimizerSettings
+  request: {
+    workspace: Workspace
+    prompt: string
+    badcases: { input: string; output: string; feedback: string; expected: string }[]
+    referenceAnswer: string
+    knowledge: string
+    mode: 'quality' | 'cost'
+    budgetHint: string
+    modelId?: string
+    signal?: AbortSignal
+  }
+}): Promise<{ report: OptimizationReport; modelLabel: string; modelId: string; templateId: string; usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number } }> {
+  const language = input.settings.builtinTemplateLanguage
+  const template = findBuiltinTemplate('optimize-from-feedback', language)
+  if (!template) throw new ApiError(500, 'internal', 'No feedback optimization template is available')
+  const feedbackPayload = JSON.stringify({
+    badcases: input.request.badcases,
+    referenceAnswer: input.request.referenceAnswer,
+    mode: input.request.mode,
+  }, null, 2)
+  const assembled = buildMessages(template, {
+    originalPrompt: input.request.prompt,
+    feedbackPayload,
+    knowledge: input.request.knowledge,
+    mode: input.request.mode,
+    budgetHint: input.request.budgetHint,
+  }, '')
+  const call = await resolveCall(input.env, input.userId, input.settings, input.request.modelId, 'evaluation')
+  try {
+    const result = await collectCall({
+      call,
+      system: assembled.system || 'You optimize prompts from feedback. Reply with strict JSON only.',
+      turns: assembled.turns,
+      maxOutputTokens: Math.min(call.model.maxOutputTokens ?? 4096, 8192),
+      temperature: 0.2,
+      structured: true,
+      signal: input.request.signal,
+    })
+    let parsed: Record<string, unknown> = {}
+    try {
+      const value = extractJson(result.text)
+      parsed = value && typeof value === 'object' ? value as Record<string, unknown> : {}
+    } catch {
+      // Model returned non-JSON prose; fall back to a minimal report that still surfaces the raw text.
+      parsed = {}
+    }
+    const report: OptimizationReport = {
+      summary: typeof parsed.summary === 'string' && parsed.summary.trim() ? parsed.summary.trim() : result.text.slice(0, 2000),
+      rootCauses: Array.isArray(parsed.rootCauses) ? parsed.rootCauses.filter((item): item is string => typeof item === 'string').slice(0, 12) : [],
+      suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions.filter((item): item is string => typeof item === 'string').slice(0, 12) : [],
+      rewrittenPrompt: typeof parsed.rewrittenPrompt === 'string' ? parsed.rewrittenPrompt.slice(0, 30000) : '',
+      estimatedCalls: typeof parsed.estimatedCalls === 'number' && parsed.estimatedCalls > 0 ? Math.round(parsed.estimatedCalls) : input.request.mode === 'cost' ? 1 : 3,
+      budgetCalls: input.request.mode === 'cost' ? 1 : 3,
+      mode: input.request.mode,
+      modelLabel: call.modelLabel,
+    }
+    return { report, modelLabel: call.modelLabel, modelId: call.model.id, templateId: template.id, usage: result.usage }
+  } catch (error) {
     aiErrorResponse(error)
   }
 }

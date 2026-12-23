@@ -3,11 +3,12 @@ import { Hono } from 'hono'
 import type { AppBindings } from '../../env'
 import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
-import { AnalyzeRequestSchema, ConversationTestRequestSchema, EvaluateRequestSchema, IterateRequestSchema, OptimizeRequestSchema, RewriteRequestSchema, TestRequestSchema } from '@shared/tools/prompt-optimizer/schemas'
-import type { Workspace } from '@shared/tools/prompt-optimizer/types'
+import { AnalyzeRequestSchema, ConversationTestRequestSchema, EvaluateRequestSchema, IterateRequestSchema, OptimizeFeedbackRequestSchema, OptimizeRequestSchema, RewriteRequestSchema, TestRequestSchema } from '@shared/tools/prompt-optimizer/schemas'
+import { evaluateDeterministicMetric, summarizeMetrics } from '@shared/tools/prompt-optimizer/evaluation-metrics'
+import type { MetricResult, Workspace } from '@shared/tools/prompt-optimizer/types'
 import { failureOf } from '../../tools/prompt-optimizer/ai-core'
 import { analyzePrompt, iteratePrompt, testConversation, testPrompt } from '../../tools/prompt-optimizer/ai-evaluation'
-import { evaluatePrompt, rewriteFromEvaluation } from '../../tools/prompt-optimizer/ai-evaluate'
+import { evaluatePrompt, evaluateRubricMetric, optimizeFromFeedback, rewriteFromEvaluation } from '../../tools/prompt-optimizer/ai-evaluate'
 import { optimizePrompt } from '../../tools/prompt-optimizer/ai-optimize'
 import { streamOptimize, streamResolvedCall } from '../../tools/prompt-optimizer/ai-wire'
 import { aiBudget, getStore, getUserId, loader, mapAiError, parseBody, recordTypeFor, resolveVariables, settings } from '../tools-prompt-optimizer-support'
@@ -42,6 +43,8 @@ optimizeRoutes.post('/optimize', async (c) => {
       modelLabel: result.modelLabel,
       templateId: result.templateId,
       metadata: { variables: Object.keys(variables), messageId: request.selectedMessageId ?? '', usage: result.usage },
+      source: 'optimize',
+      label: request.label ?? '',
     })
     return c.json({ data: { ...result, record }, timing: { durationMs: Date.now() - started, ...result.usage } })
   } catch (error) {
@@ -112,6 +115,8 @@ optimizeRoutes.post('/optimize/stream', async (c) => {
                 modelLabel: prepared.call.modelLabel,
                 templateId: prepared.templateId,
                 metadata: { variables: Object.keys(variables), messageId: request.selectedMessageId ?? '', usage },
+                source: 'optimize',
+                label: request.label ?? '',
               })
               send({ type: 'done', text: event.text, record, usage, durationMs: Date.now() - started })
             }
@@ -195,6 +200,8 @@ optimizeRoutes.post('/iterate', async (c) => {
       templateId: result.templateId,
       iterationNote: request.iterateInput,
       metadata: { ...(request.metadata ?? {}), usage: result.usage },
+      source: 'iterate',
+      label: request.label ?? '',
     })
     return c.json({ data: { ...result, record } })
   } catch (error) {
@@ -244,17 +251,81 @@ optimizeRoutes.post('/test/conversation', async (c) => {
 })
 
 optimizeRoutes.post('/evaluate', async (c) => {
-  aiBudget(getUserId(c))
   const request = await parseBody(c, EvaluateRequestSchema)
   const store = getStore(c)
+  const metrics = request.metrics ?? []
+  const pureMetrics = request.metricsOnly === true && metrics.every((metric) => metric.type !== 'llm_rubric')
+  if (!pureMetrics) aiBudget(getUserId(c))
   try {
+    if (request.metricsOnly) {
+      if (metrics.some((metric) => metric.type === 'llm_rubric')) {
+        throw new ApiError(400, 'bad_request', 'llm_rubric metrics require a model call and cannot run in metrics-only mode')
+      }
+      const results: MetricResult[] = metrics.map((metric) => evaluateDeterministicMetric(metric, request.testOutput))
+      const summary = summarizeMetrics(results)
+      const metricsPayload = { results, passed: summary.passed, weightedScore: summary.weightedScore, metricsOnly: true }
+      const verdict = summary.passed ? 'metrics passed' : 'metrics failed'
+      const evaluation = await store.insertEvaluation({
+        workspace: request.workspace,
+        evaluationType: request.type === 'structured' ? 'structured' : request.type,
+        score: Math.round(summary.weightedScore * 100),
+        verdict,
+        payload: metricsPayload,
+      })
+      return c.json({
+        data: {
+          score: Math.round(summary.weightedScore * 100),
+          verdict,
+          feedback: '',
+          strengths: results.filter((item) => item.passed).map((item) => item.name),
+          weaknesses: results.filter((item) => !item.passed).map((item) => item.name),
+          suggestions: [],
+          raw: '',
+          timing: { durationMs: 0, modelLabel: 'deterministic', inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheMissTokens: 0 },
+          metrics: metricsPayload,
+          evaluation,
+        },
+      })
+    }
+    const config = await settings(c)
     const result = await evaluatePrompt({
       env: c.env,
       userId: getUserId(c),
       store,
-      settings: await settings(c),
+      settings: config,
       request: { ...request, workspace: request.workspace as Workspace, signal: c.req.raw.signal },
     })
+    let metricsPayload: { results: MetricResult[]; passed: boolean; weightedScore: number } | undefined
+    let timing = result.timing
+    if (metrics.length) {
+      const results: MetricResult[] = []
+      for (const metric of metrics) {
+        if (metric.type === 'llm_rubric') {
+          const judged = await evaluateRubricMetric({
+            env: c.env,
+            userId: getUserId(c),
+            settings: config,
+            modelId: request.modelId,
+            metric,
+            prompt: request.optimizedPrompt || request.originalPrompt,
+            output: request.testOutput,
+            signal: c.req.raw.signal,
+          })
+          results.push(judged.result)
+          timing = {
+            ...timing,
+            inputTokens: timing.inputTokens + judged.usage.inputTokens,
+            outputTokens: timing.outputTokens + judged.usage.outputTokens,
+            cachedInputTokens: timing.cachedInputTokens + judged.usage.cachedInputTokens,
+            cacheMissTokens: timing.cacheMissTokens + judged.usage.cacheMissTokens,
+          }
+        } else {
+          results.push(evaluateDeterministicMetric(metric, request.testOutput))
+        }
+      }
+      const summary = summarizeMetrics(results)
+      metricsPayload = { results, passed: summary.passed, weightedScore: summary.weightedScore }
+    }
     const evaluation = await store.insertEvaluation({
       workspace: request.workspace,
       evaluationType: request.type === 'structured' ? 'structured' : request.type,
@@ -267,10 +338,57 @@ optimizeRoutes.post('/evaluate', async (c) => {
         weaknesses: result.weaknesses,
         suggestions: result.suggestions,
         raw: result.raw,
-        timing: result.timing,
+        timing,
+        metrics: metricsPayload,
       },
     })
-    return c.json({ data: { ...result, evaluation } })
+    return c.json({ data: { ...result, timing, evaluation, metrics: metricsPayload } })
+  } catch (error) {
+    mapAiError(error)
+  }
+})
+
+optimizeRoutes.post('/evaluate/optimize', async (c) => {
+  aiBudget(getUserId(c))
+  const request = await parseBody(c, OptimizeFeedbackRequestSchema)
+  const store = getStore(c)
+  try {
+    const result = await optimizeFromFeedback({
+      env: c.env,
+      userId: getUserId(c),
+      settings: await settings(c),
+      request: { ...request, workspace: request.workspace as Workspace, signal: c.req.raw.signal },
+    })
+    const record = await store.createRecord({
+      chainId: request.chainId || newId(),
+      recordType: 'iterate',
+      workspace: request.workspace as Workspace,
+      originalPrompt: request.prompt,
+      optimizedPrompt: result.report.rewrittenPrompt,
+      reasoning: result.report.summary,
+      modelId: result.modelId,
+      modelLabel: result.modelLabel,
+      templateId: result.templateId,
+      iterationNote: 'optimize from feedback',
+      metadata: { source: 'optimize-from-feedback', usage: result.usage, mode: request.mode },
+      source: 'optimize-from-feedback',
+      label: request.mode === 'cost' ? 'feedback-cost' : 'feedback-quality',
+    })
+    const evaluation = await store.insertEvaluation({
+      workspace: request.workspace,
+      evaluationType: 'optimize',
+      score: null,
+      verdict: result.report.summary.slice(0, 2000),
+      payload: {
+        ...result.report,
+        badcases: request.badcases,
+        referenceAnswer: request.referenceAnswer,
+        knowledge: request.knowledge,
+        timing: { durationMs: 0, modelLabel: result.modelLabel, ...result.usage },
+      },
+      recordId: record.id,
+    })
+    return c.json({ data: { ...result, record, evaluation } })
   } catch (error) {
     mapAiError(error)
   }
@@ -299,6 +417,8 @@ optimizeRoutes.post('/evaluate/rewrite', async (c) => {
       templateId: result.templateId,
       iterationNote: 'evaluation rewrite',
       metadata: { source: 'evaluation-rewrite', usage: result.usage },
+      source: 'evaluation-rewrite',
+      label: 'evaluation rewrite',
     })
     return c.json({ data: { ...result, record } })
   } catch (error) {

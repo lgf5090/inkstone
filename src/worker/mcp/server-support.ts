@@ -108,7 +108,8 @@ export const MCP_PROMPT_WORKSPACES = [
   'image_text2image',
   'image_image2image',
   'image_multiimage',
-  'image_iterate',
+  'video_text2video',
+  'video_image2video',
 ] as const
 
 export function registerPromptOptimizerTools(server: McpServer, options: InkstoneMcpServerOptions): void {

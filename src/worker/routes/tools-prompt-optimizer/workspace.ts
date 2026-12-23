@@ -2,9 +2,8 @@
 import { Hono } from 'hono'
 import { AssistantStore } from '../../assistant/store'
 import type { AppBindings } from '../../env'
-import { ApiError } from '../../lib/errors'
 import { ArenaSaveSchema, SessionSaveSchema, SettingsPatchSchema } from '@shared/tools/prompt-optimizer/schemas'
-import { PromptOptimizerStore, SessionConflictError } from '../../tools/prompt-optimizer/store'
+import { SessionConflictError } from '../../tools/prompt-optimizer/store'
 import { getStore, getUserId, parseBody, readBudget, settings, settingsBudget, workspaceParam, writeBudget } from '../tools-prompt-optimizer-support'
 
 export const workspaceRoutes = new Hono<AppBindings>()
@@ -29,6 +28,8 @@ workspaceRoutes.get('/models', async (c) => {
     data: {
       text: models.filter((model) => model.purpose === 'chat' && model.kind === 'text'),
       image: models.filter((model) => model.purpose === 'image_generate'),
+      video: [],
+      videoCapable: false,
       activeModelId: assistant.activeModelId ?? '',
     },
   })

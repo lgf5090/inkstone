@@ -83,6 +83,8 @@ export function recordTypeFor(workspace: string) {
   if (workspace === 'image_text2image') return 'text2imageOptimize'
   if (workspace === 'image_image2image') return 'image2imageOptimize'
   if (workspace === 'image_multiimage') return 'multiimageOptimize'
+  if (workspace === 'video_text2video') return 'videoText2VideoOptimize'
+  if (workspace === 'video_image2video') return 'videoImage2VideoOptimize'
   return 'optimize'
 }
 
