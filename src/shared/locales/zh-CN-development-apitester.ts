@@ -29,6 +29,8 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.app.unsaved": "有未保存的更改",
   "development.apitester.auth": "Auth",
   "development.apitester.auth_inherit": "继承父文件夹",
+  "development.apitester.auth_manual_authorization_hint": "请求头中已手动设置 Authorization，发送时上方认证配置会覆盖它。",
+  "development.apitester.auth_manual_cookie_hint": "请求头中已手动设置 Cookie，它会优先于 Cookie Jar 自动注入的 Cookie。",
   "development.apitester.auth_inherited_from": "此处未设置认证——请求将使用「{name}」的认证。",
   "development.apitester.auth_url": "Auth URL",
   "development.apitester.authorize": "授权",

@@ -221,6 +221,7 @@ export function RequestBuilder({
           <AuthEditor
             auth={request.auth}
             variables={variables}
+            headers={request.headers}
             inheritedAuthFrom={inheritedAuthFrom}
             onChange={(auth) => update({ auth })}
           />

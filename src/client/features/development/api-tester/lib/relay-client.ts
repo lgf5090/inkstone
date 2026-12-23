@@ -85,6 +85,8 @@ export function buildResolvedRequest(
     }
   }
 
+  // Auth headers take precedence over a manually written header of the same name (the Auth editor
+  // warns about that); a manual Cookie header suppresses cookies injected from the jar.
   const auth = resolveAuth(config.auth, variables)
   if (auth.type === 'bearer' && auth.token) {
     pushHeader('Authorization', `Bearer ${auth.token}`)

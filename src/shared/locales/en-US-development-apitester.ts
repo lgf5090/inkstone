@@ -29,6 +29,8 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.app.unsaved": "Unsaved changes",
   "development.apitester.auth": "Auth",
   "development.apitester.auth_inherit": "Inherit from folder",
+  "development.apitester.auth_manual_authorization_hint": "A manual Authorization header is set. When this request is sent, the Auth configuration above replaces it.",
+  "development.apitester.auth_manual_cookie_hint": "A manual Cookie header is set. It takes precedence over cookies injected automatically from the cookie jar.",
   "development.apitester.auth_inherited_from": "No auth here — requests use the auth of \"{name}\".",
   "development.apitester.auth_url": "Auth URL",
   "development.apitester.authorize": "Authorize",

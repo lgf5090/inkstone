@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
-import type { AuthConfig, AuthType, OAuth2Config } from '@shared/development/api-tester/types'
+import type { AuthConfig, AuthType, KeyValue, OAuth2Config } from '@shared/development/api-tester/types'
 import { Select } from '../../../../components/form'
 import { Button } from '../../../../components/primitives'
 import { t } from '../../../../lib/i18n'
@@ -22,12 +22,15 @@ export function AuthEditor({
   auth,
   onChange,
   variables = [],
+  headers = [],
   inheritedAuthFrom,
   context = 'request',
 }: {
   auth: AuthConfig
   onChange: (auth: AuthConfig) => void
   variables?: readonly AutocompleteVariable[]
+  /** Request headers, used to warn when the Auth panel overrides a manually written one. */
+  headers?: readonly KeyValue[]
   /** The parent folder whose auth applies while this request stays on `inherit`. */
   inheritedAuthFrom?: string
   /** Requests can inherit or explicitly disable auth; folders only choose no auth or a scheme. */
@@ -53,6 +56,10 @@ export function AuthEditor({
   const showToggle =
     auth.type === 'bearer' || auth.type === 'basic' || auth.type === 'apikey-header' || auth.type === 'apikey-query'
   const secretType = showSensitive ? 'text' : 'password'
+  const enabledHeaders = headers.filter((header) => header.enabled !== false && header.key.trim())
+  const manualAuthorization = enabledHeaders.some((header) => header.key.trim().toLowerCase() === 'authorization')
+  const manualCookie = enabledHeaders.some((header) => header.key.trim().toLowerCase() === 'cookie')
+  const authWritesAuthorization = auth.type === 'bearer' || auth.type === 'basic' || auth.type === 'oauth2'
 
   return (
     <div className="space-y-2">
@@ -69,6 +76,17 @@ export function AuthEditor({
           </option>
         ))}
       </Select>
+
+      {context === 'request' && manualAuthorization && authWritesAuthorization && (
+        <p className="rounded-[var(--r-sm)] border border-[var(--warning)]/40 bg-[var(--warning-softer)] p-2 text-[length:var(--text-10-5)] text-[var(--warning)]">
+          {t('development.apitester.auth_manual_authorization_hint')}
+        </p>
+      )}
+      {context === 'request' && manualCookie && (
+        <p className="rounded-[var(--r-sm)] border border-[var(--warning)]/40 bg-[var(--warning-softer)] p-2 text-[length:var(--text-10-5)] text-[var(--warning)]">
+          {t('development.apitester.auth_manual_cookie_hint')}
+        </p>
+      )}
 
       {auth.type === 'inherit' && inheritedAuthFrom && (
         <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
