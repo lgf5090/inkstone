@@ -1,5 +1,5 @@
 /** Icon app dialogs for stats, failures, export, and format conversion. */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Download, Images, Loader2 } from 'lucide-react'
 import type { IconCollection, IconCollectionStats, IconImportItem } from '@shared/development/icons/types'
 import { ICON_ICO_PRESETS, ICON_PNG_PRESETS } from '@shared/development/icons/limits'
@@ -8,7 +8,66 @@ import { Button } from '../../../components/primitives'
 import { Checkbox, Slider } from '../../../components/form'
 import { SelectMenu } from '../../../components/select-menu'
 import { Modal } from '../../../components/overlay'
-import { createExport } from './api'
+import { createExport, fetchTrash, purgeTrashAsset, restoreTrashAsset } from './api'
+import { formatBytes } from './icons-app-support'
+
+export function IconTrashDialog({ open, onClose, onChanged }: { open: boolean; onClose: () => void; onChanged: () => void }) {
+  const [items, setItems] = useState<{ id: string; name: string; format: string; bytes: number; deletedAt: number }[]>([])
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const load = async (): Promise<void> => {
+    try {
+      setItems(await fetchTrash())
+      setError('')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t('development.icons.trash.load_failed'))
+    }
+  }
+  useEffect(() => {
+    if (open) void load()
+  }, [open])
+  const restore = async (id: string): Promise<void> => {
+    setBusy(id)
+    try {
+      await restoreTrashAsset(id)
+      await load()
+      onChanged()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t('development.icons.trash.action_failed'))
+    } finally {
+      setBusy('')
+    }
+  }
+  const purge = async (id: string): Promise<void> => {
+    setBusy(id)
+    try {
+      await purgeTrashAsset(id)
+      await load()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t('development.icons.trash.action_failed'))
+    } finally {
+      setBusy('')
+    }
+  }
+  return (
+    <Modal open={open} onClose={onClose} title={t('development.icons.trash.title')} description={t('development.icons.trash.hint')} width={520}>
+      <div className="space-y-2">
+        {error && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{error}</div>}
+        {items.length === 0 && <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('development.icons.trash.empty')}</p>}
+        <div className="max-h-80 space-y-1 overflow-y-auto">
+          {items.map((item) => (
+            <div key={item.id} className="flex items-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-2 py-1.5 text-[length:var(--text-12)]">
+              <span className="min-w-0 flex-1 truncate text-[var(--text-primary)]">{item.name}</span>
+              <span className="text-[length:var(--text-11)] uppercase text-[var(--text-tertiary)]">{item.format} · {formatBytes(item.bytes)}</span>
+              <Button size="sm" variant="secondary" disabled={busy === item.id} onClick={() => void restore(item.id)}>{t('development.icons.trash.restore')}</Button>
+              <Button size="sm" variant="ghost" disabled={busy === item.id} onClick={() => void purge(item.id)}>{t('development.icons.trash.purge')}</Button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Modal>
+  )
+}
 
 const IMPORT_STATUS_KEYS: Record<IconCollectionStats['status'], string> = {
   idle: 'development.icons.import.status.idle',

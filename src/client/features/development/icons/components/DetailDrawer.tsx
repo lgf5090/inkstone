@@ -13,7 +13,7 @@ import { SelectMenu } from '../../../../components/select-menu'
 import { Drawer } from '../../../../components/overlay'
 import { buildPreviewSvg, downloadBlob, extractSvgParts, inferPreviewMode, pngBlobFromSvg, viewBoxAspect, type PreviewMode } from '../lib/preview'
 import { formatBytes } from '../icons-app-support'
-import { fetchDuplicates } from '../api'
+import { fetchDuplicates, fetchRevisions } from '../api'
 
 const CODEGEN_TABS: { id: IconCodegenTab; label: string }[] = [
   { id: 'svg', label: 'development.icons.codegen.svg' },
@@ -40,6 +40,8 @@ export interface DetailDrawerProps {
   onOptimize: (item: IconAssetDetail, mode: 'safe' | 'aggressive') => Promise<IconOptimizeResult>
   onSaveStyled: (item: IconAssetDetail, svg: string) => Promise<void>
   onMeta: (item: IconAssetDetail, patch: { license: string; sourceUrl: string }) => Promise<void>
+  onReplace: (item: IconAssetDetail, file: File) => Promise<void>
+  onRestoreRevision: (item: IconAssetDetail, revisionId: string) => Promise<void>
   notify: (input: { title: string; tone?: 'default' | 'success' | 'warning' | 'danger' }) => void
 }
 
@@ -48,7 +50,7 @@ export interface DetailDrawerProps {
  * code and download controls sit under it. Copy and download stay pinned to the bottom so a long
  * metadata list never pushes the primary verbs out of reach.
  */
-export function DetailDrawer({ detail, source, collections, tags, onClose, onFavorite, onPin, onDelete, onTags, onOptimize, onSaveStyled, onMeta, notify }: DetailDrawerProps) {
+export function DetailDrawer({ detail, source, collections, tags, onClose, onFavorite, onPin, onDelete, onTags, onOptimize, onSaveStyled, onMeta, onReplace, onRestoreRevision, notify }: DetailDrawerProps) {
   const [size, setSize] = useState(64)
   const [stroke, setStroke] = useState(2)
   const [color, setColor] = useState('#111827')
@@ -62,6 +64,18 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
   const [licenseDraft, setLicenseDraft] = useState('')
   const [sourceDraft, setSourceDraft] = useState('')
   const [duplicates, setDuplicates] = useState<{ sameSha: { id: string; name: string; format: string }[]; sameName: { id: string; name: string; format: string }[]; similar: { id: string; name: string; format: string }[] } | null>(null)
+  const [revisions, setRevisions] = useState<{ id: string; sha256: string; bytes: number; note: string; createdAt: number }[]>([])
+  useEffect(() => {
+    if (!detail) return
+    let alive = true
+    const id = detail.id
+    void fetchRevisions(id).then((result) => {
+      if (alive) setRevisions(result)
+    }).catch(() => {
+      if (alive) setRevisions([])
+    })
+    return () => { alive = false }
+  }, [detail?.id, detail?.sha256])
   useEffect(() => {
     setDuplicates(null)
     if (!detail) return
@@ -348,6 +362,18 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
               </div>
             )}
 
+            {revisions.length > 0 && (
+              <div className="space-y-1 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2.5 text-[length:var(--text-11)]">
+                <div className="font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">{t('development.icons.detail.revisions')}</div>
+                {revisions.slice(0, 8).map((revision) => (
+                  <div key={revision.id} className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-[var(--text-secondary)]">{revision.note || revision.sha256.slice(0, 10)} · {formatBytes(revision.bytes)}</span>
+                    <Button size="sm" variant="secondary" onClick={() => void onRestoreRevision(detail, revision.id)}>{t('development.icons.detail.restore_revision')}</Button>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {source && parts && (
               <div className="space-y-1.5">
                 <div className="text-[length:var(--text-11)] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">{t('development.icons.codegen.title')}</div>
@@ -367,6 +393,20 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
             <div className="space-y-1.5">
               <div className="text-[length:var(--text-11)] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">{t('development.icons.detail.downloads')}</div>
               <div className="flex flex-wrap gap-1.5">
+                <label className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]">
+                  <input
+                    type="file"
+                    accept="image/svg+xml,image/png,image/jpeg,image/webp"
+                    className="sr-only"
+                    aria-label={t('development.icons.detail.replace')}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      event.target.value = ''
+                      if (file) void onReplace(detail, file)
+                    }}
+                  />
+                  {t('development.icons.detail.replace')}
+                </label>
                 <a href={detail.rawUrl} download={`${detail.name}.${detail.format}`} className="inline-flex h-7 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]">
                   <Download size={12} />{t('development.icons.detail.original')}
                 </a>

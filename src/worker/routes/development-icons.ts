@@ -99,8 +99,10 @@ import {
   stepBulkImport,
 } from '../development/icons/bulk-import'
 import { reconcileIconObjects } from '../development/icons/reconcile'
-import { importIconFromUrl, storeIconBytes } from '../development/icons/upload-ingest'
+import { importIconFromUrl, replaceStoredAsset, storeIconBytes } from '../development/icons/upload-ingest'
 import { pickIconifyIcons, searchIconify } from '../development/icons/iconify'
+import { listAssetRevisions, restoreAssetRevision, snapshotAssetRevision } from '../development/icons/revisions'
+import { listDeletedAssets, purgeDeletedAsset, purgeExpiredTrash, restoreDeletedAsset } from '../development/icons/trash'
 import { buildFrameworkFiles } from '@shared/development/icons/framework-export'
 import { svgToAndroidVector, xcodeContentsJson } from '@shared/development/icons/platform-export'
 import { svgFingerprint, svgFingerprintsSimilar } from '@shared/development/icons/quality'
@@ -279,10 +281,10 @@ async function optimizeStoredAsset(c: { env: Env }, userIdValue: string, id: str
   } catch (error) {
     console.warn('[inkstone] icon thumbnail generation failed:', error)
   }
-  const previous = await replaceAssetSvg(c.env.DB, userIdValue, id, {
+  await snapshotAssetRevision(c.env.DB, userIdValue, id, `optimize:${mode}`)
+  await replaceAssetSvg(c.env.DB, userIdValue, id, {
     sha256, bytes: content.byteLength, r2Key: key, thumbKey, width, height, viewBox,
   })
-  if (previous.r2Key !== key) await deleteAssetObjects(c, previous)
   return {
     before: optimized.before,
     after: content.byteLength,
@@ -371,10 +373,59 @@ developmentIconsRoutes.get('/assets/:id/duplicates', async (c) => {
   return c.json({ ok: true, data: { sameSha, sameName, similar: similar.slice(0, 40) } })
 })
 
+developmentIconsRoutes.get('/assets/:id/revisions', async (c) => {
+  readBudget(userId(c))
+  return c.json({ ok: true, data: await listAssetRevisions(c.env.DB, userId(c), c.req.param('id')) })
+})
+
+developmentIconsRoutes.post('/assets/:id/revisions/:revisionId/restore', async (c) => {
+  writeBudget(userId(c))
+  await restoreAssetRevision(c.env.DB, userId(c), c.req.param('id'), c.req.param('revisionId'))
+  return c.json({ ok: true, data: await getAsset(c.env.DB, userId(c), c.req.param('id')) })
+})
+
+developmentIconsRoutes.post('/assets/:id/replace', async (c) => {
+  uploadBudget(userId(c))
+  const settings = await ensureSettings(c.env.DB, userId(c))
+  assertContentLength(c, Math.max(settings.maxSvgBytes, settings.maxRasterBytes) + 128 * 1024)
+  const form = await c.req.formData()
+  const file = form.get('file')
+  if (!(file instanceof File)) throw ApiError.badRequest('A file is required')
+  const raw = new Uint8Array(await file.arrayBuffer())
+  const optimizeFlag = form.get('optimize')
+  const nameFlag = form.get('name')
+  const replaced = await replaceStoredAsset(c, userId(c), c.req.param('id'), {
+    raw,
+    mime: file.type.toLowerCase(),
+    filename: file.name,
+    optimize: optimizeFlag === '1' || optimizeFlag === 'true',
+    providedName: typeof nameFlag === 'string' ? nameFlag : '',
+  })
+  return c.json({ ok: true, data: replaced })
+})
+
+developmentIconsRoutes.get('/trash', async (c) => {
+  readBudget(userId(c))
+  return c.json({ ok: true, data: await listDeletedAssets(c.env.DB, userId(c)) })
+})
+
+developmentIconsRoutes.post('/assets/:id/restore', async (c) => {
+  writeBudget(userId(c))
+  await restoreDeletedAsset(c.env.DB, userId(c), c.req.param('id'))
+  return c.json({ ok: true, data: await getAsset(c.env.DB, userId(c), c.req.param('id')) })
+})
+
+developmentIconsRoutes.delete('/trash/:id', async (c) => {
+  writeBudget(userId(c))
+  const deleted = await purgeDeletedAsset(c.env.DB, userId(c), c.req.param('id'))
+  if (!deleted) throw ApiError.notFound('The deleted icon was not found')
+  await deleteAssetObjects(c, deleted)
+  return c.json({ ok: true, data: { purged: true } })
+})
+
 developmentIconsRoutes.delete('/assets/:id', async (c) => {
   writeBudget(userId(c))
-  const deleted = await deleteAsset(c.env.DB, userId(c), c.req.param('id'))
-  await deleteAssetObjects(c, deleted)
+  await deleteAsset(c.env.DB, userId(c), c.req.param('id'))
   return c.json({ ok: true, data: { deleted: true } })
 })
 
@@ -386,8 +437,7 @@ developmentIconsRoutes.post('/assets/batch', async (c) => {
   for (const id of body.ids) {
     try {
       if (body.action === 'delete') {
-        const deleted = await deleteAsset(c.env.DB, userId(c), id)
-        await deleteAssetObjects(c, deleted)
+        await deleteAsset(c.env.DB, userId(c), id)
       } else if (body.action === 'move') {
         await setAsset(c.env.DB, userId(c), id, { collectionId: body.collectionId })
       } else if (body.action === 'tag') {
@@ -846,6 +896,14 @@ developmentIconsRoutes.post('/maintenance/reconcile', async (c) => {
   const rawLimit = Number(body.limit ?? 2000)
   const limit = Number.isFinite(rawLimit) ? Math.min(5000, Math.max(1, Math.trunc(rawLimit))) : 2000
   return c.json({ ok: true, data: await reconcileIconObjects(c.env, limit) })
+})
+
+developmentIconsRoutes.post('/maintenance/trash', async (c) => {
+  if (!isOwner(c)) throw ApiError.forbidden('Only the owner can purge the trash')
+  writeBudget(userId(c))
+  const removed = await purgeExpiredTrash(c.env.DB, userId(c), Date.now() - 30 * 24 * 60 * 60 * 1000)
+  for (const item of removed) await deleteAssetObjects(c, item)
+  return c.json({ ok: true, data: { purged: removed.length } })
 })
 
 developmentIconsRoutes.post('/maintenance/thumbnails', async (c) => {

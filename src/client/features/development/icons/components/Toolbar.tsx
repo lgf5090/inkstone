@@ -80,6 +80,7 @@ export interface ToolbarProps {
   onBatchOptimize: () => void
   onBatchTransform: () => void
   onStats: () => void
+  onTrash: () => void
   onHelp: () => void
 }
 
@@ -117,6 +118,7 @@ export function Toolbar({
   onBatchOptimize,
   onBatchTransform,
   onStats,
+  onTrash,
   onHelp,
 }: ToolbarProps) {
   const searchRef = useRef<HTMLInputElement>(null)
@@ -328,6 +330,9 @@ export function Toolbar({
         <div className="ml-auto flex items-center gap-1">
           <Tooltip label={t('development.icons.toolbar.stats')}>
             <IconButton label={t('development.icons.toolbar.stats')} size="sm" className="h-7 w-7" onClick={onStats}><BarChart3 size={13} /></IconButton>
+          </Tooltip>
+          <Tooltip label={t('development.icons.toolbar.trash')}>
+            <IconButton label={t('development.icons.toolbar.trash')} size="sm" className="h-7 w-7" onClick={onTrash}><Trash2 size={13} /></IconButton>
           </Tooltip>
           <Tooltip label={t('development.icons.toolbar.refresh')}>
             <IconButton label={t('development.icons.toolbar.refresh')} size="sm" className="h-7 w-7" onClick={onRefresh}>

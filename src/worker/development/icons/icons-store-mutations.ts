@@ -23,7 +23,7 @@ export async function assertCollectionOwned(db: D1Database, userId: string, coll
 
 async function assertAssetOwned(db: D1Database, userId: string, id: string): Promise<void> {
   const row = await db.prepare(
-    `SELECT 1 AS n FROM development_icons_assets WHERE user_id = ?1 AND id = ?2`,
+    `SELECT 1 AS n FROM development_icons_assets WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`,
   ).bind(userId, id).first()
   if (!row) throw ApiError.notFound('The icon was not found')
 }
@@ -223,19 +223,18 @@ export async function setAssetTags(db: D1Database, userId: string, id: string, t
 }
 
 export async function deleteAsset(db: D1Database, userId: string, id: string): Promise<{ r2Key: string; thumbKey: string | null }> {
-  const row = await db.prepare(`SELECT r2_key, thumb_key FROM development_icons_assets WHERE user_id = ?1 AND id = ?2`).bind(userId, id).first<Row>()
+  const row = await db.prepare(`SELECT r2_key, thumb_key, deleted_at FROM development_icons_assets WHERE user_id = ?1 AND id = ?2`).bind(userId, id).first<Row>()
   if (!row) throw ApiError.notFound('The icon was not found')
   const now = Date.now()
-  await db.batch([
-    db.prepare(`DELETE FROM development_icons_tag_links WHERE user_id = ?1 AND asset_id = ?2`).bind(userId, id),
-    db.prepare(`DELETE FROM development_icons_user_state WHERE user_id = ?1 AND asset_id = ?2`).bind(userId, id),
-    db.prepare(`DELETE FROM development_icons_usage_daily WHERE user_id = ?1 AND asset_id = ?2`).bind(userId, id),
-    db.prepare(
-      `UPDATE development_icons_job_items SET status='skipped', error='icons_asset_deleted', updated_at=?3
-        WHERE user_id = ?1 AND asset_id = ?2 AND status IN ('queued','running')`,
-    ).bind(userId, id, now),
-    db.prepare(`DELETE FROM development_icons_assets WHERE user_id = ?1 AND id = ?2`).bind(userId, id),
-  ])
+  if (row.deleted_at === null || row.deleted_at === undefined) {
+    await db.batch([
+      db.prepare(
+        `UPDATE development_icons_job_items SET status='skipped', error='icons_asset_deleted', updated_at=?3
+          WHERE user_id = ?1 AND asset_id = ?2 AND status IN ('queued','running')`,
+      ).bind(userId, id, now),
+      db.prepare(`UPDATE development_icons_assets SET deleted_at = ?3, updated_at = ?3 WHERE user_id = ?1 AND id = ?2`).bind(userId, id, now),
+    ])
+  }
   return { r2Key: text(row.r2_key), thumbKey: typeof row.thumb_key === 'string' ? row.thumb_key : null }
 }
 

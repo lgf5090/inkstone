@@ -23,6 +23,8 @@ import {
 import { optimizeSvgText, readSvgGeometry, sanitizeSvgText } from './svg-sanitize'
 import { webpThumbnail } from './raster'
 import { detectColorMode } from './import'
+import { reviveDeletedAsset } from './trash'
+import { snapshotAssetRevision } from './revisions'
 
 export interface StoreIconInput {
   raw: Uint8Array
@@ -70,6 +72,8 @@ export async function storeIconBytes(c: { env: Env }, uid: string, input: StoreI
   const sha256 = await sha256Hex(content)
   const existing = await findAssetBySha(c.env.DB, uid, format, sha256)
   if (existing) return { result: { asset: await getAsset(c.env.DB, uid, existing), deduped: true }, created: false }
+  const revived = await reviveDeletedAsset(c.env.DB, uid, format, sha256)
+  if (revived) return { result: { asset: await getAsset(c.env.DB, uid, revived), deduped: true }, created: false }
   let collectionId: string | null = null
   const rawCollectionId = input.collectionIdRaw
   if (typeof rawCollectionId === 'string' && rawCollectionId.trim()) {
@@ -119,6 +123,81 @@ export async function storeIconBytes(c: { env: Env }, uid: string, input: StoreI
     createdAt: now,
   })
   return { result: { asset: await getAsset(c.env.DB, uid, id), deduped: false }, created: true }
+}
+
+export async function replaceStoredAsset(c: { env: Env }, uid: string, id: string, input: StoreIconInput): Promise<IconUploadResult> {
+  const current = await c.env.DB.prepare(
+    `SELECT format FROM development_icons_assets WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`,
+  ).bind(uid, id).first<{ format: string }>()
+  if (!current) throw ApiError.notFound('The icon was not found')
+  const format = iconFormatFromMime(input.mime)
+  if (!format) throw new ApiError(415, 'icons_invalid_format', 'Unsupported icon format')
+  if (format !== current.format) throw ApiError.badRequest('Replacement must keep the same icon format')
+  const settings = await ensureSettings(c.env.DB, uid)
+  const limit = format === 'svg' ? settings.maxSvgBytes : settings.maxRasterBytes
+  if (input.raw.byteLength > limit) throw new ApiError(413, 'icons_file_too_large', 'The icon exceeds the configured size limit')
+  if (format !== 'svg' && !hasExpectedImageSignature(input.raw, input.mime)) throw new ApiError(415, 'icons_invalid_format', 'The image signature is not valid')
+  let content: Uint8Array
+  let width: number | null = null
+  let height: number | null = null
+  let viewBox: string | null = null
+  if (format === 'svg') {
+    const cleanSvg = sanitizeSvgText(new TextDecoder().decode(input.raw), settings.maxSvgBytes)
+    const sanitized = input.optimize ? optimizeSvgText(cleanSvg, settings.maxSvgBytes, 'safe').svg : cleanSvg
+    const geometry = readSvgGeometry(sanitized)
+    width = geometry.width ?? 24
+    height = geometry.height ?? 24
+    viewBox = geometry.viewBox ?? `0 0 ${width} ${height}`
+    content = new TextEncoder().encode(sanitized)
+  } else {
+    const dimensions = readImageSize(input.raw, input.mime)
+    if (!dimensions || !hasReasonableImageDimensions(dimensions)) throw new ApiError(415, 'icons_invalid_format', 'The image dimensions are not valid')
+    width = dimensions.width
+    height = dimensions.height
+    viewBox = `0 0 ${width} ${height}`
+    content = input.raw
+  }
+  if (width > settings.maxDimension || height > settings.maxDimension || width * height > ICON_MAX_PIXELS) {
+    throw ApiError.badRequest('The image dimensions exceed the configured limit')
+  }
+  const storedMime = format === 'svg' ? 'image/svg+xml' : input.mime
+  const sha256 = await sha256Hex(content)
+  const existing = await findAssetBySha(c.env.DB, uid, format, sha256)
+  if (existing && existing !== id) throw ApiError.conflict('An identical icon already exists')
+  const shard = await userShard(uid)
+  const key = iconObjectKey(format, shard, sha256)
+  await putIconObject(c.env, key, content, storedMime)
+  let thumbKey: string | null = null
+  try {
+    const thumb = await webpThumbnail(c.env, content, storedMime, 96)
+    if (thumb) {
+      const key96 = iconThumbKey(shard, sha256, 96)
+      await putIconObject(c.env, key96, thumb, 'image/webp')
+      thumbKey = key96
+      const thumb2x = await webpThumbnail(c.env, content, storedMime, 192)
+      if (thumb2x) await putIconObject(c.env, iconThumbKey(shard, sha256, 192), thumb2x, 'image/webp')
+    }
+  } catch (error) {
+    console.warn('[inkstone] icon thumbnail generation failed:', error)
+  }
+  await snapshotAssetRevision(c.env.DB, uid, id, input.optimize ? 'replace-optimized' : 'replace')
+  await c.env.DB.prepare(
+    `UPDATE development_icons_assets
+        SET sha256 = ?3, bytes = ?4, r2_key = ?5, thumb_key = ?6, width = ?7, height = ?8, view_box = ?9,
+            color_mode = ?10, sanitized = ?11, updated_at = ?12
+      WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`,
+  ).bind(
+    uid, id, sha256, content.byteLength, key, thumbKey, width, height, viewBox,
+    format === 'svg' ? detectColorMode(new TextDecoder().decode(content)) : 'multi',
+    format === 'svg' ? 1 : 0,
+    Date.now(),
+  ).run()
+  if (input.providedName?.trim()) {
+    const name = input.providedName.trim().slice(0, 200)
+    await c.env.DB.prepare(`UPDATE development_icons_assets SET name = ?3, name_key = ?4 WHERE user_id = ?1 AND id = ?2`)
+      .bind(uid, id, name, name.toLowerCase()).run()
+  }
+  return { asset: await getAsset(c.env.DB, uid, id), deduped: false }
 }
 
 function isPrivateHostname(hostname: string): boolean {

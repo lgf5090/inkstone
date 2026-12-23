@@ -22,27 +22,29 @@ export async function countsFor(db: D1Database, userId: string, _shard: string):
               SUM(CASE WHEN a.collection_id IS NULL THEN 1 ELSE 0 END) AS uncategorized
          FROM development_icons_assets a
          LEFT JOIN development_icons_user_state s ON s.user_id = a.user_id AND s.asset_id = a.id
-        WHERE a.user_id = ?1`,
+        WHERE a.user_id = ?1 AND a.deleted_at IS NULL`,
     ).bind(userId, cutoff).first<{ all_rows: number; favorites: number; pinned: number; recent: number; uncategorized: number }>(),
     db.prepare(
       `SELECT collection_id AS id, COUNT(*) AS n FROM development_icons_assets
-        WHERE user_id = ?1 AND collection_id IS NOT NULL GROUP BY collection_id`,
+        WHERE user_id = ?1 AND deleted_at IS NULL AND collection_id IS NOT NULL GROUP BY collection_id`,
     ).bind(userId).all<{ id: string; n: number }>(),
     db.prepare(
-      `SELECT tag_id AS id, COUNT(*) AS n FROM development_icons_tag_links WHERE user_id = ?1 GROUP BY tag_id`,
+      `SELECT l.tag_id AS id, COUNT(*) AS n FROM development_icons_tag_links l
+        JOIN development_icons_assets a ON a.user_id = l.user_id AND a.id = l.asset_id
+        WHERE l.user_id = ?1 AND a.deleted_at IS NULL GROUP BY l.tag_id`,
     ).bind(userId).all<{ id: string; n: number }>(),
     db.prepare(
-      `SELECT format AS id, COUNT(*) AS n FROM development_icons_assets WHERE user_id = ?1 GROUP BY format`,
+      `SELECT format AS id, COUNT(*) AS n FROM development_icons_assets WHERE user_id = ?1 AND deleted_at IS NULL GROUP BY format`,
     ).bind(userId).all<{ id: string; n: number }>(),
     db.prepare(
       `SELECT (${colorModeCase('a')}) AS color_key, COUNT(*) AS n
-         FROM development_icons_assets a WHERE a.user_id = ?1 GROUP BY color_key`,
+         FROM development_icons_assets a WHERE a.user_id = ?1 AND a.deleted_at IS NULL GROUP BY color_key`,
     ).bind(userId).all<{ color_key: string; n: number }>(),
     db.prepare(
       `SELECT (${styleCase('a', 'c')}) AS style_key, COUNT(*) AS n
          FROM development_icons_assets a
          LEFT JOIN development_icons_collections c ON c.user_id = a.user_id AND c.id = a.collection_id
-        WHERE a.user_id = ?1
+        WHERE a.user_id = ?1 AND a.deleted_at IS NULL
         GROUP BY style_key`,
     ).bind(userId).all<{ style_key: string; n: number }>(),
   ])
@@ -146,7 +148,7 @@ export interface AssetFilter {
  * Callers append their own cursor or LIMIT afterwards.
  */
 export async function buildAssetFilter(db: D1Database, userId: string, input: Partial<IconListInput>): Promise<AssetFilter> {
-  const where: string[] = ['a.user_id = ?1']
+  const where: string[] = ['a.user_id = ?1', 'a.deleted_at IS NULL']
   const values: unknown[] = [userId]
   const add = (sql: string, value: unknown): void => {
     values.push(value)
@@ -331,7 +333,7 @@ export async function getAsset(db: D1Database, userId: string, id: string): Prom
             COALESCE(s.use_count, 0) AS use_count, s.last_used_at
        FROM development_icons_assets a
        LEFT JOIN development_icons_user_state s ON s.user_id = a.user_id AND s.asset_id = a.id
-      WHERE a.user_id = ?1 AND a.id = ?2`,
+      WHERE a.user_id = ?1 AND a.id = ?2 AND a.deleted_at IS NULL`,
   ).bind(userId, id).first<Row>()
   if (!row) throw ApiError.notFound('The icon was not found')
   const tagMap = await tagsForAssets(db, userId, [id])

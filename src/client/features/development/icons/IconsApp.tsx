@@ -8,7 +8,7 @@ import { Button } from '../../../components/primitives'
 import { Drawer, Modal, confirm } from '../../../components/overlay'
 import { Empty, LoadingBlock } from '../../../components/feedback'
 import { useUi } from '../../../store/ui'
-import { batchAssets, cancelJob, cancelBulkImport, deleteAsset, fetchAsset, fetchAssets, fetchBootstrap, fetchJobs, importIconFromUrl, optimizeAsset, recordUsage, retryJob, updateAsset, uploadAsset } from './api'
+import { batchAssets, cancelJob, cancelBulkImport, deleteAsset, fetchAsset, fetchAssets, fetchBootstrap, fetchJobs, importIconFromUrl, optimizeAsset, recordUsage, replaceAsset, restoreRevision, retryJob, updateAsset, uploadAsset } from './api'
 import { activeFilterCount, browseQuery, clearFilters, readBrowseState, writeBrowseState, type BrowseState } from './lib/browse'
 import { Sidebar } from './components/Sidebar'
 import { Toolbar } from './components/Toolbar'
@@ -16,7 +16,7 @@ import { FilterPanel } from './components/FilterPanel'
 import { DetailDrawer } from './components/DetailDrawer'
 import { IconCard, IconRow, IconTableRow } from './components/IconCard'
 import { CollectionManager, IconImportDialog, JobStrip, SettingsDialog, TagManager, UploadDialog } from './icons-app-collections'
-import { CollectionStatsDialog, ConvertDialog, FailuresDialog, IconExportDialog } from './icons-app-dialogs'
+import { CollectionStatsDialog, ConvertDialog, FailuresDialog, IconExportDialog, IconTrashDialog } from './icons-app-dialogs'
 import { BatchMoveDialog, BatchStyleDialog, BatchTagDialog } from './components/BatchDialogs'
 import { StatsDialog } from './components/StatsDialog'
 import { useIconsImports, useIconsJobActions } from './icons-app-hooks'
@@ -61,6 +61,7 @@ export function IconsApp() {
   const browserResumeRef = useRef(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
+  const [trashOpen, setTrashOpen] = useState(false)
   const [batchDialog, setBatchDialog] = useState<'move' | 'tag' | 'transform' | null>(null)
   const [filterOpen, setFilterOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
@@ -413,6 +414,40 @@ export function IconsApp() {
     setDetail((current) => current?.id === item.id ? { ...current, ...updated } : current)
     setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, license: updated.license, sourceUrl: updated.sourceUrl } : entry))
   }, [])
+  const replaceIcon = useCallback(async (item: IconAssetDetail, file: File) => {
+    try {
+      const result = await replaceAsset(item.id, file)
+      setDetail(result.asset)
+      if (result.asset.format === 'svg') {
+        const response = await fetch(result.asset.rawUrl)
+        const svg = response.ok ? await response.text() : ''
+        setDetailSource(svg.trim() ? { svg } : null)
+      } else {
+        setDetailSource(null)
+      }
+      await refresh()
+      toast({ title: t('development.icons.detail.replace_done'), tone: 'success' })
+    } catch (cause) {
+      toast({ title: message(cause), tone: 'danger' })
+    }
+  }, [refresh, toast])
+  const restoreIconRevision = useCallback(async (item: IconAssetDetail, revisionId: string) => {
+    try {
+      const restored = await restoreRevision(item.id, revisionId)
+      setDetail(restored)
+      if (restored.format === 'svg') {
+        const response = await fetch(restored.rawUrl)
+        const svg = response.ok ? await response.text() : ''
+        setDetailSource(svg.trim() ? { svg } : null)
+      } else {
+        setDetailSource(null)
+      }
+      await refresh()
+      toast({ title: t('development.icons.detail.restore_done'), tone: 'success' })
+    } catch (cause) {
+      toast({ title: message(cause), tone: 'danger' })
+    }
+  }, [refresh, toast])
 
   const { uploadFiles, startConvert, resumeBrowserJob, batch } = useIconsJobActions({
     browseCollections: browse.collections, refresh, refreshJobs, toast, selection, setSelection, items,
@@ -641,6 +676,7 @@ export function IconsApp() {
           onBatchOptimize={() => void batch('optimize')}
           onBatchTransform={() => setBatchDialog('transform')}
           onStats={() => setStatsOpen(true)}
+          onTrash={() => setTrashOpen(true)}
           onHelp={() => setHelpOpen(true)}
         />
 
@@ -883,6 +919,8 @@ export function IconsApp() {
         onOptimize={optimizeIcon}
         onSaveStyled={saveStyled}
         onMeta={updateMeta}
+        onReplace={replaceIcon}
+        onRestoreRevision={restoreIconRevision}
         notify={toast}
       />
 
@@ -928,6 +966,7 @@ export function IconsApp() {
       />
       <FailuresDialog open={failuresOpen} onClose={() => setFailuresOpen(false)} failures={importFailures} />
       <StatsDialog open={statsOpen} onClose={() => setStatsOpen(false)} onOpenAsset={(id) => { setStatsOpen(false); void openDetail({ id }) }} />
+      <IconTrashDialog open={trashOpen} onClose={() => setTrashOpen(false)} onChanged={() => void refresh()} />
       <BatchMoveDialog open={batchDialog === 'move'} collections={bootstrap?.collections ?? []} busy={false} error="" onClose={() => setBatchDialog(null)} onSubmit={(collectionId) => { setBatchDialog(null); void batch('move', { collectionId }) }} />
       <BatchTagDialog open={batchDialog === 'tag'} tags={bootstrap?.tags ?? []} busy={false} error="" onClose={() => setBatchDialog(null)} onSubmit={(tagIds) => { setBatchDialog(null); void batch('tag', { tagIds }) }} />
       <BatchStyleDialog open={batchDialog === 'transform'} busy={false} error="" onClose={() => setBatchDialog(null)} onSubmit={(options) => { setBatchDialog(null); void batch('transform', options) }} />

@@ -40,7 +40,7 @@ export async function createJob(
     const slice = uniqueIds.slice(index, index + 90)
     const marks = slice.map((_, offset) => `?${offset + 2}`).join(', ')
     const owned = await db.prepare(
-      `SELECT COUNT(*) AS n FROM development_icons_assets WHERE user_id=?1 AND id IN (${marks})`,
+      `SELECT COUNT(*) AS n FROM development_icons_assets WHERE user_id=?1 AND deleted_at IS NULL AND id IN (${marks})`,
     ).bind(userId, ...slice).first<{ n: number }>()
     ownedCount += Number(owned?.n ?? 0)
   }
@@ -178,7 +178,7 @@ export async function getAssetsByIds(db: D1Database, userId: string, ids: readon
     const marks = slice.map((_, offset) => `?${offset + 2}`).join(', ')
     const page = await db.prepare(
       `SELECT id, name, format, mime, r2_key, sha256, width, height, collection_id, license, source_url
-         FROM development_icons_assets WHERE user_id = ?1 AND id IN (${marks}) ORDER BY name_key, id`,
+         FROM development_icons_assets WHERE user_id = ?1 AND deleted_at IS NULL AND id IN (${marks}) ORDER BY name_key, id`,
     ).bind(userId, ...slice).all<Row>()
     rows.push(...(page.results ?? []))
   }

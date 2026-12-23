@@ -176,7 +176,7 @@ export async function usageFor(db: D1Database, userId: string): Promise<IconUsag
 export async function bootstrap(db: D1Database, userId: string, isOwner = false): Promise<IconBootstrap> {
   const [collectionsResult, tagsResult, settings, limits, shard, usage] = await Promise.all([
     db.prepare(
-      `SELECT c.*, (SELECT COUNT(*) FROM development_icons_assets a WHERE a.user_id = c.user_id AND a.collection_id = c.id) AS count
+      `SELECT c.*, (SELECT COUNT(*) FROM development_icons_assets a WHERE a.user_id = c.user_id AND a.collection_id = c.id AND a.deleted_at IS NULL) AS count
          FROM development_icons_collections c WHERE c.user_id = ?1 ORDER BY c.sort_order, c.name`,
     ).bind(userId).all<Row>(),
     db.prepare(`SELECT * FROM development_icons_tags WHERE user_id = ?1 ORDER BY sort_order, created_at`).bind(userId).all<Row>(),

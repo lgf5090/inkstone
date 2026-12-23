@@ -79,6 +79,35 @@ export function fetchDuplicates(id: string): Promise<{ sameSha: { id: string; na
   return readData(`/assets/${id}/duplicates`)
 }
 
+export async function fetchTrash(): Promise<{ id: string; name: string; format: string; bytes: number; width: number | null; height: number | null; deletedAt: number }[]> {
+  const response = await request<Envelope<{ id: string; name: string; format: string; bytes: number; width: number | null; height: number | null; deletedAt: number }[]>>(`${BASE}/trash`)
+  return response.data ?? []
+}
+
+export function restoreTrashAsset(id: string): Promise<IconAssetDetail> {
+  return request<Envelope<IconAssetDetail>>(`${BASE}/assets/${id}/restore`, { method: 'POST' }).then((response) => response.data)
+}
+
+export function purgeTrashAsset(id: string): Promise<void> {
+  return request(`${BASE}/trash/${id}`, { method: 'DELETE' }).then(() => undefined)
+}
+
+export function fetchRevisions(id: string): Promise<{ id: string; sha256: string; bytes: number; width: number | null; height: number | null; viewBox: string | null; note: string; createdAt: number }[]> {
+  return readData(`/assets/${id}/revisions`)
+}
+
+export function restoreRevision(id: string, revisionId: string): Promise<IconAssetDetail> {
+  return request<Envelope<IconAssetDetail>>(`${BASE}/assets/${id}/revisions/${revisionId}/restore`, { method: 'POST' }).then((response) => response.data)
+}
+
+export function replaceAsset(id: string, file: File, optimize = false, name?: string): Promise<IconUploadResult> {
+  const form = new FormData()
+  form.append('file', file)
+  if (optimize) form.append('optimize', '1')
+  if (name?.trim()) form.append('name', name.trim())
+  return request<Envelope<IconUploadResult>>(`${BASE}/assets/${id}/replace`, { method: 'POST', body: form }).then((response) => response.data)
+}
+
 export function batchAssets(action: string, ids: string[], extra: Record<string, unknown> = {}): Promise<{ results: { id: string; ok: boolean; error?: string }[] }> {
   return request<Envelope<{ results: { id: string; ok: boolean; error?: string }[] }>>(`${BASE}/assets/batch`, {
     method: 'POST',
