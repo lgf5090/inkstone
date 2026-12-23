@@ -1,0 +1,63 @@
+.github-list {
+  container-type: inline-size;
+}
+
+.github-search-history,
+.github-gist-select-all,
+.github-gist-view-toggle,
+.github-filter-shortcuts,
+.github-store-verified {
+  display: none;
+}
+
+.github-filter-selects {
+  display: flex;
+}
+
+.github-store-search-form {
+  flex-basis: 100%;
+}
+
+@container (min-width: 640px) {
+  .github-search-history,
+  .github-gist-select-all,
+  .github-gist-view-toggle,
+  .github-store-verified {
+    display: inline-flex;
+  }
+
+  .github-gist-view-toggle {
+    display: flex;
+  }
+
+  .github-store-search-form {
+    flex-basis: 0;
+  }
+}
+
+@container (min-width: 1280px) {
+  .github-filter-shortcuts {
+    display: flex;
+  }
+
+  .github-filter-selects {
+    display: none;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .github-row-actions {
+    opacity: 0;
+    transition: opacity var(--dur-fast) var(--ease-out);
+  }
+
+  .group:hover .github-row-actions,
+  .group:focus-within .github-row-actions {
+    opacity: 1;
+  }
+}
+
+.github-windowed-list > * {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+}

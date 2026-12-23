@@ -1,0 +1,239 @@
+.github-readme {
+  max-width: none;
+  padding-block: 0;
+  color: var(--text-primary);
+  font-size: var(--text-13);
+  line-height: 1.55;
+  overflow-wrap: break-word;
+}
+
+.github-readme img[role='button']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.github-readme > :first-child {
+  margin-top: 0;
+}
+
+.github-readme > :last-child {
+  margin-bottom: 0;
+}
+
+.github-readme p,
+.github-readme blockquote,
+.github-readme ul,
+.github-readme ol,
+.github-readme dl,
+.github-readme table,
+.github-readme .gh-code,
+.github-readme details {
+  margin-block: 0 1.1em;
+}
+
+.github-readme h1,
+.github-readme h2,
+.github-readme h3,
+.github-readme h4,
+.github-readme h5,
+.github-readme h6 {
+  margin-block: 1.6em 0.65em;
+  font-weight: 600;
+  line-height: 1.25;
+  scroll-margin-top: 16px;
+}
+
+.github-readme h1 {
+  font-size: 1.85em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.github-readme h2 {
+  font-size: 1.42em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.github-readme h3 {
+  font-size: 1.2em;
+}
+
+.github-readme h4 {
+  font-size: 1em;
+}
+
+.github-readme h5 {
+  font-size: 0.9em;
+}
+
+.github-readme h6 {
+  font-size: 0.85em;
+  color: var(--text-tertiary);
+}
+
+.github-readme a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.github-readme a:hover {
+  text-decoration: underline;
+}
+
+.github-readme b,
+.github-readme strong {
+  font-weight: 600;
+}
+
+.github-readme ul,
+.github-readme ol {
+  padding-left: 1.75em;
+}
+
+.github-readme ul {
+  list-style: disc;
+}
+
+.github-readme ol {
+  list-style: decimal;
+}
+
+.github-readme li + li {
+  margin-top: 0.25em;
+}
+
+.github-readme li > ul,
+.github-readme li > ol {
+  margin-block: 0.25em 0;
+}
+
+.github-readme li > p {
+  margin-block: 0 0.35em;
+}
+
+.github-readme blockquote {
+  padding: 0 1em;
+  border-left: 0.25em solid var(--border-default);
+  color: var(--text-secondary);
+}
+
+.github-readme blockquote > :first-child {
+  margin-top: 0;
+}
+
+.github-readme blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.github-readme hr {
+  height: 0.25em;
+  margin: 1.6em 0;
+  border: 0;
+  background: var(--border-subtle);
+}
+
+.github-readme code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  font-variant-ligatures: none;
+}
+
+.github-readme :not(pre) > code {
+  padding: 0.2em 0.4em;
+  border-radius: var(--r-xs);
+  background: var(--bg-inset);
+  color: var(--text-primary);
+  white-space: break-spaces;
+}
+
+.github-readme kbd {
+  display: inline-block;
+  padding: 0.2em 0.4em;
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-xs);
+  background: var(--bg-inset);
+  box-shadow: inset 0 -1px 0 var(--border-subtle);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.github-readme table {
+  display: table;
+  width: 100%;
+  max-width: 100%;
+  border-spacing: 0;
+  border-collapse: collapse;
+}
+
+.github-readme table th,
+.github-readme table td {
+  padding: 6px 13px;
+  border: 1px solid var(--border-default);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.github-readme table th {
+  background: var(--bg-inset);
+  font-weight: 600;
+  text-align: left;
+}
+
+.github-readme table tbody tr:nth-child(2n) {
+  background: var(--bg-inset);
+}
+
+.github-readme th[align='center'],
+.github-readme td[align='center'] {
+  text-align: center;
+}
+
+.github-readme th[align='right'],
+.github-readme td[align='right'] {
+  text-align: right;
+}
+
+.github-readme img {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+  cursor: zoom-in;
+}
+
+.github-readme a img {
+  cursor: pointer;
+}
+
+.github-readme summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.github-readme [align='center'],
+.github-readme center {
+  text-align: center;
+}
+
+.github-readme picture,
+.github-readme video {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.github-readme .math-block {
+  display: block;
+  margin: 1em 0;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.github-readme .math-block.math-source {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  color: var(--text-secondary);
+  text-align: left;
+}
