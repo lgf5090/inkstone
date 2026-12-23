@@ -99,6 +99,19 @@ describe('connection store', () => {
     expect(rows.map((row) => row.sort)).toEqual([0, 1, 2])
   })
 
+  it('splits a 200 connection reorder into batches of at most 50 statements', async () => {
+    const ids = Array.from({ length: 200 }, (_, index) => `conn-${String(index).padStart(3, '0')}`)
+    for (const [index, id] of ids.entries()) await insertConnection(db, USER_A, connection(id, `Connection ${index}`))
+    const reversed = [...ids].reverse()
+    const shardedDb = makeD1(sqlite, { maxBatchStatements: 50 })
+
+    await updateConnectionOrder(shardedDb, USER_A, reversed)
+
+    const rows = await listConnections(db, USER_A)
+    expect(rows.map((row) => row.id)).toEqual(reversed)
+    expect(rows.map((row) => row.sort)).toEqual(reversed.map((_, index) => index))
+  })
+
   it('patches only the given fields and reports ids that do not belong to the user', async () => {
     await insertConnection(db, USER_A, connection('conn-a', 'Alpha'))
 

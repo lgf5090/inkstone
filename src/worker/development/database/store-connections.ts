@@ -458,23 +458,28 @@ export async function findMissingConnectionIds(
   return ids.filter((id) => !found.has(id))
 }
 
+const UPDATE_CONNECTION_ORDER_BATCH_SIZE = 50
+
 export async function updateConnectionOrder(
   db: D1Database,
   userId: string,
   ids: string[],
 ): Promise<void> {
   if (ids.length === 0) return
-  await db.batch(
-    ids.map((id, index) =>
-      db
-        .prepare(
-          `UPDATE development_database_connections
-              SET sort = ?1
-            WHERE user_id = ?2 AND id = ?3`,
-        )
-        .bind(index, userId, id),
-    ),
-  )
+  for (let offset = 0; offset < ids.length; offset += UPDATE_CONNECTION_ORDER_BATCH_SIZE) {
+    const chunk = ids.slice(offset, offset + UPDATE_CONNECTION_ORDER_BATCH_SIZE)
+    await db.batch(
+      chunk.map((id, index) =>
+        db
+          .prepare(
+            `UPDATE development_database_connections
+                SET sort = ?1
+              WHERE user_id = ?2 AND id = ?3`,
+          )
+          .bind(offset + index, userId, id),
+      ),
+    )
+  }
 }
 
 export async function deleteConnection(db: D1Database, userId: string, id: string): Promise<boolean> {
