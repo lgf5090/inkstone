@@ -119,7 +119,7 @@ export function ResponsePanel({
   // tab's `aria-controls` at the first one.
   const panelId = `response-panel-${useId()}`
 
-  const tabs: Array<{ id: ResponseTab; label: string }> = [
+  const tabs: Array<{ id: ResponseTab; label: string; title?: string }> = [
     { id: 'body', label: t('development.apitester.body') },
     {
       id: 'headers',

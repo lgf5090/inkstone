@@ -8,8 +8,15 @@ import type { AwsSigV4Config, DigestAuthConfig, JwtConfig } from '@shared/develo
 
 const textEncoder = new TextEncoder()
 
-function utf8(text: string): Uint8Array {
-  return textEncoder.encode(text)
+/** WebCrypto's BufferSource overloads reject `ArrayBufferLike`; copies always own an `ArrayBuffer`. */
+type Bytes = Uint8Array<ArrayBuffer>
+
+function owned(bytes: Uint8Array): Bytes {
+  return new Uint8Array(bytes)
+}
+
+function utf8(text: string): Bytes {
+  return owned(textEncoder.encode(text))
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -26,14 +33,14 @@ function toHex(bytes: Uint8Array | number[]): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-async function hmacSha256(key: Uint8Array, data: Uint8Array): Promise<Uint8Array> {
+async function hmacSha256(key: Bytes, data: Bytes): Promise<Bytes> {
   const cryptoKey = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-  return new Uint8Array(await crypto.subtle.sign('HMAC', cryptoKey, data))
+  return owned(new Uint8Array(await crypto.subtle.sign('HMAC', cryptoKey, data)))
 }
 
-async function sha256Hex(data: Uint8Array | string): Promise<string> {
-  const bytes = typeof data === 'string' ? utf8(data) : data
-  return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
+async function sha256Hex(data: Bytes | string): Promise<string> {
+  const bytes: Bytes = typeof data === 'string' ? utf8(data) : data
+  return toHex(owned(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))))
 }
 
 // ---------------------------------------------------------------------------
@@ -65,7 +72,7 @@ export async function signJwt(config: JwtConfig, now = Date.now()): Promise<stri
   const body = base64UrlText(JSON.stringify(payload))
   const signingInput = `${header}.${body}`
   const key = await crypto.subtle.importKey('raw', utf8(config.secret), { name: 'HMAC', hash }, false, ['sign'])
-  const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, utf8(signingInput)))
+  const signature = owned(new Uint8Array(await crypto.subtle.sign('HMAC', key, utf8(signingInput))))
   return `${signingInput}.${toBase64Url(signature)}`
 }
 
@@ -203,7 +210,7 @@ export function parseDigestChallenge(header: string): Record<string, string> | n
 }
 
 // Compact RFC 1321 MD5; Digest is the one legacy scheme WebCrypto does not offer.
-function md5(bytes: Uint8Array): Uint8Array {
+function md5(bytes: Uint8Array): Bytes {
   const s = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21]
   const k = new Uint32Array(64)
   for (let i = 0; i < 64; i++) k[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 0x100000000) >>> 0
@@ -255,7 +262,7 @@ function md5(bytes: Uint8Array): Uint8Array {
     c0 = (c0 + c) >>> 0
     d0 = (d0 + d) >>> 0
   }
-  const out = new Uint8Array(16)
+  const out: Bytes = new Uint8Array(16)
   const outView = new DataView(out.buffer)
   outView.setUint32(0, a0, true)
   outView.setUint32(4, b0, true)

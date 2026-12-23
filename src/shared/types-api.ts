@@ -192,6 +192,8 @@ export type ApiErrorCode =
   | 'cloudflare_quota_exceeded'
   | 'apitester_invalid_name'
   | 'apitester_workspace_limit'
+  | 'apitester_mock_limit'
+  | 'apitester_history_pin_limit'
   | 'apitester_last_workspace'
   | 'clouddrive_path_invalid'
   | 'clouddrive_quota_exceeded'

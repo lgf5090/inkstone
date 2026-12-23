@@ -179,19 +179,6 @@ async function resyncRevision(): Promise<void> {
 export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
   const markDirty = () => saver?.markDirty()
 
-  /**
-   * Rewrites one parent's children to a dense `1..n`.
-   *
-   * Deleting or moving a node leaves a hole in the parent it left; the tree only sorts by `order`, so
-   * a hole is harmless until the next copy or insert reuses the number. Renumbering at the edit keeps
-   * the invariant instead of repairing it on every load.
-   */
-  const renumberSiblings = (parentId: string | null) => {
-    const siblings = childrenOf(get().state.nodes, parentId)
-    if (siblings.every((node, index) => node.order === index + 1)) return
-    get().reorderNodes(parentId, siblings.map((node) => node.id))
-  }
-
   /** Writes the tab strip for the active workspace; a reload reads it back through `readStoredTabs`. */
   const rememberTabs = () => {
     const snapshot = get()
