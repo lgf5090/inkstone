@@ -362,6 +362,7 @@ export const ZH_CN_DEVELOPMENT_GITHUB = {
   "development.github.repos.releases_truncated": "{count}+ 个版本",
   "development.github.repos.release_select": "选择 Release 版本",
   "development.github.repos.releases_failed": "Releases 加载失败（可能是速率限制，请稍后重试或添加账户 Token）",
+  "development.github.repos.release_body_truncated": "发布说明较长，仅渲染前 100,000 个字符，完整内容请打开 GitHub 查看。",
   "development.github.repos.releases_title": "Releases 与附件",
   "development.github.repos.remove_saved": "取消保存",
   "development.github.repos.remove_saved_title": "取消保存仓库",

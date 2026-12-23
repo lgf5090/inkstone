@@ -362,6 +362,7 @@ export const EN_US_DEVELOPMENT_GITHUB = {
   "development.github.repos.releases_truncated": "{count}+ releases",
   "development.github.repos.release_select": "Select release",
   "development.github.repos.releases_failed": "Releases failed to load (rate limited — retry later or add an account token)",
+  "development.github.repos.release_body_truncated": "This release note is long; only the first 100,000 characters are shown. Open GitHub for the full text.",
   "development.github.repos.releases_title": "Releases & assets",
   "development.github.repos.remove_saved": "Remove from saved",
   "development.github.repos.remove_saved_title": "Remove saved repository",

@@ -28,6 +28,7 @@ import { platformLabel } from './StoreSidebar'
 const README_RENDER_MAX_CHARS = 600_000
 const LANGUAGE_LEGEND_LIMIT = 6
 const RELEASE_BODY_PREVIEW_CHARS = 400
+const RELEASE_BODY_RENDER_MAX_CHARS = 100_000
 const OVERVIEW_PARTS = ['readme', 'languages', 'releases'] as const
 const META_PARTS = ['branches', 'tags', 'commits'] as const
 const BRANCH_CHIP_LIMIT = 24
@@ -192,9 +193,10 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
   )
   const readmeTooLarge = Boolean(detail?.readme && detail.readme.length > README_RENDER_MAX_CHARS)
   const releaseBody = detail?.releases[releaseIndex]?.body ?? ''
+  const releaseBodyTruncated = releaseBody.length > RELEASE_BODY_RENDER_MAX_CHARS
   const releaseBodyHtml = useMemo(
     () => releaseBody && repo
-      ? renderGithubReadme(releaseBody, { fullName: detail?.fullName ?? repo.fullName, defaultBranch: detail?.defaultBranch ?? repo.defaultBranch }, '')
+      ? renderGithubReadme(releaseBody.slice(0, RELEASE_BODY_RENDER_MAX_CHARS), { fullName: detail?.fullName ?? repo.fullName, defaultBranch: detail?.defaultBranch ?? repo.defaultBranch }, '')
       : '',
     [releaseBody, detail?.fullName, detail?.defaultBranch, repo],
   )
@@ -397,7 +399,7 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
               </div>
             )}
             {release && <div className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-2.5"><div className="flex items-center gap-2 text-[length:var(--text-11)]"><a href={release.htmlUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-[var(--accent)] hover:underline">{release.name || release.tagName}</a><span className="text-[var(--text-tertiary)]">{t('development.github.repos.published_at', { date: formatDate(release.publishedAt) })}</span>{release.assets.length > 0 && <span className="text-[var(--text-quaternary)]">{t('development.github.store.downloads', { count: formatNumber(release.assets.reduce((sum, asset) => sum + asset.downloadCount, 0)) })}</span>}</div>{release.body && (releaseBodyHtml
-                  ? <div className="mt-1.5 max-h-48 overflow-y-auto rounded-[var(--r-sm)] bg-[var(--bg-surface)] p-2"><ReadmeBody html={releaseBodyHtml} className="github-release-body" /></div>
+                  ? <><div className="mt-1.5 max-h-48 overflow-y-auto rounded-[var(--r-sm)] bg-[var(--bg-surface)] p-2"><ReadmeBody html={releaseBodyHtml} className="github-release-body" /></div>{releaseBodyTruncated && <p className="mt-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.github.repos.release_body_truncated')}</p>}</>
                   : <pre className="mt-1.5 max-h-28 overflow-y-auto whitespace-pre-wrap break-words text-[length:var(--text-11)] text-[var(--text-tertiary)]">{release.body.length > RELEASE_BODY_PREVIEW_CHARS ? `${release.body.slice(0, RELEASE_BODY_PREVIEW_CHARS)}...` : release.body}</pre>)}</div>}
             {release && release.assets.length > 0 ? <AssetPicker assets={release.assets} value={currentAsset?.name ?? ''} onChange={setAssetName} mirrorBase={mirrorBase} /> : <p className="rounded-[var(--r-md)] border border-dashed border-[var(--border-subtle)] p-3 text-center text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.github.repos.no_assets')}</p>}
             {release && release.assets.length > 0 && <div className="text-[length:var(--text-11)] font-medium tracking-wide text-[var(--text-quaternary)] uppercase">{t('development.github.repos.all_assets', { count: release.assets.length })}</div>}
