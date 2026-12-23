@@ -336,6 +336,38 @@ describe('history routes', () => {
     expect((await call('DELETE', `/history/${first.id}?workspaceId=${workspace!.id}`)).status).toBe(404)
   })
 
+  it('pins a history entry and caps pinned entries at twenty', async () => {
+    const [workspace] = await workspacesOf()
+    const entry = { id: newApiTesterId(), ts: 1, data: { id: '', url: 'https://a.example.com' } }
+    entry.data.id = entry.id
+    await call('POST', '/history', { workspaceId: workspace!.id, entry })
+
+    const pinned = await call('PUT', `/history/${entry.id}/pin`, { workspaceId: workspace!.id, pinned: true })
+    expect(pinned.status).toBe(200)
+    const history = (await (await call('GET', `/history?workspaceId=${workspace!.id}`)).json()) as Array<{ id: string; pinned?: boolean }>
+    expect(history.find((item) => item.id === entry.id)?.pinned).toBe(true)
+
+    const extraIds = Array.from({ length: 20 }, () => newApiTesterId())
+    for (const [index, id] of extraIds.entries()) {
+      sqlite
+        .prepare(
+          'INSERT INTO development_apitester_history (id, user_id, workspace_id, data, ts, pinned) VALUES (?, ?, ?, ?, ?, 1)',
+        )
+        .run(id, USER, workspace!.id, 'cipher', 10 + index)
+    }
+    const other = { id: newApiTesterId(), ts: 2, data: { id: '', url: 'https://b.example.com' } }
+    other.data.id = other.id
+    await call('POST', '/history', { workspaceId: workspace!.id, entry: other })
+    const rejected = await call('PUT', `/history/${other.id}/pin`, { workspaceId: workspace!.id, pinned: true })
+    expect(rejected.status).toBe(400)
+    expect((await rejected.json()) as { error: { code: string } }).toMatchObject({
+      error: { code: 'apitester_history_pin_limit' },
+    })
+
+    const missing = await call('PUT', `/history/${newApiTesterId()}/pin`, { workspaceId: workspace!.id, pinned: true })
+    expect(missing.status).toBe(404)
+  })
+
   it('clears the history of one workspace only', async () => {
     const [first] = await workspacesOf()
     const created = await call('POST', '/workspaces', { name: 'Staging' })

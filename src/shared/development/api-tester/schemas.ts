@@ -247,6 +247,11 @@ export const HistoryAppendSchema = z.object({
   entry: HistoryEntrySchema,
 })
 
+export const HistoryPinSchema = z.object({
+  workspaceId: ApiTesterIdSchema,
+  pinned: z.boolean(),
+})
+
 export const WorkspaceIdQuerySchema = z.object({
   workspaceId: ApiTesterIdSchema,
 })

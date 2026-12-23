@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { API_TESTER_STATE_VERSION, HISTORY_LIMIT } from '@shared/development/api-tester/limits'
+import { API_TESTER_STATE_VERSION, HISTORY_LIMIT, HISTORY_PINNED_LIMIT } from '@shared/development/api-tester/limits'
 import { newApiTesterId } from '@shared/development/api-tester/ids'
 import { defaultState, normalizeState, stateVersionOf } from '@shared/development/api-tester/state'
 import type {
@@ -118,6 +118,7 @@ export interface ApiTesterStore {
   loadHistory: () => Promise<void>
   appendHistoryLocal: (entry: HistoryEntry) => void
   removeHistoryEntry: (id: string) => void
+  setHistoryPinnedLocal: (id: string, pinned: boolean) => void
   clearHistoryLocal: () => void
 
   addTag: (name: string, color: string, parentId: string | null) => void
@@ -608,7 +609,14 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
         set((snapshot) => {
           const byId = new Map(snapshot.state.history.map((entry) => [entry.id, entry]))
           for (const entry of rows) byId.set(entry.id, entry)
-          const history = [...byId.values()].sort((left, right) => right.ts - left.ts).slice(0, HISTORY_LIMIT)
+          const entries = [...byId.values()]
+          const history = [
+            ...entries.filter((entry) => entry.pinned).slice(0, HISTORY_PINNED_LIMIT),
+            ...entries
+              .filter((entry) => !entry.pinned)
+              .sort((left, right) => right.ts - left.ts)
+              .slice(0, HISTORY_LIMIT),
+          ]
           return { state: { ...snapshot.state, history }, historyLoading: false, historyError: null }
         })
       } catch (error) {
@@ -617,12 +625,28 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
     },
 
     appendHistoryLocal: (entry) => {
-      set((snapshot) => ({ state: { ...snapshot.state, history: [entry, ...snapshot.state.history].slice(0, HISTORY_LIMIT) } }))
+      set((snapshot) => {
+        const merged = [entry, ...snapshot.state.history]
+        const pinned = merged.filter((item) => item.pinned)
+        const recent = merged.filter((item) => !item.pinned).slice(0, HISTORY_LIMIT)
+        return { state: { ...snapshot.state, history: [...pinned, ...recent] } }
+      })
     },
 
     removeHistoryEntry: (id) => {
       set((snapshot) => ({
         state: { ...snapshot.state, history: snapshot.state.history.filter((entry) => entry.id !== id) },
+      }))
+    },
+
+    setHistoryPinnedLocal: (id, pinned) => {
+      set((snapshot) => ({
+        state: {
+          ...snapshot.state,
+          history: snapshot.state.history
+            .map((entry) => (entry.id === id ? { ...entry, pinned } : entry))
+            .sort((left, right) => Number(Boolean(right.pinned)) - Number(Boolean(left.pinned)) || right.ts - left.ts),
+        },
       }))
     },
 

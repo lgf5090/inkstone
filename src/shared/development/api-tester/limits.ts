@@ -1,6 +1,8 @@
 export const API_TESTER_STATE_VERSION = 2
 
 export const HISTORY_LIMIT = 100
+/** Pinned entries are never trimmed by the rolling limit, but their own count stays bounded. */
+export const HISTORY_PINNED_LIMIT = 20
 export const HISTORY_ENTRY_MAX_BYTES = 64_000
 
 export const STATE_JSON_MAX_BYTES = 4_000_000

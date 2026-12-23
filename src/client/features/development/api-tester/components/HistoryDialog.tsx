@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { History as HistoryIcon, Search, Trash2 } from 'lucide-react'
+import { History as HistoryIcon, Pin, PinOff, Search, Trash2 } from 'lucide-react'
 import { newApiTesterId } from '@shared/development/api-tester/ids'
 import type { HistoryEntry } from '@shared/development/api-tester/types'
 import { Modal, confirm } from '../../../../components/overlay'
@@ -9,7 +9,7 @@ import { Input } from '../../../../components/form'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { useUi } from '../../../../store/ui'
-import { clearHistory as clearHistoryRemote, deleteHistory as deleteHistoryRemote } from '../api'
+import { clearHistory as clearHistoryRemote, deleteHistory as deleteHistoryRemote, setHistoryPinned as setHistoryPinnedRemote } from '../api'
 import { useApiTesterStore } from '../store'
 import { STATUS_BORDER_CLASS, STATUS_TEXT_CLASS, statusTone } from '../lib/status-tone'
 
@@ -19,11 +19,13 @@ export function HistoryDialog({ open, onClose }: { open: boolean; onClose: () =>
   const addNode = useApiTesterStore((s) => s.addNode)
   const clearLocal = useApiTesterStore((s) => s.clearHistoryLocal)
   const removeLocal = useApiTesterStore((s) => s.removeHistoryEntry)
+  const setPinnedLocal = useApiTesterStore((s) => s.setHistoryPinnedLocal)
   const loadHistory = useApiTesterStore((s) => s.loadHistory)
   const historyLoading = useApiTesterStore((s) => s.historyLoading)
   const historyError = useApiTesterStore((s) => s.historyError)
   const [query, setQuery] = useState('')
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [pinningId, setPinningId] = useState<string | null>(null)
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase()
     if (!needle) return history
@@ -73,6 +75,21 @@ export function HistoryDialog({ open, onClose }: { open: boolean; onClose: () =>
       useUi.getState().toast({ title: t('development.apitester.history_delete_failed'), tone: 'danger' })
     } finally {
       setDeletingId(null)
+    }
+  }
+
+  const togglePin = async (entry: HistoryEntry) => {
+    if (pinningId || !workspaceId) return
+    const pinned = !entry.pinned
+    setPinningId(entry.id)
+    try {
+      await setHistoryPinnedRemote(workspaceId, entry.id, pinned)
+      setPinnedLocal(entry.id, pinned)
+    } catch (error) {
+      console.warn('[inkstone] API Tester history pin could not be changed', error)
+      useUi.getState().toast({ title: t('development.apitester.history_pin_failed'), tone: 'danger' })
+    } finally {
+      setPinningId(null)
     }
   }
 
@@ -142,6 +159,16 @@ export function HistoryDialog({ open, onClose }: { open: boolean; onClose: () =>
                   <span className="shrink-0 text-[var(--text-tertiary)]">{entry.durationMs} {t('development.apitester.ms')}</span>
                   <span className="shrink-0 text-[var(--text-quaternary)]">{new Date(entry.ts).toLocaleTimeString()}</span>
                 </button>
+                <IconButton
+                  label={`${t(entry.pinned ? 'development.apitester.history_unpin' : 'development.apitester.history_pin')}: ${entry.method} ${entry.url || entry.name}`}
+                  size="sm"
+                  aria-pressed={Boolean(entry.pinned)}
+                  disabled={pinningId === entry.id}
+                  onClick={() => void togglePin(entry)}
+                  className={entry.pinned ? 'text-[var(--accent)]' : 'text-[var(--text-tertiary)]'}
+                >
+                  {entry.pinned ? <PinOff size={13} /> : <Pin size={13} />}
+                </IconButton>
                 <IconButton
                   label={`${t('development.apitester.history_delete')}: ${entry.method} ${entry.url || entry.name}`}
                   size="sm"

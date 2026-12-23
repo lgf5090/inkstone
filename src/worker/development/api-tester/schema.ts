@@ -27,6 +27,7 @@ export const DEVELOPMENT_APITESTER_SCHEMA_STATEMENTS: readonly string[] = [
     workspace_id TEXT NOT NULL,
     data TEXT NOT NULL,
     ts INTEGER NOT NULL,
+    pinned INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, id)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_development_apitester_history_user_ws_ts
@@ -87,7 +88,7 @@ export const DEVELOPMENT_APITESTER_REQUIRED_COLUMNS: Readonly<Record<string, rea
     'updated_at',
   ],
   development_apitester_state: ['user_id', 'workspace_id', 'data', 'rev', 'updated_at'],
-  development_apitester_history: ['id', 'user_id', 'workspace_id', 'data', 'ts'],
+  development_apitester_history: ['id', 'user_id', 'workspace_id', 'data', 'ts', 'pinned'],
   development_apitester_files: [
     'id',
     'user_id',

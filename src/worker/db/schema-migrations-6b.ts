@@ -616,4 +616,11 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     skipIfColumnExists: { table: 'calculator_settings', column: 'graph_trig_mode' },
     statements: [`ALTER TABLE calculator_settings ADD COLUMN graph_trig_mode TEXT NOT NULL DEFAULT 'rad'`],
   },
+  {
+    version: 610,
+    skipIfColumnExists: { table: 'development_apitester_history', column: 'pinned' },
+    statements: [
+      `ALTER TABLE development_apitester_history ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
 ]

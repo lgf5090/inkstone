@@ -3,6 +3,7 @@ import { z } from 'zod'
 import {
   CreateWorkspaceSchema,
   HistoryAppendSchema,
+  HistoryPinSchema,
   StatePutSchema,
   UpdateWorkspaceSchema,
   WorkspaceIdQuerySchema,
@@ -44,6 +45,7 @@ import {
   insertHistory,
   listHistoryRows,
   saveState,
+  setHistoryPinned,
   updateWorkspace,
 } from '../development/api-tester/store'
 
@@ -173,9 +175,34 @@ developmentApiTesterRoutes.get('/history', async (c) => {
   const history: HistoryEntry[] = []
   // Decrypt in small batches: opening a hundred rows at once would burst the credential vault.
   for (let index = 0; index < rows.length; index += 10) {
-    history.push(...await Promise.all(rows.slice(index, index + 10).map((entry) => openHistory<HistoryEntry>(c.env, entry.id, entry.data))))
+    const batch = await Promise.all(
+      rows.slice(index, index + 10).map((entry) => openHistory<HistoryEntry>(c.env, entry.id, entry.data)),
+    )
+    history.push(...batch.map((entry, offset) => ({ ...entry, pinned: Boolean(rows[index + offset]?.pinned) })))
   }
   return c.json(history)
+})
+
+developmentApiTesterRoutes.put('/history/:id/pin', async (c) => {
+  const userId = userIdOf(c)
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(c.env.DB, [{ key: `apitester-history:${userId}`, ...HISTORY_RATE_LIMIT }]),
+    'Too many history changes',
+  )
+  const input = await parseBody(c, HistoryPinSchema, 4 * 1024)
+  await assertWorkspace(c.env.DB, userId, input.workspaceId)
+  const result = await setHistoryPinned(
+    c.env.DB,
+    userId,
+    input.workspaceId,
+    c.req.param('id'),
+    input.pinned,
+  )
+  if (result === 'not_found') throw ApiError.notFound('History entry not found')
+  if (result === 'limit') {
+    throw new ApiError(400, 'apitester_history_pin_limit', 'Too many pinned history entries')
+  }
+  return c.json({ ok: true })
 })
 
 developmentApiTesterRoutes.post('/history', async (c) => {

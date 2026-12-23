@@ -64,6 +64,13 @@ export function deleteHistory(workspaceId: string, id: string): Promise<{ ok: tr
   return data(`/history/${encodeURIComponent(id)}?workspaceId=${encodeURIComponent(workspaceId)}`, { method: 'DELETE' })
 }
 
+export function setHistoryPinned(workspaceId: string, id: string, pinned: boolean): Promise<{ ok: true }> {
+  return data(`/history/${encodeURIComponent(id)}/pin`, {
+    method: 'PUT',
+    body: { workspaceId, pinned },
+  })
+}
+
 export function sendProxy(payload: ProxyRequest, signal?: AbortSignal): Promise<ProxyResponse> {
   return data('/proxy', {
     method: 'POST',

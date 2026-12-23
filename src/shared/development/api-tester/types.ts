@@ -210,6 +210,8 @@ export interface HistoryEntry {
   sizeBytes: number
   request: HttpRequestConfig
   tags: string[]
+  /** Pinned entries sort first and survive the rolling history limit. */
+  pinned?: boolean
 }
 
 export interface ToolsSettings {

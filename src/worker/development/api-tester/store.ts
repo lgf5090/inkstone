@@ -1,4 +1,4 @@
-import { HISTORY_LIMIT, MAX_WORKSPACES } from '@shared/development/api-tester/limits'
+import { HISTORY_LIMIT, HISTORY_PINNED_LIMIT, MAX_WORKSPACES } from '@shared/development/api-tester/limits'
 import { newApiTesterId } from '@shared/development/api-tester/ids'
 import { DEFAULT_WORKSPACE_COLOR } from '@shared/development/api-tester/keywords'
 import type { Workspace } from '@shared/development/api-tester/types'
@@ -18,10 +18,11 @@ interface StateRow {
   updated_at: number
 }
 
-interface HistoryRow {
+export interface HistoryRow {
   id: string
   data: string
   ts: number
+  pinned: number
 }
 
 function toWorkspace(row: WorkspaceRow): Workspace {
@@ -222,13 +223,13 @@ export async function listHistoryRows(
 ): Promise<HistoryRow[]> {
   const { results } = await db
     .prepare(
-      `SELECT id, data, ts
+      `SELECT id, data, ts, pinned
          FROM development_apitester_history
         WHERE user_id = ? AND workspace_id = ?
-        ORDER BY ts DESC
+        ORDER BY pinned DESC, ts DESC
         LIMIT ?`,
     )
-    .bind(userId, workspaceId, limit)
+    .bind(userId, workspaceId, limit + HISTORY_PINNED_LIMIT)
     .all<HistoryRow>()
   return results
 }
@@ -256,10 +257,10 @@ export async function insertHistory(
   await db
     .prepare(
       `DELETE FROM development_apitester_history
-        WHERE user_id = ? AND workspace_id = ?
+        WHERE user_id = ? AND workspace_id = ? AND pinned = 0
           AND id NOT IN (
             SELECT id FROM development_apitester_history
-             WHERE user_id = ? AND workspace_id = ?
+             WHERE user_id = ? AND workspace_id = ? AND pinned = 0
              ORDER BY ts DESC
              LIMIT ${HISTORY_LIMIT}
           )`,
@@ -279,6 +280,41 @@ export async function deleteHistoryEntry(
     .bind(userId, workspaceId, id)
     .run()
   return result.meta.changes > 0
+}
+
+export type HistoryPinResult = 'ok' | 'not_found' | 'limit'
+
+/** Pins or unpins one entry; pinned entries do not count toward the rolling limit but stay capped. */
+export async function setHistoryPinned(
+  db: D1Database,
+  userId: string,
+  workspaceId: string,
+  id: string,
+  pinned: boolean,
+): Promise<HistoryPinResult> {
+  const row = await db
+    .prepare(
+      'SELECT pinned FROM development_apitester_history WHERE user_id = ? AND workspace_id = ? AND id = ?',
+    )
+    .bind(userId, workspaceId, id)
+    .first<{ pinned: number }>()
+  if (!row) return 'not_found'
+  if (pinned && !row.pinned) {
+    const existing = await db
+      .prepare(
+        'SELECT COUNT(*) AS count FROM development_apitester_history WHERE user_id = ? AND workspace_id = ? AND pinned = 1',
+      )
+      .bind(userId, workspaceId)
+      .first<{ count: number }>()
+    if (Number(existing?.count ?? 0) >= HISTORY_PINNED_LIMIT) return 'limit'
+  }
+  await db
+    .prepare(
+      'UPDATE development_apitester_history SET pinned = ? WHERE user_id = ? AND workspace_id = ? AND id = ?',
+    )
+    .bind(pinned ? 1 : 0, userId, workspaceId, id)
+    .run()
+  return 'ok'
 }
 
 export async function clearHistory(db: D1Database, userId: string, workspaceId: string): Promise<void> {
