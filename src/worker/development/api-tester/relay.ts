@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { isBlockedTarget } from '@shared/ai-proxy-guard'
 import {
   MAX_MULTIPART_BYTES,
@@ -362,10 +362,26 @@ function errorEnvelope(input: {
   }
 }
 
-async function runProxy(
+type UpstreamResult =
+  | {
+      ok: true
+      response: Response
+      url: URL
+      redirected: boolean
+      redirects: RedirectHop[]
+      startedAt: number
+      ttfbAt: number
+      ttfbMs: number
+      signal: AbortSignal
+      method: HttpMethod
+      currentBody: string | Uint8Array | FormData | undefined
+    }
+  | { ok: false; envelope: ProxyResponse }
+
+async function openUpstream(
   input: ProxyRequest,
   body: string | Uint8Array | FormData | undefined,
-): Promise<ProxyResponse> {
+): Promise<UpstreamResult> {
   const startedAt = performance.now()
   const signal = AbortSignal.timeout(clampTimeout(input.timeoutMs))
   let current = assertTargetUrl(input.url)
@@ -396,18 +412,21 @@ async function runProxy(
           if (hops >= MAX_PROXY_REDIRECTS) {
             await discardBody(response)
             const totalMs = Math.max(0, Math.round(performance.now() - startedAt))
-            return errorEnvelope({
-              error: 'too_many_redirects',
-              url: current.toString(),
-              redirected,
-              redirects,
-              totalMs,
-              ttfbMs,
-              status: 0,
-              headers: responseHeaders(response.headers),
-              contentType: response.headers.get('content-type') ?? '',
-              cookies: readCookies(response.headers),
-            })
+            return {
+              ok: false,
+              envelope: errorEnvelope({
+                error: 'too_many_redirects',
+                url: current.toString(),
+                redirected,
+                redirects,
+                totalMs,
+                ttfbMs,
+                status: 0,
+                headers: responseHeaders(response.headers),
+                contentType: response.headers.get('content-type') ?? '',
+                cookies: readCookies(response.headers),
+              }),
+            }
           }
 
           let next: URL
@@ -416,17 +435,20 @@ async function runProxy(
           } catch {
             await discardBody(response)
             const totalMs = Math.max(0, Math.round(performance.now() - startedAt))
-            return errorEnvelope({
-              error: 'invalid_redirect',
-              url: current.toString(),
-              redirected,
-              redirects,
-              totalMs,
-              ttfbMs,
-              headers: responseHeaders(response.headers),
-              contentType: response.headers.get('content-type') ?? '',
-              cookies: readCookies(response.headers),
-            })
+            return {
+              ok: false,
+              envelope: errorEnvelope({
+                error: 'invalid_redirect',
+                url: current.toString(),
+                redirected,
+                redirects,
+                totalMs,
+                ttfbMs,
+                headers: responseHeaders(response.headers),
+                contentType: response.headers.get('content-type') ?? '',
+                cookies: readCookies(response.headers),
+              }),
+            }
           }
           // Every hop is judged again: a public host may redirect into the network this worker
           // can see but the caller cannot.
@@ -439,14 +461,17 @@ async function runProxy(
 
           if (next.origin !== current.origin) {
             redirects.push({ status: response.status, url: current.toString(), location: next.toString() })
-            return redirectEnvelope({
-              response,
-              url: current,
-              redirected,
-              redirects,
-              startedAt,
-              ttfbAt,
-            })
+            return {
+              ok: false,
+              envelope: await redirectEnvelope({
+                response,
+                url: current,
+                redirected,
+                redirects,
+                startedAt,
+                ttfbAt,
+              }),
+            }
           }
 
           const nextMethod = followedRedirectMethod(method, response.status)
@@ -464,48 +489,18 @@ async function runProxy(
         }
       }
 
-      const headersOut = responseHeaders(response.headers)
-      const contentType = response.headers.get('content-type') ?? ''
-      const cookies = readCookies(response.headers)
-      const read = await readCappedBody(response, MAX_PROXY_RESPONSE_BYTES)
-      const finishedAt = performance.now()
-      const totalMs = Math.max(0, Math.round(finishedAt - startedAt))
-      const downloadMs = Math.max(0, Math.round(finishedAt - ttfbAt))
-
-      if (read.tooLarge || !read.bytes) {
-        return {
-          status: 0,
-          statusText: '',
-          headers: headersOut,
-          contentType,
-          sizeBytes: read.size,
-          durationMs: totalMs,
-          body: null,
-          bodyB64: null,
-          redirected,
-          url: current.toString(),
-          redirects: redirects.length > 0 ? redirects : undefined,
-          cookies,
-          timing: { ttfbMs, downloadMs, totalMs },
-          error: 'response_too_large',
-        }
-      }
-
-      const text = isTextContentType(contentType)
       return {
-        status: response.status,
-        statusText: response.statusText,
-        headers: headersOut,
-        contentType,
-        sizeBytes: read.size,
-        durationMs: totalMs,
-        body: text ? decodeBody(read.bytes, contentType) : null,
-        bodyB64: text ? null : toBase64(read.bytes),
+        ok: true,
+        response,
+        url: current,
         redirected,
-        url: current.toString(),
-        redirects: redirects.length > 0 ? redirects : undefined,
-        cookies,
-        timing: { ttfbMs, downloadMs, totalMs },
+        redirects,
+        startedAt,
+        ttfbAt,
+        ttfbMs,
+        signal,
+        method,
+        currentBody,
       }
     }
   } catch (error) {
@@ -515,17 +510,178 @@ async function runProxy(
       (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError'))
     const failure = timedOut ? 'request_timeout' : 'upstream_unreachable'
     console.warn('[inkstone] API tester proxy request failed:', failure, current.hostname)
-    return errorEnvelope({
-      error: failure,
-      url: current.toString(),
-      redirected,
-      redirects,
-      totalMs: Math.max(0, Math.round(performance.now() - startedAt)),
-    })
+    return {
+      ok: false,
+      envelope: errorEnvelope({
+        error: failure,
+        url: current.toString(),
+        redirected,
+        redirects,
+        totalMs: Math.max(0, Math.round(performance.now() - startedAt)),
+      }),
+    }
   }
 }
 
-relayRoutes.post('/proxy', async (c) => {
+async function runProxy(
+  input: ProxyRequest,
+  body: string | Uint8Array | FormData | undefined,
+): Promise<ProxyResponse> {
+  const opened = await openUpstream(input, body)
+  if (!opened.ok) return opened.envelope
+  const { response, url, redirected, redirects, startedAt, ttfbAt, ttfbMs } = opened
+  const headersOut = responseHeaders(response.headers)
+  const contentType = response.headers.get('content-type') ?? ''
+  const cookies = readCookies(response.headers)
+  const read = await readCappedBody(response, MAX_PROXY_RESPONSE_BYTES)
+  const finishedAt = performance.now()
+  const totalMs = Math.max(0, Math.round(finishedAt - startedAt))
+  const downloadMs = Math.max(0, Math.round(finishedAt - ttfbAt))
+
+  if (read.tooLarge || !read.bytes) {
+    return {
+      status: 0,
+      statusText: '',
+      headers: headersOut,
+      contentType,
+      sizeBytes: read.size,
+      durationMs: totalMs,
+      body: null,
+      bodyB64: null,
+      redirected,
+      url: url.toString(),
+      redirects: redirects.length > 0 ? redirects : undefined,
+      cookies,
+      timing: { ttfbMs, downloadMs, totalMs },
+      error: 'response_too_large',
+    }
+  }
+
+  const text = isTextContentType(contentType)
+  return {
+    status: response.status,
+    statusText: response.statusText,
+    headers: headersOut,
+    contentType,
+    sizeBytes: read.size,
+    durationMs: totalMs,
+    body: text ? decodeBody(read.bytes, contentType) : null,
+    bodyB64: text ? null : toBase64(read.bytes),
+    redirected,
+    url: url.toString(),
+    redirects: redirects.length > 0 ? redirects : undefined,
+    cookies,
+    timing: { ttfbMs, downloadMs, totalMs },
+  }
+}
+
+const NDJSON_HEADERS = {
+  'content-type': 'application/x-ndjson; charset=utf-8',
+  'cache-control': 'no-store',
+}
+
+function frameEncoder(): (frame: unknown) => Uint8Array {
+  const encoder = new TextEncoder()
+  return (frame) => encoder.encode(`${JSON.stringify(frame)}\n`)
+}
+
+/** A streamed request that failed before any chunk arrived is reported as a one-meta-frame stream. */
+function streamEnvelope(envelope: ProxyResponse): Response {
+  const encode = frameEncoder()
+  const body = new Uint8Array([
+    ...encode({ type: 'meta', response: envelope }),
+    ...encode({
+      type: 'end',
+      sizeBytes: envelope.sizeBytes,
+      durationMs: envelope.durationMs,
+      timing: envelope.timing,
+    }),
+  ])
+  return new Response(body, { headers: NDJSON_HEADERS })
+}
+
+/**
+ * Proxy for `text/event-stream` callers: the upstream bytes are passed through as NDJSON frames
+ * (meta, chunk*, end) instead of being buffered into one JSON envelope. The same target checks,
+ * redirect policy, host rate limits and size ceiling apply as on `/proxy`.
+ */
+async function runProxyStream(
+  input: ProxyRequest,
+  body: string | Uint8Array | FormData | undefined,
+): Promise<Response> {
+  const opened = await openUpstream(input, body)
+  if (!opened.ok) return streamEnvelope(opened.envelope)
+  const { response, url, redirected, redirects, startedAt, ttfbAt, ttfbMs, signal } = opened
+  const headersOut = responseHeaders(response.headers)
+  const contentType = response.headers.get('content-type') ?? ''
+  const cookies = readCookies(response.headers)
+  const meta: ProxyResponse = {
+    status: response.status,
+    statusText: response.statusText,
+    headers: headersOut,
+    contentType,
+    sizeBytes: 0,
+    durationMs: ttfbMs,
+    body: null,
+    bodyB64: null,
+    redirected,
+    url: url.toString(),
+    redirects: redirects.length > 0 ? redirects : undefined,
+    cookies,
+    timing: { ttfbMs, downloadMs: 0, totalMs: ttfbMs },
+  }
+  const encode = frameEncoder()
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      controller.enqueue(encode({ type: 'meta', response: meta }))
+      if (!response.body) {
+        controller.enqueue(encode({ type: 'end', sizeBytes: 0, durationMs: ttfbMs, timing: meta.timing }))
+        controller.close()
+        return
+      }
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let size = 0
+      try {
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          size += value?.byteLength ?? 0
+          if (size > MAX_PROXY_RESPONSE_BYTES) {
+            await reader.cancel().catch((error: unknown) => {
+              console.warn('[inkstone] API tester stream exceeded cap and cancel failed', error)
+            })
+            controller.enqueue(encode({ type: 'error', code: 'response_too_large' }))
+            controller.close()
+            return
+          }
+          const text = decoder.decode(value, { stream: true })
+          if (text) controller.enqueue(encode({ type: 'chunk', text, sizeBytes: size }))
+        }
+        const tail = decoder.decode()
+        if (tail) controller.enqueue(encode({ type: 'chunk', text: tail, sizeBytes: size }))
+        const finished = performance.now()
+        const totalMs = Math.max(0, Math.round(finished - startedAt))
+        controller.enqueue(encode({
+          type: 'end',
+          sizeBytes: size,
+          durationMs: totalMs,
+          timing: { ttfbMs, downloadMs: Math.max(0, Math.round(finished - ttfbAt)), totalMs },
+        }))
+        controller.close()
+      } catch (error) {
+        const timedOut =
+          signal.aborted ||
+          (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError'))
+        controller.enqueue(encode({ type: 'error', code: timedOut ? 'request_timeout' : 'upstream_unreachable' }))
+        controller.close()
+      }
+    },
+  })
+  return new Response(stream, { headers: NDJSON_HEADERS })
+}
+
+async function prepareProxy(c: Context<AppBindings>): Promise<{ input: ProxyRequest; body: string | Uint8Array | FormData | undefined }> {
   const userId = c.get('userId')
   if (!userId) throw ApiError.unauthenticated()
 
@@ -547,5 +703,15 @@ relayRoutes.post('/proxy', async (c) => {
     'Too many proxy requests to this host',
   )
   const body = await resolveRequestBody(c.env, userId, input)
+  return { input, body }
+}
+
+relayRoutes.post('/proxy', async (c) => {
+  const { input, body } = await prepareProxy(c)
   return c.json(await runProxy(input, body))
+})
+
+relayRoutes.post('/proxy/stream', async (c) => {
+  const { input, body } = await prepareProxy(c)
+  return runProxyStream(input, body)
 })

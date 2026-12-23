@@ -80,6 +80,96 @@ export function sendProxy(payload: ProxyRequest, signal?: AbortSignal): Promise<
   })
 }
 
+interface ProxyStreamFrame {
+  type: 'meta' | 'chunk' | 'end' | 'error'
+  response?: ProxyResponse
+  text?: string
+  sizeBytes?: number
+  durationMs?: number
+  timing?: ProxyResponse['timing']
+  code?: string
+}
+
+/**
+ * Sends a request to the streaming relay and reports partial responses as NDJSON frames arrive.
+ * SSE bodies grow in place, so the caller can render each event without waiting for the connection
+ * to close. Falls back to the same error envelope shape when the relay rejects before streaming.
+ */
+export async function sendProxyStream(
+  payload: ProxyRequest,
+  onPartial: (response: ProxyResponse) => void,
+  signal?: AbortSignal,
+): Promise<ProxyResponse> {
+  const response = await fetch(`${BASE}/proxy/stream`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      [CLIENT_HEADER]: '1',
+      'Accept-Language': getLocale(),
+    },
+    body: JSON.stringify(payload),
+    credentials: 'same-origin',
+    signal,
+  })
+  if (!response.ok) {
+    const body = await response.json().catch((error) => {
+      console.warn('[inkstone] API Tester stream error body could not be read', error)
+      return null
+    })
+    throw routeApiError(response.status, body)
+  }
+  if (!response.body) {
+    throw new Error('The stream relay returned an empty body')
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let current: ProxyResponse | null = null
+  const handle = (line: string): ProxyResponse | null => {
+    if (!line.trim()) return null
+    const frame = JSON.parse(line) as ProxyStreamFrame
+    if (frame.type === 'meta' && frame.response) {
+      current = { ...frame.response, body: frame.response.body ?? '' }
+      onPartial({ ...current })
+    } else if (frame.type === 'chunk' && current) {
+      current = {
+        ...current,
+        body: `${current.body ?? ''}${frame.text ?? ''}`,
+        sizeBytes: frame.sizeBytes ?? current.sizeBytes,
+      }
+      onPartial({ ...current })
+    } else if (frame.type === 'end' && current) {
+      current = {
+        ...current,
+        sizeBytes: frame.sizeBytes ?? current.sizeBytes,
+        durationMs: frame.durationMs ?? current.durationMs,
+        timing: frame.timing ?? current.timing,
+      }
+      return current
+    } else if (frame.type === 'error' && current) {
+      current = { ...current, error: frame.code ?? 'upstream_unreachable' }
+      return current
+    }
+    return null
+  }
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    let newline = buffer.indexOf('\n')
+    while (newline >= 0) {
+      const finished = handle(buffer.slice(0, newline))
+      buffer = buffer.slice(newline + 1)
+      if (finished) return finished
+      newline = buffer.indexOf('\n')
+    }
+  }
+  const finished = handle(buffer + decoder.decode())
+  if (finished) return finished
+  if (!current) throw new Error('The stream relay ended before sending response metadata')
+  return current
+}
+
 export function exchangeOAuthToken(payload: OAuthTokenRequest): Promise<OAuthTokenResponse> {
   return data('/oauth2/token', { method: 'POST', body: payload, timeoutMs: 20_000 })
 }

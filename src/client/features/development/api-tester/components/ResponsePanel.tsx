@@ -101,7 +101,9 @@ export function ResponsePanel({
       return
     }
     if (lastResult.current === result) return
+    const streamingUpdate = lastResult.current?.streaming === true && result.streaming === true
     lastResult.current = result
+    if (streamingUpdate) return
     setBodyMode(autoPrettify && bodyShape.isJson ? 'pretty' : 'raw')
     setTab('body')
   }, [autoPrettify, bodyShape.isJson, result])
@@ -196,7 +198,7 @@ export function ResponsePanel({
     }
   }
 
-  if (loading) {
+  if (loading && !result) {
     return <LoadingBlock label={t('development.apitester.waiting_response')} />
   }
 

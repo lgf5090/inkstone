@@ -318,6 +318,8 @@ export interface ResponseResult {
     sameSite?: CookieSameSite
   }>
   timing?: ResponseTiming
+  /** True while event-stream chunks are still arriving; the panel keeps its tab instead of resetting. */
+  streaming?: boolean
 }
 
 export interface ApiTesterFile {

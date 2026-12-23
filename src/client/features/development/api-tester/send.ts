@@ -37,6 +37,7 @@ const RELAY_ERROR_KEYS: Record<RelayClientError['code'], MessageKey | null> = {
   url_protocol: 'development.apitester.url_protocol',
   graphql_variables: 'development.apitester.invalid_graphql_variables',
   cancelled: null,
+  auth_config: null,
 }
 
 function contextFor(
@@ -466,6 +467,8 @@ export async function runNodePipeline(
     persist?: boolean
     signal: AbortSignal
     settings: ToolsSettings
+    /** Receives partial results while an event-stream response is arriving. */
+    onStream?: (result: ResponseResult) => void
   },
 ): Promise<NodePipelineOutcome> {
   const persist = input.persist !== false
@@ -543,6 +546,7 @@ export async function runNodePipeline(
     kind: (node.kind ?? 'rest') as RequestKind,
     cookies: store.getState().state.cookies ?? [],
     signal: input.signal,
+    onStream: input.onStream,
   })
   if (result.error === 'request_timeout') result = { ...result, error: t('development.apitester.request_timeout', { ms: timeoutMs }) }
   else if (result.error) {
@@ -646,6 +650,10 @@ export async function sendActiveRequest(): Promise<void> {
       variables: baseVariables,
       signal: controller.signal,
       settings: snapshot.state.settings,
+      onStream: (partial) => {
+        if (!isCurrentRequest(tabId, controller) || controller.signal.aborted) return
+        store.getState().setResult(tabId, partial)
+      },
     })
     if (!isCurrentRequest(tabId, controller)) return
     if (controller.signal.aborted) return

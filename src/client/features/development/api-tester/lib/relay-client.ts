@@ -7,7 +7,7 @@ import type {
   RequestKind,
   ResponseResult,
 } from '@shared/development/api-tester/types'
-import { sendProxy } from '../api'
+import { sendProxy, sendProxyStream } from '../api'
 import { cookieHeaderFor } from './cookies'
 import { appendQueryPair, encodeResolvedQuery } from './url-params'
 import { resolveVariable, type Variable } from './variables'
@@ -28,6 +28,8 @@ export interface ExecuteOptions {
   kind: RequestKind
   cookies?: CookieRecord[]
   signal?: AbortSignal
+  /** Receives snapshots while an event-stream response is still growing. */
+  onStream?: (partial: ResponseResult) => void
 }
 
 export interface ResolvedRequest {
@@ -301,20 +303,26 @@ export async function executeRequest(config: HttpRequestConfig, options: Execute
       aws,
     )
   }
-  const send = (requestHeaders: Array<{ key: string; value: string }>) =>
-    sendProxy(
-      {
-        method: resolved.method as HttpRequestConfig['method'],
-        url: resolved.url,
-        headers: requestHeaders,
-        body: resolved.body ?? undefined,
-        bodyFileId: resolved.bodyFileId,
-        multipart: resolved.multipart,
-        redirect: options.followRedirects ? 'follow' : 'manual',
-        timeoutMs: options.timeoutMs,
-      },
-      options.signal,
-    )
+  const wantsStream = resolved.headers.some((header) =>
+    header.key.toLowerCase() === 'accept' && header.value.toLowerCase().includes('text/event-stream'))
+  const send = (requestHeaders: Array<{ key: string; value: string }>) => {
+    const payload = {
+      method: resolved.method as HttpRequestConfig['method'],
+      url: resolved.url,
+      headers: requestHeaders,
+      body: resolved.body ?? undefined,
+      bodyFileId: resolved.bodyFileId,
+      multipart: resolved.multipart,
+      redirect: options.followRedirects ? 'follow' as const : 'manual' as const,
+      timeoutMs: options.timeoutMs,
+    }
+    if (wantsStream && options.onStream && auth.type !== 'digest') {
+      return sendProxyStream(payload, (partial) => {
+        options.onStream?.({ ...toResponse(partial), streaming: true })
+      }, options.signal)
+    }
+    return sendProxy(payload, options.signal)
+  }
   try {
     if (auth.type === 'digest') {
       const digest = { ...defaultDigestConfig(), ...auth.digest }
