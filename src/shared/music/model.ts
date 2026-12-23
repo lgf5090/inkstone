@@ -354,6 +354,10 @@ export interface MusicPodcastWatch {
 export interface MusicSettings {
   quality: Exclude<MusicQuality, 'original'>
   downloadQuality: Exclude<MusicQuality, 'original'>
+  /** Per-source playback quality override; missing entries fall back to `quality`. */
+  sourceQuality: Partial<Record<MusicProviderId, Exclude<MusicQuality, 'original'>>>
+  /** Per-source download quality override; missing entries fall back to `downloadQuality`. */
+  downloadQualityBySource: Partial<Record<MusicProviderId, Exclude<MusicQuality, 'original'>>>
   downloadFormat: 'auto' | 'mp3' | 'flac' | 'm4a'
   downloadConcurrency: number
   downloadNameFormat: string
@@ -378,6 +382,8 @@ export interface MusicSettings {
 export const DEFAULT_MUSIC_SETTINGS: MusicSettings = {
   quality: 'exhigh',
   downloadQuality: 'exhigh',
+  sourceQuality: {},
+  downloadQualityBySource: {},
   downloadFormat: 'auto',
   downloadConcurrency: 3,
   downloadNameFormat: '{title} - {artist}',

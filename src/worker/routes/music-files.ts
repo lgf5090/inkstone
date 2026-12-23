@@ -97,8 +97,9 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
         }
       : settings
     const resolver = effectiveSettings ? createMusicSourceResolver(track, effectiveSettings) : undefined
-    const cacheKey = track.r2Key ? undefined : `${userId}:${track.id}:${settings?.quality ?? ''}:${resolver?.cacheKey ?? ''}`
-    response = await serveMusicStream(c.env, track, c.req.raw, provider, settings?.quality, resolver, cacheKey)
+    const quality = settings ? settings.sourceQuality[track.provider] ?? settings.quality : undefined
+    const cacheKey = track.r2Key ? undefined : `${userId}:${track.id}:${quality ?? ''}:${settings?.quality ?? ''}:${resolver?.cacheKey ?? ''}`
+    response = await serveMusicStream(c.env, track, c.req.raw, provider, quality, resolver, cacheKey)
   }
   return c.req.query('download') === '1' ? await musicDownloadResponse(response, track) : response
 })

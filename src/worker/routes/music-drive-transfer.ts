@@ -84,7 +84,7 @@ musicDriveTransferRoutes.post('/transfer', async (c) => {
   }
 
   const settings = await store.getSettings()
-  const quality = settings?.downloadQuality ?? 'exhigh'
+  const quality = settings?.downloadQualityBySource[track.provider] ?? settings?.downloadQuality ?? 'exhigh'
   const provider = await musicProviderFor(c.env, userId)
   const resolver = createMusicSourceResolver(track, settings)
   const officialSource = async (): Promise<MusicStreamSource> => {
