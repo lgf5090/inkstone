@@ -26,6 +26,11 @@ describe('ID Photo Built-in Specifications & Presets', () => {
         expect(spec.flagEmoji).toBeTruthy()
         expect(typeof spec.flagEmoji).toBe('string')
       }
+
+      if (!spec.pixelAuthoritative) {
+        expect(Math.abs(spec.widthPx - (spec.widthMm / 25.4) * spec.dpi)).toBeLessThanOrEqual(1)
+        expect(Math.abs(spec.heightPx - (spec.heightMm / 25.4) * spec.dpi)).toBeLessThanOrEqual(1)
+      }
     }
   })
 

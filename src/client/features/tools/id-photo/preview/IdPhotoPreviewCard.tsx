@@ -280,7 +280,10 @@ export function IdPhotoPreviewCard() {
           {specLabel(activeSpec)}
         </span>
         <span className="text-[var(--text-tertiary)] text-[length:var(--text-11)] font-mono">
-          {activeSpec.widthMm}×{activeSpec.heightMm}{t('tools.id_photo.unit.mm')} ({activeSpec.widthPx}×{activeSpec.heightPx}{t('tools.id_photo.unit.px')} @ {activeSpec.dpi}{t('tools.id_photo.unit.dpi')})
+          {activeSpec.widthMm}×{activeSpec.heightMm}{t('tools.id_photo.unit.mm')} ({activeSpec.widthPx}×{activeSpec.heightPx}{t('tools.id_photo.unit.px')}
+          {activeSpec.pixelAuthoritative
+            ? ` · ${t('tools.id_photo.spec.pixel_authoritative')}`
+            : ` @ ${activeSpec.dpi}${t('tools.id_photo.unit.dpi')}`})
         </span>
       </div>
     </div>

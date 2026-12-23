@@ -1238,6 +1238,7 @@ export const EN_US_TOOLS = {
   'tools.id_photo.specs.dimension_hint': 'Allowed: {min}–{max} mm',
   'tools.id_photo.specs.dpi_hint': 'Allowed: {min}–{max} DPI',
   'tools.id_photo.spec.physical_size': 'Physical Size',
+  'tools.id_photo.spec.pixel_authoritative': 'official pixels',
   'tools.id_photo.spec.pixel_size': 'Pixel Size',
   'tools.id_photo.spec.recommended_bg': 'Official Backgrounds',
   'tools.id_photo.spec.size_limit': 'File size',

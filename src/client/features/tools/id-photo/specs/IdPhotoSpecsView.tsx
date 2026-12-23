@@ -193,7 +193,10 @@ export function IdPhotoSpecsView() {
                 <div className="flex items-center justify-between">
                   <span>{t('tools.id_photo.spec.pixel_size')}:</span>
                   <span className="font-mono text-[var(--text-secondary)]">
-                    {spec.widthPx} × {spec.heightPx} {t('tools.id_photo.unit.px')} @ {spec.dpi} {t('tools.id_photo.unit.dpi')}
+                    {spec.widthPx} × {spec.heightPx} {t('tools.id_photo.unit.px')}
+                    {spec.pixelAuthoritative
+                      ? ` · ${t('tools.id_photo.spec.pixel_authoritative')}`
+                      : ` @ ${spec.dpi} ${t('tools.id_photo.unit.dpi')}`}
                   </span>
                 </div>
                 <div className="flex items-center justify-between pt-0.5">

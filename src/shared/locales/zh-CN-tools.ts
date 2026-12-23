@@ -1238,6 +1238,7 @@ export const ZH_CN_TOOLS = {
   'tools.id_photo.specs.dimension_hint': '可填 {min}–{max} mm',
   'tools.id_photo.specs.dpi_hint': '可填 {min}–{max} DPI',
   'tools.id_photo.spec.physical_size': '物理尺寸',
+  'tools.id_photo.spec.pixel_authoritative': '官方像素',
   'tools.id_photo.spec.pixel_size': '像素尺寸',
   'tools.id_photo.spec.recommended_bg': '官方底色',
   'tools.id_photo.spec.size_limit': '文件体积',
