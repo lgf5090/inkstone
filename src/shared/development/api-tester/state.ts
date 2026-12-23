@@ -20,6 +20,7 @@ import {
   MAX_TREE_DEPTH,
   MAX_URL_CHARS,
   MAX_VARIABLES_PER_ENV,
+  MAX_WS_PROTOCOL_LIST_CHARS,
   MIN_TIMEOUT_MS,
 } from './limits'
 import { DEFAULT_TAG_COLOR, DEFAULT_WORKSPACE_COLOR } from './keywords'
@@ -302,6 +303,7 @@ function normalizeWs(raw: unknown): WebSocketConfig {
   return {
     url: asString(source.url, '', MAX_URL_CHARS),
     headers: normalizeKeyValueList(source.headers),
+    protocols: asOptionalString(source.protocols, MAX_WS_PROTOCOL_LIST_CHARS),
     autoReconnect: source.autoReconnect === true,
   }
 }

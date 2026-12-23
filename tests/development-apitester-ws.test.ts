@@ -92,13 +92,14 @@ async function bodyOf<T>(response: Response): Promise<T> {
 
 async function createTicket(
   user = USER_A,
-  input: { url?: string; headers?: Array<{ key: string; value: string }> } = {},
+  input: { url?: string; headers?: Array<{ key: string; value: string }>; protocols?: string[] } = {},
 ): Promise<WsTicketResponse> {
   const response = await call('POST', '/ws-tickets', {
     user,
     body: {
       url: input.url ?? SOCKET_URL,
       headers: input.headers ?? [{ key: 'Authorization', value: 'Bearer ws-secret' }],
+      ...(input.protocols ? { protocols: input.protocols } : {}),
     },
   })
   expect(response.status).toBe(200)
@@ -229,6 +230,23 @@ describe('POST /ws-tickets', () => {
     expect(injected.status).toBe(400)
   })
 
+  it('validates requested WebSocket subprotocols at the ticket boundary', async () => {
+    const invalid = await call('POST', '/ws-tickets', {
+      body: { url: SOCKET_URL, headers: [], protocols: ['bad token'] },
+    })
+    expect(invalid.status).toBe(400)
+
+    const tooMany = await call('POST', '/ws-tickets', {
+      body: { url: SOCKET_URL, headers: [], protocols: Array.from({ length: 11 }, (_, index) => `p${index}`) },
+    })
+    expect(tooMany.status).toBe(400)
+
+    const tooLong = await call('POST', '/ws-tickets', {
+      body: { url: SOCKET_URL, headers: [], protocols: ['a'.repeat(65)] },
+    })
+    expect(tooLong.status).toBe(400)
+  })
+
   it('enforces the per-user ticket budget', async () => {
     sqlite
       .prepare('INSERT INTO login_attempts (key, fails, last_fail_at, locked_until) VALUES (?, 30, ?, NULL)')
@@ -328,6 +346,21 @@ describe('GET /ws', () => {
     expect(second.status).toBe(404)
     expect((await bodyOf<ErrorEnvelope>(second)).error.code).toBe('apitester_ticket_not_found')
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('forwards requested subprotocols on the upstream upgrade handshake', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 502 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const ticket = await createTicket(USER_A, { protocols: ['chat', 'json'] })
+
+    const response = await call('GET', `/ws?ticket=${ticket.ticket}`, { headers: upgradeHeaders() })
+
+    expect(response.status).toBe(502)
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(init.headers).toMatchObject({
+      Upgrade: 'websocket',
+      'Sec-WebSocket-Protocol': 'chat, json',
+    })
   })
 
   it('reports a redirecting target as an unreachable one instead of following it', async () => {

@@ -113,6 +113,8 @@ export interface HttpRequestConfig {
 export interface WebSocketConfig {
   url: string
   headers: KeyValue[]
+  /** Comma-separated WebSocket subprotocols offered during the handshake. */
+  protocols?: string
   /** Re-open an unexpected close, with backoff, instead of leaving the reader to press Connect. */
   autoReconnect?: boolean
 }

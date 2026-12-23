@@ -69,13 +69,17 @@ export function WebSocketPanel({
   }
 
   const connect = () => {
+    const protocols = (ws.protocols ?? '')
+      .split(',')
+      .map((protocol) => protocol.trim())
+      .filter(Boolean)
     void connectWs(
       node.id,
       resolveVariable(ws.url, variables),
       ws.headers
         .filter((header) => header.enabled && header.key)
         .map((header) => ({ key: resolveVariable(header.key, variables), value: resolveVariable(header.value, variables) })),
-      { autoReconnect: ws.autoReconnect },
+      { autoReconnect: ws.autoReconnect, protocols },
     )
   }
 
@@ -139,8 +143,16 @@ export function WebSocketPanel({
         )}
       </div>
       <details className="shrink-0 border-b border-[var(--border-subtle)] px-2 py-1">
-        <summary className="cursor-pointer text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.apitester.headers')}</summary>
+        <summary className="cursor-pointer text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.apitester.ws_options')}</summary>
         <div className="space-y-1 py-1">
+          <Input
+            value={ws.protocols ?? ''}
+            onChange={(event) => onChange({ ws: { ...ws, protocols: event.target.value } })}
+            placeholder={t('development.apitester.ws_protocols_placeholder')}
+            aria-label={t('development.apitester.ws_protocols')}
+            density="sm"
+            className="w-full font-mono text-[length:var(--text-11)]"
+          />
           {ws.headers.map((header, index) => (
             <div key={header.id} className="flex items-center gap-1">
               <Input

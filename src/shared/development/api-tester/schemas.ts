@@ -25,6 +25,9 @@ import {
   MAX_URL_CHARS,
   MAX_VARIABLES_PER_ENV,
   MAX_WS_HEADERS,
+  MAX_WS_PROTOCOLS,
+  MAX_WS_PROTOCOL_CHARS,
+  MAX_WS_PROTOCOL_LIST_CHARS,
   MIN_TIMEOUT_MS,
 } from './limits'
 import { isApiTesterId } from './ids'
@@ -105,9 +108,12 @@ export const OAuthTokenRequestSchema = z.object({
   codeVerifier: z.string().regex(/^[A-Za-z0-9-._~]{43,128}$/).optional(),
 })
 
+const WsProtocolSchema = z.string().min(1).max(MAX_WS_PROTOCOL_CHARS).regex(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/, 'Invalid WebSocket subprotocol')
+
 export const WsTicketRequestSchema = z.object({
   url: z.string().trim().min(1).max(4_096),
   headers: z.array(z.object({ key: HeaderNameSchema, value: HeaderValueSchema })).max(MAX_WS_HEADERS),
+  protocols: z.array(WsProtocolSchema).max(MAX_WS_PROTOCOLS).optional(),
 })
 
 const SettingsSchema = z.object({
@@ -191,6 +197,7 @@ const HttpRequestConfigSchema = z.object({
 const WebSocketConfigSchema = z.object({
   url: z.string().max(MAX_URL_CHARS).optional(),
   headers: z.array(KeyValueSchema).max(100).optional(),
+  protocols: z.string().max(MAX_WS_PROTOCOL_LIST_CHARS).optional(),
   autoReconnect: z.boolean().optional(),
 }).partial().passthrough()
 

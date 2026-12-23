@@ -28,7 +28,7 @@ class FakeSocket {
   onerror: (() => void) | null = null
   onclose: ((event: { code: number; reason: string }) => void) | null = null
 
-  constructor(readonly url: string) {
+  constructor(readonly url: string, readonly protocols?: string[]) {
     FakeSocket.instances.push(this)
   }
 
@@ -73,6 +73,13 @@ describe('API Tester WebSocket sessions', () => {
 
     expect(wsSessionOf('node-1').status).toBe('open')
     expect(wsSessionOf('node-1').messages.some((message) => message.data === 'hello')).toBe(true)
+  })
+
+  it('requests subprotocols with the ticket and offers them to the browser socket', async () => {
+    await connectWs('node-protocols', 'wss://example.com/socket', [], { protocols: ['chat', 'json'] })
+
+    expect(apiMock.createWsTicket).toHaveBeenCalledWith('wss://example.com/socket', [], ['chat', 'json'])
+    expect(FakeSocket.instances[0]?.protocols).toEqual(['chat', 'json'])
   })
 
   it('sends through the retained socket and records the outgoing frame', async () => {

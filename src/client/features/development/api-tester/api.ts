@@ -199,8 +199,15 @@ export function exchangeOAuthToken(payload: OAuthTokenRequest): Promise<OAuthTok
   return data('/oauth2/token', { method: 'POST', body: payload, timeoutMs: 20_000 })
 }
 
-export function createWsTicket(url: string, headers: Array<{ key: string; value: string }>): Promise<WsTicketResponse> {
-  return data('/ws-tickets', { method: 'POST', body: { url, headers } })
+export function createWsTicket(
+  url: string,
+  headers: Array<{ key: string; value: string }>,
+  protocols: string[] = [],
+): Promise<WsTicketResponse> {
+  return data('/ws-tickets', {
+    method: 'POST',
+    body: { url, headers, ...(protocols.length > 0 ? { protocols } : {}) },
+  })
 }
 
 export function listFiles(kind?: FileKind): Promise<ApiTesterFile[]> {

@@ -77,6 +77,9 @@ export const FILE_LIST_LIMIT = 50
 
 export const WS_TICKET_TTL_MS = 60_000
 export const MAX_WS_HEADERS = 50
+export const MAX_WS_PROTOCOLS = 10
+export const MAX_WS_PROTOCOL_CHARS = 64
+export const MAX_WS_PROTOCOL_LIST_CHARS = 640
 export const MAX_WS_FRAME_BYTES = 1024 * 1024
 export const WS_IDLE_TIMEOUT_MS = 10 * 60 * 1_000
 export const MAX_WS_CONNECTIONS_PER_USER = 8
