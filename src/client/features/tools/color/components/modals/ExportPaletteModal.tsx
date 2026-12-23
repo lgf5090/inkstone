@@ -14,15 +14,17 @@ import {
   type ExportFormatId,
 } from '../../lib/export-engine'
 import { useColorStudioStore } from '../../store'
+import { useTransientValue } from '../../lib/use-transient-value'
 
 export function ExportPaletteModal() {
   const isOpen = useColorStudioStore((s) => s.isExportPaletteModalOpen)
   const onClose = useColorStudioStore((s) => s.closeExportPaletteModal)
   const targetPalette = useColorStudioStore((s) => s.exportTargetPalette)
   const currentHex = useColorStudioStore((s) => s.currentHex)
+  const copyText = useColorStudioStore((s) => s.copyText)
 
   const [activeFormat, setActiveFormat] = useState<ExportFormatId>('css')
-  const [hasCopied, setHasCopied] = useState(false)
+  const [hasCopied, flashCopied] = useTransientValue<true>()
 
   // A closed modal has no work to do: the preview box walks the whole palette and the swatch strip
   // rebuilds, and all five modals used to do that on every step of a hue drag.
@@ -44,23 +46,8 @@ export function ExportPaletteModal() {
   const handleCopy = async () => {
     if (format.binary) return
     const code = getCodePreview()
-    try {
-      await navigator.clipboard.writeText(code)
-      setHasCopied(true)
-      useUi.getState().toast({
-        title: t('tools.color.toast.copied', {
-          label: t(format.labelKey),
-          value: code.slice(0, 30) + '...',
-        }),
-        tone: 'success',
-      })
-      setTimeout(() => setHasCopied(false), 2000)
-    } catch {
-      useUi.getState().toast({
-        title: t('tools.color.toast.copy_failed'),
-        tone: 'danger',
-      })
-    }
+    const copied = await copyText(code, t(format.labelKey), code.slice(0, 30) + '...')
+    if (copied) flashCopied(true)
   }
 
   const handleDownload = () => {

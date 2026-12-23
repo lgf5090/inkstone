@@ -6,9 +6,9 @@ import type { GradientConfig } from '@shared/tools/color/types'
 import { Button, IconButton } from '../../../../components/primitives'
 import { Tooltip } from '../../../../components/overlay'
 import { t } from '../../../../lib/i18n'
-import { useUi } from '../../../../store/ui'
 import { useColorStudioStore } from '../store'
 import { GradientBarController } from '../components/GradientBarController'
+import { useTransientValue } from '../lib/use-transient-value'
 
 export function GradientStudioView() {
   const [gradientConfig, setGradientConfig] = useState<GradientConfig>({
@@ -23,30 +23,16 @@ export function GradientStudioView() {
 
   const [activeStopId, setActiveStopId] = useState<string>('1')
   const [selectedTag, setSelectedTag] = useState<string>('all')
-  const [hasCopied, setHasCopied] = useState<boolean>(false)
+  const [hasCopied, flashCopied] = useTransientValue<true>()
 
   const savePalette = useColorStudioStore((s) => s.savePalette)
+  const copyText = useColorStudioStore((s) => s.copyText)
 
   const cssCode = `background: ${buildCssGradient(gradientConfig)};`
 
   const handleCopyCss = async () => {
-    try {
-      await navigator.clipboard.writeText(cssCode)
-      setHasCopied(true)
-      useUi.getState().toast({
-        title: t('tools.color.toast.copied', {
-          label: t('tools.color.gradient.format'),
-          value: cssCode.slice(0, 30) + '...',
-        }),
-        tone: 'success',
-      })
-      setTimeout(() => setHasCopied(false), 2000)
-    } catch {
-      useUi.getState().toast({
-        title: t('tools.color.toast.copy_failed'),
-        tone: 'danger',
-      })
-    }
+    const copied = await copyText(cssCode, t('tools.color.gradient.format'), cssCode.slice(0, 30) + '...')
+    if (copied) flashCopied(true)
   }
 
   const handleLoadPreset = (preset: GradientPresetItem) => {
@@ -209,14 +195,7 @@ export function GradientStudioView() {
                       label={t('tools.color.gradient.copy_css')}
                       onClick={() => {
                         const code = `background: ${previewCss};`
-                        navigator.clipboard.writeText(code)
-                        useUi.getState().toast({
-                          title: t('tools.color.toast.copied', {
-                            label: preset.name,
-                            value: code.slice(0, 30) + '...',
-                          }),
-                          tone: 'success',
-                        })
+                        void copyText(code, preset.name, code.slice(0, 30) + '...')
                       }}
                     >
                       <Copy size={12} />

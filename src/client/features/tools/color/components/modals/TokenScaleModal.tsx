@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import {
   formatAsCssVariables,
@@ -8,16 +7,17 @@ import {
 import { Modal } from '../../../../../components/overlay'
 import { Button } from '../../../../../components/primitives'
 import { t } from '../../../../../lib/i18n'
-import { useUi } from '../../../../../store/ui'
 import { useColorStudioStore } from '../../store'
+import { useTransientValue } from '../../lib/use-transient-value'
 
 export function TokenScaleModal() {
   const isOpen = useColorStudioStore((s) => s.isTokenScaleModalOpen)
   const onClose = useColorStudioStore((s) => s.closeTokenScaleModal)
   const currentHex = useColorStudioStore((s) => s.currentHex)
   const copyColor = useColorStudioStore((s) => s.copyColor)
+  const copyText = useColorStudioStore((s) => s.copyText)
 
-  const [copiedType, setCopiedType] = useState<'tailwind' | 'css' | null>(null)
+  const [copiedType, flashCopied] = useTransientValue<'tailwind' | 'css'>()
 
   // Closed modals used to rebuild their whole derived surface on every color change the studio makes.
   if (!isOpen) return null
@@ -26,44 +26,22 @@ export function TokenScaleModal() {
 
   const handleCopyTailwind = async () => {
     const code = formatAsTailwindConfig('primary', scaleItems)
-    try {
-      await navigator.clipboard.writeText(code)
-      setCopiedType('tailwind')
-      useUi.getState().toast({
-        title: t('tools.color.toast.copied', {
-          label: t('tools.color.token.format_tailwind'),
-          value: 'primary: { 50..950 }',
-        }),
-        tone: 'success',
-      })
-      setTimeout(() => setCopiedType(null), 2000)
-    } catch {
-      useUi.getState().toast({
-        title: t('tools.color.toast.copy_failed'),
-        tone: 'danger',
-      })
-    }
+    const copied = await copyText(
+      code,
+      t('tools.color.token.format_tailwind'),
+      'primary: { 50..950 }',
+    )
+    if (copied) flashCopied('tailwind')
   }
 
   const handleCopyCssVars = async () => {
     const code = formatAsCssVariables('primary', scaleItems)
-    try {
-      await navigator.clipboard.writeText(code)
-      setCopiedType('css')
-      useUi.getState().toast({
-        title: t('tools.color.toast.copied', {
-          label: t('tools.color.token.format_css'),
-          value: '--color-primary-50..950',
-        }),
-        tone: 'success',
-      })
-      setTimeout(() => setCopiedType(null), 2000)
-    } catch {
-      useUi.getState().toast({
-        title: t('tools.color.toast.copy_failed'),
-        tone: 'danger',
-      })
-    }
+    const copied = await copyText(
+      code,
+      t('tools.color.token.format_css'),
+      '--color-primary-50..950',
+    )
+    if (copied) flashCopied('css')
   }
 
   return (

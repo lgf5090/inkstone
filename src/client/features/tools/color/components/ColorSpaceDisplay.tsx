@@ -1,9 +1,9 @@
 import { Check, Copy } from 'lucide-react'
-import { useState } from 'react'
 import type { ColorSpaceValues } from '@shared/tools/color/types'
 import { t } from '../../../../lib/i18n'
 import { useColorStudioStore } from '../store'
 import { colorSpaceItems } from '../lib/color-format'
+import { useTransientValue } from '../lib/use-transient-value'
 
 export interface ColorSpaceDisplayProps {
   spaces: ColorSpaceValues
@@ -11,16 +11,13 @@ export interface ColorSpaceDisplayProps {
 
 export function ColorSpaceDisplay({ spaces }: ColorSpaceDisplayProps) {
   const copyColor = useColorStudioStore((s) => s.copyColor)
-  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [copiedKey, flashCopied] = useTransientValue<string>(1500)
 
   const items = colorSpaceItems(spaces)
 
-  const handleCopy = (item: { key: string; label: string; value: string }) => {
-    copyColor(item.value, item.label)
-    setCopiedKey(item.key)
-    setTimeout(() => {
-      setCopiedKey(null)
-    }, 1500)
+  const handleCopy = async (item: { key: string; label: string; value: string }) => {
+    const copied = await copyColor(item.value, item.label)
+    if (copied) flashCopied(item.key)
   }
 
   return (

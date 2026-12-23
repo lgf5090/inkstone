@@ -18,6 +18,7 @@ import { t } from '../../../lib/i18n'
 import { colorApi } from './api'
 import { buildColorBackup, parseColorBackup } from '@shared/tools/color/backup'
 import { triggerDownload } from './lib/export-engine'
+import { writeClipboardText } from './lib/clipboard'
 
 /**
  * Family helper for dynamic translation key resolution.
@@ -55,7 +56,9 @@ export interface ColorStudioState {
   // Actions
   setCurrentHex: (hex: string, source?: ColorHistorySource) => void
   setCurrentColor: (hex: string, source?: ColorHistorySource) => void
-  copyColor: (value: string, label?: string) => Promise<void>
+  copyColor: (value: string, label?: string) => Promise<boolean>
+  /** Writes arbitrary text (CSS snippets, token files) and toasts the outcome; `preview` shortens the toast. */
+  copyText: (text: string, label: string, preview?: string) => Promise<boolean>
   setTraditionalTab: (tab: 'chinese' | 'nippon') => void
   setColorHuntTagFilter: (tag: string) => void
 
@@ -204,6 +207,16 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
     get().setCurrentHex(hex, source)
   },
 
+  copyText: async (text: string, label: string, preview?: string) => {
+    const ok = await writeClipboardText(text)
+    useUi.getState().toast(
+      ok
+        ? { title: t('tools.color.toast.copied', { label, value: preview ?? text }), tone: 'success' }
+        : { title: t('tools.color.toast.copy_failed'), tone: 'danger' },
+    )
+    return ok
+  },
+
   copyColor: async (value: string, label?: string) => {
     const { settings } = get()
     let textToCopy = value
@@ -214,18 +227,7 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
     }
 
     const displayLabel = label || t('tools.color.studio.seed_color')
-    try {
-      await navigator.clipboard.writeText(textToCopy)
-      useUi.getState().toast({
-        title: t('tools.color.toast.copied', { label: displayLabel, value: textToCopy }),
-        tone: 'success',
-      })
-    } catch {
-      useUi.getState().toast({
-        title: t('tools.color.toast.copy_failed'),
-        tone: 'danger',
-      })
-    }
+    return get().copyText(textToCopy, displayLabel)
   },
 
   setTraditionalTab: (tab: 'chinese' | 'nippon') => set({ traditionalTab: tab }),
