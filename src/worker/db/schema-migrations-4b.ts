@@ -449,7 +449,7 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
   {
     // Renewals retry with backoff; the attempt counter lives on the source certificate so a failed
     // renewal child no longer causes a new order on every cron tick.
-    version: 395,
+    version: 610,
     skipIfColumnExists: { table: 'development_certhub_orders', column: 'renew_attempts' },
     statements: ['ALTER TABLE development_certhub_orders ADD COLUMN renew_attempts INTEGER NOT NULL DEFAULT 0'],
   },
