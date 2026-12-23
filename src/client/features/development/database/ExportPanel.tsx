@@ -42,11 +42,23 @@ const DEFAULTS: ExportSettings = {
 }
 
 function loadSettings(): ExportSettings {
-  const parsed = readJsonPreference<Partial<ExportSettings>>(STORAGE_KEY, {})
+  const parsed = readJsonPreference<Partial<Record<keyof ExportSettings, unknown>>>(STORAGE_KEY, {})
+  const format = parsed.format === 'csv' || parsed.format === 'delimited' || parsed.format === 'json' || parsed.format === 'sql'
+    ? parsed.format
+    : DEFAULTS.format
+  const target = parsed.target === 'clipboard' || parsed.target === 'file' ? parsed.target : DEFAULTS.target
   const scope = parsed.scope === 'page' || parsed.scope === 'selected' || parsed.scope === 'visible' || parsed.scope === 'table'
     ? parsed.scope
     : DEFAULTS.scope
-  return { ...DEFAULTS, ...parsed, scope }
+  return {
+    format,
+    target,
+    scope,
+    delimiter: typeof parsed.delimiter === 'string' ? parsed.delimiter : DEFAULTS.delimiter,
+    lineTerminator: typeof parsed.lineTerminator === 'string' ? parsed.lineTerminator : DEFAULTS.lineTerminator,
+    encloser: typeof parsed.encloser === 'string' ? parsed.encloser : DEFAULTS.encloser,
+    nullText: typeof parsed.nullText === 'string' ? parsed.nullText : DEFAULTS.nullText,
+  }
 }
 
 function parseEscapes(value: string): string {

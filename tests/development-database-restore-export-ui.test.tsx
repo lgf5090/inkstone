@@ -309,6 +309,31 @@ describe('explicit export scope', () => {
     expect(mocks.copyText).toHaveBeenLastCalledWith('\uFEFFid\r\n1\r\n2\r\n3')
   })
 
+  it('falls back to defaults when stored export settings contain invalid field types', async () => {
+    localStorage.setItem('inkstone.development.database.export', JSON.stringify({
+      format: 'evil',
+      target: 'evil',
+      scope: 'bad',
+      delimiter: 5,
+      lineTerminator: null,
+      encloser: 7,
+      nullText: [],
+    }))
+    rendered = renderElement(
+      <ExportPanel columns={['id']} rows={[[1]]} tableName="target" selectedRows={new Set()} />,
+    )
+    await click(t('development.database.export.button'), rendered.container)
+    expect(JSON.parse(localStorage.getItem('inkstone.development.database.export')!)).toEqual({
+      format: 'csv',
+      target: 'clipboard',
+      scope: 'visible',
+      delimiter: ',',
+      lineTerminator: '\\r\\n',
+      encloser: '"',
+      nullText: 'NULL',
+    })
+  })
+
   it('marks truncated files as partial and includes the truncation warning in the result', async () => {
     rendered = renderElement(
       <ExportPanel columns={['id']} rows={[[1], [2]]} tableName="target" selectedRows={new Set()} truncated />,
