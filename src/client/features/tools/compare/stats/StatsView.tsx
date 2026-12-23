@@ -6,8 +6,8 @@
  * than as a straight line between two points.
  */
 import { useEffect, useState } from 'react'
-import type { CompareKind, CompareStats, StatsRange } from '@shared/tools/compare/types'
-import { COMPARE_KINDS } from '@shared/tools/compare/types'
+import type { CompareStats, StatsRange } from '@shared/tools/compare/types'
+import { COMPARE_KINDS, COMPARE_KIND_LABEL_KEY } from '@shared/tools/compare/types'
 import { Button } from '../../../../components/primitives'
 import { Tabs } from '../../../../components/tabs'
 import { LoadingBlock } from '../../../../components/feedback'
@@ -15,12 +15,9 @@ import { cn } from '../../../../lib/cn'
 import { t } from '../../../../lib/i18n'
 import { compareApi } from '../api'
 
-const KIND_LABEL: Record<CompareKind, string> = {
-  text: 'tools.compare.projects.kind.text',
-  file: 'tools.compare.projects.kind.file',
-  dir: 'tools.compare.projects.kind.dir',
-  image: 'tools.compare.projects.kind.image',
-  binary: 'tools.compare.projects.kind.binary',
+function formatDuration(ms: number): string {
+  if (ms >= 1000) return `${(ms / 1000).toFixed(1)} s`
+  return `${ms} ms`
 }
 
 export function StatsView() {
@@ -43,6 +40,7 @@ export function StatsView() {
 
   const maxTrend = stats ? Math.max(1, ...stats.trend.map((bucket) => bucket.count)) : 1
   const maxKind = stats ? Math.max(1, ...COMPARE_KINDS.map((kind) => stats.byKind[kind] ?? 0)) : 1
+  const identicalRate = stats && stats.total > 0 ? `${Math.round((stats.identical / stats.total) * 1000) / 10}%` : '—'
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col gap-3 overflow-y-auto p-3 sm:p-4">
@@ -58,6 +56,7 @@ export function StatsView() {
           items={[
             { id: '7d' as StatsRange, label: t('tools.compare.stats.range.7d') },
             { id: '30d' as StatsRange, label: t('tools.compare.stats.range.30d') },
+            { id: '90d' as StatsRange, label: t('tools.compare.stats.range.90d') },
           ]}
         />
       </header>
@@ -75,9 +74,11 @@ export function StatsView() {
         </p>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
             <Metric label={t('tools.compare.stats.total')} value={String(stats.total)} />
             <Metric label={t('tools.compare.stats.identical')} value={String(stats.identical)} />
+            <Metric label={t('tools.compare.stats.identical_rate')} value={identicalRate} />
+            <Metric label={t('tools.compare.stats.average_duration')} value={formatDuration(stats.averageDurationMs)} />
             <Metric label={t('tools.compare.stats.average')} value={String(stats.averageChangedLines)} />
             <Metric label={t('tools.compare.stats.top_extension')} value={stats.topExtensions[0]?.ext ?? '—'} />
           </div>
@@ -89,7 +90,7 @@ export function StatsView() {
                 const value = stats.byKind[kind] ?? 0
                 return (
                   <div key={kind} className="grid grid-cols-[80px_1fr_44px] items-center gap-2 text-[length:var(--text-11)]">
-                    <span className="truncate text-[var(--text-secondary)]">{t(KIND_LABEL[kind] as never)}</span>
+                    <span className="truncate text-[var(--text-secondary)]">{t(COMPARE_KIND_LABEL_KEY[kind])}</span>
                     <span className="h-2 rounded-full bg-[var(--bg-base)]">
                       <span className="block h-2 rounded-full bg-[var(--accent)]" style={{ width: `${(value / maxKind) * 100}%` }} />
                     </span>
@@ -102,7 +103,7 @@ export function StatsView() {
 
           <section className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
             <h3 className="mb-2 text-[length:var(--text-12)] font-semibold text-[var(--text-primary)]">{t('tools.compare.stats.trend')}</h3>
-            <div className="flex h-[140px] items-end gap-1" role="img" aria-label={t('tools.compare.stats.trend')}>
+            <div className="flex h-[140px] items-end gap-1" aria-hidden="true">
               {stats.trend.map((bucket) => (
                 <div key={bucket.day} className="group flex min-w-0 flex-1 flex-col items-center gap-1">
                   <span className="text-[length:var(--text-10)] tabular-nums text-[var(--text-quaternary)]">{bucket.count || ''}</span>
@@ -115,6 +116,23 @@ export function StatsView() {
                 </div>
               ))}
             </div>
+            <table className="sr-only">
+              <caption>{t('tools.compare.stats.trend_table')}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{t('tools.compare.stats.day')}</th>
+                  <th scope="col">{t('tools.compare.stats.range')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stats.trend.map((bucket) => (
+                  <tr key={bucket.day}>
+                    <th scope="row">{bucket.day}</th>
+                    <td>{bucket.count}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </section>
 
           {stats.topExtensions.length > 0 && (

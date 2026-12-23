@@ -6,9 +6,20 @@
  * a binary or a folder opens as a read-only summary — reopening those is reading what was saved,
  * not re-running a comparison whose files are no longer on this machine.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ExternalLink, FolderOpen, Image as ImageIcon, Link2, Pencil, RefreshCw, Search, Share2, Trash2, Unlink } from 'lucide-react'
-import type { CompareKind, CompareProject, CompareProjectListItem } from '@shared/tools/compare/types'
+import {
+  COMPARE_KINDS,
+  COMPARE_KIND_LABEL_KEY,
+  DEFAULT_TEXT_OPTIONS,
+  PROJECT_LIMITS,
+  normalizeTextOptions,
+  type CompareKind,
+  type CompareProject,
+  type CompareProjectListItem,
+  type TextCompareOptions,
+} from '@shared/tools/compare/types'
+import { formatBytes } from '@shared/byte-format'
 import { Button, IconButton } from '../../../../components/primitives'
 import { Input } from '../../../../components/form'
 import { Modal, Tooltip, confirm, prompt } from '../../../../components/overlay'
@@ -18,63 +29,92 @@ import { t } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
 import { compareApi, sharePageUrl } from '../api'
 import { useCompareStore } from '../store'
-import { formatBytes } from '../files/FileCompareView'
+import { OptionsPanel } from '../text/OptionsPanel'
+import { useDebouncedValue } from '../lib/use-debounced'
 
-const KINDS: readonly CompareKind[] = ['text', 'file', 'dir', 'image', 'binary']
+function isShareActive(item: { share_slug: string | null, share_expires_at: number | null }): boolean {
+  return Boolean(item.share_slug && (item.share_expires_at === null || item.share_expires_at * 1000 > Date.now()))
+}
 
-const KIND_LABEL_KEY: Record<CompareKind, string> = {
-  text: 'tools.compare.projects.kind.text',
-  file: 'tools.compare.projects.kind.file',
-  dir: 'tools.compare.projects.kind.dir',
-  image: 'tools.compare.projects.kind.image',
-  binary: 'tools.compare.projects.kind.binary',
+function formatDay(seconds: number): string {
+  return new Date(seconds * 1000).toISOString().slice(0, 10)
 }
 
 export function ProjectsView({ onOpenText }: { onOpenText: () => void }) {
   const [items, setItems] = useState<CompareProjectListItem[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState(false)
   const [kind, setKind] = useState<CompareKind | 'all'>('all')
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search, 300)
   const [detail, setDetail] = useState<CompareProject | null>(null)
   const [detailImages, setDetailImages] = useState<{ left: string | null, right: string | null }>({ left: null, right: null })
+  const [detailOptions, setDetailOptions] = useState<TextCompareOptions>(DEFAULT_TEXT_OPTIONS)
+  const [savingOptions, setSavingOptions] = useState(false)
   const loadSides = useCompareStore((s) => s.loadSides)
+  const requestSeq = useRef(0)
+  const detailSeq = useRef(0)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError(false)
+  const loadPage = useCallback(async (nextOffset: number, append: boolean) => {
+    const seq = ++requestSeq.current
+    if (append) setLoadingMore(true)
+    else setLoading(true)
+    if (!append) setError(false)
     try {
       const data = await compareApi.listProjects({
-        limit: 20,
-        offset: 0,
+        limit: PROJECT_LIMITS.listPage,
+        offset: nextOffset,
         ...(kind === 'all' ? {} : { kind }),
-        ...(search.trim() ? { search: search.trim() } : {}),
+        ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
       })
-      setItems(data.items)
+      if (seq !== requestSeq.current) return
+      setItems((current) => (append ? [...current, ...data.items] : data.items))
       setTotal(data.total)
     } catch {
-      setError(true)
+      if (seq !== requestSeq.current) return
+      if (!append) setError(true)
     } finally {
-      setLoading(false)
+      if (seq === requestSeq.current) {
+        setLoading(false)
+        setLoadingMore(false)
+      }
     }
-  }, [kind, search])
+  }, [kind, debouncedSearch])
 
   useEffect(() => {
-    void load()
-  }, [load])
+    void loadPage(0, false)
+  }, [loadPage])
+
+  // Blob URLs handed to the detail modal are released when the modal closes or its picture changes.
+  useEffect(() => () => {
+    if (detailImages.left) URL.revokeObjectURL(detailImages.left)
+    if (detailImages.right) URL.revokeObjectURL(detailImages.right)
+  }, [detailImages])
+
+  const refresh = () => { void loadPage(0, false) }
+
+  const closeDetail = () => {
+    detailSeq.current += 1
+    setDetail(null)
+    setDetailImages({ left: null, right: null })
+  }
 
   const open = async (item: CompareProjectListItem) => {
+    const seq = ++detailSeq.current
     try {
       const project = await compareApi.getProject(item.id)
+      if (seq !== detailSeq.current) return
       if (project.kind === 'text' && project.left_asset && project.right_asset) {
         const [leftText, rightText] = await Promise.all([
           compareApi.fetchAssetText(project.left_asset.id),
           compareApi.fetchAssetText(project.right_asset.id),
         ])
+        if (seq !== detailSeq.current) return
         loadSides(
-          { text: leftText, name: project.left_asset.filename, bytes: project.left_asset.size, encoding: project.left_asset.encoding },
-          { text: rightText, name: project.right_asset.filename, bytes: project.right_asset.size, encoding: project.right_asset.encoding },
+          { text: leftText, name: project.left_asset.filename, bytes: project.left_asset.size, encoding: project.left_asset.encoding, loaded: true },
+          { text: rightText, name: project.right_asset.filename, bytes: project.right_asset.size, encoding: project.right_asset.encoding, loaded: true },
           project.options,
           'text',
         )
@@ -82,21 +122,44 @@ export function ProjectsView({ onOpenText }: { onOpenText: () => void }) {
         return
       }
       setDetail(project)
+      setDetailOptions(normalizeTextOptions(project.options))
+      setDetailImages({ left: null, right: null })
       if (project.kind === 'image') {
         const urls = await Promise.all([
           project.left_asset ? fetchBlobUrl(project.left_asset.id) : null,
           project.right_asset ? fetchBlobUrl(project.right_asset.id) : null,
         ])
+        if (seq !== detailSeq.current) {
+          if (urls[0]) URL.revokeObjectURL(urls[0])
+          if (urls[1]) URL.revokeObjectURL(urls[1])
+          return
+        }
         setDetailImages({ left: urls[0], right: urls[1] })
       }
     } catch {
-      useUi.getState().toast({ title: t('tools.compare.projects.open_failed'), tone: 'danger' })
+      if (seq === detailSeq.current) useUi.getState().toast({ title: t('tools.compare.projects.open_failed'), tone: 'danger' })
+    }
+  }
+
+  const saveDetailOptions = async () => {
+    if (!detail) return
+    setSavingOptions(true)
+    try {
+      const updated = await compareApi.updateProject(detail.id, { options: detailOptions })
+      setDetail(updated)
+      setDetailOptions(normalizeTextOptions(updated.options))
+      useUi.getState().toast({ title: t('tools.compare.projects.options_saved'), tone: 'success' })
+      refresh()
+    } catch {
+      useUi.getState().toast({ title: t('tools.compare.save.failed'), tone: 'danger' })
+    } finally {
+      setSavingOptions(false)
     }
   }
 
   const share = async (item: CompareProjectListItem) => {
     try {
-      const { slug } = await compareApi.shareProject(item.id)
+      const { slug } = await compareApi.shareProject(item.id, PROJECT_LIMITS.shareDays)
       const url = sharePageUrl(slug)
       let copied = false
       try {
@@ -110,7 +173,7 @@ export function ProjectsView({ onOpenText }: { onOpenText: () => void }) {
         title: copied ? t('tools.compare.projects.shared') : t('tools.compare.projects.shared_ready'),
         tone: 'success',
       })
-      void load()
+      refresh()
     } catch {
       useUi.getState().toast({ title: t('tools.compare.projects.share_failed'), tone: 'danger' })
     }
@@ -129,7 +192,7 @@ export function ProjectsView({ onOpenText }: { onOpenText: () => void }) {
     try {
       await compareApi.unshareProject(item.id)
       useUi.getState().toast({ title: t('tools.compare.projects.unshared'), tone: 'success' })
-      void load()
+      refresh()
     } catch {
       useUi.getState().toast({ title: t('tools.compare.projects.share_failed'), tone: 'danger' })
     }
@@ -140,7 +203,7 @@ export function ProjectsView({ onOpenText }: { onOpenText: () => void }) {
     if (!name?.trim()) return
     try {
       await compareApi.updateProject(item.id, { name: name.trim() })
-      void load()
+      refresh()
     } catch {
       useUi.getState().toast({ title: t('tools.compare.projects.rename_failed'), tone: 'danger' })
     }
@@ -157,7 +220,7 @@ export function ProjectsView({ onOpenText }: { onOpenText: () => void }) {
     try {
       await compareApi.deleteProject(item.id)
       useUi.getState().toast({ title: t('tools.compare.projects.deleted'), tone: 'success' })
-      void load()
+      refresh()
     } catch {
       useUi.getState().toast({ title: t('tools.compare.projects.delete_failed'), tone: 'danger' })
     }
@@ -186,14 +249,14 @@ export function ProjectsView({ onOpenText }: { onOpenText: () => void }) {
             value={kind}
             options={[
               { value: 'all', label: t('tools.compare.projects.all_kinds') },
-              ...KINDS.map((entry) => ({ value: entry, label: t(KIND_LABEL_KEY[entry] as never) })),
+              ...COMPARE_KINDS.map((entry) => ({ value: entry, label: t(COMPARE_KIND_LABEL_KEY[entry]) })),
             ]}
             onChange={(value) => setKind(value)}
             size="sm"
             width={190}
           />
           <Tooltip label={t('tools.compare.projects.refresh')}>
-            <IconButton size="sm" label={t('tools.compare.projects.refresh')} onClick={() => void load()}>
+            <IconButton size="sm" label={t('tools.compare.projects.refresh')} onClick={refresh}>
               <RefreshCw size={14} />
             </IconButton>
           </Tooltip>
@@ -207,7 +270,7 @@ export function ProjectsView({ onOpenText }: { onOpenText: () => void }) {
       ) : error ? (
         <div className="rounded-[var(--r-md)] border border-[var(--danger)]/40 bg-[var(--danger)]/10 p-4 text-[length:var(--text-12)] text-[var(--danger)]">
           <p>{t('tools.compare.projects.load_failed')}</p>
-          <Button size="sm" variant="secondary" className="mt-2" onClick={() => void load()}>{t('tools.compare.projects.refresh')}</Button>
+          <Button size="sm" variant="secondary" className="mt-2" onClick={refresh}>{t('tools.compare.projects.refresh')}</Button>
         </div>
       ) : items.length === 0 ? (
         <div className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)]">
@@ -217,76 +280,90 @@ export function ProjectsView({ onOpenText }: { onOpenText: () => void }) {
         <>
           <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('tools.compare.projects.count', { count: total })}</p>
           <ul className="grid list-none grid-cols-1 gap-2 xl:grid-cols-2">
-            {items.map((item) => (
-              <li key={item.id} className="flex flex-col gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="truncate text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]" title={item.name}>{item.name}</h3>
-                    <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                      <span className="rounded-full border border-[var(--border-subtle)] px-1.5 py-0.5">{t(KIND_LABEL_KEY[item.kind] as never)}</span>
-                      <span className="truncate">{item.left_label ?? item.left_filename ?? '—'} ↔ {item.right_label ?? item.right_filename ?? '—'}</span>
-                    </p>
+            {items.map((item) => {
+              const shared = isShareActive(item)
+              return (
+                <li key={item.id} className="flex flex-col gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="truncate text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]" title={item.name}>{item.name}</h3>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                        <span className="rounded-full border border-[var(--border-subtle)] px-1.5 py-0.5">{t(COMPARE_KIND_LABEL_KEY[item.kind])}</span>
+                        <span className="truncate">{item.left_label ?? item.left_filename ?? '—'} ↔ {item.right_label ?? item.right_filename ?? '—'}</span>
+                      </p>
+                    </div>
+                    {shared && (
+                      <span
+                        className="shrink-0 rounded-full border border-[var(--accent)]/40 px-1.5 py-0.5 text-[length:var(--text-10-5)] text-[var(--accent)]"
+                        title={item.share_expires_at ? t('tools.compare.projects.expires', { date: formatDay(item.share_expires_at) }) : undefined}
+                      >
+                        {t('tools.compare.projects.shared_badge')}
+                        {item.share_expires_at ? ` · ${t('tools.compare.projects.expires', { date: formatDay(item.share_expires_at) })}` : ''}
+                      </span>
+                    )}
                   </div>
-                  {item.share_slug && (
-                    <span className="shrink-0 rounded-full border border-[var(--accent)]/40 px-1.5 py-0.5 text-[length:var(--text-10-5)] text-[var(--accent)]">
-                      {t('tools.compare.projects.shared_badge')}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[length:var(--text-11)] text-[var(--text-quaternary)]">
+                      {summaryText(item)}
                     </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-[length:var(--text-11)] text-[var(--text-quaternary)]">
-                    {summaryText(item)}
-                  </span>
-                  <div className="flex items-center gap-0.5">
-                    <Tooltip label={t('tools.compare.projects.open')}>
-                      <IconButton size="sm" label={t('tools.compare.projects.open')} onClick={() => void open(item)}>
-                        {item.kind === 'image' ? <ImageIcon size={13} /> : <FolderOpen size={13} />}
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip label={t('tools.compare.projects.rename')}>
-                      <IconButton size="sm" label={t('tools.compare.projects.rename')} onClick={() => void rename(item)}>
-                        <Pencil size={13} />
-                      </IconButton>
-                    </Tooltip>
-                    {item.share_slug ? (
-                      <>
-                        <Tooltip label={t('tools.compare.projects.copy_link')}>
-                          <IconButton size="sm" label={t('tools.compare.projects.copy_link')} onClick={() => void copyShareLink(item.share_slug!)}>
-                            <Link2 size={13} />
-                          </IconButton>
-                        </Tooltip>
-                        <Tooltip label={t('tools.compare.projects.unshare')}>
-                          <IconButton size="sm" label={t('tools.compare.projects.unshare')} onClick={() => void unshare(item)}>
-                            <Unlink size={13} />
-                          </IconButton>
-                        </Tooltip>
-                      </>
-                    ) : (
-                      <Tooltip label={t('tools.compare.projects.share')}>
-                        <IconButton size="sm" label={t('tools.compare.projects.share')} onClick={() => void share(item)}>
-                          <Share2 size={13} />
+                    <div className="flex items-center gap-0.5">
+                      <Tooltip label={t('tools.compare.projects.open')}>
+                        <IconButton size="sm" label={t('tools.compare.projects.open')} onClick={() => void open(item)}>
+                          {item.kind === 'image' ? <ImageIcon size={13} /> : <FolderOpen size={13} />}
                         </IconButton>
                       </Tooltip>
-                    )}
-                    <Tooltip label={t('tools.compare.projects.delete')}>
-                      <IconButton size="sm" label={t('tools.compare.projects.delete')} onClick={() => void remove(item)}>
-                        <Trash2 size={13} />
-                      </IconButton>
-                    </Tooltip>
+                      <Tooltip label={t('tools.compare.projects.rename')}>
+                        <IconButton size="sm" label={t('tools.compare.projects.rename')} onClick={() => void rename(item)}>
+                          <Pencil size={13} />
+                        </IconButton>
+                      </Tooltip>
+                      {shared ? (
+                        <>
+                          <Tooltip label={t('tools.compare.projects.copy_link')}>
+                            <IconButton size="sm" label={t('tools.compare.projects.copy_link')} onClick={() => void copyShareLink(item.share_slug!)}>
+                              <Link2 size={13} />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip label={t('tools.compare.projects.unshare')}>
+                            <IconButton size="sm" label={t('tools.compare.projects.unshare')} onClick={() => void unshare(item)}>
+                              <Unlink size={13} />
+                            </IconButton>
+                          </Tooltip>
+                        </>
+                      ) : (
+                        <Tooltip label={t('tools.compare.projects.share')}>
+                          <IconButton size="sm" label={t('tools.compare.projects.share')} onClick={() => void share(item)}>
+                            <Share2 size={13} />
+                          </IconButton>
+                        </Tooltip>
+                      )}
+                      <Tooltip label={t('tools.compare.projects.delete')}>
+                        <IconButton size="sm" label={t('tools.compare.projects.delete')} onClick={() => void remove(item)}>
+                          <Trash2 size={13} />
+                        </IconButton>
+                      </Tooltip>
+                    </div>
                   </div>
-                </div>
-              </li>
-            ))}
+                </li>
+              )
+            })}
           </ul>
+          {items.length < total && (
+            <div className="flex justify-center py-2">
+              <Button size="sm" variant="secondary" loading={loadingMore} onClick={() => void loadPage(items.length, true)}>
+                {t('tools.compare.projects.load_more')}
+              </Button>
+            </div>
+          )}
         </>
       )}
 
       <Modal
         open={Boolean(detail)}
-        onClose={() => { setDetail(null); setDetailImages({ left: null, right: null }) }}
+        onClose={closeDetail}
         title={detail?.name}
         width={720}
-        footer={detail?.share_slug ? (
+        footer={detail?.share_slug && isShareActive(detail) ? (
           <Button variant="secondary" onClick={() => window.open(sharePageUrl(detail.share_slug!), '_blank', 'noopener')}>
             <span className="flex items-center gap-1"><ExternalLink size={13} aria-hidden="true" />{t('tools.compare.projects.view_share')}</span>
           </Button>
@@ -298,11 +375,16 @@ export function ProjectsView({ onOpenText }: { onOpenText: () => void }) {
               {(detail.left_asset?.filename ?? '—')} ↔ {(detail.right_asset?.filename ?? '—')}
             </p>
             {detail.kind === 'image' ? (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {detailImages.left && <img src={detailImages.left} alt={detail.left_asset?.filename ?? ''} className="max-h-[42vh] w-full rounded-[var(--r-sm)] object-contain" />}
-                {detailImages.right && <img src={detailImages.right} alt={detail.right_asset?.filename ?? ''} className="max-h-[42vh] w-full rounded-[var(--r-sm)] object-contain" />}
-              </div>
-            ) : detail.kind === 'binary' || detail.kind === 'file' ? (
+              <>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {detailImages.left && <img src={detailImages.left} alt={detail.left_asset?.filename ?? ''} className="max-h-[42vh] w-full rounded-[var(--r-sm)] object-contain" />}
+                  {detailImages.right && <img src={detailImages.right} alt={detail.right_asset?.filename ?? ''} className="max-h-[42vh] w-full rounded-[var(--r-sm)] object-contain" />}
+                </div>
+                {detail.summary.image?.sizeMismatch && (
+                  <p className="text-[length:var(--text-11)] text-[var(--warning)]">{t('tools.compare.image.size_mismatch_note')}</p>
+                )}
+              </>
+            ) : detail.kind === 'binary' ? (
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[length:var(--text-12)]">
                 <dt className="text-[var(--text-tertiary)]">{t('tools.compare.text.left')}</dt>
                 <dd className="font-mono break-all">{detail.left_asset?.filename} · {formatBytes(detail.left_asset?.size ?? 0)}</dd>
@@ -313,12 +395,22 @@ export function ProjectsView({ onOpenText }: { onOpenText: () => void }) {
                 <dt className="text-[var(--text-tertiary)]">{'sha256'}</dt>
                 <dd className="font-mono break-all text-[var(--text-secondary)]">{detail.right_asset?.sha256 ?? '—'}</dd>
               </dl>
-            ) : (
+            ) : detail.kind === 'dir' ? (
               <div className="flex flex-wrap gap-2">
                 <span className="rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[length:var(--text-11)]">{t('tools.compare.dir.same')} {detail.summary.dirCounts?.same ?? 0}</span>
                 <span className="rounded-full border border-[var(--warning)]/40 px-2 py-0.5 text-[length:var(--text-11)] text-[var(--warning)]">{t('tools.compare.dir.different')} {detail.summary.dirCounts?.different ?? 0}</span>
                 <span className="rounded-full border border-[var(--accent)]/40 px-2 py-0.5 text-[length:var(--text-11)] text-[var(--accent)]">{t('tools.compare.dir.left_only')} {detail.summary.dirCounts?.leftOnly ?? 0}</span>
                 <span className="rounded-full border border-[var(--accent)]/40 px-2 py-0.5 text-[length:var(--text-11)] text-[var(--accent)]">{t('tools.compare.dir.right_only')} {detail.summary.dirCounts?.rightOnly ?? 0}</span>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <p className="text-[length:var(--text-12)] text-[var(--text-secondary)]">{t('tools.compare.projects.edit_options')}</p>
+                <OptionsPanel options={detailOptions} onChange={(patch) => setDetailOptions((current) => normalizeTextOptions({ ...current, ...patch }))} onReset={() => setDetailOptions(DEFAULT_TEXT_OPTIONS)} />
+                <div className="flex justify-end">
+                  <Button size="sm" variant="secondary" loading={savingOptions} onClick={() => void saveDetailOptions()}>
+                    {t('tools.compare.option.save')}
+                  </Button>
+                </div>
               </div>
             )}
           </div>
@@ -342,6 +434,10 @@ function summaryText(item: CompareProjectListItem): string {
     const counts = item.summary.dirCounts
     return counts ? `${counts.different}Δ ${counts.leftOnly}← ${counts.rightOnly}→` : '—'
   }
-  if (item.kind === 'image') return item.summary.image ? `${item.summary.image.differing}/${item.summary.image.total}` : '—'
+  if (item.kind === 'image') {
+    if (!item.summary.image) return '—'
+    const base = `${item.summary.image.differing}/${item.summary.image.total}`
+    return item.summary.image.sizeMismatch ? `${base} · ${t('tools.compare.image.size_mismatch_note')}` : base
+  }
   return item.summary.binary?.same ? t('tools.compare.files.identical') : t('tools.compare.files.different')
 }

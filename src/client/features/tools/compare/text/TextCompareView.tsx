@@ -7,9 +7,9 @@
  * whole document and a hundred thousand lines of it would stop the tab.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Copy, Download, FileDown, Keyboard, Save, Shuffle, SlidersHorizontal } from 'lucide-react'
+import { ChevronDown, ChevronUp, Copy, Download, FileDown, Keyboard, Save, Shuffle, SlidersHorizontal, WrapText } from 'lucide-react'
 import type { TextEncoding } from '@shared/tools/compare/encoding'
-import { formatUnifiedPatch } from '@shared/tools/compare/engine'
+import { formatUnifiedPatch, hunkFirstChangedRowIndex } from '@shared/tools/compare/engine'
 import { TEXT_LIMITS, type TextViewMode } from '@shared/tools/compare/types'
 import { Button, IconButton } from '../../../../components/primitives'
 import { SelectMenu } from '../../../../components/select-menu'
@@ -19,16 +19,20 @@ import { Empty } from '../../../../components/feedback'
 import { t } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
 import { compareApi } from '../api'
-import { useCompareStore } from '../store'
+import { useCompareStore, type CompareSide } from '../store'
 import { OptionsPanel } from './OptionsPanel'
 import { TextSideCard } from './TextSideCard'
+import { DiffMap } from './DiffMap'
 import { StatsBar } from '../components/StatsBar'
 import { SaveDialog } from '../components/SaveDialog'
 import { MergeHost, type MergeHostHandle } from '../lib/MergeHost'
-import { VirtualDiffView } from '../lib/VirtualDiffView'
-import { decodeFile, fileLooksBinary, UnreadableTextError } from '../lib/files'
-import { downloadBlob, safeFilename } from '../lib/download'
+import { VirtualDiffView, type VirtualDiffViewHandle } from '../lib/VirtualDiffView'
+import { decodeFile, UnreadableTextError } from '../lib/files'
+import { applyHunkToSide } from '../lib/hunk-apply'
+import { downloadBlob, markdownFence, safeFilename } from '../lib/download'
 import { useTextDiff } from '../lib/use-text-diff'
+import { useRecordRun } from '../lib/use-record-run'
+import { useNarrow } from '../lib/use-narrow'
 import { useDebouncedValue } from '../lib/use-debounced'
 import { LANGUAGE_CHOICES } from '../lib/languages'
 
@@ -36,12 +40,19 @@ const LARGE_COMPARISON = 1_500_000
 const SIDE_ERRORS = ['unknown-encoding', 'binary', 'too-large', 'decode-failed'] as const
 type SideError = (typeof SIDE_ERRORS)[number] | null
 
+function exceedsTextLimit(text: string): boolean {
+  // Most pasted text is well under a quarter of the byte cap per character; only then pay for an encode.
+  if (text.length <= TEXT_LIMITS.maxBytes / 3) return false
+  return new TextEncoder().encode(text).length > TEXT_LIMITS.maxBytes
+}
+
 export function TextCompareView({ onShowShortcuts }: { onShowShortcuts: () => void }) {
   const left = useCompareStore((s) => s.left)
   const right = useCompareStore((s) => s.right)
   const options = useCompareStore((s) => s.options)
   const mode = useCompareStore((s) => s.mode)
   const collapseUnchanged = useCompareStore((s) => s.collapseUnchanged)
+  const wrapLines = useCompareStore((s) => s.wrapLines)
   const language = useCompareStore((s) => s.language)
   const setSide = useCompareStore((s) => s.setSide)
   const swapSides = useCompareStore((s) => s.swapSides)
@@ -50,127 +61,157 @@ export function TextCompareView({ onShowShortcuts }: { onShowShortcuts: () => vo
   const resetOptions = useCompareStore((s) => s.resetOptions)
   const setMode = useCompareStore((s) => s.setMode)
   const setCollapseUnchanged = useCompareStore((s) => s.setCollapseUnchanged)
+  const setWrapLines = useCompareStore((s) => s.setWrapLines)
   const setLanguage = useCompareStore((s) => s.setLanguage)
 
+  const narrow = useNarrow()
+  const effectiveMode: TextViewMode = narrow ? 'inline' : mode
   const [showOptions, setShowOptions] = useState(false)
   const [showInputs, setShowInputs] = useState(true)
   const [hunkIndex, setHunkIndex] = useState(0)
   const [scrolledHunk, setScrolledHunk] = useState(-1)
   const [saving, setSaving] = useState(false)
   const [saveOpen, setSaveOpen] = useState(false)
-  const [busySide, setBusySide] = useState<'left' | 'right' | null>(null)
-  const [progress, setProgress] = useState<string | null>(null)
+  const [busy, setBusy] = useState({ left: false, right: false })
+  const [progress, setProgress] = useState<{ left: string | null, right: string | null }>({ left: null, right: null })
   const [errors, setErrors] = useState<{ left: SideError, right: SideError }>({ left: null, right: null })
-  const pendingFile = useRef<{ side: 'left' | 'right', file: File } | null>(null)
+  const pendingFiles = useRef<{ left: File | null, right: File | null }>({ left: null, right: null })
+  const decodeSeq = useRef({ left: 0, right: 0 })
   const hostRef = useRef<MergeHostHandle>(null)
-  const recorded = useRef('')
+  const virtualRef = useRef<VirtualDiffViewHandle>(null)
 
   const settledLeft = useDebouncedValue(left.text, 350)
   const settledRight = useDebouncedValue(right.text, 350)
   const diffState = useTextDiff(settledLeft, settledRight, options)
   const diff = diffState.diff
-  const bothPresent = left.text.length > 0 && right.text.length > 0
+  const bothPresent = left.loaded && right.loaded
   const large = settledLeft.length + settledRight.length > LARGE_COMPARISON || (diff?.rows.length ?? 0) > 40_000
+  const stale = diffState.pending || left.text !== settledLeft || right.text !== settledRight
 
   useEffect(() => {
     setHunkIndex(0)
     setScrolledHunk(-1)
   }, [diff])
 
-  // One run per distinct comparison, and only once it has settled: while a second large file is still
-  // decoding, the two sides briefly hold mismatched documents, and counting that transient would
-  // report a comparison the reader never saw (and a difference far larger than the real one).
-  useEffect(() => {
-    if (!diff || !bothPresent || diffState.pending) return
-    const key = [
-      settledLeft.length,
-      settledRight.length,
-      diff.stats.added,
-      diff.stats.removed,
-      diff.stats.changed,
-      options.ignoreWhitespace ? 1 : 0,
-      options.ignoreCase ? 1 : 0,
-      options.ignoreLineEndings ? 1 : 0,
-      options.ignoreRegex,
-    ].join(':')
-    if (recorded.current === key) return
-    const handle = window.setTimeout(() => {
-      if (recorded.current === key) return
-      recorded.current = key
-      void compareApi.recordRun({
-        kind: 'text',
-        mode,
-        left_name: left.name || null,
-        right_name: right.name || null,
-        left_ext: extensionOf(left.name),
-        right_ext: extensionOf(right.name),
-        added_lines: diff.stats.added,
-        removed_lines: diff.stats.removed,
-        changed_blocks: diff.stats.changedBlocks,
-        identical: diff.hunks.length === 0,
-        left_bytes: left.bytes,
-        right_bytes: right.bytes,
-      }).catch(() => {
-        // The ledger is a convenience; a failed write must never block a comparison the reader can see.
-      })
-    }, 900)
-    return () => window.clearTimeout(handle)
-  }, [diff, bothPresent, diffState.pending, settledLeft.length, settledRight.length, options, mode, left.name, right.name, left.bytes, right.bytes])
+  const optionsKey = [
+    options.ignoreWhitespace ? 1 : 0,
+    options.ignoreCase ? 1 : 0,
+    options.ignoreLineEndings ? 1 : 0,
+    options.ignoreRegex,
+    options.leftRange ? `${options.leftRange.from}-${options.leftRange.to}` : '',
+    options.rightRange ? `${options.rightRange.from}-${options.rightRange.to}` : '',
+  ].join(':')
+
+  useRecordRun({
+    kind: 'text',
+    mode: effectiveMode,
+    leftName: left.name || null,
+    rightName: right.name || null,
+    leftBytes: left.bytes,
+    rightBytes: right.bytes,
+    identical: (diff?.hunks.length ?? 1) === 0,
+    addedLines: diff?.stats.added ?? 0,
+    removedLines: diff?.stats.removed ?? 0,
+    changedBlocks: diff?.stats.changedBlocks ?? 0,
+    optionsKey,
+  }, Boolean(diff) && bothPresent && !diffState.pending)
 
   const decode = useCallback(async (side: 'left' | 'right', file: File, encoding?: TextEncoding) => {
-    setBusySide(side)
-    setProgress(null)
+    const token = ++decodeSeq.current[side]
+    setBusy((current) => ({ ...current, [side]: true }))
+    setProgress((current) => ({ ...current, [side]: null }))
     setErrors((current) => ({ ...current, [side]: null }))
     try {
       if (file.size > TEXT_LIMITS.maxBytes) throw new UnreadableTextError('too-large')
-      if (!encoding && await fileLooksBinary(file)) throw new UnreadableTextError('binary')
       const decoded = await decodeFile(file, encoding ?? null, (loaded, total) => {
-        setProgress(`${Math.round((loaded / Math.max(1, total)) * 100)}%`)
+        if (decodeSeq.current[side] !== token) return
+        setProgress((current) => ({ ...current, [side]: `${Math.round((loaded / Math.max(1, total)) * 100)}%` }))
       })
-      setSide(side, { text: decoded.text, name: file.name, bytes: decoded.bytes, encoding: decoded.encoding })
-      pendingFile.current = null
+      if (decodeSeq.current[side] !== token) return
+      setSide(side, { text: decoded.text, name: file.name, bytes: decoded.bytes, encoding: decoded.encoding, loaded: true })
+      pendingFiles.current[side] = null
     } catch (error) {
+      if (decodeSeq.current[side] !== token) return
       const reason = error instanceof UnreadableTextError ? error.message : 'decode-failed'
-      setErrors((current) => ({
-        ...current,
-        [side]: (SIDE_ERRORS as readonly string[]).includes(reason) ? reason as SideError : 'decode-failed',
-      }))
-      if (reason === 'unknown-encoding') pendingFile.current = { side, file }
+      const code = (SIDE_ERRORS as readonly string[]).includes(reason) ? reason as SideError : 'decode-failed'
+      setErrors((current) => ({ ...current, [side]: code }))
+      // Both "cannot guess" and "looks binary" can be resolved by the reader naming the decoder.
+      if (code === 'unknown-encoding' || code === 'binary') pendingFiles.current[side] = file
     } finally {
-      setBusySide(null)
-      setProgress(null)
+      if (decodeSeq.current[side] === token) {
+        setBusy((current) => ({ ...current, [side]: false }))
+        setProgress((current) => ({ ...current, [side]: null }))
+      }
     }
   }, [setSide])
 
   const pickEncoding = useCallback((side: 'left' | 'right', encoding: TextEncoding) => {
-    const pending = pendingFile.current
-    if (pending && pending.side === side) void decode(side, pending.file, encoding)
+    const file = pendingFiles.current[side]
+    if (file) void decode(side, file, encoding)
   }, [decode])
 
-  const patch = useMemo(() => {
+  const editSide = useCallback((side: 'left' | 'right', text: string) => {
+    const current = side === 'left' ? left : right
+    if (exceedsTextLimit(text)) {
+      useUi.getState().toast({ title: t('tools.compare.text.too_large_paste'), tone: 'danger' })
+      return
+    }
+    setSide(side, { ...current, text, loaded: true })
+  }, [left, right, setSide])
+
+  const clearSide = useCallback((side: 'left' | 'right') => {
+    decodeSeq.current[side] += 1
+    pendingFiles.current[side] = null
+    setErrors((current) => ({ ...current, [side]: null }))
+    setBusy((current) => ({ ...current, [side]: false }))
+    // Clearing a side leaves an empty document that is still loaded, so the other side can be compared
+    // against it (every line added or removed) instead of falling back to the empty welcome state.
+    const empty: CompareSide = { text: '', name: '', bytes: 0, encoding: null, loaded: true }
+    setSide(side, empty)
+  }, [setSide])
+
+  const buildPatch = useCallback(() => {
     if (!diff) return ''
     return formatUnifiedPatch(diff, left.name || 'left', right.name || 'right')
   }, [diff, left.name, right.name])
 
+  const goToHunk = useCallback((next: number) => {
+    if (!diff?.hunks.length) return
+    const total = diff.hunks.length
+    const clamped = ((next % total) + total) % total
+    setHunkIndex(clamped)
+    setScrolledHunk(clamped)
+    if (large) {
+      const row = hunkFirstChangedRowIndex(diff, clamped)
+      if (row !== null) virtualRef.current?.jumpToRow(row)
+    } else {
+      hostRef.current?.jumpToHunk(clamped, 1)
+    }
+  }, [diff, large])
+
   const jump = useCallback((direction: 1 | -1) => {
     const total = diff?.hunks.length ?? 0
     if (!total) return
-    const next = (hunkIndex + direction + total) % total
-    setHunkIndex(next)
-    setScrolledHunk(next)
-    hostRef.current?.jumpToHunk(next, direction)
-  }, [diff, hunkIndex])
+    goToHunk(hunkIndex + direction)
+  }, [diff, hunkIndex, goToHunk])
 
   const largeFocusRow = useMemo(() => {
     if (!diff || scrolledHunk < 0) return null
-    const hunk = diff.hunks[scrolledHunk]
-    if (!hunk) return null
-    return diff.rows.findIndex((row) => row.leftNo === hunk.leftStart || row.rightNo === hunk.rightStart)
+    return hunkFirstChangedRowIndex(diff, scrolledHunk)
   }, [diff, scrolledHunk])
+
+  const applyHunk = (direction: 'left-to-right' | 'right-to-left') => {
+    if (!diff) return
+    const targetSide = direction === 'left-to-right' ? 'right' : 'left'
+    const target = targetSide === 'left' ? left : right
+    const nextText = applyHunkToSide(diff, hunkIndex, target.text, direction, options.ignoreLineEndings)
+    if (nextText === null) return
+    setSide(targetSide, { ...target, text: nextText, loaded: true })
+  }
 
   const copyPatch = async () => {
     try {
-      await navigator.clipboard.writeText(patch)
+      await navigator.clipboard.writeText(buildPatch())
       useUi.getState().toast({ title: t('tools.compare.export.copied'), tone: 'success' })
     } catch {
       useUi.getState().toast({ title: t('tools.compare.export.copy_failed'), tone: 'danger' })
@@ -179,6 +220,7 @@ export function TextCompareView({ onShowShortcuts }: { onShowShortcuts: () => vo
 
   const exportReport = () => {
     if (!diff) return
+    const patchText = buildPatch()
     const lines = [
       `# ${t('tools.compare.report.title')}`,
       '',
@@ -190,9 +232,7 @@ export function TextCompareView({ onShowShortcuts }: { onShowShortcuts: () => vo
       `- ${t('tools.compare.stats.blocks')}: ${diff.stats.changedBlocks}`,
       `- ${t('tools.compare.stats.unchanged')}: ${diff.stats.same}`,
       '',
-      '```diff',
-      patch || t('tools.compare.text.identical'),
-      '```',
+      markdownFence(patchText || t('tools.compare.text.identical'), 'diff'),
     ]
     downloadBlob(safeFilename(left.name || right.name, 'comparison', '.md'), lines.join('\n'), 'text/markdown;charset=utf-8')
   }
@@ -203,9 +243,10 @@ export function TextCompareView({ onShowShortcuts }: { onShowShortcuts: () => vo
     try {
       const leftFile = new File([left.text], left.name || 'left.txt', { type: 'text/plain' })
       const rightFile = new File([right.text], right.name || 'right.txt', { type: 'text/plain' })
+      // The File was built from a JS string, which is UTF-8 bytes; the original decoding no longer applies.
       const [leftAsset, rightAsset] = await Promise.all([
-        compareApi.uploadAsset('text', leftFile, left.encoding),
-        compareApi.uploadAsset('text', rightFile, right.encoding),
+        compareApi.uploadAsset('text', leftFile, 'utf-8'),
+        compareApi.uploadAsset('text', rightFile, 'utf-8'),
       ])
       await compareApi.createProject({
         name,
@@ -235,9 +276,11 @@ export function TextCompareView({ onShowShortcuts }: { onShowShortcuts: () => vo
   }
 
   const tabs = [
-    { id: 'side_by_side' as TextViewMode, label: t('tools.compare.view.side_by_side') },
+    ...(narrow ? [] : [{ id: 'side_by_side' as TextViewMode, label: t('tools.compare.view.side_by_side') }]),
     { id: 'inline' as TextViewMode, label: t('tools.compare.view.inline') },
   ]
+
+  const currentHunk = diff?.hunks[hunkIndex]
 
   return (
     <div
@@ -251,7 +294,14 @@ export function TextCompareView({ onShowShortcuts }: { onShowShortcuts: () => vo
           jump(1)
         } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && (event.key === 'D' || event.key === 'd')) {
           event.preventDefault()
-          hostRef.current?.selectAllDiffs()
+          if (large) {
+            virtualRef.current?.selectAllDiffs()
+            useUi.getState().toast({ title: t('tools.compare.text.selected_all'), tone: 'success' })
+          } else {
+            const result = hostRef.current?.selectAllDiffs()
+            if (result?.truncated) useUi.getState().toast({ title: t('tools.compare.text.selected_truncated'), tone: 'warning' })
+            else if (result?.selected) useUi.getState().toast({ title: t('tools.compare.text.selected_all'), tone: 'success' })
+          }
         } else if (event.altKey && (event.key === 'n' || event.key === 'N')) {
           event.preventDefault()
           setCollapseUnchanged(!collapseUnchanged)
@@ -275,7 +325,7 @@ export function TextCompareView({ onShowShortcuts }: { onShowShortcuts: () => vo
           <Button size="sm" variant="ghost" onClick={() => setShowOptions((open) => !open)} aria-expanded={showOptions}>
             <span className="flex items-center gap-1"><SlidersHorizontal size={13} aria-hidden="true" />{t('tools.compare.option.title')}</span>
           </Button>
-          <Button size="sm" variant="secondary" onClick={() => setSaveOpen(true)} disabled={!diff || !bothPresent}>
+          <Button size="sm" variant="secondary" onClick={() => setSaveOpen(true)} disabled={!diff || !bothPresent || stale}>
             <span className="flex items-center gap-1"><Save size={13} aria-hidden="true" />{t('tools.compare.save.open')}</span>
           </Button>
         </div>
@@ -283,21 +333,24 @@ export function TextCompareView({ onShowShortcuts }: { onShowShortcuts: () => vo
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <Tabs label={t('tools.compare.view.label')} value={mode} onChange={setMode} items={tabs} />
+          <Tabs label={t('tools.compare.view.label')} value={effectiveMode} onChange={setMode} items={tabs} />
           <span className="h-4 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
           <SelectMenu
             label={t('tools.compare.language.label')}
             value={language}
-            options={LANGUAGE_CHOICES.map((choice) => ({ value: choice.id, label: t(choice.labelKey as never) }))}
+            options={LANGUAGE_CHOICES.map((choice) => ({ value: choice.id, label: t(choice.labelKey) }))}
             onChange={(value) => setLanguage(value)}
             size="sm"
             width={190}
           />
-          {mode === 'side_by_side' && (
+          {effectiveMode === 'side_by_side' && (
             <Button size="sm" variant="ghost" onClick={() => setCollapseUnchanged(!collapseUnchanged)} aria-pressed={collapseUnchanged}>
               {collapseUnchanged ? t('tools.compare.option.fold_on') : t('tools.compare.option.fold_off')}
             </Button>
           )}
+          <Button size="sm" variant="ghost" onClick={() => setWrapLines(!wrapLines)} aria-pressed={wrapLines}>
+            <span className="flex items-center gap-1"><WrapText size={13} aria-hidden="true" />{wrapLines ? t('tools.compare.text.wrap_on') : t('tools.compare.text.wrap_off')}</span>
+          </Button>
           <Button size="sm" variant="ghost" onClick={() => setShowInputs((open) => !open)} aria-expanded={showInputs}>
             <span className="flex items-center gap-1">
               {showInputs ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
@@ -326,25 +379,25 @@ export function TextCompareView({ onShowShortcuts }: { onShowShortcuts: () => vo
             side={left}
             label={t('tools.compare.text.left')}
             placeholder={t('tools.compare.text.placeholder')}
-            onChange={(text) => setSide('left', { ...left, text })}
+            onChange={(text) => editSide('left', text)}
             onFile={(file) => void decode('left', file)}
-            onClear={() => setSide('left', { text: '', name: '', bytes: 0, encoding: null })}
-            busy={busySide === 'left'}
+            onClear={() => clearSide('left')}
+            busy={busy.left}
             error={errors.left}
             onPickEncoding={(encoding) => pickEncoding('left', encoding)}
-            progress={busySide === 'left' ? progress : null}
+            progress={busy.left ? progress.left : null}
           />
           <TextSideCard
             side={right}
             label={t('tools.compare.text.right')}
             placeholder={t('tools.compare.text.placeholder')}
-            onChange={(text) => setSide('right', { ...right, text })}
+            onChange={(text) => editSide('right', text)}
             onFile={(file) => void decode('right', file)}
-            onClear={() => setSide('right', { text: '', name: '', bytes: 0, encoding: null })}
-            busy={busySide === 'right'}
+            onClear={() => clearSide('right')}
+            busy={busy.right}
             error={errors.right}
             onPickEncoding={(encoding) => pickEncoding('right', encoding)}
-            progress={busySide === 'right' ? progress : null}
+            progress={busy.right ? progress.right : null}
           />
         </div>
       )}
@@ -364,7 +417,7 @@ export function TextCompareView({ onShowShortcuts }: { onShowShortcuts: () => vo
           {t('tools.compare.text.computing')}
         </div>
       ) : diffState.error ? (
-        <div className="rounded-[var(--r-md)] border border-[var(--danger)]/40 bg-[var(--danger)]/10 p-4 text-[length:var(--text-12)] text-[var(--danger)]">
+        <div role="alert" className="rounded-[var(--r-md)] border border-[var(--danger)]/40 bg-[var(--danger)]/10 p-4 text-[length:var(--text-12)] text-[var(--danger)]">
           {diffState.error}
         </div>
       ) : diff ? (
@@ -373,10 +426,10 @@ export function TextCompareView({ onShowShortcuts }: { onShowShortcuts: () => vo
             <StatsBar stats={diff.stats} identical={diff.hunks.length === 0} />
             <div className="flex flex-wrap items-center gap-1.5">
               {large && <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('tools.compare.text.large_mode')}</span>}
-              <Button size="sm" variant="ghost" onClick={() => void copyPatch()} disabled={!patch}>
+              <Button size="sm" variant="ghost" onClick={() => void copyPatch()} disabled={!diff.hunks.length}>
                 <span className="flex items-center gap-1"><Copy size={13} aria-hidden="true" />{t('tools.compare.export.copy_patch')}</span>
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => downloadBlob(safeFilename(left.name || right.name, 'comparison', '.patch'), patch, 'text/x-patch;charset=utf-8')} disabled={!patch}>
+              <Button size="sm" variant="ghost" onClick={() => downloadBlob(safeFilename(left.name || right.name, 'comparison', '.patch'), buildPatch(), 'text/x-patch;charset=utf-8')} disabled={!diff.hunks.length}>
                 <span className="flex items-center gap-1"><Download size={13} aria-hidden="true" />{t('tools.compare.export.download_patch')}</span>
               </Button>
               <Button size="sm" variant="ghost" onClick={exportReport}>
@@ -389,14 +442,36 @@ export function TextCompareView({ onShowShortcuts }: { onShowShortcuts: () => vo
               {t('tools.compare.text.coarse')}
             </p>
           )}
+          {diff.hunks.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <DiffMap diff={diff} hunkIndex={hunkIndex} onSelect={(index) => goToHunk(index)} />
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1.5">
+                <span className="text-[length:var(--text-11)] text-[var(--text-secondary)]">
+                  {t('tools.compare.text.hunk_summary', { index: String(hunkIndex + 1), total: String(diff.hunks.length) })}
+                  {currentHunk && <span className="ml-2 font-mono">{`+${currentHunk.added} −${currentHunk.removed}`}</span>}
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button size="sm" variant="ghost" onClick={() => applyHunk('left-to-right')} disabled={stale}>
+                    {t('tools.compare.text.apply_left_to_right')}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => applyHunk('right-to-left')} disabled={stale}>
+                    {t('tools.compare.text.apply_right_to_left')}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
           <div className="min-h-[320px] flex-1 overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)]">
             {large ? (
               <VirtualDiffView
+                ref={virtualRef}
                 rows={diff.rows}
                 label={t('tools.compare.text.title')}
                 leftLabel={left.name || t('tools.compare.text.left')}
                 rightLabel={right.name || t('tools.compare.text.right')}
                 focusIndex={largeFocusRow}
+                wrap={wrapLines}
+                narrow={narrow}
               />
             ) : (
               <MergeHost
@@ -405,11 +480,13 @@ export function TextCompareView({ onShowShortcuts }: { onShowShortcuts: () => vo
                 right={settledRight}
                 diff={diff}
                 options={options}
-                mode={mode}
+                mode={effectiveMode}
                 collapseUnchanged={collapseUnchanged}
+                wrap={wrapLines}
                 language={language}
                 leftName={left.name}
                 rightName={right.name}
+                onEditRight={(text) => editSide('right', text)}
               />
             )}
           </div>
@@ -428,9 +505,4 @@ export function TextCompareView({ onShowShortcuts }: { onShowShortcuts: () => vo
       />
     </div>
   )
-}
-
-function extensionOf(name: string): string | null {
-  const match = /\.([A-Za-z0-9]{1,8})$/.exec(name.trim())
-  return match ? match[1]!.toLowerCase() : null
 }

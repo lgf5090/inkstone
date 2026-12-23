@@ -4,7 +4,7 @@
  * The project name is the reader's own word for the pair, so it is typed rather than derived: two
  * files called `config.json` in different folders would otherwise both be "config.json".
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Button } from '../../../../components/primitives'
 import { Input } from '../../../../components/form'
 import { Modal } from '../../../../components/overlay'
@@ -26,6 +26,7 @@ export function SaveDialog({
 }) {
   const [name, setName] = useState(defaultName)
   const [touched, setTouched] = useState(false)
+  const errorId = useId()
 
   useEffect(() => {
     if (open) {
@@ -66,12 +67,13 @@ export function SaveDialog({
         onBlur={() => setTouched(true)}
         aria-label={t('tools.compare.save.name')}
         aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? errorId : undefined}
         invalid={invalid}
         maxLength={PROJECT_LIMITS.name}
         placeholder={t('tools.compare.save.name')}
         autoFocus
       />
-      {invalid && <p className="mt-1 text-[length:var(--text-11)] text-[var(--danger)]">{t('tools.compare.save.name_required')}</p>}
+      {invalid && <p id={errorId} role="alert" className="mt-1 text-[length:var(--text-11)] text-[var(--danger)]">{t('tools.compare.save.name_required')}</p>}
     </Modal>
   )
 }

@@ -76,12 +76,14 @@ export const compareApi = {
     request<ApiData<{ removed: number }>>(`/api/tools/compare/projects/${id}`, { method: 'DELETE' })
       .then((response) => response.data),
 
-  shareProject: (id: number) =>
-    request<ApiData<{ slug: string }>>(`/api/tools/compare/projects/${id}/share`, { method: 'POST' })
-      .then((response) => response.data),
+  shareProject: (id: number, expiresInDays?: number) =>
+    request<ApiData<{ slug: string; expires_at: number | null }>>(`/api/tools/compare/projects/${id}/share`, {
+      method: 'POST',
+      body: expiresInDays ? { expires_in_days: expiresInDays } : {},
+    }).then((response) => response.data),
 
   unshareProject: (id: number) =>
-    request<ApiData<{ shared: boolean }>>(`/api/tools/compare/projects/${id}/share`, { method: 'DELETE' })
+    request<ApiData<{ shared: false; removed: boolean }>>(`/api/tools/compare/projects/${id}/share`, { method: 'DELETE' })
       .then((response) => response.data),
 
   recordRun: (input: CompareRunInput) =>

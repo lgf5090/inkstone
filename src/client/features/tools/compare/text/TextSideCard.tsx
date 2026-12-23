@@ -5,11 +5,10 @@
  * and the hidden `<input type=file>` behind it only carries the picker. The text area is the fallback
  * for the copy a reader has in the clipboard rather than in a file.
  */
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { FileText, Upload, X } from 'lucide-react'
 import { Button, IconButton } from '../../../../components/primitives'
 import { Tooltip } from '../../../../components/overlay'
-import { SelectMenu } from '../../../../components/select-menu'
 import { Textarea } from '../../../../components/form'
 import { cn } from '../../../../lib/cn'
 import { t } from '../../../../lib/i18n'
@@ -49,7 +48,20 @@ export function TextSideCard({
   progress,
 }: TextSideCardProps) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const dragDepth = useRef(0)
   const [over, setOver] = useState(false)
+  const errorId = useId()
+
+  const hasError = Boolean(error)
+  const errorText = error === 'unknown-encoding'
+    ? t('tools.compare.text.encoding_unknown')
+    : error === 'binary'
+      ? t('tools.compare.text.encoding_binary')
+      : error === 'too-large'
+        ? t('tools.compare.text.file_too_large')
+        : error === 'decode-failed'
+          ? t('tools.compare.text.decode_failed')
+          : null
 
   return (
     <section
@@ -73,7 +85,7 @@ export function TextSideCard({
             </span>
           )}
           <Tooltip label={t('tools.compare.text.clear')}>
-            <IconButton size="sm" label={t('tools.compare.text.clear')} onClick={onClear} disabled={!side.text}>
+            <IconButton size="sm" label={t('tools.compare.text.clear')} onClick={onClear} disabled={!side.text && !side.loaded}>
               <X size={13} />
             </IconButton>
           </Tooltip>
@@ -81,13 +93,22 @@ export function TextSideCard({
       </header>
 
       <div
-        onDragOver={(event) => {
+        onDragEnter={(event) => {
           event.preventDefault()
+          dragDepth.current += 1
           setOver(true)
         }}
-        onDragLeave={() => setOver(false)}
+        onDragOver={(event) => {
+          event.preventDefault()
+        }}
+        onDragLeave={(event) => {
+          event.preventDefault()
+          dragDepth.current = Math.max(0, dragDepth.current - 1)
+          if (dragDepth.current === 0) setOver(false)
+        }}
         onDrop={(event) => {
           event.preventDefault()
+          dragDepth.current = 0
           setOver(false)
           const file = event.dataTransfer.files?.[0]
           if (file) onFile(file)
@@ -102,6 +123,8 @@ export function TextSideCard({
           onChange={(event) => onChange(event.target.value)}
           placeholder={placeholder}
           aria-label={label}
+          aria-invalid={hasError}
+          aria-describedby={hasError ? errorId : undefined}
           spellCheck={false}
           className="min-h-[160px] flex-1 resize-none font-mono text-[length:var(--text-12)]"
         />
@@ -114,36 +137,38 @@ export function TextSideCard({
         {progress && <span className="font-mono text-[length:var(--text-11)] text-[var(--text-tertiary)]">{progress}</span>}
       </div>
 
-      {error === 'unknown-encoding' && (
-        <div className="flex flex-col gap-1.5 rounded-[var(--r-sm)] border border-[var(--danger)]/40 bg-[var(--danger)]/10 p-2">
-          <p className="text-[length:var(--text-11)] text-[var(--danger)]">{t('tools.compare.text.encoding_unknown')}</p>
-          <div className="flex items-center gap-2">
-            <span className="text-[length:var(--text-11)] text-[var(--text-secondary)]">{t('tools.compare.text.encoding_choose')}</span>
-            <SelectMenu
-              label={t('tools.compare.text.encoding_choose')}
-              value={'utf-8'}
-              options={ENCODINGS.map((encoding) => ({ value: encoding.value, label: encoding.label }))}
-              onChange={(value) => onPickEncoding?.(value)}
-              size="sm"
-              width={160}
-            />
-          </div>
+      {errorText && (
+        <div
+          id={errorId}
+          role="alert"
+          className={cn(
+            'flex flex-col gap-1.5 rounded-[var(--r-sm)] border p-2',
+            error === 'binary'
+              ? 'border-[var(--warning)]/40 bg-[var(--warning)]/10'
+              : 'border-[var(--danger)]/40 bg-[var(--danger)]/10',
+          )}
+        >
+          <p className={cn('text-[length:var(--text-11)]', error === 'binary' ? 'text-[var(--warning)]' : 'text-[var(--danger)]')}>
+            {errorText}
+          </p>
+          {(error === 'unknown-encoding' || error === 'binary') && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[length:var(--text-11)] text-[var(--text-secondary)]">
+                {error === 'binary' ? t('tools.compare.text.encoding_binary_choose') : t('tools.compare.text.encoding_choose')}
+              </span>
+              {ENCODINGS.map((encoding) => (
+                <Button
+                  key={encoding.value}
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => onPickEncoding?.(encoding.value)}
+                >
+                  {encoding.label}
+                </Button>
+              ))}
+            </div>
+          )}
         </div>
-      )}
-      {error === 'binary' && (
-        <p className="rounded-[var(--r-sm)] border border-[var(--warning)]/40 bg-[var(--warning)]/10 p-2 text-[length:var(--text-11)] text-[var(--warning)]">
-          {t('tools.compare.text.encoding_binary')}
-        </p>
-      )}
-      {error === 'too-large' && (
-        <p className="rounded-[var(--r-sm)] border border-[var(--danger)]/40 bg-[var(--danger)]/10 p-2 text-[length:var(--text-11)] text-[var(--danger)]">
-          {t('tools.compare.text.file_too_large')}
-        </p>
-      )}
-      {error === 'decode-failed' && (
-        <p className="rounded-[var(--r-sm)] border border-[var(--danger)]/40 bg-[var(--danger)]/10 p-2 text-[length:var(--text-11)] text-[var(--danger)]">
-          {t('tools.compare.text.decode_failed')}
-        </p>
       )}
 
       <input

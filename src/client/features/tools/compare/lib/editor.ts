@@ -1,9 +1,9 @@
 /**
  * The editor surface the text comparison draws.
  *
- * Both sides are read-only: a comparison is a reading of two documents, and an edit made here would
- * silently become a third version nobody saved. The colours are the notebook's own `--syntax-*`
- * tokens, so a diff of a script reads the same as the same script in the editor.
+ * The colours are the notebook's own `--syntax-*` tokens, so a diff of a script reads the same as
+ * the same script in the editor. The left side is always read-only; the right side can be made
+ * editable so a reader can copy changes over and watch the comparison recompute.
  */
 import { EditorState, type Extension } from '@codemirror/state'
 import { EditorView, drawSelection, lineNumbers } from '@codemirror/view'
@@ -45,7 +45,7 @@ const compareTheme = EditorView.theme({
   '.cm-mergeViewEditors': { borderTop: '1px solid var(--border-subtle)' },
   '.cm-mergeViewEditor': { borderRight: '1px solid var(--border-subtle)' },
   '.cm-scroller': { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', lineHeight: '1.55' },
-  '.cm-content': { padding: '4px 0', caretColor: 'transparent' },
+  '.cm-content': { padding: '4px 0' },
   '.cm-line': { padding: '0 10px' },
   '.cm-gutters': {
     backgroundColor: 'var(--bg-sunken)',
@@ -65,13 +65,20 @@ const compareTheme = EditorView.theme({
   '.cm-changedLineGutter': { backgroundColor: 'color-mix(in srgb, var(--accent) 18%, transparent)' },
 })
 
+export interface CompareEditorOptions {
+  wrap?: boolean
+  readOnly?: boolean
+}
+
 /** Extensions both sides carry, in one place so they cannot drift apart. */
-export function compareBaseExtensions(language: CompareLanguage, filename: string): Extension[] {
+export function compareBaseExtensions(language: CompareLanguage, filename: string, options: CompareEditorOptions = {}): Extension[] {
+  const readOnly = options.readOnly !== false
   return [
     lineNumbers(),
     drawSelection(),
-    EditorState.readOnly.of(true),
-    EditorView.editable.of(false),
+    EditorState.readOnly.of(readOnly),
+    EditorView.editable.of(!readOnly),
+    ...(options.wrap ? [EditorView.lineWrapping] : []),
     EditorState.tabSize.of(4),
     syntaxHighlighting(highlightStyle),
     compareTheme,
@@ -79,7 +86,7 @@ export function compareBaseExtensions(language: CompareLanguage, filename: strin
   ]
 }
 
-/** The inline (unified) view is a single editable-looking editor that is also read-only. */
-export function compareSingleExtensions(language: CompareLanguage, filename: string): Extension[] {
-  return compareBaseExtensions(language, filename)
+/** The inline (unified) view is a single editor whose editable side is the revised document. */
+export function compareSingleExtensions(language: CompareLanguage, filename: string, options: CompareEditorOptions = {}): Extension[] {
+  return compareBaseExtensions(language, filename, options)
 }
