@@ -30,6 +30,8 @@ export class StateSaver {
   private editEpoch = 0
   private activeSave: Promise<void> | null = null
   private keepaliveIssued = false
+  /** Serialized state for the current edit epoch, reused by retries and the keepalive fallback. */
+  private serialized: { epoch: number; data: unknown; json: string } | null = null
 
   constructor(private readonly options: StateSaverOptions) {}
 
@@ -170,11 +172,18 @@ export class StateSaver {
     return snapshot
   }
 
+  private serializedState(state: ApiTesterState): { data: unknown; json: string } {
+    if (this.serialized && this.serialized.epoch === this.editEpoch) return this.serialized
+    const data = stateDataOf(state)
+    const json = JSON.stringify(data)
+    this.serialized = { epoch: this.editEpoch, data, json }
+    return this.serialized
+  }
+
   private async performSave(): Promise<void> {
     const snapshot = this.snapshot()
     if (!snapshot) return
-    const data = stateDataOf(snapshot.state)
-    const json = JSON.stringify(data)
+    const { data, json } = this.serializedState(snapshot.state)
     const bytes = new TextEncoder().encode(json)
     if (bytes.byteLength > STATE_JSON_MAX_BYTES) {
       this.dirty = false
@@ -221,7 +230,7 @@ export class StateSaver {
     const json = JSON.stringify({
       workspaceId: snapshot.workspaceId,
       rev: this.rev,
-      data: stateDataOf(snapshot.state),
+      data: this.serializedState(snapshot.state).data,
     })
     // The keepalive budget is 64 KiB of *bytes*; counting characters lets a CJK-heavy state through
     // an API that then refuses the whole request.
