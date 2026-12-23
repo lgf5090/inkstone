@@ -117,6 +117,28 @@ async function json<T>(response: Response): Promise<T> {
  * Initialises a vault (when the test has none) and mints the short-lived token destructive routes
  * require. Returns both the token and the headers a guarded call needs.
  */
+/**
+ * Writes a snapshot straight into R2 and its row into D1, the same way the route stores snapshots
+ * it built itself. Restore tests need foreign or deliberately broken files, which `POST /backups`
+ * no longer accepts from clients.
+ */
+async function seedBackup(
+  payload: unknown,
+  id = crypto.randomUUID(),
+  user = USER_A,
+): Promise<{ id: string; r2Key: string }> {
+  const r2Key = `tools/password/backup/${user}/${id}.json`
+  const text = JSON.stringify(payload)
+  await env.FILES!.put(r2Key, text)
+  sqlite
+    .prepare(
+      `INSERT INTO tools_password_backups (user_id, id, filename, r2_key, size, type, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(user, id, `${id}.json`, r2Key, text.length, 'manual', Date.now())
+  return { id, r2Key }
+}
+
 async function dangerHeaders(
   action: 'wipe' | 'restore-local' | 'backup-restore' | 'backup-delete' = 'wipe',
   targetId = '',
@@ -1157,15 +1179,19 @@ describe('Password Manager Settings Routes', () => {
     await call('POST', '/api/tools/password/vault/init', {
       body: { masterHash: OLD_HASH, kdfSalt: KDF_SALT },
     })
-    const backupRes = await call('POST', '/api/tools/password/backups', {
-      body: {
-        data: {
-          _backup_info: { type: 'inkstone_password_backup', version: '1.0.0', createTime: 1, platform: 'inkstone', complete: true, accountCount: 0 },
-          data: { groups: [], accounts: [] },
-        },
+    const backup = await seedBackup({
+      _backup_info: {
+        type: 'inkstone_password_backup',
+        version: '1.0.0',
+        createTime: 1,
+        platform: 'inkstone',
+        kdfSalt: KDF_SALT,
+        complete: true,
+        accountCount: 0,
+        schemaVersion: 2,
       },
+      data: { groups: [], accounts: [] },
     })
-    const backup = (await json<{ data: { id: string } }>(backupRes)).data
     const token = await issueConfirmToken(OLD_HASH, USER_A, 'backup-restore', backup.id)
     const headers = { 'X-Inkstone-Confirm': token }
 
@@ -1189,18 +1215,19 @@ describe('Password Manager Backup versioning', () => {
       body: { groupId: group.id, title: 'KeepAccount', username: 'u', password: 'p' },
     })
 
-    const createRes = await call('POST', '/api/tools/password/backups', {
-      body: {
-        data: {
-          _backup_info: { type: 'inkstone_password_backup', version: '2.0.0', createTime: 1, platform: 'inkstone' },
-          data: {
-            groups: [{ id: 'g1', name: 'New', parentId: '', sort: 0, createdAt: 1, updatedAt: 1 }],
-            accounts: [],
-          },
-        },
+    const backup = await seedBackup({
+      _backup_info: {
+        type: 'inkstone_password_backup',
+        version: '2.0.0',
+        createTime: 1,
+        platform: 'inkstone',
+        kdfSalt: KDF_SALT,
+      },
+      data: {
+        groups: [{ id: 'g1', name: 'New', parentId: '', sort: 0, createdAt: 1, updatedAt: 1 }],
+        accounts: [],
       },
     })
-    const backup = (await json<{ data: { id: string } }>(createRes)).data
 
     const restoreRes = await call('POST', `/api/tools/password/backups/${backup.id}/restore`, {
       headers: await dangerHeaders('backup-restore', backup.id),
@@ -1256,9 +1283,10 @@ describe('Password Manager Backup versioning', () => {
     await call('POST', '/api/tools/password/vault/init', { body: { masterHash: OLD_HASH, kdfSalt: KDF_SALT } })
     const created = await call('POST', '/api/tools/password/backups')
     expect(created.status).toBe(200)
-    const backup = (await json<{ data: { r2Key: string } }>(created)).data
+    const backup = (await json<{ data: { id: string } }>(created)).data
+    expect(backup).not.toHaveProperty('r2Key')
 
-    const stored = await env.FILES!.get(backup.r2Key)
+    const stored = await env.FILES!.get(`tools/password/backup/${USER_A}/${backup.id}.json`)
     expect(stored).toBeTruthy()
     const parsed = JSON.parse(await stored!.text()) as { _backup_info: { kdfSalt?: string } }
     expect(parsed._backup_info.kdfSalt).toBe(KDF_SALT)
@@ -1274,7 +1302,7 @@ describe('Password Manager Backup versioning', () => {
     })
 
     const payload = {
-      _backup_info: { type: 'inkstone_password_backup', version: '1.0.0', createTime: 1, platform: 'inkstone' },
+      _backup_info: { type: 'inkstone_password_backup', version: '1.0.0', createTime: 1, platform: 'inkstone', kdfSalt: KDF_SALT },
       data: {
         groups: [{ id: 'local-g', name: 'Local', parentId: '', sort: 0, createdAt: 1, updatedAt: 1 }],
         accounts: [
@@ -1310,24 +1338,22 @@ describe('Password Manager Backup versioning', () => {
 
 describe('Password Manager Backups & Export Routes', () => {
   it('refuses to restore a snapshot whose references do not resolve', async () => {
-    const createRes = await call('POST', '/api/tools/password/backups', {
-      body: {
-        data: {
-          _backup_info: {
-            type: 'inkstone_password_backup',
-            version: '1.0.0',
-            createTime: 1,
-            platform: 'inkstone',
-          },
-          data: {
-            groups: [],
-            accounts: [{ id: 'a-1', groupId: 'no-such-group', title: 'x' }],
-          },
-        },
+    const backup = await seedBackup({
+      _backup_info: {
+        type: 'inkstone_password_backup',
+        version: '1.0.0',
+        createTime: 1,
+        platform: 'inkstone',
+        kdfSalt: KDF_SALT,
+        complete: true,
+        accountCount: 1,
+        schemaVersion: 2,
+      },
+      data: {
+        groups: [],
+        accounts: [{ id: 'a-1', groupId: 'no-such-group', title: 'x' }],
       },
     })
-    expect(createRes.status).toBe(200)
-    const backup = (await json<{ data: { id: string } }>(createRes)).data
 
     const restoreRes = await call('POST', `/api/tools/password/backups/${backup.id}/restore`, {
       body: {},
@@ -1345,21 +1371,25 @@ describe('Password Manager Backups & Export Routes', () => {
       body: { groupId: keepGroup.id, title: 'KeepAccount', username: 'u', password: 'p' },
     })
 
-    const backupRes = await call('POST', '/api/tools/password/backups', {
-      body: {
-        data: {
-          _backup_info: { type: 'inkstone_password_backup', version: '1.0.0', createTime: 1, platform: 'inkstone' },
-          data: {
-            groups: [{ id: 'g1', name: 'Bulk', parentId: '', sort: 0, createdAt: 1, updatedAt: 1 }],
-            accounts: [
-              { id: 'dup', groupId: 'g1', title: 'a', username: '', password: '', link: '', remark: '', sort: 0, createdAt: 1, updatedAt: 1 },
-              { id: 'dup', groupId: 'g1', title: 'b', username: '', password: '', link: '', remark: '', sort: 1, createdAt: 1, updatedAt: 1 },
-            ],
-          },
-        },
+    const backup = await seedBackup({
+      _backup_info: {
+        type: 'inkstone_password_backup',
+        version: '1.0.0',
+        createTime: 1,
+        platform: 'inkstone',
+        kdfSalt: KDF_SALT,
+        complete: true,
+        accountCount: 2,
+        schemaVersion: 2,
+      },
+      data: {
+        groups: [{ id: 'g1', name: 'Bulk', parentId: '', sort: 0, createdAt: 1, updatedAt: 1 }],
+        accounts: [
+          { id: 'dup', groupId: 'g1', title: 'a', username: '', password: '', link: '', remark: '', sort: 0, createdAt: 1, updatedAt: 1 },
+          { id: 'dup', groupId: 'g1', title: 'b', username: '', password: '', link: '', remark: '', sort: 1, createdAt: 1, updatedAt: 1 },
+        ],
       },
     })
-    const backup = (await json<{ data: { id: string } }>(backupRes)).data
 
     const restoreRes = await call('POST', `/api/tools/password/backups/${backup.id}/restore`, {
       headers: await dangerHeaders('backup-restore', backup.id),
@@ -1373,20 +1403,24 @@ describe('Password Manager Backups & Export Routes', () => {
   })
 
   it('restores the same snapshot twice without duplicating rows', async () => {
-    const backupRes = await call('POST', '/api/tools/password/backups', {
-      body: {
-        data: {
-          _backup_info: { type: 'inkstone_password_backup', version: '1.0.0', createTime: 1, platform: 'inkstone' },
-          data: {
-            groups: [{ id: 'g1', name: 'Only', parentId: '', sort: 0, createdAt: 1, updatedAt: 1 }],
-            accounts: [
-              { id: 'a1', groupId: 'g1', title: 'OnlyAccount', username: 'u', password: 'p', link: '', remark: '', sort: 0, createdAt: 1, updatedAt: 1 },
-            ],
-          },
-        },
+    const backup = await seedBackup({
+      _backup_info: {
+        type: 'inkstone_password_backup',
+        version: '1.0.0',
+        createTime: 1,
+        platform: 'inkstone',
+        kdfSalt: KDF_SALT,
+        complete: true,
+        accountCount: 1,
+        schemaVersion: 2,
+      },
+      data: {
+        groups: [{ id: 'g1', name: 'Only', parentId: '', sort: 0, createdAt: 1, updatedAt: 1 }],
+        accounts: [
+          { id: 'a1', groupId: 'g1', title: 'OnlyAccount', username: 'u', password: 'p', link: '', remark: '', sort: 0, createdAt: 1, updatedAt: 1 },
+        ],
       },
     })
-    const backup = (await json<{ data: { id: string } }>(backupRes)).data
 
     const firstHeaders = await dangerHeaders('backup-restore', backup.id)
     const secondHeaders = { 'X-Inkstone-Confirm': await issueConfirmToken(OLD_HASH, USER_A, 'backup-restore', backup.id) }
@@ -1419,18 +1453,22 @@ describe('Password Manager Backups & Export Routes', () => {
       createdAt: 1,
       updatedAt: 1,
     }))
-    const backupRes = await call('POST', '/api/tools/password/backups', {
-      body: {
-        data: {
-          _backup_info: { type: 'inkstone_password_backup', version: '1.0.0', createTime: 1, platform: 'inkstone' },
-          data: {
-            groups: [{ id: 'g1', name: 'Bulk', parentId: '', sort: 0, createdAt: 1, updatedAt: 1 }],
-            accounts,
-          },
-        },
+    const backup = await seedBackup({
+      _backup_info: {
+        type: 'inkstone_password_backup',
+        version: '1.0.0',
+        createTime: 1,
+        platform: 'inkstone',
+        kdfSalt: KDF_SALT,
+        complete: true,
+        accountCount: accounts.length,
+        schemaVersion: 2,
+      },
+      data: {
+        groups: [{ id: 'g1', name: 'Bulk', parentId: '', sort: 0, createdAt: 1, updatedAt: 1 }],
+        accounts,
       },
     })
-    const backup = (await json<{ data: { id: string } }>(backupRes)).data
 
     // Mint the confirmation token before swapping the database: re-auth spends a rate-limit write,
     // which is itself a `batch` and would otherwise be the call the injected failure hits.
@@ -1495,7 +1533,41 @@ describe('Password Manager Backups & Export Routes', () => {
     expect(listed.data).toHaveLength(1)
   })
 
+  it('ignores client-supplied snapshot data and rejects a bad filename', async () => {
+    await call('POST', '/api/tools/password/vault/init', { body: { masterHash: OLD_HASH, kdfSalt: KDF_SALT } })
+    const created = await call('POST', '/api/tools/password/backups', {
+      body: {
+        type: 'manual',
+        filename: 'my-snapshot.json',
+        data: {
+          _backup_info: { type: 'inkstone_password_backup', version: '1.0.0', complete: true, accountCount: 99 },
+          data: { groups: [], accounts: [{ id: 'injected', title: 'Injected' }] },
+        },
+      },
+    })
+    expect(created.status).toBe(200)
+    const backup = (await json<{ data: { id: string; filename: string; accountCount?: number } }>(created)).data
+    expect(backup.filename).toBe('my-snapshot.json')
+    const stored = await env.FILES!.get(`tools/password/backup/${USER_A}/${backup.id}.json`)
+    const parsed = JSON.parse(await stored!.text()) as {
+      _backup_info: { accountCount: number }
+      data: { accounts: Array<{ id: string }> }
+    }
+    expect(parsed._backup_info.accountCount).toBe(0)
+    expect(parsed.data.accounts).toEqual([])
+
+    const badName = await call('POST', '/api/tools/password/backups', {
+      body: { filename: 'bad\nname' },
+    })
+    expect(badName.status).toBe(400)
+    const tooLong = await call('POST', '/api/tools/password/backups', {
+      body: { filename: 'a'.repeat(121) },
+    })
+    expect(tooLong.status).toBe(400)
+  })
+
   it('creates backup in R2, lists backups, restores and deletes one', async () => {
+    await call('POST', '/api/tools/password/vault/init', { body: { masterHash: OLD_HASH, kdfSalt: KDF_SALT } })
     // 1. Create a group and account
     const gRes = await call('POST', '/api/tools/password/groups', { body: { name: 'BackupGroup' } })
     const g = (await json<{ ok: boolean; data: { id: string } }>(gRes)).data
@@ -1510,11 +1582,12 @@ describe('Password Manager Backups & Export Routes', () => {
       body: { type: 'manual' },
     })
     expect(backupRes.status).toBe(200)
-    const backup = (await json<{ ok: boolean; data: { id: string; r2Key: string; filename: string } }>(backupRes)).data
-    expect(backup.r2Key).toBe(`tools/password/backup/${USER_A}/${backup.id}.json`)
+    const backup = (await json<{ ok: boolean; data: { id: string; filename: string } }>(backupRes)).data
+    const r2Key = `tools/password/backup/${USER_A}/${backup.id}.json`
+    expect(backup).not.toHaveProperty('r2Key')
 
     // Verify backup in R2
-    const storedObj = await env.FILES!.get(backup.r2Key)
+    const storedObj = await env.FILES!.get(r2Key)
     expect(storedObj).toBeTruthy()
     const storedText = await storedObj!.text()
     expect(storedText).toContain('BackupAccount')
@@ -1525,6 +1598,7 @@ describe('Password Manager Backups & Export Routes', () => {
     const list = (await json<{ ok: boolean; data: Array<{ id: string }> }>(listRes)).data
     expect(list.length).toBe(1)
     expect(list[0].id).toBe(backup.id)
+    expect(list[0]).not.toHaveProperty('r2Key')
 
     // 4. Modify data (delete account and group)
     await call('DELETE', `/api/tools/password/accounts/${a.id}`)
@@ -1550,7 +1624,7 @@ describe('Password Manager Backups & Export Routes', () => {
     const deleteHeaders = await dangerHeaders('backup-delete', backup.id)
     const delBackupRes = await call('DELETE', `/api/tools/password/backups/${backup.id}`, { headers: deleteHeaders })
     expect(delBackupRes.status).toBe(200)
-    expect(await env.FILES!.get(backup.r2Key)).toBeNull()
+    expect(await env.FILES!.get(r2Key)).toBeNull()
 
     // 7. Plaintext exports no longer have a server route, and no plaintext object is written.
     const exportRes = await call('POST', '/api/tools/password/export', {

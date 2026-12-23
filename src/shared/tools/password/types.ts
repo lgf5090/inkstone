@@ -148,14 +148,18 @@ export function verifierCostFromHash(hash: string): number | null {
   return Number.isInteger(cost) && cost >= 4 && cost <= 31 ? cost : null
 }
 
-export interface PasswordBackupRecord {
+export interface PasswordBackupSummary {
   id: string
-  userId?: string
   filename: string
-  r2Key: string
   size: number
   type: 'auto' | 'manual'
   createdAt: number
+}
+
+/** Server-side record; `r2Key` stays internal and never leaves the API. */
+export interface PasswordBackupRecord extends PasswordBackupSummary {
+  userId?: string
+  r2Key: string
 }
 
 /** One suffix of a HIBP range response; the count is how often that hash appeared. */

@@ -4,7 +4,7 @@ import type {
   PasswordGroup,
   PasswordAccount,
   PasswordSettings,
-  PasswordBackupRecord,
+  PasswordBackupSummary,
   PasswordBackupData,
   PasswordAuditEntry,
   BreachRangeEntry,
@@ -230,13 +230,13 @@ export const passwordApi = {
       body: JSON.stringify({ cost, password }),
     }),
 
-  getBackups: () => request<PasswordBackupRecord[]>('/backups'),
+  getBackups: () => request<PasswordBackupSummary[]>('/backups'),
 
   /** Complete ciphertext snapshot assembled by the server from the whole vault. */
   exportLocalBackup: () => request<PasswordBackupData>('/backups/local-export'),
 
   createBackup: () =>
-    request<PasswordBackupRecord>('/backups', {
+    request<PasswordBackupSummary>('/backups', {
       method: 'POST',
     }),
 

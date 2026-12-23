@@ -1,7 +1,7 @@
 /** Shared guards, budgets and ownership helpers for password manager routes. */
 import type { Context } from 'hono'
 import type { z } from 'zod'
-import type { ConfirmAction, PasswordBackupData } from '@shared/tools/password/types'
+import type { ConfirmAction, PasswordBackupData, PasswordBackupRecord, PasswordBackupSummary } from '@shared/tools/password/types'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
@@ -197,16 +197,34 @@ export function assertBackupMetadata(backup: PasswordBackupData): void {
   }
 }
 
+export function toBackupSummary(record: PasswordBackupRecord): PasswordBackupSummary {
+  return {
+    id: record.id,
+    filename: record.filename,
+    size: record.size,
+    type: record.type,
+    createdAt: record.createdAt,
+  }
+}
+
 /**
- * Refuses a snapshot written under a different master key.
+ * Refuses a snapshot written under a different master key, and one that predates key binding
+ * entirely: a snapshot without a salt cannot prove which key it needs, so restoring it could fill
+ * the vault with rows the current key cannot open.
  *
  * A snapshot is only ciphertext: restoring one taken before a password change replaces every row
- * with values the current key cannot open. The salt is not a secret and older snapshots do not carry
- * it, so the check only fires when the snapshot says which key it belongs to.
+ * with values the current key cannot open. The salt is not a secret.
  */
 export function assertBackupMatchesVault(backup: PasswordBackupData, vaultKdfSalt: string): void {
   const backupSalt = backup._backup_info?.kdfSalt
-  if (!backupSalt || !vaultKdfSalt || backupSalt === vaultKdfSalt) return
+  if (!backupSalt) {
+    throw new ApiError(
+      400,
+      'backup_salt_missing',
+      'This backup predates key binding and cannot be safely restored; export a fresh backup instead',
+    )
+  }
+  if (!vaultKdfSalt || backupSalt === vaultKdfSalt) return
   throw new ApiError(
     409,
     'backup_key_mismatch',

@@ -4,7 +4,7 @@
 
 import { Hono } from 'hono'
 
-import { BatchDeleteAccountsSchema, BatchImportAccountsSchema, BatchMoveAccountsSchema, CreateAccountSchema, CreateGroupSchema, InitVaultSchema, ReauthSchema, ReorderAccountsSchema, ResetMasterPasswordSchema, SaveSettingsSchema, SetVerifierCostSchema, UnlockVaultSchema, UpdateAccountSchema, UpdateGroupSchema, WipeVaultSchema } from '@shared/tools/password/schemas'
+import { BatchDeleteAccountsSchema, BatchImportAccountsSchema, BatchMoveAccountsSchema, CreateAccountSchema, CreateBackupSchema, CreateGroupSchema, InitVaultSchema, ReauthSchema, ReorderAccountsSchema, ResetMasterPasswordSchema, SaveSettingsSchema, SetVerifierCostSchema, UnlockVaultSchema, UpdateAccountSchema, UpdateGroupSchema, WipeVaultSchema } from '@shared/tools/password/schemas'
 import type { PasswordBackupData } from '@shared/tools/password/types'
 import { DEFAULT_VERIFIER_COST, isVerifierTierCost, verifierCostFromHash } from '@shared/tools/password/types'
 import type { AppBindings } from '../env'
@@ -17,7 +17,7 @@ import { verifyMasterHash } from '../tools/password/verify'
 import { CONFIRM_TOKEN_TTL_MS, issueConfirmToken } from '../tools/password/confirm'
 import { fetchFavicon, parseFaviconDomain } from '../tools/password/favicon'
 import { fetchBreachRange } from '../tools/password/breach'
-import { MAX_BACKUP_BYTES, CURRENT_BACKUP_SCHEMA_VERSION, getUserId, getStore, afterResponse, parseBody, requireDangerousConfirm, spendBackupBudget, spendFaviconBudget, spendBreachBudget, spendUnlockBudget, wrongMasterPassword, assertBackupMetadata, assertBackupMatchesVault, audit } from './tools-password-support'
+import { MAX_BACKUP_BYTES, CURRENT_BACKUP_SCHEMA_VERSION, getUserId, getStore, afterResponse, parseBody, requireDangerousConfirm, spendBackupBudget, spendFaviconBudget, spendBreachBudget, spendUnlockBudget, wrongMasterPassword, assertBackupMetadata, assertBackupMatchesVault, audit, toBackupSummary } from './tools-password-support'
 
 export const toolsPasswordRoutes = new Hono<AppBindings>()
 
@@ -412,7 +412,7 @@ toolsPasswordRoutes.post('/settings/verifier', async (c) => {
 toolsPasswordRoutes.get('/backups', async (c) => {
   const store = getStore(c)
   const backups = await store.getBackups()
-  return c.json({ ok: true, data: backups })
+  return c.json({ ok: true, data: backups.map(toBackupSummary) })
 })
 
 // Full local-file backup built from one server-side read. The browser used to assemble this from
@@ -448,11 +448,7 @@ toolsPasswordRoutes.post('/backups', async (c) => {
   if (text.length > MAX_BACKUP_BYTES) {
     throw new ApiError(413, 'payload_too_large', 'Backup body is too large')
   }
-  let body: {
-    type?: 'auto' | 'manual'
-    filename?: string
-    data?: PasswordBackupData
-  } = {}
+  let body: { type?: 'auto' | 'manual'; filename?: string } = {}
   if (text.trim() !== '') {
     let raw: unknown
     try {
@@ -460,36 +456,32 @@ toolsPasswordRoutes.post('/backups', async (c) => {
     } catch {
       throw ApiError.badRequest('Invalid JSON body')
     }
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-      throw ApiError.badRequest('Invalid JSON body')
+    const parsed = CreateBackupSchema.safeParse(raw)
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0]
+      throw ApiError.badRequest(issue ? `${issue.path.join('.')}: ${issue.message}` : 'Invalid JSON body')
     }
-    body = raw as typeof body
+    body = parsed.data
   }
 
+  // Snapshots are always assembled from the rows this account owns. A client-supplied body cannot
+  // smuggle arbitrary ciphertext into R2 or turn a backup into a restore of somebody else's data.
   const type = body.type === 'auto' ? 'auto' : 'manual'
-  let backupData: PasswordBackupData
-  if (body.data && body.data.data) {
-    backupData = body.data
-  } else {
-    const allData = await store.getAllData()
-    backupData = {
-      _backup_info: {
-        type: 'inkstone_password_backup',
-        version: '1.0.0',
-        createTime: Date.now(),
-        platform: 'inkstone',
-        complete: true,
-        accountCount: allData.accounts.length,
-        schemaVersion: CURRENT_BACKUP_SCHEMA_VERSION,
-      },
-      data: allData,
-    }
-  }
-
-  // Stamp which key the snapshot belongs to, so a restore after a password change can say so
-  // instead of replacing the vault with rows nobody can decrypt.
+  const allData = await store.getAllData()
   const vault = await store.getVault()
-  if (vault?.kdfSalt) backupData._backup_info.kdfSalt = vault.kdfSalt
+  const backupData: PasswordBackupData = {
+    _backup_info: {
+      type: 'inkstone_password_backup',
+      version: '1.0.0',
+      createTime: Date.now(),
+      platform: 'inkstone',
+      kdfSalt: vault?.kdfSalt,
+      complete: true,
+      accountCount: allData.accounts.length,
+      schemaVersion: CURRENT_BACKUP_SCHEMA_VERSION,
+    },
+    data: allData,
+  }
 
   const backupId = crypto.randomUUID()
   const filename = body.filename || `password_backup_${Date.now()}.${type}.json`
@@ -516,7 +508,7 @@ toolsPasswordRoutes.post('/backups', async (c) => {
     ),
   )
 
-  return c.json({ ok: true, data: record })
+  return c.json({ ok: true, data: toBackupSummary(record) })
 })
 
 toolsPasswordRoutes.post('/backups/restore-local', async (c) => {

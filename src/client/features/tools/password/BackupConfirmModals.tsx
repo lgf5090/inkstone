@@ -1,11 +1,11 @@
 import { AlertTriangle } from 'lucide-react'
-import { FREE_PLAN_CPU_MS, VERIFIER_TIERS, type PasswordBackupRecord } from '@shared/tools/password/types'
+import { FREE_PLAN_CPU_MS, VERIFIER_TIERS, type PasswordBackupSummary } from '@shared/tools/password/types'
 import { t } from '../../../lib/i18n'
 import { Modal } from '../../../components/overlay'
 import { Button } from '../../../components/primitives'
 
 export function RestoreConfirmModal({ target, restoring, onCancel, onConfirm }: {
-  target: PasswordBackupRecord | null
+  target: PasswordBackupSummary | null
   restoring: boolean
   onCancel: () => void
   onConfirm: () => void

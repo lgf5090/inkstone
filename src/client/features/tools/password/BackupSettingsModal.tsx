@@ -16,7 +16,7 @@ import { useUi } from '../../../store/ui'
 import { usePasswordVaultStore } from './store'
 import { passwordApi, PasswordApiError } from './api'
 import type {
-  PasswordBackupRecord,
+  PasswordBackupSummary,
   PasswordAuditEntry,
   PasswordSettings,
   VerifierTier,
@@ -63,13 +63,13 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
   const handleClose = onClose || storeClose
 
   // Backups state
-  const [backups, setBackups] = useState<PasswordBackupRecord[]>([])
+  const [backups, setBackups] = useState<PasswordBackupSummary[]>([])
   const [isLoadingBackups, setIsLoadingBackups] = useState<boolean>(false)
   const [isCreatingBackup, setIsCreatingBackup] = useState<boolean>(false)
   const [isPreparingLocalBackup, setIsPreparingLocalBackup] = useState<boolean>(false)
 
   // Restore confirmation modal state
-  const [restoreTarget, setRestoreTarget] = useState<PasswordBackupRecord | null>(null)
+  const [restoreTarget, setRestoreTarget] = useState<PasswordBackupSummary | null>(null)
   const [isRestoring, setIsRestoring] = useState<boolean>(false)
   const [authorizing, setAuthorizing] = useState<{
     kind: 'restore' | 'delete' | 'restore-local'
@@ -307,7 +307,7 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
   }
 
   // Handle delete backup
-  const handleDeleteBackup = (record: PasswordBackupRecord) => {
+  const handleDeleteBackup = (record: PasswordBackupSummary) => {
     setAuthorizing({ kind: 'delete', id: record.id, filename: record.filename })
   }
 

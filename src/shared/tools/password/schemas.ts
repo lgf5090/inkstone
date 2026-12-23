@@ -29,6 +29,19 @@ export const ReauthSchema = z.object({
   targetId: z.string().max(128).default(''),
 })
 
+export const CreateBackupSchema = z.object({
+  type: z.enum(['auto', 'manual']).optional(),
+  filename: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), {
+      message: 'filename must not contain control characters',
+    })
+    .optional(),
+})
+
 export const WipeVaultSchema = z.object({
   confirm: z.literal('delete-all'),
 })
