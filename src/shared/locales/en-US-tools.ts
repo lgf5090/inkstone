@@ -1023,6 +1023,7 @@ export const EN_US_TOOLS = {
   'tools.color.poster.color_n': 'Color {n}',
   'tools.color.poster.saved_cloud': 'Wallpaper saved to the cloud ({id})',
   'tools.color.poster.save_failed': 'Could not save the wallpaper',
+  'tools.color.poster.render_failed': 'Could not render the poster — try another image',
   'tools.color.contrast.grade_fail': 'Fail',
   'tools.color.space.copy_aria': 'Copy {label} value {value}',
   'tools.color.export.default_title': 'Color Scheme',

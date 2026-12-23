@@ -1023,6 +1023,7 @@ export const ZH_CN_TOOLS = {
   'tools.color.poster.color_n': '第 {n} 色',
   'tools.color.poster.saved_cloud': '壁纸已保存到云端（{id}）',
   'tools.color.poster.save_failed': '壁纸保存失败',
+  'tools.color.poster.render_failed': '壁纸渲染失败，请换一张图片后重试',
   'tools.color.contrast.grade_fail': '未达标',
   'tools.color.space.copy_aria': '复制 {label} 值 {value}',
   'tools.color.export.default_title': '配色方案',

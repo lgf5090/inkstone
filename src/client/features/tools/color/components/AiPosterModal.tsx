@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CloudUpload, Download, Loader2 } from 'lucide-react'
+import { CloudUpload, Download, Loader2, TriangleAlert } from 'lucide-react'
 import type { PoeticColorInterpretation } from '@shared/tools/color/types'
 import { t } from '../../../../lib/i18n'
 import { Modal } from '../../../../components/overlay'
@@ -26,17 +26,32 @@ export function AiPosterModal({
 }: AiPosterModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [isRendering, setIsRendering] = useState(true)
+  const [renderFailed, setRenderFailed] = useState(false)
   const [isSavingToCloud, setIsSavingToCloud] = useState(false)
+
+  // The parent hands over fresh arrays on every render; the poster only needs to redraw when the colours,
+  // the names beside them or the title actually change.
+  const colorsKey = colors.join(',')
+  const interpretationsKey = interpretations.map((item) => `${item.hex}:${item.name}`).join('|')
 
   // Render canvas poster card (1080 x 1440 resolution)
   useEffect(() => {
     if (!open || !imageSrc) return
 
     setIsRendering(true)
+    setRenderFailed(false)
     const canvas = canvasRef.current
-    if (!canvas) return
+    if (!canvas) {
+      setIsRendering(false)
+      setRenderFailed(true)
+      return
+    }
     const ctx = canvas.getContext('2d')
-    if (!ctx) return
+    if (!ctx) {
+      setIsRendering(false)
+      setRenderFailed(true)
+      return
+    }
 
     const width = 1080
     const height = 1440
@@ -134,18 +149,36 @@ export function AiPosterModal({
 
       setIsRendering(false)
     }
+    img.onerror = () => {
+      // Without this the spinner never stopped and both buttons stayed disabled forever.
+      setIsRendering(false)
+      setRenderFailed(true)
+    }
 
     img.src = imageSrc
-  }, [open, imageSrc, colors, interpretations, themeTitle])
+
+    return () => {
+      img.onload = null
+      img.onerror = null
+    }
+  }, [open, imageSrc, colorsKey, interpretationsKey, themeTitle])
 
   const handleDownload = () => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const url = canvas.toDataURL('image/png')
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `color-poster-${Date.now()}.png`
-    a.click()
+    try {
+      const url = canvas.toDataURL('image/png')
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `color-poster-${Date.now()}.png`
+      a.click()
+    } catch (e: unknown) {
+      const err = e as Error
+      useUi.getState().toast({
+        title: err.message || t('tools.color.poster.render_failed'),
+        tone: 'danger',
+      })
+    }
   }
 
   const handleSaveToR2 = async () => {
@@ -190,7 +223,7 @@ export function AiPosterModal({
             <Button
               variant="secondary"
               size="sm"
-              disabled={isRendering || isSavingToCloud}
+              disabled={isRendering || renderFailed || isSavingToCloud}
               onClick={handleSaveToR2}
               aria-label={t('tools.color.image.save_to_r2')}
             >
@@ -204,7 +237,7 @@ export function AiPosterModal({
             <Button
               variant="primary"
               size="sm"
-              disabled={isRendering}
+              disabled={isRendering || renderFailed}
               onClick={handleDownload}
               aria-label={t('tools.color.image.download')}
             >
@@ -222,10 +255,15 @@ export function AiPosterModal({
             <span>{t('tools.color.image.generating_poster')}</span>
           </div>
         )}
+        {renderFailed && (
+          <div role="status" className="flex items-center gap-2 p-8 text-[var(--danger)]">
+            <TriangleAlert size={18} />
+            <span>{t('tools.color.poster.render_failed')}</span>
+          </div>
+        )}
         <canvas
           ref={canvasRef}
-          style={{ width: '100%', maxWidth: '480px', height: 'auto' }}
-          className="rounded-[var(--r-md)] border border-[var(--border-subtle)] shadow-md"
+          className="h-auto w-full max-w-[480px] rounded-[var(--r-md)] border border-[var(--border-subtle)] shadow-md"
         />
       </div>
     </Modal>
