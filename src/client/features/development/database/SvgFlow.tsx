@@ -43,6 +43,7 @@ export function SvgFlow({
   onEdgeDelete,
   onDeleteSelection,
   snapGrid,
+  edgeRouting,
   viewport: controlledViewport,
   onViewportChange,
   renderOverlay,
@@ -661,6 +662,7 @@ export function SvgFlow({
         onEdgeDelete={onEdgeDelete}
         onDeleteSelection={onDeleteSelection}
         edgeLabel={edgeLabel}
+        routing={edgeRouting}
         setFocusedEdgeId={setFocusedEdgeId}
         revealEdge={revealEdge}
         onEdgeKeyDown={onEdgeKeyDown}

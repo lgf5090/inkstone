@@ -25,6 +25,7 @@ export interface SvgFlowProps {
   onEdgeDelete?: (edgeId: string) => void
   onDeleteSelection?: () => void
   snapGrid?: number
+  edgeRouting?: 'curved' | 'orthogonal'
   viewport?: Viewport
   onViewportChange?: (viewport: Viewport) => void
   renderOverlay?: (viewport: Viewport) => ReactNode

@@ -31,6 +31,7 @@ type ErdCanvasProps = {
   renderNode: (id: string) => ReactNode
   tableCount: number
   edgeCount: number
+  edgeRouting?: SvgFlowProps['edgeRouting']
   isEmpty: boolean
 }
 
@@ -39,7 +40,7 @@ export function ErdCanvas(props: ErdCanvasProps) {
     wrapperRef, mode, canEdit, onEnterEdit, nodes, edges, selectedIds, onSelectionChange,
     onNodesChange, onNodeContextMenu, onDeleteSelection, onNodeDoubleClick, selectedEdgeId,
     onEdgeSelect, tableById, onEdgeEdit, onEdgeDelete, viewport, onViewportChange, exportNode,
-    relationDrag, renderNode, tableCount, edgeCount, isEmpty,
+    relationDrag, renderNode, tableCount, edgeCount, edgeRouting, isEmpty,
   } = props
   return (
     <div ref={wrapperRef} className="relative min-h-0 flex-1">
@@ -59,6 +60,7 @@ export function ErdCanvas(props: ErdCanvasProps) {
         onSelectionChange={onSelectionChange}
         selectionMode={mode === 'edit' ? 'marquee' : 'pan'}
         snapGrid={mode === 'edit' ? 24 : undefined}
+        edgeRouting={edgeRouting}
         onNodesChange={onNodesChange}
         onNodeContextMenu={onNodeContextMenu}
         onDeleteSelection={mode === 'edit' ? onDeleteSelection : undefined}

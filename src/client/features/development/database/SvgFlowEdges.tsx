@@ -3,6 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { FlowEdgeDef, FlowNodeLayout } from './flow-layout'
 import { ARROW_MARKER_ID, type SvgFlowProps } from './svg-flow-types'
 import { edgeGeometry, FLOW_FONT_FAMILY } from './flow-export'
+import { orthogonalGeometry } from './erd-enhancements'
 import type { Viewport } from './svg-flow-types'
 
 type SvgFlowEdgesProps = {
@@ -16,6 +17,7 @@ type SvgFlowEdgesProps = {
   onEdgeDelete?: SvgFlowProps['onEdgeDelete']
   onDeleteSelection?: SvgFlowProps['onDeleteSelection']
   edgeLabel?: SvgFlowProps['edgeLabel']
+  routing?: SvgFlowProps['edgeRouting']
   setFocusedEdgeId: Dispatch<SetStateAction<string | null>>
   revealEdge: (id: string) => void
   onEdgeKeyDown: (event: ReactKeyboardEvent<SVGGElement>, id: string) => void
@@ -24,7 +26,7 @@ type SvgFlowEdgesProps = {
 
 export function SvgFlowEdges({
   viewport, visibleEdges, nodeById, activeEdge, focusedEdgeId, onEdgeSelect, onEdgeEdit, onEdgeDelete,
-  onDeleteSelection, edgeLabel, setFocusedEdgeId, revealEdge, onEdgeKeyDown, selectEdge,
+  onDeleteSelection, edgeLabel, routing, setFocusedEdgeId, revealEdge, onEdgeKeyDown, selectEdge,
 }: SvgFlowEdgesProps) {
   return (
     <svg className="pointer-events-none absolute inset-0 size-full" aria-hidden={onEdgeSelect ? undefined : true}>
@@ -45,7 +47,7 @@ export function SvgFlowEdges({
           const source = nodeById.get(edge.source)
           const target = nodeById.get(edge.target)
           if (!source || !target) return null
-          const geometry = edgeGeometry(source, target)
+          const geometry = routing === 'orthogonal' ? orthogonalGeometry(source, target) : edgeGeometry(source, target)
           const isSelectedEdge = activeEdge === edge.id
           const isFocusedEdge = focusedEdgeId === edge.id
           const interactive = Boolean(onEdgeSelect)

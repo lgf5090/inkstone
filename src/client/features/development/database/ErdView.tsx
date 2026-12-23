@@ -37,6 +37,7 @@ import { buildDiagramDdl, type DiagramDdlPlan } from './diagram-ddl'
 import { validateDiagram, type DiagramIssue } from './diagram-issues'
 import { type FlowExportNode, type Viewport } from './SvgFlow'
 import { ErdToolbar } from './ErdToolbar'
+import { focusNeighborhood } from './erd-enhancements'
 import { ErdCanvas } from './ErdCanvas'
 import { ErdDialogs } from './ErdDialogs'
 import { renderErdNode } from './ErdNodeCard'
@@ -78,6 +79,8 @@ export function ErdView({
   const [viewNodes, setViewNodes] = useState(() => buildErdLayout(fullSchema.tables).nodes)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
+  const [focusedTable, setFocusedTable] = useState<string | null>(null)
+  const [edgeRouting, setEdgeRouting] = useState<'curved' | 'orthogonal'>('curved')
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, zoom: 1 })
   const [menu, setMenu] = useState<ErdMenuState | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
@@ -601,6 +604,10 @@ ${schemaToMermaid(exportSchema())}
       }))
     : viewLayout.edges
 
+  const visibleGraph = focusedTable && mode === 'view'
+    ? focusNeighborhood(nodes, edges, focusedTable, 1)
+    : { nodes, edges }
+
   const exportNode = useCallback((id: string): FlowExportNode | null => {
     if (mode === 'edit' && draft) {
       const table = findTable(draft, id)
@@ -687,8 +694,8 @@ ${schemaToMermaid(exportSchema())}
         mode={mode}
         canEdit={canEdit}
         onEnterEdit={enterEdit}
-        nodes={nodes}
-        edges={edges}
+        nodes={visibleGraph.nodes}
+        edges={visibleGraph.edges}
         selectedIds={selectedIds}
         onSelectionChange={setSelectedIds}
         onNodesChange={moveNode}
@@ -706,9 +713,26 @@ ${schemaToMermaid(exportSchema())}
         relationDrag={relationDrag}
         renderNode={(id) => renderErdNode({ id, mode, draft, tableById, tables: fullSchema.tables, fkColumns, viewFkColumns: viewLayout.fkColumns, onStartRelationDrag: startRelationDrag, onRequestRelation: (tableId, column) => setRelationDialog({ initial: { startTableId: tableId, startColumns: [column] } }) })}
         tableCount={mode === 'edit' && draft ? draft.tables.length : fullSchema.tables.length}
-        edgeCount={edges.length}
+        edgeCount={visibleGraph.edges.length}
+        edgeRouting={edgeRouting}
         isEmpty={fullSchema.tables.length === 0}
       />
+
+      <div className="absolute top-3 right-3 z-10 flex gap-1">
+        {mode === 'view' && focusedTable && (
+          <Button variant="secondary" size="sm" onClick={() => { setFocusedTable(null); setSelectedIds(new Set()) }}>
+            {t('development.database.diagram.clear_focus')}
+          </Button>
+        )}
+        {mode === 'view' && !focusedTable && selectedIds.size === 1 && (
+          <Button variant="secondary" size="sm" onClick={() => setFocusedTable([...selectedIds][0] ?? null)}>
+            {t('development.database.diagram.focus_neighborhood')}
+          </Button>
+        )}
+        <Button variant="secondary" size="sm" onClick={() => setEdgeRouting((current) => current === 'curved' ? 'orthogonal' : 'curved')}>
+          {edgeRouting === 'curved' ? t('development.database.diagram.orthogonal_routing') : t('development.database.diagram.curved_routing')}
+        </Button>
+      </div>
 
       <ErdDialogs
         menu={menu}
