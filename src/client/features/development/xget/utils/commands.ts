@@ -282,6 +282,8 @@ export function buildEcosystemCommands(
   const gitHeader = options.token
     ? `git config --global ${shellSingleQuote(`http.${baseWithSlash}.extraHeader`)} ${shellSingleQuote(header)} && `
     : ''
+  const writeWithB = (target: string, content: string, sudo = false) =>
+    `${sudo ? 'sudo ' : ''}sh -c ${shellSingleQuote(`printf '%b\\n' ${shellSingleQuote(content)} > ${target}`)}`
   return [
     { id: 'pip', labelKey: 'development.xget.settings.ecosystem.pip', command: `pip config set global.index-url ${shellSingleQuote(`${base}/pypi/simple/`)}` },
     { id: 'npm', labelKey: 'development.xget.settings.ecosystem.npm', command: `npm config set registry ${shellSingleQuote(`${base}/npm/`)}` },
@@ -289,5 +291,73 @@ export function buildEcosystemCommands(
     { id: 'hf', labelKey: 'development.xget.settings.ecosystem.hf', command: `export HF_ENDPOINT=${shellSingleQuote(`${base}/hf`)}` },
     { id: 'conda', labelKey: 'development.xget.settings.ecosystem.conda', command: `conda config --set channel_alias ${shellSingleQuote(`${base}/conda/community`)}` },
     { id: 'go', labelKey: 'development.xget.settings.ecosystem.go', command: `go env -w GOPROXY=${shellSingleQuote(`${base}/golang,direct`)}` },
+    {
+      id: 'crates',
+      labelKey: 'development.xget.settings.ecosystem.crates',
+      command: `export CARGO_REGISTRIES_CRATES_IO_INDEX=${shellSingleQuote(`${base}/crates/`)}`,
+    },
+    {
+      id: 'gem',
+      labelKey: 'development.xget.settings.ecosystem.gem',
+      command: `gem sources --add ${shellSingleQuote(`${base}/rubygems/`)} --remove https://rubygems.org/`,
+    },
+    {
+      id: 'composer',
+      labelKey: 'development.xget.settings.ecosystem.composer',
+      command: `composer config -g repositories.packagist composer ${shellSingleQuote(`${base}/packagist/`)}`,
+    },
+    {
+      id: 'maven',
+      labelKey: 'development.xget.settings.ecosystem.maven',
+      command: writeWithB(
+        '~/.m2/settings.xml',
+        `<settings><mirrors><mirror><id>xget</id><mirrorOf>*</mirrorOf><url>${base}/maven/</url></mirror></mirrors></settings>`,
+      ),
+    },
+    {
+      id: 'gradle',
+      labelKey: 'development.xget.settings.ecosystem.gradle',
+      command: `mkdir -p ~/.gradle/init.d && ${writeWithB(
+        '~/.gradle/init.d/xget.gradle',
+        `allprojects { repositories { maven { url = uri("${base}/maven/") } } }`,
+      )}`,
+    },
+    {
+      id: 'apt',
+      labelKey: 'development.xget.settings.ecosystem.apt',
+      command: writeWithB(
+        '/etc/apt/sources.list.d/xget.list',
+        `deb [trusted=yes] ${base}/ubuntu/ noble main`,
+        true,
+      ),
+    },
+    {
+      id: 'dnf',
+      labelKey: 'development.xget.settings.ecosystem.dnf',
+      command: writeWithB(
+        '/etc/yum.repos.d/xget.repo',
+        `[xget]\\nname=xget\\nbaseurl=${base}/fedora/$releasever/$basearch/\\nenabled=1\\ngpgcheck=0`,
+        true,
+      ),
+    },
+    {
+      id: 'zypper',
+      labelKey: 'development.xget.settings.ecosystem.zypper',
+      command: `sudo zypper ar -f ${shellSingleQuote(`${base}/opensuse/`)} xget`,
+    },
+    {
+      id: 'pacman',
+      labelKey: 'development.xget.settings.ecosystem.pacman',
+      command: writeWithB(
+        '/etc/pacman.d/xget-mirrorlist',
+        `Server = ${base}/arch/$repo/os/$arch`,
+        true,
+      ),
+    },
+    {
+      id: 'brew',
+      labelKey: 'development.xget.settings.ecosystem.brew',
+      command: `export HOMEBREW_API_DOMAIN=${shellSingleQuote(`${base}/homebrew-api`)} HOMEBREW_BOTTLE_DOMAIN=${shellSingleQuote(`${base}/homebrew-bottles`)}`,
+    },
   ]
 }

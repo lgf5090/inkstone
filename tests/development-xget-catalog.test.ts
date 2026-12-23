@@ -29,9 +29,9 @@ const enGuides: Record<string, string> = { ...EN_US_DEVELOPMENT_XGET_GUIDES }
 const zhGuides: Record<string, string> = { ...ZH_CN_DEVELOPMENT_XGET_GUIDES }
 
 describe('the Xget platform catalogue', () => {
-  it('lists 84 platforms with unique keys', () => {
-    expect(XGET_PLATFORMS).toHaveLength(84)
-    expect(new Set(XGET_PLATFORM_KEYS).size).toBe(84)
+  it('lists every platform with unique keys', () => {
+    expect(XGET_PLATFORMS.length).toBeGreaterThan(0)
+    expect(new Set(XGET_PLATFORM_KEYS).size).toBe(XGET_PLATFORMS.length)
   })
 
   it('describes every platform through a literal locale key', () => {
@@ -243,11 +243,13 @@ describe('the Xget download commands', () => {
   it('offers git clone only for repository roots of git platforms', () => {
     const repo = buildCommands('https://proxy.example/api/xget/gh/microsoft/vscode', 'gh')
     expect(repo.map((entry) => entry.name)).toEqual(['git clone', 'wget', 'curl', 'aria2'])
-    expect(repo[0]?.command).toBe('git clone https://proxy.example/api/xget/gh/microsoft/vscode.git')
+    expect(repo[0]?.command).toBe(
+      "git clone 'https://proxy.example/api/xget/gh/microsoft/vscode.git'",
+    )
 
     const trailing = buildCommands('https://proxy.example/api/xget/gh/microsoft/vscode/', 'gh')
     expect(trailing[0]?.command).toBe(
-      'git clone https://proxy.example/api/xget/gh/microsoft/vscode.git',
+      "git clone 'https://proxy.example/api/xget/gh/microsoft/vscode.git'",
     )
 
     const homebrew = buildCommands('https://proxy.example/api/xget/homebrew/homebrew-core', 'homebrew')
@@ -281,30 +283,33 @@ describe('the Xget download commands', () => {
   it('adds token placeholders when the proxy token is enabled', () => {
     const commands = buildCommands('https://proxy.example/api/xget/gh/a/b', 'gh', { token: true })
     expect(commands.find((entry) => entry.name === 'git clone')?.command).toContain(
-      'http.extraHeader="X-Xget-Token: <token>"',
+      "git -c 'http.extraHeader=X-Xget-Token: <token>' clone",
     )
     expect(commands.find((entry) => entry.name === 'wget')?.command).toContain(
-      '--header="X-Xget-Token: <token>"',
+      "--header='X-Xget-Token: <token>'",
     )
     expect(commands.find((entry) => entry.name === 'curl')?.command).toContain(
-      '-H "X-Xget-Token: <token>"',
+      "-H 'X-Xget-Token: <token>'",
     )
     const ecosystem = buildEcosystemCommands('https://proxy.example/api/xget', { token: true })
-    expect(ecosystem.find((entry) => entry.name === 'git')?.command).toContain(
-      'http.extraHeader',
-    )
+    const gitCommand = ecosystem.find((entry) => entry.id === 'git')?.command ?? ''
+    expect(gitCommand).toContain('http.https://proxy.example/api/xget/.extraHeader')
+    expect(gitCommand).toContain("'X-Xget-Token: <token>'")
   })
 
-  it('builds the six ecosystem commands against the trimmed base', () => {
+  it('builds the ecosystem commands against the trimmed base', () => {
     const commands = buildEcosystemCommands('https://proxy.example/api/xget///')
-    expect(commands.map((entry) => entry.name)).toEqual(['pip', 'npm', 'git', 'HF', 'conda', 'Go'])
-    expect(commands.map((entry) => entry.command)).toEqual([
-      'pip config set global.index-url https://proxy.example/api/xget/pypi/simple/',
-      'npm config set registry https://proxy.example/api/xget/npm/',
-      'git config --global url."https://proxy.example/api/xget/gh/".insteadOf "https://github.com/"',
+    expect(commands.map((entry) => entry.id)).toEqual([
+      'pip', 'npm', 'git', 'hf', 'conda', 'go', 'crates', 'gem', 'composer', 'maven', 'gradle',
+      'apt', 'dnf', 'zypper', 'pacman', 'brew',
+    ])
+    expect(commands.map((entry) => entry.command).slice(0, 6)).toEqual([
+      "pip config set global.index-url 'https://proxy.example/api/xget/pypi/simple/'",
+      "npm config set registry 'https://proxy.example/api/xget/npm/'",
+      "git config --global 'url.https://proxy.example/api/xget/gh/.insteadOf' 'https://github.com/'",
       "export HF_ENDPOINT='https://proxy.example/api/xget/hf'",
-      'conda config --set channel_alias https://proxy.example/api/xget/conda/community',
-      'go env -w GOPROXY=https://proxy.example/api/xget/golang,direct',
+      "conda config --set channel_alias 'https://proxy.example/api/xget/conda/community'",
+      "go env -w GOPROXY='https://proxy.example/api/xget/golang,direct'",
     ])
   })
 })

@@ -14,6 +14,9 @@ export function parseUpstreamCatalog(source) {
   for (const match of block.matchAll(/^\s*'?([a-z0-9][a-z0-9-]*)'?:\s*'([^']+)'/gm)) {
     platforms.set(match[1], match[2])
   }
+  if (platforms.size === 0) {
+    throw new Error('PLATFORM_CATALOG parsed zero platforms; the upstream format may have changed')
+  }
   return platforms
 }
 
@@ -70,18 +73,23 @@ export function main(env = process.env) {
     return 0
   }
 
-  const upstream = parseUpstreamCatalog(fs.readFileSync(upstreamFile, 'utf8'))
-  const ours = parseInkstoneCatalog(fs.readFileSync(catalogFile, 'utf8'))
-  const lines = formatDrift(diffCatalogs(upstream, ours))
+  try {
+    const upstream = parseUpstreamCatalog(fs.readFileSync(upstreamFile, 'utf8'))
+    const ours = parseInkstoneCatalog(fs.readFileSync(catalogFile, 'utf8'))
+    const lines = formatDrift(diffCatalogs(upstream, ours))
 
-  if (lines.length > 0) {
-    console.error(`xget upstream drift detected (${lines.length}):`)
-    for (const line of lines) console.error(`  ${line}`)
+    if (lines.length > 0) {
+      console.error(`xget upstream drift detected (${lines.length}):`)
+      for (const line of lines) console.error(`  ${line}`)
+      return 1
+    }
+
+    console.log(`xget upstream drift check passed: ${ours.size} platforms match ${upstreamFile}`)
+    return 0
+  } catch (error) {
+    console.error(`xget upstream drift check failed to parse catalog: ${error instanceof Error ? error.message : String(error)}`)
     return 1
   }
-
-  console.log(`xget upstream drift check passed: ${ours.size} platforms match ${upstreamFile}`)
-  return 0
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
