@@ -470,6 +470,11 @@ export async function deleteExport(id: string): Promise<void> {
   await requestData<unknown>(`/exports/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
+export async function clearExports(): Promise<number> {
+  const result = await requestData<{ deleted: number }>('/exports', { method: 'DELETE' })
+  return result.deleted
+}
+
 export function listExports(): Promise<DatabaseExportFile[]> {
   return requestData<DatabaseExportFile[]>('/exports')
 }

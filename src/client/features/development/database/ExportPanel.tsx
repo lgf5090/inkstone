@@ -10,7 +10,7 @@ import { Button, IconButton } from '../../../components/primitives'
 import { Input, Segmented } from '../../../components/form'
 import { confirm } from '../../../components/overlay'
 import { ToolbarPanel } from './ToolbarPanel'
-import { createExport, deleteExport, fetchExportBlob, listExports } from './api'
+import { clearExports, createExport, deleteExport, fetchExportBlob, listExports } from './api'
 import { downloadBlob, exportFilename, exportMimeType, selectExportRows, toCsv, toDelimited, toInsertSql, toJson, type ExportRowScope } from './export-utils'
 import { createExportSink, JsonStreamEncoder, type ExportSink } from './export-stream'
 import { maskRows } from './sensitive-columns'
@@ -94,6 +94,7 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
   const [busy, setBusy] = useState(false)
   const [recent, setRecent] = useState<DatabaseExportFile[]>([])
   const [recentLoading, setRecentLoading] = useState(false)
+  const [clearing, setClearing] = useState(false)
   const [recentError, setRecentError] = useState<string | null>(null)
 
   const refreshRecent = useCallback(async () => {
@@ -143,6 +144,30 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
         description: error instanceof Error ? error.message : String(error),
         tone: 'danger',
       })
+    }
+  }
+
+  const clearRecent = async () => {
+    const ok = await confirm({
+      title: t('development.database.export.clear_title'),
+      description: t('development.database.export.clear_description'),
+      confirmLabel: t('development.database.export.clear_confirm'),
+      tone: 'danger',
+    })
+    if (!ok) return
+    setClearing(true)
+    try {
+      const count = await clearExports()
+      setRecent([])
+      useUi.getState().toast({ title: t('development.database.export.cleared', { count }), tone: 'success' })
+    } catch (error) {
+      useUi.getState().toast({
+        title: t('development.database.export.clear_failed'),
+        description: error instanceof Error ? error.message : String(error),
+        tone: 'danger',
+      })
+    } finally {
+      setClearing(false)
     }
   }
 
@@ -410,9 +435,15 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
           <div className="border-t border-[var(--border-subtle)] pt-2">
             <div className="mb-1 flex items-center justify-between">
               <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.export.recent')}</span>
-              <IconButton label={t('development.database.export.refresh')} size="xs" onClick={() => void refreshRecent()} disabled={recentLoading}>
-                <RefreshCw size={12} />
-              </IconButton>
+              <span className="flex items-center gap-1">
+                <Button variant="ghost" size="sm" onClick={() => void clearRecent()} disabled={recent.length === 0 || recentLoading || clearing}>
+                  <Trash2 size={11} />
+                  {t('development.database.export.clear_all')}
+                </Button>
+                <IconButton label={t('development.database.export.refresh')} size="xs" onClick={() => void refreshRecent()} disabled={recentLoading}>
+                  <RefreshCw size={12} />
+                </IconButton>
+              </span>
             </div>
             {recentError ? (
               <p role="alert" className="rounded-[var(--r-md)] border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-2 text-[length:var(--text-11)] leading-relaxed text-[var(--danger)]">

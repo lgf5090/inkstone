@@ -18,7 +18,7 @@ import { executeBatch, executeQuery, executeTransaction, failureFromError, failu
 import { clearHistory, countSavedQueries, deleteExport, deleteSavedQuery, findExport, findSavedQuery, getSettings, insertExport, insertSavedQuery, listHistory, listSavedQueries, listExports, saveSettings, toConnectionView, updateConnection, updateSavedQuery } from '../development/database/store'
 
 import { sealConnectionSecret } from '../development/database/credentials'
-import { assertExportSize, cleanupExpiredExports, deleteExportObject, deleteExportObjectBestEffort, EXPORT_CONTENT_TYPES, exportContentDisposition, exportFileView, putExport, readExportObject } from '../development/database/r2'
+import { assertExportSize, cleanupExpiredExports, clearExports, deleteExportObject, deleteExportObjectBestEffort, EXPORT_CONTENT_TYPES, exportContentDisposition, exportFileView, putExport, readExportObject } from '../development/database/r2'
 import { AGENT_BODY_LIMIT, AI_BODY_LIMIT, BATCH_BODY_LIMIT, CONNECTION_BODY_LIMIT, D1_IMPORT_BODY_LIMIT, EXPORT_BODY_LIMIT, MAX_EXPORT_FILES, QUERY_BODY_LIMIT, SAVED_QUERY_BODY_LIMIT, SETTINGS_BODY_LIMIT, TURSO_PLATFORM_BODY_LIMIT, acquireAccountLock, assertExportStorageQuota, enforceDailyExportBudget, enforceWorkBudget, parseBody, pathId, queryFailure, queueQueryHistory, recordQueryRun, requireConnection, userIdOf, withQuerySlot } from './development-database-support'
 import { developmentDatabaseRoutes } from './development-database-router'
 import { registerDevelopmentDatabaseConnectionRoutes } from './development-database-connection-routes'
@@ -541,6 +541,12 @@ developmentDatabaseRoutes.get('/exports', async (c) => {
     ok: true,
     data: files.map((record) => exportFileView(record.id, record.filename, record.format, record.size, record.createdAt)),
   })
+})
+
+developmentDatabaseRoutes.delete('/exports', async (c) => {
+  await enforceWorkBudget(c, 'exports')
+  const deleted = await clearExports(c.env, c.env.DB, userIdOf(c))
+  return c.json({ ok: true, data: { deleted } })
 })
 
 developmentDatabaseRoutes.get('/exports/:id', async (c) => {

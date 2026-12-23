@@ -924,6 +924,28 @@ describe('exports', () => {
     expect((await bodyOf<unknown[]>(await call('GET', '/exports'))).data).toEqual([])
   })
 
+  it('clears every export of the current user', async () => {
+    const first = await bodyOf<{ id: string }>(await call('POST', '/exports', {
+      body: { format: 'txt', filename: 'a.txt', content: 'a' },
+    }))
+    const second = await bodyOf<{ id: string }>(await call('POST', '/exports', {
+      body: { format: 'txt', filename: 'b.txt', content: 'b' },
+    }))
+    const other = await bodyOf<{ id: string }>(await call('POST', '/exports', {
+      user: USER_B,
+      body: { format: 'txt', filename: 'other.txt', content: 'c' },
+    }))
+
+    const response = await call('DELETE', '/exports')
+
+    expect(response.status).toBe(200)
+    expect((await bodyOf<{ deleted: number }>(response)).data).toEqual({ deleted: 2 })
+    expect((await bodyOf<unknown[]>(await call('GET', '/exports'))).data).toEqual([])
+    expect(bucket.objects.has(exportKey('txt', USER_A, first.data!.id))).toBe(false)
+    expect(bucket.objects.has(exportKey('txt', USER_A, second.data!.id))).toBe(false)
+    expect(bucket.objects.has(exportKey('txt', USER_B, other.data!.id))).toBe(true)
+  })
+
   it('cleans expired exports on the next upload', async () => {
     const oldKey = exportKey('txt', USER_A, '0123456789abcdefghjkmnpqrs')
     await bucket.put(oldKey, 'old')

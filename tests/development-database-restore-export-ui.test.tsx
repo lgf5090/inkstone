@@ -30,6 +30,7 @@ vi.mock('../src/client/features/development/database/api', async (importOriginal
   createExport: mocks.createExport,
   fetchExportBlob: mocks.fetchExportBlob,
   deleteExport: vi.fn(async () => undefined),
+  clearExports: vi.fn(async () => 0),
 }))
 vi.mock('../src/client/features/development/database/export-utils', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/client/features/development/database/export-utils')>(),
