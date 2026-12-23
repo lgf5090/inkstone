@@ -320,6 +320,22 @@ describe('history routes', () => {
     expect(history[0]?.body).toBe(entry.data.body)
   })
 
+  it('deletes one history entry without touching its sibling', async () => {
+    const [workspace] = await workspacesOf()
+    const first = { id: newApiTesterId(), ts: 1, data: { url: 'https://a.example.com' } }
+    first.data = { ...first.data, id: first.id }
+    const second = { id: newApiTesterId(), ts: 2, data: { url: 'https://b.example.com' } }
+    second.data = { ...second.data, id: second.id }
+    await call('POST', '/history', { workspaceId: workspace!.id, entry: first })
+    await call('POST', '/history', { workspaceId: workspace!.id, entry: second })
+
+    const removed = await call('DELETE', `/history/${first.id}?workspaceId=${workspace!.id}`)
+    expect(removed.status).toBe(200)
+    const remaining = (await (await call('GET', `/history?workspaceId=${workspace!.id}`)).json()) as Array<{ id: string }>
+    expect(remaining.map((entry) => entry.id)).toEqual([second.id])
+    expect((await call('DELETE', `/history/${first.id}?workspaceId=${workspace!.id}`)).status).toBe(404)
+  })
+
   it('clears the history of one workspace only', async () => {
     const [first] = await workspacesOf()
     const created = await call('POST', '/workspaces', { name: 'Staging' })

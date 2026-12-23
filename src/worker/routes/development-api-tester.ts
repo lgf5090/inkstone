@@ -37,6 +37,7 @@ import {
   assertWorkspace,
   clearHistory,
   createWorkspace,
+  deleteHistoryEntry,
   deleteWorkspace,
   ensureDefaultWorkspace,
   getStateRow,
@@ -191,6 +192,19 @@ developmentApiTesterRoutes.post('/history', async (c) => {
     ts: input.entry.ts,
     ciphertext,
   })
+  return c.json({ ok: true })
+})
+
+developmentApiTesterRoutes.delete('/history/:id', async (c) => {
+  const userId = userIdOf(c)
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(c.env.DB, [{ key: `apitester-history:${userId}`, ...HISTORY_RATE_LIMIT }]),
+    'Too many history changes',
+  )
+  const workspaceId = workspaceIdOf(c)
+  await assertWorkspace(c.env.DB, userId, workspaceId)
+  const removed = await deleteHistoryEntry(c.env.DB, userId, workspaceId, c.req.param('id'))
+  if (!removed) throw ApiError.notFound('History entry not found')
   return c.json({ ok: true })
 })
 

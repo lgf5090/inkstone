@@ -60,6 +60,10 @@ export function clearHistory(workspaceId: string): Promise<{ ok: true }> {
   return data(`/history?workspaceId=${encodeURIComponent(workspaceId)}`, { method: 'DELETE' })
 }
 
+export function deleteHistory(workspaceId: string, id: string): Promise<{ ok: true }> {
+  return data(`/history/${encodeURIComponent(id)}?workspaceId=${encodeURIComponent(workspaceId)}`, { method: 'DELETE' })
+}
+
 export function sendProxy(payload: ProxyRequest, signal?: AbortSignal): Promise<ProxyResponse> {
   return data('/proxy', {
     method: 'POST',

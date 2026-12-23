@@ -117,6 +117,7 @@ export interface ApiTesterStore {
   setTestResults: (id: string, results: { results: TestResult[]; error?: string; logs: ScriptLog[]; logsTruncated: boolean } | null) => void
   loadHistory: () => Promise<void>
   appendHistoryLocal: (entry: HistoryEntry) => void
+  removeHistoryEntry: (id: string) => void
   clearHistoryLocal: () => void
 
   addTag: (name: string, color: string, parentId: string | null) => void
@@ -600,6 +601,12 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
 
     appendHistoryLocal: (entry) => {
       set((snapshot) => ({ state: { ...snapshot.state, history: [entry, ...snapshot.state.history].slice(0, HISTORY_LIMIT) } }))
+    },
+
+    removeHistoryEntry: (id) => {
+      set((snapshot) => ({
+        state: { ...snapshot.state, history: snapshot.state.history.filter((entry) => entry.id !== id) },
+      }))
     },
 
     clearHistoryLocal: () => {

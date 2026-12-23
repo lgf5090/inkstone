@@ -4,12 +4,12 @@ import { newApiTesterId } from '@shared/development/api-tester/ids'
 import type { HistoryEntry } from '@shared/development/api-tester/types'
 import { Modal, confirm } from '../../../../components/overlay'
 import { LoadingBlock } from '../../../../components/feedback'
-import { Button } from '../../../../components/primitives'
+import { Button, IconButton } from '../../../../components/primitives'
 import { Input } from '../../../../components/form'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { useUi } from '../../../../store/ui'
-import { clearHistory as clearHistoryRemote } from '../api'
+import { clearHistory as clearHistoryRemote, deleteHistory as deleteHistoryRemote } from '../api'
 import { useApiTesterStore } from '../store'
 import { STATUS_BORDER_CLASS, STATUS_TEXT_CLASS, statusTone } from '../lib/status-tone'
 
@@ -18,10 +18,12 @@ export function HistoryDialog({ open, onClose }: { open: boolean; onClose: () =>
   const workspaceId = useApiTesterStore((s) => s.activeWorkspaceId)
   const addNode = useApiTesterStore((s) => s.addNode)
   const clearLocal = useApiTesterStore((s) => s.clearHistoryLocal)
+  const removeLocal = useApiTesterStore((s) => s.removeHistoryEntry)
   const loadHistory = useApiTesterStore((s) => s.loadHistory)
   const historyLoading = useApiTesterStore((s) => s.historyLoading)
   const historyError = useApiTesterStore((s) => s.historyError)
   const [query, setQuery] = useState('')
+  const [deletingId, setDeletingId] = useState<string | null>(null)
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase()
     if (!needle) return history
@@ -54,6 +56,28 @@ export function HistoryDialog({ open, onClose }: { open: boolean; onClose: () =>
     // request that silently will not authenticate.
     useUi.getState().toast({ title: t('development.apitester.history_restored_without_credentials'), tone: 'warning' })
     onClose()
+  }
+
+  const removeEntry = async (entry: HistoryEntry) => {
+    if (deletingId) return
+    const ok = await confirm({
+      title: t('development.apitester.history_delete'),
+      description: t('development.apitester.history_delete_confirm'),
+      tone: 'danger',
+      confirmLabel: t('common.delete'),
+      cancelLabel: t('common.cancel'),
+    })
+    if (!ok || !workspaceId) return
+    setDeletingId(entry.id)
+    try {
+      await deleteHistoryRemote(workspaceId, entry.id)
+      removeLocal(entry.id)
+    } catch (error) {
+      console.warn('[inkstone] API Tester history entry could not be deleted', error)
+      useUi.getState().toast({ title: t('development.apitester.history_delete_failed'), tone: 'danger' })
+    } finally {
+      setDeletingId(null)
+    }
   }
 
   const clear = async () => {
@@ -108,19 +132,30 @@ export function HistoryDialog({ open, onClose }: { open: boolean; onClose: () =>
         ) : (
           <div className="max-h-[var(--overlay-body-max-h)] overflow-y-auto overscroll-contain">
             {visible.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                onClick={() => restore(entry)}
-                title={t('development.apitester.restore_history')}
-                className="flex w-full items-center gap-2 rounded-[var(--r-sm)] px-2 py-1.5 text-left text-[length:var(--text-11-5)] hover:bg-[var(--bg-hover)]"
-              >
-                <span className="w-12 shrink-0 font-mono text-[length:var(--text-10)] font-semibold text-[var(--text-secondary)]">{entry.method}</span>
-                <span className="min-w-0 flex-1 truncate font-mono text-[var(--text-primary)]">{entry.url || entry.name}</span>
-                <span className={cn('shrink-0 rounded border px-1 font-mono text-[length:var(--text-10)]', STATUS_TEXT_CLASS[statusTone(entry.status)], STATUS_BORDER_CLASS[statusTone(entry.status)])}>{entry.status}</span>
-                <span className="shrink-0 text-[var(--text-tertiary)]">{entry.durationMs} {t('development.apitester.ms')}</span>
-                <span className="shrink-0 text-[var(--text-quaternary)]">{new Date(entry.ts).toLocaleTimeString()}</span>
-              </button>
+              <div key={entry.id} className="flex items-center gap-1 rounded-[var(--r-sm)] pr-1 hover:bg-[var(--bg-hover)]">
+                <button
+                  type="button"
+                  onClick={() => restore(entry)}
+                  title={t('development.apitester.restore_history')}
+                  aria-label={`${t('development.apitester.restore_history')}: ${entry.method} ${entry.url || entry.name} (${entry.status})`}
+                  className="flex min-w-0 flex-1 items-center gap-2 rounded-[var(--r-sm)] px-2 py-1.5 text-left text-[length:var(--text-11-5)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                >
+                  <span className="w-12 shrink-0 font-mono text-[length:var(--text-10)] font-semibold text-[var(--text-secondary)]">{entry.method}</span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-[var(--text-primary)]">{entry.url || entry.name}</span>
+                  <span className={cn('shrink-0 rounded border px-1 font-mono text-[length:var(--text-10)]', STATUS_TEXT_CLASS[statusTone(entry.status)], STATUS_BORDER_CLASS[statusTone(entry.status)])}>{entry.status}</span>
+                  <span className="shrink-0 text-[var(--text-tertiary)]">{entry.durationMs} {t('development.apitester.ms')}</span>
+                  <span className="shrink-0 text-[var(--text-quaternary)]">{new Date(entry.ts).toLocaleTimeString()}</span>
+                </button>
+                <IconButton
+                  label={`${t('development.apitester.history_delete')}: ${entry.method} ${entry.url || entry.name}`}
+                  size="sm"
+                  disabled={deletingId === entry.id}
+                  onClick={() => void removeEntry(entry)}
+                  className="text-[var(--text-tertiary)] hover:text-[var(--danger)]"
+                >
+                  <Trash2 size={13} />
+                </IconButton>
+              </div>
             ))}
           </div>
         )}

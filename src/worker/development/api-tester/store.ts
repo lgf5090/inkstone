@@ -268,6 +268,19 @@ export async function insertHistory(
     .run()
 }
 
+export async function deleteHistoryEntry(
+  db: D1Database,
+  userId: string,
+  workspaceId: string,
+  id: string,
+): Promise<boolean> {
+  const result = await db
+    .prepare('DELETE FROM development_apitester_history WHERE user_id = ? AND workspace_id = ? AND id = ?')
+    .bind(userId, workspaceId, id)
+    .run()
+  return result.meta.changes > 0
+}
+
 export async function clearHistory(db: D1Database, userId: string, workspaceId: string): Promise<void> {
   await db
     .prepare('DELETE FROM development_apitester_history WHERE user_id = ? AND workspace_id = ?')
