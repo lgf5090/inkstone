@@ -204,3 +204,17 @@ export function fetchImportFailures(id: string): Promise<IconImportItem[]> {
 export function fetchCollectionStats(id: string): Promise<IconCollectionStats> {
   return readData(`/collections/${id}/stats`)
 }
+
+export function searchIconify(query: string, prefix?: string, limit = 32): Promise<{ icons: string[]; total: number; limit: number; start: number }> {
+  return request<Envelope<{ icons: string[]; total: number; limit: number; start: number }>>(`${BASE}/imports/iconify/search`, {
+    method: 'POST',
+    body: { query, prefix, limit },
+  }).then((response) => response.data)
+}
+
+export function pickIconify(prefix: string, icons: string[], collectionId?: string | null, license?: string): Promise<{ imported: { name: string; id: string; deduped: boolean }[]; failed: { name: string; error: string }[] }> {
+  return request<Envelope<{ imported: { name: string; id: string; deduped: boolean }[]; failed: { name: string; error: string }[] }>>(`${BASE}/imports/iconify/pick`, {
+    method: 'POST',
+    body: { prefix, icons, collectionId, license },
+  }).then((response) => response.data)
+}

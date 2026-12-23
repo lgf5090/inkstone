@@ -9,8 +9,8 @@ import { Button, IconButton } from '../../../components/primitives'
 import { Checkbox, Input } from '../../../components/form'
 import { SelectMenu } from '../../../components/select-menu'
 import { Modal, confirm } from '../../../components/overlay'
-import { createCollection, createTag, deleteCollection, deleteTag, fetchCollectionStats, updateCollection, updateGlobalLimits, updateSettings, updateTag } from './api'
-import { formatBytes } from './icons-app-support'
+import { createCollection, createTag, deleteCollection, deleteTag, fetchCollectionStats, pickIconify, searchIconify, updateCollection, updateGlobalLimits, updateSettings, updateTag } from './api'
+import { formatBytes, message } from './icons-app-support'
 
 const JOB_KIND_KEYS: Record<IconJob['kind'], string> = {
   png: 'development.icons.job.kind.png',
@@ -525,15 +525,53 @@ export function JobStrip({ jobs, onCancel, onRetry }: {
   )
 }
 
-export function IconImportDialog({ open, onClose, bootstrap, onStart, onStartAll }: {
+export function IconImportDialog({ open, onClose, bootstrap, onStart, onStartAll, onPicked }: {
   open: boolean
   onClose: () => void
   bootstrap: IconBootstrap | null
   onStart: (prefix: string) => void
   onStartAll: () => void
+  onPicked: () => void
 }) {
   const [totals, setTotals] = useState<Record<string, number>>({})
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState<string[]>([])
+  const [searching, setSearching] = useState(false)
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [notice, setNotice] = useState('')
   const collections = useMemo(() => bootstrap?.collections ?? [], [bootstrap?.collections])
+  const runSearch = async (): Promise<void> => {
+    if (!query.trim()) return
+    setSearching(true)
+    setNotice('')
+    try {
+      const found = await searchIconify(query.trim())
+      setResults(found.icons.slice(0, 24))
+      if (!found.icons.length) setNotice(t('development.icons.import.search_empty'))
+    } catch (cause) {
+      setNotice(message(cause))
+    } finally {
+      setSearching(false)
+    }
+  }
+  const pickOne = async (entry: string): Promise<void> => {
+    const separator = entry.indexOf(':')
+    if (separator <= 0) return
+    const prefix = entry.slice(0, separator)
+    const name = entry.slice(separator + 1)
+    try {
+      const outcome = await pickIconify(prefix, [name])
+      if (outcome.imported.length) {
+        setPicked((current) => new Set(current).add(entry))
+        setNotice(t('development.icons.import.picked', { name }))
+        onPicked()
+      } else {
+        setNotice(outcome.failed[0]?.error ?? t('development.icons.import.search_failed'))
+      }
+    } catch (cause) {
+      setNotice(message(cause))
+    }
+  }
   useEffect(() => {
     if (!open) return
     let alive = true
@@ -581,6 +619,27 @@ export function IconImportDialog({ open, onClose, bootstrap, onStart, onStartAll
           })}
         </div>
         <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('development.icons.import.builtin_hint')}</p>
+        <div className="space-y-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2.5">
+          <div className="flex items-center gap-2">
+            <span className="text-[length:var(--text-12)] font-semibold text-[var(--text-primary)]">{t('development.icons.import.search_title')}</span>
+            <span className="text-[length:var(--text-10)] text-[var(--text-tertiary)]">{t('development.icons.import.search_hint')}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void runSearch() }} placeholder={t('development.icons.import.search_placeholder')} aria-label={t('development.icons.import.search_title')} />
+            <Button size="sm" variant="secondary" loading={searching} onClick={() => void runSearch()}>{t('development.icons.import.search_start')}</Button>
+          </div>
+          {notice && <p className="text-[length:var(--text-11)] text-[var(--text-secondary)]">{notice}</p>}
+          {results.length > 0 && (
+            <div className="grid max-h-40 gap-1 overflow-y-auto sm:grid-cols-2">
+              {results.map((entry) => (
+                <div key={entry} className="flex items-center gap-2 rounded-[var(--r-sm)] bg-[var(--bg-raised)] px-2 py-1 text-[length:var(--text-11)]">
+                  <span className="min-w-0 flex-1 truncate text-[var(--text-primary)]">{entry}</span>
+                  <Button size="sm" variant="ghost" disabled={picked.has(entry)} onClick={() => void pickOne(entry)}>{picked.has(entry) ? t('development.icons.import.picked_badge') : t('development.icons.import.pick')}</Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </Modal>
   )

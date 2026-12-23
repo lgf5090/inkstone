@@ -232,6 +232,19 @@ export const IconUrlImportSchema = z.object({
   license: z.string().trim().max(120).optional(),
 })
 
+export const IconIconifySearchSchema = z.object({
+  query: z.string().trim().min(1).max(80),
+  prefix: z.string().trim().regex(/^[a-z0-9-]{1,64}$/i).optional(),
+  limit: z.number().int().min(1).max(64).default(32),
+})
+
+export const IconIconifyPickSchema = z.object({
+  prefix: z.string().trim().regex(/^[a-z0-9-]{1,64}$/i),
+  icons: z.array(z.string().trim().regex(/^[a-z0-9-]{1,100}$/i)).min(1).max(50),
+  collectionId: Id.nullable().optional(),
+  license: z.string().trim().max(120).optional(),
+})
+
 export const IconBulkImportSchema = z.object({
   prefix: z.enum(ICON_ICONIFY_PREFIXES),
   mode: z.enum(['full', 'missing', 'seed']).default('full'),

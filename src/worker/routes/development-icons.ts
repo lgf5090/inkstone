@@ -22,6 +22,8 @@ import {
   IconTagPatchSchema,
   IconUsageSchema,
   IconUrlImportSchema,
+  IconIconifySearchSchema,
+  IconIconifyPickSchema,
 } from '@shared/development/icons/schemas'
 import {
   ICON_EXPORT_MAX_BYTES,
@@ -96,6 +98,7 @@ import {
 } from '../development/icons/bulk-import'
 import { reconcileIconObjects } from '../development/icons/reconcile'
 import { importIconFromUrl, storeIconBytes } from '../development/icons/upload-ingest'
+import { pickIconifyIcons, searchIconify } from '../development/icons/iconify'
 import { buildFrameworkFiles } from '@shared/development/icons/framework-export'
 import { svgToAndroidVector, xcodeContentsJson } from '@shared/development/icons/platform-export'
 
@@ -705,6 +708,20 @@ developmentIconsRoutes.get('/exports/:id/download', async (c) => {
   headers.set('X-Content-Type-Options', 'nosniff')
   headers.set('Content-Security-Policy', "default-src 'none'; sandbox")
   return new Response(object.body, { headers })
+})
+
+developmentIconsRoutes.post('/imports/iconify/search', async (c) => {
+  importBudget(userId(c))
+  assertContentLength(c, 8 * 1024)
+  const body = IconIconifySearchSchema.parse(await readJson<unknown>(c, 8 * 1024))
+  return c.json({ ok: true, data: await searchIconify(c.env, body.query, body.prefix, body.limit) })
+})
+
+developmentIconsRoutes.post('/imports/iconify/pick', async (c) => {
+  importBudget(userId(c))
+  assertContentLength(c, 16 * 1024)
+  const body = IconIconifyPickSchema.parse(await readJson<unknown>(c, 16 * 1024))
+  return c.json({ ok: true, data: await pickIconifyIcons(c, userId(c), body) })
 })
 
 developmentIconsRoutes.get('/imports', async (c) => c.json({ ok: true, data: await listImports(c.env.DB, userId(c)) }))

@@ -915,6 +915,7 @@ export function IconsApp() {
         bootstrap={bootstrap}
         onStart={(prefix) => void startImport(prefix, 'full')}
         onStartAll={() => void startAllImports()}
+        onPicked={() => void refresh()}
       />
       <CollectionStatsDialog
         collection={statsCollection}
