@@ -406,7 +406,15 @@ scriptshubRoutes.post('/import', async (c) => {
 scriptshubRoutes.get('/export', async (c) => {
   const query = parse(exportQuerySchema, c.req.query())
   const format = query.format ?? 'generic'
-  const entries = await store(c).exportEntries()
+  let ids: string[] | undefined
+  if (query.ids) {
+    const parts = query.ids.split(',').map((id) => id.trim()).filter(Boolean)
+    if (!parts.length || parts.length > 100 || parts.some((id) => !scriptshubIdSchema.safeParse(id).success)) {
+      throw ApiError.badRequest('Invalid snippet id list')
+    }
+    ids = parts
+  }
+  const entries = await store(c).exportEntries(ids)
   if (format === 'masscode') return c.json(JSON.parse(serializeMasscodeExport(entries)))
   if (format === 'vscode') return c.json(JSON.parse(serializeVsCodeExport(entries)))
   return new Response(serializeScriptExport(entries), {

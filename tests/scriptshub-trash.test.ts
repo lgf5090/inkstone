@@ -65,4 +65,21 @@ describe('ScriptsHub trash', () => {
     expect((await store.getSnippet(active.id)).tags.map((entry) => entry.id)).toEqual([tag.id])
     expect((await store.getSnippet(trashed.id)).tags).toEqual([])
   })
+
+  it('applies flag batches and filters selected exports', async () => {
+    const first = await store.createSnippet({ title: 'First', language: 'shell' })
+    const second = await store.createSnippet({ title: 'Second', language: 'shell' })
+    await store.batch({ action: 'favorite', ids: [first.id, second.id] })
+    await store.batch({ action: 'pin', ids: [first.id] })
+    await store.batch({ action: 'deprecate', ids: [second.id] })
+
+    expect((await store.getSnippet(first.id))).toMatchObject({ isFavorite: true, isPinned: true, isDeprecated: false })
+    expect((await store.getSnippet(second.id))).toMatchObject({ isFavorite: true, isPinned: false, isDeprecated: true })
+
+    await store.batch({ action: 'favorite', ids: [first.id], value: false })
+    expect((await store.getSnippet(first.id)).isFavorite).toBe(false)
+
+    const exported = await store.exportEntries([first.id])
+    expect(exported.map((entry) => entry.title)).toEqual(['First'])
+  })
 })

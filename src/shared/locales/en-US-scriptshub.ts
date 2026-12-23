@@ -127,6 +127,7 @@ export const EN_US_SCRIPTSHUB = {
   "scriptshub.list.selected": "{count} selected",
   "scriptshub.list.batch_tag": "Add tags",
   "scriptshub.list.batch_move": "Move to folder",
+  "scriptshub.list.batch_export": "Export selected",
   "scriptshub.list.clear_selection": "Clear the selection",
   "scriptshub.list.select_all": "Select every snippet in this list",
   "scriptshub.list.select_one": "Select {title}",

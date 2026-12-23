@@ -127,6 +127,7 @@ export const ZH_CN_SCRIPTSHUB = {
   "scriptshub.list.selected": "已选 {count} 个",
   "scriptshub.list.batch_tag": "批量加标签",
   "scriptshub.list.batch_move": "移动到文件夹",
+  "scriptshub.list.batch_export": "导出所选",
   "scriptshub.list.clear_selection": "清空选择",
   "scriptshub.list.select_all": "全选当前列表",
   "scriptshub.list.select_one": "选择 {title}",

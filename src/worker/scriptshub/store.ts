@@ -97,5 +97,5 @@ export class ScriptsHubStore {
   deleteAsset(id: string): Promise<ScriptAssetRow | null> { return this.assets.deleteAsset(id) }
   assetKeysForSnippet(snippetId: string): Promise<string[]> { return this.assets.assetKeysForSnippet(snippetId) }
   importEntries(entries: readonly ScriptImportEntry[], conflict: ScriptImportConflict, folderId: string | null): Promise<ScriptImportResult> { return this.assets.importEntries(entries, conflict, folderId) }
-  exportEntries(): Promise<ScriptExportEntry[]> { return this.assets.exportEntries() }
+  exportEntries(ids?: readonly string[]): Promise<ScriptExportEntry[]> { return this.assets.exportEntries(ids) }
 }

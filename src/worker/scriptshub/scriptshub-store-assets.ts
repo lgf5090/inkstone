@@ -413,28 +413,33 @@ export class ScriptsHubAssetsRepository {
 
   // ---------------------------------------------------------------- export
 
-  async exportEntries(): Promise<ScriptExportEntry[]> {
+  async exportEntries(ids?: readonly string[]): Promise<ScriptExportEntry[]> {
+    const selected = ids?.length ? JSON.stringify([...new Set(ids)]) : null
+    const snippetFilter = selected ? 'AND id IN (SELECT value FROM json_each(?))' : ''
+    const bind = (first: string) => (selected ? [first, selected] : [first])
     const [{ results }, { results: files }, { results: tagLinks }] = await Promise.all([
       this.db.prepare(
         `SELECT id, title, description, folder_id, language, source_url, notes,
                 is_favorite, is_pinned, is_deprecated
            FROM scriptshub_snippets
-          WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at, id`,
-      ).bind(this.user).all<{
+          WHERE user_id = ? AND deleted_at IS NULL ${snippetFilter} ORDER BY created_at, id`,
+      ).bind(...bind(this.user)).all<{
         id: string; title: string; description: string; folder_id: string | null; language: string
         source_url: string; notes: string; is_favorite: number; is_pinned: number; is_deprecated: number
       }>(),
       this.db.prepare(
         `SELECT f.snippet_id, f.name, f.language, f.content FROM scriptshub_files f
            JOIN scriptshub_snippets s ON s.user_id = f.user_id AND s.id = f.snippet_id
-          WHERE f.user_id = ? AND s.deleted_at IS NULL ORDER BY f.snippet_id, f.position, f.created_at`,
-      ).bind(this.user).all<{ snippet_id: string; name: string; language: string; content: string }>(),
+          WHERE f.user_id = ? AND s.deleted_at IS NULL ${selected ? 'AND s.id IN (SELECT value FROM json_each(?))' : ''}
+          ORDER BY f.snippet_id, f.position, f.created_at`,
+      ).bind(...bind(this.user)).all<{ snippet_id: string; name: string; language: string; content: string }>(),
       this.db.prepare(
         `SELECT st.snippet_id, t.name FROM scriptshub_snippet_tags st
            JOIN scriptshub_snippets s ON s.user_id = st.user_id AND s.id = st.snippet_id
            JOIN scriptshub_tags t ON t.user_id = st.user_id AND t.id = st.tag_id
-          WHERE st.user_id = ? AND s.deleted_at IS NULL ORDER BY t.name COLLATE NOCASE`,
-      ).bind(this.user).all<{ snippet_id: string; name: string }>(),
+          WHERE st.user_id = ? AND s.deleted_at IS NULL ${selected ? 'AND s.id IN (SELECT value FROM json_each(?))' : ''}
+          ORDER BY t.name COLLATE NOCASE`,
+      ).bind(...bind(this.user)).all<{ snippet_id: string; name: string }>(),
     ])
     const folders = await this.folders.listFolders()
     const foldersById = new Map(folders.map((folder) => [folder.id, folder]))

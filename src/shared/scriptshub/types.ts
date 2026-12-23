@@ -222,13 +222,15 @@ export interface ScriptSnippetSaveInput {
   expectedRowVersion?: number
 }
 
-export type ScriptBatchAction = 'tag' | 'move' | 'delete'
+export type ScriptBatchAction = 'tag' | 'move' | 'delete' | 'favorite' | 'pin' | 'deprecate'
 
 export interface ScriptBatchInput {
   action: ScriptBatchAction
   ids: string[]
   tagIds?: string[]
   folderId?: string | null
+  /** Target flag for favorite/pin/deprecate batches; defaults to true. */
+  value?: boolean
 }
 
 export interface ScriptBatchResult {

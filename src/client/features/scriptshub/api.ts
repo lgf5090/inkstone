@@ -160,8 +160,9 @@ export const scriptshubApi = {
   importEntries: (input: ScriptImportInput) =>
     request<ScriptImportResult>('/api/scriptshub/import', { method: 'POST', body: input }),
 
-  exportEntries: async (format: 'generic' | 'masscode' | 'vscode'): Promise<string> => {
-    const response = await fetch(`/api/scriptshub/export?format=${format}`, {
+  exportEntries: async (format: 'generic' | 'masscode' | 'vscode', ids?: readonly string[]): Promise<string> => {
+    const selected = ids?.length ? `&ids=${ids.map(encodeURIComponent).join(',')}` : ''
+    const response = await fetch(`/api/scriptshub/export?format=${format}${selected}`, {
       headers: { 'X-Inkstone-Client': '1' },
       credentials: 'same-origin',
     })

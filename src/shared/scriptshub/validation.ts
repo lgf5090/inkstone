@@ -108,10 +108,11 @@ export const snippetListQuerySchema = z.object({
 }).strict()
 
 export const snippetBatchSchema = z.object({
-  action: z.enum(['tag', 'move', 'delete']),
+  action: z.enum(['tag', 'move', 'delete', 'favorite', 'pin', 'deprecate']),
   ids: z.array(scriptshubIdSchema).min(1).max(MAX_BATCH_IDS),
   tagIds: z.array(scriptshubIdSchema).optional(),
   folderId: nullableIdSchema,
+  value: z.boolean().optional(),
 }).strict()
 
 export const snippetCopySchema = z.object({
@@ -151,6 +152,7 @@ export const statsQuerySchema = z.object({
 
 export const exportQuerySchema = z.object({
   format: z.enum(['generic', 'masscode', 'vscode']).optional(),
+  ids: z.string().max(2700).optional(),
 }).strict()
 
 export const assetUploadSchema = z.object({

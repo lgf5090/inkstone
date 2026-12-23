@@ -566,6 +566,13 @@ export class ScriptsHubSnippetsRepository {
         `UPDATE scriptshub_snippets SET folder_id = ?, updated_at = ?, row_version = row_version + 1
           WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`,
       ).bind(input.folderId ?? null, Date.now(), this.user, foundIdsJson).run()
+    } else if (input.action === 'favorite' || input.action === 'pin' || input.action === 'deprecate') {
+      const column = input.action === 'favorite' ? 'is_favorite' : input.action === 'pin' ? 'is_pinned' : 'is_deprecated'
+      const value = input.value === false ? 0 : 1
+      await this.db.prepare(
+        `UPDATE scriptshub_snippets SET ${column} = ?, updated_at = ?, row_version = row_version + 1
+          WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`,
+      ).bind(value, Date.now(), this.user, foundIdsJson).run()
     } else {
       const now = Date.now()
       await this.db.batch([

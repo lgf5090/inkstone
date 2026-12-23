@@ -7,7 +7,7 @@
  * `Menu` the notebook uses, so arrows, Enter, Esc and Shift+F10 behave identically.
  */
 import { useEffect, useMemo, useState, type RefObject } from 'react'
-import { LayoutGrid, List, Plus, Rows3, Rows4, Search, X } from 'lucide-react'
+import { Download, LayoutGrid, List, Plus, Rows3, Rows4, Search, X } from 'lucide-react'
 
 import { cn } from '../../lib/cn'
 
@@ -27,7 +27,8 @@ import { asNotebookFolders } from './sidebar'
 
 import type { ScriptSnippetInput, ScriptSnippetSummary } from '@shared/scriptshub/types'
 
-import type { Density, Layout, PanelKind } from './snippet-list-support'
+import { scriptshubApi } from './api'
+import { downloadJson, type Density, type Layout, type PanelKind } from './snippet-list-support'
 import { SnippetRows } from './snippet-list-rows'
 const SEARCH_DELAY_MS = 260
 
@@ -129,6 +130,36 @@ export function SnippetList({ searchRef, onOpenPanel, onSelectRow, onCreate, onD
       return
     }
     void select(snippet.id)
+  }
+
+  const runBatch = async (
+    action: 'favorite' | 'pin' | 'deprecate',
+    value: boolean,
+  ) => {
+    if (!selectedRows.length) return
+    setBusy(true)
+    try {
+      await batch({ action, ids: selectedRows.map((snippet) => snippet.id), value })
+      setChosen(new Set())
+    } catch (error) {
+      reportError(error)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const exportChosen = async () => {
+    if (!selectedRows.length) return
+    setBusy(true)
+    try {
+      const text = await scriptshubApi.exportEntries('generic', selectedRows.map((snippet) => snippet.id))
+      downloadJson(text, 'scriptshub-selection.json')
+      toast({ title: t('scriptshub.export.done'), tone: 'success' })
+    } catch (error) {
+      reportError(error)
+    } finally {
+      setBusy(false)
+    }
   }
 
   const removeChosen = async () => {
@@ -244,6 +275,33 @@ export function SnippetList({ searchRef, onOpenPanel, onSelectRow, onCreate, onD
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setMoveOpen(true)} disabled={busy}>
               {t('scriptshub.list.batch_move')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => void runBatch('favorite', !selectedRows.every((snippet) => snippet.isFavorite))}
+            >
+              {t(selectedRows.every((snippet) => snippet.isFavorite) ? 'scriptshub.menu.unfavorite' : 'scriptshub.menu.favorite')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => void runBatch('pin', !selectedRows.every((snippet) => snippet.isPinned))}
+            >
+              {t(selectedRows.every((snippet) => snippet.isPinned) ? 'scriptshub.menu.unpin' : 'scriptshub.menu.pin')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => void runBatch('deprecate', !selectedRows.every((snippet) => snippet.isDeprecated))}
+            >
+              {t(selectedRows.every((snippet) => snippet.isDeprecated) ? 'scriptshub.menu.undeprecate' : 'scriptshub.menu.deprecate')}
+            </Button>
+            <Button size="sm" variant="ghost" icon={<Download size={11} aria-hidden="true" />} onClick={() => void exportChosen()} disabled={busy}>
+              {t('scriptshub.list.batch_export')}
             </Button>
             <Button size="sm" variant="ghost" className="text-[var(--danger)]" onClick={() => void removeChosen()} disabled={busy}>
               {t('scriptshub.common.delete')}
