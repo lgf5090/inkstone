@@ -202,7 +202,7 @@ describe('Records API with R2 Storage', () => {
         fileData: `data:image/png;base64,${dummyBase64}`,
         options: {
           errorCorrectionLevel: 'M',
-          dotShape: 'rounded',
+          dotsOptions: { type: 'rounded', color: '#112233' },
         },
       },
     })
@@ -318,7 +318,7 @@ describe('Templates API', () => {
       body: {
         name: 'Alice Neon Template',
         category: 'artistic',
-        options: { dotColor: '#00ffcc' },
+        options: { dotsOptions: { type: 'dots', color: '#00ffcc' } },
       },
     })
     expect(createRes.status).toBe(201)
@@ -330,7 +330,7 @@ describe('Templates API', () => {
       user: USER_A,
       body: {
         name: 'Alice Neon Template v2',
-        options: { dotColor: '#ff0077' },
+        options: { dotsOptions: { type: 'dots', color: '#ff0077' } },
       },
     })
     expect(updateRes.status).toBe(200)
@@ -359,6 +359,65 @@ describe('Templates API', () => {
     expect(createRes.status).toBe(201)
     const created = await json<{ data: { category: string } }>(createRes)
     expect(created.data.category).toBe('custom')
+  })
+})
+
+describe('QR styling guards', () => {
+  it('rejects unknown keys and third-party logos in saved records', async () => {
+    const unknownKey = await call('POST', '/api/tools/qrcode/records', {
+      body: {
+        contentType: 'text',
+        contentRaw: 'hello',
+        options: { sneaky: true },
+      },
+    })
+    expect(unknownKey.status).toBe(400)
+
+    const remoteLogo = await call('POST', '/api/tools/qrcode/records', {
+      body: {
+        contentType: 'text',
+        contentRaw: 'hello',
+        options: { logoOptions: { src: 'https://tracker.example/logo.png' } },
+      },
+    })
+    expect(remoteLogo.status).toBe(400)
+  })
+
+  it('validates optionsJson payloads with the same strict schema', async () => {
+    const invalidJson = await call('POST', '/api/tools/qrcode/templates', {
+      body: {
+        name: 'Broken',
+        optionsJson: '{not json',
+      },
+    })
+    expect(invalidJson.status).toBe(400)
+
+    const unknownKey = await call('POST', '/api/tools/qrcode/templates', {
+      body: {
+        name: 'Broken',
+        optionsJson: JSON.stringify({ dotColor: '#00ffcc' }),
+      },
+    })
+    expect(unknownKey.status).toBe(400)
+
+    const valid = await call('POST', '/api/tools/qrcode/templates', {
+      body: {
+        name: 'Strict OK',
+        optionsJson: JSON.stringify({ dotsOptions: { type: 'dots', color: '#00ffcc' } }),
+      },
+    })
+    expect(valid.status).toBe(201)
+  })
+
+  it('rejects an oversized logo data URL', async () => {
+    const res = await call('POST', '/api/tools/qrcode/records', {
+      body: {
+        contentType: 'text',
+        contentRaw: 'hello',
+        options: { logoOptions: { src: `data:image/png;base64,${'A'.repeat(200_000)}` } },
+      },
+    })
+    expect(res.status).toBe(400)
   })
 })
 

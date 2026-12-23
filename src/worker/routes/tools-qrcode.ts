@@ -3,7 +3,9 @@ import { z } from 'zod'
 import {
   CreateQrRecordSchema,
   CreateQrTemplateSchema,
+  MAX_QR_OPTIONS_JSON_CHARS,
   QueryQrRecordsSchema,
+  QrStylingOptionsSchema,
   UpdateQrSettingsSchema,
   UpdateQrTemplateSchema,
 } from '@shared/tools/qrcode/schemas'
@@ -107,6 +109,34 @@ async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Prom
   return result.data
 }
 
+/**
+ * Styling arrives either as a structured object or as a JSON string. Both paths go through the same
+ * strict schema and size budget so an oversized or unknown-keyed blob never reaches D1.
+ */
+function resolveOptionsJson(options: unknown, optionsJson?: string): string {
+  let value: unknown
+  if (options !== undefined) {
+    value = options
+  } else if (optionsJson) {
+    try {
+      value = JSON.parse(optionsJson)
+    } catch {
+      throw ApiError.badRequest('Invalid options JSON')
+    }
+  } else {
+    return '{}'
+  }
+  const parsed = QrStylingOptionsSchema.safeParse(value)
+  if (!parsed.success) {
+    throw ApiError.badRequest('Invalid QR options')
+  }
+  const serialized = JSON.stringify(parsed.data)
+  if (serialized.length > MAX_QR_OPTIONS_JSON_CHARS) {
+    throw ApiError.badRequest('QR options too large')
+  }
+  return serialized
+}
+
 function decodeBase64OrDataUrl(data: string): { bytes: Uint8Array; contentType?: string } {
   if (data.includes('<svg') && !data.startsWith('data:')) {
     return {
@@ -158,9 +188,7 @@ toolsQrcodeRoutes.post('/records', async (c) => {
   }
 
   const recordId = body.id ? requireSafeId(body.id) : crypto.randomUUID()
-  const optionsJson = body.options
-    ? JSON.stringify(body.options)
-    : body.optionsJson || '{}'
+  const optionsJson = resolveOptionsJson(body.options, body.optionsJson)
 
   let r2Key = ''
   let fileSize = body.fileSize || 0
@@ -254,9 +282,7 @@ toolsQrcodeRoutes.post('/templates', async (c) => {
   const store = getStore(c)
   writeBudget(getUserId(c))
   const body = await parseBody(c, CreateQrTemplateSchema)
-  const optionsJson = body.options
-    ? JSON.stringify(body.options)
-    : body.optionsJson || '{}'
+  const optionsJson = resolveOptionsJson(body.options, body.optionsJson)
 
   const template = await store.createTemplate({
     id: body.id,
@@ -274,11 +300,12 @@ toolsQrcodeRoutes.put('/templates/:id', async (c) => {
   const store = getStore(c)
   writeBudget(getUserId(c))
   const body = await parseBody(c, UpdateQrTemplateSchema)
-  const optionsJson = body.options
-    ? JSON.stringify(body.options)
-    : body.optionsJson
+  const optionsJson =
+    body.options !== undefined || body.optionsJson !== undefined
+      ? resolveOptionsJson(body.options, body.optionsJson)
+      : undefined
 
-  const template = await store.updateTemplate(c.req.param('id'), {
+  const template = await store.updateTemplate(requireSafeId(c.req.param('id')), {
     name: body.name,
     category: body.category,
     previewSvg: body.previewSvg,

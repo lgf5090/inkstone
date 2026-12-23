@@ -44,10 +44,13 @@ const FONT_FAMILY = z
   .max(120)
   .regex(/^[a-zA-Z0-9 ,.'"-]+$/)
 
-/** A logo is embedded or same-origin: a saved config must not make the reader fetch a third-party host. */
+/**
+ * A logo is embedded or same-origin: a saved config must not make the reader fetch a third-party host.
+ * The ceiling keeps a single data URL, and the options blob around it, inside the stored JSON budget.
+ */
 const LOGO_SRC = z
   .string()
-  .max(4_000_000)
+  .max(180_000)
   .refine((v) => v.startsWith('data:image/') || v.startsWith('/') || v.startsWith('blob:'), {
     message: 'Logo source must be an embedded image or a same-origin path',
   })
@@ -232,13 +235,16 @@ export function parseQrStylingOptions(value: unknown): Partial<QrStylingOptions>
   return parsed.success ? (parsed.data as Partial<QrStylingOptions>) : null
 }
 
+/** Serialized styling blob budget shared by both API validation and the D1 columns that hold it. */
+export const MAX_QR_OPTIONS_JSON_CHARS = 200_000
+
 export const CreateQrRecordSchema = z.object({
   id: z.string().min(1).optional(),
   title: z.string().trim().max(200).default(''),
   contentType: QrContentTypeSchema.default('text'),
   contentRaw: z.string().min(1).max(4096),
-  optionsJson: z.string().max(200_000).optional(),
-  options: z.record(z.string(), z.unknown()).optional(),
+  optionsJson: z.string().max(MAX_QR_OPTIONS_JSON_CHARS).optional(),
+  options: QrStylingOptionsSchema.optional(),
   fileType: QrExportFormatSchema.default('png'),
   fileData: z.string().max(20_000_000).optional(),
   fileSize: z.number().int().min(0).default(0),
@@ -258,8 +264,8 @@ export const CreateQrTemplateSchema = z.object({
   name: z.string().trim().min(1).max(100),
   category: QrTemplateCategorySchema.default('minimal'),
   previewSvg: z.string().max(50_000).default(''),
-  optionsJson: z.string().max(200_000).optional(),
-  options: z.record(z.string(), z.unknown()).optional(),
+  optionsJson: z.string().max(MAX_QR_OPTIONS_JSON_CHARS).optional(),
+  options: QrStylingOptionsSchema.optional(),
   sort: z.number().int().default(0),
 })
 
@@ -267,8 +273,8 @@ export const UpdateQrTemplateSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   category: QrTemplateCategorySchema.optional(),
   previewSvg: z.string().max(50_000).optional(),
-  optionsJson: z.string().max(200_000).optional(),
-  options: z.record(z.string(), z.unknown()).optional(),
+  optionsJson: z.string().max(MAX_QR_OPTIONS_JSON_CHARS).optional(),
+  options: QrStylingOptionsSchema.optional(),
   sort: z.number().int().optional(),
 })
 
