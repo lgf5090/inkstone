@@ -1,4 +1,5 @@
 import { useSession } from '../../../store/session'
+import { parseSavedRepoFilters, parseSavedStoreSearches, type SavedRepoFilter, type SavedStoreSearch } from './lib/saved-filters'
 import {
   DEFAULT_GIST_PREFS,
   DEFAULT_GITHUB_MIRRORS,
@@ -31,6 +32,8 @@ const STORE_KEY = 'store'
 const STORE_VIEW_KEY = 'store-view'
 const MIRROR_AUTO_KEY = 'mirror-auto'
 const MIRROR_PROBE_KEY = 'mirror-probe-cache'
+const SAVED_REPO_FILTERS_KEY = 'saved-repo-filters'
+const SAVED_STORE_SEARCHES_KEY = 'saved-store-searches'
 const MIRROR_PROBE_TTL_MS = 10 * 60_000
 
 function preferenceKey(suffix: string): string {
@@ -211,6 +214,40 @@ export function loadMirrorProbeCache(): { savedAt: number; results: GithubMirror
 
 export function saveMirrorProbeCache(results: GithubMirrorProbeResult[]): void {
   writeJson(preferenceKey(MIRROR_PROBE_KEY), { savedAt: Date.now(), results })
+}
+
+export function loadSavedRepoFilters(): SavedRepoFilter[] {
+  const store = storage()
+  if (!store) return []
+  try {
+    const raw = store.getItem(preferenceKey(SAVED_REPO_FILTERS_KEY))
+    if (!raw) return []
+    return parseSavedRepoFilters(JSON.parse(raw))
+  } catch (error) {
+    console.warn('[inkstone] GitHub saved repo filters could not be read', error)
+    return []
+  }
+}
+
+export function saveSavedRepoFilters(filters: readonly SavedRepoFilter[]): void {
+  writeJson(preferenceKey(SAVED_REPO_FILTERS_KEY), filters.slice(0, 30))
+}
+
+export function loadSavedStoreSearches(): SavedStoreSearch[] {
+  const store = storage()
+  if (!store) return []
+  try {
+    const raw = store.getItem(preferenceKey(SAVED_STORE_SEARCHES_KEY))
+    if (!raw) return []
+    return parseSavedStoreSearches(JSON.parse(raw))
+  } catch (error) {
+    console.warn('[inkstone] GitHub saved store searches could not be read', error)
+    return []
+  }
+}
+
+export function saveSavedStoreSearches(searches: readonly SavedStoreSearch[]): void {
+  writeJson(preferenceKey(SAVED_STORE_SEARCHES_KEY), searches.slice(0, 30))
 }
 
 export function loadGistPrefs(): GistPrefs {

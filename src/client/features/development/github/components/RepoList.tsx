@@ -90,6 +90,7 @@ export function RepoList({
   toggleSidebar,
   toggleDetail,
   detailDisabled,
+  filterBar,
 }: {
   isExplore: boolean
   query: string
@@ -141,6 +142,7 @@ export function RepoList({
   toggleSidebar: () => void
   toggleDetail: () => void
   detailDisabled: boolean
+  filterBar?: React.ReactNode
 }) {
   const settingsAnchor = useRef<HTMLButtonElement>(null)
   const mirrorAnchor = useRef<HTMLButtonElement>(null)
@@ -246,6 +248,7 @@ export function RepoList({
           <IconButton ref={settingsAnchor} variant="secondary" size="sm" className="size-8 md:size-8" label={t('development.github.repos.more_settings')} onClick={() => setSettingsOpen(true)}><Settings2 size={14} /></IconButton>
           <IconButton label={t('development.github.common.toggle_detail')} size="sm" className="size-8 md:size-8" onClick={toggleDetail} disabled={detailDisabled}><PanelRight size={15} /></IconButton>
         </div>
+        {!isExplore && filterBar}
         {isExplore ? (
           <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2">
             <div className="github-filter-shortcuts min-w-0 flex-1 items-center gap-1 overflow-x-auto">

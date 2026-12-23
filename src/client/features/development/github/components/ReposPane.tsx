@@ -9,8 +9,10 @@ import { githubApi } from '../api'
 import { collectionAddress, repoAddress, tabAddress, tagAddress } from '../routes'
 import { useGithubSearch } from '../cache'
 import { useGithubStore } from '../store'
-import { loadRepoPrefs, loadSearchHistory, saveRepoPrefs, saveSearchHistory, loadRecentRepos, recordRecentRepo, clearRecentRepos } from '../prefs'
+import { loadRepoPrefs, loadSearchHistory, saveRepoPrefs, saveSearchHistory, loadRecentRepos, recordRecentRepo, clearRecentRepos, loadSavedRepoFilters, saveSavedRepoFilters } from '../prefs'
 import { sortSavedRepos, filterRepos } from '../lib/filters'
+import { matchesRepoRules, type RepoFilterRule, type SavedRepoFilter } from '../lib/saved-filters'
+import { RepoSavedFilterBar } from './RepoSavedFilterBar'
 import { countAvailableUpdates } from '../lib/apps'
 import { syncStarredRepositories } from '../lib/star-sync'
 import { buildRepoCsv } from '../lib/csv'
@@ -70,6 +72,8 @@ export function ReposPane({
   const repoTotal = useGithubStore((state) => state.repoTotal)
   const truncatedRepos = useGithubStore((state) => state.truncatedRepos)
   const [prefs, setPrefs] = useState(loadRepoPrefs)
+  const [savedFilters, setSavedFilters] = useState<SavedRepoFilter[]>(loadSavedRepoFilters)
+  const [activeFilterId, setActiveFilterId] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [selectedView, setSelectedView] = useState<GithubViewId>(() => deepLinkView ?? GITHUB_EXPLORE_VIEW)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -129,13 +133,17 @@ export function ReposPane({
       : null
   ), [collections, selectedView])
 
+  const activeFilter = useMemo(() => savedFilters.find((filter) => filter.id === activeFilterId) ?? null, [activeFilterId, savedFilters])
   const listItems = useMemo<GithubRepo[]>(() => {
     if (isExplore) return search.data?.items ?? []
     const saved = selectedCollection ? repos : sortSavedRepos(repos)
-    const filtered = filterRepos(saved, selectedView, query, collections, tags)
+    const matching = filterRepos(saved, selectedView, query, collections, tags)
+    const filtered = activeFilter && activeFilter.rules.length > 0
+      ? matching.filter((repo) => matchesRepoRules(repo, activeFilter.rules, tags))
+      : matching
     const ordered = selectedCollection && query.trim() ? sortSavedRepos(filtered) : filtered
     return ordered.map((repo) => repo.data)
-  }, [isExplore, search.data, repos, selectedView, query, collections, selectedCollection, tags])
+  }, [isExplore, search.data, repos, selectedView, query, collections, selectedCollection, tags, activeFilter])
 
   const totalCount = isExplore ? (search.data?.total ?? 0) : listItems.length
   const repoMap = useMemo(() => new Map(repos.map((repo) => [repo.id, repo])), [repos])
@@ -162,17 +170,60 @@ export function ReposPane({
     setPage(1)
   }, [query])
 
+  const viewAddress = useCallback((view: GithubViewId) => view.startsWith('tag:')
+    ? tagAddress(view.slice(4))
+    : view.startsWith(GITHUB_COLLECTION_VIEW_PREFIX)
+      ? collectionAddress(view.slice(GITHUB_COLLECTION_VIEW_PREFIX.length))
+      : tabAddress('repos'), [])
+
   const selectView = useCallback((view: GithubViewId) => {
     setSelectedView(view)
     setSelectedRepoId(null)
     setSelectedIds(new Set())
+    setActiveFilterId(null)
     setPage(1)
-    navigateToAddress(view.startsWith('tag:')
-      ? tagAddress(view.slice(4))
-      : view.startsWith(GITHUB_COLLECTION_VIEW_PREFIX)
-        ? collectionAddress(view.slice(GITHUB_COLLECTION_VIEW_PREFIX.length))
-        : tabAddress('repos'))
+    navigateToAddress(viewAddress(view))
+  }, [viewAddress])
+
+  const applySavedFilter = useCallback((filter: SavedRepoFilter) => {
+    setActiveFilterId(filter.id)
+    setQuery(filter.query)
+    setCommittedQuery(filter.query)
+    setPage(1)
+    if (filter.view) {
+      setSelectedView(filter.view)
+      setSelectedRepoId(null)
+      setSelectedIds(new Set())
+      navigateToAddress(viewAddress(filter.view))
+    }
+  }, [viewAddress])
+
+  const deleteSavedFilter = useCallback((id: string) => {
+    setSavedFilters((previous) => {
+      const next = previous.filter((filter) => filter.id !== id)
+      saveSavedRepoFilters(next)
+      return next
+    })
+    setActiveFilterId((current) => (current === id ? null : current))
   }, [])
+
+  const saveCurrentFilter = useCallback((name: string, rules: RepoFilterRule[]) => {
+    const next: SavedRepoFilter = {
+      id: `gfilter-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      query,
+      view: selectedView,
+      rules,
+      createdAt: Date.now(),
+    }
+    setSavedFilters((previous) => {
+      const updated = [...previous, next].slice(-30)
+      saveSavedRepoFilters(updated)
+      return updated
+    })
+    setActiveFilterId(next.id)
+    toast({ title: t('development.github.repos.saved_filter.saved', { name }), tone: 'success' })
+  }, [query, selectedView, toast])
 
   useEffect(() => {
     setSelectedIds((previous) => (previous.size === 0 ? previous : new Set()))
@@ -554,6 +605,17 @@ export function ReposPane({
         sidebar={sidebar}
         list={({ toggleSidebar, toggleDetail, detailDisabled }) => (
           <RepoList
+            filterBar={(
+              <RepoSavedFilterBar
+                filters={savedFilters}
+                activeId={activeFilterId}
+                tags={tags}
+                onApply={applySavedFilter}
+                onDeactivate={() => setActiveFilterId(null)}
+                onDelete={deleteSavedFilter}
+                onSave={saveCurrentFilter}
+              />
+            )}
             isExplore={isExplore}
             query={query}
             onQueryChange={setQuery}
