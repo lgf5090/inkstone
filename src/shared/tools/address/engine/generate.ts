@@ -1,4 +1,3 @@
-import { tify } from 'chinese-conv/phrase'
 import type { AddressGenerationOptions, GeneratedAddress } from '../types'
 import { getCountryData } from '../data'
 import type { CityData, CountryData, DistrictData, RegionData } from '../data/types'
@@ -8,6 +7,7 @@ import {
   formatStreet,
   resolveCountryName,
   resolveText,
+  toTraditionalText,
 } from './format'
 import { generatePassportNumber, generateIdNumber, resolveIdLabel, type Birthday } from './identity'
 import { generatePaymentCard } from './payment-card'
@@ -100,9 +100,9 @@ export function generateAddress(options: AddressGenerationOptions): GeneratedAdd
   let lastName = lastNameRaw
   let street = formatStreet(country.code, streetName, houseNumber)
   if (country.code === 'hk' && options.displayMode === 'native') {
-    firstName = tify(firstName)
-    lastName = tify(lastName)
-    street = tify(street)
+    firstName = toTraditionalText(firstName)
+    lastName = toTraditionalText(lastName)
+    street = toTraditionalText(street)
   }
 
   const countryName = resolveCountryName(country, options.displayMode, options.locale)

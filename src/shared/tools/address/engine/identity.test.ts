@@ -59,8 +59,8 @@ describe('identity number formats', () => {
   it('generates a valid NIR', () => {
     const rng = createRng('nir')
     for (let index = 0; index < 50; index += 1) {
-      const value = generateNir(rng)
-      expect(value).toMatch(/^\d{15}$/)
+      const value = generateNir(rng, { country: 'fr', regionCode: 'IDF', birthday: BIRTHDAY })
+      expect(value).toMatch(/^[12]9104\d{10}$/)
       const check = 97 - (Number(value.slice(0, 13)) % 97)
       expect(value.slice(13)).toBe(String(check).padStart(2, '0'))
     }

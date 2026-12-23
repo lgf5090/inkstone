@@ -2,6 +2,30 @@ import { tify } from 'chinese-conv/phrase'
 import type { AddressCountryCode, AddressDisplayMode } from '../types'
 import type { CountryData, LocalizedText } from '../data/types'
 
+const displayNamesCache = new Map<string, Intl.DisplayNames | null>()
+const traditionalCache = new Map<string, string>()
+
+export function toTraditionalText(value: string): string {
+  const cached = traditionalCache.get(value)
+  if (cached !== undefined) return cached
+  const converted = tify(value)
+  traditionalCache.set(value, converted)
+  return converted
+}
+
+function regionDisplayNames(locale: 'zh-CN' | 'en-US'): Intl.DisplayNames | null {
+  const cached = displayNamesCache.get(locale)
+  if (cached !== undefined) return cached
+  try {
+    const names = new Intl.DisplayNames([locale], { type: 'region' })
+    displayNamesCache.set(locale, names)
+    return names
+  } catch {
+    displayNamesCache.set(locale, null)
+    return null
+  }
+}
+
 export function resolveText(
   text: LocalizedText,
   mode: AddressDisplayMode,
@@ -11,7 +35,7 @@ export function resolveText(
   if (mode === 'ui') {
     return locale === 'zh-CN' ? text.zhCN : text.en
   }
-  if (country === 'hk') return tify(text.zhCN)
+  if (country === 'hk') return toTraditionalText(text.zhCN)
   if (country === 'cn') return text.zhCN
   return text.native || text.en
 }
@@ -41,10 +65,13 @@ export function resolveCountryName(
   locale: 'zh-CN' | 'en-US',
 ): string {
   if (mode === 'native') {
-    return country.code === 'hk' ? tify(country.names.zhCN) : country.names.native || country.names.en
+    return country.code === 'hk'
+      ? toTraditionalText(country.names.zhCN)
+      : country.names.native || country.names.en
   }
+  const names = regionDisplayNames(locale)
+  if (!names) return locale === 'zh-CN' ? country.names.zhCN : country.names.en
   try {
-    const names = new Intl.DisplayNames([locale], { type: 'region' })
     return names.of(country.iso2) || country.names.en
   } catch {
     return locale === 'zh-CN' ? country.names.zhCN : country.names.en
@@ -59,7 +86,7 @@ export function formatStreet(country: AddressCountryCode, streetName: string, ho
     case 'tw':
       return `${streetName}${houseNumber}號`
     case 'jp':
-      return `${streetName}${houseNumber}丁目`
+      return `${streetName} ${houseNumber}`
     case 'kr':
     case 'nl':
     case 'my':

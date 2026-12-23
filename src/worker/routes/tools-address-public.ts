@@ -36,7 +36,7 @@ interface ShareLabels {
   notFoundBody: string
 }
 
-const LABELS: Readonly<Record<'zh' | 'en', ShareLabels>> = {
+const LABELS: Readonly<Record<'zh' | 'zh-hant' | 'en', ShareLabels>> = {
   zh: {
     title: '地址分享',
     address: '地址',
@@ -56,6 +56,26 @@ const LABELS: Readonly<Record<'zh' | 'en', ShareLabels>> = {
     disclaimer: '本页为随机生成的测试数据，不代表真实个人或可收寄地址。',
     notFound: '分享链接不存在',
     notFoundBody: '该链接已过期、被撤销，或从未存在。',
+  },
+  'zh-hant': {
+    title: '地址分享',
+    address: '地址',
+    translatedAddressEn: '英文地址',
+    translatedAddressZh: '中文地址',
+    profile: '基本資料',
+    contact: '聯絡方式',
+    work: '工作與教育',
+    name: '姓名',
+    gender: '性別',
+    birthday: '生日',
+    phone: '電話',
+    email: '電子郵件',
+    occupation: '職業',
+    company: '公司',
+    education: '教育背景',
+    disclaimer: '本頁為隨機產生的測試資料，不代表真實個人或可寄送地址。',
+    notFound: '分享連結不存在',
+    notFoundBody: '此連結已過期、已被撤銷，或從未存在。',
   },
   en: {
     title: 'Shared address',
@@ -88,13 +108,23 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;')
 }
 
-function pickLocale(header: string | undefined): 'zh' | 'en' {
-  return header?.toLowerCase().startsWith('zh') ? 'zh' : 'en'
+function pickLocale(header: string | undefined): 'zh' | 'zh-hant' | 'en' {
+  if (!header) return 'en'
+  const tags = header.toLowerCase().split(',').map((part) => part.split(';')[0].trim())
+  for (const tag of tags) {
+    if (!tag.startsWith('zh')) continue
+    if (tag.includes('hant') || tag.includes('tw') || tag.includes('hk') || tag.includes('mo')) {
+      return 'zh-hant'
+    }
+    return 'zh'
+  }
+  return 'en'
 }
 
-function htmlShell(locale: 'zh' | 'en', title: string, body: string): string {
+function htmlShell(locale: 'zh' | 'zh-hant' | 'en', title: string, body: string): string {
+  const htmlLang = locale === 'zh' ? 'zh-CN' : locale === 'zh-hant' ? 'zh-Hant' : 'en'
   return `<!doctype html>
-<html lang="${locale === 'zh' ? 'zh-CN' : 'en'}">
+<html lang="${htmlLang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

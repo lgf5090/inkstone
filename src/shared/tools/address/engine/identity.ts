@@ -128,10 +128,11 @@ export function generateNino(rng: Rng): string {
   return `${prefix}${digits(rng, 6)}${'ABCD'[rng.int(0, 3)]}`
 }
 
-export function generateNir(rng: Rng): string {
-  const body = `${rng.int(1, 2)}${rng.int(70, 99)}${pad2(rng.int(1, 12))}${pad2(
-    rng.int(1, 95),
-  )}${digits(rng, 3)}${digits(rng, 3)}`
+export function generateNir(rng: Rng, context: IdentityContext): string {
+  const sex = context.gender === 'female' ? 2 : 1
+  const year = pad2(context.birthday.year % 100)
+  const month = pad2(context.birthday.month)
+  const body = `${sex}${year}${month}${pad2(rng.int(1, 95))}${digits(rng, 3)}${digits(rng, 3)}`
   const check = 97 - (Number.parseInt(body, 10) % 97)
   return `${body}${String(check).padStart(2, '0')}`
 }
@@ -352,7 +353,7 @@ export function generateIdNumber(rule: IdentityRuleId, rng: Rng, context: Identi
     case 'steuer':
       return digits(rng, 11)
     case 'nir':
-      return generateNir(rng)
+      return generateNir(rng, context)
     case 'cnid':
       return generateCnId(rng, context)
     case 'hkid':

@@ -22,9 +22,8 @@ const optionalText = (max: number) => z.string().trim().max(max).optional()
 
 export const AddressTagsSchema = z
   .array(z.string().trim().max(ADDRESS_LIMITS.maxTagLength * 2))
-  .max(ADDRESS_LIMITS.maxTags * 4)
+  .max(ADDRESS_LIMITS.maxTags)
   .transform(normalizeAddressTags)
-  .refine((tags) => tags.length <= ADDRESS_LIMITS.maxTags, { message: 'Too many tags' })
   .refine((tags) => tags.every(isValidAddressTag), { message: 'Invalid tag' })
 
 export const AddressCategorySchema = z

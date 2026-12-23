@@ -17,7 +17,7 @@ export function isValidAddressTag(value: string): boolean {
 
 export function isValidAddressCategory(value: string): boolean {
   if (value.length > ADDRESS_LIMITS.maxCategoryLength) return false
-  return !/[\u0000-\u001f]/.test(value)
+  return !/["\\\u0000-\u001f]/.test(value)
 }
 
 /** Same tag in a different case is the same tag; the first spelling wins. */

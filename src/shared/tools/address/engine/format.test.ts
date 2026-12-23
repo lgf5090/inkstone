@@ -23,7 +23,7 @@ describe('localized address formatting', () => {
   it('orders the house number per country', () => {
     expect(formatStreet('us', 'Main St', 12)).toBe('12 Main St')
     expect(formatStreet('cn', '中山路', 12)).toBe('中山路12号')
-    expect(formatStreet('jp', '中央通り', 12)).toBe('中央通り12丁目')
+    expect(formatStreet('jp', '中央通り', 12)).toBe('中央通り 12')
     expect(formatStreet('tr', 'Atatürk Caddesi', 12)).toBe('Atatürk Caddesi No:12')
     expect(formatStreet('ru', 'ул. Ленина', 12)).toBe('ул. Ленина, д. 12')
     expect(formatStreet('tw', '忠孝東路', 12)).toBe('忠孝東路12號')
