@@ -20,6 +20,7 @@ import { MusicStore } from '../music/store'
 import { MUSIC_DEPRECATION_SUNSET } from '../music/deprecation'
 import { selectMusicStorage } from '../music/storage'
 import { musicProviderFor } from '../music/providers/account'
+import { MUSIC_SOURCE_IDS, isMusicSourceId, musicSourceCapabilities, musicSourceEnabled, type MusicSourceId } from '../music/providers/capabilities'
 import { MusicProviderError, type MusicProvider } from '../music/providers/types'
 import { createMusicDiscoveryRoutes } from './music-discovery'
 import { createMusicCommentsRoutes } from './music-comments'
@@ -42,6 +43,7 @@ type Ctx = Context<AppBindings>
 export interface MusicProviderRequestOptions {
   /** Login flows must start from an empty jar rather than merging the account already stored. */
   anonymous?: boolean
+  source?: MusicSourceId
 }
 
 const LYRIC_MATCH_SEARCH_LIMIT = 20
@@ -105,6 +107,9 @@ export function musicProviderErrorToApiError(error: unknown): unknown {
   if (error.code === 'not_found' || error.status === 404) {
     return ApiError.notFound(message)
   }
+  if (error.code === 'unsupported') return new ApiError(409, 'music_source_unsupported', message)
+  if (error.code === 'source_disabled') return new ApiError(403, 'music_source_disabled', message)
+  if (error.code === 'mount_required') return new ApiError(409, 'music_mount_required', message)
   if (error.code === 'server_misconfigured') {
     return new ApiError(500, 'internal', 'The music provider is not configured correctly')
   }
@@ -124,7 +129,13 @@ export function musicProviderErrorToApiError(error: unknown): unknown {
  * with whatever session was stored before.
  */
 async function providerFor(c: Ctx, options: MusicProviderRequestOptions = {}): Promise<MusicProvider> {
-  return await musicProviderFor(c.env, c.get('userId'), { anonymous: options.anonymous })
+  const rawSource = c.req.query('source')
+  let source: MusicSourceId | undefined = options.source
+  if (rawSource && !isMusicSourceId(rawSource)) {
+    throw ApiError.badRequest('The music source is not supported')
+  }
+  if (rawSource) source = rawSource as MusicSourceId
+  return await musicProviderFor(c.env, c.get('userId'), { anonymous: options.anonymous, ...(source ? { source } : {}) })
 }
 
 export const musicRoutes = new Hono<AppBindings>()
@@ -306,6 +317,21 @@ const deps: MusicRouteDeps = {
 // Each child router carries a `use('*')` guard. Mounted at `/`, any one of them would answer a path
 // it does not own with its own 404 before the next router saw the request, so every router gets a
 // prefix and discovery is the only app left at the root, registered last.
+musicRoutes.get('/providers', async (c) => {
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const mounts = (await store.listMounts()).filter((mount) => mount.kind === 'subsonic' && mount.status === 'active')
+  const items = await Promise.all(MUSIC_SOURCE_IDS.map(async (id) => {
+    const account = id === 'subsonic' ? null : await store.getAccount(id)
+    return {
+      id,
+      enabled: musicSourceEnabled(c.env, id),
+      capabilities: musicSourceCapabilities(id),
+      connected: id === 'subsonic' ? mounts.length > 0 : Boolean(account),
+    }
+  }))
+  return c.json({ items })
+})
+
 musicRoutes.route('/library', musicLibraryRoutes)
 musicRoutes.route('/library', musicFavoritesRoutes)
 musicRoutes.route('/library', musicHistoryRoutes)

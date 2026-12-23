@@ -9,8 +9,11 @@
  * `webdav` is a reference row rather than an upload: the audio stays on the reader's WebDAV server
  * and `r2Key` is null, so it costs no R2 quota. Alist and external links are not modelled yet.
  */
-export const MUSIC_PROVIDERS = ['netease', 'upload', 'custom', 'webdav', 'alist'] as const
+export const MUSIC_PROVIDERS = ['netease', 'upload', 'custom', 'webdav', 'alist', 'qq', 'kugou', 'bilibili', 'subsonic'] as const
 export type MusicProviderId = (typeof MUSIC_PROVIDERS)[number]
+
+export const MUSIC_ACCOUNT_PROVIDERS = ['netease', 'qq', 'kugou', 'bilibili'] as const
+export type MusicAccountProvider = (typeof MUSIC_ACCOUNT_PROVIDERS)[number]
 
 /**
  * The longest provider id the library routes accept in a client-sent track snapshot.
@@ -64,7 +67,7 @@ export const MUSIC_AI_LYRIC_KINDS = ['translation'] as const
 export type MusicAiLyricKind = (typeof MUSIC_AI_LYRIC_KINDS)[number]
 
 /** The cloud drives a mount can stand for. Only Alist is modelled; WebDAV reuses a backup target. */
-export const MUSIC_MOUNT_KINDS = ['alist'] as const
+export const MUSIC_MOUNT_KINDS = ['alist', 'subsonic'] as const
 export type MusicMountKind = (typeof MUSIC_MOUNT_KINDS)[number]
 
 /**
@@ -312,7 +315,7 @@ export interface MusicMount {
 }
 
 export interface MusicAccount {
-  provider: 'netease'
+  provider: MusicAccountProvider
   accountId: string
   nickname: string
   avatarUrl: string

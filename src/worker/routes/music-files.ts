@@ -19,6 +19,7 @@ import { createMinuteBudget } from '../lib/rate-limit'
 import { requireAuth } from '../middleware/auth'
 import { MusicStore } from '../music/store'
 import { musicProviderFor } from '../music/providers/account'
+import { isMusicSourceId } from '../music/providers/capabilities'
 import { createMusicSourceResolver } from '../music/providers/source'
 import { resolveMusicWebdav } from '../music/cloud/config'
 import { fetchAlistStream, resolveAlistMount } from '../music/cloud/alist'
@@ -84,9 +85,10 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
   if (track.provider === 'webdav') response = await serveWebdavTrack(c, track, playbackUserId)
   else if (track.provider === 'alist') response = await serveAlistTrack(c, track, playbackUserId)
   else {
-    const provider = track.r2Key ? undefined : await musicProviderFor(c.env, userId, {
+    const provider = track.r2Key ? undefined : await musicProviderFor(c.env, playbackUserId, {
       spendBudget: false,
-      cookieCiphertext,
+      ...(isMusicSourceId(track.provider) ? { source: track.provider } : {}),
+      ...(track.provider === 'netease' ? { cookieCiphertext } : {}),
     })
     const effectiveSettings = settings && (sourceOverride === 'official' || sourceOverride === 'custom')
       ? {

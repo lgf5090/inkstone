@@ -228,12 +228,13 @@ async function serveOnlineTrack(
     }
   }
   const fetchSource = custom ? fetchRelayableMusicSource : fetchAllowedMusicUrl
+  const requestHeaders = { ...upstreamHeaders, ...source.headers }
 
   let upstream: Response
   try {
     upstream = await fetchSource(source.url, {
       method,
-      headers: upstreamHeaders,
+      headers: requestHeaders,
       signal: request.signal,
     })
   } catch (error) {
@@ -255,7 +256,7 @@ async function serveOnlineTrack(
       const retry = custom ? fetchRelayableMusicSource : fetchAllowedMusicUrl
       upstream = await retry(source.url, {
         method,
-        headers: upstreamHeaders,
+        headers: { ...upstreamHeaders, ...source.headers },
         signal: request.signal,
       })
     } catch {

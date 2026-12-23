@@ -185,6 +185,13 @@ export interface Env {
    */
   MUSIC_UPSTREAM_API?: string
 
+  /** Opt-in switches for unofficial content sources; unset keeps them disabled. */
+  MUSIC_ENABLE_QQ?: string
+  MUSIC_ENABLE_KUGOU?: string
+  MUSIC_ENABLE_BILIBILI?: string
+  MUSIC_ENABLE_SUBSONIC?: string
+  MUSIC_ENABLE_RECOGNITION?: string
+
   /**
    * Comma-separated bare image hosts the cover proxy may relay in addition to the Netease CDN,
    * for deployments whose saved tracks or playlists name another public cover host. Optional;
