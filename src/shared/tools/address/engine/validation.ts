@@ -8,10 +8,10 @@ export interface CountryValidationRule {
 
 /** Format metadata used by tests and by callers that validate generated values. */
 export const ADDRESS_VALIDATION_RULES: Readonly<Record<AddressCountryCode, CountryValidationRule>> = {
-  us: { postalPattern: /^\d{5}$/, phonePattern: /^\+1-\d{3}-\d{7}$/, requiresDistrict: false },
-  ca: { postalPattern: /^[A-Z]\d[A-Z] \d[A-Z]\d$/, phonePattern: /^\+1-\d{3}-\d{7}$/, requiresDistrict: false },
-  gb: { postalPattern: /^[A-Z]{2}\d \d[A-Z]{2}$/, phonePattern: /^\+44-\d+-\d{7}$/, requiresDistrict: false },
-  au: { postalPattern: /^\d{4}$/, phonePattern: /^\+61-\d+-\d{7}$/, requiresDistrict: false },
+  us: { postalPattern: /^\d{5}$/, phonePattern: /^\+1-\d{3}-555-01\d{2}$/, requiresDistrict: false },
+  ca: { postalPattern: /^[A-Z]\d[A-Z] \d[A-Z]\d$/, phonePattern: /^\+1-\d{3}-555-01\d{2}$/, requiresDistrict: false },
+  gb: { postalPattern: /^[A-Z]{2}\d \d[A-Z]{2}$/, phonePattern: /^\+44-7700-900\d{3}$/, requiresDistrict: false },
+  au: { postalPattern: /^\d{4}$/, phonePattern: /^\+61-2-5550-\d{4}$/, requiresDistrict: false },
   de: { postalPattern: /^\d{5}$/, phonePattern: /^\+49-\d+-\d{7}$/, requiresDistrict: false },
   fr: { postalPattern: /^\d{5}$/, phonePattern: /^\+33-\d+-\d{7}$/, requiresDistrict: false },
   cn: { postalPattern: /^\d{6}$/, phonePattern: /^\+86-\d{3}-\d{8}$/, requiresDistrict: true },

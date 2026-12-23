@@ -30,6 +30,13 @@ export function generatePhoneNumber(rule: PhoneRuleId, rng: Rng, areaCodes: read
   const dial = DIAL_CODES[rule]
   const areaCode = areaCodes.length > 0 ? rng.pick(areaCodes) : ''
   switch (rule) {
+    case 'us':
+    case 'ca':
+      return `${dial}-${areaCode}-555-01${String(rng.int(0, 99)).padStart(2, '0')}`
+    case 'gb':
+      return `${dial}-7700-900${String(rng.int(0, 999)).padStart(3, '0')}`
+    case 'au':
+      return `${dial}-2-5550-${String(rng.int(0, 9999)).padStart(4, '0')}`
     case 'cn':
       return `${dial}-${areaCode}-${String(rng.int(1000, 9999))}${String(rng.int(1000, 9999))}`
     case 'hk':

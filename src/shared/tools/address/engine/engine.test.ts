@@ -43,7 +43,7 @@ describe('address generation', () => {
       expect(address.fullAddress.length, country).toBeGreaterThan(0)
       expect(address.countryName.length, country).toBeGreaterThan(0)
       expect(address.phone.startsWith('+'), country).toBe(true)
-      expect(address.email).toContain('@')
+      expect(address.email).toMatch(/@example\.(com|net|org)$/)
       expect(address.birthday, country).toMatch(/^\d{4}-\d{2}-\d{2}$/)
       expect(address.idNumber.length, country).toBeGreaterThan(0)
       expect(address.passportNumber.length, country).toBeGreaterThan(0)

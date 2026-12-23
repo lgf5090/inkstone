@@ -76,6 +76,19 @@ describe('address validation metadata', () => {
     }
   })
 
+  it('uses reserved fictional phone ranges for supported countries', () => {
+    for (let index = 0; index < 10; index += 1) {
+      const us = generateAddress({ country: 'us', displayMode: 'ui', seed: `us-reserved:${index}`, locale: 'en-US' })
+      expect(us.phone, us.phone).toMatch(/^\+1-\d{3}-555-01\d{2}$/)
+      const ca = generateAddress({ country: 'ca', displayMode: 'ui', seed: `ca-reserved:${index}`, locale: 'en-US' })
+      expect(ca.phone, ca.phone).toMatch(/^\+1-\d{3}-555-01\d{2}$/)
+      const gb = generateAddress({ country: 'gb', displayMode: 'ui', seed: `gb-reserved:${index}`, locale: 'en-US' })
+      expect(gb.phone, gb.phone).toMatch(/^\+44-7700-900\d{3}$/)
+      const au = generateAddress({ country: 'au', displayMode: 'ui', seed: `au-reserved:${index}`, locale: 'en-US' })
+      expect(au.phone, au.phone).toMatch(/^\+61-2-5550-\d{4}$/)
+    }
+  })
+
   it('rejects a wrong postal code or phone number', () => {
     const address = generateAddress({
       country: 'us',

@@ -2,13 +2,9 @@ import type { AddressCountryCode } from '../types'
 import type { Rng } from './random'
 
 const EMAIL_DOMAINS = [
-  'gmail.com',
-  'yahoo.com',
-  'outlook.com',
-  'hotmail.com',
-  'icloud.com',
-  'aol.com',
-  'protonmail.com',
+  'example.com',
+  'example.net',
+  'example.org',
 ] as const
 
 function slug(value: string): string {

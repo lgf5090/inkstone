@@ -10,16 +10,36 @@ export interface PaymentCard {
 
 interface CardBrand {
   name: string
-  prefixes: readonly string[]
-  length: number
+  numbers: readonly string[]
+  cvvLength: number
 }
 
-const CARD_BRANDS: readonly CardBrand[] = [
-  { name: 'Visa', prefixes: ['4'], length: 16 },
-  { name: 'Mastercard', prefixes: ['51', '52', '53', '54', '55'], length: 16 },
-  { name: 'American Express', prefixes: ['34', '37'], length: 15 },
-  { name: 'JCB', prefixes: ['3528', '3530', '3560'], length: 16 },
-  { name: 'Discover', prefixes: ['6011', '6440', '6500'], length: 16 },
+export const SANDBOX_TEST_CARDS: readonly CardBrand[] = [
+  {
+    name: 'Visa',
+    numbers: ['4242 4242 4242 4242', '4000 0000 0000 0002'],
+    cvvLength: 3,
+  },
+  {
+    name: 'Mastercard',
+    numbers: ['5555 5555 5555 4444', '2223 0000 4840 0011'],
+    cvvLength: 3,
+  },
+  {
+    name: 'American Express',
+    numbers: ['3782 822463 10005'],
+    cvvLength: 4,
+  },
+  {
+    name: 'JCB',
+    numbers: ['3566 0020 2036 0505'],
+    cvvLength: 3,
+  },
+  {
+    name: 'Discover',
+    numbers: ['6011 1111 1111 1117'],
+    cvvLength: 3,
+  },
 ]
 
 /** The Luhn check digit that makes `body` a valid test card number. */
@@ -45,13 +65,11 @@ export function isLuhnValid(value: string): boolean {
 }
 
 export function generatePaymentCard(rng: Rng, now = Date.now()): PaymentCard {
-  const brand = rng.pick(CARD_BRANDS)
-  const prefix = rng.pick(brand.prefixes)
-  const body = prefix + randomDigits(rng, brand.length - 1 - prefix.length)
-  const number = `${body}${luhnCheckDigit(body)}`.replace(/(.{4})/g, '$1 ').trim()
+  const brand = rng.pick(SANDBOX_TEST_CARDS)
+  const number = rng.pick(brand.numbers)
   const expiryYear = (new Date(now).getFullYear() + rng.int(1, 5)) % 100
   const expiryMonth = rng.int(1, 12)
-  const cvv = randomDigits(rng, brand.name === 'American Express' ? 4 : 3)
+  const cvv = randomDigits(rng, brand.cvvLength)
   return {
     brand: brand.name,
     number,
