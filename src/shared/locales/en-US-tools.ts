@@ -1205,6 +1205,11 @@ export const EN_US_TOOLS = {
   'tools.id_photo.content.upload_drag_hint': 'Click or drop photo here, supports JPG, PNG, WEBP',
   'tools.id_photo.content.paste_hint': 'Paste screenshot directly from clipboard (Ctrl+V)',
   'tools.id_photo.content.decode_failed': 'Could not decode this image, use JPG, PNG or WebP',
+  'tools.id_photo.content.unsupported_type': 'Unsupported file type; please upload a JPG, PNG or WebP photo',
+  'tools.id_photo.content.file_too_large': 'The photo is larger than 20 MB; please compress it first',
+  'tools.id_photo.content.image_too_large': 'The photo exceeds the 6000 px edge limit; please resize it first',
+  'tools.id_photo.content.ready': 'Ready',
+  'tools.id_photo.content.rotated': 'Rotated {degrees}°',
   'tools.id_photo.content.reupload': 'Re-upload',
   'tools.id_photo.content.rotate_left': 'Rotate 90° Left',
   'tools.id_photo.content.rotate_right': 'Rotate 90° Right',
@@ -1349,6 +1354,9 @@ export const EN_US_TOOLS = {
   'tools.id_photo.batch.limit': 'A batch holds at most {max} photos; the rest were not added',
   'tools.id_photo.batch.processing': 'Exporting {done}/{total}…',
   'tools.id_photo.batch.failed': '{count} photo(s) could not be decoded and were skipped',
+  'tools.id_photo.batch.cancel': 'Cancel export',
+  'tools.id_photo.batch.cancelled': 'Batch export cancelled',
+  'tools.id_photo.batch.target_unmet': '{count} photo(s) exceeded the target size; please review them',
   'tools.id_photo.batch.items_count': '{count} photos ready',
 
   // History view

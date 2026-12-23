@@ -7,10 +7,17 @@ import { Button, IconButton } from '../../../../components/primitives'
 import { useUi } from '../../../../store/ui'
 import { useIdPhotoStore } from '../store'
 import { IdPhotoEngine } from '../engine/id-photo-engine'
+import { extensionForExportFormat } from '../engine/export-format'
+import {
+  ID_PHOTO_IMAGE_ACCEPT,
+  ID_PHOTO_MAX_IMAGE_EDGE,
+  sanitizeIdPhotoFileName,
+  validateIdPhotoFile,
+} from '../image-file'
 import { specLabel } from '../spec-label'
 
 const MAX_BATCH_ITEMS = 60
-const UNSUPPORTED_MIME = /^image\/(heic|heif|tiff|svg\+xml)$/i
+const REVOKE_DELAY_MS = 1000
 
 interface BatchItem {
   id: string
@@ -41,6 +48,9 @@ export function IdPhotoBatchView() {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const itemsRef = useRef<BatchItem[]>([])
+  const processingRef = useRef(false)
+  const cancelRef = useRef(false)
+  const unmountedRef = useRef(false)
 
   const getActiveSpec = useIdPhotoStore((s) => s.getActiveSpec)
   const adjustOptions = useIdPhotoStore((s) => s.adjustOptions)
@@ -49,35 +59,35 @@ export function IdPhotoBatchView() {
 
   const activeSpec = getActiveSpec()
 
-  useEffect(() => {
-    itemsRef.current = items
-  }, [items])
-
   useEffect(
     () => () => {
+      unmountedRef.current = true
+      cancelRef.current = true
       itemsRef.current.forEach((item) => URL.revokeObjectURL(item.imgUrl))
     },
     [],
   )
 
   const addFiles = (files: FileList | File[] | null) => {
-    if (!files) return
+    if (!files || processingRef.current) return
     const incoming = Array.from(files)
-    const supported = incoming.filter((file) => file.type.startsWith('image/') && !UNSUPPORTED_MIME.test(file.type))
+    const supported = incoming.filter((file) => validateIdPhotoFile(file) === null)
     const rejected = incoming.length - supported.length
 
-    const room = Math.max(0, MAX_BATCH_ITEMS - items.length)
+    const room = Math.max(0, MAX_BATCH_ITEMS - itemsRef.current.length)
     const taken = supported.slice(0, room)
     const overflow = supported.length - taken.length
 
     if (taken.length) {
       const added = taken.map((file) => ({
         id: `batch_${Date.now()}_${batchSequence++}`,
-        name: shortName(file.name),
+        name: sanitizeIdPhotoFileName(shortName(file.name)),
         file,
         imgUrl: URL.createObjectURL(file),
       }))
-      setItems((prev) => [...prev, ...added])
+      const next = [...itemsRef.current, ...added]
+      itemsRef.current = next
+      setItems(next)
     }
 
     if (rejected > 0) {
@@ -95,35 +105,70 @@ export function IdPhotoBatchView() {
   }
 
   const removeItem = (id: string) => {
-    setItems((prev) => {
-      const target = prev.find((item) => item.id === id)
-      if (target) URL.revokeObjectURL(target.imgUrl)
-      return prev.filter((item) => item.id !== id)
-    })
+    if (processingRef.current) return
+    const target = itemsRef.current.find((item) => item.id === id)
+    if (!target) return
+    const next = itemsRef.current.filter((item) => item.id !== id)
+    itemsRef.current = next
+    setItems(next)
+    URL.revokeObjectURL(target.imgUrl)
+  }
+
+  const handleCancel = () => {
+    cancelRef.current = true
   }
 
   const handleExportZip = async () => {
-    if (items.length === 0) return
-    const engine = new IdPhotoEngine(activeSpec, adjustOptions)
+    if (items.length === 0 || processingRef.current) return
+    processingRef.current = true
+    cancelRef.current = false
+    const snapshot = itemsRef.current
+    // Batches frame each portrait independently; manual crop coordinates belong to the studio photo.
+    const batchOptions = {
+      ...adjustOptions,
+      cropX: undefined,
+      cropY: undefined,
+      cropWidth: undefined,
+      cropHeight: undefined,
+      attireOffsetX: 0,
+      attireOffsetY: 0,
+    }
+    const engine = new IdPhotoEngine(activeSpec, batchOptions)
     const used = new Map<string, number>()
     const zipFiles: Array<{ name: string; input: Blob }> = []
     let failed = 0
+    let overTarget = 0
 
-    setProgress({ done: 0, total: items.length })
+    setProgress({ done: 0, total: snapshot.length })
     try {
-      for (let index = 0; index < items.length; index++) {
-        const item = items[index]
+      for (let index = 0; index < snapshot.length; index++) {
+        if (cancelRef.current || unmountedRef.current) break
+        const item = snapshot[index]
         try {
           const image = await decodeImage(item.imgUrl)
-          const blob = await engine.exportBlob(image, exportFormat, targetMaxKb)
-          const base = `${item.name}-${activeSpec.id}`
-          const seen = used.get(base) ?? 0
-          used.set(base, seen + 1)
-          zipFiles.push({ name: seen ? `${base}-${seen + 1}.${exportFormat}` : `${base}.${exportFormat}`, input: blob })
+          if (Math.max(image.naturalWidth || image.width, image.naturalHeight || image.height) > ID_PHOTO_MAX_IMAGE_EDGE) {
+            failed++
+          } else {
+            const blob = await engine.exportBlob(image, exportFormat, targetMaxKb)
+            if (targetMaxKb && exportFormat !== 'png' && blob.size > targetMaxKb * 1024) overTarget++
+            const base = `${item.name}-${activeSpec.id}`
+            const seen = used.get(base) ?? 0
+            used.set(base, seen + 1)
+            const fileName = seen ? `${base}-${seen + 1}.${extensionForExportFormat(exportFormat)}` : `${base}.${extensionForExportFormat(exportFormat)}`
+            zipFiles.push({ name: fileName, input: blob })
+          }
         } catch {
           failed++
         }
-        setProgress({ done: index + 1, total: items.length })
+        if (!cancelRef.current && !unmountedRef.current) {
+          setProgress({ done: index + 1, total: snapshot.length })
+        }
+      }
+
+      if (unmountedRef.current) return
+      if (cancelRef.current) {
+        useUi.getState().toast({ title: t('tools.id_photo.batch.cancelled'), tone: 'info' })
+        return
       }
 
       if (zipFiles.length === 0) {
@@ -135,13 +180,22 @@ export function IdPhotoBatchView() {
       }
 
       const zipBlob = await downloadZip(zipFiles).blob()
+      if (unmountedRef.current) return
       const url = URL.createObjectURL(zipBlob)
       const a = document.createElement('a')
       a.href = url
       a.download = `idphotos-batch-${Date.now()}.zip`
+      document.body.appendChild(a)
       a.click()
-      URL.revokeObjectURL(url)
+      a.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS)
 
+      if (overTarget > 0) {
+        useUi.getState().toast({
+          title: t('tools.id_photo.batch.target_unmet', { count: overTarget }),
+          tone: 'warning',
+        })
+      }
       useUi.getState().toast({
         title: failed
           ? t('tools.id_photo.batch.failed', { count: failed })
@@ -149,12 +203,15 @@ export function IdPhotoBatchView() {
         tone: failed ? 'warning' : 'success',
       })
     } catch {
-      useUi.getState().toast({
-        title: t('tools.id_photo.export.save_error'),
-        tone: 'danger',
-      })
+      if (!unmountedRef.current) {
+        useUi.getState().toast({
+          title: t('tools.id_photo.export.save_error'),
+          tone: 'danger',
+        })
+      }
     } finally {
-      setProgress(null)
+      processingRef.current = false
+      if (!unmountedRef.current) setProgress(null)
     }
   }
 
@@ -166,7 +223,7 @@ export function IdPhotoBatchView() {
         ref={fileInputRef}
         type="file"
         multiple
-        accept="image/png,image/jpeg,image/webp"
+        accept={ID_PHOTO_IMAGE_ACCEPT}
         className="hidden"
         onChange={(e) => {
           addFiles(e.target.files)
@@ -177,7 +234,7 @@ export function IdPhotoBatchView() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
         <div className="flex items-center gap-2.5">
           <div className="flex h-10 w-10 items-center justify-center rounded-[var(--r-md)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]">
-            <Archive size={22} />
+            <Archive size={22} aria-hidden />
           </div>
           <div>
             <h2 className="text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">
@@ -190,25 +247,27 @@ export function IdPhotoBatchView() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="secondary" onClick={() => fileInputRef.current?.click()}>
-            <Plus size={14} className="mr-1" />
+          <Button size="sm" variant="secondary" disabled={processing} onClick={() => fileInputRef.current?.click()}>
+            <Plus size={14} aria-hidden className="mr-1" />
             <span>{t('tools.id_photo.batch.upload_btn')}</span>
           </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            disabled={items.length === 0 || processing}
-            onClick={() => {
-              void handleExportZip()
-            }}
-          >
-            <Download size={14} className="mr-1" />
-            <span>
-              {progress
-                ? t('tools.id_photo.batch.processing', { done: progress.done, total: progress.total })
-                : t('tools.id_photo.batch.export_zip')}
-            </span>
-          </Button>
+          {processing ? (
+            <Button size="sm" variant="secondary" onClick={handleCancel}>
+              <span>{t('tools.id_photo.batch.cancel')}</span>
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={items.length === 0}
+              onClick={() => {
+                void handleExportZip()
+              }}
+            >
+              <Download size={14} aria-hidden className="mr-1" />
+              <span>{t('tools.id_photo.batch.export_zip')}</span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -216,7 +275,7 @@ export function IdPhotoBatchView() {
         <div
           onDragOver={(e) => {
             e.preventDefault()
-            setDragging(true)
+            if (!processing) setDragging(true)
           }}
           onDragLeave={() => setDragging(false)}
           onDrop={(e) => {
@@ -239,7 +298,7 @@ export function IdPhotoBatchView() {
             className="absolute inset-0 z-[var(--z-sticky)] rounded-[var(--r-lg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
           />
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--bg-sunken)] text-[var(--accent)]">
-            <UploadCloud size={24} />
+            <UploadCloud size={24} aria-hidden />
           </div>
           <div className="flex flex-col gap-1">
             <p className="text-[length:var(--text-14)] font-medium text-[var(--text-primary)]">
@@ -253,7 +312,11 @@ export function IdPhotoBatchView() {
       ) : (
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between text-[length:var(--text-12)] text-[var(--text-secondary)]">
-            <span>{t('tools.id_photo.batch.items_count', { count: items.length })}</span>
+            <span>
+              {progress
+                ? t('tools.id_photo.batch.processing', { done: progress.done, total: progress.total })
+                : t('tools.id_photo.batch.items_count', { count: items.length })}
+            </span>
             <span>
               {t('tools.id_photo.common.target_spec')}: {activeSpec.flagEmoji}{' '}
               {specLabel(activeSpec)} (
@@ -277,10 +340,11 @@ export function IdPhotoBatchView() {
                   <IconButton
                     size="xs"
                     variant="danger"
+                    disabled={processing}
                     label={`${t('tools.id_photo.common.delete')}: ${item.name}`}
                     onClick={() => removeItem(item.id)}
                   >
-                    <Trash2 size={12} />
+                    <Trash2 size={12} aria-hidden />
                   </IconButton>
                 </div>
               </div>

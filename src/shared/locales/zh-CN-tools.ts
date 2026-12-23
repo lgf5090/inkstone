@@ -1205,6 +1205,11 @@ export const ZH_CN_TOOLS = {
   'tools.id_photo.content.upload_drag_hint': '点击或拖拽照片至此处，支持 JPG、PNG、WEBP',
   'tools.id_photo.content.paste_hint': '支持直接从剪贴板粘贴截图 (Ctrl+V)',
   'tools.id_photo.content.decode_failed': '照片解码失败，请改用 JPG、PNG 或 WebP',
+  'tools.id_photo.content.unsupported_type': '不支持该文件格式，请上传 JPG、PNG 或 WebP 照片',
+  'tools.id_photo.content.file_too_large': '照片文件超过 20 MB，请压缩后再上传',
+  'tools.id_photo.content.image_too_large': '照片像素超过 6000 像素上限，请缩小尺寸后再上传',
+  'tools.id_photo.content.ready': '已就绪',
+  'tools.id_photo.content.rotated': '已旋转 {degrees}°',
   'tools.id_photo.content.reupload': '重新上传',
   'tools.id_photo.content.rotate_left': '向左旋转90°',
   'tools.id_photo.content.rotate_right': '向右旋转90°',
@@ -1349,6 +1354,9 @@ export const ZH_CN_TOOLS = {
   'tools.id_photo.batch.limit': '批量最多 {max} 张，其余未加入',
   'tools.id_photo.batch.processing': '正在导出 {done}/{total}…',
   'tools.id_photo.batch.failed': '{count} 张无法解码，已跳过',
+  'tools.id_photo.batch.cancel': '取消导出',
+  'tools.id_photo.batch.cancelled': '已取消批量导出',
+  'tools.id_photo.batch.target_unmet': '{count} 张超出目标体积，请检查结果',
   'tools.id_photo.batch.items_count': '已就绪 {count} 张证件照',
 
   // History view

@@ -40,6 +40,7 @@ export interface HeadBoxRatios {
 }
 
 const MAX_WORKING_EDGE = 2048
+let activeImageLoad = 0
 
 export function planSourceResize(width: number, height: number): { width: number; height: number } | null {
   const longest = Math.max(width, height)
@@ -245,6 +246,7 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
   imageElement: null,
   sourceSize: null,
   setImageSrc: (src) => {
+    const loadId = ++activeImageLoad
     const uncrop = (options: IdPhotoAdjustOptions): IdPhotoAdjustOptions => ({
       ...options,
       cropX: undefined,
@@ -277,7 +279,7 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
     }
     const ownerId = draftScope()
     return loadWorkingImage(src).then((loaded) => {
-      if (!loaded) return false
+      if (loadId !== activeImageLoad || !loaded) return false
       set((s) => ({
         imageSrc: src,
         originalImageSrc: src,
@@ -305,8 +307,9 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
     const parsed = IdPhotoOptionsPatchSchema.safeParse(raw)
     if (!parsed.success) return 'invalid_options'
 
+    const loadId = ++activeImageLoad
     const loaded = await loadWorkingImage(src)
-    if (!loaded) return 'decode_failed'
+    if (loadId !== activeImageLoad || !loaded) return 'decode_failed'
 
     const { customSpecs, selectedSpecId } = get()
     const specExists = (id: string) =>
