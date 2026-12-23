@@ -101,7 +101,7 @@ export function ScriptField({
             <Button
               key={snippet.label}
               type="button"
-              size="xs"
+              size="sm"
               variant="secondary"
               className="font-mono text-[length:var(--text-10-5)]"
               onClick={() => insertSnippet(snippet.code)}

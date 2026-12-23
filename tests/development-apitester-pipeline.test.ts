@@ -284,7 +284,7 @@ describe('sendActiveRequest cancellation and error mapping', () => {
 
   it('keeps the message of an unmapped relay error code instead of mislabelling it', async () => {
     seedStore(requestNode())
-    relayMock.executeRequest.mockRejectedValue(new RelayClientError('mystery' as RelayClientError['code'], 'Something unexpected'))
+    relayMock.executeRequest.mockRejectedValue(new RelayClientError('mystery' as never, 'Something unexpected'))
 
     await sendActiveRequest()
 

@@ -10,7 +10,7 @@ import { variableRecord, type Variable } from '../lib/variables'
 import { variablesForNode } from '../lib/inheritance'
 import { downloadBlob, downloadJson } from '../lib/download'
 import { beginRequest, endRequest } from '../lib/inflight'
-import { attemptPassed, buildJunitXml, parseDataRows, type DataRow, type RunnerAttempt } from '../lib/runner-data'
+import { attemptPassed, buildJunitXml, parseDataRows, type RunnerAttempt } from '../lib/runner-data'
 import {
   applyEnvironmentChanges,
   applyGlobalChanges,
