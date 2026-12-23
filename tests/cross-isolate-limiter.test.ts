@@ -56,6 +56,53 @@ describe('cross-isolate limiter', () => {
     expect((error as ApiError).details).toMatchObject({ retryAfter: refused?.retryAfter })
   })
 
+  it('stores only hashed bucket keys and removes expired buckets on alarm', async () => {
+    const values = new Map<string, unknown>()
+    let alarmAt: number | null = null
+    const state = {
+      storage: {
+        async get(key: string) { return values.get(key) },
+        async put(key: string, value: unknown) { values.set(key, value) },
+        async delete(keys: string[]) {
+          for (const key of keys) values.delete(key)
+        },
+        async list(options?: { prefix?: string }) {
+          const prefix = options?.prefix ?? ''
+          return new Map([...values.entries()].filter(([key]) => key.startsWith(prefix)))
+        },
+        async getAlarm() { return alarmAt },
+        async setAlarm(when: number) { alarmAt = when },
+        async transaction<T>(run: (tx: { get: <V>(key: string) => Promise<V | undefined>; put: (key: string, value: unknown) => Promise<void> }) => Promise<T>): Promise<T> {
+          return await run({
+            get: async <V>(key: string) => values.get(key) as V | undefined,
+            put: async (key: string, value: unknown) => { values.set(key, value) },
+          })
+        },
+      },
+      async blockConcurrencyWhile<T>(run: () => Promise<T>): Promise<T> { return await run() },
+    } as unknown as DurableObjectState
+    const limiter = new DurableObjectLimiter(state, {} as Env)
+    const request = new Request('https://limiter.internal/meter', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key: 'ip:203.0.113.9', limit: 2, windowMs: 60_000 }),
+    })
+
+    expect((await limiter.fetch(request)).status).toBe(204)
+    const keys = [...values.keys()]
+    expect(keys).toHaveLength(1)
+    expect(keys[0]).toMatch(/^bucket:[a-f0-9]{64}$/)
+    expect(keys[0]).not.toContain('203.0.113.9')
+    expect(alarmAt).not.toBeNull()
+
+    values.set(keys[0], { count: 1, resetAt: Date.now() - 1_000 })
+    values.set('bucket:malformed', { count: 'nope' })
+    await limiter.alarm()
+
+    expect(values.size).toBe(0)
+    expect(alarmAt).not.toBeNull()
+  })
+
   it('answers null without a binding or with a failing limiter so callers fall back to isolate budgets', async () => {
     const missing = testBindings(testD1())
     await expect(enforceCrossIsolateBudget(missing, 'music:test:u1', 2, 60_000)).resolves.toBeNull()

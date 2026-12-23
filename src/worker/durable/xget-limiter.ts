@@ -1,7 +1,7 @@
 import type { Env } from '../env'
-import { meterAcrossIsolates, MusicShareLimiter, type SharedMeterResult } from '../music/share-limiter'
+import { DurableObjectLimiter, meterAcrossIsolates, type SharedMeterResult } from './shared-limiter'
 
-export class XgetLimiter extends MusicShareLimiter {}
+export class XgetLimiter extends DurableObjectLimiter {}
 
 async function shardFor(key: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))
