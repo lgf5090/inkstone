@@ -18,7 +18,7 @@ import { ConstraintDialog } from './ConstraintDialog'
 import { RelationshipDialog, type RelationshipInput } from './RelationshipDialog'
 import { DdlPreviewDialog } from './DdlPreviewDialog'
 import { extractSqlTableReferences, parseSchemaDefinition } from './schema-parse'
-import { buildSqlObjectPlan, cloneSqlObjects, editorSignature, indexesForSchema, manualWarning, notify, sqlObjectSignature } from './schema-editor-support'
+import { buildSqlObjectPlan, cloneSqlObjects, editorSignature, foreignKeyReferencingTables, indexesForSchema, manualWarning, notify, sqlObjectSignature } from './schema-editor-support'
 import type { EditorTab, SchemaEditorProps, SqlObjectDraft } from './schema-editor-support'
 import { SchemaEditorView } from './SchemaEditorView'
 export type { SchemaEditorProps } from './schema-editor-support'
@@ -268,16 +268,20 @@ export function SchemaEditor({
       notify(t('development.database.editor.sql_definition_invalid'), 'warning')
       return
     }
+    const originalLower = sqlDialog.originalName?.toLowerCase() ?? null
+    const isOtherEntry = (entry: { name: string }, name: string) => entry.name.toLowerCase() === name.toLowerCase()
+      && (originalLower === null || entry.name.toLowerCase() !== originalLower)
     const duplicate = sqlDialog.kind === 'view'
-      ? sqlDraft.views.some((entry) => entry.name.toLowerCase() === parsed.name.toLowerCase() && entry.name !== sqlDialog.originalName)
-      : sqlDraft.triggers.some((entry) => entry.name.toLowerCase() === parsed.name.toLowerCase() && entry.name !== sqlDialog.originalName)
+      ? sqlDraft.views.some((entry) => isOtherEntry(entry, parsed.name))
+      : sqlDraft.triggers.some((entry) => isOtherEntry(entry, parsed.name))
     if (duplicate) {
       notify(t('development.database.diagram.name_exists'), 'warning')
       return
     }
+    const keepOriginal = (entry: { name: string }) => originalLower === null || entry.name.toLowerCase() !== originalLower
     const next: SqlObjectDraft = sqlDialog.kind === 'view'
-      ? { ...sqlDraft, views: [...sqlDraft.views.filter((entry) => entry.name !== sqlDialog.originalName), { name: parsed.name, sql: sqlDialog.sql.trim() }] }
-      : { ...sqlDraft, triggers: [...sqlDraft.triggers.filter((entry) => entry.name !== sqlDialog.originalName), { name: parsed.name, sql: sqlDialog.sql.trim(), table: 'table' in parsed ? parsed.table ?? sqlDialog.table : sqlDialog.table }] }
+      ? { ...sqlDraft, views: [...sqlDraft.views.filter(keepOriginal), { name: parsed.name, sql: sqlDialog.sql.trim() }] }
+      : { ...sqlDraft, triggers: [...sqlDraft.triggers.filter(keepOriginal), { name: parsed.name, sql: sqlDialog.sql.trim(), table: 'table' in parsed ? parsed.table ?? sqlDialog.table : sqlDialog.table }] }
     setSqlDraft(next)
     setSqlDialog(null)
     previewSqlObjects(next)
@@ -418,10 +422,11 @@ export function SchemaEditor({
 
   const dropTable = () => {
     if (!table) return
-    const dependents = [
+    const dependents = [...new Set([
       ...fullSchema.views.filter((view) => extractSqlTableReferences(view.sql, 'view').some((name) => name.toLowerCase() === table.name.toLowerCase())).map((view) => view.name),
       ...fullSchema.triggers.filter((trigger) => extractSqlTableReferences(trigger.sql, 'trigger').some((name) => name.toLowerCase() === table.name.toLowerCase())).map((trigger) => trigger.name),
-    ]
+      ...foreignKeyReferencingTables(fullSchema, table.name),
+    ])]
     if (dependents.length > 0) {
       notify(manualWarning({
         statements: [],

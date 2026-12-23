@@ -136,6 +136,24 @@ export function buildSqlObjectPlan(baseline: SqlObjectDraft, draft: SqlObjectDra
   }
 }
 
+const REFERENCE_TARGET_PATTERN = /\bREFERENCES\s+(?:"((?:[^"]|"")*)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][\w$]*))/gi
+
+export function foreignKeyReferencingTables(schema: Pick<SchemaModel, 'tables'>, tableName: string): string[] {
+  const target = tableName.toLowerCase()
+  const referencing: string[] = []
+  for (const entry of schema.tables) {
+    if (entry.name.toLowerCase() === target) continue
+    for (const match of entry.sql.matchAll(REFERENCE_TARGET_PATTERN)) {
+      const referenced = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? '').replace(/""/g, '"')
+      if (referenced.toLowerCase() === target) {
+        referencing.push(entry.name)
+        break
+      }
+    }
+  }
+  return referencing
+}
+
 export function describeActions(onUpdate: RefAction | undefined, onDelete: RefAction | undefined): string {
   const parts = [
     onUpdate && onUpdate !== 'NO ACTION' ? `ON UPDATE ${onUpdate}` : '',
