@@ -57,6 +57,43 @@ export function wheelBlitPlan(cssSize: number, dpr: number): { backing: number; 
 }
 
 /**
+ * The field is computed at most at 180 px and scaled up by `drawImage`.
+ *
+ * A hue/saturation disk has no fine detail for extra samples to resolve, and at the default 240 px box the
+ * per-pixel HSL conversion was doing almost twice the work for a picture the eye reads identically.
+ */
+export const WHEEL_FIELD_MAX_SIZE = 180
+
+/** Rounded lightness values the slider passes through most often; the cache is bounded to this many fields. */
+const WHEEL_FIELD_CACHE_LIMIT = 32
+
+const wheelFieldCache = new Map<string, Uint8ClampedArray>()
+
+export function wheelFieldSize(cssSize: number): number {
+  return Math.max(1, Math.min(cssSize, WHEEL_FIELD_MAX_SIZE))
+}
+
+/**
+ * The pixel field for a size and lightness, cached by rounded lightness.
+ *
+ * Dragging the lightness slider walks through the same integer values again and again; a cached field
+ * saves rebuilding tens of thousands of HSL conversions for a frame that differs by less than one step.
+ */
+export function getWheelFieldPixels(size: number, lightness: number): Uint8ClampedArray {
+  const key = `${size}:${Math.round(lightness)}`
+  const hit = wheelFieldCache.get(key)
+  if (hit) return hit
+
+  const pixels = buildWheelPixels(size, lightness)
+  if (wheelFieldCache.size >= WHEEL_FIELD_CACHE_LIMIT) {
+    const oldest = wheelFieldCache.keys().next().value
+    if (oldest !== undefined) wheelFieldCache.delete(oldest)
+  }
+  wheelFieldCache.set(key, pixels)
+  return pixels
+}
+
+/**
  * Paints the wheel into `canvas` at the device's own resolution.
  *
  * The field is computed at CSS size and then scaled up by `drawImage`, which is the one canvas call that
@@ -73,16 +110,17 @@ export function drawWheel(canvas: HTMLCanvasElement, size: number, lightness: nu
   canvas.height = backing
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
+  const fieldSize = wheelFieldSize(size)
   const field = document.createElement('canvas')
-  field.width = size
-  field.height = size
+  field.width = fieldSize
+  field.height = fieldSize
   const fieldCtx = field.getContext('2d')
   if (!fieldCtx) return
 
-  const image = fieldCtx.createImageData(size, size)
-  image.data.set(buildWheelPixels(size, lightness))
+  const image = fieldCtx.createImageData(fieldSize, fieldSize)
+  image.data.set(getWheelFieldPixels(fieldSize, lightness))
   fieldCtx.putImageData(image, 0, 0)
 
   ctx.clearRect(0, 0, size, size)
-  ctx.drawImage(field, 0, 0, size, size)
+  ctx.drawImage(field, 0, 0, fieldSize, fieldSize, 0, 0, size, size)
 }

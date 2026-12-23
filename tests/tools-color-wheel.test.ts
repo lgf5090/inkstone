@@ -8,7 +8,12 @@
  * the device pixel ratio while the drawing stays in CSS units.
  */
 import { describe, expect, it } from 'vitest'
-import { buildWheelPixels, wheelBlitPlan } from '../src/client/features/tools/color/lib/color-wheel'
+import {
+  buildWheelPixels,
+  getWheelFieldPixels,
+  wheelBlitPlan,
+  wheelFieldSize,
+} from '../src/client/features/tools/color/lib/color-wheel'
 
 const SIZE = 40
 const CENTER = SIZE / 2
@@ -64,5 +69,35 @@ describe('Color wheel blit plan', () => {
 
   it('never sizes the backing store below one pixel', () => {
     expect(wheelBlitPlan(0, 2).backing).toBe(1)
+  })
+})
+
+describe('Color wheel field budget', () => {
+  it('builds a centred, alpha-clipped field at both 160 and 240 px', () => {
+    for (const size of [160, 240]) {
+      const data = buildWheelPixels(size, 50)
+      const center = (size / 2 * size + size / 2) * 4
+      const corner = 0
+
+      expect(data.length).toBe(size * size * 4)
+      expect(data[center + 3]).toBe(255)
+      expect(data[corner + 3]).toBe(0)
+      expect(data[(size - 1) * size * 4 + 3]).toBe(0)
+    }
+  })
+
+  it('caps the field size at 180 px and leaves smaller wheels alone', () => {
+    expect(wheelFieldSize(240)).toBe(180)
+    expect(wheelFieldSize(180)).toBe(180)
+    expect(wheelFieldSize(120)).toBe(120)
+  })
+
+  it('reuses the cached field for a repeated rounded lightness', () => {
+    const first = getWheelFieldPixels(160, 50)
+    const same = getWheelFieldPixels(160, 50.4)
+    const other = getWheelFieldPixels(160, 51)
+
+    expect(same).toBe(first)
+    expect(other).not.toBe(first)
   })
 })

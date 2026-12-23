@@ -27,7 +27,10 @@ export function ColorWheel({
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    drawWheel(canvas, size, lightness)
+    // One paint per frame: dragging the lightness slider changes it once per step, and the field only
+    // needs the value that is current when the browser actually draws.
+    const frame = requestAnimationFrame(() => drawWheel(canvas, size, lightness))
+    return () => cancelAnimationFrame(frame)
   }, [size, lightness])
 
   const updateFromPointer = useCallback(
