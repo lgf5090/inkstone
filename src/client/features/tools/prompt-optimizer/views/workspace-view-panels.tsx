@@ -200,7 +200,7 @@ export function TestPanel({ onRun, busy, workspace }: { onRun: (ids?: string[]) 
 }
 
 export function EvaluationPanel({ evaluation, busy, onEvaluate, onRewrite, focus, onFocus, hasCompare }: {
-  evaluation: ReturnType<typeof usePromptOptimizerStore.getState>['evaluations']
+  evaluation: import('../prompt-optimizer-store-support').WorkspaceDraft['evaluation']
   busy: boolean
   onEvaluate: (type: 'result' | 'compare' | 'structured' | 'prompt-only') => void
   onRewrite: () => void

@@ -101,8 +101,9 @@ export const promptOptimizerApi = {
   optimize: (body: OptimizeRequest) => request<{ data: OptimizeResponse }>('/api/tools/prompt-optimizer/optimize', { method: 'POST', body }).then((r) => r.data),
   optimizeStream: async (body: OptimizeRequest, handlers: {
     onText: (delta: string) => void
+    onReasoning?: (delta: string) => void
     onDone: (payload: { text: string; record: PromptRecord; usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number } }) => void
-    onError: (message: string) => void
+    onError: (message: string, code?: string) => void
   }, signal: AbortSignal) => {
     const response = await fetch('/api/tools/prompt-optimizer/optimize/stream', {
       method: 'POST',
@@ -113,41 +114,71 @@ export const promptOptimizerApi = {
     })
     if (!response.ok) {
       const text = await response.text().catch(() => '')
+      try {
+        const parsed = JSON.parse(text) as { error?: { code?: string; message?: string } }
+        if (parsed.error?.message) throw new Error(JSON.stringify({ error: parsed.error }))
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('{"error"')) throw error
+      }
       throw new Error(text || `Request failed (${response.status})`)
     }
     if (!response.body) throw new Error('The stream had no body')
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
     let buffer = ''
-    while (true) {
+    let terminal = false
+    const dispatch = (frame: string) => {
+      for (const line of frame.split(/\r?\n/)) {
+        if (!line.startsWith('data:')) continue
+        const data = line.slice(5).trim()
+        if (!data) continue
+        let payload: Record<string, unknown>
+        try {
+          payload = JSON.parse(data) as Record<string, unknown>
+        } catch {
+          throw new Error('The optimization stream returned malformed data')
+        }
+        if (payload.type === 'text' && typeof payload.delta === 'string') handlers.onText(payload.delta)
+        else if (payload.type === 'reasoning' && typeof payload.delta === 'string') handlers.onReasoning?.(payload.delta)
+        else if (payload.type === 'done') {
+          terminal = true
+          handlers.onDone(payload as unknown as Parameters<typeof handlers.onDone>[0])
+        } else if (payload.type === 'error') {
+          terminal = true
+          const message = typeof payload.message === 'string' ? payload.message : 'The optimization stream failed'
+          const code = typeof payload.code === 'string' ? payload.code : undefined
+          handlers.onError(message, code)
+        }
+      }
+    }
+    while (!terminal) {
       const { value, done } = await reader.read()
       if (done) break
       buffer += decoder.decode(value, { stream: true })
-      const frames = buffer.split('\n\n')
+      const frames = buffer.split(/\r?\n\r?\n/)
       buffer = frames.pop() ?? ''
       for (const frame of frames) {
-        const line = frame.trim()
-        if (!line.startsWith('data:')) continue
-        const payload = JSON.parse(line.slice(5).trim()) as
-          | { type: 'text'; delta: string }
-          | { type: 'done'; text: string; record: PromptRecord; usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number } }
-          | { type: 'error'; message: string }
-        if (payload.type === 'text') handlers.onText(payload.delta)
-        else if (payload.type === 'done') handlers.onDone(payload)
-        else handlers.onError(payload.message)
+        dispatch(frame)
+        if (terminal) break
       }
     }
+    if (!terminal) {
+      buffer += decoder.decode()
+      if (buffer.trim()) dispatch(buffer)
+    }
+    if (!terminal) throw new Error('The optimization stream ended before completion')
   },
   analyze: (body: { workspace: Workspace; prompt: string; modelId?: string; templateId?: string }) =>
     request<{ data: { text: string; modelLabel: string; usage: { inputTokens: number; outputTokens: number } } }>('/api/tools/prompt-optimizer/analyze', { method: 'POST', body }).then((r) => r.data),
   iterate: (body: { chainId: string; lastOptimizedPrompt: string; iterateInput: string; workspace: Workspace; templateId?: string; modelId?: string }) =>
     request<{ data: IterateResponse }>('/api/tools/prompt-optimizer/iterate', { method: 'POST', body }).then((r) => r.data),
   test: (body: TestRequest, signal?: AbortSignal) => request<{ data: TestResult }>('/api/tools/prompt-optimizer/test', { method: 'POST', body, signal }).then((r) => r.data),
-  testConversation: (body: ConversationTestRequest) =>
-    request<{ data: TestResult }>('/api/tools/prompt-optimizer/test/conversation', { method: 'POST', body }).then((r) => r.data),
-  evaluate: (body: EvaluateRequest) => request<{ data: EvaluateResult }>('/api/tools/prompt-optimizer/evaluate', { method: 'POST', body }).then((r) => r.data),
-  rewrite: (body: { workspace: Workspace; originalPrompt: string; optimizedPrompt: string; feedback: string; modelId?: string }) =>
-    request<{ data: { text: string; modelLabel: string } }>('/api/tools/prompt-optimizer/evaluate/rewrite', { method: 'POST', body }).then((r) => r.data),
+  testConversation: (body: ConversationTestRequest, signal?: AbortSignal) =>
+    request<{ data: TestResult }>('/api/tools/prompt-optimizer/test/conversation', { method: 'POST', body, signal }).then((r) => r.data),
+  evaluate: (body: EvaluateRequest, signal?: AbortSignal) =>
+    request<{ data: EvaluateResult }>('/api/tools/prompt-optimizer/evaluate', { method: 'POST', body, signal }).then((r) => r.data),
+  rewrite: (body: { workspace: Workspace; originalPrompt: string; optimizedPrompt: string; feedback: string; modelId?: string; chainId?: string }, signal?: AbortSignal) =>
+    request<{ data: { text: string; modelLabel: string; templateId?: string; record?: PromptRecord; usage?: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number } } }>('/api/tools/prompt-optimizer/evaluate/rewrite', { method: 'POST', body, signal }).then((r) => r.data),
   variables: () => request<{ data: VariableEntry[] }>('/api/tools/prompt-optimizer/variables').then((r) => r.data),
   saveVariable: (input: VariableInput) => request<{ data: VariableEntry }>('/api/tools/prompt-optimizer/variables', { method: 'POST', body: input }).then((r) => r.data),
   deleteVariable: (name: string) => request<{ data: { deleted: true } }>(`/api/tools/prompt-optimizer/variables/${encodeURIComponent(name)}`, { method: 'DELETE' }),

@@ -1,5 +1,5 @@
 /** Prompt optimizer client state types, drafts, and message helpers. */
-import type { ConversationMessage, PromptRecord, ToolDefinition, Workspace } from '@shared/tools/prompt-optimizer/types'
+import type { ConversationMessage, EvaluationOutcome, PromptRecord, ToolDefinition, Workspace } from '@shared/tools/prompt-optimizer/types'
 import { PROMPT_OPTIMIZER_NAV_VIEWS, WORKSPACES, type PromptOptimizerNavView } from '@shared/tools/prompt-optimizer/types'
 import { type EvaluateResult, type ModelCatalogue } from './api'
 import { t, translateApiError } from '../../../lib/i18n'
@@ -30,8 +30,11 @@ export interface ImagePromptPreview {
 export interface WorkspaceDraft {
   prompt: string
   optimized: string
+  reasoning: string
   chainId: string
   versions: PromptRecord[]
+  currentVersionId: string
+  evaluation: EvaluationOutcome | null
   analysis: string
   iterateInput: string
   testOutput: string
@@ -56,8 +59,11 @@ export function emptyDraft(workspace: Workspace): WorkspaceDraft {
   return {
     prompt: '',
     optimized: '',
+    reasoning: '',
     chainId: '',
     versions: [],
+    currentVersionId: '',
+    evaluation: null,
     analysis: '',
     iterateInput: '',
     testOutput: '',
@@ -117,6 +123,9 @@ export function mergeDraft(workspace: Workspace, state: Record<string, unknown> 
   return {
     ...base,
     ...source,
+    reasoning: typeof source.reasoning === 'string' ? source.reasoning : '',
+    currentVersionId: typeof source.currentVersionId === 'string' ? source.currentVersionId : '',
+    evaluation: source.evaluation && typeof source.evaluation === 'object' ? source.evaluation : null,
     testGroups: Array.isArray(source.testGroups) && source.testGroups.length
       ? source.testGroups.map((group, index) => normalizeTestGroup(group, index))
       : base.testGroups,

@@ -317,7 +317,7 @@ export async function rewriteFromEvaluation(input: {
     feedback: string
     modelId?: string
   }
-}): Promise<{ text: string; modelLabel: string; templateId: string; usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number } }> {
+}): Promise<{ text: string; modelLabel: string; modelId: string; templateId: string; usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number } }> {
   const language = input.settings.builtinTemplateLanguage
   const template = selectRewriteTemplate(input.request.workspace, language)
   if (!template) throw new ApiError(500, 'internal', 'No evaluation rewrite template is available')
@@ -332,7 +332,7 @@ export async function rewriteFromEvaluation(input: {
       maxOutputTokens: Math.min(call.model.maxOutputTokens ?? 4096, 8192),
       temperature: 0.3,
     })
-    return { text: result.text, modelLabel: call.modelLabel, templateId: template.id, usage: result.usage }
+    return { text: result.text, modelLabel: call.modelLabel, modelId: call.model.id, templateId: template.id, usage: result.usage }
   } catch (error) {
     aiErrorResponse(error)
   }

@@ -122,6 +122,7 @@ export const RewriteRequestSchema = z.object({
   optimizedPrompt: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).default(''),
   feedback: z.string().max(PROMPT_OPTIMIZER_LIMITS.feedbackMaxChars).default(''),
   modelId: z.string().max(200).optional(),
+  chainId: z.string().min(1).max(120).optional(),
 })
 
 export const ExtractVariablesRequestSchema = z.object({

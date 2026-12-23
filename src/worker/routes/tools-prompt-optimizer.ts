@@ -16,7 +16,7 @@ import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 
 import { requireAuth } from '../middleware/auth'
-import { analyzePrompt, evaluatePrompt, extractImagePrompt, extractVariables, generateVariableValues, iteratePrompt, optimizePrompt, rewriteFromEvaluation, streamOptimize, streamResolvedCall, testConversation, testPrompt, type AiFailure } from '../tools/prompt-optimizer/ai'
+import { analyzePrompt, evaluatePrompt, extractImagePrompt, extractVariables, generateVariableValues, iteratePrompt, optimizePrompt, rewriteFromEvaluation, streamOptimize, streamResolvedCall, testConversation, testPrompt, failureOf, type AiFailure } from '../tools/prompt-optimizer/ai'
 import { deleteAsset, generateImageAsset, readAsset, uploadAsset, assetDataUrl } from '../tools/prompt-optimizer/assets'
 import { createBackup, deleteBackup, exportText, readBackup } from '../tools/prompt-optimizer/export'
 import { PromptOptimizerStore, SessionConflictError } from '../tools/prompt-optimizer/store'
@@ -409,7 +409,9 @@ toolsPromptOptimizerRoutes.post('/optimize/stream', async (c) => {
             }
           }
         } catch (error) {
-          send({ type: 'error', message: error instanceof Error ? error.message : 'The model call failed' })
+          const failure = failureOf(error)
+          const code = failure.kind === 'no_model' ? 'conflict' : failure.kind === 'quota' ? 'too_many_attempts' : 'internal'
+          send({ type: 'error', code, message: failure.message })
         } finally {
           try {
             controller.close()
@@ -548,7 +550,15 @@ toolsPromptOptimizerRoutes.post('/evaluate', async (c) => {
       evaluationType: request.type === 'structured' ? 'structured' : request.type,
       score: result.score,
       verdict: result.verdict,
-      payload: { feedback: result.feedback, comparison: result.comparison },
+      payload: {
+        feedback: result.feedback,
+        comparison: result.comparison,
+        strengths: result.strengths,
+        weaknesses: result.weaknesses,
+        suggestions: result.suggestions,
+        raw: result.raw,
+        timing: result.timing,
+      },
     })
     return c.json({ data: { ...result, evaluation } })
   } catch (error) {
@@ -559,8 +569,28 @@ toolsPromptOptimizerRoutes.post('/evaluate', async (c) => {
 toolsPromptOptimizerRoutes.post('/evaluate/rewrite', async (c) => {
   aiBudget(getUserId(c))
   const request = await parseBody(c, RewriteRequestSchema)
+  const store = getStore(c)
   try {
-    return c.json({ data: await rewriteFromEvaluation({ env: c.env, userId: getUserId(c), store: getStore(c), settings: await settings(c), request: { ...request, workspace: request.workspace as Workspace } }) })
+    const result = await rewriteFromEvaluation({
+      env: c.env,
+      userId: getUserId(c),
+      store,
+      settings: await settings(c),
+      request: { ...request, workspace: request.workspace as Workspace },
+    })
+    const record = await store.createRecord({
+      chainId: request.chainId || newId(),
+      recordType: 'iterate',
+      workspace: request.workspace as Workspace,
+      originalPrompt: request.optimizedPrompt || request.originalPrompt,
+      optimizedPrompt: result.text,
+      modelId: result.modelId,
+      modelLabel: result.modelLabel,
+      templateId: result.templateId,
+      iterationNote: 'evaluation rewrite',
+      metadata: { source: 'evaluation-rewrite', usage: result.usage },
+    })
+    return c.json({ data: { ...result, record } })
   } catch (error) {
     mapAiError(error)
   }

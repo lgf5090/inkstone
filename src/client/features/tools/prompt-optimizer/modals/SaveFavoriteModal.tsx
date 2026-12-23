@@ -15,7 +15,7 @@ export function SaveFavoriteModal({ open, onClose }: { open: boolean; onClose: (
   const workspace = usePromptOptimizerStore((s) => s.workspace)
   const draft = usePromptOptimizerStore((s) => s.drafts[workspace])
   const categories = usePromptOptimizerStore((s) => s.categories)
-  const evaluation = usePromptOptimizerStore((s) => s.evaluations)
+  const evaluation = usePromptOptimizerStore((s) => s.drafts[workspace].evaluation)
   const saveFavorite = usePromptOptimizerStore((s) => s.saveFavorite)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')

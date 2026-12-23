@@ -86,7 +86,7 @@ export function WorkspaceView() {
   const generateImage = usePromptOptimizerStore((s) => s.generateImage)
   const understandImage = usePromptOptimizerStore((s) => s.understandImage)
   const images = usePromptOptimizerStore((s) => s.images)
-  const evaluations = usePromptOptimizerStore((s) => s.evaluations)
+  const evaluations = draft.evaluation
 
   const [saveOpen, setSaveOpen] = useState(false)
   const [variablesOpen, setVariablesOpen] = useState(false)
@@ -529,6 +529,16 @@ export function WorkspaceView() {
               placeholder={t('tools.prompt_optimizer.workspace.result_placeholder')}
               className="min-h-[180px] w-full flex-1 font-mono text-[length:var(--text-13)]"
             />
+            {draft.reasoning && (
+              <details className="mt-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] p-2">
+                <summary className="cursor-pointer text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+                  {t('tools.prompt_optimizer.test.reasoning')}
+                </summary>
+                <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                  {draft.reasoning}
+                </pre>
+              </details>
+            )}
             {draft.usage && (
               <div className="mt-2 flex flex-wrap items-center gap-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                 <Badge tone={draft.usage.cachedInputTokens > 0 ? 'success' : 'neutral'}>
@@ -552,7 +562,7 @@ export function WorkspaceView() {
                 {draft.versions.map((record) => (
                   <Tooltip key={record.id} label={t('tools.prompt_optimizer.workspace.restore_version')}>
                     <Button
-                      variant={record.optimizedPrompt === draft.optimized ? 'primary' : 'ghost'}
+                      variant={record.id === draft.currentVersionId || record.optimizedPrompt === draft.optimized ? 'primary' : 'ghost'}
                       size="sm"
                       onClick={() => restoreVersion(record)}
                     >

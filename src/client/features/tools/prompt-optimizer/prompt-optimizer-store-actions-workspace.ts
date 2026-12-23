@@ -50,6 +50,7 @@ export function createPromptOptimizerWorkspaceActions(ctx: PromptOptimizerAction
     setWorkspace: async (workspace, draftOverride) => {
       const current = get().workspace
       if (get().settings?.autosaveDrafts !== false) flushPersist(current)
+      if (current !== workspace) get().stop()
       set({ workspace, activeView: workspace })
       navigateToAddress('/tools/prompt_optimizer', `view=${workspace}`)
       const settings = get().settings
@@ -68,7 +69,7 @@ export function createPromptOptimizerWorkspaceActions(ctx: PromptOptimizerAction
       // A caller-supplied override (favorite reuse, history open) must win over the persisted
       // session and be written back immediately, otherwise the next workspace load replaces it.
       if (draftOverride && settings.autosaveDrafts !== false) {
-        schedulePersist(workspace, rev, next as unknown as Record<string, unknown>)
+        schedulePersist(workspace, rev)
       }
     },
     updateDraft: (patch) => {
@@ -92,7 +93,7 @@ export function createPromptOptimizerWorkspaceActions(ctx: PromptOptimizerAction
     persistWorkspace: () => {
       const workspace = get().workspace
       if (get().settings?.autosaveDrafts === false) return
-      schedulePersist(workspace, get().revs[workspace] ?? 0, get().drafts[workspace] as unknown as Record<string, unknown>)
+      schedulePersist(workspace, get().revs[workspace] ?? 0)
     },
     reloadWorkspace: async () => {
       const workspace = get().workspace
