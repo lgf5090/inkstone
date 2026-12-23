@@ -162,6 +162,42 @@ describe('ScriptsHub import reads', () => {
     expect(button(t('scriptshub.import.run')).disabled).toBe(true)
     expect(input.value).toBe('')
   })
+
+  it('imports JSON pasted from the clipboard with the same preview and detection', async () => {
+    const copied = JSON.stringify([
+      { title: 'Copied', description: '', tags: [], files: [{ name: 'copied.sh', language: 'shell', content: 'echo copied' }] },
+    ])
+    const readText = vi.fn(async () => copied)
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } })
+    try {
+      view = renderElement(createElement(ImportDialog, { open: true, folders: [], onClose: vi.fn(), onImported: vi.fn() }))
+      await act(async () => { button(t('scriptshub.import.clipboard')).click() })
+      await waitFor(() => expect(document.body.textContent).toContain(t('scriptshub.import.clipboard_label')))
+      expect(document.body.textContent).toContain(t('scriptshub.import.preview', { count: 1 }))
+      await act(async () => { button(t('scriptshub.import.run')).click() })
+      await waitFor(() => expect(mocks.importEntries).toHaveBeenCalledWith({
+        source: 'generic',
+        conflict: 'skip',
+        folderId: null,
+        entries: [{
+          title: 'Copied',
+          description: '',
+          tags: [],
+          files: [{ name: 'copied.sh', language: 'shell', content: 'echo copied' }],
+          folder: null,
+          sourceUrl: '',
+          notes: '',
+          isFavorite: false,
+          isPinned: false,
+          isDeprecated: false,
+        }],
+      }))
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
+      else Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
 })
 
 describe('ScriptsHub revision restore', () => {
