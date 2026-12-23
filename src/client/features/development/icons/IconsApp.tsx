@@ -8,7 +8,7 @@ import { Button } from '../../../components/primitives'
 import { Drawer, Modal, confirm } from '../../../components/overlay'
 import { Empty, LoadingBlock } from '../../../components/feedback'
 import { useUi } from '../../../store/ui'
-import { batchAssets, cancelJob, cancelBulkImport, deleteAsset, fetchAsset, fetchAssets, fetchBootstrap, fetchJobs, optimizeAsset, recordUsage, retryJob, updateAsset, uploadAsset } from './api'
+import { batchAssets, cancelJob, cancelBulkImport, deleteAsset, fetchAsset, fetchAssets, fetchBootstrap, fetchJobs, importIconFromUrl, optimizeAsset, recordUsage, retryJob, updateAsset, uploadAsset } from './api'
 import { activeFilterCount, browseQuery, clearFilters, readBrowseState, writeBrowseState, type BrowseState } from './lib/browse'
 import { Sidebar } from './components/Sidebar'
 import { Toolbar } from './components/Toolbar'
@@ -874,7 +874,17 @@ export function IconsApp() {
         notify={toast}
       />
 
-      <UploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} onFiles={(files, collectionId, onProgress, optimize) => uploadFiles(files, collectionId, onProgress, optimize)} collections={bootstrap?.collections ?? []} collectionId={browse.collections[0] ?? ''} onCollection={(id) => setBrowse({ ...browse, collections: id ? [id] : [] })} />
+      <UploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} onFiles={(files, collectionId, onProgress, optimize) => uploadFiles(files, collectionId, onProgress, optimize)} collections={bootstrap?.collections ?? []} collectionId={browse.collections[0] ?? ''} onCollection={(id) => setBrowse({ ...browse, collections: id ? [id] : [] })} onUrl={async (url, collectionId, optimize) => {
+        try {
+          const result = await importIconFromUrl(url, collectionId, optimize)
+          await refresh()
+          setUploadOpen(false)
+          toast({ title: t(result.deduped ? 'development.icons.upload.deduped' : 'development.icons.upload.url_done'), tone: result.deduped ? 'default' : 'success' })
+        } catch (cause) {
+          toast({ title: message(cause), tone: 'danger' })
+          throw cause
+        }
+      }} />
       <SettingsDialog
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}

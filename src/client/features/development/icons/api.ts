@@ -63,6 +63,10 @@ export function uploadAsset(file: File, collectionId?: string, name?: string, op
   return request<Envelope<IconUploadResult>>(`${BASE}/assets`, { method: 'POST', formData: form }).then((response) => response.data)
 }
 
+export function importIconFromUrl(url: string, collectionId?: string, optimize = false, license = ''): Promise<IconUploadResult> {
+  return request<Envelope<IconUploadResult>>(`${BASE}/imports/url`, { method: 'POST', body: { url, collectionId, optimize, license } }).then((response) => response.data)
+}
+
 export function optimizeAsset(id: string, mode: 'safe' | 'aggressive' = 'safe'): Promise<IconOptimizeResult> {
   return request<Envelope<IconOptimizeResult>>(`${BASE}/assets/${id}/optimize`, { method: 'POST', body: { mode } }).then((response) => response.data)
 }

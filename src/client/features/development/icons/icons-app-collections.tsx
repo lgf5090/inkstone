@@ -39,9 +39,53 @@ export interface UploadDialogProps {
   collections: IconCollection[]
   collectionId: string
   onCollection: (id: string) => void
+  onUrl?: (url: string, collectionId?: string, optimize?: boolean) => Promise<void>
 }
 
 const UPLOAD_ACCEPTED = ['.svg', '.png', '.jpg', '.jpeg', '.webp']
+
+interface DroppedEntry {
+  isFile: boolean
+  isDirectory: boolean
+  name: string
+  file?: (onOk: (file: File) => void, onError?: (error: unknown) => void) => void
+  createReader?: () => { readEntries: (onOk: (entries: DroppedEntry[]) => void, onError?: (error: unknown) => void) => void }
+}
+
+async function readDirectory(entry: DroppedEntry): Promise<DroppedEntry[]> {
+  const reader = entry.createReader?.()
+  if (!reader) return []
+  const all: DroppedEntry[] = []
+  for (;;) {
+    const batch = await new Promise<DroppedEntry[]>((resolve, reject) => reader.readEntries(resolve, reject))
+    if (!batch.length) return all
+    all.push(...batch)
+  }
+}
+
+async function collectEntry(entry: DroppedEntry, output: File[]): Promise<void> {
+  if (entry.isFile && entry.file) {
+    const file = await new Promise<File>((resolve, reject) => entry.file?.(resolve, reject))
+    output.push(file)
+    return
+  }
+  if (!entry.isDirectory) return
+  const entries = await readDirectory(entry)
+  for (const child of entries) await collectEntry(child, output)
+}
+
+async function filesFromDrop(drop: DataTransfer): Promise<File[]> {
+  const items = Array.from(drop.items ?? [])
+  const entries: DroppedEntry[] = []
+  for (const item of items) {
+    const entry = (item as DataTransferItem & { webkitGetAsEntry?: () => DroppedEntry | null }).webkitGetAsEntry?.()
+    if (entry) entries.push(entry)
+  }
+  if (!entries.length) return Array.from(drop.files)
+  const files: File[] = []
+  for (const entry of entries) await collectEntry(entry, files)
+  return files
+}
 
 function mergeFiles(current: File[], incoming: File[]): File[] {
   const seen = new Set(current.map((file) => `${file.name}:${file.size}:${file.lastModified}`))
@@ -56,13 +100,16 @@ function mergeFiles(current: File[], incoming: File[]): File[] {
   return next
 }
 
-export function UploadDialog({ open, onClose, onFiles, collections, collectionId, onCollection }: UploadDialogProps) {
+export function UploadDialog({ open, onClose, onFiles, collections, collectionId, onCollection, onUrl }: UploadDialogProps) {
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [error, setError] = useState('')
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const [optimize, setOptimize] = useState(true)
+  const [urlValue, setUrlValue] = useState('')
+  const [urlBusy, setUrlBusy] = useState(false)
+  const [urlError, setUrlError] = useState('')
   const addFiles = (incoming: File[]): void => {
     const accepted = incoming.filter((file) => UPLOAD_ACCEPTED.some((ext) => file.name.toLowerCase().endsWith(ext)))
     const skipped = incoming.length - accepted.length
@@ -76,7 +123,7 @@ export function UploadDialog({ open, onClose, onFiles, collections, collectionId
           className={cn('flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-[var(--r-md)] border border-dashed p-4 text-center text-[length:var(--text-12)] text-[var(--text-secondary)]', dragging ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-default)] hover:border-[var(--border-strong)]')}
           onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
           onDragLeave={() => setDragging(false)}
-          onDrop={(event) => { event.preventDefault(); setDragging(false); addFiles(Array.from(event.dataTransfer.files)) }}
+          onDrop={(event) => { event.preventDefault(); setDragging(false); const drop = event.dataTransfer; void filesFromDrop(drop).then(addFiles) }}
         >
           <Upload size={20} />
           <span>{t('development.icons.upload.drop')}</span>
@@ -84,6 +131,17 @@ export function UploadDialog({ open, onClose, onFiles, collections, collectionId
         </label>
         <SelectMenu label={t('development.icons.upload.prefix')} value={collectionId} onChange={onCollection} options={[{ value: '', label: t('development.icons.sidebar.uncategorized') }, ...collections.map((item) => ({ value: item.id, label: item.name }))]} />
         <Checkbox checked={optimize} onChange={(checked) => setOptimize(checked)} label={t('development.icons.upload.optimize')} />
+        {onUrl && (
+          <div className="space-y-1">
+            <div className="flex items-center gap-1.5">
+              <Input value={urlValue} onChange={(event) => setUrlValue(event.target.value)} placeholder={t('development.icons.upload.url_placeholder')} aria-label={t('development.icons.upload.url_placeholder')} className="min-w-0 flex-1" />
+              <Button size="sm" variant="secondary" disabled={!urlValue.trim() || urlBusy} onClick={() => { setUrlBusy(true); setUrlError(''); void onUrl(urlValue.trim(), collectionId || undefined, optimize).then(() => setUrlValue('')).catch((cause) => setUrlError(cause instanceof Error ? cause.message : t('development.icons.grid.error'))).finally(() => setUrlBusy(false)) }}>
+                {urlBusy ? <Loader2 size={12} className="animate-spin motion-reduce:animate-none" /> : null}{t('development.icons.upload.url_start')}
+              </Button>
+            </div>
+            {urlError && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{urlError}</div>}
+          </div>
+        )}
         {error && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{error}</div>}
         {files.length > 0 && <div className="max-h-32 overflow-auto text-[length:var(--text-11)] text-[var(--text-secondary)]">{files.map((file, index) => <div key={`${file.name}-${file.size}-${index}`} className="truncate">{file.name}</div>)}</div>}
         {progress && (

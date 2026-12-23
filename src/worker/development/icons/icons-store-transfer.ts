@@ -73,6 +73,8 @@ export interface NewAssetRow {
   thumbKey: string | null
   colorMode: string
   sanitized: number
+  license?: string
+  sourceUrl?: string
   createdAt: number
 }
 
@@ -81,11 +83,11 @@ export async function insertAsset(db: D1Database, userId: string, asset: NewAsse
   await db.prepare(
     `INSERT INTO development_icons_assets
        (user_id, id, collection_id, name, name_key, format, mime, bytes, width, height, view_box, sha256, r2_key, thumb_key, keywords, color_mode, license, source_url, sanitized, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, '', ?15, '', '', ?16, ?17, ?17)`,
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, '', ?15, ?16, ?17, ?18, ?19, ?19)`,
   ).bind(
     userId, asset.id, asset.collectionId, asset.name, asset.name.toLowerCase(), asset.format, asset.mime,
     asset.bytes, asset.width, asset.height, asset.viewBox ?? null, asset.sha256, asset.r2Key, asset.thumbKey, asset.colorMode,
-    asset.sanitized, asset.createdAt,
+    asset.license ?? '', asset.sourceUrl ?? '', asset.sanitized, asset.createdAt,
   ).run()
 }
 

@@ -101,6 +101,7 @@ export type ApiErrorCode =
   | 'icons_svg_rejected'
   | 'icons_not_found'
   | 'icons_import_incomplete'
+  | 'icons_import_fetch_failed'
   | 'icons_export_expired'
   | 'icons_job_not_found'
   | 'icons_job_conflict'

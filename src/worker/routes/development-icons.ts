@@ -6,7 +6,6 @@ import { ApiError } from '../lib/errors'
 import { readJson } from '../lib/request'
 import { newId } from '../lib/id'
 import { sha256Hex, toBase64 } from '../lib/encoding'
-import { readImageSize, hasReasonableImageDimensions, hasExpectedImageSignature } from '../lib/image'
 import { createMinuteBudget } from '../lib/rate-limit'
 import {
   IconAssetPatchSchema,
@@ -22,6 +21,7 @@ import {
   IconTagInputSchema,
   IconTagPatchSchema,
   IconUsageSchema,
+  IconUrlImportSchema,
 } from '@shared/development/icons/schemas'
 import {
   ICON_EXPORT_MAX_BYTES,
@@ -29,10 +29,8 @@ import {
   ICON_EXPORT_TTL_MS,
   ICON_FORMATS,
   ICON_JOB_RATE_LIMIT,
-  ICON_MAX_PIXELS,
 } from '@shared/development/icons/limits'
-import { iconFormatFromMime } from '@shared/development/icons/formats'
-import type { IconExport, IconJobOptions, IconOptimizeResult, IconUploadResult } from '@shared/development/icons/types'
+import type { IconExport, IconJobOptions, IconOptimizeResult } from '@shared/development/icons/types'
 import {
   assertCollectionOwned,
   bootstrap,
@@ -52,7 +50,6 @@ import {
   getJob,
   getJobItems,
   heartbeatJob,
-  insertAsset,
   jobOutputRows,
   listAssets,
   listAssetsMissingThumb,
@@ -88,7 +85,6 @@ import { extractSvgMarkup, optimizeSvgText, readSvgGeometry, sanitizeSvgText } f
 import { webpThumbnail } from '../development/icons/raster'
 import { buildExportArtifacts, finalizeBrowserJob } from '../development/icons/convert'
 import { enqueueIconJob, iconQueueAvailable } from '../development/icons/queue'
-import { detectColorMode } from '../development/icons/import'
 import { uploadJobOutputs, uploadSpriteOutputs } from '../development/icons/icon-browser-uploads'
 import {
   cancelBulkImport,
@@ -99,6 +95,7 @@ import {
   stepBulkImport,
 } from '../development/icons/bulk-import'
 import { reconcileIconObjects } from '../development/icons/reconcile'
+import { importIconFromUrl, storeIconBytes } from '../development/icons/upload-ingest'
 import { buildFrameworkFiles } from '@shared/development/icons/framework-export'
 
 export const developmentIconsRoutes = new Hono<AppBindings>()
@@ -201,95 +198,26 @@ developmentIconsRoutes.post('/assets', async (c) => {
   const file = form.get('file')
   if (!(file instanceof File)) throw ApiError.badRequest('A file is required')
   const raw = new Uint8Array(await file.arrayBuffer())
-  const mime = file.type.toLowerCase()
-  const format = iconFormatFromMime(mime)
-  if (!format) throw new ApiError(415, 'icons_invalid_format', 'Unsupported icon format')
-  const limit = format === 'svg' ? settings.maxSvgBytes : settings.maxRasterBytes
-  if (raw.byteLength > limit) throw new ApiError(413, 'icons_file_too_large', 'The icon exceeds the configured size limit')
-  if (format !== 'svg' && !hasExpectedImageSignature(raw, mime)) throw new ApiError(415, 'icons_invalid_format', 'The image signature is not valid')
-  let content: Uint8Array
-  let width: number | null = null
-  let height: number | null = null
-  let viewBox: string | null = null
-  if (format === 'svg') {
-    const rawSvg = new TextDecoder().decode(raw)
-    const cleanSvg = sanitizeSvgText(rawSvg, settings.maxSvgBytes)
-    const optimizeFlag = form.get('optimize')
-    const sanitized = optimizeFlag === '1' || optimizeFlag === 'true' ? optimizeSvgText(cleanSvg, settings.maxSvgBytes, 'safe').svg : cleanSvg
-    const geometry = readSvgGeometry(sanitized)
-    width = geometry.width ?? 24
-    height = geometry.height ?? 24
-    viewBox = geometry.viewBox ?? `0 0 ${width} ${height}`
-    content = new TextEncoder().encode(sanitized)
-  } else {
-    const dimensions = readImageSize(raw, mime)
-    if (!dimensions || !hasReasonableImageDimensions(dimensions)) throw new ApiError(415, 'icons_invalid_format', 'The image dimensions are not valid')
-    width = dimensions.width
-    height = dimensions.height
-    viewBox = `0 0 ${width} ${height}`
-    content = raw
-  }
-  if (width > settings.maxDimension || height > settings.maxDimension || width * height > ICON_MAX_PIXELS) {
-    throw ApiError.badRequest('The image dimensions exceed the configured limit')
-  }
-  const storedMime = format === 'svg' ? 'image/svg+xml' : mime
-  const sha256 = await sha256Hex(content)
-  const existing = await findAssetBySha(c.env.DB, userId(c), format, sha256)
-  if (existing) {
-    return c.json({ ok: true, data: { asset: await getAsset(c.env.DB, userId(c), existing), deduped: true } satisfies IconUploadResult })
-  }
   const rawCollectionId = form.get('collectionId')
-  let collectionId: string | null = null
-  if (typeof rawCollectionId === 'string' && rawCollectionId.trim()) {
-    collectionId = rawCollectionId.trim()
-    if (!/^[A-Za-z0-9_-]{1,100}$/.test(collectionId)) throw ApiError.badRequest('The collection id is not valid')
-    await assertCollectionOwned(c.env.DB, userId(c), collectionId)
-  }
-  const usage = await usageFor(c.env.DB, userId(c))
-  if (usage.usedBytes + content.byteLength > settings.quotaBytes) {
-    throw new ApiError(413, 'icons_quota_exceeded', 'The icon storage quota is exceeded')
-  }
-  const shard = await userShard(userId(c))
-  const key = iconObjectKey(format, shard, sha256)
-  await putIconObject(c.env, key, content, storedMime)
-
-  let thumbKey: string | null = null
-  try {
-    const thumb = await webpThumbnail(c.env, content, storedMime, 96)
-    if (thumb) {
-      const key96 = iconThumbKey(shard, sha256, 96)
-      await putIconObject(c.env, key96, thumb, 'image/webp')
-      thumbKey = key96
-      const thumb2x = await webpThumbnail(c.env, content, storedMime, 192)
-      if (thumb2x) await putIconObject(c.env, iconThumbKey(shard, sha256, 192), thumb2x, 'image/webp')
-    }
-  } catch (error) {
-    console.warn('[inkstone] icon thumbnail generation failed:', error)
-  }
-
-  const id = newId()
-  const now = Date.now()
   const providedName = form.get('name')
-  const fallbackName = file.name.replace(/\.[^.]+$/, '').trim()
-  const name = (typeof providedName === 'string' ? providedName.trim() : '').slice(0, 200) || fallbackName.slice(0, 200) || 'icon'
-  await insertAsset(c.env.DB, userId(c), {
-    id,
-    collectionId,
-    name,
-    format,
-    mime: storedMime,
-    bytes: content.byteLength,
-    width,
-    height,
-    viewBox,
-    sha256,
-    r2Key: key,
-    thumbKey,
-    colorMode: format === 'svg' ? detectColorMode(new TextDecoder().decode(content)) : 'multi',
-    sanitized: format === 'svg' ? 1 : 0,
-    createdAt: now,
+  const optimizeFlag = form.get('optimize')
+  const stored = await storeIconBytes(c, userId(c), {
+    raw,
+    mime: file.type.toLowerCase(),
+    filename: file.name,
+    collectionIdRaw: typeof rawCollectionId === 'string' ? rawCollectionId : null,
+    optimize: optimizeFlag === '1' || optimizeFlag === 'true',
+    providedName: typeof providedName === 'string' ? providedName : '',
   })
-  return c.json({ ok: true, data: { asset: await getAsset(c.env.DB, userId(c), id), deduped: false } satisfies IconUploadResult }, 201)
+  return c.json({ ok: true, data: stored.result }, stored.created ? 201 : 200)
+})
+
+developmentIconsRoutes.post('/imports/url', async (c) => {
+  importBudget(userId(c))
+  assertContentLength(c, 32 * 1024)
+  const body = IconUrlImportSchema.parse(await readJson<unknown>(c, 32 * 1024))
+  const stored = await importIconFromUrl(c, userId(c), body)
+  return c.json({ ok: true, data: stored.result }, stored.created ? 201 : 200)
 })
 
 developmentIconsRoutes.patch('/assets/:id', async (c) => {

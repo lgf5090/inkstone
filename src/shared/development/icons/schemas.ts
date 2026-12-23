@@ -225,6 +225,13 @@ export const IconImportCreateSchema = z.object({
 })
 
 /** `seed` tops a collection up to its announced seed target; it never claims to be a full import. */
+export const IconUrlImportSchema = z.object({
+  url: z.string().trim().url().max(2048),
+  collectionId: Id.nullable().optional(),
+  optimize: z.boolean().optional(),
+  license: z.string().trim().max(120).optional(),
+})
+
 export const IconBulkImportSchema = z.object({
   prefix: z.enum(ICON_ICONIFY_PREFIXES),
   mode: z.enum(['full', 'missing', 'seed']).default('full'),
