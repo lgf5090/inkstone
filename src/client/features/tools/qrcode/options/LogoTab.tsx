@@ -22,6 +22,8 @@ const LOGO_MAX_DIMENSION = 192
 /** Matches the server-side LOGO_SRC ceiling so a saved config never fails validation on upload. */
 const LOGO_MAX_DATA_URL_CHARS = 180_000
 const LOGO_MAX_FILE_BYTES = 5 * 1024 * 1024
+/** Small logos are stored as-is; only oversized rasters pay for a decode and canvas re-encode. */
+const LOGO_COMPRESS_THRESHOLD_CHARS = 60_000
 
 async function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -45,16 +47,14 @@ function parseLogoDataUrl(file: File): Promise<string> {
   if (file.size > LOGO_MAX_FILE_BYTES) {
     return Promise.reject(new Error(t('tools.qrcode.logo.too_large')))
   }
-  if (file.type === 'image/svg+xml') {
-    return readFileAsDataUrl(file).then((dataUrl) => {
-      if (dataUrl.length > LOGO_MAX_DATA_URL_CHARS) {
-        throw new Error(t('tools.qrcode.logo.too_large'))
-      }
+  return readFileAsDataUrl(file).then((dataUrl) => {
+    if (dataUrl.length <= LOGO_COMPRESS_THRESHOLD_CHARS) return dataUrl
+    if (file.type === 'image/svg+xml') {
+      if (dataUrl.length > LOGO_MAX_DATA_URL_CHARS) throw new Error(t('tools.qrcode.logo.too_large'))
       return dataUrl
-    })
-  }
-  const objectUrl = URL.createObjectURL(file)
-  return loadImage(objectUrl)
+    }
+    const objectUrl = URL.createObjectURL(file)
+    return loadImage(objectUrl)
     .then((image) => {
       const width = image.naturalWidth || image.width
       const height = image.naturalHeight || image.height
@@ -72,6 +72,7 @@ function parseLogoDataUrl(file: File): Promise<string> {
       return dataUrl
     })
     .finally(() => URL.revokeObjectURL(objectUrl))
+  })
 }
 
 export function LogoTab() {
