@@ -194,6 +194,21 @@ describe('codegen request shaping', () => {
     expect(generateCode('curl', missing.request)).toContain('Authentication credentials are incomplete')
   })
 
+  it('adds Accept: text/event-stream to generated requests when the stream toggle is on', () => {
+    const request = { ...defaultRequest(), url: 'https://api.example.com/events', stream: true }
+    const shaped = toCodegenRequest(request, 'rest', [])
+    expect(shaped.headers.find((header) => header.key === 'Accept')?.value).toBe('text/event-stream')
+    expect(generateCode('curl', shaped)).toContain('Accept: text/event-stream')
+
+    const withExplicit = toCodegenRequest({
+      ...request,
+      headers: [{ id: 'a', key: 'accept', value: 'application/json', enabled: true }],
+    }, 'rest', [])
+    expect(withExplicit.headers.filter((header) => header.key.toLowerCase() === 'accept')).toEqual([
+      { key: 'Accept', value: 'text/event-stream', enabled: true },
+    ])
+  })
+
   it('appends an API key query parameter once to the generated URL', () => {
     const request = {
       ...defaultRequest(),

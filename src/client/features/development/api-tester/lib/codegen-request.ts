@@ -43,6 +43,15 @@ export function toCodegenRequest(
   const headers = request.headers
     .filter((header) => header.enabled && header.key)
     .map((header) => ({ key: resolve(header.key), value: resolve(header.value), enabled: true }))
+  if (
+    request.stream === true &&
+    !headers.some((header) => header.key.toLowerCase() === 'accept' && header.value.toLowerCase().includes('text/event-stream'))
+  ) {
+    const index = headers.findIndex((header) => header.key.toLowerCase() === 'accept')
+    const accept = { key: 'Accept', value: 'text/event-stream', enabled: true }
+    if (index >= 0) headers[index] = accept
+    else headers.push(accept)
+  }
   // The URL owns the query string, exactly like the request pipeline; reading `request.params`
   // directly produced stale or duplicate parameters when the reader edited or pasted a URL.
   const queryParams = paramsFromUrl(resolvedUrl, request.params)
