@@ -124,6 +124,7 @@ export const UpdateIdPhotoSettingsSchema = z.object({
 })
 
 export const MAX_RECORDS_PER_USER = 200
+export const MAX_CUSTOM_SPECS_PER_USER = 50
 
 export const UpdateCustomSpecSchema = z.object({
   name: z.string().min(1).max(50).optional(),

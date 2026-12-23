@@ -36,7 +36,7 @@ export async function uploadIdPhotoToR2(
   userId: string,
   recordId: string,
   format: string,
-  data: Uint8Array | ArrayBuffer | string,
+  data: Uint8Array | ArrayBuffer,
   isPrintSheet = false,
 ): Promise<{ key: string; size: number }> {
   if (!r2) {
@@ -47,20 +47,12 @@ export async function uploadIdPhotoToR2(
     ? getIdPhotoPrintR2Key(userId, recordId, format)
     : getIdPhotoR2Key(userId, recordId, format)
   const contentType = getIdPhotoContentType(format)
-
-  let bytes: Uint8Array
-  if (typeof data === 'string') {
-    bytes = new TextEncoder().encode(data)
-  } else if (data instanceof Uint8Array) {
-    bytes = data
-  } else {
-    bytes = new Uint8Array(data)
-  }
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data)
 
   await r2.put(key, bytes, {
     httpMetadata: {
       contentType,
-      cacheControl: 'private, no-store',
+      cacheControl: 'private, max-age=300',
     },
   })
 
@@ -70,12 +62,13 @@ export async function uploadIdPhotoToR2(
 export async function readIdPhotoFromR2(
   r2: R2Bucket | undefined,
   key: string,
+  range?: { offset: number; length: number },
 ): Promise<R2ObjectBody | null> {
   if (!r2) {
     throw new ApiError(503, 'storage_unavailable', 'R2 storage is not configured')
   }
 
-  const obj = await r2.get(key)
+  const obj = await r2.get(key, range ? { range } : undefined)
   return obj
 }
 
@@ -83,6 +76,11 @@ export async function deleteIdPhotoFromR2(
   r2: R2Bucket | undefined,
   key: string,
 ): Promise<void> {
-  if (!r2 || !key) return
+  if (!r2) {
+    throw new ApiError(503, 'storage_unavailable', 'R2 storage is not configured')
+  }
+  if (!key) {
+    throw new ApiError(400, 'invalid_storage_key', 'Storage key is required')
+  }
   await r2.delete(key)
 }

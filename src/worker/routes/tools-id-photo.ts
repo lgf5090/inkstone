@@ -40,10 +40,27 @@ function getStore(c: Context<AppBindings>): IdPhotoStore {
   return new IdPhotoStore(c.env.DB, getUserId(c))
 }
 
+const MAX_JSON_BODY_BYTES = 16 * 1024 * 1024
+const MAX_BASE64_CHARS = 6_000_000
+const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/
+
 async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Promise<T> {
+  const declared = Number(c.req.header('content-length') ?? '0')
+  if (Number.isFinite(declared) && declared > MAX_JSON_BODY_BYTES) {
+    throw ApiError.tooLarge('Request body is too large')
+  }
+  let text: string
+  try {
+    text = await c.req.text()
+  } catch {
+    throw ApiError.badRequest('Invalid JSON body')
+  }
+  if (text.length > MAX_JSON_BODY_BYTES) {
+    throw ApiError.tooLarge('Request body is too large')
+  }
   let raw: unknown
   try {
-    raw = await c.req.json()
+    raw = JSON.parse(text)
   } catch {
     throw ApiError.badRequest('Invalid JSON body')
   }
@@ -57,7 +74,8 @@ async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Prom
 }
 
 const recordsWriteBudget = createMinuteBudget(24, 'Too many archived photos in one minute, try again shortly')
-const specsWriteBudget = createMinuteBudget(30, 'Too many specifications created in one minute, try again shortly')
+const specsWriteBudget = createMinuteBudget(30, 'Too many specification changes in one minute, try again shortly')
+const settingsWriteBudget = createMinuteBudget(30, 'Too many settings changes in one minute, try again shortly')
 
 const ORPHAN_DRAIN_LIMIT = 8
 
@@ -125,8 +143,18 @@ function decodeBase64OrDataUrl(data: string): { bytes: Uint8Array; contentType?:
     raw = match[2]
   }
 
+  const trimmed = raw.trim()
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_BASE64_CHARS ||
+    trimmed.length % 4 === 1 ||
+    !BASE64_PATTERN.test(trimmed)
+  ) {
+    throw ApiError.badRequest('Invalid base64 payload')
+  }
+
   try {
-    const binary = atob(raw.trim())
+    const binary = atob(trimmed)
     const bytes = new Uint8Array(binary.length)
     for (let i = 0; i < binary.length; i++) {
       bytes[i] = binary.charCodeAt(i)
@@ -214,10 +242,10 @@ toolsIdPhotoRoutes.get('/records', async (c) => {
 
 toolsIdPhotoRoutes.post('/records', async (c) => {
   const store = getStore(c)
-  const body = await parseBody(c, CreateIdPhotoRecordSchema)
   const userId = getUserId(c)
 
   recordsWriteBudget(userId)
+  const body = await parseBody(c, CreateIdPhotoRecordSchema)
   if ((await store.countRecords()) >= MAX_RECORDS_PER_USER) {
     throw new ApiError(409, 'conflict', `The archive holds at most ${MAX_RECORDS_PER_USER} photos`)
   }
@@ -266,7 +294,11 @@ toolsIdPhotoRoutes.post('/records', async (c) => {
 
     return c.json({ ok: true, data: toPublicRecord(record) }, 201)
   } catch (error) {
-    await deleteOrQueue(c.env, store, [r2Key, printR2Key])
+    try {
+      await deleteOrQueue(c.env, store, [r2Key, printR2Key])
+    } catch (cleanupError) {
+      console.error('[tools-id-photo] failed to clean up objects after archive failure', cleanupError)
+    }
     throw error
   }
 })
@@ -290,6 +322,14 @@ toolsIdPhotoRoutes.delete('/records/:id', async (c) => {
   }
 
   const outcome = await deleteOrQueue(c.env, store, [keys.r2Key, keys.printR2Key])
+  if (outcome.queued > 0) {
+    // A delete that just failed storage may succeed on an immediate retry; otherwise the queue stays.
+    try {
+      await drainOrphans(c.env, store)
+    } catch (error) {
+      console.error('[tools-id-photo] failed to drain orphan queue after delete', error)
+    }
+  }
 
   return c.json({
     ok: true,
@@ -388,6 +428,7 @@ toolsIdPhotoRoutes.post('/specs', async (c) => {
 
 toolsIdPhotoRoutes.patch('/specs/:id', async (c) => {
   const store = getStore(c)
+  specsWriteBudget(getUserId(c))
   const body = await parseBody(c, UpdateCustomSpecSchema)
   const spec = await store.updateSpec(c.req.param('id'), body)
   if (!spec) {
@@ -398,6 +439,7 @@ toolsIdPhotoRoutes.patch('/specs/:id', async (c) => {
 
 toolsIdPhotoRoutes.delete('/specs/:id', async (c) => {
   const store = getStore(c)
+  specsWriteBudget(getUserId(c))
   const id = c.req.param('id')
   const deleted = await store.deleteSpec(id)
   if (!deleted) {
@@ -414,6 +456,7 @@ toolsIdPhotoRoutes.get('/settings', async (c) => {
 
 toolsIdPhotoRoutes.put('/settings', async (c) => {
   const store = getStore(c)
+  settingsWriteBudget(getUserId(c))
   const body = await parseBody(c, UpdateIdPhotoSettingsSchema)
   if (body.defaultSpecId && !findSpecById(body.defaultSpecId) && !(await store.specExists(body.defaultSpecId))) {
     throw ApiError.badRequest('Unknown defaultSpecId')
