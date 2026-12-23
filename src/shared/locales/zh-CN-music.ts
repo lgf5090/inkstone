@@ -978,6 +978,7 @@ export const ZH_CN_MUSIC = {
   'music.search.type.playlist': '歌单',
   'music.search.type.radio': '播客',
   'music.search.type.song': '歌曲',
+  'music.search.type.lyric': '歌词',
   'music.search.type.user': '用户',
 
   'music.lyrics.align': '对齐',

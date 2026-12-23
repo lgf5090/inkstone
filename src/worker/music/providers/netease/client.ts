@@ -101,6 +101,7 @@ function playlistTrackIds(body: unknown): string[] {
 
 const SEARCH_TYPES: Record<MusicSearchType, number> = {
   song: 1,
+  lyric: 1006,
   album: 10,
   playlist: 1000,
   mv: 1004,

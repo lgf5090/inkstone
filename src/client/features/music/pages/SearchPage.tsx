@@ -37,6 +37,7 @@ const PAGE_SIZE = 30
 
 const SEARCH_TYPE_KEYS: Record<MusicSearchType, string> = {
   song: 'music.search.type.song',
+  lyric: 'music.search.type.lyric',
   artist: 'music.search.type.artist',
   album: 'music.search.type.album',
   playlist: 'music.search.type.playlist',
@@ -172,7 +173,7 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
       <PageError compact error={resultQuery.error} onRetry={resultQuery.reload} />
     ) : null
 
-    if (type === 'song') {
+    if (type === 'song' || type === 'lyric') {
       if (result.tracks.length === 0) return noResults
       return (
         <>
@@ -307,7 +308,7 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
     )
   }
 
-  const loadingSkeleton = type === 'song' ? <TrackListSkeleton /> : <CardGridSkeleton />
+  const loadingSkeleton = type === 'song' || type === 'lyric' ? <TrackListSkeleton /> : <CardGridSkeleton />
 
   const renderResults = (): ReactElement => {
     if (searchingIdle || resultQuery.status === 'loading') return loadingSkeleton

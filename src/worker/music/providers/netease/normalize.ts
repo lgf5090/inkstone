@@ -311,7 +311,7 @@ export function normalizeSearch(
     total: 0,
     hasMore: false,
   }
-  if (type === 'song') {
+  if (type === 'song' || type === 'lyric') {
     const items = list(result.songs)
     empty.tracks = items.map((item) => normalizeTrack(item))
     empty.total = pickNumber(result, 'songCount') || empty.tracks.length

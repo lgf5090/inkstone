@@ -41,7 +41,7 @@ export const MUSIC_QUALITIES = [
 ] as const
 export type MusicQuality = (typeof MUSIC_QUALITIES)[number]
 
-export const MUSIC_SEARCH_TYPES = ['song', 'artist', 'album', 'playlist', 'mv', 'radio', 'user'] as const
+export const MUSIC_SEARCH_TYPES = ['song', 'lyric', 'artist', 'album', 'playlist', 'mv', 'radio', 'user'] as const
 export type MusicSearchType = (typeof MUSIC_SEARCH_TYPES)[number]
 
 export const MUSIC_FM_MODES = ['DEFAULT', 'FAMILIAR', 'EXPLORE'] as const

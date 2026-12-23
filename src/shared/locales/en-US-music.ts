@@ -978,6 +978,7 @@ export const EN_US_MUSIC = {
   'music.search.type.playlist': 'Playlists',
   'music.search.type.radio': 'Podcasts',
   'music.search.type.song': 'Songs',
+  'music.search.type.lyric': 'Lyrics',
   'music.search.type.user': 'Listeners',
 
   'music.lyrics.align': 'Alignment',
