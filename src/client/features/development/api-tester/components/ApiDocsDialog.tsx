@@ -16,7 +16,7 @@ export function ApiDocsDialog({ open, onClose }: { open: boolean; onClose: () =>
   const [format, setFormat] = useState<DocsFormat>('preview')
   const title = workspaces.find((workspace) => workspace.id === activeWorkspaceId)?.name
     ? `${workspaces.find((workspace) => workspace.id === activeWorkspaceId)?.name} API`
-    : 'API Documentation'
+    : t('development.apitester.docs_title')
   const operations = useMemo(() => collectApiDocOperations(state), [state])
   const markdown = useMemo(() => generateApiMarkdown(state, title), [state, title])
   const openapi = useMemo(() => generateOpenApi(state, title), [state, title])
