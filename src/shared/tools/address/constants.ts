@@ -93,7 +93,7 @@ export const ADDRESS_LIMITS = {
   maxHistory: 500,
   maxExports: 30,
   maxSharesPerRecord: 10,
-  maxBatchCount: 100,
+  maxBatchCount: 500,
   maxExportBytes: 8 * 1024 * 1024,
   maxRecordBytes: 64 * 1024,
   maxHistoryItemsPerRequest: 20,
