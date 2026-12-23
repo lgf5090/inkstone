@@ -1,5 +1,6 @@
 import type { ScriptAsset, ScriptBatchInput, ScriptExportEntry, ScriptFolder, ScriptFolderInput, ScriptImportConflict, ScriptImportEntry, ScriptImportResult, ScriptListQuery, ScriptListResponse, ScriptPublication, ScriptPublicationCreated, ScriptPublicationInput, ScriptPublicationPatch, ScriptPublicationSummary, ScriptRevisionMeta, ScriptRevisionSnapshot, ScriptRevisionSource, ScriptSnippetDetail, ScriptSnippetInput, ScriptSnippetPatch, ScriptSnippetSaveInput, ScriptSnippetSummary, ScriptStatsRange, ScriptStatsResponse, ScriptTag, ScriptTagInput, ScriptsHubOverview } from '@shared/scriptshub/types'
 import { sha256Hex, timingSafeEqual } from '../lib/encoding'
+import type { ScriptAssetRow } from './scriptshub-store-support'
 import { ScriptsHubFoldersRepository } from './scriptshub-store-folders'
 import { ScriptsHubSnippetsRepository } from './scriptshub-store-snippets'
 import { ScriptsHubPublishingRepository } from './scriptshub-store-publishing'

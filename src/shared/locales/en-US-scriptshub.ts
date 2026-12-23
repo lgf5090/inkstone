@@ -330,6 +330,7 @@ export const EN_US_SCRIPTSHUB = {
   "scriptshub.revisions.unprotected": "Version unprotected",
   "scriptshub.revisions.protection_failed": "Could not change version protection",
   "scriptshub.revisions.truncated": "{count} more lines are not drawn here",
+  "scriptshub.revisions.identical": "This version is identical to the current text.",
   "scriptshub.revisions.compare_base": "Compare against",
   "scriptshub.revisions.compare_empty": "Empty content",
   "scriptshub.revisions.compare_draft": "Current draft",
