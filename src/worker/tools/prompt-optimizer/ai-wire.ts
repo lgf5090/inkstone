@@ -166,7 +166,8 @@ export async function* openAiWire(input: {
   if (response.status >= 300 && response.status < 400) throw new PromptOptimizerAiError('upstream', 'The provider answered with a redirect, which is refused.')
   if (!response.ok || !response.body) {
     const detail = (await response.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300)
-    throw new PromptOptimizerAiError('upstream', `The provider refused the request (${response.status}).${detail ? ` ${detail}` : ''}`)
+    if (detail) console.error('[inkstone] prompt-optimizer upstream refusal', response.status, detail)
+    throw new PromptOptimizerAiError('upstream', `The provider refused the request (${response.status}).`)
   }
   const reader = response.body.getReader()
   const decoder = new TextDecoder()

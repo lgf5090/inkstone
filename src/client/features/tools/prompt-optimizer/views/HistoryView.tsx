@@ -9,8 +9,8 @@ import { Input } from '../../../../components/form'
 import { SelectMenu } from '../../../../components/select-menu'
 import { confirm } from '../../../../components/overlay'
 import { t } from '../../../../lib/i18n'
-import { WORKSPACES } from '@shared/tools/prompt-optimizer/types'
-import { usePromptOptimizerStore } from '../store'
+import { WORKSPACES, type Workspace } from '@shared/tools/prompt-optimizer/types'
+import { navViewLabel, usePromptOptimizerStore } from '../store'
 
 function cacheText(input: number, cached: number): string {
   const miss = Math.max(0, input - cached)
@@ -36,12 +36,18 @@ export function HistoryView() {
 
   const favoriteChain = async (chain: (typeof history)[number]) => {
     const record = chain.currentRecord
+    const imageSubMode = record.workspace === 'image_image2image'
+      ? 'image2image'
+      : record.workspace === 'image_multiimage'
+        ? 'multiimage'
+        : 'text2image'
     await saveFavorite({
       title: `${record.workspace} · v${record.version}`,
       content: record.optimizedPrompt,
       description: '',
-      functionMode: record.workspace.startsWith('image_') ? 'image' : record.workspace.startsWith('pro_') ? 'context' : 'basic',
+      functionMode: record.workspace.startsWith('image_') ? 'image' : record.workspace.startsWith('video_') ? 'video' : record.workspace.startsWith('pro_') ? 'context' : 'basic',
       optimizationMode: record.workspace === 'basic_user' || record.workspace === 'pro_variable' ? 'user' : 'system',
+      ...(record.workspace.startsWith('image_') ? { imageSubMode } : {}),
       tags: [],
       metadata: {
         originalContent: record.originalPrompt,
@@ -81,7 +87,7 @@ export function HistoryView() {
             { value: '', label: t('tools.prompt_optimizer.history.all_workspaces') },
             ...WORKSPACES.map((item) => ({
               value: item,
-              label: t(`tools.prompt_optimizer.nav.${item}` as never),
+              label: navViewLabel(item),
             })),
           ]}
           onChange={(value) => void setWorkspace(value)}
@@ -108,12 +114,13 @@ export function HistoryView() {
           <div className="flex flex-col gap-2">
             {history.map((chain) => {
               const record = chain.currentRecord
-              const label = t(`tools.prompt_optimizer.nav.${record.workspace}` as never) || record.workspace
+              const label = WORKSPACES.includes(record.workspace as Workspace) ? navViewLabel(record.workspace as Workspace) : record.workspace
               return (
                 <article key={chain.chainId} className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge tone="accent">{label}</Badge>
                     <Badge tone="neutral">{t('tools.prompt_optimizer.history.chain').replace('{count}', String(chain.versions.length))}</Badge>
+                    {(record.source || record.label) && <Badge tone="neutral">{record.label || record.source}</Badge>}
                     <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                       {new Date(record.createdAt).toLocaleString()}
                     </span>
@@ -165,6 +172,7 @@ export function HistoryView() {
                         <li key={version.id} className="rounded-[var(--r-sm)] bg-[var(--bg-raised)] p-2">
                           <div className="flex items-center gap-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                             <span className="font-mono">{`v${version.version}`}</span>
+                            {(version.label || version.source) && <Badge tone="neutral">{version.label || version.source}</Badge>}
                             <span>{new Date(version.createdAt).toLocaleString()}</span>
                             {version.iterationNote && <span className="truncate">{version.iterationNote}</span>}
                           </div>

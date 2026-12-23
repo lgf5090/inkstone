@@ -1,5 +1,7 @@
 /** Statistics, export, cleanup, and import methods. */
 import { type PromptOptimizerSettings, type PromptOptimizerStats } from '@shared/tools/prompt-optimizer/types'
+import { validateVariableName } from '@shared/tools/prompt-optimizer/variables'
+import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
 import type { RecordRow, TemplateRow, CategoryRow, FavoriteRow, FavoriteVersionRow, VariableRow, ContextRow, SessionRow, AssetRow, EvaluationRow, BackupRow, TagRow } from './prompt-optimizer-store-support'
 import { PromptOptimizerStoreWorkspace } from './prompt-optimizer-store-workspace'
@@ -71,31 +73,52 @@ export abstract class PromptOptimizerStoreTransfer extends PromptOptimizerStoreW
 
   async exportScope(scope: 'all' | 'history' | 'favorites', filter: { search?: string; workspace?: string } = {}): Promise<Record<string, unknown>> {
     if (scope === 'all') return await this.exportAll()
-    const all = await this.exportAll()
+    const exportedAt = Date.now()
     if (scope === 'history') {
       const search = filter.search?.trim().toLowerCase() ?? ''
-      const rows = (all.records as Record<string, unknown>[]).filter((row) => {
-        if (filter.workspace && row.workspace !== filter.workspace) return false
-        if (!search) return true
-        return ['original_prompt', 'optimized_prompt', 'iteration_note'].some((key) => String(row[key] ?? '').toLowerCase().includes(search))
-      })
-      const ids = new Set(rows.map((row) => String(row.id ?? '')))
+      const clauses = ['user_id = ?']
+      const binds: unknown[] = [this.userId]
+      if (filter.workspace) {
+        clauses.push('workspace = ?')
+        binds.push(filter.workspace)
+      }
+      if (search) {
+        clauses.push('(instr(lower(original_prompt), ?) > 0 OR instr(lower(optimized_prompt), ?) > 0 OR instr(lower(iteration_note), ?) > 0)')
+        binds.push(search, search, search)
+      }
+      const where = clauses.join(' AND ')
+      const [records, evaluations] = await Promise.all([
+        this.db.prepare(`SELECT * FROM tools_PromptOptimizer_records WHERE ${where}`).bind(...binds).all<RecordRow>(),
+        this.db
+          .prepare(
+            `SELECT * FROM tools_PromptOptimizer_evaluations
+              WHERE user_id = ? AND record_id IN (SELECT id FROM tools_PromptOptimizer_records WHERE ${where})`,
+          )
+          .bind(this.userId, ...binds)
+          .all<EvaluationRow>(),
+      ])
       return {
-        format: all.format,
-        version: all.version,
-        exportedAt: all.exportedAt,
-        records: rows,
-        evaluations: (all.evaluations as Record<string, unknown>[]).filter((row) => ids.has(String(row.record_id ?? ''))),
+        format: 'inkstone-prompt-optimizer',
+        version: 1,
+        exportedAt,
+        records: records.results ?? [],
+        evaluations: evaluations.results ?? [],
       }
     }
+    const [favorites, categories, favoriteTags, favoriteVersions] = await Promise.all([
+      this.db.prepare(`SELECT * FROM tools_PromptOptimizer_favorites WHERE user_id = ?`).bind(this.userId).all<FavoriteRow>(),
+      this.db.prepare(`SELECT * FROM tools_PromptOptimizer_categories WHERE user_id = ?`).bind(this.userId).all<CategoryRow>(),
+      this.db.prepare(`SELECT favorite_id, tag FROM tools_PromptOptimizer_favorite_tags WHERE user_id = ?`).bind(this.userId).all<TagRow>(),
+      this.db.prepare(`SELECT * FROM tools_PromptOptimizer_favorite_versions WHERE user_id = ?`).bind(this.userId).all<FavoriteVersionRow>(),
+    ])
     return {
-      format: all.format,
-      version: all.version,
-      exportedAt: all.exportedAt,
-      favorites: all.favorites,
-      categories: all.categories,
-      favoriteTags: all.favoriteTags,
-      favoriteVersions: all.favoriteVersions,
+      format: 'inkstone-prompt-optimizer',
+      version: 1,
+      exportedAt,
+      favorites: favorites.results ?? [],
+      categories: categories.results ?? [],
+      favoriteTags: favoriteTags.results ?? [],
+      favoriteVersions: favoriteVersions.results ?? [],
     }
   }
 
@@ -115,9 +138,7 @@ export abstract class PromptOptimizerStoreTransfer extends PromptOptimizerStoreW
       'tools_PromptOptimizer_assets',
       'tools_PromptOptimizer_backups',
     ]
-    for (const table of tables) {
-      await this.db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(this.userId).run()
-    }
+    await this.db.batch(tables.map((table) => this.db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(this.userId)))
   }
 
   async importAll(payload: Record<string, unknown>): Promise<{ imported: Record<string, number> }> {
@@ -129,7 +150,17 @@ export abstract class PromptOptimizerStoreTransfer extends PromptOptimizerStoreW
     }
     const text = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback)
     const number = (value: unknown, fallback = 0) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback)
-    const json = (value: unknown, fallback = '{}') => (typeof value === 'string' ? value : JSON.stringify(value ?? JSON.parse(fallback)))
+    const json = (value: unknown, fallback = '{}') => {
+      if (typeof value === 'string') {
+        try {
+          JSON.parse(value)
+        } catch {
+          throw ApiError.badRequest('An imported JSON field is malformed')
+        }
+        return value
+      }
+      return JSON.stringify(value ?? JSON.parse(fallback))
+    }
 
     const settings = payload.settings as Record<string, unknown> | undefined
     if (settings && typeof settings === 'object') {
@@ -188,8 +219,8 @@ export abstract class PromptOptimizerStoreTransfer extends PromptOptimizerStoreW
         .prepare(
           `INSERT OR REPLACE INTO tools_PromptOptimizer_records
              (id, user_id, chain_id, version, previous_id, record_type, workspace, original_prompt,
-              optimized_prompt, reasoning, model_id, model_label, template_id, iteration_note, metadata, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              optimized_prompt, reasoning, model_id, model_label, template_id, iteration_note, metadata, source, label, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           text(row.id) || newId(),
@@ -207,6 +238,8 @@ export abstract class PromptOptimizerStoreTransfer extends PromptOptimizerStoreW
           text(row.template_id) || text(row.templateId),
           text(row.iteration_note) || text(row.iterationNote),
           json(row.metadata, '{}'),
+          text(row.source),
+          text(row.label),
           number(row.created_at) || number(row.createdAt),
         ))
       counts.records = (counts.records ?? 0) + 1
@@ -310,6 +343,8 @@ export abstract class PromptOptimizerStoreTransfer extends PromptOptimizerStoreW
     }
 
     for (const row of rowsOf('variables')) {
+      const name = text(row.name)
+      if (validateVariableName(name) !== null) throw ApiError.badRequest('An imported variable name is invalid or reserved')
       statements.push(this.db
         .prepare(
           `INSERT OR REPLACE INTO tools_PromptOptimizer_variables (user_id, name, value, description, created_at, updated_at)
@@ -317,7 +352,7 @@ export abstract class PromptOptimizerStoreTransfer extends PromptOptimizerStoreW
         )
         .bind(
           this.userId,
-          text(row.name),
+          name,
           text(row.value),
           text(row.description),
           number(row.created_at) || Date.now(),

@@ -13,9 +13,6 @@ export const TOOLS_PROMPT_OPTIMIZER_SCHEMA_STATEMENTS: readonly string[] = [
     image_recognition_model_id TEXT NOT NULL DEFAULT '',
     image_model_id TEXT NOT NULL DEFAULT '',
     builtin_template_language TEXT NOT NULL DEFAULT 'zh',
-    basic_sub_mode TEXT NOT NULL DEFAULT 'system',
-    pro_sub_mode TEXT NOT NULL DEFAULT 'multi',
-    image_sub_mode TEXT NOT NULL DEFAULT 'text2image',
     template_selection TEXT NOT NULL DEFAULT '{}',
     workspace_model_selection TEXT NOT NULL DEFAULT '{}',
     history_retention_days INTEGER NOT NULL DEFAULT 0,
@@ -40,6 +37,8 @@ export const TOOLS_PROMPT_OPTIMIZER_SCHEMA_STATEMENTS: readonly string[] = [
     template_id TEXT NOT NULL DEFAULT '',
     iteration_note TEXT NOT NULL DEFAULT '',
     metadata TEXT NOT NULL DEFAULT '{}',
+    source TEXT NOT NULL DEFAULT '',
+    label TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, id)
   )`,
@@ -211,6 +210,74 @@ export const TOOLS_PROMPT_OPTIMIZER_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_tools_PromptOptimizer_backups_user
      ON tools_PromptOptimizer_backups(user_id, created_at DESC)`,
+
+  `CREATE TABLE IF NOT EXISTS tools_PromptOptimizer_datasets (
+    id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_tools_PromptOptimizer_datasets_user
+     ON tools_PromptOptimizer_datasets(user_id, updated_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS tools_PromptOptimizer_dataset_items (
+    id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    dataset_id TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    input TEXT NOT NULL,
+    variables TEXT NOT NULL DEFAULT '{}',
+    expected TEXT NOT NULL DEFAULT '',
+    images TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_tools_PromptOptimizer_dataset_items_dataset
+     ON tools_PromptOptimizer_dataset_items(user_id, dataset_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS tools_PromptOptimizer_experiments (
+    id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    dataset_id TEXT NOT NULL,
+    workspace TEXT NOT NULL DEFAULT 'basic_user',
+    prompt TEXT NOT NULL DEFAULT '',
+    system_prompt TEXT NOT NULL DEFAULT '',
+    model_id TEXT NOT NULL DEFAULT '',
+    baseline_experiment_id TEXT NOT NULL DEFAULT '',
+    metrics TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'done',
+    total INTEGER NOT NULL DEFAULT 0,
+    completed INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT '',
+    budget_calls INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    completed_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_tools_PromptOptimizer_experiments_user
+     ON tools_PromptOptimizer_experiments(user_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS tools_PromptOptimizer_experiment_runs (
+    id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    experiment_id TEXT NOT NULL,
+    dataset_item_id TEXT NOT NULL DEFAULT '',
+    item_index INTEGER NOT NULL DEFAULT 0,
+    input TEXT NOT NULL DEFAULT '',
+    rendered_prompt TEXT NOT NULL DEFAULT '',
+    output TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'done',
+    metrics TEXT NOT NULL DEFAULT '[]',
+    usage TEXT NOT NULL DEFAULT '{}',
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_tools_PromptOptimizer_experiment_runs_exp
+     ON tools_PromptOptimizer_experiment_runs(user_id, experiment_id, item_index)`,
 ]
 
 export const TOOLS_PROMPT_OPTIMIZER_REQUIRED_TABLES: readonly string[] = [
@@ -228,6 +295,10 @@ export const TOOLS_PROMPT_OPTIMIZER_REQUIRED_TABLES: readonly string[] = [
   'tools_PromptOptimizer_assets',
   'tools_PromptOptimizer_evaluations',
   'tools_PromptOptimizer_backups',
+  'tools_PromptOptimizer_datasets',
+  'tools_PromptOptimizer_dataset_items',
+  'tools_PromptOptimizer_experiments',
+  'tools_PromptOptimizer_experiment_runs',
 ]
 
 export const TOOLS_PROMPT_OPTIMIZER_REQUIRED_INDEXES: readonly string[] = [
@@ -243,6 +314,10 @@ export const TOOLS_PROMPT_OPTIMIZER_REQUIRED_INDEXES: readonly string[] = [
   'idx_tools_PromptOptimizer_assets_user',
   'idx_tools_PromptOptimizer_evaluations_user',
   'idx_tools_PromptOptimizer_backups_user',
+  'idx_tools_PromptOptimizer_datasets_user',
+  'idx_tools_PromptOptimizer_dataset_items_dataset',
+  'idx_tools_PromptOptimizer_experiments_user',
+  'idx_tools_PromptOptimizer_experiment_runs_exp',
 ]
 
 export const TOOLS_PROMPT_OPTIMIZER_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
@@ -253,9 +328,6 @@ export const TOOLS_PROMPT_OPTIMIZER_REQUIRED_COLUMNS: Readonly<Record<string, re
     'image_recognition_model_id',
     'image_model_id',
     'builtin_template_language',
-    'basic_sub_mode',
-    'pro_sub_mode',
-    'image_sub_mode',
     'template_selection',
     'workspace_model_selection',
     'history_retention_days',
@@ -279,6 +351,8 @@ export const TOOLS_PROMPT_OPTIMIZER_REQUIRED_COLUMNS: Readonly<Record<string, re
     'template_id',
     'iteration_note',
     'metadata',
+    'source',
+    'label',
     'created_at',
   ],
   tools_PromptOptimizer_templates: [
@@ -319,4 +393,8 @@ export const TOOLS_PROMPT_OPTIMIZER_REQUIRED_COLUMNS: Readonly<Record<string, re
   tools_PromptOptimizer_assets: ['id', 'user_id', 'kind', 'source', 'r2_key', 'mime', 'bytes', 'width', 'height', 'prompt', 'created_at'],
   tools_PromptOptimizer_evaluations: ['id', 'user_id', 'workspace', 'evaluation_type', 'score', 'verdict', 'payload', 'record_id', 'created_at'],
   tools_PromptOptimizer_backups: ['id', 'user_id', 'filename', 'r2_key', 'bytes', 'kind', 'created_at'],
+  tools_PromptOptimizer_datasets: ['id', 'user_id', 'name', 'description', 'created_at', 'updated_at'],
+  tools_PromptOptimizer_dataset_items: ['id', 'user_id', 'dataset_id', 'name', 'input', 'variables', 'expected', 'images', 'created_at'],
+  tools_PromptOptimizer_experiments: ['id', 'user_id', 'name', 'dataset_id', 'workspace', 'prompt', 'system_prompt', 'model_id', 'baseline_experiment_id', 'metrics', 'status', 'total', 'completed', 'failed', 'error', 'budget_calls', 'created_at', 'completed_at'],
+  tools_PromptOptimizer_experiment_runs: ['id', 'user_id', 'experiment_id', 'dataset_item_id', 'item_index', 'input', 'rendered_prompt', 'output', 'error', 'status', 'metrics', 'usage', 'duration_ms', 'created_at'],
 }

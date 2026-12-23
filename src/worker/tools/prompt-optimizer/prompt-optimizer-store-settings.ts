@@ -94,6 +94,8 @@ export abstract class PromptOptimizerStoreSettings extends PromptOptimizerStoreB
     templateId?: string
     iterationNote?: string
     metadata?: Record<string, unknown>
+    source?: string
+    label?: string
   }): Promise<PromptRecord> {
     const previous = await this.db
       .prepare(
@@ -117,6 +119,8 @@ export abstract class PromptOptimizerStoreSettings extends PromptOptimizerStoreB
       templateId: input.templateId ?? '',
       iterationNote: input.iterationNote ?? '',
       metadata: input.metadata ?? {},
+      source: input.source ?? '',
+      label: input.label ?? '',
       createdAt: Date.now(),
     }
     await this.insertRecord(record)
@@ -128,8 +132,8 @@ export abstract class PromptOptimizerStoreSettings extends PromptOptimizerStoreB
       .prepare(
         `INSERT INTO tools_PromptOptimizer_records
            (id, user_id, chain_id, version, previous_id, record_type, workspace, original_prompt,
-            optimized_prompt, reasoning, model_id, model_label, template_id, iteration_note, metadata, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            optimized_prompt, reasoning, model_id, model_label, template_id, iteration_note, metadata, source, label, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         record.id,
@@ -147,6 +151,8 @@ export abstract class PromptOptimizerStoreSettings extends PromptOptimizerStoreB
         record.templateId,
         record.iterationNote,
         JSON.stringify(record.metadata),
+        record.source ?? '',
+        record.label ?? '',
         record.createdAt,
       )
       .run()

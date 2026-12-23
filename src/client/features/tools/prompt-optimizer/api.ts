@@ -8,7 +8,12 @@ import type {
   AssetRecord,
   BackupRecord,
   ContextPackage,
+  Dataset,
   EvaluationOutcome,
+  Experiment,
+  ExperimentCompare,
+  MetricDefinition,
+  MetricResult,
   EvaluationRecord,
   FavoriteCategory,
   FavoritePrompt,
@@ -18,8 +23,10 @@ import type {
   PromptOptimizerStats,
   PromptRecord,
   PromptRecordChain,
+  OptimizationReport,
   PromptTemplate,
   TestResult,
+  UsageStats,
   VariableEntry,
   Workspace,
   WorkspaceSession,
@@ -31,6 +38,7 @@ import type {
   ConversationTestRequest,
   EvaluateRequest,
   FavoriteInput,
+  OptimizeFeedbackRequest,
   OptimizeRequest,
   SettingsPatch,
   TestRequest,
@@ -42,6 +50,8 @@ import { CLIENT_HEADER } from '@shared/constants'
 export interface ModelCatalogue {
   text: AssistantModel[]
   image: AssistantModel[]
+  video?: AssistantModel[]
+  videoCapable?: boolean
   activeModelId: string
 }
 
@@ -52,6 +62,7 @@ export interface TemplateCatalogue {
 
 export interface EvaluateResult extends EvaluationOutcome {
   evaluation: EvaluationRecord
+  metrics?: { results: MetricResult[]; passed: boolean; weightedScore: number }
 }
 
 export interface OptimizeResponse {
@@ -101,8 +112,9 @@ export const promptOptimizerApi = {
   optimize: (body: OptimizeRequest) => request<{ data: OptimizeResponse }>('/api/tools/prompt-optimizer/optimize', { method: 'POST', body }).then((r) => r.data),
   optimizeStream: async (body: OptimizeRequest, handlers: {
     onText: (delta: string) => void
+    onReasoning?: (delta: string) => void
     onDone: (payload: { text: string; record: PromptRecord; usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number } }) => void
-    onError: (message: string) => void
+    onError: (message: string, code?: string) => void
   }, signal: AbortSignal) => {
     const response = await fetch('/api/tools/prompt-optimizer/optimize/stream', {
       method: 'POST',
@@ -113,41 +125,106 @@ export const promptOptimizerApi = {
     })
     if (!response.ok) {
       const text = await response.text().catch(() => '')
+      try {
+        const parsed = JSON.parse(text) as { error?: { code?: string; message?: string } }
+        if (parsed.error?.message) throw new Error(JSON.stringify({ error: parsed.error }))
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('{"error"')) throw error
+      }
       throw new Error(text || `Request failed (${response.status})`)
     }
     if (!response.body) throw new Error('The stream had no body')
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
     let buffer = ''
-    while (true) {
+    let terminal = false
+    const dispatch = (frame: string) => {
+      for (const line of frame.split(/\r?\n/)) {
+        if (!line.startsWith('data:')) continue
+        const data = line.slice(5).trim()
+        if (!data) continue
+        let payload: Record<string, unknown>
+        try {
+          payload = JSON.parse(data) as Record<string, unknown>
+        } catch {
+          throw new Error('The optimization stream returned malformed data')
+        }
+        if (payload.type === 'text' && typeof payload.delta === 'string') handlers.onText(payload.delta)
+        else if (payload.type === 'reasoning' && typeof payload.delta === 'string') handlers.onReasoning?.(payload.delta)
+        else if (payload.type === 'done') {
+          terminal = true
+          handlers.onDone(payload as unknown as Parameters<typeof handlers.onDone>[0])
+        } else if (payload.type === 'error') {
+          terminal = true
+          const message = typeof payload.message === 'string' ? payload.message : 'The optimization stream failed'
+          const code = typeof payload.code === 'string' ? payload.code : undefined
+          handlers.onError(message, code)
+        }
+      }
+    }
+    while (!terminal) {
       const { value, done } = await reader.read()
       if (done) break
       buffer += decoder.decode(value, { stream: true })
-      const frames = buffer.split('\n\n')
+      const frames = buffer.split(/\r?\n\r?\n/)
       buffer = frames.pop() ?? ''
       for (const frame of frames) {
-        const line = frame.trim()
-        if (!line.startsWith('data:')) continue
-        const payload = JSON.parse(line.slice(5).trim()) as
-          | { type: 'text'; delta: string }
-          | { type: 'done'; text: string; record: PromptRecord; usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number } }
-          | { type: 'error'; message: string }
-        if (payload.type === 'text') handlers.onText(payload.delta)
-        else if (payload.type === 'done') handlers.onDone(payload)
-        else handlers.onError(payload.message)
+        dispatch(frame)
+        if (terminal) break
       }
     }
+    if (!terminal) {
+      buffer += decoder.decode()
+      if (buffer.trim()) dispatch(buffer)
+    }
+    if (!terminal) throw new Error('The optimization stream ended before completion')
   },
   analyze: (body: { workspace: Workspace; prompt: string; modelId?: string; templateId?: string }) =>
     request<{ data: { text: string; modelLabel: string; usage: { inputTokens: number; outputTokens: number } } }>('/api/tools/prompt-optimizer/analyze', { method: 'POST', body }).then((r) => r.data),
-  iterate: (body: { chainId: string; lastOptimizedPrompt: string; iterateInput: string; workspace: Workspace; templateId?: string; modelId?: string }) =>
+  iterate: (body: { chainId: string; lastOptimizedPrompt: string; iterateInput: string; workspace: Workspace; templateId?: string; modelId?: string; label?: string }) =>
     request<{ data: IterateResponse }>('/api/tools/prompt-optimizer/iterate', { method: 'POST', body }).then((r) => r.data),
   test: (body: TestRequest, signal?: AbortSignal) => request<{ data: TestResult }>('/api/tools/prompt-optimizer/test', { method: 'POST', body, signal }).then((r) => r.data),
-  testConversation: (body: ConversationTestRequest) =>
-    request<{ data: TestResult }>('/api/tools/prompt-optimizer/test/conversation', { method: 'POST', body }).then((r) => r.data),
-  evaluate: (body: EvaluateRequest) => request<{ data: EvaluateResult }>('/api/tools/prompt-optimizer/evaluate', { method: 'POST', body }).then((r) => r.data),
-  rewrite: (body: { workspace: Workspace; originalPrompt: string; optimizedPrompt: string; feedback: string; modelId?: string }) =>
-    request<{ data: { text: string; modelLabel: string } }>('/api/tools/prompt-optimizer/evaluate/rewrite', { method: 'POST', body }).then((r) => r.data),
+  testConversation: (body: ConversationTestRequest, signal?: AbortSignal) =>
+    request<{ data: TestResult }>('/api/tools/prompt-optimizer/test/conversation', { method: 'POST', body, signal }).then((r) => r.data),
+  evaluate: (body: EvaluateRequest, signal?: AbortSignal) =>
+    request<{ data: EvaluateResult }>('/api/tools/prompt-optimizer/evaluate', { method: 'POST', body, signal }).then((r) => r.data),
+  rewrite: (body: { workspace: Workspace; originalPrompt: string; optimizedPrompt: string; feedback: string; modelId?: string; chainId?: string }, signal?: AbortSignal) =>
+    request<{ data: { text: string; modelLabel: string; templateId?: string; record?: PromptRecord; usage?: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number } } }>('/api/tools/prompt-optimizer/evaluate/rewrite', { method: 'POST', body, signal }).then((r) => r.data),
+  optimizeFromFeedback: (body: OptimizeFeedbackRequest, signal?: AbortSignal) =>
+    request<{ data: { report: OptimizationReport; modelLabel: string; modelId: string; templateId: string; record: PromptRecord; evaluation: EvaluationRecord; usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number } } }>('/api/tools/prompt-optimizer/evaluate/optimize', { method: 'POST', body, signal }).then((r) => r.data),
+  datasets: () => request<{ data: Dataset[] }>('/api/tools/prompt-optimizer/datasets').then((r) => r.data),
+  dataset: (id: string) => request<{ data: Dataset }>(`/api/tools/prompt-optimizer/datasets/${encodeURIComponent(id)}`).then((r) => r.data),
+  createDataset: (body: { name: string; description?: string; items: { name?: string; input: string; variables?: Record<string, string>; expected?: string }[] }) =>
+    request<{ data: Dataset }>('/api/tools/prompt-optimizer/datasets', { method: 'POST', body }).then((r) => r.data),
+  updateDataset: (id: string, body: { name: string; description?: string; items: { name?: string; input: string; variables?: Record<string, string>; expected?: string }[] }) =>
+    request<{ data: Dataset }>(`/api/tools/prompt-optimizer/datasets/${encodeURIComponent(id)}`, { method: 'PUT', body }).then((r) => r.data),
+  deleteDataset: (id: string) => request<{ data: { deleted: true } }>(`/api/tools/prompt-optimizer/datasets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  experiments: () => request<{ data: Experiment[] }>('/api/tools/prompt-optimizer/experiments').then((r) => r.data),
+  experiment: (id: string) => request<{ data: Experiment }>(`/api/tools/prompt-optimizer/experiments/${encodeURIComponent(id)}`).then((r) => r.data),
+  createExperiment: (body: { name: string; datasetId: string; workspace: Workspace; prompt: string; systemPrompt?: string; modelId?: string; baselineExperimentId?: string; metrics?: MetricDefinition[] }, signal?: AbortSignal) =>
+    request<{ data: Experiment }>('/api/tools/prompt-optimizer/experiments', { method: 'POST', body, signal }).then((r) => r.data),
+  rerunExperiment: (id: string, signal?: AbortSignal) =>
+    request<{ data: Experiment }>(`/api/tools/prompt-optimizer/experiments/${encodeURIComponent(id)}/rerun`, { method: 'POST', signal }).then((r) => r.data),
+  compareExperiment: (id: string, baselineExperimentId?: string) =>
+    request<{ data: ExperimentCompare }>(`/api/tools/prompt-optimizer/experiments/${encodeURIComponent(id)}/compare`, { method: 'POST', body: { baselineExperimentId } }).then((r) => r.data),
+  exportExperiment: (id: string) =>
+    request<{ data: { format: string; version: number; config: Record<string, unknown>; runs: unknown[] } }>(`/api/tools/prompt-optimizer/experiments/${encodeURIComponent(id)}/export`).then((r) => r.data),
+  replayExperiment: (config: { name: string; datasetId: string; workspace: Workspace; prompt: string; systemPrompt?: string; modelId?: string; baselineExperimentId?: string; metrics?: MetricDefinition[] }) =>
+    request<{ data: Experiment }>('/api/tools/prompt-optimizer/experiments/replay', { method: 'POST', body: { ...config, runAll: true } }).then((r) => r.data),
+  evaluations: (query: { workspace?: string; limit?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams()
+    if (query.workspace) params.set('workspace', query.workspace)
+    if (query.limit !== undefined) params.set('limit', String(query.limit))
+    if (query.offset !== undefined) params.set('offset', String(query.offset))
+    return request<{ data: EvaluationRecord[] }>(`/api/tools/prompt-optimizer/evaluations${params.size ? `?${params}` : ''}`).then((r) => r.data)
+  },
+  deleteEvaluation: (id: string) => request<{ data: { deleted: true } }>(`/api/tools/prompt-optimizer/evaluations/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  usageStats: (from?: number, to?: number) => {
+    const params = new URLSearchParams()
+    if (from !== undefined) params.set('from', String(from))
+    if (to !== undefined) params.set('to', String(to))
+    return request<{ data: UsageStats }>(`/api/tools/prompt-optimizer/usage/stats${params.size ? `?${params}` : ''}`).then((r) => r.data)
+  },
   variables: () => request<{ data: VariableEntry[] }>('/api/tools/prompt-optimizer/variables').then((r) => r.data),
   saveVariable: (input: VariableInput) => request<{ data: VariableEntry }>('/api/tools/prompt-optimizer/variables', { method: 'POST', body: input }).then((r) => r.data),
   deleteVariable: (name: string) => request<{ data: { deleted: true } }>(`/api/tools/prompt-optimizer/variables/${encodeURIComponent(name)}`, { method: 'DELETE' }),
@@ -155,11 +232,13 @@ export const promptOptimizerApi = {
     request<{ data: { variables: { name: string; description: string; sampleValue: string }[]; summary: string } }>('/api/tools/prompt-optimizer/variables/extract', { method: 'POST', body: { prompt, ...(modelId ? { modelId } : {}) } }).then((r) => r.data),
   generateVariables: (prompt: string, variables: { name: string; description: string }[], modelId?: string) =>
     request<{ data: { values: Record<string, string> } }>('/api/tools/prompt-optimizer/variables/generate', { method: 'POST', body: { prompt, variables, ...(modelId ? { modelId } : {}) } }).then((r) => r.data),
-  favorites: (query: { search?: string; category?: string; tag?: string } = {}) => {
+  favorites: (query: { search?: string; category?: string; tag?: string; limit?: number; offset?: number } = {}) => {
     const params = new URLSearchParams()
     if (query.search) params.set('search', query.search)
     if (query.category) params.set('category', query.category)
     if (query.tag) params.set('tag', query.tag)
+    if (query.limit !== undefined) params.set('limit', String(query.limit))
+    if (query.offset !== undefined) params.set('offset', String(query.offset))
     return request<{ data: FavoritePrompt[] }>(`/api/tools/prompt-optimizer/favorites${params.size ? `?${params}` : ''}`).then((r) => r.data)
   },
   favoriteStats: () => request<{ data: FavoriteStats }>('/api/tools/prompt-optimizer/favorites/stats').then((r) => r.data),
@@ -174,6 +253,7 @@ export const promptOptimizerApi = {
   deleteCategory: (id: string) => request<{ data: { deleted: true } }>(`/api/tools/prompt-optimizer/categories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   contexts: () => request<{ data: ContextPackage[] }>('/api/tools/prompt-optimizer/contexts').then((r) => r.data),
   createContext: (input: ContextInput) => request<{ data: ContextPackage }>('/api/tools/prompt-optimizer/contexts', { method: 'POST', body: input }).then((r) => r.data),
+  updateContext: (id: string, input: ContextInput) => request<{ data: ContextPackage }>(`/api/tools/prompt-optimizer/contexts/${encodeURIComponent(id)}`, { method: 'PUT', body: input }).then((r) => r.data),
   deleteContext: (id: string) => request<{ data: { deleted: true } }>(`/api/tools/prompt-optimizer/contexts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   session: (workspace: Workspace) => request<{ data: WorkspaceSession | null }>(`/api/tools/prompt-optimizer/sessions/${workspace}`).then((r) => r.data),
   saveSession: async (workspace: Workspace, rev: number, state: Record<string, unknown>) => {

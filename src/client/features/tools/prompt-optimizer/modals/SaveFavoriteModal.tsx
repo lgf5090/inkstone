@@ -2,7 +2,7 @@
  * Saves the current workspace result as a favorite, with the taxonomy the library filters by.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Save } from 'lucide-react'
 import { Button } from '../../../../components/primitives'
 import { Checkbox, Field, Input, Textarea } from '../../../../components/form'
@@ -15,7 +15,7 @@ export function SaveFavoriteModal({ open, onClose }: { open: boolean; onClose: (
   const workspace = usePromptOptimizerStore((s) => s.workspace)
   const draft = usePromptOptimizerStore((s) => s.drafts[workspace])
   const categories = usePromptOptimizerStore((s) => s.categories)
-  const evaluation = usePromptOptimizerStore((s) => s.evaluations)
+  const evaluation = draft.evaluation
   const saveFavorite = usePromptOptimizerStore((s) => s.saveFavorite)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -24,30 +24,37 @@ export function SaveFavoriteModal({ open, onClose }: { open: boolean; onClose: (
   const [content, setContent] = useState('')
   const [saving, setSaving] = useState(false)
   const [withExample, setWithExample] = useState(false)
+  const draftRef = useRef(draft)
+  draftRef.current = draft
 
   useEffect(() => {
     if (!open) return
-    const record = draft.versions[draft.versions.length - 1]
+    const current = draftRef.current
+    const record = current.versions[current.versions.length - 1]
     setTitle(record ? `${record.workspace} · v${record.version}` : '')
-    setContent(draft.optimized)
+    setContent(current.optimized)
     setDescription('')
     setTags('')
     setCategoryId('')
     setWithExample(false)
-  }, [open, draft.optimized, draft.versions])
+  }, [open, workspace])
 
   const submit = async () => {
     if (!title.trim() || !content.trim()) return
     setSaving(true)
-    try {
-      const functionMode = workspace.startsWith('image_') ? 'image' : workspace.startsWith('pro_') ? 'context' : 'basic'
-      await saveFavorite({
+    const functionMode = workspace.startsWith('image_') ? 'image' : workspace.startsWith('pro_') ? 'context' : 'basic'
+    const imageSubMode = workspace === 'image_image2image'
+      ? 'image2image'
+      : workspace === 'image_multiimage'
+        ? 'multiimage'
+        : 'text2image'
+    const ok = await saveFavorite({
         title: title.trim(),
         content,
         description,
         functionMode,
         optimizationMode: workspace === 'basic_user' || workspace === 'pro_variable' ? 'user' : 'system',
-        ...(workspace.startsWith('image_') ? { imageSubMode: workspace.replace('image_', '') as never } : {}),
+        ...(workspace.startsWith('image_') ? { imageSubMode } : {}),
         ...(categoryId ? { categoryId } : {}),
         tags: tags.split(',').map((tag) => tag.trim()).filter(Boolean),
         metadata: {
@@ -78,10 +85,8 @@ export function SaveFavoriteModal({ open, onClose }: { open: boolean; onClose: (
               }))
           : [],
       })
-      onClose()
-    } finally {
-      setSaving(false)
-    }
+    setSaving(false)
+    if (ok) onClose()
   }
 
   return (

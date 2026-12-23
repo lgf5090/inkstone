@@ -22,6 +22,8 @@ export abstract class PromptOptimizerStoreBase {
     templateId?: string
     iterationNote?: string
     metadata?: Record<string, unknown>
+    source?: string
+    label?: string
   }): Promise<PromptRecord>;
   abstract insertRecord(record: PromptRecord): Promise<void>;
   abstract listChains(options?: { search?: string; workspace?: string; limit?: number; offset?: number }): Promise<PromptRecordChain[]>;
@@ -31,27 +33,27 @@ export abstract class PromptOptimizerStoreBase {
   abstract listTemplates(): Promise<PromptTemplate[]>;
   abstract getTemplate(id: string): Promise<PromptTemplate | null>;
   abstract saveTemplate(template: PromptTemplate): Promise<PromptTemplate>;
-  abstract deleteTemplate(id: string): Promise<void>;
+  abstract deleteTemplate(id: string): Promise<boolean>;
   abstract listCategories(): Promise<FavoriteCategory[]>;
   abstract saveCategory(input: CategoryInput, id?: string): Promise<FavoriteCategory>;
-  abstract deleteCategory(id: string): Promise<void>;
+  abstract deleteCategory(id: string): Promise<boolean>;
   abstract tagsFor(favoriteIds: string[]): Promise<Map<string, string[]>>;
   abstract listFavorites(options?: { search?: string; categoryId?: string; tag?: string; limit?: number; offset?: number }): Promise<FavoritePrompt[]>;
   abstract getFavorite(id: string): Promise<FavoritePrompt | null>;
   abstract saveFavorite(input: FavoriteInput, id?: string): Promise<FavoritePrompt>;
   abstract replaceTags(favoriteId: string, tags: string[]): Promise<void>;
-  abstract deleteFavorite(id: string): Promise<void>;
-  abstract touchFavorite(id: string): Promise<void>;
+  abstract deleteFavorite(id: string): Promise<boolean>;
+  abstract touchFavorite(id: string): Promise<boolean>;
   abstract countFavoriteVersions(favoriteId: string): Promise<number>;
   abstract addFavoriteVersion(favorite: FavoritePrompt, version: number): Promise<void>;
   abstract favoriteStats(): Promise<FavoriteStats>;
   abstract listFavoriteVersions(favoriteId: string): Promise<FavoriteVersion[]>;
   abstract listVariables(): Promise<VariableEntry[]>;
   abstract saveVariable(input: VariableInput): Promise<VariableEntry>;
-  abstract deleteVariable(name: string): Promise<void>;
+  abstract deleteVariable(name: string): Promise<boolean>;
   abstract listContexts(): Promise<ContextPackage[]>;
   abstract saveContext(input: ContextInput, id?: string): Promise<ContextPackage>;
-  abstract deleteContext(id: string): Promise<void>;
+  abstract deleteContext(id: string): Promise<boolean>;
   abstract getSession(workspace: string): Promise<WorkspaceSession | null>;
   abstract saveSession(workspace: string, rev: number, state: Record<string, unknown>): Promise<WorkspaceSession>;
   abstract getArena(): Promise<ArenaState | null>;

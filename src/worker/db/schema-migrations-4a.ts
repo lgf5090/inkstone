@@ -456,4 +456,51 @@ export const SCHEMA_MIGRATIONS_4_A: readonly SchemaMigration[] = [
          ON tools_compare_runs(created_at)`,
     ],
   }
+    // Prompt records now carry provenance (manual save, rewrite, feedback optimization, import) and
+    // an optional version label. Guarded for databases that already ran the fresh table shape.
+    version: 604,
+    skipIfColumnExists: { table: 'tools_PromptOptimizer_records', column: 'source' },
+    statements: [
+      `ALTER TABLE tools_PromptOptimizer_records ADD COLUMN source TEXT NOT NULL DEFAULT ''`,
+    ],
+  },
+  {
+    version: 605,
+    skipIfColumnExists: { table: 'tools_PromptOptimizer_records', column: 'label' },
+    statements: [
+      `ALTER TABLE tools_PromptOptimizer_records ADD COLUMN label TEXT NOT NULL DEFAULT ''`,
+    ],
+  },
+  {
+    // These three settings columns were superseded by prompt_optimizer_nav_view / workspace selection
+    // and are never read or written. Dropping them keeps the settings contract minimal.
+    version: 606,
+    skipIfColumnMissing: { table: 'tools_PromptOptimizer_settings', column: 'basic_sub_mode' },
+    statements: [`ALTER TABLE tools_PromptOptimizer_settings DROP COLUMN basic_sub_mode`],
+  },
+  {
+    version: 607,
+    skipIfColumnMissing: { table: 'tools_PromptOptimizer_settings', column: 'pro_sub_mode' },
+    statements: [`ALTER TABLE tools_PromptOptimizer_settings DROP COLUMN pro_sub_mode`],
+  },
+  {
+    version: 608,
+    skipIfColumnMissing: { table: 'tools_PromptOptimizer_settings', column: 'image_sub_mode' },
+    statements: [`ALTER TABLE tools_PromptOptimizer_settings DROP COLUMN image_sub_mode`],
+  },
+  {
+    // Datasets and batch experiments: four tables, all IF NOT EXISTS so fresh databases that already
+    // built them from the schema statements just record the version.
+    version: 609,
+    statements: TOOLS_PROMPT_OPTIMIZER_SCHEMA_STATEMENTS.filter((statement) => (
+      statement.includes('tools_PromptOptimizer_datasets')
+      || statement.includes('tools_PromptOptimizer_dataset_items')
+      || statement.includes('tools_PromptOptimizer_experiments')
+      || statement.includes('tools_PromptOptimizer_experiment_runs')
+      || statement.includes('idx_tools_PromptOptimizer_datasets_user')
+      || statement.includes('idx_tools_PromptOptimizer_dataset_items_dataset')
+      || statement.includes('idx_tools_PromptOptimizer_experiments_user')
+      || statement.includes('idx_tools_PromptOptimizer_experiment_runs_exp')
+    )),
+  },
 ]

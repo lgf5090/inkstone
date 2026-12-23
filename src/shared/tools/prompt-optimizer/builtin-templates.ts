@@ -25,6 +25,8 @@ import variableExtraction from './builtin/variable-extraction.json'
 import variableValueGeneration from './builtin/variable-value-generation.json'
 import imagePromptComposition from './builtin/image-prompt-composition.json'
 import imagePromptMigration from './builtin/image-prompt-migration.json'
+import optimizeFromFeedback from './builtin/optimize-from-feedback.json'
+import videoOptimize from './builtin/video-optimize.json'
 
 export const BUILTIN_TEMPLATES: readonly PromptTemplate[] = Object.values({
   ...optimize,
@@ -42,4 +44,6 @@ export const BUILTIN_TEMPLATES: readonly PromptTemplate[] = Object.values({
   ...variableValueGeneration,
   ...imagePromptComposition,
   ...imagePromptMigration,
+  ...optimizeFromFeedback,
+  ...videoOptimize,
 } as unknown as Record<string, PromptTemplate>)

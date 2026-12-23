@@ -12,5 +12,5 @@ export interface PromptOptimizerActionContext {
   get: PromptOptimizerGet
   patchDraft: (workspace: Workspace, patch: Partial<WorkspaceDraft>) => void
   flushPersist: (workspace: Workspace) => void
-  schedulePersist: (workspace: Workspace, rev: number, state: Record<string, unknown>) => void
+  schedulePersist: (workspace: Workspace, rev: number) => void
 }

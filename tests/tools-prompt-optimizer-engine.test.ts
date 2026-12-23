@@ -12,6 +12,7 @@ import {
 } from '../src/shared/tools/prompt-optimizer/variables'
 import {
   OptimizeRequestSchema,
+  EvaluateRequestSchema,
   FavoriteInputSchema,
   TemplateImportSchema,
   VariableInputSchema,
@@ -77,6 +78,19 @@ describe('Prompt Optimizer variables', () => {
       iterateInput: 'y',
     })
   })
+
+  it('never reads or writes properties inherited from Object.prototype', () => {
+    for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(validateVariableName(name)).not.toBeNull()
+      expect(VariableInputSchema.safeParse({ name, value: '' }).success).toBe(false)
+    }
+    expect(applyVariables('{{constructor}} {{good}}', { good: 'ok' })).toBe('{{constructor}} ok')
+    expect(missingVariables('{{toString}} {{good}}', {})).toEqual(['good'])
+    expect(renderTemplate('{{constructor}}|{{toString}}|{{nested.__proto__}}', { nested: {} })).toBe('||')
+    const deep = '{{#a}}'.repeat(40) + 'x' + '{{/a}}'.repeat(40)
+    expect(renderTemplate(deep, { a: true })).toBe('')
+    expect(renderTemplate('{{value}}', { value: 'x'.repeat(210_000) }).length).toBe(200_000)
+  })
 })
 
 describe('Prompt Optimizer builtin templates', () => {
@@ -113,12 +127,19 @@ describe('Prompt Optimizer request contracts', () => {
     }).success).toBe(true)
     expect(SessionSaveSchema.safeParse({ rev: 0, state: {} }).success).toBe(true)
     expect(SessionSaveSchema.safeParse({ rev: -1, state: {} }).success).toBe(false)
+    expect(SessionSaveSchema.safeParse({ rev: 1, state: { blob: 'x'.repeat(1_000_001) } }).success).toBe(false)
+  })
+
+  it('accepts up to the configured number of compare snapshots', () => {
+    const entry = { label: 'L', prompt: 'p', input: 'i', output: 'o', modelLabel: '' }
+    expect(EvaluateRequestSchema.safeParse({ workspace: 'basic_system', type: 'compare', compare: Array.from({ length: 8 }, () => entry) }).success).toBe(true)
+    expect(EvaluateRequestSchema.safeParse({ workspace: 'basic_system', type: 'compare', compare: Array.from({ length: 9 }, () => entry) }).success).toBe(false)
   })
 })
 
 describe('Prompt Optimizer reference-image preview', () => {
   it('parses a fenced answer, normalises single-brace placeholders and keeps the defaults', async () => {
-    const { normalizeImagePromptPreview } = await import('../src/worker/tools/prompt-optimizer/ai')
+    const { normalizeImagePromptPreview } = await import('../src/worker/tools/prompt-optimizer/ai-image-prompt')
     const preview = normalizeImagePromptPreview([
       '```json',
       JSON.stringify({
@@ -134,7 +155,7 @@ describe('Prompt Optimizer reference-image preview', () => {
   })
 
   it('accepts a stringified prompt and falls back to raw text when the answer is not JSON', async () => {
-    const { normalizeImagePromptPreview } = await import('../src/worker/tools/prompt-optimizer/ai')
+    const { normalizeImagePromptPreview } = await import('../src/worker/tools/prompt-optimizer/ai-image-prompt')
     const stringified = normalizeImagePromptPreview(JSON.stringify({ prompt: JSON.stringify({ 主体: '猫' }) }))
     expect(JSON.parse(stringified.prompt)).toEqual({ 主体: '猫' })
     const malformed = normalizeImagePromptPreview('这不是 JSON，但仍然是模型回答')

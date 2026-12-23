@@ -1,12 +1,14 @@
 /** Shared request helpers and rate budgets for Prompt Optimizer routes. */
 import type { Context } from 'hono'
 import type { z } from 'zod'
-import type { PromptOptimizerSettings } from '@shared/tools/prompt-optimizer/types'
+import { WorkspaceSchema } from '@shared/tools/prompt-optimizer/schemas'
+import { PROMPT_OPTIMIZER_LIMITS, type PromptOptimizerSettings, type Workspace } from '@shared/tools/prompt-optimizer/types'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { createMinuteBudget } from '../lib/rate-limit'
-import type { AiFailure } from '../tools/prompt-optimizer/ai'
+import type { AiFailure } from '../tools/prompt-optimizer/ai-core'
 import { assetDataUrl } from '../tools/prompt-optimizer/assets'
+import { createBackup, deleteBackup } from '../tools/prompt-optimizer/export'
 import { PromptOptimizerStore } from '../tools/prompt-optimizer/store'
 
 export function getUserId(c: Context<AppBindings>): string {
@@ -57,3 +59,41 @@ export function mapAiError(error: unknown): never {
 export function loader(c: Context<AppBindings>, store: PromptOptimizerStore) {
   return (id: string) => assetDataUrl({ env: c.env, store, userId: getUserId(c), id })
 }
+
+export function workspaceParam(value: string): Workspace {
+  const parsed = WorkspaceSchema.safeParse(value)
+  if (!parsed.success) throw ApiError.badRequest('Unknown workspace')
+  return parsed.data as Workspace
+}
+
+export async function createBackupWithRetention(input: Parameters<typeof createBackup>[0]) {
+  const backups = await input.store.listBackups()
+  while (backups.length >= PROMPT_OPTIMIZER_LIMITS.backupsMax) {
+    const oldest = backups.pop()
+    if (!oldest) break
+    await deleteBackup({ env: input.env, store: input.store, id: oldest.id })
+  }
+  return createBackup(input)
+}
+
+export function recordTypeFor(workspace: string) {
+  if (workspace === 'basic_user') return 'userOptimize'
+  if (workspace === 'pro_multi') return 'conversationMessageOptimize'
+  if (workspace === 'pro_variable') return 'contextUserOptimize'
+  if (workspace === 'image_text2image') return 'text2imageOptimize'
+  if (workspace === 'image_image2image') return 'image2imageOptimize'
+  if (workspace === 'image_multiimage') return 'multiimageOptimize'
+  if (workspace === 'video_text2video') return 'videoText2VideoOptimize'
+  if (workspace === 'video_image2video') return 'videoImage2VideoOptimize'
+  return 'optimize'
+}
+
+export async function resolveVariables(store: PromptOptimizerStore, provided?: Record<string, string>): Promise<Record<string, string>> {
+  const stored = await store.listVariables()
+  const values: Record<string, string> = {}
+  for (const variable of stored) values[variable.name] = variable.value
+  // Precedence: saved workspace variables are the base and per-request provided values override them.
+  for (const [name, value] of Object.entries(provided ?? {})) values[name] = value
+  return values
+}
+

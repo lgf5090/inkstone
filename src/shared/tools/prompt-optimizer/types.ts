@@ -7,7 +7,7 @@
 
 export type OptimizationMode = 'system' | 'user'
 
-export type FunctionMode = 'basic' | 'pro' | 'image' | 'arena'
+export type FunctionMode = 'basic' | 'pro' | 'image' | 'video' | 'arena'
 
 export type Workspace =
   | 'basic_system'
@@ -17,6 +17,8 @@ export type Workspace =
   | 'image_text2image'
   | 'image_image2image'
   | 'image_multiimage'
+  | 'video_text2video'
+  | 'video_image2video'
   | 'arena'
 
 export type PromptOptimizerNavView =
@@ -24,6 +26,9 @@ export type PromptOptimizerNavView =
   | 'favorites'
   | 'templates'
   | 'history'
+  | 'datasets'
+  | 'evaluations'
+  | 'usage'
   | 'settings'
 
 export const WORKSPACES: readonly Workspace[] = [
@@ -34,6 +39,8 @@ export const WORKSPACES: readonly Workspace[] = [
   'image_text2image',
   'image_image2image',
   'image_multiimage',
+  'video_text2video',
+  'video_image2video',
   'arena',
 ]
 
@@ -45,10 +52,15 @@ export const PROMPT_OPTIMIZER_NAV_VIEWS: readonly PromptOptimizerNavView[] = [
   'image_text2image',
   'image_image2image',
   'image_multiimage',
+  'video_text2video',
+  'video_image2video',
   'arena',
   'favorites',
   'templates',
   'history',
+  'datasets',
+  'evaluations',
+  'usage',
   'settings',
 ]
 
@@ -70,6 +82,9 @@ export type TemplateType =
   | 'variable-value-generation'
   | 'image-prompt-composition'
   | 'image-prompt-migration'
+  | 'videoText2VideoOptimize'
+  | 'videoImage2VideoOptimize'
+  | 'optimize-from-feedback'
 
 export type RecordType =
   | 'optimize'
@@ -80,6 +95,8 @@ export type RecordType =
   | 'image2imageOptimize'
   | 'multiimageOptimize'
   | 'conversationMessageOptimize'
+  | 'videoText2VideoOptimize'
+  | 'videoImage2VideoOptimize'
 
 export interface MessageTemplate {
   role: 'system' | 'user' | 'assistant' | 'tool'
@@ -148,6 +165,8 @@ export interface PromptRecord {
   templateId: string
   iterationNote: string
   metadata: Record<string, unknown>
+  source?: string
+  label?: string
   createdAt: number
 }
 
@@ -313,7 +332,7 @@ export interface AssetRecord extends AssetRef {
 export interface EvaluationRecord {
   id: string
   workspace: string
-  evaluationType: 'result' | 'compare' | 'structured' | 'prompt-only' | 'rewrite'
+  evaluationType: 'result' | 'compare' | 'structured' | 'prompt-only' | 'rewrite' | 'optimize'
   score: number | null
   verdict: string
   payload: Record<string, unknown>
@@ -321,11 +340,138 @@ export interface EvaluationRecord {
   createdAt: number
 }
 
+export interface DatasetItem {
+  id: string
+  datasetId: string
+  name: string
+  input: string
+  variables: Record<string, string>
+  expected: string
+  images: AssetRef[]
+  createdAt: number
+}
+
+export interface Dataset {
+  id: string
+  name: string
+  description: string
+  itemCount: number
+  items?: DatasetItem[]
+  createdAt: number
+  updatedAt: number
+}
+
+export interface MetricDefinition {
+  id: string
+  type: 'contains' | 'not_contains' | 'regex' | 'is_json' | 'max_length' | 'llm_rubric'
+  name?: string
+  value?: string
+  maxLength?: number
+  rubric?: string
+  weight: number
+}
+
+export interface MetricResult {
+  id: string
+  type: MetricDefinition['type']
+  name: string
+  passed: boolean
+  score: number
+  weight: number
+  reason: string
+}
+
+export interface ExperimentRun {
+  id: string
+  experimentId: string
+  datasetItemId: string
+  itemIndex: number
+  input: string
+  renderedPrompt: string
+  output: string
+  status: 'done' | 'failed'
+  error: string
+  usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number }
+  metrics?: MetricResult[]
+  durationMs: number
+  createdAt: number
+}
+
+export interface Experiment {
+  id: string
+  name: string
+  datasetId: string
+  workspace: Workspace
+  prompt: string
+  systemPrompt: string
+  modelId: string
+  baselineExperimentId: string
+  status: 'done' | 'failed' | 'cancelled'
+  total: number
+  completed: number
+  failed: number
+  error: string
+  budgetCalls: number
+  metrics?: MetricDefinition[]
+  runs: ExperimentRun[]
+  createdAt: number
+  completedAt: number
+}
+
+export interface ExperimentCompareRow {
+  datasetItemId: string
+  itemIndex: number
+  input: string
+  baselineOutput: string
+  candidateOutput: string
+  baselineStatus: string
+  candidateStatus: string
+  changed: boolean
+}
+
+export interface ExperimentCompare {
+  baselineExperimentId: string
+  candidateExperimentId: string
+  rows: ExperimentCompareRow[]
+  improved: number
+  regressed: number
+}
+
+export interface UsageStatRow {
+  key: string
+  label: string
+  calls: number
+  inputTokens: number
+  outputTokens: number
+  cachedInputTokens: number
+  cacheMissTokens: number
+}
+
+export interface UsageStats {
+  from: number
+  to: number
+  totals: UsageStatRow
+  byModel: UsageStatRow[]
+  byWorkspace: UsageStatRow[]
+  byDay: UsageStatRow[]
+}
+
+export interface OptimizationReport {
+  summary: string
+  rootCauses: string[]
+  suggestions: string[]
+  rewrittenPrompt: string
+  estimatedCalls: number
+  budgetCalls: number
+  mode: 'quality' | 'cost'
+  modelLabel: string
+}
+
 export interface BackupRecord {
   id: string
   filename: string
   bytes: number
-  kind: 'manual'
+  kind: 'manual' | 'pre_restore'
   createdAt: number
 }
 
@@ -364,11 +510,14 @@ export interface EvaluationOutcome {
   suggestions: string[]
   comparison?: {
     winner: string
-    scores: { label: string; score: number | null }[]
+    scores: { label: string; score: number | null; error?: string }[]
     synthesis: string
+    tie?: boolean
+    insufficient?: boolean
   }
   raw: string
   timing: TimingInfo
+  metrics?: { results: MetricResult[]; passed: boolean; weightedScore: number }
 }
 
 export interface ExtractedVariable {
@@ -382,6 +531,7 @@ export const PROMPT_OPTIMIZER_LIMITS = {
   historyPageSize: 50,
   historyMaxChains: 200,
   favoritesPageSize: 60,
+  favoritesMax: 2000,
   templatesMax: 200,
   variablesMax: 400,
   contextsMax: 200,
@@ -390,6 +540,18 @@ export const PROMPT_OPTIMIZER_LIMITS = {
   backupsMax: 20,
   testGroupsMax: 8,
   evaluationMediaMax: 4,
+  feedbackMaxChars: 20_000,
+  variableValueMaxChars: 20_000,
+  sessionStateMaxBytes: 1_000_000,
+  arenaResultsMaxBytes: 512_000,
+  importMaxBytes: 8 * 1024 * 1024,
+  imagePromptMaxVariables: 5,
+  selectedContentTooLongChars: 200,
+  datasetsMax: 50,
+  datasetItemsMax: 200,
+  experimentsMax: 100,
+  experimentMaxItems: 50,
+  metricsMax: 20,
 } as const
 
 export const PROMPT_OPTIMIZER_R2_PREFIX = 'tools/PromptOptimizer'

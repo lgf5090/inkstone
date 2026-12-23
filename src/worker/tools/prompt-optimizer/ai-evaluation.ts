@@ -94,14 +94,21 @@ export async function testPrompt(input: {
   settings: PromptOptimizerSettings
   request: TestRequest
   loadAsset: AssetLoader
+  signal?: AbortSignal
 }): Promise<{ text: string; reasoning: string; modelLabel: string; toolCalls: { name: string; arguments: string }[]; usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number } }> {
   const images: { mime: string; dataUrl: string }[] = []
   for (const asset of input.request.images ?? []) {
     const loaded = await input.loadAsset(asset.id)
     if (loaded) images.push(loaded)
   }
-  const visionModel = images.length ? input.settings.imageRecognitionModelId || input.request.modelId : input.request.modelId
-  const call = await resolveCall(input.env, input.userId, input.settings, visionModel, images.length && input.settings.imageRecognitionModelId ? 'vision' : 'text')
+  if (images.length && !input.request.visionModelId && !input.settings.imageRecognitionModelId) {
+    throw new ApiError(409, 'conflict', 'No vision model is configured. Select an image recognition model in settings.')
+  }
+  // Vision tests use the image-recognition role unless a request explicitly overrides it; the plain
+  // text model id must not silently replace the configured vision model.
+  const call = images.length
+    ? await resolveCall(input.env, input.userId, input.settings, input.request.visionModelId, 'vision')
+    : await resolveCall(input.env, input.userId, input.settings, input.request.modelId, 'text')
   let text = ''
   let reasoning = ''
   const toolCalls: { name: string; arguments: string }[] = []
@@ -113,7 +120,7 @@ export async function testPrompt(input: {
       turns: [{ role: 'user', content: input.request.user, ...(images.length ? { images } : {}) }],
       tools: input.request.tools,
       timeoutMs: PROMPT_OPTIMIZER_TIMEOUT_MS,
-      signal: controller.signal,
+      signal: input.signal ?? controller.signal,
     })) {
       if (event.type === 'text') text += event.delta
       else if (event.type === 'reasoning') reasoning += event.delta
@@ -134,8 +141,11 @@ export async function testConversation(input: {
   messages: ConversationMessage[]
   variables: Record<string, string>
   tools?: ToolDefinition[]
+  signal?: AbortSignal
 }): Promise<{ text: string; reasoning: string; modelLabel: string; toolCalls: { name: string; arguments: string }[]; usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number } }> {
   const call = await resolveCall(input.env, input.userId, input.settings, input.modelId, 'text')
+  // Precedence: predefined runtime values are the floor; saved variables and per-request values
+  // (merged by the route) override them.
   const merged = { ...predefinedVariableValues({ originalPrompt: '' }), ...input.variables }
   const system = input.messages.filter((message) => message.role === 'system').map((message) => applyVariables(message.content, merged)).join('\n\n')
   const toolRecords = new Map<string, NonNullable<ModelTurn['calls']>[number]>()
@@ -180,7 +190,7 @@ export async function testConversation(input: {
       turns,
       tools: input.tools,
       timeoutMs: PROMPT_OPTIMIZER_TIMEOUT_MS,
-      signal: controller.signal,
+      signal: input.signal ?? controller.signal,
     })) {
       if (event.type === 'text') text += event.delta
       else if (event.type === 'reasoning') reasoning += event.delta
@@ -197,8 +207,34 @@ export function extractJson(text: string): unknown {
   const trimmed = text.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim()
   const start = trimmed.search(/[{\[]/)
   if (start < 0) throw new ApiError(502, 'internal', 'The model answered with no JSON')
-  const end = Math.max(trimmed.lastIndexOf('}'), trimmed.lastIndexOf(']'))
-  if (end <= start) throw new ApiError(502, 'internal', 'The model answered with no complete JSON')
+  const open = trimmed[start]!
+  const close = open === '{' ? '}' : ']'
+  let depth = 0
+  let inString = false
+  let escaped = false
+  let end = -1
+  for (let index = start; index < trimmed.length; index += 1) {
+    const character = trimmed[index]!
+    if (inString) {
+      if (escaped) escaped = false
+      else if (character === '\\') escaped = true
+      else if (character === '"') inString = false
+      continue
+    }
+    if (character === '"') {
+      inString = true
+      continue
+    }
+    if (character === open) depth += 1
+    else if (character === close) {
+      depth -= 1
+      if (depth === 0) {
+        end = index
+        break
+      }
+    }
+  }
+  if (end < 0) throw new ApiError(502, 'internal', 'The model answered with no complete JSON')
   try {
     return JSON.parse(trimmed.slice(start, end + 1))
   } catch {

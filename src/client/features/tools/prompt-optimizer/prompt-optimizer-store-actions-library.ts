@@ -1,3 +1,6 @@
+const HISTORY_DEBOUNCE_MS = 250
+let historySearchTimer: ReturnType<typeof setTimeout> | null = null
+let historySequence = 0
 
 import { promptOptimizerApi } from './api'
 import { t } from '../../../lib/i18n'
@@ -21,30 +24,45 @@ export function createPromptOptimizerLibraryActions(ctx: PromptOptimizerActionCo
         else await promptOptimizerApi.createTemplate(template)
         await get().refreshTemplates()
         toast(t('tools.prompt_optimizer.templates.saved'), 'success')
+        return true
       } catch (error) {
         toast(errorText(error), 'error')
+        return false
       }
     },
     deleteTemplate: async (id) => {
       try {
         await promptOptimizerApi.deleteTemplate(id)
         await get().refreshTemplates()
+        return true
       } catch (error) {
         toast(errorText(error), 'error')
+        return false
       }
     },
     refreshHistory: async () => {
+      const sequence = ++historySequence
       try {
-        set({ history: await promptOptimizerApi.history(get().historySearch, get().historyWorkspace) })
+        const history = await promptOptimizerApi.history(get().historySearch, get().historyWorkspace)
+        if (sequence !== historySequence) return
+        set({ history })
       } catch (error) {
-        toast(errorText(error), 'error')
+        if (sequence === historySequence) toast(errorText(error), 'error')
       }
     },
     setHistorySearch: async (search) => {
       set({ historySearch: search })
-      await get().refreshHistory()
+      if (historySearchTimer) clearTimeout(historySearchTimer)
+      historySearchTimer = setTimeout(() => {
+        historySearchTimer = null
+        void get().refreshHistory()
+      }, HISTORY_DEBOUNCE_MS)
     },
     setHistoryWorkspace: async (workspace) => {
+      if (historySearchTimer) {
+        clearTimeout(historySearchTimer)
+        historySearchTimer = null
+      }
       set({ historyWorkspace: workspace })
       await get().refreshHistory()
     },

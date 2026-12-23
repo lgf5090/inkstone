@@ -22,8 +22,10 @@ export function createPromptOptimizerVariableActions(ctx: PromptOptimizerActionC
         await promptOptimizerApi.saveVariable(input)
         await get().refreshVariables()
         toast(t('tools.prompt_optimizer.variables.saved'), 'success')
+        return true
       } catch (error) {
         toast(errorText(error), 'error')
+        return false
       }
     },
     importVariables: async (items) => {
@@ -45,8 +47,10 @@ export function createPromptOptimizerVariableActions(ctx: PromptOptimizerActionC
       try {
         await promptOptimizerApi.deleteVariable(name)
         await get().refreshVariables()
+        return true
       } catch (error) {
         toast(errorText(error), 'error')
+        return false
       }
     },
     extractVariables: async () => {

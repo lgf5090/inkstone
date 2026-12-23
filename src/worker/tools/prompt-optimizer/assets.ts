@@ -8,7 +8,7 @@
 import type { AssistantModel, AssistantSettings } from '@shared/assistant'
 import { PROMPT_OPTIMIZER_LIMITS, PROMPT_OPTIMIZER_R2_PREFIX, type AssetRecord } from '@shared/tools/prompt-optimizer/types'
 import { fromBase64, toBase64 } from '../../lib/encoding'
-import { ApiError } from '../../lib/errors'
+import { ApiError, errorLogContext } from '../../lib/errors'
 import { extensionFor, hasExpectedImageSignature, readImageSize, safeAttachmentMime } from '../../lib/image'
 import { newId } from '../../lib/id'
 import { loadModelAndProvider, modelEndpoint } from '../../assistant/model-config'
@@ -50,6 +50,9 @@ export async function uploadAsset(input: {
   prompt: string
 }): Promise<AssetRecord> {
   if (!input.env.FILES) throw new ApiError(503, 'internal', 'This deployment has no file bucket')
+  if ((await input.store.countAssets()) >= PROMPT_OPTIMIZER_LIMITS.assetsPerUser) {
+    throw new ApiError(409, 'conflict', 'This account has reached its image storage limit')
+  }
   const { mime, bytes } = decodeDataUrl(input.dataUrl)
   const id = newId()
   const key = assetKey(input.userId, id, mime)
@@ -108,9 +111,10 @@ export async function deleteAsset(input: {
   store: PromptOptimizerStore
   id: string
 }): Promise<boolean> {
-  const asset = await input.store.deleteAsset(input.id)
+  const asset = await input.store.getAsset(input.id)
   if (!asset) return false
   if (input.env.FILES) await input.env.FILES.delete(asset.r2Key)
+  await input.store.deleteAsset(input.id)
   return true
 }
 
@@ -151,6 +155,9 @@ export async function generateImageAsset(input: {
   kind: 'image'
 }): Promise<AssetRecord> {
   if (!input.env.FILES) throw new ApiError(503, 'internal', 'This deployment has no file bucket')
+  if ((await input.store.countAssets()) >= PROMPT_OPTIMIZER_LIMITS.assetsPerUser) {
+    throw new ApiError(409, 'conflict', 'This account has reached its image storage limit')
+  }
   const call = await resolveImageModel(input.env, input.userId, input.modelId ?? '')
   const endpoint = modelEndpoint(call.model, call.provider)
   const picked = await call.store.pickProviderKey(call.provider)
@@ -168,7 +175,8 @@ export async function generateImageAsset(input: {
       ...(size ? { size } : {}),
     })
   } catch (error) {
-    throw new ApiError(502, 'internal', error instanceof Error ? error.message : 'The image model failed')
+    console.error('[inkstone] prompt-optimizer image generation failed', errorLogContext(error))
+    throw new ApiError(502, 'internal', 'The image model failed to generate an image')
   }
   const id = newId()
   const key = assetKey(input.userId, id, drawn.mime)

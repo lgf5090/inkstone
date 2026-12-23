@@ -1,8 +1,6 @@
-
-
 export { SessionConflictError } from './prompt-optimizer-store-support'
 
-import { PromptOptimizerStoreTransfer } from './prompt-optimizer-store-transfer'
+import { PromptOptimizerStoreExperiments } from './prompt-optimizer-store-experiments'
 
-export class PromptOptimizerStore extends PromptOptimizerStoreTransfer {
+export class PromptOptimizerStore extends PromptOptimizerStoreExperiments {
 }

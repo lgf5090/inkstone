@@ -20,6 +20,7 @@ const { apiMock } = vi.hoisted(() => ({
       record: { id: 'r1', chainId: 'c1', workspace: 'basic_user', version: 1, originalPrompt: '', optimizedPrompt: '', modelId: '', modelLabel: '', templateId: '', createdAt: 1 },
       usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheMissTokens: 0 },
     })),
+    optimizeStream: vi.fn(async () => undefined),
     iterate: vi.fn(async (_body: Record<string, unknown>) => ({
       text: 'iterated text',
       modelLabel: 'test',
@@ -45,6 +46,14 @@ const { apiMock } = vi.hoisted(() => ({
       timing: { durationMs: 1, modelLabel: 'test', inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheMissTokens: 0 },
       evaluation: {},
     })),
+    rewrite: vi.fn(async (_body: Record<string, unknown>) => ({
+      text: 'rewritten',
+      modelLabel: 'test',
+      templateId: 'test',
+      usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheMissTokens: 0 },
+    })),
+    saveSettings: vi.fn(async () => ({})),
+    stats: vi.fn(async () => ({})),
   },
 }))
 
@@ -65,7 +74,9 @@ const settings: PromptOptimizerSettings = {
 }
 
 describe('Prompt Optimizer workspace switching', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    const { flushAllPendingPersists } = await import('../src/client/features/tools/prompt-optimizer/store')
+    flushAllPendingPersists()
     apiMock.session.mockClear()
     apiMock.saveSession.mockClear()
     apiMock.optimize.mockClear()
@@ -136,8 +147,8 @@ describe('Prompt Optimizer workspace switching', () => {
       ],
     })
     await usePromptOptimizerStore.getState().runTest()
-    expect(apiMock.test).toHaveBeenNthCalledWith(1, expect.objectContaining({ modelId: 'model-baseline', system: 'baseline prompt' }))
-    expect(apiMock.test).toHaveBeenNthCalledWith(2, expect.objectContaining({ modelId: 'model-candidate', system: 'candidate prompt' }))
+    expect(apiMock.test).toHaveBeenNthCalledWith(1, expect.objectContaining({ modelId: 'model-baseline', system: 'baseline prompt' }), expect.any(AbortSignal))
+    expect(apiMock.test).toHaveBeenNthCalledWith(2, expect.objectContaining({ modelId: 'model-candidate', system: 'candidate prompt' }), expect.any(AbortSignal))
   })
 
   it('sends each compare snapshot with its own input and variant role', async () => {
@@ -147,6 +158,7 @@ describe('Prompt Optimizer workspace switching', () => {
     usePromptOptimizerStore.getState().updateDraft({
       prompt: 'baseline prompt',
       optimized: 'candidate prompt',
+      modelId: 'draft-model',
       testGroups: [
         { id: 'g1', input: 'baseline input', output: 'baseline output', reasoning: '', toolCalls: [], status: 'done', variant: 'baseline', modelId: '' },
         { id: 'g2', input: 'candidate input', output: 'candidate output', reasoning: '', toolCalls: [], status: 'done', variant: 'candidate', modelId: '' },
@@ -155,11 +167,28 @@ describe('Prompt Optimizer workspace switching', () => {
     await usePromptOptimizerStore.getState().evaluate('compare')
     const body = apiMock.evaluate.mock.calls[0]![0] as unknown as {
       testInput: string
+      modelId?: string
       compare: { prompt: string; input: string; variant: string }[]
     }
     expect(body.testInput).toBe('candidate input')
+    expect(body.modelId).toBeUndefined()
     expect(body.compare[0]).toMatchObject({ prompt: 'baseline prompt', input: 'baseline input', variant: 'baseline' })
     expect(body.compare[1]).toMatchObject({ prompt: 'candidate prompt', input: 'candidate input', variant: 'candidate' })
+    usePromptOptimizerStore.setState({ drafts: { ...usePromptOptimizerStore.getState().drafts, basic_user: { ...usePromptOptimizerStore.getState().drafts.basic_user, evaluation: { score: 60, verdict: 'ok', feedback: '', strengths: [], weaknesses: [], suggestions: [], raw: '{"score":{}}', timing: { durationMs: 1, modelLabel: 'test', inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheMissTokens: 0 } } } } })
+    await usePromptOptimizerStore.getState().rewrite()
+    const rewriteBody = apiMock.rewrite.mock.calls[0]![0] as unknown as { modelId?: string }
+    expect(rewriteBody.modelId).toBeUndefined()
+  })
+
+  it('resets busy state when the optimization stream ends without a done event', async () => {
+    const { usePromptOptimizerStore } = await import('../src/client/features/tools/prompt-optimizer/store')
+    usePromptOptimizerStore.setState({ settings, workspace: 'basic_user', activeView: 'basic_user' })
+    await usePromptOptimizerStore.getState().setWorkspace('basic_user')
+    usePromptOptimizerStore.getState().updateDraft({ prompt: 'make it better' })
+    apiMock.optimizeStream.mockRejectedValueOnce(new Error('The optimization stream ended before completion'))
+    await usePromptOptimizerStore.getState().optimize(true)
+    expect(usePromptOptimizerStore.getState().busy).toBeNull()
+    expect(usePromptOptimizerStore.getState().streaming).toBe(false)
   })
 
   it('surfaces a 409 conflict to the conflict dialog state', async () => {

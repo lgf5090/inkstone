@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import { Award, Binary, Blend, BookOpen, Bot, Camera, Calculator, CalendarDays, CheckSquare, Coins, Columns2, Compass, Diff, FileText, FolderArchive, FolderOpen, FolderTree, Gauge, Globe, Heart, History, Image, KeyRound, Keyboard, Layers, LayoutDashboard, LayoutGrid, LayoutTemplate, LineChart, Link2, MapPin, PanelLeft, Palette, Printer, QrCode, Ruler, Sigma, ScanLine, Settings, ShieldCheck, Sparkles, Star, TextCursorInput, Users } from 'lucide-react'
+import { Award, BarChart3, Binary, Blend, BookOpen, Bot, Camera, Calculator, CalendarDays, CheckSquare, ClipboardCheck, Coins, Columns2, Compass, Database, Diff, FileText, Film, FolderArchive, FolderOpen, FolderTree, Gauge, Globe, Heart, History, Image, KeyRound, Keyboard, Layers, LayoutDashboard, LayoutGrid, LayoutTemplate, LineChart, Link2, MapPin, PanelLeft, Palette, Printer, QrCode, Ruler, Sigma, ScanLine, Settings, ShieldCheck, Sparkles, Star, TextCursorInput, Users } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
 import { t } from '../../lib/i18n'
 import { navigateToAddress, navigateToPath } from '../../lib/app-history'
@@ -76,10 +76,15 @@ const PROMPT_OPTIMIZER_NAV_SLOTS: readonly { id: PromptOptimizerNavView; labelKe
   { id: 'image_text2image', labelKey: 'tools.prompt_optimizer.nav.image_text2image', icon: Image },
   { id: 'image_image2image', labelKey: 'tools.prompt_optimizer.nav.image_image2image', icon: Blend },
   { id: 'image_multiimage', labelKey: 'tools.prompt_optimizer.nav.image_multiimage', icon: Layers },
+  { id: 'video_text2video', labelKey: 'tools.prompt_optimizer.nav.video_text2video', icon: Film },
+  { id: 'video_image2video', labelKey: 'tools.prompt_optimizer.nav.video_image2video', icon: Film },
   { id: 'arena', labelKey: 'tools.prompt_optimizer.nav.arena', icon: LineChart },
   { id: 'favorites', labelKey: 'tools.prompt_optimizer.nav.favorites', icon: Star },
   { id: 'templates', labelKey: 'tools.prompt_optimizer.nav.templates', icon: LayoutTemplate },
   { id: 'history', labelKey: 'tools.prompt_optimizer.nav.history', icon: History },
+  { id: 'datasets', labelKey: 'tools.prompt_optimizer.nav.datasets', icon: Database },
+  { id: 'evaluations', labelKey: 'tools.prompt_optimizer.nav.evaluations', icon: ClipboardCheck },
+  { id: 'usage', labelKey: 'tools.prompt_optimizer.nav.usage', icon: BarChart3 },
   { id: 'settings', labelKey: 'tools.prompt_optimizer.nav.settings', icon: Settings },
 ]
 

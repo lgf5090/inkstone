@@ -14,6 +14,9 @@ export const MCP_SCOPES = {
   emailTrash: 'email:trash',
   databaseRead: 'database:read',
   databaseWrite: 'database:write',
+  promptRead: 'prompt-optimizer:read',
+  promptWrite: 'prompt-optimizer:write',
+  promptAi: 'prompt-optimizer:ai',
 } as const
 
 /**
@@ -218,6 +221,9 @@ export function grantedMcpScopes(
   if (requestedSet.has(MCP_SCOPES.rssRead)) granted.push(MCP_SCOPES.rssRead)
   if (requestedSet.has(MCP_SCOPES.databaseRead)) granted.push(MCP_SCOPES.databaseRead)
   if (preferences.writeEnabled && requestedSet.has(MCP_SCOPES.databaseWrite)) granted.push(MCP_SCOPES.databaseWrite)
+  if (requestedSet.has(MCP_SCOPES.promptRead)) granted.push(MCP_SCOPES.promptRead)
+  if (preferences.writeEnabled && requestedSet.has(MCP_SCOPES.promptWrite)) granted.push(MCP_SCOPES.promptWrite)
+  if (preferences.writeEnabled && requestedSet.has(MCP_SCOPES.promptAi)) granted.push(MCP_SCOPES.promptAi)
   if (preferences.emailEnabled) {
     if (requestedSet.has(MCP_SCOPES.emailRead)) granted.push(MCP_SCOPES.emailRead)
     if (preferences.writeEnabled && requestedSet.has(MCP_SCOPES.emailWrite)) granted.push(MCP_SCOPES.emailWrite)
