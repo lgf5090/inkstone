@@ -11,14 +11,15 @@ import { Input, Segmented } from '../../../components/form'
 import { confirm } from '../../../components/overlay'
 import { ToolbarPanel } from './ToolbarPanel'
 import { clearExports, createExport, deleteExport, fetchExportBlob, listExports } from './api'
-import { downloadBlob, exportFilename, exportMimeType, selectExportRows, toCsv, toDelimited, toInsertSql, toJson, type ExportRowScope } from './export-utils'
+import { downloadBlob, exportFilename, exportMimeType, selectExportRows, toCsv, toDelimited, toHtmlTable, toInsertSql, toJson, toJsonLines, toMarkdown, toXml, toXlsxBytes, type ExportRowScope } from './export-utils'
 import { createExportSink, JsonStreamEncoder, type ExportSink } from './export-stream'
 import { maskRows } from './sensitive-columns'
 import { readJsonPreference, writeJsonPreference } from './preferences'
 import type { StreamTableRowsResult } from './table-export'
 import { TABLE_EXPORT_MAX_ROWS } from './table-export'
 
-type UiFormat = 'csv' | 'delimited' | 'json' | 'sql'
+type UiFormat = 'csv' | 'delimited' | 'tsv' | 'json' | 'jsonl' | 'sql' | 'xlsx' | 'xml' | 'html' | 'markdown'
+const UI_FORMATS: readonly UiFormat[] = ['csv', 'delimited', 'tsv', 'json', 'jsonl', 'sql', 'xlsx', 'xml', 'html', 'markdown']
 type Target = 'clipboard' | 'file'
 type Scope = ExportRowScope | 'table'
 
@@ -46,9 +47,7 @@ const DEFAULTS: ExportSettings = {
 
 function loadSettings(): ExportSettings {
   const parsed = readJsonPreference<Partial<Record<keyof ExportSettings, unknown>>>(STORAGE_KEY, {})
-  const format = parsed.format === 'csv' || parsed.format === 'delimited' || parsed.format === 'json' || parsed.format === 'sql'
-    ? parsed.format
-    : DEFAULTS.format
+  const format = UI_FORMATS.includes(parsed.format as UiFormat) ? (parsed.format as UiFormat) : DEFAULTS.format
   const target = parsed.target === 'clipboard' || parsed.target === 'file' ? parsed.target : DEFAULTS.target
   const scope = parsed.scope === 'page' || parsed.scope === 'selected' || parsed.scope === 'visible' || parsed.scope === 'table'
     ? parsed.scope
@@ -66,6 +65,10 @@ function loadSettings(): ExportSettings {
 
 function parseEscapes(value: string): string {
   return value.replace(/\\r/g, '\r').replace(/\\n/g, '\n').replace(/\\t/g, '\t')
+}
+
+function escapeXmlText(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
 function formatSize(size: number): string {
@@ -186,7 +189,14 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
 
   const content = (): string => {
     if (settings.format === 'json') return toJson(columns, selected)
+    if (settings.format === 'jsonl') return toJsonLines(columns, selected)
     if (settings.format === 'sql') return toInsertSql(tableName || 'data', columns, selected)
+    if (settings.format === 'xml') return toXml(tableName, columns, selected)
+    if (settings.format === 'html') return toHtmlTable(tableName, columns, selected)
+    if (settings.format === 'markdown') return toMarkdown(columns, selected)
+    if (settings.format === 'tsv') {
+      return toDelimited(columns, selected, { delimiter: '\t', lineTerminator: '\r\n', encloser: settings.encloser, nullText: settings.nullText, bom: false })
+    }
     if (settings.format === 'delimited') {
       return toDelimited(columns, selected, {
         delimiter: parseEscapes(settings.delimiter),
@@ -204,7 +214,11 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
 
   const extension = settings.format === 'delimited' ? 'csv' : settings.format
   const filename = exportFilename(tableName, extension, truncated)
-  const formatForServer: ExportFormat = settings.format === 'delimited' ? 'csv' : settings.format
+  const formatForServer: ExportFormat | null = settings.format === 'delimited' || settings.format === 'tsv'
+    ? 'csv'
+    : settings.format === 'csv' || settings.format === 'json' || settings.format === 'sql'
+      ? settings.format
+      : null
 
   const invalidSettings = (settings.format === 'csv' || settings.format === 'delimited')
     && (!parseEscapes(settings.delimiter) || !parseEscapes(settings.lineTerminator) || settings.encloser.length !== 1)
@@ -223,14 +237,18 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
     let sink: ExportSink | null = null
     try {
       const lineTerminator = parseEscapes(settings.lineTerminator)
-      sink = await createExportSink(
-        exportFilename(tableName, extension, truncated),
-        `${exportMimeType(formatForServer)};charset=utf-8`,
-      )
-      if (!sink) return
-      const activeSink = sink
+      if (settings.format !== 'xlsx') {
+        sink = await createExportSink(
+          exportFilename(tableName, extension, truncated),
+          `${exportMimeType(settings.format)};charset=utf-8`,
+        )
+        if (!sink) return
+      }
+      const activeSink = sink as ExportSink
       const jsonEncoder = new JsonStreamEncoder()
       let firstChunk = true
+      const htmlRows: unknown[][] = []
+      let xlsxColumns: string[] = []
       const outcome = await streamTable(async (chunkColumns, chunkRows) => {
         const masked = maskSensitive ? maskRows(chunkColumns, chunkRows) : chunkRows
         if (settings.format === 'json') {
@@ -246,13 +264,44 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
           }
           return
         }
+        if (settings.format === 'jsonl') {
+          await activeSink.write(toJsonLines(chunkColumns, masked))
+          return
+        }
+        if (settings.format === 'xml') {
+          for (const row of masked) {
+            const cells = chunkColumns.map((column, index) => `<column name="${escapeXmlText(column)}"><value>${escapeXmlText(row[index] === null || row[index] === undefined ? '' : String(row[index]))}</value></column>`).join('')
+            await activeSink.write(`${firstChunk ? '<?xml version="1.0" encoding="UTF-8"?>\n<table>\n' : ''}  <row>${cells}</row>\n`)
+            firstChunk = false
+          }
+          return
+        }
+        if (settings.format === 'html') {
+          for (const row of masked) {
+            htmlRows.push(row)
+          }
+          xlsxColumns = chunkColumns
+          return
+        }
+        if (settings.format === 'xlsx') {
+          xlsxColumns = chunkColumns
+          for (const row of masked) htmlRows.push(row)
+          return
+        }
+        if (settings.format === 'markdown') {
+          const text = toMarkdown(chunkColumns, firstChunk ? masked : masked)
+          const lines = text.split('\n')
+          await activeSink.write(`${lines.slice(firstChunk ? 0 : 2).join('\n')}\n`)
+          firstChunk = false
+          return
+        }
         const text = toDelimited(chunkColumns, masked, {
-          ...(settings.format === 'delimited' ? { delimiter: parseEscapes(settings.delimiter) } : {}),
+          ...(settings.format === 'delimited' ? { delimiter: parseEscapes(settings.delimiter) } : settings.format === 'tsv' ? { delimiter: '\t' } : {}),
           lineTerminator,
           encloser: settings.encloser,
           nullText: settings.nullText,
           includeHeader: firstChunk,
-          bom: firstChunk,
+          bom: firstChunk && settings.format !== 'tsv',
         })
         if (text) {
           if (!firstChunk) await activeSink.write(lineTerminator)
@@ -260,8 +309,13 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
           firstChunk = false
         }
       })
-      if (settings.format === 'json') await activeSink.write(jsonEncoder.finish())
-      await activeSink.close(exportFilename(tableName, extension, truncated || outcome.truncated))
+      if (settings.format === 'xlsx') {
+        const bytes = toXlsxBytes(xlsxColumns, htmlRows)
+        downloadBlob(exportFilename(tableName, 'xlsx', truncated || outcome.truncated), new Blob([bytes], { type: exportMimeType('xlsx') }))
+      } else if (settings.format === 'json') await activeSink.write(jsonEncoder.finish())
+      if (settings.format === 'xml') await activeSink.write(firstChunk ? '<?xml version="1.0" encoding="UTF-8"?>\n<table>\n</table>\n' : '</table>\n')
+      if (settings.format === 'html') await activeSink.write(toHtmlTable(tableName, xlsxColumns, htmlRows))
+      if (settings.format !== 'xlsx') await activeSink.close(exportFilename(tableName, extension, truncated || outcome.truncated))
       useUi.getState().toast({
         title: t('development.database.export.downloaded', { count: outcome.rows }),
         ...(outcome.truncated ? { description: t('development.database.export.table_truncated', { rows: TABLE_EXPORT_MAX_ROWS }) } : {}),
@@ -304,11 +358,18 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
           tone: ok ? 'success' : 'danger',
         })
       } else {
-        if (utf8ByteLength(text) > MAX_EXPORT_BYTES) {
-          downloadBlob(filename, new Blob([text], { type: `${exportMimeType(formatForServer)};charset=utf-8` }))
+        const localMime = `${exportMimeType(settings.format)};charset=utf-8`
+        if (settings.format === 'xlsx') {
+          downloadBlob(filename, new Blob([toXlsxBytes(columns, selected)], { type: exportMimeType('xlsx') }))
+          useUi.getState().toast({ title: t('development.database.export.downloaded', { count: selected.length }), tone: 'success' })
+          setOpen(false)
+          return
+        }
+        if (formatForServer === null || utf8ByteLength(text) > MAX_EXPORT_BYTES) {
+          downloadBlob(filename, new Blob([text], { type: localMime }))
           useUi.getState().toast({
             title: t('development.database.export.server_too_large_local', { mb: MAX_EXPORT_BYTES / (1024 * 1024) }),
-            tone: 'warning',
+            ...(formatForServer === null ? { tone: 'success' as const } : { tone: 'warning' as const }),
           })
           setOpen(false)
           return
@@ -366,9 +427,15 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
               label={t('development.database.export.format')}
               options={[
                 { value: 'csv', label: 'CSV' },
+                { value: 'tsv', label: 'TSV' },
                 { value: 'delimited', label: t('development.database.export.delimited') },
                 { value: 'json', label: 'JSON' },
+                { value: 'jsonl', label: 'JSONL' },
                 { value: 'sql', label: 'SQL' },
+                { value: 'xlsx', label: 'XLSX' },
+                { value: 'xml', label: 'XML' },
+                { value: 'html', label: 'HTML' },
+                { value: 'markdown', label: 'Markdown' },
               ]}
             />
           </div>
