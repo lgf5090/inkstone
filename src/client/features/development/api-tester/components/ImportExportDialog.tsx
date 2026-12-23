@@ -27,7 +27,7 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
   const replaceState = useApiTesterStore((s) => s.replaceState)
   const [text, setText] = useState('')
   const [error, setError] = useState('')
-  const [scriptWarning, setScriptWarning] = useState(false)
+  const [scriptCount, setScriptCount] = useState(0)
   const [warnings, setWarnings] = useState<string[]>([])
   const [reviewed, setReviewed] = useState(false)
   const [files, setFiles] = useState<ApiTesterFile[]>([])
@@ -56,7 +56,7 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
     if (!open) return
     setText('')
     setError('')
-    setScriptWarning(false)
+    setScriptCount(0)
     setWarnings([])
     setReviewed(false)
     void loadFiles()
@@ -83,9 +83,9 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
       }
       const report = importStateWithReport(parsed, workspaceId)
       const normalized = report.state
-      const hasScripts = normalized.nodes.some((node) => node.preScript?.trim() || node.tests?.trim())
-      if (!reviewed && (hasScripts || report.warnings.length > 0)) {
-        setScriptWarning(hasScripts)
+      const scripts = normalized.nodes.filter((node) => node.preScript?.trim() || node.tests?.trim()).length
+      if (!reviewed && (scripts > 0 || report.warnings.length > 0)) {
+        setScriptCount(scripts)
         setWarnings(report.warnings)
         setReviewed(true)
         return
@@ -151,7 +151,7 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
           </p>
           <Textarea
             value={text}
-            onChange={(event) => { setText(event.target.value); setError(''); setScriptWarning(false); setWarnings([]); setReviewed(false) }}
+            onChange={(event) => { setText(event.target.value); setError(''); setScriptCount(0); setWarnings([]); setReviewed(false) }}
             placeholder={t('development.apitester.import_data_placeholder')}
             aria-label={t('development.apitester.import_data')}
             aria-invalid={error ? true : undefined}
@@ -160,9 +160,9 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
             spellCheck={false}
           />
           {warnings.length > 0 && <div role="status" className="rounded-[var(--r-sm)] border border-[var(--warning)]/40 bg-[var(--warning-softer)] p-2 text-[length:var(--text-10-5)] text-[var(--warning)]">{t('development.apitester.import_ignored_fields', { fields: warnings.join(', ') })}</div>}
-          {scriptWarning && <div role="status" className="rounded-[var(--r-sm)] border border-[var(--warning)]/40 bg-[var(--warning-softer)] p-2 text-[length:var(--text-10-5)] text-[var(--warning)]">{t('development.apitester.script_warning')}</div>}
+          {scriptCount > 0 && <div role="status" className="rounded-[var(--r-sm)] border border-[var(--warning)]/40 bg-[var(--warning-softer)] p-2 text-[length:var(--text-10-5)] text-[var(--warning)]">{t('development.apitester.script_warning', { count: scriptCount })}</div>}
           {error && <p id={errorId} role="alert" className="text-[length:var(--text-10-5)] text-[var(--danger)]">{error}</p>}
-          <Button size="sm" disabled={!text.trim()} onClick={() => void importText(text)}>{scriptWarning ? t('development.apitester.import_with_scripts') : t('development.apitester.import')}</Button>
+          <Button size="sm" disabled={!text.trim()} onClick={() => void importText(text)}>{scriptCount > 0 ? t('development.apitester.import_with_scripts') : t('development.apitester.import')}</Button>
         </div>
         <div className="space-y-1 border-t border-[var(--border-subtle)] pt-2">
           <div className="flex items-center gap-2">
@@ -182,7 +182,7 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
                   <span className="shrink-0 text-[var(--text-tertiary)]">{formatBytes(file.size)}</span>
                   <span className="shrink-0 text-[var(--text-tertiary)]">{new Date(file.createdAt).toLocaleString()}</span>
                   {isTextFile(file) && (
-                    <Button size="sm" variant="ghost" onClick={() => void fetchFileText(file.id).then((value) => { setText(value); setScriptWarning(false); setWarnings([]); setReviewed(false); setError('') }).catch((failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure)))}>
+                    <Button size="sm" variant="ghost" onClick={() => void fetchFileText(file.id).then((value) => { setText(value); setScriptCount(0); setWarnings([]); setReviewed(false); setError('') }).catch((failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure)))}>
                       {t('development.apitester.files.load')}
                     </Button>
                   )}

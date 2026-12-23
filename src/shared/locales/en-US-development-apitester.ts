@@ -313,7 +313,7 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.script_env_without_environment": "No environment is selected, so the variables the script wrote were not saved.",
   "development.apitester.script_execution_error": "Script error: {msg}",
   "development.apitester.script_snippets": "Script snippets",
-  "development.apitester.script_warning": "⚠️ The imported data contains Pre-request / Tests scripts. Scripts run in your browser (they can read this page's data) — only import from trusted sources.",
+  "development.apitester.script_warning": "⚠️ The imported data contains scripts on {count} item(s) (Pre-request / Tests). Scripts run in your browser and can read this page's data — only import from trusted sources.",
   "development.apitester.search_requests": "Search requests / URL…",
   "development.apitester.search_response": "Search response…",
   "development.apitester.search_history": "Search history…",
