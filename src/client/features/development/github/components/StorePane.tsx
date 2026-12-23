@@ -22,7 +22,8 @@ import { Menu, useContextMenu, type MenuItem } from '../../../../components/over
 import { useGithubDiscover, useStoreSearch } from '../cache'
 import { useGithubStore } from '../store'
 import { storeAddress, type GithubStoreView } from '../routes'
-import { loadSearchHistory, loadSectionView, loadStorePrefs, saveSearchHistory, saveSectionView, saveStorePrefs, type GithubSectionView } from '../prefs'
+import { loadSearchHistory, loadSectionView, loadStorePrefs, saveSearchHistory, saveSectionView, saveStorePrefs, loadSavedStoreSearches, saveSavedStoreSearches, type GithubSectionView } from '../prefs'
+import type { SavedStoreSearch } from '../lib/saved-filters'
 import { savedRepoFrom } from '../lib/saved-repos'
 import { buildMirrorDownloadUrl } from '../lib/format'
 import { GithubPanes, type SidebarPaneControls } from '../GithubPanes'
@@ -86,6 +87,7 @@ export function StorePane({
   const [query, setQuery] = useState('')
   const [draft, setDraft] = useState('')
   const [history, setHistory] = useState<string[]>(() => loadSearchHistory('store'))
+  const [savedSearches, setSavedSearches] = useState<SavedStoreSearch[]>(loadSavedStoreSearches)
   const [page, setPage] = useState(1)
   const [selectedRepo, setSelectedRepo] = useState<GithubRepo | null>(null)
   const [checking, setChecking] = useState(false)
@@ -239,6 +241,55 @@ export function StorePane({
   }, [])
 
   const pickHistory = useCallback((value: string) => commitSearch(value), [commitSearch])
+
+  const saveCurrentSearch = useCallback((name: string) => {
+    const next: SavedStoreSearch = {
+      id: `gsearch-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      query,
+      chart,
+      platform,
+      category,
+      topic,
+      sort,
+      order: 'desc',
+      filters: { ...filters },
+      createdAt: Date.now(),
+    }
+    setSavedSearches((previous) => {
+      const updated = [...previous, next].slice(-30)
+      saveSavedStoreSearches(updated)
+      return updated
+    })
+    toast({ title: t('development.github.store.saved_search.saved', { name }), tone: 'success' })
+  }, [category, chart, filters, platform, query, sort, toast, topic])
+
+  const applySavedSearch = useCallback((search: SavedStoreSearch) => {
+    setChart(search.chart)
+    setPlatform(search.platform)
+    setCategory(search.category)
+    setTopic(search.topic)
+    setSort(search.sort)
+    setQuery(search.query)
+    setDraft(search.query)
+    setFilters({ ...search.filters })
+    setPage(1)
+    setSelectedRepo(null)
+    saveStorePrefs({
+      platform: search.platform,
+      category: search.category,
+      sort: search.sort,
+      ...search.filters,
+    })
+  }, [])
+
+  const deleteSavedSearch = useCallback((id: string) => {
+    setSavedSearches((previous) => {
+      const updated = previous.filter((search) => search.id !== id)
+      saveSavedStoreSearches(updated)
+      return updated
+    })
+  }, [])
 
   const toggleFavorite = useCallback(async (repo: GithubRepo) => {
     const existing = useGithubStore.getState().repos.find((entry) => entry.id === String(repo.id))
@@ -462,6 +513,10 @@ export function StorePane({
               onClearAllFilters={clearFilters}
               onCardContextMenu={openCardMenu}
               onCardContextKeyDown={openCardMenuAt}
+              savedSearches={savedSearches}
+              onApplySavedSearch={applySavedSearch}
+              onDeleteSavedSearch={deleteSavedSearch}
+              onSaveSavedSearch={saveCurrentSearch}
             />
           ))}
       detail={<RepoDetail repo={selectedRepo} mirror={currentMirror} notes={saved?.notes ?? ''} favorited={Boolean(saved?.favorited)} onToggleFavorite={(repo) => void toggleFavorite(repo)} />}
