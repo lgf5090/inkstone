@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useEffect, useId, useMemo, useState } from 'react'
 import { Code2, Radio, Send, Webhook } from 'lucide-react'
 import { newApiTesterId } from '@shared/development/api-tester/ids'
 import { defaultRequest, defaultWs } from '@shared/development/api-tester/state'
@@ -42,6 +42,7 @@ export function ApiTesterApp() {
   const [dialog, setDialog] = useState<ToolbarDialog | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [collectionsOpen, setCollectionsOpen] = useState(false)
+  const workspacePanelId = `api-tester-workspace-${useId()}`
   const [runnerFolder, setRunnerFolder] = useState<CollectionNode | null>(null)
   const [collectionWidth, setCollectionWidth] = useState(() => {
     try {
@@ -169,6 +170,7 @@ export function ApiTesterApp() {
         results={results}
         loading={loadingTabs}
         saveError={saveError}
+        panelId={workspacePanelId}
         onSelect={(id) => useApiTesterStore.getState().setActiveTab(id)}
         onClose={(id) => useApiTesterStore.getState().closeTab(id)}
         onCloseOthers={(id) => useApiTesterStore.getState().closeOtherTabs(id)}
@@ -204,6 +206,7 @@ export function ApiTesterApp() {
           />
         )}
         <div
+          id={workspacePanelId}
           role="region"
           aria-label={t('development.apitester.request_workspace')}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"

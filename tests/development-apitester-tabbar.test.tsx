@@ -161,6 +161,14 @@ describe('API tester tab bar keyboard', () => {
     expect(view.container.querySelector(`[aria-label="${t('development.apitester.app.save_failed')}"]`)).not.toBeNull()
   })
 
+  it('points its tabs at the workspace panel', () => {
+    const view = renderElement(
+      <TabBar tabs={[requestNode('tab-a', 'Alpha')]} activeId="tab-a" results={{}} loading={{}} panelId="workspace-panel" onSelect={vi.fn()} onClose={vi.fn()} />,
+    )
+    views.push(view)
+    expect(view.container.querySelector('[role="tab"]')?.getAttribute('aria-controls')).toBe('workspace-panel')
+  })
+
   it('keeps the close button out of the tab order but named for assistive technology', () => {
     const { view } = renderTabs('tab-a')
     const close = view.container.querySelector<HTMLButtonElement>('button[title]')
