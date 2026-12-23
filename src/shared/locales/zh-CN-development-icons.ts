@@ -21,7 +21,7 @@ export const ZH_CN_DEVELOPMENT_ICONS = {
   'development.icons.style.fill': '实心',
   'development.icons.style.duotone': '双色',
   'development.icons.style.brand': '品牌',
-  'development.icons.search.placeholder': '搜索图标（Ctrl K）',
+  'development.icons.search.placeholder': '搜索图标（支持 tag: format: is: used:）',
   'development.icons.search.clear': '清除搜索',
   'development.icons.toolbar.sidebar': '打开筛选',
   'development.icons.toolbar.filters': '筛选',

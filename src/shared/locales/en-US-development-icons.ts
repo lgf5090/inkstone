@@ -21,7 +21,7 @@ export const EN_US_DEVELOPMENT_ICONS = {
   'development.icons.style.fill': 'Solid',
   'development.icons.style.duotone': 'Duotone',
   'development.icons.style.brand': 'Brand',
-  'development.icons.search.placeholder': 'Search icons (Ctrl K)',
+  'development.icons.search.placeholder': 'Search icons (tag: format: is: used:)',
   'development.icons.search.clear': 'Clear search',
   'development.icons.toolbar.sidebar': 'Open filters',
   'development.icons.toolbar.filters': 'Filters',

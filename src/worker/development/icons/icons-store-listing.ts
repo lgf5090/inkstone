@@ -3,6 +3,7 @@ import type { IconAssetDetail, IconAssetSummary, IconCounts, IconPage, IconTagSu
 import { ICON_RECENT_DAYS } from '@shared/development/icons/limits'
 import { decodeIconCursor, encodeIconCursor } from '@shared/development/icons/cursor'
 import { ICON_BRAND_PREFIXES, ICON_FILL_PREFIXES } from '@shared/development/icons/builtins'
+import { parseIconSearch } from '@shared/development/icons/search-syntax'
 import { ApiError } from '../../lib/errors'
 import { userShard } from './r2'
 import { ASSET_COLUMNS, assetDetail, assetSummary, nullableNumber, number, tagSummary, text } from './icons-store-support'
@@ -158,9 +159,11 @@ export async function buildAssetFilter(db: D1Database, userId: string, input: Pa
     })
     where.push(`${column} IN (${marks.join(', ')})`)
   }
+  const syntax = parseIconSearch(input.q ?? '')
+  const searchText = syntax.text.trim()
   let searchRowIds: number[] | null = null
-  if (input.q && input.q.trim().length >= 3) {
-    const query = `"${input.q.trim().replace(/"/g, '""')}"`
+  if (searchText.length >= 3) {
+    const query = `"${searchText.replace(/"/g, '""')}"`
     const matches = await db.prepare(
       `SELECT rowid FROM development_icons_fts WHERE development_icons_fts MATCH ?1 AND user_id = ?2 LIMIT 80`,
     ).bind(query, userId).all<{ rowid: number }>()
@@ -191,8 +194,25 @@ export async function buildAssetFilter(db: D1Database, userId: string, input: Pa
   // list accepted any use ever, so an old library showed 0 in the rail and a non-zero grid.
   if (input.state === 'recent') add('s.last_used_at >= ?', Date.now() - ICON_RECENT_DAYS * 24 * 60 * 60 * 1000)
   if (input.state === 'uncategorized') where.push('a.collection_id IS NULL')
-  if (input.q) {
-    const query = input.q.trim()
+  if (syntax.tags.length) {
+    for (const tagName of syntax.tags) {
+      values.push(tagName)
+      const mark = `?${values.length}`
+      where.push(`EXISTS (SELECT 1 FROM development_icons_tag_links l JOIN development_icons_tags t ON t.user_id = l.user_id AND t.id = l.tag_id WHERE l.user_id = a.user_id AND l.asset_id = a.id AND t.name_key = ${mark})`)
+    }
+  }
+  if (syntax.format) add('a.format = ?', syntax.format)
+  if (syntax.collectionId) add('a.collection_id = ?', syntax.collectionId)
+  if (syntax.favorite) where.push('COALESCE(s.favorited, 0) = 1')
+  if (syntax.pinned) where.push('COALESCE(s.pinned, 0) = 1')
+  if (syntax.recent) add('s.last_used_at >= ?', Date.now() - ICON_RECENT_DAYS * 24 * 60 * 60 * 1000)
+  if (syntax.colorMode) add(`(${colorModeCase('a')}) = ?`, syntax.colorMode)
+  if (syntax.usedMin !== undefined) add('COALESCE(s.use_count, 0) >= ?', syntax.usedMin)
+  if (syntax.usedMax !== undefined) add('COALESCE(s.use_count, 0) <= ?', syntax.usedMax)
+  if (syntax.license) add("LOWER(COALESCE(a.license, '')) LIKE ? ESCAPE '\\'", `%${syntax.license.replace(/[\\%_]/g, '\\$&')}%`)
+  if (syntax.source) add("LOWER(COALESCE(a.source_url, '')) LIKE ? ESCAPE '\\'", `%${syntax.source.replace(/[\\%_]/g, '\\$&')}%`)
+  if (searchText) {
+    const query = searchText
     if (query.length >= 3 && searchRowIds) {
       const marks = searchRowIds.map((rowid) => {
         values.push(rowid)

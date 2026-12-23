@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowDown,
   ArrowUp,
@@ -27,6 +27,7 @@ import {
 } from 'lucide-react'
 import type { IconBootstrap } from '@shared/development/icons/types'
 import { ICON_SEARCH_MAX_LENGTH } from '@shared/development/icons/limits'
+import { ICON_SEARCH_SUGGESTIONS } from '@shared/development/icons/search-syntax'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { Button, IconButton } from '../../../../components/primitives'
@@ -116,6 +117,27 @@ export function Toolbar({
   onHelp,
 }: ToolbarProps) {
   const searchRef = useRef<HTMLInputElement>(null)
+  const [history, setHistory] = useState<string[]>([])
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem('inkstone.icons.searchHistory')
+      const parsed: unknown = raw ? JSON.parse(raw) : []
+      if (Array.isArray(parsed)) setHistory(parsed.filter((entry): entry is string => typeof entry === 'string').slice(0, 8))
+    } catch {
+      setHistory([])
+    }
+  }, [])
+  const rememberSearch = (value: string): void => {
+    const trimmed = value.trim()
+    if (!trimmed) return
+    const next = [trimmed, ...history.filter((entry) => entry !== trimmed)].slice(0, 8)
+    setHistory(next)
+    try {
+      window.localStorage.setItem('inkstone.icons.searchHistory', JSON.stringify(next))
+    } catch {
+      setHistory(next)
+    }
+  }
   const activeCount = activeFilterCount(state)
 
   useEffect(() => {
@@ -182,6 +204,8 @@ export function Toolbar({
             ref={searchRef}
             value={state.q}
             onChange={(event) => onChange({ ...state, q: event.target.value.slice(0, ICON_SEARCH_MAX_LENGTH) })}
+            onKeyDown={(event) => { if (event.key === 'Enter') rememberSearch(state.q) }}
+            list="icons-search-suggestions"
             maxLength={ICON_SEARCH_MAX_LENGTH}
             placeholder={t('development.icons.search.placeholder')}
             aria-label={t('development.icons.search.placeholder')}
@@ -193,6 +217,9 @@ export function Toolbar({
             ) : undefined}
             className="h-8 md:h-8"
           />
+          <datalist id="icons-search-suggestions">
+            {[...ICON_SEARCH_SUGGESTIONS, ...history].map((suggestion) => <option key={suggestion} value={suggestion} />)}
+          </datalist>
         </div>
 
         <Button size="sm" variant={activeCount ? 'primary' : 'secondary'} className="gap-1" onClick={onOpenFilters}>
