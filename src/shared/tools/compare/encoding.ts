@@ -20,10 +20,28 @@ export interface EncodingDetection {
   confident: boolean
 }
 
-const SAMPLE_BYTES = 64 * 1024
+/** How many leading bytes detection may look at. The sample always ends on a character boundary. */
+export const ENCODING_SAMPLE_BYTES = 64 * 1024
 
-function sampleOf(bytes: Uint8Array): Uint8Array {
-  return bytes.byteLength > SAMPLE_BYTES ? bytes.subarray(0, SAMPLE_BYTES) : bytes
+function isContinuation(byte: number | undefined): boolean {
+  return byte !== undefined && (byte & 0xc0) === 0x80
+}
+
+/**
+ * The leading 64 KB, pulled back to a UTF-8 character boundary.
+ *
+ * Cutting a sample mid-character makes a strict UTF-8 decoder reject a perfectly valid file and
+ * fall through to GBK or `null`; the boundary is at most three bytes before the limit.
+ */
+export function encodingSample(bytes: Uint8Array): Uint8Array {
+  if (bytes.byteLength <= ENCODING_SAMPLE_BYTES) return bytes
+  let end = ENCODING_SAMPLE_BYTES
+  let back = 0
+  while (end > 0 && back < 4 && isContinuation(bytes[end])) {
+    end--
+    back++
+  }
+  return bytes.subarray(0, end)
 }
 
 function decodesStrictly(bytes: Uint8Array, encoding: TextEncoding): boolean {
@@ -36,9 +54,9 @@ function decodesStrictly(bytes: Uint8Array, encoding: TextEncoding): boolean {
 }
 
 /** UTF-16 without a BOM leaves a null byte beside every ASCII character; the side tells the order. */
-function utf16Pattern(bytes: Uint8Array): TextEncoding | null {
-  if (bytes.byteLength < 8) return null
-  const limit = Math.min(bytes.byteLength - (bytes.byteLength % 2), SAMPLE_BYTES)
+export function utf16Pattern(bytes: Uint8Array): TextEncoding | null {
+  if (bytes.byteLength < 4) return null
+  const limit = Math.min(bytes.byteLength - (bytes.byteLength % 2), ENCODING_SAMPLE_BYTES)
   let evenNulls = 0
   let oddNulls = 0
   let pairs = 0
@@ -48,15 +66,28 @@ function utf16Pattern(bytes: Uint8Array): TextEncoding | null {
     if (bytes[index + 1] === 0) oddNulls++
   }
   if (pairs === 0) return null
-  if (evenNulls / pairs > 0.3) return 'utf-16be'
-  if (oddNulls / pairs > 0.3) return 'utf-16le'
+  // Require a clear majority on one side (and at least two nulls) so a short binary that happens to
+  // contain one zero byte is not mistaken for wide text.
+  if (evenNulls >= 2 && evenNulls / pairs > 0.5) return 'utf-16be'
+  if (oddNulls >= 2 && oddNulls / pairs > 0.5) return 'utf-16le'
   return null
+}
+
+function hasUtf16Mark(bytes: Uint8Array): boolean {
+  if (bytes.byteLength >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return true
+  if (bytes.byteLength >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff))) return true
+  return false
 }
 
 /** A file this full of control characters is a binary, not a text with an unreadable decoder. */
 export function looksBinary(bytes: Uint8Array): boolean {
-  const sample = sampleOf(bytes)
+  const sample = encodingSample(bytes)
   if (sample.byteLength === 0) return false
+  // Wide-encoded text is full of null bytes; its mark or null-byte pattern is positive evidence of
+  // text, and this check has to come before the control-character scan that would reject it.
+  if (hasUtf16Mark(sample)) return false
+  const wide = utf16Pattern(sample)
+  if (wide && decodesStrictly(sample, wide)) return false
   let controls = 0
   for (let index = 0; index < sample.byteLength; index++) {
     const code = sample[index]!
@@ -68,7 +99,7 @@ export function looksBinary(bytes: Uint8Array): boolean {
 }
 
 export function detectEncoding(bytes: Uint8Array): EncodingDetection {
-  const sample = sampleOf(bytes)
+  const sample = encodingSample(bytes)
   if (sample.byteLength >= 3 && sample[0] === 0xef && sample[1] === 0xbb && sample[2] === 0xbf) {
     return { encoding: 'utf-8', evidence: 'bom', confident: true }
   }
@@ -97,7 +128,7 @@ export function detectEncoding(bytes: Uint8Array): EncodingDetection {
   return { encoding: null, evidence: null, confident: false }
 }
 
-/** The bytes as text. `fatal` keeps a wrong guess from being silently replaced with `�`. */
+/** The bytes as text. `fatal` keeps a wrong guess from being silently replaced with ``. */
 export function decodeBytes(
   bytes: Uint8Array,
   encoding: TextEncoding,

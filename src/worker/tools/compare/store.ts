@@ -18,9 +18,9 @@ import type {
   StatsRange,
   TextCompareOptions,
 } from '@shared/tools/compare/types'
-import { normalizeTextOptions } from '@shared/tools/compare/types'
+import { PROJECT_LIMITS, normalizeTextOptions } from '@shared/tools/compare/types'
 import { ApiError } from '../../lib/errors'
-import { shapeStats } from './stats'
+import { rangeDays, shapeStats } from './stats'
 
 export interface StoredAsset extends CompareAsset {
   r2_key: string
@@ -51,6 +51,7 @@ interface ProjectRow {
   left_asset_id: string | null
   right_asset_id: string | null
   share_slug: string | null
+  share_expires_at: number | null
   created_at: number
   updated_at: number
 }
@@ -92,6 +93,7 @@ function toProject(row: ProjectRow, left: CompareAsset | null, right: CompareAss
     left_asset: left,
     right_asset: right,
     share_slug: row.share_slug,
+    share_expires_at: row.share_expires_at ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
   }
@@ -167,9 +169,16 @@ export class CompareStore {
   }
 
   async createProject(input: CompareProjectInput): Promise<CompareProject> {
-    const assetIds = [input.left_asset_id, input.right_asset_id].filter((id): id is string => Boolean(id))
+    const assetIds = [...new Set([input.left_asset_id, input.right_asset_id].filter((id): id is string => Boolean(id)))]
     const assets = await this.assetsByIds(assetIds)
     if (assetIds.length !== assets.size) throw ApiError.badRequest('Unknown attachment')
+    for (const asset of assets.values()) {
+      if (asset.kind !== input.kind) throw ApiError.badRequest('Attachment does not match the comparison kind')
+    }
+    const options = normalizeTextOptions(input.options ?? {})
+    if (JSON.stringify(options).length > PROJECT_LIMITS.optionsJson) {
+      throw ApiError.badRequest('The comparison options are too large')
+    }
     const now = Math.floor(Date.now() / 1000)
     const result = await this.db
       .prepare(`INSERT INTO tools_compare_projects
@@ -181,7 +190,7 @@ export class CompareStore {
         input.kind,
         input.left_label ?? null,
         input.right_label ?? null,
-        JSON.stringify(input.options ?? {}),
+        JSON.stringify(options),
         JSON.stringify(input.summary ?? {}),
         input.left_asset_id ?? null,
         input.right_asset_id ?? null,
@@ -231,6 +240,7 @@ export class CompareStore {
       left_filename: row.left_filename,
       right_filename: row.right_filename,
       share_slug: row.share_slug,
+      share_expires_at: row.share_expires_at ?? null,
       created_at: row.created_at,
       updated_at: row.updated_at,
     }))
@@ -254,6 +264,10 @@ export class CompareStore {
   async updateProject(id: number, patch: { name?: string; options?: Partial<TextCompareOptions>; summary?: CompareSummary }): Promise<CompareProject> {
     const current = await this.getProject(id)
     if (!current) throw ApiError.notFound('Comparison not found')
+    const mergedOptions = normalizeTextOptions({ ...current.options, ...(patch.options ?? {}) })
+    if (JSON.stringify(mergedOptions).length > PROJECT_LIMITS.optionsJson) {
+      throw ApiError.badRequest('The comparison options are too large')
+    }
     const now = Math.floor(Date.now() / 1000)
     await this.db
       .prepare(`UPDATE tools_compare_projects
@@ -261,8 +275,8 @@ export class CompareStore {
         WHERE user_id = ? AND id = ?`)
       .bind(
         patch.name ?? current.name,
-        JSON.stringify({ ...current.options, ...(patch.options ?? {}) }),
-        JSON.stringify(patch.summary ?? current.summary),
+        JSON.stringify(mergedOptions),
+        JSON.stringify(patch.summary ? { ...current.summary, ...patch.summary } : current.summary),
         now,
         this.userId,
         id,
@@ -293,25 +307,28 @@ export class CompareStore {
     return orphaned
   }
 
-  async setShareSlug(id: number, slug: string): Promise<void> {
+  async setShareSlug(id: number, slug: string, expiresAt: number | null): Promise<void> {
     await this.db
-      .prepare('UPDATE tools_compare_projects SET share_slug = ?, updated_at = ? WHERE user_id = ? AND id = ?')
-      .bind(slug, Math.floor(Date.now() / 1000), this.userId, id)
+      .prepare('UPDATE tools_compare_projects SET share_slug = ?, share_expires_at = ?, updated_at = ? WHERE user_id = ? AND id = ?')
+      .bind(slug, expiresAt, Math.floor(Date.now() / 1000), this.userId, id)
       .run()
   }
 
-  async clearShareSlug(id: number): Promise<void> {
-    await this.db
-      .prepare('UPDATE tools_compare_projects SET share_slug = NULL, updated_at = ? WHERE user_id = ? AND id = ?')
+  /** Clears the link and reports whether there was one, so the route can answer truthfully. */
+  async clearShareSlug(id: number): Promise<boolean> {
+    const result = await this.db
+      .prepare('UPDATE tools_compare_projects SET share_slug = NULL, share_expires_at = NULL, updated_at = ? WHERE user_id = ? AND id = ? AND share_slug IS NOT NULL')
       .bind(Math.floor(Date.now() / 1000), this.userId, id)
       .run()
+    return (result.meta.changes ?? 0) > 0
   }
 
   /** The public view of a shared comparison, with no user scope: the slug is the grant. */
   static async findSharedProject(db: D1Database, slug: string): Promise<SharedProject | null> {
+    const now = Math.floor(Date.now() / 1000)
     const row = await db
-      .prepare('SELECT * FROM tools_compare_projects WHERE share_slug = ?')
-      .bind(slug)
+      .prepare('SELECT * FROM tools_compare_projects WHERE share_slug = ? AND (share_expires_at IS NULL OR share_expires_at > ?)')
+      .bind(slug, now)
       .first<ProjectRow>()
     if (!row) return null
     const assetRows = row.left_asset_id || row.right_asset_id
@@ -335,9 +352,15 @@ export class CompareStore {
 
   /** The R2 key and owner of a shared comparison's side, for the public asset route. */
   static async sharedAsset(db: D1Database, slug: string, side: 'left' | 'right'): Promise<StoredAsset | null> {
-    const shared = await CompareStore.findSharedProject(db, slug)
-    if (!shared) return null
-    return side === 'left' ? shared.left : shared.right
+    const column = side === 'left' ? 'p.left_asset_id' : 'p.right_asset_id'
+    const now = Math.floor(Date.now() / 1000)
+    const row = await db
+      .prepare(`SELECT a.* FROM tools_compare_projects p
+        JOIN tools_compare_assets a ON a.user_id = p.user_id AND a.id = ${column}
+        WHERE p.share_slug = ? AND (p.share_expires_at IS NULL OR p.share_expires_at > ?)`)
+      .bind(slug, now)
+      .first<AssetRow>()
+    return row ? toStoredAsset(row) : null
   }
 
   async recordRun(input: CompareRunInput): Promise<void> {
@@ -367,18 +390,22 @@ export class CompareStore {
   }
 
   async stats(range: StatsRange): Promise<CompareStats> {
-    const days = range === '7d' ? 7 : 30
-    const since = Math.floor(Date.now() / 1000) - days * 86_400
+    const days = rangeDays(range)
+    const now = Math.floor(Date.now() / 1000)
+    // Ranges are counted in whole UTC days, the same buckets the trend fills, so the totals agree.
+    const dayStart = Math.floor(now / 86_400) * 86_400
+    const since = dayStart - (days - 1) * 86_400
     const scope = 'user_id = ? AND created_at >= ?'
     const [totals, kinds, extensions, trend] = await Promise.all([
       this.db
         .prepare(`SELECT COUNT(*) AS total,
             SUM(identical) AS identical,
             SUM(added_lines + removed_lines) AS changed_lines,
-            SUM(CASE WHEN added_lines + removed_lines > 0 THEN 1 ELSE 0 END) AS changed_runs
+            SUM(CASE WHEN added_lines + removed_lines > 0 THEN 1 ELSE 0 END) AS changed_runs,
+            SUM(duration_ms) AS duration_total
           FROM tools_compare_runs WHERE ${scope}`)
         .bind(this.userId, since)
-        .first<{ total: number; identical: number | null; changed_lines: number | null; changed_runs: number | null }>(),
+        .first<{ total: number; identical: number | null; changed_lines: number | null; changed_runs: number | null; duration_total: number | null }>(),
       this.db
         .prepare(`SELECT kind, COUNT(*) AS count FROM tools_compare_runs WHERE ${scope} GROUP BY kind`)
         .bind(this.userId, since)
@@ -404,6 +431,7 @@ export class CompareStore {
       byKind,
       changedLinesTotal: totals?.changed_lines ?? 0,
       changedRuns: totals?.changed_runs ?? 0,
+      durationTotal: totals?.duration_total ?? 0,
       extensions: (extensions.results ?? []).map((row) => ({ ext: row.ext, count: row.count })),
       trend: (trend.results ?? []).map((row) => ({ day: row.day, count: row.count })),
     }
