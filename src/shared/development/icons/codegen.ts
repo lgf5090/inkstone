@@ -151,6 +151,11 @@ export function buildCodegen(tab: IconCodegenTab, context: IconCodegenContext): 
   if (tab === 'vue') return buildVueCode(context)
   if (tab === 'svelte') return buildSvelteCode(context)
   if (tab === 'angular') return buildAngularCode(context)
-  if (tab === 'component') return buildComponentName(normalizedContext(context).slug)
+  if (tab === 'component') {
+    const value = normalizedContext(context)
+    const name = buildComponentName(value.slug)
+    const file = value.slug || 'icon'
+    return `// ${name}.tsx\nimport { ${name} } from "./icons/${file}"\n\n<${name} size={${value.size}} />`
+  }
   return buildTsImport(context)
 }

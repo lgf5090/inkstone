@@ -228,8 +228,13 @@ export function CollectionManager({ open, onClose, collections, onChanged, notif
   const report = (cause: unknown): void => {
     notify({ title: cause instanceof Error ? cause.message : t('development.icons.grid.error'), tone: 'danger' })
   }
+  const validColor = (value: string): boolean => /^#[0-9a-fA-F]{6}$/.test(value)
   const create = async (): Promise<void> => {
     if (!name.trim()) return
+    if (!validColor(color)) {
+      notify({ title: t('development.icons.tag.color_hex'), tone: 'danger' })
+      return
+    }
     try {
       await createCollection({ name: name.trim(), description: '', source: 'upload', license: '', homepage: '', sortOrder: 0 })
       setName('')
@@ -362,6 +367,10 @@ export function TagManager({ open, onClose, tags, onChanged, notify }: {
   }
   const save = async (tag: IconTag): Promise<void> => {
     const draft = draftFor(tag)
+    if (!validColor(draft.color)) {
+      notify({ title: t('development.icons.tag.color_hex'), tone: 'danger' })
+      return
+    }
     try {
       await updateTag(tag.id, { name: draft.name.trim(), color: draft.color, parentId: draft.parentId || null })
       setEdits((current) => { const copy = { ...current }; delete copy[tag.id]; return copy })
@@ -386,7 +395,8 @@ export function TagManager({ open, onClose, tags, onChanged, notify }: {
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Input value={name} onChange={(event) => setName(event.target.value)} placeholder={t('development.icons.tag.name')} aria-label={t('development.icons.tag.name')} />
-          <Input type="color" value={/^#[0-9a-fA-F]{6}$/.test(color) ? color : '#64748b'} onChange={(event) => setColor(event.target.value)} aria-label={t('development.icons.tag.color')} className="w-12 px-0.5" />
+          <Input type="color" value={validColor(color) ? color : '#64748b'} onChange={(event) => setColor(event.target.value)} aria-label={t('development.icons.tag.color')} className="w-12 px-0.5" />
+          <Input value={color} onChange={(event) => setColor(event.target.value)} aria-label={t('development.icons.tag.color_hex')} className="w-24 font-mono" />
           <SelectMenu label={t('development.icons.tag.parent')} value={parentId} onChange={setParentId} options={[{ value: '', label: t('development.icons.tag.no_parent') }, ...tags.map((tag) => ({ value: tag.id, label: tag.name }))]} size="sm" />
           <Button size="sm" disabled={!name.trim()} onClick={() => void create()}>{t('development.icons.common.create')}</Button>
         </div>
@@ -396,7 +406,8 @@ export function TagManager({ open, onClose, tags, onChanged, notify }: {
             return (
               <div key={tag.id} className="flex flex-wrap items-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-2 py-1" style={{ marginLeft: tagDepth(tags, tag) * 16 }}>
                 <Input value={draft.name} onChange={(event) => setDraft(tag, { name: event.target.value })} aria-label={t('development.icons.tag.name')} />
-                <Input type="color" value={/^#[0-9a-fA-F]{6}$/.test(draft.color) ? draft.color : '#64748b'} onChange={(event) => setDraft(tag, { color: event.target.value })} aria-label={t('development.icons.tag.color')} className="w-10 px-0.5" />
+                <Input type="color" value={validColor(draft.color) ? draft.color : '#64748b'} onChange={(event) => setDraft(tag, { color: event.target.value })} aria-label={t('development.icons.tag.color')} className="w-10 px-0.5" />
+                <Input value={draft.color} onChange={(event) => setDraft(tag, { color: event.target.value })} aria-label={t('development.icons.tag.color_hex')} className="w-24 font-mono" />
                 <SelectMenu label={t('development.icons.tag.parent')} value={draft.parentId} onChange={(value) => setDraft(tag, { parentId: value })} options={[{ value: '', label: t('development.icons.tag.no_parent') }, ...tags.filter((entry) => entry.id !== tag.id && !isTagDescendant(tags, tag.id, entry.id)).map((entry) => ({ value: entry.id, label: entry.name }))]} size="sm" />
                 <Button size="sm" variant="secondary" onClick={() => void save(tag)}>{t('development.icons.common.save')}</Button>
                 <IconButton label={t('development.icons.common.delete')} size="sm" onClick={() => void remove(tag)}><Trash2 size={12} /></IconButton>

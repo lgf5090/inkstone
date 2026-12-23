@@ -233,6 +233,8 @@ export const EN_US_DEVELOPMENT_ICONS = {
   'development.icons.tag.color': 'Color',
   'development.icons.tag.parent': 'Parent tag',
   'development.icons.tag.no_parent': 'No parent',
+  'development.icons.tag.color_hex': 'Colour hex',
+  'development.icons.filter.size_invalid': 'Enter whole numbers from 0 to 8192, with the minimum not above the maximum',
   'development.icons.tag.empty': 'No tags yet',
   'development.icons.collection.name': 'Collection name',
   'development.icons.collection.manage': 'Manage collections',

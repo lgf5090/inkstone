@@ -79,6 +79,10 @@ export async function createTag(db: D1Database, userId: string, input: { name: s
     const parent = await db.prepare(`SELECT id FROM development_icons_tags WHERE user_id = ?1 AND id = ?2`).bind(userId, input.parentId).first()
     if (!parent) throw ApiError.badRequest('The parent tag was not found')
   }
+  const duplicate = await db.prepare(
+    `SELECT id FROM development_icons_tags WHERE user_id = ?1 AND name_key = ?2 AND parent_id IS ?3`,
+  ).bind(userId, input.name.trim().toLowerCase(), input.parentId).first()
+  if (duplicate) throw ApiError.conflict('A tag with this name already exists here')
   const id = newId()
   const now = Date.now()
   await db.prepare(
@@ -114,9 +118,23 @@ export async function updateTag(db: D1Database, userId: string, id: string, patc
     values.push(value)
     fields.push(`${column} = ?${values.length}`)
   }
+  const existing = await db.prepare(
+    `SELECT name_key, parent_id FROM development_icons_tags WHERE user_id = ?1 AND id = ?2`,
+  ).bind(userId, id).first<Row>()
+  if (!existing) throw ApiError.notFound('The tag was not found')
+  if (patch.name !== undefined || patch.parentId !== undefined) {
+    const nextKey = patch.name !== undefined ? String(patch.name).trim().toLowerCase() : text(existing.name_key)
+    const nextParent = patch.parentId !== undefined
+      ? (typeof patch.parentId === 'string' ? patch.parentId : null)
+      : (typeof existing.parent_id === 'string' ? existing.parent_id : null)
+    const duplicate = await db.prepare(
+      `SELECT id FROM development_icons_tags WHERE user_id = ?1 AND name_key = ?2 AND parent_id IS ?3 AND id != ?4`,
+    ).bind(userId, nextKey, nextParent, id).first()
+    if (duplicate) throw ApiError.conflict('A tag with this name already exists here')
+  }
   if (patch.name !== undefined) {
     set('name', patch.name)
-    set('name_key', String(patch.name).toLowerCase())
+    set('name_key', String(patch.name).trim().toLowerCase())
   }
   if (patch.color !== undefined) set('color', patch.color)
   if (patch.parentId !== undefined) set('parent_id', patch.parentId)

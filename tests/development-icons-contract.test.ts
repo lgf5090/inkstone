@@ -118,7 +118,9 @@ describe('development icons contract', () => {
     expect(buildCodegen('react', context)).toContain('export function IconArrowRight')
     expect(buildCodegen('vue', context)).toContain('<template>')
     expect(buildCodegen('svelte', context)).toContain('export let size')
-    expect(buildCodegen('component', context)).toBe('IconArrowRight')
+    expect(buildCodegen('component', context)).toContain('IconArrowRight')
+    expect(buildCodegen('component', context)).toContain('arrow-right')
+    expect(buildCodegen('component', context)).toContain('<IconArrowRight')
   })
 
   it('describes job defaults and progress', () => {

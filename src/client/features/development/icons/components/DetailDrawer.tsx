@@ -7,7 +7,7 @@ import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { copyText } from '../../../../lib/clipboard'
 import { Button, IconButton } from '../../../../components/primitives'
-import { Input, Segmented, Slider } from '../../../../components/form'
+import { Input, Slider } from '../../../../components/form'
 import { SelectMenu } from '../../../../components/select-menu'
 import { Drawer } from '../../../../components/overlay'
 import { buildPreviewSvg, downloadBlob, extractSvgParts, inferPreviewMode, pngBlobFromSvg, viewBoxAspect, type PreviewMode } from '../lib/preview'
@@ -248,13 +248,13 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
             {source && parts && (
               <div className="space-y-1.5">
                 <div className="text-[length:var(--text-11)] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">{t('development.icons.codegen.title')}</div>
-                <Segmented
-                  value={codegenTab}
-                  onChange={setCodegenTab}
-                  size="sm"
+                <SelectMenu
                   label={t('development.icons.codegen.title')}
+                  value={codegenTab}
+                  onChange={(value) => setCodegenTab(value as IconCodegenTab)}
                   options={CODEGEN_TABS.map((tab) => ({ value: tab.id, label: t(tab.label as never) }))}
-                  className="w-full"
+                  size="sm"
+                  width={220}
                 />
                 <pre data-testid="icons-codegen" className="max-h-44 overflow-auto rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-2 text-[length:var(--text-10)] text-[var(--text-secondary)]">{codegen}</pre>
                 <Button size="sm" variant="secondary" onClick={() => void copy(codegen)}><Copy size={12} />{t('development.icons.codegen.copy')}</Button>

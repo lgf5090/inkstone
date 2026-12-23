@@ -58,6 +58,7 @@ export interface ToolbarProps {
   onChange: (state: BrowseState) => void
   onOpenFilters: () => void
   onOpenSidebar: () => void
+  canOpenSidebar: boolean
   onUpload: () => void
   onImport: () => void
   onExport: () => void
@@ -91,6 +92,7 @@ export function Toolbar({
   onChange,
   onOpenFilters,
   onOpenSidebar,
+  canOpenSidebar,
   onUpload,
   onImport,
   onExport,
@@ -163,9 +165,11 @@ export function Toolbar({
   return (
     <header className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-        <Tooltip label={t('development.icons.toolbar.sidebar')}>
-          <IconButton label={t('development.icons.toolbar.sidebar')} size="sm" variant="secondary" className="h-8 w-8 shrink-0 md:hidden" onClick={onOpenSidebar}><Menu size={15} /></IconButton>
-        </Tooltip>
+        {canOpenSidebar && (
+          <Tooltip label={t('development.icons.toolbar.sidebar')}>
+            <IconButton label={t('development.icons.toolbar.sidebar')} size="sm" variant="secondary" className="h-8 w-8 shrink-0" onClick={onOpenSidebar}><Menu size={15} /></IconButton>
+          </Tooltip>
+        )}
 
         <div className="min-w-[180px] flex-1 sm:max-w-xs">
           <Input

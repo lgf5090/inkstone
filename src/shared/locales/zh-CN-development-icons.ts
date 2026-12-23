@@ -233,6 +233,8 @@ export const ZH_CN_DEVELOPMENT_ICONS = {
   'development.icons.tag.color': '颜色',
   'development.icons.tag.parent': '父标签',
   'development.icons.tag.no_parent': '无父标签',
+  'development.icons.tag.color_hex': '颜色 Hex',
+  'development.icons.filter.size_invalid': '请输入 0–8192 之间的整数，且最小值不能大于最大值',
   'development.icons.tag.empty': '还没有标签',
   'development.icons.collection.name': '集合名称',
   'development.icons.collection.manage': '管理集合',

@@ -508,6 +508,7 @@ export function IconsApp() {
           onChange={setBrowse}
           onOpenFilters={() => setFilterOpen(true)}
           onOpenSidebar={() => setSidebarOpen(true)}
+          canOpenSidebar={!showSidebar}
           onUpload={() => setUploadOpen(true)}
           onImport={() => setImportOpen(true)}
           onExport={() => setExportOpen(true)}
