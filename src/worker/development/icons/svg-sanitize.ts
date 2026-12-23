@@ -1,75 +1,299 @@
 import { ApiError } from '../../lib/errors'
+import {
+  ICON_SVG_ATTRIBUTE_NAMES,
+  ICON_SVG_FORBIDDEN_VALUE,
+  ICON_SVG_ID_PATTERN,
+  ICON_SVG_NAMESPACE,
+  ICON_SVG_TAG_NAMES,
+  ICON_SVG_URL_REFERENCE,
+  ICON_SVG_XLINK_NAMESPACE,
+} from '@shared/development/icons/svg-policy'
 
-const ALLOWED_TAGS = new Set([
-  'svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon',
-  'defs', 'use', 'symbol', 'title', 'desc', 'lineargradient', 'radialgradient', 'stop',
-  'clippath', 'mask', 'pattern', 'filter', 'fegaussianblur', 'feoffset', 'feblend',
-  'fecolormatrix', 'fecomposite', 'feflood', 'femerge', 'femergenode', 'feboxblur',
-])
-
-const ALLOWED_ATTRIBUTES = new Set([
-  'xmlns', 'xmlns:xlink', 'viewbox', 'width', 'height', 'x', 'y', 'x1', 'y1', 'x2', 'y2',
-  'cx', 'cy', 'r', 'rx', 'ry', 'd', 'points', 'fill', 'fill-opacity', 'fill-rule',
-  'stroke', 'stroke-width', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin',
-  'stroke-dasharray', 'stroke-dashoffset', 'opacity', 'transform', 'offset', 'stop-color',
-  'stop-opacity', 'gradientunits', 'gradienttransform', 'patternunits', 'clippathunits',
-  'maskunits', 'id', 'class', 'clip-path', 'clip-rule', 'marker-end', 'marker-start',
-  'marker-mid', 'href', 'xlink:href', 'preserveaspectratio', 'vector-effect',
-])
-
-const FORBIDDEN_PATTERN = /<\s*(script|foreignobject|iframe|object|embed|audio|video|image|a|animate|set|discard)\b|<!doctype|<!entity|<\?xml-stylesheet|javascript:|data:|vbscript:|expression\s*\(|@import/i
-const URL_PATTERN = /url\s*\(\s*(['"]?)([^)'"]+)\1\s*\)/gi
-const EVENT_ATTRIBUTE = /\bon[a-z]+\s*=/i
 const MAX_DEPTH = 64
 const MAX_ELEMENTS = 5000
+const MAX_ATTRIBUTES = 64
+const MAX_ATTRIBUTE_LENGTH = 64 * 1024
+const MAX_TEXT_LENGTH = 512 * 1024
+const ENTITY_PATTERN = /^&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/
+const CONTROL_PATTERN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/
+const NUMERIC_VIEWBOX = /^-?\d+(?:\.\d+)? -?\d+(?:\.\d+)? -?\d+(?:\.\d+)? -?\d+(?:\.\d+)?$/
 
-function balanced(text: string): boolean {
-  let depth = 0
-  for (const match of text.matchAll(/<\/?([A-Za-z][\w:-]*)(?:\s[^<>]*)?\/?>/g)) {
-    const close = match[0].startsWith('</')
-    const selfClosing = match[0].endsWith('/>')
-    if (close) depth -= 1
-    else if (!selfClosing) depth += 1
-    if (depth < 0) return false
-    if (depth > MAX_DEPTH) return false
-  }
-  return depth === 0
+interface ParsedAttribute {
+  name: string
+  value: string
 }
 
-function checkAttributes(text: string): void {
-  const tagPattern = /<\/?([A-Za-z][\w:-]*)(\s[^<>]*)?\/?>/g
-  let tag: RegExpMatchArray | null
-  while ((tag = tagPattern.exec(text))) {
-    const name = (tag[1] ?? '').toLowerCase()
-    if (!ALLOWED_TAGS.has(name)) throw ApiError.badRequest('The SVG contains an unsupported element')
-    const attrs = tag[2] ?? ''
-    if (EVENT_ATTRIBUTE.test(attrs)) throw ApiError.badRequest('The SVG contains an event handler')
-    const attrPattern = /([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
-    let attr: RegExpMatchArray | null
-    while ((attr = attrPattern.exec(attrs))) {
-      const key = (attr[1] ?? '').toLowerCase()
-      const value = attr[2] ?? attr[3] ?? ''
-      if (!ALLOWED_ATTRIBUTES.has(key)) throw ApiError.badRequest('The SVG contains an unsupported attribute')
-      if (key === 'href' || key === 'xlink:href') {
-        if (!value.startsWith('#')) throw ApiError.badRequest('The SVG contains an external reference')
-      }
-      if (/^\s*(javascript|data|vbscript):/i.test(value)) throw ApiError.badRequest('The SVG contains an unsafe URL')
+interface ParsedElement {
+  name: string
+  attrs: ParsedAttribute[]
+  children: (ParsedElement | string)[]
+}
+
+interface ParsedDocument {
+  root: ParsedElement
+  ids: Set<string>
+  hrefReferences: string[]
+}
+
+function reject(message: string, status = 400, code = 'icons_invalid_svg'): never {
+  throw new ApiError(status, code, message)
+}
+
+function isNameStart(char: string | undefined): boolean {
+  return char !== undefined && /[A-Za-z]/.test(char)
+}
+
+function isNameChar(char: string): boolean {
+  return /[A-Za-z0-9_:.-]/.test(char)
+}
+
+function decodeEntities(value: string): string {
+  if (!value.includes('&')) return value
+  let result = ''
+  let index = 0
+  while (index < value.length) {
+    const amp = value.indexOf('&', index)
+    if (amp < 0) {
+      result += value.slice(index)
+      break
     }
+    result += value.slice(index, amp)
+    const match = ENTITY_PATTERN.exec(value.slice(amp))
+    if (!match) reject('The SVG contains an unsupported entity')
+    const body = match[1] ?? ''
+    if (body === 'amp') result += '&'
+    else if (body === 'lt') result += '<'
+    else if (body === 'gt') result += '>'
+    else if (body === 'quot') result += '"'
+    else if (body === 'apos') result += "'"
+    else {
+      const hex = body.startsWith('#x')
+      const codePoint = Number.parseInt(body.slice(hex ? 2 : 1), hex ? 16 : 10)
+      if (!Number.isFinite(codePoint) || codePoint <= 0 || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) {
+        reject('The SVG contains an invalid character reference')
+      }
+      result += String.fromCodePoint(codePoint)
+    }
+    index = amp + match[0].length
   }
+  return result
+}
+
+function checkDecoded(value: string): string {
+  if (CONTROL_PATTERN.test(value)) reject('The SVG contains a control character')
+  if (ICON_SVG_FORBIDDEN_VALUE.test(value)) reject('The SVG contains an unsafe URL')
+  return value
+}
+
+function validateUrlReferences(value: string): void {
+  for (const match of value.matchAll(ICON_SVG_URL_REFERENCE)) {
+    const target = (match[2] ?? '').trim()
+    if (!target.startsWith('#')) reject('The SVG contains an external URL reference')
+  }
+}
+
+function readAttributeValue(input: string, start: number): { value: string; next: number } {
+  const quote = input[start]
+  if (quote !== '"' && quote !== "'") reject('The SVG attribute must be quoted')
+  let cursor = start + 1
+  const valueStart = cursor
+  while (cursor < input.length) {
+    const char = input[cursor]
+    if (char === '<') reject('The SVG contains an unsupported element')
+    if (char === quote) break
+    cursor += 1
+  }
+  if (cursor >= input.length) reject('The SVG attribute is not closed')
+  const raw = input.slice(valueStart, cursor)
+  if (raw.length > MAX_ATTRIBUTE_LENGTH) reject('The SVG attribute is too long')
+  return { value: checkDecoded(decodeEntities(raw)), next: cursor + 1 }
+}
+
+function parseSvg(input: string): ParsedDocument {
+  let index = 0
+  const length = input.length
+  let root: ParsedElement | null = null
+  const stack: ParsedElement[] = []
+  const ids = new Set<string>()
+  const hrefReferences: string[] = []
+  let elements = 0
+
+  if (input.startsWith('<?xml')) {
+    const end = input.indexOf('?>')
+    if (end < 0) reject('The SVG declaration is not closed')
+    const declaration = input.slice(0, end + 2)
+    if (!/^<\?xml(?:\s|\?>)/.test(declaration) || declaration.slice(2, end).includes('<')) reject('The SVG declaration is not valid')
+    index = end + 2
+  }
+
+  while (index < length) {
+    if (input[index] !== '<') {
+      const next = input.indexOf('<', index)
+      const end = next < 0 ? length : next
+      const rawText = input.slice(index, end)
+      if (rawText.length > MAX_TEXT_LENGTH) reject('The SVG text is too long')
+      const text = checkDecoded(decodeEntities(rawText))
+      const top = stack[stack.length - 1] ?? null
+      if (top) top.children.push(text)
+      else if (text.trim()) reject('The SVG contains text outside the root element')
+      index = end
+      continue
+    }
+
+    if (input.startsWith('<!--', index)) {
+      const end = input.indexOf('-->', index + 4)
+      if (end < 0) reject('The SVG has an unclosed comment')
+      index = end + 3
+      continue
+    }
+    if (input.startsWith('<!', index)) reject('The SVG contains a forbidden declaration')
+    if (input.startsWith('<?', index)) reject('The SVG contains a processing instruction')
+
+    const closing = input[index + 1] === '/'
+    let cursor = index + (closing ? 2 : 1)
+    if (!isNameStart(input[cursor])) reject('The SVG contains an unsupported element')
+    const nameStart = cursor
+    while (cursor < length && isNameChar(input[cursor]!)) cursor += 1
+    const rawName = input.slice(nameStart, cursor)
+    const tagName = ICON_SVG_TAG_NAMES[rawName.toLowerCase()]
+    if (!tagName) reject('The SVG contains an unsupported element')
+
+    if (closing) {
+      while (cursor < length && /\s/.test(input[cursor]!)) cursor += 1
+      if (input[cursor] !== '>') reject('The SVG is not well formed')
+      const open = stack.pop()
+      if (!open || open.name !== tagName) reject('The SVG is not well formed')
+      index = cursor + 1
+      continue
+    }
+
+    if (!root && stack.length === 0 && tagName !== 'svg') reject('The SVG root element is missing')
+    elements += 1
+    if (elements > MAX_ELEMENTS) reject('The SVG has too many elements')
+    if (stack.length >= MAX_DEPTH) reject('The SVG is nested too deeply')
+
+    const attrs: ParsedAttribute[] = []
+    const seen = new Set<string>()
+    let selfClosing = false
+    while (true) {
+      while (cursor < length && /\s/.test(input[cursor]!)) cursor += 1
+      if (cursor >= length) reject('The SVG is not well formed')
+      const token = input[cursor]!
+      if (token === '>') {
+        cursor += 1
+        break
+      }
+      if (token === '/') {
+        if (input[cursor + 1] !== '>') reject('The SVG has malformed tag syntax')
+        cursor += 2
+        selfClosing = true
+        break
+      }
+      if (!/[A-Za-z_:]/.test(token)) reject('The SVG has malformed tag syntax')
+      const attrStart = cursor
+      while (cursor < length && isNameChar(input[cursor]!)) cursor += 1
+      const rawAttr = input.slice(attrStart, cursor)
+      const lowerAttr = rawAttr.toLowerCase()
+      if (lowerAttr.startsWith('on')) reject('The SVG contains an event handler')
+      const attrName = ICON_SVG_ATTRIBUTE_NAMES[lowerAttr]
+      if (!attrName) reject('The SVG contains an unsupported attribute')
+      if (seen.has(lowerAttr)) reject('The SVG repeats an attribute')
+      if (attrs.length >= MAX_ATTRIBUTES) reject('The SVG has too many attributes')
+      seen.add(lowerAttr)
+      while (cursor < length && /\s/.test(input[cursor]!)) cursor += 1
+      if (input[cursor] !== '=') reject('The SVG attribute is not valid')
+      cursor += 1
+      while (cursor < length && /\s/.test(input[cursor]!)) cursor += 1
+      const parsed = readAttributeValue(input, cursor)
+      cursor = parsed.next
+      const value = parsed.value
+
+      if (attrName === 'xmlns' && value !== ICON_SVG_NAMESPACE) reject('The SVG namespace is not valid')
+      if (attrName === 'xmlns:xlink' && value !== ICON_SVG_XLINK_NAMESPACE) reject('The SVG namespace is not valid')
+      if (attrName === 'id') {
+        if (!ICON_SVG_ID_PATTERN.test(value)) reject('The SVG contains an invalid id')
+        ids.add(value)
+      }
+      if (attrName === 'href' || attrName === 'xlink:href') {
+        if (!value.startsWith('#') || value.length < 2) reject('The SVG contains an external reference')
+        hrefReferences.push(value.slice(1))
+      }
+      validateUrlReferences(value)
+      attrs.push({ name: attrName, value })
+    }
+
+    const element: ParsedElement = { name: tagName, attrs, children: [] }
+    if (stack.length > 0) stack[stack.length - 1]!.children.push(element)
+    else if (root) reject('The SVG must have a single root element')
+    else root = element
+    if (!selfClosing) stack.push(element)
+    index = cursor
+  }
+
+  if (!root) reject('The SVG root element is missing')
+  if (stack.length > 0) reject('The SVG is not well formed')
+  if (root.name !== 'svg') reject('The SVG root element is missing')
+  if (!root.attrs.some((attr) => attr.name === 'xmlns')) root.attrs.unshift({ name: 'xmlns', value: ICON_SVG_NAMESPACE })
+  for (const target of hrefReferences) {
+    if (!ids.has(target)) reject('The SVG references an unknown element')
+  }
+  return { root, ids, hrefReferences }
+}
+
+function escapeText(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+function escapeAttribute(value: string): string {
+  return escapeText(value).replace(/"/g, '&quot;')
+}
+
+function serializeElement(element: ParsedElement): string {
+  const attrs = element.attrs.map((attr) => ` ${attr.name}="${escapeAttribute(attr.value)}"`).join('')
+  const children = element.children.map((child) => (typeof child === 'string' ? escapeText(child) : serializeElement(child))).join('')
+  return children ? `<${element.name}${attrs}>${children}</${element.name}>` : `<${element.name}${attrs}/>`
 }
 
 export function sanitizeSvgText(input: string, maxBytes: number): string {
   const text = input.trim()
-  if (!text) throw ApiError.badRequest('The SVG is empty')
-  if (new TextEncoder().encode(text).byteLength > maxBytes) throw ApiError.badRequest('The SVG is too large')
-  if (!/^<svg[\s>]/i.test(text)) throw ApiError.badRequest('The SVG root element is missing')
-  if (FORBIDDEN_PATTERN.test(text)) throw ApiError.badRequest('The SVG contains a forbidden element or URL')
-  if (!balanced(text)) throw ApiError.badRequest('The SVG is not well formed')
-  if ((text.match(/<[A-Za-z]/g) ?? []).length > MAX_ELEMENTS) throw ApiError.badRequest('The SVG has too many elements')
-  checkAttributes(text)
-  for (const match of text.matchAll(URL_PATTERN)) {
-    const value = match[2] ?? ''
-    if (!value.startsWith('#')) throw ApiError.badRequest('The SVG contains an external URL reference')
+  if (!text) reject('The SVG is empty')
+  if (new TextEncoder().encode(text).byteLength > maxBytes) reject('The SVG is too large', 413, 'icons_file_too_large')
+  const parsed = parseSvg(text)
+  return serializeElement(parsed.root)
+}
+
+export interface SvgGeometry {
+  width: number | null
+  height: number | null
+  viewBox: string | null
+}
+
+function parseLength(value: string | undefined): number | null {
+  if (!value) return null
+  const match = /^\s*(\d+(?:\.\d+)?)(?:px)?\s*$/.exec(value)
+  if (!match) return null
+  const parsed = Number(match[1])
+  return Number.isFinite(parsed) && parsed > 0 && parsed <= 16384 ? Math.round(parsed) : null
+}
+
+/** Reads the root geometry from an already-sanitized, canonical SVG string. */
+export function readSvgGeometry(svg: string): SvgGeometry {
+  const open = /^<svg\b([^>]*)>/.exec(svg.trim())
+  if (!open) return { width: null, height: null, viewBox: null }
+  const attrs = new Map<string, string>()
+  for (const match of open[1]!.matchAll(/([A-Za-z:]+)="([^"]*)"/g)) attrs.set(match[1]!, match[2] ?? '')
+  const viewBoxRaw = attrs.get('viewBox') ?? ''
+  const viewBox = NUMERIC_VIEWBOX.test(viewBoxRaw) ? viewBoxRaw.trim() : null
+  let width = parseLength(attrs.get('width'))
+  let height = parseLength(attrs.get('height'))
+  if ((!width || !height) && viewBox) {
+    const parts = viewBox.split(/\s+/).map(Number)
+    const boxWidth = parts[2] ?? 0
+    const boxHeight = parts[3] ?? 0
+    if (boxWidth > 0 && boxHeight > 0) {
+      width = width ?? Math.round(boxWidth)
+      height = height ?? Math.round(boxHeight)
+    }
   }
-  return text
+  return { width, height, viewBox }
 }
