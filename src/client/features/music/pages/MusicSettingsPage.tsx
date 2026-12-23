@@ -16,6 +16,7 @@ import { navigateToPath } from '../../../lib/app-history'
 import { t } from '../../../lib/i18n'
 import { CloudSourceSettings } from '../components/CloudSourceSettings'
 import { ScrobbleSettings } from '../components/ScrobbleSettings'
+import { ShortcutSettings } from '../components/ShortcutSettings'
 import { SectionHeader } from '../components/SectionHeader'
 import {
   LYRIC_FONT_SIZE_RANGE,
@@ -306,6 +307,8 @@ export function MusicSettingsPage(): ReactElement {
           />
         </SettingRow>
       </Section>
+
+      <ShortcutSettings />
 
       <Section title={t('music.settings.download.title')} disabled={!serverLoaded}>
         <SettingRow title={t('music.settings.download_quality.title')}>

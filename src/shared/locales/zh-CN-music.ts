@@ -1265,6 +1265,17 @@ export const ZH_CN_MUSIC = {
   'music.import.text_empty': '请至少粘贴一行“歌名 - 歌手”',
   'music.import.text_skipped': '{count} 首没有找到精确匹配，已跳过',
 
+  'music.settings.shortcuts.title': '播放器快捷键',
+  'music.settings.shortcuts.description': '保存在当前设备。点击“更改”后直接按下新的按键组合，Esc 取消。',
+  'music.settings.shortcuts.change': '更改',
+  'music.settings.shortcuts.recording': '请按键…',
+  'music.settings.shortcuts.cancel': '取消',
+  'music.settings.shortcuts.reset': '恢复默认',
+  'music.settings.shortcuts.conflict': '与“{action}”冲突，请换一个组合。',
+  'music.settings.shortcuts.invalid': '无法识别该按键组合。',
+  'music.settings.shortcuts.empty': '请按下按键组合。',
+  'music.settings.shortcuts.save_failed': '浏览器无法保存快捷键设置。',
+
   'music.shortcuts.group': '音乐播放器',
   'music.shortcuts.seek_back': '后退 5 秒',
   'music.shortcuts.seek_forward': '前进 5 秒',

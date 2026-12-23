@@ -1265,6 +1265,17 @@ export const EN_US_MUSIC = {
   'music.import.text_empty': 'Paste at least one "Title - Artist" line',
   'music.import.text_skipped': '{count} tracks had no exact match and were skipped',
 
+  'music.settings.shortcuts.title': 'Player shortcuts',
+  'music.settings.shortcuts.description': 'Stored on this device. Choose Change, then press the new key combination; Esc cancels.',
+  'music.settings.shortcuts.change': 'Change',
+  'music.settings.shortcuts.recording': 'Press keys…',
+  'music.settings.shortcuts.cancel': 'Cancel',
+  'music.settings.shortcuts.reset': 'Reset',
+  'music.settings.shortcuts.conflict': 'Conflicts with “{action}”. Choose another combination.',
+  'music.settings.shortcuts.invalid': 'That key combination is not supported.',
+  'music.settings.shortcuts.empty': 'Press a key combination.',
+  'music.settings.shortcuts.save_failed': 'The browser could not save shortcut settings.',
+
   'music.shortcuts.group': 'Music player',
   'music.shortcuts.seek_back': 'Seek back 5 seconds',
   'music.shortcuts.seek_forward': 'Seek forward 5 seconds',

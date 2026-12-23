@@ -18,6 +18,7 @@ import { musicText } from './components/labels'
 import { MUSIC_SHORTCUT_DEFAULTS, loadMusicShortcutBindings } from './player/shortcut-bindings'
 
 export const MUSIC_SHORTCUTS = MUSIC_SHORTCUT_DEFAULTS
+export const MUSIC_SHORTCUTS_CHANGED_EVENT = 'inkstone:music-shortcuts-changed'
 
 export const MUSIC_VOLUME_STEP = 0.05
 export const MUSIC_SEEK_STEP_MS = 5_000
@@ -145,5 +146,16 @@ export function registerMusicShortcuts(): () => void {
 
 /** Mount-time registration for the music container. */
 export function useMusicShortcuts(): void {
-  useEffect(() => registerMusicShortcuts(), [])
+  useEffect(() => {
+    let dispose = registerMusicShortcuts()
+    const refresh = (): void => {
+      dispose()
+      dispose = registerMusicShortcuts()
+    }
+    window.addEventListener(MUSIC_SHORTCUTS_CHANGED_EVENT, refresh)
+    return () => {
+      window.removeEventListener(MUSIC_SHORTCUTS_CHANGED_EVENT, refresh)
+      dispose()
+    }
+  }, [])
 }
