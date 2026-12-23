@@ -132,7 +132,7 @@ export function GistDetail({
       setEditFiles(draft.files.map((file) => ({ ...file })))
       setEditDescription(draft.description)
       setSelectedFile(0)
-      toast({ title: t('development.github.gists.draft_restored'), tone: 'info' })
+      toast({ title: t('development.github.gists.draft_restored'), tone: 'default' })
     } else {
       setEditFiles(gist.files.map((file) => ({ ...file })))
       setEditDescription(gist.description)

@@ -77,7 +77,7 @@ export function GistHistoryDialog({
       title: t('development.github.gists.history_restore'),
       description: t('development.github.gists.history_restore_confirm'),
       confirmLabel: t('development.github.gists.history_restore'),
-      tone: 'warning',
+      tone: 'danger',
     })
     if (!ok) return
     setRestoring(true)

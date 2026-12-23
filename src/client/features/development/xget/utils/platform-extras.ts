@@ -30,7 +30,6 @@ export function buildPlatformSnippets(
   const base = proxyBase.replace(/\/+$/, '')
   const snippets: PlatformSnippet[] = []
   if (platform.key.startsWith('ip-')) {
-    const suffix = platform.key.slice(3)
     const envName = AI_BASE_ENV[platform.key] ?? 'XGET_BASE_URL'
     const baseUrl = `${base}/${platform.key.replace(/-/g, '/')}/v1`
     snippets.push({

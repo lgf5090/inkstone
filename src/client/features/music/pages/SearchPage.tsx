@@ -154,7 +154,7 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
   const searchingIdle = resultQuery.status === 'idle'
   const resultLabel = musicText(SEARCH_TYPE_KEYS[type])
 
-  const playSearchResult = (track: MusicTrack, queue: MusicTrack[]): void => {
+  const playSearchResult = (track: MusicTrack, queue: readonly MusicTrack[]): void => {
     const continuation = result?.hasMore && queue[0]
       ? createPagedQueueContinuation({
           firstTrackId: queue[0].id,

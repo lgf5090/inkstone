@@ -205,8 +205,8 @@ export function loadMirrorProbeCache(): { savedAt: number; results: GithubMirror
       id: record.id,
       ok: record.ok,
       latencyMs: typeof record.latencyMs === 'number' ? record.latencyMs : null,
-      status: typeof record.status === 'number' ? record.status : null,
-      error: typeof record.error === 'string' ? record.error as GithubMirrorProbeResult['error'] : null,
+      status: typeof record.status === 'number' ? record.status : 0,
+      error: typeof record.error === 'string' ? record.error as GithubMirrorProbeResult['error'] : '',
     })
   }
   return { savedAt, results }

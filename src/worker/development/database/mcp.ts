@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { Env } from '../../env'
 import { MAX_SQL_LENGTH } from '@shared/development/database/types'
 import { executeQuery } from './query'
 import { listObjectsSql, previewSql } from './tool-core'

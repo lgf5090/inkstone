@@ -1,3 +1,4 @@
+import type { Env } from '../../env'
 import { ApiError } from '../../lib/errors'
 
 const DEVICE_CODE_URL = 'https://github.com/login/device/code'

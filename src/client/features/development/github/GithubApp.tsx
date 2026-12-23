@@ -9,7 +9,7 @@ import { githubApi } from './api'
 import { loadCurrentMirrorId, saveCurrentMirrorId, loadMirrorAutoSelect, saveMirrorAutoSelect, loadMirrorProbeCache, saveMirrorProbeCache } from './prefs'
 import { fastestMirror, resolveMirror } from './lib/mirror'
 import { gotoKeyToTab, nextRowIndex } from './lib/shortcuts'
-import type { GithubMirrorProbeResult } from '@shared/development/github/types'
+import type { GithubMirrorProbeResult, GithubMirrorSource } from '@shared/development/github/types'
 import { DEFAULT_GITHUB_MIRRORS } from '@shared/development/github/types'
 import type { GithubTab } from './components/ModuleTabs'
 import { parseGithubRoute, tabAddress } from './routes'
@@ -167,7 +167,7 @@ export function GithubApp() {
     saveCurrentMirrorId(id)
   }
 
-  const probeMirrorsWithCache = async (entries: typeof normalizedMirrors): Promise<GithubMirrorProbeResult[]> => {
+  const probeMirrorsWithCache = async (entries: readonly GithubMirrorSource[]): Promise<GithubMirrorProbeResult[]> => {
     const cached = loadMirrorProbeCache()
     if (cached) {
       setProbeResults(cached.results)

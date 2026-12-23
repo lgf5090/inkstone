@@ -105,7 +105,6 @@ export function ApiTesterApp() {
       kind: 'rest',
       name,
       parentId: null,
-      order: Date.now(),
       tags: [],
       request,
       updatedAt: Date.now(),

@@ -277,13 +277,13 @@ export interface XgetStatsCursor {
 interface StatsFilter {
   since: string | null
   where: string
-  params: string[]
+  params: (string | number)[]
 }
 
 function statsFilter(days: number | null, category: XgetCategory | null): StatsFilter {
   const since = days !== null ? utcDay(Date.now() - (days - 1) * DAY_MS) : null
   const clauses: string[] = []
-  const params: string[] = []
+  const params: (string | number)[] = []
   if (since !== null) {
     params.push(since)
     clauses.push(`day >= ?${params.length}`)
@@ -295,10 +295,10 @@ function statsFilter(days: number | null, category: XgetCategory | null): StatsF
 function cacheStatsFilter(
   days: number | null,
   category: XgetCategory | null,
-): { where: string; params: string[] } {
+): { where: string; params: (string | number)[] } {
   const since = days !== null ? utcDay(Date.now() - (days - 1) * DAY_MS) : null
   const clauses: string[] = []
-  const params: string[] = []
+  const params: (string | number)[] = []
   if (since !== null) {
     params.push(since)
     clauses.push(`day >= ?${params.length}`)

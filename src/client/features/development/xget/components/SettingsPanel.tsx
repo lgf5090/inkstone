@@ -302,7 +302,8 @@ export function SettingsPanel({
         settings?.config_version === undefined
           ? await xgetApi.saveSettings(payload)
           : await xgetApi.saveSettings(payload, settings.config_version)
-      setForm(saved?.config ? formFrom({ ...settings, config: saved.config }) : config)
+      if (saved?.config && settings) setForm(formFrom({ ...settings, config: saved.config }))
+      else setForm(config)
       setErrors({})
       useUiStore.getState().toast(t('development.xget.settings.saved'), 'success')
       await onReload()

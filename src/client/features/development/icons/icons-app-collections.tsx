@@ -288,13 +288,8 @@ export function CollectionManager({ open, onClose, collections, onChanged, notif
   const report = (cause: unknown): void => {
     notify({ title: cause instanceof Error ? cause.message : t('development.icons.grid.error'), tone: 'danger' })
   }
-  const validColor = (value: string): boolean => /^#[0-9a-fA-F]{6}$/.test(value)
   const create = async (): Promise<void> => {
     if (!name.trim()) return
-    if (!validColor(color)) {
-      notify({ title: t('development.icons.tag.color_hex'), tone: 'danger' })
-      return
-    }
     try {
       await createCollection({ name: name.trim(), description: '', source: 'upload', license: '', homepage: '', sortOrder: 0 })
       setName('')
@@ -408,6 +403,7 @@ export function TagManager({ open, onClose, tags, onChanged, notify }: {
   const [parentId, setParentId] = useState('')
   const [edits, setEdits] = useState<Record<string, { name: string; color: string; parentId: string }>>({})
   const draftFor = (tag: IconTag) => edits[tag.id] ?? { name: tag.name, color: tag.color, parentId: tag.parentId ?? '' }
+  const validColor = (value: string): boolean => /^#[0-9a-fA-F]{6}$/.test(value)
   const setDraft = (tag: IconTag, patch: Partial<{ name: string; color: string; parentId: string }>) => {
     setEdits((current) => ({ ...current, [tag.id]: { ...draftFor(tag), ...patch } }))
   }

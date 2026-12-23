@@ -11,6 +11,7 @@ export const ZH_CN_DEVELOPMENT_XGET_CORE = {
   "development.xget.converter.testing": "测试中…",
   "development.xget.converter.test_probe_ok": "连通正常：HTTP {status} · {ms} 毫秒 · 缓存 {cache}",
   "development.xget.converter.test_probe_fail": "连通性探测失败：{msg}",
+  "development.xget.converter.test_fail": "测试失败：{msg}",
   "development.xget.converter.history": "转换历史",
   "development.xget.converter.clear_history": "清空",
   "development.xget.converter.clear_confirm": "确认清空转换历史？",

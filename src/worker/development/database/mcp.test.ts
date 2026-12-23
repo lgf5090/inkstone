@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Env } from '../env'
+import type { Env } from '../../env'
 import { handleDatabaseMcp, mcpToolDefinitions, type McpRequest } from './mcp'
 
 const env = {} as Env

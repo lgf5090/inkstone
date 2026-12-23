@@ -3,7 +3,7 @@ import { AlertCircle, ChevronDown, ChevronRight, Copy, Download, ExternalLink, F
 import type { GithubRepo, GithubRepoFile, GithubRepoTree } from '@shared/development/github/types'
 import { t } from '../../../../lib/i18n'
 import { copyText } from '../../../../lib/clipboard'
-import { Button, IconButton, Spinner } from '../../../../components/primitives'
+import { IconButton, Spinner } from '../../../../components/primitives'
 import { useUi } from '../../../../store/ui'
 import { githubApi } from '../api'
 import { buildGithubFileTree, isImageFilename, languageFromFilename, type GithubFileTreeNode } from '../lib/file-tree'

@@ -113,7 +113,7 @@ export async function fetchRepositoryFile(
   if (bytes.length > MAX_REPO_FILE_BYTES) return { ...base, size: bytes.length, encoding: 'too_large', content: null }
   if (bytes.includes(0)) return { ...base, encoding: 'binary', content: null }
   try {
-    const content = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    const content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)
     return { ...base, size: bytes.length, encoding: 'utf8', content }
   } catch {
     return { ...base, encoding: 'binary', content: null }

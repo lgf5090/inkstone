@@ -149,7 +149,6 @@ export const ZH_CN_DEVELOPMENT_ICONS = {
   'development.icons.seed.count': '当前图标数',
   'development.icons.card.open': '查看详情',
   'development.icons.card.select': '选择',
-  'development.icons.card.more': '更多操作',
   'development.icons.card.copied': '已复制',
   'development.icons.card.copy': '复制 SVG',
   'development.icons.card.favorite': '收藏',

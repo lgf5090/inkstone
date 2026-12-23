@@ -165,7 +165,9 @@ export function buildIcns(images: readonly { type: string; png: Uint8Array }[]):
 }
 
 async function deflateBytes(input: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([input]).stream().pipeThrough(new CompressionStream('deflate'))
+  const buffer = new ArrayBuffer(input.byteLength)
+  new Uint8Array(buffer).set(input)
+  const stream = new Blob([buffer]).stream().pipeThrough(new CompressionStream('deflate'))
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }
 

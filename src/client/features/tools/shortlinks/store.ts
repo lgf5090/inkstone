@@ -375,7 +375,7 @@ export const useShortlinksStore = create<ShortlinksStoreState>((set, get) => {
         set({ loadingSettings: true })
         try {
           const settings = await shortlinksApi.getSettings()
-          set((state) => {
+          set(() => {
             if (timelineSeeded) return { settings }
             timelineSeeded = true
             return {

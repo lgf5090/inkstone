@@ -228,7 +228,7 @@ export abstract class ShortlinksStoreBackups extends ShortlinksStoreBundles {
         return `[${slug}] -> ${l.url}${l.label ? ` (${l.label})` : ''}`
       })
       const content = lines.join('\n')
-      const key = getShortlinksExportTxtR2Key(this.userId, fileId, false)
+      const key = getShortlinksExportTxtR2Key(this.userId, fileId)
       const { size } = await uploadShortlinksFileToR2(r2Bucket, key, content, 'text/plain; charset=utf-8')
       return { key, filename, size }
     }

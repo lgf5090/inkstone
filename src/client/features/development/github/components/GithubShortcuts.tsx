@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Keyboard, Search } from 'lucide-react'
-import { t } from '../../../../lib/i18n'
+import { t, type MessageKey } from '../../../../lib/i18n'
 import { Input } from '../../../../components/form'
 import { Modal } from '../../../../components/overlay'
 
@@ -13,7 +13,7 @@ export type GithubCommandId =
   | 'open-mirrors'
   | 'open-help'
 
-const COMMANDS: { id: GithubCommandId; labelKey: string }[] = [
+const COMMANDS: { id: GithubCommandId; labelKey: MessageKey }[] = [
   { id: 'tab-repos', labelKey: 'development.github.shortcuts.command_repos' },
   { id: 'tab-gists', labelKey: 'development.github.shortcuts.command_gists' },
   { id: 'tab-store', labelKey: 'development.github.shortcuts.command_store' },
@@ -23,7 +23,7 @@ const COMMANDS: { id: GithubCommandId; labelKey: string }[] = [
   { id: 'open-help', labelKey: 'development.github.shortcuts.command_help' },
 ]
 
-const HELP_ITEMS = [
+const HELP_ITEMS: { keys: string; labelKey: MessageKey }[] = [
   { keys: '/', labelKey: 'development.github.shortcuts.help_search' },
   { keys: 'j / k', labelKey: 'development.github.shortcuts.help_rows' },
   { keys: 'g r / g g / g s', labelKey: 'development.github.shortcuts.help_tabs' },

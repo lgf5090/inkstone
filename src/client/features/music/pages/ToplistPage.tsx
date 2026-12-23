@@ -6,6 +6,7 @@
  * detail query owns the new id and the page count starts over.
  */
 import { useEffect, useId, useState, type ReactElement } from 'react'
+import type { MusicTrack } from '@shared/music/model'
 import { Play } from 'lucide-react'
 import { Button } from '../../../components/primitives'
 import { navigateToAddress } from '../../../lib/app-history'
@@ -61,7 +62,7 @@ export function ToplistPage({ id }: ToplistPageProps): ReactElement {
   }
 
   const pageCount = Math.max(1, Math.ceil(detail.total / PAGE_SIZE))
-  const playToplist = (queue: typeof detail.tracks, track?: (typeof detail.tracks)[number]): void => {
+  const playToplist = (queue: readonly MusicTrack[], track?: MusicTrack): void => {
     const continuation = page < pageCount && queue[0]
       ? createPagedQueueContinuation({
           firstTrackId: queue[0].id,

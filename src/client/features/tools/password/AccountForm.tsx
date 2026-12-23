@@ -38,7 +38,6 @@ export interface AccountFormProps {
 }
 
 export function AccountForm({ onBack, className }: AccountFormProps) {
-  const selectedAccountId = usePasswordVaultStore((s) => s.selectedAccountId)
   // Subscribe to the active row only: saving or decrypting another account must not re-render this form.
   const activeAccount: DecryptedAccount | undefined = usePasswordVaultStore((s) =>
     s.selectedAccountId ? s.decryptedAccounts[s.selectedAccountId] : undefined,

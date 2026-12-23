@@ -11,8 +11,8 @@ export const SLUG_ALPHABET_SIZE = 32
 export const TIMELINE_RANGES = ['24h', '7d', '30d', '90d', '1y', 'all'] as const
 export type TimelineRange = (typeof TIMELINE_RANGES)[number]
 export const DEFAULT_TIMELINE_RANGE: TimelineRange = '30d'
-export const TIMELINE_RANGE_OPTIONS: ReadonlyArray<{ value: TimelineRange; labelKey: string }> =
-  TIMELINE_RANGES.map((value) => ({ value, labelKey: `tools.shortlinks.detail.range_${value}` }))
+export const TIMELINE_RANGE_OPTIONS =
+  TIMELINE_RANGES.map((value) => ({ value, labelKey: `tools.shortlinks.detail.range_${value}` as const }))
 
 export const PAGINATED_DIMENSIONS = ['countries', 'referrers', 'referrer_hosts'] as const
 export type PaginatedDimension = (typeof PAGINATED_DIMENSIONS)[number]

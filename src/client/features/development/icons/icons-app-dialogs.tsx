@@ -136,7 +136,7 @@ export function IconShareDialog({ collection, onClose }: { collection: IconColle
             <input value={password} onChange={(event) => setPassword(event.target.value)} type="password" placeholder={t('development.icons.share.password')} aria-label={t('development.icons.share.password')} className="h-8 rounded-[var(--r-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[length:var(--text-12)]" />
             <input value={days} onChange={(event) => setDays(event.target.value)} type="number" min={1} max={365} placeholder={t('development.icons.share.expires_days')} aria-label={t('development.icons.share.expires_days')} className="h-8 rounded-[var(--r-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[length:var(--text-12)]" />
           </div>
-          <Checkbox checked={allowDownload} onChange={(event) => setAllowDownload(event.target.checked)} label={t('development.icons.share.allow_download')} />
+          <Checkbox checked={allowDownload} onChange={setAllowDownload} label={t('development.icons.share.allow_download')} />
           {error && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{error}</div>}
           {createdUrl && (
             <div className="flex items-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] p-2">

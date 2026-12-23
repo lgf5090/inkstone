@@ -7,6 +7,7 @@
  * into the requested page, so `page` and `limit` always describe the rows rendered below.
  */
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import type { MusicTrack } from '@shared/music/model'
 import { Play } from 'lucide-react'
 import { Button } from '../../../components/primitives'
 import { useLocale } from '../../../lib/i18n'
@@ -79,7 +80,7 @@ export function AlbumPage({ id }: AlbumPageProps): ReactElement {
     ? dateFormatter.format(new Date(album.publishTime))
     : null
   const pageCount = Math.max(1, Math.ceil(detail.total / PAGE_SIZE))
-  const playAlbum = (queue: typeof detail.tracks, track?: (typeof detail.tracks)[number]): void => {
+  const playAlbum = (queue: readonly MusicTrack[], track?: MusicTrack): void => {
     const continuation = page < pageCount && queue[0]
       ? createPagedQueueContinuation({
           firstTrackId: queue[0].id,

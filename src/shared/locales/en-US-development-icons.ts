@@ -149,7 +149,6 @@ export const EN_US_DEVELOPMENT_ICONS = {
   'development.icons.seed.count': 'Icons so far',
   'development.icons.card.open': 'Open details',
   'development.icons.card.select': 'Select',
-  'development.icons.card.more': 'More actions',
   'development.icons.card.copied': 'Copied',
   'development.icons.card.copy': 'Copy SVG',
   'development.icons.card.favorite': 'Add to favorites',

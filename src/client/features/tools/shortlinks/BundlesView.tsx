@@ -304,7 +304,7 @@ function BundleDetailView() {
 
   const handleRemoveLink = async (linkId: number) => {
     try {
-      await shortlinksApi.removeLinkFromBundle(bundle.id, linkId)
+      await shortlinksApi.removeLinksFromBundle(bundle.id, [linkId])
       useUiStore.getState().toast(t('tools.shortlinks.bundles.link_removed'), 'success')
       void selectBundle(bundle.id)
     } catch (err) {

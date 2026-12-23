@@ -65,7 +65,6 @@ export function GistsPane({
   const gists = useGithubStore((state) => state.gists)
   const accounts = useGithubStore((state) => state.accounts)
   const appUpdates = useGithubStore((state) => state.apps)
-  const appUpdates = useGithubStore((state) => state.apps)
   const activeAccountId = useGithubStore((state) => state.activeAccountId)
   const exportsEnabled = useGithubStore((state) => state.capabilities.exports)
   const mirrors = useGithubStore((state) => state.mirrors)

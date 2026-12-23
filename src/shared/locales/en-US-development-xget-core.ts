@@ -11,6 +11,7 @@ export const EN_US_DEVELOPMENT_XGET_CORE = {
   "development.xget.converter.testing": "Testing…",
   "development.xget.converter.test_probe_ok": "Reachable: HTTP {status} · {ms} ms · cache {cache}",
   "development.xget.converter.test_probe_fail": "Connectivity probe failed: {msg}",
+  "development.xget.converter.test_fail": "Test failed: {msg}",
   "development.xget.converter.history": "Conversion history",
   "development.xget.converter.clear_history": "Clear",
   "development.xget.converter.clear_confirm": "Clear the conversion history?",

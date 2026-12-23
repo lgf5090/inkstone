@@ -7,6 +7,7 @@ import {
 } from '@shared/development/github/limits'
 import type {
   GithubCommit,
+  GithubIssueItem,
   GithubRelease,
   GithubReleaseAsset,
   GithubRepo,

@@ -10,7 +10,7 @@ import { Button } from '../../../../components/primitives'
 import { Input, Segmented, Textarea } from '../../../../components/form'
 import { Modal } from '../../../../components/overlay'
 
-function backupErrorKey(error: unknown): string {
+function backupErrorKey(error: unknown): Parameters<typeof t>[0] {
   const message = error instanceof Error ? error.message : ''
   if (message === 'backup_too_large') return 'development.github.repos.backup_too_large'
   if (message === 'backup_invalid_json' || message.startsWith('backup_invalid:')) return 'development.github.repos.backup_invalid'

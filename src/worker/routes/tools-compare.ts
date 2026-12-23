@@ -200,7 +200,7 @@ toolsCompareRoutes.get('/projects', async (c) => {
 toolsCompareRoutes.post('/projects', async (c) => {
   writeBudget(getUserId(c))
   const input = await parseBody(c, CreateProjectSchema)
-  if (!optionsFitsStorage(input.options ?? {})) throw ApiError.badRequest('The comparison options are too large')
+  if (input.options && !optionsFitsStorage(input.options)) throw ApiError.badRequest('The comparison options are too large')
   if (!summaryFitsStorage(input.summary)) throw ApiError.badRequest('The comparison summary is too large')
   const project = await getStore(c).createProject(input)
   return c.json({ ok: true, data: project })
