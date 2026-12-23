@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeftRight, Copy, Delete, RefreshCw } from 'lucide-react'
 import {
   CURRENCY_BY_ID,
@@ -11,6 +11,7 @@ import {
   formatCurrencyValue,
   truncateCurrencyInput,
 } from '@shared/tools/calculator/converters/currency'
+import { UNIT_MAX_DIGITS } from '@shared/tools/calculator/contract'
 import { SelectMenu } from '../../../../components/select-menu'
 import { Button, IconButton } from '../../../../components/primitives'
 import { Tooltip } from '../../../../components/overlay'
@@ -33,14 +34,19 @@ export function CurrencyView() {
   const [fromId, setFromId] = useState(saved?.fromUnitId ?? 1)
   const [toId, setToId] = useState(saved?.toUnitId ?? 2)
   const [input, setInput] = useState('')
-  const available = rates
-    ? CURRENCY_DEFINITIONS.filter((currency) => currency.code === rates.base || rates.rates[currency.code] !== undefined)
-    : CURRENCY_DEFINITIONS
+  const available = useMemo(
+    () => rates
+      ? CURRENCY_DEFINITIONS.filter((currency) => currency.code === rates.base || rates.rates[currency.code] !== undefined)
+      : CURRENCY_DEFINITIONS,
+    [rates],
+  )
   const from = available.find((currency) => currency.id === fromId) ?? available[0] ?? CURRENCY_DEFINITIONS[0]
   const to = available.find((currency) => currency.id === toId) ?? available[1] ?? available[0] ?? CURRENCY_DEFINITIONS[1]
 
   useEffect(() => {
     void fetchCurrencyRates()
+    const timer = window.setInterval(() => { void fetchCurrencyRates() }, 60_000)
+    return () => window.clearInterval(timer)
   }, [fetchCurrencyRates])
 
   useEffect(() => {
@@ -67,7 +73,7 @@ export function CurrencyView() {
   }
 
   const pressDigit = (digit: string) => {
-    if (input.replace('-', '').replace('.', '').length >= 15) return
+    if (input.replace('-', '').replace('.', '').length >= UNIT_MAX_DIGITS) return
     const next = input === '0' ? digit : `${input}${digit}`
     setInput(truncateCurrencyInput(next, from.code))
   }
@@ -145,7 +151,7 @@ export function CurrencyView() {
                   <span className="text-[length:var(--text-13)] text-[var(--text-tertiary)]">{currencySymbol(to.code, locale)}</span>
                   <span className="min-w-0 flex-1 truncate text-right text-[length:var(--text-20)] font-semibold tabular-nums text-[var(--text-primary)]">{resultText}</span>
                   <Tooltip label={calcT('tools.calculator.common.copy_result')}>
-                    <IconButton label={calcT('tools.calculator.common.copy_result')} size="sm" onClick={() => { void copyToClipboard(resultText).then((ok) => { if (!ok) useUi.getState().toast({ title: calcT('tools.calculator.error.invalid_input'), tone: 'danger' }) }) }}>
+                    <IconButton label={calcT('tools.calculator.common.copy_result')} size="sm" onClick={() => { void copyToClipboard(resultText).then((ok) => { if (!ok) useUi.getState().toast({ title: calcT('tools.calculator.error.copy_failed'), tone: 'danger' }) }) }}>
                       <Copy size={13} />
                     </IconButton>
                   </Tooltip>

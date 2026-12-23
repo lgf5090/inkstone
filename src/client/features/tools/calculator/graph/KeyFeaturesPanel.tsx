@@ -36,15 +36,27 @@ export function KeyFeaturesPanel({
                 {feature.values.length === 0 ? (
                   <span className="text-[var(--text-tertiary)]">{calcT('tools.calculator.common.none')}</span>
                 ) : (
-                  <span className="space-x-2">
+                  <span className="inline-flex flex-wrap gap-x-2 gap-y-1">
                     {feature.values.map((value, index) => {
-                      const translated = value
-                        .replace(/\bincreasing\b/g, calcT('tools.calculator.graph.increasing'))
-                        .replace(/\bdecreasing\b/g, calcT('tools.calculator.graph.decreasing'))
-                        .replace(/\beven\b/g, calcT('tools.calculator.graph.parity.even'))
-                        .replace(/\bodd\b/g, calcT('tools.calculator.graph.parity.odd'))
-                        .replace(/\bneither\b/g, calcT('tools.calculator.graph.parity.neither'))
-                      return <span key={`${value}-${index}`}>{translated}</span>
+                      if (typeof value === 'string') return <span key={`${value}-${index}`}>{value}</span>
+                      if (value.kind === 'monotone') {
+                        return (
+                          <span key={`${value.range}-${index}`}>
+                            {value.range} {calcT(value.direction === 'increasing' ? 'tools.calculator.graph.increasing' : 'tools.calculator.graph.decreasing')}
+                          </span>
+                        )
+                      }
+                      return (
+                        <span key={`${value.value}-${index}`}>
+                          {calcT(
+                            value.value === 'even'
+                              ? 'tools.calculator.graph.parity.even'
+                              : value.value === 'odd'
+                                ? 'tools.calculator.graph.parity.odd'
+                                : 'tools.calculator.graph.parity.neither',
+                          )}
+                        </span>
+                      )
                     })}
                   </span>
                 )}

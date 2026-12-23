@@ -10,11 +10,11 @@ import {
 import { IconButton } from '../../../../components/primitives'
 import { Tooltip } from '../../../../components/overlay'
 import { useUi } from '../../../../store/ui'
-import { calcT } from '../lib/calc-i18n'
+import { calcT, type CalculatorMessageKey } from '../lib/calc-i18n'
 import { copyToClipboard } from '../lib/clipboard'
 import { CalcKey } from '../components/CalcKey'
 
-const RELATION_KEYS: Record<KinshipRelation, { glyph: string; label: string }> = {
+const RELATION_KEYS: Record<KinshipRelation, { glyph: CalculatorMessageKey; label: CalculatorMessageKey }> = {
   husband: { glyph: 'tools.calculator.kinship.glyph.husband', label: 'tools.calculator.kinship.relation.husband' },
   wife: { glyph: 'tools.calculator.kinship.glyph.wife', label: 'tools.calculator.kinship.relation.wife' },
   father: { glyph: 'tools.calculator.kinship.glyph.father', label: 'tools.calculator.kinship.relation.father' },
@@ -79,7 +79,7 @@ export function KinshipView() {
   const copy = () => {
     if (!canCopy) return
     void copyToClipboard(displayed.join(' / ')).then((ok) => {
-      if (!ok) useUi.getState().toast({ title: calcT('tools.calculator.error.invalid_input'), tone: 'danger' })
+      if (!ok) useUi.getState().toast({ title: calcT('tools.calculator.error.copy_failed'), tone: 'danger' })
     })
   }
 
@@ -89,7 +89,7 @@ export function KinshipView() {
       glyph={calcT(RELATION_KEYS[relation].glyph)}
       ariaLabel={calcT(RELATION_KEYS[relation].label)}
       disabled={atLimit}
-      className="px-1 text-[length:var(--text-12)]"
+      className="min-h-11 px-2 text-[length:var(--text-13)]"
       onPress={() => append(relation)}
     />
   )
@@ -140,10 +140,12 @@ export function KinshipView() {
         </section>
 
         <div role="group" aria-label={calcT('tools.calculator.a11y.keypad')} className="grid grid-cols-4 gap-1.5">
-          {KINSHIP_RELATIONS.slice(0, 2).map(relationKey)}
+          {KINSHIP_RELATIONS.map(relationKey)}
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
           <CalcKey glyph={<Delete size={16} />} ariaLabel={calcT('tools.calculator.common.backspace')} variant="function" disabled={chain.length === 0} onPress={backspace} />
           <CalcKey glyph="AC" ariaLabel={calcT('tools.calculator.kinship.clear_all')} variant="function" disabled={chain.length === 0} onPress={clear} />
-          {KINSHIP_RELATIONS.slice(2).map(relationKey)}
         </div>
 
         <div className="grid grid-cols-2 gap-1.5">

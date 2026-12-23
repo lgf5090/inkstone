@@ -5,6 +5,7 @@ import { CalcKey } from './CalcKey'
 import { NumberPad } from './NumberPad'
 
 type TrigKey = 'sin' | 'cos' | 'tan' | 'sec' | 'csc' | 'cot'
+type TrigCommandName = TrigKey | `a${TrigKey}` | `${TrigKey}h` | `a${TrigKey}h`
 
 const TRIG_COMMANDS: Record<TrigKey, readonly [number, number, number, number]> = {
   sin: [CMD.sin, CMD.asin, CMD.sinh, CMD.asinh],
@@ -13,6 +14,11 @@ const TRIG_COMMANDS: Record<TrigKey, readonly [number, number, number, number]> 
   sec: [CMD.sec, CMD.asec, CMD.sech, CMD.asech],
   csc: [CMD.csc, CMD.acsc, CMD.csch, CMD.acsch],
   cot: [CMD.cot, CMD.acot, CMD.coth, CMD.acoth],
+}
+
+function trigCommandName(base: TrigKey, shift: boolean, hyp: boolean): TrigCommandName {
+  if (hyp) return shift ? `a${base}h` : `${base}h`
+  return shift ? `a${base}` : base
 }
 
 function trigLabel(base: TrigKey, shift: boolean, hyp: boolean): string {
@@ -51,7 +57,7 @@ export function ScientificPad({
       </div>
       <div role="group" aria-label={calcT('tools.calculator.a11y.keypad')} className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
         {(['sin', 'cos', 'tan', 'sec', 'csc', 'cot'] as TrigKey[]).map((key) => (
-          <CalcKey key={key} glyph={trigLabel(key, shift, hyp)} ariaLabel={calcT(`tools.calculator.scientific.${key}`)} variant="function" onPress={() => trig(key)} />
+          <CalcKey key={key} glyph={trigLabel(key, shift, hyp)} ariaLabel={calcT(`tools.calculator.scientific.${trigCommandName(key, shift, hyp)}`)} variant="function" onPress={() => trig(key)} />
         ))}
         <div className="col-span-3 grid grid-cols-3 gap-1.5 sm:col-span-6 sm:grid-cols-7">
           <CalcKey glyph="ln" ariaLabel={calcT('tools.calculator.scientific.ln')} variant="function" onPress={() => onCommand(CMD.ln)} />

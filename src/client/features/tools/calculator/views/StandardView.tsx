@@ -62,7 +62,7 @@ export function StandardView() {
             memoryOpen={memoryOpen}
             onToggleHistory={() => toggleHistory()}
             onToggleMemory={() => toggleMemory()}
-            onCopy={() => { void copyToClipboard(display.primary).then((ok) => { if (!ok) useUi.getState().toast({ title: calcT('tools.calculator.error.invalid_input'), tone: 'danger' }) }) }}
+            onCopy={() => { void copyToClipboard(display.primary).then((ok) => { if (!ok) useUi.getState().toast({ title: calcT('tools.calculator.error.copy_failed'), tone: 'danger' }) }) }}
             onPaste={() => { void pasteIntoCalculator('standard', 10, send).then((result) => { if (!result.ok && result.message) useUi.getState().toast({ title: result.message, tone: 'danger' }) }) }}
             onMemoryClear={() => clearMemory()}
             onMemoryRecall={() => recallMemory(0)}
@@ -79,12 +79,12 @@ export function StandardView() {
         </aside>
       )}
       {!desktop && (
-        <Drawer open={historyOpen} onClose={() => toggleHistory(false)} side="right" width={340} title={calcT('tools.calculator.common.history')}>
+        <Drawer open={historyOpen} onClose={() => toggleHistory(false)} side="right" width="min(340px, calc(100vw - 24px))" title={calcT('tools.calculator.common.history')}>
           {historyPanel}
         </Drawer>
       )}
       {!desktop && (
-        <Drawer open={memoryOpen} onClose={() => toggleMemory(false)} side="right" width={340} title={calcT('tools.calculator.common.memory')}>
+        <Drawer open={memoryOpen} onClose={() => toggleMemory(false)} side="right" width="min(340px, calc(100vw - 24px))" title={calcT('tools.calculator.common.memory')}>
           {memoryPanel}
         </Drawer>
       )}

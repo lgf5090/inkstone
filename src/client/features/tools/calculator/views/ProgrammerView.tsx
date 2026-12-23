@@ -71,9 +71,8 @@ export function ProgrammerView() {
             historyOpen={false}
             memoryOpen={memoryOpen}
             allowHistory={false}
-            onToggleHistory={() => undefined}
             onToggleMemory={() => toggleMemory()}
-            onCopy={() => { void copyToClipboard(display.primary).then((ok) => { if (!ok) useUi.getState().toast({ title: calcT('tools.calculator.error.invalid_input'), tone: 'danger' }) }) }}
+            onCopy={() => { void copyToClipboard(display.primary).then((ok) => { if (!ok) useUi.getState().toast({ title: calcT('tools.calculator.error.copy_failed'), tone: 'danger' }) }) }}
             onPaste={() => { void pasteIntoCalculator('programmer', display.radix, send).then((result) => { if (!result.ok && result.message) useUi.getState().toast({ title: result.message, tone: 'danger' }) }) }}
             onMemoryClear={() => clearMemory()}
             onMemoryRecall={() => recallMemory(0)}
@@ -118,7 +117,7 @@ export function ProgrammerView() {
           </div>
 
           {bitFlipOpen ? (
-            <div className="grid grid-cols-8 gap-1 rounded-[var(--r-lg)] border border-[var(--border-subtle)] p-2">
+            <div className="grid grid-cols-4 gap-1 rounded-[var(--r-lg)] border border-[var(--border-subtle)] p-2 sm:grid-cols-8">
               {Array.from({ length: 64 }, (_, index) => 63 - index).map((bit) => (
                 <CalcKey
                   key={bit}
@@ -128,7 +127,7 @@ export function ProgrammerView() {
                   variant="function"
                   active={display.binaryDigits[bit]}
                   disabled={bit >= display.wordSize}
-                  className="min-h-11 text-[length:var(--text-12)] md:min-h-8"
+                  className="min-h-11 text-[length:var(--text-12)]"
                   onPress={() => send(CMD.bitFlipStart + bit)}
                 />
               ))}
@@ -159,7 +158,7 @@ export function ProgrammerView() {
                   />
                 ))}
               </div>
-              <div className="grid grid-cols-6 gap-1.5">
+              <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
                 {DIGIT_KEYS.map((key) => (
                   <CalcKey
                     key={key}
@@ -170,15 +169,13 @@ export function ProgrammerView() {
                     onPress={() => send(digitCommand(key))}
                   />
                 ))}
-                <CalcKey glyph="(" ariaLabel={calcT('tools.calculator.scientific.open_paren')} variant="function" onPress={() => send(CMD.openParen)} />
-                <CalcKey glyph=")" ariaLabel={calcT('tools.calculator.scientific.close_paren')} variant="function" onPress={() => send(CMD.closeParen)} />
                 <CalcKey glyph="mod" ariaLabel={calcT('tools.calculator.scientific.mod')} variant="function" className="px-1 text-[length:var(--text-13)]" onPress={() => send(CMD.mod)} />
                 <CalcKey glyph="÷" ariaLabel={calcT('tools.calculator.standard.divide')} variant="operator" onPress={() => send(CMD.divide)} />
                 <CalcKey glyph="×" ariaLabel={calcT('tools.calculator.standard.multiply')} variant="operator" onPress={() => send(CMD.multiply)} />
                 <CalcKey glyph="−" ariaLabel={calcT('tools.calculator.standard.subtract')} variant="operator" onPress={() => send(CMD.subtract)} />
                 <CalcKey glyph="+" ariaLabel={calcT('tools.calculator.standard.add')} variant="operator" onPress={() => send(CMD.add)} />
                 <CalcKey glyph="±" ariaLabel={calcT('tools.calculator.common.negate')} variant="function" onPress={() => send(CMD.sign)} />
-                <CalcKey glyph="=" ariaLabel={calcT('tools.calculator.common.equals')} variant="equals" className="col-span-3" onPress={() => send(CMD.equals)} />
+                <CalcKey glyph="=" ariaLabel={calcT('tools.calculator.common.equals')} variant="equals" className="col-span-2 sm:col-span-3" onPress={() => send(CMD.equals)} />
                 <CalcKey glyph="⌫" ariaLabel={calcT('tools.calculator.common.backspace')} variant="function" onPress={() => send(CMD.back)} />
                 <CalcKey glyph="C" ariaLabel={calcT('tools.calculator.common.clear')} variant="function" onPress={() => send(CMD.clear)} />
                 <CalcKey glyph="CE" ariaLabel={calcT('tools.calculator.common.clear_entry')} variant="function" onPress={() => send(CMD.clearEntry)} />
@@ -191,7 +188,7 @@ export function ProgrammerView() {
         <aside className="w-[320px] shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-base)]">{memoryPanel}</aside>
       )}
       {!desktop && (
-        <Drawer open={memoryOpen} onClose={() => toggleMemory(false)} side="right" width={340} title={calcT('tools.calculator.common.memory')}>
+        <Drawer open={memoryOpen} onClose={() => toggleMemory(false)} side="right" width="min(340px, calc(100vw - 24px))" title={calcT('tools.calculator.common.memory')}>
           {memoryPanel}
         </Drawer>
       )}

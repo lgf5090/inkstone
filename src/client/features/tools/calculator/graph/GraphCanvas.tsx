@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { evaluateNode } from '@shared/tools/calculator/graphing/evaluate'
-import { plotEquation } from '@shared/tools/calculator/graphing/plot'
+import { containsVariable, plotEquation } from '@shared/tools/calculator/graphing/plot'
 import type { GraphNode } from '@shared/tools/calculator/graphing/parser'
-import { GRAPH_COLORS, GRAPH_DEFAULT_VIEWPORT } from '@shared/tools/calculator/contract'
+import { GRAPH_COLORS, GRAPH_DEFAULT_VIEWPORT, GRAPH_VIEWPORT_LIMIT } from '@shared/tools/calculator/contract'
 import type { GraphEquation, GraphLineStyle, GraphViewport, TrigMode } from '@shared/tools/calculator/types'
 import { formatGraphNumber } from '@shared/tools/calculator/graphing/analyze'
 import { useThemeDark } from '../../../../lib/hooks'
@@ -24,6 +24,39 @@ function niceStep(span: number): number {
   const normalized = raw / base
   const factor = normalized < 1.5 ? 1 : normalized < 3.5 ? 2 : normalized < 7.5 ? 5 : 10
   return factor * base
+}
+
+function clampAxis(min: number, max: number, fallbackMin: number, fallbackMax: number): [number, number] {
+  const minSpan = 1e-6
+  const clamp = (value: number) => Math.min(GRAPH_VIEWPORT_LIMIT, Math.max(-GRAPH_VIEWPORT_LIMIT, value))
+  let low = Number.isFinite(min) ? clamp(min) : fallbackMin
+  let high = Number.isFinite(max) ? clamp(max) : fallbackMax
+  if (high - low < minSpan) {
+    if (low > GRAPH_VIEWPORT_LIMIT - minSpan) low = GRAPH_VIEWPORT_LIMIT - minSpan
+    high = Math.min(GRAPH_VIEWPORT_LIMIT, low + minSpan)
+  }
+  return [low, high]
+}
+
+function clampViewport(viewport: GraphViewport): GraphViewport {
+  const [xMin, xMax] = clampAxis(viewport.xMin, viewport.xMax, GRAPH_DEFAULT_VIEWPORT.xMin, GRAPH_DEFAULT_VIEWPORT.xMax)
+  const [yMin, yMax] = clampAxis(viewport.yMin, viewport.yMax, GRAPH_DEFAULT_VIEWPORT.yMin, GRAPH_DEFAULT_VIEWPORT.yMax)
+  return { xMin, xMax, yMin, yMax }
+}
+
+function traceTarget(node: GraphNode): GraphNode | null {
+  if (node.kind === 'relation') {
+    if (node.op === '=' && node.left.kind === 'variable' && node.left.name === 'y' && !containsVariable(node.right, 'y')) {
+      return node.right
+    }
+    return null
+  }
+  return node
+}
+
+function cssToken(element: HTMLElement, name: string, fallback: string): string {
+  const value = getComputedStyle(element).getPropertyValue(name).trim()
+  return value || fallback
 }
 
 export function GraphCanvas({
@@ -50,12 +83,38 @@ export function GraphCanvas({
   onReady?: (canvas: HTMLCanvasElement | null) => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const traceCanvasRef = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 640, height: 480 })
   const appDark = useThemeDark()
   const actualTheme = theme === 'light' ? 'light' : appDark ? 'dark' : 'light'
   const [trace, setTrace] = useState<{ x: number; y: number; equationId: string } | null>(null)
-  const dragRef = useRef<{ x: number; y: number; viewport: GraphViewport } | null>(null)
+  const [draftViewport, setDraftViewport] = useState<GraphViewport | null>(null)
+  const activeViewport = draftViewport ?? viewport
+  const viewportRef = useRef(activeViewport)
+  viewportRef.current = activeViewport
+  const onViewportChangeRef = useRef(onViewportChange)
+  onViewportChangeRef.current = onViewportChange
+  const dragRef = useRef<{
+    x: number
+    y: number
+    viewport: GraphViewport
+    width: number
+    height: number
+    latest: GraphViewport | null
+    raf: number | null
+  } | null>(null)
+
+  const width = Math.max(1, Math.floor(size.width))
+  const height = Math.max(1, Math.floor(size.height))
+
+  const geometries = useMemo(
+    () => plots.map((plot) => ({
+      plot,
+      geometry: plotEquation(plot.node, activeViewport, { width, height, variables, trigMode }),
+    })),
+    [plots, activeViewport, variables, trigMode, width, height],
+  )
 
   useEffect(() => {
     onReady?.(canvasRef.current)
@@ -77,27 +136,33 @@ export function GraphCanvas({
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas) return
+    const traceCanvas = traceCanvasRef.current
+    if (!canvas || !traceCanvas) return
     const dpr = window.devicePixelRatio || 1
-    const width = Math.max(1, Math.floor(size.width))
-    const height = Math.max(1, Math.floor(size.height))
-    canvas.width = Math.floor(width * dpr)
-    canvas.height = Math.floor(height * dpr)
-    canvas.style.width = `${width}px`
-    canvas.style.height = `${height}px`
-    const context = canvas.getContext('2d')
-    if (!context) return
-    context.setTransform(dpr, 0, 0, dpr, 0, 0)
-    const light = actualTheme === 'light'
-    const background = light ? '#ffffff' : getComputedStyle(document.documentElement).getPropertyValue('--bg-base').trim() || '#151515'
-    const foreground = light ? '#595959' : getComputedStyle(document.documentElement).getPropertyValue('--text-tertiary').trim() || '#a3a3a3'
-    const axisColor = light ? '#8c8c8c' : getComputedStyle(document.documentElement).getPropertyValue('--border-strong').trim() || '#6a6a6a'
-    const gridColor = light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.09)'
+    for (const target of [canvas, traceCanvas]) {
+      target.width = Math.floor(width * dpr)
+      target.height = Math.floor(height * dpr)
+      target.style.width = `${width}px`
+      target.style.height = `${height}px`
+    }
+  }, [width, height])
 
-    const xSpan = viewport.xMax - viewport.xMin
-    const ySpan = viewport.yMax - viewport.yMin
-    const toScreenX = (x: number) => ((x - viewport.xMin) / xSpan) * width
-    const toScreenY = (y: number) => height - ((y - viewport.yMin) / ySpan) * height
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const container = containerRef.current
+    const context = canvas?.getContext('2d')
+    if (!canvas || !container || !context) return
+    const dpr = window.devicePixelRatio || 1
+    context.setTransform(dpr, 0, 0, dpr, 0, 0)
+    const background = cssToken(container, '--bg-base', 'Canvas')
+    const foreground = cssToken(container, '--text-tertiary', 'CanvasText')
+    const axisColor = cssToken(container, '--border-strong', 'GrayText')
+    const gridColor = cssToken(container, '--border-subtle', 'GrayText')
+
+    const xSpan = activeViewport.xMax - activeViewport.xMin
+    const ySpan = activeViewport.yMax - activeViewport.yMin
+    const toScreenX = (x: number) => ((x - activeViewport.xMin) / xSpan) * width
+    const toScreenY = (y: number) => height - ((y - activeViewport.yMin) / ySpan) * height
 
     context.fillStyle = background
     context.fillRect(0, 0, width, height)
@@ -111,12 +176,12 @@ export function GraphCanvas({
     context.strokeStyle = gridColor
     context.lineWidth = 1
     context.beginPath()
-    for (let x = Math.ceil(viewport.xMin / stepX) * stepX; x <= viewport.xMax; x += stepX) {
+    for (let x = Math.ceil(activeViewport.xMin / stepX) * stepX; x <= activeViewport.xMax; x += stepX) {
       const sx = toScreenX(x)
       context.moveTo(sx, 0)
       context.lineTo(sx, height)
     }
-    for (let y = Math.ceil(viewport.yMin / stepY) * stepY; y <= viewport.yMax; y += stepY) {
+    for (let y = Math.ceil(activeViewport.yMin / stepY) * stepY; y <= activeViewport.yMax; y += stepY) {
       const sy = toScreenY(y)
       context.moveTo(0, sy)
       context.lineTo(width, sy)
@@ -126,12 +191,12 @@ export function GraphCanvas({
     context.strokeStyle = axisColor
     context.lineWidth = 1.2
     context.beginPath()
-    if (viewport.xMin <= 0 && viewport.xMax >= 0) {
+    if (activeViewport.xMin <= 0 && activeViewport.xMax >= 0) {
       const sx = toScreenX(0)
       context.moveTo(sx, 0)
       context.lineTo(sx, height)
     }
-    if (viewport.yMin <= 0 && viewport.yMax >= 0) {
+    if (activeViewport.yMin <= 0 && activeViewport.yMax >= 0) {
       const sy = toScreenY(0)
       context.moveTo(0, sy)
       context.lineTo(width, sy)
@@ -142,20 +207,19 @@ export function GraphCanvas({
     context.font = '11px ui-sans-serif, system-ui, sans-serif'
     context.textAlign = 'center'
     context.textBaseline = 'top'
-    for (let x = Math.ceil(viewport.xMin / stepX) * stepX; x <= viewport.xMax; x += stepX) {
+    for (let x = Math.ceil(activeViewport.xMin / stepX) * stepX; x <= activeViewport.xMax; x += stepX) {
       if (Math.abs(x) < 1e-10) continue
       context.fillText(formatGraphNumber(x, 4), toScreenX(x), toScreenY(0) + 4)
     }
     context.textAlign = 'right'
     context.textBaseline = 'middle'
-    for (let y = Math.ceil(viewport.yMin / stepY) * stepY; y <= viewport.yMax; y += stepY) {
+    for (let y = Math.ceil(activeViewport.yMin / stepY) * stepY; y <= activeViewport.yMax; y += stepY) {
       if (Math.abs(y) < 1e-10) continue
       context.fillText(formatGraphNumber(y, 4), toScreenX(0) - 5, toScreenY(y))
     }
 
-    for (const plot of plots) {
+    for (const { plot, geometry } of geometries) {
       const color = GRAPH_COLORS[plot.equation.colorIndex % GRAPH_COLORS.length]
-      const geometry = plotEquation(plot.node, viewport, { width, height, variables, trigMode })
       if (geometry.cells.length > 0) {
         context.fillStyle = `${color}22`
         for (const cell of geometry.cells) {
@@ -192,43 +256,83 @@ export function GraphCanvas({
       }
       context.setLineDash([])
     }
-
-    if (trace) {
-      const sx = toScreenX(trace.x)
-      const sy = toScreenY(trace.y)
-      context.strokeStyle = foreground
-      context.lineWidth = 1
-      context.setLineDash([3, 3])
-      context.beginPath()
-      context.moveTo(sx, 0)
-      context.lineTo(sx, height)
-      context.moveTo(0, sy)
-      context.lineTo(width, sy)
-      context.stroke()
-      context.setLineDash([])
-      context.fillStyle = foreground
-      context.beginPath()
-      context.arc(sx, sy, 4, 0, Math.PI * 2)
-      context.fill()
-    }
     context.restore()
-  }, [plots, viewport, size, variables, trigMode, lineWidth, actualTheme, trace])
+  }, [geometries, activeViewport, width, height, lineWidth, actualTheme])
 
-  const updateTrace = (event: React.PointerEvent<HTMLCanvasElement>) => {
+  useEffect(() => {
+    const canvas = traceCanvasRef.current
+    const container = containerRef.current
+    const context = canvas?.getContext('2d')
+    if (!canvas || !container || !context) return
+    const dpr = window.devicePixelRatio || 1
+    context.setTransform(dpr, 0, 0, dpr, 0, 0)
+    context.clearRect(0, 0, width, height)
+    if (!trace) return
+    const foreground = cssToken(container, '--text-tertiary', 'CanvasText')
+    const xSpan = activeViewport.xMax - activeViewport.xMin
+    const ySpan = activeViewport.yMax - activeViewport.yMin
+    const sx = ((trace.x - activeViewport.xMin) / xSpan) * width
+    const sy = height - ((trace.y - activeViewport.yMin) / ySpan) * height
+    context.strokeStyle = foreground
+    context.lineWidth = 1
+    context.setLineDash([3, 3])
+    context.beginPath()
+    context.moveTo(sx, 0)
+    context.lineTo(sx, height)
+    context.moveTo(0, sy)
+    context.lineTo(width, sy)
+    context.stroke()
+    context.setLineDash([])
+    context.fillStyle = foreground
+    context.beginPath()
+    context.arc(sx, sy, 4, 0, Math.PI * 2)
+    context.fill()
+  }, [trace, activeViewport, width, height, actualTheme])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const onWheel = (event: WheelEvent) => {
+      if (dragRef.current) return
+      event.preventDefault()
+      const rect = canvas.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
+      const current = viewportRef.current
+      const px = (event.clientX - rect.left) / rect.width
+      const py = 1 - (event.clientY - rect.top) / rect.height
+      const factor = event.deltaY > 0 ? 1.15 : 1 / 1.15
+      const x = current.xMin + px * (current.xMax - current.xMin)
+      const y = current.yMin + py * (current.yMax - current.yMin)
+      onViewportChangeRef.current(clampViewport({
+        xMin: x - (x - current.xMin) * factor,
+        xMax: x + (current.xMax - x) * factor,
+        yMin: y - (y - current.yMin) * factor,
+        yMax: y + (current.yMax - y) * factor,
+      }))
+    }
+    canvas.addEventListener('wheel', onWheel, { passive: false })
+    return () => canvas.removeEventListener('wheel', onWheel)
+  }, [])
+
+  const updateTrace = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!tracing) {
       setTrace(null)
       return
     }
     const rect = event.currentTarget.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
     const px = event.clientX - rect.left
     const py = event.clientY - rect.top
-    const x = viewport.xMin + (px / rect.width) * (viewport.xMax - viewport.xMin)
+    const current = viewportRef.current
+    const x = current.xMin + (px / rect.width) * (current.xMax - current.xMin)
     let best: { x: number; y: number; equationId: string } | null = null
     let bestDistance = 20
     for (const plot of plots) {
-      const y = evaluateNode(plot.node.kind === 'relation' ? plot.node.right : plot.node, { x, vars: variables, trigMode })
+      const target = traceTarget(plot.node)
+      if (!target) continue
+      const y = evaluateNode(target, { x, vars: variables, trigMode })
       if (!Number.isFinite(y)) continue
-      const sy = rect.height - ((y - viewport.yMin) / (viewport.yMax - viewport.yMin)) * rect.height
+      const sy = rect.height - ((y - current.yMin) / (current.yMax - current.yMin)) * rect.height
       const distance = Math.abs(sy - py)
       if (distance < bestDistance) {
         bestDistance = distance
@@ -238,8 +342,21 @@ export function GraphCanvas({
     setTrace(best)
   }
 
+  const finishDrag = (commit: boolean) => {
+    const drag = dragRef.current
+    dragRef.current = null
+    if (!drag) return
+    if (drag.raf !== null) cancelAnimationFrame(drag.raf)
+    if (commit && drag.latest) onViewportChangeRef.current(clampViewport(drag.latest))
+    setDraftViewport(null)
+  }
+
   return (
-    <div ref={containerRef} className="relative h-full min-h-[280px] w-full touch-none overflow-hidden rounded-[var(--r-lg)] border border-[var(--border-subtle)]">
+    <div
+      ref={containerRef}
+      data-code-theme={actualTheme}
+      className="relative h-full min-h-[280px] w-full touch-none overflow-hidden rounded-[var(--r-lg)] border border-[var(--border-subtle)]"
+    >
       <canvas
         ref={canvasRef}
         data-testid="calculator-graph-canvas"
@@ -248,56 +365,85 @@ export function GraphCanvas({
         className="block h-full w-full cursor-crosshair focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId)
-          dragRef.current = { x: event.clientX, y: event.clientY, viewport }
+          const rect = event.currentTarget.getBoundingClientRect()
+          dragRef.current = {
+            x: event.clientX,
+            y: event.clientY,
+            viewport: viewportRef.current,
+            width: rect.width,
+            height: rect.height,
+            latest: null,
+            raf: null,
+          }
+          setTrace(null)
         }}
         onPointerMove={(event) => {
           const drag = dragRef.current
           if (drag) {
-            const rect = event.currentTarget.getBoundingClientRect()
-            const dx = (event.clientX - drag.x) / rect.width
-            const dy = (event.clientY - drag.y) / rect.height
+            if (drag.width <= 0 || drag.height <= 0) return
+            const dx = (event.clientX - drag.x) / drag.width
+            const dy = (event.clientY - drag.y) / drag.height
             const xSpan = drag.viewport.xMax - drag.viewport.xMin
             const ySpan = drag.viewport.yMax - drag.viewport.yMin
-            onViewportChange({
+            drag.latest = {
               xMin: drag.viewport.xMin - dx * xSpan,
               xMax: drag.viewport.xMax - dx * xSpan,
               yMin: drag.viewport.yMin + dy * ySpan,
               yMax: drag.viewport.yMax + dy * ySpan,
-            })
+            }
+            if (drag.raf === null) {
+              drag.raf = requestAnimationFrame(() => {
+                const currentDrag = dragRef.current
+                if (!currentDrag) return
+                currentDrag.raf = null
+                if (currentDrag.latest) setDraftViewport(clampViewport(currentDrag.latest))
+              })
+            }
             return
           }
           updateTrace(event)
         }}
-        onPointerUp={() => { dragRef.current = null }}
-        onPointerCancel={() => { dragRef.current = null }}
-        onPointerLeave={() => { dragRef.current = null; setTrace(null) }}
-        onWheel={(event) => {
-          event.preventDefault()
-          const rect = event.currentTarget.getBoundingClientRect()
-          const px = (event.clientX - rect.left) / rect.width
-          const py = 1 - (event.clientY - rect.top) / rect.height
-          const factor = event.deltaY > 0 ? 1.15 : 1 / 1.15
-          const x = viewport.xMin + px * (viewport.xMax - viewport.xMin)
-          const y = viewport.yMin + py * (viewport.yMax - viewport.yMin)
-          onViewportChange({
-            xMin: x - (x - viewport.xMin) * factor,
-            xMax: x + (viewport.xMax - x) * factor,
-            yMin: y - (y - viewport.yMin) * factor,
-            yMax: y + (viewport.yMax - y) * factor,
-          })
+        onPointerUp={() => finishDrag(true)}
+        onPointerCancel={() => finishDrag(false)}
+        onPointerLeave={() => {
+          if (!dragRef.current) setTrace(null)
         }}
         onKeyDown={(event) => {
-          const xStep = (viewport.xMax - viewport.xMin) / 20
-          const yStep = (viewport.yMax - viewport.yMin) / 20
-          if (event.key === 'ArrowLeft') { event.preventDefault(); onViewportChange({ ...viewport, xMin: viewport.xMin - xStep, xMax: viewport.xMax - xStep }) }
-          else if (event.key === 'ArrowRight') { event.preventDefault(); onViewportChange({ ...viewport, xMin: viewport.xMin + xStep, xMax: viewport.xMax + xStep }) }
-          else if (event.key === 'ArrowUp') { event.preventDefault(); onViewportChange({ ...viewport, yMin: viewport.yMin + yStep, yMax: viewport.yMax + yStep }) }
-          else if (event.key === 'ArrowDown') { event.preventDefault(); onViewportChange({ ...viewport, yMin: viewport.yMin - yStep, yMax: viewport.yMax - yStep }) }
-          else if (event.key === '+' || event.key === '=') { event.preventDefault(); onViewportChange({ xMin: viewport.xMin * 0.9, xMax: viewport.xMax * 0.9, yMin: viewport.yMin * 0.9, yMax: viewport.yMax * 0.9 }) }
-          else if (event.key === '-') { event.preventDefault(); onViewportChange({ xMin: viewport.xMin / 0.9, xMax: viewport.xMax / 0.9, yMin: viewport.yMin / 0.9, yMax: viewport.yMax / 0.9 }) }
-          else if (event.key.toLowerCase() === 't') { event.preventDefault(); onToggleTracing() }
+          const current = viewportRef.current
+          const xStep = (current.xMax - current.xMin) / 20
+          const yStep = (current.yMax - current.yMin) / 20
+          if (event.key === 'ArrowLeft') { event.preventDefault(); onViewportChange(clampViewport({ ...current, xMin: current.xMin - xStep, xMax: current.xMax - xStep })) }
+          else if (event.key === 'ArrowRight') { event.preventDefault(); onViewportChange(clampViewport({ ...current, xMin: current.xMin + xStep, xMax: current.xMax + xStep })) }
+          else if (event.key === 'ArrowUp') { event.preventDefault(); onViewportChange(clampViewport({ ...current, yMin: current.yMin + yStep, yMax: current.yMax + yStep })) }
+          else if (event.key === 'ArrowDown') { event.preventDefault(); onViewportChange(clampViewport({ ...current, yMin: current.yMin - yStep, yMax: current.yMax - yStep })) }
+          else if (event.key === '+' || event.key === '=') {
+            event.preventDefault()
+            const cx = (current.xMin + current.xMax) / 2
+            const cy = (current.yMin + current.yMax) / 2
+            onViewportChange(clampViewport({
+              xMin: cx - (current.xMax - current.xMin) * 0.45,
+              xMax: cx + (current.xMax - current.xMin) * 0.45,
+              yMin: cy - (current.yMax - current.yMin) * 0.45,
+              yMax: cy + (current.yMax - current.yMin) * 0.45,
+            }))
+          } else if (event.key === '-') {
+            event.preventDefault()
+            const cx = (current.xMin + current.xMax) / 2
+            const cy = (current.yMin + current.yMax) / 2
+            onViewportChange(clampViewport({
+              xMin: cx - (current.xMax - current.xMin) / 0.9 / 2,
+              xMax: cx + (current.xMax - current.xMin) / 0.9 / 2,
+              yMin: cy - (current.yMax - current.yMin) / 0.9 / 2,
+              yMax: cy + (current.yMax - current.yMin) / 0.9 / 2,
+            }))
+          } else if (event.key.toLowerCase() === 't') { event.preventDefault(); onToggleTracing() }
           else if (event.key === 'Home') { event.preventDefault(); onViewportChange({ ...GRAPH_DEFAULT_VIEWPORT }) }
         }}
+      />
+      <canvas
+        ref={traceCanvasRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 block h-full w-full"
       />
       {plots.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[length:var(--text-13)] text-[var(--text-tertiary)]">
@@ -305,7 +451,11 @@ export function GraphCanvas({
         </div>
       )}
       {trace && (
-        <div className="pointer-events-none absolute left-2 top-2 rounded-[var(--r-sm)] bg-[var(--bg-overlay)]/90 px-2 py-1 text-[length:var(--text-11)] tabular-nums text-[var(--text-secondary)] shadow-sm">
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute left-2 top-2 rounded-[var(--r-sm)] bg-[var(--bg-overlay)]/90 px-2 py-1 text-[length:var(--text-11)] tabular-nums text-[var(--text-secondary)] shadow-sm"
+        >
           ({formatGraphNumber(trace.x, 4)}, {formatGraphNumber(trace.y, 4)})
         </div>
       )}
