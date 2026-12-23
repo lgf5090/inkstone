@@ -29,23 +29,25 @@ export function FieldRow({
       </dt>
       <dd
         className={cn(
-          'min-w-0 flex-1 text-[length:var(--text-13)] text-[var(--text-primary)]',
+          'flex min-w-0 flex-1 items-start gap-2 text-[length:var(--text-13)] text-[var(--text-primary)]',
           multiline ? 'whitespace-pre-line break-words' : 'break-words',
         )}
       >
-        <span>{value}</span>
-        {sensitive && (
-          <Badge tone="warning" className="ml-2 align-middle">
-            {t('tools.address.notice.sensitive')}
-          </Badge>
-        )}
+        <span className="min-w-0 flex-1">
+          {value}
+          {sensitive && (
+            <Badge tone="warning" className="ml-2 align-middle">
+              {t('tools.address.notice.sensitive')}
+            </Badge>
+          )}
+        </span>
+        <CopyButton
+          text={value}
+          label={`${t('common.copy')}: ${label}`}
+          toastMessage={t('tools.address.toast.copied')}
+          className="shrink-0"
+        />
       </dd>
-      <CopyButton
-        text={value}
-        label={`${t('common.copy')}: ${label}`}
-        toastMessage={t('tools.address.toast.copied')}
-        className="shrink-0"
-      />
     </div>
   )
 }
