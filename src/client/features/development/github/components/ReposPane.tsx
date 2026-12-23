@@ -21,6 +21,7 @@ import { RepoDetail } from './RepoDetail'
 import { TagManager } from './TagManager'
 import { SidebarFooter } from './SidebarFooter'
 import { RepoImportDialog } from './RepoImportDialog'
+import { planLibraryImport, type LibraryBackup, type LibraryImportMode } from '../lib/library-backup'
 import { CollectionManager } from './CollectionManager'
 
 function tagId(): string {
@@ -129,7 +130,9 @@ export function ReposPane({
   const listItems = useMemo<GithubRepo[]>(() => {
     if (isExplore) return search.data?.items ?? []
     const saved = selectedCollection ? repos : sortSavedRepos(repos)
-    return filterRepos(saved, selectedView, query, collections, tags).map((repo) => repo.data)
+    const filtered = filterRepos(saved, selectedView, query, collections, tags)
+    const ordered = selectedCollection && query.trim() ? sortSavedRepos(filtered) : filtered
+    return ordered.map((repo) => repo.data)
   }, [isExplore, search.data, repos, selectedView, query, collections, selectedCollection, tags])
 
   const totalCount = isExplore ? (search.data?.total ?? 0) : listItems.length
@@ -440,6 +443,41 @@ export function ReposPane({
     void upsertCollection({ ...selectedCollection, repoIds, updatedAt: Date.now() })
   }, [selectedCollection, upsertCollection])
 
+  const importBackup = useCallback(async (backup: LibraryBackup, mode: LibraryImportMode): Promise<boolean> => {
+    const state = useGithubStore.getState()
+    const plan = planLibraryImport(backup, { tags: state.tags, repos: state.repos, collections: state.collections }, mode)
+    if (mode === 'replace') {
+      for (const id of plan.removeCollectionIds) {
+        if (!(await state.deleteCollection(id))) return false
+      }
+      if (plan.removeRepoIds.length > 0 && !(await state.batchDeleteRepos(plan.removeRepoIds))) return false
+      const removing = new Set(plan.removeTagIds)
+      const roots = state.tags.filter((tag) => removing.has(tag.id) && (!tag.parentId || !removing.has(tag.parentId)))
+      for (const root of roots) {
+        if (!(await state.deleteTag(root.id))) return false
+      }
+    }
+    for (const tag of plan.tags) {
+      if (!(await state.upsertTag(tag))) return false
+    }
+    if (plan.repos.length > 0) {
+      const outcome = await state.batchUpsertRepos(plan.repos)
+      if (outcome.failed > 0) return false
+    }
+    for (const collection of plan.collections) {
+      if (!(await state.upsertCollection(collection))) return false
+    }
+    toast({
+      title: t('development.github.repos.backup_done', {
+        repos: plan.repos.length,
+        tags: plan.tags.length,
+        collections: plan.collections.length,
+      }),
+      tone: 'success',
+    })
+    return true
+  }, [toast])
+
   const exportLibrary = useCallback(() => {
     const payload = {
       version: 2,
@@ -591,12 +629,14 @@ export function ReposPane({
         onClose={() => setImportOpen(false)}
         onImport={async (repo) => {
           const saved = await saveRepo(repo, {})
-          if (!saved) return
+          if (!saved) return false
           setSelectedView(GITHUB_ALL_VIEW)
           setSelectedRepoId(String(repo.id))
           navigateToAddress(repoAddress(repo.fullName))
           toast({ title: t('development.github.repos.import_done', { name: repo.fullName }), tone: 'success' })
+          return true
         }}
+        onImportBackup={importBackup}
       />
     </>
   )
