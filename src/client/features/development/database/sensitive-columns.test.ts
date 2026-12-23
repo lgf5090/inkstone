@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
-import { isSensitiveColumn, maskRows, maskValue, readMaskPreference, writeMaskPreference } from './sensitive-columns'
+import { isSensitiveColumn, maskRows, maskValue, readMaskPreference, writeMaskPreference, readMaskRules, writeMaskRules } from './sensitive-columns'
 
 afterEach(() => {
+  writeMaskRules([])
   localStorage.clear()
 })
 
@@ -28,5 +29,12 @@ describe('sensitive column masking', () => {
     expect(readMaskPreference()).toBe(false)
     writeMaskPreference(true)
     expect(readMaskPreference()).toBe(true)
+  })
+
+  it('masks custom patterns with custom replacement and drops invalid patterns', () => {
+    writeMaskRules([{ pattern: 'phone', replacement: '***' }, { pattern: '[', replacement: 'x' }])
+    expect(readMaskRules()).toEqual([{ pattern: 'phone', replacement: '***' }])
+    const rows = maskRows(['id', 'mobile_phone'], [[1, '13800000000']])
+    expect(rows).toEqual([[1, '***']])
   })
 })
