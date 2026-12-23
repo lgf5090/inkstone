@@ -21,6 +21,7 @@ import { sealConnectionSecret } from '../development/database/credentials'
 import { assertExportSize, cleanupExpiredExports, clearExports, deleteExportObject, deleteExportObjectBestEffort, EXPORT_CONTENT_TYPES, exportContentDisposition, exportFileView, putExport, readExportObject } from '../development/database/r2'
 import { AGENT_BODY_LIMIT, AI_BODY_LIMIT, BATCH_BODY_LIMIT, CONNECTION_BODY_LIMIT, D1_IMPORT_BODY_LIMIT, EXPORT_BODY_LIMIT, MAX_EXPORT_FILES, QUERY_BODY_LIMIT, SAVED_QUERY_BODY_LIMIT, SETTINGS_BODY_LIMIT, TURSO_PLATFORM_BODY_LIMIT, acquireAccountLock, assertExportStorageQuota, enforceDailyExportBudget, enforceWorkBudget, parseBody, pathId, queryFailure, queueQueryHistory, recordQueryRun, requireConnection, userIdOf, withQuerySlot } from './development-database-support'
 import { developmentDatabaseRoutes } from './development-database-router'
+import { McpRequestSchema, handleDatabaseMcp } from '../development/database/mcp'
 import { registerDevelopmentDatabaseConnectionRoutes } from './development-database-connection-routes'
 import { D1DatabasePageSchema, D1CreateDatabaseSchema, D1DeleteDatabaseSchema, D1TimeTravelSchema, D1RestoreSchema, D1ExportSchema, D1ImportSchema, D1ImportPollSchema, requireD1Target, d1TargetRequest, assertD1Destructive, throwD1PlatformError } from './development-database-d1-routes-support'
 import { TursoPlatformAccessSchema, TursoCreateDatabaseSchema, TursoDeleteDatabaseSchema, TursoDatabaseTokenSchema, TursoPlatformTokenCreateSchema, TursoPlatformTokenRevokeSchema, TursoPlatformCredentialsSchema, TursoConnectionCredentialsSchema, requireTursoConnection, openTursoConnectionBundle, tursoPlatformJson, runTursoPlatform } from './development-database-turso-routes-support'
@@ -279,6 +280,15 @@ developmentDatabaseRoutes.post('/turso/platform/tokens/revoke', async (c) => {
   await enforceWorkBudget(c, 'turso-platform')
   const body = await parseBody(c, TursoPlatformTokenRevokeSchema, TURSO_PLATFORM_BODY_LIMIT)
   return runTursoPlatform(c, body, (access) => revokeTursoPlatformToken({ ...access, tokenId: body.tokenId }), { destructive: true })
+})
+
+developmentDatabaseRoutes.post('/mcp', async (c) => {
+  await enforceWorkBudget(c, 'query')
+  const body = await parseBody(c, McpRequestSchema, QUERY_BODY_LIMIT)
+  const allowed = (c.env as unknown as { DATABASE_MCP_ALLOWED_CONNECTIONS?: string }).DATABASE_MCP_ALLOWED_CONNECTIONS
+  const response = await handleDatabaseMcp(c.env, c.env.DB, userIdOf(c), body, allowed)
+  if (response === null) return c.body(null, 202)
+  return c.json(response)
 })
 
 developmentDatabaseRoutes.post('/query', async (c) => {
