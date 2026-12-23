@@ -8,12 +8,14 @@ import type {
   MemoryEntry,
   UnitPreference,
 } from '@shared/tools/calculator/types'
+import type { CalculatorBackup } from '@shared/tools/calculator/schemas'
 
 interface SettingsRow {
   user_id: string
   default_view: string
   angle_mode: string
   graph_theme: string
+  graph_trig_mode: string
   graph_line_width: number
   graph_x_min: number
   graph_x_max: number
@@ -80,6 +82,7 @@ function toSettings(row: SettingsRow | null): CalculatorSettings {
     defaultView: (row.default_view as CalculatorSettings['defaultView']) || DEFAULT_CALCULATOR_SETTINGS.defaultView,
     angleMode: (row.angle_mode as CalculatorSettings['angleMode']) || DEFAULT_CALCULATOR_SETTINGS.angleMode,
     graphTheme: row.graph_theme === 'light' ? 'light' : 'match_app',
+    graphTrigMode: row.graph_trig_mode === 'deg' || row.graph_trig_mode === 'grad' ? row.graph_trig_mode : 'rad',
     graphLineWidth: Math.min(4, Math.max(1, row.graph_line_width || 2)),
     graphXMin: Number.isFinite(row.graph_x_min) ? row.graph_x_min : -10,
     graphXMax: Number.isFinite(row.graph_x_max) ? row.graph_x_max : 10,
@@ -139,38 +142,41 @@ export class CalculatorStore {
   }
 
   async updateSettings(partial: Partial<CalculatorSettings>): Promise<CalculatorSettings> {
-    const current = await this.getSettings()
-    const updated: CalculatorSettings = { ...current, ...partial, updatedAt: Date.now() }
+    const updatedAt = Date.now()
+    const value = (input: unknown) => input === undefined ? null : input
+    const defaultView = value(partial.defaultView)
+    const angleMode = value(partial.angleMode)
+    const graphTheme = value(partial.graphTheme)
+    const graphTrigMode = value(partial.graphTrigMode)
+    const graphLineWidth = value(partial.graphLineWidth)
+    const graphXMin = value(partial.graphXMin)
+    const graphXMax = value(partial.graphXMax)
+    const graphYMin = value(partial.graphYMin)
+    const graphYMax = value(partial.graphYMax)
     await this.db
       .prepare(
         `INSERT INTO calculator_settings
-           (user_id, default_view, angle_mode, graph_theme, graph_line_width, graph_x_min, graph_x_max, graph_y_min, graph_y_max, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           (user_id, default_view, angle_mode, graph_theme, graph_trig_mode, graph_line_width, graph_x_min, graph_x_max, graph_y_min, graph_y_max, updated_at)
+         VALUES (?, COALESCE(?, 'standard'), COALESCE(?, 'deg'), COALESCE(?, 'match_app'), COALESCE(?, 'rad'), COALESCE(?, 2), COALESCE(?, -10), COALESCE(?, 10), COALESCE(?, -10), COALESCE(?, 10), ?)
          ON CONFLICT(user_id) DO UPDATE SET
-           default_view = excluded.default_view,
-           angle_mode = excluded.angle_mode,
-           graph_theme = excluded.graph_theme,
-           graph_line_width = excluded.graph_line_width,
-           graph_x_min = excluded.graph_x_min,
-           graph_x_max = excluded.graph_x_max,
-           graph_y_min = excluded.graph_y_min,
-           graph_y_max = excluded.graph_y_max,
+           default_view = COALESCE(?, calculator_settings.default_view),
+           angle_mode = COALESCE(?, calculator_settings.angle_mode),
+           graph_theme = COALESCE(?, calculator_settings.graph_theme),
+           graph_trig_mode = COALESCE(?, calculator_settings.graph_trig_mode),
+           graph_line_width = COALESCE(?, calculator_settings.graph_line_width),
+           graph_x_min = COALESCE(?, calculator_settings.graph_x_min),
+           graph_x_max = COALESCE(?, calculator_settings.graph_x_max),
+           graph_y_min = COALESCE(?, calculator_settings.graph_y_min),
+           graph_y_max = COALESCE(?, calculator_settings.graph_y_max),
            updated_at = excluded.updated_at`,
       )
       .bind(
         this.userId,
-        updated.defaultView,
-        updated.angleMode,
-        updated.graphTheme,
-        updated.graphLineWidth,
-        updated.graphXMin,
-        updated.graphXMax,
-        updated.graphYMin,
-        updated.graphYMax,
-        updated.updatedAt ?? Date.now(),
+        defaultView, angleMode, graphTheme, graphTrigMode, graphLineWidth, graphXMin, graphXMax, graphYMin, graphYMax, updatedAt,
+        defaultView, angleMode, graphTheme, graphTrigMode, graphLineWidth, graphXMin, graphXMax, graphYMin, graphYMax,
       )
       .run()
-    return updated
+    return this.getSettings()
   }
 
   async listHistory(mode?: 'standard' | 'scientific'): Promise<HistoryEntry[]> {
@@ -240,13 +246,13 @@ export class CalculatorStore {
 
   async replaceMemory(entries: readonly MemoryEntry[]): Promise<MemoryEntry[]> {
     const limited = entries.slice(0, MEMORY_LIMIT)
-    await this.db.prepare('DELETE FROM calculator_memory WHERE user_id = ?').bind(this.userId).run()
-    for (let start = 0; start < limited.length; start += 40) {
-      const statements = limited.slice(start, start + 40).map((entry, offset) => this.db
+    const statements = [
+      this.db.prepare('DELETE FROM calculator_memory WHERE user_id = ?').bind(this.userId),
+      ...limited.map((entry, offset) => this.db
         .prepare('INSERT INTO calculator_memory (user_id, id, value_json, sort, created_at) VALUES (?, ?, ?, ?, ?)')
-        .bind(this.userId, entry.id, JSON.stringify(entry.value), start + offset, entry.createdAt))
-      await this.db.batch(statements)
-    }
+        .bind(this.userId, entry.id, JSON.stringify(entry.value), offset, entry.createdAt)),
+    ]
+    await this.db.batch(statements)
     return this.listMemory()
   }
 
@@ -350,13 +356,23 @@ export class CalculatorStore {
     return rates
   }
 
-  async listAssets(kind?: string): Promise<CalculatorAsset[]> {
-    const sql = kind
-      ? 'SELECT id, kind, file_format, mime_type, file_size, r2_key, metadata_json, created_at FROM calculator_assets WHERE user_id = ? AND kind = ? ORDER BY created_at DESC LIMIT 50'
-      : 'SELECT id, kind, file_format, mime_type, file_size, r2_key, metadata_json, created_at FROM calculator_assets WHERE user_id = ? ORDER BY created_at DESC LIMIT 50'
-    const statement = this.db.prepare(sql)
-    const bound = kind ? statement.bind(this.userId, kind) : statement.bind(this.userId)
-    const rows = await bound.all<AssetRow>()
+  async listAssets(kind?: string, cursor?: { createdAt: number; id: string }, limit = 50): Promise<CalculatorAsset[]> {
+    const cappedLimit = Math.min(100, Math.max(1, Math.trunc(limit)))
+    const clauses = ['user_id = ?']
+    const binds: unknown[] = [this.userId]
+    if (kind) {
+      clauses.push('kind = ?')
+      binds.push(kind)
+    }
+    if (cursor) {
+      clauses.push('(created_at < ? OR (created_at = ? AND id < ?))')
+      binds.push(cursor.createdAt, cursor.createdAt, cursor.id)
+    }
+    binds.push(cappedLimit)
+    const rows = await this.db
+      .prepare(`SELECT id, kind, file_format, mime_type, file_size, r2_key, metadata_json, created_at FROM calculator_assets WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT ?`)
+      .bind(...binds)
+      .all<AssetRow>()
     return (rows.results ?? []).map(toAsset)
   }
 
@@ -395,4 +411,91 @@ export class CalculatorStore {
     await this.db.prepare('DELETE FROM calculator_assets WHERE user_id = ? AND id = ?').bind(this.userId, id).run()
     return asset
   }
-}
+
+  async importBackup(backup: CalculatorBackup): Promise<void> {
+    const now = Date.now()
+    const settings = backup.settings
+    const statements: D1PreparedStatement[] = [
+      this.db.prepare('DELETE FROM calculator_history WHERE user_id = ?').bind(this.userId),
+      this.db.prepare('DELETE FROM calculator_memory WHERE user_id = ?').bind(this.userId),
+      this.db.prepare('DELETE FROM calculator_unit_preferences WHERE user_id = ?').bind(this.userId),
+      this.db
+        .prepare(
+          `INSERT INTO calculator_settings
+             (user_id, default_view, angle_mode, graph_theme, graph_trig_mode, graph_line_width, graph_x_min, graph_x_max, graph_y_min, graph_y_max, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             default_view = excluded.default_view,
+             angle_mode = excluded.angle_mode,
+             graph_theme = excluded.graph_theme,
+             graph_trig_mode = excluded.graph_trig_mode,
+             graph_line_width = excluded.graph_line_width,
+             graph_x_min = excluded.graph_x_min,
+             graph_x_max = excluded.graph_x_max,
+             graph_y_min = excluded.graph_y_min,
+             graph_y_max = excluded.graph_y_max,
+             updated_at = excluded.updated_at`,
+        )
+        .bind(
+          this.userId,
+          settings.defaultView,
+          settings.angleMode,
+          settings.graphTheme,
+          settings.graphTrigMode,
+          settings.graphLineWidth,
+          settings.graphXMin,
+          settings.graphXMax,
+          settings.graphYMin,
+          settings.graphYMax,
+          now,
+        ),
+      this.db
+        .prepare(
+          `INSERT INTO calculator_graph_sessions (user_id, equations_json, variables_json, viewport_json, updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             equations_json = excluded.equations_json,
+             variables_json = excluded.variables_json,
+             viewport_json = excluded.viewport_json,
+             updated_at = excluded.updated_at`,
+        )
+        .bind(this.userId, JSON.stringify(backup.graph.equations), JSON.stringify(backup.graph.variables), JSON.stringify(backup.graph.viewport), now),
+    ]
+    backup.memory.slice(0, MEMORY_LIMIT).forEach((entry, index) => {
+      statements.push(
+        this.db
+          .prepare('INSERT INTO calculator_memory (user_id, id, value_json, sort, created_at) VALUES (?, ?, ?, ?, ?)')
+          .bind(this.userId, entry.id, JSON.stringify(entry.value), index, entry.createdAt),
+      )
+    })
+    backup.unitPreferences.slice(0, 13).forEach((entry) => {
+      statements.push(
+        this.db
+          .prepare('INSERT INTO calculator_unit_preferences (user_id, category_id, from_unit_id, to_unit_id, updated_at) VALUES (?, ?, ?, ?, ?)')
+          .bind(this.userId, entry.categoryId, entry.fromUnitId, entry.toUnitId, now),
+      )
+    })
+    backup.history.slice(0, 40).forEach((entry) => {
+      statements.push(
+        this.db
+          .prepare(
+            `INSERT INTO calculator_history
+               (user_id, id, mode, expression, result, tokens_json, commands_json, radix, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(user_id, id) DO NOTHING`,
+          )
+          .bind(
+            this.userId,
+            entry.id,
+            entry.mode,
+            entry.expression,
+            entry.result,
+            JSON.stringify(entry.tokens),
+            JSON.stringify(entry.commands),
+            entry.radix,
+            entry.createdAt,
+          ),
+      )
+    })
+    await this.db.batch(statements)
+  }}

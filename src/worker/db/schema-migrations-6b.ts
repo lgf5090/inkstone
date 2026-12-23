@@ -537,4 +537,9 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     version: 586,
     statements: SCRIPTSHUB_PUBLICATION_PATH_NOCASE_MIGRATION,
   },
+  {
+    version: 587,
+    skipIfColumnExists: { table: 'calculator_settings', column: 'graph_trig_mode' },
+    statements: [`ALTER TABLE calculator_settings ADD COLUMN graph_trig_mode TEXT NOT NULL DEFAULT 'rad'`],
+  },
 ]
