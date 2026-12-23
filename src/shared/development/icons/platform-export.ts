@@ -148,6 +148,86 @@ export function svgToAndroidVector(svg: string): string {
   ].join('\n')
 }
 
+export function buildIcns(images: readonly { type: string; png: Uint8Array }[]): Uint8Array {
+  const entryBytes = images.reduce((sum, item) => sum + 8 + item.png.byteLength, 0)
+  const output = new Uint8Array(8 + entryBytes)
+  const view = new DataView(output.buffer)
+  output.set([0x69, 0x63, 0x6e, 0x73], 0)
+  view.setUint32(4, output.byteLength, false)
+  let offset = 8
+  for (const image of images) {
+    for (let index = 0; index < 4; index += 1) output[offset + index] = image.type.charCodeAt(index)
+    view.setUint32(offset + 4, 8 + image.png.byteLength, false)
+    output.set(image.png, offset + 8)
+    offset += 8 + image.png.byteLength
+  }
+  return output
+}
+
+async function deflateBytes(input: Uint8Array): Promise<Uint8Array> {
+  const stream = new Blob([input]).stream().pipeThrough(new CompressionStream('deflate'))
+  return new Uint8Array(await new Response(stream).arrayBuffer())
+}
+
+export async function buildIconsPdf(pages: readonly { width: number; height: number; rgba: Uint8Array }[]): Promise<Uint8Array> {
+  if (!pages.length) throw new Error('A PDF needs at least one icon')
+  const encoder = new TextEncoder()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  const append = (part: string | Uint8Array): void => {
+    const bytes = typeof part === 'string' ? encoder.encode(part) : part
+    chunks.push(bytes)
+    total += bytes.byteLength
+  }
+  append('%PDF-1.4\n')
+  append(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]))
+  const offsets = new Map<number, number>()
+  const pageIds = pages.map((_, index) => 3 + index * 4)
+  const kids = pageIds.map((id) => `${id} 0 R`).join(' ')
+  const writeObject = (num: number, parts: (string | Uint8Array)[]): void => {
+    offsets.set(num, total)
+    append(`${num} 0 obj\n`)
+    for (const part of parts) append(part)
+    append('\nendobj\n')
+  }
+  writeObject(1, ['<< /Type /Catalog /Pages 2 0 R >>'])
+  writeObject(2, [`<< /Type /Pages /Count ${pages.length} /Kids [${kids}] >>`])
+  for (let index = 0; index < pages.length; index += 1) {
+    const page = pages[index]!
+    const pageId = 3 + index * 4
+    const imageId = 4 + index * 4
+    const maskId = 5 + index * 4
+    const contentId = 6 + index * 4
+    const rgb = new Uint8Array(page.width * page.height * 3)
+    const alpha = new Uint8Array(page.width * page.height)
+    for (let pixel = 0; pixel < page.width * page.height; pixel += 1) {
+      rgb[pixel * 3] = page.rgba[pixel * 4] ?? 0
+      rgb[pixel * 3 + 1] = page.rgba[pixel * 4 + 1] ?? 0
+      rgb[pixel * 3 + 2] = page.rgba[pixel * 4 + 2] ?? 0
+      alpha[pixel] = page.rgba[pixel * 4 + 3] ?? 255
+    }
+    const rgbData = await deflateBytes(rgb)
+    const alphaData = await deflateBytes(alpha)
+    const content = `q\n${page.width} 0 0 ${page.height} 0 0 cm\n/Im0 Do\nQ\n`
+    writeObject(pageId, [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${page.width} ${page.height}] /Resources << /XObject << /Im0 ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`])
+    writeObject(imageId, [`<< /Type /XObject /Subtype /Image /Width ${page.width} /Height ${page.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask ${maskId} 0 R /Length ${rgbData.byteLength} >>\nstream\n`, rgbData, '\nendstream'])
+    writeObject(maskId, [`<< /Type /XObject /Subtype /Image /Width ${page.width} /Height ${page.height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${alphaData.byteLength} >>\nstream\n`, alphaData, '\nendstream'])
+    writeObject(contentId, [`<< /Length ${content.length} >>\nstream\n${content}endstream`])
+  }
+  const xrefOffset = total
+  const count = 2 + pages.length * 4
+  append(`xref\n0 ${count + 1}\n0000000000 65535 f \n`)
+  for (let num = 1; num <= count; num += 1) append(`${String(offsets.get(num) ?? 0).padStart(10, '0')} 00000 n \n`)
+  append(`trailer\n<< /Size ${count + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`)
+  const output = new Uint8Array(total)
+  let cursor = 0
+  for (const chunk of chunks) {
+    output.set(chunk, cursor)
+    cursor += chunk.byteLength
+  }
+  return output
+}
+
 export function xcodeContentsJson(files: readonly { filename: string; scale: string }[]): string {
   return JSON.stringify({
     images: files.map((file) => ({ idiom: 'universal', filename: file.filename, scale: file.scale })),

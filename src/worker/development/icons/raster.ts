@@ -57,7 +57,7 @@ interface ImagesBindingLike {
   }
 }
 
-async function throughImages(env: Env, body: BodyInit, width: number, format: 'image/png' | 'image/webp'): Promise<Uint8Array | null> {
+async function throughImages(env: Env, body: BodyInit, width: number, format: 'image/png' | 'image/webp' | 'image/avif'): Promise<Uint8Array | null> {
   if (!env.IMAGES) return null
   try {
     const images = env.IMAGES as unknown as ImagesBindingLike
@@ -97,6 +97,10 @@ export async function rasterRasterToPng(
     height: Math.max(1, Math.round((targetWidth * sourceHeight) / sourceWidth)),
   }
   return { png: output, width: actual.width, height: actual.height }
+}
+
+export async function encodeRaster(env: Env, png: Uint8Array, width: number, format: 'image/webp' | 'image/avif'): Promise<Uint8Array | null> {
+  return throughImages(env, png, width, format)
 }
 
 export async function webpThumbnail(env: Env, bytes: Uint8Array, mime: string, width: number): Promise<Uint8Array | null> {

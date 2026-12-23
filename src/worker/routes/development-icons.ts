@@ -105,7 +105,8 @@ import { pickIconifyIcons, searchIconify } from '../development/icons/iconify'
 import { listAssetRevisions, restoreAssetRevision, snapshotAssetRevision } from '../development/icons/revisions'
 import { listDeletedAssets, purgeDeletedAsset, purgeExpiredTrash, restoreDeletedAsset } from '../development/icons/trash'
 import { buildFrameworkFiles } from '@shared/development/icons/framework-export'
-import { svgToAndroidVector, xcodeContentsJson } from '@shared/development/icons/platform-export'
+import { buildIcns, buildIconsPdf, svgToAndroidVector, xcodeContentsJson } from '@shared/development/icons/platform-export'
+import { encodeRaster, rasterizeSvgPixels } from '../development/icons/raster'
 import { svgFingerprint, svgFingerprintsSimilar } from '@shared/development/icons/quality'
 import { createCollectionShare, deleteCollectionShare, listCollectionShares, renderShareHtml, renderSharePasswordHtml, resolveShare } from '../development/icons/shares'
 
@@ -719,6 +720,66 @@ developmentIconsRoutes.post('/exports', async (c) => {
     const escapeCsv = (value: string): string => /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
     const rows = ['id,name,license,sourceUrl', ...assets.map((asset) => [asset.id, asset.name, asset.license, asset.sourceUrl].map(escapeCsv).join(','))]
     files['LICENSES.csv'] = new TextEncoder().encode(rows.join('\n'))
+    files['LICENSES.json'] = new TextEncoder().encode(JSON.stringify(licenses, null, 2))
+    bytes = zipSync(files)
+    extension = 'zip'
+    contentType = 'application/zip'
+  } else if (body.format === 'pdf') {
+    const pages: { width: number; height: number; rgba: Uint8Array }[] = []
+    for (const asset of assets) {
+      if (asset.format !== 'svg') continue
+      const object = await getIconObject(c.env, asset.r2Key)
+      if (!object) continue
+      const pixels = await rasterizeSvgPixels(await object.text(), 512)
+      pages.push({ width: pixels.width, height: pixels.height, rgba: pixels.rgba })
+    }
+    if (!pages.length) throw ApiError.badRequest('PDF export requires SVG icons')
+    bytes = await buildIconsPdf(pages)
+    extension = 'pdf'
+    contentType = 'application/pdf'
+  } else if (body.format === 'webp' || body.format === 'avif') {
+    const mime = body.format === 'webp' ? 'image/webp' : 'image/avif'
+    const entries: { id: string; name: string; file: string }[] = []
+    const usedNames = new Set<string>()
+    for (const asset of assets) {
+      const png = await renderAssetPng(c.env, asset, 256)
+      const encoded = await encodeRaster(c.env, png, 256, mime)
+      if (!encoded) throw ApiError.badRequest(`${body.format.toUpperCase()} export requires the Cloudflare Images binding`)
+      const base = safeName(asset.name, asset.id)
+      let file = base
+      let counter = 2
+      while (usedNames.has(file)) file = `${base}-${counter++}`
+      usedNames.add(file)
+      files[`${file}.${body.format}`] = encoded
+      entries.push({ id: asset.id, name: asset.name, file: `${file}.${body.format}` })
+    }
+    files['manifest.json'] = new TextEncoder().encode(JSON.stringify({ generatedAt: new Date().toISOString(), format: body.format, entries }, null, 2))
+    files['LICENSES.json'] = new TextEncoder().encode(JSON.stringify(licenses, null, 2))
+    bytes = zipSync(files)
+    extension = 'zip'
+    contentType = 'application/zip'
+  } else if (body.format === 'icns') {
+    const entries: { id: string; name: string; file: string }[] = []
+    const usedNames = new Set<string>()
+    const types = [
+      { size: 16, type: 'icp4' },
+      { size: 32, type: 'icp5' },
+      { size: 64, type: 'icp6' },
+      { size: 128, type: 'ic07' },
+      { size: 256, type: 'ic08' },
+      { size: 512, type: 'ic09' },
+    ] as const
+    for (const asset of assets) {
+      const images = await Promise.all(types.map(async (entry) => ({ type: entry.type, png: await renderAssetPng(c.env, asset, entry.size) })))
+      const base = safeName(asset.name, asset.id)
+      let file = base
+      let counter = 2
+      while (usedNames.has(file)) file = `${base}-${counter++}`
+      usedNames.add(file)
+      files[`${file}.icns`] = buildIcns(images)
+      entries.push({ id: asset.id, name: asset.name, file: `${file}.icns` })
+    }
+    files['manifest.json'] = new TextEncoder().encode(JSON.stringify({ generatedAt: new Date().toISOString(), format: body.format, entries }, null, 2))
     files['LICENSES.json'] = new TextEncoder().encode(JSON.stringify(licenses, null, 2))
     bytes = zipSync(files)
     extension = 'zip'
