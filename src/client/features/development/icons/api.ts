@@ -173,8 +173,8 @@ export function finishJob(id: string): Promise<{ status: string; job: IconJob }>
   return request<Envelope<{ status: string; job: IconJob }>>(`${BASE}/jobs/${id}/finish`, { method: 'POST' }).then((response) => response.data)
 }
 
-export function createExport(format: string, assetIds: string[], options?: Record<string, unknown>): Promise<IconExport> {
-  return request<Envelope<IconExport>>(`${BASE}/exports`, { method: 'POST', body: { format, assetIds, options } }).then((response) => response.data)
+export function createExport(format: string, assetIds: string[], options?: Record<string, unknown>, framework?: string): Promise<IconExport> {
+  return request<Envelope<IconExport>>(`${BASE}/exports`, { method: 'POST', body: { format, assetIds, options, framework } }).then((response) => response.data)
 }
 
 export function fetchImports(): Promise<IconImport[]> {

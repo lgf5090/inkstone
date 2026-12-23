@@ -25,7 +25,9 @@ export const ICON_JOB_ITEM_STATUSES = ['queued', 'running', 'done', 'failed', 's
 export const ICON_IMPORT_KINDS = ['upload', 'iconify'] as const
 export const ICON_IMPORT_STATUSES = ['pending', 'running', 'done', 'failed', 'canceled'] as const
 export const ICON_IMPORT_ITEM_STATUSES = ['pending', 'done', 'failed', 'skipped'] as const
-export const ICON_EXPORT_FORMATS = ['svg', 'png', 'ico', 'zip', 'sprite_svg', 'sprite_png'] as const
+export const ICON_EXPORT_FORMATS = ['svg', 'png', 'ico', 'zip', 'sprite_svg', 'sprite_png', 'framework'] as const
+
+export const ICON_FRAMEWORKS = ['react', 'vue', 'svelte', 'angular'] as const
 export const ICON_BATCH_ACTIONS = [
   'delete',
   'move',

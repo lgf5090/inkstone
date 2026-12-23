@@ -4,6 +4,7 @@ import {
   ICON_COLLECTION_NAME_MAX,
   ICON_CURSOR_MAX_LENGTH,
   ICON_EXPORT_FORMATS,
+  ICON_FRAMEWORKS,
   ICON_ICO_PRESETS,
   ICON_ICONIFY_PREFIXES,
   ICON_IMPORT_KINDS,
@@ -201,6 +202,14 @@ export const IconExportCreateSchema = z.object({
   format: z.enum(ICON_EXPORT_FORMATS),
   assetIds: z.array(Id).min(1).max(500),
   options: IconJobOptionsSchema.optional(),
+  framework: z.enum(ICON_FRAMEWORKS).optional(),
+}).superRefine((value, context) => {
+  if (value.format === 'framework' && !value.framework) {
+    context.addIssue({ code: 'custom', path: ['framework'], message: 'A framework is required' })
+  }
+  if (value.format !== 'framework' && value.framework) {
+    context.addIssue({ code: 'custom', path: ['framework'], message: 'The framework only applies to framework exports' })
+  }
 })
 
 export const IconImportCreateSchema = z.object({

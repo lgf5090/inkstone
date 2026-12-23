@@ -225,6 +225,7 @@ export const ZH_CN_DEVELOPMENT_ICONS = {
   'development.icons.convert.size_option': '{size} 像素',
   'development.icons.export.scope_selected': '将导出已选的 {count} 个图标',
   'development.icons.export.scope_default': '未选择图标，将导出当前列表前 {count} 个（手动选择可导出更多）',
+  'development.icons.export.framework': '框架组件',
   'development.icons.export.title': '导出图标',
   'development.icons.export.format': '格式',
   'development.icons.export.start': '创建导出',

@@ -346,3 +346,12 @@ export function readSvgGeometry(svg: string): SvgGeometry {
   }
   return { width, height, viewBox }
 }
+export function extractSvgMarkup(svg: string): { body: string; viewBox: string } {
+  const parsed = parseSvg(svg)
+  const attrs = new Map(parsed.root.attrs.map((attr) => [attr.name.toLowerCase(), attr.value]))
+  const viewBox = attrs.get('viewbox')?.trim() || '0 0 24 24'
+  const body = parsed.root.children
+    .map((child) => typeof child === 'string' ? child.trim() : serializeElement(child))
+    .join('')
+  return { body, viewBox }
+}

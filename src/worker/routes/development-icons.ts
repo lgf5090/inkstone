@@ -84,7 +84,7 @@ import {
   putIconObject,
   userShard,
 } from '../development/icons/r2'
-import { optimizeSvgText, readSvgGeometry, sanitizeSvgText } from '../development/icons/svg-sanitize'
+import { extractSvgMarkup, optimizeSvgText, readSvgGeometry, sanitizeSvgText } from '../development/icons/svg-sanitize'
 import { webpThumbnail } from '../development/icons/raster'
 import { buildExportArtifacts, finalizeBrowserJob } from '../development/icons/convert'
 import { enqueueIconJob, iconQueueAvailable } from '../development/icons/queue'
@@ -99,6 +99,7 @@ import {
   stepBulkImport,
 } from '../development/icons/bulk-import'
 import { reconcileIconObjects } from '../development/icons/reconcile'
+import { buildFrameworkFiles } from '@shared/development/icons/framework-export'
 
 export const developmentIconsRoutes = new Hono<AppBindings>()
 
@@ -572,7 +573,24 @@ developmentIconsRoutes.post('/exports', async (c) => {
   let contentType = 'application/octet-stream'
   const licenses = { generatedAt: new Date().toISOString(), assets: assets.map((asset) => ({ id: asset.id, name: asset.name, license: asset.license, sourceUrl: asset.sourceUrl })) }
 
-  if (body.format === 'svg' || body.format === 'zip') {
+  if (body.format === 'framework') {
+    const framework = body.framework ?? 'react'
+    const entries: { id: string; name: string; viewBox: string; body: string; license: string; sourceUrl: string }[] = []
+    for (const asset of assets) {
+      if (asset.format !== 'svg') continue
+      const object = await getIconObject(c.env, asset.r2Key)
+      if (!object) continue
+      const markup = extractSvgMarkup(await object.text())
+      entries.push({ id: asset.id, name: asset.name, viewBox: markup.viewBox, body: markup.body, license: asset.license, sourceUrl: asset.sourceUrl })
+    }
+    if (!entries.length) throw ApiError.badRequest('Framework export requires SVG icons')
+    const generated = buildFrameworkFiles(framework, entries, new Date().toISOString())
+    for (const [path, textContent] of Object.entries(generated)) files[path] = new TextEncoder().encode(textContent)
+    files['manifest.json'] = new TextEncoder().encode(JSON.stringify({ generatedAt: new Date().toISOString(), format: body.format, framework, assets: entries.map((entry) => entry.id) }, null, 2))
+    bytes = zipSync(files)
+    extension = 'zip'
+    contentType = 'application/zip'
+  } else if (body.format === 'svg' || body.format === 'zip') {
     for (const asset of assets) {
       const object = await getIconObject(c.env, asset.r2Key)
       if (!object) continue

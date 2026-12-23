@@ -108,7 +108,8 @@ export function IconExportDialog({ open, onClose, onDone, assetIds, usingSelecti
   assetIds: string[]
   usingSelection: boolean
 }) {
-  const [format, setFormat] = useState<'svg' | 'png' | 'ico' | 'zip' | 'sprite_svg' | 'sprite_png'>('zip')
+  const [format, setFormat] = useState<'svg' | 'png' | 'ico' | 'zip' | 'sprite_svg' | 'sprite_png' | 'framework'>('zip')
+  const [framework, setFramework] = useState<'react' | 'vue' | 'svelte' | 'angular'>('react')
   const [sizes, setSizes] = useState<number[]>([...ICON_PNG_PRESETS])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -126,7 +127,7 @@ export function IconExportDialog({ open, onClose, onDone, assetIds, usingSelecti
             : format === 'sprite_svg'
               ? { kind: 'sprite_svg', padding: 2 }
               : undefined
-      const exported = await createExport(format, assetIds, options)
+      const exported = await createExport(format, assetIds, options, format === 'framework' ? framework : undefined)
       await onDone(exported)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('development.icons.grid.error'))
@@ -145,7 +146,16 @@ export function IconExportDialog({ open, onClose, onDone, assetIds, usingSelecti
           { value: 'ico', label: 'ICO' },
           { value: 'sprite_svg', label: 'SVG sprite' },
           { value: 'sprite_png', label: 'PNG sprite' },
+          { value: 'framework', label: t('development.icons.export.framework') },
         ]} />
+        {format === 'framework' && (
+          <SelectMenu label={t('development.icons.export.framework')} value={framework} onChange={(value) => setFramework(value as typeof framework)} options={[
+            { value: 'react', label: 'React / TSX' },
+            { value: 'vue', label: 'Vue' },
+            { value: 'svelte', label: 'Svelte' },
+            { value: 'angular', label: 'Angular' },
+          ]} />
+        )}
         {format === 'png' && (
           <div className="flex flex-wrap gap-2">
             {ICON_PNG_PRESETS.map((size) => <Checkbox key={size} checked={sizes.includes(size)} onChange={() => toggle(size)} label={t('development.icons.convert.size_option', { size })} />)}

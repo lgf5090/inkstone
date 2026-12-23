@@ -225,6 +225,7 @@ export const EN_US_DEVELOPMENT_ICONS = {
   'development.icons.convert.size_option': '{size} pixels',
   'development.icons.export.scope_selected': 'Exporting {count} selected icons',
   'development.icons.export.scope_default': 'No icons selected; exporting the first {count} from the current list',
+  'development.icons.export.framework': 'Framework components',
   'development.icons.export.title': 'Export icons',
   'development.icons.export.format': 'Format',
   'development.icons.export.start': 'Create export',
