@@ -223,14 +223,25 @@ musicRoutes.get('/library/lyrics/:trackId/candidates', async (c) => {
   const parsedLimit = Number(c.req.query('limit') ?? 10)
   const limit = Number.isFinite(parsedLimit) ? Math.min(20, Math.max(1, Math.trunc(parsedLimit))) : 10
   try {
-    const provider = await providerFor(c)
-    const result = await provider.search({
-      type: 'song',
-      keywords,
-      limit: LYRIC_MATCH_SEARCH_LIMIT,
-      offset: 0,
-    })
-    return c.json({ items: rankLyricCandidates(track, result.tracks).slice(0, limit) })
+    const sources = MUSIC_SOURCE_IDS.filter((source) => (
+      musicSourceEnabled(c.env, source)
+      && musicSourceCapabilities(source).search
+      && musicSourceCapabilities(source).lyrics
+    ))
+    const settled = await Promise.allSettled(sources.map(async (source) => {
+      const provider = await musicProviderFor(c.env, c.get('userId'), { source })
+      return await provider.search({
+        type: 'song',
+        keywords,
+        limit: LYRIC_MATCH_SEARCH_LIMIT,
+        offset: 0,
+      })
+    }))
+    const tracks = settled.flatMap((entry) => entry.status === 'fulfilled' ? entry.value.tracks : [])
+    if (tracks.length === 0 && settled.every((entry) => entry.status === 'rejected')) {
+      throw settled[0]?.status === 'rejected' ? settled[0].reason : new Error('No lyric source is available')
+    }
+    return c.json({ items: rankLyricCandidates(track, tracks).slice(0, limit) })
   } catch (error) {
     if (error instanceof ApiError) throw error
     throw musicProviderErrorToApiError(error)
