@@ -100,12 +100,17 @@ export function WebSocketPanel({
 
   const updateHeaders = (headers: KeyValue[]) => onChange({ ws: { ...ws, headers } })
 
+  const closeDetail = session.closeCode !== undefined
+    ? ` (${session.closeCode}${session.closeReason ? ` ${session.closeReason}` : ''})`
+    : ''
   const statusLabel: Record<WsStatus, string> = {
     idle: t('development.apitester.disconnected'),
     connecting: t('development.apitester.connecting'),
     open: t('development.apitester.connected'),
-    closed: t('development.apitester.disconnected'),
-    error: t('development.apitester.ws_error'),
+    closed: session.closedByUser
+      ? t('development.apitester.disconnected')
+      : `${t('development.apitester.ws_closed_server')}${closeDetail}`,
+    error: `${t('development.apitester.ws_error')}${closeDetail}`,
   }
 
   return (
@@ -183,7 +188,7 @@ export function WebSocketPanel({
         )}
       </div>
       <div className="relative min-h-0 flex-1">
-        <div ref={logRef} onScroll={trackPinned} role="log" aria-live="polite" className="h-full overflow-y-auto overscroll-contain bg-[var(--bg-sunken)] p-2 font-mono text-[length:var(--text-11)]">
+        <div ref={logRef} onScroll={trackPinned} role="log" aria-live={messages.length > 20 ? 'off' : 'polite'} className="h-full overflow-y-auto overscroll-contain bg-[var(--bg-sunken)] p-2 font-mono text-[length:var(--text-11)]">
           {visible.length === 0 ? (
             <div className="flex h-full items-center justify-center text-[var(--text-tertiary)]">
               {needle ? t('development.apitester.ws_search_empty') : t('development.apitester.no_messages')}

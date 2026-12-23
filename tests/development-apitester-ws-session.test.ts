@@ -191,6 +191,29 @@ describe('API Tester WebSocket sessions', () => {
     expect(wsSessionOf('node-10').status).toBe('closed')
   })
 
+  it('records close code and reason and distinguishes a local disconnect', async () => {
+    await connectWs('node-12', 'wss://example.com/socket', [])
+    const socket = FakeSocket.instances[0]!
+    socket.open()
+    socket.onclose?.({ code: 1001, reason: 'going away' })
+    expect(wsSessionOf('node-12')).toMatchObject({
+      status: 'closed',
+      closeCode: 1001,
+      closeReason: 'going away',
+      closedByUser: false,
+    })
+
+    await connectWs('node-12', 'wss://example.com/socket', [])
+    FakeSocket.instances[1]!.open()
+    expect(wsSessionOf('node-12').closeCode).toBeUndefined()
+    disconnectWs('node-12')
+    expect(wsSessionOf('node-12')).toMatchObject({
+      status: 'closed',
+      closedByUser: true,
+    })
+    expect(wsSessionOf('node-12').closeCode).toBeUndefined()
+  })
+
   it('sends a binary frame and records only its size', async () => {
     await connectWs('node-11', 'wss://example.com/socket', [])
     const socket = FakeSocket.instances[0]!

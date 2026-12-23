@@ -404,6 +404,7 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.workspace_title": "空间管理",
   "development.apitester.ws_auto_reconnect": "自动重连",
   "development.apitester.ws_closed_msg": "连接关闭",
+  "development.apitester.ws_closed_server": "服务端已断开",
   "development.apitester.ws_connected_msg": "连接已建立",
   "development.apitester.ws_connecting_msg": "连接 {url} …",
   "development.apitester.ws_error": "错误",

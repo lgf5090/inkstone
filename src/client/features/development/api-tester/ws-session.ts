@@ -13,6 +13,10 @@ export interface WsMessage {
 export interface WsSession {
   status: WsStatus
   messages: WsMessage[]
+  /** The close frame's code, kept so a server-side close is distinguishable from a local disconnect. */
+  closeCode?: number
+  closeReason?: string
+  closedByUser?: boolean
 }
 
 const MAX_MESSAGES = 500
@@ -140,7 +144,7 @@ async function openSocket(nodeId: string): Promise<void> {
   const attempt = (attempts.get(nodeId) ?? 0) + 1
   attempts.set(nodeId, attempt)
   dropSocket(nodeId)
-  patch(nodeId, { status: 'connecting' })
+  patch(nodeId, { status: 'connecting', closeCode: undefined, closeReason: undefined, closedByUser: undefined })
   push(nodeId, 'system', t('development.apitester.ws_connecting_msg', { url: target.url }))
   try {
     const ticket = await createWsTicket(target.url, target.headers)
@@ -173,6 +177,11 @@ async function openSocket(nodeId: string): Promise<void> {
       // A failed handshake fires `error` and then `close`; letting `close` win erased the only state
       // that said why the socket never opened.
       if (sessions.get(nodeId)?.status !== 'error') patch(nodeId, { status: 'closed' })
+      patch(nodeId, {
+        closeCode: event.code,
+        closeReason: event.reason,
+        closedByUser: false,
+      })
       push(
         nodeId,
         'system',
@@ -193,7 +202,12 @@ export function disconnectWs(nodeId: string): void {
   targets.delete(nodeId)
   attempts.set(nodeId, (attempts.get(nodeId) ?? 0) + 1)
   dropSocket(nodeId)
-  patch(nodeId, { status: 'closed' })
+  patch(nodeId, {
+    status: 'closed',
+    closeCode: undefined,
+    closeReason: undefined,
+    closedByUser: true,
+  })
 }
 
 export function sendWsMessage(nodeId: string, text: string): boolean {

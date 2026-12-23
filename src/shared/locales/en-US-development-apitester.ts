@@ -404,6 +404,7 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.workspace_title": "Workspaces",
   "development.apitester.ws_auto_reconnect": "Auto reconnect",
   "development.apitester.ws_closed_msg": "Connection closed",
+  "development.apitester.ws_closed_server": "Closed by server",
   "development.apitester.ws_connected_msg": "Connection established",
   "development.apitester.ws_connecting_msg": "Connecting {url} …",
   "development.apitester.ws_error": "Error",
