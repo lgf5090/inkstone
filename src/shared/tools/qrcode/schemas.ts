@@ -185,7 +185,8 @@ const TOOLKIT = z
           })
           .strict()
       )
-      .max(4)
+      // Marker 0 always uses the shared style; the remaining two finder patterns can be overridden.
+      .max(2)
       .optional(),
     marginNoise: z.boolean().optional(),
     marginNoiseRate: z.number().min(0).max(1).optional(),

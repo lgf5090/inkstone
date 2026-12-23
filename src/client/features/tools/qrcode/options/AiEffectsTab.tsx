@@ -36,6 +36,17 @@ const ROTATE_DEGREES = [0, 90, 180, 270] as const
 
 const ROTATE_OPTIONS = ROTATE_DEGREES.map((deg) => ({ value: String(deg), label: `${deg}°` }))
 
+/** One affordance per knob that has a non-default value, rather than a reset per row. */
+function ResetButton({ onReset }: { onReset: () => void }) {
+  return (
+    <Tooltip label={t('tools.qrcode.ai.reset_val')}>
+      <IconButton size="sm" label={t('tools.qrcode.ai.reset_val')} onClick={onReset}>
+        <RotateCcw size={12} />
+      </IconButton>
+    </Tooltip>
+  )
+}
+
 export function AiEffectsTab() {
   const tk = useQrCodeStore((s) => s.options.toolkitOptions) ?? {}
   const setToolkitOptions = useQrCodeStore((s) => s.setToolkitOptions)
@@ -60,15 +71,6 @@ export function AiEffectsTab() {
     setToolkitOptions({ effect: next, enabled: next !== 'none' || Boolean(tk.marginNoise) })
 
   const setNoise = (checked: boolean) => setToolkitOptions({ marginNoise: checked, enabled: checked })
-
-  /** One affordance per knob that has a non-default value, rather than a reset per row. */
-  const ResetButton = ({ onReset }: { onReset: () => void }) => (
-    <Tooltip label={t('tools.qrcode.ai.reset_val')}>
-      <IconButton size="sm" label={t('tools.qrcode.ai.reset_val')} onClick={onReset}>
-        <RotateCcw size={12} />
-      </IconButton>
-    </Tooltip>
-  )
 
   return (
     <div className="flex flex-col gap-5">

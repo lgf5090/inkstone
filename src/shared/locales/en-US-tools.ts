@@ -331,6 +331,7 @@ export const EN_US_TOOLS = {
   'tools.qrcode.frame.type_meme_bubble': 'Comics bubble',
   'tools.qrcode.frame.type_mushroom': 'Mushroom meme',
   'tools.qrcode.frame.label': 'Frame caption',
+  'tools.qrcode.frame.svg_raster_hint': 'Frame decorations are painted as bitmaps, so SVG exports embed an image while a frame is active; choose “None” for true vector output',
   'tools.qrcode.frame.label_hint': 'Leave empty to keep the wording this frame style ships with',
   'tools.qrcode.frame.label_placeholder': 'e.g. Scan for details',
   'tools.qrcode.frame.color_main': 'Main colour',

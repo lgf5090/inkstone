@@ -331,6 +331,7 @@ export const ZH_CN_TOOLS = {
   'tools.qrcode.frame.type_meme_bubble': '漫画气泡',
   'tools.qrcode.frame.type_mushroom': '蘑菇表情',
   'tools.qrcode.frame.label': '边框文案',
+  'tools.qrcode.frame.svg_raster_hint': '边框装饰包含位图绘制，带边框导出 SVG 时会以位图嵌入；需要纯矢量请先选「无边框」',
   'tools.qrcode.frame.label_hint': '留空则沿用该边框样式自带的文案',
   'tools.qrcode.frame.label_placeholder': '例如：扫码查看详情',
   'tools.qrcode.frame.color_main': '主色',

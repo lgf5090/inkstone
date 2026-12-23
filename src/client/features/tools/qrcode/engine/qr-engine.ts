@@ -206,6 +206,20 @@ export async function prepareStyledLogo(
   })
 }
 
+/**
+ * The parts of qr-code-styling the engine reaches into to pull a rendered node out synchronously.
+ * They are private upstream, so the access is centralised in this one shape and every caller still
+ * keeps the DOM append fallback below if a library upgrade renames or removes them.
+ */
+interface QrStylingInternals {
+  _getElement?: (type: 'canvas' | 'svg') => Promise<Element | null>
+  _domCanvas?: HTMLCanvasElement
+  _canvas?: HTMLCanvasElement
+  _svg?: SVGElement
+}
+
+const qrInternals = (qr: QRCodeStyling): QrStylingInternals => qr as unknown as QrStylingInternals
+
 export function buildQrCodeStylingOptions(
   options: QrStylingOptions,
   data: string,
@@ -215,6 +229,9 @@ export function buildQrCodeStylingOptions(
   processedLogoSrc?: string
 ): any {
   let dotType: QrDotType = options.dotsOptions?.type || 'square'
+  // qr-code-styling only ships square/dots/rounded/classy/classy-rounded/extra-rounded.
+  // The designer offers diamonds/circle as richer options, so they degrade to the closest
+  // drawable shape here instead of failing the library's own type switch.
   if ((dotType as string) === 'diamonds') {
     dotType = 'classy'
   } else if ((dotType as string) === 'circle') {
@@ -499,13 +516,15 @@ export class QrEngine {
       const qr = new QRCodeStyling(stylingOpts)
 
       try {
-        if (typeof (qr as any)._getElement === 'function') {
-          const elem = await (qr as any)._getElement('canvas')
+        if (typeof qrInternals(qr)._getElement === 'function') {
+          const elem = await qrInternals(qr)._getElement?.('canvas')
           if (elem && elem.getContext) {
             baseCanvas = elem as HTMLCanvasElement
           }
         }
-      } catch {
+      } catch (error) {
+        // Private API unavailable or changed; the append path below is the supported fallback.
+        console.warn('[qrcode/engine] private canvas accessor failed', error)
         baseCanvas = null
       }
 
@@ -516,7 +535,7 @@ export class QrEngine {
       }
 
       if (!baseCanvas) {
-        const rawElem = (qr as any)._domCanvas || (qr as any)._canvas
+        const rawElem = qrInternals(qr)._domCanvas || qrInternals(qr)._canvas
         if (rawElem) {
           baseCanvas = rawElem as HTMLCanvasElement
         } else {
@@ -578,13 +597,15 @@ export class QrEngine {
     let svgElement: SVGElement | null = null
 
     try {
-      if (typeof (qr as any)._getElement === 'function') {
-        const elem = await (qr as any)._getElement('svg')
+      if (typeof qrInternals(qr)._getElement === 'function') {
+        const elem = await qrInternals(qr)._getElement?.('svg')
         if (elem && elem.outerHTML) {
           svgElement = elem as SVGElement
         }
       }
-    } catch {
+    } catch (error) {
+      // Private API unavailable or changed; the append path below is the supported fallback.
+      console.warn('[qrcode/engine] private svg accessor failed', error)
       svgElement = null
     }
 
@@ -598,7 +619,7 @@ export class QrEngine {
     if (svgElement) {
       svgString = svgElement.outerHTML
     } else {
-      const rawSvg = (qr as any)._svg
+      const rawSvg = qrInternals(qr)._svg
       if (rawSvg && typeof rawSvg.outerHTML === 'string') {
         svgString = rawSvg.outerHTML
       } else {
@@ -609,6 +630,8 @@ export class QrEngine {
     const bgColor = this._options.backgroundOptions?.color || '#ffffff'
     svgString = wrapSvgQuietZone(svgString, svgCells, svgModulePx, bgColor)
 
+    // Frames are painted on canvas (they include raster decorations), so a framed SVG has to embed
+    // that bitmap rather than being vector paths. The UI warns readers that framed exports are raster.
     if (this._options.frameOptions && this._options.frameOptions.type !== 'none') {
       const canvas = await this.renderCanvas(width, height)
       const dataUrl = canvas.toDataURL('image/png')
