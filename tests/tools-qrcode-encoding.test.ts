@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { encodeQrData } from '../src/client/features/tools/qrcode/store'
+import { encodeQrData } from '../src/shared/tools/qrcode/payload'
 import type {
   QrEmailContent,
   QrPhoneContent,

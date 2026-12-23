@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { t } from '../../../../lib/i18n'
 import { useQrCodeStore } from '../store'
+import { detectQrContentType } from '../../../../../shared/tools/qrcode/payload'
 import { useToolsStore } from '../../store'
 import { CameraScanner } from './CameraScanner'
 import { ImageDropZone } from '../ImageDropZone'
@@ -59,8 +60,7 @@ export const QrScannerView: React.FC = () => {
   )
 
   const setActiveQrCodeView = useToolsStore((s) => s.setActiveQrCodeView)
-  const setTextContent = useQrCodeStore((s) => s.setTextContent)
-  const setContentType = useQrCodeStore((s) => s.setContentType)
+  const restoreContent = useQrCodeStore((s) => s.restoreContent)
 
   // Paste image from clipboard
   useEffect(() => {
@@ -147,14 +147,12 @@ export const QrScannerView: React.FC = () => {
 
   const handleSendToGenerator = () => {
     if (!scanResult?.text) return
-    const text = scanResult.text
-    if (/^https?:\/\//i.test(text)) {
-      setContentType('url')
-      useQrCodeStore.getState().setUrlContent(text)
-    } else {
-      setContentType('text')
-      setTextContent(text)
-    }
+    // Scanned text may be a WiFi / vCard / mailto payload; restoring it by detected type fills the
+    // structured form instead of pasting the raw string into the plain-text box.
+    restoreContent({
+      contentType: detectQrContentType(scanResult.text),
+      contentRaw: scanResult.text,
+    })
     setActiveQrCodeView('generator')
   }
 

@@ -17,9 +17,7 @@ export function QrHistoryView() {
   const [loading, setLoading] = useState(false)
 
   const setActiveQrCodeView = useToolsStore((s) => s.setActiveQrCodeView)
-  const setContentType = useQrCodeStore((s) => s.setContentType)
-  const setTextContent = useQrCodeStore((s) => s.setTextContent)
-  const setUrlContent = useQrCodeStore((s) => s.setUrlContent)
+  const restoreContent = useQrCodeStore((s) => s.restoreContent)
   const setOptions = useQrCodeStore((s) => s.setOptions)
 
   const loadRecords = async () => {
@@ -39,12 +37,9 @@ export function QrHistoryView() {
   }, [])
 
   const handleRestore = (record: QrCodeRecord) => {
-    setContentType(record.contentType)
-    if (record.contentType === 'url') {
-      setUrlContent(record.contentRaw)
-    } else {
-      setTextContent(record.contentRaw)
-    }
+    // Structured forms (WiFi, vCard, mailto, tel) are restored from their raw payload so the fields are
+    // editable again instead of being dumped into the plain-text form.
+    restoreContent({ contentType: record.contentType, contentRaw: record.contentRaw })
     try {
       const validated = parseQrStylingOptions(JSON.parse(record.optionsJson))
       if (validated) setOptions(validated)
