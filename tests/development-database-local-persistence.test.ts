@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDriver, type LocalSqliteRecent } from '../src/client/features/development/database/drivers'
+import { initI18n } from '../src/client/lib/i18n'
 
 const idb = vi.hoisted(() => ({ values: new Map<string, unknown>() }))
 
@@ -130,7 +131,8 @@ function recent(id: string, name: string, updatedAt: number, storage: 'opfs' | '
 
 let root: MockOpfsDirectory
 
-beforeEach(() => {
+beforeEach(async () => {
+  await initI18n()
   localStorage.clear()
   idb.values.clear()
   root = new MockOpfsDirectory()

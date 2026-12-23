@@ -15,8 +15,7 @@ export interface DatabaseCapabilities extends DatabaseCapabilityFlags {
   readonly maxParameters: number
   readonly maxResultBytes: number
   readonly maxResultRows: number
-  readonly summary: string
-  readonly unavailableReasons: Readonly<Partial<Record<DatabaseCapabilityFlag, string>>>
+  readonly unavailableCapabilities: readonly DatabaseCapabilityFlag[]
 }
 
 export const HISTORY_LIMIT_MIN = 5

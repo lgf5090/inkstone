@@ -272,7 +272,7 @@ export async function exportD1Sql(connectionId: string, signal?: AbortSignal): P
     }))
     if (result.status === 'complete') {
       if (!result.filename || !result.signedUrl) {
-        throw new ApiError(502, 'invalid_response', 'The server returned an incomplete D1 export.')
+        throw new ApiError(502, 'invalid_response', t('development.database.error.d1_export_incomplete'))
       }
       return {
         filename: result.filename,
@@ -282,7 +282,7 @@ export async function exportD1Sql(connectionId: string, signal?: AbortSignal): P
     }
     currentBookmark = result.currentBookmark
     if (!currentBookmark) {
-      throw new ApiError(502, 'invalid_response', 'The server returned a D1 export without its job bookmark.')
+      throw new ApiError(502, 'invalid_response', t('development.database.error.d1_export_no_bookmark'))
     }
     if (attempt + 1 < MAX_D1_TRANSFER_POLLS) await waitForD1TransferPoll(signal)
   }
@@ -301,7 +301,7 @@ export async function importD1Sql(
   }))
   for (let attempt = 0; result.status === 'pending' && attempt < MAX_D1_TRANSFER_POLLS; attempt += 1) {
     if (!result.currentBookmark) {
-      throw new ApiError(502, 'invalid_response', 'The server returned a D1 import without its job bookmark.')
+      throw new ApiError(502, 'invalid_response', t('development.database.error.d1_import_no_bookmark'))
     }
     await waitForD1TransferPoll(signal)
     result = completedD1Transfer(await requestData<D1TransferResult>('/d1/import/poll', {
@@ -550,7 +550,7 @@ export async function streamRequest<T extends { type: string }>(
     throw routeApiError(response.status, failure)
   }
   if (!response.body) {
-    throw new DatabaseStreamError('internal', 'The server returned no stream.')
+    throw new DatabaseStreamError('internal', t('development.database.error.no_stream'))
   }
 
   const reader = response.body.getReader()
@@ -568,11 +568,11 @@ export async function streamRequest<T extends { type: string }>(
     try {
       event = JSON.parse(data)
     } catch {
-      throw new DatabaseStreamError('invalid_stream', 'The server sent a stream frame that could not be parsed.')
+      throw new DatabaseStreamError('invalid_stream', t('development.database.error.invalid_stream'))
     }
     const typed = event as { type?: string; code?: string; message?: string }
     if (typed?.type === 'error') {
-      throw new DatabaseStreamError(typed.code ?? 'unknown', typed.message ?? 'The stream failed.')
+      throw new DatabaseStreamError(typed.code ?? 'unknown', typed.message ?? t('development.database.error.stream_failed'))
     }
     onEvent(event as T)
   }

@@ -52,30 +52,30 @@ function errorMessage(error: unknown): string {
 
 function assertLocalName(name: string): void {
   if (!isLocalSqliteFileName(name)) {
-    throw new LocalSqliteValidationError('extension', 'Choose a .db, .sqlite, .sqlite3 or .db3 file.')
+    throw new LocalSqliteValidationError('extension', t('development.database.error.invalid_file_extension'))
   }
 }
 
 function assertLocalId(id: string): void {
-  if (!LOCAL_ID_PATTERN.test(id)) throw new Error('The local SQLite storage id is invalid.')
+  if (!LOCAL_ID_PATTERN.test(id)) throw new Error(t('development.database.error.invalid_storage_id'))
 }
 
 export function assertLocalSqliteHeader(bytes: Uint8Array): void {
   if (bytes.length < SQLITE_HEADER.length || SQLITE_HEADER.some((byte, index) => bytes[index] !== byte)) {
-    throw new LocalSqliteValidationError('header', 'The selected file does not have a valid SQLite header.')
+    throw new LocalSqliteValidationError('header', t('development.database.error.invalid_sqlite_header'))
   }
 }
 
 export function assertLocalSqliteBytes(bytes: Uint8Array, name: string): void {
   assertLocalName(name)
   if (bytes.length > MAX_LOCAL_SQLITE_FILE_BYTES) {
-    throw new LocalSqliteValidationError('size', 'The SQLite file is larger than the 100 MB limit.')
+    throw new LocalSqliteValidationError('size', t('development.database.error.sqlite_too_large'))
   }
   assertLocalSqliteHeader(bytes)
 }
 
 function browserStorage(): Storage {
-  if (typeof localStorage === 'undefined') throw new Error('Local storage is unavailable.')
+  if (typeof localStorage === 'undefined') throw new Error(t('development.database.error.local_storage_unavailable'))
   return localStorage
 }
 
@@ -107,10 +107,10 @@ export function listRecentLocalSqliteFiles(): LocalSqliteRecent[] {
   try {
     parsed = JSON.parse(raw)
   } catch (error) {
-    throw new Error(`Recent local SQLite metadata could not be read: ${errorMessage(error)}`)
+    throw new Error(t('development.database.error.recent_metadata_read', { detail: errorMessage(error) }))
   }
   if (!Array.isArray(parsed) || !parsed.every(isRecent)) {
-    throw new Error('Recent local SQLite metadata is invalid.')
+    throw new Error(t('development.database.error.recent_metadata_invalid'))
   }
   return parsed.toSorted((left, right) => right.updatedAt - left.updatedAt).slice(0, RECENT_FILES_LIMIT)
 }
@@ -123,7 +123,7 @@ function rememberRecent(entry: LocalSqliteRecent): void {
   try {
     browserStorage().setItem(RECENT_FILES_KEY, JSON.stringify(next))
   } catch (error) {
-    throw new Error(`Recent local SQLite metadata could not be saved: ${errorMessage(error)}`)
+    throw new Error(t('development.database.error.recent_metadata_save', { detail: errorMessage(error) }))
   }
 }
 
@@ -166,7 +166,7 @@ function canUseOpfs(): boolean {
 }
 
 async function opfsDirectory(): Promise<FileSystemDirectoryHandle> {
-  if (!canUseOpfs()) throw new Error('OPFS is unavailable in this browser.')
+  if (!canUseOpfs()) throw new Error(t('development.database.error.opfs_unavailable'))
   const root = await navigator.storage.getDirectory()
   return root.getDirectoryHandle(OPFS_DIRECTORY, { create: true })
 }
@@ -327,7 +327,7 @@ export async function createLocalSqliteFile(name: string): Promise<LocalSqliteOp
     return {
       name,
       file: inMemoryFile(name, bytes),
-      notice: 'OPFS is unavailable; this database is in memory. Download it to keep a copy.',
+      notice: t('development.database.local.notice_opfs_unavailable_create'),
     }
   }
   try {
@@ -340,7 +340,7 @@ export async function createLocalSqliteFile(name: string): Promise<LocalSqliteOp
     return {
       name,
       file: inMemoryFile(name, bytes),
-      notice: `OPFS persistence failed (${errorMessage(error)}); this database is in memory. Download it to keep a copy.`,
+      notice: t('development.database.local.notice_opfs_persistence_failed_create', { detail: errorMessage(error) }),
     }
   }
 }
@@ -348,7 +348,7 @@ export async function createLocalSqliteFile(name: string): Promise<LocalSqliteOp
 export async function openLocalSqliteFile(file: File, handle?: FileSystemFileHandle): Promise<LocalSqliteOpenFile> {
   assertLocalName(file.name)
   if (file.size > MAX_LOCAL_SQLITE_FILE_BYTES) {
-    throw new LocalSqliteValidationError('size', 'The SQLite file is larger than the 100 MB limit.')
+    throw new LocalSqliteValidationError('size', t('development.database.error.sqlite_too_large'))
   }
   const bytes = new Uint8Array(await file.arrayBuffer())
   assertLocalSqliteBytes(bytes, file.name)
@@ -367,7 +367,7 @@ export async function openLocalSqliteFile(file: File, handle?: FileSystemFileHan
         name: file.name,
         file,
         ...(handle ? { handle } : {}),
-        notice: `OPFS persistence failed (${errorMessage(error)}); changes stay in memory until downloaded.`,
+        notice: t('development.database.local.notice_opfs_persistence_failed_open', { detail: errorMessage(error) }),
       }
     }
   }
@@ -384,7 +384,7 @@ export async function openLocalSqliteFile(file: File, handle?: FileSystemFileHan
         name: file.name,
         file,
         handle,
-        notice: `Recent-file metadata failed (${errorMessage(error)}); use Download to keep this database.`,
+        notice: t('development.database.local.notice_recent_metadata_failed', { detail: errorMessage(error) }),
       }
     }
   }
@@ -392,13 +392,13 @@ export async function openLocalSqliteFile(file: File, handle?: FileSystemFileHan
   return {
     name: file.name,
     file,
-    notice: 'OPFS is unavailable; changes stay in memory until downloaded.',
+    notice: t('development.database.local.notice_opfs_unavailable_open'),
   }
 }
 
 export async function openRecentLocalSqliteFile(id: string): Promise<LocalSqliteOpenFile> {
   const entry = listRecentLocalSqliteFiles().find((recent) => recent.id === id)
-  if (!entry) throw new Error('The recent local SQLite file was not found.')
+  if (!entry) throw new Error(t('development.database.error.recent_not_found'))
 
   if (entry.storage === 'opfs') {
     const file = await readOpfs(entry.id, entry.name)
@@ -416,7 +416,7 @@ export async function openRecentLocalSqliteFile(id: string): Promise<LocalSqlite
       const recent = touchRecent(entry)
       return { name: entry.name, file, handle, recent }
     }
-    handleError = new Error('The saved file handle is unavailable.')
+    handleError = new Error(t('development.database.error.handle_unavailable'))
   } catch (error) {
     handleError = error
   }
@@ -429,10 +429,10 @@ export async function openRecentLocalSqliteFile(id: string): Promise<LocalSqlite
       file,
       opfsId: entry.id,
       recent: fallback,
-      notice: `The direct file handle failed (${errorMessage(handleError)}); opened the browser-storage snapshot instead.`,
+      notice: t('development.database.local.notice_handle_fallback', { detail: errorMessage(handleError) }),
     }
   } catch (opfsError) {
-    throw new Error(`The recent local SQLite file could not be opened. Direct file: ${errorMessage(handleError)}. OPFS: ${errorMessage(opfsError)}`)
+    throw new Error(t('development.database.error.recent_open_failed', { direct: errorMessage(handleError), opfs: errorMessage(opfsError) }))
   }
 }
 
@@ -481,17 +481,17 @@ export async function persistLocalSqliteBytes(options: LocalSqlitePersistOptions
 
   if (!directSaved && !opfsSaved) {
     const detail = [
-      directHandle ? `Direct file: ${errorMessage(directError)}.` : '',
-      `Browser storage: ${errorMessage(opfsError)}.`,
+      directHandle ? t('development.database.error.save_direct_part', { detail: errorMessage(directError) }) : '',
+      t('development.database.error.save_browser_part', { detail: errorMessage(opfsError) }),
     ].filter(Boolean).join(' ')
-    throw new Error(`Local SQLite could not be saved. ${detail} Use Download to keep a copy.`)
+    throw new Error(t('development.database.error.save_failed', { detail }))
   }
 
   if (directHandle && !directSaved) {
-    options.onWarning?.(`Direct file write failed; saved to browser storage (OPFS) instead: ${errorMessage(directError)}`)
+    options.onWarning?.(t('development.database.local.warning_direct_failed', { detail: errorMessage(directError) }))
   }
   if (directSaved && !opfsSaved) {
-    options.onWarning?.(`Browser storage (OPFS) snapshot failed; saved to the selected file instead: ${errorMessage(opfsError)}`)
+    options.onWarning?.(t('development.database.local.warning_opfs_failed', { detail: errorMessage(opfsError) }))
   }
 
   let storedHandle = directSaved ? directHandle : undefined
@@ -499,8 +499,8 @@ export async function persistLocalSqliteBytes(options: LocalSqlitePersistOptions
     try {
       await set(handleKey(id), storedHandle, HANDLE_STORE)
     } catch (error) {
-      if (!opfsSaved) throw new Error(`Local SQLite was written, but its recent-file handle could not be saved: ${errorMessage(error)}`)
-      options.onWarning?.(`The direct file handle could not be added to recent files (${errorMessage(error)}); using the OPFS snapshot.`)
+      if (!opfsSaved) throw new Error(t('development.database.error.save_handle_failed', { detail: errorMessage(error) }))
+      options.onWarning?.(t('development.database.local.warning_handle_recent_failed', { detail: errorMessage(error) }))
       storedHandle = undefined
     }
   }
@@ -638,7 +638,7 @@ export class MemorySqliteDriver implements StudioDriver {
     this.opfsId = options.opfsId
     this.handle = options.handle
     if (file && file.size > MAX_LOCAL_SQLITE_FILE_BYTES) {
-      throw new Error('The SQLite file is larger than the 100 MB limit.')
+      throw new Error(t('development.database.error.sqlite_too_large'))
     }
   }
 
@@ -649,7 +649,7 @@ export class MemorySqliteDriver implements StudioDriver {
   }
 
   private getDb(): Promise<SqlJsDatabase> {
-    if (this.closed) return Promise.reject(new Error('The local database is closed.'))
+    if (this.closed) return Promise.reject(new Error(t('development.database.error.local_db_closed')))
     if (this.db) return Promise.resolve(this.db)
     if (!this.initPromise) {
       const init = (async () => {
@@ -663,7 +663,7 @@ export class MemorySqliteDriver implements StudioDriver {
         const db = bytes ? new SQL.Database(bytes) : new SQL.Database()
         if (this.closed) {
           db.close()
-          throw new Error('The local database is closed.')
+          throw new Error(t('development.database.error.local_db_closed'))
         }
         this.db = db
         return db

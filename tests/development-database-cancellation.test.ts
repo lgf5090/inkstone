@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { initI18n } from '../src/client/lib/i18n'
 import type { QueryResult } from '../src/shared/development/database/types'
 import {
   createDriver,
@@ -67,7 +68,8 @@ async function settle(): Promise<void> {
   for (let index = 0; index < 8; index += 1) await Promise.resolve()
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await initI18n()
   FakeWorker.instances = []
   vi.stubGlobal('Worker', FakeWorker)
   mocks.runQuery.mockReset().mockResolvedValue(emptyResult)

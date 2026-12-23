@@ -2,6 +2,7 @@
 import { sqlLiteral } from './export-utils'
 import { quoteIdent } from '@shared/development/database/sql-utils'
 import { MAX_TRANSACTION_STATEMENTS } from '@shared/development/database/types'
+import { t } from '../../../lib/i18n'
 
 import { type StudioDriver, type StudioQueryOptions, type StudioStatement } from './drivers'
 
@@ -35,7 +36,7 @@ export const DEFAULT_DUMP_BUDGET: Readonly<DataOperationBudget> = Object.freeze(
 
 export class DataTransferCancelledError extends Error {
   constructor() {
-    super('The data operation was cancelled.')
+    super(t('development.database.transfer.cancelled'))
     this.name = 'DataTransferCancelledError'
   }
 }

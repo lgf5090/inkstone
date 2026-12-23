@@ -1,6 +1,7 @@
 import { quoteIdent } from '@shared/development/database/sql-utils'
 import { normalizeDatabaseParam } from '@shared/development/database/schemas'
 import { MAX_QUERY_ROWS, type QueryResult } from '@shared/development/database/types'
+import { t } from '../../../lib/i18n'
 import type { StudioDriver } from './drivers'
 import type { RowKeyNone, RowKeyPk, RowKeyRowid, SqlStatement } from './types'
 
@@ -25,7 +26,7 @@ export type RowSnapshot = ReadonlyArray<readonly [string, unknown]>
 
 export class RowMutationConflictError extends Error {
   constructor() {
-    super('Expected 1 affected row(s), received 0. The row changed since it was loaded. Reload before retrying; pending edits will be discarded.')
+    super(t('development.database.error.row_conflict'))
     this.name = 'RowMutationConflictError'
   }
 }
@@ -204,7 +205,8 @@ export function buildDelete(table: string, key: RowKey, snapshot: RowSnapshot = 
 export function assertRowsAffected(actual: number | undefined, expected = 1): void {
   if (actual === expected) return
   if (actual === 0) throw new RowMutationConflictError()
-  throw new Error(`Expected ${expected} affected row(s), received ${actual ?? 'unknown'}.`)
+  if (actual === undefined) throw new Error(t('development.database.error.row_count_unknown', { expected }))
+  throw new Error(t('development.database.error.row_count_mismatch', { expected, actual }))
 }
 
 export function asRowMutationConflict(error: unknown): RowMutationConflictError | null {
@@ -283,14 +285,14 @@ function groupForeignKeys(entries: ForeignKeyMetadata[], keyOf: (entry: ForeignK
 function referencedColumns(group: ForeignKeyMetadata[], primaryKey: readonly string[]): string[] {
   return group.map((entry) => {
     const column = entry.to ?? primaryKey[entry.seq]
-    if (!column) throw new Error(`Foreign key ${entry.childTable}.${entry.from} has no referenced primary key column.`)
+    if (!column) throw new Error(t('development.database.error.fk_missing_primary', { table: entry.childTable, column: entry.from }))
     return column
   })
 }
 
 function valueAt(row: readonly unknown[], columns: readonly string[], column: string): unknown {
   const index = columns.findIndex((entry) => entry.toLowerCase() === column.toLowerCase())
-  if (index < 0) throw new Error(`Foreign key column ${column} is missing from the loaded row.`)
+  if (index < 0) throw new Error(t('development.database.error.fk_missing_column', { column }))
   return row[index]
 }
 
@@ -309,7 +311,7 @@ export async function loadForeignKeyReferenceRows(
     try {
       return await driver.query(sql, params)
     } catch (cause) {
-      throw new Error(`${context}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+      throw new Error(t('development.database.error.query_context', { context, detail: cause instanceof Error ? cause.message : String(cause) }), { cause })
     }
   }
   const primaryKeyCache = new Map<string, string[]>()
@@ -317,15 +319,15 @@ export async function loadForeignKeyReferenceRows(
     const cacheKey = table.toLowerCase()
     const cached = primaryKeyCache.get(cacheKey)
     if (cached) return cached
-    const result = await query(TABLE_PRIMARY_KEY_SQL, [table], `Could not read the primary key of ${table}`)
+    const result = await query(TABLE_PRIMARY_KEY_SQL, [table], t('development.database.error.primary_key_read_failed', { table }))
     const columns = result.rows.map((row) => String(row[0] ?? '')).filter(Boolean)
     primaryKeyCache.set(cacheKey, columns)
     return columns
   }
 
-  const outgoing = parseForeignKeys(await query(FOREIGN_KEY_LIST_SQL, [request.table], `Could not read foreign keys of ${request.table}`), false, request.table)
+  const outgoing = parseForeignKeys(await query(FOREIGN_KEY_LIST_SQL, [request.table], t('development.database.error.foreign_keys_read_failed', { table: request.table })), false, request.table)
     .filter((entry) => entry.from.toLowerCase() === request.column.toLowerCase())
-  const incoming = parseForeignKeys(await query(FOREIGN_KEYS_REFERENCING_SQL, [request.table], `Could not read references to ${request.table}`), true, request.table)
+  const incoming = parseForeignKeys(await query(FOREIGN_KEYS_REFERENCING_SQL, [request.table], t('development.database.error.references_read_failed', { table: request.table })), true, request.table)
   const references: ForeignKeyReferenceRows[] = []
 
   for (const group of groupForeignKeys(outgoing, (entry) => String(entry.id))) {
@@ -334,7 +336,7 @@ export async function loadForeignKeyReferenceRows(
     const targets = referencedColumns(group, primaryKey)
     const pairs = request.row == null ? null : targets.map((target, index) => [target, valueAt(request.row!, request.columns, group[index]!.from)] as const)
     const statement = buildReferenceRowsSql(parentTable, pairs)
-    const result = await query(statement.sql, statement.params, `Could not load parent rows from ${parentTable}`)
+    const result = await query(statement.sql, statement.params, t('development.database.error.parent_rows_read_failed', { table: parentTable }))
     references.push({ direction: 'parent', table: parentTable, columns: result.columns, rows: result.rows })
   }
 
@@ -346,7 +348,7 @@ export async function loadForeignKeyReferenceRows(
     const sources = group.map((entry) => entry.from)
     const pairs = request.row == null ? null : sources.map((source, index) => [source, valueAt(request.row!, request.columns, targets[index]!)] as const)
     const statement = buildReferenceRowsSql(childTable, pairs)
-    const result = await query(statement.sql, statement.params, `Could not load child rows from ${childTable}`)
+    const result = await query(statement.sql, statement.params, t('development.database.error.child_rows_read_failed', { table: childTable }))
     references.push({ direction: 'child', table: childTable, columns: result.columns, rows: result.rows })
   }
 

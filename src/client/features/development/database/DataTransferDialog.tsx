@@ -12,8 +12,6 @@ import { loadSchema } from './schema-utils'
 import { isConnectionLocked } from './connection-policy'
 import { buildTransferPlan, DataTransferCancelledError, DEFAULT_TRANSFER_BUDGET } from './transfer-ops'
 
-const TARGET_TRANSACTION_CANCEL_MESSAGE = 'Cancellation was requested while the target transaction was running; it may have completed.'
-
 type Mode = 'both' | 'structure' | 'data'
 type SourceMode = 'current' | 'file'
 type Status = { state: 'pending' | 'running' | 'done' | 'failed' | 'cancelled'; rows?: number; message?: string }
@@ -166,7 +164,7 @@ export function DataTransferDialog({ open, sourceDriver, sourceLabel, sourceConn
         for (const name of chosen) {
           setStatus((current) => ({
             ...current,
-            [name]: { state: 'cancelled', message: TARGET_TRANSACTION_CANCEL_MESSAGE },
+            [name]: { state: 'cancelled', message: t('development.database.transfer.target_transaction_cancelled') },
           }))
         }
         return
@@ -182,7 +180,7 @@ export function DataTransferDialog({ open, sourceDriver, sourceLabel, sourceConn
       const message = error instanceof Error ? error.message : String(error)
       if (error instanceof DataTransferCancelledError || isAbortError(error)) {
         const cancelledMessage = writing
-          ? TARGET_TRANSACTION_CANCEL_MESSAGE
+          ? t('development.database.transfer.target_transaction_cancelled')
           : new DataTransferCancelledError().message
         for (const name of chosen) {
           setStatus((current) => ({ ...current, [name]: { state: 'cancelled', message: cancelledMessage } }))

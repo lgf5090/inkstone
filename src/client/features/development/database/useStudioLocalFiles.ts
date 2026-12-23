@@ -201,7 +201,7 @@ export function useStudioLocalFiles({
   }
 
   const downloadLocalFile = async () => {
-    if (!driver?.exportFile) throw new Error('The local database could not be exported.')
+    if (!driver?.exportFile) throw new Error(t('development.database.local.export_failed'))
     const bytes = await driver.exportFile()
     const source = localFile?.name ?? 'database.sqlite'
     const filename = /\.(?:sqlite3?|db3?)$/i.test(source) ? source : `${source}.sqlite`
@@ -221,8 +221,8 @@ export function useStudioLocalFiles({
       if (picked.kind === 'cancelled') return
       if (picked.kind === 'unavailable') {
         const detail = picked.error
-          ? `File System Access picker failed (${picked.error instanceof Error ? picked.error.message : String(picked.error)}); downloading instead.`
-          : 'File System Access is unavailable; downloading instead.'
+          ? t('development.database.local.picker_failed_detail', { detail: picked.error instanceof Error ? picked.error.message : String(picked.error) })
+          : t('development.database.local.picker_unavailable_detail')
         notify(t('development.database.app.download_sqlite'), detail, 'warning')
         await downloadLocalFile()
         return
@@ -233,7 +233,7 @@ export function useStudioLocalFiles({
         notify(t('development.database.app.download_sqlite_done'), undefined, 'success')
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        notify(t('development.database.app.download_sqlite'), `Direct save failed (${message}); downloading instead.`, 'warning')
+        notify(t('development.database.app.download_sqlite'), t('development.database.local.direct_save_failed_detail', { detail: message }), 'warning')
         await downloadLocalFile()
       }
     } catch (error) {

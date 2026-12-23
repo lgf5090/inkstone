@@ -5,7 +5,8 @@ import type { QueryResult, SchemaModel } from '../src/shared/development/databas
 import { initI18n, t } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import { parseCreateTable } from '../src/client/features/development/database/schema-parse'
-import { getDatabaseCapabilities, type StudioDriver } from '../src/client/features/development/database/drivers'
+import { isAbortError, type StudioDriver } from '../src/client/features/development/database/drivers'
+import { databaseCapabilitySummary } from '../src/client/features/development/database/capability-text'
 import { DatabaseDumpDialog } from '../src/client/features/development/database/DatabaseDumpDialog'
 import { QueryTab } from '../src/client/features/development/database/QueryTab'
 import { ExportPanel } from '../src/client/features/development/database/ExportPanel'
@@ -174,7 +175,7 @@ describe('SQL restore wizard', () => {
     mountRestore(driverWith(query, transaction))
     await chooseFile('BEGIN; DROP TABLE old_items; CREATE TABLE target (id INTEGER); COMMIT;', 'backup.sql')
     expect(document.body.textContent).toContain('DROP TABLE old_items')
-    expect(document.body.textContent).toContain(getDatabaseCapabilities('sqlite').summary)
+    expect(document.body.textContent).toContain(databaseCapabilitySummary('sqlite'))
     expect(query).not.toHaveBeenCalled()
     await click(t('development.database.import.run'))
     expect(transaction).toHaveBeenCalledWith([

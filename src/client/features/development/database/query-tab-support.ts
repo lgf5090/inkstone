@@ -171,10 +171,6 @@ export function metaCount(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
 }
 
-export function formatByteLimit(bytes: number): string {
-  return bytes % 1024 === 0 ? `${bytes / 1024} KB` : `${bytes.toLocaleString()} bytes`
-}
-
 export function queryLimitReason(
   capabilities: DatabaseCapabilities,
   label: string,
@@ -182,10 +178,18 @@ export function queryLimitReason(
   maxParameters: number,
 ): string | null {
   if (maxSqlBytes > capabilities.maxSqlBytes) {
-    return `${label} SQL exceeds the ${formatByteLimit(capabilities.maxSqlBytes)} per-statement limit (${maxSqlBytes.toLocaleString()} bytes).`
+    return t('development.database.query.limit_sql', {
+      label,
+      limit: `${capabilities.maxSqlBytes / 1024} KB`,
+      actual: maxSqlBytes.toLocaleString(),
+    })
   }
   if (maxParameters > capabilities.maxParameters) {
-    return `${label} SQL exceeds the ${capabilities.maxParameters.toLocaleString()} parameter per-statement limit (${maxParameters.toLocaleString()} parameters).`
+    return t('development.database.query.limit_parameters', {
+      label,
+      limit: capabilities.maxParameters.toLocaleString(),
+      actual: maxParameters.toLocaleString(),
+    })
   }
   return null
 }
@@ -199,7 +203,7 @@ export interface QueryDraftState {
 export function queryCancellationMessage(cause: unknown, canCancel: boolean, unavailableReason?: string): string {
   const cancelled = t('tasks.edit_cancelled')
   if (canCancel) return cancelled
-  const reason = isAbortError(cause) && cause.message.includes('main-thread')
+  const reason = isAbortError(cause)
     ? t('development.database.capability.cancel_sqlite')
     : unavailableReason
   return reason ? `${cancelled} — ${reason}` : cancelled

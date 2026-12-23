@@ -31,13 +31,13 @@ export function isAbortError(error: unknown): error is Error {
 function abortError(signal?: AbortSignal): Error {
   const reason = signal?.reason
   if (reason instanceof Error && reason.name === 'AbortError') return reason
-  const error = new Error('The operation was aborted.')
+  const error = new Error(t('development.database.error.aborted'))
   error.name = 'AbortError'
   return error
 }
 
 function mainThreadAbortError(): Error {
-  const error = new Error('The main-thread SQLite fallback cannot interrupt an active query or transaction.')
+  const error = new Error(t('development.database.capability.cancel_sqlite'))
   error.name = 'AbortError'
   return error
 }
@@ -174,7 +174,7 @@ export async function pickLocalSqliteSaveHandle(name: string): Promise<LocalSqli
   try {
     const handle = await picker.call(window, {
       suggestedName: name,
-      types: [{ description: 'SQLite database', accept: { 'application/x-sqlite3': [...LOCAL_SQLITE_FILE_EXTENSIONS] } }],
+      types: [{ description: t('development.database.conn.local_file_description'), accept: { 'application/x-sqlite3': [...LOCAL_SQLITE_FILE_EXTENSIONS] } }],
     })
     return { kind: 'selected', handle }
   } catch (error) {
@@ -196,11 +196,7 @@ export const DATABASE_CAPABILITIES = {
     maxParameters: D1_MAX_PARAMETERS,
     maxResultBytes: MAX_QUERY_BYTES,
     maxResultRows: MAX_QUERY_ROWS,
-    summary: `D1 uses an atomic batch transaction, not a cross-request manual transaction. Limits: ${D1_MAX_SQL_BYTES / 1024} KB SQL per statement, ${D1_MAX_PARAMETERS} parameters, ${MAX_QUERY_ROWS.toLocaleString()} rows / ${MAX_QUERY_BYTES / (1024 * 1024)} MB per result.`,
-    unavailableReasons: {
-      canCancelQuery: 'D1 HTTP queries cannot be cancelled after submission; the server only applies a timeout.',
-      supportsForeignKeyToggle: 'D1 migrations cannot toggle PRAGMA foreign_keys through the HTTP API.',
-    },
+    unavailableCapabilities: ['canCancelQuery', 'supportsForeignKeyToggle'],
   },
   turso: {
     canCancelQuery: false,
@@ -210,11 +206,7 @@ export const DATABASE_CAPABILITIES = {
     maxParameters: STUDIO_MAX_PARAMETERS,
     maxResultBytes: MAX_QUERY_BYTES,
     maxResultRows: MAX_QUERY_ROWS,
-    summary: `Turso uses libSQL atomic batches, not a cross-request manual transaction. Studio limits: ${STUDIO_MAX_SQL_BYTES.toLocaleString()} SQL bytes, ${STUDIO_MAX_PARAMETERS.toLocaleString()} parameters, ${MAX_QUERY_ROWS.toLocaleString()} rows / ${MAX_QUERY_BYTES / (1024 * 1024)} MB per result.`,
-    unavailableReasons: {
-      canCancelQuery: 'libSQL HTTP requests cannot be cancelled after submission.',
-      supportsForeignKeyToggle: 'Remote libSQL migrations cannot toggle PRAGMA foreign_keys through this adapter.',
-    },
+    unavailableCapabilities: ['canCancelQuery', 'supportsForeignKeyToggle'],
   },
   sqlite: {
     canCancelQuery: true,
@@ -224,10 +216,7 @@ export const DATABASE_CAPABILITIES = {
     maxParameters: STUDIO_MAX_PARAMETERS,
     maxResultBytes: MAX_QUERY_BYTES,
     maxResultRows: MAX_QUERY_ROWS,
-    summary: 'Local SQLite supports Worker cancellation, persistent transactions and OPFS snapshots, with optional File System Access direct writes. Browsers without OPFS keep changes in memory until download.',
-    unavailableReasons: {
-      canCancelQuery: 'The main-thread SQLite fallback cannot interrupt an active query; Worker cancellation requires a file-backed Worker.',
-    },
+    unavailableCapabilities: ['canCancelQuery'],
   },
 } as const satisfies Record<DatabaseDriverType, DatabaseCapabilities>
 
@@ -247,7 +236,7 @@ export function createDriver(source: DriverSource): StudioDriver {
 
 function assertD1ParameterCount(type: 'd1' | 'turso', params: readonly unknown[]): void {
   if (type === 'd1' && params.length > D1_MAX_PARAMETERS) {
-    throw new Error(`D1 accepts at most ${D1_MAX_PARAMETERS} bound parameters per statement, got ${params.length}.`)
+    throw new Error(t('development.database.error.d1_parameter_limit', { max: D1_MAX_PARAMETERS, actual: params.length }))
   }
 }
 
@@ -339,7 +328,7 @@ export class SqliteWorkerDriver implements StudioDriver {
     this.opfsId = source.opfsId
     this.handle = source.handle
     if (source.file && source.file.size > MAX_LOCAL_SQLITE_FILE_BYTES) {
-      throw new Error('The SQLite file is larger than the 100 MB limit.')
+      throw new Error(t('development.database.error.sqlite_too_large'))
     }
   }
 
@@ -364,10 +353,10 @@ export class SqliteWorkerDriver implements StudioDriver {
       if (!pending) return
       this.pending.delete(reply.id)
       if (reply.ok) pending.resolve(reply.result)
-      else pending.reject(new Error(reply.error ?? 'The local database request failed.'))
+      else pending.reject(new Error(reply.error ?? t('development.database.error.local_request_failed')))
     }
     worker.onerror = (event) => {
-      const error = new Error(event.message || 'The local database worker failed.')
+      const error = new Error(event.message || t('development.database.error.local_worker_failed'))
       if (this.worker === worker) {
         this.worker = null
         this.opened = null
@@ -400,7 +389,7 @@ export class SqliteWorkerDriver implements StudioDriver {
   }
 
   private request<T>(message: Record<string, unknown>, transfer: Transferable[] = [], signal?: AbortSignal): Promise<T> {
-    if (this.closed) return Promise.reject(new Error('The local database is closed.'))
+    if (this.closed) return Promise.reject(new Error(t('development.database.error.local_db_closed')))
     if (signal?.aborted) return Promise.reject(abortError(signal))
     const id = ++this.seq
     return new Promise<T>((resolve, reject) => {
@@ -434,7 +423,7 @@ export class SqliteWorkerDriver implements StudioDriver {
   }
 
   private ensureOpen(signal?: AbortSignal): Promise<void> {
-    if (this.closed) return Promise.reject(new Error('The local database is closed.'))
+    if (this.closed) return Promise.reject(new Error(t('development.database.error.local_db_closed')))
     if (signal?.aborted) return Promise.reject(abortError(signal))
     if (!this.opened) {
       const opening = (async () => {
@@ -538,7 +527,7 @@ export class SqliteWorkerDriver implements StudioDriver {
       }
       worker.terminate()
     }
-    const error = new Error('The local database is closed.')
+    const error = new Error(t('development.database.error.local_db_closed'))
     for (const pending of this.pending.values()) pending.reject(error)
     this.pending.clear()
   }
@@ -557,7 +546,7 @@ class LazyMemorySqliteDriver implements StudioDriver {
     private readonly source: Extract<DriverSource, { kind: 'local' }>,
   ) {
     if (file && file.size > MAX_LOCAL_SQLITE_FILE_BYTES) {
-      throw new Error('The SQLite file is larger than the 100 MB limit.')
+      throw new Error(t('development.database.error.sqlite_too_large'))
     }
   }
 
@@ -568,7 +557,7 @@ class LazyMemorySqliteDriver implements StudioDriver {
   }
 
   private load(): Promise<import('./sqlite-memory').MemorySqliteDriver> {
-    if (this.closed) return Promise.reject(new Error('The local database is closed.'))
+    if (this.closed) return Promise.reject(new Error(t('development.database.error.local_db_closed')))
     this.impl ??= import('./sqlite-memory').then((module) => new module.MemorySqliteDriver(this.file, this.label, {
       opfsId: this.source.opfsId,
       handle: this.source.handle,
