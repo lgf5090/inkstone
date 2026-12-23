@@ -210,6 +210,36 @@ describe('ID Photo Compliance Analyzer', () => {
   })
 })
 
+describe('Blob encoding size target', () => {
+  const canvasWithSize = (sizeOf: (quality: number) => number): HTMLCanvasElement =>
+    ({
+      toBlob: (callback: (blob: Blob | null) => void, _mime?: string, quality?: number) => {
+        const size = sizeOf(quality ?? 0.92)
+        callback({ size } as Blob)
+      },
+    }) as unknown as HTMLCanvasElement
+
+  it('keeps a fitting lower-quality candidate when the search later overshoots', async () => {
+    const { IdPhotoEngine } = await import('../src/client/features/tools/id-photo/engine/id-photo-engine')
+    const spec = BUILTIN_ID_PHOTO_SPECS.find((s) => s.id === 'cn_one_inch')!
+    const engine = new IdPhotoEngine(spec, { specId: spec.id } as never)
+    // 0.95 -> 200KB, 0.625 -> 90KB (fits 100KB), lower probes stay under 100KB.
+    const canvas = canvasWithSize((q) => (q > 0.7 ? 200 * 1024 : 90 * 1024))
+    const blob = await engine.encodeBlob(canvas, 'jpg', 100)
+    expect(blob.size).toBeLessThanOrEqual(100 * 1024)
+  })
+
+  it('returns the smallest overshoot when no quality fits', async () => {
+    const { IdPhotoEngine } = await import('../src/client/features/tools/id-photo/engine/id-photo-engine')
+    const spec = BUILTIN_ID_PHOTO_SPECS.find((s) => s.id === 'cn_one_inch')!
+    const engine = new IdPhotoEngine(spec, { specId: spec.id } as never)
+    const canvas = canvasWithSize((q) => Math.round((150 + q * 100) * 1024))
+    const blob = await engine.encodeBlob(canvas, 'jpg', 10)
+    expect(blob.size).toBeGreaterThan(10 * 1024)
+    expect(blob.size).toBeLessThan(200 * 1024)
+  })
+})
+
 describe('Export size measurement', () => {
   it('counts the bytes a data url carries', () => {
     expect(dataUrlByteLength(`data:image/jpeg;base64,${btoa('a'.repeat(300))}`)).toBe(300)

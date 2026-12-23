@@ -290,22 +290,24 @@ export class IdPhotoEngine {
     const limitBytes = targetMaxKb * 1024
     let minQ = MIN_JPEG_QUALITY
     let maxQ = MAX_JPEG_QUALITY
-    let best = await encode(maxQ)
-    if (best.size <= limitBytes) return best
+    const initial = await encode(maxQ)
+    if (initial.size <= limitBytes) return initial
 
+    let bestOk: Blob | null = null
+    let smallestOver: Blob = initial
     for (let step = 0; step < QUALITY_SEARCH_STEPS; step++) {
       const midQ = (minQ + maxQ) / 2
       const candidate = await encode(midQ)
       if (candidate.size <= limitBytes) {
-        best = candidate
+        bestOk = candidate
         minQ = midQ
       } else {
+        if (candidate.size < smallestOver.size) smallestOver = candidate
         maxQ = midQ
-        best = candidate
       }
     }
 
-    return best
+    return bestOk ?? smallestOver
   }
 
   /**
