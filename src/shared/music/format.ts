@@ -78,3 +78,12 @@ export function buildExportFilename(template: string, track: MusicTrack, extensi
 export function musicArtistNames(track: Pick<MusicTrack, 'artists'>): string {
   return track.artists.map((entry) => entry.name).join(' / ')
 }
+
+export type MusicTrackAccess = 'free' | 'vip' | 'paid' | 'unknown'
+
+export function musicTrackAccess(fee: number | undefined): MusicTrackAccess {
+  if (fee === 0 || fee === 8) return 'free'
+  if (fee === 1) return 'vip'
+  if (fee === 4) return 'paid'
+  return 'unknown'
+}

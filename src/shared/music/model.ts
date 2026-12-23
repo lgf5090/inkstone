@@ -104,6 +104,8 @@ export interface MusicTrack {
   r2Key: string | null
   source: string
   sourceQuality: string
+  /** Netease's fee code: 0 free, 1 VIP, 4 paid album, 8 free standard quality. Absent on local tracks. */
+  fee?: number
   gainDb?: number
   peak?: number
   loudnessSource?: 'replaygain' | 'r128'

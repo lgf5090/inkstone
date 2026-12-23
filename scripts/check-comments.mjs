@@ -35463,6 +35463,7 @@ const allowed = new Map([
     "/**\n * A WebDAV reference's provider id: the backup target the file lives on, then its path inside the\n * music folder. Only the first colon splits the value, because a file name may contain one; the\n * target id is a generated id and never does. The path is relative to the configured music folder,\n * so moving that folder invalidates existing references — a re-import repairs them.\n */",
     "/** The Netease programme id of a podcast episode; absent for every other kind. */",
     "/** The provider's description of a podcast episode; absent for every other kind. */",
+    "/** Netease's fee code: 0 free, 1 VIP, 4 paid album, 8 free standard quality. Absent on local tracks. */",
   ]],
   ["src/shared/music/scrobble.ts", [
     "/** Public scrobbling contracts shared by the music client and Worker routes. */",

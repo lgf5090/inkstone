@@ -127,6 +127,12 @@ export function normalizeTrack(input: unknown, kind: MusicTrackKind = 'song'): M
   const bitrate = pickNumber(high, 'br') || pickNumber(record(source.hMusic), 'bitrate')
   const size = pickNumber(high, 'size') || pickNumber(record(source.hMusic), 'size')
   const providerId = pickText(source, 'id') || pickText(outer, 'id')
+  const feeRaw = source.fee ?? outer.fee
+  const fee = typeof feeRaw === 'number'
+    ? feeRaw
+    : typeof feeRaw === 'string' && feeRaw.trim() !== ''
+      ? Number(feeRaw)
+      : Number.NaN
   return {
     id: providerId,
     provider: 'netease',
@@ -149,6 +155,7 @@ export function normalizeTrack(input: unknown, kind: MusicTrackKind = 'song'): M
     r2Key: null,
     source: 'netease',
     sourceQuality: '',
+    ...(Number.isFinite(fee) ? { fee } : {}),
     createdAt: 0,
     updatedAt: 0,
   }

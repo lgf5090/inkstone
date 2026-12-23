@@ -218,6 +218,10 @@ export function SongList({
                   onSort={onSort}
                   className="music-songlist__head-album"
                 />
+                <HeaderCell
+                  label={musicText('music.songlist.access')}
+                  className="music-songlist__head-access"
+                />
                 {columns?.source && (
                   <HeaderCell
                     label={musicText('music.songlist.source')}

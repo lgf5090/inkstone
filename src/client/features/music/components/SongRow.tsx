@@ -36,7 +36,7 @@ import {
   Trash2,
   UserRound,
 } from 'lucide-react'
-import { formatBytes, formatDuration, musicArtistNames, buildExportFilename } from '@shared/music/format'
+import { formatBytes, formatDuration, musicArtistNames, musicTrackAccess, buildExportFilename } from '@shared/music/format'
 import type { MusicTrack } from '@shared/music/model'
 import { cn } from '../../../lib/cn'
 import { copyText } from '../../../lib/clipboard'
@@ -237,6 +237,8 @@ export function SongRow({
     : sourceKind === 'webdav'
       ? musicText('music.song.source_webdav')
       : musicText('music.song.source_alist')
+  const access = musicTrackAccess(track.fee)
+  const accessLabel = musicText(`music.songlist.access_${access}`)
 
   const addToPlaylist = (playlistId: string): void => {
     void addPlaylistTracks(playlistId, [track]).then(() => {
@@ -530,6 +532,9 @@ export function SongRow({
         <span className="music-row__meta" title={musicArtistNames(track)}>{musicArtistNames(track)}</span>
       </span>
       <span className="music-row__album" title={track.album}>{track.album}</span>
+      {variant === 'list' && (
+        <span className="music-row__access" data-access={access}>{accessLabel}</span>
+      )}
       {columns?.source && (
         <span className="music-row__source" data-source={sourceKind}>
           <span className="music-row__source-dot" aria-hidden="true" />

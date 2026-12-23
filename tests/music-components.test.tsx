@@ -191,6 +191,25 @@ describe('SongList', () => {
       .toContain(musicText('music.songlist.title'))
     expect(table?.querySelector('[role="rowgroup"]')).toBeTruthy()
   })
+
+  it('marks each row as free or VIP only in its own column', () => {
+    rendered = renderElement(createElement(SongList, {
+      tracks: [
+        track({ id: 'free-track', fee: 0 }),
+        track({ id: 'vip-track', fee: 1 }),
+        track({ id: 'local-track', provider: 'upload', providerId: 'upload-1', source: 'upload' }),
+      ],
+      onPlay: () => undefined,
+    }))
+    expect(rendered.container.querySelector('.music-songlist__head-access')?.textContent)
+      .toBe(musicText('music.songlist.access'))
+    expect([...rendered.container.querySelectorAll('.music-row__access')].map((node) => node.textContent))
+      .toEqual([
+        musicText('music.songlist.access_free'),
+        musicText('music.songlist.access_vip'),
+        musicText('music.songlist.access_unknown'),
+      ])
+  })
 })
 
 describe('PlayBar', () => {

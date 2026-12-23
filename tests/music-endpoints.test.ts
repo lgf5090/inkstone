@@ -191,6 +191,7 @@ describe('netease normalization', () => {
       al: { id: 9, name: 'Album', picUrl: 'https://p1.music.126.net/a.jpg' },
       dt: 245000,
       h: { br: 320000, size: 9000, extension: 'mp3' },
+      fee: 1,
     })
     expect(track).toMatchObject({
       id: '42',
@@ -206,7 +207,14 @@ describe('netease normalization', () => {
       format: 'mp3',
       bitrate: 320000,
       size: 9000,
+      fee: 1,
     })
+  })
+
+  it('keeps the fee code only when the provider sent one', () => {
+    expect(normalizeTrack({ id: 1, name: 'Free', fee: 0 }).fee).toBe(0)
+    expect(normalizeTrack({ id: 2, name: 'Preview', fee: 8 }).fee).toBe(8)
+    expect(normalizeTrack({ id: 3, name: 'Local' }).fee).toBeUndefined()
   })
 
   it('unwraps the personalized new-song envelope and survives missing fields', () => {

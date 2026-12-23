@@ -98,7 +98,7 @@
 
 .music-row__main {
   display: grid;
-  grid-template-columns: 24px 40px minmax(0, 1.7fr) minmax(0, 1fr) 52px;
+  grid-template-columns: 24px 40px minmax(0, 1.7fr) minmax(0, 1fr) 64px 52px;
   flex: 1 1 auto;
   align-items: center;
   gap: var(--sp-3);
@@ -172,6 +172,29 @@
   color: var(--text-tertiary);
 }
 
+.music-row__access {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 0;
+  font-size: var(--text-11-5);
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--text-tertiary);
+}
+
+.music-row__access[data-access='free'] {
+  color: var(--success);
+}
+
+.music-row__access[data-access='vip'] {
+  color: var(--accent);
+}
+
+.music-row__access[data-access='paid'] {
+  color: var(--warning);
+}
+
 .music-row__duration {
   flex: 0 0 auto;
   min-inline-size: 44px;
@@ -221,7 +244,7 @@
 /* The list's column names, aligned with the row grid rather than a second arrangement. */
 .music-songlist__head {
   display: grid;
-  grid-template-columns: 24px 40px minmax(0, 1.7fr) minmax(0, 1fr) 52px 52px;
+  grid-template-columns: 24px 40px minmax(0, 1.7fr) minmax(0, 1fr) 64px 52px 52px;
   align-items: center;
   gap: var(--sp-3);
   min-block-size: 30px;
@@ -232,6 +255,7 @@
 }
 
 .music-songlist__head-state,
+.music-songlist__head-access,
 .music-songlist__head-duration {
   text-align: center;
 }
@@ -242,7 +266,7 @@
 
 /* The merged library table: one drag handle, source and size beside the usual columns. */
 .music-songlist__head--library {
-  grid-template-columns: 18px 24px 40px minmax(0, 1.6fr) minmax(0, 1fr) 72px 76px 52px 52px;
+  grid-template-columns: 18px 24px 40px minmax(0, 1.6fr) minmax(0, 1fr) 64px 72px 76px 52px 52px;
   min-block-size: 34px;
   font-size: var(--text-12);
   font-weight: 600;
@@ -302,7 +326,7 @@
 }
 
 .music-row--library .music-row__main {
-  grid-template-columns: 24px 40px minmax(0, 1.6fr) minmax(0, 1fr) 72px 76px 52px;
+  grid-template-columns: 24px 40px minmax(0, 1.6fr) minmax(0, 1fr) 64px 72px 76px 52px;
 }
 
 .music-row__grip {
@@ -396,7 +420,7 @@
 /* Library-row-only breakpoint (900px): album, source and size columns go first; 767px finishes the collapse. */
 @media (max-width: 900px) {
   .music-row--library .music-row__main {
-    grid-template-columns: 24px 40px minmax(0, 1fr) 52px;
+    grid-template-columns: 24px 40px minmax(0, 1fr) 64px 52px;
   }
 
   .music-row--library .music-row__album,
@@ -406,7 +430,7 @@
   }
 
   .music-songlist__head--library {
-    grid-template-columns: 18px 24px 40px minmax(0, 1fr) 52px 52px;
+    grid-template-columns: 18px 24px 40px minmax(0, 1fr) 64px 52px 52px;
   }
 
   .music-songlist__head--library .music-songlist__head-album,
@@ -450,7 +474,8 @@
     grid-template-columns: 24px 40px minmax(0, 1fr) 44px;
   }
 
-  .music-row__album {
+  .music-row__album,
+  .music-row__access {
     display: none;
   }
 
@@ -466,6 +491,7 @@
   }
 
   .music-songlist__head-album,
+  .music-songlist__head-access,
   .music-songlist__head--library .music-songlist__head-duration {
     display: none;
   }
