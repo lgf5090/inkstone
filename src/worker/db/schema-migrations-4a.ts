@@ -438,7 +438,7 @@ export const SCHEMA_MIGRATIONS_4_A: readonly SchemaMigration[] = [
   },
   {
     // Shared comparisons can now carry an expiry, the same way nullable means "never expires" here.
-    version: 279,
+    version: 602,
     skipIfColumnExists: { table: 'tools_compare_projects', column: 'share_expires_at' },
     statements: [
       `ALTER TABLE tools_compare_projects ADD COLUMN share_expires_at INTEGER`,
@@ -446,7 +446,7 @@ export const SCHEMA_MIGRATIONS_4_A: readonly SchemaMigration[] = [
   },
   {
     // Asset lookups during project deletion and the run retention sweep both filter on these.
-    version: 280,
+    version: 603,
     statements: [
       `CREATE INDEX IF NOT EXISTS idx_tools_compare_projects_left_asset
          ON tools_compare_projects(user_id, left_asset_id)`,
