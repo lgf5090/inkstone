@@ -449,7 +449,7 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
   {
     // Dedupe keys previously lowercased the whole URL, merging paths and queries that servers may
     // treat as distinct. Recompute existing keys with only the scheme and authority lowercased.
-    version: 395,
+    version: 596,
     statements: [
       `UPDATE tools_shortlinks_links SET normalized_url = ${TOOLS_SHORTLINKS_NORMALIZED_URL_SQL} WHERE normalized_url IS NOT NULL`,
     ],
@@ -457,7 +457,7 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
   {
     // The daily rollup tables were never read by any query; drop the unused materialized copies and
     // keep the raw click ledger as the single source of truth.
-    version: 396,
+    version: 597,
     statements: [
       'DROP TABLE IF EXISTS tools_shortlinks_clicks_daily',
       'DROP TABLE IF EXISTS tools_shortlinks_breakdown_daily',
@@ -466,12 +466,12 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
   {
     // Tag names live on tools_shortlinks_link_tags; the separate catalog table was written but
     // never read or cleaned up, so drop it.
-    version: 397,
+    version: 598,
     statements: ['DROP TABLE IF EXISTS tools_shortlinks_tags'],
   },
   {
     // Backups list shows the link count without fetching and parsing every file from R2.
-    version: 398,
+    version: 599,
     skipIfColumnExists: { table: 'tools_shortlinks_backups', column: 'link_count' },
     statements: ['ALTER TABLE tools_shortlinks_backups ADD COLUMN link_count INTEGER NOT NULL DEFAULT 0'],
   },
@@ -479,7 +479,7 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
     // Link lifecycle used to stamp slug.disabled_at whenever the link was disabled. Now the two
     // switches are independent; clear the stale stamps on links that are not active while keeping
     // deliberate per-alias disables on active links.
-    version: 399,
+    version: 600,
     statements: [
       `UPDATE tools_shortlinks_slugs SET disabled_at = NULL
        WHERE link_id IN (SELECT id FROM tools_shortlinks_links WHERE lifecycle_state != 'active')`,
