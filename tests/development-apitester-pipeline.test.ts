@@ -31,7 +31,7 @@ vi.mock('../src/client/features/development/api-tester/lib/relay-client', async 
 })
 
 const { useApiTesterStore } = await import('../src/client/features/development/api-tester/store')
-const { runNodePipeline, sendActiveRequest } = await import('../src/client/features/development/api-tester/send')
+const { cancelActiveRequest, runNodePipeline, sendActiveRequest } = await import('../src/client/features/development/api-tester/send')
 const { RelayClientError } = await import('../src/client/features/development/api-tester/lib/relay-client')
 
 const NODE_ID = '01m99dahkt0sam38qx3kvew1a1'
@@ -180,5 +180,48 @@ describe('pre-script param edits', () => {
     })
 
     expect(relayMock.executeRequest.mock.calls[0]?.[0]?.url).toBe(url)
+  })
+})
+
+describe('sendActiveRequest cancellation and error mapping', () => {
+  it('leaves the tab without a result, status or history row when the reader cancels', async () => {
+    seedStore(requestNode())
+    relayMock.executeRequest.mockImplementation((_config: unknown, options: { signal?: AbortSignal }) => new Promise<ResponseResult>((_resolve, reject) => {
+      const cancel = () => reject(new RelayClientError('cancelled', 'The request was cancelled'))
+      if (options.signal?.aborted) cancel()
+      else options.signal?.addEventListener('abort', cancel)
+    }))
+
+    const pending = sendActiveRequest()
+    cancelActiveRequest(NODE_ID)
+    await pending
+
+    const state = useApiTesterStore.getState()
+    expect(state.results[NODE_ID]).toBeUndefined()
+    expect(state.loadingTabs[NODE_ID]).toBeUndefined()
+    expect(state.state.nodes[0]?.lastStatus).toBeUndefined()
+    expect(state.state.history).toHaveLength(0)
+    expect(apiMock.appendHistory).not.toHaveBeenCalled()
+  })
+
+  it('reports a relay refusal with its own message rather than calling it cancelled', async () => {
+    seedStore(requestNode())
+    relayMock.executeRequest.mockRejectedValue(new RelayClientError('url_protocol', 'The request URL must start with http:// or https://'))
+
+    await sendActiveRequest()
+
+    const result = useApiTesterStore.getState().results[NODE_ID]
+    expect(result?.status).toBe(0)
+    expect(result?.error).toBe('development.apitester.url_protocol')
+    expect(result?.error).not.toBe('development.apitester.request_cancelled')
+  })
+
+  it('keeps the message of an unmapped relay error code instead of mislabelling it', async () => {
+    seedStore(requestNode())
+    relayMock.executeRequest.mockRejectedValue(new RelayClientError('mystery' as RelayClientError['code'], 'Something unexpected'))
+
+    await sendActiveRequest()
+
+    expect(useApiTesterStore.getState().results[NODE_ID]?.error).toBe('Something unexpected')
   })
 })

@@ -31,6 +31,14 @@ const TRANSPORT_ERROR_KEYS: Record<string, MessageKey> = {
   cross_origin_redirect: 'development.apitester.error.cross_origin_redirect',
 }
 
+/** Every client-side refusal the relay layer raises, mapped explicitly so none falls back to "cancelled". */
+const RELAY_ERROR_KEYS: Record<RelayClientError['code'], MessageKey | null> = {
+  url_required: 'development.apitester.url_required',
+  url_protocol: 'development.apitester.url_protocol',
+  graphql_variables: 'development.apitester.invalid_graphql_variables',
+  cancelled: null,
+}
+
 function contextFor(
   environment: Record<string, string>,
   request: { method: string; url: string; headers: HttpRequestConfig['headers']; params: HttpRequestConfig['params']; body?: string },
@@ -485,14 +493,17 @@ export async function sendActiveRequest(): Promise<void> {
     recordHistory(node, outcome.request, outcome.result)
   } catch (error) {
     if (!isCurrentRequest(tabId, controller)) return
+    // A cancel is the reader's own decision, not a failure: the tab already cleared its result when
+    // the send began, so leaving it empty is the honest outcome instead of painting a red error.
+    if (controller.signal.aborted || (error instanceof RelayClientError && error.code === 'cancelled')) {
+      store.getState().setResult(tabId, null)
+      return
+    }
     const message = error instanceof RelayClientError
-      ? error.code === 'url_required'
-        ? t('development.apitester.url_required')
-        : error.code === 'url_protocol'
-          ? t('development.apitester.url_protocol')
-          : error.code === 'graphql_variables'
-            ? t('development.apitester.invalid_graphql_variables')
-            : t('development.apitester.request_cancelled')
+      ? (() => {
+          const key = RELAY_ERROR_KEYS[error.code]
+          return key ? t(key) : error.message
+        })()
       : error instanceof Error ? error.message : String(error)
     store.getState().setResult(tabId, {
       status: 0,
