@@ -53,8 +53,15 @@ export async function getLyric(store: MusicStore,
   if (!row) return null
   const now = options.now ?? Date.now()
   const maxAge = options.maxAgeMs ?? MUSIC_LYRIC_TTL_MS
-  if (now - row.fetched_at > maxAge) return null
+  if (now - row.fetched_at > maxAge && row.source !== 'manual') return null
   return toLyric(row)
+}
+
+export async function deleteLyric(store: MusicStore, trackKey: string): Promise<boolean> {
+  const result = await store.db.prepare(
+    `DELETE FROM music_lyric WHERE user_id = ?1 AND track_key = ?2`,
+  ).bind(store.userId, trackKey).run()
+  return (result.meta.changes ?? 0) > 0
 }
 
 export async function pruneLyrics(store: MusicStore, now = Date.now()): Promise<number> {

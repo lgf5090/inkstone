@@ -35913,6 +35913,12 @@ const allowed = new Map([
   ["src/shared/music/format.ts", [
     "/** Presentation helpers shared by the library, the player bar and the export flow. */",
   ]],
+  ["src/shared/music/lyric-decode.ts", [
+    "/**\n * Decoders for provider word-timed lyrics (KRC and QRC).\n *\n * Both decoders return the enhanced LRC shape `parseLyrics` already consumes: one timed line per\n * lyric line, with `(start,duration,0)text` tokens carrying absolute millisecond timings.\n */",
+  ]],
+  ["src/shared/music/lyric-match.ts", [
+    "/**\n * Candidate scoring for matching a local song to an online lyric.\n *\n * The score mirrors RustMusic's ordering: title dominates, artists and album break ties, close\n * durations help, and live/DJ/instrumental variants lose points so a studio track stays first.\n */",
+  ]],
   ["src/shared/music/lyrics-ai.ts", [
     "/**\n * The wire contract for AI lyric translation.\n *\n * The model is asked for one JSON object with one entry per lyric line, in the order the lines\n * appear. Everything here validates what came back before it is cached or shown: a translation that\n * lost a line, reordered the chorus or answered in prose is refused as a whole rather than merged\n * partially, because half a translated lyric reads as a finished one and hides the failure.\n */",
     "/** A line as the provider timed it: the timestamp the translation has to keep. */",
@@ -48660,7 +48666,6 @@ const allowed = new Map([
     "// Each child router carries a `use('*')` guard. Mounted at `/`, any one of them would answer a path",
     "// it does not own with its own 404 before the next router saw the request, so every router gets a",
     "// prefix and discovery is the only app left at the root, registered last.",
-    "/** Fold compatibility width, case and whitespace without discarding meaningful punctuation. */",
     "// Only the Netease provider has an automatic lyric endpoint. Uploads and cloud references can",
     "// still use the explicit exact-match action below; asking Netease with their local id would be a",
     "// different song.",

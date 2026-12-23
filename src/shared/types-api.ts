@@ -158,6 +158,7 @@ export type ApiErrorCode =
   | 'email_group_exists'
   | 'music_provider_unavailable'
   | 'music_provider_auth_required'
+| 'music_vip_required'
   | 'music_heart_unavailable'
   | 'music_source_unavailable'
   | 'music_preview_only'

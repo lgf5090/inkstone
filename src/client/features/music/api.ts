@@ -1,5 +1,5 @@
 /** The music app's only door to `/api/music`; pages and stores never call fetch directly. */
-import { request, type RequestOptions } from '../../lib/api'
+import { ApiError, request, type RequestOptions } from '../../lib/api'
 import { uploadWithProgress } from '../../lib/transfer'
 import type {
   MusicAccountStatus,
@@ -20,6 +20,7 @@ import type {
   MusicHome,
     MusicListeningRoom,
   MusicListeningRoomUpdate,
+  MusicLyricCandidate,
   MusicLyricResponse,
   MusicMvDetail,
   MusicMvSummary,
@@ -485,7 +486,38 @@ export const musicApi = {
     request<{ ok: true }>(`/api/music/uploads/${encodeURIComponent(uploadId)}`, { method: 'DELETE' }),
 
   lyrics: (trackId: string) => request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}`),
-  matchLyrics: (trackId: string) => request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}/match`, { method: 'POST' }),
+  lyricCandidates: (trackId: string, options: { q?: string; limit?: number } = {}) => {
+    const params = new URLSearchParams()
+    if (options.q) params.set('q', options.q)
+    if (options.limit) params.set('limit', String(options.limit))
+    const query = params.toString()
+    return request<{ items: MusicLyricCandidate[] }>(
+      `/api/music/library/lyrics/${encodeURIComponent(trackId)}/candidates${query ? `?${query}` : ''}`,
+    )
+  },
+  applyLyric: (trackId: string, candidate: { provider: string; providerId: string }) =>
+    request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}/apply`, {
+      method: 'POST',
+      body: candidate,
+    }),
+  saveManualLyric: (trackId: string, content: string) =>
+    request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}/manual`, {
+      method: 'PUT',
+      body: { content },
+    }),
+  clearLyric: (trackId: string) =>
+    request<{ cleared: boolean }>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}`, { method: 'DELETE' }),
+  matchLyrics: async (trackId: string) => {
+    const result = await request<{ items: MusicLyricCandidate[] }>(
+      `/api/music/library/lyrics/${encodeURIComponent(trackId)}/candidates`,
+    )
+    const best = result.items[0]
+    if (!best) throw new ApiError(404, 'music_lyric_match_not_found', 'No lyric candidate was found')
+    return await request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}/apply`, {
+      method: 'POST',
+      body: { provider: best.provider, providerId: best.providerId },
+    })
+  },
   settings: (options: RequestOptions = {}) => request<{ settings: MusicSettings }>('/api/music/settings', options),
   saveSettings: (settings: MusicSettings) =>
     request<{ settings: MusicSettings }>('/api/music/settings', { method: 'PUT', body: { settings } }),
