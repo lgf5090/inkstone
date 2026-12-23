@@ -13,6 +13,7 @@ import {
 } from '@shared/development/api-tester/limits'
 import { PROXY_JSON_LIMIT, ProxyRequestSchema } from '@shared/development/api-tester/schemas'
 import { followedRedirectMethod } from '@shared/development/api-tester/redirect'
+import { isValidCookieName, isValidCookieValue } from '@shared/development/api-tester/cookies'
 import type { HttpMethod, ProxyRequest, ProxyResponse, RedirectHop } from '@shared/development/api-tester/types'
 import type { AppBindings, Env } from '../../env'
 import { toBase64 } from '../../lib/encoding'
@@ -182,9 +183,14 @@ function parseSetCookie(value: string): ProxyResponse['cookies'][number] | null 
   const pair = parts[0]?.trim() ?? ''
   const separator = pair.indexOf('=')
   if (separator <= 0) return null
+  const cookieName = pair.slice(0, separator).trim()
+  const cookieValue = pair.slice(separator + 1).trim()
+  // A pair outside the RFC 6265 grammar would be echoed into a later `Cookie` header; dropping
+  // it here keeps a hostile upstream from injecting control characters into the jar.
+  if (!isValidCookieName(cookieName) || !isValidCookieValue(cookieValue)) return null
   const cookie: ProxyResponse['cookies'][number] = {
-    name: pair.slice(0, separator).trim(),
-    value: pair.slice(separator + 1).trim(),
+    name: cookieName,
+    value: cookieValue,
   }
   const now = Date.now()
   for (const attribute of parts.slice(1)) {

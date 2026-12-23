@@ -519,6 +519,22 @@ describe('relay response handling', () => {
     ])
   })
 
+  it('drops Set-Cookie pairs outside the RFC 6265 name and value grammar', async () => {
+    const headers = new Headers()
+    headers.append('set-cookie', 'ok=1; Path=/')
+    headers.append('set-cookie', 'bad name=1; Path=/')
+    headers.append('set-cookie', 'semi="a;b"; Path=/')
+    headers.append('set-cookie', 'quoted="fine"; Path=/')
+    headers.append('set-cookie', 'spl=va lue; Path=/')
+    fetchMock.mockResolvedValue(new Response('ok', { headers }))
+
+    const body = await proxyJson(await postProxy())
+    expect(body.cookies).toEqual([
+      { name: 'ok', value: '1', path: '/' },
+      { name: 'quoted', value: '"fine"', path: '/' },
+    ])
+  })
+
   it('caps the number of response headers', async () => {
     const headers = new Headers({ 'content-type': 'text/plain' })
     for (let index = 0; index < MAX_RESPONSE_HEADERS + 50; index += 1) {
