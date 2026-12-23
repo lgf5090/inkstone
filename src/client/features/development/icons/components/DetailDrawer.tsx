@@ -39,7 +39,7 @@ export interface DetailDrawerProps {
   onTags: (item: IconAssetDetail, tagIds: string[]) => Promise<void>
   onOptimize: (item: IconAssetDetail, mode: 'safe' | 'aggressive') => Promise<IconOptimizeResult>
   onSaveStyled: (item: IconAssetDetail, svg: string) => Promise<void>
-  onMeta: (item: IconAssetDetail, patch: { license: string; sourceUrl: string }) => Promise<void>
+  onMeta: (item: IconAssetDetail, patch: { license: string; author: string; sourceUrl: string }) => Promise<void>
   onReplace: (item: IconAssetDetail, file: File) => Promise<void>
   onRestoreRevision: (item: IconAssetDetail, revisionId: string) => Promise<void>
   notify: (input: { title: string; tone?: 'default' | 'success' | 'warning' | 'danger' }) => void
@@ -62,6 +62,7 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
   const [optimizeMode, setOptimizeMode] = useState<'safe' | 'aggressive'>('safe')
   const [optimizeResult, setOptimizeResult] = useState<{ before: number; after: number } | null>(null)
   const [licenseDraft, setLicenseDraft] = useState('')
+  const [authorDraft, setAuthorDraft] = useState('')
   const [sourceDraft, setSourceDraft] = useState('')
   const [duplicates, setDuplicates] = useState<{ sameSha: { id: string; name: string; format: string }[]; sameName: { id: string; name: string; format: string }[]; similar: { id: string; name: string; format: string }[] } | null>(null)
   const [revisions, setRevisions] = useState<{ id: string; sha256: string; bytes: number; note: string; createdAt: number }[]>([])
@@ -98,6 +99,7 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
     setAddTagId('')
     setOptimizeResult(null)
     setLicenseDraft(detail?.license ?? '')
+    setAuthorDraft(detail?.author ?? '')
     setSourceDraft(detail?.sourceUrl ?? '')
   }, [detail?.id])
 
@@ -142,7 +144,7 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
     if (!detail) return
     setBusy('meta')
     try {
-      await onMeta(detail, { license: licenseDraft.trim(), sourceUrl: sourceDraft.trim() })
+      await onMeta(detail, { license: licenseDraft.trim(), author: authorDraft.trim(), sourceUrl: sourceDraft.trim() })
       notify({ title: t('development.icons.detail.save_meta'), tone: 'success' })
     } catch (cause) {
       notify({ title: cause instanceof Error ? cause.message : t('development.icons.grid.error'), tone: 'danger' })
@@ -338,6 +340,7 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
               <div className="text-[length:var(--text-11)] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">{t('development.icons.detail.compliance')}</div>
               <div className="grid gap-1.5">
                 <Input value={licenseDraft} onChange={(event) => setLicenseDraft(event.target.value)} aria-label={t('development.icons.detail.license')} placeholder={t('development.icons.detail.license')} className="w-full" />
+                <Input value={authorDraft} onChange={(event) => setAuthorDraft(event.target.value)} aria-label={t('development.icons.detail.author')} placeholder={t('development.icons.detail.author')} className="w-full" />
                 <Input value={sourceDraft} onChange={(event) => setSourceDraft(event.target.value)} aria-label={t('development.icons.detail.source_url')} placeholder={t('development.icons.detail.source_url')} className="w-full font-mono" />
                 <Button size="sm" variant="secondary" disabled={busy === 'meta'} onClick={() => void saveMeta()}>{t('development.icons.detail.save_meta')}</Button>
               </div>

@@ -33,7 +33,7 @@ async function installed(): Promise<DatabaseSync> {
 }
 
 describe('development icons schema', () => {
-  it('declares 320, 321, 327, 328, 610, 611, 612 and 613 exactly once', () => {
+  it('declares 320, 321, 327, 328, 610, 611, 612, 613 and 614 exactly once', () => {
     const versions = SCHEMA_MIGRATIONS.map((migration) => migration.version)
     for (const version of [320, 321, 327, 328, 610]) {
       expect(versions.filter((entry) => entry === version)).toHaveLength(1)
@@ -45,7 +45,7 @@ describe('development icons schema', () => {
     const owners = SCHEMA_MIGRATIONS
       .filter((migration) => migration.statements.some((statement) => statement.includes('development_icons_')))
       .map((migration) => migration.version)
-    expect(owners).toEqual([320, 321, 327, 328, 610, 611, 612, 613])
+    expect(owners).toEqual([320, 321, 327, 328, 610, 611, 612, 613, 614])
   })
 
   it('creates every required table and index and records every migration', async () => {

@@ -36,6 +36,7 @@ export const DEVELOPMENT_ICONS_CORE_SCHEMA_STATEMENTS: readonly string[] = [
     keywords      TEXT NOT NULL DEFAULT '',
     color_mode    TEXT NOT NULL DEFAULT 'unknown',
     license       TEXT NOT NULL DEFAULT '',
+    author        TEXT NOT NULL DEFAULT '',
     source_url    TEXT NOT NULL DEFAULT '',
     sanitized     INTEGER NOT NULL DEFAULT 0,
     created_at    INTEGER NOT NULL,
@@ -416,6 +417,10 @@ export const DEVELOPMENT_ICONS_TOKENS_STATEMENTS: readonly string[] = [
      ON development_icons_tokens(token_hash)`,
 ]
 
+export const DEVELOPMENT_ICONS_AUTHOR_STATEMENTS: readonly string[] = [
+  `ALTER TABLE development_icons_assets ADD COLUMN author TEXT NOT NULL DEFAULT ''`,
+]
+
 export const DEVELOPMENT_ICONS_REQUIRED_TABLES: readonly string[] = [
   'development_icons_collections',
   'development_icons_assets',
@@ -469,7 +474,7 @@ export const DEVELOPMENT_ICONS_REQUIRED_INDEXES: readonly string[] = [
 
 export const DEVELOPMENT_ICONS_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   development_icons_collections: ['user_id', 'id', 'name', 'slug', 'description', 'source', 'license', 'homepage', 'sort_order', 'created_at', 'updated_at'],
-  development_icons_assets: ['user_id', 'id', 'collection_id', 'name', 'name_key', 'format', 'mime', 'bytes', 'width', 'height', 'view_box', 'sha256', 'r2_key', 'thumb_key', 'keywords', 'color_mode', 'license', 'source_url', 'sanitized', 'created_at', 'updated_at', 'deleted_at'],
+  development_icons_assets: ['user_id', 'id', 'collection_id', 'name', 'name_key', 'format', 'mime', 'bytes', 'width', 'height', 'view_box', 'sha256', 'r2_key', 'thumb_key', 'keywords', 'color_mode', 'license', 'author', 'source_url', 'sanitized', 'created_at', 'updated_at', 'deleted_at'],
   development_icons_asset_revisions: ['user_id', 'asset_id', 'id', 'sha256', 'bytes', 'r2_key', 'thumb_key', 'width', 'height', 'view_box', 'note', 'created_at'],
   development_icons_shares: ['user_id', 'id', 'token_hash', 'collection_id', 'password_hash', 'password_salt', 'allow_download', 'expires_at', 'views', 'created_at'],
   development_icons_tokens: ['user_id', 'id', 'name', 'token_prefix', 'token_hash', 'last_used_at', 'created_at', 'revoked_at'],

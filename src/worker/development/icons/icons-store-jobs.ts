@@ -143,13 +143,14 @@ export interface JobAssetRow {
   height: number | null
   collectionId: string | null
   license: string
+  author: string
   sourceUrl: string
 }
 
 export async function getJobAssets(db: D1Database, userId: string, jobId: string, onlyPending = true): Promise<JobAssetRow[]> {
   const rows = await db.prepare(
     `SELECT a.id, a.name, a.format, a.mime, a.r2_key, a.sha256, a.width, a.height,
-            a.collection_id, a.license, a.source_url, i.status
+            a.collection_id, a.license, a.author, a.source_url, i.status
        FROM development_icons_job_items i
        JOIN development_icons_assets a ON a.user_id = i.user_id AND a.id = i.asset_id
       WHERE i.user_id = ?1 AND i.job_id = ?2${onlyPending ? ` AND i.status IN ('queued','running')` : ''}
@@ -166,6 +167,7 @@ export async function getJobAssets(db: D1Database, userId: string, jobId: string
     height: nullableNumber(row.height),
     collectionId: typeof row.collection_id === 'string' ? row.collection_id : null,
     license: text(row.license),
+    author: text(row.author),
     sourceUrl: text(row.source_url),
   }))
 }
@@ -177,7 +179,7 @@ export async function getAssetsByIds(db: D1Database, userId: string, ids: readon
     const slice = ids.slice(index, index + 90)
     const marks = slice.map((_, offset) => `?${offset + 2}`).join(', ')
     const page = await db.prepare(
-      `SELECT id, name, format, mime, r2_key, sha256, width, height, collection_id, license, source_url
+      `SELECT id, name, format, mime, r2_key, sha256, width, height, collection_id, license, author, source_url
          FROM development_icons_assets WHERE user_id = ?1 AND deleted_at IS NULL AND id IN (${marks}) ORDER BY name_key, id`,
     ).bind(userId, ...slice).all<Row>()
     rows.push(...(page.results ?? []))
@@ -193,6 +195,7 @@ export async function getAssetsByIds(db: D1Database, userId: string, ids: readon
     height: nullableNumber(row.height),
     collectionId: typeof row.collection_id === 'string' ? row.collection_id : null,
     license: text(row.license),
+    author: text(row.author),
     sourceUrl: text(row.source_url),
   }))
 }

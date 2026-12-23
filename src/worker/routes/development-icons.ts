@@ -493,6 +493,12 @@ developmentIconsRoutes.post('/assets/batch', async (c) => {
         await setAsset(c.env.DB, userId(c), id, { collectionId: body.collectionId })
       } else if (body.action === 'tag') {
         await setAssetTags(c.env.DB, userId(c), id, body.tagIds)
+      } else if (body.action === 'meta') {
+        const patch: Record<string, unknown> = {}
+        if (body.license !== undefined) patch.license = body.license
+        if (body.author !== undefined) patch.author = body.author
+        if (body.sourceUrl !== undefined) patch.sourceUrl = body.sourceUrl
+        await setAsset(c.env.DB, userId(c), id, patch)
       } else if (body.action === 'optimize') {
         await optimizeStoredAsset(c, userId(c), id, body.mode)
       } else if (body.action === 'transform') {
@@ -547,6 +553,31 @@ developmentIconsRoutes.delete('/collections/:id', async (c) => {
   writeBudget(userId(c))
   await deleteCollection(c.env.DB, userId(c), c.req.param('id'))
   return c.json({ ok: true, data: { deleted: true } })
+})
+
+developmentIconsRoutes.get('/collections/:id/license-report', async (c) => {
+  readBudget(userId(c))
+  const collectionId = c.req.param('id')
+  const found = await c.env.DB.prepare(`SELECT id, name, license FROM development_icons_collections WHERE user_id = ?1 AND id = ?2`).bind(userId(c), collectionId).first<{ id: string; name: string; license: string }>()
+  if (!found) throw ApiError.notFound('The collection was not found')
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, name, license, author, source_url, format FROM development_icons_assets WHERE user_id = ?1 AND collection_id = ?2 AND deleted_at IS NULL ORDER BY name_key, id`,
+  ).bind(userId(c), collectionId).all<{ id: string; name: string; license: string; author: string; source_url: string; format: string }>()
+  const groups = new Map<string, number>()
+  for (const row of results) {
+    const key = row.license.trim() || 'UNLICENSED'
+    groups.set(key, (groups.get(key) ?? 0) + 1)
+  }
+  return c.json({
+    ok: true,
+    data: {
+      collection: { id: found.id, name: found.name, license: found.license },
+      total: results.length,
+      unlicensed: results.filter((row) => !row.license.trim()).length,
+      licenses: [...groups.entries()].map(([license, count]) => ({ license, count })).sort((a, b) => b.count - a.count),
+      assets: results.map((row) => ({ id: row.id, name: row.name, format: row.format, license: row.license, author: row.author, sourceUrl: row.source_url })),
+    },
+  })
 })
 
 developmentIconsRoutes.post('/collections/:id/shares', async (c) => {
@@ -722,7 +753,7 @@ developmentIconsRoutes.post('/exports', async (c) => {
   let bytes: Uint8Array
   let extension: string = body.format
   let contentType = 'application/octet-stream'
-  const licenses = { generatedAt: new Date().toISOString(), assets: assets.map((asset) => ({ id: asset.id, name: asset.name, license: asset.license, sourceUrl: asset.sourceUrl })) }
+  const licenses = { generatedAt: new Date().toISOString(), assets: assets.map((asset) => ({ id: asset.id, name: asset.name, license: asset.license, author: asset.author, sourceUrl: asset.sourceUrl })) }
 
   if (body.format === 'css_mask' || body.format === 'data_urls') {
     const usedNames = new Set<string>()
@@ -761,7 +792,7 @@ developmentIconsRoutes.post('/exports', async (c) => {
     contentType = 'application/zip'
   } else if (body.format === 'licenses') {
     const escapeCsv = (value: string): string => /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
-    const rows = ['id,name,license,sourceUrl', ...assets.map((asset) => [asset.id, asset.name, asset.license, asset.sourceUrl].map(escapeCsv).join(','))]
+    const rows = ['id,name,license,author,sourceUrl', ...assets.map((asset) => [asset.id, asset.name, asset.license, asset.author, asset.sourceUrl].map(escapeCsv).join(','))]
     files['LICENSES.csv'] = new TextEncoder().encode(rows.join('\n'))
     files['LICENSES.json'] = new TextEncoder().encode(JSON.stringify(licenses, null, 2))
     bytes = zipSync(files)

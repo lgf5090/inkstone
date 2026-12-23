@@ -7,7 +7,7 @@ export type Row = Record<string, unknown>
 
 export const ASSET_COLUMNS = `a.id, a.collection_id, a.name, a.name_key, a.format, a.mime, a.bytes,
   a.width, a.height, a.view_box, a.sha256, a.r2_key, a.thumb_key, a.keywords, a.color_mode,
-  a.license, a.source_url, a.sanitized, a.created_at, a.updated_at`
+  a.license, a.author, a.source_url, a.sanitized, a.created_at, a.updated_at`
 
 export function text(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback
@@ -87,6 +87,7 @@ export function assetDetail(row: Row, shard: string, tags: IconTagSummary[], fav
     viewBox: typeof row.view_box === 'string' ? row.view_box : null,
     keywords: text(row.keywords),
     license: text(row.license),
+    author: text(row.author),
     sourceUrl: text(row.source_url),
     sanitized: number(row.sanitized) === 1,
     createdAt: number(row.created_at),

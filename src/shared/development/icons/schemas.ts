@@ -93,6 +93,7 @@ export const IconAssetPatchSchema = z.object({
   keywords: KeywordText.optional(),
   tagIds: z.array(Id).max(ICON_MAX_TAG_IDS).optional(),
   license: z.string().trim().max(120).optional(),
+  author: z.string().trim().max(120).optional(),
   sourceUrl: z.string().trim().max(2048).refine((value) => value === '' || /^https?:\/\//i.test(value), 'URL must use http or https').optional(),
 }).refine((value) => Object.keys(value).length > 0, 'At least one field is required')
 
@@ -119,6 +120,13 @@ export const IconBatchSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('unfavorite'), ...IconBatchBase }),
   z.object({ action: z.literal('pin'), ...IconBatchBase }),
   z.object({ action: z.literal('unpin'), ...IconBatchBase }),
+  z.object({
+    action: z.literal('meta'),
+    ...IconBatchBase,
+    license: z.string().trim().max(120).optional(),
+    author: z.string().trim().max(120).optional(),
+    sourceUrl: z.string().trim().max(2048).refine((value) => value === '' || /^https?:\/\//i.test(value), 'URL must use http or https').optional(),
+  }).refine((value) => value.license !== undefined || value.author !== undefined || value.sourceUrl !== undefined, 'At least one metadata field is required'),
   z.object({ action: z.literal('optimize'), ...IconBatchBase, mode: z.enum(['safe', 'aggressive']).default('safe') }),
   z.object({ action: z.literal('transform'), ...IconBatchBase, ...IconTransformFields }),
 ])

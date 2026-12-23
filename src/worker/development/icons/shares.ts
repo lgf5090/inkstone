@@ -78,7 +78,7 @@ export async function deleteCollectionShare(db: D1Database, userId: string, id: 
 
 export interface ResolvedShare {
   share: { id: string; collectionName: string; description: string; allowDownload: boolean; expiresAt: number | null; views: number }
-  items: { id: string; name: string; format: string; bytes: number; width: number | null; height: number | null; dataUrl: string; svg: string }[]
+  items: { id: string; name: string; format: string; bytes: number; width: number | null; height: number | null; license: string; author: string; dataUrl: string; svg: string }[]
 }
 
 export async function resolveShare(env: Env, token: string, password: string | undefined, query: string | undefined): Promise<ResolvedShare> {
@@ -101,12 +101,12 @@ export async function resolveShare(env: Env, token: string, password: string | u
   await env.DB.prepare(`UPDATE development_icons_shares SET views = views + 1 WHERE user_id = ?1 AND id = ?2`).bind(share.user_id, share.id).run()
   const search = (query ?? '').trim().slice(0, 80)
   const { results } = await env.DB.prepare(
-    `SELECT id, name, format, mime, bytes, width, height, r2_key
+    `SELECT id, name, format, mime, bytes, width, height, r2_key, license, author
        FROM development_icons_assets
       WHERE user_id = ?1 AND collection_id = ?2 AND deleted_at IS NULL
         AND (?3 = '' OR name LIKE ?4 ESCAPE '\\')
       ORDER BY name_key, id LIMIT 500`,
-  ).bind(share.user_id, share.collection_id, search, `%${search.replace(/[\\%_]/g, (value) => `\\${value}`)}%`).all<{ id: string; name: string; format: string; mime: string; bytes: number; width: number | null; height: number | null; r2_key: string }>()
+  ).bind(share.user_id, share.collection_id, search, `%${search.replace(/[\\%_]/g, (value) => `\\${value}`)}%`).all<{ id: string; name: string; format: string; mime: string; bytes: number; width: number | null; height: number | null; r2_key: string; license: string; author: string }>()
   const items: ResolvedShare['items'] = []
   for (const row of results) {
     const object = await getIconObject(env, row.r2_key)
@@ -120,6 +120,8 @@ export async function resolveShare(env: Env, token: string, password: string | u
       bytes: row.bytes,
       width: row.width,
       height: row.height,
+      license: row.license ?? '',
+      author: row.author ?? '',
       dataUrl: `data:${row.mime};base64,${toBase64(bytes)}`,
       svg,
     })
@@ -149,7 +151,7 @@ export function renderShareHtml(resolved: ResolvedShare, passwordField: string, 
   const cards = items.map((item) => `
     <article class="card" data-name="${escapeHtml(item.name.toLowerCase())}">
       <div class="preview"><img src="${item.dataUrl}" alt="${escapeHtml(item.name)}" loading="lazy" /></div>
-      <div class="meta"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.format.toUpperCase())} · ${item.width ?? '—'}×${item.height ?? '—'}</span></div>
+      <div class="meta"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.format.toUpperCase())} · ${item.width ?? '—'}×${item.height ?? '—'}${item.license ? ` · ${escapeHtml(item.license)}` : ''}${item.author ? ` · ${escapeHtml(item.author)}` : ''}</span></div>
       <div class="actions">
         ${item.svg ? `<button type="button" class="copy" data-copy="${escapeHtml(item.svg)}">Copy SVG</button>` : ''}
         ${share.allowDownload ? `<a href="${item.dataUrl}" download="${escapeHtml(item.name)}.${escapeHtml(item.format)}">Download</a>` : ''}

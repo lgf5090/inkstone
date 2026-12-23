@@ -81,6 +81,47 @@ export function BatchTagDialog({ open, tags, busy, error, onClose, onSubmit }: {
   )
 }
 
+export function BatchMetaDialog({ open, busy, error, onClose, onSubmit }: {
+  open: boolean
+  busy: boolean
+  error: string
+  onClose: () => void
+  onSubmit: (options: { license?: string; author?: string; sourceUrl?: string }) => void
+}) {
+  const [license, setLicense] = useState('')
+  const [author, setAuthor] = useState('')
+  const [sourceUrl, setSourceUrl] = useState('')
+  useEffect(() => {
+    if (open) {
+      setLicense('')
+      setAuthor('')
+      setSourceUrl('')
+    }
+  }, [open])
+  const urlValid = !sourceUrl.trim() || /^https?:\/\//i.test(sourceUrl.trim())
+  const submit = (): void => {
+    const options: { license?: string; author?: string; sourceUrl?: string } = {}
+    if (license.trim()) options.license = license.trim()
+    if (author.trim()) options.author = author.trim()
+    if (sourceUrl.trim()) options.sourceUrl = sourceUrl.trim()
+    onSubmit(options)
+  }
+  return (
+    <Modal open={open} onClose={onClose} title={t('development.icons.batch.meta_title')} description={t('development.icons.batch.meta_hint')} width={420}>
+      <div className="space-y-3">
+        <Input value={license} onChange={(event) => setLicense(event.target.value)} aria-label={t('development.icons.detail.license')} placeholder={t('development.icons.detail.license')} />
+        <Input value={author} onChange={(event) => setAuthor(event.target.value)} aria-label={t('development.icons.detail.author')} placeholder={t('development.icons.detail.author')} />
+        <Input value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} aria-label={t('development.icons.detail.source_url')} placeholder={t('development.icons.detail.source_url')} invalid={!urlValid} />
+        {error && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{error}</div>}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>{t('development.icons.common.cancel')}</Button>
+          <Button disabled={busy || !urlValid || (!license.trim() && !author.trim() && !sourceUrl.trim())} onClick={submit}>{t('development.icons.batch.confirm')}</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 export function BatchStyleDialog({ open, busy, error, onClose, onSubmit }: {
   open: boolean
   busy: boolean

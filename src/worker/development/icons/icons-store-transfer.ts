@@ -74,6 +74,7 @@ export interface NewAssetRow {
   colorMode: string
   sanitized: number
   license?: string
+  author?: string
   sourceUrl?: string
   createdAt: number
 }
@@ -82,12 +83,12 @@ export interface NewAssetRow {
 export async function insertAsset(db: D1Database, userId: string, asset: NewAssetRow): Promise<void> {
   await db.prepare(
     `INSERT INTO development_icons_assets
-       (user_id, id, collection_id, name, name_key, format, mime, bytes, width, height, view_box, sha256, r2_key, thumb_key, keywords, color_mode, license, source_url, sanitized, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, '', ?15, ?16, ?17, ?18, ?19, ?19)`,
+       (user_id, id, collection_id, name, name_key, format, mime, bytes, width, height, view_box, sha256, r2_key, thumb_key, keywords, color_mode, license, author, source_url, sanitized, created_at, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, '', ?15, ?16, ?17, ?18, ?19, ?20, ?20)`,
   ).bind(
     userId, asset.id, asset.collectionId, asset.name, asset.name.toLowerCase(), asset.format, asset.mime,
     asset.bytes, asset.width, asset.height, asset.viewBox ?? null, asset.sha256, asset.r2Key, asset.thumbKey, asset.colorMode,
-    asset.license ?? '', asset.sourceUrl ?? '', asset.sanitized, asset.createdAt,
+    asset.license ?? '', asset.author ?? '', asset.sourceUrl ?? '', asset.sanitized, asset.createdAt,
   ).run()
 }
 

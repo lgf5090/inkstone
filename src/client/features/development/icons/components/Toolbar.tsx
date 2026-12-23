@@ -18,6 +18,7 @@ import {
   Rows3,
   Search,
   Settings2,
+  ShieldCheck,
   SlidersHorizontal,
   Star,
   Table2,
@@ -77,6 +78,7 @@ export interface ToolbarProps {
   onBatchPin: () => void
   onBatchMove: () => void
   onBatchTag: () => void
+  onBatchMeta: () => void
   onBatchOptimize: () => void
   onBatchTransform: () => void
   onStats: () => void
@@ -115,6 +117,7 @@ export function Toolbar({
   onBatchPin,
   onBatchMove,
   onBatchTag,
+  onBatchMeta,
   onBatchOptimize,
   onBatchTransform,
   onStats,
@@ -356,6 +359,7 @@ export function Toolbar({
               <Button size="sm" variant="secondary" onClick={onBatchPin}><Pin size={12} />{t('development.icons.card.pin')}</Button>
               <Button size="sm" variant="secondary" onClick={onBatchMove}><FolderInput size={12} />{t('development.icons.toolbar.move')}</Button>
               <Button size="sm" variant="secondary" onClick={onBatchTag}><Tag size={12} />{t('development.icons.toolbar.tag')}</Button>
+              <Button size="sm" variant="secondary" onClick={onBatchMeta}><ShieldCheck size={12} />{t('development.icons.toolbar.compliance')}</Button>
               <Button size="sm" variant="secondary" onClick={onBatchOptimize}><Minimize2 size={12} />{t('development.icons.detail.optimize')}</Button>
               <Button size="sm" variant="secondary" onClick={onBatchTransform}><Palette size={12} />{t('development.icons.batch.style_title')}</Button>
               <Button size="sm" variant="secondary" onClick={onBatchDelete}><Trash2 size={12} />{t('development.icons.common.delete')}</Button>

@@ -17,7 +17,7 @@ import { DetailDrawer } from './components/DetailDrawer'
 import { IconCard, IconRow, IconTableRow } from './components/IconCard'
 import { CollectionManager, IconImportDialog, JobStrip, SettingsDialog, TagManager, UploadDialog } from './icons-app-collections'
 import { CollectionStatsDialog, ConvertDialog, FailuresDialog, IconExportDialog, IconShareDialog, IconTrashDialog } from './icons-app-dialogs'
-import { BatchMoveDialog, BatchStyleDialog, BatchTagDialog } from './components/BatchDialogs'
+import { BatchMetaDialog, BatchMoveDialog, BatchStyleDialog, BatchTagDialog } from './components/BatchDialogs'
 import { StatsDialog } from './components/StatsDialog'
 import { useIconsImports, useIconsJobActions } from './icons-app-hooks'
 import { triggerDownload, CARD_CAPTION, DENSITY_MIN, EMPTY_BOOTSTRAP, GAP, GridSkeleton, LIST_ROW, TABLE_ROW, formatBytes, message } from './icons-app-support'
@@ -63,7 +63,7 @@ export function IconsApp() {
   const [statsOpen, setStatsOpen] = useState(false)
   const [trashOpen, setTrashOpen] = useState(false)
   const [shareCollection, setShareCollection] = useState<IconCollection | null>(null)
-  const [batchDialog, setBatchDialog] = useState<'move' | 'tag' | 'transform' | null>(null)
+  const [batchDialog, setBatchDialog] = useState<'move' | 'tag' | 'meta' | 'transform' | null>(null)
   const [filterOpen, setFilterOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [activeIndex, setActiveIndex] = useState(-1)
@@ -410,7 +410,7 @@ export function IconsApp() {
     await refresh()
   }, [refresh])
 
-  const updateMeta = useCallback(async (item: IconAssetDetail, patch: { license: string; sourceUrl: string }) => {
+  const updateMeta = useCallback(async (item: IconAssetDetail, patch: { license: string; author: string; sourceUrl: string }) => {
     const updated = await updateAsset(item.id, patch)
     setDetail((current) => current?.id === item.id ? { ...current, ...updated } : current)
     setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, license: updated.license, sourceUrl: updated.sourceUrl } : entry))
@@ -674,6 +674,7 @@ export function IconsApp() {
           onBatchPin={() => void batch('pin')}
           onBatchMove={() => setBatchDialog('move')}
           onBatchTag={() => setBatchDialog('tag')}
+          onBatchMeta={() => setBatchDialog('meta')}
           onBatchOptimize={() => void batch('optimize')}
           onBatchTransform={() => setBatchDialog('transform')}
           onStats={() => setStatsOpen(true)}
@@ -973,6 +974,7 @@ export function IconsApp() {
       <BatchMoveDialog open={batchDialog === 'move'} collections={bootstrap?.collections ?? []} busy={false} error="" onClose={() => setBatchDialog(null)} onSubmit={(collectionId) => { setBatchDialog(null); void batch('move', { collectionId }) }} />
       <BatchTagDialog open={batchDialog === 'tag'} tags={bootstrap?.tags ?? []} busy={false} error="" onClose={() => setBatchDialog(null)} onSubmit={(tagIds) => { setBatchDialog(null); void batch('tag', { tagIds }) }} />
       <BatchStyleDialog open={batchDialog === 'transform'} busy={false} error="" onClose={() => setBatchDialog(null)} onSubmit={(options) => { setBatchDialog(null); void batch('transform', options) }} />
+      <BatchMetaDialog open={batchDialog === 'meta'} busy={false} error="" onClose={() => setBatchDialog(null)} onSubmit={(options) => { setBatchDialog(null); void batch('meta', options) }} />
       <IconExportDialog
         open={exportOpen}
         onClose={() => setExportOpen(false)}

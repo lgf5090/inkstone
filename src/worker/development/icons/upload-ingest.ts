@@ -33,6 +33,7 @@ export interface StoreIconInput {
   collectionIdRaw?: string | null
   optimize?: boolean
   license?: string
+  author?: string
   sourceUrl?: string
   providedName?: string
 }
@@ -119,6 +120,7 @@ export async function storeIconBytes(c: { env: Env }, uid: string, input: StoreI
     colorMode: format === 'svg' ? detectColorMode(new TextDecoder().decode(content)) : 'multi',
     sanitized: format === 'svg' ? 1 : 0,
     license: input.license ?? '',
+    author: input.author ?? '',
     sourceUrl: input.sourceUrl ?? '',
     createdAt: now,
   })
