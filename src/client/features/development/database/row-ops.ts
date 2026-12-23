@@ -41,12 +41,28 @@ function rowidValue(value: unknown): number | bigint | string | null {
   return null
 }
 
-function sameSqlValue(left: unknown, right: unknown): boolean {
-  if (left instanceof Uint8Array && right instanceof Uint8Array) {
-    if (left.byteLength !== right.byteLength) return false
-    return left.every((value, index) => value === right[index])
+function primaryKeyValueKey(value: unknown, identities: Map<unknown, number>): string {
+  if (value === null) return 'null'
+  if (value === undefined) return 'undefined'
+  if (value instanceof Uint8Array) return `bytes:${Array.from(value).join('.')}`
+  switch (typeof value) {
+    case 'string':
+      return `string:${value}`
+    case 'number':
+      return `number:${Object.is(value, -0) ? '-0' : String(value)}`
+    case 'bigint':
+      return `bigint:${value}`
+    case 'boolean':
+      return `boolean:${value}`
+    default: {
+      let identity = identities.get(value)
+      if (identity === undefined) {
+        identity = identities.size
+        identities.set(value, identity)
+      }
+      return `identity:${identity}`
+    }
   }
-  return Object.is(left, right)
 }
 
 export function duplicatePrimaryKeyRows(
@@ -64,13 +80,17 @@ export function duplicatePrimaryKeyRows(
   if (indexes.some((index) => index === undefined)) return new Set()
 
   const duplicates = new Set<number>()
-  for (let left = 0; left < rows.length; left++) {
-    for (let right = left + 1; right < rows.length; right++) {
-      const matches = indexes.every((index) => sameSqlValue(rows[left]?.[index!], rows[right]?.[index!]))
-      if (!matches) continue
-      duplicates.add(left)
-      duplicates.add(right)
+  const firstRows = new Map<string, number>()
+  const identities = new Map<unknown, number>()
+  for (let row = 0; row < rows.length; row++) {
+    const key = JSON.stringify(indexes.map((index) => primaryKeyValueKey(rows[row]?.[index!], identities)))
+    const first = firstRows.get(key)
+    if (first === undefined) {
+      firstRows.set(key, row)
+      continue
     }
+    duplicates.add(first)
+    duplicates.add(row)
   }
   return duplicates
 }

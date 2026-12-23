@@ -19,12 +19,14 @@ import {
   safePrimaryKeyColumns,
 } from '../src/client/features/development/database/schema-utils'
 import { affectsRows, runSqliteQuery, runSqliteTransaction } from '../src/client/features/development/database/sqlite-query'
+import { initI18nForReading } from '../src/client/lib/i18n'
 
 const require = createRequire(import.meta.url)
 let SQL: SqlJsStatic
 const openDatabases: SqlJsDatabase[] = []
 
 beforeAll(async () => {
+  await initI18nForReading('en-US')
   const wasmBinary = new Uint8Array(readFileSync(require.resolve('sql.js/dist/sql-wasm.wasm'))).buffer
   SQL = await initSqlJs({ wasmBinary })
 })
@@ -95,6 +97,20 @@ describe('database row identity', () => {
 
   it('marks every row in a duplicate primary-key group unsafe', () => {
     expect(duplicatePrimaryKeyRows([[1, 'x'], [1, 'x'], [2, 'y']], ['a', 'b'], ['a', 'b'])).toEqual(new Set([0, 1]))
+  })
+
+  it('hashes composite primary keys including BLOBs, NULL and non-finite numbers', () => {
+    const rows = [
+      [new Uint8Array([1, 2]), Number.NaN],
+      [new Uint8Array([1, 2]), Number.NaN],
+      [new Uint8Array([1, 3]), Number.NaN],
+      [null, 'x'],
+      [undefined, 'x'],
+      [-0, 'x'],
+      [0, 'x'],
+    ]
+    expect(duplicatePrimaryKeyRows(rows, ['a', 'b'], ['a', 'b'])).toEqual(new Set([0, 1]))
+    expect(duplicatePrimaryKeyRows([[1], [1], [1]], ['a'], ['a'])).toEqual(new Set([0, 1, 2]))
   })
 
   it('updates one nullable-primary-key row through its hidden rowid', () => {
