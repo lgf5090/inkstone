@@ -9,16 +9,18 @@ import { useCallback, useRef, useState } from 'react'
 import { FileText, Hash, Image as ImageIcon, Upload, X } from 'lucide-react'
 import type { TextEncoding } from '@shared/tools/compare/encoding'
 import { ASSET_LIMITS } from '@shared/tools/compare/types'
+import { isImageName } from '@shared/tools/compare/schemas'
+import { formatBytes } from '@shared/byte-format'
 import { Button, IconButton } from '../../../../components/primitives'
 import { Tooltip } from '../../../../components/overlay'
 import { cn } from '../../../../lib/cn'
 import { t } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
 import { compareApi } from '../api'
-import { useCompareStore, type CompareSide } from '../store'
+import { useCompareStore } from '../store'
 import { SaveDialog } from '../components/SaveDialog'
-import { decodeFile, fileLooksBinary, sha256Hex, UnreadableTextError } from '../lib/files'
-import { detectEncoding } from '@shared/tools/compare/encoding'
+import { decodeFile, inspectTextFile, sha256Hex, UnreadableTextError } from '../lib/files'
+import { useRecordRun } from '../lib/use-record-run'
 
 interface FileSide {
   file: File
@@ -31,22 +33,24 @@ interface FileSide {
 export function FileCompareView({ onOpenText, onOpenImage }: { onOpenText: () => void, onOpenImage: () => void }) {
   const [left, setLeft] = useState<FileSide | null>(null)
   const [right, setRight] = useState<FileSide | null>(null)
-  const [busy, setBusy] = useState<'left' | 'right' | null>(null)
+  const [busy, setBusy] = useState({ left: false, right: false })
   const [saveOpen, setSaveOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  const token = useRef({ left: 0, right: 0 })
   const loadSides = useCompareStore((s) => s.loadSides)
+  const setPendingImages = useCompareStore((s) => s.setPendingImages)
 
   const read = useCallback(async (side: 'left' | 'right', file: File) => {
-    setBusy(side)
+    const seq = ++token.current[side]
+    setBusy((current) => ({ ...current, [side]: true }))
     try {
       if (file.size > ASSET_LIMITS.binary) throw new Error('too-large')
       const bytes = new Uint8Array(await file.arrayBuffer())
       const sha256 = await sha256Hex(bytes)
-      const detected = detectEncoding(bytes.subarray(0, 64 * 1024))
-      // A UTF-16 file is full of null bytes and would look binary to the heuristic; the detection
-      // above runs first so a wide-encoded text file still opens as text.
-      const binary = !detected.encoding && await fileLooksBinary(file)
-      const encoding = detected.encoding
+      const inspection = await inspectTextFile(file)
+      // One shared judgement for binary-ness: a UTF-16 file with its null-byte pattern is text.
+      const binary = inspection.binary
+      const encoding = inspection.encoding
       let text: string | null = null
       if (!binary && encoding) {
         try {
@@ -55,28 +59,50 @@ export function FileCompareView({ onOpenText, onOpenImage }: { onOpenText: () =>
           if (!(error instanceof UnreadableTextError)) throw error
         }
       }
+      if (token.current[side] !== seq) return
       const value: FileSide = { file, sha256, binary, text, encoding }
       if (side === 'left') setLeft(value)
       else setRight(value)
     } catch (error) {
+      if (token.current[side] !== seq) return
       useUi.getState().toast({
         title: error instanceof Error && error.message === 'too-large' ? t('tools.compare.text.file_too_large') : t('tools.compare.files.read_failed'),
         tone: 'danger',
       })
     } finally {
-      setBusy(null)
+      if (token.current[side] === seq) setBusy((current) => ({ ...current, [side]: false }))
     }
   }, [])
+
+  const both = left && right
+  const identical = Boolean(both && left.sha256 === right.sha256)
+
+  useRecordRun({
+    kind: 'binary',
+    mode: 'binary',
+    leftName: left?.file.name ?? null,
+    rightName: right?.file.name ?? null,
+    leftBytes: left?.file.size ?? 0,
+    rightBytes: right?.file.size ?? 0,
+    identical,
+    optionsKey: `${left?.sha256 ?? ''}:${right?.sha256 ?? ''}`,
+  }, Boolean(both) && !busy.left && !busy.right)
 
   const openText = () => {
     if (!left?.text || !right?.text) return
     loadSides(
-      { text: left.text, name: left.file.name, bytes: left.file.size, encoding: left.encoding } as CompareSide,
-      { text: right.text, name: right.file.name, bytes: right.file.size, encoding: right.encoding } as CompareSide,
+      { text: left.text, name: left.file.name, bytes: left.file.size, encoding: left.encoding, loaded: true },
+      { text: right.text, name: right.file.name, bytes: right.file.size, encoding: right.encoding, loaded: true },
       undefined,
       'text',
     )
     onOpenText()
+  }
+
+  const openImage = () => {
+    if (!left || !right) return
+    setPendingImages({ left: left.file, right: right.file })
+    onOpenImage()
   }
 
   const save = async (name: string) => {
@@ -105,10 +131,12 @@ export function FileCompareView({ onOpenText, onOpenImage }: { onOpenText: () =>
     }
   }
 
-  const both = left && right
-  const identical = both && left.sha256 === right.sha256
   const canText = Boolean(left?.text && right?.text)
-  const canImage = Boolean(left && right && left.file.type.startsWith('image/') && right.file.type.startsWith('image/'))
+  const canImage = Boolean(
+    left && right
+    && (left.file.type.startsWith('image/') || isImageName(left.file.name))
+    && (right.file.type.startsWith('image/') || isImageName(right.file.name)),
+  )
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col gap-3 overflow-y-auto p-3 sm:p-4">
@@ -126,16 +154,16 @@ export function FileCompareView({ onOpenText, onOpenImage }: { onOpenText: () =>
         <FileCard
           label={t('tools.compare.text.left')}
           side={left}
-          busy={busy === 'left'}
+          busy={busy.left}
           onFile={(file) => void read('left', file)}
-          onClear={() => setLeft(null)}
+          onClear={() => { token.current.left += 1; setLeft(null) }}
         />
         <FileCard
           label={t('tools.compare.text.right')}
           side={right}
-          busy={busy === 'right'}
+          busy={busy.right}
           onFile={(file) => void read('right', file)}
-          onClear={() => setRight(null)}
+          onClear={() => { token.current.right += 1; setRight(null) }}
         />
       </div>
 
@@ -166,7 +194,7 @@ export function FileCompareView({ onOpenText, onOpenImage }: { onOpenText: () =>
               </Button>
             )}
             {canImage && (
-              <Button size="sm" variant="secondary" onClick={onOpenImage}>
+              <Button size="sm" variant="secondary" onClick={openImage}>
                 <span className="flex items-center gap-1"><ImageIcon size={13} aria-hidden="true" />{t('tools.compare.files.open_as_image')}</span>
               </Button>
             )}
@@ -260,10 +288,4 @@ function FileCard({ label, side, busy, onFile, onClear }: {
       )}
     </section>
   )
-}
-
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(2)} MB`
 }

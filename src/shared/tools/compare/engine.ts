@@ -18,6 +18,7 @@
  * reader asked for a part of the file, and a change outside it is not part of the answer.
  */
 import { diffArrays, type ArrayChange } from 'diff'
+import { patternSafety } from '../../regex-safety'
 import {
   TEXT_LIMITS,
   type CharChange,
@@ -36,24 +37,32 @@ export class CompareOptionError extends Error {
   }
 }
 
-/** Why an ignore pattern cannot be used, or null when it can. */
-export function regexProblem(source: string): string | null {
+/** Why an ignore pattern was refused, or null when it may be compiled. */
+export type RegexProblemCode = 'syntax' | 'unsafe'
+
+/** The structural verdict: syntax errors and patterns that can backtrack catastrophically. */
+export function regexProblemCode(source: string): RegexProblemCode | null {
   if (!source.trim()) return null
   try {
     new RegExp(source, 'gu')
-    return null
-  } catch (error) {
-    return error instanceof Error ? error.message : 'Invalid regular expression'
+  } catch {
+    return 'syntax'
   }
+  return patternSafety(source, 256) === null ? null : 'unsafe'
+}
+
+/** A human-readable reason an ignore pattern cannot be used, or null when it can. */
+export function regexProblem(source: string): string | null {
+  const code = regexProblemCode(source)
+  if (!code) return null
+  return code === 'syntax' ? 'Invalid regular expression' : 'Pattern is too complex and may freeze the comparison'
 }
 
 function compileRegex(source: string): RegExp | null {
   if (!source.trim()) return null
-  try {
-    return new RegExp(source, 'gu')
-  } catch (error) {
-    throw new CompareOptionError(error instanceof Error ? error.message : 'Invalid regular expression')
-  }
+  const problem = regexProblem(source)
+  if (problem) throw new CompareOptionError(problem)
+  return new RegExp(source, 'gu')
 }
 
 interface LineScan {
@@ -63,6 +72,9 @@ interface LineScan {
 
 /** Line starts and content ends, where "content" stops before the separator the file actually uses. */
 function scanLines(text: string, ignoreLineEndings: boolean): LineScan {
+  // An empty document has no lines, not one empty line: an empty file and a file holding a single
+  // newline are different documents and must not compare equal.
+  if (text.length === 0) return { starts: [], contentEnds: [] }
   const starts = [0]
   const contentEnds: number[] = []
   const separator = ignoreLineEndings ? /\r\n|\r|\n/g : /\n/g
@@ -97,7 +109,9 @@ function sliceForRange(total: number, range: LineRange | null): Slice {
 /** The key two lines are compared by: the line with the options applied to it. */
 function lineKey(line: string, options: TextCompareOptions, regex: RegExp | null): string {
   let value = line
-  if (regex) value = value.replace(regex, '')
+  // A user pattern is only run on lines short enough that a backtracking-heavy match stays bounded;
+  // the structural guard already refused catastrophic shapes, and this is the second layer.
+  if (regex && value.length <= TEXT_LIMITS.maxRegexLineChars) value = value.replace(regex, '')
   if (options.ignoreWhitespace) value = value.replace(/\s+/g, ' ').trim()
   if (options.ignoreCase) value = value.toLowerCase()
   return value
@@ -374,22 +388,96 @@ export function buildHunks(rows: readonly DiffRow[], margin = 3): DiffHunk[] {
       if (row.kind === 'added') added++
       else if (row.kind === 'removed') removed++
     }
-    const changed = slice.filter((row) => row.kind !== 'same')
-    const first = changed[0]
-    const last = changed[changed.length - 1]
+    const bounds = changedBounds(rows, from, to, slice)
     hunks.push({
       index: hunks.length,
-      leftStart: first?.leftNo ?? (slice[0]?.leftNo ?? 0),
-      leftEnd: last?.leftNo ?? (slice[slice.length - 1]?.leftNo ?? 0),
-      rightStart: first?.rightNo ?? (slice[0]?.rightNo ?? 0),
-      rightEnd: last?.rightNo ?? (slice[slice.length - 1]?.rightNo ?? 0),
+      leftStart: bounds.leftStart,
+      leftEnd: bounds.leftEnd,
+      rightStart: bounds.rightStart,
+      rightEnd: bounds.rightEnd,
       rows: slice,
       added,
       removed,
+      rowStart: from,
+      rowEnd: to,
     })
     index = to
   }
   return hunks
+}
+
+/** The changed lines on each side, and an insertion anchor when a side has none. */
+function changedBounds(
+  rows: readonly DiffRow[],
+  from: number,
+  to: number,
+  slice: readonly DiffRow[],
+): { leftStart: number, leftEnd: number, rightStart: number, rightEnd: number } {
+  let leftStart = Infinity
+  let leftEnd = -Infinity
+  let rightStart = Infinity
+  let rightEnd = -Infinity
+  for (const row of slice) {
+    if (row.kind === 'same') continue
+    if (row.leftNo !== null) {
+      if (row.leftNo < leftStart) leftStart = row.leftNo
+      if (row.leftNo > leftEnd) leftEnd = row.leftNo
+    }
+    if (row.rightNo !== null) {
+      if (row.rightNo < rightStart) rightStart = row.rightNo
+      if (row.rightNo > rightEnd) rightEnd = row.rightNo
+    }
+  }
+  if (leftStart === Infinity) {
+    const anchor = anchorFor(rows, from, to, 'left')
+    leftStart = anchor
+    leftEnd = anchor - 1
+  }
+  if (rightStart === Infinity) {
+    const anchor = anchorFor(rows, from, to, 'right')
+    rightStart = anchor
+    rightEnd = anchor - 1
+  }
+  return { leftStart, leftEnd, rightStart, rightEnd }
+}
+
+/** The line number just after the last left (or right) line before the first changed row. */
+function anchorFor(rows: readonly DiffRow[], from: number, to: number, side: 'left' | 'right'): number {
+  const key = side === 'left' ? 'leftNo' : 'rightNo'
+  let firstChange = from
+  while (firstChange < to && rows[firstChange]!.kind === 'same') firstChange++
+  for (let index = firstChange - 1; index >= 0; index--) {
+    const value = rows[index]![key]
+    if (value !== null) return value + 1
+  }
+  for (let index = firstChange; index < to; index++) {
+    const value = rows[index]![key]
+    if (value !== null) return value
+  }
+  return 1
+}
+
+/**
+ * The line interval one side of a hunk occupies in its own editor.
+ *
+ * A pure insertion on this side answers an empty interval: `to < from`, with `from` the line the
+ * insertion sits before. Callers that need a caret use `from` and callers that select lines skip
+ * the empty interval.
+ */
+export function hunkRange(hunk: Pick<DiffHunk, 'leftStart' | 'leftEnd' | 'rightStart' | 'rightEnd'>, side: 'left' | 'right'): { from: number, to: number } {
+  return side === 'left'
+    ? { from: hunk.leftStart, to: hunk.leftEnd }
+    : { from: hunk.rightStart, to: hunk.rightEnd }
+}
+
+/** The first changed row of a hunk inside the full row list, for windowed navigation. */
+export function hunkFirstChangedRowIndex(diff: Pick<TextDiffResult, 'rows' | 'hunks'>, hunkIndex: number): number | null {
+  const hunk = diff.hunks[hunkIndex]
+  if (!hunk) return null
+  for (let index = hunk.rowStart; index < hunk.rowEnd; index++) {
+    if (diff.rows[index]?.kind !== 'same') return index
+  }
+  return null
 }
 
 /**
@@ -406,6 +494,9 @@ export function computeTextDiff(
 ): TextDiffResult {
   const leftLines = splitLines(leftText, options.ignoreLineEndings)
   const rightLines = splitLines(rightText, options.ignoreLineEndings)
+  if (leftLines.length > TEXT_LIMITS.maxLines || rightLines.length > TEXT_LIMITS.maxLines) {
+    throw new CompareOptionError('too-many-lines')
+  }
   const leftSlice = sliceForRange(leftLines.length, options.leftRange)
   const rightSlice = sliceForRange(rightLines.length, options.rightRange)
   const regex = compileRegex(options.ignoreRegex)
@@ -453,9 +544,10 @@ export function formatUnifiedPatch(
     // header falls back to the change's own position.
     const leftNumbers = hunk.rows.flatMap((row) => (row.leftNo === null ? [] : [row.leftNo]))
     const rightNumbers = hunk.rows.flatMap((row) => (row.rightNo === null ? [] : [row.rightNo]))
-    const leftStart = leftNumbers[0] ?? hunk.leftStart
-    const rightStart = rightNumbers[0] ?? hunk.rightStart
-    lines.push(`@@ -${leftStart},${leftNumbers.length} +${rightStart},${rightNumbers.length} @@`)
+    // An empty side follows unified diff convention: its header starts one line before the anchor.
+    const leftHeaderStart = leftNumbers[0] ?? Math.max(0, hunk.leftStart - 1)
+    const rightHeaderStart = rightNumbers[0] ?? Math.max(0, hunk.rightStart - 1)
+    lines.push(`@@ -${leftHeaderStart},${leftNumbers.length} +${rightHeaderStart},${rightNumbers.length} @@`)
     for (const row of hunk.rows) {
       if (row.kind === 'same') lines.push(` ${row.leftText}`)
       else if (row.kind === 'removed') lines.push(`-${row.leftText}`)

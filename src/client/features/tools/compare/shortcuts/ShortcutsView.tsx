@@ -4,12 +4,13 @@
  */
 import { Keyboard } from 'lucide-react'
 import { Kbd } from '../../../../components/primitives'
-import { t } from '../../../../lib/i18n'
+import { t, type MessageKey } from '../../../../lib/i18n'
 
-const ROWS: readonly { keys: string[], labelKey: string }[] = [
+const ROWS: readonly { keys: string[], labelKey: MessageKey }[] = [
   { keys: ['F7'], labelKey: 'tools.compare.shortcuts.prev' },
   { keys: ['F8'], labelKey: 'tools.compare.shortcuts.next' },
   { keys: ['Ctrl', 'Shift', 'D'], labelKey: 'tools.compare.shortcuts.select_all' },
+  { keys: ['Ctrl', 'F'], labelKey: 'tools.compare.shortcuts.find' },
   { keys: ['Alt', 'N'], labelKey: 'tools.compare.shortcuts.fold' },
 ]
 
@@ -35,7 +36,7 @@ export function ShortcutsView() {
           {ROWS.map((row) => (
             <tr key={row.labelKey} className="border-b border-[var(--border-subtle)]/60">
               <td className="py-2 pr-4"><Kbd keys={row.keys} /></td>
-              <td className="py-2 text-[var(--text-secondary)]">{t(row.labelKey as never)}</td>
+              <td className="py-2 text-[var(--text-secondary)]">{t(row.labelKey)}</td>
             </tr>
           ))}
         </tbody>

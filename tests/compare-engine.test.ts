@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { computeTextDiff, formatUnifiedPatch, regexProblem, splitLines } from '../src/shared/tools/compare/engine'
-import { DEFAULT_TEXT_OPTIONS, type TextCompareOptions } from '../src/shared/tools/compare/types'
+import { computeTextDiff, formatUnifiedPatch, hunkFirstChangedRowIndex, hunkRange, regexProblem, regexProblemCode, splitLines } from '../src/shared/tools/compare/engine'
+import { DEFAULT_TEXT_OPTIONS, hasTextOptions, normalizeTextOptions, type TextCompareOptions } from '../src/shared/tools/compare/types'
 
 const options = (patch: Partial<TextCompareOptions> = {}): TextCompareOptions => ({ ...DEFAULT_TEXT_OPTIONS, ...patch })
 
@@ -115,5 +115,118 @@ describe('formatUnifiedPatch', () => {
 
   it('answers empty when nothing changed', () => {
     expect(formatUnifiedPatch(computeTextDiff('a', 'a', options()), 'l', 'r')).toBe('')
+  })
+})
+
+describe('hunks and empty documents (T-04, T-05, T-09)', () => {
+  it('places every kind of hunk with coherent side ranges', () => {
+    const insertion = computeTextDiff('a\nc', 'a\nb\nc', options())
+    expect(insertion.hunks).toHaveLength(1)
+    expect(insertion.hunks[0]).toMatchObject({ leftStart: 2, leftEnd: 1, rightStart: 2, rightEnd: 2, rowStart: 0, rowEnd: 3 })
+    expect(hunkRange(insertion.hunks[0]!, 'left')).toEqual({ from: 2, to: 1 })
+    expect(hunkFirstChangedRowIndex(insertion, 0)).toBe(1)
+
+    const deletion = computeTextDiff('a\nb\nc', 'a\nc', options())
+    expect(deletion.hunks[0]).toMatchObject({ leftStart: 2, leftEnd: 2, rightStart: 2, rightEnd: 1 })
+
+    const replacement = computeTextDiff('a\nb\nc', 'a\nB\nc', options())
+    expect(replacement.hunks[0]).toMatchObject({ leftStart: 2, leftEnd: 2, rightStart: 2, rightEnd: 2 })
+
+    const first = computeTextDiff('a', 'x\na', options())
+    expect(first.hunks[0]).toMatchObject({ leftStart: 1, leftEnd: 0, rightStart: 1, rightEnd: 1 })
+
+    const last = computeTextDiff('a', 'a\nb', options())
+    expect(last.hunks[0]).toMatchObject({ leftStart: 2, leftEnd: 1, rightStart: 2, rightEnd: 2 })
+  })
+
+  it('treats an empty document as zero lines and compares it against a non-empty one', () => {
+    const both = computeTextDiff('', '', options())
+    expect(both.rows).toEqual([])
+    expect(both.hunks).toEqual([])
+    expect(both.stats).toEqual({ added: 0, removed: 0, changed: 0, changedBlocks: 0, same: 0 })
+
+    const added = computeTextDiff('', 'a\nb', options())
+    expect(added.stats.added).toBe(2)
+    expect(added.rows.map((row) => [row.kind, row.leftNo, row.rightNo, row.leftText, row.rightText])).toEqual([
+      ['added', null, 1, '', 'a'],
+      ['added', null, 2, '', 'b'],
+    ])
+
+    const removed = computeTextDiff('a', '', options())
+    expect(removed.stats.removed).toBe(1)
+    expect(removed.rows).toEqual([{ kind: 'removed', leftNo: 1, rightNo: null, leftText: 'a', rightText: '' }])
+
+    // A single empty line (from a trailing newline) is a different document from an empty file.
+    expect(computeTextDiff('\n', '', options()).stats.removed).toBe(2)
+  })
+
+  it('keeps character changes when line endings are compared literally', () => {
+    const result = computeTextDiff('a\r\nb', 'a\nb', options({ ignoreLineEndings: false }))
+    expect(result.changes.length).toBeGreaterThan(0)
+    expect(result.stats.changed).toBe(1)
+  })
+
+  it('refuses a document past the line ceiling instead of hanging', () => {
+    const huge = Array.from({ length: 200_001 }, () => 'x').join('\n')
+    expect(() => computeTextDiff(huge, '', options())).toThrow(/too-many-lines/i)
+  })
+})
+
+describe('regex safety and patch formatting (T-06, T-07)', () => {
+  it('refuses catastrophic patterns and accepts ordinary ones', () => {
+    for (const bad of ['(a+)+$', '(a|aa)+$', '(.*)*x']) {
+      expect(regexProblem(bad)).toMatch(/complex|invalid/i)
+      expect(regexProblemCode(bad)).not.toBeNull()
+      expect(() => computeTextDiff('a', 'b', options({ ignoreRegex: bad }))).toThrow(/too complex/i)
+    }
+    for (const good of ['\\s+', 'foo|bar', '[0-9]+']) {
+      expect(regexProblem(good)).toBeNull()
+      expect(regexProblemCode(good)).toBeNull()
+    }
+    expect(regexProblem('(')).toMatch(/invalid/i)
+    expect(regexProblemCode('(')).toBe('syntax')
+  })
+
+  it('leaves lines longer than the regex line ceiling untouched', () => {
+    const long = 'a'.repeat(5_000)
+    expect(computeTextDiff(`${long}#1`, `${long}#2`, options({ ignoreRegex: '#\\d' })).stats.changed).toBe(1)
+    expect(computeTextDiff('x#1', 'x#2', options({ ignoreRegex: '#\\d' })).stats.changed).toBe(0)
+  })
+
+  it('prints a valid unified patch for CRLF, missing final newline and empty documents', () => {
+    const emptyToText = formatUnifiedPatch(computeTextDiff('', 'a\nb', options()), 'l', 'r')
+    expect(emptyToText).toContain('@@ -0,0 +1,2 @@')
+    expect(emptyToText).toContain('+a\n+b')
+
+    const noFinalNewline = formatUnifiedPatch(computeTextDiff('a', 'a\nb', options()), 'l', 'r')
+    expect(noFinalNewline.endsWith('\n')).toBe(true)
+    expect(noFinalNewline).toContain('+b')
+
+    const crlf = formatUnifiedPatch(computeTextDiff('a\r\nb', 'a\r\nB', options({ ignoreLineEndings: false })), 'l', 'r')
+    expect(crlf).toContain(' a\r\n')
+    expect(crlf).toContain('-b\n+B')
+  })
+})
+
+describe('option normalization (T-12)', () => {
+  it('merges a partial patch without erasing defaults or unknown values', () => {
+    expect(normalizeTextOptions({ ignoreWhitespace: true, ignoreCase: false })).toEqual({
+      ...DEFAULT_TEXT_OPTIONS,
+      ignoreWhitespace: true,
+    })
+    expect(normalizeTextOptions({ ignoreLineEndings: false }).ignoreLineEndings).toBe(false)
+    expect(normalizeTextOptions({ ignoreRegex: 'x'.repeat(400) }).ignoreRegex).toHaveLength(256)
+  })
+
+  it('sanitizes ranges without collapsing them to nonsense', () => {
+    expect(normalizeTextOptions({ leftRange: { from: 10, to: 2 } }).leftRange).toEqual({ from: 10, to: 10 })
+    expect(normalizeTextOptions({ rightRange: { from: -3, to: 4 } }).rightRange).toEqual({ from: 1, to: 4 })
+    expect(normalizeTextOptions({ rightRange: { from: Number.NaN, to: 4 } }).rightRange).toBeNull()
+    expect(normalizeTextOptions({ leftRange: null }).leftRange).toBeNull()
+  })
+
+  it('considers disabled line-ending folding as an active text option', () => {
+    expect(hasTextOptions({ ...DEFAULT_TEXT_OPTIONS })).toBe(false)
+    expect(hasTextOptions({ ...DEFAULT_TEXT_OPTIONS, ignoreLineEndings: false })).toBe(true)
   })
 })

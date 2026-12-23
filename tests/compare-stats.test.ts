@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { shapeStats, trendDays } from '../src/worker/tools/compare/stats'
+import { rangeDays, shapeStats, trendDays } from '../src/worker/tools/compare/stats'
 import type { CompareStatsRows } from '../src/shared/tools/compare/types'
 
 const NOW = Date.UTC(2026, 10, 4, 12, 0, 0)
@@ -10,6 +10,7 @@ const raw = (patch: Partial<CompareStatsRows> = {}): CompareStatsRows => ({
   byKind: {},
   changedLinesTotal: 0,
   changedRuns: 0,
+  durationTotal: 0,
   extensions: [],
   trend: [],
   ...patch,
@@ -27,6 +28,9 @@ describe('trendDays', () => {
       '2026-11-04',
     ])
     expect(trendDays('30d', NOW)).toHaveLength(30)
+    expect(trendDays('90d', NOW)).toHaveLength(90)
+    expect(rangeDays('90d')).toBe(90)
+    expect(rangeDays('7d')).toBe(7)
   })
 })
 
@@ -39,7 +43,7 @@ describe('shapeStats', () => {
 
   it('maps the kind rows onto every known kind', () => {
     const stats = shapeStats('7d', raw({ byKind: { text: 4, image: 1, nonsense: 9 } }), NOW)
-    expect(stats.byKind).toEqual({ text: 4, file: 0, dir: 0, image: 1, binary: 0 })
+    expect(stats.byKind).toEqual({ text: 4, dir: 0, image: 1, binary: 0 })
   })
 
   it('rounds the average changed lines to one decimal', () => {
@@ -60,5 +64,16 @@ describe('shapeStats', () => {
     expect(stats.total).toBe(12)
     expect(stats.identical).toBe(5)
     expect(stats.range).toBe('30d')
+  })
+})
+
+
+describe('average duration and 90d (T-13)', () => {
+  it('divides the summed duration by all runs and rounds to whole milliseconds', () => {
+    const stats = shapeStats('90d', raw({ total: 3, durationTotal: 1000 }), NOW)
+    expect(stats.averageDurationMs).toBe(333)
+    expect(stats.range).toBe('90d')
+    expect(stats.trend).toHaveLength(90)
+    expect(shapeStats('7d', raw(), NOW).averageDurationMs).toBe(0)
   })
 })

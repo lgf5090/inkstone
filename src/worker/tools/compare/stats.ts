@@ -8,7 +8,12 @@
 import type { CompareKind, CompareStats, CompareTrendBucket, CompareStatsRows, StatsRange } from '@shared/tools/compare/types'
 import { COMPARE_KINDS } from '@shared/tools/compare/types'
 
-const RANGE_DAYS: Readonly<Record<StatsRange, number>> = { '7d': 7, '30d': 30 }
+const RANGE_DAYS: Readonly<Record<StatsRange, number>> = { '7d': 7, '30d': 30, '90d': 90 }
+
+/** How many UTC days a stats range spans, for the query's lower bound and the trend's buckets. */
+export function rangeDays(range: StatsRange): number {
+  return RANGE_DAYS[range]
+}
 
 function dayKey(timestampMs: number): string {
   const date = new Date(timestampMs)
@@ -41,6 +46,7 @@ export function shapeStats(range: StatsRange, raw: CompareStatsRows, now = Date.
     identical: raw.identical,
     byKind,
     averageChangedLines: raw.changedRuns > 0 ? Math.round((raw.changedLinesTotal / raw.changedRuns) * 10) / 10 : 0,
+    averageDurationMs: raw.total > 0 ? Math.round(raw.durationTotal / raw.total) : 0,
     topExtensions: raw.extensions.slice(0, 8),
     trend,
   }

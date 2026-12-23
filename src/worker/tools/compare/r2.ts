@@ -11,7 +11,6 @@ const FOLDER: Readonly<Record<CompareKind, string>> = {
   image: 'images',
   text: 'txt',
   binary: 'bin',
-  file: 'bin',
   dir: 'dir',
 }
 

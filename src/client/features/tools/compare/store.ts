@@ -19,9 +19,16 @@ export interface CompareSide {
   name: string
   bytes: number
   encoding: string | null
+  /** True once a file or text was actually loaded into this side; an empty editor is not a comparison. */
+  loaded: boolean
 }
 
-export const EMPTY_SIDE: CompareSide = { text: '', name: '', bytes: 0, encoding: null }
+export const EMPTY_SIDE: CompareSide = { text: '', name: '', bytes: 0, encoding: null, loaded: false }
+
+export interface PendingImages {
+  left: File | null
+  right: File | null
+}
 
 export type CompareLanguage = 'auto' | 'plain' | 'javascript' | 'typescript' | 'json' | 'markdown' | 'sql' | 'css' | 'html' | 'xml' | 'yaml' | 'toml' | 'python' | 'shell' | 'c' | 'cpp' | 'java' | 'go' | 'rust' | 'diff' | 'properties'
 
@@ -31,7 +38,10 @@ export interface CompareState {
   options: TextCompareOptions
   mode: TextViewMode
   collapseUnchanged: boolean
+  wrapLines: boolean
   language: CompareLanguage
+  /** Files handed from the file or directory view so the image view opens without asking again. */
+  pendingImages: PendingImages | null
   /** Which kind the last comparison was, so a saved project can be filed correctly. */
   kind: CompareKind
 
@@ -42,6 +52,8 @@ export interface CompareState {
   resetOptions: () => void
   setMode: (mode: TextViewMode) => void
   setCollapseUnchanged: (value: boolean) => void
+  setWrapLines: (value: boolean) => void
+  setPendingImages: (value: PendingImages | null) => void
   setLanguage: (language: CompareLanguage) => void
   setKind: (kind: CompareKind) => void
   /** Replaces both sides at once, which is what opening a project does. */
@@ -54,7 +66,9 @@ export const useCompareStore = create<CompareState>((set, get) => ({
   options: DEFAULT_TEXT_OPTIONS,
   mode: 'side_by_side',
   collapseUnchanged: true,
+  wrapLines: false,
   language: 'auto',
+  pendingImages: null,
   kind: 'text',
 
   setSide: (side, value) => set({ [side]: value } as Pick<CompareState, 'left' | 'right'>),
@@ -64,6 +78,8 @@ export const useCompareStore = create<CompareState>((set, get) => ({
   resetOptions: () => set({ options: DEFAULT_TEXT_OPTIONS }),
   setMode: (mode) => set({ mode }),
   setCollapseUnchanged: (value) => set({ collapseUnchanged: value }),
+  setWrapLines: (value) => set({ wrapLines: value }),
+  setPendingImages: (value) => set({ pendingImages: value }),
   setLanguage: (language) => set({ language }),
   setKind: (kind) => set({ kind }),
   loadSides: (left, right, options, kind) => set({

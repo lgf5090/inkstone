@@ -6,6 +6,7 @@
  * ask them in a scheduled run as well as a chat turn.
  */
 import {
+  COMPARE_KINDS,
   DEFAULT_TEXT_OPTIONS,
   normalizeTextOptions,
   type CompareKind,
@@ -63,6 +64,7 @@ export const COMPARE_TOOLS: ToolDefinition[] = [
       const options = optionsFrom(args)
       const diff = computeTextDiff(left, right, options)
       const patch = formatUnifiedPatch(diff, 'left', 'right')
+      const truncated = patch.length > MAX_PATCH_CHARS
       return {
         identical: diff.hunks.length === 0,
         added: diff.stats.added,
@@ -71,9 +73,11 @@ export const COMPARE_TOOLS: ToolDefinition[] = [
         changed_blocks: diff.stats.changedBlocks,
         unchanged: diff.stats.same,
         summary: diffSummaryLine(diff.stats),
-        // The patch is clipped rather than dropped: a model that needs the whole file can ask for a
-        // narrower range, while a reply that carries a twenty-thousand-line patch helps nobody.
-        patch: patch.length > MAX_PATCH_CHARS ? `${patch.slice(0, MAX_PATCH_CHARS)}\n… (truncated)` : patch,
+        // The patch is clipped rather than dropped: the flags say so explicitly, and the full size
+        // lets the model judge whether the remaining changes are worth asking about.
+        patch: truncated ? `${patch.slice(0, MAX_PATCH_CHARS)}\n… (truncated)` : patch,
+        truncated,
+        total_chars: patch.length,
       }
     },
   },
@@ -82,16 +86,20 @@ export const COMPARE_TOOLS: ToolDefinition[] = [
     description: 'List the comparisons the reader saved in the toolbox, newest first.',
     permission: 'read',
     fields: {
-      kind: { type: 'string', description: 'Filter by kind.', enum: ['text', 'file', 'dir', 'image', 'binary'], optional: true },
+      kind: { type: 'string', description: 'Filter by kind.', enum: [...COMPARE_KINDS], optional: true },
       search: { type: 'string', description: 'Match part of the comparison name.', maxLength: 60, optional: true },
       limit: { type: 'integer', description: `How many to return, at most ${MAX_LISTED}.`, minimum: 1, maximum: MAX_LISTED, optional: true },
     },
     maxCallsPerTurn: 2,
     async run(args, ctx: ToolContext) {
       const limit = typeof args.limit === 'number' ? Math.min(MAX_LISTED, Math.max(1, Math.floor(args.limit))) : 10
+      if (args.kind !== undefined && (typeof args.kind !== 'string' || !(COMPARE_KINDS as readonly string[]).includes(args.kind))) {
+        throw new ToolError('"kind" must be one of text, dir, image, binary')
+      }
       const kind = typeof args.kind === 'string' ? args.kind as CompareKind : null
       const search = typeof args.search === 'string' ? args.search : null
       const store = new CompareStore(ctx.env.DB, ctx.store.userId)
+      const now = Math.floor(Date.now() / 1000)
       const { items, total } = await store.listProjects({
         limit,
         offset: 0,
@@ -108,7 +116,7 @@ export const COMPARE_TOOLS: ToolDefinition[] = [
           right: item.right_label ?? item.right_filename,
           added: item.summary.added ?? 0,
           removed: item.summary.removed ?? 0,
-          shared: Boolean(item.share_slug),
+          shared: Boolean(item.share_slug && (item.share_expires_at === null || item.share_expires_at > now)),
           updated_at: item.updated_at,
         })),
       }

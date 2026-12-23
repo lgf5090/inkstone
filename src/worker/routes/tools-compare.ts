@@ -10,18 +10,24 @@ import type { z } from 'zod'
 import {
   AssetKindSchema,
   CreateProjectSchema,
+  DirManifestSchema,
   ListProjectsQuerySchema,
   RunSchema,
+  ShareRequestSchema,
   StatsQuerySchema,
   UpdateProjectSchema,
   assetLimit,
   mimeAllowed,
+  normalizeMime,
+  optionsFitsStorage,
+  summaryFitsStorage,
 } from '@shared/tools/compare/schemas'
 import { TEXT_ENCODINGS } from '@shared/tools/compare/encoding'
-import type { DirManifest } from '@shared/tools/compare/types'
+import { PROJECT_LIMITS } from '@shared/tools/compare/types'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { sha256Hex } from '../lib/encoding'
+import { contentDisposition } from '../lib/http-range'
 import { createMinuteBudget } from '../lib/rate-limit'
 import { newSlug } from '../lib/id'
 import { requireAuth } from '../middleware/auth'
@@ -71,6 +77,14 @@ function parseQuery<T>(c: Context<AppBindings>, schema: z.ZodType<T>): T {
 
 const uploadBudget = createMinuteBudget(30, 'Too many uploads in one minute, try again shortly')
 const writeBudget = createMinuteBudget(60, 'Too many changes in one minute, try again shortly')
+const runBudget = createMinuteBudget(60, 'Too many recorded comparisons in one minute, try again shortly')
+
+/** Types a browser may render in place from our origin; anything else downloads as octet-stream. */
+const INLINE_MIMES = new Set([
+  'text/plain', 'text/markdown', 'application/json', 'application/xml',
+  'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp', 'image/avif',
+])
+const BINARY_DOWNLOAD_MIME = 'application/octet-stream'
 
 function r2(c: Context<AppBindings>): R2Bucket {
   if (!c.env.FILES) throw new ApiError(503, 'storage_unavailable', 'R2 storage is not configured')
@@ -85,17 +99,10 @@ function assertManifest(text: string): void {
   } catch {
     throw ApiError.badRequest('The directory manifest is not valid JSON')
   }
-  const manifest = parsed as DirManifest
-  if (!manifest || typeof manifest !== 'object' || !Array.isArray(manifest.entries)) {
-    throw ApiError.badRequest('The directory manifest has no entries')
-  }
-  if (manifest.entries.length > 4_000) {
-    throw ApiError.badRequest('The directory has too many files to compare')
-  }
-  for (const entry of manifest.entries) {
-    if (typeof entry?.path !== 'string' || typeof entry?.sha256 !== 'string' || typeof entry?.size !== 'number') {
-      throw ApiError.badRequest('The directory manifest has a malformed entry')
-    }
+  const result = DirManifestSchema.safeParse(parsed)
+  if (!result.success) {
+    const issue = result.error.issues[0]
+    throw ApiError.badRequest(issue ? `Manifest: ${issue.path.join('.')} ${issue.message}` : 'The directory manifest is malformed')
   }
 }
 
@@ -116,22 +123,30 @@ toolsCompareRoutes.post('/assets', async (c) => {
   if (file.size > limit) throw ApiError.tooLarge(`The file exceeds the ${Math.round(limit / 1024 / 1024)} MB limit for this kind`)
   if (file.size === 0) throw ApiError.badRequest('The file is empty')
 
-  const mime = file.type || 'application/octet-stream'
+  const mime = normalizeMime(file.type || 'application/octet-stream') || 'application/octet-stream'
   if (!mimeAllowed(kind, mime)) throw ApiError.badRequest(`This file type cannot be compared as ${kind}`)
   const bytes = new Uint8Array(await file.arrayBuffer())
 
   let encoding: string | null = null
-  if (kind === 'text' || kind === 'file') {
+  if (kind === 'text') {
     const declared = form.get('encoding')
     if (typeof declared === 'string' && (TEXT_ENCODINGS as readonly string[]).includes(declared)) encoding = declared
   }
-  if (kind === 'dir') assertManifest(new TextDecoder().decode(bytes))
+  if (kind === 'dir') {
+    let text: string
+    try {
+      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)
+    } catch {
+      throw ApiError.badRequest('The directory manifest must be UTF-8 JSON')
+    }
+    assertManifest(text)
+  }
 
   const assetId = crypto.randomUUID().replace(/-/g, '').slice(0, 24)
   const filename = (file.name || 'file').slice(0, 255)
   const key = compareR2Key(kind, userId, assetId, filename)
   const store = getStore(c)
-  const { r2_key, ...data } = await store.createAsset({
+  const stored = await store.createAsset({
     id: assetId,
     kind,
     filename,
@@ -141,8 +156,15 @@ toolsCompareRoutes.post('/assets', async (c) => {
     sha256: await sha256Hex(bytes),
     r2Key: key,
   })
-  void r2_key
-  await r2(c).put(key, bytes, { httpMetadata: { contentType: mime } })
+  try {
+    await r2(c).put(key, bytes, { httpMetadata: { contentType: mime } })
+  } catch (err) {
+    // Without bytes in R2 the metadata row would be a dangling asset; drop it before surfacing the error.
+    await store.deleteAsset(assetId).catch(() => undefined)
+    throw err
+  }
+  const { r2_key: _r2Key, ...data } = stored
+  void _r2Key
   return c.json({ ok: true, data })
 })
 
@@ -151,12 +173,15 @@ toolsCompareRoutes.get('/assets/:id/content', async (c) => {
   if (!asset) throw ApiError.notFound('Attachment not found')
   const object = await r2(c).get(asset.r2_key)
   if (!object) throw ApiError.notFound('Attachment content is missing')
+  const contentType = INLINE_MIMES.has(asset.mime) ? asset.mime : BINARY_DOWNLOAD_MIME
   return new Response(object.body, {
     headers: {
-      'Content-Type': asset.mime,
+      'Content-Type': contentType,
       'Content-Length': String(object.size),
-      'Cache-Control': 'private, max-age=3600',
-      'Content-Disposition': `inline; filename="${asset.filename.replace(/["\\]/g, '_')}"`,
+      'Content-Disposition': contentDisposition(contentType, asset.filename),
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
     },
   })
 })
@@ -175,6 +200,8 @@ toolsCompareRoutes.get('/projects', async (c) => {
 toolsCompareRoutes.post('/projects', async (c) => {
   writeBudget(getUserId(c))
   const input = await parseBody(c, CreateProjectSchema)
+  if (!optionsFitsStorage(input.options ?? {})) throw ApiError.badRequest('The comparison options are too large')
+  if (!summaryFitsStorage(input.summary)) throw ApiError.badRequest('The comparison summary is too large')
   const project = await getStore(c).createProject(input)
   return c.json({ ok: true, data: project })
 })
@@ -188,6 +215,7 @@ toolsCompareRoutes.get('/projects/:id', async (c) => {
 toolsCompareRoutes.patch('/projects/:id', async (c) => {
   writeBudget(getUserId(c))
   const patch = await parseBody(c, UpdateProjectSchema)
+  if (patch.summary && !summaryFitsStorage(patch.summary)) throw ApiError.badRequest('The comparison summary is too large')
   const project = await getStore(c).updateProject(Number(c.req.param('id')), patch)
   return c.json({ ok: true, data: project })
 })
@@ -205,14 +233,36 @@ toolsCompareRoutes.post('/projects/:id/share', async (c) => {
   const id = Number(c.req.param('id'))
   const project = await store.getProject(id)
   if (!project) throw ApiError.notFound('Comparison not found')
-  if (project.share_slug) return c.json({ ok: true, data: { slug: project.share_slug } })
+  const now = Math.floor(Date.now() / 1000)
+  let days: number = PROJECT_LIMITS.shareDays
+  const body = await c.req.text()
+  if (body.trim()) {
+    let raw: unknown
+    try {
+      raw = JSON.parse(body)
+    } catch {
+      throw ApiError.badRequest('Invalid JSON body')
+    }
+    const parsed = ShareRequestSchema.safeParse(raw)
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0]
+      throw ApiError.badRequest(issue ? `${issue.path.join('.')}: ${issue.message}` : 'Validation failed')
+    }
+    if (parsed.data.expiresInDays !== undefined) days = parsed.data.expiresInDays
+  }
+  if (project.share_slug && (project.share_expires_at === null || project.share_expires_at > now)) {
+    return c.json({ ok: true, data: { slug: project.share_slug, expires_at: project.share_expires_at } })
+  }
+  const expiresAt = now + days * 86_400
   for (let attempt = 0; attempt < 5; attempt++) {
     const slug = newSlug()
     try {
-      await store.setShareSlug(id, slug)
-      return c.json({ ok: true, data: { slug } })
-    } catch {
-      // A collision on the unique index is the one expected failure; mint another address.
+      await store.setShareSlug(id, slug, expiresAt)
+      return c.json({ ok: true, data: { slug, expires_at: expiresAt } })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      // Only a collision on the unique index is worth retrying; anything else is a real failure.
+      if (!/UNIQUE|constraint/i.test(message)) throw err
     }
   }
   throw new ApiError(500, 'internal', 'Could not allocate a share address')
@@ -220,11 +270,16 @@ toolsCompareRoutes.post('/projects/:id/share', async (c) => {
 
 toolsCompareRoutes.delete('/projects/:id/share', async (c) => {
   writeBudget(getUserId(c))
-  await getStore(c).clearShareSlug(Number(c.req.param('id')))
-  return c.json({ ok: true, data: { shared: false } })
+  const store = getStore(c)
+  const id = Number(c.req.param('id'))
+  const project = await store.getProject(id)
+  if (!project) throw ApiError.notFound('Comparison not found')
+  const removed = await store.clearShareSlug(id)
+  return c.json({ ok: true, data: { shared: false, removed } })
 })
 
 toolsCompareRoutes.post('/runs', async (c) => {
+  runBudget(getUserId(c))
   const input = await parseBody(c, RunSchema)
   await getStore(c).recordRun(input)
   return c.json({ ok: true, data: { recorded: true } })

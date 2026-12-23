@@ -103,22 +103,27 @@ export function buildTree(rows: readonly DirCompareRow[]): DirTreeNode[] {
   for (const row of rows) {
     const parentPath = row.path.includes('/') ? row.path.slice(0, row.path.lastIndexOf('/')) : ''
     const parent = ensureDirectory(parentPath)
+    const isFile = !(row.left?.isDir || row.right?.isDir)
     parent.children.push({
       name: row.path.slice(row.path.lastIndexOf('/') + 1),
       path: row.path,
       depth: parent.depth + 1,
       status: row.status,
-      isFile: true,
+      isFile,
       children: [],
       counts: emptyCounts(),
     })
   }
 
   const finish = (node: DirTreeNode): void => {
+    let childFolderDiffers = false
     for (const child of node.children) {
-      if (!child.isFile) finish(child)
-      else bump(node.counts, child.status)
-      if (child.isFile) continue
+      if (child.isFile) {
+        bump(node.counts, child.status)
+        continue
+      }
+      finish(child)
+      if (child.status !== 'same') childFolderDiffers = true
       node.counts.same += child.counts.same
       node.counts.different += child.counts.different
       node.counts.leftOnly += child.counts.leftOnly
@@ -126,7 +131,9 @@ export function buildTree(rows: readonly DirCompareRow[]): DirTreeNode[] {
     }
     if (node.isFile) return
     const differs = node.counts.different + node.counts.leftOnly + node.counts.rightOnly
-    node.status = differs === 0 ? 'same' : 'different'
+    // An empty folder the tree carried as an explicit entry keeps the status its row named.
+    if (differs === 0 && node.children.length === 0 && node.status !== 'same') return
+    node.status = differs === 0 && !childFolderDiffers ? 'same' : 'different'
     node.children.sort((a, b) => {
       if (a.isFile !== b.isFile) return a.isFile ? 1 : -1
       return a.name.localeCompare(b.name)

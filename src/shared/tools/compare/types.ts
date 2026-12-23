@@ -6,8 +6,19 @@
  * project row carries and the one a statistics bucket is named after.
  */
 
-export const COMPARE_KINDS = ['text', 'file', 'dir', 'image', 'binary'] as const
+export const COMPARE_KINDS = ['text', 'dir', 'image', 'binary'] as const
 export type CompareKind = (typeof COMPARE_KINDS)[number]
+
+/** The message key that names each kind in the interface. */
+export const COMPARE_KIND_LABEL_KEY = {
+  text: 'tools.compare.projects.kind.text',
+  dir: 'tools.compare.projects.kind.dir',
+  image: 'tools.compare.projects.kind.image',
+  binary: 'tools.compare.projects.kind.binary',
+} as const
+
+/** What a saved comparison of each kind can be reopened as. */
+export const IMAGE_FILE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif'] as const
 
 export const TEXT_VIEW_MODES = ['side_by_side', 'inline'] as const
 export type TextViewMode = (typeof TEXT_VIEW_MODES)[number]
@@ -63,7 +74,7 @@ export function normalizeTextOptions(value: Partial<TextCompareOptions> | null |
 
 function sanitizeRange(value: unknown): LineRange | null {
   if (!value || typeof value !== 'object') return null
-  const { from, to } = value as { from?: unknown; to?: unknown }
+  const { from, to } = value as { from?: unknown, to?: unknown }
   if (typeof from !== 'number' || typeof to !== 'number') return null
   if (!Number.isFinite(from) || !Number.isFinite(to)) return null
   const start = Math.max(1, Math.floor(from))
@@ -75,6 +86,7 @@ function sanitizeRange(value: unknown): LineRange | null {
 export function hasTextOptions(options: TextCompareOptions): boolean {
   return options.ignoreWhitespace
     || options.ignoreCase
+    || !options.ignoreLineEndings
     || options.ignoreRegex.trim() !== ''
     || options.leftRange !== null
     || options.rightRange !== null
@@ -93,7 +105,11 @@ export interface DiffRow {
 
 export interface DiffHunk {
   index: number
-  /** 1-based line numbers of the changed region, inclusive; the context around it extends outside. */
+  /**
+   * 1-based line numbers of the changed region, inclusive; the context around it extends outside.
+   * A side that has no changed line (a pure insertion on the left, a pure deletion on the right)
+   * carries an empty interval whose `start` is the insertion anchor and whose `end` is `start - 1`.
+   */
   leftStart: number
   leftEnd: number
   rightStart: number
@@ -102,6 +118,10 @@ export interface DiffHunk {
   rows: DiffRow[]
   added: number
   removed: number
+  /** Index in the full row list of the first row of this hunk. */
+  rowStart: number
+  /** Index in the full row list just past the last row of this hunk. */
+  rowEnd: number
 }
 
 export interface DiffStats {
@@ -136,10 +156,12 @@ export const TEXT_LIMITS = {
   maxBytes: 24 * 1024 * 1024,
   /** Above this the line diff runs in a worker, so the page stays responsive. */
   workerBytes: 400 * 1024,
-  /** Lines kept in one editor; the renderer virtualizes but the diff itself is line-based. */
+  /** Lines kept in one document; beyond this the comparison is refused with an explicit error. */
   maxLines: 200_000,
   /** The diff's own budget before it answers with one coarse block. */
   diffTimeoutMs: 1_500,
+  /** A line longer than this is left untouched by the user regex so a pattern cannot be amplified. */
+  maxRegexLineChars: 4_096,
 } as const
 
 export const ASSET_LIMITS = {
@@ -151,12 +173,27 @@ export const ASSET_LIMITS = {
   dirEntries: 4_000,
 } as const
 
+export const IMAGE_LIMITS = {
+  /** Long edge a decoded image may have before it is refused as a decompression bomb. */
+  maxEdge: 8_192,
+  /** Total pixels a decoded image may have. */
+  maxPixels: 40_000_000,
+  /** Long edge of the downscaled copy the pixel diff runs on. */
+  diffSampleEdge: 1_600,
+  /** Per-channel difference allowance at or below which a pixel counts as unchanged. */
+  defaultTolerance: 12,
+} as const
+
 export const PROJECT_LIMITS = {
   name: 80,
   label: 80,
   optionsJson: 4_096,
   summaryJson: 8_192,
   listPage: 50,
+  /** Days a share link stays alive unless the creator chose otherwise. */
+  shareDays: 30,
+  /** Days a run stays in the statistics ledger. */
+  runRetentionDays: 365,
 } as const
 
 /** A stored side of a comparison: the bytes live in R2, the metadata in D1. */
@@ -182,6 +219,7 @@ export interface CompareProject {
   left_asset: CompareAsset | null
   right_asset: CompareAsset | null
   share_slug: string | null
+  share_expires_at: number | null
   created_at: number
   updated_at: number
 }
@@ -197,6 +235,7 @@ export interface CompareProjectListItem {
   left_filename: string | null
   right_filename: string | null
   share_slug: string | null
+  share_expires_at: number | null
   created_at: number
   updated_at: number
 }
@@ -211,11 +250,11 @@ export interface CompareSummary {
   leftLines?: number
   rightLines?: number
   /** Directory comparisons: how many paths fell into each bucket. */
-  dirCounts?: { same: number; different: number; leftOnly: number; rightOnly: number }
+  dirCounts?: { same: number, different: number, leftOnly: number, rightOnly: number }
   /** Image comparisons: dimensions and the share of differing pixels. */
-  image?: { width: number; height: number; differing: number; total: number }
+  image?: { width: number, height: number, differing: number, total: number, sizeMismatch?: boolean }
   /** Binary comparisons: sizes and whether the hashes matched. */
-  binary?: { same: boolean; leftSize: number; rightSize: number }
+  binary?: { same: boolean, leftSize: number, rightSize: number }
   /** Anything the user typed to describe the comparison; never generated copy. */
   note?: string
 }
@@ -247,7 +286,7 @@ export interface CompareRunInput {
   duration_ms?: number
 }
 
-export const STATS_RANGES = ['7d', '30d'] as const
+export const STATS_RANGES = ['7d', '30d', '90d'] as const
 export type StatsRange = (typeof STATS_RANGES)[number]
 
 export interface CompareTrendBucket {
@@ -262,7 +301,8 @@ export interface CompareStats {
   identical: number
   byKind: Record<CompareKind, number>
   averageChangedLines: number
-  topExtensions: Array<{ ext: string; count: number }>
+  averageDurationMs: number
+  topExtensions: Array<{ ext: string, count: number }>
   trend: CompareTrendBucket[]
 }
 
@@ -273,20 +313,38 @@ export interface CompareStatsRows {
   byKind: Record<string, number>
   changedLinesTotal: number
   changedRuns: number
-  extensions: Array<{ ext: string; count: number }>
-  trend: Array<{ day: string; count: number }>
+  durationTotal: number
+  extensions: Array<{ ext: string, count: number }>
+  trend: Array<{ day: string, count: number }>
 }
 
-/** A directory comparison's manifest, hashed on the client and stored as one small JSON file. */
+/** A directory entry the manifest carries; a folder with no files is kept with `isDir`. */
 export interface DirEntry {
   path: string
   size: number
   sha256: string
+  /** Present and true for an empty directory entry. */
+  isDir?: boolean
+  mtime?: number
 }
 
+/** A file the scan skipped, so the result can say what it did not compare. */
+export interface DirSkipped {
+  path: string
+  size: number
+  reason: 'too-large' | 'excluded'
+}
+
+/** A directory comparison's manifest, hashed on the client and stored as one small JSON file. */
 export interface DirManifest {
   root: string
   entries: DirEntry[]
+  /** Entries dropped because the scan hit a limit; the tree shows the flag instead of hiding it. */
+  truncated?: boolean
+  /** Files the scan skipped on purpose or because they were too large. */
+  skipped?: DirSkipped[]
+  /** Empty directories the walker saw; files-only pickers cannot report these. */
+  directories?: string[]
 }
 
 export type DirStatus = 'same' | 'different' | 'left_only' | 'right_only'
@@ -306,11 +364,17 @@ export interface DirTreeNode {
   isFile: boolean
   children: DirTreeNode[]
   /** Files beneath this node in each bucket, for the count drawn beside a folder. */
-  counts: { same: number; different: number; leftOnly: number; rightOnly: number }
+  counts: { same: number, different: number, leftOnly: number, rightOnly: number }
 }
 
 export interface DirCompareResult {
   rows: DirCompareRow[]
   tree: DirTreeNode[]
-  counts: { same: number; different: number; leftOnly: number; rightOnly: number }
+  counts: { same: number, different: number, leftOnly: number, rightOnly: number }
+}
+
+/** The options a line range field accepts; `null` clears the range explicitly. */
+export type TextCompareOptionsPatch = Partial<Omit<TextCompareOptions, 'leftRange' | 'rightRange'>> & {
+  leftRange?: LineRange | null
+  rightRange?: LineRange | null
 }

@@ -1,10 +1,9 @@
 /**
  * Which grammar colours a side of the comparison.
  *
- * The language follows the file name when one is known, and a manual choice otherwise. The grammars
- * are the ones the notebook already ships (JavaScript, Markdown, SQL) plus CodeMirror's ported legacy
- * modes for everything else, imported one by one so a comparison of two `.txt` files never pays for
- * a Python parser it will not use.
+ * The language follows the file name when one is known, and a manual choice otherwise. Every grammar
+ * is a static import, so all of them ship in the CompareApp chunk; there is no dynamic load per
+ * language, and a `.txt` comparison does not avoid the parsers in a separate chunk.
  */
 import type { Extension } from '@codemirror/state'
 import { StreamLanguage } from '@codemirror/language'
@@ -23,11 +22,12 @@ import { diff } from '@codemirror/legacy-modes/mode/diff'
 import { properties } from '@codemirror/legacy-modes/mode/properties'
 import { go } from '@codemirror/legacy-modes/mode/go'
 import { rust } from '@codemirror/legacy-modes/mode/rust'
+import type { MessageKey } from '../../../../lib/i18n'
 import type { CompareLanguage } from '../store'
 
 export interface LanguageChoice {
   id: CompareLanguage
-  labelKey: string
+  labelKey: MessageKey
 }
 
 export const LANGUAGE_CHOICES: readonly LanguageChoice[] = [
@@ -83,14 +83,19 @@ export function languageForFilename(filename: string): CompareLanguage {
   return BY_EXTENSION[match[1]!.toLowerCase()] ?? 'plain'
 }
 
+function extensionOf(filename: string): string {
+  const match = /\.([A-Za-z0-9]+)$/.exec(filename.trim())
+  return match ? match[1]!.toLowerCase() : ''
+}
+
 /** The extension a chosen language adds to an editor, or an empty list for plain text. */
 export function languageExtension(language: CompareLanguage, filename: string): Extension[] {
   const resolved = language === 'auto' ? languageForFilename(filename) : language
   switch (resolved) {
     case 'javascript':
-      return [javascript()]
+      return [javascript({ jsx: extensionOf(filename) === 'jsx' })]
     case 'typescript':
-      return [javascript({ typescript: true, jsx: true })]
+      return [javascript({ typescript: true, jsx: extensionOf(filename) === 'tsx' })]
     case 'markdown':
       return [markdown()]
     case 'sql':
@@ -99,6 +104,7 @@ export function languageExtension(language: CompareLanguage, filename: string): 
       return [json()]
     case 'html':
     case 'xml':
+      // The legacy XML mode highlights tags and attributes; no HTML-specific grammar is bundled.
       return [StreamLanguage.define(xml)]
     case 'css':
       return [StreamLanguage.define(css)]
