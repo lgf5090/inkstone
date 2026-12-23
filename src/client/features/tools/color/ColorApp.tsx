@@ -21,13 +21,16 @@ const GradientStudioView = lazy(() => import('./views/GradientStudioView').then(
 const ColorHuntPalettesView = lazy(() => import('./views/ColorHuntPalettesView').then((m) => ({ default: m.ColorHuntPalettesView })))
 const FavoritesView = lazy(() => import('./views/FavoritesView').then((m) => ({ default: m.FavoritesView })))
 const ColorSettingsView = lazy(() => import('./views/ColorSettingsView').then((m) => ({ default: m.ColorSettingsView })))
+// The export dialog carries eleven format builders; it loads on first open instead of with the studio.
+const ExportPaletteModal = lazy(() =>
+  import('./components/modals/ExportPaletteModal').then((m) => ({ default: m.ExportPaletteModal })),
+)
 
 // Global Modals
 import { ContrastCheckerModal } from './components/modals/ContrastCheckerModal'
 import { TokenScaleModal } from './components/modals/TokenScaleModal'
 import { ColorBlindnessModal } from './components/modals/ColorBlindnessModal'
 import { CreateCustomPaletteModal } from './components/modals/CreateCustomPaletteModal'
-import { ExportPaletteModal } from './components/modals/ExportPaletteModal'
 
 /**
  * Exhaustiveness guard for the view switch: adding a `ColorNavView` without a case fails the type check,
@@ -39,6 +42,7 @@ function assertNever(value: never): never {
 
 export function ColorApp() {
   const activeColorView = useToolsStore((s) => s.activeColorView)
+  const isExportPaletteModalOpen = useColorStudioStore((s) => s.isExportPaletteModalOpen)
 
   const fetchSettings = useColorStudioStore((s) => s.fetchSettings)
 
@@ -91,7 +95,11 @@ export function ColorApp() {
       <TokenScaleModal />
       <ColorBlindnessModal />
       <CreateCustomPaletteModal />
-      <ExportPaletteModal />
+      {isExportPaletteModalOpen && (
+        <Suspense fallback={null}>
+          <ExportPaletteModal />
+        </Suspense>
+      )}
     </div>
   )
 }

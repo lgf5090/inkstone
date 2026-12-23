@@ -20,7 +20,6 @@ import { useUi } from '../../../store/ui'
 import { t } from '../../../lib/i18n'
 import { colorApi } from './api'
 import { buildColorBackup, parseColorBackup } from '@shared/tools/color/backup'
-import { triggerDownload } from './lib/export-engine'
 import { writeClipboardText } from './lib/clipboard'
 
 /**
@@ -103,7 +102,7 @@ export interface ColorStudioState {
   movePalette: (id: string, delta: number) => Promise<void>
 
   /** The loaded collection as a file, and that file back in. See `backupHint` for what "loaded" means. */
-  exportBackup: () => void
+  exportBackup: () => Promise<void>
   /** `duplicates` are rows the server already holds (409); `failed` are rows that could not be written. */
   importBackup: (
     text: string,
@@ -624,8 +623,10 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
     }
   },
 
-  exportBackup: () => {
+  exportBackup: async () => {
     const { favorites, palettes } = get()
+    // Loaded on demand: the eleven export builders are only needed when a reader asks for a file.
+    const { triggerDownload } = await import('./lib/export-engine')
     const name = `inkstone-colors-${new Date().toISOString().slice(0, 10)}.json`
     triggerDownload(buildColorBackup({ favorites, palettes }), name, 'application/json')
     useUi.getState().toast({

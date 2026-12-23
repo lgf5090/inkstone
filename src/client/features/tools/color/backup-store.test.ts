@@ -168,7 +168,7 @@ describe('import', () => {
 })
 
 describe('export', () => {
-  it('writes the loaded collection to a dated file and reports what went into it', () => {
+  it('writes the loaded collection to a dated file and reports what went into it', async () => {
     useColorStudioStore.setState({
       favorites: [
         { id: 'fav_a001', hex: '#22aa33', name: 'Fern', rgb: { r: 34, g: 170, b: 51 }, tags: [], note: '', sort: 0, createdAt: 1, updatedAt: 1 },
@@ -191,7 +191,7 @@ describe('export', () => {
       ],
     })
 
-    useColorStudioStore.getState().exportBackup()
+    await useColorStudioStore.getState().exportBackup()
 
     const [body, name, mime] = vi.mocked(triggerDownload).mock.calls[0]!
     expect(mime).toBe('application/json')
