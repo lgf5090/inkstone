@@ -40,6 +40,12 @@ describe('API Tester touch targets', () => {
     expect(read(`${DIR}/CollectionRow.tsx`)).toContain("compact ? 'min-h-11' : 'min-h-7'")
   })
 
+  it('keeps the compact toolbar icon buttons at the 44px touch floor', () => {
+    const source = read(`${DIR}/AppToolbar.tsx`)
+    expect(source).not.toMatch(/(?<!md:)size-8\b/)
+    expect((source.match(/size-11[^"']*md:size-8/g) ?? []).length).toBeGreaterThanOrEqual(3)
+  })
+
   it('sizes every dense field through the shared density prop', () => {
     const dense = FILES.filter((file) => read(`${DIR}/${file}`).includes('density="sm"'))
     expect(dense.length).toBeGreaterThan(0)

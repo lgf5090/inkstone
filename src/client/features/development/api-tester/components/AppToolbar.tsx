@@ -140,7 +140,7 @@ export function AppToolbar({
           aria-haspopup="menu"
           aria-expanded={workspaceOpen}
           onClick={() => setWorkspaceOpen((open) => !open)}
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:size-8"
         >
           <Briefcase size={16} />
         </button>
@@ -170,7 +170,7 @@ export function AppToolbar({
           aria-expanded={envOpen}
           onClick={() => setEnvOpen((open) => !open)}
           className={cn(
-            'inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--r-sm)]',
+            'inline-flex size-11 shrink-0 items-center justify-center rounded-[var(--r-sm)] md:size-8',
             activeEnvId ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]',
             'hover:bg-[var(--bg-hover)]',
           )}
@@ -252,7 +252,7 @@ export function AppToolbar({
         aria-haspopup="menu"
         aria-expanded={settingsOpen}
         onClick={() => setSettingsOpen((open) => !open)}
-        className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+        className="inline-flex size-11 shrink-0 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:size-8"
       >
         <Settings2 size={16} />
       </button>
