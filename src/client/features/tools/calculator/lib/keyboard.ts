@@ -10,36 +10,36 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement
 }
 
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && Boolean(target.closest('button, a, [role="button"], [role="menuitem"], [role="tab"]'))
+}
+
+function hasOpenDialog(): boolean {
+  return document.querySelector('[role="dialog"], dialog[open]') !== null
+}
+
+function isInsideCalculator(target: EventTarget | null): boolean {
+  const root = document.querySelector('[data-testid="calculator-app-root"]')
+  if (!root) return false
+  if (target === document.body || target === document.documentElement) return true
+  return target instanceof Node && root.contains(target)
+}
+
 export function useCalculatorKeyboard(view: CalculatorView): void {
   useEffect(() => {
     if (view !== 'standard' && view !== 'scientific' && view !== 'programmer') return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isImeComposing(event) || event.defaultPrevented) return
-      if (isTypingTarget(event.target)) return
+      if (event.defaultPrevented || event.isComposing || event.repeat || isImeComposing(event)) return
+      if (isTypingTarget(event.target) || hasOpenDialog()) return
+      if (!isInsideCalculator(event.target)) return
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.key === 'Enter' || isInteractiveTarget(event.target)) return
       const store = useCalculatorStore.getState()
       const mode = store.display.mode
       const send = (command: number) => {
         event.preventDefault()
         store.send(command)
       }
-      if (event.ctrlKey || event.metaKey) {
-        const key = event.key.toLowerCase()
-        if (key === 'h') { event.preventDefault(); store.toggleHistory(); return }
-        if (key === 'm') { event.preventDefault(); store.toggleMemory(); return }
-        if (key === 'l') { event.preventDefault(); store.clearMemory(); return }
-        if (key === 'r') { event.preventDefault(); store.recallMemory(0); return }
-        if (key === 'p') { event.preventDefault(); store.addMemory(0); return }
-        if (key === 'q') { event.preventDefault(); store.subtractMemory(0); return }
-        if (event.shiftKey && key === 'd') { event.preventDefault(); void store.clearHistory(); return }
-        return
-      }
-      if (event.altKey && mode === 'programmer') {
-        const map: Record<string, number> = { '1': CMD.qword, '2': CMD.dword, '3': CMD.word, '4': CMD.byte, '5': CMD.hex, '6': CMD.dec, '7': CMD.oct, '8': CMD.bin }
-        const command = map[event.key]
-        if (command) send(command)
-        return
-      }
-      if (event.altKey) return
       if (/^[0-9]$/.test(event.key)) { send(CMD.digit0 + Number(event.key)); return }
       if (event.key === '.' || event.key === ',') { send(CMD.decimal); return }
       if (mode === 'programmer' && /^[a-fA-F]$/.test(event.key)) { send(CMD.a + (event.key.toUpperCase().charCodeAt(0) - 65)); return }
@@ -51,9 +51,9 @@ export function useCalculatorKeyboard(view: CalculatorView): void {
         case '%': send(mode === 'programmer' ? CMD.mod : CMD.percent); return
         case '^': send(mode === 'programmer' ? CMD.xor : CMD.power); return
         case '@': if (mode !== 'programmer') send(CMD.sqrt); return
-        case '(': send(CMD.openParen); return
-        case ')': send(CMD.closeParen); return
-        case 'Enter':
+        case '(': if (mode !== 'programmer') send(CMD.openParen); return
+        case ')': if (mode !== 'programmer') send(CMD.closeParen); return
+        case '<': if (mode === 'programmer') send(CMD.leftShiftLogical); return
         case '=': send(CMD.equals); return
         case 'Escape': send(CMD.clear); return
         case 'Backspace': send(CMD.back); return
