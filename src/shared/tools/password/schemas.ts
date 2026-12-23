@@ -1,12 +1,21 @@
 import { z } from 'zod'
+import { AUTO_LOCK_MAX_MINUTES, AUTO_LOCK_MIN_MINUTES, CONFIRM_ACTIONS, isValidNewMasterHash, MAX_BATCH_ACCOUNTS, MAX_IMPORT_ACCOUNTS, MAX_REORDER_ACCOUNTS } from './types'
 
 /** Ciphertext is hex of the plaintext, so these caps are roughly two bytes per character. */
 const CIPHER_MAX = 8000
-const MAX_BATCH = 200
-const MAX_IMPORT = 500
+const MAX_BATCH = MAX_BATCH_ACCOUNTS
+const MAX_IMPORT = MAX_IMPORT_ACCOUNTS
+/** Reset must accept the same vault size the restore path allows, not the import batch cap. */
+export const MAX_RESET_ACCOUNTS = 20000
+
+const MasterHashSchema = z
+  .string()
+  .min(10)
+  .max(200)
+  .refine(isValidNewMasterHash, { message: 'masterHash must be a bcrypt digest with cost 10 or higher' })
 
 export const InitVaultSchema = z.object({
-  masterHash: z.string().min(10).max(200),
+  masterHash: MasterHashSchema,
   kdfSalt: z.string().min(16).max(128),
 })
 
@@ -16,6 +25,21 @@ export const UnlockVaultSchema = z.object({
 
 export const ReauthSchema = z.object({
   password: z.string().min(1).max(200),
+  action: z.enum(CONFIRM_ACTIONS),
+  targetId: z.string().max(128).default(''),
+})
+
+export const CreateBackupSchema = z.object({
+  type: z.enum(['auto', 'manual']).optional(),
+  filename: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), {
+      message: 'filename must not contain control characters',
+    })
+    .optional(),
 })
 
 export const WipeVaultSchema = z.object({
@@ -24,7 +48,7 @@ export const WipeVaultSchema = z.object({
 
 export const ResetMasterPasswordSchema = z.object({
   oldPassword: z.string().min(1).max(200),
-  newMasterHash: z.string().min(10).max(200),
+  newMasterHash: MasterHashSchema,
   newKdfSalt: z.string().min(16).max(128),
   accounts: z
     .array(
@@ -35,10 +59,11 @@ export const ResetMasterPasswordSchema = z.object({
         password: z.string().max(CIPHER_MAX),
         link: z.string().max(CIPHER_MAX).default(''),
         remark: z.string().max(CIPHER_MAX).default(''),
-  totpSecret: z.string().max(CIPHER_MAX).default(''),
+        totpSecret: z.string().max(CIPHER_MAX).default(''),
       }),
     )
-    .max(MAX_IMPORT),
+    .max(MAX_RESET_ACCOUNTS),
+  expectedUpdatedAt: z.number().int().optional(),
 })
 
 export const CreateGroupSchema = z.object({
@@ -100,7 +125,7 @@ export const ReorderAccountsSchema = z.object({
         sort: z.number().int(),
       }),
     )
-    .max(2000),
+    .max(MAX_REORDER_ACCOUNTS),
 })
 
 export const BatchImportAccountsSchema = z.object({
@@ -123,7 +148,7 @@ export const BatchImportAccountsSchema = z.object({
 // Every field is optional on purpose: the store reads "absent" as "keep what is stored", and a
 // schema-level default would turn a partial body into an explicit empty value that wipes it.
 export const SaveSettingsSchema = z.object({
-  autoLockMinutes: z.number().int().min(1).max(120).optional(),
+  autoLockMinutes: z.number().int().min(AUTO_LOCK_MIN_MINUTES).max(AUTO_LOCK_MAX_MINUTES).optional(),
 })
 
 /**

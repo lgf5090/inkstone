@@ -15,10 +15,11 @@ import type { PasswordGroup } from '@shared/tools/password/types'
 import { t } from '../../../lib/i18n'
 import { cn } from '../../../lib/cn'
 import { Badge, IconButton } from '../../../components/primitives'
-import { Menu, useContextMenu, Tooltip, type MenuItem } from '../../../components/overlay'
+import { Menu, submenuFor, useContextMenu, Tooltip, type MenuItem } from '../../../components/overlay'
 import { groupIcon } from './groupIcons'
+import { flattenGroupOptions, MAX_GROUP_DEPTH } from '@shared/tools/password/group-tree'
 
-export const MAX_GROUP_TREE_DEPTH = 7
+export const MAX_GROUP_TREE_DEPTH = MAX_GROUP_DEPTH
 
 export interface GroupTreeNodeProps {
   group: PasswordGroup
@@ -26,6 +27,7 @@ export interface GroupTreeNodeProps {
   selectedGroupId: string | null
   expandedIds: Set<string>
   accountCountMap: Record<string, number>
+  allGroups?: PasswordGroup[]
   onSelect: (group: PasswordGroup) => void
   onToggleExpand: (groupId: string) => void
   onNewChild: (parent: PasswordGroup) => void
@@ -44,6 +46,7 @@ export function GroupTreeNode({
   selectedGroupId,
   expandedIds,
   accountCountMap,
+  allGroups = [],
   onSelect,
   onToggleExpand,
   onNewChild,
@@ -109,6 +112,22 @@ export function GroupTreeNode({
     }
   }
 
+  const moveTargets = flattenGroupOptions(allGroups, group.id).filter((option) => option.id !== group.parentId)
+  const moveItems: MenuItem[] = [
+    {
+      id: 'move-root',
+      label: t('tools.password.group.move_to_root'),
+      disabled: group.parentId === '',
+      onSelect: () => onMoveGroup(group.id, ''),
+    },
+    ...moveTargets.map((option) => ({
+      id: `move-${option.id}`,
+      label: option.name,
+      indent: option.depth,
+      onSelect: () => onMoveGroup(group.id, option.id),
+    })),
+  ]
+
   const menuItems: MenuItem[] = [
     ...(canHaveChildren
       ? [
@@ -131,6 +150,13 @@ export function GroupTreeNode({
       label: t('tools.password.group.set_icon'),
       icon: <Palette size={14} />,
       onSelect: () => onSetIcon(group),
+    },
+    {
+      id: 'move-group',
+      label: t('tools.password.group.move_to'),
+      icon: <Folder size={14} />,
+      disabled: moveTargets.length === 0 && group.parentId === '',
+      submenu: submenuFor(moveItems),
     },
     {
       id: 'export',
@@ -160,9 +186,6 @@ export function GroupTreeNode({
     <div
       data-testid={`group-tree-node-${group.id}`}
       data-depth={depth}
-      role="treeitem"
-      aria-expanded={hasChildren ? isExpanded : undefined}
-      aria-selected={isSelected}
       className="select-none"
     >
       <div
@@ -305,28 +328,30 @@ export function GroupTreeNode({
 
       {/* Render Child Groups Recursively */}
       {hasChildren && isExpanded && (
-        <div className="space-y-0.5">
+        <ul role="list" className="space-y-0.5">
           {group.childs!.map((child) => (
-            <GroupTreeNode
-              key={child.id}
-              group={child}
-              depth={depth + 1}
-              selectedGroupId={selectedGroupId}
-              expandedIds={expandedIds}
-              accountCountMap={accountCountMap}
-              onSelect={onSelect}
-              onToggleExpand={onToggleExpand}
-              onNewChild={onNewChild}
-              onSetIcon={onSetIcon}
-              onRename={onRename}
-              onDelete={onDelete}
-              onExport={onExport}
-              onImport={onImport}
-              onMoveGroup={onMoveGroup}
-              onMoveAccount={onMoveAccount}
-            />
+            <li key={child.id}>
+              <GroupTreeNode
+                group={child}
+                depth={depth + 1}
+                selectedGroupId={selectedGroupId}
+                expandedIds={expandedIds}
+                accountCountMap={accountCountMap}
+                allGroups={allGroups ?? []}
+                onSelect={onSelect}
+                onToggleExpand={onToggleExpand}
+                onNewChild={onNewChild}
+                onSetIcon={onSetIcon}
+                onRename={onRename}
+                onDelete={onDelete}
+                onExport={onExport}
+                onImport={onImport}
+                onMoveGroup={onMoveGroup}
+                onMoveAccount={onMoveAccount}
+              />
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </div>
   )

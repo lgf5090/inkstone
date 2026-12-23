@@ -4,7 +4,7 @@
 
 import { Hono } from 'hono'
 
-import { BatchDeleteAccountsSchema, BatchImportAccountsSchema, BatchMoveAccountsSchema, CreateAccountSchema, CreateGroupSchema, InitVaultSchema, ReauthSchema, ReorderAccountsSchema, ResetMasterPasswordSchema, SaveSettingsSchema, SetVerifierCostSchema, UnlockVaultSchema, UpdateAccountSchema, UpdateGroupSchema, WipeVaultSchema } from '@shared/tools/password/schemas'
+import { BatchDeleteAccountsSchema, BatchImportAccountsSchema, BatchMoveAccountsSchema, CreateAccountSchema, CreateBackupSchema, CreateGroupSchema, InitVaultSchema, ReauthSchema, ReorderAccountsSchema, ResetMasterPasswordSchema, SaveSettingsSchema, SetVerifierCostSchema, UnlockVaultSchema, UpdateAccountSchema, UpdateGroupSchema, WipeVaultSchema } from '@shared/tools/password/schemas'
 import type { PasswordBackupData } from '@shared/tools/password/types'
 import { DEFAULT_VERIFIER_COST, isVerifierTierCost, verifierCostFromHash } from '@shared/tools/password/types'
 import type { AppBindings } from '../env'
@@ -17,7 +17,7 @@ import { verifyMasterHash } from '../tools/password/verify'
 import { CONFIRM_TOKEN_TTL_MS, issueConfirmToken } from '../tools/password/confirm'
 import { fetchFavicon, parseFaviconDomain } from '../tools/password/favicon'
 import { fetchBreachRange } from '../tools/password/breach'
-import { MAX_BACKUP_BYTES, getUserId, getStore, afterResponse, parseBody, requireDangerousConfirm, spendBackupBudget, spendFaviconBudget, spendBreachBudget, spendUnlockBudget, wrongMasterPassword, assertBackupMetadata, assertBackupMatchesVault, audit } from './tools-password-support'
+import { MAX_BACKUP_BYTES, CURRENT_BACKUP_SCHEMA_VERSION, getUserId, getStore, afterResponse, parseBody, requireDangerousConfirm, spendBackupBudget, spendFaviconBudget, spendBreachBudget, spendUnlockBudget, wrongMasterPassword, assertBackupMetadata, assertBackupMatchesVault, audit, toBackupSummary } from './tools-password-support'
 
 export const toolsPasswordRoutes = new Hono<AppBindings>()
 
@@ -114,7 +114,7 @@ toolsPasswordRoutes.post('/vault/re-auth', async (c) => {
   return c.json({
     ok: true,
     data: {
-      token: await issueConfirmToken(vault.masterHash, getUserId(c)),
+      token: await issueConfirmToken(vault.masterHash, getUserId(c), body.action, body.targetId),
       expiresInMs: CONFIRM_TOKEN_TTL_MS,
     },
   })
@@ -126,6 +126,9 @@ toolsPasswordRoutes.post('/vault/reset', async (c) => {
   const vault = await store.getVault()
   if (!vault) {
     throw ApiError.badRequest('Vault is not initialized')
+  }
+  if (body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== vault.updatedAt) {
+    throw new ApiError(409, 'vault_version_conflict', 'The vault changed in another tab; reload before resetting')
   }
 
   // The old password is the authorisation for this write. Without it, a stolen session could
@@ -144,7 +147,7 @@ toolsPasswordRoutes.post('/vault/reset', async (c) => {
 toolsPasswordRoutes.post('/vault/wipe', async (c) => {
   const store = getStore(c)
   await parseBody(c, WipeVaultSchema)
-  await requireDangerousConfirm(c)
+  await requireDangerousConfirm(c, 'wipe')
   const backupKeys = await store.wipeVault()
   await audit(c, 'wipe_ok', { backupsRemoved: backupKeys.length })
   await Promise.all(
@@ -163,7 +166,11 @@ toolsPasswordRoutes.post('/vault/wipe', async (c) => {
 toolsPasswordRoutes.get('/audit', async (c) => {
   const store = getStore(c)
   const requested = Number(c.req.query('limit') ?? '30')
-  const entries = await store.listAudit(Number.isFinite(requested) ? requested : 30)
+  const requestedOffset = Number(c.req.query('offset') ?? '0')
+  const entries = await store.listAudit(
+    Number.isFinite(requested) ? requested : 30,
+    Number.isFinite(requestedOffset) ? requestedOffset : 0,
+  )
   return c.json({ ok: true, data: entries })
 })
 
@@ -412,7 +419,30 @@ toolsPasswordRoutes.post('/settings/verifier', async (c) => {
 toolsPasswordRoutes.get('/backups', async (c) => {
   const store = getStore(c)
   const backups = await store.getBackups()
-  return c.json({ ok: true, data: backups })
+  return c.json({ ok: true, data: backups.map(toBackupSummary) })
+})
+
+// Full local-file backup built from one server-side read. The browser used to assemble this from
+// whatever pages it had loaded, which silently truncated vaults larger than one page.
+toolsPasswordRoutes.get('/backups/local-export', async (c) => {
+  const store = getStore(c)
+  await spendBackupBudget(c, 'export')
+  const allData = await store.getAllData()
+  const vault = await store.getVault()
+  const backupData: PasswordBackupData = {
+    _backup_info: {
+      type: 'inkstone_password_backup',
+      version: '1.0.0',
+      createTime: Date.now(),
+      platform: 'inkstone',
+      kdfSalt: vault?.kdfSalt,
+      complete: true,
+      accountCount: allData.accounts.length,
+      schemaVersion: CURRENT_BACKUP_SCHEMA_VERSION,
+    },
+    data: allData,
+  }
+  return c.json({ ok: true, data: backupData })
 })
 
 toolsPasswordRoutes.post('/backups', async (c) => {
@@ -425,11 +455,7 @@ toolsPasswordRoutes.post('/backups', async (c) => {
   if (text.length > MAX_BACKUP_BYTES) {
     throw new ApiError(413, 'payload_too_large', 'Backup body is too large')
   }
-  let body: {
-    type?: 'auto' | 'manual'
-    filename?: string
-    data?: PasswordBackupData
-  } = {}
+  let body: { type?: 'auto' | 'manual'; filename?: string } = {}
   if (text.trim() !== '') {
     let raw: unknown
     try {
@@ -437,33 +463,32 @@ toolsPasswordRoutes.post('/backups', async (c) => {
     } catch {
       throw ApiError.badRequest('Invalid JSON body')
     }
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-      throw ApiError.badRequest('Invalid JSON body')
+    const parsed = CreateBackupSchema.safeParse(raw)
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0]
+      throw ApiError.badRequest(issue ? `${issue.path.join('.')}: ${issue.message}` : 'Invalid JSON body')
     }
-    body = raw as typeof body
+    body = parsed.data
   }
 
+  // Snapshots are always assembled from the rows this account owns. A client-supplied body cannot
+  // smuggle arbitrary ciphertext into R2 or turn a backup into a restore of somebody else's data.
   const type = body.type === 'auto' ? 'auto' : 'manual'
-  let backupData: PasswordBackupData
-  if (body.data && body.data.data) {
-    backupData = body.data
-  } else {
-    const allData = await store.getAllData()
-    backupData = {
-      _backup_info: {
-        type: 'inkstone_password_backup',
-        version: '1.0.0',
-        createTime: Date.now(),
-        platform: 'inkstone',
-      },
-      data: allData,
-    }
-  }
-
-  // Stamp which key the snapshot belongs to, so a restore after a password change can say so
-  // instead of replacing the vault with rows nobody can decrypt.
+  const allData = await store.getAllData()
   const vault = await store.getVault()
-  if (vault?.kdfSalt) backupData._backup_info.kdfSalt = vault.kdfSalt
+  const backupData: PasswordBackupData = {
+    _backup_info: {
+      type: 'inkstone_password_backup',
+      version: '1.0.0',
+      createTime: Date.now(),
+      platform: 'inkstone',
+      kdfSalt: vault?.kdfSalt,
+      complete: true,
+      accountCount: allData.accounts.length,
+      schemaVersion: CURRENT_BACKUP_SCHEMA_VERSION,
+    },
+    data: allData,
+  }
 
   const backupId = crypto.randomUUID()
   const filename = body.filename || `password_backup_${Date.now()}.${type}.json`
@@ -490,12 +515,12 @@ toolsPasswordRoutes.post('/backups', async (c) => {
     ),
   )
 
-  return c.json({ ok: true, data: record })
+  return c.json({ ok: true, data: toBackupSummary(record) })
 })
 
 toolsPasswordRoutes.post('/backups/restore-local', async (c) => {
   const store = getStore(c)
-  await requireDangerousConfirm(c)
+  await requireDangerousConfirm(c, 'restore-local')
   await spendBackupBudget(c, 'restore')
 
   const text = await c.req.text()
@@ -520,6 +545,11 @@ toolsPasswordRoutes.post('/backups/restore-local', async (c) => {
   assertBackupMetadata(parsed)
   const vault = await store.getVault()
   assertBackupMatchesVault(parsed, vault?.kdfSalt ?? '')
+  const rawVersion = c.req.query('expectedUpdatedAt')
+  const expectedVersion = rawVersion ? Number(rawVersion) : Number.NaN
+  if (Number.isFinite(expectedVersion) && vault && expectedVersion !== vault.updatedAt) {
+    throw new ApiError(409, 'vault_version_conflict', 'The vault changed while this backup was restoring')
+  }
   await store.restoreData(parsed.data)
   await audit(c, 'restore_ok', {
     source: 'local-file',
@@ -537,9 +567,9 @@ toolsPasswordRoutes.post('/backups/restore-local', async (c) => {
 
 toolsPasswordRoutes.post('/backups/:id/restore', async (c) => {
   const store = getStore(c)
-  await requireDangerousConfirm(c)
-  await spendBackupBudget(c, 'restore')
   const id = c.req.param('id')
+  await requireDangerousConfirm(c, 'backup-restore', id)
+  await spendBackupBudget(c, 'restore')
   const record = await store.getBackupRecord(id)
   if (!record) {
     throw ApiError.notFound('Backup record not found')
@@ -570,6 +600,11 @@ toolsPasswordRoutes.post('/backups/:id/restore', async (c) => {
   assertBackupMetadata(parsed)
   const vault = await store.getVault()
   assertBackupMatchesVault(parsed, vault?.kdfSalt ?? '')
+  const rawVersion = c.req.query('expectedUpdatedAt')
+  const expectedVersion = rawVersion ? Number(rawVersion) : Number.NaN
+  if (Number.isFinite(expectedVersion) && vault && expectedVersion !== vault.updatedAt) {
+    throw new ApiError(409, 'vault_version_conflict', 'The vault changed while this backup was restoring')
+  }
 
   await store.restoreData(parsed.data)
   await audit(c, 'restore_ok', {
@@ -590,11 +625,15 @@ toolsPasswordRoutes.post('/backups/:id/restore', async (c) => {
 
 toolsPasswordRoutes.delete('/backups/:id', async (c) => {
   const store = getStore(c)
-  await requireDangerousConfirm(c)
   const id = c.req.param('id')
+  await requireDangerousConfirm(c, 'backup-delete', id)
   const record = await store.deleteBackupRecord(id)
   if (record) {
-    await deleteFromR2(c.env.FILES, record.r2Key).catch(() => {})
+    await deleteFromR2(c.env.FILES, record.r2Key).catch((error: unknown) => {
+      // Best effort: the row is already gone, so a leftover object only costs storage. Log it
+      // instead of failing the delete the user asked for or hiding the failure silently.
+      console.warn('password: deleted backup object not removed', record.r2Key, error)
+    })
   }
   await audit(c, 'backup_deleted', { id })
   return c.json({ ok: true })

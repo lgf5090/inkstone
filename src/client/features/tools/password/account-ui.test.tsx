@@ -107,7 +107,7 @@ beforeEach(() => {
   // Mock API methods to avoid network requests
   vi.spyOn(passwordApi, 'getVaultState').mockResolvedValue({ hasVault: true })
   vi.spyOn(passwordApi, 'getGroups').mockResolvedValue([MOCK_GROUP])
-  vi.spyOn(passwordApi, 'getAccounts').mockResolvedValue(MOCK_RAW_ACCOUNTS)
+  vi.spyOn(passwordApi, 'getAllAccounts').mockResolvedValue(MOCK_RAW_ACCOUNTS)
   vi.spyOn(passwordApi, 'getAccountsPage').mockResolvedValue({ items: MOCK_RAW_ACCOUNTS, nextCursor: null })
   vi.spyOn(passwordApi, 'createAccount').mockImplementation(async (payload) => ({
     id: 'acc-new',
@@ -151,7 +151,6 @@ beforeEach(() => {
     },
     selectedAccountId: 'acc-1',
     selectedGroupId: 'g-default',
-    isLoading: false,
     isGeneratorModalOpen: false,
     isBatchOperationsOpen: false,
   })
@@ -384,7 +383,7 @@ describe('AccountForm', () => {
     expect(host.querySelector('[data-testid="account-form-empty"]')).not.toBeNull()
   })
 
-  it('renders details, supports anti-touch lock/unlock, password toggle, and copy', async () => {
+  it('renders details, switches between editing and read-only, toggles password, and copies', async () => {
     act(() => {
       root.render(createElement(AccountForm))
     })
@@ -400,11 +399,17 @@ describe('AccountForm', () => {
     expect(passwordInput.value).toBe('Password123!')
     expect(passwordInput.type).toBe('password')
 
-    // Existing content defaults to locked
+    // Existing content opens in editing mode (anti-touch lock is opt-in via the toggle)
+    expect(titleInput.disabled).toBe(false)
+
+    // Toggle read-only
+    const lockBtn = host.querySelector<HTMLButtonElement>('[data-testid="form-lock-btn"]')!
+    act(() => {
+      lockBtn.click()
+    })
     expect(titleInput.disabled).toBe(true)
 
-    // Unlock anti-touch
-    const lockBtn = host.querySelector<HTMLButtonElement>('[data-testid="form-lock-btn"]')!
+    // Toggle back to editing
     act(() => {
       lockBtn.click()
     })
@@ -439,12 +444,6 @@ describe('AccountForm', () => {
       root.render(createElement(AccountForm))
     })
 
-    // Unlock
-    const lockBtn = host.querySelector<HTMLButtonElement>('[data-testid="form-lock-btn"]')!
-    act(() => {
-      lockBtn.click()
-    })
-
     const titleInput = host.querySelector<HTMLInputElement>('[data-testid="input-title"]')!
 
     act(() => {
@@ -459,12 +458,15 @@ describe('AccountForm', () => {
       await delay(350)
     })
 
-    expect(updateSpy).toHaveBeenCalledWith('acc-1', expect.objectContaining({
-      title: 'GitHub Enterprise',
-    }))
+    expect(updateSpy).toHaveBeenCalledWith(
+      'acc-1',
+      expect.objectContaining({ title: 'GitHub Enterprise' }),
+      undefined,
+    )
   })
 
-  it('opens URL and copies password on website link button click', async () => {
+  it('opens URL without touching the clipboard, and the combined button copies the password', async () => {
+    vi.mocked(navigator.clipboard.writeText).mockClear()
     act(() => {
       root.render(createElement(AccountForm))
     })
@@ -473,9 +475,14 @@ describe('AccountForm', () => {
     await act(async () => {
       openLinkBtn.click()
     })
-
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Password123!')
     expect(window.open).toHaveBeenCalledWith('https://github.com/shuaiplus/inkstone', '_blank', 'noopener,noreferrer')
+    expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
+
+    const openCopyBtn = host.querySelector<HTMLButtonElement>('[data-testid="open-copy-link-btn"]')!
+    await act(async () => {
+      openCopyBtn.click()
+    })
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Password123!')
   })
 })
 

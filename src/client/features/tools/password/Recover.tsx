@@ -6,6 +6,7 @@ import { Button } from '../../../components/primitives'
 import { Modal, confirm } from '../../../components/overlay'
 import { usePasswordVaultStore } from './store'
 import { passwordApi } from './api'
+import { passwordErrorMessage } from './utils/password-error'
 import { ReauthDialog } from './ReauthDialog'
 
 export interface RecoverProps {
@@ -68,7 +69,7 @@ export function Recover({ open, onClose }: RecoverProps) {
       })
     } catch (err) {
       useUi.getState().toast({
-        title: err instanceof Error ? err.message : t('tools.password.recover.wipe_failed'),
+        title: passwordErrorMessage(err, 'tools.password.recover.wipe_failed'),
         tone: 'danger',
       })
     } finally {
@@ -127,6 +128,7 @@ export function Recover({ open, onClose }: RecoverProps) {
       <ReauthDialog
         open={reauthOpen}
         onClose={() => setReauthOpen(false)}
+        action="wipe"
         onAuthorized={(token) => void performWipe(token)}
         description={t('tools.password.recover.wipe_confirm')}
       />

@@ -15,6 +15,8 @@ import { useUi } from '../../../store/ui'
 import { usePasswordVaultStore } from './store'
 import { copySecret } from './utils/clipboard'
 import { passwordApi } from './api'
+import { passwordErrorMessage } from './utils/password-error'
+import { MAX_BATCH_ACCOUNTS } from '@shared/tools/password/types'
 
 export interface BatchOperationsModalProps {
   open?: boolean
@@ -37,11 +39,21 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
 
   // "Select all" must mean the vault, not the page the list happens to hold.
   useEffect(() => {
-    if (isVisible) void ensureAllAccounts()
-  }, [isVisible, ensureAllAccounts])
+    if (!isVisible) return
+    void ensureAllAccounts().catch((err: unknown) => {
+      toast({
+        title: passwordErrorMessage(err, 'tools.password.common.load_all_failed'),
+        tone: 'danger',
+      })
+    })
+  }, [isVisible, ensureAllAccounts, toast])
 
   const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>('all')
   const [searchFilter, setSearchFilter] = useState<string>('')
+  const [visibleLimit, setVisibleLimit] = useState(100)
+  useEffect(() => {
+    setVisibleLimit(100)
+  }, [selectedGroupFilter, searchFilter])
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
 
   const [targetGroupId, setTargetGroupId] = useState<string>(groups[0]?.id ?? '')
@@ -57,24 +69,41 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
     return map
   }, [groups])
 
-  // Filtered account items
+  // Filtered account items. Rows whose plaintext is unavailable stay visible (so they can still be
+// moved or deleted), but their fields are blank instead of leaking ciphertext into the list/copy.
   const filteredAccounts = useMemo(() => {
     return accounts
-      .map((acc) => decryptedAccounts[acc.id] || acc)
+      .map((acc) => {
+        const dec = decryptedAccounts[acc.id]
+        const readable = Boolean(dec && !dec.decryptUnreadable)
+        return {
+          id: acc.id,
+          groupId: acc.groupId,
+          title: readable ? (dec?.title ?? '') : '',
+          username: readable ? (dec?.username ?? '') : '',
+          link: readable ? (dec?.link ?? '') : '',
+          readable,
+        }
+      })
       .filter((acc) => {
         if (selectedGroupFilter !== 'all' && acc.groupId !== selectedGroupFilter) {
           return false
         }
         if (searchFilter.trim()) {
           const q = searchFilter.toLowerCase()
-          const title = (acc.title || '').toLowerCase()
-          const username = (acc.username || '').toLowerCase()
-          const link = (acc.link || '').toLowerCase()
-          return title.includes(q) || username.includes(q) || link.includes(q)
+          return (
+            acc.title.toLowerCase().includes(q) ||
+            acc.username.toLowerCase().includes(q) ||
+            acc.link.toLowerCase().includes(q)
+          )
         }
         return true
       })
   }, [accounts, decryptedAccounts, selectedGroupFilter, searchFilter])
+  const undecodedInList = useMemo(
+    () => filteredAccounts.filter((acc) => !acc.readable).length,
+    [filteredAccounts],
+  )
 
   // Selection handlers
   const handleToggleSelect = (id: string) => {
@@ -115,9 +144,14 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
   const handleBatchMove = async () => {
     if (selectedIds.size === 0 || !targetGroupId) return
     setIsProcessing(true)
+    const ids = Array.from(selectedIds)
+    let done = 0
     try {
-      const ids = Array.from(selectedIds)
-      await passwordApi.batchMoveAccounts(ids, targetGroupId)
+      for (let offset = 0; offset < ids.length; offset += MAX_BATCH_ACCOUNTS) {
+        const chunk = ids.slice(offset, offset + MAX_BATCH_ACCOUNTS)
+        await passwordApi.batchMoveAccounts(chunk, targetGroupId)
+        done += chunk.length
+      }
       await refreshData()
       const targetName = groupNameMap.get(targetGroupId) || t('tools.password.batch.target_group_fallback')
       toast({
@@ -125,11 +159,24 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
         tone: 'success',
       })
       setSelectedIds(new Set())
-    } catch (err: any) {
-      toast({
-        title: err?.message || t('tools.password.batch.move_failed'),
-        tone: 'danger',
-      })
+    } catch (err) {
+      if (done > 0) {
+        await refreshData().catch((refreshError: unknown) => {
+          console.warn('password: refresh after partial batch move failed', refreshError)
+        })
+        toast({
+          title: t('tools.password.batch.partial_failed', {
+            done: String(done),
+            total: String(ids.length),
+          }),
+          tone: 'danger',
+        })
+      } else {
+        toast({
+          title: passwordErrorMessage(err, 'tools.password.batch.move_failed'),
+          tone: 'danger',
+        })
+      }
     } finally {
       setIsProcessing(false)
     }
@@ -138,17 +185,39 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
   // Batch copy
   const handleBatchCopy = async () => {
     if (selectedIds.size === 0) return
-    const selectedAccs = accounts
-      .filter((a) => selectedIds.has(a.id))
-      .map((a) => decryptedAccounts[a.id] || a)
+    try {
+      await ensureAllAccounts()
+    } catch (err) {
+      toast({
+        title: passwordErrorMessage(err, 'tools.password.common.load_all_failed'),
+        tone: 'danger',
+      })
+      return
+    }
+
+    const snapshot = usePasswordVaultStore.getState()
+    const selectedAccs = snapshot.accounts.filter((a) => selectedIds.has(a.id))
+    const unreadable = selectedAccs.filter((a) => {
+      const dec = snapshot.decryptedAccounts[a.id]
+      return !dec || dec.decryptUnreadable
+    })
+    if (unreadable.length > 0) {
+      // Copying a missing/partial row would paste ciphertext or empty fields as if they were the
+      // credential; cancel with a visible warning instead.
+      toast({
+        title: t('tools.password.batch.copy_unreadable', { count: String(unreadable.length) }),
+        tone: 'danger',
+      })
+      return
+    }
 
     const text = selectedAccs
-      .map(
-        (a) =>
-          `Title: ${a.title || ''}\nUsername: ${a.username || ''}\nPassword: ${a.password || ''}\nURL: ${
-            a.link || ''
-          }\nRemark: ${a.remark || ''}`
-      )
+      .map((a) => {
+        const dec = snapshot.decryptedAccounts[a.id]!
+        return `Title: ${dec.title || ''}\nUsername: ${dec.username || ''}\nPassword: ${dec.password || ''}\nURL: ${
+          dec.link || ''
+        }\nRemark: ${dec.remark || ''}`
+      })
       .join('\n\n-------------------------\n\n')
 
     try {
@@ -170,9 +239,14 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
   const handleBatchDelete = async () => {
     if (selectedIds.size === 0) return
     setIsProcessing(true)
+    const ids = Array.from(selectedIds)
+    let done = 0
     try {
-      const ids = Array.from(selectedIds)
-      await passwordApi.batchDeleteAccounts(ids)
+      for (let offset = 0; offset < ids.length; offset += MAX_BATCH_ACCOUNTS) {
+        const chunk = ids.slice(offset, offset + MAX_BATCH_ACCOUNTS)
+        await passwordApi.batchDeleteAccounts(chunk)
+        done += chunk.length
+      }
       await refreshData()
       toast({
         title: t('tools.password.batch.delete_success', { count: ids.length }),
@@ -180,11 +254,25 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
       })
       setSelectedIds(new Set())
       setIsConfirmDeleteOpen(false)
-    } catch (err: any) {
-      toast({
-        title: err?.message || t('tools.password.batch.delete_failed'),
-        tone: 'danger',
-      })
+    } catch (err) {
+      if (done > 0) {
+        await refreshData().catch((refreshError: unknown) => {
+          console.warn('password: refresh after partial batch delete failed', refreshError)
+        })
+        setIsConfirmDeleteOpen(false)
+        toast({
+          title: t('tools.password.batch.partial_failed', {
+            done: String(done),
+            total: String(ids.length),
+          }),
+          tone: 'danger',
+        })
+      } else {
+        toast({
+          title: passwordErrorMessage(err, 'tools.password.batch.delete_failed'),
+          tone: 'danger',
+        })
+      }
     } finally {
       setIsProcessing(false)
     }
@@ -263,6 +351,9 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
             </div>
             <span className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
               {t('tools.password.batch.selected_summary', { selected: selectedIds.size, total: filteredAccounts.length })}
+              {undecodedInList > 0
+                ? ` · ${t('tools.password.batch.unreadable_suffix', { count: String(undecodedInList) })}`
+                : ''}
             </span>
           </div>
 
@@ -274,7 +365,7 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
               </div>
             ) : (
               <div className="divide-y divide-[var(--border-subtle)]">
-                {filteredAccounts.map((acc) => {
+                {filteredAccounts.slice(0, visibleLimit).map((acc) => {
                   const isChecked = selectedIds.has(acc.id)
                   const groupName = groupNameMap.get(acc.groupId) || t('tools.password.common.ungrouped')
                   return (
@@ -289,7 +380,7 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span className="font-medium text-[length:var(--text-13)] text-[var(--text-primary)] truncate">
-                            {acc.title || t('tools.password.common.no_title')}
+                            {acc.readable ? (acc.title || t('tools.password.common.no_title')) : t('tools.password.common.no_title')}
                           </span>
                           <span className="rounded bg-[var(--bg-sunken)] px-1.5 py-0.5 text-[length:var(--text-10)] text-[var(--text-tertiary)] flex items-center gap-1">
                             <Folder size={10} />
@@ -303,6 +394,21 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
                     </label>
                   )
                 })}
+                {filteredAccounts.length > visibleLimit && (
+                  <div className="p-2 text-center">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      data-testid="batch-show-more"
+                      onClick={() => setVisibleLimit((value) => value + 100)}
+                    >
+                      {t('tools.password.batch.show_more', {
+                        count: String(filteredAccounts.length - visibleLimit),
+                      })}
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </div>

@@ -26,7 +26,7 @@ vi.mock('./api', async (importOriginal) => {
       ...actual.passwordApi,
       getVaultState: vi.fn(),
       getGroups: vi.fn(),
-      getAccounts: vi.fn(),
+      getAllAccounts: vi.fn(),
       getAccountsPage: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
       createAccount: vi.fn(),
       updateAccount: vi.fn(),
@@ -69,6 +69,7 @@ vi.mock('./api', async (importOriginal) => {
       type: 'manual',
       createdAt: 1700000001000,
     }),
+    exportLocalBackup: vi.fn(),
     restoreBackup: vi.fn().mockResolvedValue({ ok: true, count: 5 }),
     deleteBackup: vi.fn().mockResolvedValue({ ok: true }),
     getAudit: vi.fn().mockResolvedValue([
@@ -207,12 +208,28 @@ describe('WS-7: Auxiliary Feature Modules', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
     // Set up store in unlocked state
+    vi.mocked(passwordApi.getAllAccounts).mockResolvedValue(sampleAccounts)
+    vi.mocked(passwordApi.exportLocalBackup).mockResolvedValue({
+      _backup_info: {
+        type: 'inkstone_password_backup',
+        version: '1.0.0',
+        createTime: 1000,
+        platform: 'inkstone',
+        kdfSalt: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
+        complete: true,
+        accountCount: sampleAccounts.length,
+        schemaVersion: 2,
+      },
+      data: { groups: sampleGroups, accounts: sampleAccounts },
+    })
     usePasswordVaultStore.setState({
       isUnlocked: true,
       keyIV: keyiv,
       groups: sampleGroups,
       accounts: sampleAccounts,
       decryptedAccounts: sampleDecrypted,
+      accountsLoaded: true,
+      nextAccountsCursor: null,
       selectedGroupId: 'g-root',
       selectedAccountId: null,
       isGeneratorModalOpen: false,
@@ -324,6 +341,20 @@ describe('WS-7: Auxiliary Feature Modules', () => {
 
       const parsed = parseCSV(csvString)
       expect(parsed).toEqual(original)
+    })
+
+    it('roundtrips the optional TOTP column', () => {
+      const original = [
+        {
+          title: 'GitHub',
+          username: 'octocat',
+          password: 'gh-pwd',
+          link: 'https://github.com',
+          remark: 'notes',
+          totp: 'JBSWY3DPEHPK3PXP',
+        },
+      ]
+      expect(parseCSV(toCSV(original))).toEqual(original)
     })
   })
 
@@ -581,6 +612,41 @@ describe('WS-7: Auxiliary Feature Modules', () => {
       expect(passwordApi.batchDeleteAccounts).toHaveBeenCalledWith(['acc-1', 'acc-2', 'acc-3'])
       view.unmount()
     })
+
+    it('chunks a selection larger than one server batch', async () => {
+      const many = Array.from({ length: 201 }, (_, index) => ({
+        ...sampleAccounts[0]!,
+        id: `bulk-${index}`,
+        sort: index,
+      }))
+      usePasswordVaultStore.setState({ accounts: many, decryptedAccounts: {} })
+      const view = renderElement(createElement(BatchOperationsModal, { open: true }))
+
+      const selectAllBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes(t('tools.password.batch.select_all'))
+      ) as HTMLButtonElement
+      act(() => {
+        selectAllBtn.click()
+      })
+      const deleteBtn = Array.from(document.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === t('tools.password.batch.delete'),
+      ) as HTMLButtonElement
+      act(() => {
+        deleteBtn.click()
+      })
+      const confirmDeleteBtn = Array.from(document.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === t('tools.password.batch.confirm_delete_btn'),
+      ) as HTMLButtonElement
+
+      await act(async () => {
+        confirmDeleteBtn.click()
+      })
+
+      expect(vi.mocked(passwordApi.batchDeleteAccounts)).toHaveBeenCalledTimes(2)
+      const sizes = vi.mocked(passwordApi.batchDeleteAccounts).mock.calls.map(([ids]) => ids.length)
+      expect(sizes).toEqual([200, 1])
+      view.unmount()
+    })
   })
 
   // =========================================================================
@@ -674,6 +740,16 @@ describe('WS-7: Auxiliary Feature Modules', () => {
       expect(parsed[1].title).toBe('OpenAI')
     })
 
+    it('keeps multiline remarks and TOTP when parsing exported TXT blocks', () => {
+      const txt =
+        '标题: GitHub\n用户名: octocat\n密码: pwd\n网址: https://github.com\n备注: line1\nline2: with colon\nTOTP: JBSWY3DPEHPK3PXP\n\n--------------------------------------------------\n\n标题: GitLab\n用户名: dev\n密码: pwd2\n网址: https://gitlab.com\n备注: second'
+      const parsed = parseImportData(txt)
+      expect(parsed).toHaveLength(2)
+      expect(parsed[0].remark).toBe('line1\nline2: with colon')
+      expect(parsed[0].totp).toBe('JBSWY3DPEHPK3PXP')
+      expect(parsed[1].title).toBe('GitLab')
+    })
+
     it('parses pasted CSV data, renders preview, and submits to batchImportAccounts', async () => {
       const onClose = vi.fn()
       const view = renderElement(createElement(ImportModal, { open: true, onClose }))
@@ -681,8 +757,8 @@ describe('WS-7: Auxiliary Feature Modules', () => {
       const textarea = document.querySelector('textarea') as HTMLTextAreaElement
       setInputValue(
         textarea,
-        'title,username,password,link,remark\n' +
-          'Notion,notion_user,notion_pwd,https://notion.so,workspace notes'
+        'title,username,password,link,remark,totp\n' +
+          'Notion,notion_user,notion_pwd,https://notion.so,workspace notes,JBSWY3DPEHPK3PXP'
       )
 
       expect(document.body.textContent).toContain('已识别 1 条记录')
@@ -701,6 +777,7 @@ describe('WS-7: Auxiliary Feature Modules', () => {
       expect(groupId).toBe('g-root')
       expect(accs).toHaveLength(1)
       expect(accs[0].title).not.toBe('Notion') // encrypted!
+      expect(accs[0].totpSecret).not.toBe('JBSWY3DPEHPK3PXP') // encrypted!
       expect(onClose).toHaveBeenCalled()
       view.unmount()
     })
@@ -786,9 +863,34 @@ describe('WS-7: Auxiliary Feature Modules', () => {
       vi.mocked(passwordApi.getSettings).mockResolvedValue({
         autoLockMinutes: 15,
         updatedAt: 1000,
+        verifierCost: 4,
+        verifierStoredCost: 4,
+        verifierSamples: { '4': 3.1, '10': 5.2 },
+      })
+      const view = renderElement(createElement(BackupSettingsModal, { open: true }))
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      const standardOption = Array.from(document.querySelectorAll('button')).find(
+        (button) => button.textContent?.trim() === t('tools.password.settings.tier_standard'),
+      ) as HTMLButtonElement
+      await act(async () => {
+        standardOption.click()
+      })
+
+      expect(document.body.textContent).not.toContain(t('tools.password.settings.warn_title'))
+      expect(document.querySelector('[data-testid="password-verifier-password"]')).not.toBeNull()
+      view.unmount()
+    })
+
+    it('warns about offline guessing before switching to the low tier', async () => {
+      vi.mocked(passwordApi.getSettings).mockResolvedValue({
+        autoLockMinutes: 15,
+        updatedAt: 1000,
         verifierCost: 10,
         verifierStoredCost: 10,
-        verifierSamples: { '4': 3.1, '10': 420.2 },
+        verifierSamples: { '4': 3.1, '10': 5.2 },
       })
       const view = renderElement(createElement(BackupSettingsModal, { open: true }))
       await act(async () => {
@@ -802,8 +904,9 @@ describe('WS-7: Auxiliary Feature Modules', () => {
         lowOption.click()
       })
 
-      expect(document.body.textContent).not.toContain(t('tools.password.settings.warn_title'))
-      expect(document.querySelector('[data-testid="password-verifier-password"]')).not.toBeNull()
+      expect(document.body.textContent).toContain(t('tools.password.settings.warn_title'))
+      expect(document.body.textContent).toContain('cost 4')
+      expect(passwordApi.setVerifierCost).not.toHaveBeenCalled()
       view.unmount()
     })
 
@@ -823,7 +926,7 @@ describe('WS-7: Auxiliary Feature Modules', () => {
       view.unmount()
     })
 
-    it('downloads local JSON snapshot', () => {
+    it('downloads the complete server-side local snapshot', async () => {
       const view = renderElement(createElement(BackupSettingsModal, { open: true }))
 
       const downloadLocalBtn = Array.from(document.querySelectorAll('button')).find((b) =>
@@ -831,10 +934,13 @@ describe('WS-7: Auxiliary Feature Modules', () => {
       ) as HTMLButtonElement
       expect(downloadLocalBtn).not.toBeNull()
 
-      act(() => {
+      await act(async () => {
         downloadLocalBtn.click()
       })
 
+      // The browser no longer assembles the snapshot from the paged store; the server returns the
+      // whole vault together with completeness metadata.
+      expect(passwordApi.exportLocalBackup).toHaveBeenCalledTimes(1)
       expect(HTMLAnchorElement.prototype.click).toHaveBeenCalled()
       view.unmount()
     })
@@ -876,8 +982,8 @@ describe('WS-7: Auxiliary Feature Modules', () => {
         ;(document.querySelector('[data-testid="reauth-submit"]') as HTMLButtonElement).click()
       })
 
-      expect(passwordApi.reauth).toHaveBeenCalledWith(MASTER_PASS)
-      expect(passwordApi.restoreBackup).toHaveBeenCalledWith('b-1', 'confirm-token')
+      expect(passwordApi.reauth).toHaveBeenCalledWith(MASTER_PASS, 'backup-restore', 'b-1')
+      expect(passwordApi.restoreBackup).toHaveBeenCalledWith('b-1', 'confirm-token', undefined)
       expect(onClose).toHaveBeenCalled()
       view.unmount()
     })

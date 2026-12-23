@@ -48,10 +48,14 @@ describe('passwordApi wire contracts', () => {
   it('asks for a fresh confirmation token with the master password', async () => {
     const captured = captureRequests()
 
-    await passwordApi.reauth('master-pass')
+    await passwordApi.reauth('master-pass', 'backup-restore', 'backup-7')
 
     expect(captured[0]!.url).toContain('/api/tools/password/vault/re-auth')
-    expect(captured[0]!.body).toEqual({ password: 'master-pass' })
+    expect(captured[0]!.body).toEqual({
+      password: 'master-pass',
+      action: 'backup-restore',
+      targetId: 'backup-7',
+    })
   })
 
   it('carries the confirmation token on every destructive call', async () => {
@@ -88,5 +92,43 @@ describe('passwordApi wire contracts', () => {
       code: 'reauth_required',
       status: 401,
     })
+  })
+
+  it('walks every cursor page until the vault is complete', async () => {
+    const urls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        urls.push(String(url))
+        const isFirst = !url.includes('cursor=')
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            data: isFirst
+              ? { items: [{ id: 'a-1' }], nextCursor: 'cursor-1' }
+              : { items: [{ id: 'a-2' }], nextCursor: null },
+          }),
+        }
+      }),
+    )
+
+    const accounts = await passwordApi.getAllAccounts()
+
+    expect(accounts.map((account) => account.id)).toEqual(['a-1', 'a-2'])
+    expect(urls).toHaveLength(2)
+    expect(urls[0]).toContain('limit=500')
+    expect(urls[1]).toContain('cursor=cursor-1')
+  })
+
+  it('sends audit offset and restore expectedUpdatedAt in the query string', async () => {
+    const captured = captureRequests()
+
+    await passwordApi.getAudit(21, 20)
+    await passwordApi.restoreBackup('backup-1', 'token-2', 1700000000000)
+
+    expect(captured[0]!.url).toContain('/audit?limit=21&offset=20')
+    expect(captured[1]!.url).toContain('/backups/backup-1/restore?expectedUpdatedAt=1700000000000')
   })
 })

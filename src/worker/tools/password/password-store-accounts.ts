@@ -1,7 +1,7 @@
 /** Password account query, CRUD, and bulk operation methods. */
 import type { PasswordAccount } from '@shared/tools/password/types'
 import { ApiError } from '../../lib/errors'
-import { MAX_ACCOUNT_PAGE, encodeAccountCursor, decodeAccountCursor, runBatched, toAccount } from './password-store-support'
+import { MAX_ACCOUNT_PAGE, RESTORE_MAX_ACCOUNTS, encodeAccountCursor, decodeAccountCursor, runBatched, toAccount } from './password-store-support'
 import type { AccountRow } from './password-store-support'
 import { PasswordStoreGroups } from './password-store-groups'
 export abstract class PasswordStoreAccounts extends PasswordStoreGroups {
@@ -14,11 +14,16 @@ export abstract class PasswordStoreAccounts extends PasswordStoreGroups {
           `SELECT id, user_id, group_id, title, username, password, link, remark, totp_secret, is_favorite, sort, created_at, updated_at
            FROM tools_password_accounts
            WHERE user_id = ?1 AND group_id = ?2
-           ORDER BY sort ASC, id ASC`,
+           ORDER BY sort ASC, id ASC
+           LIMIT ?3`,
         )
-        .bind(this.userId, groupId)
+        .bind(this.userId, groupId, RESTORE_MAX_ACCOUNTS + 1)
         .all<AccountRow>()
-      return (results ?? []).map(toAccount)
+      const rows = results ?? []
+      if (rows.length > RESTORE_MAX_ACCOUNTS) {
+        throw ApiError.badRequest(`Vault exceeds the ${RESTORE_MAX_ACCOUNTS} account limit for whole-vault reads`)
+      }
+      return rows.map(toAccount)
     }
 
     const { results } = await this.db
@@ -26,12 +31,17 @@ export abstract class PasswordStoreAccounts extends PasswordStoreGroups {
         `SELECT id, user_id, group_id, title, username, password, link, remark, totp_secret, is_favorite, sort, created_at, updated_at
          FROM tools_password_accounts
          WHERE user_id = ?1
-         ORDER BY sort ASC, id ASC`,
+         ORDER BY sort ASC, id ASC
+         LIMIT ?2`,
       )
-      .bind(this.userId)
+      .bind(this.userId, RESTORE_MAX_ACCOUNTS + 1)
       .all<AccountRow>()
 
-    return (results ?? []).map(toAccount)
+    const rows = results ?? []
+    if (rows.length > RESTORE_MAX_ACCOUNTS) {
+      throw ApiError.badRequest(`Vault exceeds the ${RESTORE_MAX_ACCOUNTS} account limit for whole-vault reads`)
+    }
+    return rows.map(toAccount)
   }
 
   /**

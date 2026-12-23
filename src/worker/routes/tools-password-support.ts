@@ -1,12 +1,12 @@
 /** Shared guards, budgets and ownership helpers for password manager routes. */
 import type { Context } from 'hono'
 import type { z } from 'zod'
-import type { PasswordBackupData } from '@shared/tools/password/types'
+import type { ConfirmAction, PasswordBackupData, PasswordBackupRecord, PasswordBackupSummary } from '@shared/tools/password/types'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { PasswordStore } from '../tools/password/store'
-import { verifyConfirmToken } from '../tools/password/confirm'
+import { reauthRequired, verifyConfirmToken } from '../tools/password/confirm'
 
 export function getUserId(c: Context<AppBindings>): string {
   const user = c.get('user')
@@ -55,17 +55,26 @@ export async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>
  * not enough: it lasts for months and would otherwise let a borrowed browser wipe or replace a vault
  * without knowing the master password.
  */
-export async function requireDangerousConfirm(c: Context<AppBindings>): Promise<void> {
-  const vault = await getStore(c).getVault()
+export async function requireDangerousConfirm(
+  c: Context<AppBindings>,
+  action: ConfirmAction,
+  targetId = '',
+): Promise<void> {
+  const store = getStore(c)
+  const vault = await store.getVault()
   if (!vault) {
     throw ApiError.badRequest('Vault is not initialized')
   }
   try {
-    await verifyConfirmToken(
+    const payload = await verifyConfirmToken(
       vault.masterHash,
       getUserId(c),
       c.req.header('X-Inkstone-Confirm'),
+      action,
+      targetId,
     )
+    const consumed = await store.consumeConfirmNonce(payload.jti, payload.exp)
+    if (!consumed) throw reauthRequired()
   } catch (error) {
     await audit(c, 'confirm_rejected', { path: new URL(c.req.url).pathname })
     throw error
@@ -142,6 +151,9 @@ export function wrongMasterPassword(): ApiError {
  */
 const BACKUP_FORMATS = new Set(['inkstone_password_backup', 'upassword_backup'])
 
+/** Current backup schema revision; `_backup_info.schemaVersion` above this is refused. */
+export const CURRENT_BACKUP_SCHEMA_VERSION = 2
+
 export function assertBackupMetadata(backup: PasswordBackupData): void {
   const info = backup._backup_info
   if (!info || typeof info !== 'object' || typeof info.type !== 'string') {
@@ -153,18 +165,66 @@ export function assertBackupMetadata(backup: PasswordBackupData): void {
   if (typeof info.version !== 'string' || !/^1\./.test(info.version)) {
     throw new ApiError(400, 'unsupported_backup_version', `Unsupported backup version: ${String(info.version)}`)
   }
+  if (info.schemaVersion !== undefined) {
+    if (
+      !Number.isInteger(info.schemaVersion) ||
+      info.schemaVersion < 1 ||
+      info.schemaVersion > CURRENT_BACKUP_SCHEMA_VERSION
+    ) {
+      throw new ApiError(
+        400,
+        'unsupported_backup_version',
+        `Unsupported backup schema version: ${String(info.schemaVersion)}`,
+      )
+    }
+  }
+  if (info.complete !== undefined && typeof info.complete !== 'boolean') {
+    throw ApiError.badRequest('Backup completeness flag is invalid')
+  }
+  if (info.complete === false) {
+    throw ApiError.badRequest('Backup is marked incomplete and cannot be restored')
+  }
+  if (info.accountCount !== undefined) {
+    if (!Number.isInteger(info.accountCount) || info.accountCount < 0) {
+      throw ApiError.badRequest('Backup accountCount is invalid')
+    }
+    const rows = Array.isArray(backup.data?.accounts) ? backup.data.accounts.length : 0
+    if (rows !== info.accountCount) {
+      throw ApiError.badRequest(
+        `Backup is incomplete: metadata expects ${info.accountCount} accounts but the file holds ${rows}`,
+      )
+    }
+  }
+}
+
+export function toBackupSummary(record: PasswordBackupRecord): PasswordBackupSummary {
+  return {
+    id: record.id,
+    filename: record.filename,
+    size: record.size,
+    type: record.type,
+    createdAt: record.createdAt,
+  }
 }
 
 /**
- * Refuses a snapshot written under a different master key.
+ * Refuses a snapshot written under a different master key, and one that predates key binding
+ * entirely: a snapshot without a salt cannot prove which key it needs, so restoring it could fill
+ * the vault with rows the current key cannot open.
  *
  * A snapshot is only ciphertext: restoring one taken before a password change replaces every row
- * with values the current key cannot open. The salt is not a secret and older snapshots do not carry
- * it, so the check only fires when the snapshot says which key it belongs to.
+ * with values the current key cannot open. The salt is not a secret.
  */
 export function assertBackupMatchesVault(backup: PasswordBackupData, vaultKdfSalt: string): void {
   const backupSalt = backup._backup_info?.kdfSalt
-  if (!backupSalt || !vaultKdfSalt || backupSalt === vaultKdfSalt) return
+  if (!backupSalt) {
+    throw new ApiError(
+      400,
+      'backup_salt_missing',
+      'This backup predates key binding and cannot be safely restored; export a fresh backup instead',
+    )
+  }
+  if (!vaultKdfSalt || backupSalt === vaultKdfSalt) return
   throw new ApiError(
     409,
     'backup_key_mismatch',

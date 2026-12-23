@@ -5,7 +5,7 @@ vi.mock('./api', () => ({
   passwordApi: {
     getVaultState: vi.fn(),
     getGroups: vi.fn(),
-    getAccounts: vi.fn(),
+    getAllAccounts: vi.fn(),
     getAccountsPage: vi.fn(),
     getSettings: vi.fn(),
     updateAccount: vi.fn(),

@@ -3,6 +3,7 @@ import type { PasswordAccount, PasswordGroup } from '@shared/tools/password/type
 import { ApiError } from '../../lib/errors'
 import { STATEMENT_CHUNK, runBatched, assertRestorableBackup } from './password-store-support'
 import { PasswordStoreBackups } from './password-store-backups'
+
 export abstract class PasswordStoreTransfer extends PasswordStoreBackups {
 
   async getAllData(): Promise<{ groups: PasswordGroup[]; accounts: PasswordAccount[] }> {
@@ -30,27 +31,30 @@ export abstract class PasswordStoreTransfer extends PasswordStoreBackups {
 
     if (statements.length <= STATEMENT_CHUNK) {
       await this.db.batch(statements)
-      return
-    }
-
-    try {
-      await runBatched(this.db, this.buildUpsertStatements(data))
-      await this.deleteRowsMissingFrom(data, snapshot)
-    } catch (error) {
+    } else {
       try {
-        await runBatched(this.db, this.buildReplaceStatements(snapshot))
-      } catch (rollbackError) {
-        throw new ApiError(
-          500,
-          'restore_rollback_failed',
-          `Restore failed and the previous rows could not be written back: ${
-            rollbackError instanceof Error ? rollbackError.message : String(rollbackError)
-          }`,
-          { cause: error },
-        )
+        await runBatched(this.db, this.buildUpsertStatements(data))
+        await this.deleteRowsMissingFrom(data, snapshot)
+      } catch (error) {
+        try {
+          await runBatched(this.db, this.buildReplaceStatements(snapshot))
+        } catch (rollbackError) {
+          throw new ApiError(
+            500,
+            'restore_rollback_failed',
+            `Restore failed and the previous rows could not be written back: ${
+              rollbackError instanceof Error ? rollbackError.message : String(rollbackError)
+            }`,
+            { cause: error },
+          )
+        }
+        throw error
       }
-      throw error
     }
+    await this.db
+      .prepare(`UPDATE tools_password_vault SET updated_at = ?2 WHERE user_id = ?1`)
+      .bind(this.userId, Date.now())
+      .run()
   }
 
   buildReplaceStatements(data: {

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { AlertCircle } from 'lucide-react'
 import { t } from '../../../lib/i18n'
 import { cn } from '../../../lib/cn'
@@ -8,6 +8,7 @@ import { Modal } from '../../../components/overlay'
 import { usePasswordVaultStore } from './store'
 import { MASTER_PASSWORD_MAX_LENGTH, MASTER_PASSWORD_MIN_LENGTH } from '@shared/tools/password/types'
 import { PasswordApiError, passwordApi } from './api'
+import { passwordErrorMessage } from './utils/password-error'
 import {
   createVaultSalt,
   deriveVaultKey,
@@ -25,8 +26,8 @@ export interface ResetProps {
 export function Reset({ open, onClose }: ResetProps) {
   const storeOpen = usePasswordVaultStore((s) => s.isResetOpen)
   const storeClose = usePasswordVaultStore((s) => s.closeReset)
-  const accounts = usePasswordVaultStore((s) => s.accounts)
   const unlock = usePasswordVaultStore((s) => s.unlock)
+  const vaultState = usePasswordVaultStore((s) => s.vaultState)
 
   const isModalOpen = open !== undefined ? open : storeOpen
   const handleClose = onClose || storeClose
@@ -36,6 +37,9 @@ export function Reset({ open, onClose }: ResetProps) {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const oldPassId = useId()
+  const newPassId = useId()
+  const confirmPassId = useId()
 
   const strength = evaluatePasswordStrength(newPassword)
 
@@ -52,9 +56,12 @@ export function Reset({ open, onClose }: ResetProps) {
       setError(t('tools.password.setting.too_short', { min: String(MASTER_PASSWORD_MIN_LENGTH) }))
       return
     }
-
     if (newPassword !== confirmPassword) {
       setError(t('tools.password.setting.mismatch'))
+      return
+    }
+    if (strength.score < 2) {
+      setError(t('tools.password.setting.too_weak'))
       return
     }
 
@@ -71,9 +78,7 @@ export function Reset({ open, onClose }: ResetProps) {
         setError(
           err instanceof PasswordApiError && err.code === 'wrong_password'
             ? t('tools.password.door.fail')
-            : err instanceof Error
-              ? err.message
-              : t('tools.password.door.fail'),
+            : passwordErrorMessage(err, 'tools.password.door.fail'),
         )
         return
       }
@@ -87,10 +92,10 @@ export function Reset({ open, onClose }: ResetProps) {
         (currentSalt ? deriveVaultKey(oldPassword, currentSalt) : getKeyIv(oldPassword))
       const newKeyIv = deriveVaultKey(newPassword, newSalt)
 
-      let allAccounts = accounts
-      if (!allAccounts || allAccounts.length === 0) {
-        allAccounts = await passwordApi.getAccounts()
-      }
+      // The server requires the reset payload to cover every row it holds. The store's `accounts` is a
+// paged view and may be stale or empty while the modal is open, so the complete snapshot is always
+// fetched explicitly here instead of relying on that implicit assumption.
+      const allAccounts = await passwordApi.getAllAccounts()
 
       const { rows: reencrypted, failedIndex } = reencryptAccounts(allAccounts, oldKeyIv, newKeyIv)
       if (failedIndex >= 0) {
@@ -116,6 +121,7 @@ export function Reset({ open, onClose }: ResetProps) {
         newMasterHash: hashMasterPassword(newPassword),
         newKdfSalt: newSalt,
         accounts: reencrypted,
+        ...(vaultState?.updatedAt !== undefined ? { expectedUpdatedAt: vaultState.updatedAt } : {}),
       })
 
       // 4. Update memory keys and unlock
@@ -134,8 +140,7 @@ export function Reset({ open, onClose }: ResetProps) {
         tone: 'success',
       })
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      setError(msg)
+      setError(passwordErrorMessage(err, 'tools.password.reset.title'))
     } finally {
       setSubmitting(false)
     }
@@ -150,10 +155,11 @@ export function Reset({ open, onClose }: ResetProps) {
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 pt-1">
         <div>
-          <label className="mb-1.5 block text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+          <label htmlFor={oldPassId} className="mb-1.5 block text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
             {t('tools.password.reset.old_pass')}
           </label>
           <input
+            id={oldPassId}
             data-testid="password-reset-old"
             type="password"
             autoComplete="new-password"
@@ -177,10 +183,11 @@ export function Reset({ open, onClose }: ResetProps) {
         </div>
 
         <div>
-          <label className="mb-1.5 block text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+          <label htmlFor={newPassId} className="mb-1.5 block text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
             {t('tools.password.reset.new_pass')}
           </label>
           <input
+            id={newPassId}
             data-testid="password-reset-new"
             type="password"
             autoComplete="new-password"
@@ -245,10 +252,11 @@ export function Reset({ open, onClose }: ResetProps) {
         )}
 
         <div>
-          <label className="mb-1.5 block text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+          <label htmlFor={confirmPassId} className="mb-1.5 block text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
             {t('tools.password.reset.confirm_new')}
           </label>
           <input
+            id={confirmPassId}
             data-testid="password-reset-confirm"
             type="password"
             autoComplete="new-password"

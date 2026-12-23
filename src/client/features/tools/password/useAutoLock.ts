@@ -1,20 +1,19 @@
 import { useEffect, useRef } from 'react'
 import { usePasswordVaultStore } from './store'
+import { flushPendingPasswordSaves } from './utils/pending-save'
 
 export const DEFAULT_AUTO_LOCK_TIMEOUT = 5 * 60 * 1000 // 5 minutes
 
 /**
- * Locks the vault after a period without interaction, and immediately when the tab is left or loses
- * focus.
+ * Locks the vault after `timeoutMs` without interaction.
  *
- * The previous version only armed a timer on `window.blur`, so a reader who stayed on the tab got no
- * lock at all, and a tab switch that kept focus never locked either. Activity now re-arms an idle
- * timer, and `visibilitychange` covers the cases `blur` misses.
+ * Leaving the tab starts the countdown; returning after at least `timeoutMs` locks before the next
+ * interaction, while a short switch keeps the unlocked session. `visibilitychange` covers tab
+ * switches that never fire `blur`, and activity re-arms the idle timer.
  */
 export function useAutoLock(timeoutMs = DEFAULT_AUTO_LOCK_TIMEOUT) {
   const isUnlocked = usePasswordVaultStore((s) => s.isUnlocked)
   const lock = usePasswordVaultStore((s) => s.lock)
-  const touchActivity = usePasswordVaultStore((s) => s.touchActivity)
 
   const blurTimeRef = useRef<number | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -29,10 +28,17 @@ export function useAutoLock(timeoutMs = DEFAULT_AUTO_LOCK_TIMEOUT) {
       return
     }
 
+    // Flush the debounced editor save with the key still present, then drop the key.
+    const lockAfterFlush = () => {
+      void flushPendingPasswordSaves().finally(() => {
+        lock()
+      })
+    }
+
     const arm = () => {
       if (timerRef.current) clearTimeout(timerRef.current)
       timerRef.current = setTimeout(() => {
-        lock()
+        lockAfterFlush()
       }, timeoutMs)
     }
 
@@ -45,7 +51,7 @@ export function useAutoLock(timeoutMs = DEFAULT_AUTO_LOCK_TIMEOUT) {
       if (blurTimeRef.current) {
         const elapsed = Date.now() - blurTimeRef.current
         if (elapsed >= timeoutMs) {
-          lock()
+          lockAfterFlush()
         }
       }
       if (timerRef.current) {
@@ -62,7 +68,6 @@ export function useAutoLock(timeoutMs = DEFAULT_AUTO_LOCK_TIMEOUT) {
     }
 
     const handleActivity = () => {
-      touchActivity()
       arm()
     }
 
@@ -84,5 +89,5 @@ export function useAutoLock(timeoutMs = DEFAULT_AUTO_LOCK_TIMEOUT) {
         timerRef.current = null
       }
     }
-  }, [isUnlocked, lock, touchActivity, timeoutMs])
+  }, [isUnlocked, lock, timeoutMs])
 }

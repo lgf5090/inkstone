@@ -10,9 +10,46 @@
 export const MASTER_PASSWORD_MIN_LENGTH = 8
 export const MASTER_PASSWORD_MAX_LENGTH = 128
 
+/** Auto-lock window bounds shared by the server schema and the settings slider. */
+export const AUTO_LOCK_MIN_MINUTES = 1
+export const AUTO_LOCK_MAX_MINUTES = 120
+
+/** Maximum ids one batch write accepts; clients chunk larger selections by this size. */
+export const MAX_BATCH_ACCOUNTS = 200
+
+/** Largest reorder payload the server accepts; larger vaults refuse drag persistence explicitly. */
+export const MAX_REORDER_ACCOUNTS = 2000
+
+/** Page size used when a whole-vault consumer walks the keyset cursor. */
+export const ACCOUNT_FETCH_PAGE_SIZE = 500
+
+/** Hard ceiling for one whole-vault load so a runaway cursor cannot exhaust Worker memory. */
+export const MAX_TOTAL_ACCOUNTS = 20000
+
+/** Maximum rows one import batch accepts; clients chunk larger CSV files by this size. */
+export const MAX_IMPORT_ACCOUNTS = 500
+
+/** Largest CSV/TXT import file the reader may load into the browser. */
+export const MAX_IMPORT_BYTES = 5 * 1024 * 1024
+
+/** Destructive operations that exchange a fresh master-password proof for a confirmation token. */
+export const CONFIRM_ACTIONS = ['wipe', 'restore-local', 'backup-restore', 'backup-delete'] as const
+export type ConfirmAction = (typeof CONFIRM_ACTIONS)[number]
+
 export interface KeyIV {
   key: string
   iv: string
+}
+
+export interface PasswordRestoreResult {
+  groupsCount: number
+  accountsCount: number
+}
+
+export interface PasswordUnlockResult {
+  ok: boolean
+  salt: string
+  verifierMs?: number
 }
 
 export interface PasswordVaultState {
@@ -75,6 +112,8 @@ export interface DecryptedAccount {
   totpUnreadable?: boolean
   /** Client-only: at least one sealed field could not be opened with the current key. */
   decryptUnreadable?: boolean
+  /** Client-only: at least one field uses the pre-v3 AES-CBC envelope and should be upgraded. */
+  legacyFormat?: boolean
   isFavorite: boolean
   sort: number
   createdAt: number
@@ -119,6 +158,20 @@ export function isVerifierTierCost(cost: number): boolean {
   return VERIFIER_COSTS.includes(cost)
 }
 
+/** A newly uploaded verifier digest must be bcrypt and at least as strong as the standard tier. */
+export const MIN_NEW_VERIFIER_COST = VERIFIER_TIERS.standard
+
+/**
+ * Init and reset accept only a complete bcrypt digest at or above the minimum cost. A malformed or
+ * deliberately cheap digest would either lock the vault forever (verification can never pass) or
+ * make offline guessing trivial.
+ */
+export function isValidNewMasterHash(hash: string): boolean {
+  const cost = verifierCostFromHash(hash)
+  if (cost === null || cost < MIN_NEW_VERIFIER_COST) return false
+  return /^\$2[abxy]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(hash)
+}
+
 /**
  * bcrypt digests name their cost (`$2a$10$…`). Reading it back is what lets a deployment keep
  * verifying with whatever cost a vault was sealed at, instead of asking the reader to switch first.
@@ -130,14 +183,18 @@ export function verifierCostFromHash(hash: string): number | null {
   return Number.isInteger(cost) && cost >= 4 && cost <= 31 ? cost : null
 }
 
-export interface PasswordBackupRecord {
+export interface PasswordBackupSummary {
   id: string
-  userId?: string
   filename: string
-  r2Key: string
   size: number
   type: 'auto' | 'manual'
   createdAt: number
+}
+
+/** Server-side record; `r2Key` stays internal and never leaves the API. */
+export interface PasswordBackupRecord extends PasswordBackupSummary {
+  userId?: string
+  r2Key: string
 }
 
 /** One suffix of a HIBP range response; the count is how often that hash appeared. */
@@ -165,6 +222,15 @@ export interface PasswordBackupData {
      * salt no longer matches, instead of replacing the vault with rows it cannot decrypt.
      */
     kdfSalt?: string
+    /**
+     * Completeness metadata written by the exporter. A restore refuses a snapshot marked incomplete
+     * or whose account rows do not add up to the recorded count, so a truncated export can never
+     * silently replace a full vault.
+     */
+    complete?: boolean
+    accountCount?: number
+    /** Format schema revision; 1 was the original envelope, 2 adds completeness metadata. */
+    schemaVersion?: number
   }
   data: {
     groups: PasswordGroup[]

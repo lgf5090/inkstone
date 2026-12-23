@@ -8,6 +8,7 @@ import { useUi } from '../../../store/ui'
 import { usePasswordVaultStore } from './store'
 import { MASTER_PASSWORD_MAX_LENGTH } from '@shared/tools/password/types'
 import { PasswordApiError, passwordApi } from './api'
+import { passwordErrorMessage } from './utils/password-error'
 import { deriveVaultKey, getKeyIv } from './crypto'
 
 export interface DoorProps {
@@ -80,9 +81,7 @@ export function Door({ className }: DoorProps) {
       triggerFail(
         err instanceof PasswordApiError && err.code === 'wrong_password'
           ? t('tools.password.door.fail')
-          : err instanceof Error
-            ? err.message
-            : t('tools.password.door.fail'),
+          : passwordErrorMessage(err, 'tools.password.door.fail'),
       )
     } finally {
       setLoading(false)

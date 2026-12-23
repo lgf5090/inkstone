@@ -8,6 +8,7 @@ import { useUi } from '../../../store/ui'
 import { usePasswordVaultStore } from './store'
 import { toCSV } from '@shared/tools/password/csv-parser'
 import { PasswordApiError, passwordApi } from './api'
+import { passwordErrorMessage } from './utils/password-error'
 import type { PasswordGroup } from '@shared/tools/password/types'
 
 export type ExportFormat = 'csv' | 'txt'
@@ -39,15 +40,9 @@ export function ExportModal({ open, onClose, group }: ExportModalProps) {
   const storeClose = usePasswordVaultStore((s) => s.closeExportModal)
   const storeTargetGroup = usePasswordVaultStore((s) => s.targetGroupForExportImport)
   const groups = usePasswordVaultStore((s) => s.groups)
-  const accounts = usePasswordVaultStore((s) => s.accounts)
-  const decryptedAccounts = usePasswordVaultStore((s) => s.decryptedAccounts)
   const ensureAllAccounts = usePasswordVaultStore((s) => s.ensureAllAccounts)
 
   const isVisible = open !== undefined ? open : storeIsOpen
-  // Export writes every row of the chosen scope, which the paged list may not have fetched yet.
-  useEffect(() => {
-    if (isVisible) void ensureAllAccounts()
-  }, [isVisible, ensureAllAccounts])
   const handleClose = () => {
     // Closing without exporting must not leave the master password in a mounted component.
     setPasswordInput('')
@@ -62,6 +57,15 @@ export function ExportModal({ open, onClose, group }: ExportModalProps) {
 
   const [isExporting, setIsExporting] = useState<boolean>(false)
   const [errorMsg, setErrorMsg] = useState<string>('')
+
+  // Export writes every row of the chosen scope, which the paged list may not have fetched yet.
+  // The await is repeated inside handleExport; this prefetch only warms the vault when it opens.
+  useEffect(() => {
+    if (!isVisible) return
+    void ensureAllAccounts().catch((err: unknown) => {
+      setErrorMsg(passwordErrorMessage(err, 'tools.password.common.load_all_failed'))
+    })
+  }, [isVisible, ensureAllAccounts])
 
   // Verify master password against the server, which holds the verifier and the rate limit. The
   // previous check compared the input with a plaintext copy kept in the store — theatre that also
@@ -79,9 +83,7 @@ export function ExportModal({ open, onClose, group }: ExportModalProps) {
       setErrorMsg(
         err instanceof PasswordApiError && err.code === 'wrong_password'
           ? t('tools.password.door.fail')
-          : err instanceof Error
-            ? err.message
-            : t('tools.password.door.fail'),
+          : passwordErrorMessage(err, 'tools.password.door.fail'),
       )
       return false
     }
@@ -95,38 +97,52 @@ export function ExportModal({ open, onClose, group }: ExportModalProps) {
 
     setIsExporting(true)
     try {
+      // The whole vault must be fetched and decrypted before selecting rows; resolving only means the
+      // decryption chunks have all been published to the store.
+      await ensureAllAccounts()
+      const snapshot = usePasswordVaultStore.getState()
+      const currentGroups = snapshot.groups
+      const currentAccounts = snapshot.accounts
+      const currentDecrypted = snapshot.decryptedAccounts
+
       // 1. Determine accounts to export
       let targetIds: Set<string> | null = null
       if (selectedGroupId !== 'all') {
         if (includeSubgroups) {
-          targetIds = getGroupAndDescendantIds(selectedGroupId, groups)
+          targetIds = getGroupAndDescendantIds(selectedGroupId, currentGroups)
         } else {
           targetIds = new Set([selectedGroupId])
         }
       }
 
-      const rawAccounts = accounts.filter((a) => !targetIds || targetIds.has(a.groupId))
+      const rawAccounts = currentAccounts.filter((a) => !targetIds || targetIds.has(a.groupId))
       if (rawAccounts.length === 0) {
         setErrorMsg(t('tools.password.export.no_accounts'))
-        setIsExporting(false)
         return
       }
-      const resolvedAccounts = rawAccounts.flatMap((a) => {
-        const dec = decryptedAccounts[a.id]
-        // A row that never decrypted must not be exported as ciphertext, which would look like a
-        // credential and silently replace the real value on a round trip.
-        if (!dec) return []
-        return [{
+      const unreadable = rawAccounts.filter((a) => {
+        const dec = currentDecrypted[a.id]
+        return !dec || dec.decryptUnreadable
+      })
+      if (unreadable.length > 0) {
+        setErrorMsg(
+          t('tools.password.export.unreadable', { count: String(unreadable.length) }),
+        )
+        return
+      }
+      const resolvedAccounts = rawAccounts.map((a) => {
+        const dec = currentDecrypted[a.id]!
+        return {
           title: dec.title,
           username: dec.username,
           password: dec.password,
           link: dec.link,
           remark: dec.remark,
-        }]
+          totp: dec.totpSecret,
+        }
       })
       if (resolvedAccounts.length === 0) {
         setErrorMsg(t('tools.password.export.no_accounts'))
-        setIsExporting(false)
         return
       }
 
@@ -136,10 +152,17 @@ export function ExportModal({ open, onClose, group }: ExportModalProps) {
         content = toCSV(resolvedAccounts)
       } else {
         content = resolvedAccounts
-          .map(
-            (a) =>
-              `${t('tools.password.account.title')}: ${a.title}\n${t('tools.password.account.username')}: ${a.username}\n${t('tools.password.account.password')}: ${a.password}\n${t('tools.password.account.link')}: ${a.link}\n${t('tools.password.account.remark')}: ${a.remark}`
-          )
+          .map((a) => {
+            const lines = [
+              `${t('tools.password.account.title')}: ${a.title}`,
+              `${t('tools.password.account.username')}: ${a.username}`,
+              `${t('tools.password.account.password')}: ${a.password}`,
+              `${t('tools.password.account.link')}: ${a.link}`,
+              `${t('tools.password.account.remark')}: ${a.remark}`,
+            ]
+            if (a.totp) lines.push(`TOTP: ${a.totp}`)
+            return lines.join('\n')
+          })
           .join('\n\n--------------------------------------------------\n\n')
       }
 
@@ -164,8 +187,8 @@ export function ExportModal({ open, onClose, group }: ExportModalProps) {
       })
       setPasswordInput('')
       handleClose()
-    } catch (err: any) {
-      setErrorMsg(err?.message || t('tools.password.export.failed'))
+    } catch (err) {
+      setErrorMsg(passwordErrorMessage(err, 'tools.password.export.failed'))
     } finally {
       setIsExporting(false)
     }

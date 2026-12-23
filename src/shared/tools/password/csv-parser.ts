@@ -9,6 +9,7 @@ export interface ParsedCsvAccount {
   password: string
   link: string
   remark: string
+  totp?: string
 }
 
 /**
@@ -102,6 +103,7 @@ const PASSWORD_CSV_HEADERS = {
   PASSWORD: new Set(['password', 'pass', 'pwd', '密码']),
   LINK: new Set(['link', 'url', 'website', '网址', '链接']),
   REMARK: new Set(['remark', 'note', 'notes', 'comments', 'desc', 'description', '备注', '说明']),
+  TOTP: new Set(['totp', 'otp', 'totpsecret', '2fa', '验证码', '动态口令']),
 }
 
 /**
@@ -125,6 +127,7 @@ export function parseCSV(text: string): ParsedCsvAccount[] {
   let passwordIdx = 2
   let linkIdx = 3
   let remarkIdx = 4
+  let totpIdx = -1
 
   // Check if first row has recognizable column headers
   for (let c = 0; c < firstRow.length; c++) {
@@ -134,7 +137,8 @@ export function parseCSV(text: string): ParsedCsvAccount[] {
       PASSWORD_CSV_HEADERS.USERNAME.has(rawVal) ||
       PASSWORD_CSV_HEADERS.PASSWORD.has(rawVal) ||
       PASSWORD_CSV_HEADERS.LINK.has(rawVal) ||
-      PASSWORD_CSV_HEADERS.REMARK.has(rawVal)
+      PASSWORD_CSV_HEADERS.REMARK.has(rawVal) ||
+      PASSWORD_CSV_HEADERS.TOTP.has(rawVal)
     ) {
       isHeader = true
       break
@@ -148,6 +152,7 @@ export function parseCSV(text: string): ParsedCsvAccount[] {
     passwordIdx = -1
     linkIdx = -1
     remarkIdx = -1
+    totpIdx = -1
 
     firstRow.forEach((col, idx) => {
       const lower = col.trim().toLowerCase()
@@ -156,6 +161,7 @@ export function parseCSV(text: string): ParsedCsvAccount[] {
       else if (PASSWORD_CSV_HEADERS.PASSWORD.has(lower) && passwordIdx === -1) passwordIdx = idx
       else if (PASSWORD_CSV_HEADERS.LINK.has(lower) && linkIdx === -1) linkIdx = idx
       else if (PASSWORD_CSV_HEADERS.REMARK.has(lower) && remarkIdx === -1) remarkIdx = idx
+      else if (PASSWORD_CSV_HEADERS.TOTP.has(lower) && totpIdx === -1) totpIdx = idx
     })
 
     // Fall back to default column order for unmapped headers
@@ -168,13 +174,17 @@ export function parseCSV(text: string): ParsedCsvAccount[] {
     dataRows = rows.slice(1)
   }
 
-  return dataRows.map((row) => ({
-    title: restoreNeutralized((titleIdx >= 0 && titleIdx < row.length ? row[titleIdx] : '').trim()),
-    username: (usernameIdx >= 0 && usernameIdx < row.length ? row[usernameIdx] : '').trim(),
-    password: passwordIdx >= 0 && passwordIdx < row.length ? row[passwordIdx] : '',
-    link: restoreNeutralized((linkIdx >= 0 && linkIdx < row.length ? row[linkIdx] : '').trim()),
-    remark: restoreNeutralized(remarkIdx >= 0 && remarkIdx < row.length ? row[remarkIdx] : ''),
-  }))
+  return dataRows.map((row) => {
+    const totp = totpIdx >= 0 && totpIdx < row.length ? row[totpIdx].trim() : ''
+    return {
+      title: restoreNeutralized((titleIdx >= 0 && titleIdx < row.length ? row[titleIdx] : '').trim()),
+      username: (usernameIdx >= 0 && usernameIdx < row.length ? row[usernameIdx] : '').trim(),
+      password: passwordIdx >= 0 && passwordIdx < row.length ? row[passwordIdx] : '',
+      link: restoreNeutralized((linkIdx >= 0 && linkIdx < row.length ? row[linkIdx] : '').trim()),
+      remark: restoreNeutralized(remarkIdx >= 0 && remarkIdx < row.length ? row[remarkIdx] : ''),
+      ...(totp ? { totp } : {}),
+    }
+  })
 }
 
 /**
@@ -204,9 +214,10 @@ export function toCSV(
     password: string
     link: string
     remark: string
+    totp?: string
   }>
 ): string {
-  const header = 'title,username,password,link,remark'
+  const header = 'title,username,password,link,remark,totp'
   const rows = accounts.map((acc) =>
     [
       escapeCSVField(neutralizeFormula(acc.title)),
@@ -214,6 +225,7 @@ export function toCSV(
       escapeCSVField(acc.password),
       escapeCSVField(neutralizeFormula(acc.link)),
       escapeCSVField(neutralizeFormula(acc.remark)),
+      escapeCSVField(acc.totp ?? ''),
     ].join(',')
   )
 

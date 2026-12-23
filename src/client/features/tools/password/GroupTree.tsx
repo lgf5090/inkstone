@@ -7,34 +7,15 @@ import { IconButton } from '../../../components/primitives'
 import { confirm, prompt, Tooltip } from '../../../components/overlay'
 import { useToolsStore } from '../store'
 import { usePasswordVaultStore } from './store'
-import { GroupTreeNode, MAX_GROUP_TREE_DEPTH } from './GroupTreeNode'
+import { GroupTreeNode } from './GroupTreeNode'
 import { GroupIconPicker } from './GroupIconPicker'
-
-function isDescendant(groups: PasswordGroup[], parentId: string, childId: string): boolean {
-  if (parentId === childId) return true
-  const groupMap = new Map<string, PasswordGroup>()
-  for (const g of groups) groupMap.set(g.id, g)
-
-  let current = groupMap.get(childId)
-  while (current && current.parentId) {
-    if (current.parentId === parentId) return true
-    current = groupMap.get(current.parentId)
-  }
-  return false
-}
-
-function getGroupDepth(groups: PasswordGroup[], groupId: string): number {
-  const groupMap = new Map<string, PasswordGroup>()
-  for (const g of groups) groupMap.set(g.id, g)
-
-  let depth = 1
-  let current = groupMap.get(groupId)
-  while (current && current.parentId) {
-    depth++
-    current = groupMap.get(current.parentId)
-  }
-  return depth
-}
+import { passwordErrorMessage } from './utils/password-error'
+import {
+  MAX_GROUP_DEPTH,
+  groupDepth,
+  isDescendant,
+  subtreeHeight,
+} from '@shared/tools/password/group-tree'
 
 function findNode(nodes: PasswordGroup[], id: string): PasswordGroup | null {
   for (const node of nodes) {
@@ -45,11 +26,6 @@ function findNode(nodes: PasswordGroup[], id: string): PasswordGroup | null {
     }
   }
   return null
-}
-
-function getSubtreeHeight(node: PasswordGroup): number {
-  if (!node.childs || node.childs.length === 0) return 1
-  return 1 + Math.max(...node.childs.map(getSubtreeHeight))
 }
 
 export function GroupTree() {
@@ -133,15 +109,14 @@ export function GroupTree() {
           tone: 'success',
         })
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        useUi.getState().toast({ title: msg, tone: 'danger' })
+        useUi.getState().toast({ title: passwordErrorMessage(err), tone: 'danger' })
       }
     }
   }
 
   const handleNewChild = async (parent: PasswordGroup) => {
-    const depth = getGroupDepth(groups, parent.id)
-    if (depth >= MAX_GROUP_TREE_DEPTH) {
+    const depth = groupDepth(groups, parent.id)
+    if (depth >= MAX_GROUP_DEPTH) {
       useUi.getState().toast({
         title: t('tools.password.group.max_depth'),
         tone: 'warning',
@@ -162,8 +137,7 @@ export function GroupTree() {
           tone: 'success',
         })
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        useUi.getState().toast({ title: msg, tone: 'danger' })
+        useUi.getState().toast({ title: passwordErrorMessage(err), tone: 'danger' })
       }
     }
   }
@@ -182,8 +156,7 @@ export function GroupTree() {
           tone: 'success',
         })
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        useUi.getState().toast({ title: msg, tone: 'danger' })
+        useUi.getState().toast({ title: passwordErrorMessage(err), tone: 'danger' })
       }
     }
   }
@@ -219,14 +192,22 @@ export function GroupTree() {
           tone: 'success',
         })
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        useUi.getState().toast({ title: msg, tone: 'danger' })
+        useUi.getState().toast({ title: passwordErrorMessage(err), tone: 'danger' })
       }
     }
   }
 
   const handleMoveGroup = async (draggedGroupId: string, targetParentId: string) => {
     if (draggedGroupId === targetParentId) return
+    if (targetParentId === '') {
+      try {
+        await updateGroup(draggedGroupId, { parentId: '' })
+        useUi.getState().toast({ title: t('tools.password.group.reordered'), tone: 'success' })
+      } catch (err) {
+        useUi.getState().toast({ title: passwordErrorMessage(err), tone: 'danger' })
+      }
+      return
+    }
 
     if (isDescendant(groups, draggedGroupId, targetParentId)) {
       useUi.getState().toast({
@@ -236,11 +217,11 @@ export function GroupTree() {
       return
     }
 
-    const targetDepth = getGroupDepth(groups, targetParentId)
+    const targetDepth = groupDepth(groups, targetParentId)
     const draggedNode = findNode(groupTree, draggedGroupId)
-    const subtreeHeight = draggedNode ? getSubtreeHeight(draggedNode) : 1
+    const height = draggedNode ? subtreeHeight(groups, draggedGroupId) : 1
 
-    if (targetDepth + subtreeHeight > MAX_GROUP_TREE_DEPTH) {
+    if (targetDepth + height > MAX_GROUP_DEPTH) {
       useUi.getState().toast({
         title: t('tools.password.group.max_depth'),
         tone: 'warning',
@@ -256,8 +237,7 @@ export function GroupTree() {
         tone: 'success',
       })
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      useUi.getState().toast({ title: msg, tone: 'danger' })
+      useUi.getState().toast({ title: passwordErrorMessage(err), tone: 'danger' })
     }
   }
 
@@ -269,8 +249,7 @@ export function GroupTree() {
         tone: 'success',
       })
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      useUi.getState().toast({ title: msg, tone: 'danger' })
+      useUi.getState().toast({ title: passwordErrorMessage(err), tone: 'danger' })
     }
   }
 
@@ -293,38 +272,38 @@ export function GroupTree() {
         </Tooltip>
       </div>
 
-      <div
-        role="tree"
-        aria-label={t('tools.password.nav.groups')}
-        className="mt-0.5 space-y-0.5"
-      >
+      <nav aria-label={t('tools.password.nav.groups')} className="mt-0.5">
         {groupTree.length === 0 ? (
           <div className="px-3 py-2 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">
             {t('tools.password.group.empty')}
           </div>
         ) : (
-          groupTree.map((group) => (
-            <GroupTreeNode
-              key={group.id}
-              group={group}
-              depth={1}
-              selectedGroupId={selectedGroupId}
-              expandedIds={expandedIds}
-              accountCountMap={accountCountMap}
-              onSelect={handleSelectGroup}
-              onToggleExpand={handleToggleExpand}
-              onNewChild={handleNewChild}
-              onRename={handleRename}
-              onDelete={handleDelete}
-              onExport={openExportModal}
-              onImport={openImportModal}
-              onMoveGroup={handleMoveGroup}
-              onSetIcon={setIconTarget}
-              onMoveAccount={handleMoveAccount}
-            />
-          ))
+          <ul role="list" className="space-y-0.5">
+            {groupTree.map((group) => (
+              <li key={group.id}>
+                <GroupTreeNode
+                  group={group}
+                  depth={1}
+                  selectedGroupId={selectedGroupId}
+                  expandedIds={expandedIds}
+                  accountCountMap={accountCountMap}
+                  allGroups={groups}
+                  onSelect={handleSelectGroup}
+                  onToggleExpand={handleToggleExpand}
+                  onNewChild={handleNewChild}
+                  onRename={handleRename}
+                  onDelete={handleDelete}
+                  onExport={openExportModal}
+                  onImport={openImportModal}
+                  onMoveGroup={handleMoveGroup}
+                  onSetIcon={setIconTarget}
+                  onMoveAccount={handleMoveAccount}
+                />
+              </li>
+            ))}
+          </ul>
         )}
-      </div>
+      </nav>
 
       <GroupIconPicker group={iconTarget} onClose={() => setIconTarget(null)} />
     </div>

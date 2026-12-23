@@ -13,12 +13,16 @@ export interface TotpConfig {
   digits: number
   period: number
   algorithm: TotpAlgorithm
+  /** RFC 6238 time-based codes by default; `hotp` uses the explicit counter instead of time. */
+  kind: 'totp' | 'hotp'
+  counter?: number
 }
 
 const DEFAULT_TOTP: Omit<TotpConfig, 'secret'> = {
   digits: TOTP_DIGITS,
   period: TOTP_PERIOD_SECONDS,
   algorithm: 'SHA1',
+  kind: 'totp',
 }
 
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
@@ -60,9 +64,13 @@ export function parseTotpConfig(input: string): TotpConfig | null {
   let digits = DEFAULT_TOTP.digits
   let period = DEFAULT_TOTP.period
   let algorithm: TotpAlgorithm = DEFAULT_TOTP.algorithm
+  let kind: 'totp' | 'hotp' = 'totp'
+  let counter: number | undefined
 
   const queryStart = raw.indexOf('?')
-  if (/^otpauth:\/\//i.test(raw)) {
+  const otpMatch = /^otpauth:\/\/(totp|hotp)\//i.exec(raw)
+  if (otpMatch) {
+    kind = otpMatch[1]!.toLowerCase() === 'hotp' ? 'hotp' : 'totp'
     const params = new URLSearchParams(queryStart >= 0 ? raw.slice(queryStart + 1) : '')
     candidate = params.get('secret') ?? ''
     const parsedDigits = Number(params.get('digits'))
@@ -71,6 +79,10 @@ export function parseTotpConfig(input: string): TotpConfig | null {
     if (Number.isInteger(parsedPeriod) && parsedPeriod > 0 && parsedPeriod <= 300) period = parsedPeriod
     const parsedAlgorithm = (params.get('algorithm') ?? '').toUpperCase()
     if (parsedAlgorithm === 'SHA256' || parsedAlgorithm === 'SHA512') algorithm = parsedAlgorithm
+    if (kind === 'hotp') {
+      const parsedCounter = Number(params.get('counter'))
+      counter = Number.isInteger(parsedCounter) && parsedCounter >= 0 ? parsedCounter : 0
+    }
   } else if (queryStart >= 0) {
     // Some providers paste just the query part; keep accepting that, but without inventing params.
     const match = /[?&]secret=([^&]+)/i.exec(raw)
@@ -79,7 +91,9 @@ export function parseTotpConfig(input: string): TotpConfig | null {
 
   const clean = candidate.replace(/[\s-]/g, '').replace(/=+$/, '').toUpperCase()
   if (!clean || !decodeBase32(clean)) return null
-  return { secret: clean, digits, period, algorithm }
+  return kind === 'hotp'
+    ? { secret: clean, digits, period, algorithm, kind, counter: counter ?? 0 }
+    : { secret: clean, digits, period, algorithm, kind }
 }
 
 /**
@@ -93,6 +107,7 @@ export function normalizeTotpSecret(input: string): string {
   const config = parseTotpConfig(input)
   if (!config) return ''
   if (
+    config.kind === 'totp' &&
     config.digits === DEFAULT_TOTP.digits &&
     config.period === DEFAULT_TOTP.period &&
     config.algorithm === DEFAULT_TOTP.algorithm
@@ -106,7 +121,25 @@ export function normalizeTotpSecret(input: string): string {
     period: String(config.period),
     algorithm: config.algorithm,
   })
+  if (config.kind === 'hotp') {
+    params.set('counter', String(config.counter ?? 0))
+    return `otpauth://hotp/inkstone?${params.toString()}`
+  }
   return `otpauth://totp/inkstone?${params.toString()}`
+}
+
+/** Returns the stored secret with its HOTP counter advanced by one, or `null` for TOTP secrets. */
+export function advanceHotpCounter(input: string): string | null {
+  const config = parseTotpConfig(input)
+  if (!config || config.kind !== 'hotp') return null
+  const params = new URLSearchParams({
+    secret: config.secret,
+    digits: String(config.digits),
+    counter: String((config.counter ?? 0) + 1),
+  })
+  if (config.digits !== DEFAULT_TOTP.digits) params.set('digits', String(config.digits))
+  if (config.algorithm !== DEFAULT_TOTP.algorithm) params.set('algorithm', config.algorithm)
+  return `otpauth://hotp/inkstone?${params.toString()}`
 }
 
 /** RFC 6238 / RFC 4226: HMAC over the 8-byte time step, then dynamic truncation. */
@@ -125,9 +158,9 @@ export function totpCode(
   const length = digits ?? config.digits
   const hash = algorithm ?? config.algorithm
 
-  const counter = Math.floor(now / 1000 / step)
   const message = new Uint8Array(8)
-  let remaining = counter
+  let remaining =
+    config.kind === 'hotp' ? (config.counter ?? 0) : Math.floor(now / 1000 / step)
   for (let index = 7; index >= 0; index -= 1) {
     message[index] = remaining & 0xff
     remaining = Math.floor(remaining / 256)

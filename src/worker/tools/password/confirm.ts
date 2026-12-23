@@ -1,4 +1,5 @@
 import { ApiError } from '../../lib/errors'
+import type { ConfirmAction } from '@shared/tools/password/types'
 
 /**
  * Short-lived proof that the reader re-entered the master password.
@@ -17,6 +18,9 @@ interface ConfirmPayload {
   uid: string
   exp: number
   scope: typeof CONFIRM_SCOPE
+  act: ConfirmAction
+  tgt: string
+  jti: string
 }
 
 function base64url(bytes: Uint8Array): string {
@@ -46,9 +50,19 @@ async function hmacKey(masterHash: string): Promise<CryptoKey> {
 export async function issueConfirmToken(
   masterHash: string,
   userId: string,
+  action: ConfirmAction,
+  targetId = '',
   now = Date.now(),
 ): Promise<string> {
-  const payload: ConfirmPayload = { v: 1, uid: userId, exp: now + CONFIRM_TOKEN_TTL_MS, scope: CONFIRM_SCOPE }
+  const payload: ConfirmPayload = {
+    v: 1,
+    uid: userId,
+    exp: now + CONFIRM_TOKEN_TTL_MS,
+    scope: CONFIRM_SCOPE,
+    act: action,
+    tgt: targetId,
+    jti: crypto.randomUUID(),
+  }
   const encoded = base64url(new TextEncoder().encode(JSON.stringify(payload)))
   const signature = await crypto.subtle.sign('HMAC', await hmacKey(masterHash), new TextEncoder().encode(encoded))
   return `${encoded}.${base64url(new Uint8Array(signature))}`
@@ -62,8 +76,10 @@ export async function verifyConfirmToken(
   masterHash: string,
   userId: string,
   token: string | undefined,
+  action: ConfirmAction,
+  targetId = '',
   now = Date.now(),
-): Promise<void> {
+): Promise<ConfirmPayload> {
   if (!token) throw reauthRequired()
   const [encoded, signature] = token.split('.')
   if (!encoded || !signature) throw reauthRequired()
@@ -91,9 +107,14 @@ export async function verifyConfirmToken(
     payload.v !== 1 ||
     payload.scope !== CONFIRM_SCOPE ||
     payload.uid !== userId ||
+    payload.act !== action ||
+    payload.tgt !== targetId ||
+    typeof payload.jti !== 'string' ||
+    !payload.jti ||
     !Number.isFinite(payload.exp) ||
     payload.exp < now
   ) {
     throw reauthRequired()
   }
+  return payload
 }

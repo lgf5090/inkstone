@@ -47,7 +47,7 @@ export abstract class PasswordStoreVault extends PasswordStoreBase {
   async initVault(masterHash: string, kdfSalt: string): Promise<PasswordVaultState> {
     const existing = await this.getVaultState()
     if (existing.hasVault) {
-      throw ApiError.badRequest('Vault is already initialized')
+      throw new ApiError(400, 'vault_already_initialized', 'Vault is already initialized')
     }
 
     const now = Date.now()

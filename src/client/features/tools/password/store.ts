@@ -7,6 +7,7 @@ import type {
   PasswordSettings,
   DecryptedAccount,
 } from '@shared/tools/password/types'
+import { sealedAad } from '@shared/tools/password/aad'
 import { passwordApi } from './api'
 import {
   createVaultSalt,
@@ -15,6 +16,7 @@ import {
   encryptValue,
   getKeyIv,
   hashMasterPassword,
+  SEALED_PREFIX_V3,
 } from './crypto'
 import { reencryptAccounts } from './utils/reencrypt'
 import { clearClipboardSecret } from './utils/clipboard'
@@ -76,8 +78,12 @@ function yieldToEventLoop(): Promise<void> {
 
 let lockChannel: BroadcastChannel | null = null
 
-/** A whole-vault load is already running; a second caller waits for its result instead of refetching. */
-let ensureAllInFlight = false
+/**
+ * A whole-vault load is in flight for one key epoch. Concurrent callers await the same promise, so
+ * export, health, batch copy, and backup all observe the finished, fully decrypted vault instead of
+ * returning early while chunks are still being published.
+ */
+let ensureAllInFlight: { keyEpoch: number; promise: Promise<void> } | null = null
 
 function lockedState(state: PasswordVaultStore): Partial<PasswordVaultStore> {
   return {
@@ -93,6 +99,10 @@ function lockedState(state: PasswordVaultStore): Partial<PasswordVaultStore> {
     selectedGroupId: null,
     decryptedAccounts: {},
     nextAccountsCursor: null,
+    accountsLoaded: false,
+    isLoadingMoreAccounts: false,
+    accountsLoading: false,
+    accountsError: false,
   }
 }
 
@@ -122,8 +132,15 @@ export type PasswordViewMode =
   | 'batch_operations'
   | 'health'
 
+export interface UpdateAccountOptions {
+  /** Skip the optimistic version check after the reader chose to keep their own copy. */
+  force?: boolean
+}
+
 export interface PasswordVaultStore {
   vaultState: PasswordVaultState | null
+  vaultStateLoading: boolean
+  vaultStateError: boolean
   /** Server-side preferences; `autoLockMinutes` is what the auto-lock timer actually uses. */
   settings: PasswordSettings | null
   isUnlocked: boolean
@@ -135,11 +152,16 @@ export interface PasswordVaultStore {
   selectedAccountId: string | null
   selectedGroupId: string | null
   activeView: PasswordViewMode
-  isLoading: boolean
-  lastActiveTime: number
   /** Cursor for the next list page; null when every row the server has is loaded. */
   nextAccountsCursor: string | null
+  /**
+   * True once the first page (and therefore the account list) has been applied for the current key.
+   * Whole-vault callers must check this before trusting `nextAccountsCursor === null`.
+   */
+  accountsLoaded: boolean
   isLoadingMoreAccounts: boolean
+  accountsLoading: boolean
+  accountsError: boolean
   /**
    * Bumped by every unlock, lock and wipe. Async work captures it before awaiting and refuses to
    * write back when it moved, so a stale response cannot repopulate a locked vault or overwrite a
@@ -172,11 +194,15 @@ export interface PasswordVaultStore {
   setSelectedAccountId: (id: string | null) => void
   setSelectedGroupId: (id: string | null) => void
   setActiveView: (view: PasswordViewMode) => void
-  touchActivity: () => void
 
   // CRUD
   createAccount: (data: Partial<DecryptedAccount> & { groupId: string }) => Promise<PasswordAccount>
-  updateAccount: (id: string, data: Partial<DecryptedAccount>) => Promise<PasswordAccount>
+  updateAccount: (
+    id: string,
+    data: Partial<DecryptedAccount>,
+    options?: UpdateAccountOptions,
+  ) => Promise<PasswordAccount>
+  reloadAccount: (id: string) => Promise<DecryptedAccount | null>
   deleteAccount: (id: string) => Promise<void>
   toggleFavorite: (id: string) => Promise<void>
 
@@ -232,14 +258,13 @@ function buildTree(groups: PasswordGroup[]): PasswordGroup[] {
   return rootGroups
 }
 
-function sealedAad(accountId: string, field: string): string {
-  return `${field}:${accountId}`
-}
 
 function decryptAccount(acc: PasswordAccount, keyiv: KeyIV): DecryptedAccount {
   let decryptUnreadable = false
+  let legacyFormat = false
   const tryDecrypt = (field: string, val: string) => {
     if (!val) return ''
+    if (!val.startsWith(SEALED_PREFIX_V3)) legacyFormat = true
     try {
       return decryptValue(keyiv, val, sealedAad(acc.id, field))
     } catch {
@@ -255,6 +280,7 @@ function decryptAccount(acc: PasswordAccount, keyiv: KeyIV): DecryptedAccount {
   const sealedTotp = acc.totpSecret ?? ''
   let totpSecret = ''
   if (sealedTotp) {
+    if (!sealedTotp.startsWith(SEALED_PREFIX_V3)) legacyFormat = true
     try {
       totpSecret = decryptValue(keyiv, sealedTotp, sealedAad(acc.id, 'totpSecret'))
     } catch {
@@ -273,6 +299,7 @@ function decryptAccount(acc: PasswordAccount, keyiv: KeyIV): DecryptedAccount {
     totpSecret,
     totpUnreadable,
     decryptUnreadable,
+    legacyFormat,
     isFavorite: acc.isFavorite,
     sort: acc.sort,
     createdAt: acc.createdAt,
@@ -282,6 +309,8 @@ function decryptAccount(acc: PasswordAccount, keyiv: KeyIV): DecryptedAccount {
 
 export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
   vaultState: null,
+  vaultStateLoading: false,
+  vaultStateError: false,
   settings: null,
   isUnlocked: false,
   keyIV: null,
@@ -292,10 +321,11 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
   selectedAccountId: null,
   selectedGroupId: null,
   activeView: 'all',
-  isLoading: false,
-  lastActiveTime: Date.now(),
   nextAccountsCursor: null,
+  accountsLoaded: false,
   isLoadingMoreAccounts: false,
+  accountsLoading: false,
+  accountsError: false,
   keyEpoch: 0,
 
   isSettingOpen: false,
@@ -308,22 +338,20 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
   isBackupSettingsOpen: false,
   targetGroupForExportImport: null,
 
-  touchActivity: () => set({ lastActiveTime: Date.now() }),
-
   checkVaultAndAutoUnlock: async () => {
-    set({ isLoading: true })
+    set({ vaultStateLoading: true, vaultStateError: false })
     try {
       const state = await passwordApi.getVaultState()
-      set({ vaultState: state })
+      set({ vaultState: state, vaultStateLoading: false })
 
       if (!state.hasVault) {
-        set({ isSettingOpen: true, isUnlocked: false, isLoading: false })
+        set({ isSettingOpen: true, isUnlocked: false })
       }
-    } catch {
-      // `vaultState` stays null, so the pane keeps its loading branch — the honest answer when the
-      // server could not be asked.
-    } finally {
-      set({ isLoading: false })
+    } catch (error) {
+      // `vaultState` stays null, so the pane shows the retryable error branch instead of guessing
+      // whether the vault exists. Log the failure so it is not silent in the console.
+      console.warn('password: vault state check failed', error)
+      set({ vaultStateLoading: false, vaultStateError: true })
     }
   },
 
@@ -335,7 +363,6 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
       keyEpoch: state.keyEpoch + 1,
       isUnlocked: true,
       keyIV: keyiv,
-      lastActiveTime: Date.now(),
       // Whoever holds the key has a vault: the locked pane asks `vaultState.hasVault` to choose between the
       // door and the setup form, and the answer read before the vault was created would lock a reader out of
       // an empty screen until the next reload.
@@ -350,8 +377,9 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
     if (!get().keyIV) return
     try {
       set({ settings: await passwordApi.getSettings() })
-    } catch {
+    } catch (error) {
       // Keep the last known value; the 5-minute default covers a first read that failed.
+      console.warn('password: settings load failed', error)
     }
   },
 
@@ -361,7 +389,7 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
     const legacy = getKeyIv(password)
     const salt = createVaultSalt()
     const next = deriveVaultKey(password, salt)
-    const raw = await passwordApi.getAccounts()
+    const raw = await passwordApi.getAllAccounts()
     const { rows, failedIndex } = reencryptAccounts(raw, legacy, next)
     if (failedIndex >= 0) {
       throw new Error(t('tools.password.upgrade.blocked', { index: String(failedIndex + 1) }))
@@ -397,6 +425,9 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
       selectedAccountId: null,
       selectedGroupId: null,
       nextAccountsCursor: null,
+      accountsLoaded: false,
+      accountsLoading: false,
+      accountsError: false,
     }))
   },
 
@@ -407,6 +438,8 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
     set((state) => ({
       keyEpoch: state.keyEpoch + 1,
       vaultState: null,
+      vaultStateLoading: false,
+      vaultStateError: false,
       isUnlocked: false,
       keyIV: null,
       groups: [],
@@ -416,6 +449,9 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
       selectedAccountId: null,
       selectedGroupId: null,
       nextAccountsCursor: null,
+      accountsLoaded: false,
+      accountsLoading: false,
+      accountsError: false,
       isSettingOpen: false,
       isResetOpen: false,
       isRecoverOpen: false,
@@ -432,7 +468,7 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
     const { keyIV, keyEpoch } = get()
     if (!keyIV) return
 
-    set({ isLoading: true })
+    set({ accountsLoading: true, accountsError: false })
     try {
       // The first page is what the list needs to paint. Everything else (counts, search, health,
       // batch selection) asks for the rest through `ensureAllAccounts`, which keeps a 10,000-row
@@ -459,18 +495,21 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
         accounts: page.items,
         decryptedAccounts: decryptedMap,
         nextAccountsCursor: page.nextCursor,
+        accountsLoaded: true,
+        accountsError: false,
         selectedGroupId: get().selectedGroupId || (groups[0]?.id ?? null),
       })
 
       // The rest arrives page by page as the list scrolls. Whole-vault features (search, health,
       // batch selection, export, drag reorder, a group or favourites view) ask for it explicitly
       // through `ensureAllAccounts`; unlocking a 10,000-row vault must not decrypt all of it first.
-    } catch {
-      // The vault stays on whatever it showed before; the next refresh retries.
+    } catch (error) {
+      // The list surfaces a retry banner instead of pretending an empty vault. Keep whatever rows
+      // were already loaded so a background refresh failure does not blank the screen.
+      console.warn('password: refresh failed', error)
+      if (get().keyEpoch === keyEpoch) set({ accountsError: true })
     } finally {
-      if (get().keyEpoch === keyEpoch) {
-        set({ isLoading: false })
-      }
+      if (get().keyEpoch === keyEpoch) set({ accountsLoading: false })
     }
   },
 
@@ -500,8 +539,9 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
         decryptedAccounts: { ...existing, ...additions },
         nextAccountsCursor: page.nextCursor,
       })
-    } catch {
-      // Leave the list as it is; scrolling again retries.
+    } catch (error) {
+      // Best effort: leave the list as it is; scrolling again retries. Log the failed page.
+      console.warn('password: load more accounts failed', error)
     } finally {
       if (get().keyEpoch === keyEpoch) set({ isLoadingMoreAccounts: false })
     }
@@ -512,20 +552,44 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
    * the whole vault; the list itself does not, which is why this is explicit rather than automatic.
    */
   ensureAllAccounts: async () => {
-    const { keyIV, keyEpoch, nextAccountsCursor } = get()
-    // Two lists (desktop and mobile) mount together and would otherwise both ask for the whole
-    // vault, doubling the fetch and the decryption.
-    if (!keyIV || !nextAccountsCursor || ensureAllInFlight) return
-    ensureAllInFlight = true
+    const initial = get()
+    const keyIV = initial.keyIV
+    if (!keyIV) throw new Error(t('tools.password.common.vault_locked'))
+    if (initial.accountsLoaded && !initial.nextAccountsCursor) return
+    if (ensureAllInFlight && ensureAllInFlight.keyEpoch === initial.keyEpoch) {
+      return ensureAllInFlight.promise
+    }
 
-    try {
-      const rows = await passwordApi.getAccounts()
+    const keyEpoch = initial.keyEpoch
+    const entry: { keyEpoch: number; promise: Promise<void> } = {
+      keyEpoch,
+      promise: Promise.resolve(),
+    }
+    entry.promise = (async () => {
+      let state = get()
+      if (state.keyEpoch !== keyEpoch || !state.keyIV) return
+
+      // Opening a whole-vault view before the first page has landed must not mistake "nothing
+      // loaded yet" for "empty vault".
+      if (!state.accountsLoaded) {
+        await get().refreshData()
+        state = get()
+        if (state.keyEpoch !== keyEpoch || !state.keyIV) return
+        if (!state.accountsLoaded) throw new Error(t('tools.password.common.load_all_failed'))
+        if (!state.nextAccountsCursor) return
+      }
+
+      const rows = await passwordApi.getAllAccounts()
       if (get().keyEpoch !== keyEpoch) return
 
       // The rows land at once so counts and search see the whole vault; decryption is chunked so a
       // 10,000-row vault does not lock the main thread while the reader keeps scrolling.
-      set({ accounts: rows, nextAccountsCursor: null })
-      const decryptedMap: Record<string, DecryptedAccount> = { ...get().decryptedAccounts }
+      set({ accounts: rows, nextAccountsCursor: null, accountsLoaded: true })
+      if (rows.length === 0) {
+        set({ decryptedAccounts: {} })
+        return
+      }
+      const decryptedMap: Record<string, DecryptedAccount> = {}
       let published = 0
       for (let offset = 0; offset < rows.length; offset += DECRYPT_CHUNK) {
         for (const acc of rows.slice(offset, offset + DECRYPT_CHUNK)) {
@@ -541,13 +605,11 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
           await yieldToEventLoop()
         }
       }
-      // Anything left unpublished (a vault smaller than the batch) lands here.
-      if (published < rows.length) set({ decryptedAccounts: { ...decryptedMap } })
-    } catch {
-      // The first page stays usable and the next call retries.
-    } finally {
-      ensureAllInFlight = false
-    }
+    })().finally(() => {
+      if (ensureAllInFlight === entry) ensureAllInFlight = null
+    })
+    ensureAllInFlight = entry
+    return entry.promise
   },
 
   setSelectedAccountId: (id) => set({ selectedAccountId: id }),
@@ -589,15 +651,16 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
     return created
   },
 
-  updateAccount: async (id, data) => {
+  updateAccount: async (id, data, options) => {
     const { keyIV, keyEpoch, accounts } = get()
     if (!keyIV) throw new Error('Vault is locked')
 
     const encryptedUpdates: Partial<PasswordAccount> & { expectedUpdatedAt?: number } = {}
     // The version the editor last saw: a second tab that wrote in the meantime gets a conflict
-    // instead of being silently overwritten.
+    // instead of being silently overwritten. A reader who resolved the conflict with "keep mine"
+    // drops the precondition so the server takes the version on screen.
     const known = accounts.find((account) => account.id === id)
-    if (known) encryptedUpdates.expectedUpdatedAt = known.updatedAt
+    if (known && !options?.force) encryptedUpdates.expectedUpdatedAt = known.updatedAt
     if (data.groupId !== undefined) encryptedUpdates.groupId = data.groupId
     if (data.title !== undefined) encryptedUpdates.title = encryptValue(keyIV, data.title, sealedAad(id, 'title'))
     if (data.username !== undefined) encryptedUpdates.username = encryptValue(keyIV, data.username, sealedAad(id, 'username'))
@@ -638,6 +701,26 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
     })
 
     return updated
+  },
+
+  reloadAccount: async (id) => {
+    const { keyIV, keyEpoch } = get()
+    if (!keyIV) return null
+    const all = await passwordApi.getAllAccounts()
+    if (get().keyEpoch !== keyEpoch) return null
+    const stored = all.find((account) => account.id === id)
+    if (!stored) return null
+    const decrypted = decryptAccount(stored, keyIV)
+    set((state) => {
+      const known = state.accounts.some((account) => account.id === id)
+      return {
+        accounts: known
+          ? state.accounts.map((account) => (account.id === id ? stored : account))
+          : [...state.accounts, stored],
+        decryptedAccounts: { ...state.decryptedAccounts, [id]: decrypted },
+      }
+    })
+    return decrypted
   },
 
   deleteAccount: async (id) => {

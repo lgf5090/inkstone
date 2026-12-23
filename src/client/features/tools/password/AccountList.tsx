@@ -1,18 +1,21 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type DragEvent } from 'react'
 import { CheckSquare, Plus, Search, Settings, Sparkles, X } from 'lucide-react'
 import type { DecryptedAccount } from '@shared/tools/password/types'
+import { MAX_REORDER_ACCOUNTS } from '@shared/tools/password/types'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { compileQuery, queryKeeps, queryKeepsRows } from '../../../lib/query-match'
 import { usePinyinVersion } from '../../../lib/pinyin'
 import { Empty } from '../../../components/feedback'
-import { Button, IconButton } from '../../../components/primitives'
-import { Input } from '../../../components/form'
+import { Button, IconButton, Spinner } from '../../../components/primitives'
+import { Input, Select } from '../../../components/form'
 import { Tooltip } from '../../../components/overlay'
 import { useUi } from '../../../store/ui'
 import { useToolsStore } from '../store'
 import { usePasswordVaultStore } from './store'
 import { AccountCard } from './AccountCard'
+import { analyzeVault } from './utils/health'
+import { passwordErrorMessage } from './utils/password-error'
 
 export interface AccountListProps {
   filterFavoritesOnly?: boolean
@@ -23,6 +26,7 @@ export interface AccountListProps {
 /** Fixed row height, which is what lets the list virtualize without measuring every card. */
 const ROW_HEIGHT = 56
 const OVERSCAN = 8
+const LARGE_VAULT_NOTICE_THRESHOLD = 5000
 
 interface VirtualRowProps {
   account: DecryptedAccount
@@ -34,6 +38,7 @@ interface VirtualRowProps {
   onDragStart: (e: DragEvent, account: DecryptedAccount) => void
   onDragOver: (e: DragEvent) => void
   onDrop: (e: DragEvent, account: DecryptedAccount) => void
+  draggable: boolean
 }
 
 /**
@@ -49,6 +54,7 @@ const VirtualRow = memo(function VirtualRow({
   onDragStart,
   onDragOver,
   onDrop,
+  draggable,
 }: VirtualRowProps) {
   return (
     <div
@@ -64,6 +70,7 @@ const VirtualRow = memo(function VirtualRow({
       <AccountCard
         account={account}
         isSelected={isSelected}
+        draggable={draggable}
         onSelect={onSelect}
         onToggleFavorite={onToggleFavorite}
         onDragStart={onDragStart}
@@ -94,10 +101,16 @@ export function AccountList({
   const loadMoreAccounts = usePasswordVaultStore((s) => s.loadMoreAccounts)
   const ensureAllAccounts = usePasswordVaultStore((s) => s.ensureAllAccounts)
   const nextAccountsCursor = usePasswordVaultStore((s) => s.nextAccountsCursor)
+  const isLoadingMoreAccounts = usePasswordVaultStore((s) => s.isLoadingMoreAccounts)
+  const accountsLoading = usePasswordVaultStore((s) => s.accountsLoading)
+  const accountsError = usePasswordVaultStore((s) => s.accountsError)
+  const refreshData = usePasswordVaultStore((s) => s.refreshData)
 
   const activePasswordView = useToolsStore((s) => s.activePasswordView)
 
   const [search, setSearch] = useState('')
+  const [sortBy, setSortBy] = useState<'manual' | 'name' | 'created' | 'updated'>('manual')
+  const [healthFilter, setHealthFilter] = useState<'all' | 'weak' | 'reused' | 'incomplete'>('all')
   const scrollRef = useRef<HTMLDivElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(600)
@@ -129,16 +142,41 @@ export function AccountList({
   // reading table loads asynchronously: a filter frozen before it lands would never match again.
   const pinyinVersion = usePinyinVersion()
   const query = useMemo(() => compileQuery(search), [search])
+  const targetGroupId =
+    groupId !== undefined
+      ? groupId
+      : activePasswordView === 'groups'
+        ? selectedGroupId
+        : null
   const filteredAccounts = useMemo(() => {
-    if (queryKeepsRows(query)) return scopeFiltered
-    return scopeFiltered.filter(
-      (a) =>
-        queryKeeps(query, a.title) ||
-        queryKeeps(query, a.username) ||
-        queryKeeps(query, a.link) ||
-        queryKeeps(query, a.remark),
-    )
-  }, [scopeFiltered, query, pinyinVersion])
+    const matched = queryKeepsRows(query)
+      ? scopeFiltered
+      : scopeFiltered.filter(
+          (a) =>
+            queryKeeps(query, a.title) ||
+            queryKeeps(query, a.username) ||
+            queryKeeps(query, a.link) ||
+            queryKeeps(query, a.remark),
+        )
+    let next = matched
+    if (healthFilter !== 'all') {
+      const health = analyzeVault(matched)
+      const rows =
+        healthFilter === 'weak'
+          ? health.weak
+          : healthFilter === 'reused'
+            ? health.reused
+            : health.incomplete
+      const ids = new Set(rows.map((row) => row.id))
+      next = matched.filter((row) => ids.has(row.id))
+    }
+    if (sortBy === 'name') {
+      return [...next].sort((a, b) => a.title.localeCompare(b.title, 'zh-Hans-CN'))
+    }
+    if (sortBy === 'created') return [...next].sort((a, b) => b.createdAt - a.createdAt)
+    if (sortBy === 'updated') return [...next].sort((a, b) => b.updatedAt - a.updatedAt)
+    return next
+  }, [scopeFiltered, query, pinyinVersion, healthFilter, sortBy])
 
   // A search, the favourites view and a single group all answer from rows the first page may not
   // hold, so they need the whole vault loaded before they can filter it.
@@ -148,7 +186,13 @@ export function AccountList({
     activePasswordView === 'favorites' ||
     (activePasswordView === 'groups' && Boolean(groupId !== undefined ? groupId : selectedGroupId))
   useEffect(() => {
-    if (needsWholeVault && nextAccountsCursor) void ensureAllAccounts()
+    if (!needsWholeVault || !nextAccountsCursor) return
+    void ensureAllAccounts().catch((err: unknown) => {
+      useUi.getState().toast({
+        title: err instanceof Error ? err.message : t('tools.password.common.load_all_failed'),
+        tone: 'danger',
+      })
+    })
   }, [needsWholeVault, nextAccountsCursor, ensureAllAccounts])
 
   // The scroll container only exists once there is something to show.
@@ -205,7 +249,7 @@ export function AccountList({
     (id: string) => {
       void toggleFavorite(id).catch((err: unknown) => {
         useUi.getState().toast({
-          title: err instanceof Error ? err.message : t('common.save_failed'),
+          title: passwordErrorMessage(err, 'common.save_failed'),
           tone: 'danger',
         })
       })
@@ -216,7 +260,13 @@ export function AccountList({
   cursorRef.current = nextAccountsCursor
   const handleDragStart = useCallback(() => {
     // Reordering re-numbers every row, so it needs the whole vault loaded.
-    if (cursorRef.current) void ensureAllAccounts()
+    if (!cursorRef.current) return
+    void ensureAllAccounts().catch((err: unknown) => {
+      useUi.getState().toast({
+        title: passwordErrorMessage(err, 'tools.password.common.load_all_failed'),
+        tone: 'danger',
+      })
+    })
   }, [ensureAllAccounts])
 
   const handleQuickNew = async () => {
@@ -241,9 +291,28 @@ export function AccountList({
       setSelectedAccountId(created.id)
     } catch (err) {
       useUi.getState().toast({
-        title: err instanceof Error ? err.message : t('common.save_failed'),
+        title: passwordErrorMessage(err, 'common.save_failed'),
         tone: 'danger',
       })
+    }
+  }
+
+  const selectIndex = (index: number) => {
+    const account = filteredAccounts[index]
+    if (!account) return
+    setSelectedAccountId(account.id)
+    const element = scrollRef.current
+    if (!element) return
+    const top = index * ROW_HEIGHT
+    const bottom = top + ROW_HEIGHT
+    let target: number | null = null
+    if (top < element.scrollTop) target = top
+    else if (bottom > element.scrollTop + element.clientHeight) {
+      target = bottom - element.clientHeight
+    }
+    if (target !== null) {
+      if (typeof element.scrollTo === 'function') element.scrollTo({ top: target })
+      else element.scrollTop = target
     }
   }
 
@@ -253,18 +322,16 @@ export function AccountList({
 
     if (e.key === 'ArrowDown') {
       e.preventDefault()
-      const nextIndex = currentIndex < filteredAccounts.length - 1 ? currentIndex + 1 : 0
-      setSelectedAccountId(filteredAccounts[nextIndex]!.id)
+      selectIndex(currentIndex < filteredAccounts.length - 1 ? currentIndex + 1 : 0)
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
-      const prevIndex = currentIndex > 0 ? currentIndex - 1 : filteredAccounts.length - 1
-      setSelectedAccountId(filteredAccounts[prevIndex]!.id)
+      selectIndex(currentIndex > 0 ? currentIndex - 1 : filteredAccounts.length - 1)
     } else if (e.key === 'Home') {
       e.preventDefault()
-      setSelectedAccountId(filteredAccounts[0]!.id)
+      selectIndex(0)
     } else if (e.key === 'End') {
       e.preventDefault()
-      setSelectedAccountId(filteredAccounts[filteredAccounts.length - 1]!.id)
+      selectIndex(filteredAccounts.length - 1)
     }
   }
 
@@ -275,22 +342,55 @@ export function AccountList({
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
   }, [])
 
+  const canReorder =
+    sortBy === 'manual' &&
+    !search.trim() &&
+    healthFilter === 'all' &&
+    !filterFavoritesOnly &&
+    activePasswordView !== 'favorites' &&
+    !targetGroupId
+
   const handleReorderDrop = useCallback(
     (e: DragEvent, targetAccount: DecryptedAccount) => {
+      if (!canReorder) return
+      if (cursorRef.current) {
+        useUi.getState().toast({
+          title: t('tools.password.common.loading_more'),
+          tone: 'warning',
+        })
+        return
+      }
       const draggedId = e.dataTransfer.getData('text/plain')
       if (!draggedId || draggedId === targetAccount.id) return
-      const sourceIndex = filteredAccounts.findIndex((a) => a.id === draggedId)
-      const targetIndex = filteredAccounts.findIndex((a) => a.id === targetAccount.id)
+
+      // Re-number the whole vault, never only the visible slice: local 0..n-1 indices collided
+      // with other groups and scrambled the "all accounts" order after a refresh.
+      const allSorted = accounts
+        .map((account) => ({ id: account.id, sort: account.sort }))
+        .sort((a, b) => a.sort - b.sort || a.id.localeCompare(b.id))
+      if (allSorted.length > MAX_REORDER_ACCOUNTS) {
+        useUi.getState().toast({
+          title: t('tools.password.list.reorder_too_many', { max: String(MAX_REORDER_ACCOUNTS) }),
+          tone: 'warning',
+        })
+        return
+      }
+      const sourceIndex = allSorted.findIndex((row) => row.id === draggedId)
+      const targetIndex = allSorted.findIndex((row) => row.id === targetAccount.id)
       if (sourceIndex < 0 || targetIndex < 0) return
 
-      const reordered = [...filteredAccounts]
-      const [removed] = reordered.splice(sourceIndex, 1)
-      reordered.splice(targetIndex, 0, removed!)
-
-      const updates = reordered.map((acc, index) => ({ id: acc.id, sort: index }))
-      void reorderAccounts(updates)
+      const [removed] = allSorted.splice(sourceIndex, 1)
+      const insertAt = allSorted.findIndex((row) => row.id === targetAccount.id)
+      allSorted.splice(insertAt < 0 ? allSorted.length : insertAt, 0, removed!)
+      const updates = allSorted.map((row, index) => ({ id: row.id, sort: index }))
+      void reorderAccounts(updates).catch((err: unknown) => {
+        useUi.getState().toast({
+          title: passwordErrorMessage(err, 'common.save_failed'),
+          tone: 'danger',
+        })
+      })
     },
-    [filteredAccounts, reorderAccounts],
+    [accounts, canReorder, reorderAccounts],
   )
 
   return (
@@ -305,6 +405,8 @@ export function AccountList({
       <div className="flex shrink-0 items-center gap-1.5 border-b border-[var(--border-subtle)] p-2.5">
         <div className="relative flex-1 min-w-0">
           <Input
+            type="search"
+            aria-label={t('tools.password.account.search_placeholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t('tools.password.account.search_placeholder')}
@@ -375,19 +477,106 @@ export function AccountList({
         </Tooltip>
       </div>
 
+      {/* Sort and health filters */}
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border-subtle)] px-2.5 py-1.5">
+        <Select
+          aria-label={t('tools.password.list.sort')}
+          value={sortBy}
+          onChange={(e) =>
+            setSortBy(e.target.value as 'manual' | 'name' | 'created' | 'updated')
+          }
+          density="sm"
+          className="text-[length:var(--text-11-5)]"
+          data-testid="account-sort-select"
+        >
+          <option value="manual">{t('tools.password.list.sort_manual')}</option>
+          <option value="name">{t('tools.password.list.sort_name')}</option>
+          <option value="created">{t('tools.password.list.sort_created')}</option>
+          <option value="updated">{t('tools.password.list.sort_updated')}</option>
+        </Select>
+        <div
+          role="group"
+          aria-label={t('tools.password.list.filter')}
+          className="flex min-w-0 flex-wrap items-center gap-1"
+        >
+          {(
+            [
+              ['all', 'tools.password.list.filter_all'],
+              ['weak', 'tools.password.list.filter_weak'],
+              ['reused', 'tools.password.list.filter_reused'],
+              ['incomplete', 'tools.password.list.filter_incomplete'],
+            ] as const
+          ).map(([key, labelKey]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={healthFilter === key}
+              onClick={() => setHealthFilter(key)}
+              className={cn(
+                'rounded-full border px-2 py-0.5 text-[length:var(--text-11)] transition-colors',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]',
+                healthFilter === key
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]'
+                  : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
+              )}
+            >
+              {t(labelKey)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {accountsError && (
+        <div
+          role="alert"
+          data-testid="account-list-error"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--danger-soft)] px-3 py-2 text-[length:var(--text-12)] text-[var(--danger)]"
+        >
+          <span>{t('tools.password.common.load_failed')}</span>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => void refreshData()}
+          >
+            {t('tools.password.common.retry')}
+          </Button>
+        </div>
+      )}
+
       {/* Account items list */}
       <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
-        {filteredAccounts.length === 0 ? (
+        <p aria-live="polite" className="sr-only" data-testid="account-list-count">
+          {t('tools.password.list.result_count', { count: String(filteredAccounts.length) })}
+        </p>
+        {accounts.length > LARGE_VAULT_NOTICE_THRESHOLD && (
+          <p
+            role="status"
+            data-testid="account-list-large-vault-notice"
+            className="mx-2.5 mb-2 rounded-[var(--r-sm)] bg-[var(--warning-soft)] px-2.5 py-2 text-[length:var(--text-11)] text-[var(--text-primary)]"
+          >
+            {t('tools.password.list.large_vault_notice', { count: String(accounts.length) })}
+          </p>
+        )}
+        {filteredAccounts.length === 0 && accountsLoading && decryptedList.length === 0 ? (
+          <div
+            role="status"
+            data-testid="account-list-loading"
+            className="flex flex-1 items-center justify-center gap-2 text-[length:var(--text-12)] text-[var(--text-tertiary)]"
+          >
+            <Spinner size={14} />
+            <span>{t('tools.password.common.loading')}</span>
+          </div>
+        ) : filteredAccounts.length === 0 ? (
           <div className="flex flex-1 items-center justify-center p-6 text-center">
             <Empty
               art={search ? 'search' : 'notes'}
               title={
-                search
+                search || healthFilter !== 'all'
                   ? t('tools.password.search.not_found')
                   : t('tools.password.account.empty')
               }
               action={
-                !search ? (
+                !search && healthFilter === 'all' ? (
                   <Button
                     size="sm"
                     variant="primary"
@@ -409,7 +598,7 @@ export function AccountList({
             aria-label={t('tools.password.nav.all')}
             tabIndex={0}
             onKeyDown={handleKeyDown}
-            className="flex-1 min-h-0 overflow-y-auto p-2 focus:outline-none"
+            className="flex-1 min-h-0 overflow-y-auto rounded-[var(--r-md)] p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
             data-testid="account-cards-container"
           >
             {/* Only the rows inside the viewport (plus a small overscan) exist in the DOM. */}
@@ -425,9 +614,20 @@ export function AccountList({
                   onDragStart={handleDragStart}
                   onDragOver={handleDragOver}
                   onDrop={handleReorderDrop}
+                  draggable={canReorder}
                 />
               ))}
             </div>
+            {isLoadingMoreAccounts && (
+              <div
+                role="status"
+                data-testid="account-list-loading-more"
+                className="flex items-center justify-center gap-1.5 py-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]"
+              >
+                <Spinner size={12} />
+                <span>{t('tools.password.common.loading_more')}</span>
+              </div>
+            )}
           </div>
         )}
       </div>

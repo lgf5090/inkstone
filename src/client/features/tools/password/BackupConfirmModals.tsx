@@ -1,11 +1,11 @@
 import { AlertTriangle } from 'lucide-react'
-import { FREE_PLAN_CPU_MS, type PasswordBackupRecord } from '@shared/tools/password/types'
+import { FREE_PLAN_CPU_MS, VERIFIER_TIERS, type PasswordBackupSummary } from '@shared/tools/password/types'
 import { t } from '../../../lib/i18n'
 import { Modal } from '../../../components/overlay'
 import { Button } from '../../../components/primitives'
 
 export function RestoreConfirmModal({ target, restoring, onCancel, onConfirm }: {
-  target: PasswordBackupRecord | null
+  target: PasswordBackupSummary | null
   restoring: boolean
   onCancel: () => void
   onConfirm: () => void
@@ -67,6 +67,7 @@ export function VerifierWarningModal({ warning, storedCost, onCancel, onConfirm 
   onCancel: () => void
   onConfirm: (cost: number) => void
 }) {
+  const isLowTier = Boolean(warning && warning.cost <= VERIFIER_TIERS.low)
   return (
       <Modal
         open={Boolean(warning)}
@@ -81,9 +82,13 @@ export function VerifierWarningModal({ warning, storedCost, onCancel, onConfirm 
             </div>
             <div>
               <p className="text-[length:var(--text-13)] leading-relaxed text-[var(--text-secondary)]">
-                {t('tools.password.settings.warn_desc', {
-                  limit: String(FREE_PLAN_CPU_MS),
-                })}
+                {isLowTier
+                  ? t('tools.password.settings.warn_low_desc', {
+                      cost: String(warning?.cost ?? VERIFIER_TIERS.low),
+                    })
+                  : t('tools.password.settings.warn_desc', {
+                      limit: String(FREE_PLAN_CPU_MS),
+                    })}
               </p>
               {warning && (
                 <p className="mt-2 text-[length:var(--text-11)] font-mono text-[var(--text-tertiary)]">
