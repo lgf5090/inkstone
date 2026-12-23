@@ -4,6 +4,8 @@ import { z } from 'zod'
 const CIPHER_MAX = 8000
 const MAX_BATCH = 200
 const MAX_IMPORT = 500
+/** Reset must accept the same vault size the restore path allows, not the import batch cap. */
+export const MAX_RESET_ACCOUNTS = 20000
 
 export const InitVaultSchema = z.object({
   masterHash: z.string().min(10).max(200),
@@ -38,7 +40,7 @@ export const ResetMasterPasswordSchema = z.object({
   totpSecret: z.string().max(CIPHER_MAX).default(''),
       }),
     )
-    .max(MAX_IMPORT),
+    .max(MAX_RESET_ACCOUNTS),
 })
 
 export const CreateGroupSchema = z.object({

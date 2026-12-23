@@ -506,6 +506,47 @@ describe('Password Manager Vault Routes', () => {
     expect(rows[0]!.title).toBe('Original')
   })
 
+  it('resets the master password for a vault larger than the import batch cap', async () => {
+    await call('POST', '/api/tools/password/vault/init', { body: { masterHash: OLD_HASH, kdfSalt: KDF_SALT } })
+    const group = (await json<{ data: { id: string } }>(
+      await call('POST', '/api/tools/password/groups', { body: { name: 'Large' } }),
+    )).data
+    const first = await call('POST', '/api/tools/password/accounts/import', {
+      body: {
+        groupId: group.id,
+        accounts: Array.from({ length: 500 }, (_, index) => ({ title: `Row ${index}`, sort: index })),
+      },
+    })
+    expect(first.status).toBe(200)
+    const second = await call('POST', '/api/tools/password/accounts/import', {
+      body: { groupId: group.id, accounts: [{ title: 'Row 500', sort: 500 }] },
+    })
+    expect(second.status).toBe(200)
+
+    const rows = (await json<{ data: Array<Record<string, unknown>> }>(
+      await call('GET', '/api/tools/password/accounts'),
+    )).data
+    expect(rows).toHaveLength(501)
+
+    const reset = await call('POST', '/api/tools/password/vault/reset', {
+      body: {
+        oldPassword: OLD_PASSWORD,
+        newMasterHash: hashSync('new-key-large', 10),
+        newKdfSalt: 'b1b2c3d4e5f60718293a4b5c6d7e8f90',
+        accounts: rows.map((row) => ({
+          id: row.id,
+          title: row.title,
+          username: row.username,
+          password: row.password,
+          link: row.link,
+          remark: row.remark,
+          totpSecret: row.totpSecret ?? '',
+        })),
+      },
+    })
+    expect(reset.status).toBe(200)
+  })
+
   it('rolls the rows back and keeps the old verifier when a large reset fails mid-way', async () => {
     await call('POST', '/api/tools/password/vault/init', { body: { masterHash: OLD_HASH, kdfSalt: KDF_SALT } })
     const group = (await json<{ data: { id: string } }>(

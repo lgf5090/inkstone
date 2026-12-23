@@ -25,7 +25,6 @@ export interface ResetProps {
 export function Reset({ open, onClose }: ResetProps) {
   const storeOpen = usePasswordVaultStore((s) => s.isResetOpen)
   const storeClose = usePasswordVaultStore((s) => s.closeReset)
-  const accounts = usePasswordVaultStore((s) => s.accounts)
   const unlock = usePasswordVaultStore((s) => s.unlock)
 
   const isModalOpen = open !== undefined ? open : storeOpen
@@ -87,10 +86,10 @@ export function Reset({ open, onClose }: ResetProps) {
         (currentSalt ? deriveVaultKey(oldPassword, currentSalt) : getKeyIv(oldPassword))
       const newKeyIv = deriveVaultKey(newPassword, newSalt)
 
-      let allAccounts = accounts
-      if (!allAccounts || allAccounts.length === 0) {
-        allAccounts = await passwordApi.getAccounts()
-      }
+      // The server requires the reset payload to cover every row it holds. The store's `accounts` is a
+// paged view and may be stale or empty while the modal is open, so the complete snapshot is always
+// fetched explicitly here instead of relying on that implicit assumption.
+      const allAccounts = await passwordApi.getAccounts()
 
       const { rows: reencrypted, failedIndex } = reencryptAccounts(allAccounts, oldKeyIv, newKeyIv)
       if (failedIndex >= 0) {
