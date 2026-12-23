@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type UIEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type UIEvent } from 'react'
 
 const DEFAULT_INITIAL = 60
 const DEFAULT_STEP = 60
@@ -17,15 +17,21 @@ export function useWindowedRows<T>(
   step = DEFAULT_STEP,
 ): WindowedRows<T> {
   const [visibleCount, setVisibleCount] = useState(initial)
+  const autoGrown = useRef(false)
   useEffect(() => {
+    autoGrown.current = false
     setVisibleCount(initial)
   }, [items, initial])
   const grow = useCallback(() => {
     setVisibleCount((current) => Math.min(items.length, current + step))
   }, [items.length, step])
   const onScroll = useCallback((event: UIEvent<HTMLElement>) => {
+    if (autoGrown.current) return
     const node = event.currentTarget
-    if (node.scrollTop + node.clientHeight >= node.scrollHeight - SCROLL_THRESHOLD) grow()
+    if (node.scrollTop + node.clientHeight >= node.scrollHeight - SCROLL_THRESHOLD) {
+      autoGrown.current = true
+      grow()
+    }
   }, [grow])
   return {
     visibleItems: items.slice(0, visibleCount),

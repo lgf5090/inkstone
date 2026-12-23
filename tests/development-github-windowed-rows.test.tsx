@@ -38,10 +38,14 @@ describe('GitHub windowed rows', () => {
     rendered.unmount()
   })
 
-  it('grows when the reader reaches the end of the scroller', () => {
-    const rendered = renderElement(<Probe items={[1, 2, 3, 4, 5, 6]} />)
+  it('grows once on reaching the end and then waits for an explicit load-more', () => {
+    const rendered = renderElement(<Probe items={[1, 2, 3, 4, 5, 6, 7]} />)
     scrollToEnd(rendered.container)
     expect(rendered.container.querySelector('[data-testid="count"]')?.textContent).toBe('5')
+    scrollToEnd(rendered.container)
+    expect(rendered.container.querySelector('[data-testid="count"]')?.textContent).toBe('5')
+    act(() => { rendered.container.querySelector('button')!.click() })
+    expect(rendered.container.querySelector('[data-testid="count"]')?.textContent).toBe('7')
     rendered.unmount()
   })
 
