@@ -52,6 +52,7 @@ export const DEVELOPMENT_XGET_CACHE_CATEGORY_SCHEMA_STATEMENTS: readonly string[
 
 export type XgetAuditAction =
   | 'settings.update'
+  | 'settings.import'
   | 'token.set'
   | 'token.clear'
   | 'proxy.denied'

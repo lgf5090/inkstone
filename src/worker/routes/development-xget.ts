@@ -8,6 +8,7 @@ import {
 } from '@shared/development/xget/constants'
 import { XGET_PLATFORMS, XGET_PLATFORMS_BY_LONGEST_PREFIX, xgetPathPrefix } from '@shared/development/xget/catalog'
 import {
+  XgetSettingsImportSchema,
   XgetSettingsPatchSchema,
   XgetTestPathSchema,
   XgetTokenSchema,
@@ -274,6 +275,53 @@ settingsRoutes.get('/', async (c) => {
       config: configView(config),
     },
   })
+})
+
+settingsRoutes.get('/export', async (c) => {
+  requireOwner(c)
+  const config = configFromOverrides(await readXgetOverrides(c.env.DB))
+  return c.json({
+    ok: true,
+    data: {
+      version: 1 as const,
+      exported_at: new Date().toISOString(),
+      config: configView(config),
+    },
+  })
+})
+
+settingsRoutes.post('/import', async (c) => {
+  requireOwner(c)
+  const body = await parseBody(c, XgetSettingsImportSchema, JSON_BODY_LIMITS.settings, 'xget_invalid_settings')
+  const expectedVersion = body.expected_updated_at
+  if (expectedVersion !== undefined) {
+    const currentVersion = await readXgetSettingsVersion(c.env.DB)
+    if (currentVersion !== expectedVersion) {
+      throw new ApiError(409, 'xget_settings_conflict', 'Xget settings changed elsewhere; reload and retry')
+    }
+    invalidateXgetSettingsCache(c.env.DB)
+  }
+  const existing = await readXgetOverrides(c.env.DB)
+  const next = patchToOverrides(body.config, existing)
+  const config = configFromOverrides(next)
+  const now = Date.now()
+  const nextOverrides = overridesFromConfig(config)
+  if (expectedVersion !== undefined) {
+    const written = await writeXgetOverridesIfVersion(c.env.DB, nextOverrides, now, expectedVersion)
+    if (!written) {
+      throw new ApiError(409, 'xget_settings_conflict', 'Xget settings changed elsewhere; reload and retry')
+    }
+  } else {
+    await writeXgetOverrides(c.env.DB, nextOverrides, now)
+  }
+  await recordXgetAudit(c.env.DB, {
+    at: now,
+    actor: `user:${c.get('userId')}`,
+    action: 'settings.import',
+    detail: Object.keys(body.config).sort().join(','),
+  })
+  await pruneXgetAudit(c.env.DB, now - 365 * 86_400_000)
+  return c.json({ ok: true, data: { config: configView(config), config_version: now } })
 })
 
 settingsRoutes.get('/audit', async (c) => {
@@ -584,6 +632,26 @@ statsRoutes.delete('/', async (c) => {
     action: 'stats.clear',
   })
   return c.json({ ok: true, data: { cleared: true } })
+})
+
+developmentXgetRoutes.get('/catalog', requireAuth, async (c) => {
+  const url = new URL(c.req.url)
+  return c.json({
+    ok: true,
+    data: {
+      version: 1,
+      base_url: `${url.origin}${XGET_PROXY_PREFIX}`,
+      platforms: XGET_PLATFORMS.map((platform) => ({
+        key: platform.key,
+        name: platform.name,
+        prefix: xgetPathPrefix(platform.key),
+        upstream: platform.upstreamBase,
+        category: platform.category,
+        hosts: platform.hosts,
+        example: platform.example,
+      })),
+    },
+  })
 })
 
 developmentXgetRoutes.route('/settings', settingsRoutes)

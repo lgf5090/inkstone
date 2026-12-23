@@ -4,6 +4,7 @@ import type {
   XgetResolveResult,
   XgetSettings,
   XgetSettingsConfig,
+  XgetSettingsExport,
   XgetStatsRange,
   XgetStatsSummary,
   XgetTokenTestResult,
@@ -81,6 +82,15 @@ export const xgetApi = {
     requestData<{ has_proxy_token: boolean }>('/settings/token', {
       method: 'PUT',
       body: { token },
+    }),
+  exportSettings: () => requestData<XgetSettingsExport>('/settings/export'),
+  importSettings: (config: Partial<XgetSettingsConfig>, expectedUpdatedAt?: number) =>
+    requestData<{ config: XgetSettingsConfig; config_version: number }>('/settings/import', {
+      method: 'POST',
+      body:
+        expectedUpdatedAt === undefined
+          ? { version: 1, config }
+          : { version: 1, config, expected_updated_at: expectedUpdatedAt },
     }),
   testTarget: (path: string) =>
     requestData<XgetResolveResult>('/settings/test', {

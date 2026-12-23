@@ -58,6 +58,18 @@ export interface XgetSettings {
   config: XgetSettingsConfig
 }
 
+export interface XgetSettingsImport {
+  version: 1
+  config: Partial<XgetSettingsConfig>
+  expected_updated_at?: number
+}
+
+export interface XgetSettingsExport {
+  version: 1
+  exported_at: string
+  config: XgetSettingsConfig
+}
+
 export interface XgetResolveResult {
   platform: string
   target_url: string

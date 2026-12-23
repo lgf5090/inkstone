@@ -14,9 +14,11 @@ import { LoadingBlock } from '../../../../components/feedback'
 import { useUiStore } from '../../../../lib/ui-store'
 import { xgetApi, describeXgetError } from '../api'
 import { buildEcosystemCommands } from '../utils/commands'
+import { MaintenancePanel } from './MaintenancePanel'
 
 const AUDIT_ACTION_KEYS: Record<string, MessageKey> = {
   'settings.update': 'development.xget.settings.audit.settings_update',
+  'settings.import': 'development.xget.settings.audit.settings_import',
   'token.set': 'development.xget.settings.audit.token_set',
   'token.clear': 'development.xget.settings.audit.token_clear',
   'proxy.denied': 'development.xget.settings.audit.proxy_denied',
@@ -720,6 +722,10 @@ export function SettingsPanel({
             </ul>
           )}
         </Panel>
+      )}
+
+      {canManage && (
+        <MaintenancePanel settings={settings} disabled={!canManage} onReload={onReload} />
       )}
 
       <div className="grid gap-4 lg:grid-cols-2">

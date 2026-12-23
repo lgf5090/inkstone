@@ -380,6 +380,43 @@ describe('Xget settings API', () => {
     expect((await call('GET', '/settings/audit?action=Bad Action')).status).toBe(400)
   })
 
+  it('exports and imports engine settings without ever including the token', async () => {
+    await call('PUT', '/settings/token', { body: { token: 'xget-token-0123456789abcdef012345' } })
+    const exported = await call('GET', '/settings/export')
+    expect(exported.status).toBe(200)
+    const exportText = await exported.text()
+    expect(exportText).not.toContain('xget-token-0123456789abcdef012345')
+    expect(exportText).not.toContain('proxy_token')
+    const exportBody = JSON.parse(exportText) as { data: { version: number; config: { timeout_seconds: number } } }
+    expect(exportBody.data.version).toBe(1)
+    expect(exportBody.data.config.timeout_seconds).toBe(30)
+
+    const imported = await call('POST', '/settings/import', {
+      body: { version: 1, config: { ...exportBody.data.config, timeout_seconds: 42 } },
+    })
+    expect(imported.status).toBe(200)
+    const after = await call('GET', '/settings')
+    const afterBody = await readJson<{ data: { has_proxy_token: boolean; config: { timeout_seconds: number } } }>(after)
+    expect(afterBody.data.config.timeout_seconds).toBe(42)
+    expect(afterBody.data.has_proxy_token).toBe(true)
+
+    expect((await call('GET', '/settings/export', { user: MEMBER })).status).toBe(403)
+    expect((await call('POST', '/settings/import', { body: { version: 2, config: {} } })).status).toBe(400)
+    const audit = await call('GET', '/settings/audit?limit=10')
+    const auditBody = await readJson<{ data: { entries: { action: string }[] } }>(audit)
+    expect(auditBody.data.entries.some((entry) => entry.action === 'settings.import')).toBe(true)
+  })
+
+  it('exposes an authenticated platform catalog for CLI and CI generation', async () => {
+    const response = await call('GET', '/catalog')
+    expect(response.status).toBe(200)
+    const body = await readJson<{ data: { base_url: string; platforms: { key: string; prefix: string }[] } }>(response)
+    expect(body.data.base_url).toContain('/api/development/xget')
+    expect(body.data.platforms).toHaveLength(84)
+    expect(body.data.platforms.find((entry) => entry.key === 'gh')?.prefix).toBe('gh')
+    expect((await call('GET', '/catalog', { user: null })).status).toBe(401)
+  })
+
   it('requires a session for management endpoints', async () => {
     expect((await call('GET', '/settings', { user: null })).status).toBe(401)
     expect((await call('GET', '/stats/summary', { user: null })).status).toBe(401)

@@ -22,6 +22,28 @@ export const XgetSettingsPatchSchema = z.object({
   expected_updated_at: z.number().int().min(0).optional(),
 })
 
+export const XgetSettingsImportSchema = z.object({
+  version: z.literal(1),
+  config: z
+    .object({
+      timeout_seconds: boundedInteger(XGET_CONFIG_LIMITS.timeoutSeconds),
+      total_timeout_seconds: boundedInteger(XGET_CONFIG_LIMITS.totalTimeoutSeconds),
+      max_retries: boundedInteger(XGET_CONFIG_LIMITS.maxRetries),
+      retry_delay_ms: boundedInteger(XGET_CONFIG_LIMITS.retryDelayMs),
+      cache_duration: boundedInteger(XGET_CONFIG_LIMITS.cacheDuration),
+      allow_anonymous: z.boolean(),
+      rate_limit_per_minute: boundedInteger(XGET_CONFIG_LIMITS.rateLimitPerMinute),
+      proxy_access_mode: z.enum(['members', 'strict']),
+      protocol_override_methods: z.boolean(),
+      root_index_enabled: z.boolean(),
+      allowed_methods: z.array(z.string()).max(16),
+      allowed_origins: z.array(z.string()).max(64),
+      max_path_length: boundedInteger(XGET_CONFIG_LIMITS.maxPathLength),
+    })
+    .partial(),
+  expected_updated_at: z.number().int().min(0).optional(),
+})
+
 export const XgetTokenSchema = z.object({
   token: z.string().max(256),
 })
