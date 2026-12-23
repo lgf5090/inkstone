@@ -170,6 +170,60 @@ export const QrScannerView: React.FC = () => {
     })
   }
 
+  // Both capture modes share one result card: a camera hit used to write scanResult that nothing rendered.
+  const resultCard = (
+    <div className="flex flex-col rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-5 shadow-sm space-y-4">
+      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+        <div className="flex items-center gap-2">
+          <ScanLine size={18} className="text-[var(--accent)]" />
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+            {t('tools.qrcode.scanner.result_title')}
+          </h3>
+        </div>
+        {scanResult && (
+          <span className="rounded-full bg-success/10 px-2 py-0.5 text-[length:var(--text-11)] font-mono text-success">
+            {`${scanResult.durationMs}ms`}
+          </span>
+        )}
+      </div>
+
+      {isScanning ? (
+        <div className="flex flex-col items-center justify-center py-12 text-center text-xs text-[var(--text-tertiary)]">
+          <div className="h-6 w-6 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent" />
+          <p className="mt-2">{t('tools.qrcode.scanner.scanning_in_progress')}</p>
+        </div>
+      ) : scanResult ? (
+        <div className="space-y-4">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3.5">
+            <p className="break-all font-mono text-xs text-[var(--text-primary)] leading-relaxed select-all max-h-48 overflow-y-auto">
+              {scanResult.text}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2">
+            <Button variant="secondary" size="sm" block onClick={handleCopy}>
+              {copied ? <Check size={14} className="text-success" /> : <Copy size={14} />}
+              <span>{copied ? t('tools.qrcode.export.copied') : t('tools.qrcode.scanner.copy_result')}</span>
+            </Button>
+
+            <Button variant="primary" size="sm" block onClick={handleSendToGenerator} icon={<Sparkles size={14} />}>
+              {t('tools.qrcode.scanner.send_to_generator')}
+            </Button>
+
+            <Button variant="secondary" size="sm" block onClick={handleSendToCompare} icon={<Compass size={14} />}>
+              {t('tools.qrcode.scanner.send_to_compare')}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col items-center justify-center py-12 text-center text-xs text-[var(--text-tertiary)]">
+          <ScanLine size={32} className="mb-2 opacity-40" />
+          <p>{t('tools.qrcode.scanner.no_result')}</p>
+        </div>
+      )}
+    </div>
+  )
+
   return (
     <div className="flex h-full flex-col overflow-y-auto p-4 sm:p-6 lg:p-8">
       <div className="mx-auto w-full max-w-5xl space-y-6">
@@ -213,11 +267,17 @@ export const QrScannerView: React.FC = () => {
         </div>
 
         {mode === 'camera' ? (
-          <div className="space-y-6">
-            <CameraScanner
-              onScan={(res) => setScanResult(res)}
-              preprocessOptions={preprocessOpts}
-            />
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="lg:col-span-7">
+              <CameraScanner
+                onScan={(res) => {
+                  setIsScanning(false)
+                  setScanResult(res)
+                }}
+                preprocessOptions={preprocessOpts}
+              />
+            </div>
+            <div className="space-y-4 lg:col-span-5">{resultCard}</div>
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -360,72 +420,7 @@ export const QrScannerView: React.FC = () => {
             </div>
 
             {/* Right: Results Card */}
-            <div className="space-y-4 lg:col-span-5">
-              <div className="flex flex-col rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-5 shadow-sm space-y-4">
-                <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-                  <div className="flex items-center gap-2">
-                    <ScanLine size={18} className="text-[var(--accent)]" />
-                    <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                      {t('tools.qrcode.scanner.result_title')}
-                    </h3>
-                  </div>
-                  {scanResult && (
-                    <span className="rounded-full bg-success/10 px-2 py-0.5 text-[length:var(--text-11)] font-mono text-success">
-                      {`${scanResult.durationMs}ms`}
-                    </span>
-                  )}
-                </div>
-
-                {isScanning ? (
-                  <div className="flex flex-col items-center justify-center py-12 text-center text-xs text-[var(--text-tertiary)]">
-                    <div className="h-6 w-6 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent" />
-                    <p className="mt-2">{t('tools.qrcode.scanner.scanning_in_progress')}</p>
-                  </div>
-                ) : scanResult ? (
-                  <div className="space-y-4">
-                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3.5">
-                      <p className="break-all font-mono text-xs text-[var(--text-primary)] leading-relaxed select-all max-h-48 overflow-y-auto">
-                        {scanResult.text}
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-2">
-                      <button
-                        type="button"
-                        onClick={handleCopy}
-                        className="flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                      >
-                        {copied ? <Check size={14} className="text-success" /> : <Copy size={14} />}
-                        <span>{copied ? t('tools.qrcode.export.copied') : t('tools.qrcode.scanner.copy_result')}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleSendToGenerator}
-                        className="flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] py-2 text-xs font-medium text-white shadow-xs hover:opacity-95"
-                      >
-                        <Sparkles size={14} />
-                        <span>{t('tools.qrcode.scanner.send_to_generator')}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleSendToCompare}
-                        className="flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                      >
-                        <Compass size={14} />
-                        <span>{t('tools.qrcode.scanner.send_to_compare')}</span>
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center justify-center py-12 text-center text-xs text-[var(--text-tertiary)]">
-                    <ScanLine size={32} className="mb-2 opacity-40" />
-                    <p>{t('tools.qrcode.scanner.no_result')}</p>
-                  </div>
-                )}
-              </div>
-            </div>
+            <div className="space-y-4 lg:col-span-5">{resultCard}</div>
           </div>
         )}
       </div>
