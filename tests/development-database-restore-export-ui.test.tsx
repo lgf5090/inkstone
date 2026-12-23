@@ -335,6 +335,21 @@ describe('explicit export scope', () => {
     })
   })
 
+  it('saves oversized selected exports locally without uploading to the server', async () => {
+    const big = 'x'.repeat(8 * 1024 * 1024 + 1)
+    rendered = renderElement(
+      <ExportPanel columns={['id']} rows={[[big]]} tableName="target" selectedRows={new Set()} />,
+    )
+    await click(t('development.database.export.button'), rendered.container)
+    act(() => radio(t('development.database.export.file')).click())
+    await click(t('development.database.export.export'), exportPanel())
+    expect(mocks.createExport).not.toHaveBeenCalled()
+    expect(mocks.downloadBlob).toHaveBeenCalledWith('target.csv', expect.any(Blob))
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({
+      title: t('development.database.export.server_too_large_local', { mb: 8 }),
+    }))
+  })
+
   it('marks truncated files as partial and includes the truncation warning in the result', async () => {
     rendered = renderElement(
       <ExportPanel columns={['id']} rows={[[1], [2]]} tableName="target" selectedRows={new Set()} truncated />,

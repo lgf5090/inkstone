@@ -1220,4 +1220,5 @@ export const EN_US_DEVELOPMENT_DATABASE = {
   "development.database.local.direct_save_failed_detail": "Direct save failed ({detail}); downloading instead.",
   "development.database.transfer.cancelled": "The data operation was cancelled.",
   "development.database.transfer.target_transaction_cancelled": "Cancellation was requested while the target transaction was running; it may have completed.",
+  "development.database.export.server_too_large_local": "The file exceeds the {mb} MB server export limit; it was saved locally instead.",
 }

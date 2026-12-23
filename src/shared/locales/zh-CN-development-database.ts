@@ -1220,4 +1220,5 @@ export const ZH_CN_DEVELOPMENT_DATABASE = {
   "development.database.local.direct_save_failed_detail": "直接保存失败（{detail}）；改为下载。",
   "development.database.transfer.cancelled": "数据操作已取消。",
   "development.database.transfer.target_transaction_cancelled": "目标事务运行期间请求了取消；该事务可能已经完成。",
+  "development.database.export.server_too_large_local": "文件超过服务端 {mb} MB 导出上限，已改为直接保存到本地。",
 }

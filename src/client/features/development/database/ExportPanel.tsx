@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import type { DatabaseExportFile, ExportFormat } from '@shared/development/database/types'
+import { MAX_EXPORT_BYTES } from '@shared/development/database/types'
+import { utf8ByteLength } from '@shared/text-utils'
 import { t } from '../../../lib/i18n'
 import { copyText } from '../../../lib/clipboard'
 import { useUi } from '../../../store/ui'
@@ -10,6 +12,7 @@ import { confirm } from '../../../components/overlay'
 import { ToolbarPanel } from './ToolbarPanel'
 import { createExport, deleteExport, fetchExportBlob, listExports } from './api'
 import { downloadBlob, exportFilename, exportMimeType, selectExportRows, toCsv, toDelimited, toInsertSql, toJson, type ExportRowScope } from './export-utils'
+import { createExportSink, JsonStreamEncoder, type ExportSink } from './export-stream'
 import { maskRows } from './sensitive-columns'
 import { readJsonPreference, writeJsonPreference } from './preferences'
 import type { StreamTableRowsResult } from './table-export'
@@ -192,42 +195,48 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
       return
     }
     setBusy(true)
+    let sink: ExportSink | null = null
     try {
       const lineTerminator = parseEscapes(settings.lineTerminator)
-      const parts: string[] = []
-      const collected: unknown[][] = []
-      let streamColumns = columns
-      let header = true
+      sink = await createExportSink(
+        exportFilename(tableName, extension, truncated),
+        `${exportMimeType(formatForServer)};charset=utf-8`,
+      )
+      if (!sink) return
+      const activeSink = sink
+      const jsonEncoder = new JsonStreamEncoder()
+      let firstChunk = true
       const outcome = await streamTable(async (chunkColumns, chunkRows) => {
-        streamColumns = chunkColumns
         const masked = maskSensitive ? maskRows(chunkColumns, chunkRows) : chunkRows
         if (settings.format === 'json') {
-          collected.push(...masked)
-          header = false
+          await activeSink.write(jsonEncoder.write(chunkColumns, masked))
           return
         }
         if (settings.format === 'sql') {
           const text = toInsertSql(tableName || 'data', chunkColumns, masked)
-          if (text) parts.push(text)
-          header = false
+          if (text) {
+            if (!firstChunk) await activeSink.write('\n')
+            await activeSink.write(text)
+            firstChunk = false
+          }
           return
         }
-        parts.push(toDelimited(chunkColumns, masked, {
+        const text = toDelimited(chunkColumns, masked, {
           ...(settings.format === 'delimited' ? { delimiter: parseEscapes(settings.delimiter) } : {}),
           lineTerminator,
           encloser: settings.encloser,
           nullText: settings.nullText,
-          includeHeader: header,
-          bom: header,
-        }))
-        header = false
+          includeHeader: firstChunk,
+          bom: firstChunk,
+        })
+        if (text) {
+          if (!firstChunk) await activeSink.write(lineTerminator)
+          await activeSink.write(text)
+          firstChunk = false
+        }
       })
-      const separator = settings.format === 'sql' ? '\n' : lineTerminator
-      const text = settings.format === 'json' ? toJson(streamColumns, collected) : parts.join(separator)
-      downloadBlob(
-        exportFilename(tableName, extension, truncated || outcome.truncated),
-        new Blob([text], { type: `${exportMimeType(formatForServer)};charset=utf-8` }),
-      )
+      if (settings.format === 'json') await activeSink.write(jsonEncoder.finish())
+      await activeSink.close(exportFilename(tableName, extension, truncated || outcome.truncated))
       useUi.getState().toast({
         title: t('development.database.export.downloaded', { count: outcome.rows }),
         ...(outcome.truncated ? { description: t('development.database.export.table_truncated', { rows: TABLE_EXPORT_MAX_ROWS }) } : {}),
@@ -235,6 +244,7 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
       })
       setOpen(false)
     } catch (error) {
+      if (sink) await sink.abort()
       useUi.getState().toast({
         title: t('development.database.export.failed'),
         description: error instanceof Error ? error.message : String(error),
@@ -269,6 +279,15 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
           tone: ok ? 'success' : 'danger',
         })
       } else {
+        if (utf8ByteLength(text) > MAX_EXPORT_BYTES) {
+          downloadBlob(filename, new Blob([text], { type: `${exportMimeType(formatForServer)};charset=utf-8` }))
+          useUi.getState().toast({
+            title: t('development.database.export.server_too_large_local', { mb: MAX_EXPORT_BYTES / (1024 * 1024) }),
+            tone: 'warning',
+          })
+          setOpen(false)
+          return
+        }
         try {
           const created = await createExport({ format: formatForServer, filename, content: text })
           const blob = await fetchExportBlob(created.id)

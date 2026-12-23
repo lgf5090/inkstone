@@ -11,7 +11,7 @@ import { Modal } from '../../../components/overlay'
 import { useUi } from '../../../store/ui'
 import { getDatabaseCapabilities, isAbortError, type StudioDriver, type StudioStatement } from './drivers'
 import { databaseCapabilityReason, databaseCapabilitySummary } from './capability-text'
-import { downloadBlob } from './export-utils'
+import { createExportSink, type ExportSink } from './export-stream'
 import {
   buildJsonImportStatements,
   DataTransferCancelledError,
@@ -436,8 +436,11 @@ function DatabaseDumpExportDialog({ open, driver, schema, connectionName, onClos
     cancelRef.current = controller
     setCancelled(false)
     setRunning(true)
+    let sink: ExportSink | null = null
     try {
-      const chunks: string[] = []
+      const base = (connectionName || 'database').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]+/g, '-')
+      sink = await createExportSink(`${base}.dump.sql`, 'application/sql;charset=utf-8')
+      if (!sink) return
       await writeDatabaseDump({
         query: (sql, params) => driver.query(sql, params, { signal: controller.signal }),
       }, schema, {
@@ -447,16 +450,16 @@ function DatabaseDumpExportDialog({ open, driver, schema, connectionName, onClos
         dropFirst,
         shouldCancel: () => controller.signal.aborted,
         onProgress: (table, done, total) => setProgress({ done, total, table }),
-      }, (chunk) => { chunks.push(chunk) })
+      }, (chunk) => sink!.write(chunk))
       if (controller.signal.aborted) throw new DataTransferCancelledError()
-      const base = (connectionName || 'database').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]+/g, '-')
-      downloadBlob(`${base}.dump.sql`, new Blob(chunks, { type: 'application/sql;charset=utf-8' }))
+      await sink.close()
       useUi.getState().toast({
         title: t('development.database.dump.done'),
         tone: 'success',
       })
       onClose()
     } catch (error) {
+      if (sink) await sink.abort()
       if (error instanceof DataTransferCancelledError || isAbortError(error)) {
         setCancelled(true)
         return

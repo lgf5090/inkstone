@@ -112,18 +112,16 @@ function jsonCell(value: unknown): unknown {
   return value
 }
 
+export function jsonRowObject(columns: string[], row: unknown[]): Record<string, unknown> {
+  const object = Object.create(null) as Record<string, unknown>
+  columns.forEach((column, index) => {
+    object[column] = jsonCell(row[index])
+  })
+  return object
+}
+
 export function toJson(columns: string[], rows: unknown[][]): string {
-  return JSON.stringify(
-    rows.map((row) => {
-      const object = Object.create(null) as Record<string, unknown>
-      columns.forEach((column, index) => {
-        object[column] = jsonCell(row[index])
-      })
-      return object
-    }),
-    null,
-    2,
-  )
+  return JSON.stringify(rows.map((row) => jsonRowObject(columns, row)), null, 2)
 }
 
 export type ExportRowScope = 'page' | 'selected' | 'visible'
