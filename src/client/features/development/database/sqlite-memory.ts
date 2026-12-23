@@ -460,7 +460,9 @@ export async function persistLocalSqliteBytes(options: LocalSqlitePersistOptions
   const id = options.saveAs || !options.opfsId ? newLocalId() : options.opfsId
   const directHandle = options.nextHandle ?? (options.saveAs ? undefined : options.handle)
   let directSaved = false
+  let opfsSaved = false
   let directError: unknown
+  let opfsError: unknown
   if (directHandle) {
     try {
       await writeHandle(directHandle, bytes)
@@ -469,14 +471,13 @@ export async function persistLocalSqliteBytes(options: LocalSqlitePersistOptions
       directError = error
     }
   }
-
-  let opfsSaved = false
-  let opfsError: unknown
-  try {
-    await writeOpfs(id, bytes)
-    opfsSaved = true
-  } catch (error) {
-    opfsError = error
+  if (!directSaved) {
+    try {
+      await writeOpfs(id, bytes)
+      opfsSaved = true
+    } catch (error) {
+      opfsError = error
+    }
   }
 
   if (!directSaved && !opfsSaved) {
@@ -490,9 +491,6 @@ export async function persistLocalSqliteBytes(options: LocalSqlitePersistOptions
   if (directHandle && !directSaved) {
     options.onWarning?.(t('development.database.local.warning_direct_failed', { detail: errorMessage(directError) }))
   }
-  if (directSaved && !opfsSaved) {
-    options.onWarning?.(t('development.database.local.warning_opfs_failed', { detail: errorMessage(opfsError) }))
-  }
 
   let storedHandle = directSaved ? directHandle : undefined
   if (storedHandle) {
@@ -502,6 +500,16 @@ export async function persistLocalSqliteBytes(options: LocalSqlitePersistOptions
       if (!opfsSaved) throw new Error(t('development.database.error.save_handle_failed', { detail: errorMessage(error) }))
       options.onWarning?.(t('development.database.local.warning_handle_recent_failed', { detail: errorMessage(error) }))
       storedHandle = undefined
+    }
+  }
+  if (directSaved && canUseOpfs()) {
+    try {
+      const directory = await opfsDirectory()
+      await directory.removeEntry(`${id}.sqlite`)
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'NotFoundError')) {
+        console.warn('[inkstone] local SQLite previous snapshot could not be removed after direct save', error)
+      }
     }
   }
 

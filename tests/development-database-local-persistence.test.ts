@@ -280,7 +280,7 @@ describe('local SQLite OPFS persistence', () => {
     next.close()
   })
 
-  it('keeps the direct file readable when the OPFS snapshot fails during Save As', async () => {
+  it('writes only the direct handle on Save As without duplicating an OPFS snapshot', async () => {
     const opened = await createLocalSqliteFile('quota.sqlite')
     const onWarning = vi.fn()
     const driver = new MemorySqliteDriver(undefined, opened.name, { opfsId: opened.opfsId, onWarning })
@@ -288,13 +288,14 @@ describe('local SQLite OPFS persistence', () => {
     await driver.query("INSERT INTO t VALUES ('direct')")
 
     const handle = mockHandle('quota-copy.sqlite')
-    vi.spyOn(navigator.storage, 'getDirectory').mockRejectedValue(new Error('quota exceeded'))
     const saved = await driver.save({ handle, saveAs: true })
 
-    // The failed OPFS write must not become the storage source: reopening reads the direct file.
     expect(saved).toMatchObject({ storage: 'handle', name: 'quota-copy.sqlite' })
     expect(saved.opfsId).toBeUndefined()
-    expect(onWarning).toHaveBeenCalledWith(expect.stringMatching(/OPFS.*failed/i))
+    expect(onWarning).not.toHaveBeenCalled()
+    const directory = await root.getDirectoryHandle('database-studio')
+    expect(directory.files.has(`${saved.id}.sqlite`)).toBe(false)
+    expect(directory.files.has(`${opened.opfsId}.sqlite`)).toBe(false)
     driver.close()
 
     const reopened = await openRecentLocalSqliteFile(saved.id)
@@ -402,7 +403,7 @@ describe('local SQLite OPFS persistence', () => {
 
     const directory = await root.getDirectoryHandle('database-studio')
     expect(directory.files.has(`${opened.opfsId}.sqlite`)).toBe(false)
-    expect(directory.files.has(`${saved.id}.sqlite`)).toBe(true)
+    expect(directory.files.has(`${saved.id}.sqlite`)).toBe(false)
     expect(listRecentLocalSqliteFiles().map((entry) => entry.id)).toEqual([saved.id])
     driver.close()
   })
