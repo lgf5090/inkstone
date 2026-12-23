@@ -6,7 +6,7 @@ import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { Button } from '../../../components/primitives'
 import { Input } from '../../../components/form'
-import { Drawer, Menu } from '../../../components/overlay'
+import { confirm, Drawer, Menu } from '../../../components/overlay'
 import { SqlEditor } from './SqlEditor'
 import { ResultGrid } from './ResultGrid'
 import { RowDetailPanel } from './RowDetailPanel'
@@ -264,6 +264,22 @@ export function QueryTabView({
   ensureWritable,
   onSchemaChanged,
 }: QueryTabViewProps) {
+  const handleCancelQuery = () => {
+    const controller = queryAbort.current
+    if (!controller) return
+    if (driver.type !== 'sqlite' || !driver.isDirty()) {
+      controller.abort()
+      return
+    }
+    void confirm({
+      title: t('development.database.query.cancel_dirty_title'),
+      description: t('development.database.query.cancel_dirty_description'),
+      confirmLabel: t('development.database.query.file_stop'),
+      tone: 'danger',
+    }).then((accepted) => {
+      if (accepted && queryAbort.current === controller) controller.abort()
+    })
+  }
   return (<div className="flex h-full min-h-0">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex min-h-40 shrink-0 flex-col border-b border-[var(--border-subtle)]">
@@ -293,7 +309,7 @@ export function QueryTabView({
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => queryAbort.current?.abort()}
+                  onClick={handleCancelQuery}
                   disabled={!canCancelQuery}
                   aria-describedby={canCancelQuery ? undefined : cancelReasonId}
                   title={canCancelQuery ? undefined : cancelUnavailableReason}

@@ -211,6 +211,52 @@ async function writeHandle(handle: FileSystemFileHandle, bytes: Uint8Array): Pro
   }
 }
 
+export interface LocalSqliteByteSource {
+  name: string
+  opfsId?: string
+  handle?: FileSystemFileHandle
+  file?: File
+}
+
+export async function readLocalSqliteSourceBytes(source: LocalSqliteByteSource): Promise<Uint8Array | null> {
+  const { handle, opfsId, file } = source
+  const attempts: Array<() => Promise<Uint8Array>> = []
+  if (handle) {
+    attempts.push(async () => {
+      const opened = await handle.getFile()
+      const bytes = new Uint8Array(await opened.arrayBuffer())
+      assertLocalSqliteBytes(bytes, opened.name)
+      return bytes
+    })
+  }
+  if (opfsId) {
+    attempts.push(async () => {
+      const stored = await readOpfs(opfsId, source.name)
+      return new Uint8Array(await stored.arrayBuffer())
+    })
+  }
+  if (file) {
+    attempts.push(async () => {
+      assertLocalName(file.name)
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      assertLocalSqliteBytes(bytes, file.name)
+      return bytes
+    })
+  }
+  let lastError: unknown
+  for (const attempt of attempts) {
+    try {
+      return await attempt()
+    } catch (error) {
+      // A revoked file handle or an OPFS quota failure must fall through to the next source,
+      // not make an otherwise readable database look corrupt.
+      lastError = error
+    }
+  }
+  if (lastError) throw lastError
+  return null
+}
+
 async function loadSql(): Promise<SqlJsStatic> {
   if (!sqlPromise) {
     sqlPromise = import('sql.js').then((module) => module.default({ locateFile: () => wasmUrl })).catch((error) => {
@@ -476,48 +522,13 @@ export class MemorySqliteDriver implements StudioDriver {
     if (!this.initPromise) {
       const init = (async () => {
         const SQL = await loadSql()
-        const handle = this.handle
-        const opfsId = this.opfsId
-        const file = this.file
-        const attempts: Array<() => Promise<Uint8Array>> = []
-        if (handle) {
-          attempts.push(async () => {
-            const opened = await handle.getFile()
-            const bytes = new Uint8Array(await opened.arrayBuffer())
-            assertLocalSqliteBytes(bytes, opened.name)
-            return bytes
-          })
-        }
-        if (opfsId) {
-          attempts.push(async () => {
-            const stored = await readOpfs(opfsId, this.label)
-            return new Uint8Array(await stored.arrayBuffer())
-          })
-        }
-        if (file) {
-          attempts.push(async () => {
-            assertLocalName(file.name)
-            const bytes = new Uint8Array(await file.arrayBuffer())
-            assertLocalSqliteBytes(bytes, file.name)
-            return bytes
-          })
-        }
-        let db: SqlJsDatabase | null = null
-        let lastError: unknown
-        for (const attempt of attempts) {
-          try {
-            db = new SQL.Database(await attempt())
-            break
-          } catch (error) {
-            // A revoked file handle or an OPFS quota failure must fall through to the next source,
-            // not make an otherwise readable database look corrupt.
-            lastError = error
-          }
-        }
-        if (!db) {
-          if (lastError) throw lastError
-          db = new SQL.Database()
-        }
+        const bytes = await readLocalSqliteSourceBytes({
+          name: this.label,
+          ...(this.opfsId ? { opfsId: this.opfsId } : {}),
+          ...(this.handle ? { handle: this.handle } : {}),
+          ...(this.file ? { file: this.file } : {}),
+        })
+        const db = bytes ? new SQL.Database(bytes) : new SQL.Database()
         if (this.closed) {
           db.close()
           throw new Error('The local database is closed.')

@@ -3,7 +3,8 @@ import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url'
 import { runSqliteQuery, runSqliteTransaction } from './sqlite-query'
 
 type Request =
-  | { id: number; type: 'open'; bytes: ArrayBuffer | null }
+  | { id: number; type: 'open'; mode: 'empty' }
+  | { id: number; type: 'open'; mode: 'restore'; bytes: ArrayBuffer }
   | { id: number; type: 'query'; sql: string; params: unknown[] }
   | { id: number; type: 'batch'; statements: Array<{ sql: string; params?: unknown[]; expectedRowsAffected?: number }>; foreignKeysOff?: boolean }
   | { id: number; type: 'export' }
@@ -24,7 +25,7 @@ function reply(message: Reply, transfer?: Transferable[]): void {
   scope.postMessage(message, transfer)
 }
 
-async function open(bytes: ArrayBuffer | null): Promise<void> {
+async function open(request: Extract<Request, { type: 'open' }>): Promise<void> {
   if (!sqlPromise) {
     sqlPromise = initSqlJs({ locateFile: () => wasmUrl }).catch((error) => {
       sqlPromise = null
@@ -32,14 +33,17 @@ async function open(bytes: ArrayBuffer | null): Promise<void> {
     })
   }
   const SQL = await sqlPromise
+  if (request.mode === 'restore' && !(request.bytes instanceof ArrayBuffer)) {
+    throw new Error('The local database snapshot is missing.')
+  }
   db?.close()
-  db = bytes ? new SQL.Database(new Uint8Array(bytes)) : new SQL.Database()
+  db = request.mode === 'restore' ? new SQL.Database(new Uint8Array(request.bytes)) : new SQL.Database()
 }
 
 async function handle(request: Request): Promise<void> {
   try {
     if (request.type === 'open') {
-      await open(request.bytes)
+      await open(request)
       reply({ id: request.id, ok: true })
       return
     }

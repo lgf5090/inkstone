@@ -9,6 +9,7 @@ import {
   type QueryResult,
 } from '@shared/development/database/types'
 import { isWriteSql } from '@shared/development/database/sql-utils'
+import { t } from '../../../lib/i18n'
 import { runQuery, runBatch, runTransaction, MAX_BATCH_STATEMENTS } from './api'
 
 export interface StudioQueryOptions {
@@ -39,6 +40,15 @@ function mainThreadAbortError(): Error {
   const error = new Error('The main-thread SQLite fallback cannot interrupt an active query or transaction.')
   error.name = 'AbortError'
   return error
+}
+
+function transferableBuffer(bytes: Uint8Array): ArrayBuffer {
+  if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength && bytes.buffer instanceof ArrayBuffer) {
+    return bytes.buffer
+  }
+  const copy = new Uint8Array(bytes.byteLength)
+  copy.set(bytes)
+  return copy.buffer
 }
 
 export interface LocalSqliteRecent {
@@ -316,6 +326,12 @@ export class SqliteWorkerDriver implements StudioDriver {
     this.source.onDirtyChange?.(dirty)
   }
 
+  private markWorkerLost(): void {
+    if (!this.dirty) return
+    this.setDirty(false)
+    this.source.onWarning?.(t('development.database.local.unsaved_discarded'))
+  }
+
   private ensureWorker(): Worker {
     if (this.worker) return this.worker
     const worker = new Worker(new URL('./sqlite-worker.ts', import.meta.url), { type: 'module' })
@@ -329,6 +345,11 @@ export class SqliteWorkerDriver implements StudioDriver {
     }
     worker.onerror = (event) => {
       const error = new Error(event.message || 'The local database worker failed.')
+      if (this.worker === worker) {
+        this.worker = null
+        this.opened = null
+        this.markWorkerLost()
+      }
       for (const pending of this.pending.values()) pending.reject(error)
       this.pending.clear()
     }
@@ -350,6 +371,7 @@ export class SqliteWorkerDriver implements StudioDriver {
       }
       worker.terminate()
     }
+    this.markWorkerLost()
     for (const pending of this.pending.values()) pending.reject(error)
     this.pending.clear()
   }
@@ -389,12 +411,24 @@ export class SqliteWorkerDriver implements StudioDriver {
   }
 
   private ensureOpen(signal?: AbortSignal): Promise<void> {
+    if (this.closed) return Promise.reject(new Error('The local database is closed.'))
     if (signal?.aborted) return Promise.reject(abortError(signal))
     if (!this.opened) {
       const opening = (async () => {
-        const buffer = this.source.file ? await this.source.file.arrayBuffer() : null
+        const { readLocalSqliteSourceBytes } = await import('./sqlite-memory')
+        const bytes = await readLocalSqliteSourceBytes({
+          name: this.label,
+          ...(this.opfsId ? { opfsId: this.opfsId } : {}),
+          ...(this.handle ? { handle: this.handle } : {}),
+          ...(this.source.file ? { file: this.source.file } : {}),
+        })
         if (signal?.aborted) throw abortError(signal)
-        await this.request({ type: 'open', bytes: buffer }, buffer ? [buffer] : [], signal)
+        if (bytes) {
+          const buffer = transferableBuffer(bytes)
+          await this.request({ type: 'open', mode: 'restore', bytes: buffer }, [buffer], signal)
+        } else {
+          await this.request({ type: 'open', mode: 'empty' }, [], signal)
+        }
       })()
       this.opened = opening
       void opening.catch((error) => {
@@ -412,7 +446,6 @@ export class SqliteWorkerDriver implements StudioDriver {
       this.mutationRevision += 1
       this.setDirty(true)
     }
-    if (options?.signal?.aborted) throw abortError(options.signal)
     return result
   }
 
@@ -427,7 +460,6 @@ export class SqliteWorkerDriver implements StudioDriver {
       this.mutationRevision += 1
       this.setDirty(true)
     }
-    if (options?.signal?.aborted) throw abortError(options.signal)
   }
 
   async exportFile(): Promise<Uint8Array> {
@@ -526,7 +558,6 @@ class LazyMemorySqliteDriver implements StudioDriver {
     if (options?.signal?.aborted) throw mainThreadAbortError()
     const result = await impl.query(sql, params, options)
     if (isWriteSql(sql)) this.setDirty(true)
-    if (options?.signal?.aborted) throw mainThreadAbortError()
     return result
   }
 
@@ -540,7 +571,6 @@ class LazyMemorySqliteDriver implements StudioDriver {
     if (options?.signal?.aborted) throw mainThreadAbortError()
     await impl.transaction(statements, options)
     if (statements.some((statement) => isWriteSql(statement.sql))) this.setDirty(true)
-    if (options?.signal?.aborted) throw mainThreadAbortError()
   }
 
   async exportFile(): Promise<Uint8Array> {
