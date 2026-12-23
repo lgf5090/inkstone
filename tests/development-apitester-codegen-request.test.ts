@@ -81,7 +81,18 @@ describe('codegen request shaping', () => {
     expect(curl).toContain("--form 'name=Ada'")
     expect(curl).toContain("--form 'avatar=@a.png'")
     expect(curl).not.toContain('multipart/form-data')
-    expect(generateCode('javascript-fetch', shaped)).toContain('// Attach the multipart file field(s): avatar <- a.png')
+    expect(generateCode('javascript-fetch', shaped)).toContain(
+      '// Attach the multipart file field(s), replacing each placeholder path with the real file: avatar <- a.png',
+    )
+    const python = generateCode('python-requests', shaped)
+    expect(python).toContain('open("a.png", "rb")')
+    expect(python).toContain('data=data, files=files')
+    expect(python).not.toContain('multipart/form-data')
+    const pythonNotice = generateCode('python-requests', shaped)
+    expect(pythonNotice).not.toContain('Attach the multipart file field(s)')
+    expect(generateCode('go-nethttp', shaped)).toContain(
+      '// Attach the multipart file field(s), replacing each placeholder path with the real file: avatar <- a.png',
+    )
   })
 
   it('leaves OAuth2 without a token unauthenticated instead of inventing an API key', () => {

@@ -172,7 +172,7 @@ export function multipartNotice(req: CodegenRequest, langId: string): string {
   const files = (req.formFields ?? []).filter((field) => field.isFile);
   if (files.length === 0) return "";
   const list = files.map((field) => `${field.key} <- ${field.fileName ?? "file"}`).join(", ");
-  return commentPrefix(langId) + " Attach the multipart file field(s): " + list;
+  return commentPrefix(langId) + " Attach the multipart file field(s), replacing each placeholder path with the real file: " + list;
 }
 
 export function binaryNotice(langId: string): string {

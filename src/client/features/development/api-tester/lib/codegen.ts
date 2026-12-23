@@ -30,9 +30,10 @@ export function generateCode(langId: string, req: CodegenRequest): string {
     return "";
   }
   let result = code;
-  // cURL and HTTPie emit real file uploads from `formFields`; every other target keeps the
-  // multipart text body and gets a comment naming the files the reader still has to attach.
-  if (lang.id !== "curl" && lang.id !== "httpie") {
+  // cURL, HTTPie and the Python generators emit real file uploads from `formFields`; every other
+  // target keeps the multipart text body and gets a comment naming the files the reader still has
+  // to attach.
+  if (lang.id !== "curl" && lang.id !== "httpie" && lang.id !== "python-requests" && lang.id !== "python-httpx") {
     const notice = multipartNotice(req, lang.id);
     if (notice) result += "\n" + notice;
   }

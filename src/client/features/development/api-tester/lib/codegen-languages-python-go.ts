@@ -10,7 +10,10 @@ export const PYTHON_GO_LANGUAGES: CodegenLanguage[] = [
     category: "Python",
     generate: (req) => {
       const url = buildUrl(req);
-      const headers = buildHeaders(req);
+      const formFields = req.formFields && req.formFields.length > 0 ? req.formFields : null;
+      const headers = buildHeaders(req).filter(
+        (header) => !(formFields && header.key.toLowerCase() === "content-type" && /multipart\/form-data/i.test(header.value))
+      );
       const method = req.method.toUpperCase();
       const lang = "python-requests";
       const lines: string[] = [];
@@ -25,7 +28,35 @@ export const PYTHON_GO_LANGUAGES: CodegenLanguage[] = [
       }
       lines.push("}");
       lines.push("");
-      if (hasBody(req)) {
+      if (formFields) {
+        const textFields = formFields.filter((field) => !field.isFile);
+        const fileFields = formFields.filter((field) => field.isFile);
+        if (textFields.length > 0) {
+          lines.push("data = {");
+          for (const field of textFields) {
+            lines.push("    " + escapeString(field.key, lang) + ": " + escapeString(field.value, lang) + ",");
+          }
+          lines.push("}");
+          lines.push("");
+        }
+        if (fileFields.length > 0) {
+          lines.push("files = {");
+          for (const field of fileFields) {
+            lines.push("    " + escapeString(field.key, lang) + ": open(" + escapeString(field.fileName ?? "file", lang) + ", \"rb\"),");
+          }
+          lines.push("}");
+          lines.push("");
+        }
+        const extras =
+          (textFields.length > 0 ? ", data=data" : "") + (fileFields.length > 0 ? ", files=files" : "");
+        lines.push(
+          "response = requests.request(method=" +
+            escapeString(method, lang) +
+            ", url=url, headers=headers" +
+            extras +
+            ")"
+        );
+      } else if (hasBody(req)) {
         lines.push(
           "response = requests.request(method=" +
             escapeString(method, lang) +
@@ -53,7 +84,10 @@ export const PYTHON_GO_LANGUAGES: CodegenLanguage[] = [
     category: "Python",
     generate: (req) => {
       const url = buildUrl(req);
-      const headers = buildHeaders(req);
+      const formFields = req.formFields && req.formFields.length > 0 ? req.formFields : null;
+      const headers = buildHeaders(req).filter(
+        (header) => !(formFields && header.key.toLowerCase() === "content-type" && /multipart\/form-data/i.test(header.value))
+      );
       const method = req.method.toUpperCase();
       const lang = "python-httpx";
       const lines: string[] = [];
@@ -68,8 +102,39 @@ export const PYTHON_GO_LANGUAGES: CodegenLanguage[] = [
       }
       lines.push("}");
       lines.push("");
+      if (formFields) {
+        const textFields = formFields.filter((field) => !field.isFile);
+        const fileFields = formFields.filter((field) => field.isFile);
+        if (textFields.length > 0) {
+          lines.push("data = {");
+          for (const field of textFields) {
+            lines.push("    " + escapeString(field.key, lang) + ": " + escapeString(field.value, lang) + ",");
+          }
+          lines.push("}");
+          lines.push("");
+        }
+        if (fileFields.length > 0) {
+          lines.push("files = {");
+          for (const field of fileFields) {
+            lines.push("    " + escapeString(field.key, lang) + ": open(" + escapeString(field.fileName ?? "file", lang) + ", \"rb\"),");
+          }
+          lines.push("}");
+          lines.push("");
+        }
+      }
       lines.push("with httpx.Client() as client:");
-      if (hasBody(req)) {
+      if (formFields) {
+        const extras =
+          (formFields.some((field) => !field.isFile) ? ", data=data" : "") +
+          (formFields.some((field) => field.isFile) ? ", files=files" : "");
+        lines.push(
+          "    response = client.request(method=" +
+            escapeString(method, lang) +
+            ", url=url, headers=headers" +
+            extras +
+            ")"
+        );
+      } else if (hasBody(req)) {
         lines.push(
           "    response = client.request(method=" +
             escapeString(method, lang) +
