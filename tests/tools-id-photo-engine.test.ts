@@ -26,6 +26,11 @@ describe('ID Photo Built-in Specifications & Presets', () => {
         expect(spec.flagEmoji).toBeTruthy()
         expect(typeof spec.flagEmoji).toBe('string')
       }
+
+      if (!spec.pixelAuthoritative) {
+        expect(Math.abs(spec.widthPx - (spec.widthMm / 25.4) * spec.dpi)).toBeLessThanOrEqual(1)
+        expect(Math.abs(spec.heightPx - (spec.heightMm / 25.4) * spec.dpi)).toBeLessThanOrEqual(1)
+      }
     }
   })
 
@@ -149,8 +154,10 @@ describe('ID Photo Compliance Analyzer', () => {
     const unknown = report.checks.filter((c) => c.level === 'unknown')
     expect(unknown.map((c) => c.id).sort()).toEqual(['face_centering', 'face_ratio', 'file_size', 'source_scale'])
     unknown.forEach((c) => expect(c.passed).toBe(false))
-    expect(report.score).toBe(100)
-    expect(report.passed).toBe(true)
+    // Unmeasured checks never add up to a perfect score or a pass verdict.
+    expect(report.score).toBeNull()
+    expect(report.passed).toBe(false)
+    expect(report.verdict).toBe('incomplete')
   })
 
   it('warns when the source has to be upscaled to reach the spec', () => {
@@ -158,8 +165,10 @@ describe('ID Photo Compliance Analyzer', () => {
       spec,
       actualWidthPx: 295,
       actualHeightPx: 413,
+      fileSizeBytes: 80 * 1024,
       sourceWidthPx: 100,
       sourceHeightPx: 140,
+      faceBox: { x: 47, y: 80, width: 200, height: 235 },
       bgColorHex: '#ffffff',
     })
 
@@ -167,6 +176,7 @@ describe('ID Photo Compliance Analyzer', () => {
     expect(scale?.level).toBe('warning')
     expect(Number(String(scale?.currentValue).replace('×', ''))).toBeGreaterThan(2.9)
     expect(report.score).toBeLessThan(100)
+    expect(report.verdict).toBe('pass')
   })
 
   it('passes the upscale check once the source is large enough', () => {
@@ -186,13 +196,67 @@ describe('ID Photo Compliance Analyzer', () => {
       spec,
       actualWidthPx: 400,
       actualHeightPx: 400, // 1:1 instead of 5:7
+      fileSizeBytes: 80 * 1024,
+      sourceWidthPx: 1000,
+      sourceHeightPx: 1000,
+      faceBox: { x: 100, y: 60, width: 200, height: 240 },
       bgColorHex: '#ffffff',
     })
 
     expect(report.passed).toBe(false)
+    expect(report.verdict).toBe('fail')
     expect(report.score).toBeLessThan(80)
     const dimCheck = report.checks.find((c) => c.id === 'dimensions')
     expect(dimCheck?.passed).toBe(false)
+  })
+
+  it('rejects a same-aspect photo that is smaller than the official pixel size', () => {
+    const report = checkIdPhotoCompliance({
+      spec,
+      hasImage: true,
+      actualWidthPx: 236,
+      actualHeightPx: 330,
+      fileSizeBytes: 80 * 1024,
+      sourceWidthPx: 1000,
+      sourceHeightPx: 1400,
+      faceBox: { x: 47, y: 80, width: 200, height: 235 },
+      bgColorHex: '#ffffff',
+    })
+    expect(report.checks.find((c) => c.id === 'dimensions')?.level).toBe('fail')
+    expect(report.verdict).toBe('fail')
+  })
+
+  it('returns an incomplete empty audit when there is no photo', () => {
+    const report = checkIdPhotoCompliance({ spec, hasImage: false })
+    expect(report.verdict).toBe('incomplete')
+    expect(report.passed).toBe(false)
+    expect(report.score).toBeNull()
+    expect(report.checks.every((c) => c.level === 'unknown')).toBe(true)
+  })
+
+  it('accounts for a manual crop when measuring upscale', () => {
+    const scale = effectiveUpscale(1000, 1400, 295, 413, {
+      cropX: 0,
+      cropY: 0,
+      cropWidth: 295,
+      cropHeight: 413,
+    })
+    expect(scale).toBeCloseTo(1, 3)
+  })
+
+  it('warns when a gradient background is selected', () => {
+    const report = checkIdPhotoCompliance({
+      spec,
+      actualWidthPx: 295,
+      actualHeightPx: 413,
+      fileSizeBytes: 80 * 1024,
+      sourceWidthPx: 1000,
+      sourceHeightPx: 1400,
+      faceBox: { x: 47, y: 80, width: 200, height: 235 },
+      bgGradient: true,
+    })
+    expect(report.checks.find((c) => c.id === 'bg_color')?.level).toBe('warning')
+    expect(report.score).toBeLessThan(100)
   })
 
   it('warns when file size exceeds official standard limit', () => {
@@ -207,6 +271,120 @@ describe('ID Photo Compliance Analyzer', () => {
     const sizeCheck = report.checks.find((c) => c.id === 'file_size')
     expect(sizeCheck?.passed).toBe(false)
     expect(sizeCheck?.level).toBe('fail')
+  })
+
+  it('leaves face checks unknown and does not invent a score when no face is detected', () => {
+    const report = checkIdPhotoCompliance({
+      spec,
+      hasImage: true,
+      actualWidthPx: 295,
+      actualHeightPx: 413,
+      fileSizeBytes: 80 * 1024,
+      sourceWidthPx: 1000,
+      sourceHeightPx: 1400,
+      bgColorHex: '#ffffff',
+    })
+    const unknown = report.checks.filter((check) => check.level === 'unknown').map((check) => check.id).sort()
+    expect(unknown).toEqual(['face_centering', 'face_ratio'])
+    expect(report.score).toBeNull()
+    expect(report.verdict).toBe('incomplete')
+  })
+
+  it('uses the manual crop and rotation when judging effective upscale', () => {
+    const cropped = checkIdPhotoCompliance({
+      spec,
+      hasImage: true,
+      actualWidthPx: 295,
+      actualHeightPx: 413,
+      fileSizeBytes: 80 * 1024,
+      sourceWidthPx: 1000,
+      sourceHeightPx: 1400,
+      manualCrop: { cropX: 0, cropY: 0, cropWidth: 147, cropHeight: 206 },
+      bgColorHex: '#ffffff',
+    })
+    const cropScale = cropped.checks.find((check) => check.id === 'source_scale')
+    expect(cropScale?.level).toBe('warning')
+    expect(Number(String(cropScale?.currentValue).replace('×', ''))).toBeGreaterThan(1.9)
+
+    const rotated = checkIdPhotoCompliance({
+      spec,
+      hasImage: true,
+      actualWidthPx: 295,
+      actualHeightPx: 413,
+      fileSizeBytes: 80 * 1024,
+      sourceWidthPx: 300,
+      sourceHeightPx: 600,
+      rotation: 90,
+      bgColorHex: '#ffffff',
+    })
+    const rotatedScale = rotated.checks.find((check) => check.id === 'source_scale')
+    expect(rotatedScale?.level).toBe('warning')
+    expect(Number(String(rotatedScale?.currentValue).replace('×', ''))).toBeGreaterThan(1.2)
+  })
+
+  it('marks face checks as estimated when the box came from the estimator', () => {
+    const report = checkIdPhotoCompliance({
+      spec,
+      hasImage: true,
+      actualWidthPx: 295,
+      actualHeightPx: 413,
+      fileSizeBytes: 80 * 1024,
+      sourceWidthPx: 1000,
+      sourceHeightPx: 1400,
+      faceBox: { x: 47, y: 80, width: 200, height: 235 },
+      faceBoxEstimated: true,
+      bgColorHex: '#ffffff',
+    })
+    expect(report.checks.find((check) => check.id === 'face_ratio')?.estimated).toBe(true)
+    expect(report.checks.find((check) => check.id === 'face_centering')?.estimated).toBe(true)
+  })
+})
+
+describe('Export format encoding', () => {
+  it('encodes the print sheet with the same MIME as the archived format', async () => {
+    const { encodePrintSheet, extensionForExportFormat, mimeForExportFormat } = await import(
+      '../src/client/features/tools/id-photo/engine/export-format'
+    )
+    expect(mimeForExportFormat('jpg')).toBe('image/jpeg')
+    expect(mimeForExportFormat('jpeg')).toBe('image/jpeg')
+    expect(mimeForExportFormat('png')).toBe('image/png')
+    expect(mimeForExportFormat('webp')).toBe('image/webp')
+    expect(extensionForExportFormat('jpeg')).toBe('jpg')
+    const calls: string[] = []
+    const canvas = { toDataURL: (mime: string) => (calls.push(mime), `data:${mime};base64,AA==`) } as unknown as HTMLCanvasElement
+    expect(encodePrintSheet(canvas, 'png')).toMatch(/^data:image\/png;base64,/)
+    expect(encodePrintSheet(canvas, 'webp')).toMatch(/^data:image\/webp;base64,/)
+    expect(calls).toEqual(['image/png', 'image/webp'])
+  })
+})
+
+describe('Blob encoding size target', () => {
+  const canvasWithSize = (sizeOf: (quality: number) => number): HTMLCanvasElement =>
+    ({
+      toBlob: (callback: (blob: Blob | null) => void, _mime?: string, quality?: number) => {
+        const size = sizeOf(quality ?? 0.92)
+        callback({ size } as Blob)
+      },
+    }) as unknown as HTMLCanvasElement
+
+  it('keeps a fitting lower-quality candidate when the search later overshoots', async () => {
+    const { IdPhotoEngine } = await import('../src/client/features/tools/id-photo/engine/id-photo-engine')
+    const spec = BUILTIN_ID_PHOTO_SPECS.find((s) => s.id === 'cn_one_inch')!
+    const engine = new IdPhotoEngine(spec, { specId: spec.id } as never)
+    // 0.95 -> 200KB, 0.625 -> 90KB (fits 100KB), lower probes stay under 100KB.
+    const canvas = canvasWithSize((q) => (q > 0.7 ? 200 * 1024 : 90 * 1024))
+    const blob = await engine.encodeBlob(canvas, 'jpg', 100)
+    expect(blob.size).toBeLessThanOrEqual(100 * 1024)
+  })
+
+  it('returns the smallest overshoot when no quality fits', async () => {
+    const { IdPhotoEngine } = await import('../src/client/features/tools/id-photo/engine/id-photo-engine')
+    const spec = BUILTIN_ID_PHOTO_SPECS.find((s) => s.id === 'cn_one_inch')!
+    const engine = new IdPhotoEngine(spec, { specId: spec.id } as never)
+    const canvas = canvasWithSize((q) => Math.round((150 + q * 100) * 1024))
+    const blob = await engine.encodeBlob(canvas, 'jpg', 10)
+    expect(blob.size).toBeGreaterThan(10 * 1024)
+    expect(blob.size).toBeLessThan(200 * 1024)
   })
 })
 

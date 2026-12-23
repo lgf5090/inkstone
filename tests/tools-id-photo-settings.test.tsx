@@ -6,12 +6,12 @@ import { installTestGlobals, renderElement } from '../src/client/lib/test-render
 import { IdPhotoSettingsView } from '../src/client/features/tools/id-photo/settings/IdPhotoSettingsView'
 import { planSourceResize, useIdPhotoStore } from '../src/client/features/tools/id-photo/store'
 import type { IdPhotoUserSettings } from '../src/shared/tools/id-photo/types'
+import { BUILTIN_ID_PHOTO_SPECS } from '../src/shared/tools/id-photo/specs'
 
 const SETTINGS: IdPhotoUserSettings = {
   userId: 'u1',
   defaultSpecId: 'cn_two_inch',
   defaultBgColor: '#438EDB',
-  defaultDpi: 300,
   defaultExportFormat: 'png',
   printPaperSize: 'a4',
   updatedAt: 1,
@@ -111,15 +111,58 @@ describe('ID photo preferences', () => {
   it("uses the specification's own size limit as the export target", () => {
     useIdPhotoStore.getState().setSelectedSpecId('exam_postgraduate')
     const limited = useIdPhotoStore.getState().targetMaxKb
-    expect(typeof limited).toBe('number')
+    expect(limited).toBe(100)
 
     useIdPhotoStore.getState().setSelectedSpecId('cn_one_inch')
-    expect(useIdPhotoStore.getState().targetMaxKb).toBe(limited)
+    expect(useIdPhotoStore.getState().targetMaxKb).toBeUndefined()
+  })
+
+  it('derives the export target from the spec chosen in saved preferences', () => {
+    useIdPhotoStore.getState().applyUserSettings({ ...SETTINGS, defaultSpecId: 'cn_passport' })
+    expect(useIdPhotoStore.getState().targetMaxKb).toBe(120)
+
+    useIdPhotoStore.getState().applyUserSettings({ ...SETTINGS, defaultSpecId: 'cn_one_inch' })
+    expect(useIdPhotoStore.getState().targetMaxKb).toBeUndefined()
   })
 
   it('resizes an oversized photo into a working bitmap', () => {
     expect(planSourceResize(4000, 3000)).toEqual({ width: 2048, height: 1536 })
     expect(planSourceResize(1500, 1000)).toBeNull()
     expect(planSourceResize(0, 0)).toBeNull()
+  })
+
+  it('falls back to the built-in default when deleting the selected and default custom spec', async () => {
+    let putBody: Record<string, unknown> | null = null
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        if (url.endsWith('/specs/spec_custom') && method === 'DELETE') {
+          return Response.json({ ok: true, data: { deleted: true } })
+        }
+        if (url.endsWith('/specs') && method === 'GET') return Response.json({ ok: true, data: [] })
+        if (url.endsWith('/settings') && method === 'PUT') {
+          putBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+          return Response.json({ ok: true, data: { ...SETTINGS, ...putBody } })
+        }
+        return Response.json({ ok: true, data: {} })
+      }),
+    )
+    const custom = { ...BUILTIN_ID_PHOTO_SPECS[0], id: 'spec_custom', name: 'Custom', isBuiltin: false }
+    useIdPhotoStore.setState({
+      customSpecs: [custom],
+      selectedSpecId: 'spec_custom',
+      userSettings: { ...SETTINGS, defaultSpecId: 'spec_custom' },
+      imageSrc: null,
+    })
+
+    const outcome = await useIdPhotoStore.getState().deleteCustomSpec('spec_custom')
+    expect(outcome).toEqual({ resetSelected: true, resetDefault: true, defaultUpdateFailed: false })
+    expect(useIdPhotoStore.getState().selectedSpecId).toBe('cn_one_inch')
+    expect(useIdPhotoStore.getState().userSettings?.defaultSpecId).toBe('cn_one_inch')
+    expect(putBody).toEqual({ defaultSpecId: 'cn_one_inch' })
+
+    vi.unstubAllGlobals()
   })
 })

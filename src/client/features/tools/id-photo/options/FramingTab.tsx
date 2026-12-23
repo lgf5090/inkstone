@@ -8,13 +8,30 @@ import { useIdPhotoStore } from '../store'
 
 const ZOOM_MIN = 100
 const ZOOM_MAX = MAX_ZOOM * 100
+const ZOOM_SPAN_RATIO = 1 - 1 / MAX_ZOOM
+
+/**
+ * The studio stores crop zoom as a linear step over the crop width (0..100), while the slider
+ * promises the actual magnification (100% = uncropped, 400% = 4x). Convert at the boundary so
+ * the number read on the slider matches the pixels in the frame.
+ */
+function internalToActualZoom(percent: number): number {
+  const clamped = Math.min(100, Math.max(0, percent))
+  const widthRatio = 1 - (clamped / 100) * ZOOM_SPAN_RATIO
+  return 100 / widthRatio
+}
+
+function actualToInternalZoom(actualPercent: number): number {
+  const clamped = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, actualPercent))
+  return ((1 - ZOOM_MIN / clamped) / ZOOM_SPAN_RATIO) * 100
+}
 
 function zoomToSliderPercent(zoom: number): number {
-  return Math.round(ZOOM_MIN + (zoom / 100) * (ZOOM_MAX - ZOOM_MIN))
+  return Math.round(internalToActualZoom(zoom))
 }
 
 function sliderPercentToZoom(value: number): number {
-  return ((value - ZOOM_MIN) / (ZOOM_MAX - ZOOM_MIN)) * 100
+  return actualToInternalZoom(value)
 }
 
 export function FramingTab() {

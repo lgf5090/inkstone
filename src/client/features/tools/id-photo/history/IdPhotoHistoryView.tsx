@@ -1,37 +1,35 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, History, Pencil, Printer, RotateCcw, Search, Trash2 } from 'lucide-react'
 import type { IdPhotoRecord } from '@shared/tools/id-photo/types'
 import type { IdPhotoExportFormat } from '@shared/tools/id-photo/types'
+import { BUILTIN_ID_PHOTO_SPECS } from '@shared/tools/id-photo/specs'
 import { t } from '../../../../lib/i18n'
 import { Button, IconButton } from '../../../../components/primitives'
 import { Field, Input } from '../../../../components/form'
+import { SelectMenu } from '../../../../components/select-menu'
 import { confirm, Modal } from '../../../../components/overlay'
 import { useUi } from '../../../../store/ui'
 import { useToolsStore } from '../../store'
 import { useIdPhotoStore } from '../store'
-import { deleteIdPhotoRecord, listIdPhotoRecords, renameIdPhotoRecord } from '../api'
-import { IdPhotoOptionsPatchSchema, RenameIdPhotoRecordSchema } from '@shared/tools/id-photo/schemas'
+import { navigateToAddress } from '../../../../lib/app-history'
+import { toolsPathForSubmodule } from '../../store'
+import {
+  deleteIdPhotoRecord,
+  downloadIdPhotoFile,
+  listIdPhotoRecords,
+  renameIdPhotoRecord,
+} from '../api'
+import { RenameIdPhotoRecordSchema } from '@shared/tools/id-photo/schemas'
 
 const RECORD_TITLE_MAX = 120
 
 const EXPORT_FORMATS = ['jpg', 'jpeg', 'png', 'webp'] as const
 
-function safeJsonParse(text: string): unknown {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return null
-  }
-}
 
 const PAGE_SIZE = 12
-
-function downloadFile(href: string) {
-  const anchor = document.createElement('a')
-  anchor.href = href
-  anchor.download = ''
-  anchor.click()
-}
+const SEARCH_DEBOUNCE_MS = 250
+const ALL_SPECS = 'all'
+const DOWNLOAD_URL_TTL_MS = 1000
 
 export function IdPhotoHistoryView() {
   const [records, setRecords] = useState<IdPhotoRecord[]>([])
@@ -41,70 +39,103 @@ export function IdPhotoHistoryView() {
   const [failed, setFailed] = useState(false)
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
+  const [specFilter, setSpecFilter] = useState(ALL_SPECS)
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<IdPhotoRecord | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [renameError, setRenameError] = useState<string | null>(null)
   const [renameBusy, setRenameBusy] = useState(false)
   const requestId = useRef(0)
+  const reloadAbort = useRef<AbortController | null>(null)
 
-  const setSelectedSpecId = useIdPhotoStore((s) => s.setSelectedSpecId)
-  const setAdjustOptions = useIdPhotoStore((s) => s.setAdjustOptions)
-  const setImageSrc = useIdPhotoStore((s) => s.setImageSrc)
+  const customSpecs = useIdPhotoStore((s) => s.customSpecs)
+  const loadArchivedRecord = useIdPhotoStore((s) => s.loadArchivedRecord)
   const setExportFormat = useIdPhotoStore((s) => s.setExportFormat)
   const setActiveIdPhotoView = useToolsStore((s) => s.setActiveIdPhotoView)
 
-  const fetchPage = async (offset: number, term: string) => {
-    const id = ++requestId.current
-    const { records: page, total: count } = await listIdPhotoRecords({
-      limit: PAGE_SIZE,
-      offset,
-      ...(term ? { search: term } : {}),
-    })
-    if (id !== requestId.current) return null
-    return { page, offset, count }
-  }
+  const specOptions = [
+    { value: ALL_SPECS, label: t('tools.id_photo.history.all_specs') },
+    ...[...BUILTIN_ID_PHOTO_SPECS, ...customSpecs].map((spec) => ({ value: spec.id, label: spec.name })),
+  ]
 
-  const reload = async () => {
+  const queryParams = useCallback(
+    (extra: { offset?: number; cursor?: string } = {}) => ({
+      limit: PAGE_SIZE,
+      ...extra,
+      ...(query ? { search: query } : {}),
+      ...(specFilter !== ALL_SPECS ? { specId: specFilter } : {}),
+    }),
+    [query, specFilter],
+  )
+
+  const reload = useCallback(async () => {
+    const id = ++requestId.current
+    reloadAbort.current?.abort()
+    const controller = new AbortController()
+    reloadAbort.current = controller
     setLoading(true)
     setFailed(false)
+    setLoadingMore(false)
     try {
-      const result = await fetchPage(0, query)
-      if (!result) return
-      setRecords(result.page)
-      setTotal(result.count)
+      const result = await listIdPhotoRecords(queryParams(), controller.signal)
+      if (id !== requestId.current) return
+      setRecords(result.records)
+      setTotal(result.total)
+      setNextCursor(result.nextCursor ?? null)
     } catch {
+      if (id !== requestId.current || controller.signal.aborted) return
       setFailed(true)
     } finally {
-      setLoading(false)
+      if (id === requestId.current) setLoading(false)
+    }
+  }, [queryParams])
+
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search.trim()), SEARCH_DEBOUNCE_MS)
+    return () => clearTimeout(timer)
+  }, [search])
+
+  useEffect(() => {
+    void reload()
+    return () => {
+      reloadAbort.current?.abort()
+    }
+  }, [reload])
+
+  const handleLoadMore = async () => {
+    if (!nextCursor || loadingMore) return
+    const id = requestId.current
+    setLoadingMore(true)
+    try {
+      const result = await listIdPhotoRecords(queryParams({ cursor: nextCursor }))
+      if (id !== requestId.current) return
+      setRecords((prev) => {
+        const seen = new Set(prev.map((item) => item.id))
+        return [...prev, ...result.records.filter((item) => !seen.has(item.id))]
+      })
+      setTotal(result.total)
+      setNextCursor(result.nextCursor ?? null)
+    } catch {
+      if (id !== requestId.current) return
+      useUi.getState().toast({ title: t('tools.id_photo.history.load_failed'), tone: 'danger' })
+    } finally {
+      if (id === requestId.current) setLoadingMore(false)
     }
   }
 
-  useEffect(() => {
-    if (!query) {
-      void reload()
-      return
-    }
-    const timer = setTimeout(() => void reload(), 300)
-    return () => clearTimeout(timer)
-  }, [query])
-
-  useEffect(() => {
-    if (search.trim() === query) return
-    const timer = setTimeout(() => setQuery(search.trim()), 300)
-    return () => clearTimeout(timer)
-  }, [search, query])
-
-  const handleLoadMore = async () => {
-    setLoadingMore(true)
+  const handleDownload = async (record: IdPhotoRecord, kind: 'photo' | 'print') => {
     try {
-      const result = await fetchPage(records.length, query)
-      if (!result) return
-      setRecords((prev) => [...prev, ...result.page])
-      setTotal(result.count)
+      const blob = await downloadIdPhotoFile(record.id, kind)
+      const href = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = href
+      anchor.download = `${record.title || 'id-photo'}-${kind === 'print' ? 'print' : 'photo'}.${record.fileType}`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      setTimeout(() => URL.revokeObjectURL(href), DOWNLOAD_URL_TTL_MS)
     } catch {
-      useUi.getState().toast({ title: t('tools.id_photo.history.load_failed'), tone: 'danger' })
-    } finally {
-      setLoadingMore(false)
+      useUi.getState().toast({ title: t('tools.id_photo.history.download_failed'), tone: 'danger' })
     }
   }
 
@@ -155,20 +186,28 @@ export function IdPhotoHistoryView() {
   }
 
   const handleLoadEdit = async (record: IdPhotoRecord) => {
-    setSelectedSpecId(record.specId)
-    const parsed = IdPhotoOptionsPatchSchema.safeParse(safeJsonParse(record.optionsJson))
-    if (!parsed.success) {
+    const outcome = await loadArchivedRecord({
+      src: `/api/tools/id-photo/records/${record.id}/file`,
+      specId: record.specId,
+      optionsJson: record.optionsJson,
+      bgColor: record.bgColor,
+    })
+    if (outcome === 'invalid_options') {
       useUi.getState().toast({ title: t('tools.id_photo.history.load_failed'), tone: 'danger' })
       return
     }
-    setAdjustOptions({ ...parsed.data, specId: record.specId, bgColor: record.bgColor })
+    if (outcome === 'decode_failed') {
+      useUi.getState().toast({ title: t('tools.id_photo.content.decode_failed'), tone: 'danger' })
+      return
+    }
+    if (outcome === 'spec_missing') {
+      useUi.getState().toast({ title: t('tools.id_photo.history.spec_missing'), tone: 'warning' })
+    }
     if ((EXPORT_FORMATS as readonly string[]).includes(record.fileType)) {
       setExportFormat(record.fileType as IdPhotoExportFormat)
     }
-    if (!(await setImageSrc(`/api/tools/id-photo/records/${record.id}/file`))) {
-      useUi.getState().toast({ title: t('tools.id_photo.content.decode_failed'), tone: 'danger' })
-    }
     setActiveIdPhotoView('studio')
+    navigateToAddress(toolsPathForSubmodule('id_photo'), 'view=studio')
   }
 
   return (
@@ -176,7 +215,7 @@ export function IdPhotoHistoryView() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
         <div className="flex items-center gap-2.5">
           <div className="flex h-10 w-10 items-center justify-center rounded-[var(--r-md)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]">
-            <History size={22} />
+            <History size={22} aria-hidden />
           </div>
           <div>
             <h2 className="text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">
@@ -188,14 +227,24 @@ export function IdPhotoHistoryView() {
           </div>
         </div>
 
-        <Input
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder={t('tools.id_photo.history.search_placeholder')}
-          aria-label={t('tools.id_photo.history.search_placeholder')}
-          leading={<Search size={14} aria-hidden="true" />}
-          className="w-full sm:w-64"
-        />
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+          <SelectMenu
+            label={t('tools.id_photo.history.filter_spec')}
+            value={specFilter}
+            options={specOptions}
+            onChange={setSpecFilter}
+            width={240}
+            className="w-full sm:w-52"
+          />
+          <Input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={t('tools.id_photo.history.search_placeholder')}
+            aria-label={t('tools.id_photo.history.search_placeholder')}
+            leading={<Search size={14} aria-hidden="true" />}
+            className="w-full sm:w-64"
+          />
+        </div>
       </div>
 
       {loading && (
@@ -217,7 +266,7 @@ export function IdPhotoHistoryView() {
           <Button variant="secondary" onClick={() => {
             void reload()
           }}>
-            <RotateCcw size={14} className="mr-1.5" />
+            <RotateCcw size={14} className="mr-1.5" aria-hidden />
             <span>{t('tools.id_photo.history.retry')}</span>
           </Button>
         </div>
@@ -225,7 +274,7 @@ export function IdPhotoHistoryView() {
 
       {!loading && !failed && records.length === 0 && (
         <div className="flex flex-col items-center justify-center gap-2 py-16 text-center text-[var(--text-tertiary)]">
-          <History size={36} />
+          <History size={36} aria-hidden />
           <p className="text-[length:var(--text-13)]">{t('tools.id_photo.history.empty')}</p>
         </div>
       )}
@@ -236,7 +285,7 @@ export function IdPhotoHistoryView() {
             {records.map((record) => (
               <div
                 key={record.id}
-                className="flex flex-col justify-between rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3.5 shadow-xs"
+                className="flex min-w-0 flex-col justify-between rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3.5 shadow-xs"
               >
                 <div className="flex items-start gap-3">
                   <div className="h-20 w-16 shrink-0 overflow-hidden rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)]">
@@ -252,14 +301,14 @@ export function IdPhotoHistoryView() {
                   </div>
 
                   <div className="flex flex-col min-w-0 flex-1 gap-1">
-                    <h4 className="truncate text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
+                    <h4 className="break-words text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
                       {record.title}
                     </h4>
-                    <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                    <p className="break-words text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                       {record.specName} ({record.widthPx}×{record.heightPx} {t('tools.id_photo.unit.px')})
                     </p>
                     <p className="text-[length:var(--text-10)] text-[var(--text-tertiary)] font-mono">
-                      {new Date(record.createdAt).toLocaleDateString()}
+                      {new Date(record.createdAt).toISOString().slice(0, 10)}
                     </p>
                   </div>
                 </div>
@@ -272,7 +321,7 @@ export function IdPhotoHistoryView() {
                       void handleLoadEdit(record)
                     }}
                   >
-                    <RotateCcw size={12} className="mr-1" />
+                    <RotateCcw size={12} className="mr-1" aria-hidden />
                     <span>{t('tools.id_photo.history.load_edit')}</span>
                   </Button>
 
@@ -280,17 +329,21 @@ export function IdPhotoHistoryView() {
                     <IconButton
                       size="sm"
                       label={t('tools.id_photo.export.download_photo')}
-                      onClick={() => downloadFile(`/api/tools/id-photo/records/${record.id}/file?download=1`)}
+                      onClick={() => {
+                        void handleDownload(record, 'photo')
+                      }}
                     >
-                      <Download size={14} />
+                      <Download size={14} aria-hidden="true" />
                     </IconButton>
-                    {record.printR2Key && (
+                    {record.hasPrintSheet && (
                       <IconButton
                         size="sm"
                         label={t('tools.id_photo.export.download_print')}
-                        onClick={() => downloadFile(`/api/tools/id-photo/records/${record.id}/print-file?download=1`)}
+                        onClick={() => {
+                          void handleDownload(record, 'print')
+                        }}
                       >
-                        <Printer size={14} />
+                        <Printer size={14} aria-hidden="true" />
                       </IconButton>
                     )}
                     <IconButton
@@ -302,7 +355,7 @@ export function IdPhotoHistoryView() {
                         setRenameError(null)
                       }}
                     >
-                      <Pencil size={13} />
+                      <Pencil size={13} aria-hidden />
                     </IconButton>
                     <IconButton
                       size="sm"
@@ -312,7 +365,7 @@ export function IdPhotoHistoryView() {
                         void handleDelete(record)
                       }}
                     >
-                      <Trash2 size={13} />
+                      <Trash2 size={13} aria-hidden />
                     </IconButton>
                   </div>
                 </div>
@@ -320,7 +373,7 @@ export function IdPhotoHistoryView() {
             ))}
           </div>
 
-          {records.length < total && (
+          {nextCursor && (
             <div className="flex justify-center pt-1">
               <Button
                 variant="secondary"

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { useSession } from '../../../store/session'
 import { PRINT_SHEET_PRESETS } from '@shared/tools/id-photo/presets'
 import { BUILTIN_ID_PHOTO_SPECS } from '@shared/tools/id-photo/specs'
+import { IdPhotoOptionsPatchSchema } from '@shared/tools/id-photo/schemas'
 import type {
   IdPhotoAdjustOptions,
   IdPhotoExportFormat,
@@ -9,7 +10,13 @@ import type {
   IdPhotoUserSettings,
   PrintSheetOptions,
 } from '@shared/tools/id-photo/types'
-import { getIdPhotoSettings, listCustomSpecs } from './api'
+import {
+  deleteCustomSpec as deleteCustomSpecRequest,
+  getIdPhotoSettings,
+  listCustomSpecs,
+  updateCustomSpec,
+  updateIdPhotoSettings,
+} from './api'
 import {
   clearDraft as clearStoredDraft,
   draftSource,
@@ -39,6 +46,7 @@ export interface HeadBoxRatios {
 }
 
 const MAX_WORKING_EDGE = 2048
+let activeImageLoad = 0
 
 export function planSourceResize(width: number, height: number): { width: number; height: number } | null {
   const longest = Math.max(width, height)
@@ -75,6 +83,33 @@ function downscale(image: HTMLImageElement, width: number, height: number): HTML
   }
   ctx.drawImage(image, 0, 0, width, height)
   return canvas
+}
+
+interface LoadedWorkingImage {
+  working: HTMLImageElement | HTMLCanvasElement
+  sourceSize: Size
+  workingSize: Size
+}
+
+function loadWorkingImage(src: string): Promise<LoadedWorkingImage | null> {
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => {
+      try {
+        const plan = planSourceResize(img.naturalWidth, img.naturalHeight)
+        const working = plan ? downscale(img, plan.width, plan.height) : img
+        resolve({
+          working,
+          sourceSize: { width: img.naturalWidth, height: img.naturalHeight },
+          workingSize: { width: working.width, height: working.height },
+        })
+      } catch {
+        resolve(null)
+      }
+    }
+    img.onerror = () => resolve(null)
+    img.src = src
+  })
 }
 
 export const DEFAULT_ADJUST_OPTIONS: IdPhotoAdjustOptions = {
@@ -117,7 +152,15 @@ export interface IdPhotoExportResult {
   format: IdPhotoExportFormat
   targetKb?: number
   exceededTarget: boolean
+  widthPx?: number
+  heightPx?: number
+  /** Set when the export ran; compliance ignores a measurement from another input state. */
+  fingerprint?: string
 }
+
+export type IdPhotoRenderMode = 'source' | 'archived'
+
+export type LoadArchivedResult = 'ok' | 'spec_missing' | 'invalid_options' | 'decode_failed'
 
 export interface IdPhotoState {
   // Navigation & Tabs
@@ -132,6 +175,8 @@ export interface IdPhotoState {
   imageElement: HTMLImageElement | HTMLCanvasElement | null
   sourceSize: { width: number; height: number } | null
   workingSize: Size | null
+  /** `archived` means the loaded bitmap is an already processed cloud portrait. */
+  renderMode: IdPhotoRenderMode
   framingLayer: () => Size | null
   cropRect: () => CropRect | null
   headBox: HeadBoxRatios | null
@@ -141,10 +186,17 @@ export interface IdPhotoState {
   panByRatio: (dx: number, dy: number) => void
   resetCrop: () => void
   setImageSrc: (src: string | null) => Promise<boolean>
+  loadArchivedRecord: (input: {
+    src: string
+    specId: string
+    optionsJson: string
+    bgColor: string
+  }) => Promise<LoadArchivedResult>
 
   // Spec Selection
   selectedSpecId: string
   customSpecs: IdPhotoSpec[]
+  userSettings: IdPhotoUserSettings | null
   compareSpecIds: string[] | null
   toggleCompareSpec: (specId: string) => 'none' | 'min' | 'max'
   resetCompareSpecs: () => void
@@ -152,6 +204,14 @@ export interface IdPhotoState {
   getActiveSpec: () => IdPhotoSpec
   loadCustomSpecs: () => Promise<void>
   loadPreferences: () => Promise<void>
+  loadUserSettings: () => Promise<IdPhotoUserSettings>
+  saveUserSettings: (patch: Partial<Omit<IdPhotoUserSettings, 'userId' | 'updatedAt'>>) => Promise<IdPhotoUserSettings>
+  toggleCustomSpecFavorite: (specId: string) => Promise<void>
+  deleteCustomSpec: (specId: string) => Promise<{
+    resetSelected: boolean
+    resetDefault: boolean
+    defaultUpdateFailed: boolean
+  }>
   applyUserSettings: (settings: IdPhotoUserSettings) => void
 
   // Adjust Options
@@ -179,9 +239,11 @@ export interface IdPhotoState {
   toggleGuides: () => void
   draftMeta: IdPhotoDraftMeta | null
   draftStatus: 'idle' | 'pending' | 'saved' | 'too_large' | 'failed'
+  draftOwnerId: string | null
   refreshDraftMeta: () => void
   clearDraft: () => Promise<void>
   restoreDraft: () => Promise<boolean>
+  resetForUserChange: () => void
   fullscreenModalOpen: boolean
   setFullscreenModalOpen: (open: boolean) => void
   customSpecModalOpen: boolean
@@ -199,6 +261,7 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
   imageElement: null,
   sourceSize: null,
   setImageSrc: (src) => {
+    const loadId = ++activeImageLoad
     const uncrop = (options: IdPhotoAdjustOptions): IdPhotoAdjustOptions => ({
       ...options,
       cropX: undefined,
@@ -206,7 +269,9 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
       cropWidth: undefined,
       cropHeight: undefined,
     })
+    clearDraftTimer()
     if (!src) {
+      const scope = draftScope()
       set((s) => ({
         imageSrc: null,
         originalImageSrc: null,
@@ -215,33 +280,97 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
         workingSize: null,
         lastExport: null,
         headBox: null,
+        draftMeta: null,
+        draftStatus: 'idle',
+        draftOwnerId: null,
         adjustOptions: uncrop(s.adjustOptions),
       }))
-      return Promise.resolve(false)
+      return clearStoredDraft(scope)
+        .catch(() => {
+          // The local draft is already gone from memory; a blocked IndexedDB must not keep the portrait loaded.
+          set({ draftStatus: 'failed' })
+        })
+        .then(() => false)
     }
-    return new Promise<boolean>((resolve) => {
-      const img = new Image()
-      img.onload = () => {
-        const plan = planSourceResize(img.naturalWidth, img.naturalHeight)
-        const working = plan ? downscale(img, plan.width, plan.height) : img
-        set((s) => ({
-          imageSrc: src,
-          originalImageSrc: src,
-          imageElement: working,
-          sourceSize: { width: img.naturalWidth, height: img.naturalHeight },
-          workingSize: { width: working.width, height: working.height },
-          lastExport: null,
-          adjustOptions: uncrop(s.adjustOptions),
-        }))
-        resolve(true)
-      }
-      img.onerror = () => resolve(false)
-      img.src = src
+    const ownerId = draftScope()
+    return loadWorkingImage(src).then((loaded) => {
+      if (loadId !== activeImageLoad || !loaded) return false
+      set((s) => ({
+        imageSrc: src,
+        originalImageSrc: src,
+        imageElement: loaded.working,
+        sourceSize: loaded.sourceSize,
+        workingSize: loaded.workingSize,
+        lastExport: null,
+        headBox: null,
+        renderMode: 'source',
+        draftOwnerId: ownerId,
+        adjustOptions: uncrop(s.adjustOptions),
+      }))
+      return true
     })
+  },
+
+  renderMode: 'source',
+  loadArchivedRecord: async ({ src, specId, optionsJson, bgColor }) => {
+    let raw: unknown
+    try {
+      raw = JSON.parse(optionsJson)
+    } catch {
+      return 'invalid_options'
+    }
+    const parsed = IdPhotoOptionsPatchSchema.safeParse(raw)
+    if (!parsed.success) return 'invalid_options'
+
+    const loadId = ++activeImageLoad
+    const loaded = await loadWorkingImage(src)
+    if (loadId !== activeImageLoad || !loaded) return 'decode_failed'
+
+    const { customSpecs, selectedSpecId } = get()
+    const specExists = (id: string) =>
+      customSpecs.some((spec) => spec.id === id) || BUILTIN_ID_PHOTO_SPECS.some((spec) => spec.id === id)
+    const specMissing = !specExists(specId)
+    const fallbackSpecId = specExists(selectedSpecId) ? selectedSpecId : BUILTIN_ID_PHOTO_SPECS[0].id
+    const nextSpecId = specMissing ? fallbackSpecId : specId
+    const safeBg = HEX_COLOR.test(bgColor)
+      ? bgColor
+      : parsed.data.bgColor && HEX_COLOR.test(parsed.data.bgColor)
+        ? parsed.data.bgColor
+        : DEFAULT_ADJUST_OPTIONS.bgColor
+    const preservedCrop = {
+      ...(parsed.data.cropX !== undefined ? { cropX: parsed.data.cropX } : {}),
+      ...(parsed.data.cropY !== undefined ? { cropY: parsed.data.cropY } : {}),
+      ...(parsed.data.cropWidth !== undefined ? { cropWidth: parsed.data.cropWidth } : {}),
+      ...(parsed.data.cropHeight !== undefined ? { cropHeight: parsed.data.cropHeight } : {}),
+    }
+
+    clearDraftTimer()
+    set({
+      imageSrc: src,
+      originalImageSrc: src,
+      imageElement: loaded.working,
+      sourceSize: loaded.sourceSize,
+      workingSize: loaded.workingSize,
+      selectedSpecId: nextSpecId,
+      lastExport: null,
+      headBox: null,
+      renderMode: 'archived',
+      draftOwnerId: draftScope(),
+      draftMeta: readDraftMeta(draftScope()),
+      draftStatus: 'idle',
+      adjustOptions: {
+        ...DEFAULT_ADJUST_OPTIONS,
+        specId: nextSpecId,
+        bgColor: safeBg,
+        ...preservedCrop,
+      },
+    })
+    return specMissing ? 'spec_missing' : 'ok'
   },
 
   selectedSpecId: 'cn_one_inch',
   customSpecs: [],
+  userSettings: null,
   setSelectedSpecId: (selectedSpecId) => {
     const spec =
       get().customSpecs.find((s) => s.id === selectedSpecId) ??
@@ -249,7 +378,7 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
 
     set((s) => ({
       selectedSpecId,
-      ...(spec?.fileSizeMaxKb ? { targetMaxKb: spec.fileSizeMaxKb } : {}),
+      targetMaxKb: spec?.fileSizeMaxKb,
       adjustOptions: {
         ...s.adjustOptions,
         specId: selectedSpecId,
@@ -337,21 +466,70 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
   resetCompareSpecs: () => set({ compareSpecIds: null }),
 
   loadCustomSpecs: async () => {
-    set({ customSpecs: await listCustomSpecs() })
+    const specs = await listCustomSpecs()
+    set({ customSpecs: Array.isArray(specs) ? specs : [] })
   },
 
   loadPreferences: async () => {
-    get().applyUserSettings(await getIdPhotoSettings())
+    const settings = await get().loadUserSettings()
+    get().applyUserSettings(settings)
+  },
+
+  loadUserSettings: async () => {
+    const settings = await getIdPhotoSettings()
+    set({ userSettings: settings })
+    return settings
+  },
+
+  saveUserSettings: async (patch) => {
+    const updated = await updateIdPhotoSettings(patch)
+    set({ userSettings: updated })
+    get().applyUserSettings(updated)
+    return updated
+  },
+
+  toggleCustomSpecFavorite: async (specId) => {
+    const target = get().customSpecs.find((spec) => spec.id === specId)
+    if (!target) return
+    await updateCustomSpec(specId, { isFavorite: !target.isFavorite })
+    await get().loadCustomSpecs()
+  },
+
+  deleteCustomSpec: async (specId) => {
+    await deleteCustomSpecRequest(specId)
+    await get().loadCustomSpecs()
+    let resetSelected = false
+    let resetDefault = false
+    let defaultUpdateFailed = false
+    if (get().selectedSpecId === specId) {
+      get().setSelectedSpecId(BUILTIN_ID_PHOTO_SPECS[0].id)
+      resetSelected = true
+    }
+    if (get().userSettings?.defaultSpecId === specId) {
+      try {
+        const updated = await updateIdPhotoSettings({ defaultSpecId: BUILTIN_ID_PHOTO_SPECS[0].id })
+        set({ userSettings: updated })
+        if (!get().imageSrc) get().applyUserSettings(updated)
+        resetDefault = true
+      } catch {
+        // The custom spec is already deleted; report the stale default so the view can warn instead of claiming success.
+        defaultUpdateFailed = true
+      }
+    }
+    return { resetSelected, resetDefault, defaultUpdateFailed }
   },
 
   applyUserSettings: (settings) =>
     set((s) => {
-      if (s.imageSrc) return {}
+      if (s.imageSrc) return { userSettings: settings }
       const knownSpec = [
         ...s.customSpecs,
         ...BUILTIN_ID_PHOTO_SPECS,
       ].some((spec) => spec.id === settings.defaultSpecId)
       const selectedSpecId = knownSpec ? settings.defaultSpecId : s.selectedSpecId
+      const selectedSpec =
+        s.customSpecs.find((spec) => spec.id === selectedSpecId) ??
+        BUILTIN_ID_PHOTO_SPECS.find((spec) => spec.id === selectedSpecId)
       const bgColor = HEX_COLOR.test(settings.defaultBgColor)
         ? settings.defaultBgColor
         : s.adjustOptions.bgColor
@@ -362,7 +540,9 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
         : s.printOptions.paperSize
 
       return {
+        userSettings: settings,
         selectedSpecId,
+        targetMaxKb: selectedSpec?.fileSizeMaxKb,
         adjustOptions: { ...s.adjustOptions, specId: selectedSpecId, bgColor },
         exportFormat,
         printOptions: { ...s.printOptions, paperSize },
@@ -401,6 +581,10 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
         adjustOptions: {
           ...s.adjustOptions,
           rotation: next,
+          cropX: undefined,
+          cropY: undefined,
+          cropWidth: undefined,
+          cropHeight: undefined,
         },
       }
     }),
@@ -428,12 +612,15 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
 
   draftMeta: null,
   draftStatus: 'idle',
+  draftOwnerId: null,
   refreshDraftMeta: () => set({ draftMeta: readDraftMeta(draftScope()) }),
   clearDraft: async () => {
+    clearDraftTimer()
     await clearStoredDraft(draftScope())
     set({ draftMeta: null, draftStatus: 'idle' })
   },
   restoreDraft: async () => {
+    clearDraftTimer()
     const draft = await loadDraft(draftScope())
     if (!draft) {
       set({ draftMeta: null })
@@ -441,16 +628,41 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
     }
     if (!(await get().setImageSrc(draft.src))) return false
     const known = [...get().customSpecs, ...BUILTIN_ID_PHOTO_SPECS].some((spec) => spec.id === draft.specId)
+    const parsed = IdPhotoOptionsPatchSchema.safeParse(draft.options)
+    const safeOptions = parsed.success ? parsed.data : {}
     set((s) => ({
       adjustOptions: {
         ...s.adjustOptions,
-        ...draft.options,
-        ...(known ? { specId: draft.specId } : {}),
+        ...safeOptions,
+        ...(known ? { specId: draft.specId } : { specId: s.selectedSpecId }),
       },
       ...(known ? { selectedSpecId: draft.specId } : {}),
       draftStatus: 'saved',
     }))
     return true
+  },
+  resetForUserChange: () => {
+    clearDraftTimer()
+    set((s) => ({
+      imageSrc: null,
+      originalImageSrc: null,
+      imageElement: null,
+      sourceSize: null,
+      workingSize: null,
+      lastExport: null,
+      headBox: null,
+      renderMode: 'source',
+      draftMeta: readDraftMeta(draftScope()),
+      draftStatus: 'idle',
+      draftOwnerId: null,
+      adjustOptions: {
+        ...s.adjustOptions,
+        cropX: undefined,
+        cropY: undefined,
+        cropWidth: undefined,
+        cropHeight: undefined,
+      },
+    }))
   },
 }))
 
@@ -462,36 +674,78 @@ function draftScope(): string {
 
 let draftTimer: ReturnType<typeof setTimeout> | null = null
 
-function writeDraftNow(): void {
+function clearDraftTimer(): void {
+  if (draftTimer) clearTimeout(draftTimer)
+  draftTimer = null
+}
+
+function writeDraftNow(expectedScope: string): void {
   draftTimer = null
   const state = useIdPhotoStore.getState()
+  if (state.draftOwnerId !== expectedScope || draftScope() !== expectedScope) return
   const src = draftSource(state.imageSrc)
   if (!src) return
-  void saveDraft({ src, specId: state.selectedSpecId, options: state.adjustOptions, scope: draftScope() })
+  void saveDraft({ src, specId: state.selectedSpecId, options: state.adjustOptions, scope: expectedScope })
     .then((result) => {
-      const store = useIdPhotoStore.getState()
+      const current = useIdPhotoStore.getState()
+      if (current.draftOwnerId !== expectedScope || draftScope() !== expectedScope) return
       if (result.ok) {
-        store.refreshDraftMeta()
+        current.refreshDraftMeta()
         useIdPhotoStore.setState({ draftStatus: 'saved' })
       } else {
         useIdPhotoStore.setState({ draftStatus: 'too_large' })
       }
     })
     .catch(() => {
+      const current = useIdPhotoStore.getState()
+      if (current.draftOwnerId !== expectedScope || draftScope() !== expectedScope) return
       // A draft is a convenience, so a device whose storage refuses does not break the studio.
       useIdPhotoStore.setState({ draftStatus: 'failed' })
     })
 }
 
 useIdPhotoStore.subscribe((state, previous) => {
+  if (
+    state.draftOwnerId !== previous.draftOwnerId
+  ) {
+    clearDraftTimer()
+  }
+  if (
+    state.adjustOptions !== previous.adjustOptions ||
+    state.selectedSpecId !== previous.selectedSpecId ||
+    state.exportFormat !== previous.exportFormat ||
+    state.targetMaxKb !== previous.targetMaxKb
+  ) {
+    if (state.lastExport !== null) useIdPhotoStore.setState({ lastExport: null })
+  }
   if (state.imageSrc === previous.imageSrc && state.adjustOptions === previous.adjustOptions && state.selectedSpecId === previous.selectedSpecId) return
   if (!state.imageSrc) {
-    if (draftTimer) clearTimeout(draftTimer)
-    draftTimer = null
-    useIdPhotoStore.setState({ draftStatus: 'idle' })
+    clearDraftTimer()
+    if (state.draftStatus !== 'idle' && state.draftStatus !== 'failed') {
+      useIdPhotoStore.setState({ draftStatus: 'idle' })
+    }
     return
   }
+  if (!draftSource(state.imageSrc)) {
+    clearDraftTimer()
+    if (state.draftStatus !== 'idle') useIdPhotoStore.setState({ draftStatus: 'idle' })
+    return
+  }
+  const ownerId = state.draftOwnerId
+  if (ownerId === null || ownerId !== draftScope()) return
   useIdPhotoStore.setState({ draftStatus: 'pending' })
-  if (draftTimer) clearTimeout(draftTimer)
-  draftTimer = setTimeout(writeDraftNow, DRAFT_DEBOUNCE_MS)
+  clearDraftTimer()
+  draftTimer = setTimeout(() => writeDraftNow(ownerId), DRAFT_DEBOUNCE_MS)
+})
+
+let lastDraftSessionUser: string | undefined
+useSession.subscribe((session) => {
+  const userId = session.user?.id ?? ''
+  if (lastDraftSessionUser === undefined) {
+    lastDraftSessionUser = userId
+    return
+  }
+  if (userId === lastDraftSessionUser) return
+  lastDraftSessionUser = userId
+  useIdPhotoStore.getState().resetForUserChange()
 })

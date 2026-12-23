@@ -24,7 +24,7 @@ export interface BackdropMatteInput {
 
 const KEY_TOLERANCE = 30
 const KEY_TRANSPARENT_BELOW = 10
-const FEATHER_MAX_RADIUS = 6
+const FEATHER_MAX_RADIUS = 16
 const BACKDROP_SAMPLE_STEP = 2
 
 function lumaWeightedDistance(
@@ -76,29 +76,35 @@ export function estimateBackdropColor(
 
 function featherRadius(feather: number): number {
   if (!(feather > 0)) return 0
-  return Math.min(FEATHER_MAX_RADIUS, Math.round(feather / 8))
+  return Math.min(FEATHER_MAX_RADIUS, Math.round((Math.min(100, feather) / 100) * FEATHER_MAX_RADIUS))
 }
 
+/** Separable box blur with a sliding window, so feathering stays O(width * height). */
 function boxBlurMask(mask: Float32Array, width: number, height: number, radius: number): Float32Array {
   if (radius <= 0) return mask
   const horizontal = new Float32Array(mask.length)
   const vertical = new Float32Array(mask.length)
   const span = radius * 2 + 1
+  const clamp = (value: number, max: number) => (value < 0 ? 0 : value > max ? max : value)
+
   for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      let sum = 0
-      for (let k = -radius; k <= radius; k++) {
-        sum += mask[y * width + Math.min(width - 1, Math.max(0, x + k))]
-      }
-      horizontal[y * width + x] = sum / span
+    const row = y * width
+    let sum = 0
+    for (let k = -radius; k <= radius; k++) sum += mask[row + clamp(k, width - 1)]
+    horizontal[row] = sum / span
+    for (let x = 1; x < width; x++) {
+      sum += mask[row + clamp(x + radius, width - 1)] - mask[row + clamp(x - radius - 1, width - 1)]
+      horizontal[row + x] = sum / span
     }
   }
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      let sum = 0
-      for (let k = -radius; k <= radius; k++) {
-        sum += horizontal[Math.min(height - 1, Math.max(0, y + k)) * width + x]
-      }
+  for (let x = 0; x < width; x++) {
+    let sum = 0
+    for (let k = -radius; k <= radius; k++) sum += horizontal[clamp(k, height - 1) * width + x]
+    vertical[x] = sum / span
+    for (let y = 1; y < height; y++) {
+      sum +=
+        horizontal[clamp(y + radius, height - 1) * width + x] -
+        horizontal[clamp(y - radius - 1, height - 1) * width + x]
       vertical[y * width + x] = sum / span
     }
   }

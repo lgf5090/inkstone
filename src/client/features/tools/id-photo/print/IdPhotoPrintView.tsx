@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Download, LayoutGrid, Printer } from 'lucide-react'
 import { PRINT_SHEET_PRESETS } from '@shared/tools/id-photo/presets'
+import { BUILTIN_ID_PHOTO_SPECS } from '@shared/tools/id-photo/specs'
 import { cn } from '../../../../lib/cn'
 import { t } from '../../../../lib/i18n'
 import { Field, Slider, Switch } from '../../../../components/form'
@@ -9,6 +10,11 @@ import { useUi } from '../../../../store/ui'
 import { useIdPhotoStore } from '../store'
 import { IdPhotoEngine } from '../engine/id-photo-engine'
 import { calculatePrintLayout, renderPrintSheet } from '../engine/print-layout-engine'
+import {
+  encodePrintSheet,
+  extensionForExportFormat,
+  triggerAnchorDownload,
+} from '../engine/export-format'
 
 const PREVIEW_DPI = 110
 
@@ -19,25 +25,43 @@ export function IdPhotoPrintView() {
   const [sheetFailed, setSheetFailed] = useState(false)
 
   const imageElement = useIdPhotoStore((s) => s.imageElement)
-  const getActiveSpec = useIdPhotoStore((s) => s.getActiveSpec)
+  const selectedSpecId = useIdPhotoStore((s) => s.selectedSpecId)
+  const customSpecs = useIdPhotoStore((s) => s.customSpecs)
   const adjustOptions = useIdPhotoStore((s) => s.adjustOptions)
   const printOptions = useIdPhotoStore((s) => s.printOptions)
   const setPrintOptions = useIdPhotoStore((s) => s.setPrintOptions)
+  const exportFormat = useIdPhotoStore((s) => s.exportFormat)
 
-  const activeSpec = getActiveSpec()
-
+  const activeSpec = useMemo(
+    () =>
+      customSpecs.find((spec) => spec.id === selectedSpecId) ??
+      BUILTIN_ID_PHOTO_SPECS.find((spec) => spec.id === selectedSpecId) ??
+      BUILTIN_ID_PHOTO_SPECS[0],
+    [customSpecs, selectedSpecId],
+  )
 
   const draftWidthPx = Math.round((activeSpec.widthMm / 25.4) * PREVIEW_DPI)
   const draftHeightPx = Math.round((activeSpec.heightMm / 25.4) * PREVIEW_DPI)
 
-  const layout = calculatePrintLayout(activeSpec.widthMm, activeSpec.heightMm, printOptions)
-  const draftOptions = { ...printOptions, dpi: PREVIEW_DPI }
+  const layout = useMemo(
+    () => calculatePrintLayout(activeSpec.widthMm, activeSpec.heightMm, printOptions),
+    [activeSpec.widthMm, activeSpec.heightMm, printOptions],
+  )
+  const draftOptions = useMemo(() => ({ ...printOptions, dpi: PREVIEW_DPI }), [printOptions])
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas || !imageElement || !layout.fits) return
+    if (!canvas) return
+    if (!imageElement || !layout.fits) {
+      renderGeneration.current += 1
+      canvas.width = 0
+      canvas.height = 0
+      setSheetFailed(false)
+      return
+    }
 
     const generation = ++renderGeneration.current
+    setSheetFailed(false)
     const engine = new IdPhotoEngine(activeSpec, adjustOptions)
 
     engine
@@ -53,13 +77,20 @@ export function IdPhotoPrintView() {
         canvas.width = sheetCanvas.width
         canvas.height = sheetCanvas.height
         const ctx = canvas.getContext('2d')
-        if (!ctx) return
+        if (!ctx) {
+          setSheetFailed(true)
+          return
+        }
         ctx.drawImage(sheetCanvas, 0, 0)
+        setSheetFailed(false)
       })
       .catch(() => {
         if (generation !== renderGeneration.current) return
         setSheetFailed(true)
       })
+    return () => {
+      renderGeneration.current += 1
+    }
   }, [imageElement, activeSpec, adjustOptions, draftOptions, layout, draftWidthPx, draftHeightPx])
 
   const handleDownloadSheet = async () => {
@@ -75,11 +106,11 @@ export function IdPhotoPrintView() {
         activeSpec.heightMm,
       )
 
-      const dataUrl = sheetCanvas.toDataURL('image/jpeg', 0.95)
-      const a = document.createElement('a')
-      a.href = dataUrl
-      a.download = `print-sheet-${printOptions.paperSize}-${Date.now()}.jpg`
-      a.click()
+      const dataUrl = encodePrintSheet(sheetCanvas, exportFormat, 0.95)
+      triggerAnchorDownload(
+        dataUrl,
+        `print-sheet-${printOptions.paperSize}-${Date.now()}.${extensionForExportFormat(exportFormat)}`,
+      )
 
       useUi.getState().toast({
         title: t('tools.id_photo.print.download_btn'),
@@ -100,7 +131,7 @@ export function IdPhotoPrintView() {
       {/* Left Settings Panel */}
       <div className="flex w-full lg:w-[380px] xl:w-[420px] shrink-0 flex-col gap-4 p-4 lg:p-6 overflow-y-auto border-b lg:border-b-0 lg:border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)]/20">
         <div className="flex items-center gap-2 pb-2 border-b border-[var(--border-subtle)]">
-          <Printer size={18} className="text-[var(--accent)]" />
+          <Printer size={18} className="text-[var(--accent)]" aria-hidden />
           <h3 className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
             {t('tools.id_photo.print.title')}
           </h3>
@@ -108,16 +139,17 @@ export function IdPhotoPrintView() {
 
         {/* Paper Size Selector */}
         <div className="flex flex-col gap-2">
-          <label className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+          <span className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
             {t('tools.id_photo.print.paper_select')}
-          </label>
-          <div className="grid grid-cols-3 gap-2">
+          </span>
+          <div className="grid grid-cols-3 gap-2" role="group" aria-label={t('tools.id_photo.print.paper_select')}>
             {PRINT_SHEET_PRESETS.map((p) => {
               const isSelected = printOptions.paperSize === p.id
               return (
                 <button
                   key={p.id}
                   type="button"
+                  aria-pressed={isSelected}
                   onClick={() => setPrintOptions({ paperSize: p.id })}
                   className={cn(
                     'flex flex-col items-center justify-center gap-1 rounded-[var(--r-md)] border p-2.5 text-center',
@@ -141,12 +173,13 @@ export function IdPhotoPrintView() {
 
         {/* Orientation */}
         <div className="flex flex-col gap-2">
-          <label className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+          <span className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
             {t('tools.id_photo.print.orientation_label')}
-          </label>
-          <div className="flex items-center gap-2">
+          </span>
+          <div className="flex items-center gap-2" role="group" aria-label={t('tools.id_photo.print.orientation_label')}>
             <button
               type="button"
+              aria-pressed={printOptions.orientation === 'portrait'}
               onClick={() => setPrintOptions({ orientation: 'portrait' })}
               className={cn(
                 'flex-1 rounded-[var(--r-md)] border py-1.5 text-[length:var(--text-12)] font-medium',
@@ -159,6 +192,7 @@ export function IdPhotoPrintView() {
             </button>
             <button
               type="button"
+              aria-pressed={printOptions.orientation === 'landscape'}
               onClick={() => setPrintOptions({ orientation: 'landscape' })}
               className={cn(
                 'flex-1 rounded-[var(--r-md)] border py-1.5 text-[length:var(--text-12)] font-medium',
@@ -179,6 +213,7 @@ export function IdPhotoPrintView() {
           </span>
           <Switch
             checked={printOptions.showCropMarks}
+            label={t('tools.id_photo.print.crop_marks')}
             onChange={(checked: boolean) => setPrintOptions({ showCropMarks: checked })}
           />
         </div>
@@ -214,7 +249,7 @@ export function IdPhotoPrintView() {
             onClick={handleDownloadSheet}
             className="w-full"
           >
-            <Download size={15} className="mr-1.5" />
+            <Download size={15} className="mr-1.5" aria-hidden />
             <span>{t('tools.id_photo.print.download_btn')}</span>
           </Button>
         </div>
@@ -224,7 +259,7 @@ export function IdPhotoPrintView() {
       <div className="flex flex-1 flex-col items-center justify-center p-6 bg-[var(--bg-base)] min-h-[420px]">
         {!imageElement ? (
           <div className="flex flex-col items-center justify-center gap-2 text-center text-[var(--text-tertiary)]">
-            <LayoutGrid size={36} />
+            <LayoutGrid size={36} aria-hidden />
             <p className="text-[length:var(--text-13)]">
               {t('tools.id_photo.preview.empty_desc')}
             </p>

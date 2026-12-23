@@ -17,6 +17,13 @@ import { walkSource } from './lib/scratch-files.mjs'
 const ICON_PACKAGE = 'lucide-react'
 
 /**
+ * Toggle and switch rules start in the remediated id-photo module: existing switch call sites in
+ * other features predate the rule and are tracked as separate cleanup, rather than growing this
+ * baseline exemption list line by line.
+ */
+const TOGGLE_RULE_PREFIX = 'src/client/features/tools/id-photo/'
+
+/**
  * Findings outside the navigation app, registered so the rules can land without adjudicating nine other
  * features in the change that introduced them. Each is `file:line`, so editing the surrounding code
  * retires the entry and the site has to be looked at again.
@@ -36,6 +43,8 @@ const exempt = new Set([
 const failures = []
 let labelledIcons = 0
 let progressBars = 0
+let pressedToggles = 0
+let labelledSwitches = 0
 
 for (const file of walkSource('src')) {
   if (!/\.tsx$/.test(file) || file.includes(`${path.sep}locales${path.sep}`)) continue
@@ -71,6 +80,43 @@ for (const file of walkSource('src')) {
         if (!exempt.has(`${key}:${lineOf(node)}`)) failures.push(`${file}:${lineOf(node)}: a progressbar needs aria-valuetext, or a reader is told only a number`)
       }
     }
+    if (key.startsWith(TOGGLE_RULE_PREFIX)) {
+      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        const tag = node.tagName.getText()
+        if (tag === 'Switch') {
+          const labelled = Boolean(
+            attributeOf(node, 'label') ||
+              attributeOf(node, 'aria-label') ||
+              attributeOf(node, 'aria-labelledby'),
+          )
+          if (!labelled) failures.push(`${file}:${lineOf(node)}: <Switch> needs label or aria-label so its state is announced`)
+          else labelledSwitches += 1
+        }
+        if (tag === 'button' && attributeOf(node, 'aria-pressed')) pressedToggles += 1
+      }
+      const containsCheck = (child) => {
+        let found = false
+        const walk = (inner) => {
+          if (found) return
+          if ((ts.isJsxSelfClosingElement(inner) || ts.isJsxOpeningElement(inner)) && inner.tagName.getText() === 'Check') {
+            found = true
+            return
+          }
+          ts.forEachChild(inner, walk)
+        }
+        ts.forEachChild(child, walk)
+        return found
+      }
+      if (
+        ts.isJsxElement(node) &&
+        node.openingElement.tagName.getText() === 'button' &&
+        containsCheck(node) &&
+        !attributeOf(node.openingElement, 'aria-pressed') &&
+        !attributeOf(node.openingElement, 'aria-checked')
+      ) {
+        failures.push(`${file}:${lineOf(node)}: a <button> showing a Check selection icon needs aria-pressed or aria-checked`)
+      }
+    }
     ts.forEachChild(node, visit)
   }
   visit(source)
@@ -80,4 +126,4 @@ if (failures.length) {
   console.error(`accessibility policy check failed (${failures.length}):\n  ${failures.join('\n  ')}`)
   process.exit(1)
 }
-console.log(`accessibility policy check passed: ${labelledIcons} labelled icons and ${progressBars} progress bars all carry their role and value`)
+console.log(`accessibility policy check passed: ${labelledIcons} labelled icons, ${progressBars} progress bars, ${labelledSwitches} labelled switches and ${pressedToggles} pressed toggles all carry their role and state`)

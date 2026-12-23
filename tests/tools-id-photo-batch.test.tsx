@@ -5,6 +5,11 @@ import { initI18n, t } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement } from '../src/client/lib/test-render'
 import { IdPhotoBatchView } from '../src/client/features/tools/id-photo/batch/IdPhotoBatchView'
 import { useIdPhotoStore } from '../src/client/features/tools/id-photo/store'
+import {
+  ID_PHOTO_MAX_FILE_BYTES,
+  sanitizeIdPhotoFileName,
+  validateIdPhotoFile,
+} from '../src/client/features/tools/id-photo/image-file'
 
 const exportBlob = vi.hoisted(() => vi.fn())
 const downloadZip = vi.hoisted(() => vi.fn())
@@ -116,6 +121,25 @@ describe('ID photo batch view', () => {
       'a-cn_one_inch.jpg',
       'a-cn_one_inch-2.jpg',
     ])
+
+    view.unmount()
+  })
+
+  it('rejects unsupported formats and oversized files, and sanitizes export names', () => {
+    expect(validateIdPhotoFile({ type: 'image/gif', size: 10 })).toBe('unsupported_type')
+    expect(validateIdPhotoFile({ type: 'image/jpeg', size: ID_PHOTO_MAX_FILE_BYTES + 1 })).toBe('too_large')
+    expect(validateIdPhotoFile({ type: 'image/jpeg', size: 10 })).toBeNull()
+    expect(sanitizeIdPhotoFileName('../bad/na\u0000me?.jpg')).toBe('name_.jpg')
+  })
+
+  it('caps the batch at 60 even when files are added in consecutive changes', async () => {
+    const view = await renderElement(<IdPhotoBatchView />)
+    await addThroughInput(view, filesOf(Array.from({ length: 40 }, (_, index) => [`a${index}.jpg`, 'image/jpeg'])))
+    await addThroughInput(view, filesOf(Array.from({ length: 30 }, (_, index) => [`b${index}.jpg`, 'image/jpeg'])))
+    await flush()
+
+    expect(view.container.querySelectorAll('img[alt]').length).toBe(60)
+    expect(view.container.textContent).toContain(t('tools.id_photo.batch.items_count', { count: 60 }))
 
     view.unmount()
   })

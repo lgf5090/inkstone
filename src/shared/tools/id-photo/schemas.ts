@@ -3,6 +3,13 @@ import { z } from 'zod'
 const HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/
 const HexColor = z.string().regex(HEX_COLOR)
 
+export const ID_PHOTO_SPEC_MIN_MM = 10
+export const ID_PHOTO_SPEC_MAX_MM = 200
+export const ID_PHOTO_SPEC_MIN_DPI = 72
+export const ID_PHOTO_SPEC_MAX_DPI = 1200
+export const ID_PHOTO_MAX_PIXELS = 10_000
+export const ID_PHOTO_MAX_FILE_KB = 20_480
+
 export const IdPhotoCategorySchema = z.enum([
   'cn_standard',
   'exam_cert',
@@ -39,75 +46,85 @@ export const IdPhotoAdjustOptionsSchema = z.object({
 
 export const IdPhotoOptionsPatchSchema = IdPhotoAdjustOptionsSchema.partial()
 
-export const IdPhotoSpecSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  nameKey: z.string().optional(),
-  category: IdPhotoCategorySchema,
-  countryCode: z.string().default(''),
-  countryNameKey: z.string().default(''),
-  flagEmoji: z.string().optional(),
-  widthMm: z.number().positive(),
-  heightMm: z.number().positive(),
-  widthPx: z.number().int().positive(),
-  heightPx: z.number().int().positive(),
-  dpi: z.number().int().default(300),
-  recommendedBgColors: z.array(z.string()).default(['#ffffff']),
-  faceRatioMin: z.number().min(0).max(1).default(0.6),
-  faceRatioMax: z.number().min(0).max(1).default(0.8),
-  fileSizeMinKb: z.number().optional(),
-  fileSizeMaxKb: z.number().optional(),
-  aspectRatioLabel: z.string().optional(),
-  descriptionKey: z.string().optional(),
-  isBuiltin: z.boolean().optional(),
-  isFavorite: z.boolean().optional(),
-})
+export const IdPhotoSpecSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    nameKey: z.string().optional(),
+    category: IdPhotoCategorySchema,
+    countryCode: z.string().default(''),
+    countryNameKey: z.string().default(''),
+    flagEmoji: z.string().optional(),
+    widthMm: z.number().min(ID_PHOTO_SPEC_MIN_MM).max(ID_PHOTO_SPEC_MAX_MM),
+    heightMm: z.number().min(ID_PHOTO_SPEC_MIN_MM).max(ID_PHOTO_SPEC_MAX_MM),
+    widthPx: z.number().int().min(1).max(ID_PHOTO_MAX_PIXELS),
+    heightPx: z.number().int().min(1).max(ID_PHOTO_MAX_PIXELS),
+    dpi: z.number().int().min(ID_PHOTO_SPEC_MIN_DPI).max(ID_PHOTO_SPEC_MAX_DPI).default(300),
+    recommendedBgColors: z.array(HexColor).default(['#ffffff']),
+    faceRatioMin: z.number().min(0).max(1).default(0.6),
+    faceRatioMax: z.number().min(0).max(1).default(0.8),
+    fileSizeMinKb: z.number().optional(),
+    fileSizeMaxKb: z.number().optional(),
+    aspectRatioLabel: z.string().optional(),
+    descriptionKey: z.string().optional(),
+    isBuiltin: z.boolean().optional(),
+    isFavorite: z.boolean().optional(),
+  })
+  .refine((spec) => spec.faceRatioMin <= spec.faceRatioMax, {
+    message: 'faceRatioMin must not exceed faceRatioMax',
+    path: ['faceRatioMax'],
+  })
 
 export const CreateIdPhotoRecordSchema = z.object({
-  title: z.string().max(120).default(''),
+  title: z.string().trim().max(120).default(''),
   specId: z.string().min(1).max(60),
-  specName: z.string().max(120).default(''),
-  widthPx: z.number().int().positive(),
-  heightPx: z.number().int().positive(),
-  widthMm: z.number().nonnegative().default(0),
-  heightMm: z.number().nonnegative().default(0),
-  dpi: z.number().int().default(300),
-  bgColor: z.string().default('#ffffff'),
+  specName: z.string().trim().max(120).default(''),
+  widthPx: z.number().int().min(1).max(ID_PHOTO_MAX_PIXELS),
+  heightPx: z.number().int().min(1).max(ID_PHOTO_MAX_PIXELS),
+  widthMm: z.number().min(0).max(ID_PHOTO_SPEC_MAX_MM).default(0),
+  heightMm: z.number().min(0).max(ID_PHOTO_SPEC_MAX_MM).default(0),
+  dpi: z.number().int().min(ID_PHOTO_SPEC_MIN_DPI).max(ID_PHOTO_SPEC_MAX_DPI).default(300),
+  bgColor: HexColor,
   options: IdPhotoOptionsPatchSchema.default({}),
   fileData: z.string().min(32).max(MAX_UPLOAD_CHARS),
   printFileData: z.string().max(MAX_UPLOAD_CHARS).optional(),
-  fileType: z.enum(['jpg', 'jpeg', 'png', 'webp']).default('jpg'),
 })
 
 export const QueryIdPhotoRecordsSchema = z.object({
   specId: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
+  cursor: z.string().min(1).max(120).optional(),
   search: z.string().optional(),
 })
 
-export const CreateCustomSpecSchema = z.object({
-  name: z.string().min(1).max(50),
-  category: IdPhotoCategorySchema.default('custom'),
-  countryCode: z.string().max(10).default(''),
-  widthMm: z.number().positive(),
-  heightMm: z.number().positive(),
-  dpi: z.number().int().default(300),
-  recommendedBgColors: z.array(HexColor).max(6).default(['#ffffff']),
-  faceRatioMin: z.number().min(0).max(1).default(0.6),
-  faceRatioMax: z.number().min(0).max(1).default(0.8),
-  fileSizeMaxKb: z.number().int().min(1).max(20_480).optional(),
-})
+export const CreateCustomSpecSchema = z
+  .object({
+    name: z.string().trim().min(1).max(50),
+    category: IdPhotoCategorySchema.default('custom'),
+    countryCode: z.string().max(10).default(''),
+    widthMm: z.number().min(ID_PHOTO_SPEC_MIN_MM).max(ID_PHOTO_SPEC_MAX_MM),
+    heightMm: z.number().min(ID_PHOTO_SPEC_MIN_MM).max(ID_PHOTO_SPEC_MAX_MM),
+    dpi: z.number().int().min(ID_PHOTO_SPEC_MIN_DPI).max(ID_PHOTO_SPEC_MAX_DPI).default(300),
+    recommendedBgColors: z.array(HexColor).max(6).default(['#ffffff']),
+    faceRatioMin: z.number().min(0).max(1).default(0.6),
+    faceRatioMax: z.number().min(0).max(1).default(0.8),
+    fileSizeMaxKb: z.number().int().min(1).max(ID_PHOTO_MAX_FILE_KB).optional(),
+  })
+  .refine((spec) => spec.faceRatioMin <= spec.faceRatioMax, {
+    message: 'faceRatioMin must not exceed faceRatioMax',
+    path: ['faceRatioMax'],
+  })
 
 export const UpdateIdPhotoSettingsSchema = z.object({
-  defaultSpecId: z.string().min(1).max(60).optional(),
+  defaultSpecId: z.string().trim().min(1).max(60).optional(),
   defaultBgColor: HexColor.optional(),
-  defaultDpi: z.number().int().positive().optional(),
   defaultExportFormat: z.enum(['jpg', 'jpeg', 'png', 'webp']).optional(),
   printPaperSize: z.enum(['5inch', '6inch', 'a4']).optional(),
 })
 
 export const MAX_RECORDS_PER_USER = 200
+export const MAX_CUSTOM_SPECS_PER_USER = 50
 
 export const UpdateCustomSpecSchema = z.object({
   name: z.string().min(1).max(50).optional(),

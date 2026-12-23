@@ -214,6 +214,7 @@ describe('ID photo local draft', () => {
 
     await act(async () => {
       await useIdPhotoStore.getState().setImageSrc(null)
+      for (let index = 0; index < 12; index += 1) await Promise.resolve()
     })
     expect(useIdPhotoStore.getState().draftStatus).toBe('idle')
     const writesBefore = localStorage.length
@@ -222,7 +223,9 @@ describe('ID photo local draft', () => {
       for (let index = 0; index < 12; index += 1) await Promise.resolve()
     })
     expect(localStorage.length).toBe(writesBefore)
-    expect(readDraftMeta()).not.toBeNull()
+    expect(readDraftMeta()).toBeNull()
+    // Removing the portrait also removes the stored copy rather than leaving it for the next person at this device.
+    expect(await loadDraft()).toBeNull()
   })
 
   it('restores the draft with its specification and framing', async () => {
@@ -282,6 +285,23 @@ describe('ID photo local draft', () => {
     const buttons = [...(notice?.querySelectorAll('button') ?? [])].map((button) => button.textContent)
     expect(buttons).toContain(t('tools.id_photo.draft.restore'))
     expect(buttons).toContain(t('tools.id_photo.draft.clear'))
+    view.unmount()
+  })
+
+  it('shows the failure reason instead of a saved state when a draft could not be stored', async () => {
+    installFakeIndexedDb()
+    useIdPhotoStore.setState({
+      imageSrc: DATA_SRC,
+      originalImageSrc: DATA_SRC,
+      draftStatus: 'too_large',
+      draftOwnerId: null,
+      draftMeta: null,
+    })
+    const view = await renderElement(<IdPhotoApp />)
+    await settle()
+    const notice = view.container.querySelector('[data-draft-notice]')
+    expect(notice?.textContent).toContain(t('tools.id_photo.draft.too_large'))
+    expect(notice?.textContent).not.toContain(t('tools.id_photo.draft.saved'))
     view.unmount()
   })
 

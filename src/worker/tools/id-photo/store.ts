@@ -5,6 +5,7 @@ import type {
   IdPhotoCategory,
 } from '@shared/tools/id-photo/types'
 import { ApiError } from '../../lib/errors'
+import { MAX_CUSTOM_SPECS_PER_USER, MAX_RECORDS_PER_USER } from '@shared/tools/id-photo/schemas'
 
 interface RecordRow {
   user_id: string
@@ -51,7 +52,6 @@ interface SettingsRow {
   user_id: string
   default_spec_id: string
   default_bg_color: string
-  default_dpi: number
   default_export_format: string
   auto_save_history: number
   auto_face_align: number
@@ -59,11 +59,29 @@ interface SettingsRow {
   updated_at: number
 }
 
-export function escapeLikeTerm(term: string): string {
-  return term.replace(/[\\%_]/g, (char) => `\\${char}`)
+const PAPER_SIZES: readonly string[] = ['5inch', '6inch', 'a4']
+const EXPORT_FORMATS: readonly string[] = ['jpg', 'jpeg', 'png', 'webp']
+const SPEC_CATEGORIES: readonly IdPhotoCategory[] = ['cn_standard', 'exam_cert', 'intl_passport', 'visa', 'custom']
+const HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/
+
+function parseBgColors(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (Array.isArray(parsed) && parsed.length > 0 && parsed.every((value) => typeof value === 'string' && HEX_COLOR.test(value))) {
+      return parsed
+    }
+  } catch {
+    // Malformed rows fall back to white instead of leaking an arbitrary value into the studio.
+  }
+  return ['#ffffff']
 }
 
-function toRecord(row: RecordRow): IdPhotoRecord {
+export interface StoredIdPhotoRecord extends IdPhotoRecord {
+  r2Key: string
+  printR2Key?: string
+}
+
+function toRecord(row: RecordRow): StoredIdPhotoRecord {
   return {
     id: row.id,
     userId: row.user_id,
@@ -86,18 +104,26 @@ function toRecord(row: RecordRow): IdPhotoRecord {
   }
 }
 
-function toSpec(row: SpecRow): IdPhotoSpec {
-  let colors: string[] = ['#ffffff']
-  try {
-    colors = JSON.parse(row.bg_colors_json)
-  } catch {
-    // fallback
+function parseCursor(cursor: string): { createdAt: number; id: string } {
+  const separator = cursor.indexOf(':')
+  const createdAt = Number(cursor.slice(0, separator))
+  const id = cursor.slice(separator + 1)
+  if (separator <= 0 || !Number.isInteger(createdAt) || createdAt < 0 || !id) {
+    throw ApiError.badRequest('Invalid pagination cursor')
   }
+  return { createdAt, id }
+}
+
+function toSpec(row: SpecRow): IdPhotoSpec {
+  const colors = parseBgColors(row.bg_colors_json)
+  const category = SPEC_CATEGORIES.includes(row.category as IdPhotoCategory)
+    ? (row.category as IdPhotoCategory)
+    : 'custom'
 
   return {
     id: row.id,
     name: row.name,
-    category: row.category as IdPhotoCategory,
+    category,
     countryCode: row.country_code,
     countryNameKey: '',
     widthMm: row.width_mm,
@@ -122,7 +148,6 @@ function defaultSettings(userId: string): IdPhotoUserSettings {
     userId,
     defaultSpecId: 'cn_one_inch',
     defaultBgColor: '#ffffff',
-    defaultDpi: 300,
     defaultExportFormat: 'jpg',
     printPaperSize: '6inch',
     updatedAt: 0,
@@ -133,10 +158,13 @@ function toSettings(row: SettingsRow): IdPhotoUserSettings {
   return {
     ...defaultSettings(row.user_id),
     defaultSpecId: row.default_spec_id,
-    defaultBgColor: row.default_bg_color,
-    defaultDpi: row.default_dpi,
-    defaultExportFormat: row.default_export_format,
-    printPaperSize: (row.print_paper_size as '5inch' | '6inch' | 'a4') || '6inch',
+    defaultBgColor: HEX_COLOR.test(row.default_bg_color) ? row.default_bg_color : '#ffffff',
+    defaultExportFormat: EXPORT_FORMATS.includes(row.default_export_format)
+      ? row.default_export_format
+      : 'jpg',
+    printPaperSize: PAPER_SIZES.includes(row.print_paper_size)
+      ? (row.print_paper_size as '5inch' | '6inch' | 'a4')
+      : '6inch',
     updatedAt: row.updated_at,
   }
 }
@@ -151,8 +179,9 @@ export class IdPhotoStore {
     specId?: string
     limit?: number
     offset?: number
+    cursor?: string
     search?: string
-  }): Promise<{ records: IdPhotoRecord[]; total: number }> {
+  }): Promise<{ records: StoredIdPhotoRecord[]; total: number; nextCursor: string | null }> {
     const limit = query.limit ?? 50
     const offset = query.offset ?? 0
 
@@ -165,8 +194,8 @@ export class IdPhotoStore {
     }
 
     if (query.search?.trim()) {
-      conditions.push("(title LIKE ? ESCAPE '\\' OR spec_name LIKE ? ESCAPE '\\')")
-      const term = `%${escapeLikeTerm(query.search.trim())}%`
+      conditions.push('(instr(lower(title), ?) > 0 OR instr(lower(spec_name), ?) > 0)')
+      const term = query.search.trim().toLowerCase()
       params.push(term, term)
     }
 
@@ -179,16 +208,32 @@ export class IdPhotoStore {
 
     const total = countRow?.cnt ?? 0
 
+    const rowConditions = [...conditions]
+    const rowParams = [...params]
+    const cursor = query.cursor ? parseCursor(query.cursor) : null
+    if (cursor) {
+      rowConditions.push('(created_at < ? OR (created_at = ? AND id < ?))')
+      rowParams.push(cursor.createdAt, cursor.createdAt, cursor.id)
+    }
+    const rowWhere = rowConditions.join(' AND ')
+    const pagingSql = cursor ? 'LIMIT ?' : 'LIMIT ? OFFSET ?'
+    const pagingParams = cursor ? [limit] : [limit, offset]
+
     const rows = await this.db
       .prepare(
-        `SELECT * FROM tools_id_photo_records WHERE ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`
+        `SELECT * FROM tools_id_photo_records WHERE ${rowWhere} ORDER BY created_at DESC, id DESC ${pagingSql}`
       )
-      .bind(...params, limit, offset)
+      .bind(...rowParams, ...pagingParams)
       .all<RecordRow>()
 
+    const records = (rows.results ?? []).map(toRecord)
+    const last = records[records.length - 1]
+    const nextCursor = records.length === limit && last ? `${last.createdAt}:${last.id}` : null
+
     return {
-      records: (rows.results ?? []).map(toRecord),
+      records,
       total,
+      nextCursor,
     }
   }
 
@@ -200,7 +245,7 @@ export class IdPhotoStore {
     return row?.cnt ?? 0
   }
 
-  async getRecord(id: string): Promise<IdPhotoRecord | null> {
+  async getRecord(id: string): Promise<StoredIdPhotoRecord | null> {
     const row = await this.db
       .prepare(`SELECT * FROM tools_id_photo_records WHERE user_id = ? AND id = ?`)
       .bind(this.userId, id)
@@ -225,15 +270,17 @@ export class IdPhotoStore {
     printR2Key?: string
     fileType: string
     fileSize: number
-  }): Promise<IdPhotoRecord> {
+  }): Promise<StoredIdPhotoRecord> {
     const now = Date.now()
 
-    await this.db
+    const result = await this.db
       .prepare(
         `INSERT INTO tools_id_photo_records (
           user_id, id, title, spec_id, spec_name, width_px, height_px, width_mm, height_mm,
           dpi, bg_color, options_json, r2_key, print_r2_key, file_type, file_size, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE (SELECT COUNT(*) FROM tools_id_photo_records WHERE user_id = ?) < ?`
       )
       .bind(
         this.userId,
@@ -254,8 +301,13 @@ export class IdPhotoStore {
         data.fileSize,
         now,
         now,
+        this.userId,
+        MAX_RECORDS_PER_USER,
       )
       .run()
+    if ((result.meta.changes ?? 0) === 0) {
+      throw new ApiError(409, 'conflict', `The archive holds at most ${MAX_RECORDS_PER_USER} photos`)
+    }
 
     const created = await this.getRecord(data.id)
     if (!created) {
@@ -276,16 +328,17 @@ export class IdPhotoStore {
     return { r2Key: rec.r2Key, printR2Key: rec.printR2Key || '' }
   }
 
-  async updateRecordTitle(id: string, title: string): Promise<IdPhotoRecord | null> {
+  async updateRecordTitle(id: string, title: string): Promise<StoredIdPhotoRecord | null> {
     const current = await this.getRecord(id)
     if (!current) return null
 
+    const now = Date.now()
     await this.db
       .prepare(`UPDATE tools_id_photo_records SET title = ?, updated_at = ? WHERE user_id = ? AND id = ?`)
-      .bind(title, Date.now(), this.userId, id)
+      .bind(title, now, this.userId, id)
       .run()
 
-    return { ...current, title }
+    return { ...current, title, updatedAt: now }
   }
 
   async queueOrphans(keys: readonly string[]): Promise<number> {
@@ -342,6 +395,14 @@ export class IdPhotoStore {
     return (rows.results ?? []).map(toSpec)
   }
 
+  async countSpecs(): Promise<number> {
+    const row = await this.db
+      .prepare(`SELECT COUNT(*) as cnt FROM tools_id_photo_specs WHERE user_id = ?`)
+      .bind(this.userId)
+      .first<{ cnt: number }>()
+    return row?.cnt ?? 0
+  }
+
   async createSpec(spec: {
     id: string
     name: string
@@ -358,13 +419,15 @@ export class IdPhotoStore {
     fileSizeMaxKb?: number
   }): Promise<IdPhotoSpec> {
     const now = Date.now()
-    await this.db
+    const result = await this.db
       .prepare(
         `INSERT INTO tools_id_photo_specs (
           user_id, id, name, category, country_code, width_mm, height_mm, width_px, height_px,
           dpi, bg_colors_json, face_ratio_min, face_ratio_max, file_size_max_kb, is_favorite,
           created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+        )
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?
+        WHERE (SELECT COUNT(*) FROM tools_id_photo_specs WHERE user_id = ?) < ?`
       )
       .bind(
         this.userId,
@@ -383,8 +446,17 @@ export class IdPhotoStore {
         spec.fileSizeMaxKb || 0,
         now,
         now,
+        this.userId,
+        MAX_CUSTOM_SPECS_PER_USER,
       )
       .run()
+    if ((result.meta.changes ?? 0) === 0) {
+      throw new ApiError(
+        409,
+        'conflict',
+        `At most ${MAX_CUSTOM_SPECS_PER_USER} custom specifications can be saved`,
+      )
+    }
 
     const created = await this.db
       .prepare(`SELECT * FROM tools_id_photo_specs WHERE user_id = ? AND id = ?`)
@@ -422,7 +494,11 @@ export class IdPhotoStore {
       )
       .run()
 
-    return this.listSpecs().then((specs) => specs.find((spec) => spec.id === id) ?? toSpec(current))
+    const updated = await this.db
+      .prepare(`SELECT * FROM tools_id_photo_specs WHERE user_id = ? AND id = ?`)
+      .bind(this.userId, id)
+      .first<SpecRow>()
+    return toSpec(updated ?? current)
   }
 
   async deleteSpec(id: string): Promise<boolean> {
@@ -459,13 +535,12 @@ export class IdPhotoStore {
     await this.db
       .prepare(
         `INSERT INTO tools_id_photo_settings (
-          user_id, default_spec_id, default_bg_color, default_dpi, default_export_format,
+          user_id, default_spec_id, default_bg_color, default_export_format,
           auto_save_history, auto_face_align, print_paper_size, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
           default_spec_id = excluded.default_spec_id,
           default_bg_color = excluded.default_bg_color,
-          default_dpi = excluded.default_dpi,
           default_export_format = excluded.default_export_format,
           auto_save_history = excluded.auto_save_history,
           auto_face_align = excluded.auto_face_align,
@@ -476,7 +551,6 @@ export class IdPhotoStore {
         this.userId,
         updated.defaultSpecId,
         updated.defaultBgColor,
-        updated.defaultDpi,
         updated.defaultExportFormat,
         LEGACY_AUTOSAVE_ENABLED,
         LEGACY_FACE_ALIGN_ENABLED,
@@ -486,5 +560,13 @@ export class IdPhotoStore {
       .run()
 
     return updated
+  }
+
+  async specExists(id: string): Promise<boolean> {
+    const row = await this.db
+      .prepare(`SELECT 1 AS present FROM tools_id_photo_specs WHERE user_id = ? AND id = ?`)
+      .bind(this.userId, id)
+      .first<{ present: number }>()
+    return Boolean(row?.present)
   }
 }

@@ -5,7 +5,7 @@
  * opened Short Links. These cases pin the path-to-module reading and the path the sidebar links with.
  */
 import { describe, expect, it } from 'vitest'
-import { addressViewFromSearch, calculatorViewFromSearch, toolsPathForSubmodule, toolsSubmoduleFromPath } from './store'
+import { addressViewFromSearch, calculatorViewFromSearch, idPhotoPathForView, idPhotoViewFromSearch, toolsPathForSubmodule, toolsSubmoduleFromPath } from './store'
 import { promptOptimizerViewFromSearch } from './prompt-optimizer/store'
 
 describe('tools submodule routing', () => {
@@ -54,5 +54,19 @@ describe('calculator view routing', () => {
     expect(calculatorViewFromSearch('?view=kinship')).toBe('kinship')
     expect(calculatorViewFromSearch('?view=not-a-view')).toBeNull()
     expect(calculatorViewFromSearch('')).toBeNull()
+  })
+})
+
+describe('id photo view routing', () => {
+  it('reads the view an id photo query names', () => {
+    expect(idPhotoViewFromSearch('?view=history')).toBe('history')
+    expect(idPhotoViewFromSearch('?view=compliance')).toBe('compliance')
+    expect(idPhotoViewFromSearch('?view=not-a-view')).toBeNull()
+    expect(idPhotoViewFromSearch('')).toBeNull()
+  })
+
+  it('links a view with a shareable address', () => {
+    expect(idPhotoPathForView('history')).toBe('/tools/id_photo?view=history')
+    expect(toolsSubmoduleFromPath(idPhotoPathForView('print'))).toBe('id_photo')
   })
 })

@@ -123,12 +123,27 @@ export function renderPrintSheet(
   ctx.fillRect(0, 0, canvas.width, canvas.height)
 
   // 2. Draw photo grid
+  const source = photoSize(photoCanvas, layout.itemWidthPx, layout.itemHeightPx)
+  const sourceAspect = source.width / source.height
+  const slotAspect = layout.itemWidthPx / layout.itemHeightPx
+  let sx = 0
+  let sy = 0
+  let sw = source.width
+  let sh = source.height
+  if (sourceAspect > slotAspect) {
+    sw = source.height * slotAspect
+    sx = (source.width - sw) / 2
+  } else if (sourceAspect < slotAspect) {
+    sh = source.width / slotAspect
+    sy = (source.height - sh) / 2
+  }
+
   for (let r = 0; r < layout.rows; r++) {
     for (let c = 0; c < layout.cols; c++) {
       const x = layout.startX + c * (layout.itemWidthPx + layout.gapXPx)
       const y = layout.startY + r * (layout.itemHeightPx + layout.gapYPx)
 
-      ctx.drawImage(photoCanvas, x, y, layout.itemWidthPx, layout.itemHeightPx)
+      ctx.drawImage(photoCanvas, sx, sy, sw, sh, x, y, layout.itemWidthPx, layout.itemHeightPx)
 
       ctx.strokeStyle = PHOTO_EDGE_COLOR
       ctx.lineWidth = 1
@@ -141,6 +156,17 @@ export function renderPrintSheet(
   }
 
   return canvas
+}
+
+function photoSize(
+  source: HTMLCanvasElement | CanvasImageSource,
+  fallbackWidth: number,
+  fallbackHeight: number,
+): { width: number; height: number } {
+  const sized = source as { width?: unknown; height?: unknown }
+  const width = typeof sized.width === 'number' && sized.width > 0 ? sized.width : fallbackWidth
+  const height = typeof sized.height === 'number' && sized.height > 0 ? sized.height : fallbackHeight
+  return { width, height }
 }
 
 function drawCropMarks(

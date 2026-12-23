@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Camera,
   RotateCcw,
@@ -7,40 +7,80 @@ import {
   UploadCloud,
 } from 'lucide-react'
 import { cn } from '../../../../lib/cn'
-import { t } from '../../../../lib/i18n'
+import { t, type MessageKey } from '../../../../lib/i18n'
 import { Button, IconButton } from '../../../../components/primitives'
 import { Tooltip } from '../../../../components/overlay'
 import { useUi } from '../../../../store/ui'
 import { useIdPhotoStore } from '../store'
+import {
+  ID_PHOTO_IMAGE_ACCEPT,
+  ID_PHOTO_MAX_IMAGE_EDGE,
+  probeImageDimensions,
+  validateIdPhotoFile,
+  type IdPhotoFileRejection,
+} from '../image-file'
+
+const REJECTION_KEYS: Record<IdPhotoFileRejection, MessageKey> = {
+  unsupported_type: 'tools.id_photo.content.unsupported_type',
+  too_large: 'tools.id_photo.content.file_too_large',
+}
 
 export function IdPhotoUploadCard() {
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const readerRef = useRef<FileReader | null>(null)
+  const uploadSeqRef = useRef(0)
   const [isDragging, setIsDragging] = useState(false)
 
   const imageSrc = useIdPhotoStore((s) => s.imageSrc)
   const setImageSrc = useIdPhotoStore((s) => s.setImageSrc)
   const rotateImage = useIdPhotoStore((s) => s.rotateImage)
-  const resetAdjustOptions = useIdPhotoStore((s) => s.resetAdjustOptions)
   const rotation = useIdPhotoStore((s) => s.adjustOptions.rotation ?? 0)
+  const renderMode = useIdPhotoStore((s) => s.renderMode)
 
-  const handleFile = (file: File) => {
-    if (!file.type.startsWith('image/')) return
+  const showError = (key: MessageKey) => {
+    useUi.getState().toast({ title: t(key), tone: 'danger' })
+  }
 
-    const reader = new FileReader()
-    reader.onload = async (e) => {
-      const dataUrl = e.target?.result as string
-      if (!dataUrl) return
-      if (await setImageSrc(dataUrl)) {
-        resetAdjustOptions()
+  const handleFile = useCallback(
+    (file: File) => {
+      const rejection = validateIdPhotoFile(file)
+      if (rejection) {
+        showError(REJECTION_KEYS[rejection])
         return
       }
-      useUi.getState().toast({ title: t('tools.id_photo.content.decode_failed'), tone: 'danger' })
-    }
-    reader.onerror = () => {
-      useUi.getState().toast({ title: t('tools.id_photo.content.decode_failed'), tone: 'danger' })
-    }
-    reader.readAsDataURL(file)
-  }
+
+      const seq = ++uploadSeqRef.current
+      readerRef.current?.abort()
+      const reader = new FileReader()
+      readerRef.current = reader
+      reader.onload = async (e) => {
+        if (seq !== uploadSeqRef.current) return
+        const dataUrl = e.target?.result
+        if (typeof dataUrl !== 'string' || !dataUrl) return
+        const dimensions = await probeImageDimensions(dataUrl)
+        if (seq !== uploadSeqRef.current) return
+        if (!dimensions) {
+          showError('tools.id_photo.content.decode_failed')
+          return
+        }
+        if (Math.max(dimensions.width, dimensions.height) > ID_PHOTO_MAX_IMAGE_EDGE) {
+          showError('tools.id_photo.content.image_too_large')
+          return
+        }
+        if (await setImageSrc(dataUrl)) {
+          if (seq !== uploadSeqRef.current) return
+          return
+        }
+        if (seq === uploadSeqRef.current) showError('tools.id_photo.content.decode_failed')
+      }
+      reader.onerror = () => {
+        if (seq !== uploadSeqRef.current) return
+        showError('tools.id_photo.content.decode_failed')
+      }
+      reader.readAsDataURL(file)
+    },
+    [setImageSrc],
+  )
 
   useEffect(() => {
     const handlePaste = (e: ClipboardEvent) => {
@@ -56,7 +96,15 @@ export function IdPhotoUploadCard() {
     }
     window.addEventListener('paste', handlePaste)
     return () => window.removeEventListener('paste', handlePaste)
-  }, [])
+  }, [handleFile])
+
+  useEffect(
+    () => () => {
+      uploadSeqRef.current += 1
+      readerRef.current?.abort()
+    },
+    [],
+  )
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault()
@@ -73,7 +121,7 @@ export function IdPhotoUploadCard() {
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp"
+        accept={ID_PHOTO_IMAGE_ACCEPT}
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0]
@@ -84,7 +132,7 @@ export function IdPhotoUploadCard() {
 
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Camera size={18} className="text-[var(--accent)]" />
+          <Camera size={18} aria-hidden className="text-[var(--accent)]" />
           <h3 className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
             {t('tools.id_photo.content.accordion_title')}
           </h3>
@@ -98,7 +146,7 @@ export function IdPhotoUploadCard() {
                 label={t('tools.id_photo.content.rotate_left')}
                 onClick={() => rotateImage(-90)}
               >
-                <RotateCcw size={15} />
+                <RotateCcw size={15} aria-hidden />
               </IconButton>
             </Tooltip>
             <Tooltip label={t('tools.id_photo.content.rotate_right')}>
@@ -107,7 +155,7 @@ export function IdPhotoUploadCard() {
                 label={t('tools.id_photo.content.rotate_right')}
                 onClick={() => rotateImage(90)}
               >
-                <RotateCw size={15} />
+                <RotateCw size={15} aria-hidden />
               </IconButton>
             </Tooltip>
             <Tooltip label={t('tools.id_photo.content.reupload')}>
@@ -116,7 +164,7 @@ export function IdPhotoUploadCard() {
                 label={t('tools.id_photo.content.reupload')}
                 onClick={() => fileInputRef.current?.click()}
               >
-                <UploadCloud size={15} />
+                <UploadCloud size={15} aria-hidden />
               </IconButton>
             </Tooltip>
             <Tooltip label={t('tools.id_photo.content.remove_photo')}>
@@ -126,7 +174,7 @@ export function IdPhotoUploadCard() {
                 label={t('tools.id_photo.content.remove_photo')}
                 onClick={() => setImageSrc(null)}
               >
-                <Trash2 size={15} />
+                <Trash2 size={15} aria-hidden />
               </IconButton>
             </Tooltip>
           </div>
@@ -159,7 +207,7 @@ export function IdPhotoUploadCard() {
             className="absolute inset-0 z-[var(--z-sticky)] rounded-[var(--r-md)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
           />
           <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--bg-sunken)] text-[var(--accent)]">
-            <UploadCloud size={22} />
+            <UploadCloud size={22} aria-hidden />
           </div>
           <div className="flex flex-col gap-1">
             <p className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
@@ -184,7 +232,9 @@ export function IdPhotoUploadCard() {
                 {t('tools.id_photo.content.upload_photo')}
               </span>
               <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                {rotation !== 0 ? `Rotation: ${rotation}°` : 'Ready'}
+                {rotation !== 0
+                  ? t('tools.id_photo.content.rotated', { degrees: rotation })
+                  : t('tools.id_photo.content.ready')}
               </span>
             </div>
           </div>
@@ -196,6 +246,14 @@ export function IdPhotoUploadCard() {
             {t('tools.id_photo.content.reupload')}
           </Button>
         </div>
+      )}
+      {renderMode === 'archived' && (
+        <p
+          data-archived-edit-hint
+          className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 py-2 text-[length:var(--text-11)] text-[var(--text-secondary)]"
+        >
+          {t('tools.id_photo.history.archived_edit_hint')}
+        </p>
       )}
     </section>
   )

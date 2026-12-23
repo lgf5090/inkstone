@@ -1,22 +1,28 @@
 import type { IdPhotoComplianceReport, IdPhotoSpec } from '@shared/tools/id-photo/types'
 import type { MessageKey } from '@shared/locales/en-US'
 import { calculateOptimalCrop } from './face-align'
+import { rotatedBounds, type CropRect } from './framing'
 
 export interface ComplianceInput {
   spec: IdPhotoSpec
-  actualWidthPx: number
-  actualHeightPx: number
+  /** False when the studio has no photo loaded; every check is then unmeasured. */
+  hasImage?: boolean
+  actualWidthPx?: number
+  actualHeightPx?: number
   fileSizeBytes?: number
   sourceWidthPx?: number
   sourceHeightPx?: number
+  manualCrop?: CropRect
+  rotation?: number
   faceBox?: { x: number; y: number; width: number; height: number }
+  faceBoxEstimated?: boolean
   bgColorHex?: string
+  bgGradient?: boolean
 }
 
 const UPSCALE_TOLERANCE = 1.02
 const HEAD_CROWN_FACTOR = 1.25
 const CENTER_OFFSET_LIMIT = 0.05
-const ASPECT_TOLERANCE = 0.02
 const DEDUCT_DIMENSIONS = 25
 const DEDUCT_FILE_SIZE = 20
 const DEDUCT_FILE_SIZE_MIN = 10
@@ -33,15 +39,34 @@ export function effectiveUpscale(
   sourceHeightPx: number,
   targetWidthPx: number,
   targetHeightPx: number,
+  manualCrop?: CropRect,
+  rotation = 0,
 ): number {
-  const crop = calculateOptimalCrop(sourceWidthPx, sourceHeightPx, targetWidthPx, targetHeightPx)
+  if (manualCrop && manualCrop.cropWidth > 0 && manualCrop.cropHeight > 0) {
+    return targetWidthPx / manualCrop.cropWidth
+  }
+  const layer = rotatedBounds(sourceWidthPx, sourceHeightPx, rotation)
+  const crop = calculateOptimalCrop(layer.width, layer.height, targetWidthPx, targetHeightPx)
   if (!crop.cropWidth) return 1
   return targetWidthPx / crop.cropWidth
 }
 
 export function checkIdPhotoCompliance(input: ComplianceInput): IdPhotoComplianceReport {
-  const { spec, actualWidthPx, actualHeightPx, fileSizeBytes, sourceWidthPx, sourceHeightPx, faceBox, bgColorHex } =
-    input
+  const {
+    spec,
+    hasImage = true,
+    actualWidthPx,
+    actualHeightPx,
+    fileSizeBytes,
+    sourceWidthPx,
+    sourceHeightPx,
+    manualCrop,
+    rotation = 0,
+    faceBox,
+    faceBoxEstimated,
+    bgColorHex,
+    bgGradient,
+  } = input
 
   const checks: Check[] = []
   let score = 100
@@ -49,42 +74,37 @@ export function checkIdPhotoCompliance(input: ComplianceInput): IdPhotoComplianc
     checks.push({ id, titleKey, passed: false, level: 'unknown', message: '', expectedValue })
   }
 
-  const expectedAspect = spec.widthPx / spec.heightPx
-  const actualAspect = actualWidthPx / actualHeightPx
-  const aspectDiff = Math.abs(expectedAspect - actualAspect)
-  const pixels = `${actualWidthPx}×${actualHeightPx}`
+  const dimensionsKey: MessageKey = 'tools.id_photo.compliance.check_dimensions'
+  const expectedPixels = `${spec.widthPx}×${spec.heightPx}`
 
-  if (actualWidthPx === spec.widthPx && actualHeightPx === spec.heightPx) {
-    checks.push({
-      id: 'dimensions',
-      titleKey: 'tools.id_photo.compliance.check_dimensions',
-      passed: true,
-      level: 'pass',
-      message: pixels,
-      currentValue: pixels,
-      expectedValue: `${spec.widthPx}×${spec.heightPx}`,
-    })
-  } else if (aspectDiff < ASPECT_TOLERANCE) {
-    checks.push({
-      id: 'dimensions',
-      titleKey: 'tools.id_photo.compliance.check_dimensions',
-      passed: true,
-      level: 'pass',
-      message: pixels,
-      currentValue: pixels,
-      expectedValue: `${spec.widthPx}×${spec.heightPx}`,
-    })
+  if (!hasImage) {
+    unknown('dimensions', dimensionsKey, expectedPixels)
+  } else if (actualWidthPx && actualHeightPx) {
+    const pixels = `${actualWidthPx}×${actualHeightPx}`
+    if (actualWidthPx === spec.widthPx && actualHeightPx === spec.heightPx) {
+      checks.push({
+        id: 'dimensions',
+        titleKey: dimensionsKey,
+        passed: true,
+        level: 'pass',
+        message: pixels,
+        currentValue: pixels,
+        expectedValue: expectedPixels,
+      })
+    } else {
+      score -= DEDUCT_DIMENSIONS
+      checks.push({
+        id: 'dimensions',
+        titleKey: dimensionsKey,
+        passed: false,
+        level: 'fail',
+        message: pixels,
+        currentValue: pixels,
+        expectedValue: expectedPixels,
+      })
+    }
   } else {
-    score -= DEDUCT_DIMENSIONS
-    checks.push({
-      id: 'dimensions',
-      titleKey: 'tools.id_photo.compliance.check_dimensions',
-      passed: false,
-      level: 'fail',
-      message: pixels,
-      currentValue: pixels,
-      expectedValue: `${spec.widthPx}×${spec.heightPx}`,
-    })
+    unknown('dimensions', dimensionsKey, expectedPixels)
   }
 
   if (fileSizeBytes === undefined) {
@@ -126,10 +146,17 @@ export function checkIdPhotoCompliance(input: ComplianceInput): IdPhotoComplianc
     }
   }
 
-  if (!sourceWidthPx || !sourceHeightPx) {
+  if (!hasImage || !sourceWidthPx || !sourceHeightPx) {
     unknown('source_scale', 'tools.id_photo.compliance.check_source_scale', `${spec.widthPx}×${spec.heightPx} px`)
   } else {
-    const scale = effectiveUpscale(sourceWidthPx, sourceHeightPx, spec.widthPx, spec.heightPx)
+    const scale = effectiveUpscale(
+      sourceWidthPx,
+      sourceHeightPx,
+      spec.widthPx,
+      spec.heightPx,
+      manualCrop,
+      rotation,
+    )
     if (scale > UPSCALE_TOLERANCE) {
       score -= DEDUCT_UPSCALE
       checks.push({
@@ -154,11 +181,13 @@ export function checkIdPhotoCompliance(input: ComplianceInput): IdPhotoComplianc
     }
   }
 
-  if (!faceBox) {
+  if (!hasImage || !faceBox) {
     unknown('face_ratio', 'tools.id_photo.compliance.check_face_ratio', `${Math.round(spec.faceRatioMin * 100)}% – ${Math.round(spec.faceRatioMax * 100)}%`)
     unknown('face_centering', 'tools.id_photo.compliance.check_centering', `${Math.round(CENTER_OFFSET_LIMIT * 100)}%`)
   } else {
-    const headRatio = (faceBox.height * HEAD_CROWN_FACTOR) / actualHeightPx
+    const outputWidth = actualWidthPx ?? spec.widthPx
+    const outputHeight = actualHeightPx ?? spec.heightPx
+    const headRatio = (faceBox.height * HEAD_CROWN_FACTOR) / outputHeight
     const percent = `${Math.round(headRatio * 100)}%`
     if (headRatio >= spec.faceRatioMin && headRatio <= spec.faceRatioMax) {
       checks.push({
@@ -169,6 +198,7 @@ export function checkIdPhotoCompliance(input: ComplianceInput): IdPhotoComplianc
         message: percent,
         currentValue: percent,
         expectedValue: `${Math.round(spec.faceRatioMin * 100)}% – ${Math.round(spec.faceRatioMax * 100)}%`,
+        ...(faceBoxEstimated ? { estimated: true } : {}),
       })
     } else {
       score -= DEDUCT_FACE_RATIO
@@ -180,10 +210,11 @@ export function checkIdPhotoCompliance(input: ComplianceInput): IdPhotoComplianc
         message: percent,
         currentValue: percent,
         expectedValue: `${Math.round(spec.faceRatioMin * 100)}% – ${Math.round(spec.faceRatioMax * 100)}%`,
+        ...(faceBoxEstimated ? { estimated: true } : {}),
       })
     }
 
-    const centerOffset = Math.abs(faceBox.x + faceBox.width / 2 - actualWidthPx / 2) / actualWidthPx
+    const centerOffset = Math.abs(faceBox.x + faceBox.width / 2 - outputWidth / 2) / outputWidth
     if (centerOffset <= CENTER_OFFSET_LIMIT) {
       checks.push({
         id: 'face_centering',
@@ -193,6 +224,7 @@ export function checkIdPhotoCompliance(input: ComplianceInput): IdPhotoComplianc
         message: `${Math.round(centerOffset * 100)}%`,
         currentValue: `${Math.round(centerOffset * 100)}%`,
         expectedValue: `≤ ${Math.round(CENTER_OFFSET_LIMIT * 100)}%`,
+        ...(faceBoxEstimated ? { estimated: true } : {}),
       })
     } else {
       score -= DEDUCT_CENTERING
@@ -204,11 +236,23 @@ export function checkIdPhotoCompliance(input: ComplianceInput): IdPhotoComplianc
         message: `${Math.round(centerOffset * 100)}%`,
         currentValue: `${Math.round(centerOffset * 100)}%`,
         expectedValue: `≤ ${Math.round(CENTER_OFFSET_LIMIT * 100)}%`,
+        ...(faceBoxEstimated ? { estimated: true } : {}),
       })
     }
   }
 
-  if (!bgColorHex || spec.recommendedBgColors.length === 0) {
+  if (bgGradient) {
+    score -= DEDUCT_BG_COLOR
+    checks.push({
+      id: 'bg_color',
+      titleKey: 'tools.id_photo.compliance.check_bg_color',
+      passed: false,
+      level: 'warning',
+      message: 'gradient',
+      currentValue: 'gradient',
+      expectedValue: spec.recommendedBgColors.join(' / ') || '—',
+    })
+  } else if (!hasImage || !bgColorHex || spec.recommendedBgColors.length === 0) {
     unknown('bg_color', 'tools.id_photo.compliance.check_bg_color', spec.recommendedBgColors.join(' / ') || '—')
   } else {
     const isRecommended = spec.recommendedBgColors.some(
@@ -226,10 +270,15 @@ export function checkIdPhotoCompliance(input: ComplianceInput): IdPhotoComplianc
     if (!isRecommended) score -= DEDUCT_BG_COLOR
   }
 
-  const finalScore = Math.max(0, Math.min(100, score))
+  const hasUnknown = checks.some((check) => check.level === 'unknown')
+  const hasFailure = checks.some((check) => check.level === 'fail')
+  const clampedScore = Math.max(0, Math.min(100, score))
+  const finalScore = hasUnknown ? null : clampedScore
+  const passed = !hasUnknown && !hasFailure && clampedScore >= PASS_THRESHOLD
   return {
     score: finalScore,
-    passed: finalScore >= PASS_THRESHOLD,
+    passed,
+    verdict: hasUnknown ? 'incomplete' : passed ? 'pass' : 'fail',
     checks,
   }
 }

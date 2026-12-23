@@ -10,6 +10,7 @@ import {
   UpdateIdPhotoSettingsSchema,
 } from '@shared/tools/id-photo/schemas'
 import type { AppBindings, Env } from '../env'
+import { findSpecById } from '@shared/tools/id-photo/specs'
 import { ApiError } from '../lib/errors'
 import { requireAuth } from '../middleware/auth'
 import { createMinuteBudget } from '../lib/rate-limit'
@@ -19,7 +20,8 @@ import {
   readIdPhotoFromR2,
   uploadIdPhotoToR2,
 } from '../tools/id-photo/r2'
-import { IdPhotoStore } from '../tools/id-photo/store'
+import { IdPhotoStore, type StoredIdPhotoRecord } from '../tools/id-photo/store'
+import type { IdPhotoRecord } from '@shared/tools/id-photo/types'
 
 export const toolsIdPhotoRoutes = new Hono<AppBindings>()
 
@@ -38,10 +40,27 @@ function getStore(c: Context<AppBindings>): IdPhotoStore {
   return new IdPhotoStore(c.env.DB, getUserId(c))
 }
 
+const MAX_JSON_BODY_BYTES = 16 * 1024 * 1024
+const MAX_BASE64_CHARS = 6_000_000
+const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/
+
 async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Promise<T> {
+  const declared = Number(c.req.header('content-length') ?? '0')
+  if (Number.isFinite(declared) && declared > MAX_JSON_BODY_BYTES) {
+    throw ApiError.tooLarge('Request body is too large')
+  }
+  let text: string
+  try {
+    text = await c.req.text()
+  } catch {
+    throw ApiError.badRequest('Invalid JSON body')
+  }
+  if (text.length > MAX_JSON_BODY_BYTES) {
+    throw ApiError.tooLarge('Request body is too large')
+  }
   let raw: unknown
   try {
-    raw = await c.req.json()
+    raw = JSON.parse(text)
   } catch {
     throw ApiError.badRequest('Invalid JSON body')
   }
@@ -55,7 +74,8 @@ async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Prom
 }
 
 const recordsWriteBudget = createMinuteBudget(24, 'Too many archived photos in one minute, try again shortly')
-const specsWriteBudget = createMinuteBudget(30, 'Too many specifications created in one minute, try again shortly')
+const specsWriteBudget = createMinuteBudget(30, 'Too many specification changes in one minute, try again shortly')
+const settingsWriteBudget = createMinuteBudget(30, 'Too many settings changes in one minute, try again shortly')
 
 const ORPHAN_DRAIN_LIMIT = 8
 
@@ -123,8 +143,18 @@ function decodeBase64OrDataUrl(data: string): { bytes: Uint8Array; contentType?:
     raw = match[2]
   }
 
+  const trimmed = raw.trim()
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_BASE64_CHARS ||
+    trimmed.length % 4 === 1 ||
+    !BASE64_PATTERN.test(trimmed)
+  ) {
+    throw ApiError.badRequest('Invalid base64 payload')
+  }
+
   try {
-    const binary = atob(raw.trim())
+    const binary = atob(trimmed)
     const bytes = new Uint8Array(binary.length)
     for (let i = 0; i < binary.length; i++) {
       bytes[i] = binary.charCodeAt(i)
@@ -135,16 +165,56 @@ function decodeBase64OrDataUrl(data: string): { bytes: Uint8Array; contentType?:
   }
 }
 
-function fileHeaders(c: Context<AppBindings>, name: string, fileType: string): Headers {
+/** Internal storage keys stay on the server; clients see a public DTO with a print-sheet flag. */
+function toPublicRecord(record: StoredIdPhotoRecord): IdPhotoRecord {
+  return {
+    id: record.id,
+    userId: record.userId,
+    title: record.title,
+    specId: record.specId,
+    specName: record.specName,
+    widthPx: record.widthPx,
+    heightPx: record.heightPx,
+    widthMm: record.widthMm,
+    heightMm: record.heightMm,
+    dpi: record.dpi,
+    bgColor: record.bgColor,
+    optionsJson: record.optionsJson,
+    hasPrintSheet: Boolean(record.printR2Key),
+    fileType: record.fileType,
+    fileSize: record.fileSize,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  }
+}
+
+function fileHeaders(
+  c: Context<AppBindings>,
+  name: string,
+  fileType: string,
+  object?: R2ObjectBody,
+): Headers {
   const headers = new Headers()
   headers.set('Content-Type', getIdPhotoContentType(fileType))
-  headers.set('Cache-Control', 'private, no-store')
+  const download = Boolean(c.req.query('download'))
+  headers.set('Cache-Control', download ? 'private, no-store' : 'private, max-age=300')
   headers.set('X-Content-Type-Options', 'nosniff')
   headers.set('Referrer-Policy', 'no-referrer')
-  if (c.req.query('download')) {
+  if (object) {
+    const etag = object.httpEtag || (object.etag ? `"${object.etag}"` : '')
+    if (etag) headers.set('ETag', etag)
+    if (object.uploaded instanceof Date) headers.set('Last-Modified', object.uploaded.toUTCString())
+    headers.set('Content-Length', String(object.size))
+  }
+  if (download) {
     headers.set('Content-Disposition', `attachment; filename="idphoto-${name}.${fileType}"`)
   }
   return headers
+}
+
+function ifNoneMatchMatches(header: string | undefined, etag: string): boolean {
+  if (!header || !etag) return false
+  return header.split(',').some((tag) => tag.trim() === etag || tag.trim() === '*')
 }
 
 toolsIdPhotoRoutes.get('/records', async (c) => {
@@ -159,15 +229,23 @@ toolsIdPhotoRoutes.get('/records', async (c) => {
   const result = await store.listRecords(query.data)
   // Opening the archive is the cheapest moment to finish an interrupted delete.
   await drainOrphans(c.env, store)
-  return c.json({ ok: true, data: { ...result, orphansPending: await store.countOrphans() } })
+  return c.json({
+    ok: true,
+    data: {
+      records: result.records.map(toPublicRecord),
+      total: result.total,
+      nextCursor: result.nextCursor,
+      orphansPending: await store.countOrphans(),
+    },
+  })
 })
 
 toolsIdPhotoRoutes.post('/records', async (c) => {
   const store = getStore(c)
-  const body = await parseBody(c, CreateIdPhotoRecordSchema)
   const userId = getUserId(c)
 
   recordsWriteBudget(userId)
+  const body = await parseBody(c, CreateIdPhotoRecordSchema)
   if ((await store.countRecords()) >= MAX_RECORDS_PER_USER) {
     throw new ApiError(409, 'conflict', `The archive holds at most ${MAX_RECORDS_PER_USER} photos`)
   }
@@ -198,7 +276,7 @@ toolsIdPhotoRoutes.post('/records', async (c) => {
 
     const record = await store.createRecord({
       id: recordId,
-      title: body.title || `${body.specName || 'ID Photo'} - ${new Date().toLocaleDateString()}`,
+      title: body.title || `${body.specName || 'ID Photo'} - ${new Date().toISOString().slice(0, 10)}`,
       specId: body.specId,
       specName: body.specName,
       widthPx: body.widthPx,
@@ -214,9 +292,13 @@ toolsIdPhotoRoutes.post('/records', async (c) => {
       fileSize,
     })
 
-    return c.json({ ok: true, data: record }, 201)
+    return c.json({ ok: true, data: toPublicRecord(record) }, 201)
   } catch (error) {
-    await deleteOrQueue(c.env, store, [r2Key, printR2Key])
+    try {
+      await deleteOrQueue(c.env, store, [r2Key, printR2Key])
+    } catch (cleanupError) {
+      console.error('[tools-id-photo] failed to clean up objects after archive failure', cleanupError)
+    }
     throw error
   }
 })
@@ -228,7 +310,7 @@ toolsIdPhotoRoutes.get('/records/:id', async (c) => {
   if (!record) {
     throw ApiError.notFound('Record not found')
   }
-  return c.json({ ok: true, data: record })
+  return c.json({ ok: true, data: toPublicRecord(record) })
 })
 
 toolsIdPhotoRoutes.delete('/records/:id', async (c) => {
@@ -240,6 +322,14 @@ toolsIdPhotoRoutes.delete('/records/:id', async (c) => {
   }
 
   const outcome = await deleteOrQueue(c.env, store, [keys.r2Key, keys.printR2Key])
+  if (outcome.queued > 0) {
+    // A delete that just failed storage may succeed on an immediate retry; otherwise the queue stays.
+    try {
+      await drainOrphans(c.env, store)
+    } catch (error) {
+      console.error('[tools-id-photo] failed to drain orphan queue after delete', error)
+    }
+  }
 
   return c.json({
     ok: true,
@@ -259,7 +349,7 @@ toolsIdPhotoRoutes.patch('/records/:id', async (c) => {
   if (!record) {
     throw ApiError.notFound('Record not found')
   }
-  return c.json({ ok: true, data: record })
+  return c.json({ ok: true, data: toPublicRecord(record) })
 })
 
 toolsIdPhotoRoutes.get('/records/:id/file', async (c) => {
@@ -275,7 +365,10 @@ toolsIdPhotoRoutes.get('/records/:id/file', async (c) => {
     throw ApiError.notFound('File not found in storage')
   }
 
-  const headers = fileHeaders(c, record.id, record.fileType)
+  const headers = fileHeaders(c, record.id, record.fileType, obj)
+  if (!c.req.query('download') && ifNoneMatchMatches(c.req.header('if-none-match'), headers.get('ETag') ?? '')) {
+    return new Response(null, { status: 304, headers })
+  }
   return new Response(obj.body, { status: 200, headers })
 })
 
@@ -292,7 +385,10 @@ toolsIdPhotoRoutes.get('/records/:id/print-file', async (c) => {
     throw ApiError.notFound('Print sheet not found in storage')
   }
 
-  const headers = fileHeaders(c, `${record.id}-print`, record.fileType)
+  const headers = fileHeaders(c, `${record.id}-print`, record.fileType, obj)
+  if (!c.req.query('download') && ifNoneMatchMatches(c.req.header('if-none-match'), headers.get('ETag') ?? '')) {
+    return new Response(null, { status: 304, headers })
+  }
   return new Response(obj.body, { status: 200, headers })
 })
 
@@ -332,6 +428,7 @@ toolsIdPhotoRoutes.post('/specs', async (c) => {
 
 toolsIdPhotoRoutes.patch('/specs/:id', async (c) => {
   const store = getStore(c)
+  specsWriteBudget(getUserId(c))
   const body = await parseBody(c, UpdateCustomSpecSchema)
   const spec = await store.updateSpec(c.req.param('id'), body)
   if (!spec) {
@@ -342,6 +439,7 @@ toolsIdPhotoRoutes.patch('/specs/:id', async (c) => {
 
 toolsIdPhotoRoutes.delete('/specs/:id', async (c) => {
   const store = getStore(c)
+  specsWriteBudget(getUserId(c))
   const id = c.req.param('id')
   const deleted = await store.deleteSpec(id)
   if (!deleted) {
@@ -358,7 +456,11 @@ toolsIdPhotoRoutes.get('/settings', async (c) => {
 
 toolsIdPhotoRoutes.put('/settings', async (c) => {
   const store = getStore(c)
+  settingsWriteBudget(getUserId(c))
   const body = await parseBody(c, UpdateIdPhotoSettingsSchema)
+  if (body.defaultSpecId && !findSpecById(body.defaultSpecId) && !(await store.specExists(body.defaultSpecId))) {
+    throw ApiError.badRequest('Unknown defaultSpecId')
+  }
   const updated = await store.updateSettings(body)
   return c.json({ ok: true, data: updated })
 })

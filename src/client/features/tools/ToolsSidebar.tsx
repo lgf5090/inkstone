@@ -229,8 +229,9 @@ export function ToolsSidebar({
   }
 
   const handleIdPhotoSlotClick = (slotId: IdPhotoNavView) => {
-    openSubmodule('id_photo')
+    setActiveSubmodule('id_photo')
     setActiveIdPhotoView(slotId)
+    navigateToAddress(toolsPathForSubmodule('id_photo'), `view=${slotId}`)
     onNavigate?.()
   }
 

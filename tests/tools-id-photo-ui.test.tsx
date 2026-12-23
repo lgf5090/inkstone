@@ -105,6 +105,12 @@ describe('ID Photo Studio UI Integration Tests', () => {
       `button[aria-label="${t('tools.id_photo.preview.fullscreen')}"]`,
     ) as HTMLButtonElement | null
     expect(trigger).not.toBeNull()
+    expect(trigger?.disabled).toBe(true)
+
+    act(() => {
+      useIdPhotoStore.setState({ imageSrc: 'data:image/png;base64,AA==', draftOwnerId: null })
+    })
+    expect(trigger?.disabled).toBe(false)
 
     act(() => {
       trigger?.click()
@@ -120,6 +126,9 @@ describe('ID Photo Studio UI Integration Tests', () => {
     })
     expect(document.querySelector('[role="dialog"]')).toBeNull()
 
+    act(() => {
+      useIdPhotoStore.getState().setImageSrc(null)
+    })
     view.unmount()
   })
 
@@ -201,13 +210,10 @@ describe('ID Photo Studio UI Integration Tests', () => {
     expect(view.container.textContent).toContain(t('tools.id_photo.compliance.title'))
     expect(view.container.textContent).toContain(t('tools.id_photo.compliance.score_label'))
     expect(view.container.textContent).toContain(t('tools.id_photo.compliance.export_hint'))
-
-    const rows = Array.from(view.container.querySelectorAll('div')).filter((row) =>
-      (row.textContent ?? '').includes(t('tools.id_photo.compliance.check_face_ratio')),
-    )
-    const faceRow = rows[rows.length - 1]
-    expect(faceRow?.textContent).toContain(t('tools.id_photo.compliance.unknown'))
-    expect(faceRow?.textContent).not.toMatch(/%/)
+    expect(view.container.textContent).toContain(t('tools.id_photo.compliance.empty_title'))
+    expect(view.container.querySelector('[data-compliance-verdict="incomplete"]')).not.toBeNull()
+    expect(view.container.querySelector('[data-compliance-verdict="pass"]')).toBeNull()
+    expect(view.container.textContent).not.toContain(t('tools.id_photo.compliance.check_face_ratio'))
 
     view.unmount()
   })
@@ -246,21 +252,44 @@ describe('ID Photo Studio UI Integration Tests', () => {
       dpi: 300,
       bgColor: '#ffffff',
       optionsJson: '{}',
-      r2Key: 'tools/id_photo/jpg/u1/idp_test_1.jpg',
-      printR2Key: 'tools/id_photo/print/u1/idp_test_1_print.jpg',
+      hasPrintSheet: true,
       fileType: 'jpg',
       fileSize: 4096,
       createdAt: 1_700_000_000_000,
       updatedAt: 1_700_000_000_000,
     }
+    const downloadRequests: string[] = []
     vi.stubGlobal(
       'fetch',
       vi.fn<(input: string | URL | Request, init?: RequestInit) => Promise<Response>>(
-        async () =>
-          Response.json({
+        async (input) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+          if (url.includes('/print-file?download=1')) {
+            downloadRequests.push(url)
+            return new Response('print-sheet', {
+              status: 200,
+              headers: { 'content-type': 'image/jpeg' },
+            })
+          }
+          if (url.endsWith('/specs')) return Response.json({ ok: true, data: [] })
+          if (url.endsWith('/settings')) {
+            return Response.json({
+              ok: true,
+              data: { defaultSpecId: 'cn_one_inch', defaultBgColor: '#ffffff', printPaperSize: '6inch' },
+            })
+          }
+          return Response.json({
             ok: true,
-            data: { records: [record, { ...record, id: 'idp_test_2', printR2Key: '' }], total: 2 },
-          }),
+            data: {
+              records: [
+                record,
+                { ...record, id: 'idp_test_2', hasPrintSheet: false },
+              ],
+              total: 2,
+              nextCursor: null,
+            },
+          })
+        },
       ),
     )
     const clicked: string[] = []
@@ -269,6 +298,8 @@ describe('ID Photo Studio UI Integration Tests', () => {
       .mockImplementation(function click(this: HTMLAnchorElement) {
         clicked.push(this.getAttribute('href') ?? '')
       })
+    const createObjectUrl = vi.fn(() => 'blob:id-photo-print')
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: createObjectUrl, revokeObjectURL: vi.fn() }))
     useToolsStore.setState({ activeIdPhotoView: 'history' })
 
     const view = await renderElement(<IdPhotoApp />)
@@ -281,10 +312,12 @@ describe('ID Photo Studio UI Integration Tests', () => {
     )
     expect(printButtons.length).toBe(1)
     const printButton = printButtons[0]
-    act(() => {
+    await act(async () => {
       printButton?.click()
+      await new Promise((resolve) => setTimeout(resolve, 20))
     })
-    expect(clicked).toContain('/api/tools/id-photo/records/idp_test_1/print-file?download=1')
+    expect(downloadRequests).toContain('/api/tools/id-photo/records/idp_test_1/print-file?download=1')
+    expect(clicked).toContain('blob:id-photo-print')
 
     clickSpy.mockRestore()
     vi.unstubAllGlobals()
@@ -358,6 +391,74 @@ describe('ID Photo Studio UI Integration Tests', () => {
       (node) => node.textContent === t('tools.id_photo.export.title'),
     )
     expect(exportPanels.length).toBe(1)
+    view.unmount()
+  })
+
+  it('exposes pressed state, labelled switches and a valid accordion structure', async () => {
+    const view = await renderElement(<IdPhotoApp />)
+
+    const accordionButton = view.container.querySelector('section h3 button[aria-expanded]')
+    expect(accordionButton).not.toBeNull()
+    expect(view.container.querySelector('button h3')).toBeNull()
+
+    const formatGroup = view.container.querySelector(
+      '[role="group"][aria-labelledby="id-photo-export-format-label"]',
+    )
+    expect(formatGroup).not.toBeNull()
+    const pngButton = Array.from(formatGroup!.querySelectorAll('button')).find(
+      (button) => button.textContent === 'png',
+    ) as HTMLButtonElement | undefined
+    expect(pngButton?.getAttribute('aria-pressed')).toBe('false')
+
+    act(() => {
+      pngButton?.click()
+    })
+    expect(pngButton?.getAttribute('aria-pressed')).toBe('true')
+    expect(useIdPhotoStore.getState().exportFormat).toBe('png')
+
+    act(() => {
+      useIdPhotoStore.getState().setActiveOptionsTab('color')
+    })
+    const gradientSwitch = view.container.querySelector('[role="switch"]')
+    expect(gradientSwitch?.getAttribute('aria-label')).toBe(
+      t('tools.id_photo.color.gradient_toggle'),
+    )
+    const presetGroup = view.container.querySelector(
+      '[role="group"][aria-labelledby="id-photo-color-preset-label"]',
+    )
+    expect(presetGroup).not.toBeNull()
+    expect(
+      presetGroup!.querySelectorAll('button[aria-pressed="true"]').length,
+    ).toBeGreaterThanOrEqual(1)
+
+    act(() => {
+      useIdPhotoStore.getState().setActiveOptionsTab('attire')
+    })
+    const attireGroup = view.container.querySelector(
+      `[role="group"][aria-label="${t('tools.id_photo.options.tab_attire')}"]`,
+    )
+    expect(attireGroup).not.toBeNull()
+    const attireButtons = Array.from(attireGroup!.querySelectorAll('button'))
+    expect(attireButtons[0]?.getAttribute('aria-pressed')).toBe('true')
+    act(() => {
+      attireButtons[1]?.click()
+    })
+    expect(attireButtons[1]?.getAttribute('aria-pressed')).toBe('true')
+    expect(view.container.textContent).toContain(t('tools.id_photo.attire.offset_x'))
+    expect(view.container.textContent).toContain(t('tools.id_photo.attire.decorative_hint'))
+
+    view.unmount()
+  })
+
+  it('puts the upload card before the preview when the container is narrow', async () => {
+    window.innerWidth = 700
+    const view = await renderElement(<IdPhotoApp />)
+    const text = view.container.textContent ?? ''
+    const uploadIndex = text.indexOf(t('tools.id_photo.content.accordion_title'))
+    const previewIndex = text.indexOf(t('tools.id_photo.preview.empty_title'))
+    expect(uploadIndex).toBeGreaterThanOrEqual(0)
+    expect(previewIndex).toBeGreaterThanOrEqual(0)
+    expect(uploadIndex).toBeLessThan(previewIndex)
     view.unmount()
   })
 })

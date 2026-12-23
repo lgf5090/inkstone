@@ -22,6 +22,8 @@ export interface IdPhotoSpec {
   widthPx: number
   heightPx: number
   dpi: number
+  /** True when an authority publishes pixel dimensions that do not match mm @ dpi. */
+  pixelAuthoritative?: boolean
   recommendedBgColors: readonly string[] // hex color codes
   faceRatioMin: number // 0.0 - 1.0, e.g. 0.70
   faceRatioMax: number // 0.0 - 1.0, e.g. 0.80
@@ -69,8 +71,7 @@ export interface IdPhotoRecord {
   dpi: number
   bgColor: string
   optionsJson: string
-  r2Key: string
-  printR2Key?: string
+  hasPrintSheet?: boolean
   fileType: string
   fileSize: number
   createdAt: number
@@ -81,15 +82,18 @@ export interface IdPhotoUserSettings {
   userId: string
   defaultSpecId: string
   defaultBgColor: string
-  defaultDpi: number
   defaultExportFormat: string
   printPaperSize: '5inch' | '6inch' | 'a4'
   updatedAt: number
 }
 
+export type IdPhotoComplianceVerdict = 'pass' | 'fail' | 'incomplete'
+
 export interface IdPhotoComplianceReport {
-  score: number // 0 - 100
+  /** Null while any check is still unmeasured, so an incomplete audit never looks like a 100. */
+  score: number | null
   passed: boolean
+  verdict: IdPhotoComplianceVerdict
   checks: {
     id: string
     titleKey: MessageKey
@@ -98,6 +102,7 @@ export interface IdPhotoComplianceReport {
     message: string
     currentValue?: string | number
     expectedValue?: string | number
+    estimated?: boolean
   }[]
 }
 
