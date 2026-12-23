@@ -272,6 +272,72 @@ describe('ID Photo Compliance Analyzer', () => {
     expect(sizeCheck?.passed).toBe(false)
     expect(sizeCheck?.level).toBe('fail')
   })
+
+  it('leaves face checks unknown and does not invent a score when no face is detected', () => {
+    const report = checkIdPhotoCompliance({
+      spec,
+      hasImage: true,
+      actualWidthPx: 295,
+      actualHeightPx: 413,
+      fileSizeBytes: 80 * 1024,
+      sourceWidthPx: 1000,
+      sourceHeightPx: 1400,
+      bgColorHex: '#ffffff',
+    })
+    const unknown = report.checks.filter((check) => check.level === 'unknown').map((check) => check.id).sort()
+    expect(unknown).toEqual(['face_centering', 'face_ratio'])
+    expect(report.score).toBeNull()
+    expect(report.verdict).toBe('incomplete')
+  })
+
+  it('uses the manual crop and rotation when judging effective upscale', () => {
+    const cropped = checkIdPhotoCompliance({
+      spec,
+      hasImage: true,
+      actualWidthPx: 295,
+      actualHeightPx: 413,
+      fileSizeBytes: 80 * 1024,
+      sourceWidthPx: 1000,
+      sourceHeightPx: 1400,
+      manualCrop: { cropX: 0, cropY: 0, cropWidth: 147, cropHeight: 206 },
+      bgColorHex: '#ffffff',
+    })
+    const cropScale = cropped.checks.find((check) => check.id === 'source_scale')
+    expect(cropScale?.level).toBe('warning')
+    expect(Number(String(cropScale?.currentValue).replace('×', ''))).toBeGreaterThan(1.9)
+
+    const rotated = checkIdPhotoCompliance({
+      spec,
+      hasImage: true,
+      actualWidthPx: 295,
+      actualHeightPx: 413,
+      fileSizeBytes: 80 * 1024,
+      sourceWidthPx: 300,
+      sourceHeightPx: 600,
+      rotation: 90,
+      bgColorHex: '#ffffff',
+    })
+    const rotatedScale = rotated.checks.find((check) => check.id === 'source_scale')
+    expect(rotatedScale?.level).toBe('warning')
+    expect(Number(String(rotatedScale?.currentValue).replace('×', ''))).toBeGreaterThan(1.2)
+  })
+
+  it('marks face checks as estimated when the box came from the estimator', () => {
+    const report = checkIdPhotoCompliance({
+      spec,
+      hasImage: true,
+      actualWidthPx: 295,
+      actualHeightPx: 413,
+      fileSizeBytes: 80 * 1024,
+      sourceWidthPx: 1000,
+      sourceHeightPx: 1400,
+      faceBox: { x: 47, y: 80, width: 200, height: 235 },
+      faceBoxEstimated: true,
+      bgColorHex: '#ffffff',
+    })
+    expect(report.checks.find((check) => check.id === 'face_ratio')?.estimated).toBe(true)
+    expect(report.checks.find((check) => check.id === 'face_centering')?.estimated).toBe(true)
+  })
 })
 
 describe('Export format encoding', () => {

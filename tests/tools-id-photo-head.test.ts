@@ -34,12 +34,14 @@ function portrait(options: {
   hand?: boolean
   background?: [number, number, number]
   crown?: boolean
+  skin?: [number, number, number]
 } = {}): Paint {
   const cx = options.cx ?? 80
   const cy = options.cy ?? 60
   const rx = options.rx ?? 25
   const ry = options.ry ?? 30
   const background = options.background ?? WHITE
+  const skin = options.skin ?? SKIN
   const inHead = (x: number, y: number): boolean => {
     const dx = (x - cx) / rx
     const dy = (y - cy) / ry
@@ -49,9 +51,9 @@ function portrait(options: {
     if (options.crown && Math.abs(x - cx) <= rx * 0.8 && y >= cy - ry - 12 && y <= cy - ry - 2) {
       return { rgb: HAIR }
     }
-    if (inHead(x, y)) return { rgb: SKIN }
-    if (options.neck && x >= cx - 8 && x <= cx + 8 && y > cy + ry && y <= cy + ry + 60) return { rgb: SKIN }
-    if (options.hand && x >= 112 && x <= 140 && y >= 120 && y <= 142) return { rgb: SKIN }
+    if (inHead(x, y)) return { rgb: skin }
+    if (options.neck && x >= cx - 8 && x <= cx + 8 && y > cy + ry && y <= cy + ry + 60) return { rgb: skin }
+    if (options.hand && x >= 112 && x <= 140 && y >= 120 && y <= 142) return { rgb: skin }
     return { rgb: background }
   }
 }
@@ -131,5 +133,32 @@ describe('ID photo head box estimation', () => {
     expect(toHeadBoxRatios(null, 300, 400)).toBeNull()
     expect(toHeadBoxRatios({ x: 30, y: 40, width: 60, height: 80 }, 0, 400)).toBeNull()
     expect(toHeadBoxRatios({ x: 30, y: 40, width: 60, height: 80 }, 300, Number.NaN)).toBeNull()
+  })
+
+  it('still frames faces with dark skin tones', () => {
+    const size = 160
+    const box = estimateHeadBox(
+      frame(size, portrait({ skin: [105, 72, 58] })),
+      size,
+      size,
+    )
+    expect(box).not.toBeNull()
+    expect(Math.abs(box!.x + box!.width / 2 - 80)).toBeLessThanOrEqual(4)
+    expect(box!.width).toBeGreaterThanOrEqual(40)
+    expect(box!.height).toBeGreaterThanOrEqual(40)
+  })
+
+  it('stays within bounds on a small portrait frame', () => {
+    const size = 24
+    const box = estimateHeadBox(
+      frame(size, portrait({ cx: 12, cy: 9, rx: 4, ry: 5 })),
+      size,
+      size,
+    )
+    expect(box).not.toBeNull()
+    expect(box!.x).toBeGreaterThanOrEqual(0)
+    expect(box!.y).toBeGreaterThanOrEqual(0)
+    expect(box!.x + box!.width).toBeLessThanOrEqual(size)
+    expect(box!.y + box!.height).toBeLessThanOrEqual(size)
   })
 })
