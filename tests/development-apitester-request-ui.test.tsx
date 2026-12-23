@@ -509,4 +509,19 @@ describe('API Tester request builder', () => {
     expect(state().request?.body).toBe('{"a":1}')
     expect(view.container.textContent).toContain('--bogus')
   })
+
+  it('validates and formats JSON request bodies', () => {
+    const { view, state } = renderBuilder(nodeWith({ method: 'POST', bodyType: 'json', body: '{"a":1}' }))
+    click(byTab(view.container, t('development.apitester.body')))
+    expect(view.container.textContent).toContain(t('development.apitester.json_valid'))
+    click(byButtonText(view.container, t('development.apitester.json_format')))
+    expect(state().request?.body).toBe('{\n  "a": 1\n}')
+
+    const editor = byPlaceholder<HTMLTextAreaElement>(view.container, t('development.apitester.json_body_placeholder'))
+    setText(editor, '{"a":')
+    expect(editor.getAttribute('aria-invalid')).toBe('true')
+    expect(view.container.querySelector('[role="alert"]')?.textContent).toContain(
+      t('development.apitester.json_invalid', { msg: '' }).split('{')[0],
+    )
+  })
 })

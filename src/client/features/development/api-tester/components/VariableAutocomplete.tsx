@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Variable as VariableIcon } from 'lucide-react'
 import { VARIABLE_CLOSERS, VARIABLE_TRIGGERS } from '@shared/development/api-tester/keywords'
 import { Input, Textarea } from '../../../../components/form'
@@ -6,6 +6,16 @@ import { useClickOutside } from '../../../../components/overlay'
 import { cn } from '../../../../lib/cn'
 import { t } from '../../../../lib/i18n'
 import { isImeComposing } from '../../../../lib/ime'
+import { highlightWithPrism } from '../../../../lib/markdown/prism'
+
+function escapeHtml(source: string): string {
+  return source
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
 
 export interface AutocompleteVariable {
   key: string
@@ -69,6 +79,9 @@ export function VariableAutocomplete({
   onKeyDown,
   onPaste,
   density,
+  highlightLanguage,
+  invalid,
+  describedBy,
 }: {
   value: string
   onValueChange?: (value: string) => void
@@ -84,13 +97,35 @@ export function VariableAutocomplete({
   onPaste?: (event: React.ClipboardEvent) => void
   /** Passed through to the field, so a dense row still keeps the 44px a finger needs. */
   density?: 'sm' | 'md'
+  /** Renders a syntax-highlighted layer under a transparent multiline field (e.g. `json`). */
+  highlightLanguage?: string
+  invalid?: boolean
+  describedBy?: string
 }) {
   const menuId = useId()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
+  const highlightRef = useRef<HTMLPreElement | null>(null)
   const pendingCursor = useRef<number | null>(null)
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
+  const [highlighted, setHighlighted] = useState(() => escapeHtml(value))
+
+  useEffect(() => {
+    if (!highlightLanguage) return
+    let cancelled = false
+    setHighlighted(escapeHtml(value))
+    void highlightWithPrism(value, highlightLanguage)
+      .then((result) => {
+        if (!cancelled && result) setHighlighted(result.html)
+      })
+      .catch((error) => {
+        console.warn('[inkstone] API Tester field highlight failed', error)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [value, highlightLanguage])
 
   const filtered = useMemo(() => (menu ? filterVariables(variables, menu.filter) : []), [menu, variables])
 
@@ -164,6 +199,8 @@ export function VariableAutocomplete({
     'aria-controls': menu ? menuId : undefined,
     'aria-autocomplete': 'list' as const,
     'aria-activedescendant': activeOption,
+    'aria-invalid': invalid || undefined,
+    'aria-describedby': describedBy,
     spellCheck: false,
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => handleChange(event.target.value),
     onKeyDown: handleKeyDown,
@@ -173,13 +210,41 @@ export function VariableAutocomplete({
   return (
     <div ref={containerRef} className={cn('relative', wrapperClassName)}>
       {multiline ? (
-        <Textarea
-          {...shared}
-          ref={(element) => {
-            inputRef.current = element
-          }}
-          className={cn('w-full', className)}
-        />
+        highlightLanguage ? (
+          <div className="relative">
+            <pre
+              ref={highlightRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 m-0 overflow-hidden whitespace-pre-wrap break-words rounded-[var(--r-md)] border border-transparent px-2.5 py-2 font-mono text-[length:var(--text-12)] leading-relaxed"
+            >
+              <code
+                className={`hljs language-${highlightLanguage}`}
+                dangerouslySetInnerHTML={{ __html: highlighted }}
+              />
+            </pre>
+            <Textarea
+              {...shared}
+              ref={(element) => {
+                inputRef.current = element
+              }}
+              onScroll={(event) => {
+                if (highlightRef.current) highlightRef.current.scrollTop = event.currentTarget.scrollTop
+              }}
+              className={cn(
+                'relative w-full bg-transparent text-transparent caret-[var(--text-primary)] selection:bg-[var(--accent-soft)]',
+                className,
+              )}
+            />
+          </div>
+        ) : (
+          <Textarea
+            {...shared}
+            ref={(element) => {
+              inputRef.current = element
+            }}
+            className={cn('w-full', className)}
+          />
+        )
       ) : (
         <Input
           {...shared}
