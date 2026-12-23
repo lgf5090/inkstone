@@ -115,7 +115,7 @@ export function RequestBodyEditor({
   return (
     <div className="space-y-2">
       {bodyIgnored && request.bodyType !== 'none' && (
-        <p role="alert" className="text-[length:var(--text-11)] text-[var(--warning)]">
+        <p className="text-[length:var(--text-11)] text-[var(--warning)]">
           {t('development.apitester.body_ignored_get')}
         </p>
       )}
