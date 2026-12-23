@@ -3,20 +3,25 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import { Download, FolderPlus, Pencil, Plus, RotateCcw, Search, Star, Trash2, Upload } from 'lucide-react'
+import { Download, FolderPlus, Pencil, Plus, RotateCcw, Search, Share2, Star, Trash2, Upload } from 'lucide-react'
 import { Badge, Button, IconButton } from '../../../../components/primitives'
 import { Field, Input, Textarea } from '../../../../components/form'
 import { SelectMenu } from '../../../../components/select-menu'
 import { Modal, confirm } from '../../../../components/overlay'
 import { t } from '../../../../lib/i18n'
 import type { FavoritePrompt, FavoriteStats, FavoriteVersion, Workspace } from '@shared/tools/prompt-optimizer/types'
+import type { FavoriteInput } from '@shared/tools/prompt-optimizer/schemas'
+import type { PromptSharePayload } from '@shared/tools/prompt-optimizer/prompt-share-code'
 import { promptOptimizerApi } from '../api'
 import { useUiStore } from '../../../../lib/ui-store'
 import { errorText, usePromptOptimizerStore } from '../store'
 import { CategoriesModal, FavoriteEditorModal, downloadJson } from './favorites-dialogs'
+import { SourceImportModal } from './workspace/SourceImportModal'
 
 export function FavoritesView() {
   const favorites = usePromptOptimizerStore((s) => s.favorites)
+  const favoritesHasMore = usePromptOptimizerStore((s) => s.favoritesHasMore)
+  const loadMoreFavorites = usePromptOptimizerStore((s) => s.loadMoreFavorites)
   const categories = usePromptOptimizerStore((s) => s.categories)
   const search = usePromptOptimizerStore((s) => s.favoriteSearch)
   const category = usePromptOptimizerStore((s) => s.favoriteCategory)
@@ -37,15 +42,8 @@ export function FavoritesView() {
   const [detail, setDetail] = useState<{ favorite: FavoritePrompt; versions: FavoriteVersion[] } | null>(null)
   const [stats, setStats] = useState<FavoriteStats | null>(null)
   const [expandedVersion, setExpandedVersion] = useState<string | null>(null)
-  const [searchInput, setSearchInput] = useState(search)
-
-  useEffect(() => {
-    if (searchInput === search) return
-    const timer = setTimeout(() => {
-      void setSearch(searchInput)
-    }, 250)
-    return () => clearTimeout(timer)
-  }, [searchInput, search, setSearch])
+  const [shareOpen, setShareOpen] = useState(false)
+  const [shareFavorite, setShareFavorite] = useState<FavoritePrompt | null>(null)
   const tags = useMemo(() => {
     const set = new Set<string>()
     for (const favorite of favorites) for (const item of favorite.tags) set.add(item)
@@ -153,8 +151,8 @@ export function FavoritesView() {
           metadata: item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata)
             ? { ...(item.metadata as Record<string, unknown>), origin: 'import' }
             : { origin: 'import' },
-          ...(Array.isArray(item.examples) ? { examples: item.examples as never } : {}),
-          ...(Array.isArray(item.versions) ? { versions: item.versions as never } : {}),
+          ...(Array.isArray(item.examples) ? { examples: item.examples as FavoriteInput['examples'] } : {}),
+          ...(Array.isArray(item.versions) ? { versions: item.versions as FavoriteInput['versions'] } : {}),
         })
         imported += 1
       }
@@ -172,6 +170,25 @@ export function FavoritesView() {
     }
   }
 
+  const applySharedText = async (text: string) => {
+    const saved = await saveFavorite({ title: t('tools.prompt_optimizer.favorites.new'), content: text, description: '', functionMode: 'basic', tags: [], metadata: { origin: 'share' } })
+    if (!saved) throw new Error(t('tools.prompt_optimizer.errors.save_failed').replace('{message}', 'favorite'))
+    await refreshFavorites()
+  }
+
+  const applySharePayload = async (payload: PromptSharePayload) => {
+    const saved = await saveFavorite({
+      title: payload.title || t('tools.prompt_optimizer.favorites.new'),
+      content: payload.content,
+      description: payload.description ?? '',
+      functionMode: 'basic',
+      tags: payload.tags ?? [],
+      metadata: { origin: 'share' },
+    })
+    if (!saved) throw new Error(t('tools.prompt_optimizer.errors.save_failed').replace('{message}', 'favorite'))
+    await refreshFavorites()
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-2">
@@ -182,8 +199,8 @@ export function FavoritesView() {
           <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-quaternary)]" aria-hidden="true" />
           <Input
             aria-label={t('tools.prompt_optimizer.favorites.search')}
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
+            value={search}
+            onChange={(event) => void setSearch(event.target.value)}
             placeholder={t('tools.prompt_optimizer.favorites.search')}
             className="pl-8"
           />
@@ -209,6 +226,10 @@ export function FavoritesView() {
         <Button variant="ghost" size="sm" onClick={() => setCategoriesOpen(true)}>
           <FolderPlus size={13} />
           {t('tools.prompt_optimizer.favorites.manage_categories')}
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => { setShareFavorite(null); setShareOpen(true) }}>
+          <Share2 size={13} />
+          {t('tools.prompt_optimizer.share.title')}
         </Button>
         <Button variant="ghost" size="sm" onClick={() => setImportOpen(true)}>
           <Upload size={13} />
@@ -262,6 +283,9 @@ export function FavoritesView() {
                   >
                     {favorite.title}
                   </button>
+                  <IconButton label={t('tools.prompt_optimizer.workspace.copy')} size="xs" onClick={() => { setShareFavorite(favorite); setShareOpen(true) }}>
+                    <Share2 size={12} />
+                  </IconButton>
                   <IconButton label={t('tools.prompt_optimizer.common.edit')} size="xs" onClick={() => { setEditing(favorite); setEditorOpen(true) }}>
                     <Pencil size={12} />
                   </IconButton>
@@ -292,8 +316,25 @@ export function FavoritesView() {
             ))}
           </div>
         )}
+        {favoritesHasMore && (
+          <div className="mt-3 flex justify-center">
+            <Button variant="secondary" size="sm" onClick={() => void loadMoreFavorites()}>
+              {t('tools.prompt_optimizer.common.load_more')}
+            </Button>
+          </div>
+        )}
       </div>
 
+      <SourceImportModal
+        open={shareOpen}
+        onClose={() => { setShareOpen(false); setShareFavorite(null) }}
+        title={shareFavorite?.title ?? t('tools.prompt_optimizer.share.title')}
+        content={shareFavorite?.content ?? ''}
+        description={shareFavorite?.description ?? ''}
+        sharePayload={shareFavorite ? { kind: 'favorite', title: shareFavorite.title, description: shareFavorite.description, tags: shareFavorite.tags } : undefined}
+        onApply={applySharedText}
+        onApplyPayload={applySharePayload}
+      />
       <FavoriteEditorModal open={editorOpen} editing={editing} onClose={() => setEditorOpen(false)} />
       <CategoriesModal open={categoriesOpen} onClose={() => setCategoriesOpen(false)} />
       <Modal
@@ -355,19 +396,19 @@ export function FavoritesView() {
                             tone: 'danger',
                           }).then(async (ok) => {
                             if (!ok) return
-                            const ok = await saveFavorite({
+                            const saved = await saveFavorite({
                               title: version.title,
                               content: version.content,
                               description: version.description,
-                              functionMode: detail.favorite.functionMode,
-                              optimizationMode: detail.favorite.optimizationMode,
-                              imageSubMode: detail.favorite.imageSubMode,
+                              functionMode: detail.favorite.functionMode === 'image' || detail.favorite.functionMode === 'video' || detail.favorite.functionMode === 'context' ? detail.favorite.functionMode : 'basic',
+                              optimizationMode: detail.favorite.optimizationMode === 'user' || detail.favorite.optimizationMode === 'system' ? detail.favorite.optimizationMode : undefined,
+                              imageSubMode: detail.favorite.imageSubMode === 'image2image' || detail.favorite.imageSubMode === 'multiimage' || detail.favorite.imageSubMode === 'text2image' ? detail.favorite.imageSubMode : undefined,
                               categoryId: detail.favorite.categoryId,
                               tags: detail.favorite.tags,
                               metadata: version.metadata,
                               examples: detail.favorite.examples,
                             }, detail.favorite.id)
-                            if (ok) await openDetail(detail.favorite)
+                            if (saved) await openDetail(detail.favorite)
                           })}
                         >
                           <RotateCcw size={12} />

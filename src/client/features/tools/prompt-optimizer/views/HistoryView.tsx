@@ -33,15 +33,6 @@ export function HistoryView() {
   const loadChain = usePromptOptimizerStore((s) => s.loadChain)
   const saveFavorite = usePromptOptimizerStore((s) => s.saveFavorite)
   const [expanded, setExpanded] = useState<string | null>(null)
-  const [searchInput, setSearchInput] = useState(search)
-
-  useEffect(() => {
-    if (searchInput === search) return
-    const timer = setTimeout(() => {
-      void setSearch(searchInput)
-    }, 250)
-    return () => clearTimeout(timer)
-  }, [searchInput, search, setSearch])
 
   const favoriteChain = async (chain: (typeof history)[number]) => {
     const record = chain.currentRecord
@@ -54,7 +45,7 @@ export function HistoryView() {
       title: `${record.workspace} · v${record.version}`,
       content: record.optimizedPrompt,
       description: '',
-      functionMode: record.workspace.startsWith('image_') ? 'image' : record.workspace.startsWith('pro_') ? 'context' : 'basic',
+      functionMode: record.workspace.startsWith('image_') ? 'image' : record.workspace.startsWith('video_') ? 'video' : record.workspace.startsWith('pro_') ? 'context' : 'basic',
       optimizationMode: record.workspace === 'basic_user' || record.workspace === 'pro_variable' ? 'user' : 'system',
       ...(record.workspace.startsWith('image_') ? { imageSubMode } : {}),
       tags: [],
@@ -83,8 +74,8 @@ export function HistoryView() {
           <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-quaternary)]" aria-hidden="true" />
           <Input
             aria-label={t('tools.prompt_optimizer.history.search')}
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
+            value={search}
+            onChange={(event) => void setSearch(event.target.value)}
             placeholder={t('tools.prompt_optimizer.history.search')}
             className="pl-8"
           />
@@ -129,6 +120,7 @@ export function HistoryView() {
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge tone="accent">{label}</Badge>
                     <Badge tone="neutral">{t('tools.prompt_optimizer.history.chain').replace('{count}', String(chain.versions.length))}</Badge>
+                    {(record.source || record.label) && <Badge tone="neutral">{record.label || record.source}</Badge>}
                     <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                       {new Date(record.createdAt).toLocaleString()}
                     </span>
@@ -180,6 +172,7 @@ export function HistoryView() {
                         <li key={version.id} className="rounded-[var(--r-sm)] bg-[var(--bg-raised)] p-2">
                           <div className="flex items-center gap-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                             <span className="font-mono">{`v${version.version}`}</span>
+                            {(version.label || version.source) && <Badge tone="neutral">{version.label || version.source}</Badge>}
                             <span>{new Date(version.createdAt).toLocaleString()}</span>
                             {version.iterationNote && <span className="truncate">{version.iterationNote}</span>}
                           </div>

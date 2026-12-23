@@ -1,5 +1,6 @@
 
 import { applyVariables, missingVariables } from '@shared/tools/prompt-optimizer/variables'
+import type { EvaluateRequest, OptimizeRequest } from '@shared/tools/prompt-optimizer/schemas'
 import { promptOptimizerApi } from './api'
 import { t, translateApiError } from '../../../lib/i18n'
 import { conversationTestMessages, errorText, isConversationWorkspace, messagesWithOriginalSnapshot, toast } from './prompt-optimizer-store-support'
@@ -33,13 +34,14 @@ export function createPromptOptimizerGenerationActions(ctx: PromptOptimizerActio
       // Defined variables become their real values in the text the model reads; an undefined
       // placeholder stays literal so the reader can see what is still missing.
       const replacedPrompt = applyVariables(prompt, variables)
-      const request = {
+      const request: OptimizeRequest = {
         workspace,
         prompt: replacedPrompt,
         ...(draft.templateId ? { templateId: draft.templateId } : {}),
         ...(draft.modelId ? { modelId: draft.modelId } : {}),
         messages: draft.messages.map((message) => ({ ...message, content: applyVariables(message.content, variables) })),
         selectedMessageId: draft.selectedMessageId,
+        ...(draft.label?.trim() ? { label: draft.label.trim() } : {}),
         tools: draft.tools,
         images: draft.imageIds.map((id) => ({ id })),
         variables,
@@ -76,7 +78,7 @@ export function createPromptOptimizerGenerationActions(ctx: PromptOptimizerActio
           set({ busy: null, streaming: false })
         }
         try {
-          await promptOptimizerApi.optimizeStream(request as never, {
+          await promptOptimizerApi.optimizeStream(request, {
             onText: (delta) => {
               if (runId !== optimizeSequence) return
               text += delta
@@ -124,7 +126,7 @@ export function createPromptOptimizerGenerationActions(ctx: PromptOptimizerActio
         return
       }
       try {
-        const result = await promptOptimizerApi.optimize(request as never)
+        const result = await promptOptimizerApi.optimize(request)
         if (runId !== optimizeSequence) return
         patchDraft(workspace, {
           optimized: result.text,
@@ -283,7 +285,7 @@ export function createPromptOptimizerGenerationActions(ctx: PromptOptimizerActio
         set({ busy: null })
       }
     },
-    evaluate: async (type) => {
+    evaluate: async (type, metrics, metricsOnly) => {
       const state = get()
       const draft = state.drafts[state.workspace]
       if (!draft.optimized.trim()) {
@@ -313,7 +315,7 @@ export function createPromptOptimizerGenerationActions(ctx: PromptOptimizerActio
         const primary = draft.testGroups.find((group) => group.variant === 'candidate' && group.output.trim())
           ?? draft.testGroups.find((group) => group.output.trim())
           ?? draft.testGroups[0]
-        const result = await promptOptimizerApi.evaluate({
+        const body: EvaluateRequest = {
           workspace: state.workspace,
           type,
           originalPrompt: draft.prompt,
@@ -322,7 +324,9 @@ export function createPromptOptimizerGenerationActions(ctx: PromptOptimizerActio
           testOutput: primary?.output ?? draft.testOutput,
           focus: draft.focus,
           ...(compare?.length ? { compare } : {}),
-        } as never, controller.signal)
+          ...(metrics?.length ? { metrics, metricsOnly: Boolean(metricsOnly) } : {}),
+        }
+        const result = await promptOptimizerApi.evaluate(body, controller.signal)
         if (controller.signal.aborted) return
         patchDraft(state.workspace, { evaluation: result })
         toast(

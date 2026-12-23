@@ -16,10 +16,15 @@ export function navViewLabel(view: PromptOptimizerNavView): string {
     case 'image_text2image': return t('tools.prompt_optimizer.nav.image_text2image')
     case 'image_image2image': return t('tools.prompt_optimizer.nav.image_image2image')
     case 'image_multiimage': return t('tools.prompt_optimizer.nav.image_multiimage')
+    case 'video_text2video': return t('tools.prompt_optimizer.nav.video_text2video')
+    case 'video_image2video': return t('tools.prompt_optimizer.nav.video_image2video')
     case 'arena': return t('tools.prompt_optimizer.nav.arena')
     case 'favorites': return t('tools.prompt_optimizer.nav.favorites')
     case 'templates': return t('tools.prompt_optimizer.nav.templates')
     case 'history': return t('tools.prompt_optimizer.nav.history')
+    case 'datasets': return t('tools.prompt_optimizer.nav.datasets')
+    case 'evaluations': return t('tools.prompt_optimizer.nav.evaluations')
+    case 'usage': return t('tools.prompt_optimizer.nav.usage')
     case 'settings': return t('tools.prompt_optimizer.nav.settings')
   }
 }
@@ -64,6 +69,7 @@ export interface WorkspaceDraft {
   focus: string
   templateId: string
   modelId: string
+  label: string
   usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number } | null
 }
 
@@ -93,7 +99,32 @@ export function emptyDraft(workspace: Workspace): WorkspaceDraft {
     focus: '',
     templateId: '',
     modelId: '',
+    label: '',
     usage: null,
+  }
+}
+
+/** Clears the per-workspace work while preserving workspace preferences such as template and model. */
+export function resetDraft(workspace: Workspace, testGroupCount = 1): Partial<WorkspaceDraft> {
+  return {
+    prompt: '',
+    optimized: '',
+    reasoning: '',
+    analysis: '',
+    chainId: '',
+    versions: [],
+    currentVersionId: '',
+    evaluation: null,
+    usage: null,
+    testOutput: '',
+    testReasoning: '',
+    iterateInput: '',
+    focus: '',
+    selectedMessageId: '',
+    label: '',
+    imageIds: [],
+    messages: isConversationWorkspace(workspace) ? [{ id: 'm1', role: 'system', content: '' }] : [],
+    testGroups: defaultTestGroups(testGroupCount),
   }
 }
 
@@ -142,6 +173,7 @@ export function mergeDraft(workspace: Workspace, state: Record<string, unknown> 
     ...source,
     reasoning: typeof source.reasoning === 'string' ? source.reasoning : '',
     currentVersionId: typeof source.currentVersionId === 'string' ? source.currentVersionId : '',
+    label: typeof source.label === 'string' ? source.label : '',
     evaluation: source.evaluation && typeof source.evaluation === 'object' ? source.evaluation : null,
     testGroups: Array.isArray(source.testGroups) && source.testGroups.length
       ? source.testGroups.map((group, index) => normalizeTestGroup(group, index))
@@ -154,7 +186,7 @@ export function mergeDraft(workspace: Workspace, state: Record<string, unknown> 
   }
 }
 
-export const defaultModels: ModelCatalogue = { text: [], image: [], activeModelId: '' }
+export const defaultModels: ModelCatalogue = { text: [], image: [], video: [], videoCapable: false, activeModelId: '' }
 
 export function messageId(): string {
   return `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`

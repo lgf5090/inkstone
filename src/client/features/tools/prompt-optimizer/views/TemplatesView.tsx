@@ -3,7 +3,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Copy, Download, Pencil, Plus, Trash2, Upload } from 'lucide-react'
+import { Copy, Download, Pencil, Plus, Share2, Trash2, Upload } from 'lucide-react'
 import { Badge, Button, IconButton } from '../../../../components/primitives'
 import { Field, Input, Textarea } from '../../../../components/form'
 import { TemplateEditor } from '../components/TemplateEditor'
@@ -14,6 +14,8 @@ import { useUiStore } from '../../../../lib/ui-store'
 import type { MessageTemplate, PromptTemplate, TemplateType } from '@shared/tools/prompt-optimizer/types'
 import { promptOptimizerApi } from '../api'
 import { errorText, usePromptOptimizerStore } from '../store'
+import type { PromptSharePayload } from '@shared/tools/prompt-optimizer/prompt-share-code'
+import { SourceImportModal } from './workspace/SourceImportModal'
 import { renderTemplate, templateContextWithHelpers } from '@shared/tools/prompt-optimizer/template-render'
 
 const TYPES: TemplateType[] = [
@@ -22,6 +24,9 @@ const TYPES: TemplateType[] = [
   'text2imageOptimize',
   'image2imageOptimize',
   'multiimageOptimize',
+  'videoText2VideoOptimize',
+  'videoImage2VideoOptimize',
+  'optimize-from-feedback',
   'imageIterate',
   'iterate',
   'conversationMessageOptimize',
@@ -43,6 +48,9 @@ function templateTypeLabel(type: string): string {
     case 'text2imageOptimize': return t('tools.prompt_optimizer.template_types.text2image_optimize')
     case 'image2imageOptimize': return t('tools.prompt_optimizer.template_types.image2image_optimize')
     case 'multiimageOptimize': return t('tools.prompt_optimizer.template_types.multiimage_optimize')
+    case 'videoText2VideoOptimize': return t('tools.prompt_optimizer.template_types.video_text2video_optimize')
+    case 'videoImage2VideoOptimize': return t('tools.prompt_optimizer.template_types.video_image2video_optimize')
+    case 'optimize-from-feedback': return t('tools.prompt_optimizer.template_types.optimize_from_feedback')
     case 'imageIterate': return t('tools.prompt_optimizer.template_types.image_iterate')
     case 'iterate': return t('tools.prompt_optimizer.template_types.iterate')
     case 'conversationMessageOptimize': return t('tools.prompt_optimizer.template_types.conversation_message_optimize')
@@ -94,6 +102,8 @@ export function TemplatesView() {
   }
   const [importOpen, setImportOpen] = useState(false)
   const [importText, setImportText] = useState('')
+  const [shareOpen, setShareOpen] = useState(false)
+  const [shareTemplate, setShareTemplate] = useState<PromptTemplate | null>(null)
 
   useEffect(() => {
     void refreshTemplates()
@@ -107,6 +117,39 @@ export function TemplatesView() {
     () => templates.user.filter((template) => !typeFilter || template.metadata.templateType === typeFilter),
     [templates.user, typeFilter],
   )
+
+  const createSharedTemplate = async (name: string, content: PromptTemplate['content'], description: string, templateType?: string) => {
+    const type = TYPES.includes(templateType as TemplateType) ? templateType as TemplateType : 'optimize'
+    const saved = await saveTemplate({
+      id: `po-share-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      name: name || t('tools.prompt_optimizer.templates.new'),
+      content,
+      metadata: { version: '1.0.0', lastModified: Date.now(), description, templateType: type, language: 'zh' },
+      isBuiltin: false,
+    }, false)
+    if (!saved) throw new Error(t('tools.prompt_optimizer.errors.save_failed').replace('{message}', 'template'))
+    await refreshTemplates()
+  }
+  const applySharedText = async (text: string) => {
+    await createSharedTemplate(t('tools.prompt_optimizer.templates.new'), [{ role: 'system', content: text }], '')
+  }
+  const applySharePayload = async (payload: PromptSharePayload) => {
+    let content: PromptTemplate['content'] = payload.content
+    if (payload.content.trim().startsWith('[')) {
+      try {
+        const parsed = JSON.parse(payload.content) as unknown
+        if (Array.isArray(parsed) && parsed.every((message) => message && typeof message === 'object' && typeof (message as MessageTemplate).role === 'string' && typeof (message as MessageTemplate).content === 'string')) {
+          content = parsed as MessageTemplate[]
+        }
+      } catch {
+        // Not a JSON message list; keep the shared text as a single-system-message template.
+        content = [{ role: 'system', content: payload.content }]
+      }
+    } else if (payload.systemPrompt) {
+      content = [{ role: 'system', content: `${payload.systemPrompt}\n\n${payload.content}` }]
+    }
+    await createSharedTemplate(payload.title, content, payload.description ?? '', payload.templateType)
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -141,6 +184,10 @@ export function TemplatesView() {
           size="sm"
         />
         <div className="ml-auto flex items-center gap-1">
+          <Button variant="ghost" size="sm" onClick={() => { setShareTemplate(null); setShareOpen(true) }}>
+            <Share2 size={13} />
+            {t('tools.prompt_optimizer.share.title')}
+          </Button>
           <Button variant="ghost" size="sm" onClick={() => setImportOpen(true)}>
             <Upload size={13} />
             {t('tools.prompt_optimizer.templates.import')}
@@ -166,6 +213,7 @@ export function TemplatesView() {
                 template={template}
                 onEdit={() => { setEditing(template); setEditorOpen(true) }}
                 onPreview={() => void openPreview(template)}
+                onShare={() => { setShareTemplate(template); setShareOpen(true) }}
                 onDelete={() => void confirm({
                   title: t('tools.prompt_optimizer.templates.delete_confirm').replace('{name}', template.name),
                   tone: 'danger',
@@ -187,6 +235,7 @@ export function TemplatesView() {
               key={`${template.id}-${template.metadata.language ?? ''}`}
               template={template}
               onPreview={() => void openPreview(template)}
+              onShare={() => { setShareTemplate(template); setShareOpen(true) }}
               onDuplicate={() => {
                 const copy = nextCopyId(template.id, templates.user)
                 setEditing({
@@ -203,6 +252,16 @@ export function TemplatesView() {
       </div>
 
       <TemplateEditorModal open={editorOpen} editing={editing} onClose={() => setEditorOpen(false)} onSave={saveTemplate} />
+      <SourceImportModal
+        open={shareOpen}
+        onClose={() => { setShareOpen(false); setShareTemplate(null) }}
+        title={shareTemplate?.name ?? t('tools.prompt_optimizer.share.title')}
+        content={shareTemplate ? (typeof shareTemplate.content === 'string' ? shareTemplate.content : JSON.stringify(shareTemplate.content)) : ''}
+        description={shareTemplate?.metadata.description ?? ''}
+        sharePayload={shareTemplate ? { kind: 'template', title: shareTemplate.name, description: shareTemplate.metadata.description, templateType: shareTemplate.metadata.templateType } : undefined}
+        onApply={applySharedText}
+        onApplyPayload={applySharePayload}
+      />
       <Modal
         open={Boolean(preview)}
         onClose={() => setPreview(null)}
@@ -266,12 +325,13 @@ export function TemplatesView() {
   )
 }
 
-function TemplateCard({ template, onEdit, onPreview, onDelete, onDuplicate }: {
+function TemplateCard({ template, onEdit, onPreview, onDelete, onDuplicate, onShare }: {
   template: PromptTemplate
   onEdit?: () => void
   onPreview: () => void
   onDelete?: () => void
   onDuplicate?: () => void
+  onShare?: () => void
 }) {
   return (
     <article className="flex flex-col rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-2">
@@ -288,6 +348,11 @@ function TemplateCard({ template, onEdit, onPreview, onDelete, onDuplicate }: {
             <Copy size={12} />
             {t('tools.prompt_optimizer.templates.duplicate')}
           </Button>
+        )}
+        {onShare && (
+          <IconButton label={t('tools.prompt_optimizer.share.title')} size="xs" onClick={onShare}>
+            <Share2 size={12} />
+          </IconButton>
         )}
         {onEdit && (
           <IconButton label={t('tools.prompt_optimizer.common.edit')} size="xs" onClick={onEdit}>

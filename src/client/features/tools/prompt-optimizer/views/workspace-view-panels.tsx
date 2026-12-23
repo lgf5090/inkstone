@@ -7,7 +7,7 @@ import { Tooltip, confirm } from '../../../../components/overlay'
 
 import { t } from '../../../../lib/i18n'
 
-import type { Workspace } from '@shared/tools/prompt-optimizer/types'
+import type { MetricDefinition, Workspace } from '@shared/tools/prompt-optimizer/types'
 
 import { usePromptOptimizerStore, isConversationWorkspace, type TestGroup } from '../store'
 import { useUiStore } from '../../../../lib/ui-store'
@@ -199,16 +199,37 @@ export function TestPanel({ onRun, busy, workspace }: { onRun: (ids?: string[]) 
   )
 }
 
-export function EvaluationPanel({ evaluation, busy, onEvaluate, onRewrite, focus, onFocus, hasCompare }: {
+export function EvaluationPanel({ evaluation, busyKind, onEvaluate, onRewrite, focus, onFocus, hasCompare }: {
   evaluation: import('../prompt-optimizer-store-support').WorkspaceDraft['evaluation']
-  busy: boolean
-  onEvaluate: (type: 'result' | 'compare' | 'structured' | 'prompt-only') => void
+  busyKind: 'evaluate' | 'rewrite' | null
+  onEvaluate: (type: 'result' | 'compare' | 'structured' | 'prompt-only', metrics?: MetricDefinition[], metricsOnly?: boolean) => void
   onRewrite: () => void
   focus: string
   onFocus: (focus: string) => void
   hasCompare: boolean
 }) {
   const [showRaw, setShowRaw] = useState(false)
+  const [metrics, setMetrics] = useState<MetricDefinition[]>([])
+  const [metricsOnly, setMetricsOnly] = useState(false)
+  const [metricType, setMetricType] = useState<MetricDefinition['type']>('contains')
+  const [metricValue, setMetricValue] = useState('')
+  const [metricMax, setMetricMax] = useState(1000)
+  const [metricRubric, setMetricRubric] = useState('')
+  const busy = busyKind !== null
+  const addMetric = () => {
+    const id = `m${metrics.length + 1}_${Date.now().toString(36)}`
+    setMetrics((current) => [...current, {
+      id,
+      type: metricType,
+      name: metricType,
+      ...(metricType === 'contains' || metricType === 'not_contains' || metricType === 'regex' ? { value: metricValue } : {}),
+      ...(metricType === 'max_length' ? { maxLength: Math.max(1, metricMax) } : {}),
+      ...(metricType === 'llm_rubric' ? { rubric: metricRubric } : {}),
+      weight: 1,
+    }])
+    setMetricValue('')
+    setMetricRubric('')
+  }
   return (
     <div role="region" aria-label={t('tools.prompt_optimizer.workspace.evaluate')} className="flex flex-col gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
       <div className="flex items-center justify-between gap-2">
@@ -226,27 +247,112 @@ export function EvaluationPanel({ evaluation, busy, onEvaluate, onRewrite, focus
         placeholder={t('tools.prompt_optimizer.workspace.focus_placeholder')}
       />
       <div className="flex flex-wrap gap-1">
-        <Button variant="secondary" size="sm" loading={busy} onClick={() => onEvaluate('result')}>
+        <Button variant="secondary" size="sm" loading={busyKind === 'evaluate'} disabled={busy && busyKind !== 'evaluate'} onClick={() => onEvaluate('result', metrics.length ? metrics : undefined, metricsOnly)}>
           <BarChart3 size={13} />
-          {busy ? t('tools.prompt_optimizer.workspace.evaluating') : t('tools.prompt_optimizer.workspace.evaluate')}
+          {busyKind === 'evaluate' ? t('tools.prompt_optimizer.workspace.evaluating') : t('tools.prompt_optimizer.workspace.evaluate')}
         </Button>
         <Tooltip label={hasCompare ? t('tools.prompt_optimizer.workspace.compare') : t('tools.prompt_optimizer.evaluation.compare_hint')}>
-          <Button variant="ghost" size="sm" loading={busy} disabled={!hasCompare} onClick={() => onEvaluate('compare')}>
+          <Button variant="ghost" size="sm" loading={busyKind === 'evaluate'} disabled={!hasCompare || (busy && busyKind !== 'evaluate')} onClick={() => onEvaluate('compare', metrics.length ? metrics : undefined, metricsOnly)}>
             {t('tools.prompt_optimizer.workspace.compare')}
           </Button>
         </Tooltip>
-        <Button variant="ghost" size="sm" loading={busy} disabled={!hasCompare} onClick={() => onEvaluate('structured')}>
+        <Button variant="ghost" size="sm" loading={busyKind === 'evaluate'} disabled={!hasCompare || (busy && busyKind !== 'evaluate')} onClick={() => onEvaluate('structured', metrics.length ? metrics : undefined, metricsOnly)}>
           {t('tools.prompt_optimizer.evaluation.structured')}
         </Button>
-        <Button variant="ghost" size="sm" loading={busy} disabled={!evaluation} onClick={onRewrite}>
+        <Button variant="ghost" size="sm" loading={busyKind === 'rewrite'} disabled={!evaluation || (busy && busyKind !== 'rewrite')} onClick={onRewrite}>
           <Wand2 size={13} />
-          {busy ? t('tools.prompt_optimizer.workspace.rewriting') : t('tools.prompt_optimizer.workspace.rewrite')}
+          {busyKind === 'rewrite' ? t('tools.prompt_optimizer.workspace.rewriting') : t('tools.prompt_optimizer.workspace.rewrite')}
         </Button>
+      </div>
+      <div className="flex flex-col gap-1.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] p-2">
+        <span className="text-[length:var(--text-11)] font-medium text-[var(--text-secondary)]">
+          {t('tools.prompt_optimizer.metrics.title')}
+        </span>
+        {metrics.length > 0 && (
+          <ul className="flex flex-col gap-1">
+            {metrics.map((metric) => (
+              <li key={metric.id} className="flex items-center gap-2 text-[length:var(--text-11)] text-[var(--text-secondary)]">
+                <Badge tone="neutral">{metric.type}</Badge>
+                <span className="min-w-0 flex-1 truncate">{metric.value ?? metric.rubric ?? metric.maxLength}</span>
+                <IconButton label={t('tools.prompt_optimizer.common.delete')} size="xs" onClick={() => setMetrics((current) => current.filter((item) => item.id !== metric.id))}>
+                  <Trash2 size={12} />
+                </IconButton>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-wrap items-end gap-1.5">
+          <SelectMenu
+            label={t('tools.prompt_optimizer.metrics.type')}
+            value={metricType}
+            options={[
+              { value: 'contains', label: 'contains' },
+              { value: 'not_contains', label: 'not_contains' },
+              { value: 'regex', label: 'regex' },
+              { value: 'is_json', label: 'is_json' },
+              { value: 'max_length', label: 'max_length' },
+              { value: 'llm_rubric', label: 'llm_rubric' },
+            ]}
+            onChange={(value) => setMetricType(value as MetricDefinition['type'])}
+            width={170}
+            size="sm"
+          />
+          {(metricType === 'contains' || metricType === 'not_contains' || metricType === 'regex') && (
+            <Input
+              aria-label={t('tools.prompt_optimizer.metrics.value')}
+              value={metricValue}
+              onChange={(event) => setMetricValue(event.target.value)}
+              placeholder={t('tools.prompt_optimizer.metrics.value')}
+              className="min-w-[120px] flex-1"
+            />
+          )}
+          {metricType === 'max_length' && (
+            <Input
+              aria-label={t('tools.prompt_optimizer.metrics.max_length')}
+              type="number"
+              value={metricMax}
+              onChange={(event) => setMetricMax(Number(event.target.value) || 1)}
+              className="w-[110px]"
+            />
+          )}
+          {metricType === 'llm_rubric' && (
+            <Input
+              aria-label={t('tools.prompt_optimizer.metrics.rubric')}
+              value={metricRubric}
+              onChange={(event) => setMetricRubric(event.target.value)}
+              placeholder={t('tools.prompt_optimizer.metrics.rubric')}
+              className="min-w-[160px] flex-1"
+            />
+          )}
+          <Button variant="secondary" size="sm" onClick={addMetric} disabled={metricType === 'llm_rubric' && metricsOnly}>
+            <Plus size={12} />
+            {t('tools.prompt_optimizer.metrics.add')}
+          </Button>
+        </div>
+        {metrics.length > 0 && !metrics.some((metric) => metric.type === 'llm_rubric') && (
+          <label className="flex items-center gap-1.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            <input type="checkbox" checked={metricsOnly} onChange={(event) => setMetricsOnly(event.target.checked)} />
+            {t('tools.prompt_optimizer.metrics.only_hint')}
+          </label>
+        )}
       </div>
       {!evaluation ? (
         <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('tools.prompt_optimizer.evaluation.none')}</p>
       ) : (
         <div className="flex flex-col gap-2 text-[length:var(--text-12)] text-[var(--text-secondary)]">
+          {evaluation.metrics && evaluation.metrics.results.length > 0 && (
+            <div>
+              <span className="font-medium text-[var(--text-primary)]">{t('tools.prompt_optimizer.metrics.results')}: </span>
+              <ul className="mt-1 flex flex-col gap-1">
+                {evaluation.metrics.results.map((item) => (
+                  <li key={item.id} className="flex items-start gap-1.5">
+                    <Badge tone={item.passed ? 'accent' : 'warning'}>{item.passed ? t('tools.prompt_optimizer.metrics.pass') : t('tools.prompt_optimizer.metrics.fail')}</Badge>
+                    <span className="min-w-0 flex-1 break-words">{item.name}: {item.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {evaluation.comparison?.winner && (
             <p className="font-medium text-[var(--text-primary)]">
               {t('tools.prompt_optimizer.evaluation.winner').replace('{label}', evaluation.comparison.winner)}

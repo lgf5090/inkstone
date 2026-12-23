@@ -19,6 +19,9 @@ import { FavoritesView } from './views/FavoritesView'
 import { TemplatesView } from './views/TemplatesView'
 import { HistoryView } from './views/HistoryView'
 import { SettingsView } from './views/SettingsView'
+import { DatasetView } from './views/DatasetView'
+import { EvaluationHistoryView } from './views/EvaluationHistoryView'
+import { UsageView } from './views/UsageView'
 
 export function PromptOptimizerApp() {
   const search = useSearch()
@@ -66,7 +69,7 @@ export function PromptOptimizerApp() {
   if (hydrateStatus === 'error' && !settings) {
     return (
       <div className="flex h-full min-h-0 flex-col items-center justify-center gap-3 p-6 text-center">
-        <AlertTriangle size={22} className="text-[var(--danger-text)]" aria-hidden="true" />
+        <AlertTriangle size={22} className="text-[var(--text-danger)]" aria-hidden="true" />
         <p className="max-w-md text-[length:var(--text-13)] text-[var(--text-secondary)]">
           {hydrateError || t('tools.prompt_optimizer.errors.load_failed')}
         </p>
@@ -91,6 +94,12 @@ export function PromptOptimizerApp() {
           <TemplatesView />
         ) : activeView === 'history' ? (
           <HistoryView />
+        ) : activeView === 'datasets' ? (
+          <DatasetView />
+        ) : activeView === 'evaluations' ? (
+          <EvaluationHistoryView />
+        ) : activeView === 'usage' ? (
+          <UsageView />
         ) : activeView === 'settings' ? (
           <SettingsView />
         ) : (

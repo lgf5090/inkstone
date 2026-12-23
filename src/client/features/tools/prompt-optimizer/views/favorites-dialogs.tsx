@@ -62,7 +62,7 @@ export function FavoriteEditorModal({ open, editing, onClose }: { open: boolean;
     setDescription(source?.description ?? '')
     setTags(source?.tags.join(', ') ?? '')
     setCategoryId(source?.categoryId ?? '')
-    setFunctionMode(source?.functionMode ?? defaults.functionMode)
+    setFunctionMode(source?.functionMode === 'image' || source?.functionMode === 'video' || source?.functionMode === 'context' || source?.functionMode === 'basic' ? source.functionMode : defaults.functionMode)
     setOptimizationMode(source?.optimizationMode === 'user' || source?.optimizationMode === 'system'
       ? source.optimizationMode
       : defaults.optimizationMode)

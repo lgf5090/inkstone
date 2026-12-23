@@ -5,17 +5,16 @@
  * template type change, so one implementation keeps the shortcuts and the evaluation identical.
  */
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   AlertTriangle,
   BarChart3,
   Check,
-  Copy,
   ImagePlus,
   Languages,
+  Share2,
   Play,
   Plus,
-  RefreshCw,
   Save,
   Sparkles,
   StopCircle,
@@ -24,25 +23,28 @@ import {
   X,
 } from 'lucide-react'
 import { Button, Badge, IconButton, Spinner } from '../../../../components/primitives'
-import { Field, Input, Textarea } from '../../../../components/form'
+import { Textarea } from '../../../../components/form'
 import { SelectMenu } from '../../../../components/select-menu'
-import { Modal, Tooltip, confirm } from '../../../../components/overlay'
+import { Tooltip, confirm } from '../../../../components/overlay'
 import { cn } from '../../../../lib/cn'
 import { t } from '../../../../lib/i18n'
-import { copyText } from '../../../../lib/clipboard'
 import { navigateToPath } from '../../../../lib/app-history'
-import type { TemplateType, Workspace } from '@shared/tools/prompt-optimizer/types'
+import type { PromptRecord, TemplateType, Workspace } from '@shared/tools/prompt-optimizer/types'
 import { isPredefinedVariable, missingVariables, variableNames } from '@shared/tools/prompt-optimizer/variables'
-import { usePromptOptimizerStore, messageId, isConversationWorkspace, navViewLabel, type ImagePromptPreview, type TestGroup } from '../store'
+import { usePromptOptimizerStore, messageId, isConversationWorkspace, navViewLabel, resetDraft, type ImagePromptPreview, type TestGroup } from '../store'
 import { useUiStore } from '../../../../lib/ui-store'
 import { useBreakpoint } from '../../../../lib/hooks'
 import { ToolsPanel } from '../panels/ToolsPanel'
-import { TemplateEditor } from '../components/TemplateEditor'
 import { SaveFavoriteModal } from '../modals/SaveFavoriteModal'
 import { VariablesModal } from '../modals/VariablesModal'
 import { ContextModal } from '../modals/ContextModal'
 import { useSplitPane } from './workspace/useSplitPane'
 import { useOptimizeShortcut } from './workspace/useOptimizeShortcut'
+import { VersionCompareModal } from './workspace/VersionCompareModal'
+import { SourceImportModal } from './workspace/SourceImportModal'
+import { readFileAsDataUrl, TestPanel, EvaluationPanel, ImageReferences } from './workspace-view-panels'
+import { WorkspaceResultPane } from './workspace/WorkspaceResultPane'
+import { ImagePreviewModal } from './workspace/ImagePreviewModal'
 
 const WORKSPACE_TEMPLATE_TYPE: Record<Workspace, TemplateType> = {
   basic_system: 'optimize',
@@ -52,6 +54,8 @@ const WORKSPACE_TEMPLATE_TYPE: Record<Workspace, TemplateType> = {
   image_text2image: 'text2imageOptimize',
   image_image2image: 'image2imageOptimize',
   image_multiimage: 'multiimageOptimize',
+  video_text2video: 'videoText2VideoOptimize',
+  video_image2video: 'videoImage2VideoOptimize',
   arena: 'optimize',
 }
 
@@ -63,6 +67,8 @@ const WORKSPACE_VIEWS: { value: Workspace; icon: typeof Sparkles }[] = [
   { value: 'image_text2image', icon: ImagePlus },
   { value: 'image_image2image', icon: ImagePlus },
   { value: 'image_multiimage', icon: ImagePlus },
+  { value: 'video_text2video', icon: Play },
+  { value: 'video_image2video', icon: Play },
 ]
 
 export function WorkspaceView() {
@@ -97,6 +103,8 @@ export function WorkspaceView() {
   const [imagePreviewDraft, setImagePreviewDraft] = useState('')
   const [imagePreviewOpen, setImagePreviewOpen] = useState(false)
   const [showAnalysis, setShowAnalysis] = useState(true)
+  const [shareOpen, setShareOpen] = useState(false)
+  const [compareRecord, setCompareRecord] = useState<PromptRecord | null>(null)
   const [mobileRegion, setMobileRegion] = useState<'optimize' | 'test'>('optimize')
   const { pct: splitPct, containerRef: splitContainerRef, separatorProps } = useSplitPane(50)
   const breakpoint = useBreakpoint()
@@ -105,6 +113,7 @@ export function WorkspaceView() {
 
   const isPro = isConversationWorkspace(workspace)
   const isImage = workspace.startsWith('image_')
+  const isVideo = workspace.startsWith('video_')
   const isVariable = workspace === 'pro_variable'
   const isEditingMessage = isPro && Boolean(draft.selectedMessageId)
 
@@ -239,6 +248,11 @@ export function WorkspaceView() {
           <span className="sr-only" aria-live="polite">
             {busy === 'analyze' ? t('tools.prompt_optimizer.workspace.analyzing') : ''}
           </span>
+          <Tooltip label={t('tools.prompt_optimizer.share.title')}>
+            <IconButton label={t('tools.prompt_optimizer.share.title')} size="sm" onClick={() => setShareOpen(true)}>
+              <Share2 size={14} />
+            </IconButton>
+          </Tooltip>
           <Tooltip label={t('tools.prompt_optimizer.workspace.save_favorite')}>
             <IconButton label={t('tools.prompt_optimizer.workspace.save_favorite')} size="sm" onClick={() => setSaveOpen(true)} disabled={!draft.optimized}>
               <Save size={14} />
@@ -260,7 +274,7 @@ export function WorkspaceView() {
             variant="ghost"
             size="sm"
             onClick={() => void confirm({ title: t('tools.prompt_optimizer.workspace.clear_confirm') }).then((ok) => {
-              if (ok) updateDraft({ prompt: '', optimized: '', reasoning: '', analysis: '', chainId: '', versions: [], currentVersionId: '', evaluation: null, usage: null, testOutput: '', testReasoning: '', iterateInput: '', testGroups: draft.testGroups.map((group) => ({ ...group, output: '', reasoning: '', toolCalls: [], status: 'idle' })) })
+              if (ok) updateDraft(resetDraft(workspace, draft.testGroups.length))
             })}
           >
             <Trash2 size={13} />
@@ -287,6 +301,13 @@ export function WorkspaceView() {
             </Button>
           ))}
         </nav>
+      )}
+
+      {isVideo && !models.videoCapable && (
+        <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-raised)] px-3 py-2 text-[length:var(--text-12)] text-[var(--text-secondary)]">
+          <AlertTriangle size={14} className="text-[var(--warning)]" aria-hidden="true" />
+          <span>{t('tools.prompt_optimizer.workspace.video_unavailable')}</span>
+        </div>
       )}
 
       {!models.text.length && (
@@ -498,102 +519,16 @@ export function WorkspaceView() {
             }}
           />
 
-          <div className="mt-1 flex min-h-[220px] flex-1 flex-col">
-            <span role="log" aria-live="polite" className="sr-only">
-              {busy === 'optimize' ? t('tools.prompt_optimizer.workspace.optimizing') : draft.optimized ? t('tools.prompt_optimizer.workspace.result_ready') : ''}
-            </span>
-            <div className="mb-2 flex items-center gap-2">
-              <h2 className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
-                {t('tools.prompt_optimizer.workspace.result')}
-              </h2>
-              {draft.versions.length > 0 && <Badge tone="accent">{t('tools.prompt_optimizer.workspace.version').replace('{version}', String(draft.versions.length))}</Badge>}
-              <div className="ml-auto flex items-center gap-1">
-                {draft.optimized && (
-                  <Tooltip label={t('tools.prompt_optimizer.workspace.copy')}>
-                    <IconButton
-                      label={t('tools.prompt_optimizer.workspace.copy')}
-                      size="xs"
-                      onClick={() => void copyText(draft.optimized).then((ok) => {
-                        if (ok) toastCopy()
-                      })}
-                    >
-                      <Copy size={13} />
-                    </IconButton>
-                  </Tooltip>
-                )}
-              </div>
-            </div>
-            <Textarea
-              aria-label={t('tools.prompt_optimizer.workspace.result')}
-              value={draft.optimized}
-              onChange={(event) => applyToResult(event.target.value)}
-              placeholder={t('tools.prompt_optimizer.workspace.result_placeholder')}
-              className="min-h-[180px] w-full flex-1 font-mono text-[length:var(--text-13)]"
-            />
-            {draft.reasoning && (
-              <details className="mt-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] p-2">
-                <summary className="cursor-pointer text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
-                  {t('tools.prompt_optimizer.test.reasoning')}
-                </summary>
-                <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap text-[length:var(--text-12)] text-[var(--text-secondary)]">
-                  {draft.reasoning}
-                </pre>
-              </details>
-            )}
-            {draft.usage && (
-              <div className="mt-2 flex flex-wrap items-center gap-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                <Badge tone={draft.usage.cachedInputTokens > 0 ? 'success' : 'neutral'}>
-                  {t('tools.prompt_optimizer.usage.cache')}
-                </Badge>
-                <span>
-                  {t('tools.prompt_optimizer.usage.cache_stats')
-                    .replace('{hit}', String(draft.usage.cachedInputTokens))
-                    .replace('{miss}', String(draft.usage.cacheMissTokens))
-                    .replace('{pct}', String(draft.usage.inputTokens ? Math.round((draft.usage.cachedInputTokens / draft.usage.inputTokens) * 100) : 0))}
-                </span>
-                <span>
-                  {t('tools.prompt_optimizer.usage.tokens')
-                    .replace('{input}', String(draft.usage.inputTokens))
-                    .replace('{output}', String(draft.usage.outputTokens))}
-                </span>
-              </div>
-            )}
-            {draft.versions.length > 1 && (
-              <div className="mt-2 flex flex-wrap gap-1">
-                {draft.versions.map((record) => (
-                  <Tooltip key={record.id} label={t('tools.prompt_optimizer.workspace.restore_version')}>
-                    <Button
-                      variant={record.id === draft.currentVersionId || record.optimizedPrompt === draft.optimized ? 'primary' : 'ghost'}
-                      size="sm"
-                      onClick={() => restoreVersion(record)}
-                    >
-                      {t('tools.prompt_optimizer.workspace.version').replace('{version}', String(record.version))}
-                    </Button>
-                  </Tooltip>
-                ))}
-              </div>
-            )}
-            {draft.chainId && (
-              <div className="mt-2 flex items-end gap-2">
-                <Field label={t('tools.prompt_optimizer.workspace.iterate')} hint={t('tools.prompt_optimizer.workspace.iterate_placeholder')}>
-                  <Input
-                    value={draft.iterateInput}
-                    onChange={(event) => updateDraft({ iterateInput: event.target.value })}
-                    placeholder={t('tools.prompt_optimizer.workspace.iterate_placeholder')}
-                  />
-                </Field>
-                <Button
-                  variant="secondary"
-                  loading={busy === 'iterate'}
-                  disabled={busy !== null || !draft.iterateInput.trim()}
-                  onClick={() => void iterate()}
-                >
-                  <RefreshCw size={13} />
-                  {t('tools.prompt_optimizer.workspace.iterate')}
-                </Button>
-              </div>
-            )}
-          </div>
+          <WorkspaceResultPane
+            draft={draft}
+            busy={busy}
+            onOptimizedChange={applyToResult}
+            onLabelChange={(value) => updateDraft({ label: value })}
+            onIterateInputChange={(value) => updateDraft({ iterateInput: value })}
+            onRestore={restoreVersion}
+            onCompare={setCompareRecord}
+            onIterate={() => void iterate()}
+          />
         </section>
 
         {!isCompact && (
@@ -616,8 +551,8 @@ export function WorkspaceView() {
           <TestPanel onRun={(ids) => void runTest(ids)} busy={busy === 'test'} workspace={workspace} />
           <EvaluationPanel
             evaluation={evaluations}
-            busy={busy === 'evaluate' || busy === 'rewrite'}
-            onEvaluate={(type) => void evaluate(type)}
+            busyKind={busy === 'evaluate' ? 'evaluate' : busy === 'rewrite' ? 'rewrite' : null}
+            onEvaluate={(type, metrics, metricsOnly) => void evaluate(type, metrics, metricsOnly)}
             onRewrite={() => void rewrite()}
             onFocus={(focus) => updateDraft({ focus })}
             focus={draft.focus}
@@ -626,50 +561,36 @@ export function WorkspaceView() {
         </section>
       </div>
 
+      <SourceImportModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        title={navViewLabel(workspace)}
+        content={draft.prompt}
+        description={draft.optimized ? draft.optimized.slice(0, 4000) : ''}
+        onApply={(text) => updateDraft({ prompt: text })}
+      />
+      <VersionCompareModal
+        open={compareRecord !== null}
+        onClose={() => setCompareRecord(null)}
+        before={compareRecord?.optimizedPrompt ?? ''}
+        after={draft.optimized}
+        beforeLabel={compareRecord ? t('tools.prompt_optimizer.workspace.version').replace('{version}', String(compareRecord.version)) : ''}
+        afterLabel={t('tools.prompt_optimizer.workspace.current_version')}
+      />
       <SaveFavoriteModal open={saveOpen} onClose={() => setSaveOpen(false)} />
       <VariablesModal open={variablesOpen} onClose={() => setVariablesOpen(false)} />
       <ContextModal open={contextOpen} onClose={() => setContextOpen(false)} />
-      <Modal
+      <ImagePreviewModal
         open={imagePreviewOpen}
         onClose={() => setImagePreviewOpen(false)}
-        title={t('tools.prompt_optimizer.image.preview_title')}
-        width={780}
-        footer={(
-          <>
-            <Button variant="ghost" onClick={() => setImagePreviewOpen(false)}>
-              {t('tools.prompt_optimizer.common.cancel')}
-            </Button>
-            <Button variant="primary" disabled={!imagePreviewDraft.trim()} onClick={() => void applyImagePreview()}>
-              {t('tools.prompt_optimizer.image.apply')}
-            </Button>
-          </>
-        )}
-      >
-        <div className="flex flex-col gap-2">
-          <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
-            {t('tools.prompt_optimizer.image.preview_hint')}
-          </p>
-          {imagePreview && Object.keys(imagePreview.variableDefaults).length > 0 && (
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                {t('tools.prompt_optimizer.image.variable_defaults')}:
-              </span>
-              {Object.entries(imagePreview.variableDefaults).map(([name, value]) => (
-                <Badge key={name} tone="accent">{`{{${name}}} = ${value}`}</Badge>
-              ))}
-            </div>
-          )}
-          <TemplateEditor
-            value={imagePreviewDraft}
-            onChange={setImagePreviewDraft}
-            ariaLabel={t('tools.prompt_optimizer.image.preview_title')}
-          />
-        </div>
-      </Modal>
+        preview={imagePreview}
+        draft={imagePreviewDraft}
+        onDraftChange={setImagePreviewDraft}
+        onApply={() => void applyImagePreview()}
+      />
     </div>
   )
 }
 
-import { toastCopy, readFileAsDataUrl, TestPanel, EvaluationPanel, ImageReferences } from './workspace-view-panels'
 export type { TestGroup }
 

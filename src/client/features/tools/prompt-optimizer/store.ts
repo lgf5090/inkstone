@@ -6,7 +6,7 @@
  * first one's edits.
  */
 import { create } from 'zustand'
-import { WORKSPACES, type PromptOptimizerNavView } from '@shared/tools/prompt-optimizer/types'
+import { WORKSPACES, type MetricDefinition, type PromptOptimizerNavView } from '@shared/tools/prompt-optimizer/types'
 import type { AssetRecord, BackupRecord, FavoriteCategory, FavoritePrompt, PromptOptimizerSettings, PromptOptimizerStats, PromptRecordChain, PromptTemplate, VariableEntry, Workspace } from '@shared/tools/prompt-optimizer/types'
 import type { ContextPackage } from '@shared/tools/prompt-optimizer/types'
 import { promptOptimizerApi, type ModelCatalogue } from './api'
@@ -82,6 +82,7 @@ export interface PromptOptimizerState {
   variables: VariableEntry[]
   categories: FavoriteCategory[]
   favorites: FavoritePrompt[]
+  favoritesHasMore: boolean
   contexts: ContextPackage[]
   favoriteSearch: string
   favoriteCategory: string
@@ -112,7 +113,7 @@ export interface PromptOptimizerState {
   analyze: () => Promise<void>
   iterate: () => Promise<void>
   runTest: (groupIds?: string[]) => Promise<void>
-  evaluate: (type: 'result' | 'compare' | 'structured' | 'prompt-only') => Promise<void>
+  evaluate: (type: 'result' | 'compare' | 'structured' | 'prompt-only', metrics?: MetricDefinition[], metricsOnly?: boolean) => Promise<void>
   rewrite: () => Promise<void>
   useVersion: (record: PromptRecord) => void
   loadChain: (chain: PromptRecordChain) => void
@@ -120,6 +121,7 @@ export interface PromptOptimizerState {
   setFavoriteCategory: (category: string) => Promise<void>
   setFavoriteTag: (tag: string) => Promise<void>
   refreshFavorites: () => Promise<void>
+  loadMoreFavorites: () => Promise<void>
   saveFavorite: (input: Parameters<typeof promptOptimizerApi.createFavorite>[0], id?: string) => Promise<boolean>
   deleteFavorite: (id: string) => Promise<boolean>
   refreshCategories: () => Promise<void>
@@ -182,6 +184,7 @@ export const usePromptOptimizerStore = create<PromptOptimizerState>((set, get) =
     variables: [],
     categories: [],
     favorites: [],
+    favoritesHasMore: false,
     contexts: [],
     favoriteSearch: '',
     favoriteCategory: '',

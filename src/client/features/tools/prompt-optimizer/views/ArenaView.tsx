@@ -3,7 +3,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { Play, Plus, RefreshCw, Square, Trash2 } from 'lucide-react'
+import { Download, Play, Plus, RefreshCw, Save, Square, Trash2 } from 'lucide-react'
 import { Badge, Button, IconButton, Spinner } from '../../../../components/primitives'
 import { Field, Textarea } from '../../../../components/form'
 import { SelectMenu } from '../../../../components/select-menu'
@@ -29,6 +29,7 @@ function emptyResult(contestant: ArenaContestant, prompt: string, startedAt: num
 
 export function ArenaView() {
   const models = usePromptOptimizerStore((s) => s.models)
+  const refreshImages = usePromptOptimizerStore((s) => s.refreshImages)
   const [prompt, setPrompt] = useState('')
   const [contestants, setContestants] = useState<ArenaContestant[]>([
     { id: 'a1', kind: 'text', modelId: '' },
@@ -40,6 +41,35 @@ export function ArenaView() {
   const [dirty, setDirty] = useState(false)
   const [loadError, setLoadError] = useState('')
   const abortRef = useRef<AbortController | null>(null)
+
+  const downloadResult = async (result: ArenaResult) => {
+    try {
+      let blob: Blob
+      let filename = `arena-${result.model.modelId || result.runId}`
+      if (result.images.length) {
+        const response = await fetch(`/api/tools/prompt-optimizer/assets/${encodeURIComponent(result.images[0]!.id)}`)
+        if (!response.ok) throw new Error(t('tools.prompt_optimizer.arena.download_failed'))
+        blob = await response.blob()
+        filename += '.png'
+      } else {
+        blob = new Blob([result.output.result], { type: 'text/plain;charset=utf-8' })
+        filename += '.txt'
+      }
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      useUiStore.getState().toast(errorText(error), 'error')
+    }
+  }
+
+  const saveResultAsset = async (result: ArenaResult) => {
+    await refreshImages()
+    useUiStore.getState().toast(result.images.length ? t('tools.prompt_optimizer.arena.saved_asset') : t('tools.prompt_optimizer.arena.saved_text'), 'success')
+  }
 
   const loadArena = async () => {
     setLoadError('')
@@ -214,7 +244,7 @@ export function ArenaView() {
       </header>
 
       {loadError && (
-        <div role="alert" className="mb-3 flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-3 py-2 text-[length:var(--text-12)] text-[var(--danger-text)]">
+        <div role="alert" className="mb-3 flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-3 py-2 text-[length:var(--text-12)] text-[var(--text-danger)]">
           <span>{loadError}</span>
           <Button variant="ghost" size="sm" onClick={() => void loadArena()}>
             <RefreshCw size={12} />
@@ -332,9 +362,19 @@ export function ArenaView() {
                   {pool.find((model) => model.id === contestant.modelId)?.label || contestant.modelId}
                 </Badge>
                 {result && result.status === 'success' && (
-                  <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                    {t('tools.prompt_optimizer.arena.duration').replace('{ms}', String(result.durationMs))}
-                  </span>
+                  <>
+                    <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                      {t('tools.prompt_optimizer.arena.duration').replace('{ms}', String(result.durationMs))}
+                    </span>
+                    <div className="ml-auto flex items-center gap-0.5">
+                      <IconButton label={t('tools.prompt_optimizer.arena.download')} size="xs" onClick={() => void downloadResult(result)}>
+                        <Download size={12} />
+                      </IconButton>
+                      <IconButton label={t('tools.prompt_optimizer.arena.save_asset')} size="xs" onClick={() => void saveResultAsset(result)}>
+                        <Save size={12} />
+                      </IconButton>
+                    </div>
+                  </>
                 )}
               </div>
               {result?.status === 'running' ? (
