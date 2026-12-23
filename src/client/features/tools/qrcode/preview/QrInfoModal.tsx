@@ -1,8 +1,9 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { AlertTriangle, Check } from 'lucide-react'
 import { useQrCodeStore, useQrPayload } from '../store'
 import { assessScannability } from '../engine/scannability'
 import { Modal } from '../../../../components/overlay'
+import { Slider } from '../../../../components/form'
 import { Button } from '../../../../components/primitives'
 import { t, type MessageKey } from '../../../../lib/i18n'
 
@@ -22,11 +23,12 @@ export function QrInfoModal() {
   const contentType = useQrCodeStore((s) => s.contentType)
   const exportSize = useQrCodeStore((s) => s.exportSize)
   const payload = useQrPayload()
+  const [printWidthMm, setPrintWidthMm] = useState(30)
 
   const charLength = payload.length
   const report = useMemo(
-    () => assessScannability(options, payload, exportSize),
-    [options, payload, exportSize]
+    () => assessScannability(options, payload, exportSize, printWidthMm),
+    [options, payload, exportSize, printWidthMm]
   )
 
   return (
@@ -53,6 +55,30 @@ export function QrInfoModal() {
             value={formatContrast(report.contrastRatio)}
           />
           <Fact label={t('tools.qrcode.shape.quiet_zone')} value={String(report.quietCells)} />
+          <Fact
+            label={t('tools.qrcode.info.module_size_label')}
+            value={t('tools.qrcode.info.module_size', { mm: report.moduleMm.toFixed(2) })}
+          />
+        </div>
+
+        <div className="flex flex-col gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-3">
+          <span className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+            {t('tools.qrcode.info.print_advice')}
+          </span>
+          <Slider
+            label={t('tools.qrcode.info.print_width')}
+            min={10}
+            max={200}
+            step={5}
+            value={printWidthMm}
+            onChange={setPrintWidthMm}
+            suffix=" mm"
+          />
+          <ul className="list-disc space-y-1 pl-4 text-[length:var(--text-12)] text-[var(--text-secondary)]">
+            <li>{t('tools.qrcode.info.print_advice_size')}</li>
+            <li>{t('tools.qrcode.info.print_advice_contrast')}</li>
+            <li>{t('tools.qrcode.info.print_advice_test')}</li>
+          </ul>
         </div>
 
         {report.issues.length ? (
