@@ -29,6 +29,14 @@ import { ColorBlindnessModal } from './components/modals/ColorBlindnessModal'
 import { CreateCustomPaletteModal } from './components/modals/CreateCustomPaletteModal'
 import { ExportPaletteModal } from './components/modals/ExportPaletteModal'
 
+/**
+ * Exhaustiveness guard for the view switch: adding a `ColorNavView` without a case fails the type check,
+ * and an impossible runtime value fails loudly instead of silently showing the studio.
+ */
+function assertNever(value: never): never {
+  throw new Error(`Unhandled color view: ${String(value)}`)
+}
+
 export function ColorApp() {
   const activeColorView = useToolsStore((s) => s.activeColorView)
 
@@ -64,7 +72,7 @@ export function ColorApp() {
       case 'settings':
         return <ColorSettingsView />
       default:
-        return <ColorStudioView />
+        return assertNever(activeColorView)
     }
   }
 
