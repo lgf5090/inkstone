@@ -181,7 +181,7 @@ async function processSprite(env: Env, userId: string, job: IconJob, assets: rea
   } else {
     const options = job.options as Extract<IconJobOptions, { kind: 'sprite_png' }>
     const base = `development/icons/sprite/u${shard}/${setHash}`
-    const rendered = await buildPngSprite(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), spriteId, options.padding, 1, options.scss)
+    const rendered = await buildPngSprite(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), spriteId, options.padding, 1, options.scss, options.scales.includes(2))
     const pngBytes = rendered.png
     const jsonBytes = new TextEncoder().encode(JSON.stringify(rendered.json, null, 2))
     const cssBytes = new TextEncoder().encode(rendered.css)
@@ -330,7 +330,7 @@ export async function buildExportArtifacts(
       addFile(files, budget, { name: 'sprite', key: `${base}/sprite.svg`, bytes: new TextEncoder().encode(sprite.svg), contentType: 'image/svg+xml', public: true })
       addFile(files, budget, { name: 'index', key: `${base}/sprite.json`, bytes: new TextEncoder().encode(JSON.stringify(sprite.json, null, 2)), contentType: 'application/json', public: true })
     } else {
-      const rendered = await buildPngSprite(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), spriteId, options.padding, 1, options.scss)
+      const rendered = await buildPngSprite(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), spriteId, options.padding, 1, options.scss, options.scales.includes(2))
       addFile(files, budget, { name: 'sprite', key: `${base}/sprite.png`, bytes: rendered.png, contentType: 'image/png', public: true })
       addFile(files, budget, { name: 'index', key: `${base}/sprite.json`, bytes: new TextEncoder().encode(JSON.stringify(rendered.json, null, 2)), contentType: 'application/json', public: true })
       addFile(files, budget, { name: 'css', key: `${base}/sprite.css`, bytes: new TextEncoder().encode(rendered.css), contentType: 'text/css', public: true })

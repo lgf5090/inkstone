@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { encodePngRgba } from '../src/worker/development/icons/png'
 import { encodeIco, icoSizesToken, inspectIco } from '../src/worker/development/icons/ico'
 import { buildSvgSymbolSprite, iconSlug, svgInner, svgViewBox, uniqueSlugs } from '../src/worker/development/icons/sprite'
+import { scopeSvgIds, spriteSheetCss, spriteSheetScss } from '../src/shared/development/icons/sprite-utils'
 import { readSvgGeometry, sanitizeSvgText } from '../src/worker/development/icons/svg-sanitize'
 import { readImageSize } from '../src/worker/lib/image'
 
@@ -71,6 +72,23 @@ describe('sprite helpers', () => {
     expect(sprite.svg).toContain('<symbol id="arrow" viewBox="0 0 24 24">')
     expect(sprite.svg).toContain('<symbol id="arrow-2"')
     expect(sprite.json.icons.map((icon) => icon.id)).toEqual(['arrow', 'arrow-2'])
+  })
+
+  it('namespaces internal ids and references per symbol', () => {
+    const scoped = scopeSvgIds('<defs><clipPath id="a"><path d="M0 0"/></clipPath></defs><g clip-path="url(#a)"><use href="#a"/></g>', 'icon-a')
+    expect(scoped).toContain('id="icon-a-a"')
+    expect(scoped).toContain('url(#icon-a-a)')
+    expect(scoped).toContain('href="#icon-a-a"')
+  })
+
+  it('emits @2x CSS and SCSS rules only when the high-density sheet exists', () => {
+    const icons = [{ id: 'arrow', x: 8, y: 12 }]
+    const base = { icons, cell: 32, width: 64, height: 64 }
+    expect(spriteSheetCss({ ...base, hasHigh: false })).not.toContain('@2x')
+    expect(spriteSheetCss({ ...base, hasHigh: true })).toContain("url('sprite@2x.png')")
+    expect(spriteSheetCss({ ...base, hasHigh: true })).toContain('background-position:-16px -24px')
+    expect(spriteSheetScss({ ...base, hasHigh: true })).toContain('background-position:-16px -24px')
+    expect(spriteSheetScss({ ...base, hasHigh: false })).not.toContain('@2x')
   })
 })
 

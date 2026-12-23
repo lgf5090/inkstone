@@ -1,5 +1,6 @@
 import type { IconAssetSummary, IconJob } from '@shared/development/icons/types'
 import { ICON_SPRITE_CELL } from '@shared/development/icons/limits'
+import { scopeSvgIds, spriteSheetCss, spriteSheetScss, uniqueSlugs } from '@shared/development/icons/sprite-utils'
 import { uploadJobItemOutputs, uploadJobSprite } from '../api'
 
 /**
@@ -105,22 +106,6 @@ export async function buildIco(pngs: readonly { size: number; blob: Blob }[]): P
   return new Blob([output], { type: 'image/x-icon' })
 }
 
-function slug(name: string): string {
-  return name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'icon'
-}
-
-function uniqueSlugs(names: readonly string[]): string[] {
-  const used = new Set<string>()
-  return names.map((name) => {
-    const base = slug(name)
-    let candidate = base
-    let index = 2
-    while (used.has(candidate)) candidate = `${base}-${index++}`
-    used.add(candidate)
-    return candidate
-  })
-}
-
 function innerSvg(svg: string): string {
   const start = svg.search(/<svg\b[^>]*>/i)
   if (start < 0) return svg
@@ -140,7 +125,11 @@ export async function sha256Text(text: string): Promise<string> {
 
 export async function buildSvgSprite(loaded: readonly LoadedAsset[]): Promise<{ files: Record<string, Blob>; setHash: string }> {
   const slugs = uniqueSlugs(loaded.map((entry) => entry.asset.name))
-  const symbols = loaded.map((entry, index) => `<symbol id="${slugs[index]}" viewBox="${svgViewBox(entry.svg ?? '')}">${innerSvg(entry.svg ?? '')}</symbol>`)
+  const symbols = loaded.map((entry, index) => {
+    const slug = slugs[index]!
+    const inner = scopeSvgIds(innerSvg(entry.svg ?? ''), slug)
+    return `<symbol id="${slug}" viewBox="${svgViewBox(entry.svg ?? '')}">${inner}</symbol>`
+  })
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">${symbols.join('')}</svg>`
   const json = { version: 1, sprite: 'sprite', icons: slugs.map((id) => ({ id, name: id, x: 0, y: 0, width: 0, height: 0 })) }
   const setHash = await sha256Text(JSON.stringify({ kind: 'sprite_svg', assets: loaded.map((entry) => entry.asset.sha256).sort() }))
@@ -153,14 +142,12 @@ export async function buildSvgSprite(loaded: readonly LoadedAsset[]): Promise<{ 
   }
 }
 
-export async function buildPngSprite(
-  loaded: readonly LoadedAsset[],
-  padding: number,
-  scales: readonly number[],
-  scss: boolean,
-): Promise<{ files: Record<string, Blob>; setHash: string }> {
-  const slugs = uniqueSlugs(loaded.map((entry) => entry.asset.name))
-  const scale = scales.includes(2) ? 2 : 1
+async function canvasToPng(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<Blob> {
+  if (canvas instanceof OffscreenCanvas) return canvas.convertToBlob({ type: 'image/png' })
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('PNG encoding failed')), 'image/png'))
+}
+
+async function renderSheet(loaded: readonly LoadedAsset[], padding: number, scale: 1 | 2): Promise<{ blob: Blob; width: number; height: number; cell: number; columns: number; rows: number }> {
   const iconSize = ICON_SPRITE_CELL * scale
   const cell = iconSize + padding * 2 * scale
   const columns = Math.max(1, Math.ceil(Math.sqrt(loaded.length)))
@@ -170,51 +157,46 @@ export async function buildPngSprite(
   const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(width, height) : Object.assign(document.createElement('canvas'), { width, height })
   const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
   if (!context) throw new Error('Canvas is not available')
-  const icons: { name: string; id: string; x: number; y: number; width: number; height: number }[] = []
-  for (let index = 0; index < loaded.length; index += 1) {
-    const blob = await renderPng(loaded[index]!, iconSize)
-    const bitmap = await createImageBitmap(blob)
-    const x = (index % columns) * cell + padding * scale
-    const y = Math.floor(index / columns) * cell + padding * scale
-    context.drawImage(bitmap, x, y, iconSize, iconSize)
-    bitmap.close?.()
-    icons.push({ name: slugs[index]!, id: slugs[index]!, x, y, width: iconSize, height: iconSize })
-  }
-  const png = canvas instanceof OffscreenCanvas
-    ? await canvas.convertToBlob({ type: 'image/png' })
-    : await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('PNG encoding failed')), 'image/png'))
-  const json = { version: 1, sprite: 'sprite', cell, padding, columns, rows, width, height, icons }
-  const css = `.icon-sprite{display:inline-block;width:${cell}px;height:${cell}px;background-image:url('sprite.png');background-repeat:no-repeat}\n${icons.map((icon) => `.icon-${icon.id}{background-position:-${icon.x}px -${icon.y}px}`).join('\n')}`
-  const files: Record<string, Blob> = {
-    sprite: png,
-    index: new Blob([JSON.stringify(json, null, 2)], { type: 'application/json' }),
-    css: new Blob([css], { type: 'text/css' }),
-  }
-  if (scss) files.scss = new Blob([css], { type: 'text/x-scss' })
-  if (scales.includes(2)) {
-    const high = await buildSheet(loaded, padding, 2)
-    files.sprite2x = high
-  }
-  const setHash = await sha256Text(JSON.stringify({ kind: 'sprite_png', padding, scales: scales.toSorted(), assets: loaded.map((entry) => entry.asset.sha256).sort() }))
-  return { files, setHash }
-}
-
-async function buildSheet(loaded: readonly LoadedAsset[], padding: number, scale: number): Promise<Blob> {
-  const iconSize = ICON_SPRITE_CELL * scale
-  const cell = iconSize + padding * 2 * scale
-  const columns = Math.max(1, Math.ceil(Math.sqrt(loaded.length)))
-  const rows = Math.ceil(loaded.length / columns)
-  const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(columns * cell, rows * cell) : Object.assign(document.createElement('canvas'), { width: columns * cell, height: rows * cell })
-  const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
-  if (!context) throw new Error('Canvas is not available')
   for (let index = 0; index < loaded.length; index += 1) {
     const bitmap = await createImageBitmap(await renderPng(loaded[index]!, iconSize))
     context.drawImage(bitmap, (index % columns) * cell + padding * scale, Math.floor(index / columns) * cell + padding * scale, iconSize, iconSize)
     bitmap.close?.()
   }
-  return canvas instanceof OffscreenCanvas
-    ? canvas.convertToBlob({ type: 'image/png' })
-    : new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('PNG encoding failed')), 'image/png'))
+  return { blob: await canvasToPng(canvas), width, height, cell, columns, rows }
+}
+
+export async function buildPngSprite(
+  loaded: readonly LoadedAsset[],
+  padding: number,
+  scales: readonly number[],
+  scss: boolean,
+): Promise<{ files: Record<string, Blob>; setHash: string }> {
+  const slugs = uniqueSlugs(loaded.map((entry) => entry.asset.name))
+  const base = await renderSheet(loaded, padding, 1)
+  const icons = slugs.map((slug, index) => {
+    const column = index % base.columns
+    const row = Math.floor(index / base.columns)
+    return {
+      name: slug,
+      id: slug,
+      x: column * base.cell + padding,
+      y: row * base.cell + padding,
+      width: ICON_SPRITE_CELL,
+      height: ICON_SPRITE_CELL,
+    }
+  })
+  const json = { version: 1, sprite: 'sprite', cell: base.cell, padding, columns: base.columns, rows: base.rows, width: base.width, height: base.height, icons }
+  const hasHigh = scales.includes(2)
+  const style = { icons, cell: base.cell, width: base.width, height: base.height, hasHigh }
+  const files: Record<string, Blob> = {
+    sprite: base.blob,
+    index: new Blob([JSON.stringify(json, null, 2)], { type: 'application/json' }),
+    css: new Blob([spriteSheetCss(style)], { type: 'text/css' }),
+  }
+  if (scss) files.scss = new Blob([spriteSheetScss(style)], { type: 'text/x-scss' })
+  if (hasHigh) files.sprite2x = (await renderSheet(loaded, padding, 2)).blob
+  const setHash = await sha256Text(JSON.stringify({ kind: 'sprite_png', padding, scales: [...scales].sort(), assets: loaded.map((entry) => entry.asset.sha256).sort() }))
+  return { files, setHash }
 }
 
 export interface BrowserConversionProgress {
