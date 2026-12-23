@@ -210,6 +210,24 @@ describe('ID Photo Compliance Analyzer', () => {
   })
 })
 
+describe('Export format encoding', () => {
+  it('encodes the print sheet with the same MIME as the archived format', async () => {
+    const { encodePrintSheet, extensionForExportFormat, mimeForExportFormat } = await import(
+      '../src/client/features/tools/id-photo/engine/export-format'
+    )
+    expect(mimeForExportFormat('jpg')).toBe('image/jpeg')
+    expect(mimeForExportFormat('jpeg')).toBe('image/jpeg')
+    expect(mimeForExportFormat('png')).toBe('image/png')
+    expect(mimeForExportFormat('webp')).toBe('image/webp')
+    expect(extensionForExportFormat('jpeg')).toBe('jpg')
+    const calls: string[] = []
+    const canvas = { toDataURL: (mime: string) => (calls.push(mime), `data:${mime};base64,AA==`) } as unknown as HTMLCanvasElement
+    expect(encodePrintSheet(canvas, 'png')).toMatch(/^data:image\/png;base64,/)
+    expect(encodePrintSheet(canvas, 'webp')).toMatch(/^data:image\/webp;base64,/)
+    expect(calls).toEqual(['image/png', 'image/webp'])
+  })
+})
+
 describe('Blob encoding size target', () => {
   const canvasWithSize = (sizeOf: (quality: number) => number): HTMLCanvasElement =>
     ({

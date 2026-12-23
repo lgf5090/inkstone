@@ -11,6 +11,7 @@ import { IdPhotoEngine } from '../engine/id-photo-engine'
 import { specLabel } from '../spec-label'
 import { describeSizeLimit } from '../specs/size-limit'
 import { renderPrintSheet } from '../engine/print-layout-engine'
+import { encodePrintSheet, extensionForExportFormat, mimeForExportFormat } from '../engine/export-format'
 import { createIdPhotoRecord } from '../api'
 
 const kbOf = (bytes: number) => Math.round(bytes / 1024)
@@ -52,7 +53,7 @@ export function IdPhotoExportControls() {
       })
       const a = document.createElement('a')
       a.href = result.dataUrl
-      a.download = `idphoto-${activeSpec.id}-${Date.now()}.${exportFormat === 'jpeg' ? 'jpg' : exportFormat}`
+      a.download = `idphoto-${activeSpec.id}-${Date.now()}.${extensionForExportFormat(exportFormat)}`
       a.click()
       useUi.getState().toast(
         result.targetMet
@@ -87,13 +88,11 @@ export function IdPhotoExportControls() {
         activeSpec.widthMm,
         activeSpec.heightMm,
       )
-      const mime =
-        exportFormat === 'png' ? 'image/png' : exportFormat === 'webp' ? 'image/webp' : 'image/jpeg'
-      const dataUrl = printCanvas.toDataURL(mime, 0.95)
+      const dataUrl = printCanvas.toDataURL(mimeForExportFormat(exportFormat), 0.95)
 
       const a = document.createElement('a')
       a.href = dataUrl
-      a.download = `idphoto-${activeSpec.id}-print-${Date.now()}.${exportFormat === 'jpeg' ? 'jpg' : exportFormat}`
+      a.download = `idphoto-${activeSpec.id}-print-${Date.now()}.${extensionForExportFormat(exportFormat)}`
       a.click()
       useUi.getState().toast({
         title: t('tools.id_photo.export.download_print'),
@@ -157,7 +156,7 @@ export function IdPhotoExportControls() {
         activeSpec.widthMm,
         activeSpec.heightMm,
       )
-      const printDataUrl = printCanvas.toDataURL('image/jpeg', 0.92)
+      const printDataUrl = encodePrintSheet(printCanvas, exportFormat, 0.92)
 
       await createIdPhotoRecord({
         title: `${specLabel(activeSpec)} - ${new Date().toLocaleDateString()}`,
