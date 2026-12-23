@@ -219,8 +219,8 @@ export abstract class PromptOptimizerStoreTransfer extends PromptOptimizerStoreW
         .prepare(
           `INSERT OR REPLACE INTO tools_PromptOptimizer_records
              (id, user_id, chain_id, version, previous_id, record_type, workspace, original_prompt,
-              optimized_prompt, reasoning, model_id, model_label, template_id, iteration_note, metadata, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              optimized_prompt, reasoning, model_id, model_label, template_id, iteration_note, metadata, source, label, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           text(row.id) || newId(),
@@ -238,6 +238,8 @@ export abstract class PromptOptimizerStoreTransfer extends PromptOptimizerStoreW
           text(row.template_id) || text(row.templateId),
           text(row.iteration_note) || text(row.iterationNote),
           json(row.metadata, '{}'),
+          text(row.source),
+          text(row.label),
           number(row.created_at) || number(row.createdAt),
         ))
       counts.records = (counts.records ?? 0) + 1

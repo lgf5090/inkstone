@@ -39,6 +39,8 @@ export interface RecordRow {
   template_id: string
   iteration_note: string
   metadata: string
+  source?: string
+  label?: string
   created_at: number
 }
 
@@ -172,6 +174,8 @@ export const recordOf = (row: RecordRow): PromptRecord => ({
   templateId: row.template_id,
   iterationNote: row.iteration_note,
   metadata: parseJson<Record<string, unknown>>(row.metadata, {}),
+  source: row.source ?? '',
+  label: row.label ?? '',
   createdAt: row.created_at,
 })
 

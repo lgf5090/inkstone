@@ -59,6 +59,7 @@ export const OptimizeRequestSchema = z.object({
   variables: z.record(z.string(), z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars)).optional(),
   tools: z.array(ToolDefinitionSchema).max(20).optional(),
   images: z.array(AssetRefSchema).max(PROMPT_OPTIMIZER_LIMITS.evaluationMediaMax).optional(),
+  label: z.string().max(200).optional(),
 })
 
 export const AnalyzeRequestSchema = z.object({
@@ -75,6 +76,7 @@ export const IterateRequestSchema = z.object({
   workspace: WorkspaceSchema,
   templateId: z.string().max(200).optional(),
   modelId: z.string().max(200).optional(),
+  label: z.string().max(200).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 })
 
@@ -108,6 +110,16 @@ const CompareEntrySchema = z.object({
   modelLabel: z.string().max(200).default(''),
 })
 
+export const MetricSchema = z.object({
+  id: z.string().min(1).max(120),
+  type: z.enum(['contains', 'not_contains', 'regex', 'is_json', 'max_length', 'llm_rubric']),
+  name: z.string().max(200).optional(),
+  value: z.string().max(4000).optional(),
+  maxLength: z.number().int().min(1).max(200000).optional(),
+  rubric: z.string().max(4000).optional(),
+  weight: z.number().min(0).max(10).default(1),
+})
+
 export const EvaluateRequestSchema = z.object({
   workspace: WorkspaceSchema,
   type: z.enum(['result', 'compare', 'structured', 'prompt-only']),
@@ -119,6 +131,57 @@ export const EvaluateRequestSchema = z.object({
   testOutput: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).default(''),
   focus: z.string().max(4000).default(''),
   compare: z.array(CompareEntrySchema).max(PROMPT_OPTIMIZER_LIMITS.testGroupsMax).optional(),
+  metrics: z.array(MetricSchema).max(PROMPT_OPTIMIZER_LIMITS.metricsMax).optional(),
+  metricsOnly: z.boolean().optional(),
+})
+
+export const OptimizeFeedbackRequestSchema = z.object({
+  workspace: WorkspaceSchema,
+  prompt: z.string().min(1).max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars),
+  badcases: z.array(z.object({
+    input: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).default(''),
+    output: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).default(''),
+    feedback: z.string().max(4000).default(''),
+    expected: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).default(''),
+  })).min(1).max(20),
+  referenceAnswer: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).default(''),
+  knowledge: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).default(''),
+  mode: z.enum(['quality', 'cost']).default('quality'),
+  budgetHint: z.string().max(2000).default(''),
+  modelId: z.string().max(200).optional(),
+  chainId: z.string().min(1).max(120).optional(),
+  sourceRecordId: z.string().max(120).optional(),
+})
+
+export const DatasetItemInputSchema = z.object({
+  id: z.string().max(120).optional(),
+  name: z.string().max(200).default(''),
+  input: z.string().min(1).max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars),
+  variables: z.record(z.string(), z.string().max(PROMPT_OPTIMIZER_LIMITS.variableValueMaxChars)).default({}),
+  expected: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).default(''),
+  images: z.array(AssetRefSchema).max(PROMPT_OPTIMIZER_LIMITS.evaluationMediaMax).default([]),
+})
+
+export const DatasetInputSchema = z.object({
+  name: z.string().min(1).max(200),
+  description: z.string().max(4000).default(''),
+  items: z.array(DatasetItemInputSchema).max(PROMPT_OPTIMIZER_LIMITS.datasetItemsMax).default([]),
+})
+
+export const ExperimentCompareSchema = z.object({
+  baselineExperimentId: z.string().min(1).max(120).optional(),
+})
+
+export const ExperimentInputSchema = z.object({
+  name: z.string().min(1).max(200),
+  datasetId: z.string().min(1).max(120),
+  workspace: WorkspaceSchema,
+  prompt: z.string().min(1).max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars),
+  systemPrompt: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).default(''),
+  modelId: z.string().max(200).optional(),
+  baselineExperimentId: z.string().max(120).default(''),
+  metrics: z.array(MetricSchema).max(PROMPT_OPTIMIZER_LIMITS.metricsMax).default([]),
+  runAll: z.boolean().default(true),
 })
 
 export const RewriteRequestSchema = z.object({
@@ -186,6 +249,8 @@ const ImportRecordRowSchema = z.object({
   iteration_note: z.string().max(4000).optional(),
   iterationNote: z.string().max(4000).optional(),
   metadata: optionalJsonString,
+  source: z.string().max(40).optional(),
+  label: z.string().max(200).optional(),
   created_at: z.number().optional(),
   createdAt: z.number().optional(),
 }).strip()
@@ -371,6 +436,9 @@ export const PromptTemplateSchema = z.object({
       'variable-value-generation',
       'image-prompt-composition',
       'image-prompt-migration',
+      'videoText2VideoOptimize',
+      'videoImage2VideoOptimize',
+      'optimize-from-feedback',
     ]),
     language: z.enum(['zh', 'en']).optional(),
   }).passthrough(),
@@ -384,7 +452,7 @@ export const FavoriteInputSchema = z.object({
   title: z.string().min(1).max(200),
   content: z.string().min(1).max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars),
   description: z.string().max(4000).default(''),
-  functionMode: z.enum(['basic', 'context', 'image']).default('basic'),
+  functionMode: z.enum(['basic', 'context', 'image', 'video']).default('basic'),
   optimizationMode: z.enum(['system', 'user']).optional(),
   imageSubMode: z.enum(['text2image', 'image2image', 'multiimage']).optional(),
   categoryId: z.string().max(120).nullable().optional(),
@@ -507,4 +575,9 @@ export type SessionSaveInput = z.infer<typeof SessionSaveSchema>
 export type ArenaSaveInput = z.infer<typeof ArenaSaveSchema>
 export type ImageUploadInput = z.infer<typeof ImageUploadSchema>
 export type ImageGenerateInput = z.infer<typeof ImageGenerateSchema>
+export type MetricInput = z.infer<typeof MetricSchema>
+export type OptimizeFeedbackRequest = z.infer<typeof OptimizeFeedbackRequestSchema>
+export type DatasetInput = z.infer<typeof DatasetInputSchema>
+export type ExperimentInput = z.infer<typeof ExperimentInputSchema>
+export type ExperimentCompareInput = z.infer<typeof ExperimentCompareSchema>
 export type PromptTemplateInput = PromptTemplate

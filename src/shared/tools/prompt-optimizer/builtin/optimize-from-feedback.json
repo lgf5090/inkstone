@@ -1,0 +1,48 @@
+{
+  "optimizeFromFeedbackTemplate": {
+    "id": "optimize-from-feedback",
+    "name": "基于反馈优化提示词",
+    "content": [
+      {
+        "role": "system",
+        "content": "你是提示词优化专家。根据用户给出的失败案例、期望答案、参考资料与优化模式，输出严格 JSON：{\"summary\":\"...\",\"rootCauses\":[\"...\"],\"suggestions\":[\"...\"],\"rewrittenPrompt\":\"...\",\"estimatedCalls\":3}。不要输出 JSON 之外的任何文字。"
+      },
+      {
+        "role": "user",
+        "content": "原始提示词：\n{{originalPrompt}}\n\n失败案例与反馈：\n{{feedbackPayload}}\n\n参考资料：\n{{knowledge}}\n\n优化模式：{{mode}}\n预算约束：{{budgetHint}}\n\n请输出优化报告 JSON。"
+      }
+    ],
+    "metadata": {
+      "version": "1.0.0",
+      "lastModified": 1793899199003,
+      "author": "System",
+      "description": "基于失败案例与反馈生成归因、建议与改写后提示词",
+      "templateType": "optimize-from-feedback",
+      "language": "zh"
+    },
+    "isBuiltin": true
+  },
+  "optimizeFromFeedbackTemplateEn": {
+    "id": "optimize-from-feedback",
+    "name": "Optimize Prompt from Feedback",
+    "content": [
+      {
+        "role": "system",
+        "content": "You are a prompt optimization expert. Based on failure cases, expected answers, reference material and the optimization mode, reply with strict JSON only: {\"summary\":\"...\",\"rootCauses\":[\"...\"],\"suggestions\":[\"...\"],\"rewrittenPrompt\":\"...\",\"estimatedCalls\":3}. Do not output anything outside JSON."
+      },
+      {
+        "role": "user",
+        "content": "Original prompt:\n{{originalPrompt}}\n\nFailure cases and feedback:\n{{feedbackPayload}}\n\nReference knowledge:\n{{knowledge}}\n\nOptimization mode: {{mode}}\nBudget hint: {{budgetHint}}\n\nReturn the optimization report JSON."
+      }
+    ],
+    "metadata": {
+      "version": "1.0.0",
+      "lastModified": 1793899199003,
+      "author": "System",
+      "description": "Generate root causes, suggestions and a rewritten prompt from failed cases",
+      "templateType": "optimize-from-feedback",
+      "language": "en"
+    },
+    "isBuiltin": true
+  }
+}
