@@ -65,7 +65,8 @@ export interface ColorStudioState {
   setColorHuntTagFilter: (tag: string) => void
 
   fetchSettings: () => Promise<void>
-  updateSettings: (partial: Partial<ColorSettings>) => Promise<void>
+  /** Resolves true when the server accepted the change; on failure the stored settings stay untouched. */
+  updateSettings: (partial: Partial<ColorSettings>) => Promise<boolean>
 
   fetchFavorites: () => Promise<void>
   addFavorite: (hex: string, name?: string, tags?: string[]) => Promise<void>
@@ -150,6 +151,24 @@ function queueHistoryWrite(hex: string, source: ColorHistorySource): void {
       console.debug('[tools/color] history write failed', entry.hex, error)
     })
   }, HISTORY_IDLE_MS)
+}
+
+/**
+ * Settings PUTs run one after another.
+ *
+ * Flipping two switches quickly used to send two requests in parallel; whichever answered last replaced
+ * the whole settings object, so a slow first answer could undo the second edit. A promise chain keeps the
+ * server order equal to the click order.
+ */
+let settingsWriteChain: Promise<void> = Promise.resolve()
+
+function enqueueSettingsWrite<T>(task: () => Promise<T>): Promise<T> {
+  const run = settingsWriteChain.then(task, task)
+  settingsWriteChain = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
 }
 
 /** The list with `id` moved `delta` places, or null when it is already at that end. */
@@ -249,18 +268,20 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
 
   updateSettings: async (partial: Partial<ColorSettings>) => {
     try {
-      const updated = await colorApi.updateSettings(partial)
+      const updated = await enqueueSettingsWrite(() => colorApi.updateSettings(partial))
       set({ settings: updated })
       useUi.getState().toast({
         title: t('tools.color.toast.settings_updated'),
         tone: 'success',
       })
+      return true
     } catch (e: unknown) {
       const err = e as Error
       useUi.getState().toast({
         title: err.message || t('tools.color.toast.settings_update_failed'),
         tone: 'danger',
       })
+      return false
     }
   },
 

@@ -25,7 +25,13 @@ export function ColorSettingsView() {
   const change = <K extends keyof ColorSettings>(key: K, value: ColorSettings[K]) => {
     setTouched(true)
     setDraft((current) => ({ ...current, [key]: value }))
-    void updateSettings({ [key]: value } as Partial<ColorSettings>)
+    void updateSettings({ [key]: value } as Partial<ColorSettings>).then((saved) => {
+      // The server is the source of truth. A refused write puts the control back where it was instead of
+      // leaving the form showing a value that will silently disappear on the next load.
+      if (saved) return
+      setDraft(useColorStudioStore.getState().settings)
+      setTouched(false)
+    })
   }
 
   return (

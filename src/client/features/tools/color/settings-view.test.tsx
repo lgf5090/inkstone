@@ -7,6 +7,7 @@ import { useToolsStore } from '../store'
 import { ColorApp } from './ColorApp'
 import { colorApi } from './api'
 import { getColorSpaceValues } from '@shared/tools/color/spaces'
+import { useUi } from '../../../store/ui'
 import { useColorStudioStore } from './store'
 
 vi.mock('./api', async (importOriginal) => {
@@ -95,6 +96,78 @@ describe('Color settings surface', () => {
       history.click()
     })
     expect(colorApi.updateSettings).toHaveBeenLastCalledWith({ autoSaveHistory: false })
+  })
+
+  it('puts the control back when the server refuses an edit', async () => {
+    vi.mocked(colorApi.updateSettings).mockRejectedValueOnce(new Error('offline'))
+    useUi.setState({ toasts: [] })
+    await openSettings()
+
+    const format = document.querySelector<HTMLSelectElement>('select#color-default-format')!
+    await act(async () => {
+      format.value = 'rgb'
+      format.dispatchEvent(new Event('change', { bubbles: true }))
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(useColorStudioStore.getState().settings.defaultFormat).toBe('hex')
+    expect(document.querySelector<HTMLSelectElement>('select#color-default-format')!.value).toBe('hex')
+    expect(useUi.getState().toasts.map((toast) => toast.tone)).toContain('danger')
+  })
+
+  it('serializes rapid edits so a slow answer cannot undo a later one', async () => {
+    let releaseFirst: (() => void) | null = null
+    const calls: Array<Record<string, unknown>> = []
+    vi.mocked(colorApi.updateSettings).mockImplementation((partial) => {
+      calls.push(partial as Record<string, unknown>)
+      if (calls.length === 1) {
+        return new Promise((resolve) => {
+          releaseFirst = () =>
+            resolve({
+              stripHash: true,
+              defaultFormat: 'hex',
+              defaultUiTab: 'tailwind',
+              autoSaveHistory: true,
+              updatedAt: 2,
+            })
+        })
+      }
+      return Promise.resolve({
+        stripHash: true,
+        defaultFormat: 'hex',
+        defaultUiTab: 'tailwind',
+        autoSaveHistory: false,
+        updatedAt: 3,
+      })
+    })
+    await openSettings()
+
+    const toggle = document.querySelector<HTMLButtonElement>('button#color-strip-hash')!
+    const autoSave = document.querySelector<HTMLButtonElement>('button#color-auto-save')!
+    await act(async () => {
+      toggle.click()
+      await Promise.resolve()
+    })
+    await act(async () => {
+      autoSave.click()
+      await Promise.resolve()
+    })
+    // The second edit waits for the first write instead of racing it.
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toEqual({ stripHash: true })
+
+    await act(async () => {
+      releaseFirst?.()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(calls).toHaveLength(2)
+    expect(calls[1]).toEqual({ autoSaveHistory: false })
+    expect(useColorStudioStore.getState().settings.stripHash).toBe(true)
+    expect(useColorStudioStore.getState().settings.autoSaveHistory).toBe(false)
   })
 
   it('names every control it draws', async () => {
