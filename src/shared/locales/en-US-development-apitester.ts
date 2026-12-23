@@ -328,6 +328,8 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.set_active": "Set active",
   "development.apitester.show_secret": "Show secret",
   "development.apitester.show_sensitive": "Show sensitive values",
+  "development.apitester.skipped": "Skipped",
+  "development.apitester.skipped_count": "{count} skipped",
   "development.apitester.status_error": "Error",
   "development.apitester.stop": "Stop",
   "development.apitester.supported_types": "Supported data types ({count})",

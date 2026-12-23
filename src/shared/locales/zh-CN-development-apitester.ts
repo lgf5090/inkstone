@@ -328,6 +328,8 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.set_active": "设为激活",
   "development.apitester.show_secret": "显示密钥",
   "development.apitester.show_sensitive": "显示敏感值",
+  "development.apitester.skipped": "已跳过",
+  "development.apitester.skipped_count": "{count} 跳过",
   "development.apitester.status_error": "错误",
   "development.apitester.stop": "停止",
   "development.apitester.supported_types": "支持的数据类型（{count}）",

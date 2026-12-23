@@ -112,7 +112,7 @@ export function ResponsePanel({
     : undefined
   const headerCount = result?.headers.length ?? 0
   const cookieCount = result?.cookies?.length ?? 0
-  const passedCount = testResults?.results.filter((entry) => entry.passed).length ?? 0
+  const passedCount = testResults?.results.filter((entry) => entry.passed && !entry.skipped).length ?? 0
   // Several response panels can be mounted at once while tabs switch; a fixed id would point every
   // tab's `aria-controls` at the first one.
   const panelId = `response-panel-${useId()}`
@@ -136,9 +136,14 @@ export function ResponsePanel({
     ...(testResults
       ? [{
           id: 'tests' as const,
-          label: testResults.results.length > 0
-            ? `${t('development.apitester.tests')} (${passedCount}/${testResults.results.length})`
-            : t('development.apitester.tests'),
+          label: testResults.error
+            ? `${t('development.apitester.tests')} (!)`
+            : testResults.results.length > 0
+              ? `${t('development.apitester.tests')} (${passedCount}/${testResults.results.length})`
+              : t('development.apitester.tests'),
+          title: testResults.error
+            ? t('development.apitester.script_execution_error', { msg: testResults.error })
+            : undefined,
         }]
       : []),
     ...(testResults && testResults.logs.length > 0

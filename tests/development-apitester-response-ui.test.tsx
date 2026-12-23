@@ -434,6 +434,39 @@ describe('ResponsePanel', () => {
     expect(container.textContent).toContain('expected X-Trace')
   })
 
+  it('shows skipped tests separately and flags a script error on the Tests tab', () => {
+    const container = renderPanel(response(), {
+      testResults: {
+        results: [
+          { name: 'status is 200', passed: true, skipped: false },
+          { name: 'optional check', passed: true, skipped: true },
+        ],
+        logs: [],
+        logsTruncated: false,
+      },
+    })
+    click(tab(container, 5))
+    expect(container.textContent).toContain(
+      t('development.apitester.tests_passed_count', { passed: 1, total: 1 }),
+    )
+    expect(container.textContent).toContain(
+      t('development.apitester.skipped_count', { count: 1 }),
+    )
+    expect(container.textContent).toContain(`(${t('development.apitester.skipped')})`)
+
+    const errored = renderPanel(response(), {
+      testResults: {
+        results: [],
+        error: 'boom',
+        logs: [],
+        logsTruncated: false,
+      },
+    })
+    const testsTab = tab(errored, 5)
+    expect(testsTab.textContent).toContain('(!)')
+    expect(testsTab.getAttribute('title')).toContain('boom')
+  })
+
   it('renders HTML preview in a fully sandboxed iframe with a CSP prefix', () => {
     const html = '<!doctype html><html><head><title>x</title></head><body><script>alert(1)</script>ok</body></html>'
     const container = renderPanel(response({ contentType: 'text/html; charset=utf-8', body: html }))
