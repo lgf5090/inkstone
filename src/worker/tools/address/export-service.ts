@@ -156,11 +156,12 @@ export class AddressExportStore {
       .prepare(
         `SELECT * FROM tools_address_t_exports
          WHERE user_id = ?1
-         ORDER BY created_at DESC`,
+         ORDER BY created_at DESC
+         LIMIT -1 OFFSET ?2`,
       )
-      .bind(this.userId)
+      .bind(this.userId, ADDRESS_LIMITS.maxExports)
       .all<AddressExportRow>()
-    const excess = (rows.results ?? []).slice(ADDRESS_LIMITS.maxExports)
+    const excess = rows.results ?? []
     for (const row of excess) {
       try {
         await deleteAddressExport(r2, row.r2_key)

@@ -244,7 +244,7 @@ export class AddressStore {
     const note = input.note?.trim() ?? ''
     const category = normalizeAddressCategory(input.category ?? '')
     const tags = normalizeAddressTags(input.tags ?? [])
-    await this.db
+    const insert = this.db
       .prepare(
         `INSERT INTO tools_address_t_records (
            user_id, id, label, note, category, tags_json, country, region_code, display_mode,
@@ -265,9 +265,7 @@ export class AddressStore {
         searchTextOf(input.data, label, note, category, tags),
         now,
       )
-      .run()
-
-    await this.pruneRecords()
+    await this.db.batch([insert, this.pruneRecordsStatement()])
     return (await this.getRecord(id)) as AddressRecord
   }
 
@@ -531,8 +529,8 @@ export class AddressStore {
     }
   }
 
-  private async pruneRecords(): Promise<void> {
-    await this.db
+  private pruneRecordsStatement(): D1PreparedStatement {
+    return this.db
       .prepare(
         `DELETE FROM tools_address_t_records
          WHERE user_id = ?1 AND is_pinned = 0 AND id NOT IN (
@@ -543,7 +541,10 @@ export class AddressStore {
          )`,
       )
       .bind(this.userId, ADDRESS_LIMITS.maxRecords)
-      .run()
+  }
+
+  private async pruneRecords(): Promise<void> {
+    await this.pruneRecordsStatement().run()
   }
 
   async listHistory(options: {
@@ -609,8 +610,31 @@ export class AddressStore {
           now,
         ),
     )
-    if (statements.length > 0) await this.db.batch(statements)
-    await this.pruneHistory()
+    if (statements.length === 0) return 0
+    const settingsRow = await this.db
+      .prepare('SELECT history_retention_days FROM tools_address_t_settings WHERE user_id = ?1')
+      .bind(this.userId)
+      .first<{ history_retention_days: number }>()
+    const retentionDays = Math.max(
+      1,
+      settingsRow?.history_retention_days ?? DEFAULT_ADDRESS_SETTINGS.historyRetentionDays,
+    )
+    const cutoff = now - retentionDays * 86_400_000
+    const pruneExpired = this.db
+      .prepare('DELETE FROM tools_address_t_history WHERE user_id = ?1 AND created_at < ?2')
+      .bind(this.userId, cutoff)
+    const pruneExcess = this.db
+      .prepare(
+        `DELETE FROM tools_address_t_history
+         WHERE user_id = ?1 AND id NOT IN (
+           SELECT id FROM tools_address_t_history
+           WHERE user_id = ?1
+           ORDER BY created_at DESC
+           LIMIT ?2
+         )`,
+      )
+      .bind(this.userId, ADDRESS_LIMITS.maxHistory)
+    await this.db.batch([...statements, pruneExpired, pruneExcess])
     return items.length
   }
 
@@ -627,27 +651,6 @@ export class AddressStore {
       .bind(this.userId, id)
       .run()
     return Boolean(result.meta?.changes)
-  }
-
-  private async pruneHistory(): Promise<void> {
-    const settings = await this.getSettings()
-    const cutoff = Date.now() - Math.max(1, settings.historyRetentionDays) * 86_400_000
-    await this.db
-      .prepare('DELETE FROM tools_address_t_history WHERE user_id = ?1 AND created_at < ?2')
-      .bind(this.userId, cutoff)
-      .run()
-    await this.db
-      .prepare(
-        `DELETE FROM tools_address_t_history
-         WHERE user_id = ?1 AND id NOT IN (
-           SELECT id FROM tools_address_t_history
-           WHERE user_id = ?1
-           ORDER BY created_at DESC
-           LIMIT ?2
-         )`,
-      )
-      .bind(this.userId, ADDRESS_LIMITS.maxHistory)
-      .run()
   }
 
   async getSettings(): Promise<AddressSettings> {
