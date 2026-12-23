@@ -195,6 +195,8 @@ export interface CerthubSettingsView {
   notifyOnExpired: boolean
   maxActiveCerts: number
   requireReauthForKeys: boolean
+  deployWebhookUrl: string
+  deployWebhookConfigured: boolean
 }
 
 export interface CerthubTokenView {

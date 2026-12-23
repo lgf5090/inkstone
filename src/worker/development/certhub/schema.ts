@@ -141,6 +141,8 @@ export const DEVELOPMENT_CERTHUB_CORE_SCHEMA_STATEMENTS: readonly string[] = [
     notify_on_expired INTEGER NOT NULL DEFAULT 1,
     max_active_certs INTEGER NOT NULL DEFAULT 50,
     require_reauth_for_keys INTEGER NOT NULL DEFAULT 1,
+    deploy_webhook_url TEXT NOT NULL DEFAULT '',
+    deploy_webhook_ciphertext TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id),
@@ -362,7 +364,7 @@ export const DEVELOPMENT_CERTHUB_REQUIRED_COLUMNS: Readonly<Record<string, reado
   development_certhub_settings: [
     'user_id', 'default_ca', 'default_key_algorithm', 'default_challenge_mode', 'default_auto_renew',
     'renew_days_before', 'notify_on_issued', 'notify_on_failed', 'notify_on_expiring',
-    'notify_on_expired', 'max_active_certs', 'require_reauth_for_keys', 'created_at', 'updated_at',
+    'notify_on_expired', 'max_active_certs', 'require_reauth_for_keys', 'deploy_webhook_url', 'deploy_webhook_ciphertext', 'created_at', 'updated_at',
   ],
   development_certhub_api_tokens: [
     'user_id', 'id', 'name', 'token_hash', 'token_prefix', 'scopes', 'expires_at', 'last_used_at',

@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createOrderSchema } from '../src/shared/development/certhub/validation'
+import { createOrderSchema, settingsSchema } from '../src/shared/development/certhub/validation'
 import { CERTHUB_LIMITS } from '../src/shared/development/certhub/limits'
 import { DEVELOPMENT_CERTHUB_SCHEMA_STATEMENTS } from '../src/worker/development/certhub/schema'
 import { readSettings, updateSettings } from '../src/worker/development/certhub/store'
@@ -24,6 +24,15 @@ describe('certhub settings and validation', () => {
     const settings = await readSettings(db, USER)
     expect(settings.defaultCa).toBe('zerossl')
     expect(settings.maxActiveCerts).toBe(12)
+  })
+
+  it('validates deployment webhook URL and secret settings', () => {
+    expect(settingsSchema.safeParse({ deployWebhookUrl: 'https://hooks.example.com/certhub' }).success).toBe(true)
+    expect(settingsSchema.safeParse({ deployWebhookUrl: '' }).success).toBe(true)
+    expect(settingsSchema.safeParse({ deployWebhookUrl: 'http://hooks.example.com/certhub' }).success).toBe(false)
+    expect(settingsSchema.safeParse({ deployWebhookUrl: 'https://127.0.0.1/hook' }).success).toBe(false)
+    expect(settingsSchema.safeParse({ deployWebhookSecret: 'short' }).success).toBe(false)
+    expect(settingsSchema.safeParse({ deployWebhookSecret: 'a'.repeat(16) }).success).toBe(true)
   })
 
   it('accepts orders up to the admin domain ceiling so runtime config decides the limit', () => {

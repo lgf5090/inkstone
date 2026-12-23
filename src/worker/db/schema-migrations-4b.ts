@@ -576,6 +576,13 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
     ],
   },
   {
+    version: 615,
+    statements: [
+      "ALTER TABLE development_certhub_settings ADD COLUMN deploy_webhook_url TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE development_certhub_settings ADD COLUMN deploy_webhook_ciphertext TEXT NOT NULL DEFAULT ''",
+    ],
+  },
+  {
     // Dedupe keys previously lowercased the whole URL, merging paths and queries that servers may
     // treat as distinct. Recompute existing keys with only the scheme and authority lowercased.
     version: 596,

@@ -210,6 +210,21 @@ export const settingsSchema = z
     notifyOnExpired: z.boolean().optional(),
     maxActiveCerts: z.number().int().min(0).max(CERTHUB_LIMITS.maxActiveCertsCeiling).optional(),
     requireReauthForKeys: z.boolean().optional(),
+    deployWebhookUrl: z.string().trim().max(500).refine((value) => {
+      if (value === '') return true
+      if (!/^https:\/\//i.test(value)) return false
+      try {
+        const parsed = new URL(value)
+        return !['localhost', '127.0.0.1', '::1', '0.0.0.0'].includes(parsed.hostname)
+          && !/^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(parsed.hostname)
+      } catch {
+        return false
+      }
+    }, { message: 'invalid_webhook_url' }).optional(),
+    deployWebhookSecret: z.union([
+      z.string().trim().min(16).max(256),
+      z.literal(''),
+    ]).optional(),
   })
   .strict()
 

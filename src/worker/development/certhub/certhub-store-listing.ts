@@ -231,7 +231,7 @@ export async function readSettings(db: D1Database, userId: string): Promise<Cert
   await ensureSettings(db, userId)
   const row = await db.prepare(`SELECT default_ca, default_key_algorithm, default_challenge_mode,
     default_auto_renew, renew_days_before, notify_on_issued, notify_on_failed, notify_on_expiring,
-    notify_on_expired, max_active_certs, require_reauth_for_keys
+    notify_on_expired, max_active_certs, require_reauth_for_keys, deploy_webhook_url, deploy_webhook_ciphertext
     FROM development_certhub_settings WHERE user_id = ?1`)
     .bind(userId).first<{
       default_ca: CerthubCa
@@ -245,6 +245,8 @@ export async function readSettings(db: D1Database, userId: string): Promise<Cert
       notify_on_expired: number
       max_active_certs: number
       require_reauth_for_keys: number
+      deploy_webhook_url: string
+      deploy_webhook_ciphertext: string
     }>()
   if (!row) throw new ApiError(500, 'internal', 'The certificate settings row is missing')
   return {
@@ -259,6 +261,8 @@ export async function readSettings(db: D1Database, userId: string): Promise<Cert
     notifyOnExpired: row.notify_on_expired === 1,
     maxActiveCerts: row.max_active_certs,
     requireReauthForKeys: row.require_reauth_for_keys === 1,
+    deployWebhookUrl: row.deploy_webhook_url,
+    deployWebhookConfigured: Boolean(row.deploy_webhook_ciphertext),
   }
 }
 
@@ -271,7 +275,7 @@ export async function updateSettings(
   const allowed = new Set([
     'default_ca', 'default_key_algorithm', 'default_challenge_mode', 'default_auto_renew',
     'renew_days_before', 'notify_on_issued', 'notify_on_failed', 'notify_on_expiring',
-    'notify_on_expired', 'max_active_certs', 'require_reauth_for_keys', 'updated_at',
+    'notify_on_expired', 'max_active_certs', 'require_reauth_for_keys', 'deploy_webhook_url', 'deploy_webhook_ciphertext', 'updated_at',
   ])
   const fields: string[] = []
   const values: unknown[] = []

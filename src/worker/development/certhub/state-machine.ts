@@ -19,6 +19,7 @@ import {
 import { AcmeFailure, parseAcmeFailure } from './acme/errors'
 import { ensureAccount, accountBundle } from './accounts'
 import { parseCertificate, validateIssuedCertificate } from './crypto/keys'
+import { deployOrderCertificate } from './deploy'
 import { splitCertificateChain } from './crypto/pem'
 import { queryDns } from './dns/doh'
 import { notifyFromOrder } from './notify'
@@ -256,6 +257,7 @@ async function issueCertificate(
   if (!latest) throw ApiError.notFound('The order disappeared after issuance')
   const domains = await listDomains(db, order.user_id, order.id)
   await notifyFromOrder(env, db, latest, domains.map((domain) => (domain.wildcard === 1 ? `*.${domain.name}` : domain.name)))
+  await deployOrderCertificate(env, db, latest.user_id, latest.id)
   return latest
 }
 

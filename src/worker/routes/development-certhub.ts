@@ -8,7 +8,8 @@ import { newId } from '../lib/id'
 import { sha256Hex, toBase64 } from '../lib/encoding'
 import { consumeD1MinuteBudget } from '../lib/rate-limit'
 import { requireCurrentPassword } from '../lib/reauth'
-import { decryptCerthubDnsCredential, decryptCerthubOrderKey, encryptCerthubDnsCredential } from '../lib/crypto'
+import { decryptCerthubDnsCredential, decryptCerthubOrderKey, encryptCerthubDeploySecret, encryptCerthubDnsCredential } from '../lib/crypto'
+import { deployOrderCertificate } from '../development/certhub/deploy'
 import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
 import {
   accountSchema,
@@ -248,6 +249,19 @@ developmentCerthubRoutes.post('/orders', async (c) => {
   )
   if (!result.reused) c.executionCtx.waitUntil(kickOrder(c.env, c.env.DB, userId, result.order.id))
   return c.json({ ok: true, data: { order: result.order, jobId: result.jobId, reused: result.reused } }, result.reused ? 200 : 202)
+})
+
+developmentCerthubRoutes.post('/orders/:id/deploy', async (c) => {
+  const userId = userIdOf(c)
+  const orderId = c.req.param('id')
+  const order = await findOrder(c.env.DB, userId, orderId)
+  if (!order) throw ApiError.notFound('The certificate order was not found')
+  if (order.status !== 'issued' && order.status !== 'expired') throw ApiError.conflict('Only issued certificates can be deployed')
+  await consumeD1MinuteBudget(c.env.DB, 'certhub:deploy', userId, CERTHUB_LIMITS.actionPerMinute, 'The deployment budget is exhausted')
+  const result = await deployOrderCertificate(c.env, c.env.DB, userId, orderId)
+  if (result.skipped) throw ApiError.badRequest('No deployment webhook is configured')
+  if (!result.ok) throw new ApiError(502, 'deploy_failed', 'The deployment webhook rejected the certificate', { errorCode: result.errorCode })
+  return c.json({ ok: true, data: { deployed: true } })
 })
 
 developmentCerthubRoutes.post('/orders/import', async (c) => {
@@ -717,6 +731,19 @@ developmentCerthubRoutes.put('/settings', async (c) => {
   if (body.notifyOnExpired !== undefined) patch.notify_on_expired = body.notifyOnExpired ? 1 : 0
   if (body.maxActiveCerts !== undefined) patch.max_active_certs = body.maxActiveCerts
   if (body.requireReauthForKeys !== undefined) patch.require_reauth_for_keys = body.requireReauthForKeys ? 1 : 0
+  if (body.deployWebhookUrl !== undefined) {
+    patch.deploy_webhook_url = body.deployWebhookUrl
+    if (!body.deployWebhookUrl) patch.deploy_webhook_ciphertext = ''
+  }
+  if (body.deployWebhookSecret !== undefined) {
+    if (body.deployWebhookSecret) {
+      const configuredUrl = body.deployWebhookUrl ?? (await readSettings(c.env.DB, userId)).deployWebhookUrl
+      if (!configuredUrl) throw ApiError.badRequest('A deployment webhook URL is required first')
+      patch.deploy_webhook_ciphertext = await encryptCerthubDeploySecret(c.env, userId, body.deployWebhookSecret)
+    } else if (body.deployWebhookUrl === undefined) {
+      patch.deploy_webhook_ciphertext = ''
+    }
+  }
   await updateSettings(c.env.DB, userId, patch)
   return c.json({ ok: true, data: { settings: await readSettings(c.env.DB, userId) } })
 })
