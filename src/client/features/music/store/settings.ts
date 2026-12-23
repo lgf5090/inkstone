@@ -15,8 +15,10 @@ import { create } from 'zustand'
 import {
   DEFAULT_MUSIC_SETTINGS,
   MUSIC_PLAY_MODES,
+  MUSIC_PROVIDERS,
   MUSIC_STAGE_STYLES,
   type MusicPlayMode,
+  type MusicProviderId,
   type MusicSettings,
   type MusicStageStyle,
 } from '@shared/music/model'
@@ -275,11 +277,23 @@ export function normalizeMusicSettings(value: unknown): MusicSettings {
   const sourcePriority = Array.isArray(input.sourcePriority)
     ? input.sourcePriority.filter((entry): entry is 'official' | 'custom' => entry === 'official' || entry === 'custom')
     : []
+  const sourceQualities = (raw: unknown): Partial<Record<MusicProviderId, MusicSettings['quality']>> => {
+    if (!isRecord(raw)) return {}
+    const out: Partial<Record<MusicProviderId, MusicSettings['quality']>> = {}
+    for (const [key, entry] of Object.entries(raw)) {
+      if ((MUSIC_PROVIDERS as readonly string[]).includes(key) && typeof entry === 'string' && isDownloadableQuality(entry)) {
+        out[key as MusicProviderId] = entry as MusicSettings['quality']
+      }
+    }
+    return out
+  }
   return {
     quality,
     downloadQuality: isDownloadableQuality(input.downloadQuality as string)
       ? input.downloadQuality as MusicSettings['downloadQuality']
       : defaults.downloadQuality,
+    sourceQuality: sourceQualities(input.sourceQuality),
+    downloadQualityBySource: sourceQualities(input.downloadQualityBySource),
     downloadFormat: oneOf(input.downloadFormat, ['auto', 'mp3', 'flac', 'm4a'] as const, defaults.downloadFormat),
     downloadConcurrency: Math.trunc(clamp(
       typeof input.downloadConcurrency === 'number' ? input.downloadConcurrency : defaults.downloadConcurrency,
