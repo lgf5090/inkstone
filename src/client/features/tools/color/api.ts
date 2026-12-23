@@ -41,7 +41,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     } catch {
       // Ignored
     }
-    throw new Error(errorMsg)
+    // The status travels with the error so callers can tell "already saved" (409) from a real failure.
+    throw Object.assign(new Error(errorMsg), { status: res.status })
   }
 
   const json = (await res.json()) as { ok?: boolean; data?: T }

@@ -834,7 +834,10 @@ export const ZH_CN_TOOLS = {
   'tools.color.backup.import_hint': '把备份里的条目加回来，已存在的会被跳过',
   'tools.color.backup.exported': '已备份 {favorites} 个颜色与 {palettes} 个色板',
   'tools.color.backup.rejected': '这不是本工具导出的色彩备份',
-  'tools.color.backup.imported': '已导入 {favorites} 个颜色与 {palettes} 个色板，{skipped} 条已存在或被拒绝',
+  'tools.color.backup.imported': '已导入 {favorites} 个颜色与 {palettes} 个色板，{duplicates} 条已存在',
+  'tools.color.backup.imported_with_failures':
+    '已导入 {favorites} 个颜色与 {palettes} 个色板，{duplicates} 条已存在，{failed} 条写入失败，可稍后重新导入',
+  'tools.color.backup.importing': '正在导入 {done} / {total}…',
   'tools.color.health.confused': '{deficiency}下有 {count} 对会糊在一起',
   'tools.color.health.textless': '{count} 个色块黑白正文都到不了 AAA',
   'tools.color.health.readable': '{count} 组可放正文',

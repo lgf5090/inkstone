@@ -92,7 +92,12 @@ export interface ColorStudioState {
 
   /** The loaded collection as a file, and that file back in. See `backupHint` for what "loaded" means. */
   exportBackup: () => void
-  importBackup: (text: string) => Promise<{ favorites: number; palettes: number; skipped: number }>
+  /** `duplicates` are rows the server already holds (409); `failed` are rows that could not be written. */
+  importBackup: (
+    text: string,
+  ) => Promise<{ favorites: number; palettes: number; duplicates: number; failed: number }>
+  /** While a restore is running: how many rows are done out of the file's total, or null when idle. */
+  backupImportProgress: { done: number; total: number } | null
   fetchHistory: () => Promise<void>
   clearHistory: () => Promise<void>
 
@@ -171,6 +176,20 @@ function enqueueSettingsWrite<T>(task: () => Promise<T>): Promise<T> {
   return run
 }
 
+/** When a row was already saved the server answers 409, which is the row already being there. */
+function isConflictError(error: unknown): boolean {
+  return (error as { status?: number } | null)?.status === 409
+}
+
+/**
+ * Backup rows are written a few at a time.
+ *
+ * A whole backup is up to `COLOR_BACKUP_MAX_ROWS` rows per collection, and sending them one after another
+ * left the panel looking frozen for the length of hundreds of round trips. Small batches keep a handful of
+ * writes in flight without opening a request per row all at once.
+ */
+const BACKUP_WRITE_CONCURRENCY = 4
+
 /** The list with `id` moved `delta` places, or null when it is already at that end. */
 function movedBefore<T extends { id: string }>(list: T[], id: string, delta: number): T[] | null {
   const index = list.findIndex((item) => item.id === id)
@@ -213,6 +232,7 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
   isCreatePaletteModalOpen: false,
   isExportPaletteModalOpen: false,
   exportTargetPalette: null,
+  backupImportProgress: null,
   editingFavoriteId: null,
   editingPaletteId: null,
 
@@ -482,44 +502,70 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
     if (!backup) {
       throw new Error(t('tools.color.backup.rejected'))
     }
+
+    const total = backup.favorites.length + backup.palettes.length
+    let done = 0
     let favorites = 0
     let palettes = 0
-    let skipped = 0
-    // Rows arrive in small parallel batches: a whole backup is hundreds of requests, and one at a time
-    // would look like a frozen panel.
-    for (const row of backup.favorites) {
-      try {
-        await colorApi.createFavorite({
-          id: row.id,
-          hex: row.hex,
-          name: row.name,
-          tags: row.tags,
-          note: row.note,
+    let duplicates = 0
+    let failed = 0
+    set({ backupImportProgress: { done, total } })
+
+    const track = (write: () => Promise<unknown>, onCreated: () => void) =>
+      write()
+        .then(onCreated)
+        .catch((error: unknown) => {
+          if (isConflictError(error)) duplicates++
+          else {
+            failed++
+            console.debug('[tools/color] backup row failed', error)
+          }
         })
-        favorites++
-      } catch {
-        // The same file imported twice answers 409, which is the row already being there.
-        skipped++
-      }
-    }
-    for (const row of backup.palettes) {
-      try {
-        await colorApi.createPalette({
-          id: row.id,
-          title: row.title,
-          colors: row.colors,
-          sourceType: row.sourceType,
-          description: row.description,
-          tags: row.tags,
-          isFavorite: row.isFavorite,
+        .finally(() => {
+          done++
+          set({ backupImportProgress: { done, total } })
         })
-        palettes++
-      } catch {
-        skipped++
+
+    const jobs = [
+      ...backup.favorites.map((row) => () =>
+        track(
+          () =>
+            colorApi.createFavorite({
+              id: row.id,
+              hex: row.hex,
+              name: row.name,
+              tags: row.tags,
+              note: row.note,
+            }),
+          () => favorites++,
+        ),
+      ),
+      ...backup.palettes.map((row) => () =>
+        track(
+          () =>
+            colorApi.createPalette({
+              id: row.id,
+              title: row.title,
+              colors: row.colors,
+              sourceType: row.sourceType,
+              description: row.description,
+              tags: row.tags,
+              isFavorite: row.isFavorite,
+            }),
+          () => palettes++,
+        ),
+      ),
+    ]
+
+    try {
+      for (let i = 0; i < jobs.length; i += BACKUP_WRITE_CONCURRENCY) {
+        await Promise.all(jobs.slice(i, i + BACKUP_WRITE_CONCURRENCY).map((job) => job()))
       }
+      await Promise.all([get().fetchFavorites(), get().fetchPalettes()])
+    } finally {
+      set({ backupImportProgress: null })
     }
-    await Promise.all([get().fetchFavorites(), get().fetchPalettes()])
-    return { favorites, palettes, skipped }
+    return { favorites, palettes, duplicates, failed }
   },
 
   fetchHistory: async () => {

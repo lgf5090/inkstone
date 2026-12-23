@@ -834,7 +834,10 @@ export const EN_US_TOOLS = {
   'tools.color.backup.import_hint': 'Add the rows from a backup file; rows already saved are skipped',
   'tools.color.backup.exported': 'Backed up {favorites} colors and {palettes} palettes',
   'tools.color.backup.rejected': 'That file is not a color backup from this tool',
-  'tools.color.backup.imported': 'Restored {favorites} colors and {palettes} palettes; {skipped} rows were already there or refused',
+  'tools.color.backup.imported': 'Restored {favorites} colors and {palettes} palettes; {duplicates} rows were already there',
+  'tools.color.backup.imported_with_failures':
+    'Restored {favorites} colors and {palettes} palettes; {duplicates} rows were already there, {failed} failed to write — import again to retry them',
+  'tools.color.backup.importing': 'Restoring {done} / {total}…',
   'tools.color.health.confused': '{count} pairs blur together as {deficiency}',
   'tools.color.health.textless': '{count} swatch(es) fail AAA with black and with white',
   'tools.color.health.readable': '{count} pairs carry body text',

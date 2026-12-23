@@ -90,6 +90,7 @@ export function FavoritesView() {
   const movePalette = useColorStudioStore((s) => s.movePalette)
   const exportBackup = useColorStudioStore((s) => s.exportBackup)
   const importBackup = useColorStudioStore((s) => s.importBackup)
+  const backupImportProgress = useColorStudioStore((s) => s.backupImportProgress)
   const backupInputRef = useRef<HTMLInputElement | null>(null)
 
   const readBackupFile = (file: File) => {
@@ -98,10 +99,11 @@ export function FavoritesView() {
       const text = typeof reader.result === 'string' ? reader.result : ''
       try {
         const result = await importBackup(text)
-        useUi.getState().toast({
-          title: t('tools.color.backup.imported', result),
-          tone: 'success',
-        })
+        const title =
+          result.failed > 0
+            ? t('tools.color.backup.imported_with_failures', result)
+            : t('tools.color.backup.imported', result)
+        useUi.getState().toast({ title, tone: result.failed > 0 ? 'warning' : 'success' })
       } catch (e: unknown) {
         const err = e as Error
         useUi.getState().toast({ title: err.message || t('tools.color.backup.rejected'), tone: 'danger' })
@@ -155,11 +157,21 @@ export function FavoritesView() {
           </Button>
         </Tooltip>
         <Tooltip label={t('tools.color.backup.import_hint')}>
-          <Button size="sm" variant="secondary" onClick={() => backupInputRef.current?.click()}>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={backupImportProgress !== null}
+            onClick={() => backupInputRef.current?.click()}
+          >
             <Upload size={14} className="mr-1.5" />
             {t('tools.color.backup.import')}
           </Button>
         </Tooltip>
+        {backupImportProgress && backupImportProgress.total > 0 && (
+          <span role="status" className="text-[length:var(--text-12)] text-[var(--text-secondary)]">
+            {t('tools.color.backup.importing', backupImportProgress)}
+          </span>
+        )}
         <input
           ref={backupInputRef}
           type="file"
