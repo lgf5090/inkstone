@@ -29,6 +29,9 @@ import type {
   ApiTesterState,
   ApiTesterStateData,
   AuthConfig,
+  AwsSigV4Config,
+  DigestAuthConfig,
+  JwtConfig,
   AuthType,
   BodyType,
   CollectionNode,
@@ -130,7 +133,7 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
 }
 
 const BODY_TYPES: readonly BodyType[] = ['none', 'json', 'form-urlencoded', 'form-data', 'raw', 'binary']
-const AUTH_TYPES: readonly AuthType[] = ['inherit', 'none', 'bearer', 'basic', 'apikey-header', 'apikey-query', 'oauth2']
+const AUTH_TYPES: readonly AuthType[] = ['inherit', 'none', 'bearer', 'basic', 'apikey-header', 'apikey-query', 'oauth2', 'jwt', 'aws-sigv4', 'digest']
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -223,6 +226,44 @@ function normalizeAuth(raw: unknown, fallback: AuthType = 'inherit'): AuthConfig
     keyName: asString(source.keyName, '', 200),
     keyValue: asString(source.keyValue, '', 8_192),
     oauth2: normalizeOAuth2(source.oauth2),
+    jwt: normalizeJwt(source.jwt),
+    awsSigV4: normalizeAwsSigV4(source.awsSigV4),
+    digest: normalizeDigest(source.digest),
+  }
+}
+
+function normalizeJwt(raw: unknown): JwtConfig {
+  const source = asRecord(raw)
+  const algorithm = source.algorithm === 'HS384' || source.algorithm === 'HS512' || source.algorithm === 'HS256'
+    ? source.algorithm
+    : 'HS256'
+  return {
+    algorithm,
+    secret: asString(source.secret, '', 16_384),
+    issuer: asString(source.issuer, '', 2_048),
+    audience: asString(source.audience, '', 2_048),
+    subject: asString(source.subject, '', 2_048),
+    expiresInSec: clampInt(source.expiresInSec, 0, 86_400 * 365, 3600),
+  }
+}
+
+function normalizeAwsSigV4(raw: unknown): AwsSigV4Config {
+  const source = asRecord(raw)
+  return {
+    accessKeyId: asString(source.accessKeyId, '', 2_048),
+    secretAccessKey: asString(source.secretAccessKey, '', 8_192),
+    region: asString(source.region, 'us-east-1', 128),
+    service: asString(source.service, 's3', 128),
+    sessionToken: asString(source.sessionToken, '', 16_384),
+  }
+}
+
+function normalizeDigest(raw: unknown): DigestAuthConfig {
+  const source = asRecord(raw)
+  return {
+    username: asString(source.username, '', 4_096),
+    password: asString(source.password, '', 4_096),
+    algorithm: source.algorithm === 'SHA-256' ? 'SHA-256' : 'MD5',
   }
 }
 

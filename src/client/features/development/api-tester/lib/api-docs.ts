@@ -177,13 +177,21 @@ function openApiPath(url: string): string {
 }
 
 function openApiAuth(auth: AuthConfig, securitySchemes: Record<string, unknown>): Array<Record<string, string[]>> | undefined {
-  if (auth.type === 'bearer' || auth.type === 'oauth2') {
+  if (auth.type === 'bearer' || auth.type === 'oauth2' || auth.type === 'jwt') {
     securitySchemes.bearerAuth = { type: 'http', scheme: 'bearer' }
     return [{ bearerAuth: [] }]
   }
   if (auth.type === 'basic') {
     securitySchemes.basicAuth = { type: 'http', scheme: 'basic' }
     return [{ basicAuth: [] }]
+  }
+  if (auth.type === 'digest') {
+    securitySchemes.digestAuth = { type: 'http', scheme: 'digest' }
+    return [{ digestAuth: [] }]
+  }
+  if (auth.type === 'aws-sigv4') {
+    securitySchemes.awsSigV4 = { type: 'apiKey', in: 'header', name: 'Authorization' }
+    return [{ awsSigV4: [] }]
   }
   if ((auth.type === 'apikey-header' || auth.type === 'apikey-query') && auth.keyName) {
     const name = auth.type === 'apikey-header' ? 'apiKeyHeader' : 'apiKeyQuery'

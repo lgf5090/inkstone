@@ -6,6 +6,7 @@ import { Button } from '../../../../components/primitives'
 import { t } from '../../../../lib/i18n'
 import { VariableAutocomplete, type AutocompleteVariable } from './VariableAutocomplete'
 import { OAuth2Editor } from './OAuth2Editor'
+import { defaultAwsSigV4Config, defaultDigestConfig, defaultJwtConfig } from '../lib/auth-signing'
 
 function emptyOAuth2(): OAuth2Config {
   return {
@@ -51,15 +52,30 @@ export function AuthEditor({
     { value: 'apikey-header', label: t('development.apitester.api_key_header') },
     { value: 'apikey-query', label: t('development.apitester.api_key_query') },
     { value: 'oauth2', label: t('development.apitester.oauth2') },
+    { value: 'jwt', label: t('development.apitester.jwt_bearer') },
+    { value: 'aws-sigv4', label: t('development.apitester.aws_sigv4') },
+    { value: 'digest', label: t('development.apitester.digest_auth') },
   ]
 
   const showToggle =
-    auth.type === 'bearer' || auth.type === 'basic' || auth.type === 'apikey-header' || auth.type === 'apikey-query'
+    auth.type === 'bearer' ||
+    auth.type === 'basic' ||
+    auth.type === 'apikey-header' ||
+    auth.type === 'apikey-query' ||
+    auth.type === 'jwt' ||
+    auth.type === 'aws-sigv4' ||
+    auth.type === 'digest'
   const secretType = showSensitive ? 'text' : 'password'
   const enabledHeaders = headers.filter((header) => header.enabled !== false && header.key.trim())
   const manualAuthorization = enabledHeaders.some((header) => header.key.trim().toLowerCase() === 'authorization')
   const manualCookie = enabledHeaders.some((header) => header.key.trim().toLowerCase() === 'cookie')
-  const authWritesAuthorization = auth.type === 'bearer' || auth.type === 'basic' || auth.type === 'oauth2'
+  const authWritesAuthorization =
+    auth.type === 'bearer' ||
+    auth.type === 'basic' ||
+    auth.type === 'oauth2' ||
+    auth.type === 'jwt' ||
+    auth.type === 'aws-sigv4' ||
+    auth.type === 'digest'
 
   return (
     <div className="space-y-2">
@@ -190,6 +206,212 @@ export function AuthEditor({
       {auth.type === 'oauth2' && (
         <OAuth2Editor config={auth.oauth2 ?? emptyOAuth2()} onChange={(oauth2) => onChange({ ...auth, oauth2 })} />
       )}
+
+      {auth.type === 'jwt' && (() => {
+        const jwt = { ...defaultJwtConfig(), ...auth.jwt }
+        return (
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label htmlFor={`${id}-jwt-alg`} className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                  {t('development.apitester.jwt_algorithm')}
+                </label>
+                <Select
+                  id={`${id}-jwt-alg`}
+                  value={jwt.algorithm}
+                  density="sm"
+                  className="text-[length:var(--text-12)]"
+                  onChange={(event) => onChange({ ...auth, jwt: { ...jwt, algorithm: event.target.value as typeof jwt.algorithm } })}
+                >
+                  <option value="HS256">HS256</option>
+                  <option value="HS384">HS384</option>
+                  <option value="HS512">HS512</option>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor={`${id}-jwt-exp`} className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                  {t('development.apitester.jwt_expires_in')}
+                </label>
+                <input
+                  id={`${id}-jwt-exp`}
+                  type="number"
+                  min={0}
+                  max={86_400 * 365}
+                  value={jwt.expiresInSec}
+                  className="field-input text-[length:var(--text-12)]"
+                  onChange={(event) => {
+                    const next = Number(event.target.value)
+                    if (Number.isFinite(next)) onChange({ ...auth, jwt: { ...jwt, expiresInSec: Math.max(0, Math.trunc(next)) } })
+                  }}
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label htmlFor={`${id}-jwt-secret`} className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                {t('development.apitester.jwt_secret')}
+              </label>
+              <VariableAutocomplete
+                id={`${id}-jwt-secret`}
+                value={jwt.secret}
+                variables={variables}
+                type={secretType}
+                density="sm"
+                className="text-[length:var(--text-12)]"
+                onValueChange={(secret) => onChange({ ...auth, jwt: { ...jwt, secret } })}
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {(['issuer', 'audience', 'subject'] as const).map((field) => (
+                <div key={field} className="space-y-1">
+                  <label htmlFor={`${id}-jwt-${field}`} className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                    {t(`development.apitester.jwt_${field}`)}
+                  </label>
+                  <VariableAutocomplete
+                    id={`${id}-jwt-${field}`}
+                    value={jwt[field]}
+                    variables={variables}
+                    density="sm"
+                    className="text-[length:var(--text-12)]"
+                    onValueChange={(value) => onChange({ ...auth, jwt: { ...jwt, [field]: value } })}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      })()}
+
+      {auth.type === 'aws-sigv4' && (() => {
+        const aws = { ...defaultAwsSigV4Config(), ...auth.awsSigV4 }
+        return (
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label htmlFor={`${id}-aws-key`} className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                  {t('development.apitester.aws_access_key')}
+                </label>
+                <VariableAutocomplete
+                  id={`${id}-aws-key`}
+                  value={aws.accessKeyId}
+                  variables={variables}
+                  density="sm"
+                  className="text-[length:var(--text-12)]"
+                  onValueChange={(accessKeyId) => onChange({ ...auth, awsSigV4: { ...aws, accessKeyId } })}
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor={`${id}-aws-secret`} className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                  {t('development.apitester.aws_secret_key')}
+                </label>
+                <VariableAutocomplete
+                  id={`${id}-aws-secret`}
+                  value={aws.secretAccessKey}
+                  variables={variables}
+                  type={secretType}
+                  density="sm"
+                  className="text-[length:var(--text-12)]"
+                  onValueChange={(secretAccessKey) => onChange({ ...auth, awsSigV4: { ...aws, secretAccessKey } })}
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor={`${id}-aws-region`} className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                  {t('development.apitester.aws_region')}
+                </label>
+                <VariableAutocomplete
+                  id={`${id}-aws-region`}
+                  value={aws.region}
+                  variables={variables}
+                  density="sm"
+                  className="text-[length:var(--text-12)]"
+                  onValueChange={(region) => onChange({ ...auth, awsSigV4: { ...aws, region } })}
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor={`${id}-aws-service`} className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                  {t('development.apitester.aws_service')}
+                </label>
+                <VariableAutocomplete
+                  id={`${id}-aws-service`}
+                  value={aws.service}
+                  variables={variables}
+                  density="sm"
+                  className="text-[length:var(--text-12)]"
+                  onValueChange={(service) => onChange({ ...auth, awsSigV4: { ...aws, service } })}
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label htmlFor={`${id}-aws-token`} className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                {t('development.apitester.aws_session_token')}
+              </label>
+              <VariableAutocomplete
+                id={`${id}-aws-token`}
+                value={aws.sessionToken}
+                variables={variables}
+                type={secretType}
+                density="sm"
+                className="text-[length:var(--text-12)]"
+                onValueChange={(sessionToken) => onChange({ ...auth, awsSigV4: { ...aws, sessionToken } })}
+              />
+            </div>
+          </div>
+        )
+      })()}
+
+      {auth.type === 'digest' && (() => {
+        const digest = { ...defaultDigestConfig(), ...auth.digest }
+        return (
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div className="space-y-1">
+                <label htmlFor={`${id}-digest-user`} className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                  {t('development.apitester.username')}
+                </label>
+                <VariableAutocomplete
+                  id={`${id}-digest-user`}
+                  value={digest.username}
+                  variables={variables}
+                  density="sm"
+                  className="text-[length:var(--text-12)]"
+                  onValueChange={(username) => onChange({ ...auth, digest: { ...digest, username } })}
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor={`${id}-digest-pass`} className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                  {t('development.apitester.password')}
+                </label>
+                <VariableAutocomplete
+                  id={`${id}-digest-pass`}
+                  value={digest.password}
+                  variables={variables}
+                  type={secretType}
+                  density="sm"
+                  className="text-[length:var(--text-12)]"
+                  onValueChange={(password) => onChange({ ...auth, digest: { ...digest, password } })}
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor={`${id}-digest-alg`} className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                  {t('development.apitester.digest_algorithm')}
+                </label>
+                <Select
+                  id={`${id}-digest-alg`}
+                  value={digest.algorithm}
+                  density="sm"
+                  className="text-[length:var(--text-12)]"
+                  onChange={(event) => onChange({ ...auth, digest: { ...digest, algorithm: event.target.value as typeof digest.algorithm } })}
+                >
+                  <option value="MD5">MD5</option>
+                  <option value="SHA-256">SHA-256</option>
+                </Select>
+              </div>
+            </div>
+            <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+              {t('development.apitester.digest_hint')}
+            </p>
+          </div>
+        )
+      })()}
     </div>
   )
 }

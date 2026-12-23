@@ -117,7 +117,30 @@ const SettingsSchema = z.object({
 
 const HttpMethodSchema = z.enum(HTTP_METHODS)
 const BodyTypeSchema = z.enum(['none', 'json', 'form-urlencoded', 'form-data', 'raw', 'binary'])
-const AuthTypeSchema = z.enum(['inherit', 'none', 'bearer', 'basic', 'apikey-header', 'apikey-query', 'oauth2'])
+const AuthTypeSchema = z.enum(['inherit', 'none', 'bearer', 'basic', 'apikey-header', 'apikey-query', 'oauth2', 'jwt', 'aws-sigv4', 'digest'])
+
+const JwtConfigSchema = z.object({
+  algorithm: z.enum(['HS256', 'HS384', 'HS512']).optional(),
+  secret: z.string().max(16_384).optional(),
+  issuer: z.string().max(2_048).optional(),
+  audience: z.string().max(2_048).optional(),
+  subject: z.string().max(2_048).optional(),
+  expiresInSec: z.number().int().min(0).max(86_400 * 365).optional(),
+}).partial().passthrough()
+
+const AwsSigV4ConfigSchema = z.object({
+  accessKeyId: z.string().max(2_048).optional(),
+  secretAccessKey: z.string().max(8_192).optional(),
+  region: z.string().max(128).optional(),
+  service: z.string().max(128).optional(),
+  sessionToken: z.string().max(16_384).optional(),
+}).partial().passthrough()
+
+const DigestAuthConfigSchema = z.object({
+  username: z.string().max(4_096).optional(),
+  password: z.string().max(4_096).optional(),
+  algorithm: z.enum(['MD5', 'SHA-256']).optional(),
+}).partial().passthrough()
 
 const OAuth2ConfigSchema = z.object({
   authUrl: z.string().max(MAX_URL_CHARS).optional(),
@@ -139,6 +162,9 @@ const AuthConfigSchema = z.object({
   keyName: z.string().max(200).optional(),
   keyValue: z.string().max(8_192).optional(),
   oauth2: OAuth2ConfigSchema.optional(),
+  jwt: JwtConfigSchema.optional(),
+  awsSigV4: AwsSigV4ConfigSchema.optional(),
+  digest: DigestAuthConfigSchema.optional(),
 }).partial().passthrough()
 
 const HttpRequestConfigSchema = z.object({

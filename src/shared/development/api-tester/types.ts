@@ -9,7 +9,35 @@ export const HTTP_METHODS: readonly HttpMethod[] = ['GET', 'POST', 'PUT', 'DELET
 export type BodyType = 'none' | 'json' | 'form-urlencoded' | 'form-data' | 'raw' | 'binary'
 
 /** `inherit` follows the parent folder; `none` is an explicit "send no auth" override. */
-export type AuthType = 'inherit' | 'none' | 'bearer' | 'basic' | 'apikey-header' | 'apikey-query' | 'oauth2'
+export type AuthType = 'inherit' | 'none' | 'bearer' | 'basic' | 'apikey-header' | 'apikey-query' | 'oauth2' | 'jwt' | 'aws-sigv4' | 'digest'
+
+export type JwtAlgorithm = 'HS256' | 'HS384' | 'HS512'
+
+export interface JwtConfig {
+  algorithm: JwtAlgorithm
+  secret: string
+  issuer: string
+  audience: string
+  subject: string
+  /** Lifetime in seconds; `0` omits the `exp` claim. */
+  expiresInSec: number
+}
+
+export interface AwsSigV4Config {
+  accessKeyId: string
+  secretAccessKey: string
+  region: string
+  service: string
+  /** Optional STS session token, sent as `x-amz-security-token`. */
+  sessionToken: string
+}
+
+export interface DigestAuthConfig {
+  username: string
+  password: string
+  /** Challenge algorithm family; the server's `WWW-Authenticate` wins when it names one. */
+  algorithm: 'MD5' | 'SHA-256'
+}
 
 export type RequestKind = 'rest' | 'graphql' | 'websocket'
 
@@ -55,6 +83,9 @@ export interface AuthConfig {
   keyName: string
   keyValue: string
   oauth2?: OAuth2Config
+  jwt?: JwtConfig
+  awsSigV4?: AwsSigV4Config
+  digest?: DigestAuthConfig
 }
 
 export interface HttpRequestConfig {

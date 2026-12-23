@@ -128,7 +128,9 @@ export function toCodegenRequest(
               })()
             : request.auth.type === 'apikey-header'
               ? { type: 'apikey_header', keyName: resolve(request.auth.keyName), keyValue: resolve(request.auth.keyValue) }
-              : { type: 'apikey_query', keyName: resolve(request.auth.keyName), keyValue: resolve(request.auth.keyValue) }
+              : request.auth.type === 'apikey-query'
+                ? { type: 'apikey_query', keyName: resolve(request.auth.keyName), keyValue: resolve(request.auth.keyValue) }
+                : undefined
 
   return {
     method: kind === 'graphql' ? 'POST' : request.method,
