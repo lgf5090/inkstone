@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { MessageKey } from '@shared/locales/en-US'
 import type { BlogMusicLibraryPlaylist, BlogMusicLibrarySummary } from '@shared/blog/model'
 import type { BlogSettings } from '@shared/blog/settings'
@@ -8,7 +8,7 @@ import { Checkbox, Field, Input, Select, Textarea } from '../../components/form'
 import { api } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
-import { PageHeader, TabBar } from './shared'
+import { AdminLoading, PageHeader, TabBar } from './shared'
 
 type SettingsTab = 'general' | 'reading' | 'discussion' | 'appearance' | 'seo' | 'advanced'
 
@@ -50,7 +50,9 @@ function playlistCover(playlist: BlogMusicLibraryPlaylist): string {
 export function SettingsPanel({ settings, onSaved }: { settings: BlogSettings | null; onSaved?: () => Promise<void> }) {
   const toast = useUi((state) => state.toast)
   const [tab, setTab] = useState<SettingsTab>('general')
-  const [saving, setSaving] = useState(false)
+  const [savingKey, setSavingKey] = useState<string | null>(null)
+  const prevSettingsRef = useRef<BlogSettings | null>(null)
+  const syncedDomainsRef = useRef<Set<string>>(new Set())
   const [site, setSite] = useState<Record<string, unknown>>({})
   const [display, setDisplay] = useState<Record<string, unknown>>({})
   const [article, setArticle] = useState<Record<string, unknown>>({})
@@ -86,39 +88,89 @@ export function SettingsPanel({ settings, onSaved }: { settings: BlogSettings | 
   }
 
   useEffect(() => {
+    if (!settings) return
+    // Load the library only when the music section asks for it, not on every settings visit.
+    if (text(settings.music.provider) !== 'library') return
+    if (musicLibrary || musicLibraryLoading || musicLibraryError) return
     void loadMusicLibrary()
-  }, [])
+  }, [settings, musicLibrary, musicLibraryLoading, musicLibraryError])
 
   useEffect(() => {
     if (!settings) return
-    setSite(settings.site)
-    setDisplay(settings.display)
-    setArticle(settings.article)
-    setDiscussion(settings.discussion)
-    setComment(settings.comment)
-    setAnnouncement(settings.announcement)
-    setFooter(settings.footer)
-    setLicense(settings.license)
-    setMusic(settings.music)
-    setMusicTracksText(JSON.stringify(settings.music.tracks ?? [], null, 2))
-    setUmami(settings.umami)
-    setFab(settings.fab)
-    setContextMenu(settings.contextMenu)
-    setLlms(settings.llms)
-    setPermalink(settings.permalink)
-    setAdvancedJson(JSON.stringify(settings[advancedDomain], null, 2))
-  }, [settings, advancedDomain])
+    const prev = prevSettingsRef.current
+    const synced = syncedDomainsRef.current
+    const dirty = (key: BlogSettingKey, current: Record<string, unknown>) => prev !== null
+      && !synced.has(key)
+      && JSON.stringify(current) !== JSON.stringify(prev[key])
+    // Refresh each domain from the server only when the reader has no unsaved edits in it, so
+    // saving one section never discards work in another; the saved domain is always refreshed.
+    if (!dirty('site', site)) setSite(settings.site)
+    if (!dirty('display', display)) setDisplay(settings.display)
+    if (!dirty('article', article)) setArticle(settings.article)
+    if (!dirty('discussion', discussion)) setDiscussion(settings.discussion)
+    if (!dirty('comment', comment)) setComment(settings.comment)
+    if (!dirty('announcement', announcement)) setAnnouncement(settings.announcement)
+    if (!dirty('footer', footer)) setFooter(settings.footer)
+    if (!dirty('license', license)) setLicense(settings.license)
+    if (!dirty('music', music)) {
+      setMusic(settings.music)
+      setMusicTracksText(JSON.stringify(settings.music.tracks ?? [], null, 2))
+    }
+    if (!dirty('umami', umami)) setUmami(settings.umami)
+    if (!dirty('fab', fab)) setFab(settings.fab)
+    if (!dirty('contextMenu', contextMenu)) setContextMenu(settings.contextMenu)
+    if (!dirty('llms', llms)) setLlms(settings.llms)
+    if (!dirty('permalink', permalink)) setPermalink(settings.permalink)
+    const advancedDirty = prev !== null && !synced.has(advancedDomain) && advancedJson !== JSON.stringify(prev[advancedDomain], null, 2)
+    if (!advancedDirty) setAdvancedJson(JSON.stringify(settings[advancedDomain], null, 2))
+    synced.clear()
+    prevSettingsRef.current = settings
+  }, [settings])
+
+  const unsaved = settings !== null && (
+    ([
+      ['site', site],
+      ['display', display],
+      ['article', article],
+      ['discussion', discussion],
+      ['comment', comment],
+      ['announcement', announcement],
+      ['footer', footer],
+      ['license', license],
+      ['music', music],
+      ['umami', umami],
+      ['fab', fab],
+      ['contextMenu', contextMenu],
+      ['llms', llms],
+      ['permalink', permalink],
+    ] as [BlogSettingKey, Record<string, unknown>][]).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(settings[key]))
+    || musicTracksText !== JSON.stringify(settings.music.tracks ?? [], null, 2)
+    || advancedJson !== JSON.stringify(settings[advancedDomain], null, 2)
+  )
+
+  // Native beforeunload is the only reliable unsaved-guard across browsers; the app's own dialog
+  // cannot block navigation, so this wrapper is the sanctioned exception.
+  useEffect(() => {
+    if (!unsaved) return
+    const handler = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [unsaved])
 
   const saveDomain = async (key: BlogSettingKey, value: Record<string, unknown>) => {
-    setSaving(true)
+    setSavingKey(key)
     try {
       await api.blog.settings.patch(key, value)
+      syncedDomainsRef.current.add(key)
       toast({ title: t('blog.admin.saved'), tone: 'success' })
       await onSaved?.()
     } catch (error) {
       toast({ title: t('blog.admin.save_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
     } finally {
-      setSaving(false)
+      setSavingKey(null)
     }
   }
 
@@ -137,26 +189,26 @@ export function SettingsPanel({ settings, onSaved }: { settings: BlogSettings | 
     const next = { ...music, tracks }
     setMusic(next)
     await saveDomain('music', next)
-    await saveDomain('umami', umami)
   }
 
   const saveAdvanced = async () => {
     setAdvancedError('')
-    setSaving(true)
+    setSavingKey('advanced')
     try {
       const parsed = JSON.parse(advancedJson) as unknown
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(t('blog.admin.advanced_invalid'))
       await api.blog.settings.patch(advancedDomain, parsed)
+      syncedDomainsRef.current.add(advancedDomain)
       toast({ title: t('blog.admin.saved'), tone: 'success' })
       await onSaved?.()
     } catch (error) {
       setAdvancedError(error instanceof SyntaxError ? t('blog.admin.advanced_invalid') : error instanceof Error ? error.message : String(error))
     } finally {
-      setSaving(false)
+      setSavingKey(null)
     }
   }
 
-  if (!settings) return null
+  if (!settings) return <div className="mx-auto max-w-[980px] p-4"><AdminLoading /></div>
 
   const themeColor = (site.themeColor ?? {}) as { hue?: unknown; style?: unknown; spec?: unknown }
   const banner = (site.banner ?? {}) as Record<string, unknown>
@@ -169,7 +221,7 @@ export function SettingsPanel({ settings, onSaved }: { settings: BlogSettings | 
 
       <div className="mt-4 space-y-4">
         {tab === 'general' && (
-          <Section title={t('blog.admin.site_section')} onSave={() => void saveDomain('site', site)} saving={saving}>
+          <Section title={t('blog.admin.site_section')} onSave={() => void saveDomain('site', site)} saving={savingKey === 'site'}>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={t('blog.admin.site_title')}><Input value={text(site.title)} onChange={(event) => setSite({ ...site, title: event.target.value })} /></Field>
               <Field label={t('blog.admin.site_subtitle')}><Input value={text(site.subtitle)} onChange={(event) => setSite({ ...site, subtitle: event.target.value })} /></Field>
@@ -201,7 +253,7 @@ export function SettingsPanel({ settings, onSaved }: { settings: BlogSettings | 
 
         {tab === 'reading' && (
           <>
-            <Section title={t('blog.admin.settings_display')} onSave={() => void saveDomain('display', display)} saving={saving}>
+            <Section title={t('blog.admin.settings_display')} onSave={() => void saveDomain('display', display)} saving={savingKey === 'display'}>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label={t('blog.admin.post_list_mode')}>
                   <Select value={text(display.postListMode) || 'list'} onChange={(event) => setDisplay({ ...display, postListMode: event.target.value })}>
@@ -228,7 +280,7 @@ export function SettingsPanel({ settings, onSaved }: { settings: BlogSettings | 
                 <p className="text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('blog.admin.feed_full_text_hint')}</p>
               </div>
             </Section>
-            <Section title={t('blog.admin.settings_article')} onSave={() => void saveDomain('article', article)} saving={saving}>
+            <Section title={t('blog.admin.settings_article')} onSave={() => void saveDomain('article', article)} saving={savingKey === 'article'}>
               <div className="grid gap-1 sm:grid-cols-2">
                 <Checkbox checked={bool(article.showLastUpdated, true)} onChange={(value) => setArticle({ ...article, showLastUpdated: value })} label={t('blog.admin.article_last_updated')} />
                 <Checkbox checked={bool(article.share, true)} onChange={(value) => setArticle({ ...article, share: value })} label={t('blog.admin.article_share')} />
@@ -246,7 +298,7 @@ export function SettingsPanel({ settings, onSaved }: { settings: BlogSettings | 
 
         {tab === 'discussion' && (
           <>
-            <Section title={t('blog.admin.discussion_section')} onSave={() => void saveDomain('discussion', discussion)} saving={saving}>
+            <Section title={t('blog.admin.discussion_section')} onSave={() => void saveDomain('discussion', discussion)} saving={savingKey === 'discussion'}>
               <div className="grid gap-1 sm:grid-cols-2">
                 <Checkbox checked={bool(discussion.enabled, true)} onChange={(value) => setDiscussion({ ...discussion, enabled: value })} label={t('blog.admin.discussion_enabled')} />
                 <Checkbox checked={bool(discussion.requireNameEmail, true)} onChange={(value) => setDiscussion({ ...discussion, requireNameEmail: value })} label={t('blog.admin.discussion_require_name_email')} />
@@ -259,7 +311,7 @@ export function SettingsPanel({ settings, onSaved }: { settings: BlogSettings | 
                 <Field label={t('blog.admin.discussion_auto_close')}><Input type="number" min={0} max={3650} value={num(discussion.autoCloseDays, 0)} onChange={(event) => setDiscussion({ ...discussion, autoCloseDays: Number(event.target.value) })} /></Field>
               </div>
             </Section>
-            <Section title={t('blog.admin.comment_provider')} onSave={() => void saveDomain('comment', comment)} saving={saving}>
+            <Section title={t('blog.admin.comment_provider')} onSave={() => void saveDomain('comment', comment)} saving={savingKey === 'comment'}>
               <Field label={t('blog.admin.comment_provider')} hint={t('blog.admin.comment_provider_hint')}>
                 <Select value={text(comment.provider) || 'none'} onChange={(event) => setComment({ ...comment, provider: event.target.value })}>
                   <option value="none">{t('blog.admin.comment_none')}</option>
@@ -285,7 +337,7 @@ export function SettingsPanel({ settings, onSaved }: { settings: BlogSettings | 
 
         {tab === 'appearance' && (
           <>
-            <Section title={t('blog.admin.settings_banner')} onSave={() => void saveDomain('site', site)} saving={saving}>
+            <Section title={t('blog.admin.settings_banner')} onSave={() => void saveDomain('site', site)} saving={savingKey === 'site'}>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label={t('blog.admin.banner_desktop_light')}><Input value={text(banner.desktopLight)} onChange={(event) => setBannerField('desktopLight', event.target.value)} placeholder="https://" /></Field>
                 <Field label={t('blog.admin.banner_desktop_dark')}><Input value={text(banner.desktopDark)} onChange={(event) => setBannerField('desktopDark', event.target.value)} placeholder="https://" /></Field>
@@ -293,14 +345,14 @@ export function SettingsPanel({ settings, onSaved }: { settings: BlogSettings | 
                 <Field label={t('blog.admin.banner_mobile_dark')}><Input value={text(banner.mobileDark)} onChange={(event) => setBannerField('mobileDark', event.target.value)} placeholder="https://" /></Field>
               </div>
             </Section>
-            <Section title={t('blog.admin.settings_banner_effects')} onSave={() => void saveDomain('display', display)} saving={saving}>
+            <Section title={t('blog.admin.settings_banner_effects')} onSave={() => void saveDomain('display', display)} saving={savingKey === 'display'}>
               <div className="grid gap-1 sm:grid-cols-2">
                 <Checkbox checked={bool(display.bannerTypewriter, true)} onChange={(value) => setDisplay({ ...display, bannerTypewriter: value })} label={t('blog.admin.banner_typewriter')} />
                 <Checkbox checked={bool(display.bannerWaves, true)} onChange={(value) => setDisplay({ ...display, bannerWaves: value })} label={t('blog.admin.banner_waves')} />
                 <Checkbox checked={bool(display.bannerTexture, true)} onChange={(value) => setDisplay({ ...display, bannerTexture: value })} label={t('blog.admin.banner_texture')} />
               </div>
             </Section>
-            <Section title={t('blog.admin.settings_announcement')} onSave={() => void saveDomain('announcement', announcement)} saving={saving}>
+            <Section title={t('blog.admin.settings_announcement')} onSave={() => void saveDomain('announcement', announcement)} saving={savingKey === 'announcement'}>
               <Checkbox checked={bool(announcement.enable)} onChange={(value) => setAnnouncement({ ...announcement, enable: value })} label={t('blog.admin.enable')} />
               <Checkbox checked={bool(announcement.closable, true)} onChange={(value) => setAnnouncement({ ...announcement, closable: value })} label={t('blog.admin.announcement_closable')} />
               <Field label={t('blog.admin.announcement_text')}><Textarea rows={3} value={text(announcement.text)} onChange={(event) => setAnnouncement({ ...announcement, text: event.target.value })} /></Field>
@@ -309,20 +361,20 @@ export function SettingsPanel({ settings, onSaved }: { settings: BlogSettings | 
                 <Field label={t('blog.admin.announcement_link_url')}><Input value={text(announcement.linkUrl)} onChange={(event) => setAnnouncement({ ...announcement, linkUrl: event.target.value })} placeholder="https://" /></Field>
               </div>
             </Section>
-            <Section title={t('blog.admin.settings_footer')} onSave={() => void saveDomain('footer', footer)} saving={saving}>
+            <Section title={t('blog.admin.settings_footer')} onSave={() => void saveDomain('footer', footer)} saving={savingKey === 'footer'}>
               <Checkbox checked={bool(footer.enable)} onChange={(value) => setFooter({ ...footer, enable: value })} label={t('blog.admin.enable')} />
               <Field label={t('blog.admin.footer_html')} hint={t('blog.admin.footer_html_hint')}>
                 <Textarea rows={5} className="font-mono" value={text(footer.html)} onChange={(event) => setFooter({ ...footer, html: event.target.value })} />
               </Field>
             </Section>
-            <Section title={t('blog.admin.settings_license')} onSave={() => void saveDomain('license', license)} saving={saving}>
+            <Section title={t('blog.admin.settings_license')} onSave={() => void saveDomain('license', license)} saving={savingKey === 'license'}>
               <Checkbox checked={bool(license.enable)} onChange={(value) => setLicense({ ...license, enable: value })} label={t('blog.admin.enable')} />
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label={t('blog.admin.license_name')}><Input value={text(license.name)} onChange={(event) => setLicense({ ...license, name: event.target.value })} /></Field>
                 <Field label={t('blog.admin.license_url')}><Input value={text(license.url)} onChange={(event) => setLicense({ ...license, url: event.target.value })} /></Field>
               </div>
             </Section>
-            <Section title={t('blog.admin.settings_integrations')} onSave={() => void saveMusic()} saving={saving}>
+            <Section title={t('blog.admin.settings_music')} onSave={() => void saveMusic()} saving={savingKey === 'music'}>
               <Field label={t('blog.admin.music_provider')}>
                 <Select
                   value={text(music.provider) || 'none'}
@@ -485,16 +537,18 @@ export function SettingsPanel({ settings, onSaved }: { settings: BlogSettings | 
                   </Field>
                 </div>
               )}
+            </Section>
+            <Section title={t('blog.admin.settings_analytics')} onSave={() => void saveDomain('umami', umami)} saving={savingKey === 'umami'}>
               <Checkbox checked={bool(umami.enable)} onChange={(value) => setUmami({ ...umami, enable: value })} label={t('blog.admin.umami_enable')} />
               {bool(umami.enable) && <Field label={t('blog.admin.umami_website_id')}><Input value={text(umami.websiteId)} onChange={(event) => setUmami({ ...umami, websiteId: event.target.value })} /></Field>}
             </Section>
-            <Section title={t('blog.admin.settings_fab')} onSave={() => void saveDomain('fab', fab)} saving={saving}>
+            <Section title={t('blog.admin.settings_fab')} onSave={() => void saveDomain('fab', fab)} saving={savingKey === 'fab'}>
               <Checkbox checked={bool(fab.enable)} onChange={(value) => setFab({ ...fab, enable: value })} label={t('blog.admin.enable')} />
               <Field label={t('blog.admin.fab_items')} hint={t('blog.admin.fab_items_hint')}>
                 <Input value={strList(fab.items)} onChange={(event) => setFab({ ...fab, items: event.target.value.split(',').map((item) => item.trim()).filter(Boolean) })} />
               </Field>
             </Section>
-            <Section title={t('blog.admin.settings_context_menu')} onSave={() => void saveDomain('contextMenu', contextMenu)} saving={saving}>
+            <Section title={t('blog.admin.settings_context_menu')} onSave={() => void saveDomain('contextMenu', contextMenu)} saving={savingKey === 'contextMenu'}>
               <Checkbox checked={bool(contextMenu.enable, true)} onChange={(value) => setContextMenu({ ...contextMenu, enable: value })} label={t('blog.admin.enable')} />
               {(['copySelection', 'copyLink', 'openImage', 'copyImage', 'backToTop'] as const).map((action) => {
                 const actions = Array.isArray(contextMenu.actions)
@@ -515,20 +569,20 @@ export function SettingsPanel({ settings, onSaved }: { settings: BlogSettings | 
 
         {tab === 'seo' && (
           <>
-            <Section title={t('blog.admin.settings_llms')} onSave={() => void saveDomain('llms', llms)} saving={saving}>
+            <Section title={t('blog.admin.settings_llms')} onSave={() => void saveDomain('llms', llms)} saving={savingKey === 'llms'}>
               <Checkbox checked={bool(llms.enable, true)} onChange={(value) => setLlms({ ...llms, enable: value })} label={t('blog.admin.enable')} />
               <Field label={t('blog.admin.llms_exclude_tags')} hint={t('blog.admin.llms_exclude_tags_hint')}>
                 <Input value={strList(llms.excludeTags)} onChange={(event) => setLlms({ ...llms, excludeTags: event.target.value.split(',').map((item) => item.trim()).filter(Boolean) })} />
               </Field>
             </Section>
-            <Section title={t('blog.admin.settings_permalink')} onSave={() => void saveDomain('permalink', permalink)} saving={saving}>
+            <Section title={t('blog.admin.settings_permalink')} onSave={() => void saveDomain('permalink', permalink)} saving={savingKey === 'permalink'}>
               <Checkbox checked={bool(permalink.enable)} onChange={(value) => setPermalink({ ...permalink, enable: value })} label={t('blog.admin.permalink_enable')} />
             </Section>
           </>
         )}
 
         {tab === 'advanced' && (
-          <Section title={t('blog.admin.advanced_section')} onSave={() => void saveAdvanced()} saving={saving}>
+          <Section title={t('blog.admin.advanced_section')} onSave={() => void saveAdvanced()} saving={savingKey === 'advanced'}>
             <p className="text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('blog.admin.advanced_hint')}</p>
             <Field label={t('blog.admin.advanced_domain')}>
               <Select value={advancedDomain} onChange={(event) => { const next = event.target.value as BlogSettingKey; setAdvancedDomain(next); setAdvancedJson(JSON.stringify(settings[next], null, 2)); setAdvancedError('') }}>

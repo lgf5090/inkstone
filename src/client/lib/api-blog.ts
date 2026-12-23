@@ -170,7 +170,7 @@ export const blogApi = {
     },
     media: {
       list: (params: { page?: number; limit?: number; kind?: string; q?: string } = {}) =>
-        request<{ items: BlogMediaItem[]; total: number }>(`/api/blog/admin/media${toQuery(params)}`),
+        request<{ items: BlogMediaItem[]; total: number; totalBytes: number }>(`/api/blog/admin/media${toQuery(params)}`),
       upload: (file: File) => {
         const formData = new FormData()
         formData.append('file', file)

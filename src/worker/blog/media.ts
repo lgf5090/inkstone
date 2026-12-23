@@ -74,7 +74,7 @@ export async function listMedia(
   limit = 30,
   kind = '',
   q = '',
-): Promise<{ items: BlogMediaItem[]; total: number }> {
+): Promise<{ items: BlogMediaItem[]; total: number; totalBytes: number }> {
   const safeLimit = Math.min(Math.max(limit, 1), 100)
   const offset = (Math.max(page, 1) - 1) * safeLimit
   const where = ['user_id = ?1', "kind <> 'pending-icon'"]
@@ -82,7 +82,7 @@ export async function listMedia(
   if (kind) { binds.push(kind); where.push(`kind = ?${binds.length}`) }
   if (q) { binds.push(`%${q.replace(/[%_]/g, '\\$&')}%`); where.push(`filename LIKE ?${binds.length} ESCAPE '\\'`)}
   const text = where.join(' AND ')
-  const [rows, total] = await Promise.all([
+  const [rows, summary] = await Promise.all([
     db.prepare(
       `SELECT id, kind, filename, mime, size, width, height, created_at, variants
        FROM blog_assets WHERE ${text} ORDER BY created_at DESC, id DESC
@@ -91,9 +91,13 @@ export async function listMedia(
       id: string; kind: string; filename: string; mime: string; size: number;
       width: number | null; height: number | null; created_at: number; variants: string;
     }>(),
-    db.prepare(`SELECT COUNT(*) AS total FROM blog_assets WHERE ${text}`).bind(...binds).first<{ total: number }>(),
+    db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(size), 0) AS bytes FROM blog_assets WHERE ${text}`).bind(...binds).first<{ total: number; bytes: number }>(),
   ])
-  return { items: rows.results.map(toItem), total: total?.total ?? 0 }
+  return {
+    items: rows.results.map(toItem),
+    total: summary?.total ?? 0,
+    totalBytes: summary?.bytes ?? 0,
+  }
 }
 
 export async function uploadMedia(

@@ -96,6 +96,8 @@ export function PostsPanel({ onReloadOverview }: { onReloadOverview: () => Promi
     setBusy(key)
     try {
       await action()
+    } catch (error) {
+      toast({ title: t('blog.admin.bulk_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
     } finally {
       setBusy(null)
     }

@@ -134,6 +134,23 @@ function LegacyPageBody({ page, onSaved }: { page: BlogPageItem; onSaved: () => 
   const [body, setBody] = useState(page.body)
   const [busy, setBusy] = useState(false)
   const dirty = body !== page.body
+
+  useEffect(() => {
+    setBody(page.body)
+  }, [page.id, page.body])
+
+  // Native beforeunload is the only reliable unsaved-changes hook across browsers; the app's own
+  // dialog cannot block navigation, so this wrapper is the sanctioned exception.
+  useEffect(() => {
+    if (!dirty) return
+    const handler = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [dirty])
+
   const save = async () => {
     setBusy(true)
     try {
@@ -173,6 +190,7 @@ function PageSettings({ page, onChanged }: { page: BlogPageItem; onChanged: () =
   useEffect(() => {
     setSlug(page.slug)
     setKind(page.kind)
+    setSchedule('')
   }, [page.id, page.slug, page.kind])
 
   const saveSlug = async () => {
@@ -195,9 +213,13 @@ function PageSettings({ page, onChanged }: { page: BlogPageItem; onChanged: () =
   }
 
   const publish = async (published: boolean) => {
+    const selectedAt = schedule ? Date.parse(schedule) : (page.publishedAt ?? undefined)
+    if (schedule && selectedAt !== undefined && !Number.isFinite(selectedAt)) {
+      toast({ title: t('blog.admin.schedule_invalid'), tone: 'danger' })
+      return
+    }
     setBusy(published ? 'publish' : 'unpublish')
     try {
-      const selectedAt = schedule ? new Date(schedule).getTime() : page.publishedAt ?? undefined
       if (page.noteId) {
         const { publishNoteToBlog } = await import('../blog/publish')
         const ok = await publishNoteToBlog(page.noteId, published, {
@@ -208,6 +230,8 @@ function PageSettings({ page, onChanged }: { page: BlogPageItem; onChanged: () =
         await api.blog.pages.publish(page.id, published, selectedAt)
       }
       onChanged()
+    } catch (error) {
+      toast({ title: t('blog.admin.publish_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
     } finally {
       setBusy('')
     }

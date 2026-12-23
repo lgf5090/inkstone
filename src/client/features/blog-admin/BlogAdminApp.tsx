@@ -125,6 +125,15 @@ const ALL_NAV = [
   ...ADMIN_NAV,
 ]
 
+/** A malformed percent escape in the address bar must not throw while routing. */
+function decodeSegment(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
 function activeNav(pathname: string): NavId {
   const clean = pathname.replace(/\/+$/, '') || '/blog-admin'
   if (clean === '/blog-admin') return 'dashboard'
@@ -246,7 +255,7 @@ function SidebarBody({
         <a
           href="/blog-admin/account"
           onClick={(event) => {
-            if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey) return
+            if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
             event.preventDefault()
             navigateToPath('/blog-admin/account')
             onNavigate?.()
@@ -467,11 +476,11 @@ export function BlogAdminApp() {
           <IconButton className="md:hidden" label={t('blog.admin.navigation')} onClick={() => setDrawerOpen(true)}>
             <MenuIcon size={17} />
           </IconButton>
-          <div className="flex min-w-0 items-center gap-1.5 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+          <nav aria-label={t('blog.admin.navigation')} className="flex min-w-0 items-center gap-1.5 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
             <span className="hidden sm:inline">{siteTitle || t('blog.admin.title')}</span>
             <ChevronRight size={12} aria-hidden="true" className="hidden sm:inline" />
-            <span className="truncate font-medium text-[var(--text-primary)]">{t(navLabel(active))}</span>
-          </div>
+            <span className="truncate font-medium text-[var(--text-primary)]" aria-current="page">{t(navLabel(active))}</span>
+          </nav>
           <div className="ml-auto flex items-center gap-1.5">
             <IconButton
               label={t('assistant.dock.title')}
@@ -494,7 +503,7 @@ export function BlogAdminApp() {
             <a
               href="/blog-admin/posts/new"
               onClick={(event) => {
-                if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey) return
+                if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
                 event.preventDefault()
                 navigateToPath('/blog-admin/posts/new')
               }}
@@ -506,7 +515,7 @@ export function BlogAdminApp() {
             <a
               href="/blog-admin/account"
               onClick={(event) => {
-                if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey) return
+                if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
                 event.preventDefault()
                 navigateToPath('/blog-admin/account')
               }}
@@ -558,15 +567,15 @@ function AdminRoute({
   if (pathname === '/blog-admin/posts') return <Scroll><PostsPanel onReloadOverview={onReloadOverview} /></Scroll>
   if (pathname === '/blog-admin/posts/new') return <NewPostRoute type="post" />
   if (pathname.startsWith('/blog-admin/posts/')) {
-    return <PostEditor noteId={decodeURIComponent(pathname.slice('/blog-admin/posts/'.length))} onArticleContext={onArticleContext} />
+    return <PostEditor noteId={decodeSegment(pathname.slice('/blog-admin/posts/'.length))} onArticleContext={onArticleContext} />
   }
   if (pathname === '/blog-admin/pages') return <Scroll><PagesPanel /></Scroll>
   if (pathname === '/blog-admin/pages/new') return <NewPostRoute type="page" />
   if (pathname.startsWith('/blog-admin/pages/note/')) {
-    return <PageEditor identifier={`note:${decodeURIComponent(pathname.slice('/blog-admin/pages/note/'.length))}`} />
+    return <PageEditor identifier={`note:${decodeSegment(pathname.slice('/blog-admin/pages/note/'.length))}`} />
   }
   if (pathname.startsWith('/blog-admin/pages/')) {
-    return <PageEditor identifier={decodeURIComponent(pathname.slice('/blog-admin/pages/'.length))} />
+    return <PageEditor identifier={decodeSegment(pathname.slice('/blog-admin/pages/'.length))} />
   }
   if (pathname === '/blog-admin/media') return <Scroll><MediaPanel /></Scroll>
   if (pathname === '/blog-admin/comments') return <Scroll><CommentsPanel /></Scroll>

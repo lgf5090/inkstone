@@ -177,8 +177,9 @@ export function CommentsPanel() {
                   <p className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-[length:var(--text-12)] text-[var(--text-secondary)]">{item.content}</p>
                   <p className="mt-1 line-clamp-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{item.postTitle || item.postId.slice(0, 8)}</p>
                   <div className="mt-1.5 flex flex-wrap gap-1">
-                    <Button size="sm" variant="ghost" onClick={() => { setReplyTo(item); setReply('') }} disabled={busy}>{t('blog.admin.comments_reply')}</Button>
+                    {item.status === 'approved' && <Button size="sm" variant="ghost" onClick={() => { setReplyTo(item); setReply('') }} disabled={busy}>{t('blog.admin.comments_reply')}</Button>}
                     {item.status !== 'approved' && <Button size="sm" variant="ghost" onClick={() => void applyStatus([item.id], 'approved')} disabled={busy}>{t('blog.admin.comments_approve')}</Button>}
+                    {item.status === 'approved' && <Button size="sm" variant="ghost" onClick={() => void applyStatus([item.id], 'pending')} disabled={busy}>{t('blog.admin.comments_unapprove')}</Button>}
                     {item.status !== 'spam' && <Button size="sm" variant="ghost" onClick={() => void applyStatus([item.id], 'spam')} disabled={busy}>{t('blog.admin.comments_spam_action')}</Button>}
                     {item.status !== 'trash' && <Button size="sm" variant="ghost" onClick={() => void applyStatus([item.id], 'trash')} disabled={busy}>{t('blog.admin.comments_trash_action')}</Button>}
                   </div>
@@ -220,7 +221,7 @@ export function CommentsPanel() {
                     <td className="px-2 py-2.5"><Badge tone={STATUS_TONE[item.status]}>{t(STATUS_LABEL[item.status])}</Badge></td>
                     <td className="px-2 py-2.5">
                       <div className="flex flex-wrap justify-end gap-0.5">
-                        <Button size="sm" variant="ghost" onClick={() => { setReplyTo(item); setReply('') }} disabled={busy}>{t('blog.admin.comments_reply')}</Button>
+                        {item.status === 'approved' && <Button size="sm" variant="ghost" onClick={() => { setReplyTo(item); setReply('') }} disabled={busy}>{t('blog.admin.comments_reply')}</Button>}
                         {item.status !== 'approved' && <Button size="sm" variant="ghost" onClick={() => void applyStatus([item.id], 'approved')} disabled={busy}>{t('blog.admin.comments_approve')}</Button>}
                         {item.status === 'approved' && <Button size="sm" variant="ghost" onClick={() => void applyStatus([item.id], 'pending')} disabled={busy}>{t('blog.admin.comments_unapprove')}</Button>}
                         {item.status !== 'spam' && <Button size="sm" variant="ghost" onClick={() => void applyStatus([item.id], 'spam')} disabled={busy}>{t('blog.admin.comments_spam_action')}</Button>}

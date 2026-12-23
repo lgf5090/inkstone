@@ -50,6 +50,10 @@ export function TaxonomyPanel({ initialKind = 'categories' }: { initialKind?: Ta
   }, [load])
 
   useEffect(() => {
+    setKind(initialKind)
+  }, [initialKind])
+
+  useEffect(() => {
     setForm(EMPTY_FORM)
     setError('')
   }, [kind])
@@ -111,7 +115,7 @@ export function TaxonomyPanel({ initialKind = 'categories' }: { initialKind?: Ta
 
   return (
     <div className="mx-auto max-w-[1180px]">
-      <PageHeader title={t(TABS.find((tab) => tab.kind === kind)!.label)} description={t('blog.admin.taxonomy_subtitle')} />
+      <PageHeader title={t(TABS.find((tab) => tab.kind === kind)?.label ?? 'blog.admin.categories')} description={t('blog.admin.taxonomy_subtitle')} />
       <TabBar
         tabs={TABS.map((tab) => ({ id: tab.kind, label: t(tab.label), count: data[tab.kind].length }))}
         value={kind}
@@ -145,7 +149,7 @@ export function TaxonomyPanel({ initialKind = 'categories' }: { initialKind?: Ta
           </ul>
           <div className="hidden overflow-x-auto rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] md:block">
             <table className="w-full min-w-[560px] border-collapse text-left text-[length:var(--text-12-5)]">
-              <caption className="sr-only">{t(TABS.find((tab) => tab.kind === kind)!.label)}</caption>
+              <caption className="sr-only">{t(TABS.find((tab) => tab.kind === kind)?.label ?? 'blog.admin.categories')}</caption>
               <thead className="border-b border-[var(--border-subtle)] text-[length:var(--text-11)] tracking-wide text-[var(--text-tertiary)] uppercase">
                 <tr>
                   <th scope="col" className="px-3 py-3 font-medium">{t('blog.admin.taxonomy_name')}</th>

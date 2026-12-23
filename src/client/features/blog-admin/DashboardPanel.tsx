@@ -86,6 +86,8 @@ export function DashboardPanel({ siteTitle, blogUrl }: { siteTitle: string; blog
       } else {
         toast({ title: t('blog.admin.create_failed'), tone: 'danger' })
       }
+    } catch (error) {
+      toast({ title: t('blog.admin.create_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
     } finally {
       setCreating(false)
     }
@@ -137,16 +139,22 @@ export function DashboardPanel({ siteTitle, blogUrl }: { siteTitle: string; blog
               {views.length === 0 ? (
                 <p className="mt-6 text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('blog.admin.no_views_yet')}</p>
               ) : (
-                <div className="mt-4 flex h-36 items-end gap-1" role="img" aria-label={t('blog.admin.views_last_30')}>
-                  {views.map((day) => (
-                    <div
-                      key={day.day}
-                      title={`${day.day} · ${day.views}`}
-                      className="min-h-0 flex-1 rounded-t-[3px] bg-[var(--accent)]/70 transition-colors hover:bg-[var(--accent)]"
-                      style={{ height: `${Math.max(4, (day.views / maxViews) * 100)}%` }}
-                    />
-                  ))}
-                </div>
+                <>
+                  <div className="mt-4 flex h-36 items-end gap-1" role="img" aria-label={t('blog.admin.views_last_30')}>
+                    {views.map((day) => (
+                      <div
+                        key={day.day}
+                        title={`${day.day} · ${day.views}`}
+                        className="min-h-0 flex-1 rounded-t-[3px] bg-[var(--accent)]/70 transition-colors hover:bg-[var(--accent)]"
+                        style={{ height: `${Math.max(4, (day.views / maxViews) * 100)}%` }}
+                      />
+                    ))}
+                  </div>
+                  {/* The bar chart is visual only; screen readers get the same series as text. */}
+                  <ul className="sr-only">
+                    {views.map((day) => <li key={day.day}>{`${day.day}: ${day.views}`}</li>)}
+                  </ul>
+                </>
               )}
               <div className="mt-2 flex justify-between text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
                 <span>{views[0]?.day ?? ''}</span>
@@ -165,6 +173,7 @@ export function DashboardPanel({ siteTitle, blogUrl }: { siteTitle: string; blog
                   value={draftTitle}
                   onChange={(event) => setDraftTitle(event.target.value)}
                   placeholder={t('blog.admin.untitled_post')}
+                  aria-label={t('blog.admin.quick_draft')}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
                       event.preventDefault()

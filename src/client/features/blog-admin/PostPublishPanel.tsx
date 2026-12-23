@@ -88,6 +88,8 @@ export function PostPublishPanel({
   const [busy, setBusy] = useState('')
   const [pickerOpen, setPickerOpen] = useState(false)
 
+  const postTags = useMemo(() => post.tags.join(', '), [post.tags])
+
   useEffect(() => {
     setSlug(post.slug)
     setExcerpt(post.excerpt)
@@ -95,7 +97,7 @@ export function PostPublishPanel({
     setCategoryId(post.categoryId ?? '')
     setSeriesId(post.seriesId ?? '')
     setSeriesOrder(post.seriesOrder === null ? '' : String(post.seriesOrder))
-    setTags(post.tags.join(', '))
+    setTags(postTags)
     setPinned(post.pinned)
     setCommentsEnabled(post.commentsEnabled)
     setHideHomeContent(post.hideHomeContent)
@@ -106,7 +108,7 @@ export function PostPublishPanel({
     setCoverAssetId(post.coverAssetId ?? '')
     setCoverUrl(post.coverUrl ?? '')
     setSchedule(toLocalInput(post.publishedAt))
-  }, [post.id, post.slug, post.excerpt, post.description, post.categoryId, post.seriesId, post.seriesOrder, post.tags, post.pinned, post.commentsEnabled, post.hideHomeContent, post.language, post.license, post.alias, post.permalink, post.coverAssetId, post.coverUrl, post.publishedAt])
+  }, [post.id, post.slug, post.excerpt, post.description, post.categoryId, post.seriesId, post.seriesOrder, postTags, post.pinned, post.commentsEnabled, post.hideHomeContent, post.language, post.license, post.alias, post.permalink, post.coverAssetId, post.coverUrl, post.publishedAt])
 
   const siteUrl = typeof (settings.data as BlogSettings | null)?.site?.url === 'string'
     ? String((settings.data as BlogSettings).site.url).replace(/\/+$/, '')
@@ -120,7 +122,7 @@ export function PostPublishPanel({
     categoryId !== (post.categoryId ?? '') ||
     seriesId !== (post.seriesId ?? '') ||
     seriesOrder !== (post.seriesOrder === null ? '' : String(post.seriesOrder)) ||
-    tags !== post.tags.join(', ') ||
+    tags !== postTags ||
     pinned !== post.pinned ||
     commentsEnabled !== post.commentsEnabled ||
     hideHomeContent !== post.hideHomeContent ||
@@ -131,7 +133,7 @@ export function PostPublishPanel({
     coverAssetId !== (post.coverAssetId ?? '') ||
     password.length > 0 ||
     clearPassword
-  ), [post, slug, excerpt, description, categoryId, seriesId, seriesOrder, tags, pinned, commentsEnabled, hideHomeContent, language, license, alias, permalink, coverAssetId, password, clearPassword])
+  ), [post, postTags, slug, excerpt, description, categoryId, seriesId, seriesOrder, tags, pinned, commentsEnabled, hideHomeContent, language, license, alias, permalink, coverAssetId, password, clearPassword])
 
   useEffect(() => {
     if (dirtyRef) dirtyRef.current = dirty
@@ -242,6 +244,21 @@ export function PostPublishPanel({
     }
   }
 
+  const clearSchedule = async () => {
+    setBusy('schedule')
+    try {
+      const { updateNoteBlogMeta, publishNoteToBlog } = await import('../blog/publish')
+      await updateNoteBlogMeta(noteId, { blogPublishedAt: null })
+      await api.blog.patchPost(post.id, { publishedAt: null })
+      setSchedule('')
+      if (await publishNoteToBlog(noteId, false)) await onChanged()
+    } catch (error) {
+      toast({ title: t('blog.admin.publish_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    } finally {
+      setBusy('')
+    }
+  }
+
   const refresh = async () => {
     setBusy('refresh')
     try {
@@ -264,13 +281,19 @@ export function PostPublishPanel({
     try {
       await api.blog.trashPost(post.id)
       navigateToPath('/blog-admin/posts')
+    } catch (error) {
+      toast({ title: t('blog.admin.delete_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
     } finally {
       setBusy('')
     }
   }
 
-  publishRef.current = post.status === 'published' || post.status === 'scheduled' ? refresh : publishNow
-  if (saveDetailsRef) saveDetailsRef.current = () => saveDetails(true)
+  // Keep the editor's command handles current without mutating refs during render (React may
+  // discard or replay a render before commit).
+  useEffect(() => {
+    publishRef.current = post.status === 'published' || post.status === 'scheduled' ? refresh : publishNow
+    if (saveDetailsRef) saveDetailsRef.current = () => saveDetails(true)
+  })
 
   const chooseCover = (item: BlogMediaItem) => {
     setCoverAssetId(item.id)
@@ -357,7 +380,7 @@ export function PostPublishPanel({
           <div className="mt-2 flex items-center gap-1.5">
             <Button size="sm" icon={<CalendarClock size={12} />} loading={busy === 'schedule'} onClick={() => void schedulePublish()}>{t('blog.admin.schedule_action')}</Button>
             {post.status === 'scheduled' && (
-              <Button size="sm" variant="ghost" onClick={() => { setSchedule(''); void (async () => { const { updateNoteBlogMeta, publishNoteToBlog } = await import('../blog/publish'); await updateNoteBlogMeta(noteId, { blogPublishedAt: null }); await api.blog.patchPost(post.id, { publishedAt: null }); if (await publishNoteToBlog(noteId, false)) await onChanged() })() }}>{t('blog.admin.clear_schedule')}</Button>
+              <Button size="sm" variant="ghost" loading={busy === 'schedule'} onClick={() => void clearSchedule()}>{t('blog.admin.clear_schedule')}</Button>
             )}
           </div>
         </div>

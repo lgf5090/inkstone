@@ -43,14 +43,22 @@ export function RedirectsPanel() {
     setAdding(true)
   }
 
+  function validPath(value: string): boolean {
+    return value.startsWith('/') && !value.startsWith('//') && !value.includes('\\') && !/\s/.test(value)
+  }
+
   const save = async () => {
-    if (!from.trim().startsWith('/') || !to.trim().startsWith('/') || from.trim() === to.trim()) {
+    const cleanFrom = from.trim()
+    const cleanTo = to.trim()
+    if (!validPath(cleanFrom) || !validPath(cleanTo) || cleanFrom === cleanTo) {
       toast({ title: t('blog.admin.redirect_invalid'), tone: 'danger' })
       return
     }
     setBusy(true)
     try {
-      await api.blog.redirects.save({ from: from.trim(), to: to.trim(), status })
+      await api.blog.redirects.save({ from: cleanFrom, to: cleanTo, status })
+      // Saving is an upsert keyed by `from`; renaming therefore leaves the old rule behind.
+      if (editing && editing.from !== cleanFrom) await api.blog.redirects.remove(editing.from)
       setAdding(false)
       await redirects.reload()
       toast({ title: t('blog.admin.saved'), tone: 'success' })

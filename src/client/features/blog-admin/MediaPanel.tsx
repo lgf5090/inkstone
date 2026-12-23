@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { FileText, Grid2X2, Image as ImageIcon, List, Music, Upload, Video } from 'lucide-react'
 import type { BlogMediaItem } from '@shared/blog/model'
 import { Button, IconButton } from '../../components/primitives'
-import { Field, Select, Checkbox } from '../../components/form'
+import { Field, Input, Select, Checkbox } from '../../components/form'
 import { Drawer, confirm } from '../../components/overlay'
 import { api } from '../../lib/api'
+import { copyText } from '../../lib/clipboard'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
 import {
@@ -19,22 +20,13 @@ import {
   useAdminResource,
   useDebounced,
 } from './shared'
+import { MEDIA_ACCEPT, uploadBatch } from './media-upload'
+
+/** Re-exported so the existing upload-batch test keeps its import path. */
+export { MEDIA_UPLOAD_LIMIT, uploadBatch } from './media-upload'
 
 const PAGE_SIZE = 60
-/** One selection uploads at most this many files; the rest wait for a second selection. */
-export const MEDIA_UPLOAD_LIMIT = 20
 const KIND_ICON: Record<string, typeof FileText> = { image: ImageIcon, audio: Music, video: Video, file: FileText }
-const ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,image/avif,audio/*,video/*,application/pdf,text/plain,application/zip'
-
-/**
- * The files one upload actually processes.
- *
- * The counter that drives the button's loading state comes from this same list, so a selection of
- * 21 files cannot leave a remainder on the counter after the loop has finished.
- */
-export function uploadBatch(files: FileList | File[] | null): File[] {
-  return files ? Array.from(files).slice(0, MEDIA_UPLOAD_LIMIT) : []
-}
 
 export function MediaPanel() {
   const toast = useUi((state) => state.toast)
@@ -56,13 +48,15 @@ export function MediaPanel() {
   const items = media.data?.items ?? []
   const total = media.data?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const totalBytes = useMemo(() => items.reduce((sum, item) => sum + item.size, 0), [items])
+  const totalBytes = media.data?.totalBytes ?? 0
   const allSelected = items.length > 0 && items.every((item) => selectedIds.includes(item.id))
   const toggleSelected = (id: string, checked: boolean) => {
     setSelectedIds((current) => checked ? [...new Set([...current, id])] : current.filter((value) => value !== id))
   }
 
   const upload = async (files: FileList | File[] | null) => {
+    // One batch at a time: a drop landing mid-upload would otherwise reset the shared counter.
+    if (uploading > 0) return
     const list = uploadBatch(files)
     if (list.length === 0) return
     setUploading(list.length)
@@ -92,12 +86,10 @@ export function MediaPanel() {
   }
 
   const copy = async (item: BlogMediaItem) => {
-    try {
-      await navigator.clipboard.writeText(new URL(item.url, window.location.origin).href)
-      toast({ title: t('blog.admin.media_copied'), tone: 'success' })
-    } catch {
-      toast({ title: t('blog.admin.media_copy_failed'), tone: 'danger' })
-    }
+    const ok = await copyText(new URL(item.url, window.location.origin).href)
+    toast(ok
+      ? { title: t('blog.admin.media_copied'), tone: 'success' }
+      : { title: t('blog.admin.media_copy_failed'), tone: 'danger' })
   }
 
   const remove = async (item: BlogMediaItem) => {
@@ -160,7 +152,7 @@ export function MediaPanel() {
         type="file"
         multiple
         className="hidden"
-        accept={ACCEPT}
+        accept={MEDIA_ACCEPT}
         onChange={(event) => void upload(event.target.files)}
       />
 
@@ -293,7 +285,7 @@ export function MediaPanel() {
             </dl>
             <div className="space-y-2">
               <Field label={t('blog.admin.media_url')}>
-                <input readOnly value={new URL(selected.url, window.location.origin).href} onFocus={(event) => event.target.select()} className="h-11 w-full rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2 text-[length:var(--text-11)] text-[var(--text-secondary)] md:h-[34px]" />
+                <Input readOnly value={new URL(selected.url, window.location.origin).href} onFocus={(event) => event.target.select()} wrapperClassName="text-[length:var(--text-11)]" />
               </Field>
               <div className="flex gap-2">
                 <Button size="sm" onClick={() => void copy(selected)}>{t('blog.admin.media_copy')}</Button>

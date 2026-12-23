@@ -19,7 +19,13 @@ function navLinks(settings: BlogSettings | null): NavLink[] {
 }
 
 function validHref(href: string): boolean {
-  return href.startsWith('/') || /^https?:\/\//i.test(href)
+  if (href.startsWith('/')) return !href.startsWith('//') && !href.includes('\\')
+  try {
+    const url = new URL(href)
+    return url.protocol === 'http:' || url.protocol === 'https:'
+  } catch {
+    return false
+  }
 }
 
 export function MenusPanel() {
@@ -130,7 +136,7 @@ export function MenusPanel() {
         <AdminCard className="overflow-hidden">
           <ul className="divide-y divide-[var(--border-subtle)]">
             {links.map((link, index) => (
-              <li key={`${link.href}|${link.label}`} className="px-3 py-2">
+              <li key={`${index}|${link.href}|${link.label}`} className="px-3 py-2">
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">{link.label}</span>
@@ -145,7 +151,7 @@ export function MenusPanel() {
                 {link.children && link.children.length > 0 && (
                   <ul className="mt-1 space-y-1 border-l border-[var(--border-subtle)] pl-4">
                     {link.children.map((child, childIndex) => (
-                      <li key={`${child.href}|${child.label}`} className="flex items-center gap-2">
+                      <li key={`${childIndex}|${child.href}|${child.label}`} className="flex items-center gap-2">
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[length:var(--text-11-5)] text-[var(--text-secondary)]">{child.label}</span>
                           <span className="block truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{child.href}</span>

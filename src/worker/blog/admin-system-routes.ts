@@ -54,7 +54,13 @@ blogAdminSystemRoutes.post('/redirects', async (c) => {
 
 blogAdminSystemRoutes.delete('/redirects/:from', async (c) => {
   const id = userId(c)
-  const from = safePath(decodeURIComponent(c.req.param('from')))
+  let raw: string
+  try {
+    raw = decodeURIComponent(c.req.param('from'))
+  } catch {
+    throw ApiError.badRequest('Invalid redirect path')
+  }
+  const from = safePath(raw)
   await c.env.DB.prepare(`DELETE FROM blog_redirects WHERE user_id = ?1 AND from_slug = ?2`).bind(id, from).run()
   await recordBlogAudit(c.env.DB, id, 'redirect.delete', 'redirect', from, {})
   return c.json({ ok: true })
@@ -87,7 +93,8 @@ blogAdminSystemRoutes.post('/tools/purge', async (c) => {
       body: JSON.stringify({}),
     })
   } catch (error) {
-    throw new ApiError(502, 'internal', `The blog worker could not be reached: ${error instanceof Error ? error.message : String(error)}`)
+    console.error('[blog-admin] purge request failed', error instanceof Error ? error.name : 'unknown')
+    throw new ApiError(502, 'internal', 'The blog worker could not be reached')
   }
   if (!response.ok) {
     throw new ApiError(502, 'internal', `The blog worker rejected the purge (${response.status})`)
@@ -229,7 +236,7 @@ blogAdminSystemRoutes.patch('/account', async (c) => {
   const payload = await readJson<Record<string, unknown>>(c, 32 * 1024)
   const name = typeof payload.name === 'string' ? payload.name.trim().slice(0, 120) : undefined
   const avatarUrl = typeof payload.avatarUrl === 'string' ? payload.avatarUrl.trim().slice(0, 500) : undefined
-  if (avatarUrl && !/^https?:\/\//i.test(avatarUrl) && !avatarUrl.startsWith('/')) {
+  if (avatarUrl && !/^https?:\/\//i.test(avatarUrl) && !(avatarUrl.startsWith('/') && !avatarUrl.startsWith('//') && !avatarUrl.includes('\\'))) {
     throw ApiError.badRequest('The avatar must be an http(s) URL')
   }
   const settings = await loadBlogSettings(c.env.DB, id)
@@ -242,9 +249,19 @@ blogAdminSystemRoutes.patch('/account', async (c) => {
       .slice(0, 12)
       .filter((link): link is { label: string; url: string } => Boolean(link) && typeof link === 'object')
       .map((link) => ({
-        label: String((link as { label?: unknown }).label ?? '').slice(0, 80),
-        url: String((link as { url?: unknown }).url ?? '').slice(0, 500),
+        label: String((link as { label?: unknown }).label ?? '').trim().slice(0, 80),
+        url: String((link as { url?: unknown }).url ?? '').trim().slice(0, 500),
       }))
+      .filter((link) => {
+        if (!link.url) return false
+        if (link.url.startsWith('/')) return !link.url.startsWith('//') && !link.url.includes('\\')
+        try {
+          const protocol = new URL(link.url).protocol
+          return protocol === 'http:' || protocol === 'https:' || protocol === 'mailto:'
+        } catch {
+          return false
+        }
+      })
   }
   if (name !== undefined) {
     await c.env.DB.prepare(`UPDATE users SET name = ?2 WHERE id = ?1`).bind(id, name).run()

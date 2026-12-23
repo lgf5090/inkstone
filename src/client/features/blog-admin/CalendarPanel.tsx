@@ -135,7 +135,9 @@ export function CalendarPanel() {
           </div>
           <div className="grid grid-cols-7">
             {gridDays.map((day) => {
-              const key = formatDayKey(day)
+              // Bucket and grid keys must both use the site time zone, otherwise posts land on the
+              // wrong cell whenever the browser's zone differs from the blog's configured zone.
+              const key = dayKeyInZone(day.getTime(), timeZone)
               const dayItems = byDay.get(key) ?? []
               const inMonth = day.getMonth() === currentMonth
               const isToday = key === todayKey

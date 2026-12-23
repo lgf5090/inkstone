@@ -5,7 +5,7 @@ import { BLOG_COLLECTION_DEFS } from '@shared/blog/collections'
 import { Button } from '../../components/primitives'
 import { Checkbox, Field, Input, Textarea } from '../../components/form'
 import { DatePicker } from '../../components/date-picker'
-import { Modal } from '../../components/overlay'
+import { Modal, confirm } from '../../components/overlay'
 import { api } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
@@ -170,7 +170,6 @@ export function CollectionForm({
         }
       }
       if (kind === 'albums') {
-        input.published_at = publish ? Date.now() : null
         if (clearPassword) input.clearPassword = true
         else if (typeof values.password === 'string' && values.password.trim()) input.password = values.password
       }
@@ -195,14 +194,13 @@ export function CollectionForm({
     >
       <div className="grid max-h-[65vh] gap-3 overflow-y-auto pr-1 sm:grid-cols-2">
         {def.fields.map((field) => {
-          if (field.key === 'published_at' && kind !== 'albums') {
+          if (field.key === 'published_at') {
             return (
               <Field key={field.key} label={t(FIELD_LABEL[field.key] ?? 'blog.admin.field_other')}>
                 <DatePicker label={t(FIELD_LABEL[field.key] ?? 'blog.admin.field_other')} value={String(values[field.key] ?? '')} withTime onChange={(value) => set(field.key, value)} />
               </Field>
             )
           }
-          if (field.key === 'published_at') return null
           if (field.key === 'cover_asset_id' || field.key === 'avatar_asset_id') {
             return (
               <Field key={field.key} label={t(FIELD_LABEL[field.key] ?? 'blog.admin.field_other')}>
@@ -323,6 +321,13 @@ export function AlbumPhotosDrawer({
   }
 
   const remove = async (photo: BlogAlbumPhoto) => {
+    const ok = await confirm({
+      title: t('blog.admin.media_delete_title'),
+      description: t('blog.admin.media_delete_desc'),
+      confirmLabel: t('blog.admin.media_delete'),
+      tone: 'danger',
+    })
+    if (!ok) return
     try {
       await api.blog.collections.removePhoto(album.id, photo.id)
       await load()

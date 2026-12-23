@@ -7,6 +7,7 @@ import { api } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
 import { AdminEmpty, AdminError, AdminLoading, SearchField, formatBytes, useAdminResource, useDebounced } from './shared'
+import { MEDIA_ACCEPT, MEDIA_UPLOAD_LIMIT } from './media-upload'
 
 export function MediaPicker({
   open,
@@ -28,8 +29,8 @@ export function MediaPicker({
   )
 
   const upload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return
-    const selected = Array.from(files).slice(0, 10)
+    if (!files || files.length === 0 || uploading) return
+    const selected = Array.from(files).slice(0, MEDIA_UPLOAD_LIMIT)
     setUploading(true)
     let uploaded = 0
     const failures: string[] = []
@@ -43,13 +44,15 @@ export function MediaPicker({
         }
       }
       await media.reload()
-      toast({
-        title: failures.length > 0 ? t('blog.admin.media_upload_failed') : t('blog.admin.saved'),
-        description: failures.length > 0
-          ? failures.join('\n')
-          : t('blog.admin.media_upload_summary', { uploaded, failed: 0 }),
-        tone: failures.length > 0 ? 'warning' : 'success',
-      })
+      if (failures.length > 0 && uploaded === 0) {
+        toast({ title: t('blog.admin.media_upload_failed'), description: failures.join('\n'), tone: 'danger' })
+      } else {
+        toast({
+          title: t('blog.admin.media_upload_summary', { uploaded, failed: failures.length }),
+          description: failures.length > 0 ? failures.join('\n') : undefined,
+          tone: failures.length > 0 ? 'warning' : 'success',
+        })
+      }
     } finally {
       setUploading(false)
       if (inputRef.current) inputRef.current.value = ''
@@ -65,7 +68,7 @@ export function MediaPicker({
             ref={inputRef}
             type="file"
             multiple
-            accept="image/*,audio/*,video/*,application/pdf,text/*"
+            accept={MEDIA_ACCEPT}
             className="hidden"
             onChange={(event) => void upload(event.target.files)}
           />

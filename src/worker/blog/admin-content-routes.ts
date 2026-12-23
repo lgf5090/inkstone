@@ -156,12 +156,14 @@ blogAdminContentRoutes.patch('/pages/:id', async (c) => {
   const id = userId(c)
   const payload = await readJson<Record<string, unknown>>(c, 1024 * 1024)
   try {
-    const page = await savePage(c.env.DB, id, c.req.param('id'), {
-      title: typeof payload.title === 'string' ? payload.title : '',
-      slug: typeof payload.slug === 'string' ? payload.slug : undefined,
-      kind: typeof payload.kind === 'string' ? payload.kind : 'custom',
+    const existing = await getPage(c.env.DB, id, c.req.param('id'))
+    if (!existing) throw new BlogError('page_missing')
+    const page = await savePage(c.env.DB, id, existing.id, {
+      title: typeof payload.title === 'string' ? payload.title : existing.title,
+      slug: typeof payload.slug === 'string' ? payload.slug : existing.slug,
+      kind: typeof payload.kind === 'string' ? payload.kind : existing.kind,
       body: typeof payload.body === 'string' ? payload.body : undefined,
-      publish: payload.publish === true,
+      publish: typeof payload.publish === 'boolean' ? payload.publish : undefined,
     })
     await recordBlogAudit(c.env.DB, id, 'page.update', 'page', page.id, { slug: page.slug })
     return c.json(page)
@@ -172,9 +174,13 @@ blogAdminContentRoutes.patch('/pages/:id', async (c) => {
 
 blogAdminContentRoutes.delete('/pages/:id', async (c) => {
   const id = userId(c)
-  await deletePage(c.env.DB, id, c.req.param('id'))
-  await recordBlogAudit(c.env.DB, id, 'page.delete', 'page', c.req.param('id'), {})
-  return c.json({ ok: true })
+  try {
+    await deletePage(c.env.DB, id, c.req.param('id'))
+    await recordBlogAudit(c.env.DB, id, 'page.delete', 'page', c.req.param('id'), {})
+    return c.json({ ok: true })
+  } catch (error) {
+    mapContentError(error)
+  }
 })
 
 blogAdminContentRoutes.get('/collections/:kind', async (c) => {
@@ -244,9 +250,13 @@ blogAdminContentRoutes.patch('/collections/albums/:id/photos/:photoId', async (c
 
 blogAdminContentRoutes.delete('/collections/albums/:id/photos/:photoId', async (c) => {
   const id = userId(c)
-  await deleteAlbumPhoto(c.env.DB, id, c.req.param('id'), c.req.param('photoId'))
-  await recordBlogAudit(c.env.DB, id, 'album.photo_remove', 'album', c.req.param('id'), { photoId: c.req.param('photoId') })
-  return c.json({ ok: true })
+  try {
+    await deleteAlbumPhoto(c.env.DB, id, c.req.param('id'), c.req.param('photoId'))
+    await recordBlogAudit(c.env.DB, id, 'album.photo_remove', 'album', c.req.param('id'), { photoId: c.req.param('photoId') })
+    return c.json({ ok: true })
+  } catch (error) {
+    mapContentError(error)
+  }
 })
 
 blogAdminContentRoutes.get('/collections/compass/:id/entries', async (c) => {
@@ -277,8 +287,12 @@ blogAdminContentRoutes.patch('/collections/compass/:id/entries/:entryId', async 
 
 blogAdminContentRoutes.delete('/collections/compass/:id/entries/:entryId', async (c) => {
   const id = userId(c)
-  await deleteCompassEntry(c.env.DB, id, c.req.param('id'), c.req.param('entryId'))
-  return c.json({ ok: true })
+  try {
+    await deleteCompassEntry(c.env.DB, id, c.req.param('id'), c.req.param('entryId'))
+    return c.json({ ok: true })
+  } catch (error) {
+    mapContentError(error)
+  }
 })
 
 blogAdminContentRoutes.post('/pages/:id/note', async (c) => {

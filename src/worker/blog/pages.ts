@@ -77,7 +77,8 @@ export interface PageInput {
   slug?: string
   kind?: string
   body?: string
-  publish: boolean
+  /** Omitted on update keeps the page's current publish state. */
+  publish?: boolean
 }
 
 export async function savePage(
@@ -95,11 +96,13 @@ export async function savePage(
     if (!existing) throw new BlogError('page_missing')
     const body = (input.body ?? existing.body).slice(0, 500_000)
     const slug = await uniqueSlug(db, userId, input.slug?.trim() || title, id)
+    const publish = input.publish ?? existing.publishedAt !== null
+    const publishedAt = publish ? (existing.publishedAt ?? now) : null
     await db.prepare(
       `UPDATE blog_pages SET slug=?3,title=?4,kind=?5,body=?6,published_at=?7,updated_at=?8
        WHERE user_id=?1 AND id=?2`,
-    ).bind(userId, id, slug, title, kind, body, input.publish ? (existing.publishedAt ?? now) : null, now).run()
-    return { ...existing, slug, title, kind, body, publishedAt: input.publish ? (existing.publishedAt ?? now) : null, updatedAt: now }
+    ).bind(userId, id, slug, title, kind, body, publishedAt, now).run()
+    return { ...existing, slug, title, kind, body, publishedAt, updatedAt: now }
   }
   const pageId = newId()
   const body = (input.body ?? '').slice(0, 500_000)

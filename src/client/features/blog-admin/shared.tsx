@@ -33,8 +33,11 @@ export function useAdminResource<T>(load: () => Promise<T>, deps: unknown[] = []
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const loadRef = useRef(load)
-  loadRef.current = load
   const epoch = useRef(0)
+
+  useEffect(() => {
+    loadRef.current = load
+  }, [load])
 
   const reload = useCallback(async () => {
     const current = ++epoch.current
@@ -52,6 +55,8 @@ export function useAdminResource<T>(load: () => Promise<T>, deps: unknown[] = []
 
   useEffect(() => {
     void reload()
+    // Invalidate in-flight responses when deps change or the consumer unmounts.
+    return () => { epoch.current += 1 }
   }, deps)
 
   return { data, loading, error, reload }
