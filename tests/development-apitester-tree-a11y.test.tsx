@@ -159,6 +159,15 @@ describe('the collection tree semantics', () => {
     expect(document.activeElement).toBe(products)
   })
 
+  it('starts renaming the focused row with F2 and marks the focus ring', () => {
+    const container = mount()
+    const health = container.querySelector<HTMLElement>('[data-node-id="req-health"]')!
+    expect(health.getAttribute('aria-keyshortcuts')).toBe('F2')
+    expect(health.className).toContain('focus-visible:outline')
+    press(health, 'F2')
+    expect(container.querySelector('[data-action="rename-input"]')).not.toBeNull()
+  })
+
   it('does not answer the tree keys on a control inside a row', () => {
     const container = mount()
     const products = container.querySelector<HTMLElement>('[data-node-id="folder-products"]')!

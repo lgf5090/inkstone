@@ -184,12 +184,21 @@ export function CollectionRow({
       aria-selected={isFolder ? undefined : active}
       aria-expanded={isFolder ? open : undefined}
       tabIndex={tabbableId === node.id ? 0 : -1}
-      onKeyDown={(event) => treeItemKeyDown(event, {
-        isFolder,
-        expanded: open,
-        toggle: () => onToggle(node.id),
-        activate: () => (isFolder ? onToggle(node.id) : onSelect(node.id)),
-      })}
+      aria-keyshortcuts="F2"
+      className="rounded-[var(--r-sm)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)]"
+      onKeyDown={(event) => {
+        if (event.target === event.currentTarget && event.key === 'F2' && !renaming) {
+          event.preventDefault()
+          startRename()
+          return
+        }
+        treeItemKeyDown(event, {
+          isFolder,
+          expanded: open,
+          toggle: () => onToggle(node.id),
+          activate: () => (isFolder ? onToggle(node.id) : onSelect(node.id)),
+        })
+      }}
     >
       <div
         draggable={!renaming && !filtering}
