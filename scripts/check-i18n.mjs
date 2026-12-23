@@ -444,6 +444,7 @@ const inknoteCatalogFiles = {
 const developmentCatalogFiles = {
     en: [
         [path.join(localeRoot, 'en-US-development-database.ts'), 'EN_US_DEVELOPMENT_DATABASE'],
+        [path.join(localeRoot, 'en-US-development-database-notify.ts'), 'EN_US_DEVELOPMENT_DATABASE_NOTIFY'],
         [path.join(localeRoot, 'en-US-development-apitester.ts'), 'EN_US_DEVELOPMENT_APITESTER'],
         [path.join(localeRoot, 'en-US-development-github.ts'), 'EN_US_DEVELOPMENT_GITHUB'],
         [path.join(localeRoot, 'en-US-development-certhub.ts'), 'EN_US_DEVELOPMENT_CERTHUB'],
@@ -456,6 +457,7 @@ const developmentCatalogFiles = {
     ],
     zh: [
         [path.join(localeRoot, 'zh-CN-development-database.ts'), 'ZH_CN_DEVELOPMENT_DATABASE'],
+        [path.join(localeRoot, 'zh-CN-development-database-notify.ts'), 'ZH_CN_DEVELOPMENT_DATABASE_NOTIFY'],
         [path.join(localeRoot, 'zh-CN-development-apitester.ts'), 'ZH_CN_DEVELOPMENT_APITESTER'],
         [path.join(localeRoot, 'zh-CN-development-github.ts'), 'ZH_CN_DEVELOPMENT_GITHUB'],
         [path.join(localeRoot, 'zh-CN-development-certhub.ts'), 'ZH_CN_DEVELOPMENT_CERTHUB'],
@@ -486,7 +488,7 @@ const catalogFragments = {
 // not carry the interface's seven thousand keys to reach twenty sentences.
 // The API Tester's mock pools are sample data a user generates, not interface copy: a Chinese
 // mock record is what the zh generator is asked to produce.
-const hanAllowedCatalogs = [path.join(localeRoot, 'zh-CN.ts'), ...catalogFragments.zh.map(([file]) => file), assistantPromptBodyFiles.zh[0], path.join(localeRoot, 'zh-CN-subscriptions-notify.ts'), path.join(localeRoot, 'zh-CN-todo-notify.ts'), path.join(localeRoot, 'zh-CN-note-notify.ts'), path.join(localeRoot, 'zh-CN-calendar-notify.ts'), path.join(localeRoot, 'zh-CN-project-notify.ts'), path.join(localeRoot, 'zh-CN-certhub-notify.ts'), path.join(localeRoot, 'zh-CN-quick-add-keywords.ts'), path.join(localeRoot, 'zh-CN-calendar-csv.ts'), path.join(localeRoot, 'zh-CN-calendar-booking.ts'), path.join(localeRoot, 'zh-CN-shortlinks-public.ts'), path.join(localeRoot, 'zh-CN-scriptshub-public.ts'), path.join(localeRoot, '..', 'development/api-tester/mock-data.ts')];
+const hanAllowedCatalogs = [path.join(localeRoot, 'zh-CN.ts'), ...catalogFragments.zh.map(([file]) => file), assistantPromptBodyFiles.zh[0], path.join(localeRoot, 'zh-CN-subscriptions-notify.ts'), path.join(localeRoot, 'zh-CN-todo-notify.ts'), path.join(localeRoot, 'zh-CN-note-notify.ts'), path.join(localeRoot, 'zh-CN-calendar-notify.ts'), path.join(localeRoot, 'zh-CN-project-notify.ts'), path.join(localeRoot, 'zh-CN-development-database-notify.ts'), path.join(localeRoot, 'zh-CN-certhub-notify.ts'), path.join(localeRoot, 'zh-CN-quick-add-keywords.ts'), path.join(localeRoot, 'zh-CN-calendar-csv.ts'), path.join(localeRoot, 'zh-CN-calendar-booking.ts'), path.join(localeRoot, 'zh-CN-shortlinks-public.ts'), path.join(localeRoot, 'zh-CN-scriptshub-public.ts'), path.join(localeRoot, '..', 'development/api-tester/mock-data.ts')];
 // Emoji keyword tables carry localized `zh` search terms next to each emoji's English name. They are
 // picker data rather than interface copy and stay in one fixed directory so this exemption stays narrow.
 const isEmojiKeywordDataFile = (file) => path.dirname(file) === path.resolve('src/client/lib') && path.basename(file).startsWith('emoji-unicode-data-');

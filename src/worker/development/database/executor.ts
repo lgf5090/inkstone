@@ -2,6 +2,8 @@ import type { Env } from '../../env'
 import { INKSTONE_BLOB_KEY, MAX_TOOL_CELL_CHARS, MAX_TOOL_ROWS, type QueryResult } from '@shared/development/database/types'
 import { databaseToolDef } from '@shared/development/database/tools'
 import { isDestructiveSql, isWriteSql, splitSqlStatements } from '@shared/development/database/sql-utils'
+import { EN_US_DEVELOPMENT_DATABASE_NOTIFY } from '../../../shared/locales/en-US-development-database-notify'
+import { ZH_CN_DEVELOPMENT_DATABASE_NOTIFY } from '../../../shared/locales/zh-CN-development-database-notify'
 import { ApiError } from '../../lib/errors'
 import { findConnection, listConnections } from './store'
 import { executeQuery, failureToApiError, QueryFailure } from './query'
@@ -68,8 +70,8 @@ export type DatabaseToolLocale = 'zh-CN' | 'en-US'
 export const AGENT_PRODUCTION_WRITE_CODE = 'database_production_readonly_for_agent'
 
 const AGENT_PRODUCTION_WRITE_MESSAGES: Record<DatabaseToolLocale, string> = {
-  'zh-CN': '生产连接不允许 AI Agent 直接写入。请用户在查询编辑器中手动执行这段 SQL，或先关闭该连接的生产标记。',
-  'en-US': 'AI agents cannot write to a production connection. Ask the reader to run this SQL from the query editor, or turn off the production flag for this connection first.',
+  'zh-CN': ZH_CN_DEVELOPMENT_DATABASE_NOTIFY['development.database.agent.production_write_blocked'],
+  'en-US': EN_US_DEVELOPMENT_DATABASE_NOTIFY['development.database.agent.production_write_blocked'],
 }
 
 export class DatabaseToolTerminalError extends Error {
