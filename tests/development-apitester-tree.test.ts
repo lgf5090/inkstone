@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import {
   canMove,
   childrenOf,
+  childrenIndex,
+  indexedChildren,
   collectionMatches,
   duplicateSubtree,
   filterByTag,
@@ -30,6 +32,17 @@ describe('API Tester collection tree', () => {
     const result = filterFavorites(nodes)
     expect(result.visibleNodes.map((entry) => entry.id)).toEqual(['outer', 'inner', 'pinned'])
     expect([...result.autoExpandIds].sort()).toEqual(['inner', 'outer'])
+  })
+
+  it('builds one parentId index with sorted children', () => {
+    const index = childrenIndex([
+      node('second', 'folder', 'request', { order: 2 }),
+      node('root', null, 'folder', { order: 1 }),
+      node('first', 'folder', 'request', { order: 1 }),
+    ])
+    expect(indexedChildren(index, 'folder').map((entry) => entry.id)).toEqual(['first', 'second'])
+    expect(indexedChildren(index, null).map((entry) => entry.id)).toEqual(['root'])
+    expect(indexedChildren(index, 'missing')).toEqual([])
   })
 
   it('finds children, subtrees and blocks moves into descendants', () => {

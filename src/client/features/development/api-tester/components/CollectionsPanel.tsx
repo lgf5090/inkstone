@@ -8,7 +8,7 @@ import { Menu, confirm } from '../../../../components/overlay'
 import { IconButton, Button } from '../../../../components/primitives'
 import { t } from '../../../../lib/i18n'
 import { useApiTesterStore } from '../store'
-import { childrenOf, collectionMatches, collectionNodesOf, filterByTag, filterFavorites, subtreeIds, tagCounts } from '../lib/tree'
+import { childrenIndex, indexedChildren, collectionMatches, collectionNodesOf, filterByTag, filterFavorites, subtreeIds, tagCounts } from '../lib/tree'
 import type { CollectionDragState } from '../lib/collection-drag'
 import { activeVariables, tagPath } from '../lib/variables'
 import { collectionCurlScript, curlExportFileName } from '../lib/curl-export'
@@ -81,21 +81,24 @@ function CollectionsPanelBase({
     if (matchedIds) list = list.filter((node) => matchedIds.has(node.id))
     return list
   }, [nodes, matchedIds, tagFilter, favoriteFilter])
-  const roots = useMemo(() => childrenOf(visibleNodes, null), [visibleNodes])
+  const visibleIndex = useMemo(() => childrenIndex(visibleNodes), [visibleNodes])
+  const allIndex = useMemo(() => childrenIndex(nodes), [nodes])
+  const treeIndex = useMemo(() => ({ visible: visibleIndex, all: allIndex }), [visibleIndex, allIndex])
+  const roots = useMemo(() => indexedChildren(visibleIndex, null), [visibleIndex])
   // One row answers to Tab; the rest are reached with the arrow keys. The active request is the
   // natural one, and the first row actually drawn takes over when it is not — a row inside a collapsed
   // folder is in the tree but not on screen, so it cannot hold the caret.
   const drawnIds = useMemo(() => {
     const ids: string[] = []
     const walk = (parentId: string | null) => {
-      for (const node of childrenOf(visibleNodes, parentId)) {
+      for (const node of indexedChildren(visibleIndex, parentId)) {
         ids.push(node.id)
         if (node.type === 'folder' && expanded.has(node.id)) walk(node.id)
       }
     }
     walk(null)
     return ids
-  }, [visibleNodes, expanded])
+  }, [visibleIndex, expanded])
   const tabbableId = activeId && drawnIds.includes(activeId) ? activeId : (drawnIds[0] ?? null)
 
   const autoExpandIds = useMemo(() => {
@@ -129,7 +132,7 @@ function CollectionsPanelBase({
   const folderOptions = useMemo(() => {
     const options: CollectionFolderOption[] = []
     const walk = (parentId: string | null, prefix: string) => {
-      for (const node of childrenOf(nodes, parentId)) {
+      for (const node of indexedChildren(allIndex, parentId)) {
         if (node.type !== 'folder') continue
         const label = prefix ? `${prefix} / ${node.name}` : node.name
         options.push({ id: node.id, label })
@@ -138,7 +141,7 @@ function CollectionsPanelBase({
     }
     walk(null, '')
     return options
-  }, [nodes])
+  }, [allIndex])
 
   const filtering = Boolean(search.trim() || activeTagId || favoritesOnly)
   const activeTag = activeTagId ? tags.find((tag) => tag.id === activeTagId) : undefined
@@ -158,7 +161,7 @@ function CollectionsPanelBase({
   }
 
   const add = (kind: RequestKind | 'folder', parentId: string | null) => {
-    const order = childrenOf(nodes, parentId).reduce((max, node) => Math.max(max, node.order), 0) + 1
+    const order = indexedChildren(allIndex, parentId).reduce((max, node) => Math.max(max, node.order), 0) + 1
     const id = newApiTesterId()
     const base = {
       id,
@@ -445,6 +448,7 @@ function CollectionsPanelBase({
               selectedIds={selected}
               onToggleSelected={toggleSelected}
               tabbableId={tabbableId}
+              childIndex={treeIndex}
             />
           ))
         )}

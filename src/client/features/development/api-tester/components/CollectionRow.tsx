@@ -12,7 +12,7 @@ import { StatusPill } from './StatusPill'
 import { statusTone } from '../lib/status-tone'
 import { treeItemKeyDown } from '../lib/tree-keyboard'
 import { isImeComposing, isEnterKey } from '../../../../lib/ime'
-import { childrenOf, subtreeIds } from '../lib/tree'
+import { childrenOf, indexedChildren, subtreeIds, type ChildrenIndex } from '../lib/tree'
 import { collectionMenuItems } from '../lib/collection-menu'
 import { useCollectionDrag, type CollectionDragState } from '../lib/collection-drag'
 
@@ -58,6 +58,7 @@ export function CollectionRow({
   onFolderSettings,
   selectable = false,
   selectedIds,
+  childIndex,
   onToggleSelected,
   tabbableId,
 }: {
@@ -93,12 +94,14 @@ export function CollectionRow({
   onToggleSelected?: (id: string) => void
   /** The one row in the tree that answers to Tab; the rest are reached with the arrow keys. */
   tabbableId: string | null
+  /** Prebuilt parentId → sorted children maps shared by every row in the tree. */
+  childIndex?: { visible: ChildrenIndex; all: ChildrenIndex }
 }) {
   const isFolder = node.type === 'folder'
   const active = activeId === node.id
   const open = expanded.has(node.id)
-  const kids = childrenOf(nodes, node.id)
-  const visibleSiblings = childrenOf(nodes, node.parentId)
+  const kids = childIndex ? indexedChildren(childIndex.visible, node.id) : childrenOf(nodes, node.id)
+  const visibleSiblings = childIndex ? indexedChildren(childIndex.visible, node.parentId) : childrenOf(nodes, node.parentId)
   const position = visibleSiblings.findIndex((entry) => entry.id === node.id) + 1
 
   const moreRef = useRef<HTMLButtonElement>(null)
@@ -142,7 +145,10 @@ export function CollectionRow({
   }
 
   const excludedIds = useMemo(() => subtreeIds(allNodes, node.id), [allNodes, node.id])
-  const siblings = useMemo(() => childrenOf(allNodes, node.parentId), [allNodes, node.parentId])
+  const siblings = useMemo(
+    () => (childIndex ? indexedChildren(childIndex.all, node.parentId) : childrenOf(allNodes, node.parentId)),
+    [allNodes, childIndex, node.parentId],
+  )
   const siblingIndex = siblings.findIndex((entry) => entry.id === node.id)
   const moveTargets = useMemo(
     () => folderOptions.filter((option) => !excludedIds.has(option.id)),
@@ -387,6 +393,7 @@ export function CollectionRow({
               selectedIds={selectedIds}
               onToggleSelected={onToggleSelected}
               tabbableId={tabbableId}
+              childIndex={childIndex}
             />
           ))}
         </div>
