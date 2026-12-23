@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, BarChart3, ChevronsUpDown, EyeOff, Link2, ListFilter, Pin, PinOff, X } from 'lucide-react'
 import { INKSTONE_BLOB_KEY, type TableSortRule } from '@shared/development/database/types'
 import { cn } from '../../../lib/cn'
@@ -10,6 +10,7 @@ import { Button } from '../../../components/primitives'
 import { Input } from '../../../components/form'
 import { Menu } from '../../../components/overlay'
 import { toMarkdown } from './export-utils'
+import { estimateColumnWidth, parseClipboardMatrix } from './grid-enhancements'
 import { isSensitiveColumn, maskValue } from './sensitive-columns'
 import {
   GRID_DEFAULT_COLUMN_WIDTH,
@@ -56,6 +57,7 @@ export interface ResultGridProps {
   onEditCommit?: () => void
   onEditCancel?: () => void
   onCellContextMenu?: (row: number, col: number, x: number, y: number) => void
+  onPasteMatrix?: (row: number, col: number, matrix: string[][]) => void
   /** Stable key (connection + table) used to persist column widths and pinned columns. */
   layoutKey?: string
   /** Masks password/token style columns; editing still works on the real value. */
@@ -125,6 +127,7 @@ export const ResultGrid = memo(function ResultGrid({
   onEditCommit,
   onEditCancel,
   onCellContextMenu,
+  onPasteMatrix,
   layoutKey,
   maskSensitive = false,
   className,
@@ -336,6 +339,21 @@ export const ResultGrid = memo(function ResultGrid({
     }
   }
 
+  const handlePaste = (event: ReactClipboardEvent<HTMLTableElement>) => {
+    if (!editable || !onPasteMatrix || !focusTarget) return
+    if ((event.target as HTMLElement).closest('input, textarea')) return
+    const text = event.clipboardData.getData('text/plain')
+    if (!text) return
+    event.preventDefault()
+    onPasteMatrix(focusTarget.row, visibleColumns[focusTarget.vcol]!, parseClipboardMatrix(text))
+  }
+
+  const autoFitColumn = (column: number) => {
+    const values = rows.map((row) => row[column])
+    const next = Math.max(MIN_COLUMN_WIDTH, Math.min(MAX_COLUMN_WIDTH, estimateColumnWidth(columns[column] ?? '', values)))
+    setWidths((previous) => ({ ...previous, [column]: next }))
+  }
+
   const toggleRow = (index: number, event: MouseEvent) => {
     if (!onSelectionChange) return
     const next = new Set(selectedRows ?? [])
@@ -524,6 +542,7 @@ export const ResultGrid = memo(function ResultGrid({
           data-column-virtualization={visibleColumns.length > RESULT_GRID_COLUMN_BUDGET ? 'true' : undefined}
           aria-multiselectable={onSelectionChange ? true : undefined}
           onKeyDown={onGridKeyDown}
+          onPaste={handlePaste}
           className="table-fixed border-collapse text-[length:var(--text-12)]"
           style={{ width: columnLayout.totalWidth, minWidth: columnLayout.totalWidth }}
         >
@@ -608,6 +627,7 @@ export const ResultGrid = memo(function ResultGrid({
                       aria-valuetext={`${width}px`}
                       className="absolute right-0 top-0 z-30 h-full w-1.5 cursor-col-resize hover:bg-[var(--accent)]/40 focus-visible:bg-[var(--accent)] focus-visible:outline-none"
                       onPointerDown={(event) => resize(event, column)}
+                      onDoubleClick={(event) => { event.stopPropagation(); autoFitColumn(column) }}
                       onKeyDown={(event) => resizeWithKeyboard(event, column)}
                     />
                   </th>

@@ -12,6 +12,7 @@ export interface UseDataTableDirtyGuardResult {
   dirtyCount: number
   isDirty: boolean
   setCellDirty(row: number, column: number, value: unknown): void
+  setCellsDirty(cells: ReadonlyArray<{ row: number; column: number; value: unknown }>): void
   clearCellDirty(row: number, column: number): void
   clearDirty(): void
   guardAction(action: () => void | Promise<void>): Promise<boolean>
@@ -43,6 +44,19 @@ export function useDataTableDirtyGuard({
       const cells = new Map(next.get(row) ?? [])
       cells.set(column, value)
       next.set(row, cells)
+      return next
+    })
+  }, [updateDirty])
+
+  const setCellsDirty = useCallback((cells: ReadonlyArray<{ row: number; column: number; value: unknown }>) => {
+    if (cells.length === 0) return
+    updateDirty((current) => {
+      const next = new Map(current)
+      for (const cell of cells) {
+        const rowCells = new Map(next.get(cell.row) ?? [])
+        rowCells.set(cell.column, cell.value)
+        next.set(cell.row, rowCells)
+      }
       return next
     })
   }, [updateDirty])
@@ -102,6 +116,7 @@ export function useDataTableDirtyGuard({
     dirtyCount,
     isDirty,
     setCellDirty,
+    setCellsDirty,
     clearCellDirty,
     clearDirty,
     guardAction,

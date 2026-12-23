@@ -95,6 +95,7 @@ export interface DataTableViewProps {
   detailRow: number | null;
   setDetailRow: Dispatch<SetStateAction<number | null>>;
   editInputType: (column: number) => "date" | "time" | "datetime-local" | undefined;
+  onPasteMatrix: (row: number, col: number, matrix: string[][]) => void;
   editing: { row: number; col: number; } | null;
   startEdit: (row: number, column: number) => void;
   editValue: string;
@@ -206,6 +207,7 @@ export function DataTableView({
   detailRow,
   setDetailRow,
   editInputType,
+  onPasteMatrix,
   editing,
   startEdit,
   editValue,
@@ -434,6 +436,7 @@ export function DataTableView({
             onEditCommit={commitEdit}
             onEditCancel={() => setEditing(null)}
             onCellContextMenu={(row, col, x, y) => setContextMenu({ row, col, x, y })}
+            onPasteMatrix={onPasteMatrix}
             maskSensitive={maskSensitive}
             {...(gridKey ? { layoutKey: gridKey } : {})}
           />
