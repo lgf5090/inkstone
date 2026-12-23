@@ -93,7 +93,7 @@ export const IconCard = memo(function IconCard({ item, selected, height, imageSi
           >
             <Star size={13} className={item.favorited ? 'fill-current text-[var(--warning)]' : ''} />
           </button>
-          <button type="button" aria-label={t('development.icons.card.more')} title={t('development.icons.card.more')} onClick={() => onOpen(item)} className="inline-flex h-7 min-w-0 flex-1 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"><MoreHorizontal size={13} /></button>
+          <button type="button" aria-label={`${t('development.icons.card.open')}: ${item.name}`} title={t('development.icons.card.open')} onClick={() => onOpen(item)} className="inline-flex h-7 min-w-0 flex-1 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"><MoreHorizontal size={13} /></button>
         </div>
       </div>
 

@@ -1,5 +1,14 @@
 /** Icon library collection, tag, asset write, and statistics methods. */
 import type { IconCollection, IconLimits, IconSettings, IconTag } from '@shared/development/icons/types'
+import {
+  ICON_HARD_BATCH_LIMIT,
+  ICON_HARD_MAX_DIMENSION,
+  ICON_HARD_MAX_RASTER_BYTES,
+  ICON_HARD_MAX_SVG_BYTES,
+  ICON_HARD_QUOTA_BYTES,
+  ICON_HARD_ZIP_LIMIT_BYTES,
+  ICON_HARD_ZIP_LIMIT_ENTRIES,
+} from '@shared/development/icons/limits'
 import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
 import { ensureLimits, ensureSettings, text } from './icons-store-support'
@@ -319,14 +328,15 @@ export async function updateSettings(db: D1Database, userId: string, patch: Reco
 
 export async function updateLimits(db: D1Database, patch: Record<string, number>): Promise<IconLimits> {
   const limits = await ensureLimits(db)
+  const limit = (value: number, max: number): number => Math.max(1, Math.min(max, Math.floor(value)))
   const merged = {
-    hardQuotaBytes: patch.hardQuotaBytes ?? limits.hardQuotaBytes,
-    hardMaxSvgBytes: patch.hardMaxSvgBytes ?? limits.hardMaxSvgBytes,
-    hardMaxRasterBytes: patch.hardMaxRasterBytes ?? limits.hardMaxRasterBytes,
-    hardMaxDimension: patch.hardMaxDimension ?? limits.hardMaxDimension,
-    hardBatchLimit: patch.hardBatchLimit ?? limits.hardBatchLimit,
-    hardZipLimitBytes: patch.hardZipLimitBytes ?? limits.hardZipLimitBytes,
-    hardZipLimitEntries: patch.hardZipLimitEntries ?? limits.hardZipLimitEntries,
+    hardQuotaBytes: limit(patch.hardQuotaBytes ?? limits.hardQuotaBytes, ICON_HARD_QUOTA_BYTES),
+    hardMaxSvgBytes: limit(patch.hardMaxSvgBytes ?? limits.hardMaxSvgBytes, ICON_HARD_MAX_SVG_BYTES),
+    hardMaxRasterBytes: limit(patch.hardMaxRasterBytes ?? limits.hardMaxRasterBytes, ICON_HARD_MAX_RASTER_BYTES),
+    hardMaxDimension: limit(patch.hardMaxDimension ?? limits.hardMaxDimension, ICON_HARD_MAX_DIMENSION),
+    hardBatchLimit: limit(patch.hardBatchLimit ?? limits.hardBatchLimit, ICON_HARD_BATCH_LIMIT),
+    hardZipLimitBytes: limit(patch.hardZipLimitBytes ?? limits.hardZipLimitBytes, ICON_HARD_ZIP_LIMIT_BYTES),
+    hardZipLimitEntries: limit(patch.hardZipLimitEntries ?? limits.hardZipLimitEntries, ICON_HARD_ZIP_LIMIT_ENTRIES),
   }
   await db.prepare(
     `UPDATE development_icons_limits SET hard_quota_bytes=?1, hard_max_svg_bytes=?2, hard_max_raster_bytes=?3,

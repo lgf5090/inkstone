@@ -18,7 +18,7 @@ import {
 import { encodeIco, icoSizesToken } from './ico'
 import { rasterRasterToPng, rasterizeSvg } from './raster'
 import { buildPngSprite, buildSvgSymbolSprite } from './sprite'
-import { getIconObject, putIconObject, spriteObjectUrl, userShard } from './r2'
+import { deleteIconObject, getIconObject, putIconObject, spriteObjectUrl, userShard } from './r2'
 import { sanitizeSvgText } from './svg-sanitize'
 
 export interface ConvertedFile {
@@ -204,29 +204,48 @@ async function processSprite(env: Env, userId: string, job: IconJob, assets: rea
     }
   }
 
-  await writeFiles(env, files)
-  for (const file of files) {
-    const digest = await sha256Hex(file.bytes)
-    await recordJobOutput(env.DB, userId, job.id, job.id, file.name, file.key, file.bytes.byteLength, digest)
+  try {
+    await writeFiles(env, files)
+    for (const file of files) {
+      const digest = await sha256Hex(file.bytes)
+      await recordJobOutput(env.DB, userId, job.id, job.id, file.name, file.key, file.bytes.byteLength, digest)
+    }
+    for (const asset of assets) await setJobItemOutcome(env.DB, userId, job.id, asset.id, 'done', outputs)
+  } catch (error) {
+    await discardFiles(env, files)
+    throw error
   }
-  for (const asset of assets) await setJobItemOutcome(env.DB, userId, job.id, asset.id, 'done', outputs)
+}
+
+async function discardFiles(env: Env, files: readonly ConvertedFile[]): Promise<void> {
+  for (const file of files) {
+    try {
+      await deleteIconObject(env, file.key)
+    } catch (error) {
+      console.warn('[inkstone] icon output cleanup failed:', error)
+    }
+  }
 }
 
 async function processItems(env: Env, userId: string, job: IconJob, assets: readonly JobAssetRow[], budget: Budget): Promise<void> {
   const shard = await userShard(userId)
   for (const asset of assets) {
     await touchJobLease(env.DB, userId, job.id)
+    let files: ConvertedFile[] = []
     try {
       if (job.options.kind === 'png') {
         const result = await convertPng(env, shard, asset, job.options, budget)
-        await writeFiles(env, result.files)
-        await recordFiles(env, userId, job.id, asset.id, result.files, result.outputs)
+        files = result.files
+        await writeFiles(env, files)
+        await recordFiles(env, userId, job.id, asset.id, files, result.outputs)
       } else if (job.options.kind === 'ico') {
         const result = await convertIco(env, shard, asset, job.options, budget)
-        await writeFiles(env, result.files)
-        await recordFiles(env, userId, job.id, asset.id, result.files, result.outputs)
+        files = result.files
+        await writeFiles(env, files)
+        await recordFiles(env, userId, job.id, asset.id, files, result.outputs)
       }
     } catch (error) {
+      if (files.length) await discardFiles(env, files)
       const reason = error instanceof Error ? error.message : 'Conversion failed'
       await setJobItemOutcome(env.DB, userId, job.id, asset.id, 'failed', {}, reason)
     }

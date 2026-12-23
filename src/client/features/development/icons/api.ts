@@ -26,8 +26,8 @@ interface Envelope<T> {
   data: T
 }
 
-function readData<T>(path: string): Promise<T> {
-  return request<Envelope<T>>(`${BASE}${path}`).then((response) => response.data)
+function readData<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return request<Envelope<T>>(`${BASE}${path}`, { signal }).then((response) => response.data)
 }
 
 export function fetchBootstrap(): Promise<IconBootstrap> {
@@ -42,8 +42,8 @@ export function fetchAssets(query: Record<string, string | number | undefined>):
   return readData(`/assets?${search.toString()}`)
 }
 
-export function fetchAsset(id: string): Promise<IconAssetDetail> {
-  return readData(`/assets/${id}`)
+export function fetchAsset(id: string, signal?: AbortSignal): Promise<IconAssetDetail> {
+  return readData(`/assets/${id}`, signal)
 }
 
 export function updateAsset(id: string, patch: Record<string, unknown>): Promise<IconAssetDetail> {

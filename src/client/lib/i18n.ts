@@ -92,6 +92,7 @@ const apiCodeMessages: Record<string, MessageKey> = {
     icons_svg_rejected: 'development.icons.errors.svg_rejected',
     icons_quota_exceeded: 'development.icons.errors.quota_exceeded',
     icons_import_incomplete: 'development.icons.errors.import_incomplete',
+    icons_import_fetch_failed: 'development.icons.errors.import_fetch_failed',
     icons_export_expired: 'development.icons.errors.export_expired',
     icons_job_not_found: 'development.icons.errors.job_not_found',
     icons_job_conflict: 'development.icons.errors.job_conflict',

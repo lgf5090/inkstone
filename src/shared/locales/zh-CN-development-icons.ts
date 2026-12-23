@@ -302,6 +302,7 @@ export const ZH_CN_DEVELOPMENT_ICONS = {
   'development.icons.errors.svg_rejected': 'SVG 因安全原因被拒绝',
   'development.icons.errors.quota_exceeded': '存储配额已满',
   'development.icons.errors.import_incomplete': '导入未完成',
+  'development.icons.errors.import_fetch_failed': '无法下载远程图标',
   'development.icons.errors.export_expired': '导出已过期',
   'development.icons.errors.job_not_found': '转换任务不存在',
   'development.icons.errors.job_conflict': '已有转换任务在运行',

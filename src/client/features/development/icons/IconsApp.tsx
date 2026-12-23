@@ -68,6 +68,7 @@ export function IconsApp() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const requestId = useRef(0)
   const detailRequest = useRef(0)
+  const detailAbort = useRef<AbortController | null>(null)
   const browserAbort = useRef<AbortController | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
@@ -84,6 +85,8 @@ export function IconsApp() {
   const debouncedQuery = useDebounced(browse.q, 260)
   const closeDetail = useCallback(() => {
     detailRequest.current += 1
+    detailAbort.current?.abort()
+    detailAbort.current = null
     setDetail(null)
     setDetailSource(null)
     setDetailBusy('')
@@ -93,6 +96,10 @@ export function IconsApp() {
     setSettings(next.settings)
     setLimits(next.limits)
     setUsage(next.usage)
+  }, [])
+  useEffect(() => () => {
+    detailAbort.current?.abort()
+    detailAbort.current = null
   }, [])
 
   useEffect(() => {
@@ -344,14 +351,17 @@ export function IconsApp() {
 
   const openDetail = useCallback(async (item: { id: string }) => {
     const sequence = ++detailRequest.current
+    detailAbort.current?.abort()
+    const controller = new AbortController()
+    detailAbort.current = controller
     setDetailBusy(item.id)
     try {
-      const full = await fetchAsset(item.id)
+      const full = await fetchAsset(item.id, controller.signal)
       if (sequence !== detailRequest.current) return
       setDetail(full)
       void markUsed(full.id, 'view')
       if (full.format === 'svg') {
-        const response = await fetch(full.rawUrl)
+        const response = await fetch(full.rawUrl, { signal: controller.signal })
         const svg = response.ok ? await response.text() : ''
         if (sequence !== detailRequest.current) return
         setDetailSource(svg.trim() ? { svg } : null)
@@ -359,8 +369,9 @@ export function IconsApp() {
         setDetailSource(null)
       }
     } catch (cause) {
-      if (sequence === detailRequest.current) toast({ title: message(cause), tone: 'danger' })
+      if (sequence === detailRequest.current && !controller.signal.aborted) toast({ title: message(cause), tone: 'danger' })
     } finally {
+      if (detailAbort.current === controller) detailAbort.current = null
       if (sequence === detailRequest.current) setDetailBusy('')
     }
   }, [markUsed, toast])

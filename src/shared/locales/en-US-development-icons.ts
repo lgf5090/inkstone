@@ -302,6 +302,7 @@ export const EN_US_DEVELOPMENT_ICONS = {
   'development.icons.errors.svg_rejected': 'The SVG was rejected for safety reasons',
   'development.icons.errors.quota_exceeded': 'Storage quota exceeded',
   'development.icons.errors.import_incomplete': 'The import did not finish',
+  'development.icons.errors.import_fetch_failed': 'The remote icon could not be downloaded',
   'development.icons.errors.export_expired': 'The export has expired',
   'development.icons.errors.job_not_found': 'The conversion task was not found',
   'development.icons.errors.job_conflict': 'Another conversion task is running',
