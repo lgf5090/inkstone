@@ -134,6 +134,7 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.error.file_too_large": "文件超过 8 MB 上限。",
   "development.apitester.error.invalid_redirect": "目标返回了无效的重定向。",
   "development.apitester.error.last_workspace": "最后一个工作区不能删除。",
+  "development.apitester.error.no_workspace": "无法创建工作区。",
   "development.apitester.error.origin": "WebSocket 来源不受信任。",
   "development.apitester.error.quota": "API 测试文件配额已用尽。",
   "development.apitester.error.request_timeout": "目标在超时前没有响应。",

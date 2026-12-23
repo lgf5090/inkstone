@@ -332,7 +332,7 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
         const remembered = readLastWorkspace()
         const active = workspaces.find((workspace) => workspace.id === remembered) ?? workspaces[0]
         if (!active) {
-          set({ loading: false, loaded: true, loadError: 'No workspace could be created' })
+          set({ loading: false, loaded: true, loadError: t('development.apitester.error.no_workspace') })
           return
         }
         set({ workspaces })

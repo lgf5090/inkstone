@@ -134,6 +134,7 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.error.file_too_large": "The file exceeds the 8 MB limit.",
   "development.apitester.error.invalid_redirect": "The target returned an invalid redirect.",
   "development.apitester.error.last_workspace": "The last workspace cannot be deleted.",
+  "development.apitester.error.no_workspace": "No workspace could be created.",
   "development.apitester.error.origin": "The WebSocket origin is not trusted.",
   "development.apitester.error.quota": "The API tester file quota has been reached.",
   "development.apitester.error.request_timeout": "The target did not answer before the timeout.",
