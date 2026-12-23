@@ -27,11 +27,18 @@ export function ColorTab() {
     <div className="flex flex-col gap-4">
       {/* Official Color Presets */}
       <div className="flex flex-col gap-2">
-        <label className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+        <span
+          id="id-photo-color-preset-label"
+          className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]"
+        >
           {t('tools.id_photo.color.preset_title')}
-        </label>
+        </span>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <div
+          className="grid grid-cols-2 sm:grid-cols-3 gap-2"
+          role="group"
+          aria-labelledby="id-photo-color-preset-label"
+        >
           {ID_PHOTO_BG_PRESETS.map((preset) => {
             const isSelected =
               adjustOptions.bgColor.toLowerCase() === preset.color.toLowerCase() &&
@@ -41,6 +48,7 @@ export function ColorTab() {
               <button
                 key={preset.id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => setBgColor(preset.color, preset.isGradient, preset.endColor)}
                 className={cn(
                   'flex items-center gap-2 rounded-[var(--r-md)] border p-2 text-left',
@@ -62,6 +70,7 @@ export function ColorTab() {
                     <Check
                       size={12}
                       strokeWidth={3}
+                      aria-hidden
                       className="text-[var(--accent-contrast)]"
                       style={{ color: contrastSafeInk(preset.color) }}
                     />
@@ -79,10 +88,11 @@ export function ColorTab() {
       {/* Custom Color & Gradient Options */}
       <div className="flex flex-col gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-base)] p-3">
         <div className="flex items-center justify-between">
-          <label className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+          <span className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
             {t('tools.id_photo.color.gradient_toggle')}
-          </label>
+          </span>
           <Switch
+            label={t('tools.id_photo.color.gradient_toggle')}
             checked={isGradient}
             onChange={(checked: boolean) =>
               setAdjustOptions({
@@ -116,7 +126,11 @@ export function ColorTab() {
         </div>
 
         {recommendedColors.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
+          <div
+            className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3"
+            role="group"
+            aria-label={t('tools.id_photo.color.recommend', { spec: specLabel(getActiveSpec()) })}
+          >
             <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
               {t('tools.id_photo.color.recommend', { spec: specLabel(getActiveSpec()) })}
             </span>

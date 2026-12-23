@@ -114,7 +114,7 @@ function CompareCard({ spec, isMain, removable }: CardProps) {
               label={t('tools.id_photo.compare.remove')}
               onClick={() => toggleCompareSpec(spec.id)}
             >
-              <X size={14} />
+              <X size={14} aria-hidden />
             </IconButton>
           </Tooltip>
         )}

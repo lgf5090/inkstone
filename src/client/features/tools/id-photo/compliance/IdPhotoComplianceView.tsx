@@ -82,14 +82,14 @@ export function IdPhotoComplianceView() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
         <div className="flex items-center gap-2.5">
           <div className="flex h-10 w-10 items-center justify-center rounded-[var(--r-md)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]">
-            <ShieldCheck size={22} />
+            <ShieldCheck size={22} aria-hidden />
           </div>
           <div>
             <h2 className="text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">
               {t('tools.id_photo.compliance.title')}
             </h2>
             <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
-              {activeSpec.flagEmoji && <span className="mr-1">{activeSpec.flagEmoji}</span>}
+              {activeSpec.flagEmoji && <span className="mr-1" aria-hidden>{activeSpec.flagEmoji}</span>}
               {specLabel(activeSpec)} ({activeSpec.widthMm}×{activeSpec.heightMm} {t('tools.id_photo.unit.mm')})
             </p>
           </div>
@@ -97,6 +97,8 @@ export function IdPhotoComplianceView() {
 
         <div
           data-compliance-verdict={report.verdict}
+          role="status"
+          aria-live="polite"
           className={cn(
             'flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold text-[length:var(--text-13)]',
             verdictTone,

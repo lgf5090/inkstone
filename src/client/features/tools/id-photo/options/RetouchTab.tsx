@@ -25,7 +25,7 @@ export function RetouchTab() {
           {t('tools.id_photo.common.retouch_params')}
         </span>
         <Button size="sm" variant="ghost" onClick={handleReset}>
-          <RotateCcw size={12} className="mr-1" />
+          <RotateCcw size={12} className="mr-1" aria-hidden />
           <span>{t('tools.id_photo.retouch.reset')}</span>
         </Button>
       </div>

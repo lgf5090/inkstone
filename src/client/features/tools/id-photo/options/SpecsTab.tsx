@@ -85,7 +85,7 @@ export function SpecsTab() {
             <div
               key={spec.id}
               className={cn(
-                'relative flex w-full flex-col justify-between gap-2 rounded-[var(--r-md)] border p-3 text-left cursor-pointer select-none',
+                'relative flex w-full min-w-0 flex-col justify-between gap-2 rounded-[var(--r-md)] border p-3 text-left cursor-pointer select-none',
                 'transition-[border-color,background-color,box-shadow] duration-[var(--dur-fast)] ease-[var(--ease-out)]',
                 isSelected
                   ? 'border-[var(--accent)] bg-[var(--accent-soft)] shadow-sm'
@@ -102,11 +102,11 @@ export function SpecsTab() {
               <div className="flex items-start justify-between gap-1.5">
                 <div className="flex items-center gap-1.5 min-w-0">
                   {spec.flagEmoji && (
-                    <span className="text-base shrink-0 leading-none" title={spec.countryCode}>
+                    <span className="text-base shrink-0 leading-none" title={spec.countryCode} aria-hidden>
                       {spec.flagEmoji}
                     </span>
                   )}
-                  <h4 className="truncate text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
+                  <h4 className="break-words text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
                     {specLabel(spec)}
                   </h4>
                 </div>
@@ -137,6 +137,7 @@ export function SpecsTab() {
                       {spec.recommendedBgColors.map((color) => (
                         <span
                           key={color}
+                          aria-hidden
                           style={{ backgroundColor: color }}
                           className="h-3 w-3 rounded-full border border-[var(--border-strong)]"
                         />

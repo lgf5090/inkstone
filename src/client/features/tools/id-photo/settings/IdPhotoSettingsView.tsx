@@ -131,7 +131,11 @@ export function IdPhotoSettingsView() {
           </Field>
 
           <Field label={t('tools.id_photo.settings.default_bg')}>
-            <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="flex flex-wrap items-center gap-2"
+              role="group"
+              aria-label={t('tools.id_photo.settings.default_bg')}
+            >
               {ID_PHOTO_BG_PRESETS.filter((preset) => !preset.isGradient)
                 .slice(0, 7)
                 .map((preset) => (
