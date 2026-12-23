@@ -228,13 +228,15 @@ export function exportToFigmaTokens(palette: PaletteExportData): string {
  * Builds a GIMP palette (.gpl). GIMP stores channels as decimals, one colour per line.
  */
 export function exportToGpl(palette: PaletteExportData): string {
+  // GIMP reads the header line by line: a title carrying a line break would inject its own fields.
+  const title = palette.title.replace(/[\r\n]+/g, ' ').trim()
   const rows = palette.colors
     .map((hex, i) => {
       const { r, g, b } = hexToRgb(hex)
       return `${String(r).padStart(3, ' ')} ${String(g).padStart(3, ' ')} ${String(b).padStart(3, ' ')}\t${i + 1}`
     })
     .join('\n')
-  return `GIMP Palette\nName: ${palette.title}\nColumns: ${Math.min(palette.colors.length, 8)}\n#\n${rows}\n`
+  return `GIMP Palette\nName: ${title}\nColumns: ${Math.min(palette.colors.length, 8)}\n#\n${rows}\n`
 }
 
 /**
@@ -316,10 +318,12 @@ export function exportFileName(format: ExportFormatId, palette: PaletteExportDat
   return `${slugFromTitle(palette.title)}.${EXPORT_FORMATS[format].suffix}`
 }
 
+/** How long the download URL stays alive after the click; see `triggerDownload`. */
+const DOWNLOAD_REVOKE_DELAY_MS = 1000
+
 /**
  * Triggers browser download for text or binary Blob
  */
-
 export function triggerDownload(content: Blob | string, filename: string, mimeType = 'text/plain') {
   const blob = typeof content === 'string' ? new Blob([content], { type: mimeType }) : content
   const url = URL.createObjectURL(blob)
@@ -329,5 +333,6 @@ export function triggerDownload(content: Blob | string, filename: string, mimeTy
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
-  URL.revokeObjectURL(url)
+  // Revoking in the same tick can cancel the download before the browser has read the blob.
+  setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_REVOKE_DELAY_MS)
 }

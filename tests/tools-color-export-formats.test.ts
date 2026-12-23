@@ -85,6 +85,15 @@ describe('palette files', () => {
     expect(lines[4]).toContain('23')
     expect(lines[4]).toContain('42')
   })
+
+  it('keeps a title with a line break on the Name line instead of adding GIMP header fields', () => {
+    const out = exportToGpl({ title: 'Dusk\nColumns: 99', colors: ['#0f172a'] })
+    const lines = out.split('\n')
+
+    expect(lines[0]).toBe('GIMP Palette')
+    expect(lines[1]).toBe('Name: Dusk Columns: 99')
+    expect(lines[2]).toBe('Columns: 1')
+  })
 })
 
 describe('platform colour files', () => {
