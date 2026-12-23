@@ -16,6 +16,8 @@ interface VerticalResizeHandleProps {
   ariaScale?: number
   onChange: (next: number) => void
   onReset?: () => void
+  onResizeStart?: () => void
+  onResizeEnd?: () => void
   resolveValue: (clientX: number, start: ResizeStart) => number
   className?: string
 }
@@ -35,6 +37,8 @@ function VerticalResizeHandle({
   ariaScale = 1,
   onChange,
   onReset,
+  onResizeStart,
+  onResizeEnd,
   resolveValue,
   className,
 }: VerticalResizeHandleProps) {
@@ -51,12 +55,13 @@ function VerticalResizeHandle({
   const finish = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       setDragging(false)
+      onResizeEnd?.()
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
         event.currentTarget.releasePointerCapture(event.pointerId)
       }
       restoreDocument()
     },
-    [restoreDocument],
+    [onResizeEnd, restoreDocument],
   )
 
   return (
@@ -74,6 +79,7 @@ function VerticalResizeHandle({
         event.currentTarget.setPointerCapture(event.pointerId)
         startRef.current = { x: event.clientX, value }
         setDragging(true)
+        onResizeStart?.()
         document.body.style.cursor = 'col-resize'
         document.body.style.userSelect = 'none'
       }}
@@ -122,6 +128,8 @@ export function Resizer({
   max,
   onChange,
   onReset,
+  onResizeStart,
+  onResizeEnd,
   invert = false,
   className,
 }: {
@@ -131,6 +139,8 @@ export function Resizer({
   max: number
   onChange: (next: number) => void
   onReset?: () => void
+  onResizeStart?: () => void
+  onResizeEnd?: () => void
   invert?: boolean
   className?: string
 }) {
@@ -144,6 +154,8 @@ export function Resizer({
       keyboardInvert={invert}
       onChange={onChange}
       onReset={onReset}
+      onResizeStart={onResizeStart}
+      onResizeEnd={onResizeEnd}
       className={className}
       resolveValue={(clientX, start) =>
         start.value + (clientX - start.x) * (invert ? -1 : 1)

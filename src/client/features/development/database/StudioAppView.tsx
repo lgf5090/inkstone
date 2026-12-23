@@ -21,7 +21,7 @@ import { CompareDialog } from './CompareDialog'
 import type { StudioSelection } from './types'
 import { EMPTY_SCHEMA } from './studio-app-support'
 
-import type { Dispatch, SetStateAction, JSX, RefObject } from 'react'
+import { useState, type Dispatch, type SetStateAction, type JSX, type RefObject } from 'react'
 import type { LocalSqliteOpenFile, LocalSqliteRecent } from './drivers'
 export interface StudioAppViewProps {
   isSmall: boolean;
@@ -136,9 +136,10 @@ export function StudioAppView({
   unlockAsk,
   finishUnlock,
 }: StudioAppViewProps) {
+  const [resizingSidebar, setResizingSidebar] = useState(false)
   return (<div
       data-testid="studio-app-root"
-      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-base)] [&_button]:min-h-11 [&_button]:min-w-11 [&_input]:min-h-11 [&_input]:min-w-11 md:[&_button]:min-h-0 md:[&_button]:min-w-0 md:[&_input]:min-h-0 md:[&_input]:min-w-0"
+      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-base)]"
     >
       {isSmall ? (
         <>
@@ -175,7 +176,7 @@ export function StudioAppView({
       ) : (
         <div className="flex min-h-0 flex-1">
           <div
-            className="shrink-0 overflow-hidden transition-[width] duration-[var(--dur-slow)] ease-[var(--ease-out)]"
+            className={`shrink-0 overflow-hidden motion-reduce:transition-none ${resizingSidebar ? 'transition-none' : 'transition-[width] duration-[var(--dur-slow)] ease-[var(--ease-out)]'}`}
             style={{ width: sidebarCollapsed ? STUDIO_SIDEBAR_WIDTH.collapsed : sidebarWidth }}
           >
             {sidebar}
@@ -186,6 +187,8 @@ export function StudioAppView({
               value={sidebarWidth}
               min={STUDIO_SIDEBAR_WIDTH.min}
               max={STUDIO_SIDEBAR_WIDTH.max}
+              onResizeStart={() => setResizingSidebar(true)}
+              onResizeEnd={() => setResizingSidebar(false)}
               onChange={(width) => { autoWidth.current = false; setSidebarWidth(width) }}
               onReset={() => { autoWidth.current = false; setSidebarWidth(STUDIO_SIDEBAR_WIDTH.default) }}
             />

@@ -5,7 +5,7 @@ import type { DatabaseConnectionView, SchemaModel } from '@shared/development/da
 import { TURSO_PLATFORM_CAPABILITIES } from '@shared/development/database/types'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
-import { IconButton } from '../../../components/primitives'
+import { Button, IconButton } from '../../../components/primitives'
 import { Menu, Tooltip } from '../../../components/overlay'
 import { type LocalSqliteRecent } from './drivers'
 import { type ConnectionColor, type ConnectionMetadata } from './connection-metadata'
@@ -406,6 +406,15 @@ export function ConnectionItem({
           ]}
         />
       </div>
+    </div>
+  )
+}
+
+export function SidebarTruncatedHint({ shown, total, onShowAll }: { shown: number; total: number; onShowAll: () => void }) {
+  return (
+    <div className="flex items-center justify-between gap-1 px-1.5 py-1.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+      <span>{t('development.database.app.tables_truncated', { shown, total })}</span>
+      <Button variant="ghost" size="sm" onClick={onShowAll}>{t('development.database.app.show_all_objects')}</Button>
     </div>
   )
 }

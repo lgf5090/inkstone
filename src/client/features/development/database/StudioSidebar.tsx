@@ -13,7 +13,7 @@ import { getDatabaseCapabilities } from './drivers'
 import { databaseCapabilitySummary } from './capability-text'
 import { CONNECTION_ENVIRONMENT_MAX_CHARS, CONNECTION_GROUP_MAX_CHARS, CONNECTION_HEALTH_EVENT, metadataFor, readConnectionMetadata, writeConnectionMetadata, type ConnectionMetadataMap } from './connection-metadata'
 import { consumePendingStudioObjectLocation, STUDIO_OBJECT_LOCATION_EVENT, type StudioObjectLocation } from './types'
-import { ConnectionIcon, ConnectionItem, LocalFileItem, SIDEBAR_OBJECT_LIMIT, SchemaGroup, isStudioObjectLocation } from './studio-sidebar-support'
+import { ConnectionIcon, ConnectionItem, LocalFileItem, SIDEBAR_OBJECT_LIMIT, SchemaGroup, SidebarTruncatedHint, isStudioObjectLocation } from './studio-sidebar-support'
 import type { ConnectionMetadataDraft, StudioSidebarProps } from './studio-sidebar-support'
 import { ConnectionMetadataModal, metadataDraftFor } from './ConnectionMetadataModal'
 export type { ConnectionFilter, StudioSidebarProps } from './studio-sidebar-support'
@@ -86,6 +86,7 @@ export function StudioSidebar(props: StudioSidebarProps) {
   const [connectionMetadata, setConnectionMetadata] = useState<ConnectionMetadataMap>(readConnectionMetadata)
   const [customizingConnection, setCustomizingConnection] = useState<ConnectionMetadataDraft | null>(null)
   const [locatedObject, setLocatedObject] = useState<StudioObjectLocation | null>(null)
+  const [showAllObjects, setShowAllObjects] = useState(false)
   const asideRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
@@ -203,17 +204,17 @@ export function StudioSidebar(props: StudioSidebarProps) {
     ),
     [schema?.tables, locatedTableName, tableQuery],
   )
-  const limitedTables = filteredTables.length > SIDEBAR_OBJECT_LIMIT && !tableQuery ? filteredTables.slice(0, SIDEBAR_OBJECT_LIMIT) : filteredTables
+  const limitedTables = filteredTables.length > SIDEBAR_OBJECT_LIMIT && !tableQuery && !showAllObjects ? filteredTables.slice(0, SIDEBAR_OBJECT_LIMIT) : filteredTables
   const renderedTables = locatedTableName && !limitedTables.some((table) => table.name === locatedTableName)
     ? [...limitedTables, ...(schema?.tables ?? []).filter((table) => table.name === locatedTableName)]
     : limitedTables
-  const limitedViews = (schema?.views.length ?? 0) > SIDEBAR_OBJECT_LIMIT
+  const limitedViews = !showAllObjects && (schema?.views.length ?? 0) > SIDEBAR_OBJECT_LIMIT
     ? (schema?.views ?? []).slice(0, SIDEBAR_OBJECT_LIMIT)
     : schema?.views ?? []
   const renderedViews = locatedObject?.kind === 'view' && !limitedViews.some((view) => view.name === locatedObject.name)
     ? [...limitedViews, ...(schema?.views ?? []).filter((view) => view.name === locatedObject.name)]
     : limitedViews
-  const limitedTriggers = (schema?.triggers.length ?? 0) > SIDEBAR_OBJECT_LIMIT
+  const limitedTriggers = !showAllObjects && (schema?.triggers.length ?? 0) > SIDEBAR_OBJECT_LIMIT
     ? (schema?.triggers ?? []).slice(0, SIDEBAR_OBJECT_LIMIT)
     : schema?.triggers ?? []
   const renderedTriggers = locatedObject?.kind === 'trigger' && !limitedTriggers.some((trigger) => trigger.name === locatedObject.name)
@@ -747,9 +748,7 @@ export function StudioSidebar(props: StudioSidebarProps) {
                 )
               })}
               {renderedTables.length < filteredTables.length && (
-                <div className="px-1.5 py-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                  {t('development.database.app.tables_truncated', { shown: renderedTables.length, total: filteredTables.length })}
-                </div>
+                <SidebarTruncatedHint shown={renderedTables.length} total={filteredTables.length} onShowAll={() => setShowAllObjects(true)} />
               )}
               {filteredTables.length === 0 && tableQuery && (
                 <div className="px-1.5 py-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
@@ -771,6 +770,7 @@ export function StudioSidebar(props: StudioSidebarProps) {
                   onOpen={onViewSql}
                 />
               )}
+              {renderedViews.length < schema.views.length && <SidebarTruncatedHint shown={renderedViews.length} total={schema.views.length} onShowAll={() => setShowAllObjects(true)} />}
               {schema.triggers.length > 0 && (
                 <SchemaGroup
                   title={t('development.database.app.triggers', { count: schema.triggers.length })}
@@ -781,6 +781,7 @@ export function StudioSidebar(props: StudioSidebarProps) {
                   onOpen={onViewSql}
                 />
               )}
+              {renderedTriggers.length < schema.triggers.length && <SidebarTruncatedHint shown={renderedTriggers.length} total={schema.triggers.length} onShowAll={() => setShowAllObjects(true)} />}
             </div>
           ) : null}
         </div>
