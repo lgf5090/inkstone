@@ -17,7 +17,6 @@ import { usePasswordVaultStore } from './store'
 import { passwordApi, PasswordApiError } from './api'
 import type {
   PasswordBackupRecord,
-  PasswordBackupData,
   PasswordAuditEntry,
   PasswordSettings,
   VerifierTier,
@@ -58,9 +57,6 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
   const toast = useUi((s) => s.toast)
   const storeIsOpen = usePasswordVaultStore((s) => s.isBackupSettingsOpen)
   const storeClose = usePasswordVaultStore((s) => s.closeBackupSettings)
-  const groups = usePasswordVaultStore((s) => s.groups)
-  const accounts = usePasswordVaultStore((s) => s.accounts)
-  const vaultState = usePasswordVaultStore((s) => s.vaultState)
   const refreshData = usePasswordVaultStore((s) => s.refreshData)
 
   const isVisible = open !== undefined ? open : storeIsOpen
@@ -70,6 +66,7 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
   const [backups, setBackups] = useState<PasswordBackupRecord[]>([])
   const [isLoadingBackups, setIsLoadingBackups] = useState<boolean>(false)
   const [isCreatingBackup, setIsCreatingBackup] = useState<boolean>(false)
+  const [isPreparingLocalBackup, setIsPreparingLocalBackup] = useState<boolean>(false)
 
   // Restore confirmation modal state
   const [restoreTarget, setRestoreTarget] = useState<PasswordBackupRecord | null>(null)
@@ -263,25 +260,13 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
     }
   }
 
-  // Handle local JSON download
-  const handleDownloadLocalBackup = () => {
+  // Handle local JSON download. The snapshot is assembled on the server from the whole vault, so it
+// can never be truncated by the paged list the browser happens to hold.
+  const handleDownloadLocalBackup = async () => {
+    if (isPreparingLocalBackup) return
+    setIsPreparingLocalBackup(true)
     try {
-      const backupData: PasswordBackupData = {
-        _backup_info: {
-          type: 'inkstone_password_backup',
-          version: '1.0.0',
-          createTime: Date.now(),
-          platform: 'web',
-          // Which key the rows belong to; a restore from another vault's file is refused rather
-          // than replacing this vault with values it cannot open.
-          kdfSalt: vaultState?.kdfSalt,
-        },
-        data: {
-          groups,
-          accounts,
-        },
-      }
-
+      const backupData = await passwordApi.exportLocalBackup()
       const jsonStr = JSON.stringify(backupData, null, 2)
       const blob = new Blob([jsonStr], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
@@ -299,11 +284,13 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
         title: t('tools.password.backup.download_local_ok'),
         tone: 'success',
       })
-    } catch {
+    } catch (err) {
       toast({
-        title: t('tools.password.backup.download_local_failed'),
+        title: err instanceof Error ? err.message : t('tools.password.backup.download_local_failed'),
         tone: 'danger',
       })
+    } finally {
+      setIsPreparingLocalBackup(false)
     }
   }
 
@@ -398,7 +385,10 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
       }
       const ok = await confirm({
         title: t('tools.password.backup.restore_local'),
-        description: t('tools.password.backup.restore_confirm'),
+        description: t('tools.password.backup.restore_local_confirm_counts', {
+          groups: String(parsed.data.groups.length),
+          accounts: String(parsed.data.accounts.length),
+        }),
         tone: 'danger',
         confirmLabel: t('tools.password.backup.restore'),
         cancelLabel: t('common.cancel'),
@@ -439,7 +429,8 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
                     variant="secondary"
                     size="sm"
                     icon={<Download size={14} />}
-                    onClick={handleDownloadLocalBackup}
+                    onClick={() => void handleDownloadLocalBackup()}
+                    loading={isPreparingLocalBackup}
                   >
                     {t('tools.password.backup.download')}
                   </Button>

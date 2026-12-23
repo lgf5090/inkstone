@@ -1480,6 +1480,49 @@ describe('Password Manager Backups & Export Routes', () => {
     expect(noR2Res.status).toBe(503)
   })
 
+  it('exports a complete local snapshot from the server and refuses a truncated one on restore', async () => {
+    await call('POST', '/api/tools/password/vault/init', { body: { masterHash: OLD_HASH, kdfSalt: KDF_SALT } })
+    const group = (await json<{ data: { id: string } }>(
+      await call('POST', '/api/tools/password/groups', { body: { name: 'Big' } }),
+    )).data
+    const imported = await call('POST', '/api/tools/password/accounts/import', {
+      body: {
+        groupId: group.id,
+        accounts: Array.from({ length: 150 }, (_, index) => ({ title: `Row ${index}`, sort: index })),
+      },
+    })
+    expect(imported.status).toBe(200)
+
+    const exported = await call('GET', '/api/tools/password/backups/local-export')
+    expect(exported.status).toBe(200)
+    const snapshot = (await json<{ data: { _backup_info: Record<string, unknown>; data: { groups: unknown[]; accounts: unknown[] } } }>(exported)).data
+    expect(snapshot._backup_info.complete).toBe(true)
+    expect(snapshot._backup_info.accountCount).toBe(150)
+    expect(snapshot._backup_info.schemaVersion).toBe(2)
+    expect(snapshot._backup_info.kdfSalt).toBe(KDF_SALT)
+    expect(snapshot.data.accounts).toHaveLength(150)
+
+    // A hand-edited/truncated file still claims 150 rows: restore must stop before replacing anything.
+    const truncated = {
+      ...snapshot,
+      data: { ...snapshot.data, accounts: snapshot.data.accounts.slice(0, 100) },
+    }
+    const headers = await dangerHeaders()
+    const refused = await call('POST', '/api/tools/password/backups/restore-local', {
+      body: truncated,
+      headers,
+    })
+    expect(refused.status).toBe(400)
+    expect((await json<{ error: { message: string } }>(refused)).error.message).toContain('incomplete')
+
+    const after = (await json<{ data: { items: unknown[] } }>(
+      await call('GET', '/api/tools/password/accounts?limit=10'),
+    )).data
+    const all = await call('GET', '/api/tools/password/accounts')
+    expect((await json<{ data: unknown[] }>(all)).data).toHaveLength(150)
+    expect(after.items).toHaveLength(10)
+  })
+
   it('throttles backup restores instead of letting one account hammer R2 and D1', async () => {
     await call('POST', '/api/tools/password/vault/init', { body: { masterHash: OLD_HASH, kdfSalt: KDF_SALT } })
     const headers = await dangerHeaders()

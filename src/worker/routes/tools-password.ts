@@ -17,7 +17,7 @@ import { verifyMasterHash } from '../tools/password/verify'
 import { CONFIRM_TOKEN_TTL_MS, issueConfirmToken } from '../tools/password/confirm'
 import { fetchFavicon, parseFaviconDomain } from '../tools/password/favicon'
 import { fetchBreachRange } from '../tools/password/breach'
-import { MAX_BACKUP_BYTES, getUserId, getStore, afterResponse, parseBody, requireDangerousConfirm, spendBackupBudget, spendFaviconBudget, spendBreachBudget, spendUnlockBudget, wrongMasterPassword, assertBackupMetadata, assertBackupMatchesVault, audit } from './tools-password-support'
+import { MAX_BACKUP_BYTES, CURRENT_BACKUP_SCHEMA_VERSION, getUserId, getStore, afterResponse, parseBody, requireDangerousConfirm, spendBackupBudget, spendFaviconBudget, spendBreachBudget, spendUnlockBudget, wrongMasterPassword, assertBackupMetadata, assertBackupMatchesVault, audit } from './tools-password-support'
 
 export const toolsPasswordRoutes = new Hono<AppBindings>()
 
@@ -415,6 +415,29 @@ toolsPasswordRoutes.get('/backups', async (c) => {
   return c.json({ ok: true, data: backups })
 })
 
+// Full local-file backup built from one server-side read. The browser used to assemble this from
+// whatever pages it had loaded, which silently truncated vaults larger than one page.
+toolsPasswordRoutes.get('/backups/local-export', async (c) => {
+  const store = getStore(c)
+  await spendBackupBudget(c, 'export')
+  const allData = await store.getAllData()
+  const vault = await store.getVault()
+  const backupData: PasswordBackupData = {
+    _backup_info: {
+      type: 'inkstone_password_backup',
+      version: '1.0.0',
+      createTime: Date.now(),
+      platform: 'inkstone',
+      kdfSalt: vault?.kdfSalt,
+      complete: true,
+      accountCount: allData.accounts.length,
+      schemaVersion: CURRENT_BACKUP_SCHEMA_VERSION,
+    },
+    data: allData,
+  }
+  return c.json({ ok: true, data: backupData })
+})
+
 toolsPasswordRoutes.post('/backups', async (c) => {
   const store = getStore(c)
   const userId = getUserId(c)
@@ -455,6 +478,9 @@ toolsPasswordRoutes.post('/backups', async (c) => {
         version: '1.0.0',
         createTime: Date.now(),
         platform: 'inkstone',
+        complete: true,
+        accountCount: allData.accounts.length,
+        schemaVersion: CURRENT_BACKUP_SCHEMA_VERSION,
       },
       data: allData,
     }

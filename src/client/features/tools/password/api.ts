@@ -4,6 +4,7 @@ import type {
   PasswordAccount,
   PasswordSettings,
   PasswordBackupRecord,
+  PasswordBackupData,
   PasswordAuditEntry,
   BreachRangeEntry,
 } from '@shared/tools/password/types'
@@ -229,6 +230,9 @@ export const passwordApi = {
     }),
 
   getBackups: () => request<PasswordBackupRecord[]>('/backups'),
+
+  /** Complete ciphertext snapshot assembled by the server from the whole vault. */
+  exportLocalBackup: () => request<PasswordBackupData>('/backups/local-export'),
 
   createBackup: () =>
     request<PasswordBackupRecord>('/backups', {

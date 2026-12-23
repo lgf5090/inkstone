@@ -165,6 +165,15 @@ export interface PasswordBackupData {
      * salt no longer matches, instead of replacing the vault with rows it cannot decrypt.
      */
     kdfSalt?: string
+    /**
+     * Completeness metadata written by the exporter. A restore refuses a snapshot marked incomplete
+     * or whose account rows do not add up to the recorded count, so a truncated export can never
+     * silently replace a full vault.
+     */
+    complete?: boolean
+    accountCount?: number
+    /** Format schema revision; 1 was the original envelope, 2 adds completeness metadata. */
+    schemaVersion?: number
   }
   data: {
     groups: PasswordGroup[]

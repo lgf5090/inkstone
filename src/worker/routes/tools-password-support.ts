@@ -142,6 +142,9 @@ export function wrongMasterPassword(): ApiError {
  */
 const BACKUP_FORMATS = new Set(['inkstone_password_backup', 'upassword_backup'])
 
+/** Current backup schema revision; `_backup_info.schemaVersion` above this is refused. */
+export const CURRENT_BACKUP_SCHEMA_VERSION = 2
+
 export function assertBackupMetadata(backup: PasswordBackupData): void {
   const info = backup._backup_info
   if (!info || typeof info !== 'object' || typeof info.type !== 'string') {
@@ -152,6 +155,36 @@ export function assertBackupMetadata(backup: PasswordBackupData): void {
   }
   if (typeof info.version !== 'string' || !/^1\./.test(info.version)) {
     throw new ApiError(400, 'unsupported_backup_version', `Unsupported backup version: ${String(info.version)}`)
+  }
+  if (info.schemaVersion !== undefined) {
+    if (
+      !Number.isInteger(info.schemaVersion) ||
+      info.schemaVersion < 1 ||
+      info.schemaVersion > CURRENT_BACKUP_SCHEMA_VERSION
+    ) {
+      throw new ApiError(
+        400,
+        'unsupported_backup_version',
+        `Unsupported backup schema version: ${String(info.schemaVersion)}`,
+      )
+    }
+  }
+  if (info.complete !== undefined && typeof info.complete !== 'boolean') {
+    throw ApiError.badRequest('Backup completeness flag is invalid')
+  }
+  if (info.complete === false) {
+    throw ApiError.badRequest('Backup is marked incomplete and cannot be restored')
+  }
+  if (info.accountCount !== undefined) {
+    if (!Number.isInteger(info.accountCount) || info.accountCount < 0) {
+      throw ApiError.badRequest('Backup accountCount is invalid')
+    }
+    const rows = Array.isArray(backup.data?.accounts) ? backup.data.accounts.length : 0
+    if (rows !== info.accountCount) {
+      throw ApiError.badRequest(
+        `Backup is incomplete: metadata expects ${info.accountCount} accounts but the file holds ${rows}`,
+      )
+    }
   }
 }
 

@@ -134,6 +134,7 @@ export const ZH_CN_TOOLS = {
   "tools.password.backup.download": "下载备份快照 (JSON)",
   "tools.password.backup.restore_local": "从本地文件恢复",
   "tools.password.backup.restore_local_invalid": "备份文件格式不正确",
+  "tools.password.backup.restore_local_confirm_counts": "该备份包含 {groups} 个分组、{accounts} 个账号。恢复会用备份内容完全替换当前密码库，当前库中不在备份内的数据将被删除且无法撤销。",
   "tools.password.backup.restore_local_done": "本地备份已恢复",
   "tools.password.backup.auto_lock": "无操作自动锁定",
   "tools.password.backup.auto_lock_desc": "离开或长时间无操作后自动锁闭保险库，需要重新输入主密码。",

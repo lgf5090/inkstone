@@ -69,6 +69,7 @@ vi.mock('./api', async (importOriginal) => {
       type: 'manual',
       createdAt: 1700000001000,
     }),
+    exportLocalBackup: vi.fn(),
     restoreBackup: vi.fn().mockResolvedValue({ ok: true, count: 5 }),
     deleteBackup: vi.fn().mockResolvedValue({ ok: true }),
     getAudit: vi.fn().mockResolvedValue([
@@ -208,6 +209,19 @@ describe('WS-7: Auxiliary Feature Modules', () => {
 
     // Set up store in unlocked state
     vi.mocked(passwordApi.getAccounts).mockResolvedValue(sampleAccounts)
+    vi.mocked(passwordApi.exportLocalBackup).mockResolvedValue({
+      _backup_info: {
+        type: 'inkstone_password_backup',
+        version: '1.0.0',
+        createTime: 1000,
+        platform: 'inkstone',
+        kdfSalt: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
+        complete: true,
+        accountCount: sampleAccounts.length,
+        schemaVersion: 2,
+      },
+      data: { groups: sampleGroups, accounts: sampleAccounts },
+    })
     usePasswordVaultStore.setState({
       isUnlocked: true,
       keyIV: keyiv,
@@ -826,7 +840,7 @@ describe('WS-7: Auxiliary Feature Modules', () => {
       view.unmount()
     })
 
-    it('downloads local JSON snapshot', () => {
+    it('downloads the complete server-side local snapshot', async () => {
       const view = renderElement(createElement(BackupSettingsModal, { open: true }))
 
       const downloadLocalBtn = Array.from(document.querySelectorAll('button')).find((b) =>
@@ -834,10 +848,13 @@ describe('WS-7: Auxiliary Feature Modules', () => {
       ) as HTMLButtonElement
       expect(downloadLocalBtn).not.toBeNull()
 
-      act(() => {
+      await act(async () => {
         downloadLocalBtn.click()
       })
 
+      // The browser no longer assembles the snapshot from the paged store; the server returns the
+      // whole vault together with completeness metadata.
+      expect(passwordApi.exportLocalBackup).toHaveBeenCalledTimes(1)
       expect(HTMLAnchorElement.prototype.click).toHaveBeenCalled()
       view.unmount()
     })

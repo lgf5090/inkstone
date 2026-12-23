@@ -134,6 +134,7 @@ export const EN_US_TOOLS = {
   "tools.password.backup.download": "Download Snapshot (JSON)",
   "tools.password.backup.restore_local": "Restore from a local file",
   "tools.password.backup.restore_local_invalid": "That is not a valid backup file",
+  "tools.password.backup.restore_local_confirm_counts": "This backup contains {groups} groups and {accounts} accounts. Restoring replaces the entire current vault; anything not in the backup will be deleted and cannot be undone.",
   "tools.password.backup.restore_local_done": "Local backup restored",
   "tools.password.backup.auto_lock": "Auto-lock after inactivity",
   "tools.password.backup.auto_lock_desc": "Locks the vault after you leave or stop interacting, and asks for the master password again.",
