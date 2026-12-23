@@ -20,6 +20,7 @@ import { type PlaceholderValues } from './placeholders'
 import { resultTableName } from './query-tab-support'
 import { QueryHistoryPanel, QueryLibraryDialogs, QuerySavedQueriesPanel, QuerySnippetsDialog } from './QueryTabPanels'
 import type { SavedParameterTemplate } from './query-tab-support'
+import { useSqlFileDrop } from './use-sql-file-drop'
 
 import type { RefObject, Dispatch, SetStateAction, JSX } from 'react'
 import type { SqlDiagnostic } from './sql-diagnostics'
@@ -258,6 +259,12 @@ export function QueryTabView({
   ensureWritable,
   onSchemaChanged,
 }: QueryTabViewProps) {
+  const { dragging: sqlDragging, dropProps } = useSqlFileDrop({
+    onSql: (text) => setSql(text),
+    onError,
+    tooLargeMessage: t('development.database.query.drop_sql_too_large'),
+    unreadableMessage: t('development.database.query.drop_sql_unreadable'),
+  })
   const handleCancelQuery = () => {
     const controller = queryAbort.current
     if (!controller) return
@@ -274,7 +281,12 @@ export function QueryTabView({
       if (accepted && queryAbort.current === controller) controller.abort()
     })
   }
-  return (<div className="flex h-full min-h-0">
+  return (<div className="relative flex h-full min-h-0" {...dropProps}>
+      {sqlDragging && (
+        <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-[var(--r-lg)] border-2 border-dashed border-[var(--accent)] bg-[var(--bg-overlay)]/90 text-[length:var(--text-12)] font-medium text-[var(--accent)]">
+          {t('development.database.query.drop_sql_hint')}
+        </div>
+      )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex min-h-40 shrink-0 flex-col border-b border-[var(--border-subtle)]">
           <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1">
