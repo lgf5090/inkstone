@@ -15,6 +15,22 @@
 import { useSyncExternalStore } from 'react'
 
 const listeners = new Set<() => void>()
+let leaveGuard: ((to: string) => boolean) | null = null
+
+/**
+ * Let a screen keep the reader on the page until unsaved changes are dealt with.
+ *
+ * The guard is intentionally synchronous: returning false cancels the move, and the screen that
+ * registered it is responsible for retrying the move after the reader confirms. Keeping it here
+ * covers every writer (tabs, sidebars, in-module buttons) instead of each of them having to know
+ * about a form's dirty state.
+ */
+export function setLeaveGuard(guard: ((to: string) => boolean) | null): () => void {
+  leaveGuard = guard
+  return () => {
+    if (leaveGuard === guard) leaveGuard = null
+  }
+}
 
 function emit(): void {
   for (const listener of listeners) listener()
@@ -41,6 +57,7 @@ export function currentSearch(): string {
 /** `pushState` and `replaceState` both leave the reader where they were, so both have to announce it. */
 function writeState(address: string, push: boolean): void {
   if (`${window.location.pathname}${window.location.search}` === address) return
+  if (leaveGuard && !leaveGuard(address)) return
   if (push) window.history.pushState(null, '', address)
   else window.history.replaceState(null, '', address)
   emit()

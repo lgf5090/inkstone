@@ -358,6 +358,30 @@ describe('the Xget settings panel', () => {
     const timeout = rendered.container.querySelector<HTMLInputElement>('input[type="number"]')!
     setInput(timeout, '5')
     expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+    rendered.unmount()
+    rendered = null
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+  })
+
+  it('keeps unsaved engine edits when a token save reloads settings', async () => {
+    const onDirtyChange = vi.fn()
+    const tree = (settings: XgetSettings) => (
+      <SettingsPanel
+        settings={settings}
+        loading={false}
+        error={null}
+        onReload={vi.fn(async () => undefined)}
+        onDirtyChange={onDirtyChange}
+      />
+    )
+    rendered = renderElement(tree(SETTINGS))
+    const timeout = rendered.container.querySelector<HTMLInputElement>('input[type="number"]')!
+    setInput(timeout, '5')
+    expect(timeout.value).toBe('5')
+
+    rendered.rerender(tree({ ...SETTINGS, has_proxy_token: true }))
+    expect(rendered.container.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe('5')
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
   })
 
   it('loads the owner audit log on demand', async () => {

@@ -1,9 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { XGET_PLATFORMS, type XgetPlatform } from '@shared/development/xget/catalog'
 import { XGET_CATEGORIES, type XgetCategory, type XgetSettings } from '@shared/development/xget/types'
 import { t } from '../../../lib/i18n'
-import { navigateToAddress, replaceAddress, usePathname, useSearch } from '../../../lib/app-history'
+import {
+  navigateToAddress,
+  replaceAddress,
+  setLeaveGuard,
+  usePathname,
+  useSearch,
+} from '../../../lib/app-history'
 import { useUiStore } from '../../../lib/ui-store'
 import { useSession } from '../../../store/session'
 import { Badge, Button, IconButton } from '../../../components/primitives'
@@ -52,6 +58,81 @@ export function XgetApp() {
   const [selectedPlatform, setSelectedPlatform] = useState<XgetPlatform | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
   const [settingsDirty, setSettingsDirty] = useState(false)
+  const settingsDirtyRef = useRef(false)
+  const confirmPendingRef = useRef<Promise<boolean> | null>(null)
+  const bypassLeaveGuardRef = useRef(false)
+  const previousRouteRef = useRef(route)
+
+  const handleSettingsDirty = useCallback((dirty: boolean): void => {
+    settingsDirtyRef.current = dirty
+    setSettingsDirty(dirty)
+  }, [])
+
+  const confirmLeaveSettings = useCallback((): Promise<boolean> => {
+    if (confirmPendingRef.current) return confirmPendingRef.current
+    const pending = confirm({
+      title: t('development.xget.settings.unsaved_title'),
+      description: t('development.xget.settings.unsaved_desc'),
+      tone: 'danger',
+    }).then((ok) => {
+      confirmPendingRef.current = null
+      if (ok) {
+        settingsDirtyRef.current = false
+        setSettingsDirty(false)
+      }
+      return ok
+    })
+    confirmPendingRef.current = pending
+    return pending
+  }, [])
+
+  const applyRoute = useCallback((next: typeof route): void => {
+    setView(next.view)
+    setActiveCategory(next.category)
+    setSearch(next.search)
+    if (next.platform) {
+      const platform = XGET_PLATFORMS.find((entry) => entry.key === next.platform) ?? null
+      setSelectedPlatform(platform)
+      setDetailOpen(platform !== null)
+    } else {
+      setDetailOpen(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    const dispose = setLeaveGuard((to) => {
+      if (bypassLeaveGuardRef.current) {
+        bypassLeaveGuardRef.current = false
+        return true
+      }
+      if (!settingsDirtyRef.current) return true
+      const url = new URL(to, window.location.origin)
+      if (
+        url.pathname === `${XGET_BASE_PATH}/settings` ||
+        url.pathname.startsWith(`${XGET_BASE_PATH}/settings/`)
+      ) {
+        return true
+      }
+      void confirmLeaveSettings().then((ok) => {
+        if (!ok) return
+        navigateToAddress(url.pathname, url.search.replace(/^\?/, ''))
+      })
+      return false
+    })
+    return dispose
+  }, [confirmLeaveSettings])
+
+  // `beforeunload` cannot use the app dialog because the browser owns the prompt; register it
+  // only while the settings form is dirty so ordinary tab closes stay silent.
+  useEffect(() => {
+    if (!settingsDirty) return
+    const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [settingsDirty])
 
   const loadSettings = useCallback(async (): Promise<void> => {
     setSettingsLoading(true)
@@ -75,19 +156,34 @@ export function XgetApp() {
   }, [userId])
 
   // The address is the source of truth, so a refresh, a shared link and the back button all land
-  // on the same category, view and open platform.
+  // on the same category, view and open platform. A dirty settings form holds the route change
+  // until the reader confirms, then restores the settings address if they cancel.
   useEffect(() => {
-    setView(route.view)
-    setActiveCategory(route.category)
-    setSearch(route.search)
-    if (route.platform) {
-      const platform = XGET_PLATFORMS.find((entry) => entry.key === route.platform) ?? null
-      setSelectedPlatform(platform)
-      setDetailOpen(platform !== null)
-    } else {
-      setDetailOpen(false)
+    const previous = previousRouteRef.current
+    const leavingSettings = previous.view === 'settings' && route.view !== 'settings'
+    if (leavingSettings && settingsDirtyRef.current) {
+      let cancelled = false
+      void confirmLeaveSettings().then((ok) => {
+        if (cancelled) return
+        if (!ok) {
+          const settingsAddress = xgetAddress(
+            { ...route, view: 'settings' },
+            { search: previous.search },
+          )
+          bypassLeaveGuardRef.current = true
+          replaceAddress(settingsAddress.pathname, settingsAddress.search)
+          return
+        }
+        previousRouteRef.current = route
+        applyRoute(route)
+      })
+      return () => {
+        cancelled = true
+      }
     }
-  }, [route])
+    previousRouteRef.current = route
+    applyRoute(route)
+  }, [applyRoute, confirmLeaveSettings, route])
 
   useEffect(() => {
     if (pathname !== XGET_BASE_PATH && pathname !== `${XGET_BASE_PATH}/`) return
@@ -129,37 +225,27 @@ export function XgetApp() {
       ) ?? null
     : null
 
-  async function leaveSettings(): Promise<boolean> {
-    if (!settingsDirty) return true
-    const ok = await confirm({
-      title: t('development.xget.settings.unsaved_title'),
-      description: t('development.xget.settings.unsaved_desc'),
-      tone: 'danger',
-    })
-    if (ok) setSettingsDirty(false)
-    return ok
-  }
-
-  async function selectCategory(category: XgetCategory): Promise<void> {
-    if (!(await leaveSettings())) return
+  function selectCategory(category: XgetCategory): void {
     saveXgetCategory(userId, category)
-    const address = xgetAddress({ ...route, view: 'platforms', category })
+    const address = xgetAddress(
+      { ...route, view: 'platforms', category },
+      { search: route.search },
+    )
     navigateToAddress(address.pathname, address.search)
   }
 
-  async function showStats(): Promise<void> {
-    if (!(await leaveSettings())) return
-    const address = xgetAddress({ ...route, view: 'stats' })
+  function showStats(): void {
+    const address = xgetAddress({ ...route, view: 'stats' }, { search: route.search })
     navigateToAddress(address.pathname, address.search)
   }
 
   function showSettings(): void {
-    const address = xgetAddress({ ...route, view: 'settings' })
+    const address = xgetAddress({ ...route, view: 'settings' }, { search: route.search })
     navigateToAddress(address.pathname, address.search)
   }
 
   function showHelp(): void {
-    const address = xgetAddress({ ...route, view: 'help' })
+    const address = xgetAddress({ ...route, view: 'help' }, { search: route.search })
     navigateToAddress(address.pathname, address.search)
   }
 
@@ -321,7 +407,7 @@ export function XgetApp() {
                 loading={settingsLoading}
                 error={settingsError}
                 onReload={loadSettings}
-                onDirtyChange={setSettingsDirty}
+                onDirtyChange={handleSettingsDirty}
               />
             )}
 

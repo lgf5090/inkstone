@@ -158,24 +158,38 @@ export function SettingsPanel({
   const [auditError, setAuditError] = useState<string | null>(null)
   const testRequestRef = useRef(0)
   const copyTimerRef = useRef<number | null>(null)
+  const dirtyRef = useRef(false)
 
   useEffect(() => () => {
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
   }, [])
 
-  useEffect(() => {
-    setForm(settings ? formFrom(settings) : null)
-    setErrors({})
-  }, [settings])
-
   const dirty = useMemo(() => {
     if (!settings || !form) return false
     return JSON.stringify(form) !== JSON.stringify(formFrom(settings)) || tokenInput.length > 0
   }, [form, settings, tokenInput])
+  dirtyRef.current = dirty
+
+  useEffect(() => {
+    if (!settings) {
+      setForm(null)
+      setErrors({})
+      return
+    }
+    // A token save reload can return a fresh settings object while the engine form still has
+    // unsaved edits; only adopt the server copy when the form is clean.
+    if (dirtyRef.current) return
+    setForm(formFrom(settings))
+    setErrors({})
+  }, [settings])
 
   useEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
+
+  useEffect(() => () => {
+    onDirtyChange?.(false)
+  }, [onDirtyChange])
 
   const ecosystem = useMemo(
     () =>
@@ -263,6 +277,7 @@ export function SettingsPanel({
         allowed_methods: methods,
         allowed_origins: origins,
       })
+      setForm(config)
       setErrors({})
       useUiStore.getState().toast(t('development.xget.settings.saved'), 'success')
       await onReload()
@@ -286,7 +301,6 @@ export function SettingsPanel({
       methodsText: XGET_CONFIG_DEFAULTS.allowed_methods.join(', '),
       originsText: XGET_CONFIG_DEFAULTS.allowed_origins.join(', '),
     }
-    setForm(defaults)
     await saveConfig(defaults)
   }
 
@@ -393,7 +407,8 @@ export function SettingsPanel({
   }
 
   const canManage = settings.can_manage
-  const disabled = !canManage || saving
+  const busy = saving || tokenSaving
+  const disabled = !canManage || busy
   const errorHint = (key: string) =>
     errors[key] ? (
       <span role="alert" className="text-[var(--danger)]">
@@ -428,19 +443,19 @@ export function SettingsPanel({
       <Panel icon={<Settings2 size={16} />} title={t('development.xget.settings.engine')} description={t('development.xget.settings.engine_desc')}>
         <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
           <Field label={t('development.xget.settings.timeout_seconds')} hint={errorHint('timeout_seconds') ?? t('development.xget.settings.timeout_seconds_desc')}>
-            <Input type="number" min={1} max={120} value={form.timeout_seconds} disabled={disabled} invalid={Boolean(errors.timeout_seconds)} onChange={(event) => setNumber('timeout_seconds', event.target.value)} />
+            <Input type="number" min={XGET_CONFIG_LIMITS.timeoutSeconds.min} max={XGET_CONFIG_LIMITS.timeoutSeconds.max} value={form.timeout_seconds} disabled={disabled} invalid={Boolean(errors.timeout_seconds)} onChange={(event) => setNumber('timeout_seconds', event.target.value)} />
           </Field>
           <Field label={t('development.xget.settings.max_retries')} hint={errorHint('max_retries') ?? t('development.xget.settings.max_retries_desc')}>
-            <Input type="number" min={1} max={10} value={form.max_retries} disabled={disabled} invalid={Boolean(errors.max_retries)} onChange={(event) => setNumber('max_retries', event.target.value)} />
+            <Input type="number" min={XGET_CONFIG_LIMITS.maxRetries.min} max={XGET_CONFIG_LIMITS.maxRetries.max} value={form.max_retries} disabled={disabled} invalid={Boolean(errors.max_retries)} onChange={(event) => setNumber('max_retries', event.target.value)} />
           </Field>
           <Field label={t('development.xget.settings.retry_delay_ms')} hint={errorHint('retry_delay_ms')}>
-            <Input type="number" min={0} max={30000} value={form.retry_delay_ms} disabled={disabled} invalid={Boolean(errors.retry_delay_ms)} onChange={(event) => setNumber('retry_delay_ms', event.target.value)} />
+            <Input type="number" min={XGET_CONFIG_LIMITS.retryDelayMs.min} max={XGET_CONFIG_LIMITS.retryDelayMs.max} value={form.retry_delay_ms} disabled={disabled} invalid={Boolean(errors.retry_delay_ms)} onChange={(event) => setNumber('retry_delay_ms', event.target.value)} />
           </Field>
           <Field label={t('development.xget.settings.cache_duration')} hint={errorHint('cache_duration') ?? t('development.xget.settings.cache_duration_desc')}>
-            <Input type="number" min={1} max={86400} value={form.cache_duration} disabled={disabled} invalid={Boolean(errors.cache_duration)} onChange={(event) => setNumber('cache_duration', event.target.value)} />
+            <Input type="number" min={XGET_CONFIG_LIMITS.cacheDuration.min} max={XGET_CONFIG_LIMITS.cacheDuration.max} value={form.cache_duration} disabled={disabled} invalid={Boolean(errors.cache_duration)} onChange={(event) => setNumber('cache_duration', event.target.value)} />
           </Field>
           <Field label={t('development.xget.settings.rate_limit_per_minute')} hint={errorHint('rate_limit_per_minute') ?? t('development.xget.settings.rate_limit_per_minute_desc')}>
-            <Input type="number" min={0} max={3600} value={form.rate_limit_per_minute} disabled={disabled} invalid={Boolean(errors.rate_limit_per_minute)} onChange={(event) => setNumber('rate_limit_per_minute', event.target.value)} />
+            <Input type="number" min={XGET_CONFIG_LIMITS.rateLimitPerMinute.min} max={XGET_CONFIG_LIMITS.rateLimitPerMinute.max} value={form.rate_limit_per_minute} disabled={disabled} invalid={Boolean(errors.rate_limit_per_minute)} onChange={(event) => setNumber('rate_limit_per_minute', event.target.value)} />
           </Field>
           <Field label={t('development.xget.settings.allowed_methods')} hint={errorHint('methodsText') ?? t('development.xget.settings.allowed_methods_desc')}>
             <Input
@@ -468,7 +483,7 @@ export function SettingsPanel({
           </Field>
           <div className="sm:col-span-2">
             <Field label={t('development.xget.settings.max_path_length')} hint={errorHint('max_path_length') ?? t('development.xget.settings.max_path_length_desc')}>
-              <Input type="number" min={1} max={8192} value={form.max_path_length} disabled={disabled} invalid={Boolean(errors.max_path_length)} className="sm:max-w-56" onChange={(event) => setNumber('max_path_length', event.target.value)} />
+              <Input type="number" min={XGET_CONFIG_LIMITS.maxPathLength.min} max={XGET_CONFIG_LIMITS.maxPathLength.max} value={form.max_path_length} disabled={disabled} invalid={Boolean(errors.max_path_length)} className="sm:max-w-56" onChange={(event) => setNumber('max_path_length', event.target.value)} />
             </Field>
           </div>
         </div>
@@ -507,8 +522,11 @@ export function SettingsPanel({
             <Input
               type="password"
               value={tokenInput}
-              disabled={!canManage || tokenSaving}
-              onChange={(event) => setTokenInput(event.target.value)}
+              disabled={!canManage || busy}
+              onChange={(event) => {
+                setTokenInput(event.target.value)
+                setTokenTestResult(null)
+              }}
               aria-label={t('development.xget.settings.token_label')}
               placeholder={settings.has_proxy_token ? t('development.xget.settings.token_placeholder') : t('development.xget.settings.token_label')}
               leading={<KeyRound size={15} />}
@@ -519,12 +537,12 @@ export function SettingsPanel({
             variant="secondary"
             size="sm"
             icon={<RefreshCw size={14} />}
-            disabled={!canManage || tokenSaving}
+            disabled={!canManage || busy}
             onClick={generateToken}
           >
             {t('development.xget.settings.token_generate')}
           </Button>
-          <Button variant="secondary" size="sm" icon={<Save size={14} />} loading={tokenSaving} disabled={!canManage || tokenSaving} onClick={() => void saveToken()}>
+          <Button variant="secondary" size="sm" icon={<Save size={14} />} loading={tokenSaving} disabled={!canManage || busy} onClick={() => void saveToken()}>
             {t('development.xget.settings.save')}
           </Button>
         </div>
@@ -540,7 +558,7 @@ export function SettingsPanel({
             size="sm"
             icon={<Zap size={14} />}
             loading={tokenTesting}
-            disabled={!canManage || tokenTesting}
+            disabled={!canManage || busy || tokenTesting}
             onClick={() => void testToken()}
           >
             {t('development.xget.settings.token_test')}
