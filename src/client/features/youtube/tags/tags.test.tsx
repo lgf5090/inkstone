@@ -143,4 +143,28 @@ describe('TagManagerModal', () => {
     expect(values).toContain('')
     expect(values).toContain('other')
   })
+
+  it('assigns max+1 order when editing a tag parent', async () => {
+    const sparse = tags.map((tag) => (tag.id === 'child' ? { ...tag, sortOrder: 5 } : tag))
+    const editTag = vi.fn(async () => {})
+    useYoutubeStore.setState({ editTag })
+    render(<TagManagerModal open onClose={() => {}} tags={sparse} videos={[]} />)
+
+    const edits = document.querySelectorAll<HTMLButtonElement>(`button[aria-label="${t('youtube.tags.edit')}"]`)
+    act(() => click(edits[2]!))
+    const form = document.querySelector(`input[aria-label="${t('youtube.tags.name')}"]`)?.closest('form')
+    const select = form?.querySelector<HTMLSelectElement>('select')
+    expect(select).not.toBeNull()
+    act(() => {
+      select!.value = 'parent'
+      select!.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await act(async () => { form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+    expect(editTag).toHaveBeenCalledWith('other', {
+      name: 'Other',
+      color: sparse[2]!.color,
+      parentId: 'parent',
+      sortOrder: 6,
+    })
+  })
 })

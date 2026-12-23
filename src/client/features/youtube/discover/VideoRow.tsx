@@ -3,13 +3,14 @@ import { Check, Copy, Eye, ExternalLink, Heart, MessageCircle, Pin, Play, Thumbs
 import type { SavedYouTubeVideo, YouTubeTag, YouTubeVideo } from '@shared/youtube/model'
 import { formatCount, formatPublished, isShortVideo, isUpcomingVideo, parseDuration } from '@shared/youtube/model'
 import { cn } from '../../../lib/cn'
+import { copyText } from '../../../lib/clipboard'
 import { getLocale, t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { IconButton } from '../../../components/primitives'
 import { Checkbox } from '../../../components/form'
 import { Menu, useContextMenu, type MenuItem } from '../../../components/overlay'
 import { TagAssignBar } from '../tags/TagAssignBar'
-import { thumbnailUrl } from '../api'
+import { thumbnailUrl, youtubeImageUrl } from '../api'
 import { useYoutubeStore } from '../store'
 
 export function VideoRow({
@@ -43,14 +44,17 @@ export function VideoRow({
   const sources = useMemo(
     () => [
       thumbnailUrl(video.id),
-      proxiedImageUrl(video.thumbnailUrl),
-      proxiedImageUrl(video.thumbnailHighUrl),
+      youtubeImageUrl(video.thumbnailUrl),
+      youtubeImageUrl(video.thumbnailHighUrl),
     ].filter((src): src is string => Boolean(src)),
     [video.id, video.thumbnailUrl, video.thumbnailHighUrl],
   )
-  const imageSrc = sources[sourceIndex]
+  const imageSrc = sourceIndex >= 0 ? sources[sourceIndex] : undefined
   const advanceImageSource = () => {
-    if (sourceIndex >= sources.length - 1) return
+    if (sourceIndex >= sources.length - 1) {
+      setSourceIndex(-1)
+      return
+    }
     if (sourceIndex === 0) {
       console.warn('[youtube] same-origin thumbnail failed; using the proxied remote fallback', video.id)
     }
@@ -87,27 +91,17 @@ export function VideoRow({
     void saveVideo(video, { tagIds }).catch(fail)
   }
 
+  const link = `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}`
   const copy = async () => {
-    const link = `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}`
-    try {
-      if (!navigator.clipboard?.writeText) {
-        useUi.getState().toast({
-          title: t('youtube.failed'),
-          description: t('youtube.video.copy'),
-          tone: 'danger',
-        })
-        return
-      }
-      await navigator.clipboard.writeText(link)
-      setCopied(true)
-      window.clearTimeout(copyTimer.current)
-      copyTimer.current = window.setTimeout(() => setCopied(false), 1500)
-    } catch (error) {
-      fail(error)
+    if (!(await copyText(link))) {
+      fail(new Error(t('youtube.error.clipboard_unavailable')))
+      return
     }
+    setCopied(true)
+    window.clearTimeout(copyTimer.current)
+    copyTimer.current = window.setTimeout(() => setCopied(false), 1500)
   }
 
-  const link = `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}`
   const items: MenuItem[] = [
     {
       id: 'pin',
@@ -153,12 +147,11 @@ export function VideoRow({
           selected ? 'bg-[var(--youtube-brand)]' : 'bg-transparent',
         )}
       />
-      <button
-        type="button"
-        aria-label={t('youtube.video.select', { title: video.title })}
+      <IconButton
+        label={t('youtube.video.select', { title: video.title })}
         aria-current={selected ? 'true' : undefined}
         onClick={() => onSelect(video)}
-        className="absolute inset-0 z-0 rounded-[var(--r-sm)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+        className="absolute inset-0 z-0 size-full rounded-[var(--r-sm)] p-0 hover:bg-transparent active:scale-100 md:size-full"
       />
       <div className="pointer-events-none relative z-10 flex min-w-0 flex-1 gap-3">
         <div className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-[var(--r-sm)] bg-[var(--bg-hover)] @xl:w-32">
@@ -257,6 +250,13 @@ export function VideoRow({
                 />
               )}
               <IconButton
+                label={t('youtube.detail.open')}
+                size="sm"
+                onClick={() => window.open(link, '_blank', 'noopener')}
+              >
+                <ExternalLink size={13} />
+              </IconButton>
+              <IconButton
                 label={saved?.pinned ? t('youtube.video.unpin') : t('youtube.video.pin')}
                 size="sm"
                 active={Boolean(saved?.pinned)}
@@ -292,8 +292,4 @@ export function VideoRow({
       {!readOnly && menu.point && <Menu anchor={menu.point} open onClose={menu.close} items={items} />}
     </li>
   )
-}
-
-function proxiedImageUrl(value: string): string {
-  return value ? `/api/cloudflare/store/image?url=${encodeURIComponent(value)}` : ''
 }

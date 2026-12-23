@@ -120,7 +120,7 @@ describe('AddChannelDialog', () => {
     )
     expect(document.body.textContent).toContain(channel.customUrl ?? '')
     expect(document.body.querySelector('img')?.getAttribute('src')).toBe(
-      `/api/cloudflare/store/image?url=${encodeURIComponent(channel.thumbnailUrl)}`,
+      `/api/youtube/media/image?url=${encodeURIComponent(channel.thumbnailUrl)}`,
     )
 
     await click(t('youtube.channels.add_subscription'))
@@ -219,7 +219,7 @@ describe('AddPlaylistDialog', () => {
     expect(document.body.textContent).toContain('First playlist')
     const preview = node(document.body.querySelector('img'), 'the playlist preview image')
     expect(preview.getAttribute('src')).toBe(
-      `/api/cloudflare/store/image?url=${encodeURIComponent(playlist('PLfirst', 'First playlist').thumbnailUrl)}`,
+      `/api/youtube/media/image?url=${encodeURIComponent(playlist('PLfirst', 'First playlist').thumbnailUrl)}`,
     )
 
     await act(async () => {

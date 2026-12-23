@@ -196,6 +196,14 @@ export function channelIconUrl(channelId: string): string {
   return `/api/youtube/media/channel/${encodeURIComponent(channelId)}`
 }
 
+export function commentAvatarUrl(sourceUrl: string): string {
+  return `/api/youtube/media/avatar?url=${encodeURIComponent(sourceUrl)}`
+}
+
+export function youtubeImageUrl(sourceUrl: string): string {
+  return sourceUrl ? `/api/youtube/media/image?url=${encodeURIComponent(sourceUrl)}` : ''
+}
+
 function page(token?: string): string {
   return token ? `?pageToken=${encodeURIComponent(token)}` : ''
 }

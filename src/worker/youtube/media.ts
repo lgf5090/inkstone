@@ -1,11 +1,11 @@
 /**
  * The image cache behind the YouTube rows.
  *
- * A list of fifty rows would otherwise ask Google for fifty pictures on every render. Thumbnails
- * and channel icons are fetched once, validated, and kept in R2 under the fixed `YouTube/` prefix;
- * a deployment without R2 still gets the picture, but with a short-lived cache header and no write.
- * Video thumbnails are public and shared; channel icons are validated against the requesting saved
- * source before a shared cache entry is reused.
+ * A list of fifty rows would otherwise ask Google for fifty pictures on every render. Thumbnails,
+ * channel icons and comment avatars are fetched once, validated, and kept in R2 under the fixed
+ * `YouTube/` prefix; a deployment without R2 still gets the picture, but with a short-lived cache
+ * header and no write. Video thumbnails are public and shared; channel icons are validated against
+ * the requesting saved source before a shared cache entry is reused.
  */
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
@@ -21,8 +21,11 @@ const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif
 
 export const THUMBNAIL_PREFIX = 'YouTube/images/thumbnails/'
 export const CHANNEL_ICON_PREFIX = 'YouTube/icons/channels/'
+export const AVATAR_PREFIX = 'YouTube/images/avatars/'
+export const PREVIEW_PREFIX = 'YouTube/images/previews/'
 export const THUMBNAIL_SOURCE_BASE = 'https://i.ytimg.com/vi'
 export const CHANNEL_ICON_HOSTS = new Set(['yt3.googleusercontent.com', 'yt3.ggpht.com'])
+export const YOUTUBE_IMAGE_HOSTS = new Set([...CHANNEL_ICON_HOSTS, 'i.ytimg.com'])
 
 export function thumbnailKey(videoId: string): string {
   return `${THUMBNAIL_PREFIX}${videoId}.jpg`
@@ -60,6 +63,20 @@ export function channelIconKey(channelId: string): string {
   return `${CHANNEL_ICON_PREFIX}${channelId}.jpg`
 }
 
+export async function avatarCacheKey(source: string): Promise<string> {
+  return await remoteImageKey(AVATAR_PREFIX, source)
+}
+
+export async function previewImageKey(source: string): Promise<string> {
+  return await remoteImageKey(PREVIEW_PREFIX, source)
+}
+
+async function remoteImageKey(prefix: string, source: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source))
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `${prefix}${hex}.jpg`
+}
+
 export async function deleteChannelIconCache(env: Env, channelId: string): Promise<void> {
   if (!env.FILES) return
   const key = channelIconKey(channelId)
@@ -82,20 +99,38 @@ export function channelIconSource(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) {
     throw new ApiError(404, 'youtube_not_found', 'The saved channel has no icon')
   }
+  return allowedImageSource(value, 'The saved channel icon address', CHANNEL_ICON_HOSTS)
+}
+
+export function avatarSource(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new ApiError(400, 'bad_request', 'The avatar address is not valid')
+  }
+  return allowedImageSource(value, 'The avatar address', CHANNEL_ICON_HOSTS)
+}
+
+export function previewImageSource(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new ApiError(400, 'bad_request', 'The image address is not valid')
+  }
+  return allowedImageSource(value, 'The image address', YOUTUBE_IMAGE_HOSTS)
+}
+
+function allowedImageSource(value: string, label: string, hosts: ReadonlySet<string>): string {
   let url: URL
   try {
     url = new URL(value)
   }
   catch {
-    throw new ApiError(400, 'bad_request', 'The saved channel icon address is not valid')
+    throw new ApiError(400, 'bad_request', `${label} is not valid`)
   }
   if (
     url.protocol !== 'https:'
     || Boolean(url.username)
     || Boolean(url.password)
-    || !CHANNEL_ICON_HOSTS.has(url.hostname.toLowerCase())
+    || !hosts.has(url.hostname.toLowerCase())
   ) {
-    throw new ApiError(400, 'bad_request', 'The saved channel icon address is not allowed')
+    throw new ApiError(400, 'bad_request', `${label} is not allowed`)
   }
   return url.href
 }
@@ -113,6 +148,23 @@ function imageHeaders(contentType: string, maxAgeSeconds: number, etag: string |
   })
   if (etag) headers.set('ETag', etag)
   return headers
+}
+
+function matchesIfNoneMatch(header: string | null | undefined, etag: string | null): boolean {
+  if (!header || !etag) return false
+  const trim = (value: string) => value.trim().replace(/^W\//, '')
+  if (header.trim() === '*') return true
+  const target = trim(etag)
+  return header.split(',').some((candidate) => trim(candidate) === target)
+}
+
+function notModifiedResponse(headers: Headers): Response {
+  const conditional = new Headers()
+  const etag = headers.get('ETag')
+  const cacheControl = headers.get('Cache-Control')
+  if (etag) conditional.set('ETag', etag)
+  if (cacheControl) conditional.set('Cache-Control', cacheControl)
+  return new Response(null, { status: 304, headers: conditional })
 }
 
 function usableCachedImage(
@@ -212,18 +264,24 @@ async function storeImage(
  * A zero-byte object is treated as a miss, because an interrupted write leaves a key that exists but
  * cannot be shown. Without an R2 binding nothing is written and the cache header is the short one.
  */
-export async function serveYouTubeImage(env: Env, key: string, source: string): Promise<Response> {
+export async function serveYouTubeImage(
+  env: Env,
+  key: string,
+  source: string,
+  ifNoneMatch?: string | null,
+): Promise<Response> {
   const bucket = env.FILES
   if (bucket) {
     const cached = await bucket.get(key)
     if (cached) {
       const usable = usableCachedImage(cached, source)
       if (usable) {
-        const headers = imageHeaders(
-          usable.contentType,
-          usable.maxAgeSeconds,
-          cached.httpEtag,
-        )
+        const etag = cached.httpEtag || `"${cached.etag}"`
+        const headers = imageHeaders(usable.contentType, usable.maxAgeSeconds, etag)
+        if (matchesIfNoneMatch(ifNoneMatch, etag)) {
+          await discardCachedImage(cached)
+          return notModifiedResponse(headers)
+        }
         headers.set('Content-Length', String(cached.size))
         return new Response(cached.body as BodyInit, { headers })
       }
@@ -259,6 +317,9 @@ export async function serveYouTubeImage(env: Env, key: string, source: string): 
     })
   }
   const etag = await storeImage(bucket, key, bytes, contentType, source)
+  if (matchesIfNoneMatch(ifNoneMatch, etag)) {
+    return notModifiedResponse(imageHeaders(contentType, CACHED_MAX_AGE_SECONDS, etag))
+  }
   return new Response(bytes as BodyInit, {
     headers: imageHeaders(contentType, CACHED_MAX_AGE_SECONDS, etag),
   })

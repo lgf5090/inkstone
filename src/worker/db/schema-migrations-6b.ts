@@ -517,4 +517,8 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
          ON webssh_upload_transfers(user_id, created_at)`,
     ],
   },
+  {
+    version: 583,
+    statements: [`DROP INDEX IF EXISTS idx_youtube_videos_user_channel`],
+  },
 ]

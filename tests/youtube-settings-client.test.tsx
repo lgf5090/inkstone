@@ -29,6 +29,59 @@ beforeEach(async () => {
 })
 
 describe('YouTube settings loading', () => {
+  it('validates region and quota fields and blocks an invalid save', async () => {
+    const view = renderElement(<YouTubeSettingsModal open onClose={() => {}} />)
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Test connection'))
+    const inputs = [...document.body.querySelectorAll('input')]
+    const region = inputs.find((input) => input.value === 'GB')!
+    const quota = inputs.find((input) => input.value === '4321')!
+    const setValue = (input: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      act(() => {
+        setter.call(input, value)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    }
+    const save = [...document.body.querySelectorAll('button')].filter((button) => button.textContent?.trim() === 'Save')
+
+    setValue(region, 'U1')
+    expect(document.body.textContent).toContain('Enter a two-letter region code, or leave empty.')
+    expect(save).toHaveLength(1)
+    expect(save[0]?.disabled).toBe(true)
+
+    setValue(region, 'US')
+    setValue(quota, '1000001')
+    expect(document.body.textContent).toContain('Enter a whole number between 1 and 1,000,000, or leave empty.')
+    expect(save[0]?.disabled).toBe(true)
+
+    setValue(quota, '5000')
+    expect(document.body.textContent).not.toContain('Enter a whole number between 1 and 1,000,000, or leave empty.')
+    expect(save[0]?.disabled).toBe(false)
+    view.unmount()
+  })
+
+  it('saves the key, region and quota through the single save action', async () => {
+    vi.mocked(updateYouTubeSettings).mockResolvedValue(SETTINGS)
+    const view = renderElement(<YouTubeSettingsModal open onClose={() => {}} />)
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Test connection'))
+    const inputs = [...document.body.querySelectorAll('input')]
+    const key = inputs.find((input) => input.type === 'password')!
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    act(() => {
+      setter.call(key, 'stored-key-abcdefgh')
+      key.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const save = [...document.body.querySelectorAll('button')].filter((button) => button.textContent?.trim() === 'Save')
+    expect(save).toHaveLength(1)
+    await act(async () => { save[0]?.click() })
+    expect(vi.mocked(updateYouTubeSettings)).toHaveBeenCalledWith({
+      apiKey: 'stored-key-abcdefgh',
+      regionCode: 'GB',
+      dailyQuota: 4321,
+    })
+    view.unmount()
+  })
+
   it('retries through the same loading state and fills region and quota on success', async () => {
     let resolveRetry!: (value: YouTubeSettingsView) => void
     vi.mocked(fetchYouTubeSettings).mockRejectedValueOnce(new Error('D1 unavailable'))

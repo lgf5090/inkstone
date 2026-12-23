@@ -10,6 +10,7 @@ export interface MenuSubmenuContext {
 export interface MenuItem {
     id: string;
     label: string;
+    indent?: number;
     icon?: ReactNode;
     combo?: string;
     tone?: 'default' | 'danger';
@@ -17,6 +18,8 @@ export interface MenuItem {
     /** Why a disabled row is disabled: shown on hover instead of silently vanishing the action. */
     reason?: string;
     checked?: boolean;
+    /** Partially applied state for a checkbox row: some targets have it, some do not. */
+    mixed?: boolean;
     onSelect?: () => void;
     href?: string;
     separatorBefore?: boolean;

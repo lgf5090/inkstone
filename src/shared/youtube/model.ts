@@ -186,11 +186,11 @@ export interface YouTubeQuotaBreakdown {
 
 export interface YouTubeQuotaData {
   configured: boolean
-  /** The shared daily unit budget for every endpoint except search. */
+  /** The shared daily unit budget across every endpoint, including search. */
   limit: number
   today: {
     date: string
-    /** Shared units consumed or reserved, excluding the independent search bucket. */
+    /** Shared units consumed or reserved across every endpoint. */
     total: number
     remaining: number
     search: {
@@ -342,13 +342,13 @@ export function isShortVideo(video: YouTubeVideo): boolean {
   return /(?:^|\s)#shorts(?:\s|$)/i.test(video.description)
 }
 
-/** Parses an ISO 8601 duration (`PT1H2M3S`) into `1:02:03`. */
+/** Parses an ISO 8601 duration (`PT1H2M3S` or `P1DT2H`) into `1:02:03`. */
 export function parseDuration(iso: string): string {
-  const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso)
+  const match = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(iso)
   if (!match) return ''
-  const hours = Number(match[1] ?? 0)
-  const minutes = Number(match[2] ?? 0)
-  const seconds = Number(match[3] ?? 0)
+  const hours = Number(match[1] ?? 0) * 24 + Number(match[2] ?? 0)
+  const minutes = Number(match[3] ?? 0)
+  const seconds = Number(match[4] ?? 0)
   const pad = (value: number) => value.toString().padStart(2, '0')
   if (hours > 0) return `${hours}:${pad(minutes)}:${pad(seconds)}`
   return `${minutes}:${pad(seconds)}`
@@ -427,6 +427,15 @@ export interface YouTubeTagNode extends YouTubeTag {
  * build) is shown at the root instead of disappearing: silently dropping a tag is worse than
  * drawing one at the wrong depth.
  */
+export function nextSiblingOrder(tags: readonly YouTubeTag[], parentId: string | null): number {
+  let next = 0
+  for (const tag of tags) {
+    if ((tag.parentId ?? null) !== parentId) continue
+    next = Math.max(next, tag.sortOrder + 1)
+  }
+  return next
+}
+
 export function buildTagTree(tags: readonly YouTubeTag[]): YouTubeTagNode[] {
   const byId = new Map<string, YouTubeTagNode>()
   for (const tag of tags) byId.set(tag.id, { ...tag, children: [] })
@@ -504,11 +513,11 @@ export function wouldCreateTagCycle(
 }
 
 /**
- * Cost within each endpoint's own bucket. Search uses one call from its independent daily bucket;
- * every other endpoint uses one unit from the deployment's shared daily unit budget.
+ * Google Data API v3 costs in shared daily units. Search is the expensive call at 100 units; every
+ * endpoint draws from the same deployment budget.
  */
 export const YOUTUBE_QUOTA_COSTS: Readonly<Record<string, number>> = {
-  search: 1,
+  search: 100,
   videos: 1,
   channels: 1,
   playlists: 1,
@@ -521,6 +530,12 @@ export const YOUTUBE_DAILY_QUOTA_DEFAULT = 10_000
 export const YOUTUBE_SEARCH_DAILY_LIMIT = 100
 export const YOUTUBE_SEARCH_COST = YOUTUBE_QUOTA_COSTS.search!
 export const YOUTUBE_MAX_LIBRARY_VIDEOS = 2_000
+
+/** Search calls allowed today: capped at 100 and at what the shared unit budget can afford. */
+export function youtubeSearchDailyLimit(limit: number): number {
+  if (!Number.isFinite(limit) || limit <= 0) return 0
+  return Math.min(YOUTUBE_SEARCH_DAILY_LIMIT, Math.floor(limit / YOUTUBE_SEARCH_COST))
+}
 
 
 

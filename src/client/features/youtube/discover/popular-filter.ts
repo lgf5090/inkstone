@@ -5,6 +5,11 @@ import {
   type YouTubeVideo,
 } from '@shared/youtube/model'
 
+export function matchesVideoQuery(video: YouTubeVideo, needle: string): boolean {
+  if (!needle) return true
+  return `${video.title}\n${video.channelTitle}\n${video.description}`.toLowerCase().includes(needle)
+}
+
 export function filterPopular(
   videos: readonly YouTubeVideo[],
   range: TimeRange,

@@ -14,8 +14,12 @@ import { requestClientIp } from '../lib/request'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { ApiError } from '../lib/errors'
 import {
+  avatarCacheKey,
+  avatarSource,
   channelIconKey,
   channelIconSource,
+  previewImageKey,
+  previewImageSource,
   serveYouTubeImage,
   thumbnailKey,
   thumbnailSource,
@@ -45,7 +49,24 @@ function idParam(value: string | undefined, label: string): string {
 youtubeMediaRoutes.get('/thumbnail/:id', async (c) => {
   await guardMedia(c)
   const videoId = idParam(c.req.param('id'), 'video')
-  return await serveYouTubeImage(c.env, thumbnailKey(videoId), thumbnailSource(videoId, youtubeImageBase(c.env)))
+  return await serveYouTubeImage(
+    c.env,
+    thumbnailKey(videoId),
+    thumbnailSource(videoId, youtubeImageBase(c.env)),
+    c.req.header('If-None-Match'),
+  )
+})
+
+youtubeMediaRoutes.get('/avatar', async (c) => {
+  await guardMedia(c)
+  const source = avatarSource(c.req.query('url'))
+  return await serveYouTubeImage(c.env, await avatarCacheKey(source), source, c.req.header('If-None-Match'))
+})
+
+youtubeMediaRoutes.get('/image', async (c) => {
+  await guardMedia(c)
+  const source = previewImageSource(c.req.query('url'))
+  return await serveYouTubeImage(c.env, await previewImageKey(source), source, c.req.header('If-None-Match'))
 })
 
 youtubeMediaRoutes.get('/channel/:id', async (c) => {
@@ -68,5 +89,5 @@ youtubeMediaRoutes.get('/channel/:id', async (c) => {
   const icon = snapshot !== null && typeof snapshot === 'object' && !Array.isArray(snapshot)
     ? (snapshot as Record<string, unknown>).thumbnailUrl
     : null
-  return await serveYouTubeImage(c.env, channelIconKey(channelId), channelIconSource(icon))
+  return await serveYouTubeImage(c.env, channelIconKey(channelId), channelIconSource(icon), c.req.header('If-None-Match'))
 })

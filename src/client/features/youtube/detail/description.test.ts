@@ -26,4 +26,17 @@ describe('YouTube description parsing', () => {
       { type: 'timestamp', value: '1:02:03', seconds: 3723 },
     ])
   })
+
+  it('keeps balanced brackets inside links and strips unmatched trailing punctuation', () => {
+    expect(parseDescription('Read https://example.com/wiki/Foo_(bar).')).toEqual([
+      { type: 'text', value: 'Read ' },
+      { type: 'link', value: 'https://example.com/wiki/Foo_(bar)', href: 'https://example.com/wiki/Foo_(bar)' },
+      { type: 'text', value: '.' },
+    ])
+    expect(parseDescription('(https://example.com/a).')).toEqual([
+      { type: 'text', value: '(' },
+      { type: 'link', value: 'https://example.com/a', href: 'https://example.com/a' },
+      { type: 'text', value: ').' },
+    ])
+  })
 })

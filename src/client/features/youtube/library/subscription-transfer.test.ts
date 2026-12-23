@@ -5,6 +5,7 @@ import {
   parseYouTubeOpml,
   parseYouTubeTakeoutCsv,
   previewYouTubeSubscriptionTransfer,
+  MAX_TRANSFER_CHANNELS,
   summarizeYouTubeSubscriptionTransferImport,
   validateYouTubeSubscriptionTransferFile,
   youtubeChannelFeedUrl,
@@ -106,6 +107,37 @@ describe('YouTube subscription transfer', () => {
     expect(previewYouTubeSubscriptionTransfer('csv', 'Channel Title\nAlpha').issues[0]?.reason).toBe('missing_channel_id_column')
     expect(previewYouTubeSubscriptionTransfer('csv', `Channel Id,Channel Title\n${A},"Unclosed`).issues[0]?.reason).toBe('invalid_document')
   })
+
+  it('caps importable channels and reports a single warning for extra entries', () => {
+    const channelId = (index: number) => `UC${String(index).padStart(22, '0')}`
+    const csv = [
+      'Channel Id,Channel Title',
+      ...Array.from({ length: MAX_TRANSFER_CHANNELS + 3 }, (_, index) => `${channelId(index)},Channel ${index}`),
+    ].join('\n')
+    const preview = previewYouTubeSubscriptionTransfer('csv', csv)
+    expect(preview.channels).toHaveLength(MAX_TRANSFER_CHANNELS)
+    const warnings = preview.issues.filter((issue) => issue.reason === 'too_many_channels')
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]?.severity).toBe('warning')
+
+    const xml = `<opml version="2.0"><body>${Array.from(
+      { length: MAX_TRANSFER_CHANNELS + 1 },
+      (_, index) => `<outline text="Channel ${index}" xmlUrl="${youtubeChannelFeedUrl(channelId(index))}" />`,
+    ).join('')}</body></opml>`
+    const opmlPreview = previewYouTubeSubscriptionTransfer('opml', xml)
+    expect(opmlPreview.channels).toHaveLength(MAX_TRANSFER_CHANNELS)
+    expect(opmlPreview.issues.some((issue) => issue.reason === 'too_many_channels')).toBe(true)
+  })
+
+  it('stops parsing huge CSV files after the capped prefix', () => {
+    const rows = Array.from({ length: 510_000 }, (_, index) =>
+      `UC${index.toString(36).padStart(22, '0')},Channel ${index}`,
+    )
+    const preview = previewYouTubeSubscriptionTransfer('csv', `Channel Id,Channel Title\n${rows.join('\n')}`)
+    expect(preview.channels).toHaveLength(MAX_TRANSFER_CHANNELS)
+    expect(preview.issues.some((issue) => issue.reason === 'too_many_channels')).toBe(true)
+    expect(preview.total).toBeLessThan(1_000)
+  }, 15_000)
 
   it('summarizes every import outcome and treats a missing result as a failure', () => {
     const preview = previewYouTubeSubscriptionTransfer('csv', `Channel Id,Channel Title\n${A},Alpha\n${B},Beta`)

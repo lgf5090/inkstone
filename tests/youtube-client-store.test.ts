@@ -170,6 +170,24 @@ describe('youtube client store concurrency', () => {
     expect(useYoutubeStore.getState().library.videos[0]?.notes).toBe('Keep this note')
   })
 
+  it('does not overwrite a newer reload when a failed save rolls back', async () => {
+    const original = video('vid000000001', 'before')
+    useYoutubeStore.setState({ library: { ...emptyLibrary(), videos: [original] } })
+    const pending = deferred<{ video: SavedYouTubeVideo }>()
+    api.putVideo.mockImplementation(() => pending.promise)
+
+    const write = useYoutubeStore.getState().saveVideo(original.data, { notes: 'optimistic' })
+    await Promise.resolve()
+    expect(useYoutubeStore.getState().library.videos[0]?.notes).toBe('optimistic')
+
+    const reloaded = { ...original, notes: 'from another device', updatedAt: original.updatedAt + 50 }
+    useYoutubeStore.setState({ library: { ...emptyLibrary(), videos: [reloaded] } })
+    pending.reject(new Error('network'))
+    await expect(write).rejects.toThrow('network')
+
+    expect(useYoutubeStore.getState().library.videos).toEqual([reloaded])
+  })
+
   it('still deletes an unmarked video when its notes are empty', async () => {
     const original = video('vid000000001')
     useYoutubeStore.setState({ library: { ...emptyLibrary(), videos: [original] } })
@@ -221,6 +239,16 @@ describe('youtube client store concurrency', () => {
     expect(useYoutubeStore.getState().library).toEqual(newLibrary)
     expect(useYoutubeStore.getState().libraryStatus).toBe('ready')
     expect(useYoutubeStore.getState().libraryError).toBeNull()
+  })
+
+  it('caps expanded tags in store actions', () => {
+    const ids = Array.from({ length: 250 }, (_, index) => `tag-${index}`)
+    useYoutubeStore.getState().setExpandedTags(ids)
+    expect(useYoutubeStore.getState().expandedTags).toHaveLength(200)
+    useYoutubeStore.getState().setExpandedTags([])
+    useYoutubeStore.getState().expandTag('first')
+    useYoutubeStore.getState().expandTag('second')
+    expect(useYoutubeStore.getState().expandedTags).toEqual(['first', 'second'])
   })
 
   it('uses only the server removedTagIds result when deleting a tag', async () => {

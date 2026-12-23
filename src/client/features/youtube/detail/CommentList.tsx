@@ -13,7 +13,7 @@ import { formatCount, formatPublished } from '@shared/youtube/model'
 import type { YouTubeCommentPage, YouTubeCommentSort } from '@shared/youtube/comments'
 import { getLocale, t } from '../../../lib/i18n'
 import { Button, Spinner } from '../../../components/primitives'
-import { fetchComments } from '../api'
+import { commentAvatarUrl, fetchComments } from '../api'
 import { messageOf } from '../errors'
 import { renderCommentBody } from './comment-html'
 
@@ -269,7 +269,8 @@ const CommentRow = memo(function CommentRow({
   const [avatarFailed, setAvatarFailed] = useState(false)
   const author = comment.authorDisplayName?.trim() || ''
   const initial = (author || '?').slice(0, 1).toUpperCase()
-  const avatarUrl = comment.authorProfileImageUrl?.trim() || ''
+  const avatarSrc = comment.authorProfileImageUrl?.trim() || ''
+  const avatarUrl = avatarSrc ? commentAvatarUrl(avatarSrc) : ''
   const published = formatPublished(comment.publishedAt, locale)
   const body = useMemo(() => renderCommentBody(comment), [comment])
   const original =

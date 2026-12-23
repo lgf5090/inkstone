@@ -3,7 +3,7 @@
  * defaults and layout for everyone.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { KeyRound, PlugZap, RefreshCw } from 'lucide-react'
+import { PlugZap, RefreshCw } from 'lucide-react'
 import {
   SORT_KEYS,
   TIME_RANGES,
@@ -54,6 +54,15 @@ export function YouTubeSettingsModal({ open, onClose }: { open: boolean; onClose
   const generation = useRef(0)
   const requestController = useRef<AbortController | null>(null)
   const ownerData = data?.canEdit && 'apiBase' in data.api ? data : null
+  const trimmedRegion = region.trim()
+  const trimmedQuota = quota.trim()
+  const regionError = trimmedRegion && !/^[A-Za-z]{2}$/.test(trimmedRegion)
+    ? t('youtube.settings.region_invalid')
+    : undefined
+  const quotaError = trimmedQuota && (!/^\d+$/.test(trimmedQuota) || Number(trimmedQuota) < 1 || Number(trimmedQuota) > 1_000_000)
+    ? t('youtube.settings.daily_quota_invalid')
+    : undefined
+  const canSave = Boolean(data?.canEdit) && !saving && !regionError && !quotaError
 
   const load = useCallback(() => {
     const current = ++generation.current
@@ -137,10 +146,10 @@ export function YouTubeSettingsModal({ open, onClose }: { open: boolean; onClose
   }
 
   const save = () => {
-    if (!data?.canEdit) return
+    if (!canSave || !data?.canEdit) return
     const patch: YouTubeSettingsPatch = {
-      regionCode: region.trim() ? region.trim().toUpperCase() : null,
-      dailyQuota: quota.trim() ? Number(quota) : null,
+      regionCode: trimmedRegion ? trimmedRegion.toUpperCase() : null,
+      dailyQuota: trimmedQuota ? Number(trimmedQuota) : null,
     }
     const trimmed = apiKey.trim()
     if (trimmed) patch.apiKey = trimmed
@@ -195,7 +204,16 @@ export function YouTubeSettingsModal({ open, onClose }: { open: boolean; onClose
       onClose={onClose}
       title={t('youtube.settings.title')}
       width={640}
-      footer={<Button variant="secondary" onClick={onClose}>{t('common.close')}</Button>}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>{t('common.close')}</Button>
+          {data?.canEdit && (
+            <Button variant="primary" loading={saving} disabled={!canSave} onClick={save}>
+              {t('youtube.settings.save')}
+            </Button>
+          )}
+        </>
+      }
     >
       {loadState.status === 'loading' && !data ? (
         <div className="flex items-center justify-center gap-2 py-12 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
@@ -256,16 +274,6 @@ export function YouTubeSettingsModal({ open, onClose }: { open: boolean; onClose
               <Button
                 size="sm"
                 variant="secondary"
-                icon={<KeyRound size={13} />}
-                loading={saving}
-                disabled={!data.canEdit || !apiKey.trim()}
-                onClick={save}
-              >
-                {t('youtube.settings.save')}
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
                 icon={<PlugZap size={13} />}
                 loading={testing}
                 disabled={!data.canEdit || saving || (!apiKey.trim() && !ownerData.api.configured)}
@@ -285,7 +293,7 @@ export function YouTubeSettingsModal({ open, onClose }: { open: boolean; onClose
               </p>
             )}
             <div className="grid gap-[var(--sp-3)] sm:grid-cols-2">
-              <Field label={t('youtube.settings.region')} hint={t('youtube.settings.region_hint')}>
+              <Field label={t('youtube.settings.region')} hint={t('youtube.settings.region_hint')} error={regionError}>
                 <Input
                   value={region}
                   disabled={!data.canEdit}
@@ -294,7 +302,7 @@ export function YouTubeSettingsModal({ open, onClose }: { open: boolean; onClose
                   onChange={(event) => setRegion(event.target.value.toUpperCase())}
                 />
               </Field>
-              <Field label={t('youtube.settings.daily_quota')} hint={t('youtube.settings.daily_quota_hint')}>
+              <Field label={t('youtube.settings.daily_quota')} hint={t('youtube.settings.daily_quota_hint')} error={quotaError}>
                 <Input
                   type="number"
                   min={1}
@@ -305,13 +313,6 @@ export function YouTubeSettingsModal({ open, onClose }: { open: boolean; onClose
                 />
               </Field>
             </div>
-            {data.canEdit && (
-              <div className="flex justify-end">
-                <Button size="sm" variant="secondary" loading={saving} onClick={save}>
-                  {t('youtube.settings.save')}
-                </Button>
-              </div>
-            )}
             <p className="pt-1 text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">{t('youtube.settings.deployment')}</p>
             <dl className="grid gap-x-[var(--sp-3)] gap-y-[var(--sp-1)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-[var(--sp-3)] text-[length:var(--text-11)] sm:grid-cols-[auto_1fr]">
               <dt className="text-[var(--text-tertiary)]">{t('youtube.settings.api_base')}</dt>

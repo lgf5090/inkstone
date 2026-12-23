@@ -15,6 +15,8 @@ import {
   tagDepth,
   tagSubtreeIds,
   wouldCreateTagCycle,
+  nextSiblingOrder,
+  youtubeSearchDailyLimit,
   youtubeSearchParams,
   youtubeViewPath,
   type YouTubeTag,
@@ -115,6 +117,8 @@ describe('the pure formatting rules', () => {
     expect(parseDuration('PT1H2M3S')).toBe('1:02:03')
     expect(parseDuration('PT12M3S')).toBe('12:03')
     expect(parseDuration('PT45S')).toBe('0:45')
+    expect(parseDuration('P1DT2H3M4S')).toBe('26:03:04')
+    expect(parseDuration('P2D')).toBe('48:00:00')
     expect(parseDuration('')).toBe('')
     expect(parseDuration('1:02:03')).toBe('')
   })
@@ -137,6 +141,24 @@ describe('the time-range cutoff', () => {
     expect(rangeCutoff('today', now)).toBe(startOfLocalDay(now))
     expect(rangeCutoff('week', now)).toBe(now - 7 * 86_400_000)
     expect(rangeCutoff('all', now)).toBeNull()
+  })
+
+  it('derives the search-call ceiling from the shared unit budget', () => {
+    expect(youtubeSearchDailyLimit(10_000)).toBe(100)
+    expect(youtubeSearchDailyLimit(2_000)).toBe(20)
+    expect(youtubeSearchDailyLimit(99)).toBe(0)
+    expect(youtubeSearchDailyLimit(1_000_000)).toBe(100)
+  })
+
+  it('computes the next sibling order from the largest sibling order', () => {
+    const tags = [
+      { id: 'a', name: 'A', color: '#000000', parentId: null, sortOrder: 5, pinned: false, createdAt: 1 },
+      { id: 'b', name: 'B', color: '#000000', parentId: null, sortOrder: 9, pinned: false, createdAt: 2 },
+      { id: 'c', name: 'C', color: '#000000', parentId: 'a', sortOrder: 2, pinned: false, createdAt: 3 },
+    ]
+    expect(nextSiblingOrder(tags, null)).toBe(10)
+    expect(nextSiblingOrder(tags, 'a')).toBe(3)
+    expect(nextSiblingOrder(tags, 'missing')).toBe(0)
   })
 })
 

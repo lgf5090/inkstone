@@ -359,7 +359,8 @@ export async function importBackupFileBatch(
     } catch {
       throw new Error('The YouTube backup is not valid JSON')
     }
-    await applyBackupYouTube(c.env.DB, userId, youtube)
+    const summary = await applyBackupYouTube(c.env.DB, userId, youtube)
+    if (!summary.complete) addWarning(ctx.result, 'Only part of the YouTube library was restored')
   }
   const inknoteItem = planned.find((item) => item.inknote)
   if (inknoteItem) {

@@ -11,7 +11,7 @@ import { useBreakpoint } from '../../lib/hooks'
 import { navigateToAddress, replaceAddress } from '../../lib/app-history'
 import { IS_DEMO_MODE } from '../../lib/runtime'
 import { IconButton, Button } from '../../components/primitives'
-import { Drawer, Tooltip } from '../../components/overlay'
+import { Drawer, Tooltip, confirm } from '../../components/overlay'
 import { Empty } from '../../components/feedback'
 import { useUi } from '../../store/ui'
 import { Resizer } from '../shell/Resizer'
@@ -25,6 +25,7 @@ import { RangeChips } from './discover/RangeChips'
 import { VideoList } from './discover/VideoList'
 import { SubscriptionFeed } from './discover/SubscriptionFeed'
 import { VideoDetail } from './detail/VideoDetail'
+import { clearNoteDraft, hasNoteDraft } from './detail/notes-draft'
 import { QuotaDialog } from './quota/QuotaDialog'
 import { YouTubeSettingsModal } from './settings/YouTubeSettingsModal'
 import { SplitPane } from '../../components/split-pane'
@@ -102,8 +103,21 @@ export function YoutubeApp() {
     [address.view, sort, range],
   )
 
-  const selectVideo = (video: YouTubeVideo) => {
+  const confirmDiscardDraft = useCallback(async (videoId: string | null): Promise<boolean> => {
+    if (!videoId || !hasNoteDraft(videoId)) return true
+    const discard = await confirm({
+      title: t('youtube.detail.notes_discard_title'),
+      description: t('youtube.detail.notes_discard_desc'),
+      confirmLabel: t('youtube.detail.notes_discard_confirm'),
+      tone: 'danger',
+    })
+    if (discard) clearNoteDraft(videoId)
+    return discard
+  }, [])
+
+  const selectVideo = async (video: YouTubeVideo) => {
     if (address.videoId === video.id) return
+    if (!await confirmDiscardDraft(address.videoId)) return
     setFoundVideo(video)
     navigateToAddress(
       youtubeViewPath(address.view),
@@ -119,7 +133,8 @@ export function YoutubeApp() {
     )
   }
 
-  const backToList = () => {
+  const backToList = async () => {
+    if (!await confirmDiscardDraft(address.videoId)) return
     writeAddress({ q: address.q, sort: address.sort, range: address.range, videoId: null, category: address.category, pageToken: address.pageToken })
   }
 
@@ -246,6 +261,7 @@ export function YoutubeApp() {
   )
 
   const busy = listBusy || libraryStatus === 'loading'
+    const showListChrome = !isMobile || !address.videoId
 
   if (IS_DEMO_MODE) {
     return (
@@ -291,6 +307,7 @@ export function YoutubeApp() {
         {view.kind === 'feed' ? (
           <SubscriptionFeed
             key={viewKey}
+            query={address.q}
             refreshKey={refreshKey}
             selectedId={address.videoId}
             onSelect={selectVideo}
@@ -391,42 +408,46 @@ export function YoutubeApp() {
             </div>
           )}
 
-          <DiscoverToolbar
-            address={address}
-            busy={busy}
-            onQueryChange={changeQuery}
-            onSortChange={changeSort}
-            onCategoryChange={changeCategory}
-            onRefresh={refresh}
-            onOpenQuota={() => setQuotaOpen(true)}
-          />
-          {view.kind === 'explore' && <RangeChips value={address.range} onChange={changeRange} />}
-          <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--border-subtle)] px-3 py-1.5">
-            <h2 className="min-w-0 truncate text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
-              {viewTitle}
-            </h2>
-            {externalLink && (
-              <a
-                href={externalLink.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex shrink-0 items-center gap-1 text-[length:var(--text-11)] text-[var(--accent)] hover:underline"
-              >
-                <ExternalLink size={11} aria-hidden="true" />
-                {externalLink.label}
-              </a>
-            )}
-            {summary !== null && (
-              <span className="tabular ml-auto text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                {t('youtube.view.count', { count: summary.shown })}
-                {summary.total > summary.shown && ` · ${t('youtube.view.total', { count: summary.total })}`}
-              </span>
-            )}
-          </div>
-          {view.kind === 'explore' && !address.q.trim() && (
-            <p className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-              {t('youtube.popular_limit')}
-            </p>
+          {showListChrome && (
+            <>
+              <DiscoverToolbar
+                address={address}
+                busy={busy}
+                onQueryChange={changeQuery}
+                onSortChange={changeSort}
+                onCategoryChange={changeCategory}
+                onRefresh={refresh}
+                onOpenQuota={() => setQuotaOpen(true)}
+              />
+              {view.kind === 'explore' && <RangeChips value={address.range} onChange={changeRange} />}
+              <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--border-subtle)] px-3 py-1.5">
+                <h2 className="min-w-0 truncate text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
+                  {viewTitle}
+                </h2>
+                {externalLink && (
+                  <a
+                    href={externalLink.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1 text-[length:var(--text-11)] text-[var(--accent)] hover:underline"
+                  >
+                    <ExternalLink size={11} aria-hidden="true" />
+                    {externalLink.label}
+                  </a>
+                )}
+                {summary !== null && (
+                  <span className="tabular ml-auto text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                    {t('youtube.view.count', { count: summary.shown })}
+                    {summary.total > summary.shown && ` · ${t('youtube.view.total', { count: summary.total })}`}
+                  </span>
+                )}
+              </div>
+              {view.kind === 'explore' && !address.q.trim() && (
+                <p className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                  {t('youtube.popular_limit')}
+                </p>
+              )}
+            </>
           )}
 
           <div className="min-h-0 flex-1">

@@ -302,6 +302,7 @@
   --media-text: oklch(100% 0 0 / 80%);
   --media-text-strong: oklch(100% 0 0);
   --media-surface: oklch(100% 0 0 / 10%);
+  --media-stage: oklch(0% 0 0);
 
   --memo-tag-dot: 6px;
   --memo-blur: 6px;

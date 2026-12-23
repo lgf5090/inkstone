@@ -34,6 +34,7 @@ export interface YouTubeUiPrefs {
 
 export const YOUTUBE_SIDEBAR_WIDTH = { min: 200, max: 360, default: 260, collapsed: 48 } as const
 export const YOUTUBE_SPLIT_RATIO = { min: 0.28, max: 0.6, default: 0.4 } as const
+export const YOUTUBE_MAX_EXPANDED_TAGS = 200
 
 const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.youtube.ui.v1' : 'inkstone.youtube.ui.v1'
 
@@ -64,7 +65,10 @@ export function loadYouTubeUiPrefs(storage: Storage | null = readStorage()): You
 export function saveYouTubeUiPrefs(prefs: YouTubeUiPrefs, storage: Storage | null = readStorage()): void {
   if (!storage) return
   try {
-    storage.setItem(STORAGE_KEY, JSON.stringify(prefs))
+    storage.setItem(STORAGE_KEY, JSON.stringify({
+      ...prefs,
+      expandedTags: prefs.expandedTags.slice(0, YOUTUBE_MAX_EXPANDED_TAGS),
+    }))
   } catch {
     // A refused write costs the next load its remembered layout, not the layout in force now.
   }
@@ -85,7 +89,7 @@ function normalize(value: Partial<YouTubeUiPrefs>, base: YouTubeUiPrefs): YouTub
     splitRatio: clamp(numberOr(value.splitRatio, base.splitRatio), YOUTUBE_SPLIT_RATIO.min, YOUTUBE_SPLIT_RATIO.max),
     showComments: typeof value.showComments === 'boolean' ? value.showComments : base.showComments,
     expandedSections: sections,
-    expandedTags: tags.slice(0, 200),
+    expandedTags: tags.slice(0, YOUTUBE_MAX_EXPANDED_TAGS),
   }
 }
 

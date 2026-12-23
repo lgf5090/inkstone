@@ -3,13 +3,15 @@ import { useMemo, useRef, useState, type DragEvent } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, Copy, ExternalLink, Heart, ListVideo, MoreHorizontal, Pin, Plus, Tags, Trash2 } from 'lucide-react'
 import type { SavedYouTubePlaylist } from '@shared/youtube/model'
 import { cn } from '../../../lib/cn'
+import { copyText } from '../../../lib/clipboard'
 import { t } from '../../../lib/i18n'
 import { confirm, Menu, Tooltip, useContextMenu, type MenuItem } from '../../../components/overlay'
 import { Button, IconButton } from '../../../components/primitives'
 import { useUi } from '../../../store/ui'
 import { useYoutubeStore } from '../store'
-import { SidebarLink } from './SidebarLink'
+import { youtubeImageUrl } from '../api'
 import { LibraryTagSubmenu, libraryTagMenuItems } from './LibraryTagSubmenu'
+import { SidebarLink } from './SidebarLink'
 
 export function PlaylistSection({
   playlists,
@@ -68,11 +70,12 @@ export function PlaylistSection({
   return (
     <section className="mt-2">
       <div className="flex items-center gap-1 px-1">
-        <button
-          type="button"
+        <Button
+          size="sm"
+          variant="ghost"
           aria-expanded={expanded}
           onClick={onToggle}
-          className="flex min-w-0 flex-1 items-center gap-1 rounded-[var(--r-sm)] px-1 py-1 text-[length:var(--text-10-5)] font-semibold tracking-[0.075em] text-[var(--text-quaternary)] uppercase hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+          className="h-auto min-w-0 flex-1 justify-start gap-1 rounded-[var(--r-sm)] px-1 py-1 text-[length:var(--text-10-5)] font-semibold tracking-[0.075em] text-[var(--text-quaternary)] uppercase hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]"
         >
           <ChevronRight
             size={12}
@@ -80,7 +83,7 @@ export function PlaylistSection({
             className={cn('shrink-0 transition-transform duration-[var(--dur-fast)]', expanded && 'rotate-90')}
           />
           <span className="truncate">{t('youtube.sidebar.playlists')}</span>
-        </button>
+        </Button>
         <IconButton label={t('youtube.sidebar.add_playlist')} size="xs" onClick={onOpenAdd}>
           <Plus size={13} />
         </IconButton>
@@ -185,13 +188,13 @@ function PlaylistRow({
   const link = `https://www.youtube.com/playlist?list=${encodeURIComponent(playlist.id)}`
 
   const copyLink = () => {
-    if (!navigator.clipboard?.writeText) {
-      reportFailure(new Error(t('youtube.sidebar.copy_link')))
-      return
-    }
-    void navigator.clipboard.writeText(link).then(() => {
+    void copyText(link).then((copied) => {
+      if (!copied) {
+        reportFailure(new Error(t('youtube.error.clipboard_unavailable')))
+        return
+      }
       useUi.getState().toast({ title: t('common.copied'), tone: 'success' })
-    }).catch(reportFailure)
+    })
   }
 
   const tagItems = libraryTagMenuItems(tags, playlist.tagIds, toggleTag)
@@ -326,7 +329,7 @@ function PlaylistThumb({ playlist }: { playlist: SavedYouTubePlaylist }) {
   if (failed || !playlist.data.thumbnailUrl) return <ListVideo size={14} />
   return (
     <img
-      src={proxiedPlaylistThumbnailUrl(playlist.data.thumbnailUrl)}
+      src={youtubeImageUrl(playlist.data.thumbnailUrl)}
       alt=""
       loading="lazy"
       referrerPolicy="no-referrer"
@@ -334,10 +337,6 @@ function PlaylistThumb({ playlist }: { playlist: SavedYouTubePlaylist }) {
       className="h-4 w-4 shrink-0 rounded-[var(--r-xs)] object-cover"
     />
   )
-}
-
-function proxiedPlaylistThumbnailUrl(value: string): string {
-  return `/api/cloudflare/store/image?url=${encodeURIComponent(value)}`
 }
 
 function reportFailure(error: unknown): void {

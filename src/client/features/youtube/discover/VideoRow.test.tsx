@@ -104,7 +104,7 @@ describe('VideoRow', () => {
     })
 
     expect(rendered.container.querySelector('img')?.getAttribute('src')).toBe(
-      `/api/cloudflare/store/image?url=${encodeURIComponent(video.thumbnailUrl)}`,
+      `/api/youtube/media/image?url=${encodeURIComponent(video.thumbnailUrl)}`,
     )
     expect(rendered.container.querySelector('span[role="status"]')?.textContent).toContain(t('youtube.failed'))
     expect(warning).toHaveBeenCalledWith(
@@ -112,6 +112,39 @@ describe('VideoRow', () => {
       video.id,
     )
 
+    rendered.unmount()
+  })
+
+  it('falls back to a placeholder after every thumbnail candidate fails', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const rendered = renderElement(
+      <ul>
+        <VideoRow video={video} saved={saved} allTags={[tag]} selected={false} onSelect={() => {}} />
+      </ul>,
+    )
+    for (let index = 0; index < 3; index += 1) {
+      act(() => {
+        rendered.container.querySelector('img')?.dispatchEvent(new Event('error'))
+      })
+    }
+
+    expect(rendered.container.querySelector('img')).toBeNull()
+    expect(rendered.container.querySelector('svg.lucide-play')).not.toBeNull()
+    rendered.unmount()
+  })
+
+  it('exposes an inline action to open the video on YouTube', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const rendered = renderElement(
+      <ul>
+        <VideoRow video={video} saved={saved} allTags={[tag]} selected={false} onSelect={() => {}} />
+      </ul>,
+    )
+    const button = rendered.container.querySelector(`button[aria-label="${t('youtube.detail.open')}"]`)
+    act(() => {
+      button?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    expect(open).toHaveBeenCalledWith(`https://www.youtube.com/watch?v=${video.id}`, '_blank', 'noopener')
     rendered.unmount()
   })
 

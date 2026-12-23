@@ -1,7 +1,8 @@
 /**
  * The YouTube Data API client and the deployment's quota ledger.
  *
- * The API key belongs to the deployment, so every reader spends one shared daily budget. `ytFetch`
+ * The API key belongs to the deployment, so every reader spends one shared daily budget. Every
+ * endpoint draws from that budget at Google's official cost (search costs 100 units); `ytFetch`
  * records each request it actually puts on the wire, successful or not, and the routes preflight a
  * composite call against the ledger before spending it. Upstream responses are capped and must be
  * JSON; refusals are translated into the app's own `ApiError` vocabulary so no route has to read
@@ -9,7 +10,7 @@
  */
 import {
   YOUTUBE_QUOTA_COSTS,
-  YOUTUBE_SEARCH_DAILY_LIMIT,
+  youtubeSearchDailyLimit,
   parseDuration,
   type YouTubeChannel,
   type YouTubeComment,
@@ -44,7 +45,9 @@ export type YouTubeEndpoint =
   | 'comments'
 
 export interface YouTubeQuotaCost {
+  /** Number of `search.list` calls in this reservation, for the soft search-call ceiling. */
   search: number
+  /** Shared daily units, including the 100 units each search call costs. */
   units: number
 }
 
@@ -290,16 +293,17 @@ export async function recordQuotaUsage(
 }
 
 function endpointQuotaCost(endpoint: YouTubeEndpoint): YouTubeQuotaCost {
-  return endpoint === 'search'
-    ? { search: YOUTUBE_QUOTA_COSTS.search ?? 1, units: 0 }
-    : { search: 0, units: YOUTUBE_QUOTA_COSTS[endpoint] ?? 1 }
+  return {
+    search: endpoint === 'search' ? 1 : 0,
+    units: YOUTUBE_QUOTA_COSTS[endpoint] ?? 1,
+  }
 }
 
 /**
- * Atomically reserve both buckets for a composite call.
+ * Atomically reserve shared units and the search-call soft ceiling for a composite call.
  *
- * The two budget rows are seeded from responded usage once per day. A single conditional UPDATE then
- * changes both rows or neither, preserving the concurrency guarantee across the two buckets.
+ * Both budget rows are seeded from responded usage once per day. A single conditional UPDATE then
+ * changes both rows or neither, so two concurrent searches or shared calls cannot overspend.
  */
 export async function reserveYouTubeQuota(
   env: Env,
@@ -308,12 +312,13 @@ export async function reserveYouTubeQuota(
 ): Promise<YouTubeQuotaReservation> {
   const config = await youtubeConfig(env, db)
   const date = youtubeQuotaDate()
+  const searchLimit = youtubeSearchDailyLimit(config.limit)
   const [, , reservation] = await db.batch([
     db.prepare(
       `INSERT OR IGNORE INTO youtube_quota_usage (date, endpoint, units, count)
        SELECT ?, ?, COALESCE(SUM(units), 0), 0
          FROM youtube_quota_usage
-        WHERE date = ? AND endpoint <> 'search' AND endpoint NOT GLOB '__budget__*'`,
+        WHERE date = ? AND endpoint NOT GLOB '__budget__*'`,
     ).bind(date, YOUTUBE_QUOTA_UNITS_BUDGET_ROW, date),
     db.prepare(
       `INSERT OR IGNORE INTO youtube_quota_usage (date, endpoint, units, count)
@@ -339,7 +344,7 @@ export async function reserveYouTubeQuota(
       date,
       YOUTUBE_QUOTA_SEARCH_BUDGET_ROW,
       cost.search,
-      YOUTUBE_SEARCH_DAILY_LIMIT,
+      searchLimit,
       date,
       YOUTUBE_QUOTA_UNITS_BUDGET_ROW,
       cost.units,
@@ -357,7 +362,7 @@ export async function reserveYouTubeQuota(
     const used = new Map((rows.results ?? []).map((row) => [row.endpoint, asNumber(row.units)]))
     const searchUsed = used.get(YOUTUBE_QUOTA_SEARCH_BUDGET_ROW) ?? 0
     const unitsUsed = used.get(YOUTUBE_QUOTA_UNITS_BUDGET_ROW) ?? 0
-    const searchExceeded = searchUsed + cost.search > YOUTUBE_SEARCH_DAILY_LIMIT
+    const searchExceeded = searchUsed + cost.search > searchLimit
     throw new ApiError(
       429,
       'youtube_quota_exceeded',
@@ -370,7 +375,7 @@ export async function reserveYouTubeQuota(
         limit: config.limit,
         cost: cost.units,
         searchUsed,
-        searchLimit: YOUTUBE_SEARCH_DAILY_LIMIT,
+        searchLimit,
         searchCost: cost.search,
       },
     )

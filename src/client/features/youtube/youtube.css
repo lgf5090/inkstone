@@ -1,13 +1,9 @@
 [data-youtube-app] {
-  --youtube-brand: #e11d48;
-  --yt-scrim: rgb(0 0 0 / 0.8);
-  --yt-scrim-fg: #fff;
-  --yt-logo-fg: #fff;
-  --yt-player-bg: #000;
-}
-
-:root[data-theme='dark'] [data-youtube-app] {
-  --youtube-brand: #fb7185;
+  --youtube-brand: var(--danger);
+  --yt-scrim: var(--media-scrim);
+  --yt-scrim-fg: var(--media-text-strong);
+  --yt-logo-fg: var(--media-text-strong);
+  --yt-player-bg: var(--media-stage);
 }
 
 [data-youtube-app] .yt-row-actions {
@@ -16,9 +12,7 @@
 }
 
 [data-youtube-app] .yt-row:hover .yt-row-actions,
-[data-youtube-app] .yt-row:focus-within .yt-row-actions,
-[data-youtube-app] .yt-sidebar-row:hover .yt-row-actions,
-[data-youtube-app] .yt-sidebar-row:focus-within .yt-row-actions {
+[data-youtube-app] .yt-row:focus-within .yt-row-actions {
   opacity: 1;
 }
 

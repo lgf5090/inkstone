@@ -62,9 +62,9 @@ function feed(): YouTubeFeedResponse {
   }
 }
 
-function renderFeed() {
+function renderFeed(query = '') {
   const onSummary = vi.fn()
-  rendered = renderElement(<SubscriptionFeed refreshKey={0} selectedId={null} onSelect={() => {}} onSummary={onSummary} onBusyChange={() => {}} />)
+  rendered = renderElement(<SubscriptionFeed query={query} refreshKey={0} selectedId={null} onSelect={() => {}} onSummary={onSummary} onBusyChange={() => {}} />)
   return onSummary
 }
 
@@ -76,6 +76,28 @@ describe('SubscriptionFeed', () => {
     expect([...rendered!.container.querySelectorAll('[data-feed-video]')].map((node) => node.getAttribute('data-feed-video'))).toEqual(['bbbbbbbbbbb', 'aaaaaaaaaaa'])
     expect(rendered!.container.querySelector('[data-feed-video]')?.getAttribute('data-read-only')).toBe('true')
     expect(onSummary).toHaveBeenLastCalledWith(2, 2)
+  })
+
+  it('filters rows by the query and reports the filtered count', async () => {
+    vi.mocked(fetchSubscriptionFeed).mockResolvedValue(feed())
+    const onSummary = renderFeed('newer')
+    await vi.waitFor(() => expect(onSummary).toHaveBeenLastCalledWith(1, 2))
+    expect([...rendered!.container.querySelectorAll('[data-feed-video]')].map((node) => node.getAttribute('data-feed-video'))).toEqual(['bbbbbbbbbbb'])
+  })
+
+  it('matches channel titles as well as video titles', async () => {
+    vi.mocked(fetchSubscriptionFeed).mockResolvedValue(feed())
+    const onSummary = renderFeed('studio a')
+    await vi.waitFor(() => expect(onSummary).toHaveBeenLastCalledWith(1, 2))
+    expect(rendered!.container.querySelector('[data-feed-video="aaaaaaaaaaa"]')).not.toBeNull()
+    expect(rendered!.container.querySelector('[data-feed-video="bbbbbbbbbbb"]')).toBeNull()
+  })
+
+  it('shows the empty-search state when nothing matches the filter', async () => {
+    vi.mocked(fetchSubscriptionFeed).mockResolvedValue(feed())
+    const onSummary = renderFeed('no-such-video')
+    await vi.waitFor(() => expect(onSummary).toHaveBeenLastCalledWith(0, 2))
+    expect(rendered!.container.textContent).toContain(t('youtube.empty.search'))
   })
 
   it('keeps successful channels visible when another channel fails', async () => {

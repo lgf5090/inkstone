@@ -332,9 +332,27 @@ describe('youtube discover', () => {
 
   it('rejects an invalid popular category before spending a request', async () => {
     stubFetch(() => json({ items: [] }))
-    const response = await get('/discover?videoCategoryId=invalid')
-    expect(response.status).toBe(400)
+    const invalid = await get('/discover?videoCategoryId=invalid')
+    expect(invalid.status).toBe(400)
+    const unlisted = await get('/discover?videoCategoryId=12')
+    expect(unlisted.status).toBe(400)
     expect(calls).toHaveLength(0)
+  })
+
+  it('rejects the 121st upstream request for one account before reserving quota', async () => {
+    stubFetch(() => json({ items: [videoItem('vid00000001')] }))
+    await db.prepare(
+      'INSERT INTO login_attempts (key, fails, last_fail_at, locked_until) VALUES (?, ?, ?, NULL)',
+    )
+      .bind(`youtube-api:${USER_ID}`, 120, Date.now())
+      .run()
+
+    const response = await get('/videos/vid00000001')
+    expect(response.status).toBe(429)
+    const body = await read<ApiErrorBody>(response)
+    expect(body.error.code).toBe('too_many_attempts')
+    expect(calls).toHaveLength(0)
+    expect(await usageRow('videos')).toBeNull()
   })
 
   it('uses the client-provided published-after boundary for search', async () => {
@@ -449,9 +467,9 @@ describe('youtube quota guards', () => {
     expect(calls).toHaveLength(0)
   })
 
-  it('refuses a search before the upstream when its independent daily bucket is full', async () => {
+  it('refuses a search before the upstream when its search-call ceiling is full', async () => {
     stubFetch(() => json({ items: [] }))
-    await seedUsage(today(), 'search', 100, 100)
+    await seedUsage(today(), 'search', 10_000, 100)
 
     const response = await get('/discover?q=space')
     expect(response.status).toBe(429)
@@ -471,6 +489,30 @@ describe('youtube quota guards', () => {
     expect(calls).toHaveLength(0)
   })
 
+  it('counts a search at 100 shared units so mixed usage cannot exceed the daily limit', async () => {
+    stubFetch(() => json({ items: [] }))
+    await seedUsage(today(), 'videos', 9_950, 9_950)
+
+    const response = await get('/discover?q=space')
+    expect(response.status).toBe(429)
+    const body = await read<ApiErrorBody>(response)
+    expect(body.error.details?.used).toBe(9_950)
+    expect(body.error.details?.cost).toBe(101)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('caps searches under a smaller custom daily quota', async () => {
+    stubFetch(() => json({ items: [] }))
+    await seedUsage(today(), 'search', 1_900, 19)
+    const env = envWith({ YOUTUBE_DAILY_QUOTA: '2000' })
+
+    const response = await get('/discover?q=space', env)
+    expect(response.status).toBe(429)
+    const body = await read<ApiErrorBody>(response)
+    expect(body.error.details?.searchLimit).toBe(20)
+    expect(calls).toHaveLength(0)
+  })
+
   it('does not let two concurrent searches spend the same remaining search call', async () => {
     stubFetch(() => json({ items: [] }))
     await seedUsage(today(), YOUTUBE_QUOTA_SEARCH_BUDGET_ROW, 99, 0)
@@ -483,6 +525,7 @@ describe('youtube quota guards', () => {
     expect(responses.map((response) => response.status).sort()).toEqual([200, 429])
     expect(calls.filter((url) => url.pathname.endsWith('/search'))).toHaveLength(1)
     expect(await budgetRow('search')).toBe(100)
+    expect(await budgetRow('units')).toBe(100)
   })
 
   it('does not let two concurrent shared-bucket calls spend the same remaining unit', async () => {
@@ -504,16 +547,16 @@ describe('youtube quota guards', () => {
       : json({ items: [videoItem('vid00000001')] }))
 
     expect((await get('/discover?q=space')).status).toBe(200)
-    expect(await usageRow('search')).toEqual({ units: 1, count: 1 })
+    expect(await usageRow('search')).toEqual({ units: 100, count: 1 })
     expect(await usageRow('videos')).toEqual({ units: 1, count: 1 })
     expect(await budgetRow('search')).toBe(1)
-    expect(await budgetRow('units')).toBe(1)
+    expect(await budgetRow('units')).toBe(101)
 
     expect((await get('/discover?q=space')).status).toBe(200)
-    expect(await usageRow('search')).toEqual({ units: 2, count: 2 })
+    expect(await usageRow('search')).toEqual({ units: 200, count: 2 })
     expect(await usageRow('videos')).toEqual({ units: 2, count: 2 })
     expect(await budgetRow('search')).toBe(2)
-    expect(await budgetRow('units')).toBe(2)
+    expect(await budgetRow('units')).toBe(202)
   })
 
   it('releases the whole composite reservation when a request times out', async () => {
@@ -543,23 +586,23 @@ describe('youtube quota guards', () => {
     const response = await get('/discover?q=space')
     expect(response.status).toBe(502)
     expect(calls).toHaveLength(2)
-    expect(await usageRow('search')).toEqual({ units: 1, count: 1 })
+    expect(await usageRow('search')).toEqual({ units: 100, count: 1 })
     expect(await usageRow('videos')).toBeNull()
     expect(await budgetRow('search')).toBe(1)
-    expect(await budgetRow('units')).toBe(0)
+    expect(await budgetRow('units')).toBe(100)
   })
 
   it('releases the unused shared lookup when search returns no items', async () => {
     stubFetch(() => json({ items: [] }))
-    const env = envWith({ YOUTUBE_DAILY_QUOTA: '1' })
+    const env = envWith({ YOUTUBE_DAILY_QUOTA: '201' })
 
     expect((await get('/discover?q=first', env)).status).toBe(200)
     expect((await get('/discover?q=second', env)).status).toBe(200)
     expect(calls).toHaveLength(2)
-    expect(await usageRow('search')).toEqual({ units: 2, count: 2 })
+    expect(await usageRow('search')).toEqual({ units: 200, count: 2 })
     expect(await usageRow('videos')).toBeNull()
     expect(await budgetRow('search')).toBe(2)
-    expect(await budgetRow('units')).toBe(0)
+    expect(await budgetRow('units')).toBe(200)
   })
 
   it('locks search after ten attempts in the window', async () => {
@@ -596,6 +639,17 @@ describe('youtube channel lookup', () => {
     expect(body.channel.videoCount).toBe(12)
     expect(body.channel.uploadsPlaylistId).toBe(`UU${CHANNEL_ID.slice(2)}`)
     expect(calls).toHaveLength(1)
+  })
+
+  it('does not fall back to search when a UC id or channel URL misses', async () => {
+    stubFetch(() => json({ items: [] }))
+
+    const raw = await get(`/channels/${CHANNEL_ID}`)
+    expect(raw.status).toBe(404)
+    const address = await get(`/channels/${encodeURIComponent(`https://www.youtube.com/channel/${CHANNEL_ID}`)}`)
+    expect(address.status).toBe(404)
+    expect(calls).toHaveLength(2)
+    expect(calls.every((url) => url.pathname.endsWith('/channels'))).toBe(true)
   })
 
   it('uses forHandle for an @handle and never searches when the handle misses', async () => {
@@ -679,9 +733,9 @@ describe('youtube channel lookup', () => {
     expect(calls[2]!.searchParams.get('id')).toBe(CHANNEL_ID)
 
     expect(await usageRow('channels')).toEqual({ units: 2, count: 2 })
-    expect(await usageRow('search')).toEqual({ units: 1, count: 1 })
+    expect(await usageRow('search')).toEqual({ units: 100, count: 1 })
     expect(await budgetRow('search')).toBe(1)
-    expect(await budgetRow('units')).toBe(2)
+    expect(await budgetRow('units')).toBe(102)
   })
 
   it('reserves the resolving channels call before a fallback search', async () => {

@@ -63,7 +63,8 @@ async function chooseFile(file: File): Promise<void> {
 }
 
 function renderModal(
-  onImport: (channels: readonly { id: string, title: string, url: string }[]) => Promise<readonly YouTubeSubscriptionTransferImportOutcome[]> = async () => [],
+  onImport: (channels: readonly { id: string, title: string, url: string }[], onProgress?: (completed: number, total: number) => void) => Promise<readonly YouTubeSubscriptionTransferImportOutcome[]> = async () => [],
+  options: { existingChannelIds?: ReadonlySet<string>; remainingChannelSlots?: number } = {},
 ): { onClose: ReturnType<typeof vi.fn>, onImport: typeof onImport } {
   const onClose = vi.fn()
   rendered = renderElement(
@@ -71,7 +72,8 @@ function renderModal(
       open
       onClose={onClose}
       channels={[{ id: C, title: 'Current', url: `https://www.youtube.com/channel/${C}` }]}
-      existingChannelIds={new Set([B])}
+      existingChannelIds={options.existingChannelIds ?? new Set([B])}
+      remainingChannelSlots={options.remainingChannelSlots}
       onImport={onImport}
     />,
   )
@@ -102,7 +104,7 @@ describe('YouTubeSubscriptionTransferModal', () => {
       id: A,
       title: 'Alpha',
       url: `https://www.youtube.com/channel/${A}`,
-    }])
+    }], expect.any(Function))
     expect(dialog().textContent).toContain(t('youtube.transfer.result_summary', { imported: 1, failed: 0 }))
     expect(button(t('youtube.transfer.confirm')).disabled).toBe(true)
   })
@@ -148,6 +150,61 @@ describe('YouTubeSubscriptionTransferModal', () => {
       expect.stringContaining(youtubeChannelFeedUrl(C)),
       'text/x-opml',
     )
+  })
+
+  it('renders only the first 50 preview channels and shows the estimated cost', async () => {
+    const onImport = vi.fn<
+      (channels: readonly { id: string, title: string, url: string }[], onProgress?: (completed: number, total: number) => void) => Promise<readonly YouTubeSubscriptionTransferImportOutcome[]>
+    >(async () => [])
+    renderModal(onImport)
+    const rows = Array.from({ length: 60 }, (_, index) => {
+      const id = `UC${String(index).padStart(22, '0')}`
+      return `${id},Channel ${index}`
+    })
+    await chooseFile(new File([`Channel Id,Channel Title\n${rows.join('\n')}`], 'many.csv'))
+
+    expect(dialog().querySelectorAll('li')).toHaveLength(50)
+    expect(dialog().textContent).toContain(t('youtube.transfer.more_channels', { count: 10, limit: 50, max: 500 }))
+    expect(dialog().textContent).toContain(t('youtube.transfer.cost_estimate', { units: 60, count: 60 }))
+
+    await click(t('youtube.transfer.confirm'))
+    expect(vi.mocked(onImport).mock.calls[0]?.[0]).toHaveLength(60)
+  })
+
+  it('blocks an import that exceeds the remaining channel slots', async () => {
+    const onImport = vi.fn(async () => [])
+    renderModal(onImport, { existingChannelIds: new Set(), remainingChannelSlots: 1 })
+    await chooseFile(new File([
+      `Channel Id,Channel Title\n${A},Alpha\n${C},Gamma`,
+    ], 'two.csv'))
+
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toContain(
+      t('youtube.transfer.capacity_exceeded', { imported: 2, remaining: 1, over: 1 }),
+    )
+    expect(button(t('youtube.transfer.confirm')).disabled).toBe(true)
+    expect(onImport).not.toHaveBeenCalled()
+  })
+
+  it('reports import progress from the caller', async () => {
+    let finish!: (outcomes: readonly YouTubeSubscriptionTransferImportOutcome[]) => void
+    let report!: (completed: number, total: number) => void
+    const onImport = vi.fn((_channels: readonly { id: string, title: string, url: string }[], onProgress?: (completed: number, total: number) => void) => {
+      report = onProgress!
+      return new Promise<readonly YouTubeSubscriptionTransferImportOutcome[]>((resolve) => { finish = resolve })
+    })
+    renderModal(onImport, { existingChannelIds: new Set() })
+    await chooseFile(new File([
+      `Channel Id,Channel Title\n${A},Alpha\n${C},Gamma`,
+    ], 'two.csv'))
+    await click(t('youtube.transfer.confirm'))
+    expect(dialog().textContent).toContain(t('youtube.transfer.import_progress', { completed: 0, total: 2 }))
+
+    act(() => { report(1, 2) })
+    expect(dialog().textContent).toContain(t('youtube.transfer.import_progress', { completed: 1, total: 2 }))
+    await act(async () => {
+      finish([{ id: A, status: 'imported' }, { id: C, status: 'imported' }])
+    })
+    expect(dialog().textContent).toContain(t('youtube.transfer.result_summary', { imported: 2, failed: 0 }))
   })
 
   it('reports rejected imports and allows a retry', async () => {

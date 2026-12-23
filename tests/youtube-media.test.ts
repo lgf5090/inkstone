@@ -79,8 +79,8 @@ function envWith(overrides: Partial<Env> = {}): Env {
   return testBindings(db, overrides)
 }
 
-async function get(path: string, env: Env): Promise<Response> {
-  return await app.request(`/api/youtube/media${path}`, { method: 'GET' }, env, ctx)
+async function get(path: string, env: Env, headers: Record<string, string> = {}): Promise<Response> {
+  return await app.request(`/api/youtube/media${path}`, { method: 'GET', headers }, env, ctx)
 }
 
 async function readError(response: Response): Promise<{ error: { code: string; message: string } }> {
@@ -99,6 +99,26 @@ async function seedChannel(userId: string, id: string, thumbnailUrl: string): Pr
 }
 
 describe('youtube thumbnail media', () => {
+  it('answers 304 for a matching cached ETag without refetching', async () => {
+    const bucket = testR2Bucket()
+    stubFetch(() => imageResponse())
+    const env = envWith({ FILES: bucket })
+    const first = await get(`/thumbnail/${VIDEO_ID}`, env)
+    const etag = first.headers.get('ETag')
+    expect(etag).toBeTruthy()
+    expect(calls).toHaveLength(1)
+
+    const cached = await get(`/thumbnail/${VIDEO_ID}`, env, { 'If-None-Match': etag! })
+    expect(cached.status).toBe(304)
+    expect(cached.headers.get('ETag')).toBe(etag)
+    expect(await cached.text()).toBe('')
+    expect(calls).toHaveLength(1)
+
+    const different = await get(`/thumbnail/${VIDEO_ID}`, env, { 'If-None-Match': '"other"' })
+    expect(different.status).toBe(200)
+    expect(await different.arrayBuffer()).toHaveProperty('byteLength', JPEG.byteLength)
+  })
+
   it('fetches, validates and writes the thumbnail under the exact key', async () => {
     const bucket = testR2Bucket()
     stubFetch((url) => {
@@ -198,6 +218,72 @@ describe('youtube thumbnail media', () => {
     stubFetch(() => imageResponse())
     const response = await get('/thumbnail/short', envWith())
     expect(response.status).toBe(400)
+    expect(calls).toHaveLength(0)
+  })
+})
+
+describe('youtube comment avatar media', () => {
+  it('proxies an allowlisted avatar and reuses the R2 cache', async () => {
+    const bucket = testR2Bucket()
+    const avatar = 'https://yt3.googleusercontent.com/ytc/avatar=s32'
+    stubFetch((url) => {
+      expect(url.href).toBe(avatar)
+      return imageResponse()
+    })
+    const env = envWith({ FILES: bucket })
+    const path = `/avatar?url=${encodeURIComponent(avatar)}`
+
+    const first = await get(path, env)
+    expect(first.status).toBe(200)
+    expect(calls).toHaveLength(1)
+    const keys = Array.from(bucket.objects.keys())
+    expect(keys).toHaveLength(1)
+    expect(keys[0]).toMatch(/^YouTube\/images\/avatars\/[0-9a-f]{64}\.jpg$/)
+
+    const second = await get(path, env)
+    expect(second.status).toBe(200)
+    expect(calls).toHaveLength(1)
+    expect(new Uint8Array(await second.arrayBuffer())).toEqual(JPEG)
+  })
+
+  it('refuses avatar hosts outside the allowlist before any fetch', async () => {
+    stubFetch(() => imageResponse())
+    const response = await get(`/avatar?url=${encodeURIComponent('https://evil.example/avatar.jpg')}`, envWith())
+    expect(response.status).toBe(400)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('refuses a missing or malformed avatar address', async () => {
+    stubFetch(() => imageResponse())
+    expect((await get('/avatar', envWith())).status).toBe(400)
+    expect((await get('/avatar?url=not-a-url', envWith())).status).toBe(400)
+    expect(calls).toHaveLength(0)
+  })
+})
+
+describe('youtube preview image media', () => {
+  it('proxies allowlisted YouTube CDN images and caches them', async () => {
+    const bucket = testR2Bucket()
+    const source = 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+    stubFetch((url) => {
+      expect(url.href).toBe(source)
+      return imageResponse()
+    })
+    const env = envWith({ FILES: bucket })
+    const path = `/image?url=${encodeURIComponent(source)}`
+
+    expect((await get(path, env)).status).toBe(200)
+    expect(calls).toHaveLength(1)
+    expect(Array.from(bucket.objects.keys())[0]).toMatch(/^YouTube\/images\/previews\/[0-9a-f]{64}\.jpg$/)
+    expect((await get(path, env)).status).toBe(200)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('rejects non-YouTube preview hosts and malformed addresses', async () => {
+    stubFetch(() => imageResponse())
+    expect((await get(`/image?url=${encodeURIComponent('https://example.com/image.jpg')}`, envWith())).status).toBe(400)
+    expect((await get('/image?url=http%3A%2F%2Fi.ytimg.com%2Fviolence.jpg', envWith())).status).toBe(400)
+    expect((await get('/image', envWith())).status).toBe(400)
     expect(calls).toHaveLength(0)
   })
 })

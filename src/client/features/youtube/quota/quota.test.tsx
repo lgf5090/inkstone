@@ -14,7 +14,7 @@ vi.mock('../api', async (importOriginal) => {
 })
 
 const COSTS = {
-  search: 1,
+  search: 100,
   videos: 1,
   channels: 1,
   playlists: 1,
@@ -32,7 +32,7 @@ function quota(overrides: Partial<YouTubeQuotaData> = {}): YouTubeQuotaData {
       total: 2_500,
       remaining: 7_500,
       search: { used: 25, remaining: 75, limit: 100 },
-      breakdown: [{ endpoint: 'search', units: 25, count: 25, cost: 1 }],
+      breakdown: [{ endpoint: 'search', units: 2_500, count: 25, cost: 100 }],
     },
     history: [
       { date: '2026-05-04', units: 0, count: 0 },
@@ -44,7 +44,7 @@ function quota(overrides: Partial<YouTubeQuotaData> = {}): YouTubeQuotaData {
       { date: '2026-05-10', units: 2_500, count: 25 },
     ],
     weekBreakdown: [
-      { endpoint: 'search', units: 25, count: 25, cost: 1 },
+      { endpoint: 'search', units: 2_500, count: 25, cost: 100 },
       { endpoint: 'videos', units: 40, count: 40, cost: 1 },
     ],
     quotaCosts: COSTS,
@@ -127,7 +127,7 @@ describe('QuotaDialog', () => {
     expect(row, 'the search cost row is not rendered').toBeTruthy()
     expect(row!.textContent).toContain(formatNumber(COSTS.search))
     expect(row!.textContent).toContain(
-      t('youtube.quota.available', { count: formatNumber(today.search.limit / COSTS.search) }),
+      t('youtube.quota.available', { count: formatNumber(quota().limit / COSTS.search) }),
     )
   })
 

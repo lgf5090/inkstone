@@ -8,6 +8,7 @@ import {
   type YouTubeVideo,
 } from '@shared/youtube/model'
 import { useClickOutside, useEscape } from '../../../components/overlay'
+import { Button } from '../../../components/primitives'
 import { treeIndent } from '../../../lib/tree/indent'
 import { TagPill } from '../../../components/TagChip'
 import { t } from '../../../lib/i18n'
@@ -102,9 +103,10 @@ export function TagAssignBar(props: {
         <TagPill key={tag.id} label={tag.name} color={tag.color} />
       ))}
       <div className="relative inline-flex">
-        <button
+        <Button
           ref={triggerRef}
-          type="button"
+          size="sm"
+          variant="secondary"
           aria-label={t('youtube.tags.add_tag')}
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
@@ -119,11 +121,11 @@ export function TagAssignBar(props: {
             }
             setOpen((current) => !current)
           }}
-          className="inline-flex items-center gap-1 rounded-[var(--r-full)] border border-dashed border-[var(--border-default)] px-[var(--sp-1-5)] py-[var(--sp-0-5)] text-[length:var(--text-11)] text-[var(--text-tertiary)] transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+          icon={<Plus size={11} aria-hidden="true" />}
+          className="h-auto gap-1 rounded-[var(--r-full)] border-dashed border-[var(--border-default)] px-[var(--sp-1-5)] py-[var(--sp-0-5)] text-[length:var(--text-11)] font-normal text-[var(--text-tertiary)] shadow-none hover:text-[var(--text-secondary)] md:h-auto md:px-[var(--sp-1-5)]"
         >
-          <Plus size={11} aria-hidden="true" />
           {t('youtube.tags.add_tag')}
-        </button>
+        </Button>
         {open ? (
           <div
             id={panelId}
@@ -144,12 +146,14 @@ export function TagAssignBar(props: {
               orderedTags.map((tag, index) => {
                 const assigned = assignedIds.has(tag.id)
                 return (
-                  <button
+                  <Button
                     key={tag.id}
                     ref={(node) => {
                       rowRefs.current[index] = node
                     }}
-                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    block
                     aria-pressed={assigned}
                     onClick={(event) => {
                       event.stopPropagation()
@@ -157,16 +161,18 @@ export function TagAssignBar(props: {
                     }}
                     onKeyDown={(event) => onRowKeyDown(event, index)}
                     style={{ paddingLeft: treeIndent(tagDepth(allTags, tag.id)) }}
-                    className="flex w-full items-center gap-1.5 rounded-[var(--r-sm)] py-1 pr-2 text-left text-[length:var(--text-12)] text-[var(--text-secondary)] transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)]"
+                    icon={(
+                      <span
+                        aria-hidden="true"
+                        className="size-[var(--sp-1-5)] shrink-0 rounded-[var(--r-full)]"
+                        style={{ backgroundColor: tag.color }}
+                      />
+                    )}
+                    trailing={assigned ? <Check size={12} aria-hidden="true" className="shrink-0 text-[var(--accent)]" /> : null}
+                    className="h-auto justify-start gap-1.5 rounded-[var(--r-sm)] py-1 pr-2 text-left text-[length:var(--text-12)] font-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)] md:h-auto md:px-0 md:pr-2"
                   >
-                    <span
-                      aria-hidden="true"
-                      className="size-[var(--sp-1-5)] shrink-0 rounded-[var(--r-full)]"
-                      style={{ backgroundColor: tag.color }}
-                    />
-                    <span className="min-w-0 flex-1 truncate">{tag.name}</span>
-                    {assigned ? <Check size={12} aria-hidden="true" className="shrink-0 text-[var(--accent)]" /> : null}
-                  </button>
+                    {tag.name}
+                  </Button>
                 )
               })
             )}

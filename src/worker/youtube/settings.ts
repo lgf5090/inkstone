@@ -69,13 +69,12 @@ export async function inspectYouTubeApiKey(
       }
     }
     catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
       console.warn('[youtube] stored API key could not be opened', errorLogContext(error))
       const secret = (env.YOUTUBE_API_KEY ?? '').trim()
       return {
         apiKey: secret || null,
         source: secret ? 'env' : 'none',
-        error: `The saved YouTube API key could not be decrypted (${reason}); ${secret ? 'using the Worker secret instead' : 'no API key is available'}.`,
+        error: `The saved YouTube API key could not be decrypted; ${secret ? 'using the Worker secret instead' : 'no API key is available'}.`,
       }
     }
     const secret = (env.YOUTUBE_API_KEY ?? '').trim()

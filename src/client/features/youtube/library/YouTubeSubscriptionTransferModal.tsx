@@ -9,9 +9,13 @@ import { downloadTextFile } from '../../../lib/export-note'
 import { useUi } from '../../../store/ui'
 import {
   exportYouTubeOpml,
+  MAX_TRANSFER_CHANNELS,
   previewYouTubeSubscriptionTransfer,
   summarizeYouTubeSubscriptionTransferImport,
+  TRANSFER_PREVIEW_LIMIT,
   validateYouTubeSubscriptionTransferFile,
+  YOUTUBE_CHANNEL_IMPORT_UNITS,
+  YOUTUBE_LIBRARY_CHANNEL_LIMIT,
   YOUTUBE_SUBSCRIPTION_TRANSFER_ACCEPT,
   YOUTUBE_SUBSCRIPTION_TRANSFER_MAX_BYTES,
   type YouTubeSubscriptionTransferChannel,
@@ -27,8 +31,10 @@ export interface YouTubeSubscriptionTransferModalProps {
   onClose: () => void
   channels: readonly YouTubeSubscriptionTransferChannel[]
   existingChannelIds?: ReadonlySet<string>
+  remainingChannelSlots?: number
   onImport: (
     channels: readonly YouTubeSubscriptionTransferChannel[],
+    onProgress?: (completed: number, total: number) => void,
   ) => Promise<readonly YouTubeSubscriptionTransferImportOutcome[]>
 }
 
@@ -49,6 +55,7 @@ const ISSUE_LABELS: Record<YouTubeSubscriptionTransferIssueReason, MessageKey> =
   duplicate: 'youtube.transfer.issue_duplicate',
   already_subscribed: 'youtube.transfer.issue_already_subscribed',
   empty_row: 'youtube.transfer.issue_empty_row',
+  too_many_channels: 'youtube.transfer.issue_too_many_channels',
 }
 
 const FILE_ERRORS: Record<'unsupported_type' | 'too_large' | 'empty_file' | 'invalid_size' | 'read_failed', MessageKey> = {
@@ -64,6 +71,7 @@ export function YouTubeSubscriptionTransferModal({
   onClose,
   channels,
   existingChannelIds,
+  remainingChannelSlots,
   onImport,
 }: YouTubeSubscriptionTransferModalProps): ReactElement {
   const toast = useUi((state) => state.toast)
@@ -72,14 +80,20 @@ export function YouTubeSubscriptionTransferModal({
   const [selection, setSelection] = useState<Selection | null>(null)
   const [reading, setReading] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [progress, setProgress] = useState<{ completed: number; total: number } | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
   const [result, setResult] = useState<YouTubeSubscriptionTransferImportResult | null>(null)
+  const remainingSlots = Math.max(
+    0,
+    remainingChannelSlots ?? YOUTUBE_LIBRARY_CHANNEL_LIMIT - (existingChannelIds?.size ?? 0),
+  )
   const preview = useMemo(
     () => selection
       ? previewYouTubeSubscriptionTransfer(selection.format, selection.text, existingChannelIds)
       : null,
     [existingChannelIds, selection],
   )
+  const overCapacity = preview ? Math.max(0, preview.channels.length - remainingSlots) : 0
   const busy = reading || importing
 
   useEffect(() => {
@@ -88,6 +102,7 @@ export function YouTubeSubscriptionTransferModal({
     setSelection(null)
     setReading(false)
     setImporting(false)
+    setProgress(null)
     setFileError(null)
     setResult(null)
   }, [open])
@@ -125,12 +140,15 @@ export function YouTubeSubscriptionTransferModal({
   }
 
   const runImport = async (): Promise<void> => {
-    if (!preview?.channels.length || importing) return
+    if (!preview?.channels.length || importing || overCapacity > 0) return
     const generation = ++generationRef.current
     setImporting(true)
+    setProgress({ completed: 0, total: preview.channels.length })
     setFileError(null)
     try {
-      const outcomes = await onImport(preview.channels)
+      const outcomes = await onImport(preview.channels, (completed, total) => {
+        if (generation === generationRef.current) setProgress({ completed, total })
+      })
       if (generation !== generationRef.current) return
       const next = summarizeYouTubeSubscriptionTransferImport(preview, outcomes)
       setResult(next)
@@ -153,7 +171,10 @@ export function YouTubeSubscriptionTransferModal({
       }
     }
     finally {
-      if (generation === generationRef.current) setImporting(false)
+      if (generation === generationRef.current) {
+        setImporting(false)
+        setProgress(null)
+      }
     }
   }
 
@@ -187,7 +208,7 @@ export function YouTubeSubscriptionTransferModal({
           <Button
             variant="primary"
             loading={importing}
-            disabled={!preview?.channels.length || Boolean(result)}
+            disabled={!preview?.channels.length || Boolean(result) || overCapacity > 0}
             onClick={() => void runImport()}
           >
             {t('youtube.transfer.confirm')}
@@ -248,17 +269,40 @@ export function YouTubeSubscriptionTransferModal({
           {fileError && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{fileError}</p>}
         </section>
 
-        {preview && <PreviewReport preview={preview} fileName={selection?.fileName ?? ''} />}
+        {preview && (
+          <PreviewReport
+            preview={preview}
+            fileName={selection?.fileName ?? ''}
+            remainingSlots={remainingSlots}
+            overCapacity={overCapacity}
+            progress={importing ? progress : null}
+          />
+        )}
         {result && <ImportResultReport result={result} />}
       </div>
     </Modal>
   )
 }
 
-function PreviewReport({ preview, fileName }: { preview: YouTubeSubscriptionTransferPreview, fileName: string }): ReactElement {
+function PreviewReport({
+  preview,
+  fileName,
+  remainingSlots,
+  overCapacity,
+  progress,
+}: {
+  preview: YouTubeSubscriptionTransferPreview
+  fileName: string
+  remainingSlots: number
+  overCapacity: number
+  progress: { completed: number; total: number } | null
+}): ReactElement {
   const ignored = preview.issues.filter((issue) => issue.severity === 'ignored').length
   const errors = preview.issues.filter((issue) => issue.severity === 'error').length
   const warnings = preview.issues.filter((issue) => issue.severity === 'warning').length
+  const visibleChannels = preview.channels.slice(0, TRANSFER_PREVIEW_LIMIT)
+  const hiddenChannels = preview.channels.length - visibleChannels.length
+  const units = preview.channels.length * YOUTUBE_CHANNEL_IMPORT_UNITS
   return (
     <section aria-label={t('youtube.transfer.preview')} className="space-y-[var(--sp-2)] border-t border-[var(--border-subtle)] pt-[var(--sp-3)]">
       <h3 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('youtube.transfer.preview')}</h3>
@@ -266,14 +310,40 @@ function PreviewReport({ preview, fileName }: { preview: YouTubeSubscriptionTran
         {t('youtube.transfer.summary', { file: fileName, total: preview.total, imported: preview.channels.length, ignored, errors, warnings })}
       </p>
       {preview.channels.length > 0 && (
-        <ul className="max-h-52 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-subtle)]">
-          {preview.channels.map((channel) => (
-            <li key={channel.id} className="flex min-w-0 items-center gap-[var(--sp-2)] px-[var(--sp-3)] py-[var(--sp-2)]">
-              <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-primary)]">{channel.title}</span>
-              <span className="shrink-0 font-mono text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{channel.id}</span>
-            </li>
-          ))}
-        </ul>
+        <p className="text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">
+          {t('youtube.transfer.cost_estimate', { units, count: preview.channels.length })}
+        </p>
+      )}
+      {overCapacity > 0 && (
+        <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">
+          {t('youtube.transfer.capacity_exceeded', {
+            imported: preview.channels.length,
+            remaining: remainingSlots,
+            over: overCapacity,
+          })}
+        </p>
+      )}
+      {progress && (
+        <p role="status" className="text-[length:var(--text-11-5)] text-[var(--text-secondary)]">
+          {t('youtube.transfer.import_progress', progress)}
+        </p>
+      )}
+      {preview.channels.length > 0 && (
+        <>
+          <ul className="max-h-52 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-subtle)]">
+            {visibleChannels.map((channel) => (
+              <li key={channel.id} className="flex min-w-0 items-center gap-[var(--sp-2)] px-[var(--sp-3)] py-[var(--sp-2)]">
+                <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-primary)]">{channel.title}</span>
+                <span className="shrink-0 font-mono text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{channel.id}</span>
+              </li>
+            ))}
+          </ul>
+          {hiddenChannels > 0 && (
+            <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+              {t('youtube.transfer.more_channels', { count: hiddenChannels, limit: TRANSFER_PREVIEW_LIMIT, max: MAX_TRANSFER_CHANNELS })}
+            </p>
+          )}
+        </>
       )}
       <IssueList issues={preview.issues} />
     </section>
@@ -312,11 +382,13 @@ function ImportResultReport({ result }: { result: YouTubeSubscriptionTransferImp
 
 function IssueList({ issues }: { issues: YouTubeSubscriptionTransferPreview['issues'] }): ReactElement | null {
   if (!issues.length) return null
+  const visible = issues.slice(0, TRANSFER_PREVIEW_LIMIT)
+  const hidden = issues.length - visible.length
   return (
     <div>
       <h4 className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">{t('youtube.transfer.issues')}</h4>
       <ul className="mt-1 max-h-52 space-y-1 overflow-y-auto text-[length:var(--text-11)]">
-        {issues.map((issue, index) => (
+        {visible.map((issue, index) => (
           <li
             key={`${issue.row ?? 'file'}:${issue.reason}:${index}`}
             className={issue.severity === 'error'
@@ -329,6 +401,11 @@ function IssueList({ issues }: { issues: YouTubeSubscriptionTransferPreview['iss
           </li>
         ))}
       </ul>
+      {hidden > 0 && (
+        <p className="mt-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+          {t('youtube.transfer.more_issues', { count: hidden })}
+        </p>
+      )}
     </div>
   )
 }

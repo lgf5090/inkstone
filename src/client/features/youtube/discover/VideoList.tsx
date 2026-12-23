@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CheckSquare, ChevronLeft, ChevronRight, Tags, Trash2 } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
-import type { YouTubeAddress, YouTubeVideo } from '@shared/youtube/model'
-import { rangeCutoff } from '@shared/youtube/model'
+import type { YouTubeAddress, YouTubeTag, YouTubeTagNode, YouTubeVideo } from '@shared/youtube/model'
+import { buildTagTree, rangeCutoff } from '@shared/youtube/model'
 import { t } from '../../../lib/i18n'
 import { Button } from '../../../components/primitives'
 import { Empty, LoadingBlock, Skeleton } from '../../../components/feedback'
@@ -11,7 +11,8 @@ import { useUi } from '../../../store/ui'
 import { fetchChannelVideos, fetchDiscover, fetchPlaylistVideos } from '../api'
 import { messageOf } from '../errors'
 import { useYoutubeStore } from '../store'
-import { filterPopular } from './popular-filter'
+import { LibraryMetadataRefreshButton } from '../LibraryMetadataRefreshButton'
+import { filterPopular, matchesVideoQuery } from './popular-filter'
 import { VideoRow } from './VideoRow'
 
 type ListMode = 'popular' | 'search' | 'channel' | 'playlist' | 'library' | 'feed'
@@ -68,6 +69,7 @@ export function VideoList({
   const [selectionActive, setSelectionActive] = useState(false)
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set())
   const [batchBusy, setBatchBusy] = useState(false)
+  const [batchProgress, setBatchProgress] = useState<{ completed: number; total: number } | null>(null)
   const [tagMenuOpen, setTagMenuOpen] = useState(false)
   const tagMenuAnchor = useRef<HTMLButtonElement>(null)
   const generationRef = useRef(0)
@@ -194,7 +196,7 @@ export function VideoList({
         if (filter === 'favorites' && !row.favorited) return false
         if (tagId && !row.tagIds.includes(tagId)) return false
         if (!needle) return true
-        return matches(row.data, needle)
+        return matchesVideoQuery(row.data, needle)
       })
       rows.sort((left, right) => right.updatedAt - left.updatedAt)
       return rows.map((row) => row.data)
@@ -203,7 +205,7 @@ export function VideoList({
     if (mode === 'search') return remote
     const needle = address.q.trim().toLowerCase()
     if (!needle) return remote
-    return remote.filter((video) => matches(video, needle))
+    return remote.filter((video) => matchesVideoQuery(video, needle))
   }, [mode, view, address.q, library.videos, remote, range, rangeNow, sort])
 
   const sourceVideos = useMemo(
@@ -270,26 +272,52 @@ export function VideoList({
     })
   }
 
-  const assignTag = async (tagId: string) => {
+  const assignTag = async (tagId: string | null) => {
     if (!selectedRows.length || batchBusy) return
+    const rows = selectedRows
+    const remove = tagId === null || rows.every((row) => row.tagIds.includes(tagId))
     setBatchBusy(true)
-    const results = await Promise.allSettled(selectedRows.map((row) => saveVideo(row.data, {
-      tagIds: row.tagIds.includes(tagId) ? row.tagIds : [...row.tagIds, tagId],
-    })))
-    const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+    setBatchProgress({ completed: 0, total: rows.length })
+    let completed = 0
+    const failures: Array<{ id: string; title: string }> = []
+    await runPool(rows, 5, async (row) => {
+      const tagIds = tagId === null
+        ? []
+        : remove
+          ? row.tagIds.filter((id) => id !== tagId)
+          : row.tagIds.includes(tagId) ? row.tagIds : [...row.tagIds, tagId]
+      try {
+        await saveVideo(row.data, { tagIds })
+      }
+      catch {
+        failures.push({ id: row.id, title: row.title || row.id })
+      }
+      finally {
+        completed += 1
+        setBatchProgress({ completed, total: rows.length })
+      }
+    })
     setBatchBusy(false)
-    setCheckedIds(new Set())
-    setSelectionActive(false)
+    setBatchProgress(null)
     if (failures.length) {
+      setCheckedIds(new Set(failures.map((failure) => failure.id)))
+      setSelectionActive(true)
       useUi.getState().toast({
         title: t('youtube.batch.partial'),
-        description: t('youtube.batch.failed', { count: failures.length }),
+        description: t('youtube.batch.failed_detail', {
+          count: failures.length,
+          items: failures.slice(0, 3).map((failure) => `${failure.title} (${failure.id})`).join(', '),
+        }),
         tone: 'warning',
       })
+      return
     }
-    else {
-      useUi.getState().toast({ title: t('youtube.batch.tagged', { count: selectedRows.length }), tone: 'success' })
-    }
+    setCheckedIds(new Set())
+    setSelectionActive(false)
+    const messageKey: MessageKey = tagId === null
+      ? 'youtube.batch.cleared'
+      : remove ? 'youtube.batch.removed' : 'youtube.batch.tagged'
+    useUi.getState().toast({ title: t(messageKey, { count: rows.length }), tone: 'success' })
   }
 
   const removeSelected = async () => {
@@ -318,12 +346,29 @@ export function VideoList({
     }
   }
 
-  const tagItems: MenuItem[] = library.tags.map((tag) => ({
-    id: tag.id,
-    label: tag.name,
-    checked: selectedRows.every((row) => row.tagIds.includes(tag.id)),
-    onSelect: () => { void assignTag(tag.id) },
-  }))
+  const orderedTags = useMemo(() => flattenTags(buildTagTree(library.tags)), [library.tags])
+
+  const tagItems: MenuItem[] = [
+    ...orderedTags.map(({ tag, depth }): MenuItem => {
+      const contained = selectedRows.filter((row) => row.tagIds.includes(tag.id)).length
+      const all = contained > 0 && contained === selectedRows.length
+      return {
+        id: tag.id,
+        label: tag.name,
+        indent: depth,
+        checked: all,
+        mixed: contained > 0 && !all,
+        onSelect: () => { void assignTag(tag.id) },
+      }
+    }),
+    {
+      id: '__clear_tags__',
+      label: t('youtube.batch.clear_tags'),
+      separatorBefore: true,
+      disabled: !selectedRows.some((row) => row.tagIds.length > 0) || batchBusy,
+      onSelect: () => { void assignTag(null) },
+    },
+  ]
 
   const retry = () => requestPage(pager.tokens, pager.index, false)
   const retryLibrary = () => {
@@ -383,7 +428,9 @@ export function VideoList({
       {selectionActive ? (
         <>
           <span role="status" className="text-[length:var(--text-11-5)] text-[var(--text-secondary)]">
-            {t('youtube.batch.selected', { count: checkedIds.size })}
+            {batchBusy && batchProgress
+              ? t('youtube.batch.progress', batchProgress)
+              : t('youtube.batch.selected', { count: checkedIds.size })}
           </span>
           <Button size="sm" variant="ghost" disabled={batchBusy} onClick={() => {
             setSelectionActive(false)
@@ -406,9 +453,14 @@ export function VideoList({
           </Button>
         </>
       ) : (
-        <Button size="sm" variant="ghost" icon={<CheckSquare size={13} />} onClick={() => setSelectionActive(true)}>
-          {t('youtube.batch.select_action')}
-        </Button>
+        <>
+          <Button size="sm" variant="ghost" icon={<CheckSquare size={13} />} onClick={() => setSelectionActive(true)}>
+            {t('youtube.batch.select_action')}
+          </Button>
+          {(library.videos.length > 0 || library.channels.length > 0 || library.playlists.length > 0) && (
+            <LibraryMetadataRefreshButton />
+          )}
+        </>
       )}
       {tagMenuOpen && (
         <Menu anchor={tagMenuAnchor} open onClose={() => setTagMenuOpen(false)} items={tagItems} />
@@ -480,10 +532,6 @@ export function VideoList({
   )
 }
 
-function matches(video: YouTubeVideo, needle: string): boolean {
-  return `${video.title}\n${video.channelTitle}\n${video.description}`.toLowerCase().includes(needle)
-}
-
 function emptyCopy(mode: ListMode): MessageKey {
   if (mode === 'popular') return 'youtube.empty.explore'
   if (mode === 'search') return 'youtube.empty.search'
@@ -497,6 +545,24 @@ function emptyArt(mode: ListMode): 'search' | 'subscriptions' | 'folder' | 'sele
   if (mode === 'playlist') return 'folder'
   if (mode === 'library') return 'select'
   return 'search'
+}
+
+async function runPool<T>(items: readonly T[], concurrency: number, worker: (item: T) => Promise<void>): Promise<void> {
+  let cursor = 0
+  const run = async () => {
+    while (cursor < items.length) {
+      const item = items[cursor++]!
+      await worker(item)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, run))
+}
+
+function flattenTags(nodes: YouTubeTagNode[], depth = 0): { tag: YouTubeTag; depth: number }[] {
+  return nodes.flatMap((node) => [
+    { tag: node, depth },
+    ...flattenTags(node.children, depth + 1),
+  ])
 }
 
 function RowsSkeleton() {

@@ -19,11 +19,13 @@ import {
   buildTagTree,
   countVideosRemovedByTag,
   wouldCreateTagCycle,
+  nextSiblingOrder,
   youtubeSearchParams,
   youtubeViewPath,
 } from '@shared/youtube/model'
 import { ORGANIZER_COLORS } from '@shared/organizer-colors'
 import { cn } from '../../../lib/cn'
+import { copyText } from '../../../lib/clipboard'
 import { t } from '../../../lib/i18n'
 import { navigateToAddress } from '../../../lib/app-history'
 import { Button, IconButton, SectionLabel } from '../../../components/primitives'
@@ -36,7 +38,7 @@ import { useYoutubeStore } from '../store'
 import { AddChannelDialog } from '../library/AddChannelDialog'
 import { AddPlaylistDialog } from '../library/AddPlaylistDialog'
 import { YouTubeSubscriptionTransferModal } from '../library/YouTubeSubscriptionTransferModal'
-import type { YouTubeSubscriptionTransferChannel } from '../library/subscription-transfer'
+import { YOUTUBE_LIBRARY_CHANNEL_LIMIT, type YouTubeSubscriptionTransferChannel } from '../library/subscription-transfer'
 import { fetchChannelMetadata } from '../metadata'
 import { TagManagerModal } from '../tags/TagManagerModal'
 import { SidebarLink } from './SidebarLink'
@@ -253,7 +255,7 @@ export function YoutubeSidebar({
       useUi.getState().toast({ title: t('youtube.failed'), description: t('youtube.tags.cycle_hint'), tone: 'danger' })
       return
     }
-    const nextOrder = siblingsByParent.get(targetId)?.length ?? 0
+    const nextOrder = nextSiblingOrder(library.tags, targetId)
     void editTag(sourceId, { parentId: targetId, sortOrder: nextOrder })
       .then(() => {
         if (targetId) expandTag(targetId)
@@ -262,13 +264,13 @@ export function YoutubeSidebar({
   }
 
   const copyTagName = (name: string) => {
-    if (!navigator.clipboard?.writeText) {
-      reportTagFailure(new Error(t('youtube.tags.copy_name')))
-      return
-    }
-    void navigator.clipboard.writeText(name).then(() => {
+    void copyText(name).then((copied) => {
+      if (!copied) {
+        reportTagFailure(new Error(t('youtube.error.clipboard_unavailable')))
+        return
+      }
       useUi.getState().toast({ title: t('common.copied'), tone: 'success' })
-    }).catch(reportTagFailure)
+    })
   }
 
   const searchTagVideos = (name: string) => {
@@ -279,12 +281,25 @@ export function YoutubeSidebar({
     onNavigate?.()
   }
 
-  const importChannels = async (entries: readonly YouTubeSubscriptionTransferChannel[]) => {
+  const importChannels = async (
+    entries: readonly YouTubeSubscriptionTransferChannel[],
+    onProgress?: (completed: number, total: number) => void,
+  ) => {
+    const remainingSlots = Math.max(0, YOUTUBE_LIBRARY_CHANNEL_LIMIT - library.channels.length)
+    if (entries.length > remainingSlots) {
+      throw new Error(t('youtube.transfer.capacity_exceeded', {
+        imported: entries.length,
+        remaining: remainingSlots,
+        over: entries.length - remainingSlots,
+      }))
+    }
+    const pending = entries.filter((entry) => !existingChannelIds.has(entry.id))
     const outcomes: Array<{ id: string; status: 'imported' } | { id: string; status: 'failed'; error: string }> = []
+    let completed = 0
     let cursor = 0
     const worker = async () => {
-      while (cursor < entries.length) {
-        const entry = entries[cursor++]!
+      while (cursor < pending.length) {
+        const entry = pending[cursor++]!
         try {
           const channel = await fetchChannelMetadata(entry.id)
           await saveChannel(channel)
@@ -293,9 +308,13 @@ export function YoutubeSidebar({
         catch (error) {
           outcomes.push({ id: entry.id, status: 'failed', error: error instanceof Error ? error.message : String(error) })
         }
+        finally {
+          completed += 1
+          onProgress?.(completed, pending.length)
+        }
       }
     }
-    await Promise.all(Array.from({ length: Math.min(4, entries.length) }, worker))
+    await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker))
     return outcomes
   }
 
@@ -317,6 +336,7 @@ export function YoutubeSidebar({
         onClose={() => setTransferOpen(false)}
         channels={transferChannels}
         existingChannelIds={existingChannelIds}
+        remainingChannelSlots={Math.max(0, YOUTUBE_LIBRARY_CHANNEL_LIMIT - library.channels.length)}
         onImport={importChannels}
       />
     </>
@@ -598,9 +618,14 @@ export function YoutubeSidebar({
           {searchedTagRows && searchedTagRows.length === 0 && (
             <div className="flex items-center gap-2 px-2 py-1 text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">
               <span>{t('tags.no_match')}</span>
-              <button type="button" onClick={() => setTagFilterText('')} className="text-[var(--accent)] hover:underline">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setTagFilterText('')}
+                className="h-auto px-0 py-0 text-[length:var(--text-11-5)] text-[var(--accent)] hover:bg-transparent hover:text-[var(--accent-hover)]"
+              >
                 {t('common.clear')}
-              </button>
+              </Button>
             </div>
           )}
           {library.tags.length === 0 ? (

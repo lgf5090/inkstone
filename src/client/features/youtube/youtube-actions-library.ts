@@ -63,12 +63,17 @@ export function createYoutubeLibraryActions(ctx: YouTubeActionContext): Pick<You
             set({ library: { ...get().library, videos: upsert(get().library.videos, saved.video, (entry) => entry.id) } })
           }
         } catch (error) {
-          set((state) => ({
-            library: {
-              ...state.library,
-              videos: restoreItem(state.library.videos, video.id, existing ?? null, (entry) => entry.id),
-            },
-          }))
+          set((state) => {
+            const current = state.library.videos.find((entry) => entry.id === video.id)
+            const unchanged = remove ? current === undefined : current?.updatedAt === next.updatedAt
+            if (!unchanged) return {}
+            return {
+              library: {
+                ...state.library,
+                videos: restoreItem(state.library.videos, video.id, existing ?? null, (entry) => entry.id),
+              },
+            }
+          })
           throw error
         }
       })

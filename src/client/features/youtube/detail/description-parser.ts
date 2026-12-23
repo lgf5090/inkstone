@@ -5,7 +5,27 @@ export type DescriptionSegment =
   | { type: 'timestamp'; value: string; seconds: number }
 
 const TOKEN = /https?:\/\/[^\s<>"']+|#[\p{L}\p{N}_]+|(?<!\d)\d{1,2}:\d{2}(?::\d{2})?(?!\d)/gu
-const TRAILING_PUNCTUATION = /[.,!?;:)}\]]+$/
+
+function trimTrailingPunctuation(value: string): string {
+  let end = value.length
+  while (end > 0) {
+    const last = value[end - 1]
+    if (last && '.,!?;:'.includes(last)) {
+      end -= 1
+      continue
+    }
+    if (last === ')' && value.slice(0, end).split(')').length > value.slice(0, end).split('(').length) {
+      end -= 1
+      continue
+    }
+    if (last === ']' && value.slice(0, end).split(']').length > value.slice(0, end).split('[').length) {
+      end -= 1
+      continue
+    }
+    break
+  }
+  return value.slice(0, end)
+}
 
 export function parseDescription(text: string): DescriptionSegment[] {
   const segments: DescriptionSegment[] = []
@@ -19,7 +39,7 @@ export function parseDescription(text: string): DescriptionSegment[] {
       segments.push({ type: 'hashtag', value, href: `https://www.youtube.com/hashtag/${encodeURIComponent(tag)}` })
     }
     else if (/^https?:\/\//.test(value)) {
-      const clean = value.replace(TRAILING_PUNCTUATION, '')
+      const clean = trimTrailingPunctuation(value)
       let href = ''
       try {
         const url = new URL(clean)

@@ -1,4 +1,5 @@
 
+import { YOUTUBE_MAX_EXPANDED_TAGS } from './prefs'
 import type { YouTubeState } from './store'
 import type { YouTubeActionContext } from './youtube-actions-context'
 
@@ -30,15 +31,16 @@ export function createYoutubePrefActions(ctx: YouTubeActionContext): Pick<YouTub
       runtime.persist({
         expandedTags: current.includes(tagId)
           ? current.filter((entry) => entry !== tagId)
-          : [...current, tagId],
+          : [...current, tagId].slice(-YOUTUBE_MAX_EXPANDED_TAGS),
       })
     },
     expandTag(tagId) {
-      if (get().expandedTags.includes(tagId)) return
-      runtime.persist({ expandedTags: [...get().expandedTags, tagId] })
+      const current = get().expandedTags
+      if (current.includes(tagId)) return
+      runtime.persist({ expandedTags: [...current, tagId].slice(-YOUTUBE_MAX_EXPANDED_TAGS) })
     },
     setExpandedTags(ids) {
-      runtime.persist({ expandedTags: [...new Set(ids)] })
+      runtime.persist({ expandedTags: [...new Set(ids)].slice(-YOUTUBE_MAX_EXPANDED_TAGS) })
     },
   }
 }

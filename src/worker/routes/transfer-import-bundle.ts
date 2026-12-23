@@ -261,7 +261,10 @@ export async function importBundle(
   if (tagRows.length) await ctx.store.restoreTagMetadata(tagRows)
 
   if (bundle.quickadd !== undefined) await applyBackupQuickAdd(c.env.DB, userId, bundle.quickadd)
-  if (bundle.youtube !== undefined) await applyBackupYouTube(c.env.DB, userId, bundle.youtube)
+  if (bundle.youtube !== undefined) {
+    const summary = await applyBackupYouTube(c.env.DB, userId, bundle.youtube)
+    if (!summary.complete) addWarning(ctx.result, 'Only part of the YouTube library was restored')
+  }
 }
 
 export interface CreatedImportedAttachment {
