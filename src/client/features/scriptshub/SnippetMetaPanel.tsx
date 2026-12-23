@@ -1,9 +1,12 @@
-import type { RefObject } from 'react'
-import { Image as ImageIcon, Paperclip, Plus, Trash2, Wand2 } from 'lucide-react'
+import { useState, type DragEvent, type RefObject } from 'react'
+import { Copy, Image as ImageIcon, Paperclip, Plus, Trash2, Wand2 } from 'lucide-react'
 import type { ScriptAsset, ScriptSnippetDetail, ScriptSnippetPatch } from '@shared/scriptshub/types'
 import { t } from '../../lib/i18n'
+import { cn } from '../../lib/cn'
+import { copyText } from '../../lib/clipboard'
 import { Badge, Button, IconButton, Spinner } from '../../components/primitives'
 import { Input, Switch, Textarea } from '../../components/form'
+import { useUi } from '../../store/ui'
 import { assetUrl } from './api'
 import { PublishPanel } from './publish-panel'
 import type { Draft } from './snippet-editor-draft'
@@ -27,6 +30,15 @@ export function SnippetMetaPanel({ detail, draft, saving, trashed, activeFileId,
   onReloadAssets: () => void
   onOpenHistory: () => void
 }) {
+  const toast = useUi((state) => state.toast)
+  const [dragOver, setDragOver] = useState(false)
+  const copyReference = async (asset: ScriptAsset) => {
+    const url = `${window.location.origin}${assetUrl(asset.id)}`
+    const markdown = asset.contentType.startsWith('image/') ? `![${asset.fileName}](${url})` : `[${asset.fileName}](${url})`
+    const ok = await copyText(markdown)
+    toast({ title: ok ? t('scriptshub.assets.ref_copied') : t('scriptshub.common.copy_failed'), tone: ok ? 'success' : 'danger' })
+  }
+  const dragHasFiles = (event: DragEvent<HTMLElement>) => Array.from(event.dataTransfer.types).includes('Files')
   return (
     <aside className="w-full space-y-3 border-t border-[var(--border-subtle)] p-3 md:p-4 xl:w-[310px] xl:shrink-0 xl:overflow-y-auto xl:border-t-0 xl:border-l">
       <section className="space-y-2.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-3">
@@ -79,7 +91,27 @@ export function SnippetMetaPanel({ detail, draft, saving, trashed, activeFileId,
         <PublishPanel detail={detail} activeFileId={activeFileId} />
       </div>
 
-      <section aria-labelledby="scriptshub-assets-heading" className="rounded-[var(--r-md)] border border-[var(--border-subtle)] p-3">
+      <section
+        aria-labelledby="scriptshub-assets-heading"
+        className={cn(
+          'rounded-[var(--r-md)] border border-[var(--border-subtle)] p-3 transition-colors',
+          dragOver && 'border-[var(--accent)] bg-[var(--bg-hover)]',
+        )}
+        onDragOver={(event) => {
+          if (trashed || !dragHasFiles(event)) return
+          event.preventDefault()
+          setDragOver(true)
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragOver(false)
+        }}
+        onDrop={(event) => {
+          if (trashed || !dragHasFiles(event)) return
+          event.preventDefault()
+          setDragOver(false)
+          void onUpload(event.dataTransfer.files?.[0])
+        }}
+      >
         <div className="flex items-center gap-1.5">
           <Paperclip size={12} aria-hidden="true" className="text-[var(--text-quaternary)]" />
           <h2 id="scriptshub-assets-heading" className="min-w-0 flex-1 text-[length:var(--text-11-5)] font-semibold text-[var(--text-secondary)]">
@@ -91,13 +123,19 @@ export function SnippetMetaPanel({ detail, draft, saving, trashed, activeFileId,
             tabIndex={-1}
             aria-hidden="true"
             className="sr-only"
+            disabled={trashed}
             accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,application/zip,text/plain,application/json"
             onChange={(event) => void onUpload(event.target.files?.[0])}
           />
-          <IconButton label={t('scriptshub.assets.upload')} size="xs" onClick={() => uploadRef.current?.click()}>
+          <IconButton label={t('scriptshub.assets.upload')} size="xs" disabled={trashed} onClick={() => uploadRef.current?.click()}>
             {assetBusy ? <Spinner size={11} /> : <Plus size={12} aria-hidden="true" />}
           </IconButton>
         </div>
+        {dragOver && (
+          <p role="status" className="mt-2 rounded-[var(--r-sm)] border border-dashed border-[var(--accent)] px-2 py-1.5 text-center text-[length:var(--text-10-5)] text-[var(--accent)]">
+            {t('scriptshub.assets.drop_hint')}
+          </p>
+        )}
         {assetsLoading ? (
           <div className="mt-2 flex justify-center py-2"><Spinner size={13} /></div>
         ) : assetsError ? (
@@ -119,12 +157,18 @@ export function SnippetMetaPanel({ detail, draft, saving, trashed, activeFileId,
                 <a href={assetUrl(asset.id)} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-[length:var(--text-10-5)] text-[var(--text-secondary)] hover:text-[var(--accent)]">
                   {asset.fileName}
                 </a>
+                <IconButton label={t('scriptshub.assets.copy_ref')} size="xs" onClick={() => void copyReference(asset)}>
+                  <Copy size={10} aria-hidden="true" />
+                </IconButton>
                 <IconButton label={t('scriptshub.assets.delete')} size="xs" onClick={() => void onRemoveAsset(asset)}>
                   <Trash2 size={10} aria-hidden="true" />
                 </IconButton>
               </li>
             ))}
           </ul>
+        )}
+        {!trashed && !assetsLoading && !assetsError && (
+          <p className="mt-2 text-[length:var(--text-10)] text-[var(--text-quaternary)]">{t('scriptshub.assets.paste_hint')}</p>
         )}
       </section>
 

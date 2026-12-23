@@ -6,7 +6,7 @@
  * text box happened to be focused. The right column holds the facts that are not code — source,
  * notes, publication, assets and history — and it is the same column on a phone, below the editor.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Copy, Download, FileCode2, Plus, Save, Trash2, Upload, Wand2,
 } from 'lucide-react'
@@ -350,7 +350,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
     ]
   }
 
-  const uploadAsset = async (file: File | undefined) => {
+  const uploadAsset = useCallback(async (file: File | undefined) => {
     if (!file) return
     setAssetBusy(true)
     try {
@@ -363,7 +363,21 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
       setAssetBusy(false)
       if (uploadRef.current) uploadRef.current.value = ''
     }
-  }
+  }, [detail.id, setAssetBusy, setAssets, toast])
+
+  useEffect(() => {
+    if (trashed) return
+    const handlePaste = (event: ClipboardEvent) => {
+      const files = Array.from(event.clipboardData?.files ?? []).filter((file) => file.size > 0)
+      if (files.length === 0) return
+      event.preventDefault()
+      void (async () => {
+        for (const file of files) await uploadAsset(file)
+      })()
+    }
+    window.addEventListener('paste', handlePaste)
+    return () => window.removeEventListener('paste', handlePaste)
+  }, [trashed, uploadAsset])
 
   const removeAsset = async (asset: ScriptAsset) => {
     const agreed = await confirm({

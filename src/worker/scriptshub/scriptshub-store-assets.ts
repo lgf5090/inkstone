@@ -2,7 +2,7 @@
 import { languageFor, type ScriptLanguageId } from '@shared/scriptshub/languages'
 import { importTitleDecision, MAX_FILES_PER_ENTRY, MAX_IMPORT_ENTRIES } from '@shared/scriptshub/import'
 import { sensitiveScriptKinds } from '@shared/scriptshub/sensitive'
-import type { ScriptFolder, ScriptImportEntry, ScriptImportConflict, ScriptImportResult, ScriptExportEntry } from '@shared/scriptshub/types'
+import type { ScriptAsset, ScriptFolder, ScriptImportEntry, ScriptImportConflict, ScriptImportResult, ScriptExportEntry } from '@shared/scriptshub/types'
 import { ApiError } from '../lib/errors'
 import { ASSET_MAX_COUNT, ASSET_QUOTA_BYTES } from './assets'
 import { newId } from '../lib/id'
@@ -31,13 +31,20 @@ export class ScriptsHubAssetsRepository {
 
   // ----------------------------------------------------------------- assets
 
-  async listAssets(snippetId: string): Promise<Array<Omit<ScriptAssetRow, 'r2_key'>>> {
+  async listAssets(snippetId: string): Promise<ScriptAsset[]> {
     const { results } = await this.db.prepare(
       `SELECT id, snippet_id, file_name, content_type, byte_size, created_at
          FROM scriptshub_assets WHERE user_id = ? AND snippet_id = ?
         ORDER BY created_at DESC`,
     ).bind(this.user, snippetId).all<Omit<ScriptAssetRow, 'r2_key'>>()
-    return results
+    return results.map((row) => ({
+      id: row.id,
+      snippetId: row.snippet_id,
+      fileName: row.file_name,
+      contentType: row.content_type,
+      byteSize: row.byte_size,
+      createdAt: row.created_at,
+    }))
   }
 
   async assetRow(id: string): Promise<ScriptAssetRow | null> {

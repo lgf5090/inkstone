@@ -232,6 +232,10 @@ export const ZH_CN_SCRIPTSHUB = {
   "scriptshub.assets.delete": "删除附件",
   "scriptshub.assets.delete_title": "删除“{name}”？",
   "scriptshub.assets.delete_body": "文件会从 R2 和这个片段中移除，且无法恢复。",
+  "scriptshub.assets.drop_hint": "松开即可上传附件",
+  "scriptshub.assets.paste_hint": "支持拖拽文件到此处，或直接粘贴剪贴板里的图片/文件。",
+  "scriptshub.assets.copy_ref": "复制 Markdown 引用",
+  "scriptshub.assets.ref_copied": "引用已复制",
 
   "scriptshub.publish.title": "分发",
   "scriptshub.publish.published_count": "{published}/{total} 个文件已发布",

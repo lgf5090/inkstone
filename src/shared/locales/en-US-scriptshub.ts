@@ -232,6 +232,10 @@ export const EN_US_SCRIPTSHUB = {
   "scriptshub.assets.delete": "Delete attachment",
   "scriptshub.assets.delete_title": "Delete “{name}”?",
   "scriptshub.assets.delete_body": "The file is removed from R2 and this snippet. This cannot be undone.",
+  "scriptshub.assets.drop_hint": "Drop to upload the attachment",
+  "scriptshub.assets.paste_hint": "Drop a file here or paste an image or file from the clipboard.",
+  "scriptshub.assets.copy_ref": "Copy Markdown reference",
+  "scriptshub.assets.ref_copied": "Reference copied",
 
   "scriptshub.publish.title": "Distribution",
   "scriptshub.publish.published_count": "{published}/{total} files published",

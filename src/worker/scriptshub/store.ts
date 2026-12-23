@@ -1,6 +1,5 @@
-import type { ScriptBatchInput, ScriptExportEntry, ScriptFolder, ScriptFolderInput, ScriptImportConflict, ScriptImportEntry, ScriptImportResult, ScriptListQuery, ScriptListResponse, ScriptPublication, ScriptPublicationCreated, ScriptPublicationInput, ScriptPublicationPatch, ScriptPublicationSummary, ScriptRevisionMeta, ScriptRevisionSnapshot, ScriptRevisionSource, ScriptSnippetDetail, ScriptSnippetInput, ScriptSnippetPatch, ScriptSnippetSaveInput, ScriptSnippetSummary, ScriptStatsRange, ScriptStatsResponse, ScriptTag, ScriptTagInput, ScriptsHubOverview } from '@shared/scriptshub/types'
+import type { ScriptAsset, ScriptBatchInput, ScriptExportEntry, ScriptFolder, ScriptFolderInput, ScriptImportConflict, ScriptImportEntry, ScriptImportResult, ScriptListQuery, ScriptListResponse, ScriptPublication, ScriptPublicationCreated, ScriptPublicationInput, ScriptPublicationPatch, ScriptPublicationSummary, ScriptRevisionMeta, ScriptRevisionSnapshot, ScriptRevisionSource, ScriptSnippetDetail, ScriptSnippetInput, ScriptSnippetPatch, ScriptSnippetSaveInput, ScriptSnippetSummary, ScriptStatsRange, ScriptStatsResponse, ScriptTag, ScriptTagInput, ScriptsHubOverview } from '@shared/scriptshub/types'
 import { sha256Hex, timingSafeEqual } from '../lib/encoding'
-import type { ScriptAssetRow } from './scriptshub-store-support'
 import { ScriptsHubFoldersRepository } from './scriptshub-store-folders'
 import { ScriptsHubSnippetsRepository } from './scriptshub-store-snippets'
 import { ScriptsHubPublishingRepository } from './scriptshub-store-publishing'
@@ -91,7 +90,7 @@ export class ScriptsHubStore {
   statsDistribution(since: number, now: number, timeZone: string): Promise<ScriptStatsResponse['distribution']> { return this.publishing.statsDistribution(since, now, timeZone) }
   statsSnippets(since: number): Promise<ScriptStatsResponse['snippets']> { return this.publishing.statsSnippets(since) }
 
-  listAssets(snippetId: string): Promise<Array<Omit<ScriptAssetRow, 'r2_key'>>> { return this.assets.listAssets(snippetId) }
+  listAssets(snippetId: string): Promise<ScriptAsset[]> { return this.assets.listAssets(snippetId) }
   assetRow(id: string): Promise<ScriptAssetRow | null> { return this.assets.assetRow(id) }
   createAsset(input: { snippetId: string; id: string; fileName: string; contentType: string; byteSize: number; r2Key: string }): Promise<void> { return this.assets.createAsset(input) }
   deleteAsset(id: string): Promise<ScriptAssetRow | null> { return this.assets.deleteAsset(id) }
