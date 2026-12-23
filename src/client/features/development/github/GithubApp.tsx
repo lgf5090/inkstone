@@ -8,6 +8,7 @@ import { useGithubStore } from './store'
 import { githubApi } from './api'
 import { loadCurrentMirrorId, saveCurrentMirrorId, loadMirrorAutoSelect, saveMirrorAutoSelect, loadMirrorProbeCache, saveMirrorProbeCache } from './prefs'
 import { fastestMirror, resolveMirror } from './lib/mirror'
+import { gotoKeyToTab, nextRowIndex } from './lib/shortcuts'
 import type { GithubMirrorProbeResult } from '@shared/development/github/types'
 import { DEFAULT_GITHUB_MIRRORS } from '@shared/development/github/types'
 import type { GithubTab } from './components/ModuleTabs'
@@ -16,6 +17,7 @@ import { AccountsDialog } from './components/AccountsView'
 import { MirrorDialog } from './components/MirrorDialog'
 import { ReposPane } from './components/ReposPane'
 import { GistsPane } from './components/GistsPane'
+import { GithubCommandPalette, GithubShortcutsHelp, type GithubCommandId } from './components/GithubShortcuts'
 import { StorePane } from './components/StorePane'
 
 export function GithubApp() {
@@ -40,6 +42,8 @@ export function GithubApp() {
   const changeTab = (next: GithubTab) => navigateToPath(tabAddress(next))
   const [accountsOpen, setAccountsOpen] = useState(false)
   const [mirrorsOpen, setMirrorsOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
   const [currentMirrorId, setCurrentMirrorId] = useState(loadCurrentMirrorId)
   const [autoSelectMirror, setAutoSelectMirror] = useState(loadMirrorAutoSelect)
   const [probeResults, setProbeResults] = useState<GithubMirrorProbeResult[]>(() => loadMirrorProbeCache()?.results ?? [])
@@ -48,6 +52,87 @@ export function GithubApp() {
   useEffect(() => {
     void load()
   }, [load])
+
+  const focusSearch = useCallback(() => {
+    const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('[data-testid="github-app-root"] input[type="search"]'))
+    const target = inputs.find((input) => input.offsetParent !== null)
+    target?.focus()
+    target?.select()
+  }, [])
+
+  const moveRow = useCallback((delta: number) => {
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-slot="repo-select"], [data-slot="gist-select"]'))
+      .filter((element) => element.offsetParent !== null)
+    if (rows.length === 0) return
+    const focused = rows.indexOf(document.activeElement as HTMLElement)
+    const selected = rows.findIndex((element) => element.getAttribute('aria-current') === 'true')
+    const next = nextRowIndex(focused, selected, rows.length, delta)
+    rows[next]?.focus()
+    rows[next]?.click()
+    rows[next]?.scrollIntoView({ block: 'nearest' })
+  }, [])
+
+  const runCommand = useCallback((id: GithubCommandId) => {
+    if (id === 'tab-repos') navigateToPath(tabAddress('repos'))
+    else if (id === 'tab-gists') navigateToPath(tabAddress('gists'))
+    else if (id === 'tab-store') navigateToPath(tabAddress('store'))
+    else if (id === 'focus-search') focusSearch()
+    else if (id === 'open-accounts') setAccountsOpen(true)
+    else if (id === 'open-mirrors') setMirrorsOpen(true)
+    else setHelpOpen(true)
+  }, [focusSearch])
+
+  useEffect(() => {
+    let pendingGoto: string | null = null
+    let gotoTimer: ReturnType<typeof setTimeout> | undefined
+    const clearGoto = () => {
+      pendingGoto = null
+      if (gotoTimer) clearTimeout(gotoTimer)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setPaletteOpen((open) => !open)
+        return
+      }
+      if (document.querySelector('[role="dialog"]')) return
+      const target = event.target
+      if (target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      const key = event.key.toLowerCase()
+      if (key === '/') {
+        event.preventDefault()
+        focusSearch()
+        return
+      }
+      if (key === '?') {
+        event.preventDefault()
+        setHelpOpen(true)
+        return
+      }
+      if (key === 'j' || key === 'k') {
+        event.preventDefault()
+        moveRow(key === 'j' ? 1 : -1)
+        return
+      }
+      if (key === 'g' && !pendingGoto) {
+        pendingGoto = 'g'
+        gotoTimer = setTimeout(clearGoto, 900)
+        return
+      }
+      if (pendingGoto === 'g') {
+        const nextTab = gotoKeyToTab(key)
+        if (nextTab) navigateToPath(tabAddress(nextTab))
+        clearGoto()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      clearGoto()
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [focusSearch, moveRow])
 
   useEffect(() => {
     setMountedTabs((current) => (current.includes(tab) ? current : [...current, tab]))
@@ -152,6 +237,8 @@ export function GithubApp() {
         deviceFlowEnabled={capabilities.oauthDeviceFlow === true}
         onDelete={async (id) => { await deleteAccount(id) }}
       />
+      <GithubCommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onRun={runCommand} />
+      <GithubShortcutsHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
       <MirrorDialog
         open={mirrorsOpen}
         onClose={() => setMirrorsOpen(false)}
