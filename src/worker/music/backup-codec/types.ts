@@ -123,6 +123,8 @@ export interface TrackBackupRow {
   r2_key: string | null
   source: string
   source_quality: string
+  fee: number | null
+  provider_meta: string
   gain_db: number
   peak: number
   loudness_source: string

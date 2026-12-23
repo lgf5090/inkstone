@@ -15,6 +15,7 @@ import {
   isMusicFormat,
 } from '@shared/music/constants'
 import { MUSIC_QUALITIES, type MusicQuality, type MusicTrack } from '@shared/music/model'
+import { musicTrackAccess } from '@shared/music/format'
 import { assertRelayableEndpoint, isBlockedTarget } from '@shared/ai-proxy-guard'
 import type { Env } from '../env'
 import { sha256Hex } from '../lib/encoding'
@@ -355,6 +356,13 @@ async function resolveStreamSource(
       )
     }
     if (error.status === 404) throw ApiError.notFound('The provider has no playable stream for this track')
+    if (error.code === 'source_unavailable' && musicTrackAccess(track.fee) === 'vip') {
+      throw new ApiError(
+        403,
+        'music_vip_required',
+        'This track requires a VIP account or is unavailable at the requested quality',
+      )
+    }
     throw new ApiError(502, 'music_provider_unavailable', 'The music provider could not provide this track')
   }
 }

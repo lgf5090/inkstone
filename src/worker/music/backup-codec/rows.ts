@@ -7,6 +7,7 @@
 import { type MusicHistoryEntry, type MusicMountKind, type MusicMountStatus, type MusicPlaylist, type MusicPlaylistFolder, type MusicPlaylistItem, type MusicProviderId, type MusicRecentEntry, type MusicSourceOverride, type MusicSubscription, type MusicTrack, type MusicTrackKind } from '@shared/music/model'
 import type { MusicBackupPlaylist, MusicBackupMount, MusicBackupObject, TrackBackupRow, PlaylistFolderBackupRow, PlaylistBackupRow, PlaylistItemBackupRow, HistoryBackupRow, RecentBackupRow, ObjectBackupRow, SourceOverrideBackupRow, SubscriptionBackupRow, MountBackupRow } from './types'
 import { readStoredArtists } from './helpers'
+import { parseStoredMusicProviderMeta } from '@shared/music/provider-meta'
 
 export function toBackupTrack(row: TrackBackupRow): MusicTrack {
   return {
@@ -28,6 +29,10 @@ export function toBackupTrack(row: TrackBackupRow): MusicTrack {
     r2Key: row.r2_key || null,
     source: row.source,
     sourceQuality: row.source_quality,
+    ...(row.fee === null || row.fee === undefined ? {} : { fee: row.fee }),
+    ...(parseStoredMusicProviderMeta(row.provider_meta)
+      ? { providerMeta: parseStoredMusicProviderMeta(row.provider_meta) }
+      : {}),
     gainDb: row.gain_db,
     peak: row.peak,
     loudnessSource: row.loudness_source === 'replaygain' || row.loudness_source === 'r128'

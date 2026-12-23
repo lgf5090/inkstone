@@ -1264,6 +1264,7 @@ export const EN_US_MUSIC = {
 
   'api.error.music_provider_unavailable': 'The music service is unavailable',
   'api.error.music_provider_auth_required': 'Reconnect your music account to continue',
+  'api.error.music_vip_required': 'This track needs a VIP account or is unavailable at this quality',
   'api.error.music_heart_unavailable': 'Heart mode needs a visible Liked Songs playlist on the connected account',
   'api.error.music_source_unavailable': 'No playable source is available for this track',
   'api.error.music_preview_only': 'Only a preview is available for this track',

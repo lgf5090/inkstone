@@ -616,4 +616,14 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     skipIfColumnExists: { table: 'calculator_settings', column: 'graph_trig_mode' },
     statements: [`ALTER TABLE calculator_settings ADD COLUMN graph_trig_mode TEXT NOT NULL DEFAULT 'rad'`],
   },
+  {
+    version: 610,
+    skipIfColumnExists: { table: 'music_track', column: 'fee' },
+    statements: [`ALTER TABLE music_track ADD COLUMN fee INTEGER`],
+  },
+  {
+    version: 611,
+    skipIfColumnExists: { table: 'music_track', column: 'provider_meta' },
+    statements: [`ALTER TABLE music_track ADD COLUMN provider_meta TEXT NOT NULL DEFAULT '{}'`],
+  },
 ]

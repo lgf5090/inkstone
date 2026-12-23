@@ -1264,6 +1264,7 @@ export const ZH_CN_MUSIC = {
 
   'api.error.music_provider_unavailable': '音乐服务暂时不可用',
   'api.error.music_provider_auth_required': '请重新连接音乐账号后继续',
+  'api.error.music_vip_required': '该歌曲需要 VIP 账号或当前音质不可用',
   'api.error.music_heart_unavailable': '心动模式需要已连接账号上有可见的「我喜欢的音乐」歌单',
   'api.error.music_source_unavailable': '当前歌曲没有可用音源',
   'api.error.music_preview_only': '该曲目只提供试听片段，无法转存完整版',

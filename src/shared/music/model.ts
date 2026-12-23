@@ -85,6 +85,23 @@ export interface MusicAlbumRef {
   name: string
 }
 
+export interface MusicProviderMeta {
+  mediaMid?: string
+  albumMid?: string
+  albumAudioId?: string
+  hqHash?: string
+  sqHash?: string
+  superHash?: string
+  pay?: number
+  vip?: boolean
+  bvid?: string
+  cid?: string
+  mountId?: string
+  itemId?: string
+  suffix?: string
+  quality?: string
+}
+
 export interface MusicTrack {
   id: string
   provider: MusicProviderId
@@ -106,6 +123,7 @@ export interface MusicTrack {
   sourceQuality: string
   /** Netease's fee code: 0 free, 1 VIP, 4 paid album, 8 free standard quality. Absent on local tracks. */
   fee?: number
+  providerMeta?: MusicProviderMeta
   gainDb?: number
   peak?: number
   loudnessSource?: 'replaygain' | 'r128'

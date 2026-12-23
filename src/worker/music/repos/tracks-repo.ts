@@ -15,6 +15,7 @@ import { normalizeMusicSettings } from '../settings'
 import { logger } from '../../lib/logger'
 import { TRACK_COLUMNS, TRACK_COLUMNS_T, parseArtists, parseStoredObject, toTrack } from '../store-shared'
 import type { MusicTrackInput, MusicTrackDeleteResult, TrackRow } from '../store-shared'
+import { stringifyMusicProviderMeta } from '@shared/music/provider-meta'
 
 export async function getTrack(store: MusicStore, id: string, includeDeleted = false): Promise<MusicTrack | null> {
   const row = await store.trackRow(id, includeDeleted)
@@ -204,6 +205,10 @@ export async function upsertTrack(store: MusicStore, input: MusicTrackInput): Pr
     const r2Key = input.r2Key === undefined ? existing.r2_key : input.r2Key
     const source = input.source ?? (existing.source || input.provider)
     const sourceQuality = input.sourceQuality ?? existing.source_quality
+    const fee = input.fee === undefined ? existing.fee : input.fee
+    const providerMeta = input.providerMeta === undefined
+      ? existing.provider_meta
+      : stringifyMusicProviderMeta(input.providerMeta)
     const gainDb = input.gainDb ?? existing.gain_db
     const peak = input.peak ?? existing.peak
     const loudnessSource = input.loudnessSource ?? (existing.loudness_source || undefined)
@@ -215,7 +220,7 @@ export async function upsertTrack(store: MusicStore, input: MusicTrackInput): Pr
          cover_key = ?9, duration_ms = ?10, format = ?11, bitrate = ?12, size = ?13,
          sha256 = ?14, r2_key = ?15, source = ?16, source_quality = ?17, gain_db = ?18,
          peak = ?19, loudness_source = ?20, program_id = ?21, description = ?22, updated_at = ?23,
-         deleted_at = NULL
+         fee = ?24, provider_meta = ?25, deleted_at = NULL
        WHERE user_id = ?1 AND id = ?2`,
     ).bind(
       store.userId,
@@ -241,6 +246,8 @@ export async function upsertTrack(store: MusicStore, input: MusicTrackInput): Pr
       programId,
       description,
       now,
+      fee,
+      providerMeta,
     ).run()
     return (await store.getTrack(existing.id))!
   }
@@ -248,7 +255,7 @@ export async function upsertTrack(store: MusicStore, input: MusicTrackInput): Pr
   const id = input.id ?? newId()
   await store.db.prepare(
     `INSERT INTO music_track (${TRACK_COLUMNS})
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)`,
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)`,
   ).bind(
     store.userId,
     id,
@@ -269,6 +276,8 @@ export async function upsertTrack(store: MusicStore, input: MusicTrackInput): Pr
     input.r2Key ?? null,
     input.source ?? input.provider,
     input.sourceQuality ?? '',
+    input.fee ?? null,
+    stringifyMusicProviderMeta(input.providerMeta),
     input.gainDb ?? 0,
     input.peak ?? 0,
     input.loudnessSource ?? '',
@@ -304,10 +313,19 @@ export async function upsertTracks(store: MusicStore, inputs: readonly MusicTrac
       if (input.updatedAt === 0) {
         const programId = row.program_id || input.programId || ''
         const description = row.description || input.description || ''
-        if (programId !== row.program_id || description !== row.description) {
+        const fee = row.fee ?? input.fee ?? null
+        const providerMeta = row.provider_meta !== '{}' && row.provider_meta !== ''
+          ? row.provider_meta
+          : stringifyMusicProviderMeta(input.providerMeta)
+        if (
+          programId !== row.program_id || description !== row.description ||
+          fee !== row.fee || providerMeta !== row.provider_meta
+        ) {
           statements.push(store.db.prepare(
-            `UPDATE music_track SET program_id = ?3, description = ?4 WHERE user_id = ?1 AND id = ?2`,
-          ).bind(store.userId, row.id, programId, description))
+            `UPDATE music_track
+                SET program_id = ?3, description = ?4, fee = ?5, provider_meta = ?6
+              WHERE user_id = ?1 AND id = ?2`,
+          ).bind(store.userId, row.id, programId, description, fee, providerMeta))
         }
         return row.id
       }
@@ -317,7 +335,8 @@ export async function upsertTracks(store: MusicStore, inputs: readonly MusicTrac
            kind = ?3, title = ?4, artists = ?5, album = ?6, album_id = ?7, cover_url = ?8,
            cover_key = ?9, duration_ms = ?10, format = ?11, bitrate = ?12, size = ?13,
            sha256 = ?14, r2_key = ?15, source = ?16, source_quality = ?17, gain_db = ?18,
-           peak = ?19, loudness_source = ?20, program_id = ?21, description = ?22, updated_at = ?23
+           peak = ?19, loudness_source = ?20, program_id = ?21, description = ?22, updated_at = ?23,
+           fee = ?24, provider_meta = ?25
          WHERE user_id = ?1 AND id = ?2`,
       ).bind(
         store.userId,
@@ -343,6 +362,8 @@ export async function upsertTracks(store: MusicStore, inputs: readonly MusicTrac
         input.programId ?? row.program_id,
         input.description ?? row.description,
         now,
+        input.fee === undefined ? row.fee : input.fee,
+        input.providerMeta === undefined ? row.provider_meta : stringifyMusicProviderMeta(input.providerMeta),
       ))
       return row.id
     }
@@ -353,7 +374,7 @@ export async function upsertTracks(store: MusicStore, inputs: readonly MusicTrac
     const now = Date.now()
     statements.push(store.db.prepare(
       `INSERT INTO music_track (${TRACK_COLUMNS})
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)`,
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)`,
     ).bind(
       store.userId,
       id,
@@ -374,6 +395,8 @@ export async function upsertTracks(store: MusicStore, inputs: readonly MusicTrac
       input.r2Key ?? null,
       input.source ?? input.provider,
       input.sourceQuality ?? '',
+      input.fee ?? null,
+      stringifyMusicProviderMeta(input.providerMeta),
       input.gainDb ?? 0,
       input.peak ?? 0,
       input.loudnessSource ?? '',

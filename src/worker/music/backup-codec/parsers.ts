@@ -7,6 +7,7 @@
 import { MUSIC_LIMITS, MUSIC_MAX_HISTORY_PLAYED_AT } from '@shared/music/constants'
 import { MUSIC_MOUNT_KINDS, MUSIC_MOUNT_STATUSES, MUSIC_PROVIDERS, MUSIC_SUBSCRIPTION_KINDS, MUSIC_TRACK_KINDS, type MusicArtist, type MusicFavorite, type MusicHistoryEntry, type MusicPlaylistFolder, type MusicPlaylistItem, type MusicProviderId, type MusicRecentEntry, type MusicSettings, type MusicSourceOverride, type MusicSubscription, type MusicTrack, type MusicTrackKind } from '@shared/music/model'
 import { utf8ByteLength } from '@shared/text-utils'
+import { sanitizeMusicProviderMeta } from '@shared/music/provider-meta'
 import { isBlockedTarget } from '@shared/ai-proxy-guard'
 import { ApiError } from '../../lib/errors'
 import { normalizeMusicSettings } from '../settings'
@@ -40,6 +41,15 @@ export function parseTrack(value: unknown, index: number, userId: string): Music
     r2Key,
     source: optionalText(row.source, SOURCE_MAX, `Track ${index + 1} source`),
     sourceQuality: optionalText(row.sourceQuality, SOURCE_MAX, `Track ${index + 1} sourceQuality`),
+    ...(typeof row.fee === 'number' && Number.isInteger(row.fee) && row.fee >= 0 && row.fee <= 100
+      ? { fee: row.fee }
+      : {}),
+    ...(row.providerMeta !== undefined
+      ? (() => {
+          const providerMeta = sanitizeMusicProviderMeta(row.providerMeta)
+          return providerMeta ? { providerMeta } : {}
+        })()
+      : {}),
     gainDb: typeof row.gainDb === 'number' && Number.isFinite(row.gainDb) ? Math.max(-60, Math.min(60, row.gainDb)) : 0,
     peak: typeof row.peak === 'number' && Number.isFinite(row.peak) ? Math.max(0, Math.min(4, row.peak)) : 0,
     loudnessSource: row.loudnessSource === 'replaygain' || row.loudnessSource === 'r128' ? row.loudnessSource : undefined,

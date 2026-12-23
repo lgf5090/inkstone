@@ -8,6 +8,7 @@ import { type Context } from 'hono'
 import type { MusicArtist, MusicProviderId, MusicTrack, MusicTrackKind } from '@shared/music/model'
 import { MUSIC_PROVIDERS, MUSIC_SUBSCRIPTION_KINDS, MUSIC_TRACK_KINDS } from '@shared/music/model'
 import { MUSIC_LIMITS, MUSIC_MAX_HISTORY_PLAYED_AT } from '@shared/music/constants'
+import { sanitizeMusicProviderMeta } from '@shared/music/provider-meta'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { MusicStore, type MusicTrackInput } from '../music/store'
@@ -132,10 +133,17 @@ export function trackInputOf(value: unknown): MusicTrackInput {
     durationMs: integer(raw.durationMs, 0, DURATION_MAX_MS, 0, 'Duration'),
     format: text(raw.format, FORMAT_MAX, 'Format'),
     bitrate,
+    fee: feeOf(raw.fee),
+    providerMeta: sanitizeMusicProviderMeta(raw.providerMeta),
     programId: text(raw.programId, PROVIDER_ID_MAX, 'Programme id'),
     description: text(raw.description, DESCRIPTION_MAX, 'Description'),
     updatedAt: raw.updatedAt === undefined ? 0 : integer(raw.updatedAt, 0, Number.MAX_SAFE_INTEGER, 0, 'Track version'),
   }
+}
+
+function feeOf(value: unknown): number | null {
+  if (value === undefined || value === null) return null
+  return integer(value, 0, 100, 0, 'Track fee')
 }
 
 export async function saveTracks(store: MusicStore, inputs: readonly MusicTrackInput[]): Promise<MusicTrack[]> {
