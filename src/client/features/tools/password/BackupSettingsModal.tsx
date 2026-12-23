@@ -15,6 +15,7 @@ import { Segmented, Slider, Input } from '../../../components/form'
 import { useUi } from '../../../store/ui'
 import { usePasswordVaultStore } from './store'
 import { passwordApi, PasswordApiError } from './api'
+import { passwordErrorMessage } from './utils/password-error'
 import type {
   PasswordBackupSummary,
   PasswordAuditEntry,
@@ -104,7 +105,7 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
       const records = await passwordApi.getBackups()
       setBackups(records || [])
     } catch (err) {
-      setBackupsError(err instanceof Error ? err.message : t('tools.password.backup.load_failed'))
+      setBackupsError(passwordErrorMessage(err, 'tools.password.backup.load_failed'))
     } finally {
       setIsLoadingBackups(false)
     }
@@ -119,7 +120,7 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
         setAutoLockMinutes(next.autoLockMinutes)
       }
     } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : t('tools.password.settings.load_failed'))
+      setSettingsError(passwordErrorMessage(err, 'tools.password.settings.load_failed'))
     }
   }
 
@@ -129,7 +130,7 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
     try {
       setAuditEntries(await passwordApi.getAudit(20))
     } catch (err) {
-      setAuditError(err instanceof Error ? err.message : t('tools.password.audit.load_failed'))
+      setAuditError(passwordErrorMessage(err, 'tools.password.audit.load_failed'))
     } finally {
       setIsLoadingAudit(false)
     }
@@ -154,7 +155,7 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
         .then(() => usePasswordVaultStore.getState().loadSettings())
         .catch((err: unknown) => {
           toast({
-            title: err instanceof Error ? err.message : t('tools.password.backup.save_failed'),
+            title: passwordErrorMessage(err, 'tools.password.backup.save_failed'),
             tone: 'danger',
           })
         })
@@ -242,9 +243,7 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
       setVerifierError(
         err instanceof PasswordApiError && err.code === 'wrong_password'
           ? t('tools.password.door.fail')
-          : err instanceof Error
-            ? err.message
-            : t('tools.password.settings.switch_failed'),
+          : passwordErrorMessage(err, 'tools.password.settings.switch_failed'),
       )
     } finally {
       setIsSwitchingVerifier(false)
@@ -261,9 +260,9 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
         tone: 'success',
       })
       await fetchBackups()
-    } catch (err: any) {
+    } catch (err) {
       toast({
-        title: err?.message || t('tools.password.backup.create_failed'),
+        title: passwordErrorMessage(err, 'tools.password.backup.create_failed'),
         tone: 'danger',
       })
     } finally {
@@ -297,7 +296,7 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
       })
     } catch (err) {
       toast({
-        title: err instanceof Error ? err.message : t('tools.password.backup.download_local_failed'),
+        title: passwordErrorMessage(err, 'tools.password.backup.download_local_failed'),
         tone: 'danger',
       })
     } finally {
@@ -331,8 +330,11 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
         toast({ title: t('tools.password.backup.restore_local_done'), tone: 'success' })
         setAuthorizing(null)
         handleClose()
-      } catch (err: any) {
-        toast({ title: err?.message || t('tools.password.backup.restore_failed'), tone: 'danger' })
+      } catch (err) {
+        toast({
+          title: passwordErrorMessage(err, 'tools.password.backup.restore_failed'),
+          tone: 'danger',
+        })
       } finally {
         setIsRestoring(false)
       }
@@ -350,9 +352,9 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
         })
         setAuthorizing(null)
         handleClose()
-      } catch (err: any) {
+      } catch (err) {
         toast({
-          title: err?.message || t('tools.password.backup.restore_failed'),
+          title: passwordErrorMessage(err, 'tools.password.backup.restore_failed'),
           tone: 'danger',
         })
       } finally {
@@ -369,9 +371,9 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
         title: t('tools.password.backup.deleted'),
         tone: 'success',
       })
-    } catch (err: any) {
+    } catch (err) {
       toast({
-        title: err?.message || t('tools.password.backup.delete_failed'),
+        title: passwordErrorMessage(err, 'tools.password.backup.delete_failed'),
         tone: 'danger',
       })
     } finally {
@@ -407,8 +409,14 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
       if (!ok) return
       setAuthorizing({ kind: 'restore-local', filename: file.name, payload: parsed })
     } catch (err) {
+      const invalidMessage = t('tools.password.backup.restore_local_invalid')
       toast({
-        title: err instanceof Error ? err.message : t('tools.password.backup.restore_local_invalid'),
+        title:
+          err instanceof PasswordApiError
+            ? passwordErrorMessage(err, 'tools.password.backup.restore_local_invalid')
+            : err instanceof Error
+              ? err.message
+              : invalidMessage,
         tone: 'danger',
       })
     }

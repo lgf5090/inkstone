@@ -9,6 +9,7 @@ import { usePasswordVaultStore } from './store'
 import { parseCSV, type ParsedCsvAccount } from '@shared/tools/password/csv-parser'
 import { encryptValue } from './crypto'
 import { passwordApi } from './api'
+import { passwordErrorMessage } from './utils/password-error'
 import type { PasswordGroup } from '@shared/tools/password/types'
 import { MAX_IMPORT_ACCOUNTS, MAX_IMPORT_BYTES } from '@shared/tools/password/types'
 
@@ -286,7 +287,7 @@ export function ImportModal({ open, onClose, group }: ImportModalProps) {
           t('tools.password.import.partial_failed', { done: String(done), total: String(parsedData.length) }),
         )
       } else {
-        setErrorMsg(err instanceof Error ? err.message : t('tools.password.import.failed'))
+        setErrorMsg(passwordErrorMessage(err, 'tools.password.import.failed'))
       }
     } finally {
       setIsSubmitting(false)

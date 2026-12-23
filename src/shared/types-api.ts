@@ -81,6 +81,7 @@ export type ApiErrorCode =
   | 'invalid_two_factor_code'
   | 'wrong_password'
   | 'reauth_required'
+  | 'vault_already_initialized'
   | 'unsupported_backup_version'
   | 'backup_key_mismatch'
   | 'hibp_unavailable'

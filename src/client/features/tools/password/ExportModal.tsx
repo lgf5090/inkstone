@@ -8,6 +8,7 @@ import { useUi } from '../../../store/ui'
 import { usePasswordVaultStore } from './store'
 import { toCSV } from '@shared/tools/password/csv-parser'
 import { PasswordApiError, passwordApi } from './api'
+import { passwordErrorMessage } from './utils/password-error'
 import type { PasswordGroup } from '@shared/tools/password/types'
 
 export type ExportFormat = 'csv' | 'txt'
@@ -62,7 +63,7 @@ export function ExportModal({ open, onClose, group }: ExportModalProps) {
   useEffect(() => {
     if (!isVisible) return
     void ensureAllAccounts().catch((err: unknown) => {
-      setErrorMsg(err instanceof Error ? err.message : t('tools.password.common.load_all_failed'))
+      setErrorMsg(passwordErrorMessage(err, 'tools.password.common.load_all_failed'))
     })
   }, [isVisible, ensureAllAccounts])
 
@@ -82,9 +83,7 @@ export function ExportModal({ open, onClose, group }: ExportModalProps) {
       setErrorMsg(
         err instanceof PasswordApiError && err.code === 'wrong_password'
           ? t('tools.password.door.fail')
-          : err instanceof Error
-            ? err.message
-            : t('tools.password.door.fail'),
+          : passwordErrorMessage(err, 'tools.password.door.fail'),
       )
       return false
     }
@@ -188,8 +187,8 @@ export function ExportModal({ open, onClose, group }: ExportModalProps) {
       })
       setPasswordInput('')
       handleClose()
-    } catch (err: any) {
-      setErrorMsg(err?.message || t('tools.password.export.failed'))
+    } catch (err) {
+      setErrorMsg(passwordErrorMessage(err, 'tools.password.export.failed'))
     } finally {
       setIsExporting(false)
     }

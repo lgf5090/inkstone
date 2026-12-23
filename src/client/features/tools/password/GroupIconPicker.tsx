@@ -7,6 +7,7 @@ import { Button } from '../../../components/primitives'
 import { Modal } from '../../../components/overlay'
 import { GROUP_ICONS } from './groupIcons'
 import { usePasswordVaultStore } from './store'
+import { passwordErrorMessage } from './utils/password-error'
 
 export interface GroupIconPickerProps {
   group: PasswordGroup | null
@@ -27,7 +28,7 @@ export function GroupIconPicker({ group, onClose }: GroupIconPickerProps) {
       onClose()
     } catch (err) {
       useUi.getState().toast({
-        title: err instanceof Error ? err.message : t('common.save_failed'),
+        title: passwordErrorMessage(err, 'common.save_failed'),
         tone: 'danger',
       })
     } finally {
@@ -50,7 +51,7 @@ export function GroupIconPicker({ group, onClose }: GroupIconPickerProps) {
               key={id}
               type="button"
               aria-pressed={active}
-              aria-label={id}
+              aria-label={t('tools.password.group.icon_option', { name: id })}
               data-testid={`group-icon-${id}`}
               disabled={saving}
               onClick={() => void choose(id)}

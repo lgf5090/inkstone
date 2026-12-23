@@ -7,6 +7,8 @@ import type {
   PasswordBackupSummary,
   PasswordBackupData,
   PasswordAuditEntry,
+  PasswordRestoreResult,
+  PasswordUnlockResult,
   BreachRangeEntry,
 } from '@shared/tools/password/types'
 
@@ -67,9 +69,19 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     throw new PasswordApiError(errorMsg, res.status, errorCode)
   }
 
-  const json = (await res.json()) as any
-  if (json && typeof json === 'object' && 'data' in json && json.ok === true) {
-    return json.data as T
+  let json: unknown
+  try {
+    json = await res.json()
+  } catch {
+    throw new PasswordApiError('Response body is not valid JSON', res.status, 'invalid_response')
+  }
+  if (
+    json &&
+    typeof json === 'object' &&
+    'data' in json &&
+    (json as { ok?: unknown }).ok === true
+  ) {
+    return (json as { data: T }).data
   }
   return json as T
 }
@@ -78,7 +90,7 @@ export const passwordApi = {
   getVaultState: () => request<PasswordVaultState>('/vault'),
 
   initVault: (masterHash: string, kdfSalt: string) =>
-    request<{ ok: boolean }>('/vault/init', {
+    request<PasswordVaultState>('/vault/init', {
       method: 'POST',
       body: JSON.stringify({ masterHash, kdfSalt }),
     }),
@@ -87,7 +99,7 @@ export const passwordApi = {
   // guesses and what makes /vault/reset require proof of the old one. An empty `salt` marks a vault
   // that predates the salted derivation.
   unlock: (password: string) =>
-    request<{ ok: boolean; salt: string }>('/vault/unlock', {
+    request<PasswordUnlockResult>('/vault/unlock', {
       method: 'POST',
       body: JSON.stringify({ password }),
     }),
@@ -178,13 +190,13 @@ export const passwordApi = {
     }),
 
   batchDeleteAccounts: (accountIds: string[]) =>
-    request<{ ok: boolean; count: number }>('/accounts/batch-delete', {
+    request<{ ok: boolean }>('/accounts/batch-delete', {
       method: 'POST',
       body: JSON.stringify({ accountIds }),
     }),
 
   batchMoveAccounts: (accountIds: string[], targetGroupId: string) =>
-    request<{ ok: boolean; count: number }>('/accounts/batch-move', {
+    request<{ ok: boolean }>('/accounts/batch-move', {
       method: 'POST',
       body: JSON.stringify({ accountIds, targetGroupId }),
     }),
@@ -241,13 +253,13 @@ export const passwordApi = {
     }),
 
   restoreBackup: (backupId: string, confirmToken: string) =>
-    request<{ ok: boolean; count: number }>(`/backups/${backupId}/restore`, {
+    request<PasswordRestoreResult>(`/backups/${backupId}/restore`, {
       method: 'POST',
       headers: { 'X-Inkstone-Confirm': confirmToken },
     }),
 
   restoreLocalBackup: (data: unknown, confirmToken: string) =>
-    request<{ groupsCount: number; accountsCount: number }>('/backups/restore-local', {
+    request<PasswordRestoreResult>('/backups/restore-local', {
       method: 'POST',
       headers: { 'X-Inkstone-Confirm': confirmToken },
       body: JSON.stringify(data),

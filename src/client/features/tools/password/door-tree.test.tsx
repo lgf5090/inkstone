@@ -331,7 +331,7 @@ describe('WS-5: Password Manager Core UI - Door System & Group Tree', () => {
     })
 
     it('calls initVault, creates default group & welcome account, and auto-unlocks', async () => {
-      const initSpy = vi.spyOn(passwordApi, 'initVault').mockResolvedValue({ ok: true })
+      const initSpy = vi.spyOn(passwordApi, 'initVault').mockResolvedValue({ hasVault: true })
       const createGroupSpy = vi.spyOn(passwordApi, 'createGroup').mockResolvedValue({
         id: 'group-default-1',
         name: t('tools.password.setting.default_group'),
@@ -399,7 +399,7 @@ describe('WS-5: Password Manager Core UI - Door System & Group Tree', () => {
     it('finishes a half-created vault instead of dead-ending on "already initialized"', async () => {
       const salt = 'a1b2c3d4e5f60718293a4b5c6d7e8f90'
       vi.spyOn(passwordApi, 'initVault').mockRejectedValue(
-        new PasswordApiError('Vault is already initialized', 400, 'bad_request'),
+        new PasswordApiError('Vault is already initialized', 400, 'vault_already_initialized'),
       )
       vi.spyOn(passwordApi, 'unlock').mockResolvedValue({ ok: true, salt })
       vi.spyOn(passwordApi, 'getGroups').mockResolvedValue([])
@@ -695,7 +695,7 @@ describe('WS-5: Password Manager Core UI - Door System & Group Tree', () => {
       return createElement('div', { 'data-testid': 'autolock-host' })
     }
 
-    it('automatically destroys memory keyIV and locks screen after 5 minutes of blur', () => {
+    it('automatically destroys memory keyIV and locks screen after 5 minutes of blur', async () => {
       vi.useFakeTimers()
       usePasswordVaultStore.setState({
         isUnlocked: true,
@@ -713,8 +713,9 @@ describe('WS-5: Password Manager Core UI - Door System & Group Tree', () => {
       })
       expect(usePasswordVaultStore.getState().isUnlocked).toBe(true)
 
-      act(() => {
+      await act(async () => {
         vi.advanceTimersByTime(60_000)
+        await Promise.resolve()
       })
 
       expect(usePasswordVaultStore.getState().isUnlocked).toBe(false)
@@ -746,7 +747,7 @@ describe('WS-5: Password Manager Core UI - Door System & Group Tree', () => {
       expect(usePasswordVaultStore.getState().isUnlocked).toBe(true)
     })
 
-    it('locks immediately on focus if elapsed time since blur >= 5 minutes', () => {
+    it('locks immediately on focus if elapsed time since blur >= 5 minutes', async () => {
       usePasswordVaultStore.setState({
         isUnlocked: true,
         keyIV: keyiv,
@@ -763,8 +764,9 @@ describe('WS-5: Password Manager Core UI - Door System & Group Tree', () => {
 
       vi.spyOn(Date, 'now').mockReturnValue(now + 360_000)
 
-      act(() => {
+      await act(async () => {
         window.dispatchEvent(new Event('focus'))
+        await Promise.resolve()
       })
 
       expect(usePasswordVaultStore.getState().isUnlocked).toBe(false)

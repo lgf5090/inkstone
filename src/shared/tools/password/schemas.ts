@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AUTO_LOCK_MAX_MINUTES, AUTO_LOCK_MIN_MINUTES, CONFIRM_ACTIONS, isValidNewMasterHash, MAX_BATCH_ACCOUNTS, MAX_IMPORT_ACCOUNTS } from './types'
+import { AUTO_LOCK_MAX_MINUTES, AUTO_LOCK_MIN_MINUTES, CONFIRM_ACTIONS, isValidNewMasterHash, MAX_BATCH_ACCOUNTS, MAX_IMPORT_ACCOUNTS, MAX_REORDER_ACCOUNTS } from './types'
 
 /** Ciphertext is hex of the plaintext, so these caps are roughly two bytes per character. */
 const CIPHER_MAX = 8000
@@ -124,7 +124,7 @@ export const ReorderAccountsSchema = z.object({
         sort: z.number().int(),
       }),
     )
-    .max(2000),
+    .max(MAX_REORDER_ACCOUNTS),
 })
 
 export const BatchImportAccountsSchema = z.object({

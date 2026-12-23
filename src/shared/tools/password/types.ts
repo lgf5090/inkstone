@@ -17,6 +17,9 @@ export const AUTO_LOCK_MAX_MINUTES = 120
 /** Maximum ids one batch write accepts; clients chunk larger selections by this size. */
 export const MAX_BATCH_ACCOUNTS = 200
 
+/** Largest reorder payload the server accepts; larger vaults refuse drag persistence explicitly. */
+export const MAX_REORDER_ACCOUNTS = 2000
+
 /** Maximum rows one import batch accepts; clients chunk larger CSV files by this size. */
 export const MAX_IMPORT_ACCOUNTS = 500
 
@@ -30,6 +33,17 @@ export type ConfirmAction = (typeof CONFIRM_ACTIONS)[number]
 export interface KeyIV {
   key: string
   iv: string
+}
+
+export interface PasswordRestoreResult {
+  groupsCount: number
+  accountsCount: number
+}
+
+export interface PasswordUnlockResult {
+  ok: boolean
+  salt: string
+  verifierMs?: number
 }
 
 export interface PasswordVaultState {

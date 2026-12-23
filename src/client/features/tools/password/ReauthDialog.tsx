@@ -4,6 +4,7 @@ import { Button, Spinner } from '../../../components/primitives'
 import { Input } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
 import { PasswordApiError, passwordApi } from './api'
+import { passwordErrorMessage } from './utils/password-error'
 import type { ConfirmAction } from '@shared/tools/password/types'
 
 export interface ReauthDialogProps {
@@ -51,9 +52,7 @@ export function ReauthDialog({ open, onClose, onAuthorized, action, targetId, de
       setError(
         err instanceof PasswordApiError && err.code === 'wrong_password'
           ? t('tools.password.door.fail')
-          : err instanceof Error
-            ? err.message
-            : t('tools.password.door.fail'),
+          : passwordErrorMessage(err, 'tools.password.door.fail'),
       )
     } finally {
       setSubmitting(false)

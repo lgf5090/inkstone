@@ -15,6 +15,7 @@ import { useUi } from '../../../store/ui'
 import { usePasswordVaultStore } from './store'
 import { copySecret } from './utils/clipboard'
 import { passwordApi } from './api'
+import { passwordErrorMessage } from './utils/password-error'
 import { MAX_BATCH_ACCOUNTS } from '@shared/tools/password/types'
 
 export interface BatchOperationsModalProps {
@@ -41,7 +42,7 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
     if (!isVisible) return
     void ensureAllAccounts().catch((err: unknown) => {
       toast({
-        title: err instanceof Error ? err.message : t('tools.password.common.load_all_failed'),
+        title: passwordErrorMessage(err, 'tools.password.common.load_all_failed'),
         tone: 'danger',
       })
     })
@@ -168,7 +169,7 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
         })
       } else {
         toast({
-          title: err instanceof Error ? err.message : t('tools.password.batch.move_failed'),
+          title: passwordErrorMessage(err, 'tools.password.batch.move_failed'),
           tone: 'danger',
         })
       }
@@ -184,7 +185,7 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
       await ensureAllAccounts()
     } catch (err) {
       toast({
-        title: err instanceof Error ? err.message : t('tools.password.common.load_all_failed'),
+        title: passwordErrorMessage(err, 'tools.password.common.load_all_failed'),
         tone: 'danger',
       })
       return
@@ -264,7 +265,7 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
         })
       } else {
         toast({
-          title: err instanceof Error ? err.message : t('tools.password.batch.delete_failed'),
+          title: passwordErrorMessage(err, 'tools.password.batch.delete_failed'),
           tone: 'danger',
         })
       }

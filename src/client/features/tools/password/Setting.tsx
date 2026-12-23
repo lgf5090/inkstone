@@ -8,6 +8,7 @@ import { Modal } from '../../../components/overlay'
 import { usePasswordVaultStore } from './store'
 import { MASTER_PASSWORD_MAX_LENGTH, MASTER_PASSWORD_MIN_LENGTH } from '@shared/tools/password/types'
 import { PasswordApiError, passwordApi } from './api'
+import { passwordErrorMessage } from './utils/password-error'
 import {
   createVaultSalt,
   deriveVaultKey,
@@ -65,7 +66,7 @@ export function Setting({ open, onClose }: SettingProps) {
         await passwordApi.initVault(masterHash, salt)
       } catch (err) {
         const alreadyInitialized =
-          err instanceof PasswordApiError && err.status === 400 && /already initialized/i.test(err.message)
+          err instanceof PasswordApiError && err.code === 'vault_already_initialized'
         if (!alreadyInitialized) throw err
         const { salt: storedSalt } = await passwordApi.unlock(password)
         if (!storedSalt) {
@@ -87,6 +88,7 @@ export function Setting({ open, onClose }: SettingProps) {
       if (existingAccounts.length === 0) {
         const welcomeTitle = t('tools.password.setting.welcome_account_title')
         const welcomeUser = t('tools.password.setting.welcome_account_user')
+        const welcomeRemark = t('tools.password.setting.welcome_account_remark')
         const id = crypto.randomUUID()
 
         await passwordApi.createAccount({
@@ -94,11 +96,11 @@ export function Setting({ open, onClose }: SettingProps) {
           groupId: defaultGroup.id,
           title: encryptValue(keyiv, welcomeTitle, `title:${id}`),
           username: encryptValue(keyiv, welcomeUser, `username:${id}`),
-          // Never the master password. Storing it here made every vault an offline oracle: open the
-          // first row, compare with the key that just opened it, and the guess is confirmed.
-          password: encryptValue(keyiv, 'demo-password', `password:${id}`),
+          // No dummy password: a fixed weak password made the health page flag a fresh vault on its
+          // first open, and a stored master password would turn the row into an offline oracle.
+          password: '',
           link: encryptValue(keyiv, 'https://github.com/shuaiplus/inkstone', `link:${id}`),
-          remark: encryptValue(keyiv, 'Inkstone Password Vault', `remark:${id}`),
+          remark: encryptValue(keyiv, welcomeRemark, `remark:${id}`),
         })
       }
 
@@ -113,8 +115,7 @@ export function Setting({ open, onClose }: SettingProps) {
         tone: 'success',
       })
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      setError(msg)
+      setError(passwordErrorMessage(err))
     } finally {
       setSubmitting(false)
     }
@@ -131,10 +132,14 @@ export function Setting({ open, onClose }: SettingProps) {
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 pt-1">
         <div>
-          <label className="mb-1.5 block text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+          <label
+            htmlFor="password-setting-input"
+            className="mb-1.5 block text-[length:var(--text-13)] font-medium text-[var(--text-primary)]"
+          >
             {t('tools.password.setting.input_label')}
           </label>
           <input
+            id="password-setting-input"
             data-testid="password-setting-input"
             type="password"
             autoComplete="new-password"
@@ -201,10 +206,14 @@ export function Setting({ open, onClose }: SettingProps) {
         )}
 
         <div>
-          <label className="mb-1.5 block text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+          <label
+            htmlFor="password-setting-confirm"
+            className="mb-1.5 block text-[length:var(--text-13)] font-medium text-[var(--text-primary)]"
+          >
             {t('tools.password.setting.confirm_label')}
           </label>
           <input
+            id="password-setting-confirm"
             data-testid="password-setting-confirm"
             type="password"
             autoComplete="new-password"
@@ -228,6 +237,7 @@ export function Setting({ open, onClose }: SettingProps) {
 
         {error && (
           <div
+            id="password-setting-error"
             data-testid="password-setting-error"
             role="alert"
             className="rounded-[var(--r-sm)] bg-[var(--danger-soft)] px-3 py-2 text-[length:var(--text-12)] text-[var(--danger)]"

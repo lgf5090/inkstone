@@ -8,6 +8,7 @@ import { Modal } from '../../../components/overlay'
 import { usePasswordVaultStore } from './store'
 import { MASTER_PASSWORD_MAX_LENGTH, MASTER_PASSWORD_MIN_LENGTH } from '@shared/tools/password/types'
 import { PasswordApiError, passwordApi } from './api'
+import { passwordErrorMessage } from './utils/password-error'
 import {
   createVaultSalt,
   deriveVaultKey,
@@ -70,9 +71,7 @@ export function Reset({ open, onClose }: ResetProps) {
         setError(
           err instanceof PasswordApiError && err.code === 'wrong_password'
             ? t('tools.password.door.fail')
-            : err instanceof Error
-              ? err.message
-              : t('tools.password.door.fail'),
+            : passwordErrorMessage(err, 'tools.password.door.fail'),
         )
         return
       }
@@ -133,8 +132,7 @@ export function Reset({ open, onClose }: ResetProps) {
         tone: 'success',
       })
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      setError(msg)
+      setError(passwordErrorMessage(err, 'tools.password.reset.title'))
     } finally {
       setSubmitting(false)
     }

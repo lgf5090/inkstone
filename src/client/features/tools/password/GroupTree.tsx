@@ -9,6 +9,7 @@ import { useToolsStore } from '../store'
 import { usePasswordVaultStore } from './store'
 import { GroupTreeNode, MAX_GROUP_TREE_DEPTH } from './GroupTreeNode'
 import { GroupIconPicker } from './GroupIconPicker'
+import { passwordErrorMessage } from './utils/password-error'
 
 function isDescendant(groups: PasswordGroup[], parentId: string, childId: string): boolean {
   if (parentId === childId) return true
@@ -133,8 +134,7 @@ export function GroupTree() {
           tone: 'success',
         })
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        useUi.getState().toast({ title: msg, tone: 'danger' })
+        useUi.getState().toast({ title: passwordErrorMessage(err), tone: 'danger' })
       }
     }
   }
@@ -162,8 +162,7 @@ export function GroupTree() {
           tone: 'success',
         })
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        useUi.getState().toast({ title: msg, tone: 'danger' })
+        useUi.getState().toast({ title: passwordErrorMessage(err), tone: 'danger' })
       }
     }
   }
@@ -182,8 +181,7 @@ export function GroupTree() {
           tone: 'success',
         })
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        useUi.getState().toast({ title: msg, tone: 'danger' })
+        useUi.getState().toast({ title: passwordErrorMessage(err), tone: 'danger' })
       }
     }
   }
@@ -219,14 +217,22 @@ export function GroupTree() {
           tone: 'success',
         })
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        useUi.getState().toast({ title: msg, tone: 'danger' })
+        useUi.getState().toast({ title: passwordErrorMessage(err), tone: 'danger' })
       }
     }
   }
 
   const handleMoveGroup = async (draggedGroupId: string, targetParentId: string) => {
     if (draggedGroupId === targetParentId) return
+    if (targetParentId === '') {
+      try {
+        await updateGroup(draggedGroupId, { parentId: '' })
+        useUi.getState().toast({ title: t('tools.password.group.reordered'), tone: 'success' })
+      } catch (err) {
+        useUi.getState().toast({ title: passwordErrorMessage(err), tone: 'danger' })
+      }
+      return
+    }
 
     if (isDescendant(groups, draggedGroupId, targetParentId)) {
       useUi.getState().toast({
@@ -256,8 +262,7 @@ export function GroupTree() {
         tone: 'success',
       })
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      useUi.getState().toast({ title: msg, tone: 'danger' })
+      useUi.getState().toast({ title: passwordErrorMessage(err), tone: 'danger' })
     }
   }
 
@@ -269,8 +274,7 @@ export function GroupTree() {
         tone: 'success',
       })
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      useUi.getState().toast({ title: msg, tone: 'danger' })
+      useUi.getState().toast({ title: passwordErrorMessage(err), tone: 'danger' })
     }
   }
 
@@ -293,38 +297,38 @@ export function GroupTree() {
         </Tooltip>
       </div>
 
-      <div
-        role="tree"
-        aria-label={t('tools.password.nav.groups')}
-        className="mt-0.5 space-y-0.5"
-      >
+      <nav aria-label={t('tools.password.nav.groups')} className="mt-0.5">
         {groupTree.length === 0 ? (
           <div className="px-3 py-2 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">
             {t('tools.password.group.empty')}
           </div>
         ) : (
-          groupTree.map((group) => (
-            <GroupTreeNode
-              key={group.id}
-              group={group}
-              depth={1}
-              selectedGroupId={selectedGroupId}
-              expandedIds={expandedIds}
-              accountCountMap={accountCountMap}
-              onSelect={handleSelectGroup}
-              onToggleExpand={handleToggleExpand}
-              onNewChild={handleNewChild}
-              onRename={handleRename}
-              onDelete={handleDelete}
-              onExport={openExportModal}
-              onImport={openImportModal}
-              onMoveGroup={handleMoveGroup}
-              onSetIcon={setIconTarget}
-              onMoveAccount={handleMoveAccount}
-            />
-          ))
+          <ul role="list" className="space-y-0.5">
+            {groupTree.map((group) => (
+              <li key={group.id}>
+                <GroupTreeNode
+                  group={group}
+                  depth={1}
+                  selectedGroupId={selectedGroupId}
+                  expandedIds={expandedIds}
+                  accountCountMap={accountCountMap}
+                  allGroups={groups}
+                  onSelect={handleSelectGroup}
+                  onToggleExpand={handleToggleExpand}
+                  onNewChild={handleNewChild}
+                  onRename={handleRename}
+                  onDelete={handleDelete}
+                  onExport={openExportModal}
+                  onImport={openImportModal}
+                  onMoveGroup={handleMoveGroup}
+                  onSetIcon={setIconTarget}
+                  onMoveAccount={handleMoveAccount}
+                />
+              </li>
+            ))}
+          </ul>
         )}
-      </div>
+      </nav>
 
       <GroupIconPicker group={iconTarget} onClose={() => setIconTarget(null)} />
     </div>
