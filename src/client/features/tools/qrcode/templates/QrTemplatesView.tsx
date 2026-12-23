@@ -11,7 +11,6 @@ import { Button, IconButton } from '../../../../components/primitives'
 import { confirm, prompt } from '../../../../components/overlay'
 import { useUi } from '../../../../store/ui'
 import { t, type MessageKey } from '../../../../lib/i18n'
-import { cn } from '../../../../lib/cn'
 import { TemplateThumbnail } from './TemplateThumbnail'
 import { parseQrStylingOptions } from '../../../../../shared/tools/qrcode/schemas'
 
@@ -145,11 +144,12 @@ export function QrTemplatesView() {
         const rawOptions = entry.options ?? (entry.optionsJson ? JSON.parse(entry.optionsJson) : null)
         const validated = parseQrStylingOptions(rawOptions)
         if (!validated) continue
+        const mergedOptions: QrStylingOptions = { ...currentOptions, ...validated }
         const created = await saveQrTemplate({
           name: entry.name.trim().slice(0, 80),
           category: 'custom',
-          previewSvg: await buildPreviewSvg(validated),
-          options: validated,
+          previewSvg: await buildPreviewSvg(mergedOptions),
+          options: mergedOptions,
         })
         imported.push(created)
       }

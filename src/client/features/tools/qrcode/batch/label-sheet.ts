@@ -113,5 +113,6 @@ export async function runLabelSheetPdf(options: LabelSheetOptions): Promise<Blob
     })
   }
 
-  return new Blob([buildPdfFromJpegPages(pages)], { type: 'application/pdf' })
+  const pdfBytes = buildPdfFromJpegPages(pages)
+  return new Blob([pdfBytes.buffer as ArrayBuffer], { type: 'application/pdf' })
 }

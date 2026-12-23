@@ -176,7 +176,7 @@ export async function exportQrToBlob(
   if (typeof png.arrayBuffer !== 'function') return png
   const dpi = Math.max(72, Math.min(1200, options?.dpi ?? 300))
   const bytes = withPngDpi(new Uint8Array(await png.arrayBuffer()), dpi)
-  return new Blob([bytes], { type: 'image/png' })
+  return new Blob([bytes.buffer as ArrayBuffer], { type: 'image/png' })
 }
 
 export async function exportQrToDataUrl(
@@ -305,7 +305,7 @@ export async function exportQrToPdf(engine: QrEngine, width = 1000): Promise<Blo
   const canvas = await renderSolidCanvas(engine, size)
   const jpeg = await canvasToBlob(canvas, 'image/jpeg', 0.95)
   const bytes = buildPdfFromJpeg(new Uint8Array(await jpeg.arrayBuffer()), size, size)
-  return new Blob([bytes], { type: 'application/pdf' })
+  return new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' })
 }
 
 export async function exportQrToEps(engine: QrEngine, width = 1000): Promise<Blob> {

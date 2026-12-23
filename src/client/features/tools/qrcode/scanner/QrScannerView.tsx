@@ -637,7 +637,7 @@ export const QrScannerView: React.FC = () => {
                     label={t('tools.qrcode.scanner.contrast')}
                     min={50}
                     max={200}
-                    value={preprocessOpts.contrast}
+                    value={preprocessOpts.contrast ?? 100}
                     suffix="%"
                     onChange={(value) => setPreprocessOpts((prev) => ({ ...prev, contrast: value }))}
                   />
@@ -645,7 +645,7 @@ export const QrScannerView: React.FC = () => {
                     label={t('tools.qrcode.scanner.brightness')}
                     min={50}
                     max={200}
-                    value={preprocessOpts.brightness}
+                    value={preprocessOpts.brightness ?? 100}
                     suffix="%"
                     onChange={(value) => setPreprocessOpts((prev) => ({ ...prev, brightness: value }))}
                   />
@@ -654,7 +654,7 @@ export const QrScannerView: React.FC = () => {
                     min={0}
                     max={8}
                     step={0.5}
-                    value={preprocessOpts.blur}
+                    value={preprocessOpts.blur ?? 0}
                     suffix="px"
                     onChange={(value) => setPreprocessOpts((prev) => ({ ...prev, blur: value }))}
                   />

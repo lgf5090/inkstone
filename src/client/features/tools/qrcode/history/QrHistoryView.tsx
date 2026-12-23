@@ -29,9 +29,9 @@ const CONTENT_TYPE_OPTIONS: ReadonlyArray<{ value: 'all' | QrContentType; labelK
   { value: 'mecard', labelKey: 'tools.qrcode.content.tab_mecard' },
 ]
 
-function formatRecordDate(value: string): string {
+function formatRecordDate(value: string | number): string {
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
+  if (Number.isNaN(date.getTime())) return String(value)
   return new Intl.DateTimeFormat(localeTag(), { year: 'numeric', month: 'short', day: 'numeric' }).format(date)
 }
 
