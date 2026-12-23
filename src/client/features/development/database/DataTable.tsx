@@ -26,7 +26,8 @@ import { useDataTableDirtyGuard } from './use-data-table-dirty-guard'
 import { buildDataTableContextMenu } from './data-table-context-menu'
 import { type ReferenceRequest } from './DataTableDialogs'
 import { DataTableView } from './DataTableView'
-import { buildPasteUpdates } from './grid-enhancements'
+import { buildCursorPageSql, buildPasteUpdates, coerceEditValue, editControlForColumn } from './grid-enhancements'
+import { loadForeignKeyOptions } from './foreign-key-options'
 const PAGE_SIZES = [50, 100, 200] as const
 
 
@@ -68,6 +69,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   const [hasMore, setHasMore] = useState(false)
   const [truncated, setTruncated] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [loadTableView] = useState(() => (
     gridKey ? loadTableViewState(gridKey, table.columns.map((column) => column.name)) : null
   ))
@@ -75,6 +77,10 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   const [pageSize, setPageSize] = useState<number>(loadTableView?.pageSize ?? 50)
   const [sort, setSort] = useState<TableSortRule[]>(loadTableView?.sort ?? [])
   const [filters, setFilters] = useState<FilterCondition[]>(loadTableView?.filters ?? [])
+  const filtersRef = useRef(filters)
+  filtersRef.current = filters
+  const [fkOptions, setFkOptions] = useState<string[]>([])
+  const editToken = useRef(0)
   const [search, setSearch] = useState(loadTableView?.search ?? '')
   const [debouncedSearch, setDebouncedSearch] = useState(loadTableView?.search ?? '')
   const [filterOpen, setFilterOpen] = useState(false)
@@ -136,6 +142,13 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   )
   const visible = useMemo(() => projectColumns(columns, rows, hiddenColumns), [columns, rows, hiddenColumns])
   const visibleColumns = visible.columns
+  const quickFilters = useMemo(() => {
+    const values: Record<string, string> = {}
+    for (const filter of filters) {
+      if (filter.id === `quick:${filter.column}`) values[filter.column] = filter.value
+    }
+    return values
+  }, [filters])
 
   const load = useCallback(async (
     targetPage: number,
@@ -344,6 +357,45 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   }, [search, active, runSearch])
 
   const totalPages = total === null ? 0 : Math.max(1, Math.ceil(total / pageSize))
+  const canLoadMoreCursor = hasMore && rows.length > 0 && filters.length === 0 && debouncedSearch === '' && sort.length === 0
+    && !loading && !loadingMore
+    && ((useRowid && !rowidUnavailable && rowids[rows.length - 1] != null) || pkColumns.length > 0)
+  const loadMoreCursor = async () => {
+    if (!canLoadMoreCursor) return
+    const lastRow = rows[rows.length - 1]
+    const cursor = buildCursorPageSql({
+      table: table.name,
+      columns,
+      pkColumns,
+      rowidAlias: useRowid && !rowidUnavailable ? rowidAlias : null,
+      rowidResultAlias,
+      rowidValue: useRowid && !rowidUnavailable ? rowids[rows.length - 1] : null,
+      lastRow,
+      limit: pageSize + 1,
+    })
+    if (!cursor) return
+    const request = startLoad()
+    setLoadingMore(true)
+    try {
+      const result = await driver.query(cursor.sql, cursor.params, { signal: request.signal })
+      if (!request.isCurrent()) return
+      const fetched = result.rows.length > pageSize ? result.rows.slice(0, pageSize) : result.rows
+      if (cursor.rowidMode) {
+        setRowids((current) => [...current, ...fetched.map((row) => row[0])])
+        setRows((current) => [...current, ...fetched.map((row) => row.slice(1))])
+      } else {
+        setRowids((current) => [...current, ...fetched.map(() => null)])
+        setRows((current) => [...current, ...fetched])
+      }
+      setHasMore(result.rows.length > pageSize)
+      setTruncated((current) => current || Boolean(result.truncated))
+    } catch (cause) {
+      if (!request.isCurrent() || isAbortError(cause)) return
+      onError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      if (request.isCurrent()) setLoadingMore(false)
+    }
+  }
   const goPage = (next: number) => {
     if (next > page && total === null && !hasMore) return
     const clamped = total === null
@@ -390,6 +442,16 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     setFilters(next)
     setDebouncedSearch(search)
     await loadAfterDiscard(0, pageSize, sort, buildWhere(next, search, textSearchColumns))
+  }
+
+  const setQuickFilter = (column: string, value: string) => {
+    const id = `quick:${column}`
+    const current = filtersRef.current.filter((filter) => filter.id !== id)
+    const trimmed = value.trim()
+    const next: FilterCondition[] = trimmed
+      ? [...current, { id, column, op: 'contains', value: trimmed }]
+      : current
+    void applyFilters(next)
   }
 
   const applyPageSize = async (nextSize: number) => {
@@ -444,13 +506,31 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     const text = value === null || value === undefined ? '' : String(value)
     setEditing({ row, col: column })
     setEditValue(kind ? toTemporalInput(text, kind) : text)
+    setFkOptions([])
+    editToken.current += 1
+    const token = editToken.current
+    const reference = table.columns.find((entry) => entry.name === columnName)?.references
+    if (reference) {
+      void loadForeignKeyOptions(driver, reference)
+        .then((options) => {
+          if (editToken.current === token) setFkOptions(options)
+        })
+        .catch(() => undefined)
+    }
+  }
+
+  const commitEditValue = (raw: string) => {
+    if (!editing) return
+    const columnName = columns[editing.col] ?? ''
+    const meta = table.columns.find((entry) => entry.name === columnName)
+    const kind = kindAt(editing.col)
+    setCellDirty(editing.row, editing.col, kind ? fromTemporalInput(raw, kind) : coerceEditValue(meta, raw))
+    setEditing(null)
+    editToken.current += 1
   }
 
   const commitEdit = () => {
-    if (!editing) return
-    const kind = kindAt(editing.col)
-    setCellDirty(editing.row, editing.col, kind ? fromTemporalInput(editValue, kind) : editValue)
-    setEditing(null)
+    commitEditValue(editValue)
   }
 
   const commitChanges = async () => {
@@ -797,5 +877,5 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     selectedRows,
   }) : []
 
-  return <DataTableView reload={reload} page={page} pageSize={pageSize} sort={sort} where={where} loading={loading} setFilterOpen={setFilterOpen} filters={filters} editable={editable} openInsert={openInsert} setImportOpen={setImportOpen} setGenerateOpen={setGenerateOpen} deleteSelected={deleteSelected} selectedRows={selectedRows} dirtyCount={dirtyCount} commitChanges={commitChanges} clearDirty={clearDirty} setEditing={setEditing} visibleColumns={visibleColumns} visible={visible} table={table} truncated={truncated} maskSensitive={maskSensitive} streamTable={streamTable} snapshotGrid={snapshotGrid} setSqlOpen={setSqlOpen} sqlOpen={sqlOpen} columnsAnchor={columnsAnchor} setColumnsOpen={setColumnsOpen} columnsOpen={columnsOpen} hiddenColumns={hiddenColumns} refreshSeconds={refreshSeconds} lastRefreshAt={lastRefreshAt} setRefreshSeconds={setRefreshSeconds} total={total} countError={countError} countLoading={countLoading} retryCount={retryCount} submitSearch={submitSearch} applyPageSize={applyPageSize} goPage={goPage} totalPages={totalPages} hasMore={hasMore} search={search} setSearch={setSearch} searchTimer={searchTimer} discardEditsIfConfirmed={discardEditsIfConfirmed} setDebouncedSearch={setDebouncedSearch} loadAfterDiscard={loadAfterDiscard} textSearchColumns={textSearchColumns} applyFilters={applyFilters} loadError={loadError} mutationConflict={mutationConflict} setMutationConflict={setMutationConflict} columns={columns} rows={rows} dirty={dirty} sortBy={sortBy} sortOne={sortOne} setDistinctColumn={setDistinctColumn} openProfile={openProfile} openColumnReferences={openColumnReferences} setHiddenColumns={setHiddenColumns} setSelectedRows={setSelectedRows} detailRow={detailRow} setDetailRow={setDetailRow} editInputType={editInputType} editing={editing} startEdit={startEdit} editValue={editValue} setEditValue={setEditValue} commitEdit={commitEdit} onPasteMatrix={(row, col, matrix) => { const updates = buildPasteUpdates({ rowCount: rows.length, columns, readOnlyColumns, startRow: row, startCol: col, matrix }); updateCellsDirty(updates.map((update) => ({ row: update.row, column: update.col, value: update.value }))) }} setContextMenu={setContextMenu} gridKey={gridKey} readOnlyColumns={readOnlyColumns} saveDetail={saveDetail} setReferenceRequest={setReferenceRequest} contextMenu={contextMenu} contextItems={contextItems} driver={driver} referenceRequest={referenceRequest} cellEditor={cellEditor} setCellEditor={setCellEditor} setCellDirty={setCellDirty} insertOpen={insertOpen} setInsertOpen={setInsertOpen} submitInsert={submitInsert} insertCount={insertCount} setInsertCount={setInsertCount} insertNulls={insertNulls} insertValues={insertValues} setInsertValues={setInsertValues} setInsertNulls={setInsertNulls} currentSql={currentSql} generateOpen={generateOpen} ensureWritable={ensureWritable} onError={onError} importOpen={importOpen} onSchemaChanged={onSchemaChanged} transformCell={transformCell} setTransformCell={setTransformCell} distinctColumn={distinctColumn} searchColumns={searchColumns} pickDistinct={pickDistinct} profileColumn={profileColumn} setProfileColumn={setProfileColumn} filterOpen={filterOpen} PAGE_SIZES={PAGE_SIZES} />;
+  return <DataTableView reload={reload} page={page} pageSize={pageSize} sort={sort} where={where} loading={loading} setFilterOpen={setFilterOpen} filters={filters} editable={editable} openInsert={openInsert} setImportOpen={setImportOpen} setGenerateOpen={setGenerateOpen} deleteSelected={deleteSelected} selectedRows={selectedRows} dirtyCount={dirtyCount} commitChanges={commitChanges} clearDirty={clearDirty} setEditing={setEditing} visibleColumns={visibleColumns} visible={visible} table={table} truncated={truncated} maskSensitive={maskSensitive} streamTable={streamTable} snapshotGrid={snapshotGrid} setSqlOpen={setSqlOpen} sqlOpen={sqlOpen} columnsAnchor={columnsAnchor} setColumnsOpen={setColumnsOpen} columnsOpen={columnsOpen} hiddenColumns={hiddenColumns} refreshSeconds={refreshSeconds} lastRefreshAt={lastRefreshAt} setRefreshSeconds={setRefreshSeconds} total={total} countError={countError} countLoading={countLoading} retryCount={retryCount} submitSearch={submitSearch} applyPageSize={applyPageSize} goPage={goPage} totalPages={totalPages} hasMore={hasMore} loadingMore={loadingMore} loadMoreCursor={loadMoreCursor} canLoadMoreCursor={canLoadMoreCursor} search={search} setSearch={setSearch} searchTimer={searchTimer} discardEditsIfConfirmed={discardEditsIfConfirmed} setDebouncedSearch={setDebouncedSearch} loadAfterDiscard={loadAfterDiscard} textSearchColumns={textSearchColumns} applyFilters={applyFilters} setQuickFilter={setQuickFilter} quickFilters={quickFilters} loadError={loadError} mutationConflict={mutationConflict} setMutationConflict={setMutationConflict} columns={columns} rows={rows} dirty={dirty} sortBy={sortBy} sortOne={sortOne} setDistinctColumn={setDistinctColumn} openProfile={openProfile} openColumnReferences={openColumnReferences} setHiddenColumns={setHiddenColumns} setSelectedRows={setSelectedRows} detailRow={detailRow} setDetailRow={setDetailRow} editInputType={editInputType} editControl={editing ? editControlForColumn(table.columns.find((entry) => entry.name === columns[editing.col])) : null} fkOptions={fkOptions} onEditCommitValue={commitEditValue} editing={editing} startEdit={startEdit} editValue={editValue} setEditValue={setEditValue} commitEdit={commitEdit} onPasteMatrix={(row, col, matrix) => { const updates = buildPasteUpdates({ rowCount: rows.length, columns, readOnlyColumns, startRow: row, startCol: col, matrix }); updateCellsDirty(updates.map((update) => ({ row: update.row, column: update.col, value: update.value }))) }} setContextMenu={setContextMenu} gridKey={gridKey} readOnlyColumns={readOnlyColumns} saveDetail={saveDetail} setReferenceRequest={setReferenceRequest} contextMenu={contextMenu} contextItems={contextItems} driver={driver} referenceRequest={referenceRequest} cellEditor={cellEditor} setCellEditor={setCellEditor} setCellDirty={setCellDirty} insertOpen={insertOpen} setInsertOpen={setInsertOpen} submitInsert={submitInsert} insertCount={insertCount} setInsertCount={setInsertCount} insertNulls={insertNulls} insertValues={insertValues} setInsertValues={setInsertValues} setInsertNulls={setInsertNulls} currentSql={currentSql} generateOpen={generateOpen} ensureWritable={ensureWritable} onError={onError} importOpen={importOpen} onSchemaChanged={onSchemaChanged} transformCell={transformCell} setTransformCell={setTransformCell} distinctColumn={distinctColumn} searchColumns={searchColumns} pickDistinct={pickDistinct} profileColumn={profileColumn} setProfileColumn={setProfileColumn} filterOpen={filterOpen} PAGE_SIZES={PAGE_SIZES} />;
 }

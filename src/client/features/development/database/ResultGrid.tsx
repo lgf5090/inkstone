@@ -2,15 +2,16 @@ import { memo, useEffect, useMemo, useRef, useState, type ClipboardEvent as Reac
 import { ArrowDown, ArrowUp, ArrowUpDown, BarChart3, ChevronsUpDown, EyeOff, Link2, ListFilter, Pin, PinOff, X } from 'lucide-react'
 import { INKSTONE_BLOB_KEY, type TableSortRule } from '@shared/development/database/types'
 import { cn } from '../../../lib/cn'
-import { isImeComposing, isEnterKey } from '../../../lib/ime'
+import { isImeComposing } from '../../../lib/ime'
 import { t } from '../../../lib/i18n'
 import { copyText } from '../../../lib/clipboard'
 import { useUi } from '../../../store/ui'
 import { Button } from '../../../components/primitives'
-import { Input } from '../../../components/form'
 import { Menu } from '../../../components/overlay'
 import { toMarkdown } from './export-utils'
-import { estimateColumnWidth, parseClipboardMatrix } from './grid-enhancements'
+import { estimateColumnWidth, parseClipboardMatrix, type CellEditControl } from './grid-enhancements'
+import { GridEditCell } from './GridEditCell'
+import { GridQuickFilterCell } from './GridQuickFilterCell'
 import { isSensitiveColumn, maskValue } from './sensitive-columns'
 import {
   GRID_DEFAULT_COLUMN_WIDTH,
@@ -41,6 +42,11 @@ export interface ResultGridProps {
   onProfileColumn?: (columnIndex: number) => void
   onViewReferences?: (columnIndex: number) => void
   editInputType?: (columnIndex: number) => 'date' | 'time' | 'datetime-local' | undefined
+  editControl?: CellEditControl | null
+  fkOptions?: string[]
+  onEditCommitValue?: (value: string) => void
+  quickFilters?: Record<string, string>
+  onQuickFilterChange?: (column: string, value: string) => void
   hiddenColumns?: Set<number>
   onToggleColumn?: (columnIndex: number) => void
   selectedRows?: Set<number>
@@ -111,6 +117,11 @@ export const ResultGrid = memo(function ResultGrid({
   onProfileColumn,
   onViewReferences,
   editInputType,
+  editControl,
+  fkOptions,
+  onEditCommitValue,
+  quickFilters,
+  onQuickFilterChange,
   hiddenColumns,
   onToggleColumn,
   selectedRows,
@@ -133,7 +144,7 @@ export const ResultGrid = memo(function ResultGrid({
   className,
 }: ResultGridProps) {
   const viewport = useRef<HTMLDivElement>(null)
-  const editInput = useRef<HTMLInputElement>(null)
+  const editInput = useRef<HTMLInputElement | HTMLSelectElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [scrollLeft, setScrollLeft] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(600)
@@ -521,6 +532,8 @@ export const ResultGrid = memo(function ResultGrid({
   ] : []
 
   const tableColumns = visibleColumns.length + 1
+  const showQuickFilter = Boolean(onQuickFilterChange)
+  const filterRowOffset = showQuickFilter ? 1 : 0
 
   return (
     <div className={cn('relative h-full min-h-0', className)}>
@@ -535,7 +548,7 @@ export const ResultGrid = memo(function ResultGrid({
         <table
           role="grid"
           aria-label={t('development.database.grid.label')}
-          aria-rowcount={rows.length + 1}
+          aria-rowcount={rows.length + 1 + filterRowOffset}
           aria-colcount={tableColumns}
           data-result-column-count={columns.length}
           data-column-virtualization-recommended={columns.length > RESULT_GRID_COLUMN_BUDGET ? 'true' : undefined}
@@ -634,6 +647,32 @@ export const ResultGrid = memo(function ResultGrid({
                 )
               })}
             </tr>
+            {showQuickFilter && (
+              <tr role="row" data-quick-filter-row="true">
+                <th
+                  scope="col"
+                  className="sticky left-0 z-30 border-b border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-1"
+                  style={{ width: ROW_NUMBER_WIDTH, minWidth: ROW_NUMBER_WIDTH, maxWidth: ROW_NUMBER_WIDTH }}
+                >
+                  <ListFilter size={11} className="mx-auto text-[var(--text-quaternary)]" aria-hidden="true" />
+                </th>
+                {renderedColumns.map((entry) => {
+                  if (entry.kind === 'spacer') {
+                    return <th key={`filter-${entry.key}`} aria-hidden="true" style={{ width: entry.width, minWidth: entry.width, maxWidth: entry.width }} />
+                  }
+                  const name = columns[entry.column]!
+                  return (
+                    <GridQuickFilterCell
+                      key={`filter-${name}-${entry.column}`}
+                      column={name}
+                      value={quickFilters?.[name] ?? ''}
+                      pinnedLeft={pinned.has(entry.column) ? pinnedLeft.get(entry.column) ?? null : null}
+                      onApply={onQuickFilterChange!}
+                    />
+                  )
+                })}
+              </tr>
+            )}
           </thead>
           <tbody>
             <tr aria-hidden="true" style={{ height: start * ROW_HEIGHT }}>
@@ -647,7 +686,7 @@ export const ResultGrid = memo(function ResultGrid({
                 <tr
                   key={index}
                   role="row"
-                  aria-rowindex={index + 2}
+                  aria-rowindex={index + 2 + filterRowOffset}
                   aria-selected={selected}
                   onClick={(event) => {
                     if (event.shiftKey || event.ctrlKey || event.metaKey) {
@@ -697,23 +736,19 @@ export const ResultGrid = memo(function ResultGrid({
                           className={cn('p-0', isPinned && 'sticky z-[var(--z-sticky)]')}
                           style={isPinned ? { left: pinnedLeft.get(column), background: 'var(--bg-base)' } : undefined}
                         >
-                          <Input
-                            ref={editInput}
-                            type={editInputType?.(column) ?? 'text'}
+                          <GridEditCell
+                            inputRef={editInput}
+                            column={columns[column] ?? ''}
                             value={editValue ?? ''}
-                            onChange={(event) => onEditValueChange?.(event.target.value)}
-                            onKeyDown={(event) => {
-                              if (isImeComposing(event)) return
-                              if (isEnterKey(event)) {
-                                event.stopPropagation()
-                                onEditCommit?.()
-                              } else if (event.key === 'Escape') {
-                                event.stopPropagation()
-                                onEditCancel?.()
-                              }
+                            inputType={editInputType?.(column)}
+                            control={editControl ?? null}
+                            fkOptions={fkOptions ?? []}
+                            onChange={(value) => onEditValueChange?.(value)}
+                            onCommit={(value) => {
+                              if (value !== undefined && onEditCommitValue) onEditCommitValue(value)
+                              else onEditCommit?.()
                             }}
-                            onClick={(event) => event.stopPropagation()}
-                            className="h-[32px] rounded-none border-2 border-[var(--accent)] px-1.5 text-[length:var(--text-12)]"
+                            onCancel={() => onEditCancel?.()}
                           />
                         </td>
                       )
@@ -751,7 +786,7 @@ export const ResultGrid = memo(function ResultGrid({
           </tbody>
         </table>
         {rows.length === 0 && (
-          <div className="pointer-events-none absolute inset-x-0 top-10 flex flex-col items-center gap-1 py-8 text-[var(--text-tertiary)]">
+          <div className={cn('pointer-events-none absolute inset-x-0 flex flex-col items-center gap-1 py-8 text-[var(--text-tertiary)]', showQuickFilter ? 'top-16' : 'top-10')}>
             <span className="text-[length:var(--text-13)]">{t('development.database.grid.no_data')}</span>
             {rowKeyHint && <span className="text-[length:var(--text-11)] opacity-70">{rowKeyHint}</span>}
           </div>

@@ -20,6 +20,7 @@ import { ToolbarPanel } from './ToolbarPanel'
 import type { StudioDriver } from './drivers'
 import { ColumnProfileDialog, type ColumnProfileTarget } from './ColumnProfileDialog'
 import type { FilterCondition } from './types'
+import type { CellEditControl } from './grid-enhancements'
 import { FilterDialog, ReferenceRowsDialog, TooltipIcon } from './DataTableDialogs'
 import { operatorLabelKey, type ReferenceRequest } from './DataTableDialogs'
 
@@ -70,6 +71,9 @@ export interface DataTableViewProps {
   goPage: (next: number) => void;
   totalPages: number;
   hasMore: boolean;
+  loadingMore: boolean;
+  loadMoreCursor: () => Promise<void>;
+  canLoadMoreCursor: boolean;
   search: string;
   setSearch: Dispatch<SetStateAction<string>>;
   searchTimer: RefObject<ReturnType<typeof setTimeout> | null>;
@@ -78,6 +82,8 @@ export interface DataTableViewProps {
   loadAfterDiscard: (targetPage: number, targetPageSize: number, targetSort: TableSortRule[], targetWhere?: { sql: string; params: unknown[]; } | null, skipCount?: boolean) => Promise<void>;
   textSearchColumns: string[];
   applyFilters: (next: FilterCondition[]) => Promise<void>;
+  setQuickFilter: (column: string, value: string) => void;
+  quickFilters: Record<string, string>;
   loadError: string | null;
   mutationConflict: string | null;
   setMutationConflict: Dispatch<SetStateAction<string | null>>;
@@ -94,6 +100,9 @@ export interface DataTableViewProps {
   detailRow: number | null;
   setDetailRow: Dispatch<SetStateAction<number | null>>;
   editInputType: (column: number) => "date" | "time" | "datetime-local" | undefined;
+  editControl: CellEditControl | null;
+  fkOptions: string[];
+  onEditCommitValue: (value: string) => void;
   onPasteMatrix: (row: number, col: number, matrix: string[][]) => void;
   editing: { row: number; col: number; } | null;
   startEdit: (row: number, column: number) => void;
@@ -182,9 +191,14 @@ export function DataTableView({
   goPage,
   totalPages,
   hasMore,
+  loadingMore,
+  loadMoreCursor,
+  canLoadMoreCursor,
   search,
   setSearch,
   applyFilters,
+  setQuickFilter,
+  quickFilters,
   loadError,
   mutationConflict,
   setMutationConflict,
@@ -201,6 +215,9 @@ export function DataTableView({
   detailRow,
   setDetailRow,
   editInputType,
+  editControl,
+  fkOptions,
+  onEditCommitValue,
   onPasteMatrix,
   editing,
   startEdit,
@@ -422,6 +439,11 @@ export function DataTableView({
             onRowClick={(index) => setDetailRow(index)}
             rowKeyHint={t('development.database.table.double_click_edit')}
             editInputType={editInputType}
+            editControl={editControl}
+            fkOptions={fkOptions}
+            onEditCommitValue={onEditCommitValue}
+            quickFilters={quickFilters}
+            onQuickFilterChange={setQuickFilter}
             editable
             editing={editing}
             onEdit={startEdit}
@@ -455,6 +477,8 @@ export function DataTableView({
             selectedRow={detailRow}
             onRowClick={(index) => setDetailRow(index)}
             rowKeyHint={t('development.database.table.readonly_hint')}
+            quickFilters={quickFilters}
+            onQuickFilterChange={setQuickFilter}
             maskSensitive={maskSensitive}
             {...(gridKey ? { layoutKey: gridKey } : {})}
           />
@@ -488,6 +512,18 @@ export function DataTableView({
           </span>
         )}
         <span className="mr-auto">{total === null ? t('development.database.table.total_unknown') : t('development.database.table.total_rows', { count: total })}</span>
+        {hasMore && (
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={loadingMore}
+            disabled={!canLoadMoreCursor && !loadingMore}
+            title={!canLoadMoreCursor ? t('development.database.table.load_more_hint') : undefined}
+            onClick={() => void loadMoreCursor()}
+          >
+            {t('development.database.table.load_more')}
+          </Button>
+        )}
         <SelectMenu
           label={t('development.database.table.page_size')}
           value={String(pageSize)}
